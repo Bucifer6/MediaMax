@@ -1,0 +1,72 @@
+// Native player odds and ends: subtitle track changes only when they change (src/player/nativeTracks.ts), the screen
+// size sent as maxOutputHeight (src/player/outputHeight.ts, src/api/profiles.ts), and a live channel that fails to
+// start trying once more re-encoded (VideoPlayerScreen.tsx).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { sameSubtitleTrack } from '../src/player/nativeTracks.ts';
+import { maxOutputHeightFor } from '../src/player/outputHeight.ts';
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+const screen = read('../src/player/VideoPlayerScreen.tsx');
+
+test('same subtitle track: off and off, or the same language, label and id', () => {
+  const en = { language: 'en', label: 'English' };
+  assert.equal(sameSubtitleTrack(null, null), true);
+  assert.equal(sameSubtitleTrack(undefined, null), true);
+  assert.equal(sameSubtitleTrack(null, en), false);
+  assert.equal(sameSubtitleTrack(en, null), false);
+  assert.equal(sameSubtitleTrack(en, { language: 'en', label: 'English' }), true);
+  assert.equal(sameSubtitleTrack(en, { language: 'en', label: 'English SDH' }), false);
+  assert.equal(sameSubtitleTrack({ ...en, id: '1:0' }, { ...en, id: '2:0' }), false, 'Android tells same-named tracks apart by id');
+});
+
+test('wiring: the subtitle track is only set when it changes', () => {
+  const at = screen.indexOf('// Server subtitles: fetch + parse VTT.');
+  const effect = screen.slice(at, screen.indexOf('let alive = true;', at));
+  assert.doesNotMatch(effect, /player\.subtitleTrack = null;/, 'no unconditional "off" on every subtitle change');
+  assert.match(effect, /sameSubtitleTrack\(player\.subtitleTrack, /);
+});
+
+test('output height: the screen rounded up to a standard height, at least 720', () => {
+  const phone = (displayHeight, screenShortPx, external = false) => maxOutputHeightFor({ displayHeight, screenShortPx, isTV: false, external });
+  assert.equal(phone(1179, 1179), 1440, 'iPhone 15 Pro');
+  assert.equal(phone(750, 750), 1080, 'iPhone SE');
+  assert.equal(phone(640, 640), 720);
+  assert.equal(phone(1080, 1080), 1080);
+  assert.equal(phone(2400, 1080), 1080, 'Android reports a phone\'s long side: the screen\'s short side wins');
+  assert.equal(phone(0, 1080), 1080, 'no native figure');
+  assert.equal(phone(2048, 2048), 2160, 'big iPad');
+  assert.equal(phone(2880, 2880), null, 'taller than any rendition: no limit');
+  assert.equal(phone(1179, 1179, true), null, 'AirPlay: the picture is on another screen');
+  // A TV box draws its interface at 1080p on a 4K panel: only the native (panel) height counts.
+  assert.equal(maxOutputHeightFor({ displayHeight: 2160, screenShortPx: 1080, isTV: true, external: false }), 2160);
+  assert.equal(maxOutputHeightFor({ displayHeight: 0, screenShortPx: 1080, isTV: true, external: false }), null);
+});
+
+test('wiring: the profile carries maxOutputHeight, left out during AirPlay', () => {
+  const profiles = read('../src/api/profiles.ts');
+  assert.match(profiles, /videoDeviceProfile\(maxBitrate\?: number \| null, opts: \{ external\?: boolean \} = \{\}\)/);
+  assert.match(profiles, /maxOutputHeightFor\(\{ displayHeight: n\.displayHeight,[^}]*external: !!opts\.external \}\)/);
+  assert.match(read('../src/player/warmup.ts'), /videoDeviceProfile\(o\.auto \? null : o\.bitrate, \{ external: o\.external \}\)/);
+  assert.match(screen, /external: player\.isExternalPlaybackActive,/);
+});
+
+test('wiring: a live channel that fails to start is tried once more with the video re-encoded', () => {
+  const status = screen.slice(screen.indexOf("useEventListener(player, 'statusChange'"));
+  const onError = status.slice(0, status.indexOf("if (s === 'readyToPlay')"));
+  assert.match(onError, /if \(reconnectAfterDropout\(\)\) return;\s*if \(retryLiveReencoded\(\)\) return;\s*setError\(/);
+  const at = screen.indexOf('const retryLiveReencoded = ');
+  assert.ok(at >= 0);
+  assert.match(screen.slice(at, screen.indexOf('\n  };', at)), /if \(!isLive \|\| catchup \|\| reencodeFor\.current === channelId\) return false;\s*reencodeFor\.current = channelId;\s*void load\(0\);\s*return true;/);
+  assert.match(screen, /api\.playChannel\(channelId, \{[\s\S]{0,200}?\.\.\.\(reencodeFor\.current === channelId \? \{ reencode: 'always' \} : \{\}\)/);
+});
+
+test('wiring: a live channel that just keeps loading, with no error, gets the same retry after 20 s', () => {
+  // AVPlayer can sit on a copied channel it can't start without ever raising an error; the web player waits 20 s too.
+  assert.match(screen, /\nconst LIVE_START_MS = 20_000;/);
+  assert.match(
+    screen,
+    /useEffect\(\(\) => \{\s*if \(!info \|\| !isLive \|\| catchup \|\| casting\) return;\s*const gen = attachedGen\.current;\s*const timer = setTimeout\(\(\) => \{[\s\S]{0,200}?if \(gen === loadGen\.current && playedGen\.current !== gen && !castingRef\.current && player\.status !== 'readyToPlay'\) retryLiveReencoded\(\);\s*\}, LIVE_START_MS\);\s*return \(\) => clearTimeout\(timer\);[\s\S]{0,120}?\}, \[info\]\);/,
+  );
+});

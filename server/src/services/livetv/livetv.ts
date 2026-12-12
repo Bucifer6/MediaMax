@@ -1103,8 +1103,9 @@ async function playChannelOn(
     });
     job.start(0);
     const created: SharedLive = { job, refs: 0, sourceId: src.id, ready: Promise.resolve() };
-    // Every viewer who joins while it starts waits for the same startup.
-    created.ready = job.waitForPlaylist(30000).catch((e) => {
+    // Every viewer who joins while it starts waits for the same startup: until two segments are made, so players start
+    // with some media in hand rather than on the only segment there is (a stall at the next late one).
+    created.ready = job.waitForPlaylist(30000, 2 * job.segmentSeconds).catch((e) => {
       if (sharedLive.get(key) === created) sharedLive.delete(key);
       job.stop();
       throw new HttpError(502, `The channel did not start: ${(e as Error).message}`, 'stream_failed');

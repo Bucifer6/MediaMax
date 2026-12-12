@@ -66,6 +66,8 @@ import { useMarathon } from './marathon';
 import { videoPlaybackRequest } from './warmup';
 import { t as tx } from '@/i18n';
 import { reconnectBudget, watchStall } from './reconnect';
+import { LONG_STALL_MS, RESUME_AFTER_STALL_MS, SEEK_SETTLE_MS, progressStateFor, restartStreamKbps, stallLog, stepDownBps, stepDownDue, type StepDown } from './stallAbr';
+import { sameSubtitleTrack } from './nativeTracks';
 
 export type PlayerTarget =
   | { kind: 'vod'; itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen. */ audio?: number; sub?: number | 'off' }
@@ -89,6 +91,9 @@ const FIT_LABEL: Record<(typeof FITS)[number], string> = { get contain() { retur
 const FIT_ICON: Record<(typeof FITS)[number], 'contract-outline' | 'expand-outline' | 'resize-outline'> = { contain: 'contract-outline', cover: 'expand-outline', fill: 'resize-outline' };
 
 const langMatch = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.slice(0, 2).toLowerCase() === b.slice(0, 2).toLowerCase();
+
+/** A live channel not playing this long after it attached gets the re-encoded retry an error would (web: 20 s too). */
+const LIVE_START_MS = 20_000;
 
 /** Cinema-mode intro (trailer / pre-roll) shown before a movie. */
 export interface IntroChain {
@@ -316,6 +321,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   }, []);
 
   // ----- progress reporting -----
+  /** Stalls of the current load's session (stallAbr.ts), sent with its progress reports; each load starts a new one. */
+  const stalls = useRef(stallLog());
   const report = useCallback(
     (state: ProgressReport['state']) => {
       const positionMs = Math.round(posRef.current);
@@ -327,9 +334,23 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       }
       const pi = infoRef.current;
       if (!pi) return;
-      api.sessionProgress(pi.sessionId, { positionMs, durationMs: durRef.current || undefined, state, sessionId: pi.sessionId, itemId: vodItemId ?? undefined }).catch(() => undefined);
+      api.sessionProgress(pi.sessionId, { positionMs, durationMs: durRef.current || undefined, state, sessionId: pi.sessionId, itemId: vodItemId ?? undefined, ...stalls.current.totals() }).catch(() => undefined);
     },
     [api, vodItemId, offlineUri],
+  );
+  /**
+   * Stop a server session. One that stalled first gets its final stall count, so the server's end-of-session log line
+   * and the admin's session details include the stalls that led to this reload or reconnect.
+   */
+  const endSession = useCallback(
+    (pi: PlaybackInfo) => {
+      const sid = pi.sessionId;
+      const totals = stalls.current.totals();
+      const state = playingRef.current || player.status === 'loading' ? 'playing' : 'paused';
+      const flush = totals.stalls ? api.sessionProgress(sid, { positionMs: Math.round(posRef.current), state, sessionId: sid, itemId: vodItemId ?? undefined, ...totals }).catch(() => undefined) : Promise.resolve();
+      void flush.finally(() => api.stopSession(sid).catch(() => undefined));
+    },
+    [api, vodItemId, player],
   );
 
   /** Pick subtitles for fresh PlaybackInfo: a just-downloaded track, or the user's defaults on first load. */
@@ -378,7 +399,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       const prev = infoRef.current;
       if (prev) {
         infoRef.current = null;
-        api.stopSession(prev.sessionId).catch(() => undefined);
+        endSession(prev);
       }
       const liveNow = target.kind === 'live' && !catchup;
       const pi =
@@ -396,6 +417,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         return;
       }
       infoRef.current = pi;
+      // The receiver's stalls aren't seen here: its reports must not carry the phone's (an open one grew in each).
+      stalls.current = stallLog();
       setInfo(pi);
       applySubtitleDefaults(pi);
       castOffsetRef.current = pi.streamStartMs ?? 0;
@@ -431,8 +454,21 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   /** The load generation that has played: a later error is a dropout to recover from, not a stream that can't start. */
   const playedGen = useRef(-1);
   const reconnects = useRef(reconnectBudget());
+  /** When the current load first played: stalls in the next few seconds are the start-up fill. */
+  const playingSince = useRef<number | null>(null);
+  /** The measurement (bits/s) the current load was started with: a single transcode's bitrate follows from it. */
+  const startedWithBps = useRef<number | null>(null);
+  /** Last Auto-quality step-down check (cooldown), and the last step-down that reloaded (stallAbr.ts StepDown). */
+  const stepCheckAt = useRef<number | null>(null);
+  const steppedDown = useRef<StepDown | null>(null);
+  /** Looks at a stall again once it has lasted LONG_STALL_MS (noteStall). */
+  const longStall = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** When the user last seeked: the buffering that follows is the seek's, not a stall. */
+  const seekAt = useRef(0);
+  /** A live channel that failed to start as sent, now asked for with its video re-encoded (statusChange listener). */
+  const reencodeFor = useRef<string | null>(null);
   const load = useCallback(
-    async (startMs: number | undefined, opts: { audio?: number; bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: number | null } = {}) => {
+    async (startMs: number | undefined, opts: { audio?: number; bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: number | null; measuredBps?: number | null } = {}) => {
       lastStartRef.current = startMs;
       // Any load supersedes a coalesced reload that has not run yet.
       seekReload.current?.cancel();
@@ -453,25 +489,31 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         const prev = infoRef.current;
         if (prev) {
           infoRef.current = null;
-          api.stopSession(prev.sessionId).catch(() => undefined);
+          endSession(prev);
         }
         let pi: PlaybackInfo | null = null;
+        let measured: number | null = null;
         let uri: string;
         if (target.kind === 'vod' && offlineUri) {
           uri = offlineUri;
         } else if (target.kind === 'live') {
-          pi = await api.playChannel(channelId, catchup ? { catchupStart: catchup.start, catchupDurationMin: catchup.durationMin } : {});
+          pi = await api.playChannel(channelId, {
+            ...(catchup ? { catchupStart: catchup.start, catchupDurationMin: catchup.durationMin } : {}),
+            ...(reencodeFor.current === channelId ? { reencode: 'always' } : {}),
+          });
           if (stale(pi)) return;
           uri = api.absolute(pi.url);
         } else {
           const auto = opts.auto ?? autoRef.current;
           const burn = opts.burn !== undefined ? opts.burn : burnRef.current;
-          const measured = auto ? await measureBandwidth(api) : null;
+          // A stall step-down passes the fresh measurement it decided on.
+          measured = auto ? opts.measuredBps ?? (await measureBandwidth(api)) : null;
           if (stale(null)) return;
           // Same builder as the instant-play warm-up (warmup.ts), so a prepared stream is adopted.
           pi = await api.playback(target.itemId, videoPlaybackRequest({
             mediaId: target.mediaId, startMs, audio: opts.audio, burn: burn ?? null, auto,
             bitrate: opts.bitrate === undefined ? maxBitrate : opts.bitrate, measuredBps: measured, prefs: prefsRef.current,
+            external: player.isExternalPlaybackActive,
           }));
           if (stale(pi)) return;
           uri = api.absolute(pi.url);
@@ -487,6 +529,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         }
         if (pi?.startMs != null) lastStartRef.current = pi.startMs;
         attachedGen.current = gen;
+        stalls.current = stallLog();
+        playingSince.current = null;
+        startedWithBps.current = measured;
         offsetRef.current = pi?.streamStartMs ?? 0;
         if (pi?.durationMs) setDur(pi.durationMs);
         else if (offlineItem?.durationMs) setDur(offlineItem.durationMs);
@@ -504,7 +549,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         setLoading(false);
       }
     },
-    [api, offlineUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults],
+    [api, offlineUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults, endSession],
   );
 
   /** Reload a stream that had been playing and failed or froze, a bounded number of times. False when it may not. */
@@ -513,6 +558,60 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (isLive && !catchup) void load(0);
     else void load(resumeAt(), { audio: audioIndex });
     return true;
+  };
+
+  /**
+   * A live channel the player can't take as sent (a codec or stream layout it chokes on), whether it fails or just
+   * keeps loading: one more try with the video re-encoded by the server, as the web player does. False when tried.
+   */
+  const retryLiveReencoded = () => {
+    if (!isLive || catchup || reencodeFor.current === channelId) return false;
+    reencodeFor.current = channelId;
+    void load(0);
+    return true;
+  };
+
+  /** Playback stopped to buffer while meant to play. Not a stall: a load or reload starting, a seek, casting. */
+  const noteStall = () => {
+    if (castingRef.current || attachedGen.current !== loadGen.current || playedGen.current !== loadGen.current) return;
+    if (pendingStartRef.current != null || seekReload.current?.pending() != null || Date.now() - seekAt.current < SEEK_SETTLE_MS) return;
+    stalls.current.begin();
+    maybeStepDown();
+    // One long stall says as much as two short ones: look again if this one is still open then.
+    if (longStall.current) clearTimeout(longStall.current);
+    longStall.current = setTimeout(maybeStepDown, LONG_STALL_MS);
+  };
+
+  /**
+   * Auto quality on a stream the player can't adapt itself (adaptiveMode 'restart': direct play, a remux, a single
+   * transcode), like the web player: after two stalls within a minute or one long one, measure again (past the
+   * remembered figure) and, when the connection carries less than the stream needs, reload lower at the same spot.
+   * Manual quality is left alone.
+   */
+  const maybeStepDown = () => {
+    const pi = infoRef.current;
+    if (!autoRef.current || !pi || pi.adaptiveMode !== 'restart' || pi.method === 'live' || offlineUri) return;
+    const now = Date.now();
+    if (!stepDownDue(stalls.current.starts(), { now, playingSince: playingSince.current, lastTry: stepCheckAt.current, openSince: stalls.current.openSince() })) return;
+    const streamKbps = restartStreamKbps(pi, startedWithBps.current);
+    // Not known (a transcode started without a measurement): nothing to hold a measurement against.
+    if (streamKbps == null) return;
+    stepCheckAt.current = now;
+    const gen = loadGen.current;
+    // The answer takes up to 2.5 s: it counts only if nothing changed meanwhile (another load, Auto off, a cast).
+    void measureBandwidth(api, { force: true }).then((fresh) => {
+      if (gen !== loadGen.current || !autoRef.current || castingRef.current) return;
+      const bps = stepDownBps(fresh, streamKbps, { last: steppedDown.current, gen });
+      if (bps == null) return;
+      flash(tx('web.useAdaptive.loweredQualityDueTo', { value: '' }));
+      // play() only when playback is moving. Otherwise the player is stalled or paused, and a pause made during a stall
+      // (lock screen, AirPods out, the media notification) raises no event and leaves status 'loading'. Without play(),
+      // the native player keeps its own play or pause across replace() (AVPlayer.rate, ExoPlayer playWhenReady): a
+      // stall plays on in the lower stream, a pause stays paused (the statusChange listener then reports it).
+      void load(resumeAt(), { audio: audioIndex, measuredBps: bps, paused: !playingRef.current });
+      // load() took its generation before its first await: the guard holds for that load only.
+      steppedDown.current = { gen: loadGen.current, fromKbps: streamKbps };
+    });
   };
 
   // Live: a stream that stops moving raises no error in ExoPlayer when the playlist just stops advancing; reconnect.
@@ -542,6 +641,18 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLive, catchup, channelId]);
 
+  // Live: AVPlayer can also just keep loading a channel it can't take as sent, with no error. A load that hasn't
+  // played after LIVE_START_MS gets the re-encoded retry; loaded but not playing is the viewer's pause, not that.
+  useEffect(() => {
+    if (!info || !isLive || catchup || casting) return;
+    const gen = attachedGen.current;
+    const timer = setTimeout(() => {
+      if (gen === loadGen.current && playedGen.current !== gen && !castingRef.current && player.status !== 'readyToPlay') retryLiveReencoded();
+    }, LIVE_START_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info]);
+
   // Initial load + live channel changes.
   useEffect(() => {
     music.pause();
@@ -557,17 +668,21 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEffect(
     () => () => {
       loadGen.current++; // a load still in flight stops its own session
+      if (longStall.current) clearTimeout(longStall.current);
       const pi = infoRef.current;
       const ms = posRef.current;
-      if (pi && target.kind === 'vod' && !offlineUri) {
+      // Live too: the stall count must arrive before the session is gone.
+      if (pi && !offlineUri) {
         const sid = pi.sessionId;
         void api
-          .sessionProgress(sid, { positionMs: Math.round(ms), durationMs: Math.round(durRef.current) || undefined, state: 'stopped', sessionId: sid, itemId: target.itemId })
+          .sessionProgress(sid, {
+            positionMs: Math.round(ms), durationMs: Math.round(durRef.current) || undefined, state: 'stopped', sessionId: sid,
+            itemId: target.kind === 'vod' ? target.itemId : undefined, ...stalls.current.totals(),
+          })
           .catch(() => undefined)
           .finally(() => api.stopSession(sid).catch(() => undefined));
       } else {
         report('stopped');
-        if (pi) api.stopSession(pi.sessionId).catch(() => undefined);
       }
       // The server session is gone, so stop the receiver too (the cast session itself stays connected).
       if (castingRef.current && castUrlRef.current) void castClientRef.current?.stop().catch(() => undefined);
@@ -592,17 +707,44 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   });
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
     if (castingRef.current) return;
-    if (isPlaying && attachedGen.current === loadGen.current) playedGen.current = loadGen.current;
+    if (isPlaying && attachedGen.current === loadGen.current) {
+      playedGen.current = loadGen.current;
+      playingSince.current ??= Date.now();
+    }
+    // AVPlayer and ExoPlayer report a stall as status 'loading' before playing stops (counted there); make sure here.
+    if (isPlaying) stalls.current.end();
+    else if (player.status === 'loading') noteStall();
     setPlaying(isPlaying);
-    if (!isPlaying && (infoRef.current || offlineUri)) report('paused');
+    // A stall is not a pause (no "paused" on the dashboard, no pause webhooks); playing again is reported at once.
+    const state = progressStateFor(isPlaying, player.status);
+    if (state && (infoRef.current || offlineUri)) report(state);
   });
   useEventListener(player, 'statusChange', ({ status: s, error: err }) => {
     if (castingRef.current) return;
     setLoading(s === 'loading');
+    // Out of buffer while meant to play: a stall (diagnostics, Auto quality). Any other status ends one.
+    if (s === 'loading') {
+      if (playingRef.current) noteStall();
+    } else {
+      const stalled = stalls.current.openSince() != null;
+      stalls.current.end();
+      // A pause during a stall (lock screen, headphones out) raises no playingChange, as playing was already false. If
+      // playback hasn't resumed shortly after the buffer is back, it was paused: say so, or the server keeps a
+      // "playing" session that gets no reports and ends it as idle within minutes. Not at once: playingChange(true)
+      // arrives just after this event when it plays on. A step-down reload keeps the player's own play or pause
+      // (maybeStepDown), so its stream can come up paused with no playingChange either: the same check.
+      if ((stalled || steppedDown.current?.gen === loadGen.current) && s === 'readyToPlay') {
+        const gen = loadGen.current;
+        setTimeout(() => {
+          if (gen === loadGen.current && !castingRef.current && !player.playing && player.status === 'readyToPlay') report('paused');
+        }, RESUME_AFTER_STALL_MS);
+      }
+    }
     // The old source can still fail after a quality / audio change stopped its session: only the attached load counts.
     if (s === 'error' && attachedGen.current === loadGen.current) {
       // It had been playing (fell behind the live window, network dropped, session ended): reconnect on its own.
       if (reconnectAfterDropout()) return;
+      if (retryLiveReencoded()) return;
       setError(err?.message ?? tx('app.videoPlayerScreen.theVideoCouldNot'));
     }
     if (s === 'readyToPlay') {
@@ -763,14 +905,19 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'background' || s === 'inactive') {
-        if (Platform.isTV && !castingRef.current) {
+        const pausedHere = Platform.isTV && !castingRef.current;
+        if (pausedHere) {
           try {
             player.pause();
           } catch {
             /* ignore */
           }
         }
-        report(playingRef.current ? 'playing' : 'paused');
+        // A stall is not a pause (see playingChange): leaving mid-stall (Control Center, the app switcher, locking)
+        // must not fire pause webhooks. A stall still open means to play, and the server was told 'playing' before it
+        // began. On TV leaving pauses the player, which is a pause.
+        const stalled = !castingRef.current && stalls.current.openSince() != null;
+        report(playingRef.current || (stalled && !pausedHere) ? 'playing' : 'paused');
       }
     });
     return () => sub.remove();
@@ -784,13 +931,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
   // Server subtitles: fetch + parse VTT.
   useEffect(() => {
-    if (sub.kind === 'embedded') {
-      player.subtitleTrack = sub.track;
-      setCues([]);
-      return;
-    }
+    // Only when it changes: setting it on iOS waits for a loading stream (nativeTracks.ts).
+    const nativeTrack = sub.kind === 'embedded' ? sub.track : null;
     try {
-      player.subtitleTrack = null;
+      if (!sameSubtitleTrack(player.subtitleTrack, nativeTrack)) player.subtitleTrack = nativeTrack;
     } catch {
       /* ignore */
     }
@@ -943,6 +1087,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const seekTo = useCallback(
     (ms: number) => {
       if (!canSeek) return;
+      seekAt.current = Date.now();
       // An explicit user seek supersedes any pending initial resume seek.
       pendingStartRef.current = null;
       const d = durRef.current;

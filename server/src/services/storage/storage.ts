@@ -185,25 +185,49 @@ export async function planScheduledRun(taskId: string): Promise<RunPlan> {
 /** The scheduler finished a task run: a full run clears it, a filtered run marks the awake disks done. */
 export function taskRunFinished(taskId: string, plan?: RunPlan) {
   if (!isDiskTask(taskId) || !q().isDeferred(taskId)) return;
-  if (plan?.filter && plan.awakeKeys) for (const k of plan.awakeKeys) q().markDone(taskId, k, allDiskKeys());
-  else q().clear(taskId);
+  if (plan?.filter && plan.awakeKeys) {
+    for (const k of plan.awakeKeys) {
+      q().markDone(taskId, k, allDiskKeys());
+      retryPause.delete(pauseKey(taskId, k));
+    }
+  } else {
+    q().clear(taskId);
+    for (const k of [...retryPause.keys()]) if (k.startsWith(`${taskId}\n`)) retryPause.delete(k);
+  }
   persistQueue();
 }
 
 /* ----------------------------- piggyback ---------------------------- */
 
 let piggybackRunning: string | null = null;
-const piggybackWaiting = new Set<string>();
+/** Disks waiting for the running piggyback to end; true: they woke up (no admin asked), so retry pauses apply. */
+const piggybackWaiting = new Map<string, boolean>();
 
-/** A disk is spinning anyway: run its share of every postponed task, one at a time. */
-export async function piggyback(diskKey: string): Promise<number> {
+/**
+ * A postponed task whose run for a disk failed (a library folder there missing or unreadable) stays pending there, but
+ * a woken disk doesn't run it again until this time: every playback start, every watcher scan and every 5 minutes while
+ * the disk spins would otherwise each bring a full scan of every library on it, and keep the disk from sleeping.
+ * 30 minutes, then 1, 2, 4 hours… (tasks.piggybackRetryMinutes). In memory: after a restart a disk tries once at once.
+ */
+const retryPause = new Map<string, { at: number; failures: number }>();
+const pauseKey = (taskId: string, disk: string) => `${taskId}\n${disk}`;
+
+/** The postponed tasks a disk that woke up runs now: pending there and not pausing after a failed run. */
+const dueFor = (disk: string) => q().pendingFor(disk).filter((id) => (retryPause.get(pauseKey(id, disk))?.at ?? 0) <= Date.now());
+
+/**
+ * A disk is spinning anyway: run its share of every postponed task, one at a time. `woken`: the disk woke up (a stream,
+ * a file change, its power state); without it (an admin's "run postponed work now") tasks pausing after a failed run on
+ * that disk run too.
+ */
+export async function piggyback(diskKey: string, woken = false): Promise<number> {
   const s = getStorageSettings();
   if (!s.piggyback || !q().size) return 0;
   if (piggybackRunning) {
-    if (piggybackRunning !== diskKey) piggybackWaiting.add(diskKey);
+    if (piggybackRunning !== diskKey) piggybackWaiting.set(diskKey, woken && piggybackWaiting.get(diskKey) !== false);
     return 0;
   }
-  const pending = q().pendingFor(diskKey);
+  const pending = woken ? dueFor(diskKey) : q().pendingFor(diskKey);
   if (!pending.length) return 0;
   piggybackRunning = diskKey;
   let ran = 0;
@@ -212,9 +236,18 @@ export async function piggyback(diskKey: string): Promise<number> {
     for (const id of pending) {
       if (tasks.isTaskRunning(id) || !tasks.taskSupportsDiskFilter(id)) continue;
       log.info(`Disk ${diskKey} is awake: running postponed "${id}" for it`);
-      await tasks.runTask(id, (p: string) => diskKeyForPath(p) === diskKey);
-      q().markDone(id, diskKey, allDiskKeys());
-      persistQueue();
+      // Done for this disk only if the run read it (a scan whose folder there was offline still has its work to do).
+      const k = pauseKey(id, diskKey);
+      if (await tasks.runTask(id, (p: string) => diskKeyForPath(p) === diskKey)) {
+        retryPause.delete(k);
+        q().markDone(id, diskKey, allDiskKeys());
+        persistQueue();
+      } else {
+        const failures = (retryPause.get(k)?.failures ?? 0) + 1;
+        const minutes = tasks.piggybackRetryMinutes(id, failures);
+        retryPause.set(k, { at: Date.now() + minutes * 60000, failures });
+        log.info(`Postponed "${id}" failed for disk ${diskKey}: not run again for it before ${minutes} min from now`);
+      }
       ran++;
     }
   } catch (e) {
@@ -224,8 +257,8 @@ export async function piggyback(diskKey: string): Promise<number> {
   }
   const next = [...piggybackWaiting][0];
   if (next) {
-    piggybackWaiting.delete(next);
-    void piggyback(next);
+    piggybackWaiting.delete(next[0]);
+    void piggyback(next[0], next[1]);
   }
   return ran;
 }
@@ -234,9 +267,9 @@ export async function piggyback(diskKey: string): Promise<number> {
 export function noteDiskAwake(p: string, delayMs = 60000) {
   if (!getStorageSettings().piggyback || !q().size) return;
   const key = diskKeyForPath(p);
-  if (!q().pendingFor(key).length) return;
+  if (!dueFor(key).length) return;
   // Let playback get going first; the disk stays spun up for its idle timeout anyway.
-  setTimeout(() => void piggyback(key), delayMs).unref();
+  setTimeout(() => void piggyback(key, true), delayMs).unref();
 }
 
 function onPlaybackStart(s: PlaySession) {
@@ -250,12 +283,12 @@ async function opportunisticCheck() {
   const s = getStorageSettings();
   if (!s.piggyback || !q().size || piggybackRunning || process.platform !== 'linux') return;
   for (const k of allDiskKeys()) {
-    if (!q().pendingFor(k).length) continue;
+    if (!dueFor(k).length) continue;
     const st = await stateForKey(k, 4 * 60000);
     if (st === 'active') {
       const sample = libraryRoots().flatMap((l) => l.paths).find((p) => diskKeyForPath(p) === k);
       if (sample && isRotationalKey(sample)) {
-        await piggyback(k);
+        await piggyback(k, true);
         return;
       }
     }
@@ -330,5 +363,7 @@ export function _resetStorage() {
   pathDiskCache.clear();
   storageCache = null;
   piggybackRunning = null;
+  piggybackWaiting.clear();
+  retryPause.clear();
 }
 export const _queue = () => q();

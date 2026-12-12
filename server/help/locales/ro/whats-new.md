@@ -1,7 +1,22 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.24
+version: 1.0.25
 ---
+
+**Detectare sigură a bibliotecii și redare mai lină pe iPhone în 1.0.25**
+
+- **Filmele nu mai dispar când un share de rețea se trezește greu.** Un share care răspundea târziu în timpul unei scanări își putea pierde filmele, serialele și istoricul de vizionare al tuturor; reveneau mai târziu ca noi, fără istoric. Acum nu se mai șterge nimic dintr-un folder care nu a răspuns, s-a oprit din răspuns sau nu a putut fi citit.
+- **Fișierele noi de pe share-urile de rețea nu mai sunt ratate.** Detectarea automată marca un folder ca verificat înainte ca scanarea să-l fi citit, așa că un share care cădea sau o repornire la jumătate pierdea schimbarea până la următoarea scanare completă. Acum un folder rămâne de verificat până când o scanare confirmă că l-a citit, iar un fișier încă în curs de copiere când a fost găsit este citit din nou după ce copierea se termină.
+- **Un share lent nu le mai ține pe loc pe celelalte**, iar așteptarea unui share care nu răspunde nu mai ține ocupat un nucleu de procesor.
+- **Scanează toate bibliotecile îți spune când un share era offline.** **Administrare → Sarcini** arată o eroare cu biblioteca și folderele pe care nu le-a putut citi și încearcă din nou după 30 de minute (apoi 1, 2 și 4 ore) în loc de a doua zi. O scanare nu mai rămâne blocată când un share nu mai răspunde la jumătate și nu mai așteaptă ore în șir după miniaturi sau analiza muzicii.
+- **Mod prietenos cu discurile:** o bibliotecă împărțită pe mai multe discuri este scanată câte un disc pe rând, iar un disc contează ca terminat doar după ce a fost citit cu adevărat.
+- **Se găsesc mai multe automat:** fișierele din foldere legate (symlink), un folder de bibliotecă ce este o legătură spre un share de rețea, două biblioteci pe același folder, un disc montat pe un folder de bibliotecă după pornirea serverului (Linux) și serialele care conțin un folder pe care serverul nu are voie să-l deschidă. Un folder în care se scrie fără oprire, cum ar fi o înregistrare sau o descărcare, nu mai amână alte fișiere noi mai mult de 5 minute, iar discurile montate la cerere pot rămâne adormite când nu sunt folosite.
+- **Folderele de sistem, de coș de gunoi și de instantanee sunt ignorate:** lost+found, System Volume Information, coșurile de gunoi NAS (@Recycle, #recycle) și #snapshot. Fișierele adăugate din ele ies din bibliotecă.
+- **TV-ul live nu se mai blochează pe iPhone, iPad și Apple TV** la câteva secunde după ce alegi un canal sau după ce un canal se reconectează. Serverul ține acum singur lista de redare a fiecărui canal stabilă, cu bucăți de aceeași lungime, iar un canal pornește cu două bucăți gata. Canalele la definiție standard nu mai sunt mărite la 1080p pe procesor, bucățile vechi nu se mai adună pe disc după o reconectare, iar o calitate părăsită de player nu mai este convertită după câteva secunde.
+- **Calitatea automată din aplicația de telefon urmează conexiunea ta.** Își amintește viteza separat pentru Wi-Fi și date mobile, așa că un film pornit pe 4G după ce pleci de acasă nu mai pornește la calitatea de Wi-Fi. Dacă un film se tot oprește să se încarce, aplicația măsoară din nou și trece la o calitate mai mică de unde erai. Telefoanele și tabletele primesc conversii pe măsura ecranului (1440p în loc de 4K pe un iPhone), ceea ce economisește date și munca serverului. Un canal live care nu pornește este încercat încă o dată convertit, ca în browser.
+- **Încărcarea nu mai este raportată ca pauză**, așa că nu mai declanșează webhook-uri de pauză, automatizări Home Assistant sau Trakt. Adminii văd în detaliile unei sesiuni când playerul cuiva s-a tot oprit să încarce („Player stalled 3 times (20 s in all)”), iar jurnalul serverului notează asta la sfârșitul sesiunii.
+- **Reparat:** dezactivarea subtitrărilor sau schimbarea pistelor nu mai blochează pentru scurt timp aplicația de iPhone în timp ce se încarcă un video.
+- Actualizarea serverului aduce reparațiile pentru bibliotecă, scanare și TV live. Schimbările la calitatea automată, încărcare și mărimea după ecran au nevoie de noua aplicație de telefon.
 
 **DJ-ul tău, un meniu pe fiecare piesă și muzică fără semnal în 1.0.24**
 

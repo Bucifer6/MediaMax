@@ -202,6 +202,18 @@ export function withSubtitle(d: SessionDetails, subs: SubtitleStream[], index: n
   return { ...d, subtitle: s ? { label: subtitleLabel(s), action: s.external ? 'external' : 'embedded' } : null };
 }
 
+/** "stalled 3 times (20 s in all)": how often the player stopped to buffer (its progress reports say), and how long. */
+export function stallText(count: number, ms: number): string {
+  const secs = ms < 10_000 ? `${Math.round(ms / 100) / 10} s` : `${Math.round(ms / 1000)} s`;
+  return count === 1 ? `stalled once (${secs})` : `stalled ${count} times (${secs} in all)`;
+}
+
+/** The player's stalls under the stream, so an admin sees which sessions struggled without asking the viewer. */
+export function withStalls(d: SessionDetails, stalls: { count: number; ms: number } | undefined): SessionDetails {
+  if (!stalls?.count) return d;
+  return { ...d, stream: { ...d.stream, reasons: [...d.stream.reasons, `Player ${stallText(stalls.count, stalls.ms)}`] } };
+}
+
 /** Live TV: the provider's stream isn't probed, so describe the delivery path only. */
 export function liveDetails(platform: Platform, appVersion: string | undefined, hints: ClientHints | undefined, local: boolean, path: { container: string; delivery: string; note?: string }): SessionDetails {
   return {

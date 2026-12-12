@@ -1,7 +1,22 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.24
+version: 1.0.25
 ---
+
+**Rilevamento affidabile delle librerie e riproduzione più fluida su iPhone in 1.0.25**
+
+- **I film non spariscono più quando una condivisione di rete tarda a svegliarsi.** Una condivisione che rispondeva lentamente durante una scansione poteva perdere film, serie e la cronologia di visione di tutti; tornavano più tardi come nuovi, senza cronologia. Ora non viene rimosso nulla da una cartella che non ha risposto, ha smesso di rispondere o non si è potuta leggere.
+- **I nuovi file sulle condivisioni di rete non vengono più persi.** Il rilevamento automatico segnava una cartella come controllata prima che la scansione l’avesse letta, quindi una condivisione che cadeva o un riavvio a metà perdevano la modifica fino alla scansione completa successiva. Ora una cartella resta da controllare finché una scansione non conferma di averla letta, e un file ancora in copia quando è stato trovato viene riletto quando la copia finisce.
+- **Una condivisione lenta non rallenta più le altre**, e l’attesa di una condivisione che non risponde non tiene più occupato un core del processore.
+- **Analizza tutte le librerie ti avvisa quando una condivisione era offline.** **Amministrazione → Attività** mostra un errore con la libreria e le cartelle che non ha potuto leggere, e riprova dopo 30 minuti (poi 1, 2 e 4 ore) invece del giorno dopo. Una scansione non resta più bloccata quando una condivisione smette di rispondere a metà, e non aspetta più ore dietro le miniature o l’analisi della musica.
+- **Modalità rispettosa dei dischi:** una libreria distribuita su più dischi viene scansionata un disco alla volta, e un disco conta come fatto solo quando è stato letto davvero.
+- **Si trova di più in automatico:** i file nelle cartelle collegate (symlink), una cartella di libreria che è un collegamento a una condivisione di rete, due librerie sulla stessa cartella, un disco montato su una cartella di libreria dopo l’avvio del server (Linux) e le serie che contengono una cartella che il server non può aprire. Una cartella in cui si scrive di continuo, come una registrazione o un download, non ritarda più gli altri nuovi file per più di 5 minuti, e i dischi montati su richiesta possono restare in sospensione quando non servono.
+- **Le cartelle di sistema, del cestino e delle istantanee vengono ignorate:** lost+found, System Volume Information, i cestini dei NAS (@Recycle, #recycle) e #snapshot. I file aggiunti da queste cartelle escono dalla libreria.
+- **La TV in diretta non si blocca più su iPhone, iPad e Apple TV** pochi secondi dopo aver scelto un canale o dopo che un canale si riconnette. Ora è il server a mantenere stabile la playlist di ogni canale, con pezzi di una sola durata, e un canale parte con due pezzi pronti. I canali a definizione standard non vengono più ingranditi a 1080p dal processore, i vecchi pezzi non si accumulano più sul disco dopo una riconnessione, e una qualità abbandonata dal lettore smette di essere convertita in pochi secondi.
+- **La qualità automatica dell’app per telefono segue la tua connessione.** Ricorda la velocità separatamente per Wi-Fi e dati mobili, quindi un film avviato in 4G dopo che esci di casa non parte più con la qualità del Wi-Fi. Se un film continua a fermarsi per caricare, l’app misura di nuovo e passa a una qualità più bassa dal punto in cui eri. Telefoni e tablet ricevono conversioni su misura per lo schermo (1440p invece di 4K su un iPhone), risparmiando dati e lavoro del server. Un canale in diretta che non parte viene riprovato una volta convertito, come nel browser.
+- **Il caricamento non viene più segnalato come pausa**, quindi non fa più scattare webhook di pausa, automazioni di Home Assistant o Trakt. Gli admin vedono nei dettagli di una sessione quando il lettore di qualcuno continuava a fermarsi per caricare («Player stalled 3 times (20 s in all)»), e il log del server lo annota alla fine della sessione.
+- **Corretto:** disattivare i sottotitoli o cambiare traccia non blocca più per un attimo l’app per iPhone mentre si carica un video.
+- L’aggiornamento del server porta le correzioni per librerie, scansioni e TV in diretta. Le modifiche a qualità automatica, caricamento e dimensione in base allo schermo richiedono la nuova app per telefono.
 
 **Il tuo DJ, un menu su ogni brano e musica senza segnale in 1.0.24**
 

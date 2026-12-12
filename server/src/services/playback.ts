@@ -32,7 +32,7 @@ import { prefetchSubtitle, sidecarDemuxer, sidecarStamp, subtitleCacheName, subt
 /** Platforms of the phone / TV app, which loads subtitle tracks as .vtt (the web player loads them in their own format). */
 const APP_PLATFORMS = new Set(['ios', 'android', 'androidtv', 'tvos']);
 import { anyComfort, decisionInfo, masterAudioFor, normalizeComforts, planAudio, refreshAudioStreams, type AudioPlan } from './audio.js';
-import { mediaDetails, withJob, withSubtitle, type ClientHints } from './sessionDetails.js';
+import { mediaDetails, stallText, withJob, withStalls, withSubtitle, type ClientHints } from './sessionDetails.js';
 import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, streamingSettings, type RenditionManager } from './abr.js';
 import { forgetThroughput, throughputOf } from './throughput.js';
 import { PlanCache, WarmSlots, bandwidthBucket, canWarm, stableJson, type WarmJobHandle } from './warmup.js';
@@ -74,6 +74,8 @@ export interface PlaySession {
   subs?: SubtitleStream[];
   /** Audio output bitrate when the audio is encoded (kbps), for the stream's total output bitrate. */
   audioOutKbps?: number | null;
+  /** The player's stalls so far (count, total ms), from its progress reports. */
+  stalls?: { count: number; ms: number };
 }
 
 const MAX_MULTIVIEW = 4;
@@ -102,7 +104,7 @@ function toActive(s: PlaySession): ActiveSession {
     itemId: s.itemId, channelId: s.channelId, title: s.title, subtitle: s.subtitle, posterUrl: s.posterUrl, method: s.method, state: s.state,
     positionMs: s.positionMs, durationMs: s.durationMs, startedAt: new Date(s.startedAt).toISOString(), remoteAddress: s.remoteAddr,
     transcodeInfo: s.job?.info && s.method !== 'direct' ? s.job.info : null,
-    details: s.details ? withJob(s.details, s.method !== 'direct' && s.method !== 'live' ? s.job?.info : null, s.audioOutKbps ?? null) : null,
+    details: s.details ? withStalls(withJob(s.details, s.method !== 'direct' && s.method !== 'live' ? s.job?.info : null, s.audioOutKbps ?? null), s.stalls) : null,
     throughput: throughputOf(s.id),
   };
 }
@@ -197,12 +199,14 @@ export function stopSession(id: string, reason = 'stopped', notify = true) {
   s.onStop?.();
   if (s.preview) return;
   if (s.historyId) db.run('UPDATE play_history SET ended_at = ?, duration_ms = ? WHERE id = ?', nowIso(), Date.now() - s.startedAt, s.historyId);
+  // One line per session that struggled: "it keeps buffering" reports can be matched to a user, device and title.
+  if (s.stalls?.count) log.info(`${s.ctx.user.displayName} on ${s.ctx.device.deviceName}, "${s.title}" (${s.method}): ${stallText(s.stalls.count, s.stalls.ms)}`);
   if (notify && reason !== 'stopped' && reason !== 'replaced') events.toUser(s.ctx.user.id, { type: 'session.terminated', sessionId: id, reason });
   bus.emit('playback.stop', s);
   broadcastSessions();
 }
 
-export function sessionProgress(ctx: AuthContext, id: string, positionMs: number, state: 'playing' | 'paused' | 'stopped', durationMs?: number, subtitleIndex?: number | null, itemId?: string) {
+export function sessionProgress(ctx: AuthContext, id: string, positionMs: number, state: 'playing' | 'paused' | 'stopped', durationMs?: number, subtitleIndex?: number | null, itemId?: string, diag: { stalls?: unknown; stallMs?: unknown } = {}) {
   const s = sessions.get(id);
   if (!s) {
     // Sessions live in memory: after a server restart the player keeps reporting for a session we no longer know.
@@ -219,6 +223,12 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
   if (s.ctx.user.id !== ctx.user.id) throw forbidden();
   s.lastActivity = Date.now();
   if (subtitleIndex !== undefined && s.details && s.subs) s.details = withSubtitle(s.details, s.subs, subtitleIndex == null ? null : Number(subtitleIndex));
+  // Player stalls (cumulative for this session); anything but two non-negative numbers is ignored.
+  const count = diag.stalls;
+  const ms = diag.stallMs;
+  if (typeof count === 'number' && typeof ms === 'number' && Number.isFinite(count) && Number.isFinite(ms) && count >= 0 && ms >= 0) {
+    s.stalls = { count: Math.round(count), ms: Math.round(ms) };
+  }
   const prev = s.state;
   s.positionMs = Math.max(0, positionMs);
   // Sessions started without a known length (source-plugin streams) learn it from the player.
@@ -414,13 +424,18 @@ export function decide(media: MediaSource, profile: DeviceProfile | undefined, o
 }
 
 /**
- * Tallest output a transcode may produce for a client: its `maxHeight`, and the height at which the source's aspect
- * ratio reaches its `maxWidth` (a 2.39:1 film at 1920 wide is ~804 lines, not 1080). Null = no limit.
+ * Tallest output a transcode may produce for a client: its `maxHeight`, the height at which the source's aspect
+ * ratio reaches its `maxWidth` (a 2.39:1 film at 1920 wide is ~804 lines, not 1080), and its screen
+ * (`maxOutputHeight`). Null = no limit.
  */
-export function outputMaxHeight(p: Pick<DeviceProfile, 'maxWidth' | 'maxHeight'>, sourceWidth: number | null, sourceHeight: number | null): number | null {
+export function outputMaxHeight(p: Pick<DeviceProfile, 'maxWidth' | 'maxHeight' | 'maxOutputHeight'>, sourceWidth: number | null, sourceHeight: number | null): number | null {
   const aspect = sourceWidth && sourceHeight ? sourceWidth / sourceHeight : 16 / 9;
   // Narrower-than-16:9 sources keep the old 16:9 assumption (maxWidth usually describes a 16:9 screen).
-  const limits = [p.maxHeight, p.maxWidth ? Math.round(p.maxWidth / Math.max(aspect, 16 / 9)) : null]
+  const wide = Math.max(aspect, 16 / 9);
+  // The screen's own size (a 16:9 box maxOutputHeight tall): a phone that decodes 4K still shows ~1179 rows, so a 4K
+  // transcode for it only costs the server and the connection. Transcode output only: direct play goes by maxHeight.
+  const screen = p.maxOutputHeight ? Math.round((p.maxOutputHeight * 16) / 9 / wide) : null;
+  const limits = [p.maxHeight, p.maxWidth ? Math.round(p.maxWidth / wide) : null, screen]
     .filter((x): x is number => typeof x === 'number' && x > 0);
   // Even: 4:2:0 encoders reject odd frame heights.
   return limits.length ? Math.max(2, Math.floor(Math.min(...limits) / 2) * 2) : null;

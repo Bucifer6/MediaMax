@@ -208,7 +208,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
       }
     }
     const durationMs = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs) && b.durationMs > 0 ? b.durationMs : undefined;
-    return sessionProgress(ctx, req.params.sessionId, Number(b.positionMs) || 0, b.state ?? 'playing', durationMs, b.subtitleIndex, typeof b.itemId === 'string' ? b.itemId : undefined);
+    return sessionProgress(ctx, req.params.sessionId, Number(b.positionMs) || 0, b.state ?? 'playing', durationMs, b.subtitleIndex, typeof b.itemId === 'string' ? b.itemId : undefined, { stalls: b.stalls, stallMs: b.stallMs });
   });
 
   app.delete<{ Params: { sessionId: string } }>('/playback/sessions/:sessionId', async (req) => {
@@ -370,7 +370,8 @@ export default async function playbackRoutes(app: FastifyInstance) {
       }
       if (job.opts.mode === 'transcode') return job.vodPlaylist(q);
       if (job.opts.mode === 'live') {
-        await job.waitForPlaylist();
+        // Two segments in hand before a player gets the first playlist (TranscodeJob.waitForPlaylist).
+        await job.waitForPlaylist(30000, 2 * job.segmentSeconds);
         return job.rewrittenPlaylist(q);
       }
       // Remux: serve ffmpeg's event playlist.
@@ -391,6 +392,8 @@ export default async function playbackRoutes(app: FastifyInstance) {
       // Remux: without this the throttle measured "ahead" from segment 0 and could pause ffmpeg for good.
       if (job.opts.mode === 'remux') job.requested(n);
       segPath = job.segmentPath(n);
+      // Live: a segment older than the playlist will not come back; a 404 now lets the player reload and carry on.
+      if (job.opts.mode === 'live' && job.liveSegmentGone(n)) throw notFound('Segment not available');
       const t0 = Date.now();
       const deadline = t0 + 20000;
       while (!fs.existsSync(segPath) && Date.now() < deadline && !job.killed) await new Promise((r) => setTimeout(r, pollDelay(Date.now() - t0)));

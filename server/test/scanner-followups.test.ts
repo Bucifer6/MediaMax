@@ -383,7 +383,9 @@ test('a slow network share does not freeze the server while a scan reads it', as
     blocked = await syncCallsUnder(os.tmpdir(), () => Promise.all([scanLibrary('sf-slow'), scanLibrary('sf-slow-music'), scanLibrary('sf-slow-books')]));
   } finally {
     clearInterval(sampler);
-    restore.forEach((r) => r());
+    // Last stub first: each wraps the one before it, so undoing them in order left two of these roots slow for the
+    // rest of the file.
+    restore.reverse().forEach((r) => r());
   }
   const took = performance.now() - t0;
   assert.ok(took > 600, `the slow reads were awaited (${took.toFixed(0)} ms)`);

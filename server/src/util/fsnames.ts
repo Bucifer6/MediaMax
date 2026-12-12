@@ -7,6 +7,16 @@ import { isUtf8 } from 'node:buffer';
  */
 export const isValidUtf8Name = (name: Buffer): boolean => isUtf8(name);
 
+const IGNORED_NAMES = /^(\..*|@eaDir|@Recycle|#recycle|#snapshot|\$RECYCLE\.BIN|System Volume Information|lost\+found)$/i;
+
+/**
+ * Folders (and files) a library never takes media from: hidden ones, and the system, recycle-bin and snapshot folders
+ * of disks and NAS boxes (Synology @eaDir, #recycle and #snapshot; QNAP @Recycle; Windows $RECYCLE.BIN and System
+ * Volume Information; ext4 lost+found). Some only the system may read: with a library at the root of a disk, reading
+ * them failed every scheduled scan. Same list as the watchers' (storage/dirwatch.ts IGNORED_DIRS).
+ */
+export const isIgnoredName = (name: string): boolean => IGNORED_NAMES.test(name);
+
 function seqLen(b: number): number {
   if (b < 0x80) return 1;
   if (b >= 0xc2 && b <= 0xdf) return 2;

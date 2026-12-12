@@ -10,7 +10,8 @@ import { stableId } from '../util/ids.js';
 import { nowIso, parseJson, pool, sortTitle } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { withTimeout } from '../util/timeout.js';
-import { displayName, isValidUtf8Name } from '../util/fsnames.js';
+import { probeRoot } from '../util/rootProbe.js';
+import { displayName, isIgnoredName, isValidUtf8Name } from '../util/fsnames.js';
 import { probe, type ProbeResult } from './probe.js';
 import { registerImage } from './images.js';
 import { readNfoAsync, type NfoData } from './metadata/nfo.js';
@@ -52,16 +53,14 @@ interface SkippedName {
   files?: number;
 }
 
-const IGNORED_NAMES = new Set(['@eaDir', '#recycle', '$RECYCLE.BIN']);
-const isIgnoredName = (n: string) => n.startsWith('.') || IGNORED_NAMES.has(n);
-
 /** Count media files below a folder whose own name can't be used (walked by raw bytes, without blocking). */
 async function countMediaBelow(dir: Buffer, accept: (e: string) => boolean, depth = 0): Promise<number> {
   if (depth > 20) return 0;
   let entries: fs.Dirent<Buffer>[];
   try {
-    entries = await fs.promises.readdir(dir, { withFileTypes: true, encoding: 'buffer' });
-  } catch {
+    entries = await timed(fs.promises.readdir(dir, { withFileTypes: true, encoding: 'buffer' }));
+  } catch (e) {
+    if (e instanceof NotResponding) throw e;
     return 0;
   }
   let n = 0;
@@ -69,7 +68,7 @@ async function countMediaBelow(dir: Buffer, accept: (e: string) => boolean, dept
     const name = e.name.toString('utf8');
     if (isIgnoredName(name)) continue;
     const p = Buffer.concat([dir, Buffer.from(path.sep), e.name]);
-    if (e.isDirectory() || (e.isSymbolicLink() && (await isDir(p)))) n += await countMediaBelow(p, accept, depth + 1);
+    if (e.isDirectory() || (e.isSymbolicLink() && (await timed(isDir(p))))) n += await countMediaBelow(p, accept, depth + 1);
     else if (accept(ext(name))) n++;
   }
   return n;
@@ -89,6 +88,8 @@ interface WalkOpts {
   visited?: Set<string>;
   /** Folders (and files) that could not be read: what was under them must not count as deleted. */
   failed?: string[];
+  /** Set when the share stopped answering: the walk gave up (and put the folder it started from in `failed`). */
+  stalled?: boolean;
 }
 
 const STAT_CONCURRENCY = 16;
@@ -112,51 +113,71 @@ async function walk(root: string, accept: (e: string) => boolean, skipped: Skipp
   // Real paths of the folders walked so far: symlinked folders are followed, but a link back up the tree ("loop -> .")
   // or two links to one folder must not import the same files again (or loop until the path gets too long).
   const visited = o.visited ?? new Set<string>();
-  while (stack.length) {
-    const dir = stack.pop()!;
-    let entries: fs.Dirent<Buffer>[];
-    try {
-      const real = await fs.promises.realpath(dir);
-      if (visited.has(real)) continue;
-      visited.add(real);
-      entries = await fs.promises.readdir(dir, { withFileTypes: true, encoding: 'buffer' });
-    } catch (e) {
-      // EACCES, or a transient EIO on a network share: its files are unknown, not gone (a folder that vanished is gone).
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') o.failed?.push(dir);
-      log.warn(`Cannot read ${dir}: ${(e as Error).message}`);
-      continue;
-    }
-    if (entries.some((e) => IGNORE_MARKERS.includes(e.name.toString('utf8')))) continue;
-    const files: string[] = [];
-    for (const e of entries) {
-      const raw = e.name;
-      const lossy = raw.toString('utf8');
-      if (isIgnoredName(lossy)) continue;
-      if (!isValidUtf8Name(raw)) {
-        const rawPath = Buffer.concat([Buffer.from(dir + path.sep), raw]);
-        const shown = path.join(dir, displayName(raw));
-        if (e.isDirectory() || (e.isSymbolicLink() && (await isDir(rawPath)))) {
-          const files = await countMediaBelow(rawPath, accept);
-          if (files) skipped.push({ path: shown + path.sep, files });
-        } else if (accept(ext(lossy))) skipped.push({ path: shown });
+  let dir = o.start ?? root;
+  try {
+    while (stack.length) {
+      dir = stack.pop()!;
+      let entries: fs.Dirent<Buffer>[];
+      try {
+        const real = await timed(fs.promises.realpath(dir));
+        if (visited.has(real)) continue;
+        visited.add(real);
+        entries = await timed(fs.promises.readdir(dir, { withFileTypes: true, encoding: 'buffer' }));
+      } catch (e) {
+        if (e instanceof NotResponding) throw e;
+        // EACCES, or a transient EIO on a network share: its files are unknown, not gone (a folder that vanished is gone).
+        // The folder the walk starts from counts as unreadable whatever the error: it answered a moment ago (rootExists,
+        // or access() for a changed folder), so ENOENT there is a share that dropped for a moment (autofs remounting, a
+        // mapped drive reconnecting). Taken as deleted, every item below it went with its watch history once the folder
+        // listed again for the check after the walk. A folder really gone fails that check, or the next scan sees it.
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || dir === (o.start ?? root)) o.failed?.push(dir);
+        log.warn(`Cannot read ${dir}: ${(e as Error).message}`);
         continue;
       }
-      const p = path.join(dir, lossy);
-      if (e.isDirectory() || (e.isSymbolicLink() && (await isDir(p)))) {
-        if (!o.shallow) stack.push(p);
-      } else if (accept(ext(lossy))) files.push(p);
+      if (entries.some((e) => IGNORE_MARKERS.includes(e.name.toString('utf8')))) continue;
+      const files: string[] = [];
+      for (const e of entries) {
+        const raw = e.name;
+        const lossy = raw.toString('utf8');
+        if (isIgnoredName(lossy)) continue;
+        if (!isValidUtf8Name(raw)) {
+          const rawPath = Buffer.concat([Buffer.from(dir + path.sep), raw]);
+          const shown = path.join(dir, displayName(raw));
+          if (e.isDirectory() || (e.isSymbolicLink() && (await timed(isDir(rawPath))))) {
+            const files = await countMediaBelow(rawPath, accept);
+            if (files) skipped.push({ path: shown + path.sep, files });
+          } else if (accept(ext(lossy))) skipped.push({ path: shown });
+          continue;
+        }
+        const p = path.join(dir, lossy);
+        if (e.isDirectory() || (e.isSymbolicLink() && (await timed(isDir(p))))) {
+          if (!o.shallow) stack.push(p);
+        } else if (accept(ext(lossy))) files.push(p);
+      }
+      // Keep the order of a synchronous walk (directory listing order) while statting a folder's files in parallel, at
+      // most STAT_CONCURRENCY at once: each pending stat holds a libuv thread, and on a share that stopped answering a
+      // folder of a thousand files would otherwise leave no thread for anything else (static files, HLS segments).
+      // After the first file that gets no answer the rest are not asked: each would wait the whole time limit.
+      let stalled = false as boolean;
+      const stats = await mapLimit(files, STAT_CONCURRENCY, (p) => (stalled ? Promise.resolve(null) : timed(fs.promises.stat(p)).catch((e: NodeJS.ErrnoException) => {
+        if (e instanceof NotResponding) stalled = true;
+        else if (e.code !== 'ENOENT') o.failed?.push(p);
+        return null;
+      })));
+      if (stalled) throw new NotResponding();
+      files.forEach((p, k) => {
+        const st = stats[k];
+        if (st) out.push({ path: p, rel: path.relative(root, p), root, size: st.size, mtime: Math.floor(st.mtimeMs), birthtime: Math.floor(st.birthtimeMs || 0) });
+      });
     }
-    // Keep the order of a synchronous walk (directory listing order) while statting a folder's files in parallel, at
-    // most STAT_CONCURRENCY at once: each pending stat holds a libuv thread, and on a share that stopped answering a
-    // folder of a thousand files would otherwise leave no thread for anything else (static files, HLS segments).
-    const stats = await mapLimit(files, STAT_CONCURRENCY, (p) => fs.promises.stat(p).catch((e: NodeJS.ErrnoException) => {
-      if (e.code !== 'ENOENT') o.failed?.push(p);
-      return null;
-    }));
-    files.forEach((p, k) => {
-      const st = stats[k];
-      if (st) out.push({ path: p, rel: path.relative(root, p), root, size: st.size, mtime: Math.floor(st.mtimeMs), birthtime: Math.floor(st.birthtimeMs || 0) });
-    });
+  } catch (e) {
+    if (!(e instanceof NotResponding)) throw e;
+    // The share stopped answering (an NFS hard mount, a stalled SMB session): every further call would wait as long,
+    // and a scan that never ends holds up every scheduled scan after it. Stop here; nothing of what this walk was to
+    // read counts as deleted.
+    o.failed?.push(o.start ?? root);
+    o.stalled = true;
+    log.warn(`Stopped reading ${o.start ?? root}, its items are kept: ${dir} ${e.message}`);
   }
   return out;
 }
@@ -174,11 +195,18 @@ function logSkippedNames(libName: string, skipped: SkippedName[]) {
 /** Whether a path (a symlink's target) is a folder, without blocking; false when it can't be read. */
 const isDir = (p: string | Buffer) => fs.promises.stat(p).then((st) => st.isDirectory(), () => false);
 
-/**
- * Folder listings for findFile, kept for one scan (artwork lookups list the same folder several times per file).
- * The scan writes no files into media folders, so a listing can't go stale because of the scan itself.
- */
-const scanListings = new AsyncLocalStorage<Map<string, Map<string, string> | null>>();
+/** What one scan (or one re-read of a title's local metadata) keeps while it reads the files it found. */
+interface ScanFiles {
+  /**
+   * Folder listings for findFile (artwork lookups list the same folder several times per file). The scan writes no
+   * files into media folders, so a listing can't go stale because of the scan itself.
+   */
+  listings: Map<string, Map<string, string> | null>;
+  /** A call got no answer in time (see scanCall). */
+  stalled: boolean;
+}
+const scanFiles = new AsyncLocalStorage<ScanFiles>();
+const newScanFiles = (): ScanFiles => ({ listings: new Map(), stalled: false });
 
 /** Async existence check: on a sleeping or unreachable network share a blocking one can freeze the server for minutes. */
 const exists = (p: string) => fs.promises.access(p).then(() => true, () => false);
@@ -191,16 +219,55 @@ export const rootTiming = { timeoutMs: 15000 };
 
 const withinRootTimeout = <T>(p: Promise<T>, fallback: T, onTimeout?: () => void) => withTimeout(p, rootTiming.timeoutMs, fallback, onTimeout);
 
-/** Root existence check with a time limit: an unreachable share is reported offline rather than waited for. */
+/** A call on a library folder that got no answer within rootTiming: the share stopped answering. */
+class NotResponding extends Error {
+  constructor(what?: string) {
+    super(`${what ? `${what}: ` : ''}not responding after ${rootTiming.timeoutMs / 1000}s (network share offline or asleep?)`);
+  }
+}
+
+const NO_ANSWER = Symbol('no answer');
+
+/** `p`'s result, or NotResponding when it takes longer than rootTiming allows (a read that never returns, NFS hard mount). */
+async function timed<T>(p: Promise<T>): Promise<T> {
+  const r = await withinRootTimeout<T | typeof NO_ANSWER>(p, NO_ANSWER);
+  if (r === NO_ANSWER) throw new NotResponding();
+  return r;
+}
+
+/**
+ * A call on `p` while a scan reads the files its walk found (folder listings for artwork, NFOs, subtitles), with the
+ * time limit. The walk gives up on a share that stops answering (an NFS hard mount whose server went off), but this
+ * pass waited for it for good: the scan never finished, and every heavy task waited behind it. After the first call
+ * that gets no answer the later ones fail at once (each would wait as long and hold a thread for good), and the scan
+ * stops with the error before removing anything.
+ */
+async function scanCall<T>(p: string, call: () => Promise<T>): Promise<T> {
+  const store = scanFiles.getStore();
+  if (!store?.stalled) {
+    const r = await withinRootTimeout<T | typeof NO_ANSWER>(call(), NO_ANSWER);
+    if (r !== NO_ANSWER) return r;
+    if (store) store.stalled = true;
+  }
+  throw new NotResponding(p);
+}
+
+/**
+ * Root existence check with a time limit: an unreachable share is reported offline rather than waited for. One check
+ * at a time per root (shared with polling): on a share that never answers each would hold a thread for good.
+ */
 const rootExists = (p: string) =>
-  withinRootTimeout(exists(p), false, () => log.warn(`Library path not responding after ${rootTiming.timeoutMs / 1000}s (network share offline or asleep?): ${p}`));
+  probeRoot(p, 'access', () => exists(p), rootTiming.timeoutMs, false, () => log.warn(`Library path not responding after ${rootTiming.timeoutMs / 1000}s (network share offline or asleep?): ${p}`));
+
+/** Whether a root lists anything (an unmounted share leaves an empty mount-point folder), the same way. */
+const rootLists = (p: string) => probeRoot(p, 'list', () => fs.promises.readdir(p).then((e) => e.length > 0, () => false), rootTiming.timeoutMs, false);
 
 /**
  * List, without blocking, the folders findFile will look in for a file's artwork and NFOs: its own folder and the ones
  * above it up to the library root (show, season, artist and album folders). Each folder is listed once per scan.
  */
 async function prefetchListings(f: FileEntry): Promise<void> {
-  const cache = scanListings.getStore();
+  const cache = scanFiles.getStore()?.listings;
   if (!cache) return;
   const dirs: string[] = [];
   for (let d = path.dirname(f.path); ; d = path.dirname(d)) {
@@ -208,13 +275,11 @@ async function prefetchListings(f: FileEntry): Promise<void> {
     if (d === f.root || path.dirname(d) === d || !d.startsWith(f.root)) break;
   }
   await Promise.all(dirs.filter((d) => !cache.has(d)).map(async (d) => {
-    let lower: Map<string, string> | null;
-    try {
-      const names = (await fs.promises.readdir(d, { encoding: 'buffer' })).filter(isValidUtf8Name).map((b) => b.toString('utf8'));
-      lower = new Map(names.map((n) => [n.toLowerCase(), n]));
-    } catch {
-      lower = null;
-    }
+    // null: the folder could not be read.
+    const lower = await scanCall(d, () => fs.promises.readdir(d, { encoding: 'buffer' }).then((raw) => {
+      const names = raw.filter(isValidUtf8Name).map((b) => b.toString('utf8'));
+      return new Map(names.map((n) => [n.toLowerCase(), n]));
+    }, () => null));
     if (!cache.has(d)) cache.set(d, lower);
   }));
 }
@@ -222,7 +287,7 @@ async function prefetchListings(f: FileEntry): Promise<void> {
 /** The NFO named `name` in `dir`, read without blocking; null when the folder listing has no such file. */
 async function nfoIn(dir: string, names: string[]): Promise<NfoData | null> {
   const p = findFile(dir, names);
-  return p ? readNfoAsync(p) : null;
+  return p ? scanCall(p, () => readNfoAsync(p)) : null;
 }
 
 /**
@@ -231,7 +296,7 @@ async function nfoIn(dir: string, names: string[]): Promise<NfoData | null> {
  * blocking readdir on a sleeping network share froze the whole server.
  */
 function findFile(dir: string, names: string[]): string | null {
-  const lower = scanListings.getStore()?.get(dir);
+  const lower = scanFiles.getStore()?.listings.get(dir);
   if (lower === undefined) log.debug(`No folder listing for ${dir} (not prefetched)`);
   if (!lower) return null;
   for (const n of names) {
@@ -361,10 +426,10 @@ async function themesIn(dir: string): Promise<ThemeMedia | undefined> {
   const sub = async (folder: string, exts: string[], out: string[]) => {
     const d = findFile(dir, [folder]);
     if (!d) return;
-    try {
-      const names = (await fs.promises.readdir(d, { encoding: 'buffer' })).filter(isValidUtf8Name).map((b) => b.toString('utf8'));
-      for (const n of names.sort()) if (!n.startsWith('.') && exts.includes(ext(n))) out.push(path.join(d, n));
-    } catch { /* not a folder, or unreadable */ }
+    // Nothing when it is not a folder, or unreadable.
+    const raw = await scanCall(d, () => fs.promises.readdir(d, { encoding: 'buffer' }).catch(() => [] as Buffer[]));
+    const names = raw.filter(isValidUtf8Name).map((b) => b.toString('utf8'));
+    for (const n of names.sort()) if (!n.startsWith('.') && exts.includes(ext(n))) out.push(path.join(d, n));
   };
   await sub('theme-music', THEME_AUDIO, songs);
   await sub('backdrops', THEME_VIDEO, videos);
@@ -432,7 +497,7 @@ export async function refreshLocalMetadata(itemId: string): Promise<void> {
   /** List `dir` and the folders above it up to the library folder (what findFile looks in). */
   const list = (dir: string) => prefetchListings({ path: path.join(dir, '_'), root: rootOf(dir) } as FileEntry);
   const base = (r: Row) => ({ id: r.id as string, library_id: r.library_id as string, type: r.type as string, title: r.title as string });
-  await scanListings.run(new Map(), async () => {
+  await scanFiles.run(newScanFiles(), async () => {
     if (item.type === 'movie') {
       for (const m of db.all<{ path: string }>('SELECT path FROM media WHERE item_id = ? AND path IS NOT NULL ORDER BY path', item.id)) {
         if (!(await exists(m.path))) continue;
@@ -472,15 +537,15 @@ async function upsertMedia(itemId: string, f: FileEntry, force = false, preProbe
   const existing = db.get('SELECT * FROM media WHERE path = ?', f.path);
   const id = existing?.id ?? stableId('media', f.path);
   // The folder listing the artwork lookups already made (null: the folder could not be read; undefined: not listed).
-  const listed = scanListings.getStore()?.get(path.dirname(f.path));
-  const subsSide = await (listed === null ? externalSubsAsync(id, null) : externalSubsAsync(id, f.path, listed ? [...listed.values()] : undefined));
+  const listed = scanFiles.getStore()?.listings.get(path.dirname(f.path));
+  const subsSide = await scanCall(f.path, () => (listed === null ? externalSubsAsync(id, null) : externalSubsAsync(id, f.path, listed ? [...listed.values()] : undefined)));
   if (existing && existing.mtime === f.mtime && existing.size === f.size && !force && existing.probed_at) {
     // Keep sidecar subtitles fresh even when the file itself is unchanged.
     const embedded = parseJson<SubtitleStream[]>(existing.subs, []).filter((s) => !s.external);
     const subs = JSON.stringify([...embedded, ...subsSide]);
     // Only when something changed: a no-op rescan must not rewrite every media row.
     db.run('UPDATE media SET item_id = ?, subs = ? WHERE id = ? AND (item_id IS NOT ? OR subs IS NOT ?)', itemId, subs, id, itemId, subs);
-    await importSidecarEdlAsync(itemId, f.path);
+    await scanCall(f.path, () => importSidecarEdlAsync(itemId, f.path));
     return { mediaId: id, probe: null, changed: false };
   }
   let pr: ProbeResult | null = preProbed ?? null;
@@ -496,7 +561,7 @@ async function upsertMedia(itemId: string, f: FileEntry, force = false, preProbe
     mtime: f.mtime, probed_at: pr ? nowIso() : null, chapters: JSON.stringify(pr?.chapters ?? []),
   };
   db.upsert('media', row);
-  await importSidecarEdlAsync(itemId, f.path);
+  await scanCall(f.path, () => importSidecarEdlAsync(itemId, f.path));
   return { mediaId: id, probe: pr, changed: true };
 }
 
@@ -921,7 +986,7 @@ async function scanAudiobooks(ctx: ScanCtx, files: FileEntry[]) {
       if (fs.existsSync(dest) || (await extractCover(first.path, dest))) cover = dest;
     }
     const descFile = findFile(dir, ['desc.txt', 'description.txt']);
-    const desc = descFile ? await fs.promises.readFile(descFile, 'utf8').catch(() => null) : null;
+    const desc = descFile ? await scanCall(descFile, () => fs.promises.readFile(descFile, 'utf8').catch(() => null)) : null;
     const people = [{ name: author, role: 'Author', kind: 'writer' }, ...(narrator ? [{ name: narrator, role: 'Narrator', kind: 'actor' }] : [])];
     ensureItem({
       id: bookId, library_id: ctx.lib.id, type: 'audiobook', title, year, path: key, poster: registerImage(cover),
@@ -1065,7 +1130,7 @@ export async function recalculateDateAdded(libId?: string): Promise<number> {
 
 /* ------------------------------ public ----------------------------- */
 
-const scanning = new Map<string, Promise<void>>();
+const scanning = new Map<string, Promise<ScanResult>>();
 /** Skipped names kept per library for the admin page (the count is always exact). */
 const MAX_SKIPPED_LISTED = 200;
 export const isScanning = (libId: string) => scanning.has(libId);
@@ -1089,29 +1154,63 @@ export interface ScanOptions {
    * directly in the root. Paths outside the roots, or more than MAX_SCAN_PATHS folders, fall back to a full scan.
    */
   paths?: string[];
+  /**
+   * Only the library folders that pass (disk-friendly mode: those on disks that are awake), so a library spread over
+   * several disks is scanned one disk at a time. The others are not touched at all, and nothing below them is removed.
+   */
+  rootFilter?: (root: string) => boolean;
 }
 
+/** Files modified this recently before a scan started may still be being copied: the watcher looks at them again. */
+const RECENT_MS = 2 * 60000;
+
+/** What a scan could not do, for the scheduled scan's report and the watcher's next look. */
+export interface ScanResult {
+  /** Nothing was missed (`missed` is empty) and the scan did not stop part-way. */
+  complete: boolean;
+  /** Folders and files that could not be read, library folders that did not answer included (resolved paths). */
+  unreadable: string[];
+  /**
+   * The ones of those that may hide media: library folders (did not answer, or the walk gave up on them), the changed
+   * folders a partial scan was to read, and folders and files with the library's media at or below them. Another
+   * folder that cannot be read (one the server may not open) is only logged: the scheduled scan, which reports these,
+   * would otherwise fail on every run (and be tried again sooner) for a folder that never held anything.
+   */
+  missed: string[];
+  /** Why the scan stopped part-way. */
+  error: string | null;
+  /** Files the walk saw that were modified within RECENT_MS of the scan's start. */
+  recent: string[];
+}
+
+const scanResult = (unreadable: string[] = [], missed: string[] = [], error: string | null = null, recent: string[] = []): ScanResult =>
+  ({ complete: !missed.length && !error, unreadable, missed, error, recent });
+
 /** Scans requested while one runs for the same library: one follow-up scan with their options merged. */
-const followUps = new Map<string, { opts: ScanOptions; promise: Promise<void> }>();
+const followUps = new Map<string, { opts: ScanOptions; promise: Promise<ScanResult> }>();
 const MAX_SCAN_PATHS = 50;
 
 function mergeScanOptions(a: ScanOptions, b: ScanOptions): ScanOptions {
+  const [fa, fb] = [a.rootFilter, b.rootFilter];
   return {
     refreshMetadata: !!(a.refreshMetadata || b.refreshMetadata),
     force: !!(a.force || b.force),
     // A full scan covers any partial one.
     ...(a.paths && b.paths ? { paths: [...new Set([...a.paths, ...b.paths])] } : {}),
+    // A scan of every disk covers one of some disks; two disk-filtered requests cover the disks of both.
+    ...(fa && fb ? { rootFilter: (p: string) => fa(p) || fb(p) } : {}),
   };
 }
 
 /**
  * Scan a library. A request while a scan of it runs doesn't share that scan (its walk may have passed the change
- * already): it gets one more scan once the running one ends, shared by every request made meanwhile.
+ * already): it gets one more scan once the running one ends, shared by every request made meanwhile (and its result).
+ * Never rejects: a scan that fails resolves with its error.
  */
-export function scanLibrary(libId: string, opts: ScanOptions = {}): Promise<void> {
+export function scanLibrary(libId: string, opts: ScanOptions = {}): Promise<ScanResult> {
   const running = scanning.get(libId);
   if (!running) {
-    const p = scanListings.run(new Map(), () => doScan(libId, opts)).finally(() => {
+    const p = scanFiles.run(newScanFiles(), () => doScan(libId, opts)).finally(() => {
       scanning.delete(libId);
       // A first scan can grow the tables many times over after the statistics were taken (at start-up, on empty
       // tables); stale statistics make SQLite pick plans that take minutes at 50k tracks. Cheap when they're current.
@@ -1127,7 +1226,7 @@ export function scanLibrary(libId: string, opts: ScanOptions = {}): Promise<void
     queued.opts = mergeScanOptions(queued.opts, opts);
     return queued.promise;
   }
-  const next: { opts: ScanOptions; promise: Promise<void> } = { opts, promise: null! };
+  const next: { opts: ScanOptions; promise: Promise<ScanResult> } = { opts, promise: null! };
   const go = () => {
     followUps.delete(libId);
     return scanLibrary(libId, next.opts);
@@ -1140,25 +1239,41 @@ export function scanLibrary(libId: string, opts: ScanOptions = {}): Promise<void
 /** What a partial scan covers: top-level folders walked fully, roots of which only the files directly inside. */
 interface ScanScope { deep: string[]; shallow: string[] }
 
-/** The folders a partial scan walks, or null for a full scan. */
-async function scanScope(roots: string[], changed: string[]): Promise<ScanScope | null> {
+/**
+ * The folders a partial scan walks, or null for a full scan. A change below a root in `absent` (not answering, or left
+ * out by a disk filter) is skipped: nothing there can be read now, and a full scan of the other roots would not find
+ * it either. What is below it is kept, and the next scan that reaches the root sees the change.
+ */
+async function scanScope(roots: string[], absent: string[], changed: string[]): Promise<ScanScope | null> {
   const deep = new Set<string>();
   const shallow = new Set<string>();
   const win = process.platform === 'win32';
   const norm = (s: string) => (win ? s.toLowerCase() : s);
   const rootPrefix = (r: string) => (r.endsWith(path.sep) ? r : r + path.sep);
+  // Roots whose share gave no answer to one of these checks: the rest of their changed folders are not asked about
+  // (each would wait the whole time limit, one after another, and hold a thread for good). The walk finds out.
+  const stalled = new Set<string>();
   for (const raw of changed) {
     const p = path.resolve(raw);
     const pn = norm(p);
     const root = roots.find((r) => pn === norm(r) || pn.startsWith(norm(rootPrefix(r))));
     if (!root) return null;
+    if (absent.includes(root)) continue;
     if (pn === norm(root)) {
       shallow.add(root);
       continue;
     }
     const top = path.join(root, path.relative(root, p).split(path.sep)[0]);
-    // gone (null): whatever was below it is removed
-    const st = await fs.promises.lstat(top).catch(() => null);
+    // Gone (null): whatever was below it is removed. Any other error (a share hiccup, no answer in time): the walk
+    // finds out, and keeps what it cannot read.
+    const st = stalled.has(root) ? undefined : await timed(fs.promises.lstat(top)).catch((e: NodeJS.ErrnoException) => {
+      if (e instanceof NotResponding) stalled.add(root);
+      return e.code === 'ENOENT' ? null : undefined;
+    });
+    if (st === undefined) {
+      deep.add(top);
+      continue;
+    }
     // A symlinked folder may point anywhere in the library (even back at the root): a full walk sorts out duplicates.
     if (st?.isSymbolicLink()) return null;
     // A folder, or something that vanished (file or folder, no way to tell: whatever was below it goes). A file
@@ -1172,88 +1287,122 @@ async function scanScope(roots: string[], changed: string[]): Promise<ScanScope 
 
 const IGNORE_MARKERS = ['.mediamaxignore', '.plexignore', '.ignore'];
 
-async function doScan(libId: string, opts: ScanOptions) {
+async function doScan(libId: string, opts: ScanOptions): Promise<ScanResult> {
   const lib = db.get('SELECT * FROM libraries WHERE id = ?', libId);
-  if (!lib) return;
+  if (!lib) return scanResult();
   const type = lib.type as LibraryType;
   if (type.startsWith('iptv-')) {
     bus.emit('iptv.refreshLibrary', lib.source_id);
-    return;
+    return scanResult();
   }
   if (type === 'podcasts') {
     // Folder-less: "scanning" means refreshing the subscribed feeds. Never run removal logic here.
     bus.emit('podcasts.refresh');
-    return;
+    return scanResult();
   }
   const started = Date.now();
   const startedIso = new Date(started).toISOString();
-  // Checked in parallel and without blocking: a library spread over several NAS shares, one of them asleep or offline,
-  // used to freeze the whole server (every request, the tray's health check) while each path timed out in turn.
-  const libPaths = parseJson<string[]>(lib.paths, []);
-  const present = await Promise.all(libPaths.map(rootExists));
-  const paths = libPaths.filter((p, k) => {
-    if (!present[k]) log.warn(`Library path missing: ${p}`);
-    return present[k];
-  });
-  const scope = opts.paths ? await scanScope(paths.map((p) => path.resolve(p)), opts.paths) : null;
-  log.info(`Scanning library "${lib.name}" (${type})${scope ? `: ${[...scope.deep, ...scope.shallow.map((r) => `${r} (files only)`)].join(', ')}` : ''}`);
-  events.toAdmins({ type: 'library.scan', libraryId: libId, status: 'started', progress: 0 });
-  const accept = ACCEPT[type] ?? ((e: string) => VIDEO_EXT.has(e));
-  const skipped: SkippedName[] = [];
-  const allFiles: FileEntry[] = [];
+  // Folders (and files) that could not be read, library folders that did not answer included: nothing below them
+  // counts as deleted, and the caller hears about them (the scheduled scan reports them, a poll looks again).
   const failed: string[] = [];
-  for (const root of paths) {
-    if (!scope) {
-      allFiles.push(...(await walk(root, accept, skipped, { failed })));
-      continue;
-    }
-    const r = path.resolve(root);
-    const deep = scope.deep.filter((d) => path.dirname(d) === r);
-    if (!deep.length && !scope.shallow.includes(r)) continue;
-    let rootEntries: string[];
-    let realRoot: string;
-    try {
-      rootEntries = await fs.promises.readdir(r);
-      realRoot = await fs.promises.realpath(r);
-    } catch (e) {
-      failed.push(r);
-      log.warn(`Cannot read ${r}: ${(e as Error).message}`);
-      continue;
-    }
-    // A full scan imports nothing below an ignore marker in the root.
-    if (rootEntries.some((n) => IGNORE_MARKERS.includes(n))) continue;
-    // The root counts as walked, as in a full scan (a link inside pointing back at it is not followed).
-    const visited = new Set([realRoot]);
-    if (scope.shallow.includes(r)) allFiles.push(...(await walk(root, accept, skipped, { shallow: true, failed })));
-    for (const d of deep) if (await exists(d)) allFiles.push(...(await walk(root, accept, skipped, { start: d, visited, failed })));
-  }
-  // Media a partial scan may remove: only below the folders it walked.
-  const inScope = (p: string) => !scope || scope.deep.some((d) => p.startsWith(d + path.sep)) || scope.shallow.includes(path.dirname(p));
-  logSkippedNames(lib.name, skipped);
-  // Kept with the library (like last_scan_at) so the admin page can show it after a restart. A partial scan only
-  // replaces the entries below the folders it walked.
-  let skippedAll = skipped;
-  let skippedCount = skipped.length;
-  if (scope) {
-    const prev = parseJson<{ count: number; paths: SkippedName[] } | null>(lib.skipped_names, null);
-    const kept = (prev?.paths ?? []).filter((x) => !inScope(x.path.replace(/[\\/]$/, '')));
-    skippedAll = [...kept, ...skipped];
-    skippedCount = Math.max(skippedAll.length, (prev?.count ?? 0) - ((prev?.paths.length ?? 0) - kept.length) + skipped.length);
-  }
-  db.run('UPDATE libraries SET skipped_names = ? WHERE id = ?', skippedCount ? JSON.stringify({ count: skippedCount, paths: skippedAll.slice(0, MAX_SKIPPED_LISTED) }) : null, libId);
-  const files = allFiles.filter((f) => type === 'photos' || type === 'music' || type === 'audiobooks' || !isExtra(f.rel));
-  const extraFiles = type === 'movies' || type === 'shows' ? allFiles.filter((f) => isExtra(f.rel)) : [];
-  let lastEmit = 0;
-  const ctx: ScanCtx = {
-    lib, seenMedia: new Set(), seenItems: new Set(), newItems: [], force: !!opts.force, rekeyed: new Map(),
-    progress: (done, total) => {
-      if (Date.now() - lastEmit > 750 || done === total) {
-        lastEmit = Date.now();
-        events.toAdmins({ type: 'library.scan', libraryId: libId, status: 'progress', progress: total ? Math.round((done / total) * 80) : 80, message: `${done}/${total} files` });
-      }
-    },
-  };
+  // Of those, the ones missed whether or not the library has media there (see ScanResult.missed).
+  const mustRead = parseJson<string[]>(lib.paths, []).map((p) => path.resolve(p));
+  const allFiles: FileEntry[] = [];
+  let error: string | null = null;
   try {
+    const libPaths = parseJson<string[]>(lib.paths, []);
+    // Folders a disk filter leaves out (their disk is asleep) are not touched at all, and what is below them is kept.
+    const eligible = opts.rootFilter ? libPaths.filter(opts.rootFilter) : libPaths;
+    const leftOut = libPaths.filter((p) => !eligible.includes(p)).map((p) => path.resolve(p));
+    // Checked in parallel and without blocking: a library spread over several NAS shares, one of them asleep or offline,
+    // used to freeze the whole server (every request, the tray's health check) while each path timed out in turn.
+    const present = await Promise.all(eligible.map(rootExists));
+    const paths = eligible.filter((p, k) => {
+      if (!present[k]) {
+        log.warn(`Library path missing: ${p}`);
+        // A share slow to wake may answer the check after the walk: what is on it is unknown, not gone.
+        failed.push(path.resolve(p));
+      }
+      return present[k];
+    });
+    const scope = opts.paths ? await scanScope(libPaths.map((p) => path.resolve(p)), [...failed, ...leftOut], opts.paths) : null;
+    if (scope) mustRead.push(...scope.deep);
+    log.info(`Scanning library "${lib.name}" (${type})${scope ? `: ${[...scope.deep, ...scope.shallow.map((r) => `${r} (files only)`)].join(', ')}` : ''}`);
+    events.toAdmins({ type: 'library.scan', libraryId: libId, status: 'started', progress: 0 });
+    const accept = ACCEPT[type] ?? ((e: string) => VIDEO_EXT.has(e));
+    const skipped: SkippedName[] = [];
+    for (const root of paths) {
+      if (!scope) {
+        allFiles.push(...(await walk(root, accept, skipped, { failed })));
+        continue;
+      }
+      const r = path.resolve(root);
+      const deep = scope.deep.filter((d) => path.dirname(d) === r);
+      if (!deep.length && !scope.shallow.includes(r)) continue;
+      let rootEntries: string[];
+      let realRoot: string;
+      try {
+        rootEntries = await timed(fs.promises.readdir(r));
+        realRoot = await timed(fs.promises.realpath(r));
+      } catch (e) {
+        failed.push(r);
+        log.warn(`Cannot read ${r}: ${(e as Error).message}`);
+        continue;
+      }
+      // A full scan imports nothing below an ignore marker in the root.
+      if (rootEntries.some((n) => IGNORE_MARKERS.includes(n))) continue;
+      // The root counts as walked, as in a full scan (a link inside pointing back at it is not followed).
+      const visited = new Set([realRoot]);
+      const rootFiles: WalkOpts = { shallow: true, failed };
+      if (scope.shallow.includes(r)) allFiles.push(...(await walk(root, accept, skipped, rootFiles)));
+      // Once the share stopped answering, its other changed folders are kept rather than waited for one by one.
+      let stalled = !!rootFiles.stalled;
+      for (const d of deep) {
+        if (stalled) {
+          failed.push(d);
+          continue;
+        }
+        // Only a folder that is not there any more is gone: after any other error (EIO, EACCES, a share hiccup) what is
+        // below it is unknown, so it is kept.
+        const err = await timed(fs.promises.access(d)).then(() => null, (e: NodeJS.ErrnoException) => e);
+        if (err?.code === 'ENOENT') continue;
+        if (err) {
+          failed.push(d);
+          log.warn(`Cannot read ${d}: ${err.message}`);
+          stalled = err instanceof NotResponding;
+          continue;
+        }
+        const o: WalkOpts = { start: d, visited, failed };
+        allFiles.push(...(await walk(root, accept, skipped, o)));
+        stalled = !!o.stalled;
+      }
+    }
+    // Media a partial scan may remove: only below the folders it walked.
+    const inScope = (p: string) => !scope || scope.deep.some((d) => p.startsWith(d + path.sep)) || scope.shallow.includes(path.dirname(p));
+    logSkippedNames(lib.name, skipped);
+    // Kept with the library (like last_scan_at) so the admin page can show it after a restart. A partial scan only
+    // replaces the entries below the folders it walked.
+    let skippedAll = skipped;
+    let skippedCount = skipped.length;
+    if (scope) {
+      const prev = parseJson<{ count: number; paths: SkippedName[] } | null>(lib.skipped_names, null);
+      const kept = (prev?.paths ?? []).filter((x) => !inScope(x.path.replace(/[\\/]$/, '')));
+      skippedAll = [...kept, ...skipped];
+      skippedCount = Math.max(skippedAll.length, (prev?.count ?? 0) - ((prev?.paths.length ?? 0) - kept.length) + skipped.length);
+    }
+    db.run('UPDATE libraries SET skipped_names = ? WHERE id = ?', skippedCount ? JSON.stringify({ count: skippedCount, paths: skippedAll.slice(0, MAX_SKIPPED_LISTED) }) : null, libId);
+    const files = allFiles.filter((f) => type === 'photos' || type === 'music' || type === 'audiobooks' || !isExtra(f.rel));
+    const extraFiles = type === 'movies' || type === 'shows' ? allFiles.filter((f) => isExtra(f.rel)) : [];
+    let lastEmit = 0;
+    const ctx: ScanCtx = {
+      lib, seenMedia: new Set(), seenItems: new Set(), newItems: [], force: !!opts.force, rekeyed: new Map(),
+      progress: (done, total) => {
+        if (Date.now() - lastEmit > 750 || done === total) {
+          lastEmit = Date.now();
+          events.toAdmins({ type: 'library.scan', libraryId: libId, status: 'progress', progress: total ? Math.round((done / total) * 80) : 80, message: `${done}/${total} files` });
+        }
+      },
+    };
     // Extras (trailers, featurettes…) are attached after the main pass so their owners exist.
     if (type === 'movies') {
       await scanMovies(ctx, files);
@@ -1267,19 +1416,34 @@ async function doScan(libId: string, opts: ScanOptions) {
     else if (type === 'audiobooks') await scanAudiobooks(ctx, files);
     else if (type === 'photos') await scanFlat(ctx, files, 'photo');
     else await scanFlat(ctx, files, 'video');
-    scanListings.getStore()?.clear(); // done with artwork lookups: free the folder listings
+    scanFiles.getStore()?.listings.clear(); // done with artwork lookups: free the folder listings
 
-    // Remove vanished media / items — but only if all library roots are reachable (avoid wiping on unmounted drives).
-    // An empty root counts as unreachable: an unmounted NAS share usually leaves its empty mount-point folder behind,
-    // and treating that as "everything was deleted" would drop every item along with everyone's watch history.
-    const roots = parseJson<string[]>(lib.paths, []);
-    // A root that doesn't answer in time counts as unreachable too: nothing is removed.
-    const rootOk = (p: string) => withinRootTimeout(fs.promises.readdir(p).then((e) => e.length > 0, () => false), false);
-    const allRootsOk = roots.length > 0 && (await Promise.all(roots.map(rootOk))).every(Boolean);
-    if (!allRootsOk && (await Promise.all(roots.map(rootExists))).some(Boolean)) log.warn(`Library "${lib.name}": a folder is missing or empty (unmounted?), so nothing was removed`);
+    // Remove vanished media / items, but only when every library folder answered the walk and still lists something
+    // now. An unmounted NAS share usually leaves its empty mount-point folder behind (also when it goes away mid-walk),
+    // and a folder skipped as not answering (a share slow to wake) may answer by now: taking either for "everything
+    // was deleted" would drop every item along with everyone's watch history. A root that doesn't answer in time
+    // counts as unreachable too.
+    const listed = await Promise.all(paths.map(rootLists));
+    const allRootsOk = paths.length > 0 && paths.length === eligible.length && listed.every(Boolean);
+    paths.forEach((root, k) => {
+      // Empty now while the library has media there: unmounted (or emptied), so this scan saw nothing of it.
+      const [lo, hi] = under(path.resolve(root));
+      if (!listed[k] && db.get('SELECT 1 FROM media m JOIN items i ON i.id = m.item_id WHERE i.library_id = ? AND m.path >= ? AND m.path < ?', libId, lo, hi)) failed.push(root);
+    });
+    if (!allRootsOk && paths.length) log.warn(`Library "${lib.name}": a folder is missing or empty (unmounted?), so nothing was removed`);
     if (allRootsOk) {
-      // Below a folder that could not be read nothing is known, so nothing there counts as deleted.
-      const unreadable = (p: string | null) => !!p && failed.some((f) => p === f || p.startsWith(f + path.sep));
+      // Below a folder that could not be read, or one a disk filter left out, nothing is known: nothing there counts as
+      // deleted. Compared resolved (a folder saved with a trailing separator is the same folder), on Windows in any case.
+      const norm = (p: string) => {
+        const r = path.resolve(p);
+        return (process.platform === 'win32' ? r.toLowerCase() : r) + (r.endsWith(path.sep) ? '' : path.sep);
+      };
+      const keep = [...failed, ...leftOut].map(norm);
+      const unreadable = (p: string | null) => {
+        if (!p || !keep.length) return false;
+        const r = norm(p);
+        return keep.some((f) => r.startsWith(f));
+      };
       if (failed.length) log.warn(`Library "${lib.name}": ${failed.length} folder(s)/file(s) could not be read; their items are kept until a scan can read them`);
       db.tx(() => {
         const media = db.all<{ id: string; item_id: string; path: string | null }>('SELECT m.id, m.item_id, m.path FROM media m JOIN items i ON i.id = m.item_id WHERE i.library_id = ?', libId);
@@ -1299,7 +1463,9 @@ async function doScan(libId: string, opts: ScanOptions) {
     if (lib.fetch_metadata) {
       await enrichLibrary(libId, { refresh: !!opts.refreshMetadata, onProgress: (d, t) => events.toAdmins({ type: 'library.scan', libraryId: libId, status: 'progress', progress: 85 + Math.round((d / Math.max(t, 1)) * 15), message: `Metadata ${d}/${t}` }) });
     }
-    db.run('UPDATE libraries SET last_scan_at = ? WHERE id = ?', nowIso(), libId);
+    // Not when no library folder answered: the library was not scanned (and its first real scan is still its first,
+    // which announces nothing as new).
+    if (paths.length) db.run('UPDATE libraries SET last_scan_at = ? WHERE id = ?', nowIso(), libId);
     const secs = ((Date.now() - started) / 1000).toFixed(1);
     log.info(`Scan of "${lib.name}" finished in ${secs}s: ${files.length} files, ${ctx.newItems.length} new items`);
     // Metadata-provider plugins fill gaps for new music/audiobooks/videos (movies/shows were handled by enrichLibrary).
@@ -1312,12 +1478,18 @@ async function doScan(libId: string, opts: ScanOptions) {
       bus.emit('library.new', { libraryId: libId, itemIds: ctx.newItems, initial: !lib.last_scan_at });
     }
   } catch (e) {
+    error = (e as Error).message;
     log.error(`Scan of "${lib.name}" failed`, e);
-    logActivity('library.scan', `Scan of ${lib.name} failed: ${(e as Error).message}`, { severity: 'error' });
+    logActivity('library.scan', `Scan of ${lib.name} failed: ${error}`, { severity: 'error' });
   } finally {
     events.toAdmins({ type: 'library.scan', libraryId: libId, status: 'finished', progress: 100 });
     events.broadcast({ type: 'library.updated', libraryId: libId });
   }
+  const unreadable = [...new Set(failed.map((f) => path.resolve(f)))];
+  const hasMedia = (where: string, ...args: string[]) =>
+    !!db.get(`SELECT 1 FROM media m JOIN items i ON i.id = m.item_id WHERE i.library_id = ? AND ${where} LIMIT 1`, libId, ...args);
+  const missed = unreadable.filter((p) => mustRead.includes(p) || hasMedia('m.path = ?', p) || hasMedia('m.path >= ? AND m.path < ?', ...under(p)));
+  return scanResult(unreadable, missed, error, allFiles.filter((f) => f.mtime >= started - RECENT_MS).map((f) => f.path));
 }
 
 /**

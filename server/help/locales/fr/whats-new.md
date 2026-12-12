@@ -1,7 +1,22 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.24
+version: 1.0.25
 ---
+
+**Détection fiable des bibliothèques et lecture plus fluide sur iPhone dans 1.0.25**
+
+- **Les films ne disparaissent plus quand un partage réseau tarde à se réveiller.** Un partage qui mettait du temps à répondre pendant une analyse pouvait perdre ses films, ses séries et l’historique de visionnage de tout le monde ; ils revenaient plus tard comme nouveaux, sans historique. Désormais rien n’est retiré d’un dossier qui n’a pas répondu, a cessé de répondre ou n’a pas pu être lu.
+- **Les nouveaux fichiers des partages réseau ne sont plus manqués.** La détection automatique marquait un dossier comme vérifié avant que l’analyse l’ait lu, si bien qu’un partage qui décrochait ou un redémarrage en cours de route perdait le changement jusqu’à la prochaine analyse complète. Un dossier reste maintenant à vérifier jusqu’à ce qu’une analyse confirme l’avoir lu, et un fichier encore en cours de copie quand il a été trouvé est relu une fois la copie terminée.
+- **Un partage lent ne retarde plus les autres**, et attendre un partage qui ne répond pas n’occupe plus un cœur du processeur.
+- **Analyser toutes les bibliothèques vous dit quand un partage était hors ligne.** **Admin → Tâches** affiche une erreur nommant la bibliothèque et les dossiers illisibles, et réessaie au bout de 30 minutes (puis 1, 2 et 4 heures) au lieu du lendemain. Une analyse ne reste plus bloquée quand un partage cesse de répondre en cours de route, et n’attend plus des heures derrière les vignettes ou l’analyse musicale.
+- **Mode respectueux des disques :** une bibliothèque répartie sur plusieurs disques est analysée un disque à la fois, et un disque ne compte comme fait qu’une fois réellement lu.
+- **Davantage est trouvé automatiquement :** les fichiers des dossiers liés (liens symboliques), un dossier de bibliothèque qui est un lien vers un partage réseau, deux bibliothèques sur le même dossier, un disque monté sur un dossier de bibliothèque après le démarrage du serveur (Linux) et les séries contenant un dossier que le serveur ne peut pas ouvrir. Un dossier écrit sans arrêt, comme un enregistrement ou un téléchargement, ne retarde plus les autres nouveaux fichiers de plus de 5 minutes, et les disques montés à la demande peuvent rester en veille quand ils ne servent pas.
+- **Les dossiers système, de corbeille et d’instantanés sont ignorés :** lost+found, System Volume Information, les corbeilles des NAS (@Recycle, #recycle) et #snapshot. Les fichiers ajoutés depuis ces dossiers quittent la bibliothèque.
+- **La TV en direct ne se fige plus sur iPhone, iPad et Apple TV** quelques secondes après avoir choisi une chaîne ou après la reconnexion d’une chaîne. Le serveur tient maintenant lui-même stable la liste de lecture de chaque chaîne, avec des morceaux d’une seule durée, et une chaîne démarre avec deux morceaux prêts. Les chaînes en définition standard ne sont plus agrandies en 1080p par le processeur, les anciens morceaux ne s’accumulent plus sur le disque après une reconnexion, et une qualité quittée par le lecteur cesse d’être convertie en quelques secondes.
+- **La qualité automatique de l’app mobile suit votre connexion.** Elle retient votre débit séparément pour le Wi-Fi et les données mobiles : un film lancé en 4G après avoir quitté la maison ne démarre plus à la qualité du Wi-Fi. Si un film s’arrête sans cesse pour charger, l’app mesure de nouveau et passe à une qualité plus basse là où vous en étiez. Téléphones et tablettes reçoivent des conversions à la taille de leur écran (1440p au lieu de 4K sur un iPhone), ce qui économise des données et du travail pour le serveur. Une chaîne en direct qui ne démarre pas est réessayée une fois convertie, comme dans le navigateur.
+- **Le chargement n’est plus signalé comme une pause**, il ne déclenche donc plus les webhooks de pause, les automatisations Home Assistant ni Trakt. Les admins voient dans les détails d’une session quand le lecteur de quelqu’un s’arrêtait sans cesse pour charger (« Player stalled 3 times (20 s in all) »), et le journal du serveur le note à la fin de la session.
+- **Corrigé :** désactiver les sous-titres ou changer de piste ne fige plus brièvement l’app iPhone pendant le chargement d’une vidéo.
+- La mise à jour du serveur apporte les corrections des bibliothèques, des analyses et de la TV en direct. Les changements de qualité automatique, de chargement et de taille selon l’écran demandent la nouvelle app mobile.
 
 **Votre DJ, un menu sur chaque titre et de la musique sans réseau dans 1.0.24**
 

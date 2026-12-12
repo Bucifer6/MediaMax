@@ -889,6 +889,12 @@ export interface ProgressReport {
    */
   listenedMs?: number;
   endedAt?: string;
+  /**
+   * Playback diagnostics, cumulative for this session: how often the player stopped to buffer while meant to play, and
+   * for how long in all (ms). Shown in the admin's session details and logged when a session that stalled ends.
+   */
+  stalls?: number;
+  stallMs?: number;
 }
 
 /**
@@ -3728,6 +3734,12 @@ export interface DeviceProfile {
   canSelectAudioTrack?: boolean;
   /** Which player backend sent this profile: "html5", "avplay", "webos", "exoplayer", "avplayer". */
   player?: string;
+  /**
+   * Tallest picture worth sending this screen (a phone's panel, rounded up to a standard height). Limits transcode
+   * output only: direct play and remux still go by `maxHeight`, the tallest the device decodes. Omitted while the
+   * picture goes to another screen (AirPlay), and by older clients.
+   */
+  maxOutputHeight?: number | null;
 }
 
 export interface MediaSource {
