@@ -122,12 +122,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   every-minute `syncWatchers` after `watchTiming.retryMs` (5 min), then the library is scanned. Test: `watcher-detect.test.ts`.
 - Watch out (polling, 1.0.25): `pollOnce` handles each library folder as soon as its walk answers (`compareSignatures`),
   so one slow or hung share holds up only itself. `folderSignatures` (`storage/dirwatch.ts`) shares one walk per folder
-  between callers (`walks`), gives up when no read has answered for `rootCheck.timeoutMs` (a no-progress limit, not a
-  total one), returns null when the root can't be read, and keeps a top-level folder's previous digest only on passing
+  between callers (`walks`), gives up when no read has answered for `rootCheck.stallMs` (5 min, a no-progress limit,
+  not a total one; `timeoutMs`, 15 s, is the root's access check only: one folder slow to list must not stop every
+  poll), logs when it gives up and when its reads answer again, returns null when the root can't be read, and keeps a top-level folder's previous digest only on passing
   errors (`PASSING_ERRORS`: EIO, ETIMEDOUT, ESTALE, network errors…); a folder that can never be read (EACCES…) counts as
   its error inside the digest. A walk that gave up with reads still waiting blocks new walks of that folder until they
   answer (`stalled`), so a dead share holds one thread, not one per poll. Idle walk workers wait on a promise: never
-  busy-wait with `setImmediate` (it burned a whole core while a share was asleep).
+  busy-wait with `setImmediate` (it burned a whole core while a share was asleep). Link lookups share 4 slots per walk.
 - Watch out: a poll stores `''` (`UNCONFIRMED`) for the folders it found changed until the scan it started reports
   (ScanResult) that it read them; a share that drops mid-scan or a restart part-way gets them scanned again by the next
   poll. After 3 unreadable scans in a row the new signature is accepted (one warning). Signatures are dropped only for
@@ -138,7 +139,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out (Linux): the every-minute `syncWatchers` compares each watched folder's mount (`mount id:dev` from
   mountinfo) and re-watches and scans a folder whose disk was mounted, unmounted or remounted. When a library folder's
   mount turns `autofs` (automount idle expiry), `DirWatcher` drops its watches without looking inside (looking would
-  mount it again). Symlinked folders are followed by walks and watchers (keyed by the link path, no loops); a library
+  mount it again). Symlinked folders are followed by walks and watchers (keyed by the link path, no loops; never a link to the library
+  folder or above it, also for links made while watched); a library
   folder that is a symlink onto a share counts as a share once its real path answers (`mounts.resolveRealPaths`).
   Tests: `detect-walk.test.ts`, `detect-poll.test.ts`, `detect-confirm.test.ts`, `detect-native.test.ts`.
 
