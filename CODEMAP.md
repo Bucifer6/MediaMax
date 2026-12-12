@@ -449,7 +449,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   sameSubtitleTrack` (the iOS setter blocks JS while a stream loads). Don't switch `load()` to `replaceAsync` without
   moving the attach bookkeeping after the swap: iOS keeps the old item playing until the new asset loads, and the promise
   resolves before the swap. A live channel that errors or hasn't played 20 s after attaching (`LIVE_START_MS`) gets one
-  retry with `reencode: 'always'` (`retryLiveReencoded`), like web LivePlayer.
+  retry with `reencode: 'always'` (`retryLiveReencoded`), like web LivePlayer. A step-down reload calls play() only when
+  the player is playing: a pause made during a stall (lock screen, AirPods out) raises no event, so load() leaves the
+  native intent (AVPlayer rate / ExoPlayer playWhenReady) alone across replace(), and a step-down load gets the same 2 s
+  "paused" check. Leaving the app while a stall is open reports `playing` (on TV leaving pauses the player).
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
 - Watch out (saved servers): kept by server id (`src/state/session.tsx addServer`; token `mediamax.token.<id>`, user
   `mediamax.user.<id>`). When a saved id turns up at another address (`src/api/client.ts originOf` differs), its saved sign-in
