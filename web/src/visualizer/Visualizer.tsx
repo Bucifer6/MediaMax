@@ -14,19 +14,13 @@ import { api } from '../api/endpoints';
 import { mediaUrl } from '../api/client';
 import { useMusic } from '../player/music';
 import { useMediaQuery } from '../hooks';
-import { barLevels, bassEnergy, beatPhase, capDpr, OnsetDetector, paletteFromPixels, pulseFromPhase, rmsLevel, smoothInto, type Rgb } from './core';
+import { barLevels, bassEnergy, beatPhase, capDpr, OnsetDetector, paletteFromPixels, pulseFromPhase, rememberAnswers, rmsLevel, smoothInto, type Rgb } from './core';
 import { DRAW } from './styles';
 
 const BARS = 48;
-const analysisCache = new Map<string, TrackAnalysis | null>();
 
-/** Beat grid for a track (cached; null when not analysed / no steady beat). */
-export async function trackBeatGrid(itemId: string): Promise<TrackAnalysis | null> {
-  if (analysisCache.has(itemId)) return analysisCache.get(itemId)!;
-  const a = await api.dj.analysis(itemId).catch(() => null);
-  analysisCache.set(itemId, a);
-  return a;
-}
+/** Beat grid for a track (kept; null when it can't be analysed, or when the request failed: asked again next time). */
+export const trackBeatGrid: (itemId: string) => Promise<TrackAnalysis | null> = rememberAnswers((itemId) => api.dj.analysis(itemId));
 
 function loadCover(url: string | null | undefined): Promise<{ img: HTMLImageElement; palette: Rgb[] } | null> {
   if (!url) return Promise.resolve(null);

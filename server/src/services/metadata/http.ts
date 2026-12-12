@@ -248,7 +248,10 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
       });
       if (res.status === 429 || (res.status === 503 && !once)) {
         const ra = Number(res.headers.get('retry-after'));
-        await sleep(Math.min(Number.isFinite(ra) && ra > 0 ? ra * 1000 : 1000 * 2 ** attempt, 10000));
+        const pause = Math.min(Number.isFinite(ra) && ra > 0 ? ra * 1000 : 1000 * 2 ** attempt, 10000);
+        // The gate holds every request to this service back for the pause, not only this one; the retry waits there too.
+        lastAt.set(service, Math.max(lastAt.get(service) ?? 0, Date.now() + pause));
+        await res.body?.cancel().catch(() => undefined);
         lastErr = new ProviderError(`${service}: rate limited (HTTP ${res.status})`, res.status);
         continue;
       }

@@ -5,6 +5,7 @@
  * an identical decision key), so both are built by `buildPlaybackRequest`.
  */
 import type { DeviceProfile, Item, PlaybackRequest, SubtitleFormat } from '@mediamax/shared';
+import { pickAudio, type AudioPrefs } from './playerPrefs';
 
 export const SUBTITLE_FORMATS: SubtitleFormat[] = ['srt', 'vtt', 'ass', 'pgs'];
 
@@ -40,11 +41,15 @@ export function buildPlaybackRequest(o: PlaybackRequestInput): PlaybackRequest {
   };
 }
 
-/** The audio track the player picks for the user's preferred language (undefined = the server's default). */
-export function preferredAudioIndex(item: Pick<Item, 'media'>, audioLanguage: string | null | undefined): number | undefined {
+/**
+ * The audio track the player asks for from the viewer's audio languages (undefined = the server's default). The player
+ * and the warm-up both use this: the server adopts a warm job only for the same audio index.
+ */
+export function preferredAudioIndex(item: Pick<Item, 'media' | 'originalLanguage'>, prefs: AudioPrefs): number | undefined {
   const media = item.media?.[0];
-  if (!media || !audioLanguage) return undefined;
-  const match = media.audioStreams.find((a) => a.language?.toLowerCase().startsWith(audioLanguage.toLowerCase()));
+  // An episode's "Original" language is only known to the server (it's stored on the show), so let it pick.
+  if (!media || (prefs.audioLanguage === 'original' && !item.originalLanguage)) return undefined;
+  const match = pickAudio(media.audioStreams, prefs, item.originalLanguage ?? null);
   return match && !match.default ? match.index : undefined;
 }
 

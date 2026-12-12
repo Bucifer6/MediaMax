@@ -6,7 +6,8 @@ import type { MediaMaxClient } from '@/api/client';
  * clip ends, or after a minute at the latest.
  */
 export function playSample(api: MediaMaxClient, path: string): void {
-  const player = createAudioPlayer({ uri: api.withAuthQuery(path) });
+  // The sign-in header too: the address's media token can be one the server stopped accepting (a restart).
+  const player = createAudioPlayer({ uri: api.withAuthQuery(path), headers: api.headersFor(path) });
   let done = false;
   const release = () => {
     if (done) return;

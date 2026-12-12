@@ -14,7 +14,7 @@ import * as requests from '../services/requests.js';
 import * as discoverPlus from '../services/discoverPlus.js';
 import { trailerOf } from '../services/metadata/tmdb.js';
 import * as issues from '../services/issues.js';
-import { allQuotaStatus } from '../services/requestPerms.js';
+import { allQuotaStatus, capProfilesToOwner, ownerPermissions } from '../services/requestPerms.js';
 import { getUser, getUserRow, requestPermsPatch } from '../services/auth.js';
 import { getSettings } from '../services/settings.js';
 import { AGENT_KINDS, mergeAgents } from '../services/notify/kinds.js';
@@ -136,7 +136,9 @@ export default async function requestRoutes(app: FastifyInstance) {
         for (const [k, col] of [['allowLiveTv', 'allow_live_tv'], ['allowDownloads', 'allow_downloads'], ['allowTranscode', 'allow_transcode'], ['allowDvr', 'allow_dvr'], ['allowRemote', 'allow_remote']] as const) {
           if (b[k] !== undefined) patch[col] = !!b[k];
         }
+        const permsBefore = !cur.parent_user_id && patch.request_perms !== undefined ? ownerPermissions(cur) : null;
         db.update('users', id, patch);
+        if (permsBefore) capProfilesToOwner(id, permsBefore);
       }
     });
     for (const id of ids) updated.push(getUser(id));

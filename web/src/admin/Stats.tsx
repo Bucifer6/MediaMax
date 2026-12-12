@@ -17,10 +17,11 @@ const METHODS: Record<string, { label: string; color: string }> = {
   transcode: { get label() { return tr('admin.stats.transcode'); }, color: 'var(--c-warning)' },
   live: { get label() { return tr('nav.liveTv'); }, color: 'var(--c-danger)' },
   file: { get label() { return tr('admin.stats.fromAFile'); }, color: 'var(--c-primary)' },
+  subsonic: { label: 'Subsonic', color: 'var(--c-text-muted)' },
 };
 
 export const PLATFORM_LABELS: Record<string, string> = {
-  get web() { return tr('admin.stats.web'); }, ios: 'iOS', android: 'Android', get androidtv() { return tr('admin.stats.androidTv'); }, tvos: 'Apple TV', roku: 'Roku', get tizen() { return tr('admin.stats.samsungTv'); }, get webos() { return tr('admin.stats.lgTv'); }, dlna: 'DLNA', get desktop() { return tr('admin.stats.desktop'); },
+  get web() { return tr('admin.stats.web'); }, ios: 'iOS', android: 'Android', get androidtv() { return tr('admin.stats.androidTv'); }, tvos: 'Apple TV', roku: 'Roku', get tizen() { return tr('admin.stats.samsungTv'); }, get webos() { return tr('admin.stats.lgTv'); }, dlna: 'DLNA', subsonic: 'Subsonic', get desktop() { return tr('admin.stats.desktop'); },
 };
 
 function Tile({ icon, label, value }: { icon: IconName; label: string; value: string }) {

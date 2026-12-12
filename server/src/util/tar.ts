@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import buffer from 'node:buffer';
+import { once } from 'node:events';
+import { pipeline } from 'node:stream/promises';
 import { badRequest } from './errors.js';
 
 /**
@@ -79,42 +81,84 @@ export function flattenSingleRoot(dir: string) {
   }
 }
 
+/** A ustar header for one regular file. */
+function tarHeader(name: string, size: number, mtime: number) {
+  const h = Buffer.alloc(512);
+  let n = name;
+  let prefix = '';
+  if (Buffer.byteLength(n) > 100) {
+    const cut = n.lastIndexOf('/', 154);
+    prefix = n.slice(0, cut);
+    n = n.slice(cut + 1);
+    if (Buffer.byteLength(n) > 100 || Buffer.byteLength(prefix) > 155) throw new Error(`Path too long for archive: ${name}`);
+  }
+  h.write(n, 0, 100);
+  h.write('0000644\0', 100);
+  h.write('0000000\0', 108);
+  h.write('0000000\0', 116);
+  h.write(size.toString(8).padStart(11, '0') + '\0', 124);
+  h.write(Math.floor(mtime / 1000).toString(8).padStart(11, '0') + '\0', 136);
+  h.write('        ', 148);
+  h.write('0', 156);
+  h.write('ustar\0' + '00', 257);
+  if (prefix) h.write(prefix, 345, 155);
+  let sum = 0;
+  for (const b of h) sum += b;
+  h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+  return h;
+}
+
+const padding = (size: number) => Buffer.alloc((512 - (size % 512)) % 512);
+
 /** Create a .tar.gz from files on disk. `entries` map archive paths → absolute file paths. */
 export function createTarGz(entries: { name: string; file: string }[]): Buffer {
   const blocks: Buffer[] = [];
-  const header = (name: string, size: number, mtime: number) => {
-    const h = Buffer.alloc(512);
-    let n = name;
-    let prefix = '';
-    if (Buffer.byteLength(n) > 100) {
-      const cut = n.lastIndexOf('/', 154);
-      prefix = n.slice(0, cut);
-      n = n.slice(cut + 1);
-      if (Buffer.byteLength(n) > 100 || Buffer.byteLength(prefix) > 155) throw new Error(`Path too long for archive: ${name}`);
-    }
-    h.write(n, 0, 100);
-    h.write('0000644\0', 100);
-    h.write('0000000\0', 108);
-    h.write('0000000\0', 116);
-    h.write(size.toString(8).padStart(11, '0') + '\0', 124);
-    h.write(Math.floor(mtime / 1000).toString(8).padStart(11, '0') + '\0', 136);
-    h.write('        ', 148);
-    h.write('0', 156);
-    h.write('ustar\0' + '00', 257);
-    if (prefix) h.write(prefix, 345, 155);
-    let sum = 0;
-    for (const b of h) sum += b;
-    h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
-    return h;
-  };
   for (const e of entries) {
     const st = fs.statSync(e.file);
     if (!st.isFile()) continue;
     const data = fs.readFileSync(e.file);
-    blocks.push(header(e.name, data.length, st.mtimeMs), data, Buffer.alloc((512 - (data.length % 512)) % 512));
+    blocks.push(tarHeader(e.name, data.length, st.mtimeMs), data, padding(data.length));
   }
   blocks.push(Buffer.alloc(1024));
   return zlib.gzipSync(Buffer.concat(blocks), { level: 6 });
+}
+
+/**
+ * createTarGz written straight to `dest`: one file in memory at a time, read and compressed without blocking the
+ * server. A file that is gone by the time it is read is left out.
+ */
+export async function writeTarGz(entries: { name: string; file: string }[], dest: string, mode = 0o600): Promise<{ files: number; bytes: number }> {
+  const gz = zlib.createGzip({ level: 6 });
+  const done = pipeline(gz, fs.createWriteStream(dest, { mode }));
+  done.catch(() => undefined); // a write error (disk full) is thrown below, not left unhandled while a file is read
+  // A destination that failed while a file was read has already closed the gzip stream: no 'drain' comes then, so the
+  // wait ends with the pipeline's error too (it hung, and every backup after it waited in the queue).
+  const put = async (b: Buffer) => {
+    if (!gz.write(b)) await Promise.race([once(gz, 'drain'), done]);
+  };
+  let files = 0;
+  let bytes = 0;
+  try {
+    for (const e of entries) {
+      const st = await fs.promises.stat(e.file).catch(() => null);
+      if (!st?.isFile()) continue;
+      const data = await fs.promises.readFile(e.file).catch(() => null);
+      if (!data) continue;
+      await put(tarHeader(e.name, data.length, st.mtimeMs));
+      await put(data);
+      await put(padding(data.length));
+      files++;
+      bytes += data.length;
+    }
+    await put(Buffer.alloc(1024));
+    gz.end();
+    await done;
+  } catch (err) {
+    gz.destroy(err as Error);
+    await done.catch(() => undefined);
+    throw err;
+  }
+  return { files, bytes };
 }
 
 /** Recursively list files under `dir` as archive entries prefixed with `as`. */

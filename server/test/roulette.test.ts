@@ -86,6 +86,8 @@ test('moods map to genres / keywords and caps', () => {
   assert.deepEqual(ids(V(), { mood: 'edge' }), ['thriller']);
   assert.ok(ids(V(), { mood: 'short' }).every((id) => ['comedy-90s', 'family', 'classic'].includes(id)));
   assert.deepEqual(roulette.candidates(V(), roulette.parseFilters({ kind: 'series', mood: 'short' }), [], true).map((c) => c.id), ['sitcom']);
+  // Names inherited from Object are not moods (a 500 before).
+  for (const mood of ['constructor', 'toString', '__proto__']) assert.equal(roulette.parseFilters({ mood } as any).mood, null, mood);
 });
 
 test('spin: pick + decoys in one response, exclusions, seeded determinism', async () => {

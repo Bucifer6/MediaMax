@@ -1,17 +1,14 @@
-import { USER_AGENT } from '../util/userAgent.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import type {
   ActiveSession, SessionDetails, AudioComforts, AudioStream, DeviceProfile, HlsRendition, MediaSource, PlayMethod, PlaybackInfo, PlaybackPrepareRequest, PlaybackPrepareResult, PlaybackRequest,
   SubtitleStream, Marker, User,
   TranscodeVideoCodec,
 } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
-import { config } from '../config.js';
 import { newId } from '../util/ids.js';
 import { HttpError, badRequest, forbidden, notFound } from '../util/errors.js';
-import { httpReconnectArgs, nowIso, parseJson, REMOTE_PROTOCOLS } from '../util/misc.js';
+import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { TranscodeJob, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
@@ -28,7 +25,7 @@ import { isLocalAddress } from './dlna.js';
 import { outputRange, rangeDecision, type RangeDecision } from './hdr.js';
 import { doviCodecStyle, doviMuxCapability, doviMuxSupported, doviSignal, type DoviSignal } from './dovi.js';
 import { refreshVideoRange } from './hdrBackfill.js';
-import { prefetchSubtitle, sidecarDemuxer, sidecarStamp, subtitleCacheName, subtitleTrackList, utf8Sidecar } from './subtitles.js';
+import { extractSubtitle, prefetchSubtitle, subtitleTrackList, utf8Sidecar } from './subtitles.js';
 /** Platforms of the phone / TV app, which loads subtitle tracks as .vtt (the web player loads them in their own format). */
 const APP_PLATFORMS = new Set(['ios', 'android', 'androidtv', 'tvos']);
 import { anyComfort, decisionInfo, masterAudioFor, normalizeComforts, planAudio, refreshAudioStreams, type AudioPlan } from './audio.js';
@@ -36,7 +33,9 @@ import { mediaDetails, stallText, withJob, withStalls, withSubtitle, type Client
 import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, streamingSettings, type RenditionManager } from './abr.js';
 import { forgetThroughput, throughputOf } from './throughput.js';
 import { PlanCache, WarmSlots, bandwidthBucket, canWarm, stableJson, type WarmJobHandle } from './warmup.js';
-import { ffmpegInput } from './untrustedMedia.js';
+import { ffmpegInput, remoteInputArgs } from './untrustedMedia.js';
+/** Input options for remote (IPTV) files (kept here for the routes that import it from playback). */
+export { remoteInputArgs };
 
 const log = logger('playback');
 
@@ -76,6 +75,9 @@ export interface PlaySession {
   audioOutKbps?: number | null;
   /** The player's stalls so far (count, total ms), from its progress reports. */
   stalls?: { count: number; ms: number };
+  /** Time paused so far (ms), and since when it is paused now: a listen doesn't count it (scrobble.ts listenedMs). */
+  pausedMs?: number;
+  pausedSince?: number | null;
 }
 
 const MAX_MULTIVIEW = 4;
@@ -127,6 +129,16 @@ export function transcodeDirInUse(): (name: string) => boolean {
 }
 /** Running transcodes, leaving out the given sessions (a device's own, about to be replaced by its next play). */
 export const transcodeCount = (except?: Set<string>) => [...sessions.values()].filter((s) => s.job && s.method === 'transcode' && !except?.has(s.id)).length;
+/**
+ * Encoders that run outside play sessions say here how many run: converted downloads (routes/playback.ts), DLNA and
+ * Play To conversions (renderers) and live re-encodes (livetv.ts). transcoding.maxConcurrent counts them all.
+ */
+const otherEncoders = new Map<string, (except?: Set<string>) => number>();
+export function countEncoders(kind: string, count: (except?: Set<string>) => number) {
+  otherEncoders.set(kind, count);
+}
+/** Encoders running now: the sessions' transcodes and every other kind, leaving out what only `except` sessions use. */
+export const encoderLoad = (except?: Set<string>) => transcodeCount(except) + [...otherEncoders.values()].reduce((n, count) => n + count(except), 0);
 
 let broadcastTimer: NodeJS.Timeout | null = null;
 function broadcastSessions() {
@@ -230,6 +242,11 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
     s.stalls = { count: Math.round(count), ms: Math.round(ms) };
   }
   const prev = s.state;
+  if (state === 'paused') s.pausedSince ??= s.lastActivity;
+  else if (s.pausedSince != null) {
+    s.pausedMs = (s.pausedMs ?? 0) + Math.max(0, s.lastActivity - s.pausedSince);
+    s.pausedSince = null;
+  }
   s.positionMs = Math.max(0, positionMs);
   // Sessions started without a known length (source-plugin streams) learn it from the player.
   if (s.durationMs == null && typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0) s.durationMs = Math.round(durationMs);
@@ -265,6 +282,29 @@ export function recordFilePlay(ctx: AuthContext, itemId: string, positionMs: num
   const r = db.run('INSERT INTO play_history (user_id, item_id, started_at, ended_at, duration_ms, method, platform) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ctx.user.id, itemId, new Date(end - ms).toISOString(), new Date(end).toISOString(), ms, 'file', ctx.device.platform);
   bus.emit('playback.file', { userId: ctx.user.id, itemId, historyId: Number(r.lastInsertRowid), startedAt: end - ms, listenedMs: ms });
+}
+
+const EARLIEST_LISTEN = Date.UTC(2002, 9, 1);
+
+/**
+ * A song a Subsonic app finished (a scrobble with submission): its history row (method and platform 'subsonic') and
+ * 'playback.file', as for the app's file plays. `startedAt` is the app's `time` (apps keep offline plays for a long
+ * while); one before 2002 (ListenBrainz's earliest; also a time sent in seconds), or too late for the song to have
+ * ended by now, gives way to now minus the song.
+ * Returns false, adding nothing, when this play is already there (an app sending the scrobble again): two plays of
+ * one song can't start closer than half of it.
+ */
+export function recordSubsonicPlay(userId: string, itemId: string, startedAt: number | null, durationMs: number | null): boolean {
+  const ms = durationMs && durationMs > 0 ? Math.round(durationMs) : 240_000;
+  const now = Date.now();
+  const start = startedAt != null && Number.isFinite(startedAt) && startedAt >= EARLIEST_LISTEN && startedAt + ms <= now ? startedAt : now - ms;
+  const iso = (t: number) => new Date(t).toISOString();
+  if (db.get("SELECT 1 FROM play_history WHERE user_id = ? AND item_id = ? AND method = 'subsonic' AND started_at > ? AND started_at < ?",
+    userId, itemId, iso(start - ms / 2), iso(start + ms / 2))) return false;
+  const r = db.run('INSERT INTO play_history (user_id, item_id, started_at, ended_at, duration_ms, method, platform) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    userId, itemId, iso(start), iso(start + ms), ms, 'subsonic', 'subsonic');
+  bus.emit('playback.file', { userId, itemId, historyId: Number(r.lastInsertRowid), startedAt: start, listenedMs: ms });
+  return true;
 }
 
 /** Server shutdown: stop every session so no ffmpeg transcode outlives the server. */
@@ -810,7 +850,7 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   const kind = method === 'transcode' ? 'transcode' : 'remux';
   const own = warmSlots.entries().find((e) => e.device === device);
   const room = canWarm(kind, {
-    runningTranscodes: transcodeCount(), warmTranscodes: warmSlots.transcodeCount() - (own?.kind === 'transcode' ? 1 : 0),
+    runningTranscodes: encoderLoad(), warmTranscodes: warmSlots.transcodeCount() - (own?.kind === 'transcode' ? 1 : 0),
     maxConcurrent: getSettings().transcoding.maxConcurrent, slotFree: warmSlots.hasRoom(device),
   });
   if (!room.ok) return decisionOnly(room.reason);
@@ -877,8 +917,8 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   if (decision.method === 'transcode') {
     // This device's current transcode (previous episode, another title) is replaced by this one: it doesn't count.
     const own = replacedSessionIds(ctx.deviceRowId, { preview: !!preview });
-    if (!warm) reclaimWarmTranscodes(transcodeCount(own) + 1, ctx.deviceRowId);
-    if (transcodeCount(own) >= getSettings().transcoding.maxConcurrent) {
+    if (!warm) reclaimWarmTranscodes(encoderLoad(own) + 1, ctx.deviceRowId);
+    if (encoderLoad(own) >= getSettings().transcoding.maxConcurrent) {
       warm?.job.stop();
       throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly or choose original quality.', 'transcoder_busy');
     }
@@ -1018,51 +1058,12 @@ export function dolbyVisionPlayback(media: MediaSource, d: Decision): PlaybackIn
   };
 }
 
-/** Input options for remote (IPTV) files. */
-export function remoteInputArgs(mediaRow: Row): string[] {
-  const ua = mediaRow.remote_url ? db.get<{ user_agent: string | null }>(
-    `SELECT s.user_agent FROM live_sources s JOIN libraries l ON l.source_id = s.id JOIN items i ON i.library_id = l.id WHERE i.id = ?`, mediaRow.item_id)?.user_agent : null;
-  return ['-user_agent', ua || USER_AGENT, ...httpReconnectArgs(mediaRow.remote_url, 5)];
-}
-
 /* ------------------------------ subtitles --------------------------- */
 
-const subInflight = new Map<string, Promise<string>>();
-
+/**
+ * A text track as WebVTT for DLNA and Play To renderers: the same extraction (cache file, shared run, clean-up) the
+ * players get from GET /stream/subtitles.
+ */
 export async function subtitleVtt(mediaId: string, index: number): Promise<string> {
-  const m = db.get('SELECT * FROM media WHERE id = ?', mediaId);
-  if (!m) throw notFound('Media not found');
-  const subs = parseJson<(SubtitleStream & { path?: string })[]>(m.subs, []);
-  const s = subs.find((x) => x.index === index);
-  if (!s) throw notFound('Subtitle not found');
-  if (!TEXT_SUB_CODECS.has(s.codec)) throw badRequest('Image subtitles must be burned in');
-  const dir = path.join(config.cacheDir, 'subs');
-  fs.mkdirSync(dir, { recursive: true });
-  const out = path.join(dir, subtitleCacheName(m.id, index, m.mtime, sidecarStamp(s), 'vtt'));
-  if (fs.existsSync(out)) return out;
-  let p = subInflight.get(out);
-  if (!p) {
-    p = new Promise<string>((resolve, reject) => {
-      const input = s.external ? utf8Sidecar(s.path!, s.language ?? null) : ffmpegInput(m)!;
-      const args = ['-v', 'error', '-y', ...(path.isAbsolute(input) ? [] : REMOTE_PROTOCOLS), ...(s.external ? sidecarDemuxer(s.codec) : []), '-i', input];
-      if (!s.external) args.push('-map', `0:${s.index}`);
-      args.push('-f', 'webvtt', out + '.tmp');
-      const proc = spawn(config.ffmpeg, args);
-      let err = '';
-      proc.stderr.on('data', (d) => (err += d));
-      proc.on('error', reject);
-      proc.on('exit', (code) => {
-        if (code !== 0) return reject(new Error(err.trim() || 'Subtitle conversion failed'));
-        try {
-          fs.renameSync(out + '.tmp', out);
-          resolve(out);
-        } catch (e) {
-          fs.rmSync(out + '.tmp', { force: true });
-          reject(e);
-        }
-      });
-    }).finally(() => subInflight.delete(out));
-    subInflight.set(out, p);
-  }
-  return p;
+  return extractSubtitle(mediaId, index, 'vtt').done;
 }

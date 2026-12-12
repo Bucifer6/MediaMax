@@ -12,7 +12,7 @@ import { cancelSimklPin, disconnectSimkl, pullFromSimkl, setSimklOptions, simklS
 import { episodeRatings } from '../services/episodeRatings.js';
 import { notFound, badRequest, forbidden, HttpError } from '../util/errors.js';
 import type { User } from '@mediamax/shared';
-import { toInt } from '../util/misc.js';
+import { pool, sortTitle, toInt } from '../util/misc.js';
 import { newId } from '../util/ids.js';
 import { events } from '../services/events.js';
 import { getLyrics } from '../services/lyrics.js';
@@ -81,7 +81,7 @@ export default async function extraRoutes(app: FastifyInstance) {
     const b = req.body ?? ({} as CreateSmartListRequest);
     if (b.kind === 'collection' && !user.isAdmin) throw forbidden('Only administrators can create smart collections');
     if (b.kind !== 'collection' && b.kind !== 'playlist') throw badRequest('kind must be collection or playlist');
-    if (!b.title?.trim()) throw badRequest('Title required');
+    if (typeof b.title !== 'string' || !b.title.trim()) throw badRequest('Title required');
     const filter = smart.normaliseFilter(b.filter);
     smart.evaluateSmart(user, filter, 1, 0); // validate rules
     const id = createContainer(b.kind, b.title.trim().slice(0, 200), b.kind === 'playlist' ? user.id : null, [], b.overview);
@@ -91,14 +91,17 @@ export default async function extraRoutes(app: FastifyInstance) {
     if (first) db.run('UPDATE items SET poster = (SELECT COALESCE(poster, (SELECT poster FROM items g WHERE g.id = x.grandparent_id)) FROM items x WHERE x.id = ?), backdrop = (SELECT backdrop FROM items WHERE id = ?) WHERE id = ?', first.id, first.id, id);
     return getItem(user, id, false);
   });
-  app.put<{ Params: { id: string }; Body: { title?: string; overview?: string; filter?: SmartFilter } }>('/smart/:id', async (req) => {
+  app.put<{ Params: { id: string }; Body: { title?: string; overview?: string | null; filter?: SmartFilter } }>('/smart/:id', async (req) => {
     const { user } = requireActingUser(req);
     const row = db.get('SELECT * FROM items WHERE id = ? AND smart IS NOT NULL', req.params.id);
     if (!row) throw notFound('Smart list not found');
     // Smart collections: admins. Smart playlists: their owner only (no admin exception).
     if (row.type === 'collection' ? !user.isAdmin : row.owner_id !== user.id) throw forbidden();
-    if (req.body?.title?.trim()) db.run('UPDATE items SET title = ?, sort_title = ? WHERE id = ?', req.body.title.trim().slice(0, 200), req.body.title.trim().toLowerCase(), req.params.id);
-    if (req.body?.overview !== undefined) db.run('UPDATE items SET overview = ? WHERE id = ?', req.body.overview, req.params.id);
+    const { title, overview } = req.body ?? {};
+    if (title !== undefined && typeof title !== 'string') throw badRequest('Title must be text');
+    if (overview !== undefined && overview !== null && typeof overview !== 'string') throw badRequest('Overview must be text');
+    if (title?.trim()) db.run('UPDATE items SET title = ?, sort_title = ? WHERE id = ?', title.trim().slice(0, 200), sortTitle(title.trim().slice(0, 200)), req.params.id);
+    if (overview !== undefined) db.run('UPDATE items SET overview = ? WHERE id = ?', overview, req.params.id);
     if (req.body?.filter) {
       const filter = smart.normaliseFilter(req.body.filter);
       smart.evaluateSmart(user, filter, 1, 0);
@@ -141,17 +144,18 @@ export default async function extraRoutes(app: FastifyInstance) {
     if (user.isKids) throw forbidden('Kids profiles cannot manage podcasts');
     const urls = podcasts.parseOpml(req.body?.opml ?? '');
     if (!urls.length) throw badRequest('No podcast feeds found in that OPML file');
-    const results = { added: 0, skipped: 0, failed: [] as string[] };
-    for (const u of urls) {
+    // A few feeds at a time: a file can list 200, and each fetch may take up to 30 s.
+    const outcome: ('added' | 'skipped' | 'failed')[] = [];
+    await pool(urls, 4, async (u, i) => {
       try {
         await podcasts.subscribe(user.id, u, false, user.isAdmin);
-        results.added++;
+        outcome[i] = 'added';
       } catch (e) {
-        if ((e as any).statusCode === 409) results.skipped++;
-        else results.failed.push(u);
+        outcome[i] = (e as any).statusCode === 409 ? 'skipped' : 'failed';
       }
-    }
-    return results;
+    });
+    const count = (o: string) => outcome.filter((x) => x === o).length;
+    return { added: count('added'), skipped: count('skipped'), failed: urls.filter((_, i) => outcome[i] === 'failed') };
   });
   const canManage = (userId: string, isAdmin: boolean, id: string) => {
     const r = db.get('SELECT created_by FROM podcast_feeds WHERE id = ?', id);

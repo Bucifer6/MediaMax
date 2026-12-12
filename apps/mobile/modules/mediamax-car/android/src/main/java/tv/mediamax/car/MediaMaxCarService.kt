@@ -604,6 +604,12 @@ class MediaMaxCarService : MediaLibraryService() {
       args: Bundle,
     ): ListenableFuture<SessionResult> {
       JS_COMMANDS[customCommand.customAction]?.let { command ->
+        // Not for any app that connects (like browsing): Report damaged writes to the server with the user's sign-in,
+        // and radio / Mix it up replace the queue. Others keep transport control, seeking included.
+        if (!canBrowse(controller)) {
+          CarControllers.logRefused(controller)
+          return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+        }
         // No value. Speed: JS moves to the next of the app's speeds and reports it back (new icon); the song
         // actions report back through the now-playing state too (Reported).
         CarBridge.emit("onCommand", mapOf("command" to command, "value" to null))

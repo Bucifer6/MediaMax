@@ -12,6 +12,35 @@ test('movie names', () => {
   assert.equal(parseMovieName('Blade Runner 2049 (2017) [tmdbid-335984].mkv').title, 'Blade Runner 2049');
   assert.equal(parseMovieName('Some Film tt0111161.mp4').imdbId, 'tt0111161');
   assert.equal(parseMovieName('Untitled Home Movie.mp4').year, null);
+  // A year-like number in the title, right before the real year.
+  const br = parseMovieName('Blade.Runner.2049.2017.1080p.BluRay.x264.mkv');
+  assert.deepEqual([br.title, br.year], ['Blade Runner 2049', 2017]);
+  const ww = parseMovieName('Wonder.Woman.1984.2020.2160p.mkv');
+  assert.deepEqual([ww.title, ww.year], ['Wonder Woman 1984', 2020]);
+  for (const [n, title, year] of [['2001.A.Space.Odyssey.1968.1080p.mkv', '2001 A Space Odyssey', 1968], ['1917.2019.1080p.mkv', '1917', 2019],
+    ['Movie.2009.REMASTERED.2019.1080p.mkv', 'Movie', 2009], ['Home.Alone.2.1992.mkv', 'Home Alone 2', 1992]] as const) {
+    const p = parseMovieName(n);
+    assert.deepEqual([p.title, p.year], [title, year], n);
+  }
+});
+
+test('episode names with absolute numbering (anime releases)', () => {
+  for (const [n, show, episode, title] of [
+    ['[SubsPlease] Frieren - 01 (1080p) [ABCD1234].mkv', 'Frieren', 1, null],
+    ['One Piece - 1071 [1080p].mkv', 'One Piece', 1071, null],
+    ['Show Name - 012.mkv', 'Show Name', 12, null],
+    ['[Erai-raws] Show - 05v2 [1080p].mkv', 'Show', 5, null],
+    ['Bleach - 001 - The Day I Became a Shinigami.mkv', 'Bleach', 1, 'The Day I Became a Shinigami'],
+    ['Show - 05 - The Title (720p).mkv', 'Show', 5, 'The Title'],
+  ] as const) {
+    const e = parseEpisodeName(n);
+    assert.deepEqual([e.show, e.season, e.episode, e.title], [show, null, episode, title], n);
+  }
+  // Not episode numbers: a year, a resolution, a number that starts the title.
+  for (const n of ['Show - 2019 Special.mkv', 'Show - 1080p.mkv', 'Show - 24 Hours.mkv', 'Doctor Who - 50th Anniversary.mkv']) {
+    assert.equal(parseEpisodeName(n).episode, null, n);
+  }
+  assert.equal(parseEpisodeName('05 - The Fifth One.mkv').episode, 5, 'a leading number still wins');
 });
 
 test('episode names', () => {

@@ -18,7 +18,7 @@ import { parseJson, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { decodeAs, detectEncoding } from './subtitleProviders/cleanup.js';
 import crypto from 'node:crypto';
-import { ffmpegInput } from './untrustedMedia.js';
+import { ffmpegInput, remoteInputArgs } from './untrustedMedia.js';
 import { opensOtherSources, PROBE_WINDOW } from '../util/sniff.js';
 
 const log = logger('subtitles');
@@ -225,15 +225,15 @@ function allowedExts(format: SubtitleFormat | null): RawExt[] {
   return [];
 }
 
-/** ffmpeg arguments that extract one subtitle stream (exported for tests). */
-export function extractArgs(input: string, streamIndex: number | null, ext: RawExt, srcCodec: string, out: string): string[] {
+/** ffmpeg arguments that extract one subtitle stream (exported for tests). `inputArgs`: options for a remote input. */
+export function extractArgs(input: string, streamIndex: number | null, ext: RawExt, srcCodec: string, out: string, inputArgs: string[] = []): string[] {
   const args = ['-hide_banner', '-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', '-nostats'];
   if (!path.isAbsolute(input)) args.push(...REMOTE_PROTOCOLS);
   // Only the subtitle stream is wanted: let the demuxer drop audio/video packets early.
   if (streamIndex != null) args.push('-discard:v', 'all', '-discard:a', 'all');
   if (srcCodec === 'dvb_teletext') args.push('-txt_format', 'text');
   if (streamIndex == null) args.push(...sidecarDemuxer(srcCodec));
-  args.push('-i', input);
+  args.push(...inputArgs, '-i', input);
   if (streamIndex != null) args.push('-map', `0:${streamIndex}`);
   else args.push('-map', '0:s:0');
   args.push(...codecArgs(ext, formatForCodec(srcCodec), srcCodec.toLowerCase()), out);
@@ -268,11 +268,14 @@ export function extractSubtitle(mediaId: string, index: number, ext: RawExt): Ex
   }
   const input = s.external ? utf8Sidecar(s.path!, s.language ?? null) : ffmpegInput(m);
   if (!input) throw notFound('Media file not available');
+  // An IPTV film: the provider's user agent, reconnects, and a read timeout, so a provider that stops sending fails
+  // the extraction (it can be asked again) instead of leaving it running, unfinished, until a restart.
+  const inputArgs = s.external || path.isAbsolute(input) ? [] : [...remoteInputArgs(m), ...(/^https?:/i.test(input) ? ['-rw_timeout', '20000000'] : [])];
   const part = `${file}.part`;
   const durUs = (m.duration_ms ?? 0) * 1000;
   const ex: Extraction = { file, part, ext, complete: false, failed: null, progress: s.external ? null : 0, done: null as unknown as Promise<string> };
   ex.done = new Promise<string>((resolve, reject) => {
-    const args = extractArgs(input, s.external ? null : s.index, ext, s.codec, part);
+    const args = extractArgs(input, s.external ? null : s.index, ext, s.codec, part, inputArgs);
     const started = Date.now();
     const proc = spawn(config.ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';

@@ -5,7 +5,7 @@ import { config, DB_FILE, LEGACY_DB_FILES } from '../config.js';
 import { db } from '../db.js';
 import { ownerOnly } from '../util/ownerOnly.js';
 import { getSettings, serverId } from './settings.js';
-import { createTarGz, extractTarGz, walkFiles } from '../util/tar.js';
+import { extractTarGz, walkFiles, writeTarGz } from '../util/tar.js';
 import { badRequest, notFound } from '../util/errors.js';
 import { logActivity } from './activity.js';
 import { restoreFolders, validateSnapshot } from '../util/restore.js';
@@ -38,13 +38,27 @@ export function backupPath(id: string): string {
   return p;
 }
 
-export function createBackup(reason: 'manual' | 'scheduled' | 'pre-restore' = 'manual', actor?: User): BackupInfo {
+/** Backups run one at a time (they share the snapshot's file names and the disk). */
+let queue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Snapshot the database (VACUUM INTO, on this thread) and write it with the data folders into a .tar.gz, read and
+ * compressed without blocking the server. The archive appears under its name only when complete.
+ */
+export function createBackup(reason: 'manual' | 'scheduled' | 'pre-restore' = 'manual', actor?: User): Promise<BackupInfo> {
+  const run = queue.then(() => writeBackup(reason, actor));
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+async function writeBackup(reason: 'manual' | 'scheduled' | 'pre-restore', actor?: User): Promise<BackupInfo> {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const tmpDb = path.join(backupsDir(), `.snapshot-${stamp}.db`);
   fs.rmSync(tmpDb, { force: true });
   // Consistent online snapshot of the database.
   db.exec(`VACUUM INTO '${tmpDb.replace(/'/g, "''")}'`);
   const manifest = path.join(backupsDir(), `.manifest-${stamp}.json`);
+  const part = path.join(backupsDir(), `.partial-${stamp}.tar.gz`);
   fs.writeFileSync(manifest, JSON.stringify({ format: 1, serverId: serverId(), version: config.version, createdAt: new Date().toISOString(), reason }));
   try {
     const entries = [
@@ -54,13 +68,15 @@ export function createBackup(reason: 'manual' | 'scheduled' | 'pre-restore' = 'm
     ];
     const id = `vibe-${stamp}-${reason}.tar.gz`;
     // A backup holds the database (password hashes, two-factor secrets, service keys): for the server's account only.
-    fs.writeFileSync(path.join(backupsDir(), id), createTarGz(entries), { mode: 0o600 });
+    await writeTarGz(entries, part, 0o600);
+    fs.renameSync(part, path.join(backupsDir(), id));
     logActivity('backup', `Backup created (${reason})`, { userId: actor?.id, userName: actor?.displayName });
     pruneAutomatic();
     return listBackups().find((b) => b.id === id)!;
   } finally {
     fs.rmSync(tmpDb, { force: true });
     fs.rmSync(manifest, { force: true });
+    fs.rmSync(part, { force: true });
   }
 }
 
@@ -75,7 +91,7 @@ export function deleteBackup(id: string) {
 }
 
 /** Validate an archive and stage it; it's applied on the next start (see bootstrap-restore.ts). */
-export function stageRestore(archive: Buffer, actor: User): { restartRequired: true } {
+export async function stageRestore(archive: Buffer, actor: User): Promise<{ restartRequired: true }> {
   const check = path.join(config.dataDir, '.restore-check');
   fs.rmSync(check, { recursive: true, force: true });
   try {
@@ -89,7 +105,7 @@ export function stageRestore(archive: Buffer, actor: User): { restartRequired: t
   } finally {
     fs.rmSync(check, { recursive: true, force: true });
   }
-  createBackup('pre-restore', actor);
+  await createBackup('pre-restore', actor);
   const pending = path.join(config.dataDir, 'restore-pending.tar.gz');
   fs.writeFileSync(pending + '.tmp', archive, { mode: 0o600 });
   fs.renameSync(pending + '.tmp', pending);

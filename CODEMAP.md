@@ -91,6 +91,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - TV focus: one ring per D-pad stop. A focusable inside a styled wrapper (`.chip-select` select, `.search-field`) gets
   no outline of its own; the wrapper's `:focus-within` draws it. TV browsers draw backdrop blur badly, so the scrolled
   top bar is solid in TV mode. Older webOS (Chromium < 111) has no `color-mix`: those tokens are invalid there (backlog).
+- Live updates (`api/ws.ts`): the socket belongs to the token it was opened with; `connect()` under another token closes it
+  and opens one for the new sign-in (an invite or set-password link used while signed in). Test: `web/test/realtime.test.ts`.
+- A page that throws while drawing shows its error inside the frame (`components/PageErrorBoundary.tsx` around Layout's
+  Outlet, cleared on the next address); App.tsx keeps the last-resort boundary for the players and sign-in pages.
 
 ### Preferences & users (`server/src/services/auth.ts`)
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).
@@ -102,9 +106,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   can lock the admin out from elsewhere); wrong two-step codes also add up on `u:<username>` from every client (50); PINs lock
   `p:<userId>`; confirm-with-password `c:<userId>`. `routes/auth.ts` adds a per-address limit (10 per 10 minutes). "Address" is
   `util/lockout.ts limitAddress`: IPv6 counts by its /64, or one client could guess from endless addresses.
+- Watch out (maps anyone can fill): waiting SSO sign-ins (`oidc.ts OIDC_PENDING_LIMITS`), link codes (`LINK_LIMITS`) and one-time
+  tickets (`TICKETS_PER_ACCOUNT`) are capped per `limitAddress` or per account and overall; a new one needs the same.
 - Watch out (profiles, `profiles.ts switchProfile`): a target with a PIN takes its PIN; a kids profile leaving for a grown-up profile
   with no PIN takes the account owner's password (`password_required` / `password_invalid`, the owner's `c:` lockout); an owner
   with no password (SSO only) gets `pin_needed`. Web `ProfilePicker.tsx` and app `app/profiles.tsx` show the password field.
+- Watch out (kids defaults): the web profile editor sends every field, so the server's kids defaults never apply to it; it reads
+  GET `/profiles/settings` each time it opens and fills them in when Kids is turned on (`web/src/utils/profiles.ts kidsLimits`).
 
 ### Library watching (`server/src/services/watcher.ts`, `storage/storage.ts`, `storage/mounts.ts`)
 - Does: Admin → Storage → Detect new files. `auto` (default) = native watchers on local folders, polling (every
@@ -175,6 +183,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   library on several disks goes one disk at a time. The scheduled scan waits for a running CPU-heavy task only until it
   is twice its interval overdue (or never ran). Tests: `scan-offline-roots.test.ts`, `scan-results.test.ts`,
   `scan-stalls.test.ts`, `scan-scheduler.test.ts`.
+- Watch out (data): a symlinked folder whose target answers with an error (a dead FUSE or rclone mount) is unreadable,
+  not empty; only ENOENT counts as gone. Two libraries of the same kind of files (video, audio, pictures) can't share
+  a folder (`routes/library.ts folderClash`): their scans would take each other's files. Tests:
+  `scan-offline-roots.test.ts`, `library-folders.test.ts`.
 
 ### Transcoding entries (`server/src/services/gpuSelect.ts`)
 - Does: Basic/Advanced GPU selection: entry conditions, device keys (PCI address → current render node / adapter index), per-entry and per-GPU limits, load balancing, the fallback chain a TranscodeJob walks (`buildChain`), and the running-job registry (`jobLoad`, GET /admin/transcoding/load).
@@ -194,8 +206,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Owns data: `play_history` rows for live plays (a row per session, at start) and for the app's songs played from a file
   (`recordFilePlay`, method `file`, from the stop report on POST `/items/:id/progress` in `routes/library.ts`; emits
   `playback.file` for scrobblers and Your DJ, never `playback.start`/`stop`, so no webhooks / Home Assistant / Now playing).
+  Subsonic scrobbles add the same (`recordSubsonicPlay`, method and platform `subsonic`; a scrobble sent again adds nothing).
+- Watch out: songs keep no resume position, so `items.ts songPlays` remembers each song's last report in memory to count a
+  play again; time paused is not listened (`scrobble.ts listenedMs`, `PlaySession.pausedMs`). Test: `music-plays.test.ts`.
 - Uses: `playerPrefs.pickAudio` (primary, secondary, 'original' via `items.originalLanguageOf`), `skipSegments.markersForPlayback`.
 - Watch out: the plan cache key includes the audio-language prefs; add any new decision input to it.
+- Watch out: `transcoding.maxConcurrent` is checked against `encoderLoad()`: session transcodes plus every encoder
+  registered with `countEncoders` (converted downloads, DLNA / Play To conversions, live re-encodes). A new kind of
+  encoder registers there. Test: `instant-play.test.ts`, `livetv-followups.test.ts`.
 - Watch out: `DeviceProfile.maxOutputHeight` (phones and tablets: screen height rounded up to 720/1080/1440/2160, left out
   during AirPlay and in Expo Go) caps transcode output only, as a 16:9 box (`outputMaxHeight`); `decide()` ignores it.
 - Watch out: progress reports may carry `stalls` / `stallMs` (the app's stalls this session); `PlaySession.stalls` keeps
@@ -211,6 +229,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   Crowd answers use the metadata cache TTL (admin setting, default a week). `introdetect.ts` keeps `source: 'user'` markers even
   on a forced re-scan and re-reads markers before writing. The parental-guide URL is admin-set and fetched without following
   redirects (admin-trusted; it is not checked against private addresses). IntroDB submissions are one un-retried POST.
+- Watch out: `introdetect.ts` remembers each episode it compared in `recognition_checks` (source `intro-detect`, ref = file
+  mtime and the season's episode count), found or not: the daily task skips it until either changes. Test: `intro-detect.test.ts`.
 
 ### Tracking & ratings (`server/src/services/tracking.ts`, `trakt.ts`, `simkl.ts`, `mdblist.ts`, `episodeRatings.ts`)
 - Does: two-way Trakt / SIMKL (scrobble + push of plays, My List, ratings; pull imports), Trakt comments, MDBList ratings and
@@ -243,6 +263,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Owns data: OCR results are saved like downloads (`subtitle_downloads`, provider `ocr`, file id `s<stream index>`, title in
   `release`); `downloadedSubs` turns them into tracks with `ocrOf`. `subtitleTrackList(…, { preferOcr })` leaves a bitmap
   track with a text copy out of `burnIn` (setting `subtitles.ocr.preferOverBurnIn`, default on).
+- Watch out: DLNA / Play To WebVTT (`playback.ts subtitleVtt`) is `extractSubtitle(…, 'vtt')`: one cache, one run per
+  track. An IPTV film's tracks are read with `remoteInputArgs` and a 20 s read timeout.
 - Watch out: AutoSync runs on the request thread (~0.3–0.6 s for a film); see docs/backlog.md. Tesseract is optional and
   comes only from `VIBE_TESSERACT` or the PATH (never a web setting). Don't touch the transcoder for OCR: burn-in itself is unchanged.
 
@@ -263,6 +285,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: libass (ASS via WASM) only takes a constant offset, so AutoSync's rate/group fixes apply in text mode only.
 - Watch out: hls.js loads on demand through `engine.ts loadHls` (`loadOnce`): a failed download is forgotten and tried again;
   never keep a bare `import()` promise for it.
+- Watch out (Auto quality's seamless switch, `VideoPlayer.tsx seamlessRestart`): until React moves the media listeners to
+  the new `<video>`, the old one still sends pause/timeupdate, so every listener checks `shown()`, and the swap sets
+  `paused` itself. Its streams fail through `streamFailedRef`, like start()'s (transcode fallback, reconnect).
+- Watch out: the warm-up and the player pick the audio track with the same `warmupCore.ts preferredAudioIndex` (server
+  codes are 3 letters, 'ger' for 'de'); the server adopts a warm job only for the same audio index.
 
 ### Live TV playback (`server/src/services/livetv/livetv.ts playChannelOn`, `transcoder.ts` live mode, `web/src/player/LivePlayer.tsx`)
 - Does: tuner and proxied channels become a shared HLS job per channel (remux, or re-encode for TV browsers and Apple
@@ -299,7 +326,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   folder by "title|year". Its own folder's poster/fanart/logo/movie.nfo are read only for own folders (`movieLocal`).
 - Watch out: folder names go through `parseMovieName(name, { folder: true })` (no extension stripping: "Vol. 2 (2017)"
   lost its year before 1.0.15). A change that moves a movie's key changes its id: `carryOverRekeyed` moves the old
-  item's viewer state (`USER_ITEM_TABLES`) to the new one once the old has no file left. Test: `movie-folder-dots.test.ts`.
+  item's rows (`ITEM_ROWS`) to the new one once the old has no file left. Test: `movie-folder-dots.test.ts`.
+- Watch out (ids): episodes, seasons, shows and tracks re-keyed by a scan go the same way (`ctx.rekeyed`), and a file
+  moved or renamed (same size and time, or same size and name) takes its item's rows along (`carryOverMovedFiles`). A
+  new table that refers to items goes in `ITEM_ROWS` or on the rebuilt list in `scanner-renames.test.ts`, which fails
+  otherwise. A show split across library folders keeps the key of its folder in the earliest root, also in partial
+  and one-disk scans (`ctx.kept`).
+- Watch out (names): of two years in a row the first is the title's ("Blade Runner 2049 2017"); "Show - 12 [1080p]"
+  is absolute episode 12 (anime), but "Show - 2019" is not an episode. Test: `parser.test.ts`.
 
 ### Metadata retries (`server/src/services/metadata/index.ts`, task `missing-metadata` every 6 h)
 - Does: a fetch runs once per title (`providers_fetched_at`); the task asks again for what never arrived, after a day
@@ -313,6 +347,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `provider_meta.borrowedPoster`): any provider's own picture replaces it, and the retry keeps asking. Nothing is
   searched online by a split name (a Deezer "Simon" must never stand in for "Simon and Garfunkel").
   Test: `music-art-retry.test.ts`.
+- Watch out: episodes TMDB doesn't list are asked again after a day (`extra.metaAskedAt`), not on every scan. A 429
+  or 503 holds back every request to that service (`http.ts gate`); TMDB calls take 30 ms slots (`tmdb.ts call`).
+  Tests: `metadata-retry.test.ts`, `provider-rate-limit.test.ts`.
 
 ### Music player extras (web `web/src/player/`, app `apps/mobile/src/state/music.tsx`)
 - EQ: `eq.ts` (bands, presets, per-device storage; test `web/test/eq.test.ts`) + `EqPanel.tsx`, wired in `musicOutput.ts`. Web/TV only.
@@ -416,6 +453,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Downloads: `src/state/downloads.tsx` (queue; every transfer passes `smartDownloads.ts canTransfer`), device settings `SmartSettings`
   (`wifiOnly` default on). Settings → Download over sets `wifiOnly` for all downloads, music and video (`app/(tabs)/settings.tsx`;
   also the Wi-Fi toggle in `app/settings/downloads.tsx`); `setSmart` copies it onto this device's smart rules.
+  A paused transfer with no resume data (iOS: converted downloads, which the server ends only when ffmpeg exits 0) restarts from 0.
 - Songs kept ready: `src/state/songCache.ts` (`useSongCache`, called by `MusicProvider`) saves the next N queue tracks
   (`src/player/keepReady.ts keepReadyIds`; Settings → Songs kept ready, 0-20, default 5, stored under `vibe.music.keepReady`,
   read through `useKeepReadySetting`) one at a time from `/stream/download/:itemId` into `Paths.cache/keep-ready/<id>.<ext>`,
@@ -458,9 +496,16 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   native intent (AVPlayer rate / ExoPlayer playWhenReady) alone across replace(), and a step-down load gets the same 2 s
   "paused" check. Leaving the app while a stall is open reports `playing` (on TV leaving pauses the player).
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
+- Watch out (Cast): iOS suspends the Cast session whenever the app is in the background; `src/cast/suspend.ts` keeps it
+  (the TV plays on). Music reports name the item the player holds (`music.tsx playerItemRef`, `s.itemId`), never `currentRef`.
 - Watch out (saved servers): kept by server id (`src/state/session.tsx addServer`; token `mediamax.token.<id>`, user
   `mediamax.user.<id>`). When a saved id turns up at another address (`src/api/client.ts originOf` differs), its saved sign-in
-  is dropped first, so a different machine claiming the same id never receives it.
+  is dropped first, so a different machine claiming the same id never receives it. Removing one asks first, saying how many
+  downloads and unsent offline changes go (`app/connect.tsx`, `downloadScope.ts serverUsage`), then signs the device out there.
+- Watch out (iOS / tvOS plain http): App Transport Security allows http only to IPs, one-word names and .local
+  (`app.config.ts` NSAllowsLocalNetworking); `client.ts appleAllowsHttp` must match it, so .lan / .home.arpa / .ts.net names
+  get no "connect over HTTP" offer there (`connect-https.test.mjs` checks both).
+- Link a TV (`app/link-tv.tsx`) shows the device and where it asked from (GET `/auth/link/preview`) before approving, as the web does.
 
 ### Native player engine (`apps/mobile/modules/mediamax-player/`)
 - Does: Vibe's own Android player view: ExoPlayer engine, optional libmpv engine (`VIBE_MPV=0` leaves it out), automatic
@@ -469,6 +514,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (+ `src/nompv/` stub), `index.ts` (JS view), `src/player/VibeEngineScreen.tsx` (screen), design notes in `docs/NATIVE_PLAYER.md`.
 - Watch out: Android only (iOS has no module: `nativePlayerAvailable` is false). Media3 version must match expo-video's
   (1.9.x). libmpv is GPL-3.0 (like the bundled FFmpeg decoder). Only CI can compile it (no Android SDK on the dev PC).
+  Status to JS: mpv's per-frame time-pos once a second, plus the view's 500 ms ticker while playing (`tests/native-player-status.test.mjs`).
 
 ### Platform & distribution
 - Android TV Play Next: `apps/mobile/modules/mediamax-media/.../WatchNext.kt` (androidx.tvprovider) ← `src/player/watchNext.ts`
@@ -478,6 +524,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   tags `v<version>` when that tag is missing and starts `release.yml` on it (a tag pushed by a workflow starts nothing by itself).
 - Release jobs: `.github/workflows/release.yml` `android-apps` (needs signing secrets), `webos` (`tv/webos-version.mjs`,
   `tv/webosbrew-manifest.mjs`). No iOS build is attached to releases: the iPhone / iPad app ships through the App Store.
+  `docker` (pushes `latest`) waits for `binaries`. Minor and patch numbers stay below 100 (app build codes,
+  `versionCodeOf`): auto-tag and release.yml refuse 1.0.100. A manual run won't republish a version tagged on another commit.
+- Docker installer (`deploy/install.sh`): `sudo bash scripts/test-install.sh` dry-runs install and `--upgrade` for each
+  proxy kind with a stand-in for docker (CI job "Installer dry run and shell checks", with ShellCheck on every .sh).
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
 - Smart TV apps (Samsung Tizen, LG webOS, Hisense VIDAA): `tv/build.mjs` packages `tv/shared/` (the start page). Watch out:
   `start.js candidates` tries an internet address over https only (any port typed); plain http only for a home-network
@@ -488,6 +538,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   makes its own, token-free `/system/info` requests). Watch out: `tokenFor` sends the saved sign-in only to the saved server
   (`m.global.serverUrl`); background requests (`MainScene.brs onBackgroundRequest`) carry their token with the address it
   was taken for and never fall back to the current one. Roku lint (`bsc`) is not in CI: run `npm run lint` in `apps/roku`.
+  `common/Utils.brs isLocalHost` (typed address without a scheme: http only on the home network) is the same rule as the
+  phone's `isLocalHost` and `tv/shared/start.js isLocal`: change the three together.
 - Watch out: app version comes from `VIBE_APP_VERSION` in release builds (`app.config.ts versionCodeOf`); deep links are
   `<scheme>://player/<id>`; artwork in Play Next uses public image URLs (no token leaves the app).
 
@@ -515,6 +567,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | MusicBrainz calls anywhere (`facts.ts`, `music/musicbrainz.ts`, metadata provider) | all go through `providerFetch('musicbrainz')`: one 1 req/s queue per server, or MusicBrainz answers 503 | `facts-ratelimit.test.ts`, `musicbrainz.test.ts`, `your-dj.test.ts` |
 | `parser.ts parseMovieName` / movie keys in `scanMovies` | movies keep their id across the change (watch history), own-folder artwork and NFO, shared folders | `movie-folder-dots.test.ts`, `local-metadata.test.ts`, `scanner-renames.test.ts`, `parser.test.ts` |
 | `metadata/index.ts` retries / a new metadata provider | titles fetched before it existed (the retries), locked posters, libraries that don't fetch metadata | `metadata-retry.test.ts`, `music-art-retry.test.ts`, `metadata-providers.test.ts` |
+| `metadata/http.ts gate` / `tmdb.ts call` rate limits | a 429 holds back the whole service; calls made together are spaced | `provider-rate-limit.test.ts`, `facts-ratelimit.test.ts`, `musicbrainz.test.ts` |
+| `scanner.ts ITEM_ROWS` / `carryOver*`, a new table with an item id | the rows follow a re-keyed, moved or renamed item (movies, episodes, music, audiobooks) | `scanner-renames.test.ts`, `movie-folder-dots.test.ts` |
+| `routes/library.ts` library folders (`folderClash`) | equal or nested folders of two libraries of the same kind are refused; renaming a library that already overlaps still works | `library-folders.test.ts`, `date-added.test.ts`, `qa-nas-routes.test.ts` |
+| `backup.ts createBackup` / `util/tar.ts writeTarGz` | `createBackup` is async and runs one at a time; the archive gets its name only when complete; a failed destination ends it with the error (no hang); a restore still reads it whole (8 GB cap) | `backup-stream.test.ts`, `restore-transaction.test.ts`, `rebranding.test.ts`, `security-review-1-0-14.test.ts` |
 | `services/import/` (Emby / Jellyfin / Plex / Vibe server import) | playlists and collections are made only when something in them matched (`common.ts upsertContainer` returns null), re-runs add no duplicates | `emby-import.test.ts`, `jellyfin-import.test.ts`, `plex-import.test.ts`, `self-import.test.ts` |
 | `dj/phrases.ts bestMixPoints` / `dj/mix.ts planTransition` / clients' `automix.ts planAutomix` | mixes start in A's last quarter and land in B's first quarter (`lastQuarterStart`/`firstQuarterEnd`), phrase-aligned when there is a grid; the two client copies stay identical | `dj-phrases.test.ts`, `dj.test.ts`, `web/test/djAutomix.test.ts`, `apps/mobile/tests/automix.test.mjs` |
 | `dj/session.ts` builders (`baseWhere`, segment queries) | Your DJ start and top-ups stay well under a second on a large library: they run on the main thread | `mix-scale.test.ts`, `your-dj.test.ts`, `sql-json-joins.test.ts` |
@@ -526,7 +582,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
 | `modules/mediamax-car` commands / `CarNowPlaying` fields | `CarBridge.tsx`, `CarPlayController.swift`, `MediaMaxCarService.kt` + strings | `car-buttons.test.mjs`, `car-tree.test.mjs`, `car-policy.test.mjs`, CI iPhone simulator + Android |
-| POST `/items/:id/progress` (`reportProgress`, `recordFilePlay`) | play count / scrobble at 90 %, history rows for the app's file plays (stats, taste, Your DJ, Your Year) | `file-plays.test.ts`, `profiles.test.ts` |
+| POST `/items/:id/progress` (`reportProgress`, `recordFilePlay`) | play count / scrobble at 90 %, history rows for the app's file plays (stats, taste, Your DJ, Your Year) | `file-plays.test.ts`, `profiles.test.ts`, `music-plays.test.ts` |
 | `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key (also the owner's password from a kids profile); recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts`, `profiles.test.ts` |
 | `auth.ts` sign-in lockout keys (`login`, `checkSecondFactor`) | wrong passwords lock per account + address; wrong two-step codes add up across addresses | `lockout-codes.test.ts`, `auth-followups.test.ts`, `security-audit.test.ts` |
 | `profiles.ts switchProfile` | PIN profiles, kids → grown-up profile without a PIN (owner's password), SSO-only owners, the PIN pad and password field on web and app | `profiles.test.ts`, `auth-followups.test.ts`; in a browser: sign in as an owner with no PIN, switch to a kids profile, then back (password asked, wrong one refused) |
@@ -538,10 +594,23 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `web/src/player/engine.ts loadHls` (`loadOnce`) | a failed hls.js download is tried again at the next play, no reload needed | `web/test/loadOnce.test.ts` |
 | `items.ts allowedLibraryIds` (DVR library) | recordings for DVR users only, kids profiles of DVR accounts by rating, Home's recordings row | `recording-parts.test.ts` |
 | `dvr.ts cancelRecording` / recording parts | cancelling between two parts keeps what was recorded (saved as cancelled) | `recording-parts.test.ts` |
+| `dvr.ts basePathFor` / `deleteRecordingFiles` | a new recording never takes a file that exists or that another recording lists (" (2)"); a file two recordings list is deleted with the last | `recording-parts.test.ts` |
 | `components/ui.tsx` Modal / Dropdown, `player/controls.tsx` Popover | a dialog opened from a dialog (Escape closes one), menus by keyboard, TV remote arrows and Back in menus and player menus | no web unit test covers these: in a browser on /admin/libraries → Add library → Browse, and the player with `?tv=1` (open a menu, Back, Back) |
 | `web/src/api/client.ts` 401 handling, `state/app.tsx` boot, `styles/tv.css` | staying signed in across a profile switch and a server restart; one focus ring on Genre / Year / sort chips with `?tv=1` | `web/test/unauthorized.test.ts`; in a browser with `?tv=1`: Library → Genre chip (one ring), scroll (solid top bar); stop the server, reload (Offline, Retry signs back in) |
 | `transcoder.ts` live mode (`watchLive`, `trackLiveRate`), `livetv.ts playChannelOn`, `web/src/player/LivePlayer.tsx` / `reconnect.ts` | channel start, reconnect after the provider drops, the hold after a stall, a dead stream still reconnecting | `server/test/live-recovery.test.ts`, `web/test/reconnect.test.ts`; in a browser with `?tv=1` on a cold channel: pause the server's ffmpeg 2.5 s twice (`kill -STOP`/`-CONT`): one hold, then no stall; during a hold the remote's Play changes nothing and Pause stays paused |
 | `oidc.ts` / `/auth/oidc/start` | failures go back to the sign-in page as `#error=` (unreachable issuer, page opened by another address than the Public URL) | `qa-oidc.test.ts` |
+| `auth.ts totpEnable` / `updateUser` request permissions, `requestPerms.ts capProfilesToOwner`, `routes/network.ts` PUT | turning on 2FA asks the current password (web Settings → Security and the phone's security screen show the field); profiles lose what their owner loses; network settings need an admin device | `security-review-1-0-25.test.ts`, `auth-followups.test.ts`, `requests-seerr.test.ts` |
+| `routes/subsonic.ts` | getArtists / getIndexes read every page (Subsonic can't page them); album lists by year / recent / frequent page in SQL; conversions: 3 per account, 12 in all, then the original file; starred, playlists and an artist's albums read every page too; search3 pages each kind in SQL (`searchMusic`); song lists load media and credits in one go (`songsOf`) | `subsonic-lists.test.ts`, `subsonic-download.test.ts`, `security-audit.test.ts`, `subsonic-music.test.ts`, `music-plays.test.ts` |
+| `stems.ts mix` (karaoke mixes), `/dj/transition-preview` | two renders at once each; 6 mixes kept per track (a cache hit counts as a use); a preview stops rendering when the listener leaves, without an error log | `karaoke.test.ts`, `route-inputs.test.ts`, `dj-preview-abort.test.ts` |
+| `lastfm.ts` scrobbles | a scrobble Last.fm can't take now waits in `lastfm_queue` (1,000 per person, 14 days) and goes in batches of 50, oldest first | `lastfm-queue.test.ts` |
+| `listenbrainz.ts matchToLibrary` | recommendations match by recording MBID, then one pass over the person's songs by normalised title and artist | `listenbrainz-match.test.ts`, `musicbrainz.test.ts` |
+| `podcasts.ts parseFeed`, POST `/podcasts/import` | an episode whose file URL doesn't parse is skipped; OPML imports subscribe 4 feeds at a time | `podcast-import.test.ts`, `livetv-podcast-fixes.test.ts` |
+| `dlna.ts systemUpdateId` | changes on retitles and new art too (temp trigger `mm_dlna_version` + `itemsVersion`) | `dlna-update-id.test.ts` |
+| `dlna.ts searchReplies`, `remote.ts` UPnP mapping | M-SEARCH is answered only from home-network addresses; LOCATION and the port mapping use this server's address on the asker's / router's network (`localAddressFor`), not the first interface | `dlna-ssdp.test.ts`, `remote-upnp.test.ts` |
+| `plugins.ts` activate / deactivate, `index.ts` shutdown | a timed-out or stopped plugin's late `events.on` / `sources.register*` calls are ignored (`disposed`, sources `closed`); SIGTERM handlers exist before `listen` and plugin loading; shutdown runs every `deactivate()` | `plugins.test.ts`, `shutdown.test.ts`, `sources.test.ts` |
+| `network.ts` Caddy start / stop | a Caddy killed by `stopCaddy` is never taken for a crash (its exit is ignored once `child` moved on); `caddy validate` runs async | `network-caddy.test.ts`, `network.test.ts` |
+| `deploy/install.sh`, `docker/entrypoint.sh` | `--upgrade` keeps every .env setting (it reads them in `load_settings_quietly`, not `configure`); PUID/PGID after a start as root | `sudo bash scripts/test-install.sh`, CI "Docker image build" PUID smoke tests |
+| `notify/smtp.ts sendMail` | the password goes only over TLS (465 or STARTTLS), except to a server on this computer or the home network | `smtp.test.ts`, `requests-seerr.test.ts` |
 
 ## Shared things
 - Env overrides for outside services: `MEDIAMAX_<SERVICE>_API_BASE` (e.g. `MEDIAMAX_INTRODB_API_BASE`, `MEDIAMAX_ANISKIP_API_BASE`,
@@ -575,6 +644,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   A `videos` library whose folder list includes the recordings folder itself is marked too: point recordings at a folder of
   their own, or that whole library is hidden from people without DVR permission.
 - Errors: `server/src/util/errors.ts` (`HttpError`, `badRequest`, `forbidden`, `notFound`).
+- Watch out: a table keyed by request input (Subsonic methods, item sorts, roulette moods, branding asset kinds) is read with
+  `Object.hasOwn`, never `in` or a plain lookup: `constructor`, `toString` and `__proto__` are keys of every object.
 - Background child processes (ffmpeg, whisper, tesseract …): `util/lowPriority.ts lowPriority(spawn(…))` (nice 19 / IDLE).
 - DJ / sound analysis PCM: one ffmpeg decoder at `soundAnalysis.ts RATE`, `services/dj/soundAnalysis.ts decodeWindow`
   (`analysis.ts decodePcm` wraps it). `dj/beatThisChild.ts` keeps its own 22050 Hz decoder on purpose: it is a child

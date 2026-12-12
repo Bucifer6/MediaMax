@@ -99,15 +99,19 @@ async function call<T>(path: string, params: Record<string, string | number | un
   else url.searchParams.set('api_key', key);
   url.searchParams.set('language', getSettings().metadataLanguage || 'en-US');
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
-  // Gentle client-side rate limit (~35 req/s max).
-  const wait = lastCall + 30 - Date.now();
-  if (wait > 0) await sleep(wait);
-  lastCall = Date.now();
+  // Gentle client-side rate limit (~35 req/s max). Each call takes the next free 30 ms slot, so calls made at the same time are spaced too.
+  const at = Math.max(Date.now(), lastCall + 30);
+  lastCall = at;
+  if (at > Date.now()) await sleep(at - Date.now());
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
       if (res.status === 429) {
-        await sleep(1000 * (attempt + 1) * 2);
+        const pause = 1000 * (attempt + 1) * 2;
+        // Calls not yet sent wait for the pause too.
+        lastCall = Math.max(lastCall, Date.now() + pause);
+        await res.body?.cancel().catch(() => undefined);
+        await sleep(pause);
         continue;
       }
       if (res.status === 404) return null;

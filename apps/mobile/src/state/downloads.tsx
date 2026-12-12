@@ -34,7 +34,7 @@ import { isAudioItem } from '@/utils/library';
 import { getConditions, onConditionsChange } from '@/utils/connectivity';
 import { useSession } from './session';
 import { on } from '@/utils/events';
-import { afterSync, belongsTo, claimerFor, claimUnowned, claimUnownedSync, legacyGone, ownedBy, ownerOf, queueSync, recordKey, sameOwner, syncBatch, toWire, type Owner, type QueuedSync } from './downloadScope';
+import { afterSync, belongsTo, claimerFor, claimUnowned, claimUnownedSync, legacyGone, ownedBy, ownerOf, queueSync, recordKey, sameOwner, serverUsage, syncBatch, toWire, type Owner, type QueuedSync } from './downloadScope';
 import {
   DEFAULT_SMART_SETTINGS,
   canTransfer,
@@ -108,6 +108,8 @@ interface DownloadsValue {
   /** Mark a download watched / unwatched (works offline; synced later). */
   setWatched: (itemId: string, watched: boolean) => void;
   totalBytes: number;
+  /** What removing a saved server would delete here (every user's downloads for it, unsent offline changes). */
+  serverUsage: (serverId: string) => { count: number; bytes: number; unsent: boolean };
   defaultQuality: DownloadQuality;
   setDefaultQuality: (q: DownloadQuality) => void;
   /* smart downloads */
@@ -473,9 +475,16 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } else if (task.state === 'paused') {
-        // Paused (pause all / Wi-Fi lost): back in the queue, resumed from where it stopped.
-        pausedTasks.current.set(key, task);
-        update(key, { state: 'queued' });
+        // Paused (pause all / Wi-Fi lost): back in the queue, resumed from where it stopped. iOS can only resume a
+        // response it can check again (length, ETag or Last-Modified): a converted download, or one paused before any
+        // data came, has no resume data (resumeAsync would throw), so it starts again from the top.
+        if (task.savable().resumeData) {
+          pausedTasks.current.set(key, task);
+          update(key, { state: 'queued' });
+        } else {
+          deleteQuietly(dest);
+          update(key, { state: 'queued', progress: 0, bytes: 0, total: converted ? 0 : after.total });
+        }
       } else {
         update(key, { state: 'error', error: tr('web.dvr.cancelled') });
       }
@@ -794,6 +803,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       setWatched,
       // Space used on this device: every user's downloads.
       totalBytes: records.reduce((n, r) => n + (r.state === 'done' ? r.bytes : 0), 0),
+      serverUsage: (serverId) => serverUsage(recordsRef.current, syncQueue.current, serverId),
       defaultQuality,
       setDefaultQuality,
       smart,

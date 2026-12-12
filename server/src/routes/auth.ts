@@ -66,7 +66,8 @@ function recordFail(ip: string | null) {
  */
 async function limited<T>(ip: string | null, fn: () => Promise<T>): Promise<T> {
   rateLimit(ip);
-  return pending.run(ip ?? 'unknown', async () => {
+  // The same key rateLimit counts: an IPv6 client by its /64, an IPv4-mapped one as its IPv4 address.
+  return pending.run(limitAddress(ip), async () => {
     try {
       return await fn();
     } catch (e) {
@@ -114,7 +115,7 @@ export default async function authRoutes(app: FastifyInstance) {
       return back(`Single sign-on only works from ${base}`); // usually opened by another address than the Public URL
     }
     try {
-      const { url, state } = await oidc.startLogin(base, redirect, deviceFromRequest(req, req.query as any), req.query.codeChallenge);
+      const { url, state } = await oidc.startLogin(base, redirect, deviceFromRequest(req, req.query as any), req.query.codeChallenge, remoteAddr(req));
       const secure = base.startsWith('https:') ? '; Secure' : '';
       reply.header('Set-Cookie', `mm_oidc_state=${state}; Path=/api/v1/auth/oidc; HttpOnly; SameSite=Lax; Max-Age=600${secure}`);
       return reply.redirect(url);
@@ -200,7 +201,7 @@ export default async function authRoutes(app: FastifyInstance) {
   });
   /* Two-factor (TOTP) */
   app.post('/auth/me/2fa/setup', async (req) => auth.totpSetup(requireDeviceSession(req).user.id));
-  app.post<{ Body: { code: string } }>('/auth/me/2fa/enable', async (req) => auth.totpEnable(requireDeviceSession(req).user.id, req.body?.code));
+  app.post<{ Body: { code: string; currentPassword?: string } }>('/auth/me/2fa/enable', async (req) => auth.totpEnable(requireDeviceSession(req).user.id, req.body?.code, req.body?.currentPassword));
   app.post<{ Body: { code: string } }>('/auth/me/2fa/disable', async (req) => {
     const { user } = requireDeviceSession(req);
     await auth.totpDisable(user.id, req.body?.code);

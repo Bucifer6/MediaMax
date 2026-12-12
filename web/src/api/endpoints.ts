@@ -76,7 +76,7 @@ export const api = {
     devices: (all = false) => http.get<Device[]>('/auth/devices', all ? { all: true } : undefined),
     revokeDevice: (id: string) => http.del<Ok>(`/auth/devices/${enc(id)}`),
     totpSetup: () => http.post<TotpSetup>('/auth/me/2fa/setup'),
-    totpEnable: (code: string) => http.post<TotpEnabled>('/auth/me/2fa/enable', { code }),
+    totpEnable: (code: string, currentPassword?: string) => http.post<TotpEnabled>('/auth/me/2fa/enable', { code, currentPassword }),
     totpDisable: (code: string) => http.post<User>('/auth/me/2fa/disable', { code }),
     apiKeys: () => http.get<ApiKey[]>('/auth/api-keys'),
     createApiKey: (name: string) => http.post<CreatedApiKey>('/auth/api-keys', { name }),

@@ -71,13 +71,14 @@ function sidecarCandidates(file: string): { file: string; source: 'lrc' | 'txt' 
   ];
 }
 
-function readSidecar(file: string): Found | null {
+/** Read without blocking: the music folder may be a slow network share. */
+async function readSidecar(file: string): Promise<Found | null> {
   for (const c of sidecarCandidates(file)) {
     let buf: Buffer;
     try {
-      const st = fs.statSync(c.file);
+      const st = await fs.promises.stat(c.file);
       if (!st.isFile() || st.size > 2 * 1024 * 1024) continue;
-      buf = fs.readFileSync(c.file);
+      buf = await fs.promises.readFile(c.file);
     } catch {
       continue;
     }
@@ -230,7 +231,7 @@ function toLyrics(itemId: string, f: Found, extra: Partial<Lyrics> = {}): Lyrics
 /** Local lyrics for a file (sidecar → embedded); synced beats plain. */
 async function localLyrics(file: string): Promise<{ synced: Found | null; plain: Found | null }> {
   let plain: Found | null = null;
-  const side = readSidecar(file);
+  const side = await readSidecar(file);
   if (side?.synced) return { synced: side, plain: null };
   if (side) plain = side;
   const emb = await readEmbedded(file);

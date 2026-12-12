@@ -1,12 +1,12 @@
 import { USER_AGENT } from '../util/userAgent.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DownloadQuality, PlaybackPrepareRequest, PlaybackRequest, ProgressReport } from '@mediamax/shared';
 import { db } from '../db.js';
 import { clientHints, requireAdmin, requireUser, remoteAddr, requireActingUser } from '../http.js';
-import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, transcodeCount, getSession, listSessions, sessionProgress, startPlayback, stopSession, touchSession } from '../services/playback.js';
+import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, countEncoders, encoderLoad, getSession, listSessions, sessionProgress, startPlayback, stopSession, touchSession } from '../services/playback.js';
 import { revokeSourceSession, sourceHeartbeat } from '../services/sourceSessions.js';
 import { assertCanSee } from '../services/items.js';
 import { liveChannelStillAllowed, liveJobBySession } from '../services/livetv/livetv.js';
@@ -145,6 +145,7 @@ const QUALITY: Record<string, { height: number; bitrate: number }> = {
 /** Active converted downloads, counted against the transcoding limit (global + per user). */
 const activeConversions = new Map<string, number>();
 const conversionTotal = () => [...activeConversions.values()].reduce((a, b) => a + b, 0);
+countEncoders('downloads', conversionTotal);
 
 async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Record<string, any>, baseName: string, quality: string, userId: string) {
   const q = QUALITY[quality];
@@ -154,8 +155,8 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
   const input: string = ffmpegInput(m)!;
   const inputArgs = m.path ? ['-i', input] : [...remoteInputArgs(m), ...REMOTE_PROTOCOLS, '-i', input];
   const max = getSettings().transcoding.maxConcurrent;
-  reclaimWarmTranscodes(transcodeCount() + conversionTotal() + 1);
-  if (transcodeCount() + conversionTotal() >= max) throw new HttpError(503, 'The server is busy converting other media. Try again shortly or download the original file.', 'transcoder_busy');
+  reclaimWarmTranscodes(encoderLoad() + 1);
+  if (encoderLoad() >= max) throw new HttpError(503, 'The server is busy converting other media. Try again shortly or download the original file.', 'transcoder_busy');
   if ((activeConversions.get(userId) ?? 0) >= 2) throw new HttpError(429, 'You already have 2 converted downloads in progress.', 'too_many');
   activeConversions.set(userId, (activeConversions.get(userId) ?? 0) + 1);
   let released = false;
@@ -175,8 +176,16 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
   }
   args.push('-c:a', 'aac', '-ac', '2', '-b:a', '160k', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1');
   const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+  // No Content-Length, so the end of the response is the end of the file: it ends only when ffmpeg finished cleanly.
+  // A failed run (the source dropped, the process killed) breaks the transfer, or the app keeps a cut-off film.
+  const out = new PassThrough();
+  p.stdout.pipe(out, { end: false });
+  p.on('close', (code, signal) => (code === 0 ? out.end() : out.destroy(new Error(`The conversion stopped (ffmpeg ${code ?? signal})`))));
   p.on('exit', release);
-  p.on('error', release);
+  p.on('error', (err) => {
+    release();
+    out.destroy(err);
+  });
   req.raw.on('close', () => {
     p.kill('SIGKILL');
     release();
@@ -185,7 +194,7 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
     .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${baseName} - ${quality}.${isAudio ? 'm4a' : 'mp4'}`)}`)
     .header('Cache-Control', 'no-store');
   if (m.duration_ms) reply.header('X-Kinora-Duration-Ms', String(m.duration_ms)).header('X-MediaMax-Duration-Ms', String(m.duration_ms));
-  return reply.send(p.stdout);
+  return reply.send(out);
 }
 
 export default async function playbackRoutes(app: FastifyInstance) {

@@ -140,3 +140,22 @@ test('rules and recording events are only for those allowed to see them', async 
     for (const c of clients) events.remove(c);
   }
 });
+
+test("a programme is recorded only on its own channel, and a duplicate never hands back a recording on another one", async () => {
+  const u = await auth.createUser({ username: 'dp-u9', password: 'pw-123456', allowDvr: true, allowLiveTv: true });
+  prog('dp-p7', 'two.tv', 'Hidden Show', 26);
+  const theirs = dvr.scheduleRecording(U(admin.id), { channelId: 'dp-ch2', programId: 'dp-p7' });
+  // dp-p7 is on the hidden-category channel: naming a channel the user may watch doesn't reach it.
+  assert.throws(() => dvr.scheduleRecording(U(u.id), { channelId: 'dp-ch1', programId: 'dp-p7' }), /Programme not found/);
+  assert.ok(!dvr.listRecordings(U(u.id)).some((r) => r.id === theirs.id));
+  // An airing scheduled on a hidden channel with the same guide is not handed back: the user gets their own.
+  db.run("INSERT INTO channels (id, source_id, remote_id, name, stream_url, number, epg_channel_id, category_id) VALUES ('dp-ch3', 'dp-src', '3', 'One (hidden copy)', 'http://x', 3, 'one.tv', 'dp-cat-hidden')");
+  prog('dp-p8', 'one.tv', 'Twice', 27);
+  const hidden = dvr.scheduleRecording(U(admin.id), { channelId: 'dp-ch3', programId: 'dp-p8' });
+  const first = dvr.scheduleRecording(U(u.id), { channelId: 'dp-ch1', programId: 'dp-p8' });
+  assert.notEqual(first.id, hidden.id);
+  assert.equal(first.channelId, 'dp-ch1');
+  assert.equal(first.createdBy, u.id);
+  // The same programme asked twice is one recording.
+  assert.equal(dvr.scheduleRecording(U(u.id), { channelId: 'dp-ch1', programId: 'dp-p8' }).id, first.id);
+});

@@ -22,7 +22,7 @@ import * as remote from '../services/remote.js';
 import * as updates from '../services/updates.js';
 import { mappedDrives, networkPathHint, serverAccount, statWithin } from '../util/winpaths.js';
 import { recentLogLines } from '../util/log.js';
-import { badRequest, forbidden } from '../util/errors.js';
+import { badRequest, forbidden, notFound } from '../util/errors.js';
 import { assertNotCrossSite } from '../util/crossSite.js';
 import { toInt } from '../util/misc.js';
 
@@ -247,7 +247,9 @@ export default async function systemRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/tasks/:id/run', async (req) => {
     requireAdmin(req);
-    void runTask(req.params.id);
+    // An unknown id (a plugin task that went away) is a 404, not "started"; runTask logs a failed run itself.
+    if (!listTasks().some((t) => t.id === req.params.id)) throw notFound('Task not found');
+    void runTask(req.params.id).catch(() => undefined);
     return { ok: true };
   });
 

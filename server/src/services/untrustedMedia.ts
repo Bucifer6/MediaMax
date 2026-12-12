@@ -10,6 +10,8 @@
 import crypto from 'node:crypto';
 import { db } from '../db.js';
 import { config } from '../config.js';
+import { httpReconnectArgs } from '../util/misc.js';
+import { USER_AGENT } from '../util/userAgent.js';
 
 const key = crypto.randomBytes(32);
 
@@ -44,4 +46,12 @@ export function ffmpegInput(m: { id?: unknown; item_id?: unknown; path?: unknown
   if (!isUntrustedMedia(typeof m.item_id === 'string' ? m.item_id : null)) return m.remote_url;
   const id = String(m.id);
   return `http://${selfHost()}:${config.port}/api/v1/internal/remote-media/${encodeURIComponent(id)}?sig=${sign(id)}`;
+}
+
+/** Input options for remote (IPTV) files: the source's user agent and reconnects. */
+export function remoteInputArgs(mediaRow: { item_id?: unknown; remote_url?: unknown }): string[] {
+  const url = typeof mediaRow.remote_url === 'string' ? mediaRow.remote_url : null;
+  const ua = url ? db.get<{ user_agent: string | null }>(
+    `SELECT s.user_agent FROM live_sources s JOIN libraries l ON l.source_id = s.id JOIN items i ON i.library_id = l.id WHERE i.id = ?`, String(mediaRow.item_id))?.user_agent : null;
+  return ['-user_agent', ua || USER_AGENT, ...httpReconnectArgs(url, 5)];
 }

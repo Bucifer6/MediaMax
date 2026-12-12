@@ -99,6 +99,16 @@ export async function dispatchListen(userId: string, itemId: string, startedAt: 
   if (t) await each((s) => s.listen(userId, t, startedAt, listenedMs));
 }
 
+/**
+ * How long a session was listened to: until the player's last sign of life, not "now" (a session reaped minutes after
+ * the app was closed, or a stop sent long after, must not turn a few seconds into a scrobble), less the time paused.
+ */
+export function listenedMs(s: Pick<PlaySession, 'positionMs' | 'startedAt' | 'lastActivity' | 'pausedMs' | 'pausedSince'>, now = Date.now()): number {
+  const end = Math.min(now, s.lastActivity);
+  const paused = (s.pausedMs ?? 0) + (s.pausedSince != null ? Math.max(0, end - s.pausedSince) : 0);
+  return Math.max(s.positionMs, end - s.startedAt - paused);
+}
+
 let started = false;
 /** Playback sessions (web/mobile/TV players, DJ mix decks) → scrobblers. */
 export function initScrobbling() {
@@ -109,10 +119,7 @@ export function initScrobbling() {
   });
   bus.on('playback.stop', (s: PlaySession) => {
     if (!s.itemId || s.preview) return;
-    // Until the player's last sign of life, not "now": a session reaped minutes after the app was closed (or a
-    // stop sent long after) must not turn a few seconds of listening into a scrobble.
-    const listened = Math.max(s.positionMs, Math.min(Date.now(), s.lastActivity) - s.startedAt);
-    void dispatchListen(s.ctx.user.id, s.itemId, s.startedAt, listened);
+    void dispatchListen(s.ctx.user.id, s.itemId, s.startedAt, listenedMs(s));
   });
   // A song the app played from a file (no session): one listen when it stops (playback.ts recordFilePlay).
   bus.on('playback.file', (p: { userId: string; itemId: string; startedAt: number; listenedMs: number }) => void dispatchListen(p.userId, p.itemId, p.startedAt, p.listenedMs));

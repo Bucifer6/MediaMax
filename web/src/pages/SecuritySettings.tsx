@@ -64,11 +64,14 @@ export function TwoFactorCard() {
   const toast = useToast();
   const [setup, setSetup] = useState<TotpSetup | null>(null);
   const [code, setCode] = useState('');
+  // Turning it on asks for the current password: a session left signed in somewhere can't lock the owner out.
+  const [password, setPassword] = useState('');
   const [codes, setCodes] = useState<string[] | null>(null);
   const [disabling, setDisabling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!user) return null;
+  const needsPassword = user.hasPassword && !password;
 
   const start = async () => {
     setBusy(true);
@@ -84,14 +87,15 @@ export function TwoFactorCard() {
   };
   const enable = async (e: FormEvent) => {
     e.preventDefault();
-    if (code.length !== 6) return;
+    if (code.length !== 6 || needsPassword) return;
     setBusy(true);
     setError(null);
     try {
-      const r = await api.auth.totpEnable(code);
+      const r = await api.auth.totpEnable(code, user.hasPassword ? password : undefined);
       setCodes(r.recoveryCodes);
       setSetup(null);
       setCode('');
+      setPassword('');
       setUser({ ...user, totpEnabled: true });
     } catch (err) {
       setError(errorMessage(err));
@@ -170,10 +174,11 @@ export function TwoFactorCard() {
                 autoFocus
               />
             </Field>
+            {user.hasPassword && <Field label={tr('settings.currentPassword')}><input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" /></Field>}
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="form-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => { setSetup(null); setError(null); }}>{tr('player.cancel')}</button>
-              <button className="btn btn-primary" disabled={busy || code.length !== 6}>{busy ? <Spinner size={16} /> : tr('settings.security.turnOn')}</button>
+              <button type="button" className="btn btn-ghost" onClick={() => { setSetup(null); setError(null); setPassword(''); }}>{tr('player.cancel')}</button>
+              <button className="btn btn-primary" disabled={busy || code.length !== 6 || needsPassword}>{busy ? <Spinner size={16} /> : tr('settings.security.turnOn')}</button>
             </div>
           </div>
         </form>

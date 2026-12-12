@@ -20,7 +20,8 @@ function SourcePlayerScreen() {
   const api = useApi();
   const { u, t, sid } = useLocalSearchParams<{ u?: string; t?: string; sid?: string }>();
   const ok = typeof u === 'string' && /^\/api\/v1\/sources\/play\/[\w-]+$/.test(u);
-  const player = useVideoPlayer(ok ? { uri: api.withAuthQuery(u!), metadata: { title: t ?? '' } } : null, (p) => {
+  // The sign-in header too: the address's media token can be one the server stopped accepting (a restart).
+  const player = useVideoPlayer(ok ? { uri: api.withAuthQuery(u!), headers: api.headersFor(u!), metadata: { title: t ?? '' } } : null, (p) => {
     p.play();
   });
   // Refs: the effect below must only end the session when the screen closes, not when these change identity.

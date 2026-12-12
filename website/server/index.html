@@ -55,7 +55,7 @@
 
         <h3>Docker (Linux, NAS, macOS)</h3>
         <p>One command, replacing <code>/srv/media</code> with your media folder:</p>
-        <p><code>docker run -d --name vibe --restart unless-stopped -p 8484:8484 -v /srv/vibe/config:/config -v /srv/media:/media:ro ghcr.io/bucifer6/vibe:latest</code></p>
+        <p><code>docker run -d --name vibe --restart unless-stopped -p 8484:8484 -v /srv/vibe/config:/config -v /srv/vibe/recordings:/recordings -v /srv/media:/media:ro ghcr.io/bucifer6/vibe:latest</code></p>
         <p>Then open <code>http://&lt;computer's address&gt;:8484</code> in a browser.</p>
 
         <h3>NAS and other systems</h3>

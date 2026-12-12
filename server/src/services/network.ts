@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isPlausibleEmail } from '../util/misc.js';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import proxyAddr from '@fastify/proxy-addr';
 import type { NetworkSettings } from '@mediamax/shared';
 import { config } from '../config.js';
@@ -91,7 +91,7 @@ export function saveNetwork(patch: Partial<NetworkSettings>): NetworkSettings {
   if (next.mode === 'builtin') {
     if (!b.domain || !/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(b.domain)) throw badRequest('Built-in HTTPS needs a public domain name that points at this server, e.g. media.example.com');
     if (b.email && !isPlausibleEmail(b.email)) throw badRequest('That e-mail address doesn\'t look right');
-    if (!findCaddy()) throw badRequest('Caddy isn\'t available on this server. The Docker image and release builds include it; otherwise install Caddy or set KINORA_CADDY.');
+    if (!findCaddy()) throw badRequest('Caddy isn\'t available on this server. Only the Docker image includes it; elsewhere install Caddy, or set VIBE_CADDY to its path.');
   }
   setKv(KV, next);
   compileTrust();
@@ -200,7 +200,6 @@ let child: ChildProcess | null = null;
 let lastError: string | null = null;
 const recent: string[] = [];
 let restarts = 0;
-let stopping = false;
 
 function remember(line: string) {
   // Caddy logs JSON lines; keep the human part.
@@ -219,7 +218,7 @@ function remember(line: string) {
 
 async function stopCaddy() {
   if (!child) return;
-  stopping = true;
+  // From here on its exit is ours, not a crash (the exit handler checks it is still `child`).
   const c = child;
   child = null;
   await new Promise<void>((resolve) => {
@@ -233,10 +232,18 @@ async function stopCaddy() {
     });
     c.kill('SIGTERM');
   });
-  stopping = false;
 }
 
-function startCaddy(s: NetworkSettings) {
+/** `caddy validate` without blocking the event loop (it can take seconds; streams and requests carry on). */
+function validate(bin: string, file: string, env: NodeJS.ProcessEnv): Promise<{ ok: boolean; output: string }> {
+  return new Promise((resolve) => {
+    execFile(bin, ['validate', '--config', file, '--adapter', 'caddyfile'], { encoding: 'utf8', env, timeout: 20000 }, (err, stdout, stderr) => {
+      resolve({ ok: !err, output: `${stderr || stdout || (err?.message ?? '')}` });
+    });
+  });
+}
+
+async function startCaddy(s: NetworkSettings) {
   const bin = findCaddy();
   if (!bin) {
     lastError = 'Caddy is not installed';
@@ -247,15 +254,20 @@ function startCaddy(s: NetworkSettings) {
   fs.writeFileSync(file, caddyfile(s));
   // Certificates and ACME accounts live in the data folder, so they survive upgrades and are backed up.
   const env = { ...process.env, XDG_DATA_HOME: path.join(dir, 'data'), XDG_CONFIG_HOME: path.join(dir, 'config'), HOME: dir };
-  const v = spawnSync(bin, ['validate', '--config', file, '--adapter', 'caddyfile'], { encoding: 'utf8', env, timeout: 20000 });
-  if (v.status !== 0) {
-    lastError = `Caddy rejected the configuration: ${(v.stderr || v.stdout).trim().split('\n').slice(-2).join(' ')}`;
+  const v = await validate(bin, file, env);
+  if (!v.ok) {
+    lastError = `Caddy rejected the configuration: ${v.output.trim().split('\n').slice(-2).join(' ')}`;
     remember(lastError);
     return;
   }
   lastError = null;
   const c = spawn(bin, ['run', '--config', file, '--adapter', 'caddyfile'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   child = c;
+  // A Caddy that has run for a minute counts as healthy again: later crashes get their retries too.
+  const healthy = setTimeout(() => {
+    if (child === c) restarts = 0;
+  }, 60000);
+  healthy.unref();
   let buf = '';
   const onData = (d: Buffer) => {
     buf += d.toString();
@@ -272,8 +284,10 @@ function startCaddy(s: NetworkSettings) {
     remember(lastError);
   });
   c.on('exit', (code, signal) => {
-    if (child === c) child = null;
-    if (stopping) return;
+    clearTimeout(healthy);
+    // Stopped on purpose (stopCaddy cleared `child` first), even when the exit comes after a newer Caddy started.
+    if (child !== c) return;
+    child = null;
     const why = `Caddy stopped (${signal ?? `exit ${code}`})`;
     lastError = lastError ? `${why}: ${lastError}` : why;
     remember(why);
@@ -293,7 +307,7 @@ function applyBuiltin(): Promise<void> {
     const s = getNetwork();
     await stopCaddy();
     if (s.mode === 'builtin' && s.builtinHttps.domain) {
-      startCaddy(s);
+      await startCaddy(s);
     } else restarts = 0;
   });
   return applying;

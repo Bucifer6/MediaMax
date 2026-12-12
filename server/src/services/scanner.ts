@@ -68,7 +68,7 @@ async function countMediaBelow(dir: Buffer, accept: (e: string) => boolean, dept
     const name = e.name.toString('utf8');
     if (isIgnoredName(name)) continue;
     const p = Buffer.concat([dir, Buffer.from(path.sep), e.name]);
-    if (e.isDirectory() || (e.isSymbolicLink() && (await timed(isDir(p))))) n += await countMediaBelow(p, accept, depth + 1);
+    if (e.isDirectory() || (e.isSymbolicLink() && (await timed(isDirOrNot(p))))) n += await countMediaBelow(p, accept, depth + 1);
     else if (accept(ext(name))) n++;
   }
   return n;
@@ -143,14 +143,27 @@ async function walk(root: string, accept: (e: string) => boolean, skipped: Skipp
         if (!isValidUtf8Name(raw)) {
           const rawPath = Buffer.concat([Buffer.from(dir + path.sep), raw]);
           const shown = path.join(dir, displayName(raw));
-          if (e.isDirectory() || (e.isSymbolicLink() && (await timed(isDir(rawPath))))) {
+          if (e.isDirectory() || (e.isSymbolicLink() && (await timed(isDirOrNot(rawPath))))) {
             const files = await countMediaBelow(rawPath, accept);
             if (files) skipped.push({ path: shown + path.sep, files });
           } else if (accept(ext(lossy))) skipped.push({ path: shown });
           continue;
         }
         const p = path.join(dir, lossy);
-        if (e.isDirectory() || (e.isSymbolicLink() && (await timed(isDir(p))))) {
+        let folder = e.isDirectory();
+        if (!folder && e.isSymbolicLink()) {
+          try {
+            folder = await timed(isDir(p));
+          } catch (err) {
+            if (err instanceof NotResponding) throw err;
+            // A link whose target answers with an error (a dead FUSE or rclone mount, EIO, EACCES): what is behind it
+            // is unknown, not gone. Skipped silently, its films and their watch history were removed.
+            o.failed?.push(p);
+            log.warn(`Cannot read ${p}: ${(err as Error).message}`);
+            continue;
+          }
+        }
+        if (folder) {
           if (!o.shallow) stack.push(p);
         } else if (accept(ext(lossy))) files.push(p);
       }
@@ -192,8 +205,16 @@ function logSkippedNames(libName: string, skipped: SkippedName[]) {
   if (skipped.length > MAX) log.warn(`Library "${libName}": ...and ${skipped.length - MAX} more file(s)/folder(s) with names that are not valid UTF-8 (listed under Admin > Libraries)`);
 }
 
-/** Whether a path (a symlink's target) is a folder, without blocking; false when it can't be read. */
-const isDir = (p: string | Buffer) => fs.promises.stat(p).then((st) => st.isDirectory(), () => false);
+/**
+ * Whether a path (a symlink's target) is a folder, without blocking. A target that is not there (a dangling link) is
+ * not one; any other error is thrown, since what is behind the link is unknown.
+ */
+const isDir = (p: string | Buffer) => fs.promises.stat(p).then((st) => st.isDirectory(), (e: NodeJS.ErrnoException) => {
+  if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
+  throw e;
+});
+/** isDir for names that are only counted (not valid UTF-8, never imported): false when it can't be read. */
+const isDirOrNot = (p: Buffer) => isDir(p).catch(() => false);
 
 /** What one scan (or one re-read of a title's local metadata) keeps while it reads the files it found. */
 interface ScanFiles {
@@ -578,8 +599,10 @@ interface ScanCtx {
   seenItems: Set<string>;
   newItems: string[];
   force: boolean;
-  /** Movies whose files this scan gave another movie id (old → new), for carryOverRekeyed. */
+  /** Movies and episodes (and their seasons and shows) whose files this scan gave another id (old → new), for carryOverRekeyed. */
   rekeyed: Map<string, string>;
+  /** Whether a media path is kept without this scan reading it (an unread or left-out folder, outside a partial scan). */
+  kept: (p: string) => boolean;
   progress: (done: number, total: number) => void;
 }
 
@@ -678,8 +701,8 @@ async function scanShows(ctx: ScanCtx, files: FileEntry[]) {
   const seasonCache = new Map<string, string>();
   // A show split across library folders ("/tv/Show/Season 1", "/tv2/Show/Season 2") is one show: its key is its folder
   // in the first library folder that has it. A show in one library folder keeps its own folder as key (same ids).
-  const roots: string[] = parseJson<string[]>(ctx.lib.paths, []);
-  const rootOrder = (r: string) => { const i = roots.indexOf(r); return i < 0 ? roots.length : i; };
+  const roots = parseJson<string[]>(ctx.lib.paths, []).map((r) => path.resolve(r));
+  const rootOrder = (r: string) => { const i = roots.indexOf(path.resolve(r)); return i < 0 ? roots.length : i; };
   const primaryShowDir = new Map<string, string>();
   for (const f of files) {
     const top = f.rel.split(path.sep);
@@ -688,6 +711,24 @@ async function scanShows(ctx: ScanCtx, files: FileEntry[]) {
     const cur = primaryShowDir.get(k);
     const dir = path.join(f.root, top[0]);
     if (!cur || rootOrder(f.root) < rootOrder(path.dirname(cur))) primaryShowDir.set(k, dir);
+  }
+  // A partial or disk-filtered scan (or one with a library folder not answering) doesn't see the show's folder in an
+  // earlier library folder: the show keeps that folder as its key while its files there are kept. Keyed by the folder
+  // in the later one, the show became a second show, and its episodes there new items without their watch state.
+  if (primaryShowDir.size) {
+    const known = new Map<string, string[]>();
+    for (const r of db.all<{ path: string }>("SELECT path FROM items WHERE library_id = ? AND type = 'show' AND path IS NOT NULL", ctx.lib.id)) {
+      const k = path.basename(r.path).toLowerCase();
+      if (primaryShowDir.has(k)) known.set(k, [...(known.get(k) ?? []), r.path]);
+    }
+    for (const [k, dirs] of known) {
+      for (const dir of dirs) {
+        if (rootOrder(path.dirname(dir)) >= rootOrder(path.dirname(primaryShowDir.get(k)!))) continue;
+        const [lo, hi] = under(dir);
+        const below = db.all<{ path: string }>('SELECT m.path FROM media m JOIN items i ON i.id = m.item_id WHERE i.library_id = ? AND m.path >= ? AND m.path < ?', ctx.lib.id, lo, hi);
+        if (below.some((m) => ctx.kept(m.path))) primaryShowDir.set(k, dir);
+      }
+    }
   }
   // Process sequentially per show folder to avoid races creating parents; probe in parallel.
   await pool(files, 4, async (f) => {
@@ -736,6 +777,14 @@ async function scanShows(ctx: ScanCtx, files: FileEntry[]) {
     const epNum = ep.episode ?? null;
     const epKey = epNum !== null ? `e${epNum}` : `f:${stripExt(path.basename(f.path)).toLowerCase()}`;
     const epId = stableId(seasonId, 'episode', epKey);
+    // The file's episode until now: when this scan keys it differently (its show now keyed by a folder in another
+    // library folder, a fix in how names are read), its viewers' state follows, its season's and show's too.
+    const before = db.get<{ item_id: string; parent_id: string | null; grandparent_id: string | null }>(
+      'SELECT m.item_id, i.parent_id, i.grandparent_id FROM media m JOIN items i ON i.id = m.item_id WHERE m.path = ?', f.path);
+    if (before && before.item_id !== epId) {
+      const moved: [string | null, string][] = [[before.item_id, epId], [before.parent_id, seasonId], [before.grandparent_id, showId]];
+      for (const [from, to] of moved) if (from && from !== to && !ctx.rekeyed.has(from)) ctx.rekeyed.set(from, to);
+    }
     const base = stripExt(path.basename(f.path));
     const local = await episodeLocal(f.path);
     const existed = !!db.get('SELECT 1 FROM items WHERE id = ?', epId);
@@ -839,12 +888,9 @@ async function scanMusic(ctx: ScanCtx, files: FileEntry[]) {
     syncExplicit(trackId);
     if (mb.recording || mb.releaseTrack || mb.work || mb.acoustid) setTagIds(trackId, { musicbrainzRecording: mb.recording, musicbrainzReleaseTrack: mb.releaseTrack, musicbrainzWork: mb.work, acoustid: mb.acoustid }, null);
     const res = await upsertMedia(trackId, f, ctx.force, pr);
-    if (m0 && m0.item_id !== trackId) {
-      // The track moved (e.g. to its own album once MBIDs split two editions): keep its play history and playlist entries.
-      db.run('UPDATE OR IGNORE user_data SET item_id = ? WHERE item_id = ?', trackId, m0.item_id);
-      db.run('UPDATE OR IGNORE collection_items SET item_id = ? WHERE item_id = ?', trackId, m0.item_id);
-      db.run('DELETE FROM items WHERE id = ? AND NOT EXISTS (SELECT 1 FROM media WHERE item_id = ?)', m0.item_id, m0.item_id);
-    }
+    // The track moved (to its own album once MBIDs split two editions, an album's tags corrected): everything that
+    // belongs to it follows after this pass (carryOverRekeyed), lyrics edits and sound analysis as much as plays.
+    if (m0 && m0.item_id !== trackId && !ctx.rekeyed.has(m0.item_id)) ctx.rekeyed.set(m0.item_id, trackId);
     invalidateFeatures(m0 && m0.item_id !== trackId ? [trackId, m0.item_id] : [trackId]);
     ctx.seenMedia.add(res.mediaId);
     ctx.seenItems.add(trackId).add(albumId).add(artistId);
@@ -1393,9 +1439,26 @@ async function doScan(libId: string, opts: ScanOptions): Promise<ScanResult> {
     db.run('UPDATE libraries SET skipped_names = ? WHERE id = ?', skippedCount ? JSON.stringify({ count: skippedCount, paths: skippedAll.slice(0, MAX_SKIPPED_LISTED) }) : null, libId);
     const files = allFiles.filter((f) => type === 'photos' || type === 'music' || type === 'audiobooks' || !isExtra(f.rel));
     const extraFiles = type === 'movies' || type === 'shows' ? allFiles.filter((f) => isExtra(f.rel)) : [];
+    // Below a folder that could not be read, or one a disk filter left out, nothing is known: nothing there counts as
+    // deleted. Compared resolved (a folder saved with a trailing separator is the same folder), on Windows in any case.
+    const norm = (p: string) => {
+      const r = path.resolve(p);
+      return (process.platform === 'win32' ? r.toLowerCase() : r) + (r.endsWith(path.sep) ? '' : path.sep);
+    };
+    /** Whether a path is below what `failed` (as it is now) or a disk filter left unread. */
+    const unreadBelow = () => {
+      const keep = [...failed, ...leftOut].map(norm);
+      return (p: string | null) => {
+        if (!p || !keep.length) return false;
+        const r = norm(p);
+        return keep.some((f) => r.startsWith(f));
+      };
+    };
+    const unreadByWalk = unreadBelow(); // the walks are done: nothing is added to `failed` until the check after the pass
     let lastEmit = 0;
     const ctx: ScanCtx = {
       lib, seenMedia: new Set(), seenItems: new Set(), newItems: [], force: !!opts.force, rekeyed: new Map(),
+      kept: (p) => unreadByWalk(p) || !inScope(p),
       progress: (done, total) => {
         if (Date.now() - lastEmit > 750 || done === total) {
           lastEmit = Date.now();
@@ -1410,9 +1473,14 @@ async function doScan(libId: string, opts: ScanOptions): Promise<ScanResult> {
       if (extraFiles.length) await scanExtras(ctx, extraFiles);
     } else if (type === 'shows') {
       await scanShows(ctx, files);
+      carryOverRekeyed(ctx);
       if (extraFiles.length) await scanExtras(ctx, extraFiles);
     }
-    else if (type === 'music') await scanMusic(ctx, files);
+    else if (type === 'music') {
+      await scanMusic(ctx, files);
+      carryOverRekeyed(ctx);
+      for (const from of ctx.rekeyed.keys()) db.run('DELETE FROM items WHERE id = ? AND NOT EXISTS (SELECT 1 FROM media WHERE item_id = ?)', from, from);
+    }
     else if (type === 'audiobooks') await scanAudiobooks(ctx, files);
     else if (type === 'photos') await scanFlat(ctx, files, 'photo');
     else await scanFlat(ctx, files, 'video');
@@ -1432,18 +1500,7 @@ async function doScan(libId: string, opts: ScanOptions): Promise<ScanResult> {
     });
     if (!allRootsOk && paths.length) log.warn(`Library "${lib.name}": a folder is missing or empty (unmounted?), so nothing was removed`);
     if (allRootsOk) {
-      // Below a folder that could not be read, or one a disk filter left out, nothing is known: nothing there counts as
-      // deleted. Compared resolved (a folder saved with a trailing separator is the same folder), on Windows in any case.
-      const norm = (p: string) => {
-        const r = path.resolve(p);
-        return (process.platform === 'win32' ? r.toLowerCase() : r) + (r.endsWith(path.sep) ? '' : path.sep);
-      };
-      const keep = [...failed, ...leftOut].map(norm);
-      const unreadable = (p: string | null) => {
-        if (!p || !keep.length) return false;
-        const r = norm(p);
-        return keep.some((f) => r.startsWith(f));
-      };
+      const unreadable = unreadBelow();
       if (failed.length) log.warn(`Library "${lib.name}": ${failed.length} folder(s)/file(s) could not be read; their items are kept until a scan can read them`);
       db.tx(() => {
         const media = db.all<{ id: string; item_id: string; path: string | null }>('SELECT m.id, m.item_id, m.path FROM media m JOIN items i ON i.id = m.item_id WHERE i.library_id = ?', libId);
@@ -1493,43 +1550,71 @@ async function doScan(libId: string, opts: ScanOptions): Promise<ScanResult> {
 }
 
 /**
- * A movie whose files this scan keyed differently (a fix in how folder names are read, "Vol. 2 (2017)") is a new
- * item: when the old one has no file left, its viewers' state moves to the new one, as for a renamed file. Run right
- * after the movie pass, whether or not the old item is removed in this scan (its files have already left it).
+ * A movie or episode whose files this scan keyed differently (a fix in how folder names are read, "Vol. 2 (2017)", a
+ * show now keyed by its folder in another library folder) is a new item: when the old one has no file left, its
+ * viewers' state moves to the new one, as for a renamed file. An episode's old season and show follow when no file of
+ * this scan is in them. Run right after the movie or show pass, whether or not the old item is removed in this scan
+ * (its files have already left it).
  */
 function carryOverRekeyed(ctx: ScanCtx) {
+  const moves: [string, string][] = [];
   for (const [from, to] of ctx.rekeyed) {
     if (ctx.seenItems.has(from) || db.get('SELECT 1 FROM media WHERE item_id = ?', from)) continue;
-    carryOver(from, to);
-    log.info(`Movie re-keyed: ${from} → ${to} (watched state, favourites and lists kept)`);
+    moves.push([from, to]);
+    log.info(`Re-keyed: ${from} → ${to} (watched state, favourites and lists kept)`);
   }
+  carryOver(moves);
 }
 
-/** Per-user rows that belong to an item (watched and resume state, favourites, My List, collections, bookmarks…). */
-const USER_ITEM_TABLES = ['user_data', 'watchlist', 'watchlist_removed', 'collection_items', 'bookmarks'];
+/**
+ * Rows that belong to an item and follow it to its new id (table, column): viewers' state (watched and resume state,
+ * favourites, My List, playlists and collections, bookmarks, lyrics offsets, DJ likes and history), play history, an
+ * admin's lyrics edit, damaged and problem reports, a show's download rules, and what was worked out from the file
+ * (sound analysis, genres, recognition), so it isn't lost or done again. A test in `scanner-renames.test.ts` fails when a
+ * table that refers to items is neither here nor named there as rebuilt.
+ */
+export const ITEM_ROWS: [string, string][] = [
+  ['user_data', 'item_id'], ['watchlist', 'item_id'], ['watchlist_removed', 'item_id'], ['collection_items', 'item_id'],
+  ['bookmarks', 'item_id'], ['lyrics_offsets', 'item_id'], ['lyrics_edits', 'item_id'], ['dj_feedback', 'item_id'],
+  ['dj_served', 'item_id'], ['play_history', 'item_id'], ['damaged_reports', 'item_id'], ['issues', 'item_id'],
+  ['download_rules', 'show_id'], ['track_analysis', 'item_id'], ['track_sound', 'item_id'], ['track_genres', 'item_id'],
+  ['recognition_checks', 'item_id'], ['acoustid_results', 'item_id'],
+];
 
-function carryOver(from: string | null, to: string | null) {
-  if (!from || !to || from === to) return;
-  for (const t of USER_ITEM_TABLES) {
-    try {
-      db.run(`UPDATE OR IGNORE ${t} SET item_id = ? WHERE item_id = ?`, to, from);
-    } catch {
-      /* a table created by another module that hasn't been loaded yet: nothing in it */
+/**
+ * Move each old item's rows (ITEM_ROWS) to its new id, one statement per table for all of them (several tables have
+ * no index on the item, and a reorganised music library moves thousands of tracks at once). A row the new item
+ * already has stays with the old one and goes with it.
+ */
+function carryOver(pairs: Iterable<[string | null, string | null]>) {
+  const moves = [...pairs].filter((p): p is [string, string] => !!p[0] && !!p[1] && p[0] !== p[1]);
+  if (!moves.length) return;
+  db.exec('CREATE TEMP TABLE IF NOT EXISTS mm_rekey (from_id TEXT PRIMARY KEY, to_id TEXT NOT NULL)');
+  db.tx(() => {
+    for (const [from, to] of moves) db.run('INSERT OR IGNORE INTO temp.mm_rekey (from_id, to_id) VALUES (?, ?)', from, to);
+    for (const [t, c] of ITEM_ROWS) {
+      try {
+        db.run(`UPDATE OR IGNORE ${t} SET ${c} = (SELECT to_id FROM temp.mm_rekey r WHERE r.from_id = ${t}.${c}) WHERE ${c} IN (SELECT from_id FROM temp.mm_rekey)`);
+      } catch {
+        /* a table created by another module that hasn't been loaded yet: nothing in it */
+      }
     }
-  }
+    db.run('DELETE FROM temp.mm_rekey');
+  });
 }
 
 /**
  * Renamed or moved titles ("Alpha (2001)" → "Alpha (2001) [tmdbid-1234]", a loose file moved into its own folder, a
- * show folder given its year): item ids come from paths, so the title is a new item. A file that vanished and a file
- * found by this scan with the same size and the same modification time or file name are the same file: its viewers'
- * state moves to the new item (and, for an episode, its season's and show's), instead of being deleted with the old.
+ * show folder given its year, music tidied into other folders, a book folder renamed): item ids come from paths, so the
+ * title is a new item. A file that vanished and a file found by this scan with the same size and the same modification
+ * time or file name are the same file: its viewers' state moves to the new item (and, for an episode, its season's and
+ * show's; for a book part, its book's), instead of being deleted with the old.
  */
 function carryOverMovedFiles(libId: string, goneMediaIds: string[], ctx: ScanCtx) {
   if (!goneMediaIds.length) return;
   type M = { id: string; item_id: string; path: string | null; size: number | null; mtime: number | null; type: string; parent_id: string | null; grandparent_id: string | null };
   const rows = db.all<M>(`SELECT m.id, m.item_id, m.path, m.size, m.mtime, i.type, i.parent_id, i.grandparent_id FROM media m JOIN items i ON i.id = m.item_id
-    WHERE i.library_id = ? AND i.type IN ('movie','episode','video')`, libId);
+    WHERE i.library_id = ? AND i.type IN ('movie','episode','video','track','bookpart')`, libId);
   const goneIds = new Set(goneMediaIds);
   const byStamp = new Map<string, M>();
   const byName = new Map<string, M>();
@@ -1538,17 +1623,18 @@ function carryOverMovedFiles(libId: string, goneMediaIds: string[], ctx: ScanCtx
     byStamp.set(`${r.size}|${r.mtime}`, r);
     if (r.path) byName.set(`${r.size}|${path.basename(r.path).toLowerCase()}`, r);
   }
+  const moves: [string | null, string | null][] = [];
   for (const g of rows) {
     if (!goneIds.has(g.id) || !g.size || ctx.seenItems.has(g.item_id)) continue;
     const n = byStamp.get(`${g.size}|${g.mtime}`) ?? (g.path ? byName.get(`${g.size}|${path.basename(g.path).toLowerCase()}`) : undefined);
     if (!n || n.item_id === g.item_id || n.type !== g.type) continue;
-    carryOver(g.item_id, n.item_id);
-    if (g.type === 'episode') {
-      carryOver(g.parent_id, n.parent_id);
-      carryOver(g.grandparent_id, n.grandparent_id);
-    }
+    moves.push([g.item_id, n.item_id]);
+    if (g.type === 'episode') moves.push([g.parent_id, n.parent_id], [g.grandparent_id, n.grandparent_id]);
+    // A track's album and artist come from its tags, not its path: they are the same items.
+    if (g.type === 'bookpart') moves.push([g.parent_id, n.parent_id]);
     log.info(`Moved or renamed: ${g.path} → ${n.path} (watched state, favourites and lists kept)`);
   }
+  carryOver(moves);
 }
 
 export function toLibrary(r: Row): Library {

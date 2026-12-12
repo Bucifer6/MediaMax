@@ -21,7 +21,8 @@ import androidx.media3.session.MediaSession
  * Everyone else still connects (Media3's guidance is that an unknown package alone is no reason to
  * refuse a connection, and UAMP's PackageValidator pattern answers unknown callers with an empty root
  * rather than no root, so they keep basic transport control), but gets an empty library: an empty
- * root, no children, no items, no search. Package names come from the binder's calling uid, so an app
+ * root, no children, no items, no search, and of the app's own buttons only seeking (no speed, Mix it
+ * up, Start radio or Report damaged). Package names come from the binder's calling uid, so an app
  * cannot pose as another installed package.
  */
 @OptIn(UnstableApi::class)

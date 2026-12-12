@@ -43,6 +43,7 @@ function startBroker(auth = { username: 'ha', password: 'secret' }) {
   const retained = new Map<string, Buffer>();
   const log: { topic: string; payload: string; retain: boolean }[] = [];
   const conns = new Set<Conn>();
+  const ids: string[] = [];
   const deliver = (topic: string, payload: Buffer, retain: boolean) => {
     log.push({ topic, payload: payload.toString(), retain });
     if (retain) {
@@ -83,6 +84,7 @@ function startBroker(auth = { username: 'ha', password: 'secret' }) {
           const cf = body[o++];
           o += 2;
           c.clientId = rs().toString();
+          ids.push(c.clientId);
           if (cf & 0x04) c.will = { topic: rs().toString(), payload: Buffer.from(rs()), retain: !!(cf & 0x20) };
           const user = cf & 0x80 ? rs().toString() : null;
           const pass = cf & 0x40 ? rs().toString() : null;
@@ -126,11 +128,11 @@ function startBroker(auth = { username: 'ha', password: 'secret' }) {
     sock.on('close', gone);
     sock.on('error', gone);
   });
-  return new Promise<{ url: string; retained: Map<string, Buffer>; log: typeof log; conns: Set<Conn>; publish: (t: string, p: string) => void; close: () => void }>((resolve) => {
+  return new Promise<{ url: string; retained: Map<string, Buffer>; log: typeof log; conns: Set<Conn>; ids: string[]; publish: (t: string, p: string) => void; close: () => void }>((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       const port = (server.address() as AddressInfo).port;
       resolve({
-        url: `mqtt://127.0.0.1:${port}`, retained, log, conns,
+        url: `mqtt://127.0.0.1:${port}`, retained, log, conns, ids,
         publish: (t, p) => deliver(t, Buffer.from(p), false),
         close: () => {
           for (const c of conns) c.sock.destroy();
@@ -277,6 +279,49 @@ test('Home Assistant settings: password is write-only and kept with the mask; ba
   const r2 = await ha.testMqtt({ mqtt: { ...pub.mqtt, brokerUrl: broker.url, password: 'nope' } });
   assert.equal(r2.ok, false);
   assert.match(r2.message, /not authorised/);
+});
+
+test('Home Assistant: the Test button connects with its own client id (a shared one would knock the live connection off)', async () => {
+  await ha.saveHaSettings({ mqtt: { ...ha.DEFAULT_HA_SETTINGS.mqtt, enabled: true, brokerUrl: broker.url, username: 'ha', password: 'secret' } });
+  await waitFor(() => ha.haStatus().mqtt.state === 'connected', 4000, 'HA connected');
+  const live = [...broker.conns].map((c) => c.clientId);
+  assert.equal(live.length, 1);
+  const before = broker.ids.length;
+  const r = await ha.testMqtt();
+  assert.equal(r.ok, true, r.message);
+  const tested = broker.ids.slice(before);
+  assert.equal(tested.length, 1);
+  assert.ok(tested[0].length <= 23, tested[0]);
+  assert.notEqual(tested[0], live[0]);
+  assert.ok(live[0].startsWith('mediamax_') && tested[0].startsWith('mediamax_'));
+  await ha.stopHomeAssistant();
+});
+
+test('Home Assistant: a broker that drops the Test connection after accepting it gives an answer, not an uncaught error', async () => {
+  const uncaught: Error[] = [];
+  const onUncaught = (e: Error) => uncaught.push(e);
+  process.on('uncaughtException', onUncaught);
+  // Accepts the CONNECT, then resets the connection when the SUBSCRIBE arrives.
+  const rude = net.createServer((sock) => {
+    let n = 0;
+    sock.on('data', () => {
+      if (n++ === 0) sock.write(frame(2, 0, Buffer.from([0, 0])));
+      else sock.resetAndDestroy();
+    });
+    sock.on('error', () => {});
+  });
+  await new Promise<void>((r) => rude.listen(0, '127.0.0.1', r));
+  try {
+    const url = `mqtt://127.0.0.1:${(rude.address() as AddressInfo).port}`;
+    const r = await ha.testMqtt({ mqtt: { ...ha.DEFAULT_HA_SETTINGS.mqtt, brokerUrl: url } });
+    assert.equal(r.ok, false);
+    assert.match(r.message, /ECONNRESET|closed/);
+    await new Promise((res) => setTimeout(res, 50));
+    assert.deepEqual(uncaught.map((e) => e.message), []);
+  } finally {
+    process.off('uncaughtException', onUncaught);
+    rude.close();
+  }
 });
 
 test('Home Assistant webhook preset: flat payload for /api/webhook/<id>, plus REST now-playing with an API key', async () => {

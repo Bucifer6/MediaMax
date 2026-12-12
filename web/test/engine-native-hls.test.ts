@@ -1,0 +1,41 @@
+// Native HLS (player/engine.ts): browsers without Media Source Extensions (iPhone Safari before iOS 17.1) play HLS in
+// the element itself. A stream that fails there must reach onFatal, or the players never reconnect or show an error.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { attachStream } from '../src/player/engine.ts';
+
+class FakeMedia extends EventTarget {
+  src = '';
+  error: { message: string } | null = null;
+  pause() {}
+  removeAttribute(name: string) {
+    if (name === 'src') this.src = '';
+  }
+  load() {}
+}
+
+test('native HLS: a stream error is fatal for the player, and is not reported after destroy', async (t) => {
+  const g = globalThis as unknown as { document?: unknown };
+  const had = 'document' in g;
+  const prev = g.document;
+  // hls.js isn't supported without MSE (as in node), and the element says it plays HLS itself.
+  g.document = { createElement: () => ({ canPlayType: (type: string) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : '') }) };
+  t.after(() => {
+    if (had) g.document = prev;
+    else delete g.document;
+  });
+  const el = new FakeMedia();
+  const fatals: [string, string][] = [];
+  const a = await attachStream(el as unknown as HTMLMediaElement, { isHls: true, url: '/stream/master.m3u8', mimeType: 'application/vnd.apple.mpegurl' } as never, {
+    onFatal: (kind, msg) => fatals.push([kind, msg]),
+  });
+  assert.equal(a.engine, 'native-hls');
+  assert.equal(el.src, '/stream/master.m3u8');
+  el.error = { message: 'segment 404' };
+  el.dispatchEvent(new Event('error'));
+  assert.deepEqual(fatals, [['hls', 'segment 404']]);
+  a.destroy();
+  assert.equal(el.src, '');
+  el.dispatchEvent(new Event('error'));
+  assert.equal(fatals.length, 1, 'no report once the stream is gone');
+});

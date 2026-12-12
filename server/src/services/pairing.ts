@@ -18,6 +18,7 @@ import { db, type Row } from '../db.js';
 import { HttpError, badRequest, forbidden, notFound } from '../util/errors.js';
 import { newId, newToken, sha256 } from '../util/ids.js';
 import { nowIso } from '../util/misc.js';
+import { limitAddress } from '../util/lockout.js';
 import { getUser, qualifiedName, type AuthContext } from './auth.js';
 import { events, type WsClient } from './events.js';
 import { assertCanSee } from './items.js';
@@ -153,7 +154,7 @@ export function claimPairing(ctx: AuthContext, body: { code?: string; token?: st
   assertDeviceSession(ctx);
   sweep();
   const userKey = `claim:u:${ctx.user.id}`;
-  const ipKey = ip ? `claim:ip:${ip}` : null;
+  const ipKey = ip ? `claim:ip:${limitAddress(ip)}` : null;
   if (limited(userKey, PAIR_LIMITS.failedClaimsPerWindow) || (ipKey && limited(ipKey, PAIR_LIMITS.failedClaimsPerWindow * 3))) {
     throw rateLimited('Too many wrong codes. Wait a few minutes and try again.');
   }

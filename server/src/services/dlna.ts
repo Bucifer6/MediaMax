@@ -4,13 +4,15 @@ import dgram from 'node:dgram';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import type { Item, User } from '@mediamax/shared';
-import { db } from '../db.js';
+import { db, itemsVersion } from '../db.js';
 import { config } from '../config.js';
 import { getSettings, serverId } from './settings.js';
 import { getBranding } from './branding.js';
 import { getUser } from './auth.js';
 import { allowedLibraryIds, getChildren, queryItems, getItem } from './items.js';
+import { localAddressFor } from './renderers/lan.js';
 import { logger } from '../util/log.js';
+import { isLocalAddress } from '../util/net.js';
 
 /**
  * Minimal DLNA/UPnP AV MediaServer: SSDP discovery + ContentDirectory Browse.
@@ -202,7 +204,19 @@ export function soapArg(xml: string, name: string): string {
   return end ? xml.slice(start, end.index).trim() : '';
 }
 
-export const systemUpdateId = () => db.get<{ n: number }>("SELECT COUNT(*) + COALESCE(SUM(LENGTH(updated_at)), 0) % 100000 n FROM items")?.n ?? 1;
+/*
+ * SystemUpdateID: renderers that cache what they browsed read it again when it changes. itemsVersion counts added and
+ * removed items; the temp trigger below (this is the only connection that writes) counts edits to titles and art. The
+ * start time keeps it moving across restarts. Two counters: no scan of the items table on every Browse.
+ */
+db.exec(`
+  CREATE TEMP TABLE IF NOT EXISTS mm_dlna_version (v INTEGER NOT NULL);
+  INSERT INTO mm_dlna_version SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM mm_dlna_version);
+  CREATE TEMP TRIGGER IF NOT EXISTS mm_dlna_v_upd AFTER UPDATE OF title, sort_title, year, poster, thumb, duration_ms, updated_at ON main.items
+    BEGIN UPDATE mm_dlna_version SET v = v + 1; END;
+`);
+const startedSecs = Math.floor(Date.now() / 1000);
+export const systemUpdateId = () => (startedSecs + itemsVersion() + (db.get<{ v: number }>('SELECT v FROM temp.mm_dlna_version')?.v ?? 0)) % 2 ** 32;
 
 /* -------------------------------- SSDP ------------------------------ */
 
@@ -227,6 +241,20 @@ function notify(type: 'ssdp:alive' | 'ssdp:byebye') {
   }
 }
 
+/**
+ * The answers to an M-SEARCH from `from`. Only home-network senders get any (like the HTTP side): an internet address,
+ * possibly forged, must not get the server's address or use it to send replies to someone else. LOCATION is this
+ * server's address on the asker's network (not the first interface: Docker, VPN and Hyper-V ones can come first).
+ */
+export function searchReplies(text: string, from: string): string[] {
+  if (!text.startsWith('M-SEARCH') || !isLocalAddress(from)) return [];
+  const st = text.match(/^ST:\s*(.+)$/im)?.[1].trim();
+  if (!st) return [];
+  const loc = `http://${localAddressFor(from)}:${config.port}/dlna/description.xml`;
+  return ssdpTargets().filter(([nt]) => st === 'ssdp:all' || st === nt)
+    .map(([nt, usn]) => ['HTTP/1.1 200 OK', 'CACHE-CONTROL: max-age=1800', `DATE: ${new Date().toUTCString()}`, 'EXT:', `LOCATION: ${loc}`, `SERVER: ${SERVER_HDR}`, `ST: ${nt}`, `USN: ${usn}`, '', ''].join('\r\n'));
+}
+
 function startDlna() {
   if (socket || !getSettings().dlna.enabled) return;
   const s = dgram.createSocket({ type: 'udp4', reuseAddr: true });
@@ -235,15 +263,7 @@ function startDlna() {
     stopDlna();
   });
   s.on('message', (msg, rinfo) => {
-    const text = msg.toString();
-    if (!text.startsWith('M-SEARCH')) return;
-    const st = text.match(/^ST:\s*(.+)$/im)?.[1].trim();
-    if (!st) return;
-    for (const [nt, usn] of ssdpTargets()) {
-      if (st !== 'ssdp:all' && st !== nt) continue;
-      const res = ['HTTP/1.1 200 OK', 'CACHE-CONTROL: max-age=1800', `DATE: ${new Date().toUTCString()}`, 'EXT:', `LOCATION: ${location()}`, `SERVER: ${SERVER_HDR}`, `ST: ${nt}`, `USN: ${usn}`, '', ''].join('\r\n');
-      s.send(res, rinfo.port, rinfo.address);
-    }
+    for (const res of searchReplies(msg.toString(), rinfo.address)) s.send(res, rinfo.port, rinfo.address);
   });
   s.bind(SSDP_PORT, () => {
     try {

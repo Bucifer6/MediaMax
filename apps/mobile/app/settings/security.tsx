@@ -119,12 +119,15 @@ function TwoFactorCard() {
   const { user, branding, refreshUser } = useSession();
   const [setup, setSetup] = useState<TotpSetup | null>(null);
   const [code, setCode] = useState('');
+  // Turning it on asks for the current password: a session left signed in somewhere can't lock the owner out.
+  const [password, setPassword] = useState('');
   const [codes, setCodes] = useState<string[] | null>(null);
   const [disabling, setDisabling] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   if (!user) return null;
+  const needsPassword = user.hasPassword && !password;
 
   const run = async (fn: () => Promise<void>, codeError = false) => {
     setBusy(true);
@@ -146,10 +149,11 @@ function TwoFactorCard() {
     });
   const enable = () =>
     run(async () => {
-      const r = await account(api).totpEnable(code);
+      const r = await account(api).totpEnable(code, user.hasPassword ? password : undefined);
       setCodes(r.recoveryCodes);
       setSetup(null);
       setCode('');
+      setPassword('');
       await refreshUser();
     }, true);
   const disable = () =>
@@ -200,11 +204,12 @@ function TwoFactorCard() {
           </T>
           {!t.isTV ? <Button label={tr('app.security.share')} icon="share-outline" variant="ghost" size="sm" onPress={() => share(setup.secret)} /> : null}
           <T>3. {tr('settings.security.enterThe6Digit')}</T>
-          <Input label={tr('settings.security.codeFromTheApp')} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} placeholder="123456" onSubmitEditing={() => code.length === 6 && void enable()} />
+          <Input label={tr('settings.security.codeFromTheApp')} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} placeholder="123456" onSubmitEditing={() => code.length === 6 && !needsPassword && void enable()} />
+          {user.hasPassword ? <Input label={tr('settings.currentPassword')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" textContentType="password" onSubmitEditing={() => code.length === 6 && !needsPassword && void enable()} /> : null}
           <ErrorLine text={error} />
           <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
-            <Button label={tr('settings.security.turnOn')} onPress={() => void enable()} loading={busy} disabled={code.length !== 6} />
-            <Button label={tr('player.cancel')} variant="ghost" onPress={() => { setSetup(null); setError(null); }} />
+            <Button label={tr('settings.security.turnOn')} onPress={() => void enable()} loading={busy} disabled={code.length !== 6 || needsPassword} />
+            <Button label={tr('player.cancel')} variant="ghost" onPress={() => { setSetup(null); setError(null); setPassword(''); }} />
           </View>
         </View>
       ) : user.totpEnabled ? (

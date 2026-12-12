@@ -130,7 +130,6 @@ export default function ProfilesSettings() {
         open={!!edit}
         profile={edit && edit !== 'new' ? edit : undefined}
         libraries={libraries}
-        kidsDefaultRating={limits.data?.kidsDefaultRating}
         onClose={() => setEdit(null)}
         onSaved={(p) => {
           list.setData((d) => {

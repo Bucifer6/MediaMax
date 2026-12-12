@@ -12,10 +12,13 @@ import { Input } from '@/components/Input';
 import { BrandMarkImage } from '@/components/BrandWordmark';
 import { BackButton, FullBleed } from '@/components/Screen';
 import { T } from '@/components/Text';
+import { useDownloads } from '@/state/downloads';
 import { useSession, type SavedServer } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 import { openAppLink, PRIVACY_URL } from '@/appLinks';
+import { confirmAction } from '@/admin/ui';
+import { formatBytes } from '@/utils/format';
 
 /** "This server has no secure connection: connect over plain HTTP on your local network?" */
 function confirmPlainHttp(message: string): Promise<boolean> {
@@ -31,6 +34,7 @@ export default function ConnectScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { servers, server, addServer, selectServer, removeServer, status, lockServer } = useSession();
+  const downloads = useDownloads();
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +65,16 @@ export default function ConnectScreen() {
     await selectServer(s.id);
     setBusy(false);
     router.replace('/');
+  };
+
+  // Removing a server signs this device out of it and deletes its downloads (every user's) and unsent offline
+  // changes: a single tap (or D-pad right then OK on a TV) must not do that, so say what goes and ask first.
+  const remove = async (s: SavedServer) => {
+    const usage = downloads.serverUsage(s.id);
+    const lines = [tr('app.connect.removeServerSignsOut')];
+    if (usage.count) lines.push(tr('app.connect.removeServerDownloads', { count: usage.count, size: formatBytes(usage.bytes) || '0 B' }));
+    if (usage.unsent) lines.push(tr('app.connect.removeServerUnsent'));
+    if (await confirmAction(tr('app.connect.removeServerTitle', { name: s.name }), lines.join('\n\n'), tr('item.remove'))) await removeServer(s.id);
   };
 
   const canGoBack = status === 'signed-in' && router.canGoBack();
@@ -120,7 +134,7 @@ export default function ConnectScreen() {
                     </View>
                     <Icon name="chevron-forward" color={t.colors.textMuted} />
                   </Focusable>
-                  {!lockServer ? <Button icon="trash-outline" variant="secondary" accessibilityLabel={tr('admin.arrSettings.removeName', { name: s.name })} onPress={() => removeServer(s.id)} /> : null}
+                  {!lockServer ? <Button icon="trash-outline" variant="secondary" accessibilityLabel={tr('admin.arrSettings.removeName', { name: s.name })} onPress={() => void remove(s)} /> : null}
                 </View>
               ))}
             </View>

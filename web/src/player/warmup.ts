@@ -41,7 +41,7 @@ export async function warmRequest(item: Item, user: User | null) {
   }
   return buildPlaybackRequest({
     startMs: warmStartMs(item),
-    audioIndex: preferredAudioIndex(item, prefs.audioLanguage),
+    audioIndex: preferredAudioIndex(item, prefs),
     subtitleIndex: null,
     burn: false,
     maxBitrate: prefs.maxBitrate ?? null,

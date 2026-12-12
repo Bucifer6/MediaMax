@@ -328,3 +328,39 @@ test('a share unmounted during the walk leaves its empty mount point: nothing is
     dropLib('so-unmount');
   }
 });
+
+test('a symlinked folder whose target answers with an error (a dead rclone or FUSE mount) keeps its films; a dangling link does not', async () => {
+  const root = mkRoot('links');
+  const remote = mkRoot('links-remote');
+  touch(path.join(root, 'Local (2001)', 'Local (2001).mkv'));
+  touch(path.join(remote, 'Remote (2002)', 'Remote (2002).mkv'));
+  const link = path.join(root, 'Remote (2002)');
+  fs.symlinkSync(path.join(remote, 'Remote (2002)'), link);
+  addLib('so-links', 'Films', [root]);
+  try {
+    await scanLibrary('so-links');
+    assert.deepEqual(files('so-links'), ['Local (2001).mkv', 'Remote (2002).mkv']);
+    markWatched('so-links', 'Remote (2002).mkv');
+    const before = watched();
+
+    const restore = stub(link, ['stat'], (_n, p) => Promise.reject(eio(p)));
+    let r;
+    try {
+      r = await scanLibrary('so-links');
+    } finally {
+      restore();
+    }
+    assert.deepEqual(files('so-links'), ['Local (2001).mkv', 'Remote (2002).mkv'], 'what is behind the link is unknown, not gone');
+    assert.equal(watched(), before, 'and its watch history stays');
+    assert.equal(r.complete, false, 'the scheduled scan names it');
+    assert.deepEqual(r.missed, [link]);
+
+    // The target folder was really deleted: the link points at nothing, and the film goes.
+    fs.rmSync(path.join(remote, 'Remote (2002)'), { recursive: true });
+    r = await scanLibrary('so-links');
+    assert.deepEqual(files('so-links'), ['Local (2001).mkv']);
+    assert.equal(r.complete, true);
+  } finally {
+    dropLib('so-links');
+  }
+});

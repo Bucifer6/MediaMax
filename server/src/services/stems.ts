@@ -225,6 +225,11 @@ function runFfmpeg(args: string[], bin = config.ffmpeg): Promise<void> {
   });
 }
 
+/** Karaoke mixes: renders at once (server-wide), renders that may wait for a turn, mixes kept per track. */
+const MIX_RENDERS = 2;
+const MIX_WAITING = 16;
+const KEEP_MIXES = 6;
+
 /** Clamp a percent level to a cache-friendly step (5 %). */
 export const mixLevel = (v: unknown, def: number) => {
   const n = v === undefined || v === null || v === '' ? def : Number(v);
@@ -434,6 +439,28 @@ export function createStemStore({ dataDir = config.dataDir, fetchImpl = globalTh
   }
 
   const mixing = new Map<string, Promise<string>>();
+  // Each slider level is its own MP3 (21 × 21 per track): renders take turns, and only the newest few per track stay.
+  let rendering = 0;
+  const turns: (() => void)[] = [];
+  const takeTurn = async () => {
+    if (rendering >= MIX_RENDERS) {
+      if (turns.length >= MIX_WAITING) throw new StemsError('The server is busy making other karaoke mixes. Try again shortly.', 503);
+      await new Promise<void>((r) => turns.push(r));
+    }
+    rendering++;
+  };
+  const endTurn = () => {
+    rendering--;
+    turns.shift()?.();
+  };
+  /** Keep the KEEP_MIXES most recently used mixes of a track (a cache hit counts as a use). */
+  const pruneMixes = async (dir: string) => {
+    const names = (await fs.promises.readdir(dir).catch(() => [] as string[])).filter((n) => /^mix-v\d+-i\d+\.mp3$/.test(n));
+    if (names.length <= KEEP_MIXES) return;
+    const aged = await Promise.all(names.map(async (n) => ({ n, t: (await fs.promises.stat(path.join(dir, n)).catch(() => null))?.mtimeMs ?? 0 })));
+    aged.sort((a, b) => b.t - a.t);
+    for (const { n } of aged.slice(KEEP_MIXES)) await fs.promises.rm(path.join(dir, n), { force: true }).catch(() => {});
+  };
 
   return {
     root,
@@ -543,14 +570,25 @@ export function createStemStore({ dataDir = config.dataDir, fetchImpl = globalTh
       const meta = readMeta(id);
       if (!meta) return Promise.reject(new StemsError('No stems for this track yet', 404));
       const file = path.join(trackDir(id), `mix-v${vocals}-i${inst}.mp3`);
-      if (fs.existsSync(file)) return Promise.resolve(file);
+      if (fs.existsSync(file)) {
+        const now = new Date();
+        try {
+          fs.utimesSync(file, now, now);
+        } catch {
+          /* still served; only its place in the cache is not refreshed */
+        }
+        return Promise.resolve(file);
+      }
       const running = mixing.get(file);
       if (running) return running;
       const tmp = `${file}.${crypto.randomBytes(3).toString('hex')}.tmp.mp3`;
       const inputs = STEM_NAMES.flatMap((s) => ['-i', path.join(trackDir(id), `${s}.${meta.format}`)]);
-      const p = runFfmpeg(['-y', ...inputs, '-filter_complex', mixFilter(vocals, inst), '-map', '[out]', '-c:a', 'libmp3lame', '-q:a', '2', '-ar', String(meta.sampleRate || STEM_RATE), tmp], ffmpeg)
+      const p = takeTurn()
+        .then(() => runFfmpeg(['-y', ...inputs, '-filter_complex', mixFilter(vocals, inst), '-map', '[out]', '-c:a', 'libmp3lame', '-q:a', '2', '-ar', String(meta.sampleRate || STEM_RATE), tmp], ffmpeg)
+          .finally(endTurn))
         .then(async () => {
           await fs.promises.rename(tmp, file);
+          await pruneMixes(path.dirname(file));
           return file;
         })
         .catch(async (e) => {

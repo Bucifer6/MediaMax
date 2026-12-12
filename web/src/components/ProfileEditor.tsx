@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BuiltinAvatar, CreateProfileRequest, Library, Profile, RequestPermissions, RequestQuotas } from '@mediamax/shared';
 import { profilesApi, RATING_CHOICES } from '../api/profiles';
+import { useAsync } from '../hooks';
+import { kidsLimits } from '../utils/profiles';
 import { useToast } from '../state/toast';
 import { Field, Modal, Spinner, Switch, useConfirm } from './ui';
 import { Icon } from './Icon';
@@ -55,13 +57,15 @@ const fromProfile = (p?: Profile): Draft => ({
  * Add / edit a profile. Used by Settings → Profiles (the owner) and Admin → Users (any account; `admin` unlocks
  * full request permissions and the quota override).
  */
-export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDefaultRating = 'PG', onClose, onSaved, onDeleted }: {
-  open: boolean; profile?: Profile; ownerId?: string; libraries: Library[]; admin?: boolean; kidsDefaultRating?: string;
+export function ProfileEditor({ open, profile, ownerId, libraries, admin, onClose, onSaved, onDeleted }: {
+  open: boolean; profile?: Profile; ownerId?: string; libraries: Library[]; admin?: boolean;
   onClose: () => void; onSaved: (p: Profile) => void; onDeleted?: (id: string) => void;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
   const avatars = useBuiltinAvatars();
+  // The admin's kids defaults, read fresh each time the editor opens (they apply when Kids is turned on).
+  const kidsSettings = useAsync(() => (open ? profilesApi.settings().catch(() => null) : Promise.resolve(null)), [open]);
   const [d, setD] = useState<Draft>(() => fromProfile(profile));
   const [pin, setPin] = useState('');
   const [clearPin, setClearPin] = useState(false);
@@ -88,8 +92,7 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
     set('libraryIds', next.length === libraries.length ? null : next);
   };
   const setKids = (v: boolean) => setD((x) => ({
-    ...x, isKids: v, kidsTheme: v, hideUnrated: v ? true : x.hideUnrated, hideExplicit: v ? true : x.hideExplicit,
-    maxContentRating: v && !x.maxContentRating ? kidsDefaultRating : x.maxContentRating,
+    ...x, isKids: v, kidsTheme: v, ...(v ? kidsLimits(x, kidsSettings.data) : {}),
     requestPermissions: v ? { ...DEFAULT_REQUEST_PERMISSIONS, movie: 'none', show: 'none', music: 'none', book: 'none', reportIssues: false } : x.requestPermissions,
   }));
   const pinBad = !!pin && !/^\d{4,8}$/.test(pin);
@@ -153,7 +156,7 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
             <Field label={tr('settings.profiles.name')}>
               <input className="input" value={d.displayName} maxLength={40} onChange={(e) => set('displayName', e.target.value)} placeholder={tr('web.profileEditor.eGSam')} autoFocus />
             </Field>
-            <Switch checked={d.isKids} onChange={setKids} label={tr('admin.users.kidsProfile')} hint={tr('web.profileEditor.onlyTitlesUpTo')} />
+            <Switch checked={d.isKids} onChange={setKids} label={tr('admin.users.kidsProfile')} hint={tr('web.profileEditor.onlyTitlesUpTo')} disabled={kidsSettings.loading} />
           </div>
         </div>
 

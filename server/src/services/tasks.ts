@@ -297,7 +297,7 @@ const DEFS: TaskDef[] = [
     id: 'backup', name: 'Back up server', description: 'Snapshot the database, branding, artwork, avatars, plugins and subtitles (Admin → Backups).',
     interval: () => (getSettings().backups.intervalDays > 0 ? getSettings().backups.intervalDays * 24 * 60 : null),
     run: async () => {
-      createBackup('scheduled');
+      await createBackup('scheduled');
     },
   },
   {

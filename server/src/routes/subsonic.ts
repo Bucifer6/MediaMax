@@ -3,18 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Item, User } from '@mediamax/shared';
-import { db } from '../db.js';
+import type { ArtistCredit, Item, Paged, User } from '@mediamax/shared';
+import { db, type Row } from '../db.js';
 import { config } from '../config.js';
 import { authenticateApiKey, getUser, verifySecret } from '../services/auth.js';
-import { assertPlaylistTakes, assertWritablePlaylist, getItem, getChildren, queryItems, searchItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, deletePlaylistRow, removeFromContainer, listContainers } from '../services/items.js';
+import { assertPlaylistTakes, assertWritablePlaylist, getItem, getChildren, itemsByIds, queryItems, queryWhere, selectItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, deletePlaylistRow, removeFromContainer, listContainers } from '../services/items.js';
 import { imageIdFromUrl, resolveImage } from '../services/images.js';
 import { isLocalAddress } from '../services/dlna.js';
 import { getLyrics } from '../services/lyrics.js';
 import { similarSongs } from '../services/dj/mix.js';
 import { creditsFor } from '../services/music/credits.js';
-import { dispatchListen, dispatchNowPlaying } from '../services/scrobble.js';
-import { parseJson } from '../util/misc.js';
+import { dispatchNowPlaying } from '../services/scrobble.js';
+import { recordSubsonicPlay } from '../services/playback.js';
+import { parseJson, toInt } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { sha256 } from '../util/ids.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
@@ -35,8 +36,11 @@ class SubsonicError extends Error {
   }
 }
 
+/** Characters XML 1.0 doesn't allow (control characters from badly ripped tags): one made a whole response unreadable. */
+// eslint-disable-next-line no-control-regex
+const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 function xmlEscape(s: string) {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return s.replace(XML_INVALID, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 /** Subsonic XML: scalars become attributes, objects/arrays become child elements. */
 function toXml(name: string, value: unknown): string {
@@ -56,6 +60,12 @@ function toXml(name: string, value: unknown): string {
 function send(req: FastifyRequest, reply: FastifyReply, body: Obj = {}, status: 'ok' | 'failed' = 'ok') {
   const f = param(req, 'f');
   const payload = { status, version: API_VERSION, type: 'mediamax', serverVersion: config.version, openSubsonic: true, ...body };
+  // JSONP: the JSON wrapped in a call to `callback`, only a plain function name (anything else could run as script).
+  const callback = f === 'jsonp' ? param(req, 'callback') : undefined;
+  if (callback && callback.length <= 100 && /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(callback)) {
+    reply.header('Content-Type', 'application/javascript; charset=utf-8');
+    return `${callback}(${JSON.stringify({ 'subsonic-response': payload })});`;
+  }
   if (f === 'json' || f === 'jsonp') {
     reply.header('Content-Type', 'application/json');
     return { 'subsonic-response': payload };
@@ -169,8 +179,8 @@ const secs = (ms: number | null | undefined) => (ms ? Math.round(ms / 1000) : un
 const starred = (i: Item) => (i.userData.favorite ? i.userData.lastPlayedAt ?? i.addedAt : undefined);
 
 /** OpenSubsonic ArtistID3 references for a track's credited artists (id only when the artist is in the library). */
-function creditedArtists(t: Item): Obj[] {
-  const credits = t.music?.credits ?? creditsFor([t.id]).get(t.id) ?? [];
+function creditedArtists(t: Item, loaded?: ArtistCredit[]): Obj[] {
+  const credits = t.music?.credits ?? loaded ?? creditsFor([t.id]).get(t.id) ?? [];
   if (!credits.length) return t.grandparentId ? [{ id: t.grandparentId, name: t.grandparentTitle ?? '' }] : [];
   return credits.map((c) => ({ id: c.artistId ?? undefined, name: c.name, musicBrainzId: c.mbid ?? undefined }));
 }
@@ -182,9 +192,10 @@ function itemDate(d: string | null | undefined, year?: number | null): Obj | und
   return year ? { year } : undefined;
 }
 
-function songOf(t: Item): Obj {
-  const m = db.get('SELECT * FROM media WHERE item_id = ? LIMIT 1', t.id);
-  const artists = creditedArtists(t);
+/** `loaded`: the song's file row and credits, read for a whole list by songsOf. */
+function songOf(t: Item, loaded?: { media: Row | undefined; credits: ArtistCredit[] }): Obj {
+  const m = loaded ? loaded.media : db.get('SELECT * FROM media WHERE item_id = ? LIMIT 1', t.id);
+  const artists = creditedArtists(t, loaded?.credits);
   const display = t.music?.displayArtist ?? t.grandparentTitle ?? undefined;
   const suffix = (m?.container ?? (m?.path ? path.extname(m.path).slice(1) : 'mp3')).toLowerCase();
   const ct: Record<string, string> = { mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav' };
@@ -201,6 +212,16 @@ function songOf(t: Item): Obj {
     albumArtists: t.grandparentId ? [{ id: t.grandparentId, name: t.grandparentTitle ?? '' }] : [],
     replayGain: t.replayGain ? { trackGain: t.replayGain.trackGainDb ?? undefined, albumGain: t.replayGain.albumGainDb ?? undefined, trackPeak: t.replayGain.trackPeak ?? undefined, albumPeak: t.replayGain.albumPeak ?? undefined } : undefined,
   };
+}
+/** Songs of a list: files and credits are read for all of them at once, not two queries per song. */
+function songsOf(tracks: Item[]): Obj[] {
+  const media = new Map<string, Row>();
+  for (let i = 0; i < tracks.length; i += 400) {
+    const ids = tracks.slice(i, i + 400).map((t) => t.id);
+    for (const m of db.all(`SELECT * FROM media WHERE item_id IN (${ids.map(() => '?').join(',')})`, ...ids)) if (!media.has(m.item_id)) media.set(m.item_id, m);
+  }
+  const credits = creditsFor(tracks.map((t) => t.id));
+  return tracks.map((t) => songOf(t, { media: media.get(t.id), credits: credits.get(t.id) ?? [] }));
 }
 function albumOf(a: Item): Obj {
   const mu = a.music ?? {};
@@ -225,6 +246,44 @@ function artistOf(a: Item): Obj {
 }
 
 const musicLibraries = (u: User) => db.all("SELECT * FROM libraries WHERE type = 'music' ORDER BY sort_order, name").filter((l) => allowedLibraryIds(u).includes(l.id));
+
+/** Every artist of a library, by name. getArtists / getIndexes / getMusicDirectory have no paging, so all pages are read. */
+function libraryArtists(u: User, libraryId: string): Item[] {
+  const out: Item[] = [];
+  for (;;) {
+    const page = queryItems(u, { libraryId, type: 'artist', sort: 'title', limit: 500, offset: out.length });
+    out.push(...page.items);
+    if (!page.items.length || out.length >= page.total) return out;
+  }
+}
+
+/** Every page of a list: Subsonic has no paging for an artist's albums, starred items or a playlist. */
+function allPages(page: (offset: number) => Paged<Item>): Item[] {
+  const out: Item[] = [];
+  for (;;) {
+    const p = page(out.length);
+    out.push(...p.items);
+    if (!p.items.length || out.length >= p.total) return out;
+  }
+}
+
+/** Text for a LIKE pattern with ESCAPE '\\': "100%" and "_" match themselves. */
+const likeText = (t: string) => t.replace(/[\\%_]/g, '\\$&');
+
+/**
+ * Search one kind (artist, album or song) with its own count and offset. Searching everything and keeping one kind
+ * afterwards lost songs behind films and series with the same words. Titles starting with the words come first;
+ * songs are also found by their featured artists, as in the app's search.
+ */
+function searchMusic(u: User, q: string, type: 'artist' | 'album' | 'track', limit: number, offset: number): Item[] {
+  if (limit <= 0) return [];
+  const lit = likeText(q);
+  const like = `%${lit}%`;
+  const featured = type === 'track' ? " OR EXISTS (SELECT 1 FROM track_artists ta WHERE ta.track_id = i.id AND ta.position > 0 AND ta.name LIKE ? ESCAPE '\\')" : '';
+  return selectItems(u, `i.type = ? AND (i.title LIKE ? ESCAPE '\\' OR i.original_title LIKE ? ESCAPE '\\'${featured})`,
+    [type, like, like, ...(featured ? [like] : []), lit, `${lit}%`],
+    `ORDER BY CASE WHEN i.title LIKE ? ESCAPE '\\' THEN 0 WHEN i.title LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, i.sort_title LIMIT ${limit} OFFSET ${offset}`);
+}
 
 /** A playlist this user may change (their own, not generated), else error 50. */
 function writablePlaylist(u: User, id: string | undefined): Item {
@@ -277,6 +336,14 @@ function similar(u: User, id: string | undefined, count: string | undefined, typ
   }
 }
 
+/**
+ * Running stream conversions (ffmpeg) by user id. Clients cache whole playlists at once; without a limit one account
+ * could start an encoder per song. Past it the original file is sent.
+ */
+const conversions = new Map<string, number>();
+const MAX_USER_CONVERSIONS = 3;
+const MAX_CONVERSIONS = 12;
+
 /* -------------------------------- routes ------------------------------ */
 
 export default async function subsonicRoutes(app: FastifyInstance) {
@@ -299,11 +366,13 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     getArtists: (req, _p, u) => {
       const folder = param(req, 'musicFolderId');
       const libs = musicLibraries(u).filter((l) => !folder || l.id === folder);
-      const artists = libs.flatMap((l) => queryItems(u, { libraryId: l.id, type: 'artist', sort: 'title', limit: 500 }).items);
+      const artists = libs.flatMap((l) => libraryArtists(u, l.id));
       const groups = new Map<string, Obj[]>();
       for (const a of artists) {
         const letter = /^[a-z]/i.test(a.sortTitle) ? a.sortTitle[0].toUpperCase() : '#';
-        groups.set(letter, [...(groups.get(letter) ?? []), artistOf(a)]);
+        const g = groups.get(letter);
+        if (g) g.push(artistOf(a));
+        else groups.set(letter, [artistOf(a)]);
       }
       return { artists: { ignoredArticles: 'The A An', index: [...groups.entries()].map(([name, artist]) => ({ name, artist })) } };
     },
@@ -313,13 +382,13 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     },
     getArtist: (req, _p, u) => {
       const a = ensureType(u, param(req, 'id'), 'artist');
-      const albums = getChildren(u, a.id, { sort: 'year', limit: 500 }).items;
+      const albums = allPages((offset) => getChildren(u, a.id, { sort: 'year', limit: 2000, offset }));
       return { artist: { ...artistOf(a), album: albums.map(albumOf) } };
     },
     getAlbum: (req, _p, u) => {
       const a = ensureType(u, param(req, 'id'), 'album');
       const songs = getChildren(u, a.id, { sort: 'index', limit: 2000 }).items;
-      return { album: { ...albumOf(a), song: songs.map(songOf) } };
+      return { album: { ...albumOf(a), song: songsOf(songs) } };
     },
     getSong: (req, _p, u) => ({ song: songOf(ensureType(u, param(req, 'id'), 'track')) }),
     getMusicDirectory: (req, _p, u) => {
@@ -327,7 +396,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       if (!id) throw new SubsonicError(10, 'Required parameter is missing: id');
       const lib = musicLibraries(u).find((l) => l.id === id);
       if (lib) {
-        const artists = queryItems(u, { libraryId: lib.id, type: 'artist', sort: 'title', limit: 500 }).items;
+        const artists = libraryArtists(u, lib.id);
         return { directory: { id, name: lib.name, child: artists.map((a) => ({ id: a.id, parent: id, isDir: true, title: a.title, artist: a.title, coverArt: a.id })) } };
       }
       let it: Item;
@@ -336,55 +405,78 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       } catch {
         throw new SubsonicError(70, 'The requested data was not found');
       }
-      const kids = getChildren(u, id, { sort: it.type === 'album' ? 'index' : 'year', limit: 2000 }).items;
-      return { directory: { id, name: it.title, parent: it.parentId ?? it.libraryId ?? undefined, child: kids.map((k) => (k.type === 'track' ? songOf(k) : { ...albumOf(k), title: k.title })) } };
+      const kids = allPages((offset) => getChildren(u, id, { sort: it.type === 'album' ? 'index' : 'year', limit: 2000, offset }));
+      const songs = songsOf(kids.filter((k) => k.type === 'track'));
+      return { directory: { id, name: it.title, parent: it.parentId ?? it.libraryId ?? undefined, child: kids.map((k) => (k.type === 'track' ? songs.shift()! : { ...albumOf(k), title: k.title })) } };
     },
     getAlbumList2: (req, _p, u) => {
       const type = param(req, 'type') ?? 'newest';
-      const size = Math.min(500, Number(param(req, 'size') ?? 10) || 10);
-      const offset = Number(param(req, 'offset') ?? 0) || 0;
+      const size = toInt(param(req, 'size'), 10, 1, 500);
+      const offset = toInt(param(req, 'offset'), 0, 0);
       const folder = param(req, 'musicFolderId');
       const libs = musicLibraries(u).filter((l) => !folder || l.id === folder);
       if (!libs.length) return { albumList2: {} };
+      // The lists below page in SQL: their filter or order needs more than the album row (a filter after paging empties pages).
+      const inLibs = `i.type = 'album' AND i.library_id IN (${libs.map(() => '?').join(',')})`;
+      if (type === 'byYear') {
+        // fromYear > toYear asks for newest first.
+        const from = toInt(param(req, 'fromYear'), 0);
+        const to = toInt(param(req, 'toYear'), 9999);
+        const r = queryWhere(u, `${inLibs} AND i.year BETWEEN ? AND ?`, [...libs.map((l) => l.id), Math.min(from, to), Math.max(from, to)], 'year', from > to ? 'desc' : 'asc', size, offset);
+        return { albumList2: { album: r.items.map(albumOf) } };
+      }
+      if (type === 'alphabeticalByArtist') {
+        const items = selectItems(u, inLibs, libs.map((l) => l.id), `ORDER BY COALESCE(p.sort_title, '') ASC, i.sort_title ASC LIMIT ${size} OFFSET ${offset}`);
+        return { albumList2: { album: items.map(albumOf) } };
+      }
+      if (type === 'recent' || type === 'frequent') {
+        // Albums have no plays of their own: rank them by their tracks' (newest play, or plays added up). The
+        // viewer's plays drive the join (CROSS JOIN), not every track in the library.
+        const played = type === 'recent' ? 'ud.last_played_at IS NOT NULL' : 'ud.play_count > 0';
+        const rank = type === 'recent' ? 'MAX(ud.last_played_at) DESC' : 'SUM(ud.play_count) DESC, MAX(ud.last_played_at) DESC';
+        const ids = db.all<{ id: string }>(`SELECT t.parent_id id FROM user_data ud CROSS JOIN items t ON t.id = ud.item_id
+          WHERE ud.user_id = ? AND ${played} AND t.type = 'track' AND t.parent_id IS NOT NULL AND t.library_id IN (${libs.map(() => '?').join(',')})
+          GROUP BY t.parent_id ORDER BY ${rank} LIMIT ? OFFSET ?`, u.id, ...libs.map((l) => l.id), size, offset).map((r) => r.id);
+        return { albumList2: { album: itemsByIds(u, ids).map(albumOf) } };
+      }
       const sortMap: Record<string, [any, 'asc' | 'desc']> = {
-        newest: ['addedAt', 'desc'], recent: ['lastPlayed', 'desc'], frequent: ['lastPlayed', 'desc'], random: ['random', 'asc'],
-        alphabeticalByName: ['title', 'asc'], alphabeticalByArtist: ['title', 'asc'], highest: ['rating', 'desc'], starred: ['title', 'asc'], byYear: ['year', 'asc'], byGenre: ['title', 'asc'],
+        newest: ['addedAt', 'desc'], random: ['random', 'asc'],
+        alphabeticalByName: ['title', 'asc'], highest: ['rating', 'desc'], starred: ['title', 'asc'], byGenre: ['title', 'asc'],
       };
-      const [sort, order] = sortMap[type] ?? sortMap.newest;
+      const [sort, order] = Object.hasOwn(sortMap, type) ? sortMap[type] : sortMap.newest;
       const q: Record<string, unknown> = { type: 'album', sort, order, limit: size, offset };
       if (libs.length === 1) q.libraryId = libs[0].id;
       if (type === 'starred') q.favorite = true;
       if (type === 'byGenre') q.genre = param(req, 'genre');
-      let items = queryItems(u, q as any).items.filter((a) => libs.some((l) => l.id === a.libraryId));
-      if (type === 'recent' || type === 'frequent') items = items.filter((a) => a.userData.lastPlayedAt);
-      if (type === 'byYear') {
-        const from = Number(param(req, 'fromYear') ?? 0);
-        const to = Number(param(req, 'toYear') ?? 9999);
-        items = items.filter((a) => a.year && a.year >= Math.min(from, to) && a.year <= Math.max(from, to));
-      }
+      const items = queryItems(u, q as any).items.filter((a) => libs.some((l) => l.id === a.libraryId));
       return { albumList2: { album: items.map(albumOf) } };
     },
     getRandomSongs: (req, _p, u) => {
       const size = Math.min(500, Number(param(req, 'size') ?? 10) || 10);
       const songs = queryItems(u, { type: 'track', sort: 'random', limit: size, genre: param(req, 'genre') }).items;
-      return { randomSongs: { song: songs.map(songOf) } };
+      return { randomSongs: { song: songsOf(songs) } };
     },
-    getSimilarSongs: (req, _p, u) => ({ similarSongs: { song: similar(u, param(req, 'id'), param(req, 'count'), ['track', 'album', 'artist']).map(songOf) } }),
-    getSimilarSongs2: (req, _p, u) => ({ similarSongs2: { song: similar(u, param(req, 'id'), param(req, 'count'), ['artist']).map(songOf) } }),
+    getSimilarSongs: (req, _p, u) => ({ similarSongs: { song: songsOf(similar(u, param(req, 'id'), param(req, 'count'), ['track', 'album', 'artist'])) } }),
+    getSimilarSongs2: (req, _p, u) => ({ similarSongs2: { song: songsOf(similar(u, param(req, 'id'), param(req, 'count'), ['artist'])) } }),
     getSongsByGenre: (req, _p, u) => {
       const songs = queryItems(u, { type: 'track', genre: param(req, 'genre'), limit: Math.min(500, Number(param(req, 'count') ?? 10) || 10), offset: Number(param(req, 'offset') ?? 0) || 0 }).items;
-      return { songsByGenre: { song: songs.map(songOf) } };
+      return { songsByGenre: { song: songsOf(songs) } };
     },
     search3: (req, _p, u) => {
       const q = (param(req, 'query') ?? '').replace(/^"|"$/g, '').trim();
-      const ac = Number(param(req, 'artistCount') ?? 20), bc = Number(param(req, 'albumCount') ?? 20), sc = Number(param(req, 'songCount') ?? 20);
-      // An empty query lists everything (clients use this to sync the library).
-      const pick = (type: string, n: number, off: string) => (q ? searchItems(u, q, 100).filter((i) => i.type === type).slice(0, n) : queryItems(u, { type, sort: 'title', limit: Math.min(n, 500), offset: Number(param(req, off) ?? 0) || 0 }).items);
-      return { searchResult3: { artist: pick('artist', ac, 'artistOffset').map(artistOf), album: pick('album', bc, 'albumOffset').map(albumOf), song: pick('track', sc, 'songOffset').map(songOf) } };
+      // Each kind pages on its own (artistCount / artistOffset …); a count of 0 leaves that kind out.
+      const pick = (type: 'artist' | 'album' | 'track', kind: string) => {
+        const n = toInt(param(req, `${kind}Count`), 20, 0, 500);
+        const offset = toInt(param(req, `${kind}Offset`), 0, 0);
+        if (!n) return [];
+        // An empty query lists everything (clients use this to sync the library).
+        return q ? searchMusic(u, q, type, n, offset) : queryItems(u, { type, sort: 'title', limit: n, offset }).items;
+      };
+      return { searchResult3: { artist: pick('artist', 'artist').map(artistOf), album: pick('album', 'album').map(albumOf), song: songsOf(pick('track', 'song')) } };
     },
     getStarred2: (_r, _p, u) => {
-      const fav = (type: string) => queryItems(u, { type, favorite: true, limit: 500 }).items;
-      return { starred2: { artist: fav('artist').map(artistOf), album: fav('album').map(albumOf), song: fav('track').map(songOf) } };
+      const fav = (type: string) => allPages((offset) => queryItems(u, { type, favorite: true, limit: 500, offset }));
+      return { starred2: { artist: fav('artist').map(artistOf), album: fav('album').map(albumOf), song: songsOf(fav('track')) } };
     },
     star: (req, _p, u) => {
       for (const id of [...params(req, 'id'), ...params(req, 'albumId'), ...params(req, 'artistId')]) setFavorite(u, id, true);
@@ -401,10 +493,10 @@ export default async function subsonicRoutes(app: FastifyInstance) {
         try {
           const it = getItem(u, id, false);
           if (submission) {
-            reportProgress(u, id, it.durationMs ?? 0, it.durationMs, 'stopped');
-            // The client decided the track counts as played; `time` (ms) is when it was listened to.
-            const at = times[i] > 0 ? times[i] : Date.now() - (it.durationMs ?? 0);
-            void dispatchListen(u.id, id, at, it.durationMs ?? 240000);
+            // The client decided the song counts as played; `time` (ms) is when it was listened to. Its history row
+            // goes to stats, Your DJ and the scrobblers (playback.ts). A scrobble sent again for that play changes nothing.
+            if (it.type === 'track' && !recordSubsonicPlay(u.id, id, times[i] > 0 ? times[i] : null, it.durationMs)) return;
+            reportProgress(u, id, it.durationMs ?? 0, it.durationMs, 'stopped', { newPlay: true });
           } else {
             reportProgress(u, id, 1000, it.durationMs, 'playing');
             void dispatchNowPlaying(u.id, id);
@@ -426,8 +518,8 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     },
     getPlaylist: (req, _p, u) => {
       const p = ensureType(u, param(req, 'id'), 'playlist');
-      const entries = getChildren(u, p.id, { limit: 2000 }).items.filter((i) => i.type === 'track');
-      return { playlist: { id: p.id, name: p.title, owner: ownerUsernames([p.id]).get(p.id) ?? '', public: !!p.shared, songCount: entries.length, duration: entries.reduce((a, s) => a + (secs(s.durationMs) ?? 0), 0), created: p.addedAt, changed: p.addedAt, coverArt: p.id, entry: entries.map(songOf) } };
+      const entries = allPages((offset) => getChildren(u, p.id, { limit: 2000, offset })).filter((i) => i.type === 'track');
+      return { playlist: { id: p.id, name: p.title, owner: ownerUsernames([p.id]).get(p.id) ?? '', public: !!p.shared, songCount: entries.length, duration: entries.reduce((a, s) => a + (secs(s.durationMs) ?? 0), 0), created: p.addedAt, changed: p.addedAt, coverArt: p.id, entry: songsOf(entries) } };
     },
     createPlaylist: (req, reply, u) => {
       const existing = param(req, 'playlistId');
@@ -449,7 +541,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       if (name) db.run('UPDATE items SET title = ? WHERE id = ?', name, p.id);
       const idx = params(req, 'songIndexToRemove').map(Number).sort((a, b) => b - a);
       if (idx.length) {
-        const entries = getChildren(u, p.id, { limit: 2000 }).items;
+        const entries = allPages((offset) => getChildren(u, p.id, { limit: 2000, offset }));
         for (const i of idx) if (entries[i]) removeFromContainer(p.id, entries[i].id);
       }
       assertPlaylistTakes(p.id, params(req, 'songIdToAdd'));
@@ -468,7 +560,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     },
     getLyrics: async (req, _p, u) => {
       const title = param(req, 'title');
-      const hit = title ? searchItems(u, title, 20).find((i) => i.type === 'track' && (!param(req, 'artist') || i.grandparentTitle === param(req, 'artist'))) : undefined;
+      const hit = title ? searchMusic(u, title, 'track', 50, 0).find((i) => !param(req, 'artist') || i.grandparentTitle === param(req, 'artist')) : undefined;
       const l = hit ? await getLyrics(hit.id) : null;
       return { lyrics: { artist: hit?.grandparentTitle ?? undefined, title: hit?.title, value: l ? l.lines.map((x) => x.text).join('\n') : '' } };
     },
@@ -485,7 +577,11 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     const maxBitRate = Number(param(req, 'maxBitRate') ?? 0);
     const format = param(req, 'format');
     const needTranscode = (format && format !== 'raw' && format !== m.container) || (maxBitRate > 0 && (m.bitrate ?? 0) > maxBitRate);
-    if (!needTranscode || !u.allowTranscode) {
+    // Past the conversion limits the original file is sent, as for accounts that may not transcode (format and
+    // maxBitRate are preferences in the Subsonic API).
+    const mine = conversions.get(u.id) ?? 0;
+    const busy = mine >= MAX_USER_CONVERSIONS || [...conversions.values()].reduce((a, n) => a + n, 0) >= MAX_CONVERSIONS;
+    if (!needTranscode || !u.allowTranscode || busy) {
       const { sendFileRange } = await import('./playback.js');
       const ct: Record<string, string> = { mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', aac: 'audio/aac' };
       return sendFileRange(req, reply, m.path, ct[(m.container ?? '').toLowerCase()] ?? 'application/octet-stream');
@@ -494,7 +590,20 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     const kbps = Math.max(32, Math.min(320, maxBitRate || 192));
     const args = ['-v', 'error', '-i', m.path, '-map', '0:a:0', '-vn', ...(target === 'opus' ? ['-c:a', 'libopus', '-b:a', `${kbps}k`, '-f', 'ogg'] : ['-c:a', 'libmp3lame', '-b:a', `${kbps}k`, '-f', 'mp3']), 'pipe:1'];
     const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'pipe', 'ignore'] });
-    p.on('error', () => p.stdout.destroy());
+    conversions.set(u.id, mine + 1);
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      const n = (conversions.get(u.id) ?? 1) - 1;
+      if (n > 0) conversions.set(u.id, n);
+      else conversions.delete(u.id);
+    };
+    p.on('error', () => {
+      release();
+      p.stdout.destroy();
+    });
+    p.on('close', release);
     req.raw.on('close', () => p.kill('SIGKILL'));
     reply.header('Content-Type', target === 'opus' ? 'audio/ogg' : 'audio/mpeg');
     return reply.send(p.stdout);
@@ -523,7 +632,8 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       if (method === 'download' && !u.allowDownloads && !u.isAdmin) throw new SubsonicError(50, 'Downloads are not enabled for your account');
       if (method === 'stream' || method === 'download') return await stream(req, reply, u);
       if (method === 'getCoverArt') return await coverArt(req, reply, u);
-      const h = handlers[method];
+      // Own keys only: `constructor.view` must not call Object with the request.
+      const h = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
       if (!h) throw new SubsonicError(0, `Method "${method}" is not supported by Vibe`);
       return send(req, reply, (await h(req, reply, u)) as Obj);
     } catch (e) {

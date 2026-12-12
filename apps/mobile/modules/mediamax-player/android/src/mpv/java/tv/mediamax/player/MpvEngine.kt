@@ -212,7 +212,13 @@ internal class MpvEngine(context: Context, private val listener: EngineListener,
     main.post {
       if (released) return@post
       when (property) {
-        "time-pos" -> position = value
+        // mpv sends time-pos on every frame: tell JS once a second (a seek while paused shows too); the view's
+        // ticker sends the exact position twice a second while playing.
+        "time-pos" -> {
+          val second = value.toLong() != position.toLong()
+          position = value
+          if (!second) return@post
+        }
         "duration" -> duration = value
       }
       report()

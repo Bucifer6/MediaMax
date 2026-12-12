@@ -33,7 +33,7 @@ const enc = encodeURIComponent;
 
 export const account = (api: MediaMaxClient) => ({
   totpSetup: () => api.post<TotpSetup>('/auth/me/2fa/setup'),
-  totpEnable: (code: string) => api.post<TotpEnabled>('/auth/me/2fa/enable', { code }),
+  totpEnable: (code: string, currentPassword?: string) => api.post<TotpEnabled>('/auth/me/2fa/enable', { code, currentPassword }),
   totpDisable: (code: string) => api.post<User>('/auth/me/2fa/disable', { code }),
   apiKeys: () => api.get<ApiKey[]>('/auth/api-keys'),
   createApiKey: (name: string) => api.post<CreatedApiKey>('/auth/api-keys', { name }),

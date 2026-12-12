@@ -29,16 +29,19 @@ if [ "$PUID" = "0" ] && [ "$PGID" = "0" ]; then
   exec "$@"
 fi
 
-# Writable locations Vibe owns. /config is fully Vibe's own, so it is fixed up recursively, but only
-# when its top folder has a different owner (first start, or PUID changed). /transcode and /recordings only
-# get their top folder changed; existing recordings and media folders are never touched.
+# Writable locations Vibe owns. /config is fully Vibe's own, so it is fixed up recursively when the folder, or
+# anything directly in it or in logs/ (the database, its journal, the logs), has another owner: first start, PUID
+# changed, or an earlier start as root in a folder that was already yours. Deeper files (artwork) aren't checked,
+# so a start doesn't read the whole folder. /transcode and /recordings only get their top folder changed; existing
+# recordings and media folders are never touched.
 fix_owner() {
   dir="$1"; recursive="$2"
   [ -d "$dir" ] || return 0
-  [ "$(stat -c %u:%g "$dir")" = "$PUID:$PGID" ] && return 0
   if [ "$recursive" = "yes" ]; then
+    [ -z "$(find "$dir" "$dir/logs" -maxdepth 1 \( ! -user "$PUID" -o ! -group "$PGID" \) -print -quit 2>/dev/null)" ] && return 0
     chown -R "$PUID:$PGID" "$dir" 2>/dev/null || echo "vibe: could not change the owner of $dir (read-only or NFS root squash?)" >&2
   else
+    [ "$(stat -c %u:%g "$dir")" = "$PUID:$PGID" ] && return 0
     chown "$PUID:$PGID" "$dir" 2>/dev/null || echo "vibe: could not change the owner of $dir" >&2
   fi
 }

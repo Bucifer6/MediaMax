@@ -32,11 +32,18 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
   private var subsVisible = true
   private var switched = false
   private val main = Handler(Looper.getMainLooper())
+  /** Runs only while playing (tick): a video left paused for hours doesn't wake the main thread twice a second. */
   private val ticker = object : Runnable {
     override fun run() {
-      engine?.let { e -> if (!paused) onStatus(mapOf("state" to "tick", "positionMs" to e.positionMs(), "durationMs" to e.durationMs(), "buffering" to false)) }
+      if (paused) return
+      engine?.let { e -> onStatus(mapOf("state" to "tick", "positionMs" to e.positionMs(), "durationMs" to e.durationMs(), "buffering" to false)) }
       main.postDelayed(this, 500)
     }
+  }
+
+  private fun tick(on: Boolean) {
+    main.removeCallbacks(ticker)
+    if (on && isAttachedToWindow) main.post(ticker)
   }
 
   init {
@@ -51,6 +58,7 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
   fun pauseForBackground() {
     paused = true
     engine?.setPaused(true)
+    tick(false)
   }
 
   companion object {
@@ -78,8 +86,7 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    main.removeCallbacks(ticker)
-    main.post(ticker)
+    tick(!paused)
   }
 
   override fun onDetachedFromWindow() {
@@ -133,6 +140,7 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
   fun setPaused(v: Boolean) {
     paused = v
     engine?.setPaused(v)
+    tick(!v)
   }
 
   fun setRate(v: Double) {

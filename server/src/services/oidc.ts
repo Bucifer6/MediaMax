@@ -2,8 +2,9 @@ import crypto from 'node:crypto';
 import type { DeviceInfo } from '@mediamax/shared';
 import { db } from '../db.js';
 import { getSettings } from './settings.js';
-import { createUser, issueToken, getUser } from './auth.js';
+import { createUser, issueToken, getUser, normDevice } from './auth.js';
 import { badRequest, forbidden, HttpError } from '../util/errors.js';
+import { limitAddress } from '../util/lockout.js';
 import { logActivity } from './activity.js';
 import { logger } from '../util/log.js';
 import { trimTrailingSlashes } from '../util/misc.js';
@@ -47,7 +48,14 @@ interface Pending {
   device: Partial<DeviceInfo>;
   expires: number;
 }
-const pending = new Map<string, Pending>();
+const pending = new Map<string, Pending & { address: string }>();
+/**
+ * Anyone can start a sign-in, so waiting ones are capped per client address and overall (as device link codes are):
+ * each holds request text for 10 minutes, so an uncapped map could run the server out of memory.
+ */
+export const OIDC_PENDING_LIMITS = { perAddress: 20, total: 1000 };
+/** Tests only. */
+export const _resetOidcPending = () => pending.clear();
 const b64url = (b: Buffer) => b.toString('base64url');
 
 /**
@@ -60,6 +68,7 @@ export const isAppRedirect = (redirect: string) => /^(kinora|mediamax):\/\//i.te
 export function validateRedirect(redirect: string, serverOrigin: string): string {
   try {
     // The apps register kinora:// (and the legacy mediamax://) for the sign-in redirect.
+    if (redirect.length > 2048) throw new Error('too long');
     if (/^(kinora|mediamax):\/\/[\w./-]*$/i.test(redirect)) return redirect;
     const u = new URL(redirect);
     if (u.origin === new URL(serverOrigin).origin) return redirect;
@@ -69,18 +78,29 @@ export function validateRedirect(redirect: string, serverOrigin: string): string
   throw badRequest('Redirect URL is not allowed');
 }
 
-export async function startLogin(baseUrl: string, redirect: string, device: Partial<DeviceInfo>, appChallenge?: string): Promise<{ url: string; state: string }> {
+export async function startLogin(baseUrl: string, redirect: string, device: Partial<DeviceInfo>, appChallenge?: string, ip?: string | null): Promise<{ url: string; state: string }> {
   if (!oidcEnabled()) throw forbidden('Single sign-on is not enabled');
   // Any app on the phone can register the app's URL scheme: a token in that redirect could be caught by another app.
   // App sign-ins therefore prove themselves with a PKCE challenge and get a one-time code to exchange (exchangeAppCode).
   if (isAppRedirect(redirect) && !/^[\w-]{43}$/.test(appChallenge ?? '')) throw badRequest('App sign-in needs a code challenge (update the app)');
   const d = await discover();
-  for (const [k, v] of pending) if (v.expires < Date.now()) pending.delete(k);
+  // Every entry lives 10 minutes, so the oldest come first: stop at the first one still waiting.
+  for (const [k, v] of pending) {
+    if (v.expires >= Date.now()) break;
+    pending.delete(k);
+  }
+  const address = limitAddress(ip);
+  const busy = () => new HttpError(429, 'Too many sign-ins are waiting. Try again in a few minutes.', 'rate_limited');
+  if (pending.size >= OIDC_PENDING_LIMITS.total) throw busy();
+  let fromAddress = 0;
+  for (const v of pending.values()) if (v.address === address) fromAddress++;
+  if (fromAddress >= OIDC_PENDING_LIMITS.perAddress) throw busy();
   const state = b64url(crypto.randomBytes(24));
   const verifier = b64url(crypto.randomBytes(32));
   const nonce = b64url(crypto.randomBytes(16));
   const redirectUri = `${baseUrl}/api/v1/auth/oidc/callback`;
-  pending.set(state, { verifier, nonce, redirect, redirectUri, device, expires: Date.now() + 10 * 60000, ...(isAppRedirect(redirect) ? { appChallenge } : {}) });
+  // Stored as it will be signed in (names cut to length), not as the request sent it.
+  pending.set(state, { verifier, nonce, redirect, redirectUri, device: normDevice(device), address, expires: Date.now() + 10 * 60000, ...(isAppRedirect(redirect) ? { appChallenge } : {}) });
   const o = getSettings().oidc;
   const scope = ['openid', 'profile', 'email', ...(o.adminGroup || o.allowedGroup ? ['groups'] : [])].join(' ');
   const u = new URL(d.authorization_endpoint);

@@ -118,3 +118,59 @@ test('prefetchSubtitle starts the extraction a player will ask for (app: .vtt; w
   assert.match(fs.readFileSync(await extractSubtitle(id, 100, 'srt').done, 'utf8'), /Prefetched/);
   assert.doesNotThrow(() => prefetchSubtitle('no-such-media', track, true));
 });
+
+/** A stand-in ffmpeg: logs its arguments, waits a moment, writes `body` to its output (the last argument), exits `code`. */
+function fakeFfmpeg(name: string, body: string, code: number) {
+  const log = path.join(dir, `${name}.log`);
+  const file = path.join(dir, `${name}.sh`);
+  fs.writeFileSync(file, `#!/bin/sh\necho "$@" >> "${log}"\nsleep 0.3\nfor last; do :; done\nprintf '${body}' > "$last"\nexit ${code}\n`, { mode: 0o755 });
+  const runs = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []);
+  return { file, runs };
+}
+
+test('a TV (DLNA, Play To) and a player asking for the same track at once share one conversion; a failed one leaves no temporary file', async (tt) => {
+  const real = config.ffmpeg;
+  tt.after(() => (config.ffmpeg = real));
+  const cache = path.join(config.cacheDir, 'subs');
+
+  const ok = fakeFfmpeg('shared-run', 'WEBVTT\\n\\n00:00:01.000 --> 00:00:02.000\\nShared\\n\\n', 0);
+  config.ffmpeg = ok.file;
+  const side = path.join(dir, 'shared.en.srt');
+  replace(side, 'Shared', 1_700_000_000);
+  const id = media(side);
+  const [tv, player] = await Promise.all([subtitleVtt(id, 100), extractSubtitle(id, 100, 'vtt').done]);
+  assert.equal(tv, player);
+  assert.match(fs.readFileSync(tv, 'utf8'), /Shared/);
+  assert.equal(ok.runs().length, 1, 'one ffmpeg run for both');
+
+  const bad = fakeFfmpeg('failed-run', 'WEBVTT\\n\\n00:00:01.000 --> 00', 1);
+  config.ffmpeg = bad.file;
+  const side2 = path.join(dir, 'broken.en.srt');
+  replace(side2, 'Broken', 1_700_000_000);
+  const id2 = media(side2);
+  await assert.rejects(subtitleVtt(id2, 100));
+  assert.equal(bad.runs().length, 1);
+  assert.deepEqual(fs.readdirSync(cache).filter((f) => f.startsWith(`${id2}_`)), [], 'no partial or temporary file left in the cache');
+});
+
+test("an IPTV film's embedded subtitles are read with the provider's user agent, reconnects and a read timeout", async (tt) => {
+  const real = config.ffmpeg;
+  tt.after(() => (config.ffmpeg = real));
+  const fake = fakeFfmpeg('iptv-sub', '', 1);
+  config.ffmpeg = fake.file;
+  db.run("INSERT INTO live_sources (id, name, type, url, user_agent, created_at) VALUES ('subfu-src', 'IPTV', 'xtream', 'http://127.0.0.1:9', 'ProviderPlayer/2.1', '2026')");
+  db.run("INSERT INTO libraries (id, name, type, paths, fetch_metadata, source_id, created_at) VALUES ('subfu-lib', 'IPTV films', 'movies', '[]', 0, 'subfu-src', '2026')");
+  db.run("INSERT INTO items (id, library_id, type, title, sort_title, added_at, updated_at) VALUES ('subfu-iptv', 'subfu-lib', 'movie', 'F', 'f', '2026', '2026')");
+  db.run('INSERT INTO media (id, item_id, remote_url, mtime, subs) VALUES (?, ?, ?, 0, ?)', 'subfu-iptv-m', 'subfu-iptv', 'http://127.0.0.1:9/movie/u/p/7.mkv',
+    JSON.stringify([{ index: 2, codec: 'subrip', language: 'eng', title: null, default: false, forced: false }]));
+
+  await assert.rejects(extractSubtitle('subfu-iptv-m', 2, 'vtt').done);
+
+  const [args] = fake.runs();
+  const input = args.indexOf('-i http://127.0.0.1:9/movie/u/p/7.mkv');
+  assert.ok(input > 0, args);
+  for (const opt of ['-user_agent ProviderPlayer/2.1', '-rw_timeout 20000000', '-reconnect 1']) {
+    const at = args.indexOf(opt);
+    assert.ok(at >= 0 && at < input, `${opt} before the input: ${args}`);
+  }
+});

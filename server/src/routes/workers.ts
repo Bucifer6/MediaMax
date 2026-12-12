@@ -14,6 +14,8 @@ import { trimTrailingSlashes } from '../util/misc.js';
 
 /** Largest HLS file a worker may upload (a 4K segment at a high bitrate is tens of MB). */
 const MAX_UPLOAD = 512 * 1024 * 1024;
+/** Worker sockets: how often we ping, and how long one may stay without a hello or without a word (tests lower them). */
+export const workerSocketTiming = { pingMs: 20000, quietMs: 60000 };
 
 const MIME: Record<string, string> = { '.mkv': 'video/x-matroska', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.ts': 'video/mp2t', '.m2ts': 'video/mp2t', '.avi': 'video/x-msvideo', '.webm': 'video/webm', '.mov': 'video/quicktime' };
 
@@ -42,6 +44,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       if (socket.readyState === 1) socket.send(JSON.stringify(m));
     };
     let attached = false;
+    const opened = Date.now();
     let lastHeard = Date.now();
     socket.on('message', (raw: Buffer) => {
       lastHeard = Date.now();
@@ -70,13 +73,15 @@ export default async function workerRoutes(app: FastifyInstance) {
       if (attached && w && m && typeof m.type === 'string') onWorkerMessage(w.id, m);
     });
     const ping = setInterval(() => {
-      // No hello within the first minute, or silence since: a dead or half-open connection.
-      if (Date.now() - lastHeard > 60000) {
+      // No hello within the first minute (whatever else it sent), or silence since: not a worker, or a dead or
+      // half-open connection.
+      const quiet = workerSocketTiming.quietMs;
+      if ((!attached && Date.now() - opened > quiet) || Date.now() - lastHeard > quiet) {
         socket.terminate();
         return;
       }
       send({ type: 'ping' });
-    }, 20000);
+    }, workerSocketTiming.pingMs);
     socket.on('close', () => {
       clearInterval(ping);
       if (attached && w) detach(w.id, send);

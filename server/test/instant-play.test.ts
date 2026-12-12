@@ -258,6 +258,29 @@ test('prepare never warms a transcode while the transcoder is busy; a real start
   }
 });
 
+test('encoders running outside play sessions (downloads, TVs, live re-encodes) count against the transcode limit', async () => {
+  const { countEncoders, encoderLoad } = await import('../src/services/playback.ts');
+  const prev = getSettings().transcoding;
+  updateSettings({ transcoding: { ...prev, maxConcurrent: 1 } });
+  let others = 1;
+  countEncoders('test-elsewhere', () => others);
+  try {
+    assert.equal(encoderLoad(), 1);
+    const t = idOf('Transcode One');
+    const busy = await start(tokB, t);
+    assert.equal(busy.statusCode, 503, busy.body);
+    assert.equal(busy.json().error, 'transcoder_busy');
+    assert.equal((await prepare(tokA, t)).json().reason, 'busy', 'nor warmed');
+    others = 0;
+    const s = await start(tokB, t);
+    assert.equal(s.statusCode, 200, s.body);
+    await stopSessionReq(tokB, s.json().sessionId);
+  } finally {
+    others = 0;
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prev.maxConcurrent } });
+  }
+});
+
 test('adaptive transcode: the warm rendition manager is adopted', async () => {
   const t = idOf('Transcode One');
   const body = { adaptive: true, measuredBandwidth: 20000, startMs: 0 };

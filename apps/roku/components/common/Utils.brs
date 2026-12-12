@@ -73,7 +73,22 @@ function urlEncode(s as string) as string
     return CreateObject("roUrlTransfer").Escape(s)
 end function
 
-' Normalise a typed server address: public domains default to https://, home/LAN hosts default to http://...:8484.
+' A home-network host, where a typed address without a scheme may use plain http (the phone app's isLocalHost and
+' tv/shared/start.js isLocal): private, loopback, link-local and Tailscale IPs, one-word names and local-only domains.
+' Any other IP is on the internet: a sign-in sent to it over http could be read on the way.
+function isLocalHost(host as string) as boolean
+    h = LCase(host)
+    v4 = CreateObject("roRegex", "^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$", "").Match(h)
+    if v4.Count() > 0
+        a = v4[1].ToInt()
+        b = v4[2].ToInt()
+        return a = 10 or a = 127 or (a = 172 and b >= 16 and b <= 31) or (a = 192 and b = 168) or (a = 169 and b = 254) or (a = 100 and b >= 64 and b <= 127)
+    end if
+    if Instr(1, h, ".") = 0 then return h <> ""
+    return CreateObject("roRegex", "\.(local|lan|home|internal|home\.arpa|localdomain|localhost|ts\.net)$", "").IsMatch(h)
+end function
+
+' Normalise a typed server address: public domains and IPs default to https://, home/LAN hosts to http://...:8484.
 function normalizeServerUrl(input as string) as string
     s = input.Trim()
     if s = "" then return ""
@@ -85,10 +100,7 @@ function normalizeServerUrl(input as string) as string
         if sl > 0 then hostOnly = Left(hostOnly, sl - 1)
         co = Instr(1, hostOnly, ":")
         if co > 0 then hostOnly = Left(hostOnly, co - 1)
-        hl = LCase(hostOnly)
-        isIp = (CreateObject("roRegex", "^\d{1,3}(\.\d{1,3}){3}$", "").IsMatch(hl))
-        isLocal = (isIp or Instr(1, hl, ".") = 0 or Right(hl, 6) = ".local" or Right(hl, 4) = ".lan" or Right(hl, 5) = ".home" or Right(hl, 9) = ".internal")
-        if isLocal
+        if isLocalHost(hostOnly)
             s = "http://" + s
         else
             s = "https://" + s

@@ -114,6 +114,7 @@ NO_START=0
 NO_PULL=0
 LE_STAGING_FLAG=""
 BUILTIN_HTTPS_FLAG=""
+[ "${MEDIAMAX_BUILTIN_HTTPS:-}" != yes ] || BUILTIN_HTTPS_FLAG="1"
 FIREWALL_BOUNCER_FLAG=""
 AUTO_UPGRADE_FLAG=""
 OPT_DOMAIN="${MEDIAMAX_DOMAIN-__unset__}"
@@ -176,7 +177,7 @@ DIR="${DIR%/}"
 # Everything is captured above. Remove the overrides from the environment so they can't shadow .env when
 # docker compose interpolates docker-compose.yml (the shell environment wins over .env there).
 unset MEDIAMAX_HTTP_PORT MEDIAMAX_DOMAIN ACME_EMAIL MEDIAMAX_PROXY MEDIAMAX_SECURITY MEDIAMAX_MEDIA MEDIAMAX_PUID MEDIAMAX_PGID \
-  MEDIAMAX_TZ MEDIAMAX_HWACCEL CLOUDFLARE_TUNNEL_TOKEN MEDIAMAX_IMAGE MEDIAMAX_REF MEDIAMAX_INSTALL_DIR \
+  MEDIAMAX_TZ MEDIAMAX_HWACCEL CLOUDFLARE_TUNNEL_TOKEN MEDIAMAX_IMAGE MEDIAMAX_REF MEDIAMAX_INSTALL_DIR MEDIAMAX_BUILTIN_HTTPS \
   COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES
 
 # ------------------------------------------------------------------------------------------ interaction
@@ -256,6 +257,14 @@ env_quote() {
     *[!A-Za-z0-9_./:@,+=-]*) printf "'%s'" "$1" ;;
     *) printf '%s' "$1" ;;
   esac
+}
+# Built-in HTTPS as saved. An older --upgrade blanked it in .env, then stopped before rewriting docker-compose.yml,
+# which still publishes 80/443 for it: that file then says it was on.
+saved_builtin_https() {
+  local v
+  v="$(env_get MEDIAMAX_BUILTIN_HTTPS)"
+  if [ -z "$v" ] && grep -q '# Built-in HTTPS (Admin' "$DIR/docker-compose.yml" 2>/dev/null; then v=yes; fi
+  printf '%s' "$v"
 }
 
 # -------------------------------------------------------------------------------------------- docker
@@ -480,7 +489,7 @@ configure() {
   AUTO_UPGRADE="$(env_get MEDIAMAX_AUTO_UPGRADE)"
   LE_STAGING="$(env_get LE_STAGING)"
   HTTP_PORT="$(env_get MEDIAMAX_HTTP_PORT)"
-  BUILTIN_HTTPS="$(env_get MEDIAMAX_BUILTIN_HTTPS)"
+  BUILTIN_HTTPS="$(saved_builtin_https)"
   local first_run=1; [ -f "$ENV_FILE" ] && first_run=0
 
   [ "$OPT_DOMAIN" != "__unset__" ] && DOMAIN="$OPT_DOMAIN"
@@ -1589,9 +1598,11 @@ load_settings_quietly() {
   IMAGE="$(env_get MEDIAMAX_IMAGE)"; FIREWALL_BOUNCER="$(env_get CROWDSEC_FIREWALL_BOUNCER)"
   AUTO_UPGRADE="$(env_get MEDIAMAX_AUTO_UPGRADE)"; LE_STAGING="$(env_get LE_STAGING)"
   HTTP_PORT="$(env_get MEDIAMAX_HTTP_PORT)"; : "${HTTP_PORT:=8484}"
+  BUILTIN_HTTPS="$(saved_builtin_https)"
   [ -n "$OPT_IMAGE" ] && IMAGE="$OPT_IMAGE"
   : "${PROXY:=none}" "${SECURITY:=none}" "${HWACCEL:=none}" "${PUID:=1000}" "${PGID:=1000}" "${TZONE:=Etc/UTC}"
   : "${IMAGE:=ghcr.io/bucifer6/vibe:latest}" "${FIREWALL_BOUNCER:=no}" "${AUTO_UPGRADE:=no}"
+  [ "$PROXY" = none ] || BUILTIN_HTTPS=""
   derive
 }
 

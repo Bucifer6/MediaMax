@@ -10,6 +10,7 @@ import { CardSkeleton, ChannelCard, PosterCard } from '../components/Cards';
 import { Chip, EmptyState, Img } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { formatTime } from '../utils/format';
+import { forgetSearch, recentSearches, rememberSearch } from '../utils/recentSearches';
 import { DecideBar } from '../components/decide/DecideBar';
 import { AskResults } from '../components/AskResults';
 import { DiscoverCard, keyOf, RequestModal, useCardActions } from '../components/DiscoverCards';
@@ -18,8 +19,6 @@ import { formatLocale, t as tr } from '../i18n';
 import '../styles/screens-browse.css';
 
 const MODE_KEY = 'mm.search.mode';
-const RECENT_KEY = 'vibe.search.recent';
-const RECENT_MAX = 8;
 const readMode = (): 'search' | 'ask' => {
   try {
     return localStorage.getItem(MODE_KEY) === 'ask' ? 'ask' : 'search';
@@ -27,22 +26,6 @@ const readMode = (): 'search' | 'ask' => {
     return 'search';
   }
 };
-function readRecent(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as unknown;
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, RECENT_MAX) : [];
-  } catch {
-    return [];
-  }
-}
-function writeRecent(list: string[]) {
-  try {
-    if (list.length) localStorage.setItem(RECENT_KEY, JSON.stringify(list));
-    else localStorage.removeItem(RECENT_KEY);
-  } catch {
-    /* private mode */
-  }
-}
 
 const GROUPS: { key: string; label: string; types: string[] }[] = [
   { key: 'movies', get label() { return tr('admin.branding.movies'); }, types: ['movie'] },
@@ -102,7 +85,7 @@ function moveFocus(e: ReactKeyboardEvent<HTMLElement>, container: HTMLElement | 
 }
 
 export function SearchPage() {
-  const { features, system } = useApp();
+  const { features, system, user } = useApp();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
   const debounced = useDebounced(q.trim(), 250);
@@ -110,7 +93,8 @@ export function SearchPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>('all');
-  const [recent, setRecent] = useState<string[]>(readRecent);
+  const [recent, setRecent] = useState<string[]>(() => recentSearches(user?.id));
+  useEffect(() => setRecent(recentSearches(user?.id)), [user?.id]);
   const input = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   // "Ask": natural-language search (rules on the server, plus the AI model when an admin set one up).
@@ -149,22 +133,8 @@ export function SearchPage() {
     input.current?.focus();
   }, []);
 
-  const remember = (term: string) => {
-    const t = term.trim();
-    if (t.length < 2) return;
-    setRecent((list) => {
-      const next = [t, ...list.filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, RECENT_MAX);
-      writeRecent(next);
-      return next;
-    });
-  };
-  const forget = (term: string | null) => {
-    setRecent((list) => {
-      const next = term == null ? [] : list.filter((x) => x !== term);
-      writeRecent(next);
-      return next;
-    });
-  };
+  const remember = (term: string) => setRecent(rememberSearch(user?.id, term));
+  const forget = (term: string | null) => setRecent(forgetSearch(user?.id, term));
 
   useEffect(() => {
     setParams(debounced ? { q: debounced, ...(asking ? { ask: '1' } : {}) } : asking ? { ask: '1' } : {}, { replace: true });

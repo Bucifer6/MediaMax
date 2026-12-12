@@ -19,8 +19,8 @@ test('public network clients identify the product as Vibe while retaining provid
   assert.match(SERVER_HDR, /Kinora\//, 'already-installed Roku channels must still discover the server');
 });
 
-test('new backup filenames use Vibe and existing MediaMax archives remain accessible', () => {
-  const made = createBackup();
+test('new backup filenames use Vibe and existing MediaMax archives remain accessible', async () => {
+  const made = await createBackup();
   assert.match(made.id, /^vibe-.*-manual\.tar\.gz$/);
   const current = backupPath(made.id);
   const legacyId = made.id.replace(/^vibe-/, 'mediamax-');

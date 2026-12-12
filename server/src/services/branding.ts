@@ -269,7 +269,8 @@ function isImageFile(ext: string, data: Buffer): boolean {
 }
 
 export function saveBrandingAsset(kind: BrandingAssetKind, filename: string, data: Buffer): Branding {
-  if (!(kind in ASSET_FIELD)) throw badRequest('Unknown asset kind');
+  // Own keys only: `toString` or `__proto__` would write a stray file first.
+  if (!Object.hasOwn(ASSET_FIELD, kind)) throw badRequest('Unknown asset kind');
   const ext = path.extname(filename).toLowerCase() || '.png';
   if (!ALLOWED_EXT.has(ext)) throw badRequest('Unsupported image type');
   if (!isImageFile(ext, data)) throw badRequest(`That file is not a readable ${ext.slice(1).toUpperCase()} image`);
@@ -282,7 +283,7 @@ export function saveBrandingAsset(kind: BrandingAssetKind, filename: string, dat
 }
 
 export function deleteBrandingAsset(kind: BrandingAssetKind): Branding {
-  if (!(kind in ASSET_FIELD)) throw badRequest('Unknown asset kind');
+  if (!Object.hasOwn(ASSET_FIELD, kind)) throw badRequest('Unknown asset kind');
   for (const f of fs.readdirSync(config.assetsDir)) if (f.startsWith(kind + '-')) fs.rmSync(path.join(config.assetsDir, f), { force: true });
   const next = { ...stored() };
   ASSET_FIELD[kind](next, null);

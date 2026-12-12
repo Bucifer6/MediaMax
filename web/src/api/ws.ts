@@ -16,14 +16,19 @@ class Realtime {
 
   private generation = 0;
   private connecting = false;
+  /** The sign-in the socket (or the one being set up) belongs to. */
+  private socketToken: string | null = null;
 
   async connect() {
+    const token = getToken();
+    // A socket opened for an earlier sign-in still gets that account's events: a new sign-in starts its own.
+    if ((this.ws || this.connecting) && token !== this.socketToken) this.disconnect();
     this.wanted = true;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) return;
-    const token = getToken();
     if (!token) return;
     if (this.connecting) return;
     this.connecting = true;
+    this.socketToken = token;
     const generation = this.generation;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     let ws: WebSocket;

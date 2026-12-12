@@ -4,11 +4,13 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useApp } from '../state/app';
 import { Icon } from './Icon';
 import { PageLoader } from './ui';
+import { PageErrorBoundary } from './PageErrorBoundary';
 import { isStockName } from './BrandLogo';
 import { PRODUCT_NAME } from '../brand/product';
 import { RendererBar } from '../player/RendererBar';
 import { useMusic } from '../player/music';
 import { AmbientMode } from '../tv/Ambient';
+import { setRemoteLiveTv } from '../tv/spatial';
 import { isTypingTarget } from '../hooks';
 import { useSpatialNav } from '../hooks/spatialNav';
 import { isIptvLibrary } from '../utils/items';
@@ -138,6 +140,7 @@ export function Layout() {
   const [orderedLocal, saveOrder, resetOrder] = useLibraryOrder(user?.id, local);
   const iptv = features.iptvVod ? libraries.filter((l) => isIptvLibrary(l.type)) : [];
   const liveTv = features.liveTv && (user?.allowLiveTv ?? true);
+  useEffect(() => setRemoteLiveTv(liveTv), [liveTv]);
   const dvr = features.dvr && (user?.allowDvr ?? true);
   const manager = canManageRequests(user);
   const pending = usePendingRequests(manager && features.requests);
@@ -177,9 +180,11 @@ export function Layout() {
         <TopBar scrolled={scrolled} onSearch={openPalette} onMenu={() => setDrawer((d) => !d)} serverLabel={serverLabel} drawerOpen={drawer} />
         <main className="main" id="main" tabIndex={-1}>
           {/* Route chunks load inside the shell: the nav stays put instead of the whole screen blanking. */}
-          <Suspense fallback={<PageLoader />}>
-            <Outlet />
-          </Suspense>
+          <PageErrorBoundary resetKey={loc.pathname}>
+            <Suspense fallback={<PageLoader />}>
+              <Outlet />
+            </Suspense>
+          </PageErrorBoundary>
         </main>
       </div>
       <PeekLayer />

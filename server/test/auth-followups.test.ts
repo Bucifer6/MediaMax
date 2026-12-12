@@ -33,7 +33,7 @@ async function enable2fa(userId: string) {
   const { secret } = auth.totpSetup(userId);
   const at = Date.now();
   const code = totp(secret, at);
-  await auth.totpEnable(userId, code); // consumes this step
+  await auth.totpEnable(userId, code, 'pass1234'); // consumes this step
   return { secret, code, at };
 }
 
@@ -67,7 +67,7 @@ test('TOTP: a recovery code turns two-step sign-in off too (the field says "auth
   const id = db.get('SELECT id FROM users WHERE username = ?', 'rita')!.id;
   auth._resetSignInLockouts();
   const { secret } = auth.totpSetup(id);
-  const { recoveryCodes } = await auth.totpEnable(id, totp(secret));
+  const { recoveryCodes } = await auth.totpEnable(id, totp(secret), 'pass1234');
   await assert.rejects(auth.totpDisable(id, 'aaaaa-bbbbb'), /not valid/);
   await auth.totpDisable(id, recoveryCodes[0]!);
   assert.equal(auth.getUser(id).totpEnabled, false);
@@ -93,7 +93,7 @@ test('confirming with the current password or a code: 5 wrong tries lock it (cha
   // Two-step codes when turning it off count too.
   auth._resetSignInLockouts();
   const { secret } = auth.totpSetup(u.id);
-  await auth.totpEnable(u.id, totp(secret));
+  await auth.totpEnable(u.id, totp(secret), 'pass1234');
   for (let i = 0; i < 5; i++) assert.equal((await call(tok, 'POST', '/auth/me/2fa/disable', { code: `00000${i}` })).statusCode, 400);
   assert.equal((await call(tok, 'POST', '/auth/me/2fa/disable', { code: totp(secret, Date.now() + 30000) })).statusCode, 429);
   assert.equal(auth.getUser(u.id).totpEnabled, true);

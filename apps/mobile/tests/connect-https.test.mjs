@@ -2,7 +2,8 @@
 // local network only when the person chose it (typed http://, or agreed after `needs_http`).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiError, candidateBaseUrls, hostOf, isLocalHost, originOf, probeServer, sameOrigin } from '../src/api/client.ts';
+import { readFileSync } from 'node:fs';
+import { ApiError, appleAllowsHttp, candidateBaseUrls, hostOf, isLocalHost, originOf, probeServer, sameOrigin } from '../src/api/client.ts';
 
 test('origin of a server address: the saved sign-in only goes back to the same one (session.tsx addServer)', () => {
   assert.equal(originOf('https://Vibe.Example.com:443/api/v1'), 'https://vibe.example.com');
@@ -62,4 +63,39 @@ test('a local server without HTTPS: asked first, then connected over HTTP', asyn
   // A public server that is down is just unreachable: nothing is offered over HTTP.
   const down = await probeServer('vibe.example.com').catch((x) => x);
   assert.ok(down instanceof ApiError && down.code !== 'needs_http');
+});
+
+test('iPhone, iPad and Apple TV: plain HTTP only to the hosts App Transport Security allows', () => {
+  // NSAllowsLocalNetworking: IP addresses, one-word names and .local names.
+  for (const h of ['192.168.1.5', '100.101.102.103', 'fd00::5', 'nas', 'localhost', 'media.local']) assert.ok(appleAllowsHttp(h), h);
+  // Local to the app's rule, but ATS refuses plain HTTP to them on Apple devices.
+  for (const h of ['box.lan', 'srv.home.arpa', 'nas.internal', 'pc.tail1234.ts.net', 'nas.localdomain', '']) assert.ok(!appleAllowsHttp(h), h);
+  // The offer is never made where it would fail after the person agreed.
+  assert.deepEqual(candidateBaseUrls('nas.lan:8484', { allowHttp: true, apple: true }), ['https://nas.lan:8484']);
+  assert.deepEqual(candidateBaseUrls('nas.lan:8484', { allowHttp: true }), ['https://nas.lan:8484', 'http://nas.lan:8484'], 'Android and TV boxes: unchanged');
+  assert.deepEqual(candidateBaseUrls('192.168.1.5:8484', { allowHttp: true, apple: true }), ['https://192.168.1.5:8484', 'http://192.168.1.5:8484']);
+  assert.deepEqual(candidateBaseUrls('http://media.local:8484', { apple: true }), ['http://media.local:8484']);
+  assert.throws(() => candidateBaseUrls('http://nas.lan:8484', { apple: true }), (e) => e instanceof ApiError && e.code === 'https_required' && e.message.includes('nas.lan'));
+});
+
+test('iPhone: a .lan server without HTTPS says what works instead of offering plain HTTP', async () => {
+  const tried = [];
+  globalThis.fetch = async (input) => {
+    tried.push(String(input));
+    throw new TypeError('Network request failed');
+  };
+  const e = await probeServer('nas.lan:8484', { apple: true }).catch((x) => x);
+  assert.ok(e instanceof ApiError && e.code !== 'needs_http', String(e));
+  assert.match(e.message, /nas\.lan/);
+  assert.deepEqual(tried, ['https://nas.lan:8484/api/v1/system/info']);
+  // An IP address is still offered plain HTTP there.
+  const ip = await probeServer('192.168.1.5:8484', { apple: true }).catch((x) => x);
+  assert.equal(ip.code, 'needs_http');
+});
+
+test('the iOS rule stays in step with app.config.ts', () => {
+  const config = readFileSync(new URL('../app.config.ts', import.meta.url), 'utf8');
+  assert.match(config, /NSAllowsLocalNetworking: true/);
+  // Exception domains would let more names through over HTTP: update appleAllowsHttp (src/api/client.ts) with them.
+  assert.doesNotMatch(config, /NSExceptionDomains|NSAllowsArbitraryLoads:/);
 });

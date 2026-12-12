@@ -172,7 +172,16 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
     }
     if (supportsNativeHls()) {
       el.src = url;
-      return { engine: 'native-hls', destroy: () => detach(el) };
+      // The element is the HLS player here: its error (session gone, segment 404) is the stream failing for good.
+      const onErr = () => opts.onFatal('hls', el.error?.message || tr('web.engine.couldNotPlay'));
+      el.addEventListener('error', onErr);
+      return {
+        engine: 'native-hls',
+        destroy: () => {
+          el.removeEventListener('error', onErr);
+          detach(el);
+        },
+      };
     }
     opts.onFatal('unsupported', tr('web.engine.noHls'));
     return { engine: 'native', destroy: () => {} };

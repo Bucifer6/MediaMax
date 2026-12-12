@@ -24,9 +24,9 @@ function toInvite(r: Row, origin: string): Invite {
 export const listInvites = (origin: string) => db.all('SELECT * FROM invites ORDER BY created_at DESC').map((r) => toInvite(r, origin));
 
 export function createInvite(admin: User, req: CreateInviteRequest, origin: string): Invite {
-  // 10 chars from a 32-symbol alphabet ≈ 50 bits: unguessable, still easy to type.
+  // 10 chars from a 31-symbol alphabet (no i, l, o, 0, 1) ≈ 49 bits: unguessable, still easy to type.
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
-  const code = Array.from(crypto.randomBytes(10), (b) => alphabet[b % alphabet.length]).join('');
+  const code = Array.from({ length: 10 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
   const days = req.expiresInDays === null ? null : Math.max(1, Math.min(365, req.expiresInDays ?? 7));
   const t = { ...DEFAULT_TEMPLATE, ...(req.template ?? {}) };
   db.insert('invites', {

@@ -1,6 +1,6 @@
 import { USER_AGENT } from '../util/userAgent.js';
 import { fetchFailure } from '../util/net.js';
-import type { WebhookEvent } from '@mediamax/shared';
+import type { Webhook, WebhookEvent } from '@mediamax/shared';
 import { getSettings, serverId } from './settings.js';
 import { bus } from './events.js';
 import { db } from '../db.js';
@@ -20,6 +20,17 @@ export async function sendWebhook(url: string, payload: unknown): Promise<{ ok: 
   }
 }
 
+/** A webhook in the log: its name and site only. The path and query often hold its secret (Home Assistant's webhook id, Discord's token). */
+function webhookLabel(h: Webhook): string {
+  let site = 'invalid address';
+  try {
+    site = new URL(h.url).origin;
+  } catch {
+    /* kept as is */
+  }
+  return h.name ? `"${h.name}" (${site})` : site;
+}
+
 function dispatch(event: WebhookEvent, data: Record<string, unknown>, session?: PlaySession) {
   const hooks = getSettings().webhooks.filter((w) => w.enabled && w.events.includes(event));
   if (!hooks.length) return;
@@ -29,7 +40,7 @@ function dispatch(event: WebhookEvent, data: Record<string, unknown>, session?: 
     // Home Assistant preset: flat body for HA's webhook trigger (see docs/HOME_ASSISTANT.md).
     const body = h.format === 'home-assistant' ? (haPayload ??= haWebhookPayload(event, data, session)) : payload;
     void sendWebhook(h.url, body).then((r) => {
-      if (!r.ok) log.warn(`Webhook ${h.url} failed for ${event}: ${r.error ?? r.status}`);
+      if (!r.ok) log.warn(`Webhook ${webhookLabel(h)} failed for ${event}: ${r.error ?? r.status}`);
     });
   }
 }
