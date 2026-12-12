@@ -136,7 +136,38 @@ test('wiring: a Chromecast session starts with no stalls of its own, not the pho
 test('wiring: a pause made during a stall is reported once the buffer is back and playback has not resumed', () => {
   const status = listener('statusChange');
   assert.match(status, /const stalled = stalls\.current\.openSince\(\) != null;\s*stalls\.current\.end\(\);/);
-  assert.match(status, /if \(stalled && s === 'readyToPlay'\)[\s\S]*setTimeout\([\s\S]*gen === loadGen\.current && !castingRef\.current && !player\.playing && player\.status === 'readyToPlay'\) report\('paused'\)[\s\S]*RESUME_AFTER_STALL_MS\)/);
+  assert.match(status, /if \(\(stalled \|\| [^)]*\) && s === 'readyToPlay'\)[\s\S]*setTimeout\([\s\S]*gen === loadGen\.current && !castingRef\.current && !player\.playing && player\.status === 'readyToPlay'\) report\('paused'\)[\s\S]*RESUME_AFTER_STALL_MS\)/);
+});
+
+test('wiring: leaving the app during a stall is not reported as a pause', () => {
+  // Control Center, the app switcher or locking the phone while the player buffers: `playing` is false (playingChange
+  // ran), but the stall is not a pause, so no pause webhook / Home Assistant 'paused' / Trakt pause and resume pair.
+  const at = screen.indexOf("AppState.addEventListener('change'");
+  assert.ok(at >= 0, 'AppState listener');
+  const body = screen.slice(at, screen.indexOf('\n    });', at));
+  assert.doesNotMatch(body, /report\(playingRef\.current \? 'playing' : 'paused'\)/);
+  // A stall still open counts as playing (the server was told 'playing' before it began); not the phone's while casting.
+  assert.match(body, /const stalled = !castingRef\.current && stalls\.current\.openSince\(\) != null;/);
+  // TV pauses the player itself when leaving: that is a pause, stalled or not.
+  assert.match(body, /const pausedHere = Platform\.isTV && !castingRef\.current;\s*if \(pausedHere\)[\s\S]*player\.pause\(\)/);
+  assert.match(body, /report\(playingRef\.current \|\| \(stalled && !pausedHere\) \? 'playing' : 'paused'\);/);
+});
+
+test('wiring: a step-down reload never starts playback the viewer paused during the stall', () => {
+  // A pause from the lock screen, AirPods out or the media notification during a stall raises no event (playing was
+  // already false; expo-video keeps status 'loading' until the buffer refills, VideoPlayerObserver.swift
+  // onTimeControlStatusChanged, VideoPlayer.kt playerStateToPlayerStatus). So the reload asks for play() only when
+  // playback is moving; otherwise load() leaves the native player's own play / pause as it is.
+  const step = block('maybeStepDown');
+  assert.match(step, /void load\(resumeAt\(\), \{ audio: audioIndex, measuredBps: bps, paused: !playingRef\.current \}\);/);
+  assert.doesNotMatch(step, /paused:[^}]*player\.status/);
+  // load() plays only when not told to stay paused, and never pauses or stops the native player itself, so replace()
+  // keeps AVPlayer.rate / ExoPlayer.playWhenReady: a stall plays on in the lower stream, a pause stays paused.
+  const loadBody = block('load');
+  assert.match(loadBody, /player\.replace\(\{[\s\S]*\}\);\s*if \(!opts\.paused\) player\.play\(\);/);
+  assert.doesNotMatch(loadBody, /player\.pause\(\)|player\.playing = /);
+  // The reloaded session hears it is paused when the lower stream comes up paused, as after a stall.
+  assert.match(listener('statusChange'), /if \(\(stalled \|\| steppedDown\.current\?\.gen === loadGen\.current\) && s === 'readyToPlay'\)/);
 });
 
 test('wiring: Auto quality steps down only on restart streams, with a fresh probe', () => {
@@ -155,7 +186,7 @@ test('wiring: the step-down answer is checked against the state when it lands', 
   const step = block('maybeStepDown');
   // A cast started or a pause made while the probe ran (up to 2.5 s): no second receiver load, no play over a pause.
   assert.match(step, /\.then\(\(fresh\) => \{\s*if \(gen !== loadGen\.current \|\| !autoRef\.current \|\| castingRef\.current\) return;/);
-  assert.match(step, /paused: !playingRef\.current && player\.status !== 'loading'/);
+  assert.match(step, /paused: !playingRef\.current \}/);
   // The guard against a step-down that did not lower the stream holds for the load that step-down started only.
   assert.match(step, /stepDownBps\(fresh, streamKbps, \{ last: steppedDown\.current, gen \}\)/);
   assert.match(step, /void load\([^\n]*\);\s*\n(\s*\/\/[^\n]*\n)*\s*steppedDown\.current = \{ gen: loadGen\.current, fromKbps: streamKbps \};/);

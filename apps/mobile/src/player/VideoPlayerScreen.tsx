@@ -604,8 +604,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       const bps = stepDownBps(fresh, streamKbps, { last: steppedDown.current, gen });
       if (bps == null) return;
       flash(tx('web.useAdaptive.loweredQualityDueTo', { value: '' }));
-      // A pause made since (playback had resumed, then stopped while not loading) stays a pause.
-      void load(resumeAt(), { audio: audioIndex, measuredBps: bps, paused: !playingRef.current && player.status !== 'loading' });
+      // play() only when playback is moving. Otherwise the player is stalled or paused, and a pause made during a stall
+      // (lock screen, AirPods out, the media notification) raises no event and leaves status 'loading'. Without play(),
+      // the native player keeps its own play or pause across replace() (AVPlayer.rate, ExoPlayer playWhenReady): a
+      // stall plays on in the lower stream, a pause stays paused (the statusChange listener then reports it).
+      void load(resumeAt(), { audio: audioIndex, measuredBps: bps, paused: !playingRef.current });
       // load() took its generation before its first await: the guard holds for that load only.
       steppedDown.current = { gen: loadGen.current, fromKbps: streamKbps };
     });
@@ -728,8 +731,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       // A pause during a stall (lock screen, headphones out) raises no playingChange, as playing was already false. If
       // playback hasn't resumed shortly after the buffer is back, it was paused: say so, or the server keeps a
       // "playing" session that gets no reports and ends it as idle within minutes. Not at once: playingChange(true)
-      // arrives just after this event when it plays on.
-      if (stalled && s === 'readyToPlay') {
+      // arrives just after this event when it plays on. A step-down reload keeps the player's own play or pause
+      // (maybeStepDown), so its stream can come up paused with no playingChange either: the same check.
+      if ((stalled || steppedDown.current?.gen === loadGen.current) && s === 'readyToPlay') {
         const gen = loadGen.current;
         setTimeout(() => {
           if (gen === loadGen.current && !castingRef.current && !player.playing && player.status === 'readyToPlay') report('paused');
@@ -901,14 +905,19 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'background' || s === 'inactive') {
-        if (Platform.isTV && !castingRef.current) {
+        const pausedHere = Platform.isTV && !castingRef.current;
+        if (pausedHere) {
           try {
             player.pause();
           } catch {
             /* ignore */
           }
         }
-        report(playingRef.current ? 'playing' : 'paused');
+        // A stall is not a pause (see playingChange): leaving mid-stall (Control Center, the app switcher, locking)
+        // must not fire pause webhooks. A stall still open means to play, and the server was told 'playing' before it
+        // began. On TV leaving pauses the player, which is a pause.
+        const stalled = !castingRef.current && stalls.current.openSince() != null;
+        report(playingRef.current || (stalled && !pausedHere) ? 'playing' : 'paused');
       }
     });
     return () => sub.remove();
