@@ -1,7 +1,22 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.25
+version: 1.0.26
 ---
+
+**Safer sign-ins, a library that keeps its history and complete Subsonic lists in 1.0.26**
+
+- **Your history stays when files move.** Moving or renaming music (with Picard, beets or by hand), audiobooks or episodes keeps plays, likes, playlists and lyrics edits. A linked folder whose share answers with an error, or a scan of only some folders, no longer removes titles or splits a show in two.
+- **Better file names:** anime episodes named "Show - 01" get their episode number, and a name like "Blade.Runner.2049.2017" finds the 2017 film. Two libraries can no longer be given overlapping folders, which made scans move files between them.
+- **Safer sign-ins.** Turning on two-step sign-in asks for your current password, so someone with a stolen session can't lock you out. Changing **Admin → Network** needs an administrator signed in on a device, not an API key. A profile loses the request permissions its owner lost. Single sign-on logins that are waiting can no longer fill the server's memory.
+- **"Max concurrent transcodes" counts everything:** films, converted downloads, DLNA and Play To, and live TV conversions. Before, the server could run several times more conversions than the setting allowed.
+- **Recordings:** recording a programme again after cancelling it no longer overwrites the recording you kept, and one recording that fails to start no longer stops the others due at the same time.
+- **Subsonic apps see your whole library:** artist, folder, starred and playlist lists no longer stop at 500. Browsing by year, Recently played, Most played and search now work. Plays from Subsonic apps count in Stats, Made for you and Your DJ, and their conversions are limited so one app can't keep the server busy.
+- **Last.fm scrobbles are no longer lost** when Last.fm is down: they are kept and sent later. Time spent paused no longer counts as listening, and play counts go above 1.
+- **Backups no longer freeze the server** while they are made, and a backup that fails part-way no longer holds up the next ones.
+- **Phone app:** locking an iPhone while casting no longer pulls playback back to the phone. **Link a TV** shows the device and where it is before you approve. Removing a saved server asks first, says what it deletes and signs the phone out of it. A converted download that fails part-way is no longer saved as a whole film.
+- **Web:** **Admin → Network** no longer crashes when the public address has no https://, kids profiles made in **Admin → Users** use your kids defaults, and Auto quality no longer leaves the player showing paused after it changes quality.
+- **Installer:** the weekly automatic upgrade (and `install.sh --upgrade`) works again; it stopped with an error on every run.
+- The server update brings the library, sign-in, transcoding, recording and music fixes. The phone changes need the new phone app, and phone apps before 1.0.26 can't turn on two-step sign-in (the web can).
 
 **Reliable library detection and smoother iPhone playback in 1.0.25**
 
