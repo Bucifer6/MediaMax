@@ -493,6 +493,7 @@ The generated `docker-compose.yml`:
   (the gateway is never banned) and they share Vibe's per-address limits. The choice is kept in `.env`
   (`MEDIAMAX_IPV6`); `--no-ipv6` turns it off, `--ipv6` on. Changing it re-creates the network, which restarts
   the containers. If Docker can't create the network with IPv6, the installer falls back to IPv4 by itself.
+  A server installed before 1.0.27 gets it at its second upgrade: the first one only updates the installer itself.
   A Docker that has `"ip6tables": false` in `/etc/docker/daemon.json` still hands IPv6 visitors over from the
   gateway: remove that setting.
 - Media folders are mounted **read-only** unless you asked for `:rw`.

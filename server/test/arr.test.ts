@@ -485,7 +485,8 @@ test('Bazarr: subtitle search for a movie goes through its Radarr id', async () 
     assert.match(out.message, /Test Movie/);
     assert.ok(mocks.bazarr.calls.some((c) => c.method === 'PATCH' && c.path === '/api/movies?radarrid=77&action=search-missing'));
   } finally {
-    settings.updateSettings({ arr: settings.getSettings().arr.map((i) => (i.id === 'radarr' ? { ...i, url: orig.url, apiKey: settings.SECRET_MASK } : i)) });
     await new Promise((r) => extra.close(() => r(null)));
+    // Back to the mock's address with the stored key (the masked key would be refused for a changed address).
+    settings.updateSettings({ arr: settings.getSettings().arr.map((i) => (i.id === 'radarr' ? { ...i, url: orig.url } : i)) });
   }
 });

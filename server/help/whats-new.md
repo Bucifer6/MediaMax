@@ -1,7 +1,15 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.26
+version: 1.0.27
 ---
+
+**Safer first-time setup and saved passwords in 1.0.27**
+
+- **Setting up a new server needs a setup code unless you open it from your home network.** Opened by the server's address on your home network, setup works as before. Opened any other way (your domain, or from the internet), the admin account step asks for a one-time setup code. The installer shows it when it finishes, and Vibe writes it in its log and in `setup-code.txt` in its data folder. Five wrong codes block that address for 15 minutes. Nobody who reaches a new server first can claim it, not even through a web page that points its own name at your server.
+- **A stolen session can no longer add a password, PIN or two-step sign-in to an account that has none.** Accounts that use single sign-on, and home profiles without a password, must have signed in on that device in the last 10 minutes to add one (with single sign-on, for a single sign-on account). Otherwise Vibe asks you to sign out and sign in again.
+- **Saved keys and passwords stay with the address they were saved for.** When you change the address of Radarr, Sonarr, Bazarr, an AI service, a notification service, Home Assistant, single sign-on, a Live TV source, the Security dashboard or an Emby, Jellyfin or Plex import, Vibe asks for the key or password again instead of sending the saved one to the new address. A new path on the same server keeps it. Plugin settings aren't covered yet.
+- **Installer: visitors over IPv6 can be banned.** With Caddy, Nginx or no proxy, the installer gives Vibe's network IPv6 when the server has it and Docker is 27 or later. Vibe then sees each visitor's own IPv6 address, so fail2ban and CrowdSec can ban one; before, they all arrived from the same Docker address and couldn't be. Turning it on restarts the containers once. `--no-ipv6` keeps IPv4 only, and the installer falls back to IPv4 by itself if Docker can't create the network.
+- The changes are in the server and the installer; the phone and TV apps stay the same. On a server already installed, the first `install.sh --upgrade` (or weekly automatic upgrade) updates the installer and the next one turns on IPv6.
 
 **Safer sign-ins, a library that keeps its history and complete Subsonic lists in 1.0.26**
 

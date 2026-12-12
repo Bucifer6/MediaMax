@@ -1,7 +1,15 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.26
+version: 1.0.27
 ---
+
+**Configurare inițială mai sigură și parole salvate mai sigure în 1.0.27**
+
+- **Configurarea unui server nou cere un cod de configurare, dacă nu îl deschizi din rețeaua de acasă.** Deschisă după adresa serverului din rețeaua de acasă, configurarea merge ca înainte. Deschisă altfel (domeniul tău sau de pe internet), pasul contului de administrator cere un cod de configurare de unică folosință. Instalatorul îl afișează la final, iar Vibe îl scrie în jurnal și în `setup-code.txt` din folderul de date. Cinci coduri greșite blochează adresa respectivă 15 minute. Nimeni care ajunge primul la un server nou nu îl mai poate revendica, nici printr-o pagină web care își îndreaptă propriul nume spre serverul tău.
+- **O sesiune furată nu mai poate adăuga o parolă, un PIN sau autentificarea în doi pași unui cont care nu are.** Conturile cu autentificare unică (single sign-on) și profilurile de acasă fără parolă trebuie să se fi autentificat pe acel dispozitiv în ultimele 10 minute ca să adauge una (prin single sign-on, pentru un cont single sign-on). Altfel Vibe îți cere să te deconectezi și să te autentifici din nou.
+- **Cheile și parolele salvate rămân la adresa pentru care au fost salvate.** Când schimbi adresa pentru Radarr, Sonarr, Bazarr, un serviciu AI, un serviciu de notificări, Home Assistant, single sign-on, o sursă Live TV, panoul de securitate sau un import din Emby, Jellyfin ori Plex, Vibe cere din nou cheia sau parola în loc să o trimită pe cea salvată la noua adresă. O cale nouă pe același server o păstrează. Setările pluginurilor nu sunt încă acoperite.
+- **Instalator: vizitatorii prin IPv6 pot fi blocați.** Cu Caddy, Nginx sau fără proxy, instalatorul dă rețelei Vibe IPv6 când serverul îl are și Docker e 27 sau mai nou. Vibe vede atunci adresa IPv6 proprie a fiecărui vizitator, așa că fail2ban și CrowdSec pot bloca unul anume; înainte toți veneau de la aceeași adresă Docker și nu puteau fi blocați. Activarea repornește containerele o dată. `--no-ipv6` păstrează doar IPv4, iar instalatorul revine singur la IPv4 dacă Docker nu poate crea rețeaua.
+- Schimbările sunt în server și în instalator; aplicațiile de telefon și TV rămân la fel. Pe un server deja instalat, primul `install.sh --upgrade` (sau prima actualizare automată săptămânală) actualizează instalatorul, iar următorul activează IPv6.
 
 **Autentificări mai sigure, o bibliotecă ce își păstrează istoricul și liste Subsonic complete în 1.0.26**
 

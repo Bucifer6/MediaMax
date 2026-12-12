@@ -1,7 +1,15 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.26
+version: 1.0.27
 ---
+
+**Première configuration et mots de passe enregistrés plus sûrs dans 1.0.27**
+
+- **Configurer un nouveau serveur demande un code de configuration, sauf si vous l’ouvrez depuis votre réseau domestique.** Ouverte avec l’adresse du serveur sur votre réseau domestique, la configuration fonctionne comme avant. Ouverte autrement (votre domaine, ou depuis internet), l’étape du compte administrateur demande un code de configuration à usage unique. L’installateur l’affiche à la fin, et Vibe l’écrit dans son journal et dans `setup-code.txt` dans son dossier de données. Cinq codes faux bloquent cette adresse pendant 15 minutes. Personne n’arrivant le premier sur un nouveau serveur ne peut se l’approprier, pas même avec une page web qui fait pointer son propre nom vers votre serveur.
+- **Une session volée ne peut plus ajouter de mot de passe, de PIN ni de validation en deux étapes à un compte qui n’en a pas.** Les comptes en authentification unique (single sign-on) et les profils de la maison sans mot de passe doivent s’être connectés sur cet appareil dans les 10 dernières minutes pour en ajouter un (par single sign-on, pour un compte single sign-on). Sinon Vibe vous demande de vous déconnecter et de vous reconnecter.
+- **Les clés et mots de passe enregistrés restent liés à l’adresse pour laquelle ils ont été enregistrés.** Quand vous changez l’adresse de Radarr, Sonarr, Bazarr, d’un service d’IA, d’un service de notifications, de Home Assistant, du single sign-on, d’une source Live TV, du tableau de bord de sécurité ou d’un import Emby, Jellyfin ou Plex, Vibe redemande la clé ou le mot de passe au lieu d’envoyer celui enregistré à la nouvelle adresse. Un nouveau chemin sur le même serveur le conserve. Les réglages des plugins ne sont pas encore couverts.
+- **Installateur : les visiteurs en IPv6 peuvent être bannis.** Avec Caddy, Nginx ou sans proxy, l’installateur donne l’IPv6 au réseau de Vibe quand le serveur l’a et que Docker est en version 27 ou plus. Vibe voit alors l’adresse IPv6 propre à chaque visiteur, et fail2ban et CrowdSec peuvent en bannir un ; avant, ils arrivaient tous de la même adresse Docker et ne pouvaient pas l’être. L’activer redémarre les conteneurs une fois. `--no-ipv6` garde seulement l’IPv4, et l’installateur revient de lui-même à l’IPv4 si Docker ne peut pas créer le réseau.
+- Les changements sont dans le serveur et l’installateur ; les applis téléphone et TV ne changent pas. Sur un serveur déjà installé, le premier `install.sh --upgrade` (ou la première mise à jour automatique hebdomadaire) met à jour l’installateur et le suivant active l’IPv6.
 
 **Connexions plus sûres, une bibliothèque qui garde son historique et des listes Subsonic complètes dans 1.0.26**
 
