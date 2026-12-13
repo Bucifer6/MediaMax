@@ -26,9 +26,21 @@ export function liveErrorMessage(e: unknown): string {
 }
 
 /**
+ * The start watch's `picture`: whether a picture shows (`videoWidth > 0`), or null when that says nothing: a channel not
+ * loaded yet, a radio channel, or a stream straight from the provider (`direct`: its URL isn't the server's), which may
+ * be an audio-only station not flagged as radio (M3U radio="true" is optional, Xtream never says) and has no video for
+ * a re-encode to keep (the server's job would fail to start). The server's own streams always carry video, so the
+ * MPEG-2 channel with sound and a black picture (a tuner or proxied channel, remuxed by the server) is still caught.
+ */
+export function watchPicture(o: { loaded: boolean; radio: boolean; direct: boolean; videoWidth: number }): boolean | null {
+  if (!o.loaded || o.radio || o.direct) return null;
+  return o.videoWidth > 0;
+}
+
+/**
  * The start watch, 20 s after a stream attached: null when it plays (or nothing more can be tried but its sound), the
  * next step to try, or 'error' (say what was tried). `picture` is false for sound with no picture (an MPEG-2 channel in
- * a browser that can't decode it: the clock moves, the video stays black), null when unknown (radio, channel not loaded).
+ * a browser that can't decode it: the clock moves, the video stays black), null when unknown (see watchPicture).
  * Catch-up never steps to the re-encode (it would start the programme again).
  */
 export function startWatchStep(o: { moved: boolean; picture: boolean | null; isHls: boolean; step: PlayStep; catchup: boolean }): PlayStep | 'error' | null {

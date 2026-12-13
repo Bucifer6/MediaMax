@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { failureAction } from '../src/player/failurePolicy.ts';
 import { reconnectBudget } from '../src/player/reconnect.ts';
 
-const base = { played: false, liveNow: true, offline: false, casting: false, reencoded: false };
+const base = { played: false, copyPlayed: false, liveNow: true, offline: false, casting: false, reencoded: false };
 const budget = (n) => () => n-- > 0;
 const never = () => assert.fail('take() is only called when a reconnect would be the answer');
 
@@ -52,4 +52,17 @@ test('a downloaded file or a Chromecast never reconnects or re-encodes', () => {
   assert.equal(failureAction({ ...base, liveNow: false, offline: true, source: 'player', played: true, take: never }), 'fail');
   assert.equal(failureAction({ ...base, casting: true, source: 'player', played: true, take: never }), 'fail');
   assert.equal(failureAction({ ...base, casting: true, source: 'player', take: never }), 'fail');
+});
+
+test('a reconnect of a channel whose copy already played here: the network, never "needs the re-encode"', () => {
+  // A dropout on a played copy reconnects (a new load); that load errors, or shows no picture in 20 s, before its first
+  // frame. The copy decodes on this device, so: another reconnect from the budget, then a steady error.
+  for (const source of ['player', 'noPicture']) {
+    assert.equal(failureAction({ ...base, source, copyPlayed: true, take: budget(1) }), 'reconnect', source);
+    assert.equal(failureAction({ ...base, source, copyPlayed: true, take: budget(0) }), 'fail', `${source}: budget spent`);
+    assert.equal(failureAction({ ...base, source, copyPlayed: false, take: never }), 'reencode', `${source}: never played here`);
+  }
+  assert.equal(failureAction({ ...base, source: 'noPicture', copyPlayed: true, played: true, take: never }), 'wait', 'it played: a pause');
+  assert.equal(failureAction({ ...base, source: 'noPicture', copyPlayed: true, casting: true, take: never }), 'wait');
+  assert.equal(failureAction({ ...base, source: 'request', copyPlayed: true, take: never }), 'fail', 'a failed play request still fails at once');
 });

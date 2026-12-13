@@ -8,7 +8,7 @@ import { useToast } from '../state/toast';
 import { useMusic } from './music';
 import { attachStream, preloadHls, type Attached } from './engine';
 import { liveDecodeCapabilities } from './capabilities';
-import { liveErrorMessage, startWatchStep, type PlayStep } from './liveStart';
+import { liveErrorMessage, startWatchStep, watchPicture, type PlayStep } from './liveStart';
 import { SeekBar, VolumeControl } from './controls';
 import { absoluteUrl, castContentType, claimCast, useCast } from './cast';
 import { Icon } from '../components/Icon';
@@ -190,16 +190,16 @@ export default function LivePlayer() {
   // step down: MPEG-TS → HLS remux → re-encoded HLS; after that, say what was tried so the cause can be read off the
   // screen (a re-encode with sound but no picture keeps its sound).
   const startTimer = useRef(0);
-  const watchStart = (v: HTMLVideoElement, gen: number, me: Attached, isHls: boolean, step: PlayStep) => {
+  const watchStart = (v: HTMLVideoElement, gen: number, me: Attached, isHls: boolean, direct: boolean, step: PlayStep) => {
     window.clearTimeout(startTimer.current);
     const from = v.currentTime;
     startTimer.current = window.setTimeout(() => {
       if (gen !== genRef.current || castingRef.current || (heldPaused(v) && v.readyState >= 2)) return;
-      // Radio has no picture; a channel not loaded yet is left alone.
+      // Radio, a stream straight from the provider (maybe an audio-only station) or a channel not loaded yet: the
+      // picture says nothing (watchPicture).
       const ch = channelRef.current;
-      const next = startWatchStep({
-        moved: v.currentTime > from + 0.5, picture: ch && !ch.radio ? v.videoWidth > 0 : null, isHls, step, catchup: !!catchup,
-      });
+      const picture = watchPicture({ loaded: !!ch, radio: !!ch?.radio, direct, videoWidth: v.videoWidth });
+      const next = startWatchStep({ moved: v.currentTime > from + 0.5, picture, isHls, step, catchup: !!catchup });
       if (next === null) return;
       if (next !== 'error') {
         void play(next);
@@ -302,7 +302,8 @@ export default function LivePlayer() {
         return;
       }
       attached.current = me;
-      watchStart(v, gen, me, !!pi.isHls, step);
+      // The server's own streams are /api/v1/livetv/…; anything else comes straight from the provider.
+      watchStart(v, gen, me, !!pi.isHls, !pi.url.startsWith('/api/'), step);
       await v.play().catch(() => setPaused(true));
     } catch (e) {
       if (gen !== genRef.current) return;

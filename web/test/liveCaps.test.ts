@@ -23,8 +23,8 @@ const hevcType = (t: string) => /hvc1|hev1/.test(t);
   createElement: () => ({ canPlayType: (t: string) => (hevcType(t) && env.nativeHevc ? 'maybe' : '') }),
 };
 
-const { liveDecodeCapabilities, liveDecodeCapabilitiesFor, liveDecodeOnThisDevice, setLiveDecodeOnThisDevice } = await import('../src/player/capabilities.ts');
-const { liveErrorMessage, startWatchStep, tileFatalStep } = await import('../src/player/liveStart.ts');
+const { liveDecodeCapabilities, liveDecodeCapabilitiesFor, liveDecodeOnThisDevice, liveTileCapabilities, setLiveDecodeOnThisDevice } = await import('../src/player/capabilities.ts');
+const { liveErrorMessage, startWatchStep, tileFatalStep, watchPicture } = await import('../src/player/liveStart.ts');
 const { ApiRequestError } = await import('../src/api/client.ts');
 const i18n = await import('../src/i18n/index.ts');
 
@@ -87,6 +87,29 @@ test('liveDecodeCapabilities: desktop decodes interlaced; TV browsers and TV mod
   env.nativeHevc = false;
 });
 
+test('multiview tiles take interlaced video as it comes, on TVs too: copies (shared with other viewers), not one encoder per tile', () => {
+  // A TV with "Decode live TV on this device" off: the full-screen player leaves deinterlacing to the server…
+  env.ua = WEBOS;
+  env.tvMode = true;
+  env.hevc = false;
+  assert.equal(liveDecodeOnThisDevice(), false);
+  assert.equal(liveDecodeCapabilities().interlaced, false);
+  // …but a tile is copied: a 4-tile multiview re-encoded took all 4 encoders and a second tuner for a shared channel.
+  const tile = liveTileCapabilities();
+  assert.deepEqual(tile, { videoCodecs: ['h264'], interlaced: true });
+  assert.ok(!tile.videoCodecs.includes('mpeg2video'), 'MPEG-2 is still re-encoded');
+  env.ua = TIZEN;
+  assert.equal(liveTileCapabilities().interlaced, true);
+  env.ua = FIRE_TV_SILK;
+  assert.equal(liveTileCapabilities().interlaced, true);
+  // HEVC as the player says; desktop the same as the full-screen player.
+  env.hevc = true;
+  assert.deepEqual(liveTileCapabilities().videoCodecs, ['h264', 'hevc']);
+  env.ua = CHROME;
+  env.tvMode = false;
+  assert.deepEqual(liveTileCapabilities(), liveDecodeCapabilities());
+});
+
 test('live start errors: tuners in use, no signal and encoders busy in the interface language; other errors keep the server text', async () => {
   i18n.syncLocale('en');
   assert.equal(liveErrorMessage(new ApiRequestError(503, 'tuner_busy', 'All the tuners on "HDHR" are in use (recordings, other viewers or other apps). Stop one and try again.')),
@@ -98,6 +121,9 @@ test('live start errors: tuners in use, no signal and encoders busy in the inter
     'The channel did not start: the source refused the stream (HTTP 5XX)');
   assert.equal(liveErrorMessage(new ApiRequestError(404, 'constructor', 'Not found')), 'Not found', 'only known codes');
   assert.equal(liveErrorMessage(new Error('Failed to fetch')), 'Failed to fetch');
+  // An IPTV provider's connection limit is not about tuners: its own code, the server's text (provider, how many).
+  const iptv = 'All 1 connection(s) to "MyProvider" are in use. Stop another live stream and try again.';
+  assert.equal(liveErrorMessage(new ApiRequestError(503, 'source_busy', iptv)), iptv);
   i18n.syncLocale('ro');
   await i18n.ensureLocale('ro');
   assert.equal(liveErrorMessage(new ApiRequestError(503, 'tuner_busy', 'x')), 'Toate tunerele sunt ocupate. Oprește alt canal sau o înregistrare, apoi încearcă din nou.');
@@ -122,6 +148,23 @@ test('start watch (20 s): no progress or sound without a picture steps down to t
   // Catch-up never restarts as a re-encode (the programme would start again).
   assert.equal(at({ catchup: true }), 'error');
   assert.equal(at({ catchup: true, moved: true, picture: false }), null);
+});
+
+test('start watch picture: unknown for radio, a channel not loaded, or a stream straight from the provider (maybe an audio-only station)', () => {
+  const pic = (o: Partial<Parameters<typeof watchPicture>[0]>) => watchPicture({ loaded: true, radio: false, direct: false, videoWidth: 0, ...o });
+  // The server's own stream (always video): sound with a black picture is the MPEG-2 case → re-encode.
+  assert.equal(pic({}), false);
+  assert.equal(pic({ videoWidth: 1920 }), true);
+  assert.equal(startWatchStep({ moved: true, picture: pic({}), isHls: true, step: false, catchup: false }), 'reencode');
+  // Not known to carry video: an audio-only HLS station from an M3U / Xtream source not flagged radio (proxy off) played
+  // for ever before; asking for a re-encode of it (the server maps a video stream) failed at 20 s.
+  assert.equal(pic({ direct: true }), null);
+  assert.equal(startWatchStep({ moved: true, picture: pic({ direct: true }), isHls: true, step: false, catchup: false }), null);
+  assert.equal(pic({ radio: true }), null);
+  assert.equal(pic({ loaded: false }), null);
+  assert.equal(pic({ direct: true, videoWidth: 1280 }), null);
+  // A direct stream whose clock never moved still steps down (as before).
+  assert.equal(startWatchStep({ moved: false, picture: pic({ direct: true }), isHls: true, step: false, catchup: false }), 'reencode');
 });
 
 test('multiview tile failure: MPEG-TS → HLS; an HLS copy that never played → re-encode once; otherwise the error', () => {

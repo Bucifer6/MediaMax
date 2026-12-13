@@ -1,9 +1,9 @@
 /**
  * Hiding secrets in text that reaches logs, the dashboard or players: URLs are cut down to scheme + host (+ port).
  * Their user:password, path and query go, because IPTV and tuner URLs carry credentials there (TVHeadend and Enigma2
- * as user:pass@host, Xtream in the path, tokens in the query). The diagnostics ZIP (services/diagnostics.ts) and live
- * TV's ffmpeg error lines (services/transcoder.ts) both use it; it lives here so the transcoder needn't import
- * diagnostics (which imports the transcoder through hwdetect and playback).
+ * as user:pass@host, Xtream in the path, tokens in the query). The diagnostics ZIP (services/diagnostics.ts), live
+ * TV's ffmpeg error lines (services/transcoder.ts) and recordings' error text (services/dvr.ts) use it; it lives here so
+ * the transcoder needn't import diagnostics (which imports the transcoder through hwdetect and playback).
  */
 
 export const REDACTED = '[redacted]';

@@ -9,6 +9,7 @@ import { logger } from '../../util/log.js';
 import { nowIso } from '../../util/misc.js';
 import { logActivity } from '../activity.js';
 import { events } from '../events.js';
+import { inBackground } from '../metadata/http.js';
 import { addToContainer, createContainer } from '../items.js';
 import { LibraryIndex, matchTrack } from './match.js';
 import { userT } from '../translate.js';
@@ -121,7 +122,9 @@ export function startPlaylistImport(user: User, sessionId: string, playlistIds: 
     events.toUser(user.id, { type: 'playlistImport.updated', job: snapshot(job) });
   };
   emit(true);
-  void runJob(user, sessionId, ids, job, rows, emit)
+  // A background job, not the request that started it: its lookups may wait for a held service (after a 429/503) as
+  // long as a scan's, instead of failing after a few seconds and skipping songs.
+  void inBackground(() => runJob(user, sessionId, ids, job, rows, emit))
     .catch((e) => {
       job.state = 'failed';
       job.error = messageOf(e);

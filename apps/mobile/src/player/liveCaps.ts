@@ -32,13 +32,15 @@ export function liveDecodeOn(saved: boolean | null | undefined, platform: Platfo
 /**
  * The `capabilities` for a live play request. `native` is the MediaMaxMedia module's report (null in Expo Go: then
  * undefined, and the server decides by platform as for older app builds). Only the hardware decoders the module lists,
- * plus H.264, which every device here decodes; AVPlayer has no MPEG-2 decoder whatever a list says.
+ * plus H.264, which every device here decodes. iPhone / iPad / Apple TV: H.264 only, whatever the list says. Live HLS
+ * comes in MPEG-TS segments (server transcoder.ts: fMP4 only when not live), AVPlayer takes HEVC / AV1 only in fMP4
+ * (hwaccel.ts needsFmp4), and it has no MPEG-2 decoder.
  */
 export function liveDecodeCapabilities(native: { videoCodecs: readonly string[] } | null | undefined, platform: Platform, decodeSetting: boolean): LiveDecodeCapabilities | undefined {
   if (!native) return undefined;
   const listed = new Set(['h264', ...native.videoCodecs.map((c) => c.toLowerCase())]);
   const apple = platform === 'ios' || platform === 'tvos';
-  const videoCodecs = LIVE_VIDEO_CODECS.filter((c) => listed.has(c) && !(apple && c === 'mpeg2video'));
+  const videoCodecs = LIVE_VIDEO_CODECS.filter((c) => listed.has(c) && (!apple || c === 'h264'));
   return { videoCodecs, interlaced: decodeSetting };
 }
 

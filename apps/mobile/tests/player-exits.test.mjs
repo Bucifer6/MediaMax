@@ -65,6 +65,26 @@ test('buttons on the player\'s fixed dark surfaces use the overlay variant', () 
   const marathon = read('../src/player/marathon.tsx');
   assert.match(marathon, /<Button label=\{tr\('settings\.downloadRules\.stop'\)\} variant="overlay"/, '"Are you still watching?" Stop');
   assert.match(marathon, /<T tone="muted" on=\{DARK_BACKDROP\}/);
+  // The external player's screen is black too (Android, Settings → Playback → External player). Its variants are a
+  // ternary, so the quoted 'secondary' is checked as well as the attribute.
+  const ext = read('../src/player/ExternalPlayerScreen.tsx');
+  assert.doesNotMatch(ext, /'secondary'|variant="secondary"/, 'External player: Done / Play here instead');
+  assert.match(ext, /<T tone="muted" on=\{DARK_BACKDROP\}/);
+  assert.match(ext, /<Loading style=\{\{ flex: 1, backgroundColor: '#000' \}\} on=\{DARK_BACKDROP\}/);
+  assert.match(read('../src/player/VibeEngineScreen.tsx'), /<Loading style=\{\{ flex: 1, backgroundColor: '#000' \}\} on=\{DARK_BACKDROP\}/);
+  assert.match(read('../src/components/States.tsx'), /<T tone="muted" on=\{on\}>\{label\}<\/T>/);
+});
+
+test('the players leave with leave() (back, else Home), never a bare router.back(): a Play Next tile has nothing behind', () => {
+  for (const f of ['VideoPlayerScreen', 'VibeEngineScreen', 'ExternalPlayerScreen']) {
+    const s = read(`../src/player/${f}.tsx`);
+    assert.doesNotMatch(s, /router\.back\(\)/, f);
+    assert.match(s, /from '@\/utils\/leave'/, f);
+  }
+  const vibe = read('../src/player/VibeEngineScreen.tsx');
+  assert.match(vibe, /useBackHandler\(\(\) => \{\s*leave\(\);\s*return true;\s*\}\);/);
+  assert.match(vibe, /<Button label=\{tr\('player\.back'\)\} onPress=\{\(\) => leave\(\)\} \/>/);
+  assert.match(read('../src/player/ExternalPlayerScreen.tsx'), /if \(close\) leave\(\);/);
 });
 
 test('fail(): a steady error: unloads the player, ends the session, and nothing in flight counts any more', () => {
@@ -85,6 +105,20 @@ test('automatic paths neither clear nor re-trigger the error', () => {
   assert.match(screen, /useEventListener\(player, 'sourceLoad'[\s\S]{0,200}?if \(attachedGen\.current === loadGen\.current\) setError\(null\);/);
   assert.match(screen, /active: \(\) => playedGen\.current === loadGen\.current && !castingRef\.current && !errorRef\.current/, 'the stall watch sleeps under the error');
   assert.match(screen, /if \(castingRef\.current \|\| errorRef\.current\) return;/, 'no Up Next / autoplay under the error');
+});
+
+test('casting a live channel: server codes in the interface language, as without casting', () => {
+  assert.match(screen, /setError\(liveStartErrorText\(e, tx\('app\.videoPlayerScreen\.couldNotStartCasting'\)\)\);/);
+});
+
+test('a channel whose copy played on this screen is never marked as needing the re-encode by a failed reconnect', () => {
+  const at = screen.indexOf('const recover = (');
+  assert.ok(at >= 0);
+  assert.match(screen.slice(at, screen.indexOf('\n  };', at)), /copyPlayed: copyPlayedFor\.current === channelId,/);
+  // Only a live load asked for as sent (not re-encoded, not catch-up) counts, and only once it plays.
+  assert.match(screen, /copy = catchup \|\| reencode \? null : channelId;/);
+  assert.match(screen, /attachedGen\.current = gen;\s*attachedCopy\.current = copy;/);
+  assert.match(screen, /if \(isPlaying && attachedGen\.current === loadGen\.current\) \{[\s\S]{0,160}?if \(attachedCopy\.current\) copyPlayedFor\.current = attachedCopy\.current;/);
 });
 
 test('Retry: a fresh reconnect budget, and a live channel goes back to what the device decodes', () => {

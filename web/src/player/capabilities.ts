@@ -28,6 +28,12 @@ export const isTvPlatform = (p: VideoCaps['platform']): boolean => p === 'tizen'
 
 let caps: VideoCaps | null = null;
 let pending: Promise<VideoCaps> | null = null;
+/** Bumped by resetCapabilities: a detection started before a reset doesn't write its result after it. */
+let generation = 0;
+/** A detection is running; a question answered after its limit (see rerunOnce); this detection's one re-run started. */
+let running = false;
+let lateAnswer = false;
+let reran = false;
 
 type MSClass = { isTypeSupported(type: string): boolean };
 function msClass(): MSClass | null {
@@ -58,20 +64,31 @@ interface VideoProbe {
   hdrMetadataType?: 'smpteSt2086' | 'smpteSt2094-10' | 'smpteSt2094-40';
 }
 
-/** How long one MediaCapabilities question may take before it counts as unanswered (a test shortens it). */
-export const mediaCapsTiming = { answerMs: 1000 };
+/**
+ * How long one MediaCapabilities question may take before it counts as unanswered (a test shortens it). Only a hung
+ * pipeline should reach it: playback never waits for detection (capabilitiesReady), and a TV that answers slowly at
+ * start-up must not lose its HDR / 2160p claims for the page. `rerunFactor`: the re-run after a late answer waits this
+ * many times longer per question.
+ */
+export const mediaCapsTiming = { answerMs: 8000, rerunFactor: 4 };
 
 /**
  * A MediaCapabilities answer, or `fallback` after `ms`: a TV media pipeline that never answers must not hold the device
- * profile back for the life of the page (every play then sent the screen-sized base profile). A rejection still
- * rejects. Exported for tests.
+ * profile back for the life of the page (every play then sent the screen-sized base profile). An answer that comes
+ * after the fallback calls `onLate` (the detection runs again: see rerunOnce). A rejection still rejects. Exported for
+ * tests and audioCaps.ts.
  */
-export function answerWithin<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+export function answerWithin<T>(p: Promise<T>, ms: number, fallback: T, onLate?: () => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => resolve(fallback), ms);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      resolve(fallback);
+    }, ms);
     p.then(
       (v) => {
         clearTimeout(timer);
+        if (timedOut) onLate?.();
         resolve(v);
       },
       (e: unknown) => {
@@ -82,16 +99,16 @@ export function answerWithin<T>(p: Promise<T>, ms: number, fallback: T): Promise
   });
 }
 
-/** MediaCapabilities for MSE playback of a 4K24 stream with the given colour properties. */
-async function decodes(p: VideoProbe, height = 2160): Promise<boolean> {
+/** MediaCapabilities for MSE playback of a 4K24 stream with the given colour properties; `ms` per question. */
+async function decodes(p: VideoProbe, ms: number, height = 2160): Promise<boolean> {
   const mc = (navigator as Navigator & { mediaCapabilities?: MediaCapabilities }).mediaCapabilities;
   if (!mc?.decodingInfo) return mse(p.contentType) && !p.transferFunction;
   try {
     const r = await answerWithin<MediaCapabilitiesDecodingInfo | null>(mc.decodingInfo({
       type: 'media-source',
       video: { contentType: p.contentType, width: Math.round((height * 16) / 9), height, bitrate: 20_000_000, framerate: 24, ...(p.transferFunction ? { transferFunction: p.transferFunction, colorGamut: p.colorGamut ?? 'rec2020' } : {}), ...(p.hdrMetadataType ? { hdrMetadataType: p.hdrMetadataType } : {}) } as VideoConfiguration,
-    }), mediaCapsTiming.answerMs, null);
-    // No answer in time: not confirmed (no HDR claim, a TV stays at 1080p).
+    }), ms, null, noteLate);
+    // No answer in time: not confirmed (no HDR claim, a TV stays at 1080p) until the re-run after its late answer.
     return !!r?.supported;
   } catch {
     // Unknown dictionary members (old engines) throw: fall back to a plain type check, which can't confirm HDR.
@@ -111,7 +128,7 @@ function displayIsHdr(): boolean {
   }
 }
 
-async function detect(): Promise<VideoCaps> {
+async function detect(ms: number): Promise<VideoCaps> {
   const platform = platformTag();
   const tenBitCodecs: string[] = [];
   if (mse(HEVC10)) tenBitCodecs.push('hevc');
@@ -120,11 +137,11 @@ async function detect(): Promise<VideoCaps> {
 
   const hdrDisplay = displayIsHdr();
   const anyPq = async (meta: VideoProbe['hdrMetadataType']) => {
-    for (const ct of [HEVC10, AV1_10, VP9_10]) if (await decodes({ contentType: ct, transferFunction: 'pq', hdrMetadataType: meta })) return true;
+    for (const ct of [HEVC10, AV1_10, VP9_10]) if (await decodes({ contentType: ct, transferFunction: 'pq', hdrMetadataType: meta }, ms)) return true;
     return false;
   };
   const pq = await anyPq('smpteSt2086');
-  const hlg = (await decodes({ contentType: HEVC10, transferFunction: 'hlg' })) || (await decodes({ contentType: VP9_10, transferFunction: 'hlg' }));
+  const hlg = (await decodes({ contentType: HEVC10, transferFunction: 'hlg' }, ms)) || (await decodes({ contentType: VP9_10, transferFunction: 'hlg' }, ms));
   const hdr10Plus = pq && (await anyPq('smpteSt2094-40'));
   // Decoders accept PQ on SDR screens too. Count it as supported only when the screen is HDR, or the platform
   // tone-maps HDR video itself (Safari/macOS/iOS, Chrome & Edge on Windows/macOS).
@@ -141,7 +158,7 @@ async function detect(): Promise<VideoCaps> {
   };
   // Dolby Vision: the server remuxes DV with its configuration box and announces dvh1/dav1 codecs (server dovi.ts),
   // so any engine whose MSE (or native HLS, Safari) accepts the DV codec strings gets real Dolby Vision.
-  const detected = trustedDolbyVision(platform, await detectDolbyVision(platform));
+  const detected = trustedDolbyVision(platform, await detectDolbyVision(platform, ms));
   const profiles = applyDolbyVisionOverride(detected.length && (hdrDisplay || tonemapsItself || tv) ? detected : [], dolbyVisionOverride());
   if (profiles.length) {
     videoRange.dolbyVision = true;
@@ -149,7 +166,7 @@ async function detect(): Promise<VideoCaps> {
   }
   const sh = Math.round(Math.min(window.screen?.width ?? 1920, window.screen?.height ?? 1080) * Math.min(window.devicePixelRatio || 1, 2));
   // TVs report a 1080p CSS viewport even on 4K panels; let MSE decide whether 2160p decodes.
-  const maxHeight = tv ? ((await decodes({ contentType: HEVC10 }, 2160)) ? 2160 : 1080) : sh >= 2000 ? 2160 : null;
+  const maxHeight = tv ? ((await decodes({ contentType: HEVC10 }, ms, 2160)) ? 2160 : 1080) : sh >= 2000 ? 2160 : null;
   return { videoRange, tenBitCodecs, maxHeight, platform };
 }
 
@@ -177,7 +194,7 @@ export async function dolbyVisionProfiles(probe: (codec: string) => Promise<bool
   return out;
 }
 
-async function detectDolbyVision(platform: VideoCaps['platform']): Promise<string[]> {
+async function detectDolbyVision(platform: VideoCaps['platform'], ms: number): Promise<string[]> {
   const v = typeof document !== 'undefined' ? document.createElement('video') : null;
   return dolbyVisionProfiles(async (codec) => {
     const type = `video/mp4; codecs="${codec}"`;
@@ -192,10 +209,10 @@ async function detectDolbyVision(platform: VideoCaps['platform']): Promise<strin
       const r = await answerWithin<MediaCapabilitiesDecodingInfo | null>(mc.decodingInfo({
         type: 'media-source',
         video: { contentType: type, width: 3840, height: 2160, bitrate: 20_000_000, framerate: 24, hdrMetadataType: 'smpteSt2094-10', transferFunction: 'pq', colorGamut: 'rec2020' } as VideoConfiguration,
-      }), mediaCapsTiming.answerMs, null);
-      // No answer in time: the MSE answer stands, as when the engine throws below.
+      }), ms, null, noteLate);
+      // No answer in time: the MSE answer stands, as when the engine throws below (until the re-run after a late answer).
       if (!r || r.supported) return true;
-      const plain = await answerWithin<MediaCapabilitiesDecodingInfo | null>(mc.decodingInfo({ type: 'media-source', video: { contentType: type, width: 3840, height: 2160, bitrate: 20_000_000, framerate: 24 } }), mediaCapsTiming.answerMs, null);
+      const plain = await answerWithin<MediaCapabilitiesDecodingInfo | null>(mc.decodingInfo({ type: 'media-source', video: { contentType: type, width: 3840, height: 2160, bitrate: 20_000_000, framerate: 24 } }), ms, null, noteLate);
       // A plain "yes" but a "no" with DV metadata means this engine decodes the base layer only.
       return !plain?.supported;
     } catch {
@@ -251,23 +268,62 @@ export const onCapabilitiesReset = (fn: () => void) => {
   return () => resetListeners.delete(fn);
 };
 
+/** Tell the listeners the capabilities changed (the device profile drops its cached copy); audioCaps.ts too. */
+export function capabilitiesChanged() {
+  for (const fn of resetListeners) fn();
+}
+
 /** Forget the detected capabilities (after a setting changed); the next initCapabilities() detects again. */
 export function resetCapabilities() {
   caps = null;
   pending = null;
-  for (const fn of resetListeners) fn();
+  generation++;
+  reran = false;
+  capabilitiesChanged();
+}
+
+/** One detection, `ms` per MediaCapabilities question; its result replaces the capabilities when it is complete. */
+function run(ms: number): Promise<VideoCaps> {
+  const gen = generation;
+  running = true;
+  lateAnswer = false;
+  return detect(ms).catch((): VideoCaps => {
+    // A TV decodes 1080p (as detect() assumes when 2160p isn't confirmed).
+    const platform = platformTag();
+    return { videoRange: { hdr10: false, hlg: false, hdr10Plus: false, dolbyVision: false }, tenBitCodecs: [], maxHeight: isTvPlatform(platform) ? 1080 : null, platform };
+  }).then((c) => {
+    if (gen !== generation) return c;
+    running = false;
+    const again = caps !== null;
+    caps = c;
+    if (again) capabilitiesChanged();
+    if (lateAnswer) rerunOnce();
+    return c;
+  });
+}
+
+/** A question answered after its limit: detect again once this detection is over. */
+function noteLate() {
+  lateAnswer = true;
+  if (!running) rerunOnce();
+}
+
+/**
+ * Once per detection (per page unless a setting resets it), after a question answered late (a TV pipeline slow at
+ * start-up, not hung): detect again with a longer limit per question, so the late answer counts instead of "not
+ * confirmed" for the page's life (HDR10 tone-mapped and 4K transcoded by the server). The first result stays in use
+ * until the re-run is complete; a re-run never starts another.
+ */
+function rerunOnce() {
+  if (reran || !caps) return;
+  reran = true;
+  void run(mediaCapsTiming.answerMs * mediaCapsTiming.rerunFactor);
 }
 
 export function initCapabilities(): Promise<VideoCaps> {
-  if (!pending) {
-    pending = detect().then((c) => (caps = c)).catch(() => {
-      // A TV decodes 1080p (as detect() assumes when 2160p isn't confirmed).
-      const platform = platformTag();
-      caps = { videoRange: { hdr10: false, hlg: false, hdr10Plus: false, dolbyVision: false }, tenBitCodecs: [], maxHeight: isTvPlatform(platform) ? 1080 : null, platform };
-      return caps;
-    });
-  }
-  return pending;
+  if (!pending) pending = run(mediaCapsTiming.answerMs);
+  // After a re-run (a late answer), its result.
+  return caps ? Promise.resolve(caps) : pending;
 }
 
 /** Resolves once detection finished, or after `timeoutMs` (playback must never wait long for this). */
@@ -312,6 +368,18 @@ export function setLiveDecodeOnThisDevice(on: boolean) {
  */
 export function liveDecodeCapabilitiesFor(o: { hevc: boolean; tv: boolean; decodeOnTv: boolean }): LiveDecodeCapabilities {
   return { videoCodecs: o.hevc ? ['h264', 'hevc'] : ['h264'], interlaced: !o.tv || o.decodeOnTv };
+}
+
+/**
+ * A multiview tile's live decoding: this player's (liveDecodeCapabilities), but interlaced video taken as it comes on
+ * TVs too, so tiles stay copies, as they always were, and share other viewers' copies of the channel. Deinterlacing
+ * every tile on a TV took one encoder per tile (a 4-tile multiview filled the default pool of 4, refusing everyone's
+ * film transcodes) and, for a channel another device watched as a copy, a second tuner. A codec this player can't
+ * decode (MPEG-2) is still re-encoded, and a tile whose copy fails before it played steps to the re-encode on its own
+ * (liveStart.ts tileFatalStep).
+ */
+export function liveTileCapabilities(): LiveDecodeCapabilities {
+  return { ...liveDecodeCapabilities(), interlaced: true };
 }
 
 /** This player's live decoding: see liveDecodeCapabilitiesFor. */

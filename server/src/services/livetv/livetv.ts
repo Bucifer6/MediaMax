@@ -257,8 +257,14 @@ export async function channelCandidates(r: Row, opts: { catchup?: boolean } = {}
   return [...free, ...busy];
 }
 
-/** Worth trying the next source: its tuners were all in use, it had no signal on the channel, or the stream would not start. */
-export const isTunerFailure = (e: unknown) => e instanceof HttpError && (e.code === 'tuner_busy' || e.code === 'no_signal' || e.code === 'stream_failed');
+/** Every tuner (tuner_busy) or, IPTV, every connection the provider allows (source_busy) in use. */
+const isSourceBusy = (e: unknown) => e instanceof HttpError && (e.code === 'tuner_busy' || e.code === 'source_busy');
+
+/**
+ * Worth trying the next source: its tuners (or, IPTV, its connections) were all in use, it had no signal on the channel,
+ * or the stream would not start.
+ */
+export const isTunerFailure = (e: unknown) => e instanceof HttpError && (isSourceBusy(e) || e.code === 'no_signal' || e.code === 'stream_failed');
 
 const effEpg = epg.effEpg;
 
@@ -1116,7 +1122,9 @@ export function checkConnectionLimit(src: Row, ctx?: AuthContext, multiview = fa
     for (const id of mine) own += (proxiedStreams.get(id) ?? []).filter((c) => c.sourceId === src.id).length;
   }
   if (activeUpstreams(src.id) - own >= max) {
-    throw new HttpError(503, `All ${max} connection(s) to "${src.name}" are in use. Stop another live stream and try again.`, 'tuner_busy');
+    // tuner_busy only for tuners: players say "All the tuners are in use" for it. An IPTV provider's limit keeps its
+    // own code, so they show this text (the provider's name and how many connections it allows).
+    throw new HttpError(503, `All ${max} connection(s) to "${src.name}" are in use. Stop another live stream and try again.`, isBroadcastSource(src.type) ? 'tuner_busy' : 'source_busy');
   }
 }
 
@@ -1192,7 +1200,7 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
     } catch (e) {
       // Every tuner in use, some by channels this server keeps warm for flipping back (nobody watching): give those
       // up and ask the same device once more, after a moment for it to free them.
-      const warm = e instanceof HttpError && e.code === 'tuner_busy' && !retried.has(i) ? dropWarmJobs(rows[i]!.source_id) : 0;
+      const warm = isSourceBusy(e) && !retried.has(i) ? dropWarmJobs(rows[i]!.source_id) : 0;
       if (warm > 0) {
         retried.add(i);
         log.info(`${channel.name}: every tuner on "${getSourceRow(rows[i]!.source_id).name}" is in use; stopped ${warm} channel(s) kept warm there, trying again`);

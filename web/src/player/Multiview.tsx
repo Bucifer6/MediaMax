@@ -5,7 +5,7 @@ import type { Channel } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useMusic } from './music';
 import { attachStream, type Attached } from './engine';
-import { liveDecodeCapabilities } from './capabilities';
+import { liveTileCapabilities } from './capabilities';
 import { liveErrorMessage, tileFatalStep, type PlayStep } from './liveStart';
 import { Icon } from '../components/Icon';
 import { Img, Spinner } from '../components/ui';
@@ -46,9 +46,10 @@ function Tile({ channel, focused, onFocus, onRemove, onSwap, onFull }: {
       setError(null);
       setBuffering(true);
       try {
-        // What this player decodes (as in LivePlayer): the server copies what it can and re-encodes the rest.
+        // What this player decodes, interlaced video included on TVs too (capabilities.ts liveTileCapabilities): tiles
+        // stay copies, sharing other viewers' copies, instead of one encoder (and maybe a second tuner) per tile.
         const pi = await api.livetv.play(channel.id, {
-          forceHls: forceHls || undefined, multiview: true, capabilities: liveDecodeCapabilities(),
+          forceHls: forceHls || undefined, multiview: true, capabilities: liveTileCapabilities(),
           ...(step === 'reencode' ? { reencode: 'always' as const } : {}),
         });
         if (cancelled) {

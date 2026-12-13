@@ -8,6 +8,7 @@ import { newId } from '../util/ids.js';
 import { badRequest, forbidden, notFound } from '../util/errors.js';
 import { httpReconnectArgs, nowIso, parseJson, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { logger } from '../util/log.js';
+import { redactUrl } from '../util/redact.js';
 import { runComskip, edlPathFor } from './edl.js';
 import { getSettings } from './settings.js';
 import { events, bus } from './events.js';
@@ -419,7 +420,7 @@ function startRecording(r: Row) {
       const tries = (resumeTries.get(r.id) ?? 0) + 1;
       resumeTries.set(r.id, tries);
       resumeNotBefore.set(r.id, Date.now() + Math.min(5 * 60000, 15000 * tries));
-      log.warn(`Recording "${r.title}" stopped early (${(error || `ffmpeg exited with ${code}`).trim().split('\n').pop()?.slice(0, 200)}); trying again`);
+      log.warn(`Recording "${r.title}" stopped early (${redactUrl((error || `ffmpeg exited with ${code}`).trim().split('\n').pop() ?? '').slice(0, 200)}); trying again`);
       return;
     }
     resumeTries.delete(r.id);
@@ -467,6 +468,13 @@ export async function finishRecording(id: string, code: number | null, err: stri
   }
 }
 
+/**
+ * ffmpeg's last error lines, as stored in recordings.error: other DVR users, the WebSocket event and the webhooks see
+ * them, and they name the provider URL (Xtream puts the username and password in its path). URLs are cut to scheme +
+ * host before the tail is taken, so a cut can't leave a path without its "http://".
+ */
+const errorTail = (err: string) => redactUrl(err.trim()).slice(-300);
+
 async function saveRecording(id: string, code: number | null, err: string) {
   const r = db.get('SELECT * FROM recordings WHERE id = ?', id);
   if (!r) return;
@@ -475,7 +483,7 @@ async function saveRecording(id: string, code: number | null, err: string) {
   const kept = parts.filter((p) => sizeOf(p.path) > MIN_PART_BYTES);
   for (const p of parts) if (!kept.includes(p)) fs.rmSync(p.path, { force: true });
   if (!kept.length) {
-    db.run("UPDATE recordings SET status = 'failed', error = ?, parts = NULL WHERE id = ?", err.trim().slice(-300) || (code === null ? 'Nothing was recorded' : `ffmpeg exited with ${code}`), id);
+    db.run("UPDATE recordings SET status = 'failed', error = ?, parts = NULL WHERE id = ?", errorTail(err) || (code === null ? 'Nothing was recorded' : `ffmpeg exited with ${code}`), id);
     logActivity('dvr.failed', `Recording failed: ${r.title}`, { severity: 'error' });
     bus.emit('recording.failed', toRecording(db.get('SELECT * FROM recordings WHERE id = ?', id)!));
     emit(id);
@@ -507,7 +515,7 @@ async function saveRecording(id: string, code: number | null, err: string) {
   }
   const status = r.status === 'cancelled' ? 'cancelled' : 'completed';
   db.run('UPDATE recordings SET status = ?, path = ?, size_bytes = ?, error = ?, parts = NULL, gap_seconds = ?, leftover_parts = ? WHERE id = ?',
-    status, file, sizeOf(file), code === 0 || code === null ? null : err.trim().slice(-300) || null, gap, leftovers.length ? JSON.stringify(leftovers) : null, id);
+    status, file, sizeOf(file), code === 0 || code === null ? null : errorTail(err) || null, gap, leftovers.length ? JSON.stringify(leftovers) : null, id);
   const libId = ensureRecordingsLibrary(getSettings().dvr.recordingsPath);
   if (await runComskip(file)) log.info(`Commercial markers found for "${r.title}"`);
   await scanLibrary(libId);

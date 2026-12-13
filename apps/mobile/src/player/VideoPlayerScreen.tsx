@@ -444,7 +444,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (!liveNow) setPos(from);
       setCastTick((n) => n + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : tx('app.videoPlayerScreen.couldNotStartCasting'));
+      // A live channel's server codes (tuner_busy, no_signal, transcoder_busy) in the interface language, as without casting.
+      setError(liveStartErrorText(e, tx('app.videoPlayerScreen.couldNotStartCasting')));
     } finally {
       setLoading(false);
     }
@@ -476,6 +477,13 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const seekAt = useRef(0);
   /** A live channel this device couldn't play as sent, now asked for with its video re-encoded (failurePolicy.ts). */
   const reencodeFor = useRef<string | null>(null);
+  /** The attached load's channel when it is a live channel sent as-is (not re-encoded, not catch-up), else null. */
+  const attachedCopy = useRef<string | null>(null);
+  /**
+   * A live channel whose copy has played on this screen: it decodes here, so a reconnect that fails before its first
+   * frame is the network's and never marks the channel as needing the re-encode (failurePolicy.ts `copyPlayed`).
+   */
+  const copyPlayedFor = useRef<string | null>(null);
   /**
    * A failure nothing automatic will fix (failurePolicy.ts 'fail'): a steady error overlay. The player is unloaded and
    * the server session ended, which frees a live channel's shared job and its tuner; the old source's events and any
@@ -533,6 +541,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         let pi: PlaybackInfo | null = null;
         let measured: number | null = null;
         let uri: string;
+        /** A live channel asked for as sent: its channel id (see attachedCopy). */
+        let copy: string | null = null;
         if (target.kind === 'vod' && offlineUri) {
           uri = offlineUri;
         } else if (target.kind === 'live') {
@@ -548,6 +558,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           });
           if (stale(pi)) return;
           uri = api.absolute(pi.url);
+          copy = catchup || reencode ? null : channelId;
         } else {
           const auto = opts.auto ?? autoRef.current;
           const burn = opts.burn !== undefined ? opts.burn : burnRef.current;
@@ -574,6 +585,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         }
         if (pi?.startMs != null) lastStartRef.current = pi.startMs;
         attachedGen.current = gen;
+        attachedCopy.current = copy;
         stalls.current = stallLog();
         playingSince.current = null;
         startedWithBps.current = measured;
@@ -608,6 +620,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     const action = failureAction({
       source,
       played: playedGen.current === loadGen.current,
+      copyPlayed: copyPlayedFor.current === channelId,
       liveNow: isLive && !catchup,
       offline: !!offlineUri,
       casting: castingRef.current,
@@ -771,6 +784,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (isPlaying && attachedGen.current === loadGen.current) {
       playedGen.current = loadGen.current;
       playingSince.current ??= Date.now();
+      if (attachedCopy.current) copyPlayedFor.current = attachedCopy.current;
     }
     // AVPlayer and ExoPlayer report a stall as status 'loading' before playing stops (counted there); make sure here.
     if (isPlaying) stalls.current.end();

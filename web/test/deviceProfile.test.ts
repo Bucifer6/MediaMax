@@ -1,7 +1,8 @@
 // The web device profile's size limits: maxWidth is what the browser DECODES (never below 1920), the screen only caps a
 // transcode (maxOutputHeight, off TVs). A 1280×720 TV viewport sent maxWidth 1280, so a 1080p MKV was transcoded for
 // "resolution exceeds 1280" instead of remuxed (owner log 2026-12-13). Also: the TV's video capabilities are used while
-// the audio check is still out, and a MediaCapabilities call that never answers doesn't hold the profile back.
+// the audio check is still out, a MediaCapabilities call that never answers doesn't hold the profile back, and one that
+// answers after the limit is not lost for the page (the detection runs again).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -47,6 +48,15 @@ const MS = { isTypeSupported: (t: string) => !env.refuse.test(t) };
 const { screenLimits, detectDeviceProfile } = await import('../src/player/deviceProfile.ts');
 const { initCapabilities, resetCapabilities, mediaCapsTiming, videoCaps } = await import('../src/player/capabilities.ts');
 const { initAudioCaps } = await import('../src/player/audioCaps.ts');
+
+const DEFAULT_ANSWER_MS = mediaCapsTiming.answerMs;
+const until = async (ok: () => boolean, ms = 5000) => {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
 
 const WEBOS = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.128 Safari/537.36 WebAppManager';
 const FIRE_TV_SILK = 'Mozilla/5.0 (Linux; Android 9; AFTMM Build/PS7633) AppleWebKit/537.36 (KHTML, like Gecko) Silk/124.3.1 like Chrome/124.0.6367.219 Safari/537.36';
@@ -144,7 +154,102 @@ test('a TV whose MediaCapabilities never answers still finishes detection: 1080p
     assert.equal(p.maxHeight, 1080);
     assert.equal(p.maxWidth, 1920);
   } finally {
-    mediaCapsTiming.answerMs = 1000;
+    mediaCapsTiming.answerMs = DEFAULT_ANSWER_MS;
+    env.decodingInfo = undefined;
+    resetCapabilities();
+  }
+});
+
+test('the limit per MediaCapabilities question only stops a hung pipeline: several seconds, not one', () => {
+  assert.ok(DEFAULT_ANSWER_MS >= 5000, `${DEFAULT_ANSWER_MS} ms`);
+  assert.ok(mediaCapsTiming.rerunFactor > 1);
+});
+
+test('an HEVC-only TV whose first answer is late (pipeline warm-up): detected again, HDR10 claimed after all', async () => {
+  env.ua = WEBOS;
+  env.screen = { width: 1280, height: 720 };
+  env.tvMode = true;
+  env.refuse = /av01|vp09/;
+  let calls = 0;
+  env.decodingInfo = (c) => {
+    const n = calls++;
+    const hevc = /hvc1/.test((c.video as { contentType?: string } | undefined)?.contentType ?? '');
+    return new Promise((r) => setTimeout(() => r({ supported: hevc }), n === 0 ? 60 : 1));
+  };
+  mediaCapsTiming.answerMs = 30;
+  try {
+    resetCapabilities();
+    const first = await initCapabilities();
+    // Before: the late first answer (HEVC PQ) counted as "no" for the page, so every HDR10 film was tone-mapped.
+    assert.equal(first.videoRange.hdr10, false, 'not confirmed in time');
+    await until(() => videoCaps() !== first);
+    const vc = videoCaps()!;
+    assert.equal(vc.videoRange.hdr10, true);
+    assert.equal(vc.videoRange.hlg, true);
+    assert.equal(vc.maxHeight, 2160);
+    assert.equal(await initCapabilities(), vc, 'later callers get the re-run');
+  } finally {
+    mediaCapsTiming.answerMs = DEFAULT_ANSWER_MS;
+    env.decodingInfo = undefined;
+    env.refuse = /^$/;
+    resetCapabilities();
+  }
+});
+
+test('a TV that answers every question a little after the limit: the re-run claims 2160p, HDR and the DV profiles MediaCapabilities confirms; the profile is rebuilt', async () => {
+  env.ua = WEBOS;
+  env.screen = { width: 1280, height: 720 };
+  env.tvMode = true;
+  // Dolby Vision 7 (dual layer) and 10 (AV1): base layer only (a "no" with DV metadata, a "yes" without).
+  env.decodingInfo = (c) => {
+    const v = (c.video ?? {}) as { contentType?: string; hdrMetadataType?: string };
+    const supported = !(v.hdrMetadataType === 'smpteSt2094-10' && /\.07\.|dav1/.test(v.contentType ?? ''));
+    return new Promise((r) => setTimeout(() => r({ supported }), 45));
+  };
+  mediaCapsTiming.answerMs = 30;
+  try {
+    await initAudioCaps();
+    resetCapabilities();
+    const first = await initCapabilities();
+    // Every answer late: 1080p, no HDR, and Dolby Vision as MSE says (7 and 10 included).
+    assert.equal(first.maxHeight, 1080);
+    assert.equal(first.videoRange.hdr10, false);
+    assert.deepEqual(first.videoRange.dolbyVisionProfiles, ['5', '8.1', '8.4', '7', '10']);
+    const before = detectDeviceProfile();
+    assert.equal(before.maxHeight, 1080);
+    assert.equal(detectDeviceProfile(), before, 'cached');
+    await until(() => videoCaps() !== first);
+    const vc = videoCaps()!;
+    assert.equal(vc.maxHeight, 2160);
+    assert.equal(vc.videoRange.hdr10, true);
+    assert.equal(vc.videoRange.hlg, true);
+    assert.deepEqual(vc.videoRange.dolbyVisionProfiles, ['5', '8.1', '8.4'], 'MediaCapabilities, not the MSE fallback');
+    const after = detectDeviceProfile();
+    assert.notEqual(after, before, 'the cached profile was dropped');
+    assert.equal(after.maxHeight, 2160);
+    assert.equal(after.maxWidth, 3840);
+    assert.equal(after.videoRange?.hdr10, true);
+    // Once: a re-run whose answers are late too doesn't start another.
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(videoCaps(), vc);
+  } finally {
+    mediaCapsTiming.answerMs = DEFAULT_ANSWER_MS;
+    env.decodingInfo = undefined;
+    resetCapabilities();
+  }
+});
+
+test('a hung pipeline: no answer ever comes, so no re-run', async () => {
+  env.ua = WEBOS;
+  env.decodingInfo = () => new Promise(() => {});
+  mediaCapsTiming.answerMs = 5;
+  try {
+    resetCapabilities();
+    const vc = await initCapabilities();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(videoCaps(), vc);
+  } finally {
+    mediaCapsTiming.answerMs = DEFAULT_ANSWER_MS;
     env.decodingInfo = undefined;
     resetCapabilities();
   }

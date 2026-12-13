@@ -2,15 +2,16 @@ import { ActivityIndicator, View, type StyleProp, type ViewStyle } from 'react-n
 import { useTheme } from '@/theme';
 import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
-import { T } from './Text';
+import { T, type TProps } from './Text';
 import { t as tr } from '@/i18n';
 
-export function Loading({ style, label }: { style?: StyleProp<ViewStyle>; label?: string }) {
+/** `on`: what the label is drawn on when `style` gives it a fixed backdrop (the players' black: `DARK_BACKDROP`). */
+export function Loading({ style, label, on }: { style?: StyleProp<ViewStyle>; label?: string; on?: TProps['on'] }) {
   const t = useTheme();
   return (
     <View style={[{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: t.space.xl, gap: t.space.md }, style]}>
       <ActivityIndicator size="large" color={t.colors.primary} />
-      {label ? <T tone="muted">{label}</T> : null}
+      {label ? <T tone="muted" on={on}>{label}</T> : null}
     </View>
   );
 }

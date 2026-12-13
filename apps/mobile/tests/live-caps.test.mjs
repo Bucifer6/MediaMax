@@ -27,8 +27,8 @@ test('capabilities: the live codecs the device lists, H.264 always, in a fixed o
     [['h264', 'hevc', 'mpeg2video', 'vp9', 'dolby-vision'], 'android', true, ['h264', 'hevc', 'mpeg2video']],
     [['HEVC', 'AV1'], 'androidtv', true, ['h264', 'hevc', 'av1']],
     [[], 'android', false, ['h264']],
-    [['hevc', 'mpeg2video'], 'ios', false, ['h264', 'hevc']],
-    [['mpeg2video', 'hevc', 'av1'], 'tvos', true, ['h264', 'hevc', 'av1']],
+    [['hevc', 'mpeg2video'], 'ios', false, ['h264']],
+    [['mpeg2video', 'hevc', 'av1'], 'tvos', true, ['h264']],
   ];
   for (const [listed, platform, setting, codecs] of table) {
     const caps = liveDecodeCapabilities({ videoCodecs: listed }, platform, setting);
@@ -36,9 +36,13 @@ test('capabilities: the live codecs the device lists, H.264 always, in a fixed o
   }
 });
 
-test('capabilities: AVPlayer has no MPEG-2 decoder, whatever the list says', () => {
-  for (const p of ['ios', 'tvos']) assert.ok(!liveDecodeCapabilities({ videoCodecs: ['mpeg2video'] }, p, true).videoCodecs.includes('mpeg2video'));
-  assert.ok(liveDecodeCapabilities({ videoCodecs: ['mpeg2video'] }, 'android', true).videoCodecs.includes('mpeg2video'));
+test('capabilities: iPhone / iPad / Apple TV send H.264 only, whatever the list says', () => {
+  // Live HLS is MPEG-TS segments; AVPlayer takes HEVC / AV1 only in fMP4 and has no MPEG-2 decoder. A copied HEVC
+  // tuner channel would fail (or keep loading) before the re-encode fallback.
+  for (const p of ['ios', 'tvos']) {
+    assert.deepEqual(liveDecodeCapabilities({ videoCodecs: ['mpeg2video', 'hevc', 'av1', 'h264'] }, p, true).videoCodecs, ['h264'], p);
+  }
+  assert.deepEqual(liveDecodeCapabilities({ videoCodecs: ['mpeg2video', 'hevc', 'av1'] }, 'android', true).videoCodecs, ['h264', 'hevc', 'av1', 'mpeg2video']);
 });
 
 test('capabilities: interlaced follows the device setting', () => {

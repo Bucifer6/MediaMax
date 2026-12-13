@@ -61,3 +61,22 @@ test('answerWithin: a MediaCapabilities question that never answers gives the fa
   // A quick answer clears the timer: this test ends without waiting for the 60 s limit.
   assert.equal(await answerWithin(Promise.resolve(1), 60_000, 0), 1);
 });
+
+test('answerWithin: an answer after the limit is reported (onLate), so the detection can run again; an answer in time or none is not', async () => {
+  let lateCalls = 0;
+  const onLate = () => void lateCalls++;
+  let late!: (v: string) => void;
+  assert.equal(await answerWithin(new Promise<string>((r) => { late = r; }), 10, 'fallback', onLate), 'fallback');
+  assert.equal(lateCalls, 0);
+  late('answer');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(lateCalls, 1);
+  assert.equal(await answerWithin(Promise.resolve('quick'), 1000, 'fallback', onLate), 'quick');
+  assert.equal(await answerWithin(new Promise<string>(() => {}), 5, 'fallback', onLate), 'fallback');
+  // A late rejection is not an answer.
+  let fail!: (e: Error) => void;
+  assert.equal(await answerWithin(new Promise<string>((_, j) => { fail = j; }), 5, 'fallback', onLate), 'fallback');
+  fail(new Error('late'));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(lateCalls, 1);
+});
