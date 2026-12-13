@@ -27,7 +27,7 @@ import { SettingRow, SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { Focusable } from '@/components/Focusable';
 import { useAdvancedDj, useDj, type DeckView } from '@/state/dj';
-import { DEFAULT_CHOICE, DJ_TEMPOS, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, isNothingMatched, isSetChoice, relaxedRequest, toggleType, typeSelected, type DjChoice, type DjLength, type DjSet } from '@/player/djPresets';
+import { DEFAULT_CHOICE, DJ_TEMPOS, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, isSetChoice, relaxedRequest, toggleType, typeSelected, type DjChoice, type DjLength, type DjSet } from '@/player/djPresets';
 import { RADIO_MOODS } from '@/player/radioOptions';
 import { useMusic } from '@/state/music';
 import { useApi } from '@/state/session';
@@ -161,16 +161,9 @@ function Setup() {
         const fav = await api.items({ type: 'track', favorite: true, sort: 'random', limit: 1 }).catch(() => null);
         if (fav?.items[0]) req.seedItemId = fav.items[0].id;
       }
-      const opts = { continuous: c.length === 'continuous', ai };
-      try {
-        await dj.start(req, opts);
-      } catch (e) {
-        // A mood or tempo that nothing analysed matches: widen it once (genres and era stay) rather than give up.
-        const wider = isNothingMatched(e) ? relaxedRequest(req) : null;
-        if (!wider) throw e;
-        await dj.start(wider, opts);
-        setRelaxed(true);
-      }
+      // A mood or tempo that nothing analysed matches: the DJ widens it once (genres and era stay) rather than give up.
+      const res = await dj.start(req, { continuous: c.length === 'continuous', ai, fallback: relaxedRequest(req) });
+      if (res.relaxed) setRelaxed(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : tx('app.dj.couldNotStart'));
     } finally {

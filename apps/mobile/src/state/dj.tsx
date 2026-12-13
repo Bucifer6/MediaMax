@@ -52,6 +52,7 @@ import { useMusic } from './music';
 import { useSession } from './session';
 import { t as tx } from '@/i18n';
 import { explicitTitle } from '@/utils/explicit';
+import { isNothingMatched } from '@/player/djPresets';
 
 export type DeckId = 'A' | 'B';
 export type DjPhase = 'idle' | 'loading' | 'playing' | 'paused' | 'ended';
@@ -102,6 +103,24 @@ export interface DeckView {
   volume: number;
 }
 
+/** The server's answer when the filters left nothing (POST /dj/mix, 400 "No music matches those filters"). */
+function nothingMatched(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 400 && isNothingMatched(e);
+}
+
+export interface DjStartOptions {
+  continuous?: boolean;
+  ai?: DjAi | null;
+  /** Tried once when `req` matches no music ("No music matches those filters"). */
+  fallback?: DjMixRequest | null;
+}
+
+/** How a start went: `relaxed` when the fallback request was used; `ok` false when nothing plays (see `error`). */
+export interface DjStartResult {
+  ok: boolean;
+  relaxed?: boolean;
+}
+
 export interface DjValue {
   /** DJ mode owns playback (loading, playing or paused). */
   active: boolean;
@@ -140,9 +159,10 @@ export interface DjValue {
   setVoice: (on: boolean) => void;
   /**
    * Start a mix. `req.prompt` asks the AI DJ (the server resolves it). `ai` is `DjStatus.ai`: when it's enabled
-   * and DJ voice is on, the host talks between tracks.
+   * and DJ voice is on, the host talks between tracks. `fallback` is tried when the request matches no music (a
+   * mood or tempo nothing analysed fits). Never rejects: a failure is shown through `error`.
    */
-  start: (req: DjMixRequest, opts?: { continuous?: boolean; ai?: DjAi | null }) => Promise<void>;
+  start: (req: DjMixRequest, opts?: DjStartOptions) => Promise<DjStartResult>;
   pause: () => void;
   resume: () => void;
   toggle: () => void;
@@ -326,6 +346,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const continuousRef = useRef(false);
   const fetchingRef = useRef(false);
   const exhaustedRef = useRef(false);
+  /** When a failed top-up may be tried again, and the wait that set it (doubles per failure). */
+  const topUpRetry = useRef({ at: 0, delay: 0 });
   const skippedRef = useRef<string[]>([]);
   /** Tracks whose deck was playing when paused (to resume the same set). */
   const resumeSet = useRef<DeckId[]>([]);
@@ -758,6 +780,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const topUp = () => {
     const a = apiRef.current;
     if (!a || fetchingRef.current || exhaustedRef.current) return;
+    if (Date.now() < topUpRetry.current.at) return; // the last one failed: wait before asking again
     fetchingRef.current = true;
     const history = [...skippedRef.current, ...tracksRef.current.map((x) => x.item.id)];
     const { seedItemId: _seed, durationMin: _dur, prompt, ...rest } = reqRef.current;
@@ -773,8 +796,18 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         if (!add.length) exhaustedRef.current = true;
         tracksRef.current = [...tracksRef.current, ...add];
         analyzedShareRef.current = mix.analyzedShare;
+        topUpRetry.current = { at: 0, delay: 0 };
       })
-      .catch(() => undefined)
+      .catch((e) => {
+        // Offline or a server error: back off (2 s, doubling to a minute) rather than ask again on every tick. A
+        // request the server refuses (4xx other than a rate limit) will not start working: the mix ends with what it has.
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
+          exhaustedRef.current = true;
+          return;
+        }
+        const delay = Math.min(60000, Math.max(2000, topUpRetry.current.delay * 2));
+        topUpRetry.current = { at: Date.now() + delay, delay };
+      })
       .finally(() => {
         fetchingRef.current = false;
         publish();
@@ -1181,6 +1214,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const activeRef = useRef(false);
   activeRef.current = running;
   const musicPlayingPrev = useRef(music.playing);
+  const startGenRef = useRef(0);
   const stopRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const was = musicPlayingPrev.current;
@@ -1214,14 +1248,18 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
 
   // ----- public API -----
   const start = useCallback(
-    async (req: DjMixRequest, opts: { continuous?: boolean; ai?: DjAi | null } = {}) => {
+    async (req: DjMixRequest, opts: DjStartOptions = {}): Promise<DjStartResult> => {
       const a = apiRef.current;
-      if (!a) return;
+      if (!a) return { ok: false };
       if (phaseRef.current !== 'idle') teardown('idle');
+      const gen = ++startGenRef.current;
+      /** Stopped, or another start began, while this one waited for the server. */
+      const stale = () => gen !== startGenRef.current || phaseRef.current !== 'loading';
       setError(null);
       const continuous = !!opts.continuous;
       continuousRef.current = continuous;
       exhaustedRef.current = false;
+      topUpRetry.current = { at: 0, delay: 0 };
       skippedRef.current = [];
       // Mix mode: the closest songs, then the best key and tempo match among them (kept on top-ups).
       req = { mode: 'mix', ...req };
@@ -1240,14 +1278,26 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       music.pause();
       setRunning(true);
       publish();
+      const bodyOf = (r: DjMixRequest): DjMixRequest => (continuous ? { ...r, durationMin: undefined, count: r.count ?? TOP_UP_COUNT + 1 } : r);
+      let relaxed = false;
       try {
-        const body: DjMixRequest = continuous ? { ...req, durationMin: undefined, count: req.count ?? TOP_UP_COUNT + 1 } : req;
-        const mix = await a.djMix(body);
-        if (phaseRef.current !== 'loading' || tracksRef.current.length) return; // stopped meanwhile
+        let mix;
+        try {
+          mix = await a.djMix(bodyOf(req));
+        } catch (e) {
+          // Nothing matched: widen once (the caller's fallback, e.g. without the mood's energy band or the tempo).
+          const wider = opts.fallback ? { mode: 'mix' as const, ...opts.fallback } : null;
+          if (!wider || !nothingMatched(e) || stale()) throw e;
+          req = wider;
+          reqRef.current = req;
+          relaxed = true;
+          mix = await a.djMix(bodyOf(req));
+        }
+        if (stale() || tracksRef.current.length) return { ok: false }; // stopped meanwhile
         if (!mix.tracks.length) {
           setError(tx('app.dj.noTracksMatchedTry'));
           teardown('idle');
-          return;
+          return { ok: false };
         }
         tracksRef.current = mix.tracks.map((x, i) => (i === 0 ? { ...x, transition: null } : x));
         analyzedShareRef.current = mix.analyzedShare;
@@ -1259,12 +1309,16 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         summaryRef.current = mix.summary ?? null;
         understoodByRef.current = mix.understoodBy ?? null;
         publish();
+        return { ok: true, relaxed };
       } catch (e) {
+        if (stale()) return { ok: false }; // stopped or restarted meanwhile: no error for a mix you left
         if (e instanceof ApiError && e.status === 403 && req.prompt) {
           setError(tx('app.dj.theAiDjIs'));
           invalidate('dj:status');
-        } else setError(e instanceof Error ? e.message : tx('app.dj.couldNotBuildA'));
+        } else if (nothingMatched(e)) setError(tx('app.dj.noTracksMatchedTry'));
+        else setError(e instanceof Error ? e.message : tx('app.dj.couldNotBuildA'));
         teardown('idle');
+        return { ok: false };
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

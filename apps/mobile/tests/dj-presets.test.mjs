@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_CHOICE, DJ_SETS, MUSIC_TYPES, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, genresOfType,
-  inSeason, isNothingMatched, isSetChoice, normGenre, relaxedRequest, toggleType, typeSelected,
+  DEFAULT_CHOICE, DJ_SETS, DJ_TEMPOS, MUSIC_TYPES, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, genresOfType,
+  inSeason, isChristmasGenre, isNothingMatched, isSetChoice, normGenre, relaxedRequest, toggleType, typeSelected,
 } from '../src/player/djPresets.ts';
 
 const type = (k) => MUSIC_TYPES.find((x) => x.key === k);
@@ -39,7 +39,34 @@ test('no false friends: "house" is not "Housewife", "pop" is not "Popcorn", "rap
   assert.deepEqual(of('electronic', ['Housewives Choice']), []);
   assert.deepEqual(of('pop', ['Popcorn']), []);
   assert.deepEqual(of('hiphop', ['Rapture', 'Trapeze']), []);
-  assert.deepEqual(of('reggae', ['Dubstep', 'Dub Techno']), ['Dub Techno']);
+  assert.deepEqual(of('reggae', ['Dubstep', 'Dub Techno']), []);
+  assert.deepEqual(of('electronic', ['Dub Techno']), ['Dub Techno']);
+});
+
+test('no false friends between types: prefixes and combined tags', () => {
+  const lib = ['Rocksteady', 'Emotional', 'Symphonic Metal', 'Ostrock', 'Garage Punk', 'Traditional Pop', 'Lovers Rock', 'Reggae Fusion', 'Folk Metal', 'Reggae / Reggaeton', 'R&B/Soul'];
+  assert.deepEqual(of('rock', lib), ['Garage Punk'], 'Rocksteady, Emotional, Lovers Rock are not rock');
+  assert.deepEqual(of('reggae', lib), ['Rocksteady', 'Lovers Rock', 'Reggae Fusion', 'Reggae / Reggaeton']);
+  assert.deepEqual(of('latin', lib), ['Reggae / Reggaeton'], 'a combined tag is in each of its types');
+  assert.deepEqual(of('classical', lib), [], 'Symphonic Metal is metal');
+  assert.deepEqual(of('metal', lib), ['Symphonic Metal', 'Folk Metal']);
+  assert.deepEqual(of('soundtrack', lib), [], 'Ostrock is not an OST');
+  assert.deepEqual(of('electronic', lib), [], 'Garage Punk is not UK garage');
+  assert.deepEqual(of('world', lib), [], 'Traditional Pop is pop');
+  assert.deepEqual(of('pop', lib), ['Traditional Pop']);
+  assert.deepEqual(of('jazzblues', [...lib, 'Fusion']), ['Fusion']);
+  assert.deepEqual(of('countryfolk', lib), [], 'Folk Metal is metal');
+  assert.deepEqual(of('hiphop', lib), ['R&B/Soul']);
+  assert.deepEqual(of('soulfunk', lib), ['R&B/Soul']);
+});
+
+test('newer and regional tags have a home', () => {
+  const lib = ['Big Room', 'Bass', 'Vaporwave', 'Phonk', 'Hyperpop', 'Schlager', 'Chanson', 'Happy Hardcore', 'OST', 'Krautrock'];
+  assert.deepEqual(of('electronic', lib), ['Big Room', 'Bass', 'Vaporwave', 'Hyperpop', 'Happy Hardcore']);
+  assert.deepEqual(of('hiphop', lib), ['Phonk']);
+  assert.deepEqual(of('pop', lib), ['Hyperpop', 'Schlager', 'Chanson']);
+  assert.deepEqual(of('soundtrack', lib), ['OST']);
+  assert.deepEqual(of('rock', lib), ['Krautrock']);
 });
 
 test('only the music types the library has, each with its tags', () => {
@@ -82,19 +109,35 @@ test('a tempo chip narrows the mood range, or replaces it when they do not meet'
   assert.equal(narrowed.bpmMin, 120);
   assert.equal(narrowed.bpmMax, 130);
   const apart = djMixRequest({ ...DEFAULT_CHOICE, mood: 'club', tempo: 'slow' }, { year: 2026 });
-  assert.equal(apart.bpmMin, undefined);
+  assert.equal(apart.bpmMin, 60);
   assert.equal(apart.bpmMax, 100);
+  assert.equal(apart.energyMin, 0.6, "the mood's energy stays when the slow chip's does not meet it");
+  assert.equal(apart.energyMax, undefined);
   const custom = djMixRequest({ ...DEFAULT_CHOICE, tempo: 'custom', bpmMin: 90, bpmMax: 110 }, { year: 2026 });
   assert.equal(custom.bpmMin, 90);
   assert.equal(custom.bpmMax, 110);
+  assert.equal(custom.energyMin, undefined);
+});
+
+test('tempo chips are bounded windows (the server also counts half and double time), slow and fast with energy', () => {
+  for (const x of DJ_TEMPOS.filter((x) => x.key !== 'any')) {
+    assert.ok(x.min && x.max, `${x.key} has both bounds`);
+    assert.ok(x.max / x.min < 2, `${x.key} is narrower than an octave of tempo`);
+  }
   const fast = djMixRequest({ ...DEFAULT_CHOICE, tempo: 'fast' }, { year: 2026 });
-  assert.equal(fast.bpmMin, 130);
-  assert.equal(fast.bpmMax, undefined);
+  assert.deepEqual([fast.bpmMin, fast.bpmMax, fast.energyMin, fast.energyMax], [130, 180, 0.55, undefined]);
+  const slow = djMixRequest({ ...DEFAULT_CHOICE, tempo: 'slow' }, { year: 2026 });
+  assert.deepEqual([slow.bpmMin, slow.bpmMax, slow.energyMin, slow.energyMax], [60, 100, undefined, 0.45]);
+  const chillSlow = djMixRequest({ ...DEFAULT_CHOICE, mood: 'chill', tempo: 'slow' }, { year: 2026 });
+  assert.equal(chillSlow.energyMax, 0.35, 'the narrower band of the two');
+  const workoutFast = djMixRequest({ ...DEFAULT_CHOICE, mood: 'workout', tempo: 'fast' }, { year: 2026 });
+  assert.equal(workoutFast.energyMin, 0.65);
+  assert.deepEqual([workoutFast.bpmMin, workoutFast.bpmMax], [130, 160]);
 });
 
 test('moods need analysed tracks: left out while most of the library is not analysed', () => {
   const r = djMixRequest({ ...DEFAULT_CHOICE, mood: 'workout', tempo: 'fast' }, { year: 2026, analysedShare: 0.2 });
-  assert.equal(r.energyMin, undefined);
+  assert.equal(r.energyMin, 0.55, "the mood's band is left out; the fast chip chosen by hand keeps its own");
   assert.equal(r.bpmMin, 130, 'a tempo chosen by hand is kept');
 });
 
@@ -111,7 +154,8 @@ test('seasons, also across the new year', () => {
   assert.equal(inSeason(xmas, new Date(2026, 11, 13)), true);
   assert.equal(inSeason(xmas, new Date(2027, 0, 6)), true);
   assert.equal(inSeason(xmas, new Date(2027, 0, 7)), false);
-  assert.equal(inSeason(xmas, new Date(2026, 10, 14)), false);
+  assert.equal(inSeason(xmas, new Date(2026, 10, 30)), false, 'the server plays Christmas music from 1 December');
+  assert.equal(inSeason(xmas, new Date(2026, 11, 1)), true);
   assert.equal(inSeason(undefined, new Date()), true);
 });
 
@@ -142,6 +186,20 @@ test('a set fills in the setup, and stays chosen until something changes', () =>
   assert.deepEqual(any.genres, [], 'untyped sets play any music');
   const xmas = djMixRequest(choiceOfSet(DJ_SETS.find((s) => s.key === 'christmas'), lib), { year: 2026 });
   assert.equal(xmas.occasion, 'christmas');
+  assert.equal(xmas.genres, undefined);
+});
+
+test('the Christmas set with genres chosen still plays any Christmas song (a Christmas tag joins the list)', () => {
+  const set = DJ_SETS.find((s) => s.key === 'christmas');
+  const rock = djMixRequest({ ...choiceOfSet(set, []), genres: ['Rock'] }, { year: 2026 });
+  assert.deepEqual(rock.genres, ['Rock', 'Christmas']);
+  const own = djMixRequest({ ...choiceOfSet(set, []), genres: ['Rock', 'Xmas'] }, { year: 2026 });
+  assert.deepEqual(own.genres, ['Rock', 'Xmas'], "the library's own Christmas tag is enough");
+  const plain = djMixRequest({ ...DEFAULT_CHOICE, genres: ['Rock'] }, { year: 2026 });
+  assert.deepEqual(plain.genres, ['Rock'], 'only with the Christmas occasion');
+  assert.equal(isChristmasGenre('Holiday'), true);
+  assert.equal(isChristmasGenre('Weihnachtslieder'), true);
+  assert.equal(isChristmasGenre('Summer Holiday'), false, 'a holiday tag only on its own, as on the server');
 });
 
 test('every set and type has a label, a description and an icon', () => {

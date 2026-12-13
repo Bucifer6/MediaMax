@@ -49,26 +49,32 @@ export const MUSIC_TYPES: MusicType[] = [
     get label() { return tx('app.djSets.type.electronic'); },
     icon: 'pulse-outline',
     match: (g) =>
-      starts(g, 'techno', 'trance', 'electro', 'edm', 'dubstep', 'synthwave', 'hardstyle', 'breakbeat', 'eurodance') ||
-      (has(g, 'house', 'idm', 'jungle', 'big beat', 'dance', 'electronica', 'dnb', 'drum and bass', 'drum bass', 'uk garage', 'garage', 'bass music', 'future bass', 'electronic', 'club', 'rave') && !has(g, 'garage rock', 'dance punk')),
+      starts(g, 'techno', 'trance', 'electro', 'edm', 'dubstep', 'synthwave', 'hardstyle', 'breakbeat', 'eurodance', 'vaporwave') ||
+      has(g, 'house', 'idm', 'jungle', 'big beat', 'big room', 'electronica', 'dnb', 'drum and bass', 'drum bass', 'bass', 'bass music', 'future bass', 'electronic', 'club', 'rave', 'happy hardcore', 'gabber', 'hyperpop') ||
+      // "Garage" and "Dance" are electronic on their own or with another dance word, not in "Garage Punk" / "Dance Punk".
+      (has(g, 'garage', 'uk garage', 'dance') && !has(g, 'rock', 'punk', 'revival')),
   },
   {
     key: 'hiphop',
     get label() { return tx('app.djSets.type.hiphop'); },
     icon: 'mic-outline',
-    match: (g) => has(g, 'hip hop', 'hiphop', 'rap', 'trap', 'grime', 'drill', 'boom bap', 'r and b', 'rnb', 'rhythm and blues', 'neo soul', 'urban', 'gangsta'),
+    match: (g) => has(g, 'hip hop', 'hiphop', 'rap', 'trap', 'grime', 'drill', 'boom bap', 'r and b', 'rnb', 'rhythm and blues', 'neo soul', 'urban', 'gangsta', 'phonk'),
   },
   {
     key: 'pop',
     get label() { return tx('app.djSets.type.pop'); },
     icon: 'star-outline',
-    match: (g) => has(g, 'pop', 'k pop', 'kpop', 'j pop', 'jpop', 'c pop', 'synthpop', 'synth pop', 'electropop', 'dance pop', 'teen pop', 'europop', 'top 40', 'chart', 'hits') && !has(g, 'pop punk'),
+    match: (g) => has(g, 'pop', 'k pop', 'kpop', 'j pop', 'jpop', 'c pop', 'synthpop', 'synth pop', 'electropop', 'dance pop', 'teen pop', 'europop', 'hyperpop', 'top 40', 'chart', 'hits', 'schlager', 'chanson') && !has(g, 'pop punk'),
   },
   {
     key: 'rock',
     get label() { return tx('app.djSets.type.rock'); },
     icon: 'flash-outline',
-    match: (g) => starts(g, 'rock', 'punk', 'grunge', 'shoegaze', 'emo', 'post punk') || has(g, 'alternative', 'alt', 'indie', 'britpop', 'new wave', 'garage rock', 'surf', 'rockabilly'),
+    // Whole words: "Rocksteady" is reggae, "Emotional" and "Ostrock" are not rock tags of their own.
+    match: (g) =>
+      (has(g, 'rock', 'rock and roll', 'krautrock', 'deutschrock', 'punk', 'punk rock', 'hardcore punk', 'grunge', 'shoegaze', 'emo', 'post punk', 'alternative', 'alt', 'indie', 'britpop', 'new wave', 'surf', 'rockabilly', 'stoner') ||
+        starts(g, 'grunge', 'shoegaze', 'punk', 'rockabilly')) &&
+      !has(g, 'lovers rock'),
   },
   {
     key: 'metal',
@@ -86,7 +92,8 @@ export const MUSIC_TYPES: MusicType[] = [
     key: 'jazzblues',
     get label() { return tx('app.djSets.type.jazzblues'); },
     icon: 'musical-notes-outline',
-    match: (g) => starts(g, 'jazz', 'blues', 'swing', 'bebop', 'bop') || has(g, 'big band', 'acid jazz', 'nu jazz', 'smooth jazz', 'fusion'),
+    // A bare "Fusion" is jazz fusion; "Reggae Fusion" or "Latin Fusion" is not.
+    match: (g) => starts(g, 'jazz', 'blues', 'swing', 'bebop') || has(g, 'bop', 'big band', 'acid jazz', 'nu jazz', 'smooth jazz') || g === 'fusion',
   },
   {
     key: 'latin',
@@ -98,19 +105,27 @@ export const MUSIC_TYPES: MusicType[] = [
     key: 'reggae',
     get label() { return tx('app.djSets.type.reggae'); },
     icon: 'leaf-outline',
-    match: (g) => (has(g, 'reggae', 'ska', 'dub') || starts(g, 'dancehall', 'rocksteady', 'soca', 'calypso', 'roots reggae', 'dub ')) && !starts(g, 'dubstep', 'reggaeton'),
+    // "Dub" is reggae, not in "Dub Techno"; "Reggaeton" is Latin (a whole-word "reggae" never matches it).
+    match: (g) =>
+      has(g, 'reggae', 'ska', 'roots reggae', 'lovers rock') ||
+      starts(g, 'dancehall', 'rocksteady', 'soca', 'calypso') ||
+      (has(g, 'dub') && !has(g, 'techno', 'house', 'dubstep')),
   },
   {
     key: 'world',
     get label() { return tx('app.djSets.type.world'); },
     icon: 'globe-outline',
-    match: (g) => starts(g, 'afro', 'amapiano', 'world', 'bollywood', 'bhangra', 'highlife', 'arab', 'turkish', 'greek', 'balkan', 'celtic', 'fado', 'manele') || has(g, 'african', 'indian', 'middle eastern', 'traditional', 'ethnic'),
+    match: (g) =>
+      starts(g, 'afro', 'amapiano', 'world', 'bollywood', 'bhangra', 'highlife', 'arab', 'turkish', 'greek', 'balkan', 'celtic', 'fado', 'manele') ||
+      has(g, 'african', 'indian', 'middle eastern', 'ethnic') ||
+      // "Traditional" on its own or with a folk word; "Traditional Pop" and "Traditional Country" belong to those.
+      (has(g, 'traditional') && !has(g, 'pop', 'country', 'jazz')),
   },
   {
     key: 'countryfolk',
     get label() { return tx('app.djSets.type.countryfolk'); },
     icon: 'sunny-outline',
-    match: (g) => starts(g, 'country', 'folk', 'bluegrass', 'americana', 'singer songwriter') || has(g, 'acoustic'),
+    match: (g) => (starts(g, 'country', 'folk', 'bluegrass', 'americana', 'singer songwriter') || has(g, 'acoustic')) && !has(g, 'metal'),
   },
   {
     key: 'chill',
@@ -122,19 +137,30 @@ export const MUSIC_TYPES: MusicType[] = [
     key: 'classical',
     get label() { return tx('app.djSets.type.classical'); },
     icon: 'library-outline',
-    match: (g) => starts(g, 'classical', 'baroque', 'opera', 'orchestra', 'symphon', 'neoclassical', 'choral', 'romantic era') || has(g, 'chamber music', 'contemporary classical', 'modern classical'),
+    // "Symphonic Metal" and "Symphonic Rock" are metal and rock.
+    match: (g) =>
+      (starts(g, 'classical', 'baroque', 'opera', 'orchestra', 'symphon', 'neoclassical', 'choral', 'romantic era') || has(g, 'chamber music', 'contemporary classical', 'modern classical')) &&
+      !has(g, 'metal', 'rock', 'darkwave'),
   },
   {
     key: 'soundtrack',
     get label() { return tx('app.djSets.type.soundtrack'); },
     icon: 'film-outline',
-    match: (g) => starts(g, 'soundtrack', 'score', 'ost', 'musical', 'video game', 'game music', 'anime', 'show tunes', 'broadway') || has(g, 'film', 'movie', 'tv'),
+    match: (g) => starts(g, 'soundtrack', 'score', 'musical', 'video game', 'game music', 'anime', 'show tunes', 'broadway') || has(g, 'ost', 'film', 'movie', 'tv'),
   },
 ];
 
+/**
+ * A tag as the separate genres it may hold, normalised: "Reggae / Reggaeton" is reggae and Latin, "R&B/Soul" both
+ * hip-hop and soul. A tag is of a music type when any of its parts is.
+ */
+export function genreParts(raw: string): string[] {
+  return raw.split(/\s*[/,;|]\s*/).map(normGenre).filter(Boolean);
+}
+
 /** The library's genre tags of one music type, in the library's order. */
 export function genresOfType(type: MusicType, libraryGenres: readonly string[]): string[] {
-  return libraryGenres.filter((g) => type.match(normGenre(g)));
+  return libraryGenres.filter((g) => genreParts(g).some((part) => type.match(part)));
 }
 
 /** Music types the library has at least one tag of, with those tags (empty types left out, the list's order kept). */
@@ -182,14 +208,28 @@ export function djEras(year: number): DjEra[] {
 
 export type DjLength = 30 | 60 | 90 | 'continuous';
 
-/** Tempo choices (the BPM chips); 'custom' takes `bpmMin` / `bpmMax`. */
-export const DJ_TEMPOS: { key: string; label?: string; min?: number; max?: number }[] = [
+/**
+ * Tempo choices (the BPM chips); 'custom' takes `bpmMin` / `bpmMax`. The server counts a track as in range when its
+ * tempo, half or double is (a 70 BPM ballad is felt at 140), so an open-ended range ("130+", "< 100") would keep almost
+ * everything: each chip is a bounded window, and the slow and fast ones also ask for low or high energy.
+ */
+export const DJ_TEMPOS: { key: string; label?: string; min?: number; max?: number; energyMin?: number; energyMax?: number }[] = [
   { key: 'any' },
-  { key: 'slow', label: '< 100', max: 100 },
+  { key: 'slow', label: '< 100', min: 60, max: 100, energyMax: 0.45 },
   { key: 'mid', label: '100–120', min: 100, max: 120 },
   { key: 'house', label: '120–130', min: 120, max: 130 },
-  { key: 'fast', label: '130+', min: 130 },
+  { key: 'fast', label: '130+', min: 130, max: 180, energyMin: 0.55 },
 ];
+
+/** A library tag that names Christmas music, read as the server reads it (server/src/services/music/genres.ts isChristmasTag). */
+export function isChristmasGenre(tag: string): boolean {
+  const g = normGenre(tag);
+  return (
+    ['holiday', 'holidays', 'holiday music'].includes(g) ||
+    ['christmas', 'xmas', 'noel', 'navidad', 'natale', 'craciun', 'weihnacht', 'colind'].some((w) => g.includes(w)) ||
+    /(^| )(villancicos?|naviden[oa]s?)( |$)/.test(g)
+  );
+}
 
 /** Everything DJ mode's setup lets you choose (the seed is handled by the screen). */
 export interface DjChoice {
@@ -225,6 +265,9 @@ export function djMixRequest(c: DjChoice, opts: { year: number; analysedShare?: 
   if (c.genres.length) req.genres = [...c.genres];
   if (c.length !== 'continuous') req.durationMin = c.length;
   if (c.occasion) req.occasion = c.occasion;
+  // The Christmas set with genres chosen: a genre list alone is a hard filter (no carols outside those genres). With a
+  // Christmas tag in it the server reads "these genres or any Christmas song", so the carols still come first.
+  if (c.occasion === 'christmas' && req.genres?.length && !req.genres.some(isChristmasGenre)) req.genres.push('Christmas');
   const era = c.era ? djEras(opts.year).find((e) => e.key === c.era) : undefined;
   if (era) {
     req.yearFrom = era.from;
@@ -240,7 +283,16 @@ export function djMixRequest(c: DjChoice, opts: { year: number; analysedShare?: 
     lo = mood.bpmMin;
     hi = mood.bpmMax;
   }
-  const tempo = c.tempo === 'custom' ? { min: c.bpmMin, max: c.bpmMax } : DJ_TEMPOS.find((x) => x.key === c.tempo);
+  const tempo: (typeof DJ_TEMPOS)[number] | undefined = c.tempo === 'custom' ? { key: 'custom', min: c.bpmMin, max: c.bpmMax } : DJ_TEMPOS.find((x) => x.key === c.tempo);
+  // A slow or fast chip's energy narrows the mood's band; when the two don't meet, the mood's band stays.
+  if (tempo && (tempo.energyMin != null || tempo.energyMax != null)) {
+    const eLo = Math.max(req.energyMin ?? 0, tempo.energyMin ?? 0);
+    const eHi = Math.min(req.energyMax ?? 1, tempo.energyMax ?? 1);
+    if (eLo < eHi) {
+      if (eLo > 0) req.energyMin = eLo;
+      if (eHi < 1) req.energyMax = eHi;
+    }
+  }
   if (tempo && (tempo.min || tempo.max)) {
     const a = Math.max(lo ?? 0, tempo.min ?? 0);
     const b = Math.min(hi ?? Infinity, tempo.max ?? Infinity);
@@ -290,7 +342,7 @@ export interface DjSet {
 }
 
 export const DJ_SETS: DjSet[] = [
-  { key: 'christmas', get label() { return tx('app.djSets.set.christmas'); }, get description() { return tx('app.djSets.set.christmasHint'); }, icon: 'gift-outline', season: { from: [11, 15], to: [1, 6] }, choice: { curve: 'steady', length: 'continuous', transitions: 'smooth', occasion: 'christmas' } },
+  { key: 'christmas', get label() { return tx('app.djSets.set.christmas'); }, get description() { return tx('app.djSets.set.christmasHint'); }, icon: 'gift-outline', season: { from: [12, 1], to: [1, 6] }, choice: { curve: 'steady', length: 'continuous', transitions: 'smooth', occasion: 'christmas' } },
   { key: 'newYear', get label() { return tx('app.djSets.set.newYear'); }, get description() { return tx('app.djSets.set.newYearHint'); }, icon: 'wine-outline', season: { from: [12, 26], to: [1, 1] }, choice: { curve: 'peak', length: 'continuous', mood: 'party', transitions: 'energetic' } },
   { key: 'warmUp', get label() { return tx('app.djSets.set.warmUp'); }, get description() { return tx('app.djSets.set.warmUpHint'); }, icon: 'trending-up-outline', choice: { curve: 'build', length: 60, transitions: 'smooth' } },
   { key: 'peakTime', get label() { return tx('app.djSets.set.peakTime'); }, get description() { return tx('app.djSets.set.peakTimeHint'); }, icon: 'flash-outline', types: ['electronic'], choice: { curve: 'peak', length: 60, mood: 'club', transitions: 'energetic' } },
