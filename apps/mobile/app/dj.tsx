@@ -84,8 +84,8 @@ function useSetupState(initialSeed: SeedKind) {
   /** The setup before anything is picked: Settings → Playback → Transition style. A set fills in its own style (or keeps
    *  this one), and the chip is what is sent. */
   const base: DjChoice = { ...DEFAULT_CHOICE, transitions: user?.preferences.automixStyle ?? DEFAULT_CHOICE.transitions };
-  const [seed, setSeed] = useState<SeedKind>(initialSeed);
   const [choice, setChoice] = useState<DjChoice>(() => base);
+  const [seed, setSeed] = useState<SeedKind>(initialSeed);
   /** The prebuilt set last chosen (its card stays lit while the setup is still what it filled in). */
   const [setKey, setSetKey] = useState<string | null>(null);
   const [genreText, setGenreText] = useState('');
