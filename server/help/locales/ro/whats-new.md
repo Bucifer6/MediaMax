@@ -1,7 +1,19 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.27
+version: 1.0.28
 ---
+
+**O bară de file pe fiecare ecran, seturi DJ și iPhone Duo în 1.0.28**
+
+- **Bara de file rămâne pe fiecare ecran al aplicației de telefon.** Dispărea pe paginile deschise dintr-o filă, precum Mod DJ, Radio, Cereri sau un album, iar mini-playerul rămânea plutind deasupra locului gol lăsat de bară. Acum bara rămâne, mini-playerul stă chiar deasupra ei, iar atingerea unei file te duce înapoi la fila respectivă, în loc să deschidă o a doua copie a ei. Pe tablete, bara de navigare laterală rămâne și ea, în același fel.
+- **Modul DJ are seturi gata făcute:** Încălzire, Apogeu, Petrecere acasă, Petrecere retro, Antrenament, Drum lung, Duminică dimineața, Cină cu prietenii, Concentrare, Apus de soare, După miezul nopții și Preferatele tale, plus o Petrecere de Crăciun între 1 decembrie și 6 ianuarie și Revelion. Un set completează configurarea, iar tu poți schimba orice înainte să pornești. Seturile construite pe un singur fel de muzică apar doar când biblioteca ta îl are.
+- **Alege muzica după tip, epocă și stare.** Tipurile de muzică precum Electronică, Hip-hop și R&B sau Soul, funk și disco adună genurile din propria ta bibliotecă, așa că o singură atingere alege împreună Deep House, Techno și Drum & Bass. Epocile merg de la anii ’60 până la ultimii trei ani, plus Anii ’80–2000 și Clasice (înainte de 1980). Butoanele de tempo chiar restrâng acum muzica, iar lent și rapid cer și melodii calme, respectiv energice. Când nimic din biblioteca ta nu se potrivește cu o stare sau un tempo, DJ-ul le lărgește și îți spune asta, în loc să se oprească cu o eroare.
+- **Cabina DJ** își arată etichetele și numerele în limba ta, întreabă înainte ca butonul Oprește să arunce un mix pe care nu l-ai salvat (sau ți-l salvează) și folosește două coloane pe tablete.
+- **Gata pentru iPhone Duo și alte telefoane pliabile.** Aplicația umple ecranul interior. Playerul se împarte de o parte și de alta a pliului când telefonul e pe jumătate deschis, panourile ocolesc linia de pliere, iar grilele își aleg numărul de coloane după lățime. Plierea sau deplierea îți păstrează locul în grile, în caruselul de pe Acasă, în fotografii, în coadă și în versuri. Paginile de album, playlist și podcast pun coperta lângă titlu pe ecranele scunde și late. Un film pornit cu telefonul pliat nu mai rămâne limitat la calitatea ecranului mai mic după ce desfaci telefonul.
+- **Acum rulează** se derulează și redă versurile mai lin, inima de lângă fiecare melodie din lista Urmează funcționează cu VoiceOver și TalkBack, butonul Oprește întreabă înainte să golească o coadă lungă, iar bara de derulare, când o tragi, nu se mai încurcă cu derularea paginii. Radioul spune de ce nu a putut porni, în loc să dea mereu vina pe biblioteca ta.
+- **Mai ușor de folosit peste tot.** O verificare completă a aplicației a reparat în jur de o sută de probleme. Cardurile bibliotecilor se citesc bine în temele luminoase. Cititoarele de ecran anunță progresul și starea de vizionare de pe postere, ce se difuzează pe fiecare canal și fiecare cifră a PIN-ului. Anularea unei descărcări neterminate, dezasocierea unui televizor, ștergerea unui marcaj și resetarea ordinii canalelor întreabă întâi. Orele urmează setarea ta de 12 sau 24 de ore, iar evaluările, limba ta. Tastatura nu mai acoperă câmpurile de comentariu, de răspuns și din setări. Butonul Înapoi de pe Android funcționează în Setări și Descoperă. Potrivire filme își păstrează butoanele pe ecran, iar un vot care eșuează nu mai pierde cardul. Pe iPhone, mesajele precum „Adăugat în coadă” apar pentru scurt timp deasupra barei de file, în loc de o alertă pe care trebuie s-o închizi.
+- **Android:** videoclipurile se pun pe pauză când scoți căștile și lasă loc apelurilor și sunetului din alte aplicații.
+- Schimbările au nevoie de noua aplicație de telefon și TV; serverul rămâne la fel, în afară de traduceri.
 
 **Configurare inițială mai sigură și parole salvate mai sigure în 1.0.27**
 

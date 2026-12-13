@@ -1,7 +1,19 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.27
+version: 1.0.28
 ---
+
+**Una barra delle schede su ogni schermata, set DJ e l’iPhone Duo in 1.0.28**
+
+- **La barra delle schede resta su ogni schermata dell’app per telefono.** Prima spariva nelle pagine aperte da una scheda, come la modalità DJ, Radio, Richieste o un album, e il mini lettore restava sospeso sopra lo spazio vuoto lasciato dalla barra. Ora la barra resta, il mini lettore sta subito sopra e toccare una scheda ti riporta a quella scheda invece di aprirne una seconda copia. Sui tablet, allo stesso modo, resta la barra di navigazione laterale.
+- **La modalità DJ ha dei set pronti:** Riscaldamento, Peak time, Festa in casa, Festa revival, Allenamento, Viaggio in auto, Domenica mattina, Cena con amici, Concentrazione, Ora d’oro, After hours e I tuoi preferiti, più Festa di Natale dal 1° dicembre al 6 gennaio e Capodanno. Un set compila la configurazione, e puoi cambiare qualsiasi cosa prima di iniziare. I set costruiti su un solo tipo di musica compaiono solo quando la tua libreria lo contiene.
+- **Scegli la musica per genere, epoca e atmosfera.** Generi musicali come Elettronica, Hip-hop e R&B o Soul, funk e disco raggruppano i generi della tua libreria, così con un solo tocco scegli insieme Deep House, Techno e Drum & Bass. Le epoche vanno dagli anni ’60 agli ultimi tre anni, oltre a «Dagli anni ’80 ai 2000» e «Classici (prima del 1980)». I pulsanti del tempo ora restringono davvero la musica, e quelli per i tempi lenti e veloci chiedono anche brani calmi o vivaci. Quando niente nella tua libreria corrisponde a un’atmosfera o a un tempo, il DJ amplia la scelta e te lo dice invece di fermarsi con un errore.
+- **La consolle del DJ** mostra etichette e numeri nella tua lingua, chiede conferma prima che Interrompi butti via un mix che non hai salvato (o lo salva per te) e sui tablet usa due colonne.
+- **Pronta per l’iPhone Duo e gli altri pieghevoli.** L’app occupa tutto lo schermo interno. Il lettore si divide ai due lati della piega quando il telefono è aperto a metà, i pannelli evitano la piega e le griglie scelgono il numero di colonne in base alla larghezza. Piegare o aprire il telefono mantiene la posizione nelle griglie, nel carosello della Home, nelle foto, nella coda e nei testi. Le pagine di album, playlist e podcast mettono la copertina accanto al titolo sugli schermi bassi e larghi. Un film avviato con il telefono piegato non resta più limitato alla qualità dello schermo piccolo quando lo apri.
+- **In riproduzione** scorre e mostra i testi in modo più fluido, il cuore accanto a ogni brano di A seguire funziona con VoiceOver e TalkBack, Interrompi chiede conferma prima di svuotare una coda lunga e trascinare la barra di avanzamento non entra più in conflitto con lo scorrimento della pagina. Radio spiega perché non è riuscita a partire invece di dare sempre la colpa alla tua libreria.
+- **Più facile da usare ovunque.** Una revisione completa dell’app ha corretto un centinaio di problemi. I riquadri della libreria si leggono bene nei temi chiari. I lettori di schermo leggono l’avanzamento e lo stato di visione sui poster, cosa c’è su ogni canale e ogni cifra del PIN. Annullare un download a metà, disassociare una TV, eliminare un segnalibro e ripristinare l’ordine dei canali chiedono prima conferma. Gli orari seguono la tua impostazione a 12 o 24 ore, e le valutazioni la tua lingua. La tastiera non copre più i campi di commenti, risposte e impostazioni. Il tasto Indietro di Android funziona in Impostazioni e Scopri. Movie Match tiene i pulsanti sullo schermo, e un voto non riuscito non fa più perdere la scheda del film. Su iPhone, messaggi come «Aggiunto alla coda» compaiono per un attimo sopra la barra delle schede invece che come un avviso da chiudere.
+- **Android:** i video vanno in pausa quando scolleghi le cuffie e lasciano spazio alle chiamate e all’audio delle altre app.
+- Le modifiche richiedono la nuova app per telefono e TV; il server resta uguale, a parte le traduzioni.
 
 **Prima configurazione e password salvate più sicure in 1.0.27**
 
