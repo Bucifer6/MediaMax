@@ -13,6 +13,7 @@ import { T } from '@/components/Text';
 import { errorText } from '@/admin/ui';
 import { useTheme } from '@/theme';
 import { formatDay, formatTime } from '@/utils/format';
+import { logLineLevel, type LogLineLevel } from '@/utils/logLevel';
 import { t as tr } from '@/i18n';
 
 const PAGE = 50;
@@ -27,6 +28,9 @@ const SEVERITY: Record<Severity, { icon: IconName; label: () => string }> = {
   warning: { icon: 'warning', label: () => tr('app.admin.sevWarning') },
   error: { icon: 'alert-circle', label: () => tr('app.admin.sevError') },
 };
+
+/** Server log lines are coloured by their [LEVEL] tag, not by words in the message. */
+const LINE_TONE: Record<LogLineLevel, 'default' | 'warning' | 'danger'> = { debug: 'default', info: 'default', warn: 'warning', error: 'danger' };
 
 function ActivityList() {
   const t = useTheme();
@@ -135,7 +139,7 @@ function Logs() {
         </View>
       }
       renderItem={({ item }) => (
-        <T selectable variant="caption" style={{ fontFamily: mono, fontWeight: '400', paddingVertical: 2 }} tone={/error|fatal/i.test(item) ? 'danger' : /warn/i.test(item) ? 'warning' : 'default'}>
+        <T selectable variant="caption" style={{ fontFamily: mono, fontWeight: '400', paddingVertical: 2 }} tone={LINE_TONE[logLineLevel(item) ?? 'info']}>
           {item}
         </T>
       )}

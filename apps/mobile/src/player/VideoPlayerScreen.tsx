@@ -19,7 +19,7 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { VideoAirPlayButton, VideoView, isPictureInPictureSupported, useVideoPlayer, type SubtitleTrack as NativeSubtitleTrack } from 'expo-video';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, AppState, Dimensions, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, AppState, Dimensions, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useHinge } from 'expo-hinge';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QUALITY_OPTIONS, castDeviceProfile } from '@/api/profiles';
@@ -38,7 +38,7 @@ import { useMusic, useVideoOwnsCast } from '@/state/music';
 import { useRemote, type RemoteCommand } from '@/state/remote';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useSyncPlay } from '@/state/syncplay';
-import { DARK_BACKDROP, useTheme } from '@/theme';
+import { AA_NON_TEXT, DARK_BACKDROP, inkOn, useTheme } from '@/theme';
 import { FocusGuide, useBackHandler, useTVRemote } from '@/tv';
 import { Sheet } from '@/components/Sheet';
 import { Chip } from '@/components/Chip';
@@ -68,6 +68,12 @@ import { t as tx } from '@/i18n';
 import { reconnectBudget, watchStall } from './reconnect';
 import { LONG_STALL_MS, RESUME_AFTER_STALL_MS, SEEK_SETTLE_MS, progressStateFor, restartStreamKbps, stallLog, stepDownBps, stepDownDue, type StepDown } from './stallAbr';
 import { sameSubtitleTrack } from './nativeTracks';
+import { failureAction, type FailureSource } from './failurePolicy';
+import { forgetLiveReencode, liveDecodeCapabilities, liveReencodeKey, liveReencodeRemembered, liveStartErrorText, rememberLiveReencode } from './liveCaps';
+import { getLiveDecode } from './deviceSettings';
+import { nativeCapabilities } from '../../modules/mediamax-media';
+import { currentPlatform } from '@/api/device';
+import { leave } from '@/utils/leave';
 
 export type PlayerTarget =
   | { kind: 'vod'; itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen. */ audio?: number; sub?: number | 'off' }
@@ -158,6 +164,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
   const [info, setInfo] = useState<PlaybackInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The error showing, for listeners and timers (fail() and load() set it at once, before the next render). */
+  const errorRef = useRef<string | null>(null);
+  errorRef.current = error;
   const [loading, setLoading] = useState(true);
   const [maxBitrate, setMaxBitrate] = useState<number | null>(prefs?.maxBitrate ?? null);
   /** Auto quality (default): bandwidth probe + adaptive master playlist that AVPlayer / ExoPlayer adapt over natively. */
@@ -435,7 +444,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (!liveNow) setPos(from);
       setCastTick((n) => n + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : tx('app.videoPlayerScreen.couldNotStartCasting'));
+      // A live channel's server codes (tuner_busy, no_signal, transcoder_busy) in the interface language, as without casting.
+      setError(liveStartErrorText(e, tx('app.videoPlayerScreen.couldNotStartCasting')));
     } finally {
       setLoading(false);
     }
@@ -465,8 +475,44 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const longStall = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** When the user last seeked: the buffering that follows is the seek's, not a stall. */
   const seekAt = useRef(0);
-  /** A live channel that failed to start as sent, now asked for with its video re-encoded (statusChange listener). */
+  /** A live channel this device couldn't play as sent, now asked for with its video re-encoded (failurePolicy.ts). */
   const reencodeFor = useRef<string | null>(null);
+  /** The attached load's channel when it is a live channel sent as-is (not re-encoded, not catch-up), else null. */
+  const attachedCopy = useRef<string | null>(null);
+  /**
+   * A live channel whose copy has played on this screen: it decodes here, so a reconnect that fails before its first
+   * frame is the network's and never marks the channel as needing the re-encode (failurePolicy.ts `copyPlayed`).
+   */
+  const copyPlayedFor = useRef<string | null>(null);
+  /**
+   * A failure nothing automatic will fix (failurePolicy.ts 'fail'): a steady error overlay. The player is unloaded and
+   * the server session ended, which frees a live channel's shared job and its tuner; the old source's events and any
+   * load still in flight no longer count. Only Retry, a quality or audio choice, another channel or Close clear it.
+   * Not for the Chromecast's own errors (casting keeps setError: the local player isn't playing then).
+   */
+  const failRef = useRef<(message: string) => void>(() => undefined);
+  failRef.current = (message) => {
+    errorRef.current = message;
+    setError(message);
+    setLoading(false);
+    // The resume point as it stands (the 10-s reports can be behind), as on leaving the screen.
+    if (!isLive && sourceReady.current) report('paused');
+    loadGen.current++;
+    sourceReady.current = false;
+    if (longStall.current) clearTimeout(longStall.current);
+    try {
+      player.pause();
+      player.replace(null);
+    } catch {
+      /* released */
+    }
+    const pi = infoRef.current;
+    if (pi) {
+      infoRef.current = null;
+      endSession(pi);
+    }
+  };
+  const fail = (message: string) => failRef.current(message);
   const load = useCallback(
     async (startMs: number | undefined, opts: { audio?: number; bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: number | null; measuredBps?: number | null } = {}) => {
       lastStartRef.current = startMs;
@@ -484,6 +530,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         return true;
       };
       setLoading(true);
+      errorRef.current = null;
       setError(null);
       try {
         const prev = infoRef.current;
@@ -494,15 +541,24 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         let pi: PlaybackInfo | null = null;
         let measured: number | null = null;
         let uri: string;
+        /** A live channel asked for as sent: its channel id (see attachedCopy). */
+        let copy: string | null = null;
         if (target.kind === 'vod' && offlineUri) {
           uri = offlineUri;
         } else if (target.kind === 'live') {
+          // What this device decodes: the server copies a channel it can play and re-encodes only one it can't. A
+          // channel that needed the re-encode on this device (this screen or earlier this app session) asks for it.
+          const capabilities = liveDecodeCapabilities(nativeCapabilities(), currentPlatform(), await getLiveDecode());
+          if (stale(null)) return;
+          const reencode = reencodeFor.current === channelId || liveReencodeRemembered(liveReencodeKey(api.baseUrl, channelId));
           pi = await api.playChannel(channelId, {
             ...(catchup ? { catchupStart: catchup.start, catchupDurationMin: catchup.durationMin } : {}),
-            ...(reencodeFor.current === channelId ? { reencode: 'always' } : {}),
+            ...(capabilities ? { capabilities } : {}),
+            ...(reencode ? { reencode: 'always' } : {}),
           });
           if (stale(pi)) return;
           uri = api.absolute(pi.url);
+          copy = catchup || reencode ? null : channelId;
         } else {
           const auto = opts.auto ?? autoRef.current;
           const burn = opts.burn !== undefined ? opts.burn : burnRef.current;
@@ -529,6 +585,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         }
         if (pi?.startMs != null) lastStartRef.current = pi.startMs;
         attachedGen.current = gen;
+        attachedCopy.current = copy;
         stalls.current = stallLog();
         playingSince.current = null;
         startedWithBps.current = measured;
@@ -545,31 +602,48 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         if (!opts.paused) player.play();
       } catch (e) {
         if (gen !== loadGen.current) return;
-        setError(e instanceof Error ? e.message : tx('app.externalPlayerScreen.playbackFailed'));
-        setLoading(false);
+        // A failed play request is final (failurePolicy.ts): asking again at once, or re-encoded, takes another tuner
+        // or encoder slot. Server codes (tuner_busy, no_signal, transcoder_busy) in the interface language.
+        fail(liveStartErrorText(e, tx('app.externalPlayerScreen.playbackFailed')));
       }
     },
     [api, offlineUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults, endSession],
   );
 
-  /** Reload a stream that had been playing and failed or froze, a bounded number of times. False when it may not. */
-  const reconnectAfterDropout = () => {
-    if (offlineUri || castingRef.current || playedGen.current !== loadGen.current || !reconnects.current.take()) return false;
-    if (isLive && !catchup) void load(0);
-    else void load(resumeAt(), { audio: audioIndex });
-    return true;
-  };
-
   /**
-   * A live channel the player can't take as sent (a codec or stream layout it chokes on), whether it fails or just
-   * keeps loading: one more try with the video re-encoded by the server, as the web player does. False when tried.
+   * Playback went wrong after the request (failurePolicy.ts): reload a stream that had been playing (a bounded number of
+   * times), try a live channel this device can't play as sent once more re-encoded by the server (as the web player
+   * does), wait, or fail with `message`. True when playback goes on. Timers and the stall watch call it via recoverRef.
    */
-  const retryLiveReencoded = () => {
-    if (!isLive || catchup || reencodeFor.current === channelId) return false;
-    reencodeFor.current = channelId;
-    void load(0);
-    return true;
+  const recover = (source: Exclude<FailureSource, 'request'>, message: string): boolean => {
+    const key = liveReencodeKey(api.baseUrl, channelId);
+    const action = failureAction({
+      source,
+      played: playedGen.current === loadGen.current,
+      copyPlayed: copyPlayedFor.current === channelId,
+      liveNow: isLive && !catchup,
+      offline: !!offlineUri,
+      casting: castingRef.current,
+      reencoded: reencodeFor.current === channelId || liveReencodeRemembered(key),
+      take: () => reconnects.current.take(),
+    });
+    if (action === 'reconnect') {
+      if (isLive && !catchup) void load(0);
+      else void load(resumeAt(), { audio: audioIndex });
+      return true;
+    }
+    if (action === 'reencode') {
+      // Remembered for the app session: the next tune of this channel asks for the re-encode at once.
+      reencodeFor.current = channelId;
+      rememberLiveReencode(key);
+      void load(0);
+      return true;
+    }
+    if (action === 'fail') fail(message);
+    return false;
   };
+  const recoverRef = useRef(recover);
+  recoverRef.current = recover;
 
   /** Playback stopped to buffer while meant to play. Not a stall: a load or reload starting, a seek, casting. */
   const noteStall = () => {
@@ -636,8 +710,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       ended: false,
     };
     return watchStall(clock, () => {
-      if (!reconnectAfterDropout()) setError(tx('web.player.streamStopped'));
-    }, { active: () => playedGen.current === loadGen.current && !castingRef.current });
+      recoverRef.current('stall', tx('web.player.streamStopped'));
+    }, { active: () => playedGen.current === loadGen.current && !castingRef.current && !errorRef.current });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLive, catchup, channelId]);
 
@@ -647,7 +721,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (!info || !isLive || catchup || casting) return;
     const gen = attachedGen.current;
     const timer = setTimeout(() => {
-      if (gen === loadGen.current && playedGen.current !== gen && !castingRef.current && player.status !== 'readyToPlay') retryLiveReencoded();
+      if (gen === loadGen.current && playedGen.current !== gen && !castingRef.current && !errorRef.current && player.status !== 'readyToPlay') recoverRef.current('noPicture', tx('app.videoPlayerScreen.theVideoCouldNot'));
     }, LIVE_START_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -710,6 +784,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (isPlaying && attachedGen.current === loadGen.current) {
       playedGen.current = loadGen.current;
       playingSince.current ??= Date.now();
+      if (attachedCopy.current) copyPlayedFor.current = attachedCopy.current;
     }
     // AVPlayer and ExoPlayer report a stall as status 'loading' before playing stops (counted there); make sure here.
     if (isPlaying) stalls.current.end();
@@ -742,13 +817,13 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     }
     // The old source can still fail after a quality / audio change stopped its session: only the attached load counts.
     if (s === 'error' && attachedGen.current === loadGen.current) {
-      // It had been playing (fell behind the live window, network dropped, session ended): reconnect on its own.
-      if (reconnectAfterDropout()) return;
-      if (retryLiveReencoded()) return;
-      setError(err?.message ?? tx('app.videoPlayerScreen.theVideoCouldNot'));
+      // Had been playing (fell behind the live window, network dropped, session ended): reconnect on its own. A live
+      // channel that never played: once more re-encoded. Otherwise a steady error.
+      recover('player', err?.message ?? tx('app.videoPlayerScreen.theVideoCouldNot'));
     }
     if (s === 'readyToPlay') {
-      setError(null);
+      // Only the attached load clears an error: never a failed (unloaded) source, or the old one after a change.
+      if (attachedGen.current === loadGen.current) setError(null);
       // ExoPlayer / AVPlayer may ignore a seek issued during sourceLoad before readyToPlay: retry if still pending.
       const start = pendingStartRef.current;
       if (start != null) {
@@ -765,7 +840,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEventListener(player, 'sourceLoad', ({ duration, availableSubtitleTracks }) => {
     if (castingRef.current) return;
     sourceReady.current = true;
-    setError(null);
+    if (attachedGen.current === loadGen.current) setError(null);
     setEmbeddedSubs(availableSubtitleTracks);
     const start = pendingStartRef.current;
     const pi = infoRef.current;
@@ -802,14 +877,15 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const onEnded = () => {
     if (intro) return intro.next();
     // A live channel never ends: the provider closed its playlist, so tune in again.
-    if (isLive && !catchup) return void reconnectAfterDropout();
+    if (isLive && !catchup) return void recover('stall', tx('web.player.streamStopped'));
     if (marathon.onEnded()) return;
     const next = infoRef.current?.nextItemId;
     if (next && prefs?.autoplayNext !== false) goNext(next);
     else exit();
   };
   useEventListener(player, 'playToEnd', () => {
-    if (castingRef.current) return;
+    // An unloaded (failed) player can report "ended": that must not move on to the next title or close the player.
+    if (castingRef.current || errorRef.current) return;
     // expo-video's Android player is prepared empty when it is created, and an empty ExoPlayer reports "ended" at
     // once (seen ~0.6 s after mount, before the playback info arrived): a marathon then moved on to the next title.
     // Only a source that has loaded and has a length can really have ended.
@@ -894,8 +970,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     () =>
       on('sessionTerminated', (e) => {
         if (e.sessionId === infoRef.current?.sessionId) {
-          pauseAny();
-          setError(tx('app.videoPlayerScreen.playbackWasStoppedBy', { value: e.reason ? `: ${e.reason}` : '' }));
+          const message = tx('app.videoPlayerScreen.playbackWasStoppedBy', { value: e.reason ? `: ${e.reason}` : '' });
+          if (castingRef.current) {
+            pauseAny();
+            setError(message);
+          } else fail(message);
         }
       }),
     [pauseAny],
@@ -1065,10 +1144,17 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   }, [playing, sheet, scrubbing, pendingSeek]);
 
   // ----- actions -----
-  const exit = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace('/');
-  }, []);
+  const exit = useCallback(() => leave('/'), []);
+
+  /** The error overlay's Retry: a fresh reconnect budget, and a live channel goes back to what this device decodes. */
+  const retry = () => {
+    reconnects.current.reset();
+    if (isLive) {
+      reencodeFor.current = null;
+      forgetLiveReencode(liveReencodeKey(api.baseUrl, channelId));
+    }
+    void load(isLive && !catchup ? 0 : resumeAt(), { audio: audioIndex });
+  };
 
   const goNext = useCallback((nextId: string) => {
     report('stopped');
@@ -1322,8 +1408,22 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     lastZap.current = Date.now();
     zap(dir);
   }, [zap]);
+  /** Under the error overlay a channel key tunes the next channel at once (its banner would be hidden). */
+  const tuneNext = useCallback((dir: 1 | -1) => {
+    if (Date.now() - lastZap.current < 120) return;
+    lastZap.current = Date.now();
+    const next = isLive ? stepChannel(surfChannels, channelId, dir) : null;
+    if (next) tune(next.id);
+  }, [isLive, surfChannels, channelId, tune]);
   useTVRemote((evt) => {
     const type = evt.eventType;
+    // The error overlay's focused buttons own OK and the arrows: no channel list or play toggle underneath. A channel
+    // key still changes the channel (the viewer's own change, which clears the error).
+    if (error) {
+      if (type === 'channelUp' || type === 'pageUp') tuneNext(1);
+      else if (type === 'channelDown' || type === 'pageDown') tuneNext(-1);
+      return;
+    }
     if (type === 'channelUp' || type === 'pageUp') return zapOnce(1);
     if (type === 'channelDown' || type === 'pageDown') return zapOnce(-1);
     if (type === 'playPause') {
@@ -1405,6 +1505,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   ), [channelList, flash, tune, cancelSurf, showBanner]);
   useEffect(() => () => numberEntry.cancel(), [numberEntry]);
   useNativeRemoteKeys((key) => {
+    if (error) {
+      if (key === 'ChannelUp' || key === 'ChannelDown') tuneNext(key === 'ChannelUp' ? 1 : -1);
+      else if (key === 'MediaStop') exit();
+      return;
+    }
     if (/^[0-9]$/.test(key)) {
       if (isLive) numberEntry.push(key);
       else if (canSeek && dur) userSeek((Number(key) / 10) * dur);
@@ -1430,6 +1535,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEffect(() => (Platform.isTV ? matchDisplayFor(info, flash) : undefined), [info?.sessionId]);
 
   useBackHandler(() => {
+    // The error overlay: Back leaves the player (an Up Next card hidden under it must not take the key), even with
+    // nothing behind it (leave()).
+    if (error) {
+      exit();
+      return true;
+    }
     if (surfPreview || typed) {
       numberEntry.cancel();
       cancelSurf();
@@ -1953,9 +2064,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
               {t.isTV ? (
                 <>
-                  <Button icon={playing ? 'pause' : 'play'} variant="secondary" onPress={togglePlay} hasTVPreferredFocus accessibilityLabel={playing ? tx('player.pause') : tx('common.play')} />
-                  {canSeek ? <Button icon="play-back" variant="secondary" onPress={() => seekBy(-10000)} accessibilityLabel={tx('player.back10')} /> : null}
-                  {canSeek ? <Button icon="play-forward" variant="secondary" onPress={() => seekBy(10000)} accessibilityLabel={tx('player.forward10')} /> : null}
+                  {/* overlay: on the dark bar whatever the theme (the theme's secondary is near-black in light themes) */}
+                  <Button icon={playing ? 'pause' : 'play'} variant="overlay" onPress={togglePlay} hasTVPreferredFocus accessibilityLabel={playing ? tx('player.pause') : tx('common.play')} />
+                  {canSeek ? <Button icon="play-back" variant="overlay" onPress={() => seekBy(-10000)} accessibilityLabel={tx('player.back10')} /> : null}
+                  {canSeek ? <Button icon="play-forward" variant="overlay" onPress={() => seekBy(10000)} accessibilityLabel={tx('player.forward10')} /> : null}
                 </>
               ) : null}
               <View style={{ flex: 1 }} />
@@ -1998,7 +2110,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
       {intro && !error ? (
         <View style={{ position: 'absolute', right: t.isTV ? t.space.gutter : Math.max(insets.right, 20), top: t.isTV ? t.s(60) : Math.max(insets.top, 16) + 56 }}>
-          <Button label={tx('player.skipToMovie')} icon="play-skip-forward" variant="secondary" size="lg" hasTVPreferredFocus onPress={intro.skip} />
+          <Button label={tx('player.skipToMovie')} icon="play-skip-forward" variant="overlay" size="lg" hasTVPreferredFocus onPress={intro.skip} />
         </View>
       ) : null}
 
@@ -2008,7 +2120,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           <Button
             label={({ intro: tx('player.skip.intro'), recap: tx('player.skip.recap'), credits: tx('player.skip.credits'), preview: tx('player.skip.preview'), commercial: tx('player.skip.commercial') } as Record<string, string>)[activeMarker.type]}
             icon="play-skip-forward"
-            variant="secondary"
+            variant="overlay"
             size="lg"
             hasTVPreferredFocus={!controls}
             onPress={() => userSeek(activeMarker.endMs)}
@@ -2029,21 +2141,32 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         />
       ) : null}
 
-      {/* Error */}
+      {/* Error: a steady overlay (fail()) that always has a way out: Close, the chevron on phones, Back. The top bar is
+          hidden under it, and iOS full-screen modals can't be swiped away. */}
       {error ? (
-        <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.85)', gap: t.space.md, padding: t.space.xl }]}>
-          <Icon name="alert-circle-outline" size={t.s(48)} color={t.colors.danger} />
-          <T variant="heading" color="#fff" center>
-            {tx('app.videoPlayerScreen.playbackProblem')}
-          </T>
-          <T color="rgba(255,255,255,0.8)" center style={{ maxWidth: 520 }}>
-            {error}
-          </T>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.sm }}>
-            <Button label={tx('settings.retry')} icon="refresh" onPress={() => load(resumeAt(), { audio: audioIndex })} hasTVPreferredFocus />
-            {!offlineUri && !isLive && status === 'signed-in' ? <Button label={tx('app.videoPlayerScreen.lowerQuality')} variant="secondary" onPress={() => selectQuality('3000')} /> : null}
-            <Button label={tx('player.close')} variant="secondary" onPress={exit} />
-          </View>
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.85)' }]}>
+          {/* Scrolls when a long message, large text or landscape doesn't fit; the buttons wrap. */}
+          <ScrollView contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: t.space.md, padding: t.space.xl, paddingTop: t.isTV ? t.space.xl : Math.max(t.space.xl, insets.top + 48) }}>
+            <Icon name="alert-circle-outline" size={t.s(48)} color={inkOn(t.colors.danger, DARK_BACKDROP, AA_NON_TEXT)} />
+            <T variant="heading" color="#fff" center>
+              {tx('app.videoPlayerScreen.playbackProblem')}
+            </T>
+            <T color="rgba(255,255,255,0.8)" center style={{ maxWidth: 520 }}>
+              {error}
+            </T>
+            <View style={{ alignSelf: 'stretch', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.sm }}>
+              <Button label={tx('settings.retry')} icon="refresh" onPress={retry} hasTVPreferredFocus />
+              {/* overlay: the theme's secondary is near-black in light themes (Close was 1.13:1 here). Not when already
+                  at 3 Mbps or lower: selectQuality ignores the same choice, so the button would do nothing. */}
+              {!offlineUri && !isLive && status === 'signed-in' && (autoQuality || maxBitrate == null || maxBitrate > 3000) ? <Button label={tx('app.videoPlayerScreen.lowerQuality')} variant="overlay" onPress={() => selectQuality('3000')} /> : null}
+              <Button label={tx('player.close')} variant="overlay" onPress={exit} />
+            </View>
+          </ScrollView>
+          {!t.isTV ? (
+            <Focusable onPress={exit} style={{ position: 'absolute', top: insets.top + 8, left: Math.max(insets.left, 12), padding: 6 }} accessibilityRole="button" accessibilityLabel={tx('web.miniPlayer.closePlayer')}>
+              <Icon name="chevron-down" color="#fff" size={28} />
+            </Focusable>
+          ) : null}
         </View>
       ) : null}
 
@@ -2174,7 +2297,7 @@ function UpNextCard({ item, seconds, onPlay, onCancel }: { item: Item | null; se
       ) : null}
       <View style={{ flexDirection: 'row', gap: t.space.sm }}>
         <Button label={tx('player.playNow')} icon="play" size="sm" onPress={onPlay} hasTVPreferredFocus />
-        <Button label={tx('player.cancel')} variant="secondary" size="sm" onPress={onCancel} />
+        <Button label={tx('player.cancel')} variant="overlay" size="sm" onPress={onCancel} />
       </View>
     </View>
   );

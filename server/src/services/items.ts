@@ -11,7 +11,7 @@ import { getBranding } from './branding.js';
 import { events, bus } from './events.js';
 import { getSettings } from './settings.js';
 import { creditsFor } from './music/credits.js';
-import { invalidate as invalidateFeatures, refreshFeatureMap } from './music/featureMap.js';
+import { invalidate as invalidateFeatures, invalidateChangedParents, parentFieldsKey } from './music/featureMap.js';
 import { invalidateAllowed } from './music/allowed.js';
 import { syncLiked } from './music/liked.js';
 import { getEnforced, rulesEmpty, ruleSetWhere } from './dj/rules.js';
@@ -900,7 +900,8 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
     patch.extra = JSON.stringify({ ...parseJson<Record<string, unknown>>(cur.extra, {}), episodeOrder: req.episodeOrder });
   }
   db.update('items', id, patch);
-  if (cur.type === 'album' || cur.type === 'artist') refreshFeatureMap(); // tracks inherit the album's genres and year
+  // Tracks inherit the album's genres, year, title and occasion (the artist's genres): reload just them, when those changed.
+  if (cur.type === 'album' || cur.type === 'artist') invalidateChangedParents(new Map([[id, parentFieldsKey(cur)]]));
   else if (cur.type === 'track') invalidateFeatures([id]);
   // A new rating or genre can forbid the item to someone right away (radio must not wait for the cache to expire).
   invalidateAllowed();

@@ -12,8 +12,9 @@ import { Button } from '@/components/Button';
 import { Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
-import { useTheme } from '@/theme';
+import { DARK_BACKDROP, useTheme } from '@/theme';
 import { languageName } from '@/utils/format';
+import { leave } from '@/utils/leave';
 import { useBackHandler } from '@/tv';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
 import { externalSubtitles } from './playerPrefs';
@@ -40,9 +41,9 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
   const infoRef = useRef<PlaybackInfo | null>(null);
   const doneRef = useRef(false);
 
-  /** Report the final position (if any), end the server session and leave. */
+  /** Report the final position (if any), end the server session and leave (back, else Home: a cold-start deep link). */
   const finish = useCallback(
-    async (result: ExternalResult | null, leave = true) => {
+    async (result: ExternalResult | null, close = true) => {
       if (doneRef.current) return;
       doneRef.current = true;
       const pi = infoRef.current;
@@ -52,7 +53,7 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
         if (progress) await api.sessionProgress(pi.sessionId, { ...progress, state: 'stopped', sessionId: pi.sessionId }).catch(() => undefined);
         await api.stopSession(pi.sessionId).catch(() => undefined);
       }
-      if (leave) router.back();
+      if (close) leave();
     },
     [api],
   );
@@ -131,18 +132,19 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
     return true;
   });
 
-  if (phase.kind === 'starting') return <Loading style={{ flex: 1, backgroundColor: '#000' }} label={tr('app.externalPlayerScreen.openingThePlayer')} />;
+  // A fixed black screen whatever the theme: overlay buttons and text made for the dark (DARK_BACKDROP).
+  if (phase.kind === 'starting') return <Loading style={{ flex: 1, backgroundColor: '#000' }} on={DARK_BACKDROP} label={tr('app.externalPlayerScreen.openingThePlayer')} />;
   return (
     <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', padding: t.space.xl, gap: t.space.lg }}>
       <T variant="title" style={{ color: '#fff', textAlign: 'center' }}>
         {phase.kind === 'playing' ? tr('app.externalPlayerScreen.playingIn', { label: phase.label }) : tr('app.externalPlayerScreen.couldntOpenThePlayer')}
       </T>
-      <T tone="muted" style={{ textAlign: 'center', maxWidth: t.isTV ? t.s(720) : undefined }}>
+      <T tone="muted" on={DARK_BACKDROP} style={{ textAlign: 'center', maxWidth: t.isTV ? t.s(720) : undefined }}>
         {phase.kind === 'playing' ? tr('app.externalPlayerScreen.closeThePlayerTo') : phase.message}
       </T>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.md }}>
-        <Button label={tr('app.externalPlayerScreen.playHereInstead')} icon="play" variant={phase.kind === 'failed' ? 'primary' : 'secondary'} hasTVPreferredFocus={phase.kind === 'failed'} onPress={() => void finish(null, false).then(onPlayHere)} />
-        <Button label={tr('common.done')} variant={phase.kind === 'playing' ? 'primary' : 'secondary'} hasTVPreferredFocus={phase.kind === 'playing'} onPress={() => void finish(null)} />
+        <Button label={tr('app.externalPlayerScreen.playHereInstead')} icon="play" variant={phase.kind === 'failed' ? 'primary' : 'overlay'} hasTVPreferredFocus={phase.kind === 'failed'} onPress={() => void finish(null, false).then(onPlayHere)} />
+        <Button label={tr('common.done')} variant={phase.kind === 'playing' ? 'primary' : 'overlay'} hasTVPreferredFocus={phase.kind === 'playing'} onPress={() => void finish(null)} />
       </View>
     </View>
   );

@@ -6,10 +6,10 @@ import { logger } from '../../util/log.js';
 import * as tmdb from './tmdb.js';
 import { applyPluginMetadata } from '../plugins.js';
 import { saveSchedule } from '../schedule.js';
-import { invalidate as invalidateFeatures, refreshFeatureMap } from '../music/featureMap.js';
+import { invalidate as invalidateFeatures, invalidateChangedParents, parentFieldsKey } from '../music/featureMap.js';
 import { invalidateAllowed } from '../music/allowed.js';
 import { protectedFields } from './protected.js';
-import { askedAgain } from './http.js';
+import { askedAgain, inBackground } from './http.js';
 import { applyBuiltinProviders, episodeOrderOf, isLocalImage, prefersArtFrom, providerReady, providersFor } from './builtin.js';
 
 const log = logger('metadata');
@@ -168,6 +168,8 @@ function markEpisodesAsked(showId: string) {
 export async function refreshItem(itemId: string, opts: { replace?: boolean } = {}) {
   const item = db.get('SELECT * FROM items WHERE id = ?', itemId);
   if (!item) return;
+  // What the feature map reads of an album or artist, to reload its tracks only when that changed (not for artwork).
+  const mapBefore = item.type === 'album' || item.type === 'artist' ? new Map([[item.id as string, parentFieldsKey(item)]]) : null;
   let target = item;
   if (item.type === 'season' || item.type === 'episode') {
     const showId = item.type === 'season' ? item.parent_id : item.grandparent_id;
@@ -191,7 +193,7 @@ export async function refreshItem(itemId: string, opts: { replace?: boolean } = 
     log.warn(`Provider refresh failed for ${item.title}`, (e as Error).message);
   }
   await applyPluginMetadata(itemId);
-  if (item.type === 'album' || item.type === 'artist') refreshFeatureMap();
+  if (mapBefore) invalidateChangedParents(mapBefore);
   else if (item.type === 'track') invalidateFeatures([itemId]);
   invalidateAllowed(); // ratings and genres may have changed
 }
@@ -219,7 +221,11 @@ export const retryDelayMs = (n: number) => Math.min(RETRY_MAX_MS, RETRY_BASE_MS 
  * waiting for a manual "Refresh all metadata". Only libraries that fetch metadata, never locked posters. Returns how
  * many titles were tried.
  */
-export async function retryMissingMetadata(onProgress?: (done: number, total: number) => void, now = Date.now()): Promise<number> {
+export function retryMissingMetadata(onProgress?: (done: number, total: number) => void, now = Date.now()): Promise<number> {
+  return inBackground(() => retryMetadata(onProgress, now)); // a background job: may wait longer for a busy service
+}
+
+async function retryMetadata(onProgress: ((done: number, total: number) => void) | undefined, now: number): Promise<number> {
   if (!tmdb.tmdbEnabled()) return 0;
   const rows = db.all<{ id: string; library_id: string; metadata_fetched_at: string; extra: string | null }>(
     `SELECT i.id, i.library_id, i.metadata_fetched_at, i.extra FROM items i JOIN libraries l ON l.id = i.library_id
@@ -280,9 +286,14 @@ const json = (col: string) => `CASE WHEN json_valid(${col}) THEN ${col} ELSE '{}
  * photos came after many libraries were fetched) or one that was down fills them in, where a fetch otherwise runs
  * once per title. Only the providers that give that type artwork are asked, plus MusicBrainz for an artist without
  * its id (fanart.tv needs it). Cached "nothing found" answers are not reused. Never locked or NFO posters. Oldest
- * tries first, artists and albums alike. Returns how many titles were tried.
+ * tries first, artists and albums alike. A title a busy provider turned away (429/503) is not counted as a try: it
+ * stays due and goes first in the next run. Returns how many titles were tried.
  */
-export async function retryMissingMusicArt(onProgress?: (done: number, total: number) => void, now = Date.now()): Promise<number> {
+export function retryMissingMusicArt(onProgress?: (done: number, total: number) => void, now = Date.now()): Promise<number> {
+  return inBackground(() => retryMusicArt(onProgress, now)); // a background job: may wait longer for a busy service
+}
+
+async function retryMusicArt(onProgress: ((done: number, total: number) => void) | undefined, now: number): Promise<number> {
   const artFrom = (type: 'artist' | 'album') => providersFor(type).filter((p) => p.artwork.includes(type)).map((p) => p.id);
   const artistArt = artFrom('artist');
   const albumArt = artFrom('album');
@@ -305,33 +316,45 @@ export async function retryMissingMusicArt(onProgress?: (done: number, total: nu
   const count = (id: string) => db.run(`UPDATE items SET extra = json_set(${json('extra')}, '$.artRetries', COALESCE(json_extract(${json('extra')}, '$.artRetries'), 0) + 1) WHERE id = ?`, id);
   let done = 0;
   let changed = 0;
+  let waited = 0;
+  const mapBefore = new Map<string, string>(); // what the feature map reads of each, to reload only real changes
   for (const r of rows) {
     if (Date.now() > stopAt) break;
     const row = db.get('SELECT * FROM items WHERE id = ?', r.id);
     if (!row) continue;
-    count(r.id);
+    mapBefore.set(r.id, parentFieldsKey(row));
     // An NFO's poster is the owner's choice: never replaced, only counted so it comes up less and less.
-    if (!protectedFields(row).has('poster')) {
+    if (protectedFields(row).has('poster')) count(r.id);
+    else {
+      // MusicBrainz for an artist without its id, but not by a tag naming several artists ("A; B"): no MusicBrainz
+      // artist has that name, and every such search costs a second of its one-request-a-second limit.
       const only = r.type === 'album' ? albumArt
-        : mbForArtists && !parseJson<Record<string, string>>(row.external_ids, {}).musicbrainzArtist ? ['musicbrainz' as const, ...artistArt] : artistArt;
+        : mbForArtists && !parseJson<Record<string, string>>(row.external_ids, {}).musicbrainzArtist && !String(row.title ?? '').includes(';')
+          ? ['musicbrainz' as const, ...artistArt] : artistArt;
+      let unavailable: string[] = [];
       try {
-        changed += await askedAgain(() => applyBuiltinProviders(r.id, { only })); // sets providers_fetched_at: the next delay runs from now
+        // Sets providers_fetched_at when every provider answered: the next delay runs from now.
+        const res = await askedAgain(() => applyBuiltinProviders(r.id, { only }));
+        changed += res.changed;
+        unavailable = res.unavailable;
       } catch (e) {
         log.debug(`Artwork retry failed for ${r.id}`, (e as Error).message);
       }
       const after = db.get<{ poster: string | null; provider_meta: string | null }>('SELECT poster, provider_meta FROM items WHERE id = ?', r.id);
       if (after?.poster && !parseJson<Record<string, unknown>>(after.provider_meta, {}).borrowedPoster) {
-        db.run(`UPDATE items SET extra = json_remove(${json('extra')}, '$.artRetries') WHERE id = ?`, r.id);
-      }
+        // Found. A provider that was busy still owes its answer (an artist's MusicBrainz id): the next scan asks again.
+        db.run(`UPDATE items SET extra = json_remove(${json('extra')}, '$.artRetries')${unavailable.length ? ', providers_fetched_at = NULL' : ''} WHERE id = ?`, r.id);
+      } else if (unavailable.length) waited++; // turned away, not this title's failure: still due, and first in the next run
+      else count(r.id);
     }
     done++; // not inside onProgress?.(...): its arguments aren't evaluated when there is no callback
     onProgress?.(done, rows.length);
   }
   if (changed) {
-    refreshFeatureMap(); // album and artist genres may have changed
+    invalidateChangedParents(mapBefore); // the tracks of those whose genres, year, title or occasion changed; not for artwork
     invalidateAllowed();
   }
-  if (done) log.info(`Asked again for the artwork of ${done} artist(s) and album(s) that had none`);
+  if (done) log.info(`Asked again for the artwork of ${done} artist(s) and album(s) that had none${waited ? `; ${waited} wait for the next run (a service was busy)` : ''}`);
   return done;
 }
 
@@ -341,8 +364,13 @@ const LIB_TYPES: Record<string, string[]> = { movies: ['movie'], shows: ['show']
  * Fetch metadata for a library: TMDB for movies/shows plus the built-in providers for every supported type
  * (movies, shows, artists, albums, audiobooks). Without `refresh`, only items that were never fetched (or shows with new episodes).
  * With `local`, each movie's and show's NFOs and artwork are read from disk again first.
+ * A title a busy provider turned away stays unfetched, and the next scan asks again (`applyBuiltinProviders`).
  */
-export async function enrichLibrary(libId: string, opts: { refresh?: boolean; local?: boolean; onProgress?: (done: number, total: number) => void } = {}) {
+export function enrichLibrary(libId: string, opts: { refresh?: boolean; local?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<void> {
+  return inBackground(() => enrich(libId, opts)); // a background job: may wait longer for a busy service
+}
+
+async function enrich(libId: string, opts: { refresh?: boolean; local?: boolean; onProgress?: (done: number, total: number) => void }) {
   const lib = db.get('SELECT type FROM libraries WHERE id = ?', libId);
   const types = lib ? LIB_TYPES[lib.type] : undefined;
   if (!types) return;
@@ -363,6 +391,8 @@ export async function enrichLibrary(libId: string, opts: { refresh?: boolean; lo
     `SELECT i.*, ${needTmdb} need_tmdb, ${needBuiltin} need_builtin FROM items i
      WHERE i.library_id = ? AND i.type IN (${typeList}) AND (${needTmdb} OR ${needBuiltin})
      ORDER BY CASE i.type WHEN 'artist' THEN 0 ELSE 1 END, i.sort_title`, libId);
+  // Music: what the feature map reads of each artist and album, to reload only the tracks of those that changed.
+  const mapBefore = new Map<string, string>(lib!.type === 'music' ? rows.map((r) => [r.id as string, parentFieldsKey(r)]) : []);
   let done = 0;
   for (const r of rows) {
     // `local`: read NFOs and artwork from disk again first (a refresh that didn't follow a scan).
@@ -392,5 +422,6 @@ export async function enrichLibrary(libId: string, opts: { refresh?: boolean; lo
     if (r.type === 'movie' || r.type === 'show' || opts.refresh) await applyPluginMetadata(r.id);
     opts.onProgress?.(++done, rows.length);
   }
-  refreshFeatureMap(); // album/artist genres may have changed
+  // Only for music, and only tracks under what changed: a movie, show or DVR scan left the whole map stale before.
+  invalidateChangedParents(mapBefore);
 }

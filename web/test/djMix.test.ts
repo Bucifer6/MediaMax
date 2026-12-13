@@ -143,6 +143,9 @@ test('transition points, labels, key lock choice, tempo helpers', () => {
   assert.equal(transitionLabel({ style: 'blend', fx: 'bassSwap' }), 'Bass swap');
   assert.equal(transitionLabel({ style: 'blend' }), 'Beat-matched blend');
   assert.equal(transitionLabel({ style: 'cut', fx: 'echo' }), 'Echo out');
+  // A 'cut' is a quick cut only when it is one: Smooth's 8 s "cut" (the server, mix.ts) is a crossfade.
+  assert.equal(transitionLabel({ style: 'cut', fx: 'none', crossfadeMs: 1500 }), 'Quick cut');
+  assert.equal(transitionLabel({ style: 'cut', fx: 'none', crossfadeMs: 8000 }), 'Crossfade');
   assert.equal(resolveKeyLock('auto', { native: true, worklet: true }), 'native');
   assert.equal(resolveKeyLock('auto', { native: false, worklet: true }), 'worklet', 'old TV browsers: WSOLA worklet');
   assert.equal(resolveKeyLock('auto', { native: false, worklet: false }), 'off', 'no AudioWorklet: no time-stretch');

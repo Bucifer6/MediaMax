@@ -15,6 +15,8 @@ const tokenCalls: string[] = [];
 let spExtra: { id: string; name: string }[] = [];
 let onSpPage: (id: string) => void = () => undefined;
 const oembedCalls: string[] = [];
+/** The next oEmbed lookup of 'vid-busy' is turned away (429, Retry-After: 1 s). */
+let busyOnce = false;
 /** Video ids asked of the YouTube Data API (/videos). */
 const dataApiIds: string[] = [];
 /** A YouTube playlist page that answers only once `releaseSlow` is called (a link that takes long to read). */
@@ -64,6 +66,11 @@ const stub = http.createServer((req, res) => {
       const v = new URL(u.searchParams.get('url') ?? '').searchParams.get('v');
       oembedCalls.push(v ?? '');
       if (v === 'vid-broken') return send(500, {});
+      if (v === 'vid-busy' && busyOnce) {
+        busyOnce = false;
+        return void res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '1' }).end('{}');
+      }
+      if (v === 'vid-busy') return send(200, { title: 'Beta - Two (Official Video)', author_name: 'BetaVEVO' });
       if (v === 'vid-one') return send(200, { title: 'Alpha - One (Official Video)', author_name: 'AlphaVEVO' });
       if (v === 'vid-three') return send(200, { title: 'Three', author_name: 'Gamma - Topic' });
       return send(404, {});
@@ -83,7 +90,7 @@ const auth = await import('../src/services/auth.ts');
 const profiles = await import('../src/services/profiles.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
 const { events } = await import('../src/services/events.ts');
-const { setProviderHttpOptions } = await import('../src/services/metadata/http.ts');
+const { setProviderHttpOptions, holdWaitLimits } = await import('../src/services/metadata/http.ts');
 const si = await import('../src/services/playlistImport/signin.ts');
 const job = await import('../src/services/playlistImport/index.ts');
 const { _longestSlice, _resetLongestSlice } = await import('../src/services/playlistImport/pace.ts');
@@ -484,6 +491,28 @@ test('Google Takeout files: the upload only lists the videos; the import job loo
   assert.equal(jb.state, 'failed');
   assert.equal(jb.results[0].name, 'Broken');
   assert.match(jb.results[0].error!, /YouTube/);
+});
+
+test('YouTube turning a Takeout lookup away holds the lookups, and the import waits for it: no video is skipped', async () => {
+  // The import job is not a request anyone waits on: it may wait for a held service as long as a background job.
+  const saved = { ...holdWaitLimits };
+  holdWaitLimits.request = 500;
+  busyOnce = true;
+  oembedCalls.length = 0;
+  try {
+    const up = await upload(T.eve, 'Busy videos.csv', 'Video ID,Playlist Video Creation Timestamp\nvid-one,2020-01-01T00:00:00+00:00\nvid-busy,2020-01-01T00:00:00+00:00\nvid-three,2020-01-02T00:00:00+00:00\n');
+    assert.equal((await run(T.eve, up.json().sessionId, ['Busy videos'])).statusCode, 200);
+    const j = await waitDone(T.eve);
+    assert.equal(j.state, 'done');
+    assert.equal(busyOnce, false, 'one lookup was turned away');
+    assert.equal(oembedCalls.length, 4, 'each video looked up once, the refused one again after the hold');
+    assert.deepEqual(playlistItems(j.results[0].playlistId!), ['t-one', 't-two', 't-three']);
+  } finally {
+    Object.assign(holdWaitLimits, saved);
+    busyOnce = false;
+    setProviderHttpOptions('youtubeWeb', null); // forget the hold
+    setProviderHttpOptions('youtubeWeb', { minIntervalMs: 0 });
+  }
 });
 
 test('Google Takeout without an API key: at most 2,500 videos a playlist are looked up and the result says so; a key lifts it', async () => {

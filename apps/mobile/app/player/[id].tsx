@@ -9,6 +9,9 @@ import { Loading } from '@/components/States';
 import { useDownloads } from '@/state/downloads';
 import { useApi, useSession } from '@/state/session';
 
+/** A crash here shows Close (iOS full-screen modals can't be swiped away), not only Try again. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorBoundary';
+
 type Params = { id: string; start?: string; then?: string; intros?: string; nointro?: string; media?: string; thenMedia?: string; marathon?: string; engine?: string; audio?: string; sub?: string };
 
 /**

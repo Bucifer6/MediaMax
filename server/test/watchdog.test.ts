@@ -39,6 +39,43 @@ test('requests in progress are listed (path only, no query) and forgotten when t
   await app.close();
 });
 
+test('an open WebSocket is not a request in progress (it stays open for hours and buried the real one)', async () => {
+  const app = Fastify();
+  await app.register((await import('@fastify/websocket')).default);
+  trackRequests(app);
+  app.get('/ws', { websocket: true }, (socket) => {
+    socket.on('message', (m: Buffer) => socket.send(m.toString()));
+  });
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  app.get('/slow', async () => {
+    await held;
+    return { ok: true };
+  });
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const port = (app.server.address() as { port: number }).port;
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=secret`);
+  try {
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
+    const echo = new Promise((r) => (ws.onmessage = (e) => r(e.data)));
+    ws.send('hi');
+    assert.equal(await echo, 'hi', 'the socket works');
+    assert.equal(inflightSummary(), 'none');
+    const pending = fetch(`http://127.0.0.1:${port}/slow`);
+    await sleep(100);
+    assert.match(inflightSummary(), /^GET \/slow \(\d+\.\d s\)$/, 'ordinary requests are still listed');
+    release();
+    await pending;
+  } finally {
+    release();
+    ws.close();
+    await app.close();
+  }
+});
+
 test('a blocked main thread is reported in the log file by the watchdog thread while it is still blocked', async () => {
   startWatchdog(dir, 600);
   await sleep(1200); // worker up, first heartbeats sent

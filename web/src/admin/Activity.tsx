@@ -4,12 +4,16 @@ import { api } from '../api/endpoints';
 import { EmptyState, ErrorState, Skeleton, Spinner, Tabs } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { formatDateTime } from '../utils/format';
+import { logLineLevel, type LogLineLevel } from '../utils/logLevel';
 import { AdminHeader } from './AdminRoutes';
 import { downloadDiagnostics } from '../api/help';
 import { useToast } from '../state/toast';
 import { t as tr } from '../i18n';
 
 const PAGE = 50;
+
+/** Server log lines are coloured by their [LEVEL] tag, not by words in the message. */
+const LINE_CLASS: Record<LogLineLevel, string> = { debug: '', info: '', warn: 'log-warn', error: 'log-err' };
 
 /** Download a ZIP with versions, hardware, settings (secrets removed) and recent logs, for bug reports. */
 function DiagnosticsButton() {
@@ -55,7 +59,7 @@ function Logs() {
         <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={tr('admin.activity.filterLogLines')} />
         <button className="btn btn-sm" onClick={load}><Icon name="refresh" size={14} /> {tr('admin.activity.reload')}</button>
       </div>
-      <pre className="log-view" ref={ref}>{shown.map((l, i) => <div key={i} className={/error|fatal/i.test(l) ? 'log-err' : /warn/i.test(l) ? 'log-warn' : ''}>{l}</div>)}</pre>
+      <pre className="log-view" ref={ref}>{shown.map((l, i) => <div key={i} className={LINE_CLASS[logLineLevel(l) ?? 'info']}>{l}</div>)}</pre>
     </div>
   );
 }

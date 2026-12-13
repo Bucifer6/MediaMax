@@ -998,6 +998,10 @@ export type PlaylistScope = 'mine' | 'shared' | 'made';
 export interface DeviceProfile {
   /** kbps; null = unlimited. */
   maxBitrate?: number | null;
+  /**
+   * Widest picture the device DECODES: direct play and remux stop here. Never the screen or a CSS viewport (a TV
+   * browser at 1280×720 CSS px still decodes 1080p); the screen goes in `maxOutputHeight`.
+   */
   maxWidth?: number | null;
   /** e.g. ["h264","hevc","vp9","av1"]. */
   videoCodecs?: string[];
@@ -1487,6 +1491,23 @@ export interface LivePlayRequest {
   reencode?: 'broadcast' | 'always';
   /** Multiview tile: keep this device's other multiview sessions running (max 4 per device; each counts toward stream limits). */
   multiview?: boolean;
+  /**
+   * What this player decodes itself, so the server copies a channel it can play and re-encodes only what it can't.
+   * Precedence: reencode 'always' > capabilities > reencode 'broadcast' > the server's platform default (old apps that
+   * send none: iPhone, iPad and Apple TV get tuner channels re-encoded, other players get them copied).
+   */
+  capabilities?: LiveDecodeCapabilities;
+}
+
+/** A live player's own decoding, sent with POST /livetv/channels/:id/play. */
+export interface LiveDecodeCapabilities {
+  /** ffprobe codec names the player decodes in hardware: 'h264', 'hevc', 'mpeg2video', 'av1'. */
+  videoCodecs: string[];
+  /**
+   * true: interlaced broadcast video may be sent as it comes (the player deinterlaces it, or shows it as it is);
+   * false: progressive only, so the server deinterlaces and re-encodes interlaced tuner channels.
+   */
+  interlaced: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -3732,6 +3753,7 @@ export interface VideoRangeCapabilities {
 export interface DeviceProfile {
   /** HDR support. Omitted = legacy client: Vibe keeps its old behaviour (no range-based decisions). */
   videoRange?: VideoRangeCapabilities;
+  /** Tallest picture the device DECODES (hardware decoder limit): direct play and remux stop here. Never the screen. */
   maxHeight?: number | null;
   /** Video codecs the client decodes at 10-bit, e.g. ["hevc","av1","vp9"]. */
   tenBitCodecs?: string[];
