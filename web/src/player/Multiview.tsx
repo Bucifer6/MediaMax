@@ -3,9 +3,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import '../styles/player.css';
 import type { Channel } from '@mediamax/shared';
 import { api } from '../api/endpoints';
-import { errorMessage } from '../api/client';
 import { useMusic } from './music';
 import { attachStream, type Attached } from './engine';
+import { liveDecodeCapabilities } from './capabilities';
+import { liveErrorMessage, tileFatalStep, type PlayStep } from './liveStart';
 import { Icon } from '../components/Icon';
 import { Img, Spinner } from '../components/ui';
 import { isTypingTarget } from '../hooks';
@@ -34,11 +35,22 @@ function Tile({ channel, focused, onFocus, onRemove, onSwap, onFull }: {
     let sessionId: string | null = null;
     let cancelled = false;
     let beat: ReturnType<typeof setInterval> | undefined;
-    const start = async (forceHls: boolean) => {
+    // Whether this attempt has played: the clock moved past where it started (hls.js puts a live stream's clock at its
+    // start position before any frame is decoded, so currentTime alone says nothing).
+    let from: number | null = null;
+    let played = false;
+    const start = async (step: PlayStep) => {
+      const forceHls = step !== false;
+      from = null;
+      played = false;
       setError(null);
       setBuffering(true);
       try {
-        const pi = await api.livetv.play(channel.id, { forceHls: forceHls || undefined, multiview: true });
+        // What this player decodes (as in LivePlayer): the server copies what it can and re-encodes the rest.
+        const pi = await api.livetv.play(channel.id, {
+          forceHls: forceHls || undefined, multiview: true, capabilities: liveDecodeCapabilities(),
+          ...(step === 'reencode' ? { reencode: 'always' as const } : {}),
+        });
         if (cancelled) {
           api.playback.stop(pi.sessionId).catch(() => {});
           return;
@@ -47,10 +59,14 @@ function Tile({ channel, focused, onFocus, onRemove, onSwap, onFull }: {
         attached = await attachStream(v, pi, {
           live: true,
           onFatal: (kind, msg) => {
-            if ((kind === 'mpegts' || kind === 'native') && !forceHls) {
+            if (cancelled) return;
+            // MPEG-TS → HLS remux; an HLS copy this browser can't decode, before it ever played → the re-encode.
+            const next = tileFatalStep({ kind, step, played });
+            if (next !== null) {
               attached?.destroy();
               if (sessionId) api.playback.stop(sessionId).catch(() => {});
-              void start(true);
+              sessionId = null;
+              void start(next);
             } else setError(msg);
           },
         });
@@ -68,15 +84,22 @@ function Tile({ channel, focused, onFocus, onRemove, onSwap, onFull }: {
           if (sessionId) api.playback.progress(sessionId, { positionMs: Math.round(v.currentTime * 1000), state: 'playing', sessionId }).catch(() => {});
         }, 60_000);
       } catch (e) {
-        if (!cancelled) setError(errorMessage(e));
+        // The server's refusal (tuners in use, no signal, encoders busy) is shown as it is, never re-encoded.
+        if (!cancelled) setError(liveErrorMessage(e));
         setBuffering(false);
       }
     };
     void start(false);
     const onWait = () => setBuffering(true);
     const onPlaying = () => setBuffering(false);
+    const onTime = () => {
+      if (v.seeking || v.paused) return;
+      if (from === null) from = v.currentTime;
+      else if (v.currentTime > from + 0.5) played = true;
+    };
     v.addEventListener('waiting', onWait);
     v.addEventListener('playing', onPlaying);
+    v.addEventListener('timeupdate', onTime);
     const onHide = () => {
       if (sessionId) api.playback.stop(sessionId, true).catch(() => {});
       sessionId = null;
@@ -88,6 +111,7 @@ function Tile({ channel, focused, onFocus, onRemove, onSwap, onFull }: {
       clearInterval(beat);
       v.removeEventListener('waiting', onWait);
       v.removeEventListener('playing', onPlaying);
+      v.removeEventListener('timeupdate', onTime);
       attached?.destroy();
       if (sessionId) api.playback.stop(sessionId, true).catch(() => {});
     };

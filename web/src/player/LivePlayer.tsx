@@ -3,12 +3,12 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import '../styles/player.css';
 import type { Channel, PlaybackInfo, Program } from '@mediamax/shared';
 import { api } from '../api/endpoints';
-import { errorMessage } from '../api/client';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useMusic } from './music';
 import { attachStream, preloadHls, type Attached } from './engine';
-import { isTvPlatform, platformTag } from './capabilities';
+import { liveDecodeCapabilities } from './capabilities';
+import { liveErrorMessage, startWatchStep, type PlayStep } from './liveStart';
 import { SeekBar, VolumeControl } from './controls';
 import { absoluteUrl, castContentType, claimCast, useCast } from './cast';
 import { Icon } from '../components/Icon';
@@ -26,9 +26,6 @@ import type { TextCue } from './subtitles/types';
 import { t as tr } from '../i18n';
 import { holdLiveStall, reconnectBudget, watchStall } from './reconnect';
 import { bufferAhead } from './videoPair';
-
-type PlayStep = boolean | 'reencode';
-const TV_BROWSER = isTvPlatform(platformTag());
 
 export default function LivePlayer() {
   const { channelId = '' } = useParams();
@@ -183,26 +180,29 @@ export default function LivePlayer() {
       });
       reportCast('playing');
     } catch (e) {
-      setError(errorMessage(e));
+      setError(liveErrorMessage(e));
     }
   };
 
   // Start-up watchdog: a stream that attached but never shows a frame (a codec the TV's browser can't decode, a stalled
-  // remux) used to spin for ever with no error, as no engine reports it. After 20 s with the clock not moving, step
-  // down: MPEG-TS → HLS remux → re-encoded HLS; after that, say what was tried so the cause can be read off the screen.
+  // remux) used to spin for ever with no error, as no engine reports it. After 20 s with the clock not moving, or with
+  // sound but no picture (an MPEG-2 channel in a browser that can't decode it: the clock moves, the video stays black),
+  // step down: MPEG-TS → HLS remux → re-encoded HLS; after that, say what was tried so the cause can be read off the
+  // screen (a re-encode with sound but no picture keeps its sound).
   const startTimer = useRef(0);
   const watchStart = (v: HTMLVideoElement, gen: number, me: Attached, isHls: boolean, step: PlayStep) => {
     window.clearTimeout(startTimer.current);
     const from = v.currentTime;
     startTimer.current = window.setTimeout(() => {
       if (gen !== genRef.current || castingRef.current || (heldPaused(v) && v.readyState >= 2)) return;
-      if (v.currentTime > from + 0.5) return;
-      if (!isHls && step === false) {
-        void play(true);
-        return;
-      }
-      if (step !== 'reencode' && !catchup) {
-        void play('reencode');
+      // Radio has no picture; a channel not loaded yet is left alone.
+      const ch = channelRef.current;
+      const next = startWatchStep({
+        moved: v.currentTime > from + 0.5, picture: ch && !ch.radio ? v.videoWidth > 0 : null, isHls, step, catchup: !!catchup,
+      });
+      if (next === null) return;
+      if (next !== 'error') {
+        void play(next);
         return;
       }
       const st = me.stats?.();
@@ -262,9 +262,11 @@ export default function LivePlayer() {
       preloadHls();
       const pi = await api.livetv.play(channelId, {
         forceHls: forceHls || undefined,
-        // TV browsers decode with the set's hardware, which can stall on broadcast video (MPEG-2, interlaced) without
-        // an error: ask for tuner channels re-encoded from the start rather than after a 20 s wait.
-        reencode: step === 'reencode' ? 'always' : TV_BROWSER ? 'broadcast' : undefined,
+        // What this player decodes, so the server copies the channel when it can and re-encodes only when it can't
+        // (MPEG-2 here; interlaced tuner channels on TV browsers, which can stall on them without an error, unless
+        // "Decode live TV on this device" is on). 'always' is the last step after a stream this player couldn't show.
+        capabilities: liveDecodeCapabilities(),
+        reencode: step === 'reencode' ? 'always' : undefined,
         catchupStart: catchup ?? undefined,
         catchupDurationMin: catchup ? catchupDur : undefined,
       });
@@ -304,7 +306,9 @@ export default function LivePlayer() {
       await v.play().catch(() => setPaused(true));
     } catch (e) {
       if (gen !== genRef.current) return;
-      setError(errorMessage(e));
+      // The server's refusal (all tuners in use, no signal, encoders busy) is shown as it is: a re-encode would only
+      // ask for another tuner or encoder (liveStart.ts).
+      setError(liveErrorMessage(e));
       setBuffering(false);
     }
   }, [channelId, catchup, catchupDur, endSession]);

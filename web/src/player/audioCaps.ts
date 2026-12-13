@@ -8,7 +8,7 @@
  * is a hint; TVs that decode AC-3 / E-AC-3 through MSE pass them on to a soundbar over ARC/eARC and report 6.
  * The server uses `maxAudioChannels` to choose AAC 7.1 / 5.1 / stereo (with a proper downmix) or E-AC-3. See docs/AUDIO.md.
  */
-import { isVidaaUa } from './capabilities';
+import { answerWithin, isVidaaUa, mediaCapsTiming } from './capabilities';
 
 export interface AudioCaps {
   /** Extra codec tokens for the device profile ("ac3", "eac3", "eac3-joc", "opus", "flac" …). */
@@ -45,15 +45,19 @@ function canPlay(type: string): boolean {
 
 const isTv = () => /Tizen|Web0S|WebOS|NetCast/i.test(navigator.userAgent) || isVidaaUa(navigator.userAgent);
 
-/** MediaCapabilities check for an audio configuration (MSE). Unknown dictionary members make old engines throw → false. */
+/**
+ * MediaCapabilities check for an audio configuration (MSE). Unknown dictionary members make old engines throw → false;
+ * no MediaCapabilities, or no answer within a second (a TV media pipeline that hangs), → null (unknown).
+ */
 async function decodesAudio(contentType: string, channels: number, extra: Record<string, unknown> = {}): Promise<boolean | null> {
   const mc = (navigator as Navigator & { mediaCapabilities?: MediaCapabilities }).mediaCapabilities;
   if (!mc?.decodingInfo) return null;
   try {
-    const r = await mc.decodingInfo({
+    const r = await answerWithin<MediaCapabilitiesDecodingInfo | null>(mc.decodingInfo({
       type: 'media-source',
       audio: { contentType, channels: String(channels), bitrate: channels > 2 ? 640_000 : 192_000, samplerate: 48000, ...extra } as AudioConfiguration,
-    });
+    }), mediaCapsTiming.answerMs, null);
+    if (!r) return null;
     return !!r.supported;
   } catch {
     return false;

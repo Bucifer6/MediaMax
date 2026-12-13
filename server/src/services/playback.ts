@@ -989,7 +989,8 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     url = `/api/v1/stream/hls/${session.id}/master.m3u8${tokenQuery(ctx)}`;
     mimeType = 'application/x-mpegURL';
     isHls = true;
-    log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}": ${decision.reasons.join('; ')}`);
+    // Names the device like the live TV lines (livetv.ts logLiveStart), so a transcode can be traced to the player.
+    log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}" on ${ctx.device.deviceName || ctx.device.platform}: ${decision.reasons.join('; ')}`);
   }
   // A bitmap track with an OCR'd text copy is shown as text rather than burned in (Server settings → Subtitles).
   const subs = subtitleTrackList(tokenQuery(ctx), media.id, rawSubs, req.subtitleFormats, { preferOcr: getSettings().subtitles?.ocr?.preferOverBurnIn !== false });

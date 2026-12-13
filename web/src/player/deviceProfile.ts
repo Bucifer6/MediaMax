@@ -34,6 +34,25 @@ export function supportsMse(): boolean {
   return !!((window as unknown as { ManagedMediaSource?: unknown }).ManagedMediaSource ?? window.MediaSource);
 }
 
+/** Standard picture heights; a screen's own height is rounded up to one of these (as the app's outputHeight.ts does). */
+const OUTPUT_HEIGHTS = [720, 1080, 1440, 2160];
+
+/**
+ * The profile's size limits. `maxWidth` is a DECODE limit: the server's decide() refuses direct play and remux past it,
+ * so it never drops below 1920. Every engine that plays H.264 through MSE decodes 1080p, whatever its screen or CSS
+ * viewport (a TV browser at 1280×720 CSS px, a 1366×768 laptop, an iPhone in Safari): a 1080p MKV taken from the
+ * screen's 1280 step was transcoded for "resolution exceeds 1280" instead of remuxed (owner log 2026-12-13). The screen
+ * only limits the size of a transcode (`maxOutputHeight`), and only off TVs, whose CSS viewport is not the panel.
+ */
+export function screenLimits(s: { width: number; height: number; dpr: number; tv: boolean }): Pick<DeviceProfile, 'maxWidth' | 'maxOutputHeight'> {
+  const dpr = s.dpr > 0 ? s.dpr : 1;
+  const long = Math.round(Math.max(s.width, s.height) * Math.min(dpr, 2));
+  const maxWidth = long >= 3000 ? 3840 : 1920;
+  if (s.tv) return { maxWidth };
+  const out = OUTPUT_HEIGHTS.find((h) => h >= Math.round(Math.min(s.width, s.height) * dpr));
+  return out ? { maxWidth, maxOutputHeight: out } : { maxWidth };
+}
+
 /** Build a device profile from what this browser can decode. */
 export function detectDeviceProfile(): DeviceProfile {
   if (cached) return cached;
@@ -69,18 +88,20 @@ export function detectDeviceProfile(): DeviceProfile {
   if (test('audio/wav', a)) containers.push('wav');
 
   const hlsJs = supportsMse() && (mse('video/mp4; codecs="avc1.42E01E,mp4a.40.2"') || mse('video/mp4; codecs="avc1.42E01E"'));
-  const maxWidth = Math.round(Math.max(window.screen?.width ?? 1920, window.screen?.height ?? 1080) * Math.min(window.devicePixelRatio || 1, 2));
 
   // Samsung/LG/Hisense TVs: never hand a video file to the TV's built-in progressive pipeline. Leaving video containers out
   // makes the server remux to fMP4/HLS (cheap: video and audio are copied), which our hls.js engine feeds to the
   // hardware decoder through MSE. Audio-only files still play directly.
   const tv = isTvPlatform(platformTag());
+  // TV mode also covers Fire TV Silk, Android TV and BRAVIA browsers (tv/spatial.ts detectTv): their CSS viewport isn't
+  // the panel either, so the screen doesn't cap their transcodes.
+  const tvMode = typeof document !== 'undefined' && document.documentElement.classList.contains('tv');
   const base: DeviceProfile = {
     videoCodecs,
     audioCodecs,
     containers: tv && hlsJs ? containers.filter((c) => !['mp4', 'm4v', 'mov', 'webm'].includes(c)) : containers,
     supportsHls: hlsJs || supportsNativeHls(),
-    maxWidth: maxWidth >= 3000 ? 3840 : maxWidth >= 1800 ? 1920 : maxWidth >= 1200 ? 1280 : 854,
+    ...screenLimits({ width: window.screen?.width ?? 1920, height: window.screen?.height ?? 1080, dpr: window.devicePixelRatio || 1, tv: tv || tvMode }),
     player: tv ? `${platformTag()}-mse` : 'html5',
   };
   // Audio channels / Atmos / multichannel decode (audioCaps.ts): opts into the server's smart audio decisions.
@@ -90,15 +111,18 @@ export function detectDeviceProfile(): DeviceProfile {
     base.maxAudioChannels = ac.maxAudioChannels;
     base.multichannelAudioCodecs = ac.multichannelAudioCodecs;
   }
-  // HDR / 10-bit capabilities arrive asynchronously (capabilities.ts); only cache the profile once they're known.
+  // HDR / 10-bit / decode-size capabilities arrive asynchronously (capabilities.ts). Use them as soon as they're known,
+  // even while the audio check is still out (a TV whose audio check is late kept sending the base profile: no 2160p,
+  // no HDR, so its 4K films were transcoded); cache the profile only once both are in.
   const vc = videoCaps();
-  if (!vc || !ac) return base;
-  cached = {
+  const full: DeviceProfile = vc ? {
     ...base,
     videoRange: vc.videoRange,
     tenBitCodecs: vc.tenBitCodecs,
     ...(vc.maxHeight ? { maxHeight: vc.maxHeight, maxWidth: Math.max(base.maxWidth ?? 0, Math.round((vc.maxHeight * 16) / 9)) } : {}),
-  };
+  } : base;
+  if (!vc || !ac) return full; // not cached: built again on the next play
+  cached = full;
   return cached;
 }
 

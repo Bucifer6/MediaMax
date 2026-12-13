@@ -10,7 +10,7 @@
  * Detection is async (MediaCapabilities); call `initCapabilities()` early and `await capabilitiesReady()` before
  * requesting playback. Until it resolves the profile simply omits `videoRange` (legacy behaviour on the server).
  */
-import type { VideoRangeCapabilities } from '@mediamax/shared';
+import type { LiveDecodeCapabilities, VideoRangeCapabilities } from '@mediamax/shared';
 
 export interface VideoCaps {
   videoRange: VideoRangeCapabilities;
@@ -58,16 +58,41 @@ interface VideoProbe {
   hdrMetadataType?: 'smpteSt2086' | 'smpteSt2094-10' | 'smpteSt2094-40';
 }
 
+/** How long one MediaCapabilities question may take before it counts as unanswered (a test shortens it). */
+export const mediaCapsTiming = { answerMs: 1000 };
+
+/**
+ * A MediaCapabilities answer, or `fallback` after `ms`: a TV media pipeline that never answers must not hold the device
+ * profile back for the life of the page (every play then sent the screen-sized base profile). A rejection still
+ * rejects. Exported for tests.
+ */
+export function answerWithin<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
 /** MediaCapabilities for MSE playback of a 4K24 stream with the given colour properties. */
 async function decodes(p: VideoProbe, height = 2160): Promise<boolean> {
   const mc = (navigator as Navigator & { mediaCapabilities?: MediaCapabilities }).mediaCapabilities;
   if (!mc?.decodingInfo) return mse(p.contentType) && !p.transferFunction;
   try {
-    const r = await mc.decodingInfo({
+    const r = await answerWithin<MediaCapabilitiesDecodingInfo | null>(mc.decodingInfo({
       type: 'media-source',
       video: { contentType: p.contentType, width: Math.round((height * 16) / 9), height, bitrate: 20_000_000, framerate: 24, ...(p.transferFunction ? { transferFunction: p.transferFunction, colorGamut: p.colorGamut ?? 'rec2020' } : {}), ...(p.hdrMetadataType ? { hdrMetadataType: p.hdrMetadataType } : {}) } as VideoConfiguration,
-    });
-    return !!r.supported;
+    }), mediaCapsTiming.answerMs, null);
+    // No answer in time: not confirmed (no HDR claim, a TV stays at 1080p).
+    return !!r?.supported;
   } catch {
     // Unknown dictionary members (old engines) throw: fall back to a plain type check, which can't confirm HDR.
     return false;
@@ -164,14 +189,15 @@ async function detectDolbyVision(platform: VideoCaps['platform']): Promise<strin
     // MediaCapabilities with Dolby Vision metadata (SMPTE ST 2094-10). Engines that don't know the members throw or
     // say "unsupported" for every DV query; then the MSE answer stands (LG webOS reports dvh1 through MSE only).
     try {
-      const r = await mc.decodingInfo({
+      const r = await answerWithin<MediaCapabilitiesDecodingInfo | null>(mc.decodingInfo({
         type: 'media-source',
         video: { contentType: type, width: 3840, height: 2160, bitrate: 20_000_000, framerate: 24, hdrMetadataType: 'smpteSt2094-10', transferFunction: 'pq', colorGamut: 'rec2020' } as VideoConfiguration,
-      });
-      if (r.supported) return true;
-      const plain = await mc.decodingInfo({ type: 'media-source', video: { contentType: type, width: 3840, height: 2160, bitrate: 20_000_000, framerate: 24 } });
+      }), mediaCapsTiming.answerMs, null);
+      // No answer in time: the MSE answer stands, as when the engine throws below.
+      if (!r || r.supported) return true;
+      const plain = await answerWithin<MediaCapabilitiesDecodingInfo | null>(mc.decodingInfo({ type: 'media-source', video: { contentType: type, width: 3840, height: 2160, bitrate: 20_000_000, framerate: 24 } }), mediaCapsTiming.answerMs, null);
       // A plain "yes" but a "no" with DV metadata means this engine decodes the base layer only.
-      return !plain.supported;
+      return !plain?.supported;
     } catch {
       return true;
     }
@@ -235,7 +261,9 @@ export function resetCapabilities() {
 export function initCapabilities(): Promise<VideoCaps> {
   if (!pending) {
     pending = detect().then((c) => (caps = c)).catch(() => {
-      caps = { videoRange: { hdr10: false, hlg: false, hdr10Plus: false, dolbyVision: false }, tenBitCodecs: [], maxHeight: null, platform: platformTag() };
+      // A TV decodes 1080p (as detect() assumes when 2160p isn't confirmed).
+      const platform = platformTag();
+      caps = { videoRange: { hdr10: false, hlg: false, hdr10Plus: false, dolbyVision: false }, tenBitCodecs: [], maxHeight: isTvPlatform(platform) ? 1080 : null, platform };
       return caps;
     });
   }
@@ -249,3 +277,52 @@ export async function capabilitiesReady(timeoutMs = 1500): Promise<VideoCaps | n
 }
 
 export const videoCaps = () => caps;
+
+/* ------------------------------ Live TV ------------------------------ */
+
+/** TV mode (tv/spatial.ts detectTv): the TV apps, and Fire TV / Android TV / BRAVIA browsers. */
+const tvMode = (): boolean => typeof document !== 'undefined' && document.documentElement.classList.contains('tv');
+
+/** Settings → Playback → This device (TV mode only): "Decode live TV on this device". Off unless turned on. */
+const LIVE_DECODE_KEY = 'mediamax.liveDecode';
+
+export function liveDecodeOnThisDevice(): boolean {
+  try {
+    return localStorage.getItem(LIVE_DECODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setLiveDecodeOnThisDevice(on: boolean) {
+  try {
+    if (on) localStorage.setItem(LIVE_DECODE_KEY, '1');
+    else localStorage.removeItem(LIVE_DECODE_KEY);
+  } catch {
+    /* storage blocked: the choice lasts for this page only */
+  }
+}
+
+/**
+ * What this player decodes for live TV (POST /livetv/channels/:id/play `capabilities`), from plain facts (exported for
+ * tests). hls.js / MSE take H.264, and HEVC where MSE says so; never MPEG-2, so the server re-encodes an MPEG-2 channel
+ * at once instead of sending sound with a black picture. Interlaced broadcast video: browsers on computers and phones
+ * show it as it comes; TV browsers stall or show no picture on it (Samsung, 0.9.15), so the server keeps deinterlacing
+ * for them unless the viewer turned on "Decode live TV on this device".
+ */
+export function liveDecodeCapabilitiesFor(o: { hevc: boolean; tv: boolean; decodeOnTv: boolean }): LiveDecodeCapabilities {
+  return { videoCodecs: o.hevc ? ['h264', 'hevc'] : ['h264'], interlaced: !o.tv || o.decodeOnTv };
+}
+
+/** This player's live decoding: see liveDecodeCapabilitiesFor. */
+export function liveDecodeCapabilities(): LiveDecodeCapabilities {
+  const platform = platformTag();
+  const hvc = 'video/mp4; codecs="hvc1.1.6.L120.90"';
+  // Safari plays HLS natively, so its own answer counts there; everywhere else only MSE (our hls.js engine) matters.
+  const nativeHevc = platform === 'safari' && typeof document !== 'undefined' && document.createElement('video').canPlayType(hvc) !== '';
+  return liveDecodeCapabilitiesFor({
+    hevc: mse(hvc) || mse('video/mp4; codecs="hev1.1.6.L120.90"') || nativeHevc,
+    tv: isTvPlatform(platform) || tvMode(),
+    decodeOnTv: liveDecodeOnThisDevice(),
+  });
+}
