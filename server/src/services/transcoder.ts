@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
   GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
@@ -12,6 +12,7 @@ import { getSettings } from './settings.js';
 import { logger } from '../util/log.js';
 import { httpReconnectArgs, sleep, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { HttpError } from '../util/errors.js';
+import { redactUrl } from '../util/redact.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { startRemoteJob, workerName, workerOnline, workerReport } from './workers/registry.js';
@@ -595,6 +596,85 @@ function selectChain(o: TranscodeOptions): ResolvedTarget[] {
   return chain;
 }
 
+/* --------------------------- input failures --------------------------- */
+
+/**
+ * ffmpeg could not open its input, or lost it: an HTTP refusal (an HDHomeRun with every tuner in use answers 503,
+ * which ffmpeg reports as "5XX"), a host that can't be reached, a timeout, a connection that ended. Never a hardware
+ * fault: ffmpeg sets up -init_hw_device before it opens any input, and starts decoders, filters and encoders only after.
+ */
+export interface InputFailure {
+  kind: 'http' | 'unreachable' | 'timeout' | 'ended' | 'invalid' | 'io';
+  /** The HTTP status ffmpeg reported: a number, or '4XX' / '5XX' when ffmpeg only names the class. */
+  status?: number | '4XX' | '5XX';
+  /** ffmpeg's own words for it (may hold a URL: redact before showing it). */
+  reason: string;
+}
+
+/** Network errors by kind, with the Windows builds' "Error number -N occurred" (MinGW errno and WSA codes). */
+const NET_FAILURES: [RegExp, InputFailure['kind']][] = [
+  [/Connection refused|Network is unreachable|No route to host|Failed to resolve hostname|Name or service not known|Temporary failure in name resolution|nodename nor servname|Error number -(?:107|110|118|10061|10065|10051|10050) occurred/i, 'unreachable'],
+  [/Connection timed out|Operation timed out|Error number -(?:138|10060) occurred/i, 'timeout'],
+  [/End of file|Stream ends prematurely|Connection reset by peer|Broken pipe|Error number -(?:106|108|10054|10053) occurred/i, 'ended'],
+  [/Invalid data found when processing input/i, 'invalid'],
+];
+/** Anything a decoder, filter, encoder or GPU said: then the run did not only lose its input. */
+const CODEC_OR_GPU = /_(?:qsv|vaapi|nvenc|cuvid|amf|rkmpp|v4l2m2m|videotoolbox|mediacodec)\b|hwupload|hwmap|hwaccel|\b(?:cuda|vulkan|opencl|d3d11va|dxva2|libplacebo)\b|Device creation failed|init_hw_device|Error (?:while|during) (?:de|en)coding|(?:De|En)coding error|Error initializing (?:output stream|filter)|Impossible to convert|Error while opening (?:en|de)coder|Error submitting|Error while filtering/i;
+/** A protocol's or demuxer's own error line ("[http @ 0x…] …", "[in#0/mpegts @ 0x…] Error during demuxing: …"). */
+const PROTOCOL_LINE = /^\[(?:https?|tcp|tls|hls|rtsp|rtp|udp|srt|in#\d+(?:\/\w+)?) @ [^\]]+\]\s*(.*)$/;
+
+/**
+ * Whether a failed ffmpeg run failed on its input (see InputFailure), from its stderr; null when it did not, or it
+ * can't tell (then the hardware fallback runs as before).
+ *  - "[in#0 @ …] Error opening input: <why>" (ffmpeg 6.1 and later), or "<input>: <why>" (ffmpeg 6.0 and earlier): the
+ *    input never opened. Only an avformat_open_input failure prints these (a bad -hwaccel or decoder option ends with
+ *    "Error opening input files: …" alone, which is not taken for one).
+ *  - a remote input's run that had opened it: protocol or demuxer lines with a network or HTTP error, and nothing from
+ *    a decoder, filter, encoder or GPU anywhere.
+ */
+export function inputFailure(stderr: string, input = ''): InputFailure | null {
+  const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  let why = lines.map((l) => l.match(/Error opening input: (.+)$/)?.[1]).find(Boolean)
+    ?? (input ? lines.find((l) => l.startsWith(`${input}: `))?.slice(input.length + 2) : undefined);
+  if (!why) {
+    if (!input || path.isAbsolute(input) || CODEC_OR_GPU.test(stderr)) return null;
+    why = lines.map((l) => l.match(PROTOCOL_LINE)?.[1] ?? '').find((l) => /Server returned|Error during demuxing/.test(l) || NET_FAILURES.some(([re]) => re.test(l)));
+    if (!why) return null;
+  }
+  const http = stderr.match(/Server returned (\d{3}|[45]XX)\b[^\n|]*/);
+  if (http) return { kind: 'http', status: /^\d+$/.test(http[1]) ? Number(http[1]) : (http[1] as '4XX' | '5XX'), reason: http[0].trim() };
+  for (const [re, kind] of NET_FAILURES) {
+    // The network layer's own line names the cause best ("Failed to resolve hostname x" where the input line only
+    // says "Input/output error").
+    const line = lines.find((l) => re.test(l));
+    if (line) return { kind, reason: line.replace(/^\[[^\]]+ @ [^\]]+\]\s*/, '').replace(/^Error opening input: /, '') };
+  }
+  return { kind: 'io', reason: why };
+}
+
+/** A plain English reason for an input failure (logs, the dashboard and the player's error). */
+function describeInputFailure(f: InputFailure): string {
+  switch (f.kind) {
+    case 'http':
+      if (f.status === 401 || f.status === 403) return `the source refused access (HTTP ${f.status})`;
+      if (f.status === 404) return 'the source has no such stream (HTTP 404)';
+      return `the source refused the stream (HTTP ${f.status})`;
+    case 'unreachable':
+      return `the source could not be reached (${f.reason})`;
+    case 'timeout':
+      return 'the source did not answer in time';
+    case 'ended':
+      return `the source closed the connection (${f.reason})`;
+    case 'invalid':
+      return 'the source sent nothing that can be played (invalid data)';
+    default:
+      return `the stream could not be read (${f.reason})`;
+  }
+}
+
+/** ffmpeg's last error lines, for logs and the dashboard. */
+const lastLines = (stderr: string) => stderr.trim().split('\n').slice(-3).join(' | ');
+
 /* ------------------------------- jobs ------------------------------- */
 
 /** What a job needs from its ffmpeg: a local child process, or a RemoteProcess on a worker. */
@@ -641,6 +721,8 @@ export class TranscodeJob {
   readonly segmentType: SegmentType;
   info: TranscodeInfo | null = null;
   failed: string | null = null;
+  /** The last run failed on its input (refused, unreachable, ended), not on the hardware: see inputFailure(). */
+  inputFailure: InputFailure | null = null;
   exited = false;
   killed = false;
   /** Live reconnects so far (for the dashboard and tests). */
@@ -711,6 +793,7 @@ export class TranscodeJob {
     this.latestKnown = fromSegment - 1;
     this.exited = false;
     this.failed = null;
+    this.inputFailure = null;
     this.stderr = '';
     this.runStartedAt = Date.now();
     const seg = this.segmentSeconds;
@@ -733,7 +816,8 @@ export class TranscodeJob {
     if (changed) this.onInfoChange?.();
     const onCpuHere = info.hwAccel === 'none' && !e.workerId;
     if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) jobLoad.set(this.id, { entryId: onCpuHere ? SOFTWARE_ENTRY : e.entryId, physicalKey: onCpuHere ? 'local:cpu' : e.physicalKey });
-    log.debug(`ffmpeg ${args.join(' ')}`);
+    // The input URL can carry provider credentials (user:pass@, Xtream paths, tokens): scheme and host only.
+    log.debug(`ffmpeg ${redactUrl(args.join(' '))}`);
     // Run in the session folder: ffmpeg writes the fMP4 init segment (-hls_fmp4_init_filename) relative to its working
     // directory when the playlist path uses backslashes (Windows), so it landed in the program folder (Permission
     // denied, or a stream that never starts) instead of next to the segments.
@@ -743,7 +827,8 @@ export class TranscodeJob {
       : spawn(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'], cwd: this.dir });
     this.proc = p;
     p.stderr?.on('data', (d) => {
-      this.stderr = (this.stderr + d.toString()).slice(-4000);
+      // A run that was replaced (stopped, restarted) must not add its last words to the next run's.
+      if (this.proc === p) this.stderr = (this.stderr + d.toString()).slice(-4000);
     });
     p.on('error', (e) => {
       this.failed = e.message;
@@ -753,24 +838,61 @@ export class TranscodeJob {
     });
     p.on('exit', (code, signal) => {
       if (this.proc !== p) return;
-      this.exited = true;
-      jobLoad.delete(this.id);
-      const stalled = this.stallKilled;
-      this.stallKilled = false;
-      const msg = this.stderr.trim().split('\n').slice(-3).join(' | ') || `ffmpeg exited with ${code}`;
-      if (code !== 0 && !this.killed && !stalled && signal !== 'SIGKILL' && signal !== 'SIGTERM') {
-        if (this.tryFallback(fromSegment, msg)) return;
+      // Node can report the exit before the last of stderr is read, and a failed run is judged by what it said: wait
+      // for the end of stderr (briefly) first.
+      const err = !remote && code !== 0 && !this.killed ? (p as ChildProcess).stderr : null;
+      if (err && !err.readableEnded && !err.destroyed) {
+        let done = false;
+        const go = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          this.runEnded(p, code, signal, fromSegment);
+        };
+        const timer = setTimeout(go, 250);
+        err.once('end', go);
+        err.once('close', go);
+        return;
       }
-      // A live channel whose connection ended or stalled: reconnect instead of leaving viewers on a frozen picture.
-      if (!this.killed && this.opts.mode === 'live' && this.opts.liveResume && this.scheduleLiveRestart(stalled ? 'the channel stopped sending video' : code === 0 ? 'the provider ended the stream' : msg)) return;
-      if (code !== 0 && !this.killed && signal !== 'SIGKILL' && signal !== 'SIGTERM') {
-        this.failed = msg;
-        log.warn(`Transcode ${this.logName} failed: ${msg}`);
-      } else if (stalled && !this.killed) {
-        this.failed = 'The channel stopped sending video';
-      }
+      this.runEnded(p, code, signal, fromSegment);
     });
     if (this.opts.mode === 'live' && this.opts.liveResume) this.watchLive();
+  }
+
+  /** An ffmpeg run ended: fall back to the next hardware path, reconnect a live channel, or end the job. */
+  private runEnded(p: ProcLike, code: number | null, signal: string | null, fromSegment: number) {
+    if (this.proc !== p) return;
+    this.exited = true;
+    jobLoad.delete(this.id);
+    const stalled = this.stallKilled;
+    this.stallKilled = false;
+    const failedRun = code !== 0 && !this.killed && !stalled && signal !== 'SIGKILL' && signal !== 'SIGTERM';
+    // A run that could not open its input (or lost it) never got to the GPU: no hardware fallback (each step would ask
+    // the source again, and the job would end up on the CPU), and the job stays on its entry. A worker reads its input
+    // from this server, so a worker that can't still hands over to the next entry.
+    const upstream = failedRun && !this.entry.workerId ? inputFailure(this.stderr, this.opts.input) : null;
+    this.inputFailure = upstream;
+    // ffmpeg's words can hold the input URL with provider credentials: logs, the dashboard and players get scheme + host.
+    const msg = redactUrl(upstream ? describeInputFailure(upstream) : lastLines(this.stderr) || `ffmpeg exited with ${code}`);
+    if (failedRun && !upstream && this.tryFallback(fromSegment, msg)) return;
+    const live = this.opts.mode === 'live';
+    if (upstream && live && this.latestSegment() < 0) {
+      // A channel that never started: fail at once with the reason (the caller says why, or tries another tuner),
+      // rather than reconnecting a moment later to a source that just refused.
+      this.failed = msg;
+      this.clearLiveTimers();
+      log.debug(`Live ${this.logName}: did not start: ${msg}`);
+      return;
+    }
+    // A live channel whose connection ended or stalled: reconnect instead of leaving viewers on a frozen picture.
+    if (!this.killed && live && this.opts.liveResume && this.scheduleLiveRestart(stalled ? 'the channel stopped sending video' : code === 0 ? 'the provider ended the stream' : msg, upstream?.kind === 'http')) return;
+    if (code !== 0 && !this.killed && signal !== 'SIGKILL' && signal !== 'SIGTERM') {
+      this.failed = msg;
+      // A live channel that gave up reconnecting has said so already.
+      if (!(live && this.opts.liveResume)) log.warn(`Transcode ${this.logName} failed: ${msg}`);
+    } else if (stalled && !this.killed) {
+      this.failed = 'The channel stopped sending video';
+    }
   }
 
   /** Live: no new segment for this long while ffmpeg runs = a stalled connection (ffmpeg would wait on it for ever). */
@@ -931,10 +1053,12 @@ export class TranscodeJob {
   }
 
   /**
-   * Live: restart ffmpeg after its connection ended, with a growing pause between attempts. Gives up (false) once the
-   * channel has produced nothing new for liveTiming.giveUpMs, so players get a clear "stream ended" instead of a spinner.
+   * Live: restart ffmpeg after its connection ended, with a growing pause between attempts (one request to the source
+   * each). Gives up (false) once the channel has produced nothing new for liveTiming.giveUpMs, so players get a clear
+   * "stream ended" instead of a spinner; sooner (liveTiming.refusedGiveUpMs) when the source refuses it (`refused`: an
+   * HTTP error, such as a tuner whose tuners are all taken), so players reconnect and can be sent to another tuner.
    */
-  private scheduleLiveRestart(reason: string): boolean {
+  private scheduleLiveRestart(reason: string, refused = false): boolean {
     if (this.liveRestartTimer) return true;
     const latest = this.latestSegment();
     if (latest > this.liveSeen) {
@@ -942,9 +1066,10 @@ export class TranscodeJob {
       this.liveProgressAt = Date.now();
       this.liveRestarts = 0;
     }
-    if (Date.now() - this.liveProgressAt > liveTiming.giveUpMs) {
+    const limit = refused ? Math.min(liveTiming.refusedGiveUpMs, liveTiming.giveUpMs) : liveTiming.giveUpMs;
+    if (Date.now() - this.liveProgressAt > limit) {
       this.clearLiveTimers();
-      log.warn(`Live ${this.logName}: giving up after ${Math.round(liveTiming.giveUpMs / 1000)}s without video (${reason})`);
+      log.warn(`Live ${this.logName}: giving up after ${Math.round(limit / 1000)}s without video (${reason})`);
       return false;
     }
     const delay = Math.min(liveTiming.restartMaxDelayMs, liveTiming.firstDelayMs * 2 ** this.liveRestarts);
@@ -1335,10 +1460,12 @@ const LIVE_ENTRY = /#EXTINF:([\d.]+)[^\n]*\n(?:#[^\n]*\n)*[^\n]*?seg(\d+)\.(?:ts
 const streamStopped = () => new HttpError(404, 'The stream has stopped', 'stream_stopped');
 /**
  * Live watchdog timing: how often it looks, the shortest stall it acts on (stallMs fixes it, for tests), the first and
- * longest pause before reconnecting, how long without any new video before it gives up, and the window over which it
- * checks that a channel keeps up with real time.
+ * longest pause before reconnecting, how long without any new video before it gives up (refusedGiveUpMs when the
+ * source refuses the stream with an HTTP error), and the window over which it checks that a channel keeps up with real time.
  */
-export const liveTiming = { watchMs: 5000, stallMinMs: 30000, stallMs: 0, firstDelayMs: 1000, restartMaxDelayMs: 30000, giveUpMs: 5 * 60_000, rateWindowMs: 120_000 };
+export const liveTiming = {
+  watchMs: 5000, stallMinMs: 30000, stallMs: 0, firstDelayMs: 1000, restartMaxDelayMs: 30000, giveUpMs: 5 * 60_000, refusedGiveUpMs: 60_000, rateWindowMs: 120_000,
+};
 /**
  * Live HTTP inputs: fail a read that gets no data for 20 s (ffmpeg's default is to wait for ever), so a stalled
  * provider connection ends and is reconnected.

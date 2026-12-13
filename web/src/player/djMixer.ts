@@ -146,13 +146,16 @@ export function usedControls(fx: DjTransitionFx): (keyof MixLevels)[] {
   }
 }
 
-/** Human label for a transition (style + effect). */
-export function transitionLabel(tr: Pick<DjTransition, 'style' | 'fx'>): string {
+/**
+ * Human label for a transition (style + effect). A 'cut' is a "Quick cut" only when it is one (2 s at most, the
+ * server's 1.5 s cut): Smooth's 8 s "cut" is a crossfade. Same rule as the app's automixLabel.
+ */
+export function transitionLabel(tr: Pick<DjTransition, 'style' | 'fx'> & { crossfadeMs?: number }): string {
   switch (tr.fx) {
     case 'bassSwap': return tx('web.automix.bassSwap');
     case 'filter': return tx('web.automix.filterFade');
     case 'echo': return tx('web.automix.echoOut');
-    default: return tr.style === 'blend' ? tx('web.automix.beatMatchedBlend') : tr.style === 'cut' ? tx('web.djMixer.quickCut') : tx('web.djMixer.crossfade');
+    default: return tr.style === 'blend' ? tx('web.automix.beatMatchedBlend') : tr.style === 'cut' && (tr.crossfadeMs ?? 0) <= 2000 ? tx('web.djMixer.quickCut') : tx('web.djMixer.crossfade');
   }
 }
 

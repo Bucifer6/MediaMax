@@ -8,8 +8,10 @@
  * end of this file.
  *
  * expo-audio has no EQ, filters or delay: on the phone every effect (bass swap, filter fade, echo-out) is played
- * as its volume shape (`fxGains`, shared with the advanced DJ), i.e. a smooth equal-power-style crossfade timed
- * like the web effect. Tempo matching uses the player's pitch-corrected playback rate.
+ * as its volume shape (`fxGains`, shared with the advanced DJ), an equal-power crossing timed like the web effect,
+ * swaps and drop-outs within a beat. Every plan goes through `phonePlan` (Automix, Your DJ and the advanced DJ):
+ * blends shortened per style, a drop-out between unmatched beats a quick cut on the bar. Tempo matching uses the
+ * player's pitch-corrected playback rate.
  *
  * Plans come from the server's own DJ planner when it can give one (the same per-pair logic as advanced DJ mixes),
  * else from `planAutomix` below, which uses the track analysis (BPM, beat grid, phrases, energy, cue points):
@@ -34,7 +36,11 @@ export function nextBarMs(posMs: number, bpm: number | null | undefined, anchorM
 /** Echo-out: where the outgoing track drops out (fraction of the transition). Same as web djMixer.ECHO_CUT. */
 export const ECHO_CUT = 0.75;
 
-/** Bass swap / echo cut points as fractions of the transition (web djMixer.transitionPoints). */
+/**
+ * Bass swap / echo cut points as fractions of the transition (web djMixer.transitionPoints), and `beatP`: one beat
+ * of the outgoing track as a fraction of the transition (0 when unknown), both in the outgoing track's own time, so
+ * the same at any playback rate. fxGains times the swap and the drop-out in beats with it.
+ */
 export function transitionPoints(tr: Pick<DjTransition, 'fx' | 'swapAtMs' | 'crossfadeMs' | 'beatMs'>, rate = 1) {
   const L = Math.max(1, tr.crossfadeMs);
   const kSwap = tr.swapAtMs != null ? tr.swapAtMs / L : 0.5;
@@ -44,7 +50,8 @@ export function transitionPoints(tr: Pick<DjTransition, 'fx' | 'swapAtMs' | 'cro
     const beat = tr.beatMs / (rate || 1);
     kCut = Math.max(0.3, Math.min(0.95, (Math.round((L * ECHO_CUT) / beat) * beat) / L));
   }
-  return { kSwap, kCut };
+  const beatP = tr.beatMs && tr.crossfadeMs > 0 ? tr.beatMs / tr.crossfadeMs : 0;
+  return { kSwap, kCut, beatP };
 }
 
 /**
@@ -80,9 +87,14 @@ export function glideMs(bars: number, bpm: number | null | undefined, rate: numb
  *  - 'filter' (slow fade): a long, gentle S-curve;
  *  - 'echo' (drop-out): the old track plays on with only a hint of the new one, then drops out quickly on a beat
  *    (`kCut`) and the new one takes over at full level.
+ * With `beatP` (one beat as a fraction of the transition, transitionPoints) the swap takes `swapBeats` beats and the
+ * old track is gone `trailBeats` beats after it (PHONE_SWAP_BEATS: one and four, Smooth a bar and four bars), and the
+ * drop-out takes half a beat, at any transition length: on volume alone a handover stretched over a share of a 30 s
+ * transition (10-19 s) sounded like one long crossfade whatever the effect.
+ * Without it (0) the widths are shares of the transition, as before.
  * The web mixer plays the real effects. Also used by the advanced DJ.
  */
-export function fxGains(fx: DjTransition['fx'], p: number, kSwap = 0.5, kCut = 0.75): { out: number; inc: number } {
+export function fxGains(fx: DjTransition['fx'], p: number, kSwap = 0.5, kCut = 0.75, beatP = 0, swapBeats = 1, trailBeats = 4): { out: number; inc: number } {
   const c = (x: number) => Math.max(0, Math.min(1, x));
   const ease = (x: number) => x * x * (3 - 2 * x);
   p = c(p);
@@ -90,21 +102,19 @@ export function fxGains(fx: DjTransition['fx'], p: number, kSwap = 0.5, kCut = 0
   let a: number;
   switch (fx) {
     case 'bassSwap': {
-      const k = Math.max(0.1, Math.min(0.9, kSwap));
-      const w = Math.min(0.06, k / 2, (1 - k) / 2);
+      const { k, w, trail } = swapWidths(kSwap, beatP, swapBeats, trailBeats);
       const lo = Math.asin(SWAP_UNDER);
       const hi = Math.PI / 2 - lo;
       if (p <= k - w) a = lo * ease(p / (k - w));
       else if (p < k + w) a = lo + (hi - lo) * ease((p - (k - w)) / (2 * w));
-      else a = hi + (Math.PI / 2 - hi) * ease((p - (k + w)) / (1 - (k + w)));
+      else a = hi + (Math.PI / 2 - hi) * ease(c((p - (k + w)) / Math.max(1e-9, trail)));
       break;
     }
     case 'filter':
       a = (ease(ease(p)) * Math.PI) / 2;
       break;
     case 'echo': {
-      const k = Math.max(0.3, Math.min(0.95, kCut));
-      const w = Math.min(0.03, (1 - k) / 2);
+      const { k, w } = cutWidths(kCut, beatP);
       const lo = Math.asin(CUT_HINT);
       if (p <= k - w) a = lo * ease(p / (k - w));
       else if (p < k + w) a = lo + (Math.PI / 2 - lo) * ease((p - (k - w)) / (2 * w));
@@ -116,6 +126,58 @@ export function fxGains(fx: DjTransition['fx'], p: number, kSwap = 0.5, kCut = 0
   }
   return { inc: c(Math.sin(a)), out: c(Math.cos(a)) };
 }
+
+/** One beat as a share of the transition, 0 when unknown. */
+function beatOf(beatP: number): number {
+  return beatP > 0 && Number.isFinite(beatP) ? beatP : 0;
+}
+
+/**
+ * A swap's line `k`, half-width `w` and the old track's trail after it (fractions of the transition): with a beat,
+ * `swapBeats` beats wide and a trail of `trailBeats` beats; without, a share of the transition and the rest of it.
+ */
+function swapWidths(kSwap: number, beatP: number, swapBeats: number, trailBeats: number): { k: number; w: number; trail: number } {
+  const beat = beatOf(beatP);
+  const k = Math.max(0.1, Math.min(0.9, kSwap));
+  const w = beat ? Math.min((Math.max(1, swapBeats) * beat) / 2, k / 2, (1 - k) / 2) : Math.min(0.06, k / 2, (1 - k) / 2);
+  // After the swap the old track trails off under the new one: over `trailBeats` beats, else the rest of the transition.
+  const trail = beat ? Math.min(1 - (k + w), Math.max(1, trailBeats) * beat) : 1 - (k + w);
+  return { k, w, trail };
+}
+
+/** A drop-out's line `k` and half-width `w` (fractions of the transition): half a beat with a beat, else a share. */
+function cutWidths(kCut: number, beatP: number): { k: number; w: number } {
+  const beat = beatOf(beatP);
+  const k = Math.max(0.3, Math.min(0.95, kCut));
+  return { k, w: beat ? Math.min(beat / 4, (1 - k) / 2) : Math.min(0.03, (1 - k) / 2) };
+}
+
+/**
+ * Where the old track is silent for good (progress 0-1) in fxGains' shape: a beat-timed swap after its trail, a
+ * beat-timed drop-out after its drop; anything else at the end (1). BlendRunner completes the blend there, so the
+ * player doesn't go on treating the silent old track as the current one (a pause then brought it back).
+ */
+export function fxDoneP(fx: DjTransition['fx'], kSwap = 0.5, kCut = 0.75, beatP = 0, swapBeats = 1, trailBeats = 4): number {
+  if (!beatOf(beatP)) return 1;
+  if (fx === 'bassSwap') {
+    const { k, w, trail } = swapWidths(kSwap, beatP, swapBeats, trailBeats);
+    return Math.min(1, k + w + trail);
+  }
+  if (fx === 'echo') {
+    const { k, w } = cutWidths(kCut, beatP);
+    return Math.min(1, k + w);
+  }
+  return 1;
+}
+
+/**
+ * How wide a beat-timed swap is on the phone, per Transition style: `cross` beats to swap and `trail` beats for the old
+ * track to leave after it. Smooth ("long, gentle blends") swaps over a bar and trails off over four, about as gently as
+ * Minimal's plain blend; the others hand over within a beat.
+ */
+export const PHONE_SWAP_BEATS: Record<DjTransitionPreference, { cross: number; trail: number }> = {
+  auto: { cross: 1, trail: 4 }, energetic: { cross: 1, trail: 4 }, minimal: { cross: 1, trail: 4 }, smooth: { cross: 4, trail: 16 },
+};
 
 /** Swap: the incoming track's level under the outgoing one before the swap line (about −10 dB). */
 export const SWAP_UNDER = 0.32;
@@ -137,36 +199,164 @@ function pairHash(a: string, b: string): number {
  * Variety for the Auto style: the planners pick the effect from energy and key, which made most pairs a swap (beat-
  * matched) or a plain crossfade (not), so a set sounded like one transition over and over. Some pairs (stable per
  * pair) get another fitting effect: a beat-matched swap may become a drop-out (rising energy) or a long blend, a long
- * blend a swap; a plain crossfade may become a slow fade (never a drop-out: see dropOutOnBeat). Other styles keep
- * exactly what was planned.
+ * blend a swap; a plain crossfade may become a slow fade; a drop-out between unmatched beats (which dropOutOnBeat
+ * plays as a quick cut) may become a short slow fade, so not every far-tempo pair cuts. Other styles keep exactly
+ * what was planned.
  */
 export function varyFx(tr: DjTransition, a: Pick<Item, 'id'>, b: Pick<Item, 'id'>, style: DjTransitionPreference, energyDelta = 0): DjTransition {
   if (style !== 'auto' || tr.crossfadeMs < 1500) return tr;
   const h = pairHash(a.id, b.id) % 6;
   const fx = tr.fx ?? 'none';
   let next: DjTransitionFx = fx;
+  let crossfadeMs = tr.crossfadeMs;
   if (tr.style === 'blend') {
     if (fx === 'bassSwap' && h === 0 && energyDelta >= -0.05) next = 'echo';
     else if (fx === 'bassSwap' && h === 1) next = 'none';
     else if (fx === 'none' && h <= 1) next = 'bassSwap';
   } else if (fx === 'none' && h <= 1) next = 'filter';
+  else if (fx === 'echo' && h <= 1) {
+    next = 'filter';
+    crossfadeMs = Math.min(crossfadeMs, OFF_BEAT_FADE_MS);
+  }
   if (next === fx) return tr;
   const swapAtMs = next === 'bassSwap' ? tr.swapAtMs ?? Math.round(tr.crossfadeMs / 2) : undefined;
-  return { ...tr, fx: next, swapAtMs };
+  return { ...tr, fx: next, swapAtMs, crossfadeMs };
 }
 
-/** Longest plain crossfade a drop-out off the beat becomes (dropOutOnBeat). */
+/** Longest plain crossfade a drop-out off the beat becomes (dropOutOnBeat), and a varied one's slow fade (varyFx). */
 export const OFF_BEAT_FADE_MS = 4000;
+/** A drop-out between unmatched beats on the phone: a crossing this short on the outgoing track's bar line. */
+export const QUICK_CUT_MS = 200;
+/** A quick cut that starts later than this (ms) would miss the bar line: it plays as a short plain fade (prepareBlend). */
+export const QUICK_CUT_LATE_MS = 40;
+/** A beat grid is trusted from this BPM confidence on (planAutomix, and the server's echo-out: mix.ts hasBeat). */
+export const MIN_BEAT_CONFIDENCE = 0.35;
 
 /**
- * A drop-out (echo) needs the beats lined up: on the phone it is a volume shape, the new track a hint under the old
- * one until the old one drops out on its beat and the new one takes over at full level. Between tracks whose beats
- * aren't matched the hint clashes and the take-over lands off the new track's beat, so it becomes a short plain
- * crossfade. Used for Automix (sanitizePlan) and the advanced DJ (state/dj.tsx).
+ * A drop-out (echo) between tracks whose beats aren't matched (a fade or cut plan): its volume shape would play the
+ * new track as a hint under the old one, where the two grooves clash, and hand over on the old track's beat, off
+ * the new one's. Instead:
+ *  - Auto and Energetic (and a style not given): a quick cut. The old track's bar line nearest its planned drop
+ *    becomes a QUICK_CUT_MS equal-power crossing with the new track's mix-in point in the middle (moved back to its
+ *    bar line when `ab` has a beat grid: the music-player rules may have moved it off), so nothing overlaps for
+ *    longer than a blink and the beats need not match. Needs A's beat grid (`aa`) with a confident BPM
+ *    (MIN_BEAT_CONFIDENCE, as the server's echo-out); B's mix-in moves to its bar line only when B's BPM is confident;
+ *  - Smooth and Minimal, or no (confident) beat grid: a plain crossfade of at most OFF_BEAT_FADE_MS.
+ * A drop-out inside a beat-matched blend stays. Used by phonePlan (Automix, Your DJ and the advanced DJ).
  */
-export function dropOutOnBeat(tr: DjTransition): DjTransition {
+export function dropOutOnBeat(tr: DjTransition, style: DjTransitionPreference = 'auto', aa: TrackAnalysis | null = null, ab: TrackAnalysis | null = null): DjTransition {
   if (tr.fx !== 'echo' || tr.style === 'blend') return tr;
-  return { ...tr, fx: 'none', swapAtMs: undefined, crossfadeMs: Math.min(tr.crossfadeMs, OFF_BEAT_FADE_MS) };
+  const grid = aa ? gridOf(aa) : null;
+  if (style === 'smooth' || style === 'minimal' || !tr.beatMs || !aa?.bpm || grid == null || (aa.bpmConfidence ?? 0) < MIN_BEAT_CONFIDENCE) {
+    return { ...tr, fx: 'none', swapAtMs: undefined, crossfadeMs: Math.min(tr.crossfadeMs, OFF_BEAT_FADE_MS) };
+  }
+  const bar = 240000 / aa.bpm;
+  const end = tr.mixOutMs + tr.crossfadeMs;
+  // The bar line nearest the planned drop (ECHO_CUT of the way in), inside the planned transition.
+  let at = nextBarMs(tr.mixOutMs + ECHO_CUT * tr.crossfadeMs - bar / 2, aa.bpm, grid) ?? tr.mixOutMs + ECHO_CUT * tr.crossfadeMs;
+  if (at > end + 1) at -= bar;
+  at = Math.max(at, QUICK_CUT_MS / 2);
+  // The incoming track enters on its own bar line: the last one at or before the planned mix-in, never in its leading silence.
+  let mixIn = tr.mixInMs;
+  const gridB = ab ? gridOf(ab) : null;
+  if (ab?.bpm && gridB != null && (ab.bpmConfidence ?? 0) >= MIN_BEAT_CONFIDENCE) {
+    const barB = 240000 / ab.bpm;
+    let lineB = nextBarMs(mixIn - barB + 1, ab.bpm, gridB) ?? mixIn;
+    if (lineB < (ab.cueInMs ?? 0) - 1) lineB += barB;
+    if (lineB >= 0 && lineB <= mixIn + 1) mixIn = lineB;
+  }
+  return {
+    ...tr, style: 'cut', fx: 'none', swapAtMs: undefined, crossfadeMs: QUICK_CUT_MS,
+    mixOutMs: Math.round(at - QUICK_CUT_MS / 2), mixInMs: Math.max(0, Math.round(mixIn - QUICK_CUT_MS / 2)),
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------------------ */
+/* Phone shaping: the phone plays every plan on volume alone, so it needs shorter blends and quicker handovers.  */
+/* ------------------------------------------------------------------------------------------------------------ */
+
+/**
+ * Longest beat-matched blend the phone plays, in bars of the outgoing track, per transition style. The server plans
+ * 16-32 bar blends for a mixer with EQ, filters and echo (the web); on volume alone two whole songs then overlap for
+ * 15-30 s and every style sounds like the same long crossfade.
+ */
+export const PHONE_BLEND_BARS: Record<DjTransitionPreference, number> = { auto: 8, smooth: 32, energetic: 4, minimal: 4 };
+/** …and in time: halved (down to 2 bars) while longer than this, so slow songs don't overlap longer. */
+export const PHONE_BLEND_MAX_MS: Record<DjTransitionPreference, number> = { auto: 18000, smooth: 48000, energetic: 9000, minimal: 9000 };
+/** A beat-matched drop-out (echo) on the phone: this many bars. */
+export const PHONE_ECHO_BARS = 2;
+
+/**
+ * Shorten a beat-matched blend to the phone's length for the style (PHONE_BLEND_BARS / PHONE_BLEND_MAX_MS,
+ * PHONE_ECHO_BARS for a drop-out), keeping its END: the outgoing track starts the blend whole bars later (still on its
+ * bar line), the incoming one still starts at its mix-in point (its first downbeat or intro), so A's outro still
+ * finishes where it was planned. A bass swap keeps its line when it lies in the middle half of the new length (it is
+ * counted from the incoming track's start), else swaps on the middle bar. Phrase alignment holds only for whole
+ * 8-bar shifts. Fades and cuts are unchanged.
+ */
+export function shortenForPhone(tr: DjTransition, style: DjTransitionPreference): DjTransition {
+  if (tr.style !== 'blend' || !tr.beatMs || !(tr.crossfadeMs > 0)) return tr;
+  const bar = tr.beatMs * 4;
+  const bars = Math.floor(tr.crossfadeMs / bar + 0.05);
+  let max = tr.fx === 'echo' ? PHONE_ECHO_BARS : PHONE_BLEND_BARS[style] ?? PHONE_BLEND_BARS.auto;
+  const maxMs = PHONE_BLEND_MAX_MS[style] ?? PHONE_BLEND_MAX_MS.auto;
+  while (max > 2 && max * bar > maxMs) max /= 2;
+  if (bars <= max) return tr;
+  const len = max * bar;
+  const shift = (bars - max) * bar;
+  let swapAtMs = tr.swapAtMs;
+  if (tr.fx === 'bassSwap') swapAtMs = swapAtMs != null && swapAtMs >= 0.25 * len - 1 && swapAtMs <= 0.75 * len + 1 ? swapAtMs : Math.round(Math.round(max / 2) * bar);
+  return { ...tr, mixOutMs: Math.round(tr.mixOutMs + shift), crossfadeMs: Math.round(len), swapAtMs, phraseAligned: !!tr.phraseAligned && (bars - max) % 8 === 0 };
+}
+
+/** The advanced DJ's largest tempo change (its decks' rate is held within ±10 %, state/dj.tsx). */
+export const DJ_MAX_STRETCH = 0.1;
+
+/**
+ * The one way a plan (the server's or planAutomix's) is made ready for the phone's players, for Automix, Your DJ and
+ * the advanced DJ alike, in this order:
+ *  1. a blend past `maxStretch` becomes a plain crossfade (fixedFade);
+ *  2. what the phone can't render is dropped (reducePlan with PHONE_CAPS: today nothing);
+ *  3. the Auto style's per-pair variety (varyFx);
+ *  4. blends shortened for the style (shortenForPhone), keeping their end;
+ *  5. the music-player rules (applyMusicRules), unless `opts.musicRules` is false (the advanced DJ);
+ *  6. a drop-out between unmatched beats becomes a quick cut or a short fade (dropOutOnBeat);
+ *  7. the transition fits before the end of the outgoing track.
+ * Swaps and drop-outs then hand over within a beat (fxGains with BlendPlan.beatP), so each style sounds like itself
+ * on volume alone: Smooth long blends and slow fades, Auto 8-bar blends with quick swaps and cuts, Energetic short
+ * blends and quick cuts, Minimal short plain crossfades.
+ */
+export function phonePlan(
+  tr: DjTransition, a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAnalysis | null, style: DjTransitionPreference,
+  maxStretch = AUTOMIX_MAX_STRETCH, opts: { musicRules?: boolean } = {},
+): DjTransition {
+  if (tr.style === 'blend' && Math.abs((tr.tempoRatio || 1) - 1) > maxStretch + 1e-9) tr = fixedFade(a, aa, b, ab, style);
+  tr = reducePlan(tr, PHONE_CAPS);
+  tr = varyFx(tr, a, b, style, (ab?.energy ?? 0.5) - (aa?.energy ?? 0.5));
+  tr = shortenForPhone(tr, style);
+  if (opts.musicRules !== false) tr = applyMusicRules(tr, a, aa, b, ab);
+  tr = dropOutOnBeat(tr, style, aa, ab);
+  const durA = aa?.durationMs || a.durationMs || 0;
+  if (durA > 0 && tr.mixOutMs + tr.crossfadeMs > durA + 50) {
+    const len = Math.min(tr.crossfadeMs, Math.max(0, durA - tr.mixOutMs));
+    return { ...tr, crossfadeMs: len, swapAtMs: tr.swapAtMs != null ? Math.min(tr.swapAtMs, len / 2) : undefined };
+  }
+  return tr;
+}
+
+/**
+ * The advanced DJ's tracks with each transition shaped by phonePlan (no music-player rules: a DJ set may trim intros
+ * and outros) for `style`. `before` is the track already in the mix ahead of the first one (a top-up), else null.
+ */
+export function shapeDjTracks<T extends { item: Item; analysis: TrackAnalysis | null; transition: DjTransition | null }>(
+  tracks: T[], before: T | null | undefined, style: DjTransitionPreference,
+): T[] {
+  let prev = before ?? null;
+  return tracks.map((x) => {
+    const shaped = x.transition && prev ? { ...x, transition: phonePlan(x.transition, prev.item, prev.analysis, x.item, x.analysis, style, DJ_MAX_STRETCH, { musicRules: false }) } : x;
+    prev = x;
+    return shaped;
+  });
 }
 
 /** Automix default for music when the listener hasn't chosen (audiobooks and podcasts never automix). */
@@ -324,14 +514,15 @@ export function planAutomix(
  * Make a plan (server's or local) safe for the player: Automix never stretches past its own limit (it then
  * becomes a plain crossfade), the music-player rules hold (applyMusicRules), the plan is reduced to what the player
  * can render (`caps`, reducePlan), a drop-out needs matched beats (dropOutOnBeat), and the crossfade fits before
- * the end of the outgoing track.
+ * the end of the outgoing track. Kept in step with the web copy; the app's players use phonePlan, which also
+ * shortens blends and varies the Auto style.
  */
 export function sanitizePlan(
   tr: DjTransition, a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAnalysis | null, style: DjTransitionPreference, maxStretch = AUTOMIX_MAX_STRETCH,
   caps: PlayerCapabilities | null = null,
 ): DjTransition {
-  if (tr.style === 'blend' && Math.abs((tr.tempoRatio || 1) - 1) > maxStretch + 1e-9) return dropOutOnBeat(reducePlan(applyMusicRules(fixedFade(a, aa, b, ab, style), a, aa, b, ab), caps));
-  tr = dropOutOnBeat(reducePlan(applyMusicRules(tr, a, aa, b, ab), caps));
+  if (tr.style === 'blend' && Math.abs((tr.tempoRatio || 1) - 1) > maxStretch + 1e-9) return dropOutOnBeat(reducePlan(applyMusicRules(fixedFade(a, aa, b, ab, style), a, aa, b, ab), caps), style, aa, ab);
+  tr = dropOutOnBeat(reducePlan(applyMusicRules(tr, a, aa, b, ab), caps), style, aa, ab);
   const durA = aa?.durationMs || a.durationMs || 0;
   if (durA > 0 && tr.mixOutMs + tr.crossfadeMs > durA + 50) {
     const len = Math.min(tr.crossfadeMs, Math.max(0, durA - tr.mixOutMs));
@@ -517,17 +708,21 @@ export function phaseNudge(errMs: number, rate: number, windowMs = 2000, maxNudg
   return { rate: rate * (errMs > 0 ? 1 - n : 1 + n), holdMs: Math.round(holdMs) };
 }
 
+/** The longest 'cut' still named a quick cut (automixLabel; web djMixer.transitionLabel). */
+export const QUICK_CUT_LABEL_MS = 2000;
+
 /**
  * "Mixing into" label for Now Playing. On the phone the EQ effects play as their volume shape, so they're named
- * for what you hear rather than the web effect.
+ * for what you hear rather than the web effect. A 'cut' is a "Quick cut" only when it is one (QUICK_CUT_LABEL_MS at
+ * most: the phone's 200 ms cut, the server's 1.5 s one); Smooth's 8 s "cut" is a crossfade.
  */
-export function automixLabel(tr: Pick<DjTransition, 'fx' | 'style'>): string {
+export function automixLabel(tr: Pick<DjTransition, 'fx' | 'style'> & { crossfadeMs?: number }): string {
   const beat = tr.style === 'blend';
   switch (tr.fx) {
     case 'bassSwap': return beat ? tx('app.automix.beatMatchedSwap') : tx('app.automix.swap');
     case 'filter': return tx('app.automix.slowFade');
     case 'echo': return tx('app.automix.dropOut');
-    default: return beat ? tx('web.automix.beatMatchedBlend') : tx('web.djMixer.crossfade');
+    default: return beat ? tx('web.automix.beatMatchedBlend') : tr.style === 'cut' && (tr.crossfadeMs ?? 0) <= QUICK_CUT_LABEL_MS ? tx('web.djMixer.quickCut') : tx('web.djMixer.crossfade');
   }
 }
 
@@ -618,6 +813,13 @@ export interface BlendPlan {
   startInMs: number;
   kSwap: number;
   kCut: number;
+  /** One beat of the outgoing track as a fraction of the transition (transitionPoints; 0 = unknown): fxGains times swaps and drop-outs in beats. */
+  beatP: number;
+  /** A swap's width and the old track's trail after it, in beats (PHONE_SWAP_BEATS for the style). */
+  swapBeats: number;
+  trailBeats: number;
+  /** Progress at which the old track is silent for good (fxDoneP): the blend completes there. */
+  doneP: number;
   /** Tempo-matched (beats meant to line up). */
   beat: boolean;
   label: string;
@@ -627,11 +829,17 @@ export interface BlendPlan {
  * Turn a plan into what to run now (as web music.tsx startBlend): far past the mix-out point → a short plain fade;
  * a beat-matched blend starts the incoming track as far into it as we are late (so the beats still meet), at
  * matched rates; the length never passes the end of the outgoing track.
+ * A quick cut (dropOutOnBeat) only works on the bar: started more than QUICK_CUT_LATE_MS late, or on a coarse clock
+ * (`opts.coarseClock`: Android in the background, where only the player's status updates, about every 250 ms, step
+ * the blend), it would land off the beat in one or two hard volume steps with the new track's downbeat at volume
+ * 0, so it plays as a short plain fade (at most OFF_BEAT_FADE_MS) instead. `opts.style` sets the swap's width
+ * (PHONE_SWAP_BEATS).
  */
 export function prepareBlend(
   planned: DjTransition,
   at: { posMs: number; durMs: number; rate: number },
   maxStretch = AUTOMIX_MAX_STRETCH,
+  opts: { coarseClock?: boolean; style?: DjTransitionPreference } = {},
 ): BlendPlan {
   let tr = planned;
   const rate0 = at.rate || 1;
@@ -639,13 +847,21 @@ export function prepareBlend(
   const leftWall = Math.max(0, (endMs - at.posMs) / rate0);
   const late = (at.posMs - tr.mixOutMs) / rate0;
   if (late > AUTOMIX_LATE_MS) tr = { ...tr, style: 'fade', tempoRatio: 1, fx: 'none', crossfadeMs: Math.min(AUTOMIX_LATE_FADE_MS, leftWall * rate0) };
+  else if (tr.style === 'cut' && tr.crossfadeMs <= QUICK_CUT_MS && (late > QUICK_CUT_LATE_MS || opts.coarseClock)) {
+    tr = { ...tr, style: 'fade', tempoRatio: 1, fx: 'none', swapAtMs: undefined, crossfadeMs: Math.min(OFF_BEAT_FADE_MS, leftWall * rate0) };
+  }
   const beat = tr.style === 'blend' && Math.abs((tr.tempoRatio || 1) - 1) <= maxStretch + 1e-9;
   const rates = beat ? matchRates(tr.tempoRatio, rate0, maxStretch) : { inRate: 1, outRate: rate0 };
   // Late: as far into the incoming track as the beats are apart by now (the same sum as BlendRunner.inPosFor).
   const startInMs = tr.mixInMs + (beat && late > 0 ? ((at.posMs - tr.mixOutMs) * rates.inRate) / rates.outRate : 0);
   const durMs = Math.max(200, Math.min(tr.crossfadeMs / rates.outRate, leftWall));
-  const { kSwap, kCut } = transitionPoints(tr, rates.outRate);
-  return { tr, durMs, inRate: rates.inRate, outRate: rates.outRate, prevOutRate: rate0, startInMs: Math.max(0, startInMs), kSwap, kCut, beat, label: automixLabel(tr) };
+  const { kSwap, kCut, beatP } = transitionPoints(tr, rates.outRate);
+  const sw = PHONE_SWAP_BEATS[opts.style ?? 'auto'] ?? PHONE_SWAP_BEATS.auto;
+  const doneP = fxDoneP(tr.fx ?? 'none', kSwap, kCut, beatP, sw.cross, sw.trail);
+  return {
+    tr, durMs, inRate: rates.inRate, outRate: rates.outRate, prevOutRate: rate0, startInMs: Math.max(0, startInMs), kSwap, kCut, beatP,
+    swapBeats: sw.cross, trailBeats: sw.trail, doneP, beat, label: automixLabel(tr),
+  };
 }
 
 /**
@@ -736,11 +952,13 @@ export class BlendRunner {
       this.inc.setRate(this.plan.inRate);
     }
     const p = this.progress();
-    const g = this.hurried ? this.hurryGains() : fxGains(this.plan.tr.fx ?? 'none', p, this.plan.kSwap, this.plan.kCut);
+    const g = this.hurried ? this.hurryGains() : this.gains(p);
     const lv = this.host.levels();
     this.out.setVolume(lv.out * g.out);
     this.inc.setVolume(lv.inc * g.inc);
-    if (p >= 1) this.complete();
+    // Done at the end, or as soon as the old track is silent for good (a beat-timed swap or drop-out): until then the
+    // player treats the old track as current, and a pause would bring it back over the new one.
+    if (p >= 1 || (!this.hurried && p >= this.plan.doneP - 1e-6)) this.complete();
     return this.state;
   }
 
@@ -779,9 +997,15 @@ export class BlendRunner {
     if (this.state !== 'running' || this.hurried) return false;
     const p = this.progress();
     if (this.plan.durMs * (1 - p) <= ms) return false;
-    const g = fxGains(this.plan.tr.fx ?? 'none', p, this.plan.kSwap, this.plan.kCut);
+    const g = this.gains(p);
     this.hurried = { at: this.host.now(), ms, p0: p, a0: Math.atan2(g.inc, g.out) };
     return true;
+  }
+
+  /** The effect's levels at progress `p` (fxGains with the plan's points, beat and swap width). */
+  private gains(p: number): { out: number; inc: number } {
+    const pl = this.plan;
+    return fxGains(pl.tr.fx ?? 'none', p, pl.kSwap, pl.kCut, pl.beatP, pl.swapBeats, pl.trailBeats);
   }
 
   /** Nudge the incoming rate briefly to remove a phase error (like touching the platter). True when applied. */

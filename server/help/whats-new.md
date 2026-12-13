@@ -1,7 +1,18 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.28
+version: 1.0.29
 ---
+
+**Live TV that says why, phones that decode it themselves, and errors you can always close in 1.0.29**
+
+- **Live TV says why a channel won't start.** When an HDHomeRun has every tuner in use, or a channel has no signal, the player now says so. Vibe no longer mistakes the tuner's refusal for a graphics card problem: it used to try the graphics card, then the processor, then software, over and over. When every tuner is busy, Vibe frees the ones it was keeping ready for nobody and tries once more. A channel with no signal on one HDHomeRun is tried on the next. Vibe now reads how many tuners an HDHomeRun has.
+- **Phones and Fire TV play live TV themselves.** The apps tell the server which video they can decode, so the server sends the tuner's picture as it is and converts only what the device can't play. **Decode live TV on this device** (Settings → Playback → This device) is on for Android phones and Fire TV, and off for iPhone, iPad and Apple TV. Turn it off if channels don't start, stutter or look jagged. In a TV's browser the same switch is there in TV mode. It starts off on Samsung, LG and Hisense TVs, whose browsers often can't show a tuner's picture as it is sent, and on in Fire TV and Android TV browsers. Multiview tiles are converted only when the browser can't play their video. Desktop browsers now get an HDHomeRun's MPEG-2 channels converted at once, instead of sound with a black picture.
+- **An error in the app can always be closed.** The error screen has Close and a back arrow, readable in light themes too, and Android Back closes it. Retry starts afresh. The player, live TV, multiview, photos and Wrapped have their own crash screen with a way back, so you no longer have to close the app.
+- **The DJ on phones and TV sticks sounds like the style you chose.** Smooth keeps long, gentle blends. Automatic blends over about 8 bars with quick swaps. Energetic uses short blends, and a quick cut on the beat when two songs can't be beat-matched. Minimal uses short, plain crossfades. Swaps hand over within a beat, or over a bar in Smooth. The DJ screen starts with your Transition style (a set picks its own), and Settings → Playback shows it even with Automix off. Blend lengths follow the style on the web too.
+- **Your DJ no longer freezes the server.** On big music libraries, starting or topping up a set could hold the whole server for 3 to 6 seconds while it rebuilt its music index. The index is now rebuilt in the background, small sets are searched directly, and an album or artist edit refreshes only its own songs.
+- **Fewer warnings from music services.** When MusicBrainz or TheAudioDB say they're busy, Vibe stops asking them for a while and logs it once, not once per artist. Those titles are asked again on the next run instead of counting as failed. The Recognise music summary says whether identification is on and which services didn't answer. Server log lines are coloured by their level, so an information line that mentions errors is no longer red.
+- **Fewer conversions for films on TVs.** A TV browser's 1280 × 720 screen no longer stops it from playing 1080p films, so Vibe repackages them instead of converting them. The film start line in the log names the device.
+- Live TV decoding, the error screens and the DJ styles need the new phone and TV apps. The rest is in the server and the web app.
 
 **A tab bar on every screen, DJ sets and the iPhone Duo in 1.0.28**
 

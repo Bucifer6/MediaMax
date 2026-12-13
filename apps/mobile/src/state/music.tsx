@@ -52,14 +52,14 @@ import {
   type HostSnapshot, type HostVoice,
 } from '@/player/radioHost';
 import {
-  aiDjOn, isEarlySkip, isForbidden, moreOrRestart, requestOrMiss, sessionHistory, startSession, switchAck, switchQueue, yourDjAvailability,
+  aiDjOn, isEarlySkip, isForbidden, moreOrRestart, requestOrMiss, sessionHistory, startSession, switchAck, switchQueue, topUpDue, yourDjAvailability,
   yourDjCommentary, yourDjReducer, type YourDjAction, type YourDjState,
 } from '@/player/yourDj';
 import { useOnline } from '@/utils/connectivity';
 import { deviceSpeech } from '@/utils/speech';
 import {
   AUTOMIX_DEFAULT, AUTOMIX_MAX_STRETCH, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, previousAction, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside, trackEndLoadsNext,
-  crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, planAutomix, prepareBlend, sanitizePlan, seekExact, varyFx, type MixDeck,
+  crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, phonePlan, planAutomix, prepareBlend, seekExact, type MixDeck,
 } from '@/player/automix';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { radioFailure } from '@/player/radioFailure';
@@ -102,6 +102,12 @@ const BLEND_PUBLISH_MS = 250;
 const MIX_PAGE = 50;
 /** Mix: fetch more when fewer than this many tracks are left after the current one. */
 const MIX_LOW_WATER = 5;
+/**
+ * Your DJ asks for more only when this few are left (about 6-8 minutes of music, plenty of time for one request):
+ * at MIX_LOW_WATER the phone asked again the moment a 4-6 track start or switch arrived, a second server request
+ * that could block the server for seconds on a large library.
+ */
+const YOUR_DJ_LOW_WATER = 2;
 /** Radio Host: "mute on this device" (AsyncStorage). */
 const HOST_MUTE_KEY = 'vibe.host.muted';
 /** Radio Host scheduler (foreground; player status updates cover the background). */
@@ -1069,9 +1075,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
               return null;
             });
         }
-        tr = sanitizePlan(tr ?? planAutomix(a, aa, b, ab, style), a, aa, b, ab, style, AUTOMIX_MAX_STRETCH, PHONE_CAPS);
-        // Auto style: not every pair the same transition (stable per pair).
-        tr = varyFx(tr, a, b, style, (ab?.energy ?? 0.5) - (aa?.energy ?? 0.5));
+        // Shaped for volume-only players in the listener's style (shorter blends, beat-timed swaps, quick cuts;
+        // Auto varies per pair), the same way as the advanced DJ.
+        tr = phonePlan(tr ?? planAutomix(a, aa, b, ab, style), a, aa, b, ab, style);
       }
       if (planRef.current?.key === key) planRef.current = { key, ready: true, tr };
     })();
@@ -1099,7 +1105,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
       stopGlide();
-      const plan = prepareBlend(tr, { posMs, durMs, rate: liveRateRef.current });
+      // Android in the background runs no JS timers: only the players' status updates (about every 250 ms) step the
+      // blend, too coarse for a quick cut on the bar (prepareBlend plays it as a short fade then). The style sets the
+      // swap's width (the plan was made for it: planKey).
+      const coarseClock = Platform.OS === 'android' && AppState.currentState !== 'active';
+      const plan = prepareBlend(tr, { posMs, durMs, rate: liveRateRef.current }, AUTOMIX_MAX_STRETCH, { coarseClock, style: st.mixStyle });
       // Exactly on the planned mix-in (plus however late the start is, so the beats still meet).
       let cue: Promise<void> | null = null;
       const cueFrom = Date.now();
@@ -1298,11 +1308,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const reportRef = useRef(report);
   reportRef.current = report;
   const playingRef = useRef(false);
+  /** Asks a failed Mix / Your DJ top-up again when it is due (set in the Mix section below). */
+  const topUpRetryRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const subs = [playerA, playerB].map((p) =>
       p.addListener('playbackStatusUpdate', () => {
         driveRef.current();
         hostStepRef.current();
+        topUpRetryRef.current();
         if (playingRef.current && Date.now() - lastReportAtRef.current >= 10_000) {
           reportRef.current('playing');
         }
@@ -1515,7 +1528,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   playingRef.current = playing;
   useEffect(() => {
     if (!playing) return;
-    const timer = setInterval(() => report('playing'), 10000);
+    const timer = setInterval(() => {
+      report('playing');
+      topUpRetryRef.current();
+    }, 10000);
     return () => clearInterval(timer);
   }, [playing, report]);
 
@@ -1784,6 +1800,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** Smart-ordered source still being paged in (a whole library streams in batches). */
   const mixSourceRef = useRef<{ base: DjOrderRequest; remaining: number } | null>(null);
   const mixFetching = useRef(false);
+  /** When the last top-up failed (null: it didn't), and a bump that runs the top-up effect again (topUpDue). */
+  const topUpFailedAtRef = useRef<number | null>(null);
+  const [topUpTick, setTopUpTick] = useState(0);
+  topUpRetryRef.current = () => {
+    const st = stRef.current;
+    if (!st.mixSession) return;
+    const lowWater = yourDjRef.current ? YOUR_DJ_LOW_WATER : MIX_LOW_WATER;
+    if (!topUpDue({ remaining: st.queue.length - st.index - 1, lowWater, fetching: mixFetching.current, failedAt: topUpFailedAtRef.current, now: Date.now() })) return;
+    topUpFailedAtRef.current = null;
+    setTopUpTick((n) => n + 1);
+  };
   /** Endless anchor of the current Mix session (resolved by the server on its first request). */
   const endlessAnchorRef = useRef<string[] | undefined>(undefined);
   useEffect(() => {
@@ -1837,7 +1864,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   // Keep a Mix going: the next page of a big source, then (Endless) similar tracks from the library.
   useEffect(() => {
     if (!mixSession || mixFetching.current || !api || !queue.length) return;
-    if (queue.length - index - 1 >= MIX_LOW_WATER) return;
+    if (queue.length - index - 1 >= (yourDjRef.current ? YOUR_DJ_LOW_WATER : MIX_LOW_WATER)) return;
     const src = mixSourceRef.current;
     const ids = queue.map((q) => q.id);
     let more: Promise<Item[]>;
@@ -1879,16 +1906,20 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const label = mixSession.label;
     more
       .then((list) => {
+        topUpFailedAtRef.current = null;
         if (!stRef.current.queue.length) return;
         const seen = new Set(stRef.current.queue.map((q) => q.id));
         const add = list.filter((t) => t.type === 'track' && !seen.has(t.id));
         if (add.length && label) setQueue((q) => [...q, ...add]);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        // Asked again in TOP_UP_RETRY_MS while the queue is still low (topUpRetryRef), not only on the next track.
+        topUpFailedAtRef.current = Date.now();
+      })
       .finally(() => {
         mixFetching.current = false;
       });
-  }, [mixSession, endless, queue, index, mixStyle, api, seedAnalyses, dispatchDj]);
+  }, [mixSession, endless, queue, index, mixStyle, api, seedAnalyses, dispatchDj, topUpTick]);
 
   /* ---------------- Library radio and random play ---------------- */
   /** What a radio's top-ups ask for (the server's resolved request: its anchor keeps them close to the start). */

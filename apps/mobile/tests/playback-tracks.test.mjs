@@ -82,11 +82,17 @@ test('wiring: the profile carries maxOutputHeight, left out during AirPlay', () 
 test('wiring: a live channel that fails to start is tried once more with the video re-encoded', () => {
   const status = screen.slice(screen.indexOf("useEventListener(player, 'statusChange'"));
   const onError = status.slice(0, status.indexOf("if (s === 'readyToPlay')"));
-  assert.match(onError, /if \(reconnectAfterDropout\(\)\) return;\s*if \(retryLiveReencoded\(\)\) return;\s*setError\(/);
-  const at = screen.indexOf('const retryLiveReencoded = ');
+  assert.match(onError, /if \(s === 'error' && attachedGen\.current === loadGen\.current\) \{[\s\S]{0,300}?recover\('player', /);
+  assert.doesNotMatch(onError, /setError\(/, 'the player error goes through recover() (failurePolicy.ts), not straight to the overlay');
+  const at = screen.indexOf('const recover = ');
   assert.ok(at >= 0);
-  assert.match(screen.slice(at, screen.indexOf('\n  };', at)), /if \(!isLive \|\| catchup \|\| reencodeFor\.current === channelId\) return false;\s*reencodeFor\.current = channelId;\s*void load\(0\);\s*return true;/);
-  assert.match(screen, /api\.playChannel\(channelId, \{[\s\S]{0,200}?\.\.\.\(reencodeFor\.current === channelId \? \{ reencode: 'always' \} : \{\}\)/);
+  const recover = screen.slice(at, screen.indexOf('\n  };', at));
+  assert.match(recover, /failureAction\(\{/);
+  assert.match(recover, /if \(action === 'reencode'\) \{[\s\S]{0,200}?reencodeFor\.current = channelId;\s*rememberLiveReencode\(key\);\s*void load\(0\);\s*return true;/);
+  assert.match(recover, /if \(action === 'fail'\) fail\(message\);/);
+  // Asked for at once on this tune, and on any later tune of the channel this app session.
+  assert.match(screen, /const reencode = reencodeFor\.current === channelId \|\| liveReencodeRemembered\(liveReencodeKey\(api\.baseUrl, channelId\)\);/);
+  assert.match(screen, /api\.playChannel\(channelId, \{[\s\S]{0,300}?\.\.\.\(reencode \? \{ reencode: 'always' \} : \{\}\)/);
 });
 
 test('wiring: a live channel that just keeps loading, with no error, gets the same retry after 20 s', () => {
@@ -94,6 +100,6 @@ test('wiring: a live channel that just keeps loading, with no error, gets the sa
   assert.match(screen, /\nconst LIVE_START_MS = 20_000;/);
   assert.match(
     screen,
-    /useEffect\(\(\) => \{\s*if \(!info \|\| !isLive \|\| catchup \|\| casting\) return;\s*const gen = attachedGen\.current;\s*const timer = setTimeout\(\(\) => \{[\s\S]{0,200}?if \(gen === loadGen\.current && playedGen\.current !== gen && !castingRef\.current && player\.status !== 'readyToPlay'\) retryLiveReencoded\(\);\s*\}, LIVE_START_MS\);\s*return \(\) => clearTimeout\(timer\);[\s\S]{0,120}?\}, \[info\]\);/,
+    /useEffect\(\(\) => \{\s*if \(!info \|\| !isLive \|\| catchup \|\| casting\) return;\s*const gen = attachedGen\.current;\s*const timer = setTimeout\(\(\) => \{[\s\S]{0,200}?if \(gen === loadGen\.current && playedGen\.current !== gen && !castingRef\.current && !errorRef\.current && player\.status !== 'readyToPlay'\) recoverRef\.current\('noPicture', [^;]*\);\s*\}, LIVE_START_MS\);\s*return \(\) => clearTimeout\(timer\);[\s\S]{0,120}?\}, \[info\]\);/,
   );
 });

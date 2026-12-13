@@ -8,7 +8,7 @@
  * is a hint; TVs that decode AC-3 / E-AC-3 through MSE pass them on to a soundbar over ARC/eARC and report 6.
  * The server uses `maxAudioChannels` to choose AAC 7.1 / 5.1 / stereo (with a proper downmix) or E-AC-3. See docs/AUDIO.md.
  */
-import { isVidaaUa } from './capabilities';
+import { answerWithin, capabilitiesChanged, isVidaaUa, mediaCapsTiming } from './capabilities';
 
 export interface AudioCaps {
   /** Extra codec tokens for the device profile ("ac3", "eac3", "eac3-joc", "opus", "flac" …). */
@@ -24,6 +24,10 @@ export interface AudioCaps {
 
 let caps: AudioCaps | null = null;
 let pending: Promise<AudioCaps> | null = null;
+/** A detection is running; a question answered after its limit; the page's one re-run has started (see rerunOnce). */
+let running = false;
+let lateAnswer = false;
+let reran = false;
 
 type MSClass = { isTypeSupported(type: string): boolean };
 function mse(type: string): boolean {
@@ -45,15 +49,20 @@ function canPlay(type: string): boolean {
 
 const isTv = () => /Tizen|Web0S|WebOS|NetCast/i.test(navigator.userAgent) || isVidaaUa(navigator.userAgent);
 
-/** MediaCapabilities check for an audio configuration (MSE). Unknown dictionary members make old engines throw → false. */
-async function decodesAudio(contentType: string, channels: number, extra: Record<string, unknown> = {}): Promise<boolean | null> {
+/**
+ * MediaCapabilities check for an audio configuration (MSE), `ms` per question. Unknown dictionary members make old
+ * engines throw → false; no MediaCapabilities, or no answer in time (a TV media pipeline that hangs), → null (unknown)
+ * until the re-run after a late answer.
+ */
+async function decodesAudio(ms: number, contentType: string, channels: number, extra: Record<string, unknown> = {}): Promise<boolean | null> {
   const mc = (navigator as Navigator & { mediaCapabilities?: MediaCapabilities }).mediaCapabilities;
   if (!mc?.decodingInfo) return null;
   try {
-    const r = await mc.decodingInfo({
+    const r = await answerWithin<MediaCapabilitiesDecodingInfo | null>(mc.decodingInfo({
       type: 'media-source',
       audio: { contentType, channels: String(channels), bitrate: channels > 2 ? 640_000 : 192_000, samplerate: 48000, ...extra } as AudioConfiguration,
-    });
+    }), ms, null, noteLate);
+    if (!r) return null;
     return !!r.supported;
   } catch {
     return false;
@@ -73,7 +82,7 @@ function speakerChannels(): number {
   }
 }
 
-async function detect(): Promise<AudioCaps> {
+async function detect(ms: number): Promise<AudioCaps> {
   const audioCodecs: string[] = [];
   const multi: string[] = [];
   const t = (type: string) => mse(type) || canPlay(type);
@@ -85,16 +94,16 @@ async function detect(): Promise<AudioCaps> {
   if (t('audio/mp4; codecs="flac"') || canPlay('audio/flac')) audioCodecs.push('flac');
 
   // Multichannel decode. Most engines answer "supported" (they decode and downmix), so this mainly catches refusals.
-  const aac6 = await decodesAudio('audio/mp4; codecs="mp4a.40.2"', 6);
-  const aac8 = await decodesAudio('audio/mp4; codecs="mp4a.40.2"', 8);
+  const aac6 = await decodesAudio(ms, 'audio/mp4; codecs="mp4a.40.2"', 6);
+  const aac8 = await decodesAudio(ms, 'audio/mp4; codecs="mp4a.40.2"', 8);
   if (aac6 !== false) multi.push('aac');
-  if (eac3 && (await decodesAudio('audio/mp4; codecs="ec-3"', 6)) !== false) multi.push('eac3');
+  if (eac3 && (await decodesAudio(ms, 'audio/mp4; codecs="ec-3"', 6)) !== false) multi.push('eac3');
   if (ac3) multi.push('ac3');
   if (audioCodecs.includes('opus')) multi.push('opus');
   if (audioCodecs.includes('flac')) multi.push('flac');
 
   // Atmos: E-AC-3 JOC with spatial rendering (Safari on AirPods / spatial-audio Macs, some TVs).
-  const atmos = eac3 && (await decodesAudio('audio/mp4; codecs="ec-3"', 16, { spatialRendering: true })) === true;
+  const atmos = eac3 && (await decodesAudio(ms, 'audio/mp4; codecs="ec-3"', 16, { spatialRendering: true })) === true;
   if (atmos) audioCodecs.push('eac3-joc');
 
   const tv = isTv();
@@ -112,14 +121,42 @@ async function detect(): Promise<AudioCaps> {
   };
 }
 
+/** One detection, `ms` per MediaCapabilities question; its result replaces the capabilities when it is complete. */
+function run(ms: number): Promise<AudioCaps> {
+  running = true;
+  lateAnswer = false;
+  return detect(ms).catch((): AudioCaps => ({ audioCodecs: [], multichannelAudioCodecs: ['aac'], maxAudioChannels: 2, atmos: false, webAudioFx: false })).then((c) => {
+    running = false;
+    const again = caps !== null;
+    caps = c;
+    // The device profile is cached with the audio capabilities in it.
+    if (again) capabilitiesChanged();
+    if (lateAnswer) rerunOnce();
+    return c;
+  });
+}
+
+/** A question answered after its limit: detect again once this detection is over. */
+function noteLate() {
+  lateAnswer = true;
+  if (!running) rerunOnce();
+}
+
+/**
+ * Once per page, after a question answered late (a TV pipeline slow at start-up, not hung): detect again with a longer
+ * limit per question, so the late answer counts (Atmos, a refused multichannel decode). The first result stays in use
+ * until the re-run is complete. As capabilities.ts rerunOnce.
+ */
+function rerunOnce() {
+  if (reran || !caps) return;
+  reran = true;
+  void run(mediaCapsTiming.answerMs * mediaCapsTiming.rerunFactor);
+}
+
 export function initAudioCaps(): Promise<AudioCaps> {
-  if (!pending) {
-    pending = detect().then((c) => (caps = c)).catch(() => {
-      caps = { audioCodecs: [], multichannelAudioCodecs: ['aac'], maxAudioChannels: 2, atmos: false, webAudioFx: false };
-      return caps;
-    });
-  }
-  return pending;
+  if (!pending) pending = run(mediaCapsTiming.answerMs);
+  // After a re-run (a late answer), its result.
+  return caps ? Promise.resolve(caps) : pending;
 }
 
 /** Resolves once detection finished, or after `timeoutMs`. */

@@ -1,15 +1,22 @@
 import { Fragment, useEffect, useState } from "react";
-import { dolbyVisionOverride, initCapabilities, setDolbyVisionOverride, type DolbyVisionOverride, type VideoCaps } from '../player/capabilities';
+import { dolbyVisionOverride, initCapabilities, liveDecodeOnThisDevice, setDolbyVisionOverride, setLiveDecodeOnThisDevice, type DolbyVisionOverride, type VideoCaps } from '../player/capabilities';
 import { detectDeviceProfile } from '../player/deviceProfile';
 import { REMOTE_HELP } from '../tv/spatial';
 import { RangeBadge } from './HdrBadge';
 import { HelpLink } from './HelpLink';
+import { Switch } from './ui';
+import { useApp } from '../state/app';
 import { t as tr } from '../i18n';
 
-/** Settings → Playback: what this device's player (our hls.js/MSE engine) can play, and the TV remote keys. */
+/**
+ * Settings → Playback: what this device's player (our hls.js/MSE engine) can play, and on TVs "Decode live TV on this
+ * device" (kept on this device: capabilities.ts liveDecodeCapabilities) and the remote keys.
+ */
 export function DeviceCapabilitiesCard() {
+  const { features, user } = useApp();
   const [caps, setCaps] = useState<VideoCaps | null>(null);
   const [dvOverride, setDvOverride] = useState<DolbyVisionOverride>(dolbyVisionOverride);
+  const [liveDecode, setLiveDecode] = useState(liveDecodeOnThisDevice);
   useEffect(() => {
     let alive = true;
     void initCapabilities().then((c) => alive && setCaps(c));
@@ -23,6 +30,7 @@ export function DeviceCapabilitiesCard() {
   const profile = caps ? detectDeviceProfile() : null;
   const r = caps?.videoRange;
   const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('tv');
+  const liveTv = features.liveTv && (user?.allowLiveTv ?? true);
   return (
     <div className="settings-card">
       <h2>{tr('settings.thisDevice')} <HelpLink slug="hdr-dolby-vision" label={tr('settings.deviceCaps.hdrAndDolbyVision')} /></h2>
@@ -59,6 +67,18 @@ export function DeviceCapabilitiesCard() {
           <dt>{tr('settings.deviceCaps.maxResolution')}</dt><dd>{caps.maxHeight ? `${caps.maxHeight}p` : profile?.maxWidth ? tr('settings.deviceCaps.pxWide', { n: profile.maxWidth }) : '—'}</dd>
           <dt>{tr('settings.deviceCaps.player')}</dt><dd>{profile?.player === 'html5' ? tr('settings.deviceCaps.playerHtml5') : tr('settings.deviceCaps.playerOn', { platform: caps.platform === 'tizen' ? 'Samsung Tizen' : caps.platform === 'webos' ? 'LG webOS' : caps.platform === 'vidaa' ? 'Hisense VIDAA' : caps.platform })}</dd>
         </dl>
+      )}
+      {tv && liveTv && (
+        // Off: the server deinterlaces tuner channels for this player. Starts off on Samsung, LG and Hisense TVs (capabilities.ts liveDecodeOnThisDevice).
+        <Switch
+          checked={liveDecode}
+          onChange={(v) => {
+            setLiveDecodeOnThisDevice(v);
+            setLiveDecode(v);
+          }}
+          label={tr('settings.liveDecode.label')}
+          hint={tr('settings.liveDecode.hint')}
+        />
       )}
       {tv && (
         <>

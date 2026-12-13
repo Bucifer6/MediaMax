@@ -115,9 +115,9 @@
 - Areas: tests, reproductions, auth | Added 2026-12-11 | Last confirmed 2026-12-11
 
 ### L24: Time a query on a big library before trusting it; check the plan of any join with json_each
-- Do: run new SQL on a large seed (`mix-scale.test.ts` has 50,000 tracks) and read `EXPLAIN QUERY PLAN`; join JSON id lists with CROSS JOIN.
-- Why: Your DJ's New music scanned 1,500 ids for each of 30,000 tracks: 3–5 s per top-up, the whole server frozen (owner's log, 2026-12-11).
-- Areas: server, SQL, dj | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `sql-json-joins.test.ts`
+- Do: run new SQL on a large seed (`mix-scale.test.ts` has 50,000 tracks) and read `EXPLAIN QUERY PLAN`; join JSON id lists with CROSS JOIN. For a query that runs many times (paging, per row), read the plan on a fresh database without ANALYZE statistics too, stop a bad index choice with `+column` and keep a plan test.
+- Why: Your DJ's New music scanned 1,500 ids for each of 30,000 tracks: 3–5 s per top-up, the whole server frozen (owner's log, 2026-12-11). The feature map's paged build picked `items_type_rating` on a fresh database and sorted every track for each page: 11 s instead of 1.5 s for 60,000 tracks (2026-12-13).
+- Areas: server, SQL, dj | Added 2026-12-11 | Last confirmed 2026-12-13 | Enforced by `sql-json-joins.test.ts`, the plan test in `feature-map.test.ts`
 
 ### L25: Read the native side of a media call before relying on its defaults
 - Do: for timing-critical player calls (seek, rate, play), read the library's iOS/Android code for what an omitted argument means.
@@ -146,8 +146,8 @@
 
 ### L30: Show the input reaches the code before trusting "nothing happened"
 - Do: when a check passes because something did not happen (a key ignored, no warning logged), first show the same input does something where it should.
-- Why: a browser check "Play during a hold changes nothing" passed with keys the TV handler ignores (untrusted `dispatchEvent`); Pause showed it, and the check was redone with real key events (2026-12-11).
-- Areas: web player, tv, tests | Added 2026-12-11 | Last confirmed 2026-12-11
+- Why: a browser check "Play during a hold changes nothing" passed with keys the TV handler ignores (untrusted `dispatchEvent`); Pause showed it, and the check was redone with real key events (2026-12-11). A test of event-loop gaps passed with the background build's yield removed: the await resumed straight after the single 1.6 s slice, before the timer could record it. Let one more timer tick run before reading the gap, and prove the check fails without the yield (2026-12-13).
+- Areas: web player, tv, tests, music/featureMap.ts | Added 2026-12-11 | Last confirmed 2026-12-13 | Enforced by `feature-map.test.ts` (background build gap)
 
 ### L31: Remove only what was positively seen to be gone
 - Do: before deleting rows because files weren't found, require that every folder they live under answered during the walk and still lists something; anything that failed, timed out, was filtered out or is an empty mount point keeps its rows. Only ENOENT means deleted.
@@ -156,12 +156,62 @@
 
 ### L32: Mark work done only after it succeeded
 - Do: store "handled" state (poll signatures, a disk's done mark, a task's success) after the work it stands for reports success, not when it is started; a fire-and-forget call can't confirm anything.
-- Why: polling saved a folder's new signature before its scan ran, so a share that dropped mid-scan lost the new files until a manual scan; scheduled scans and piggyback runs recorded success with shares offline (audit of 1.0.24, 2026-12-12).
-- Areas: watcher, tasks, storage | Added 2026-12-12 | Last confirmed 2026-12-12 | Enforced by `detect-confirm.test.ts`, `scan-results.test.ts`
+- Why: polling saved a folder's new signature before its scan ran, so a share that dropped mid-scan lost the new files until a manual scan; scheduled scans and piggyback runs recorded success with shares offline (audit of 1.0.24, 2026-12-12). A MusicBrainz / TheAudioDB 429/503 marked artists as fetched and counted a failed artwork try, pushing their next try from 6 h to 2 days (owner's log, 2026-12-13).
+- Areas: watcher, tasks, storage, metadata | Added 2026-12-12 | Last confirmed 2026-12-13 | Enforced by `detect-confirm.test.ts`, `scan-results.test.ts`, `music-art-retry.test.ts`
 
 ### L33: Live HLS playlists follow RFC 8216 to the letter for Apple players
 - Do: for live playlist changes, check the served playlist over a cold start and a reconnect: EXT-X-TARGETDURATION never changes, the window keeps at least 3 target durations, MEDIA-SEQUENCE and DISCONTINUITY-SEQUENCE only move on. Test with real ffmpeg, not a hand-written playlist.
 - Why: a 1-s segment ramp changed the target duration from 1 to 4 and AVPlayer froze about 8 s into every cold tune; hls.js and browsers didn't mind (audit of 1.0.24, 2026-12-12).
 - Areas: transcoder live mode, livetv | Added 2026-12-12 | Last confirmed 2026-12-12 | Enforced by `live-hls-playlist.test.ts`, `live-hls-ffmpeg.test.ts`
+
+### L34: Check at which stage ffmpeg died before treating it as a hardware failure
+- Do: before a GPU fallback (or any retry that changes the encoder), check whether ffmpeg failed to open or read its input (`transcoder.ts inputFailure`: "Error opening input: …", a protocol/demuxer network error with no decoder, filter, encoder or GPU line). A source that refused or dropped is not fixed by another encoder.
+- Why: an HDHomeRun with every tuner in use answered 503; ffmpeg exited non-zero and the job walked QSV → CPU decoding → software, asking the tuner again at each step and ending up as a CPU encode (owner's log, 2026-12-13).
+- Areas: server/src/services/transcoder.ts, livetv | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `live-input-failure.test.ts`
+
+### L35: Buttons on a surface that stays dark use fixed colours, checked in a light theme
+- Do: on player overlays, cards over video and other surfaces that are dark whatever the theme, use `Button variant="overlay"` and `on={DARK_BACKDROP}` for muted text; check the contrast with a light theme before calling it done.
+- Why: the player's error overlay used the theme-following `secondary` button; in Vibe Rose Light its "Close" was near-black on black (1.13:1), and the owner's phone showed no way out (2026-12-13).
+- Areas: apps/mobile player, components | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `button-colors.test.mjs`, `player-exits.test.mjs`
+
+### L36: Every state of a full-screen modal keeps a way out
+- Do: in an iOS `fullScreenModal` screen, give loading, error and crash states a visible Close that calls `leave()` (back, else Home), and make Android Back leave from an error before any other handler.
+- Why: iOS full-screen modals can't be swiped away; the player's error hid the top bar, and a route crash showed only Try again (which crashes again) and Restart (2026-12-13).
+- Areas: apps/mobile routes, player | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `player-exits.test.mjs`, `leave.test.mjs`
+
+### L37: Device limits describe the decoder, never the screen
+- Do: `maxWidth` / `maxHeight` in a device profile come from what the device decodes (MediaCapabilities, MediaCodecList, VideoToolbox, Roku CanDecodeVideo); a screen or viewport size only goes in `maxOutputHeight`.
+- Why: the web took maxWidth from `window.screen`, so 1080p MKVs were transcoded instead of remuxed on TV browsers (1280×720 CSS viewport), small laptops and iPhone Safari ("resolution exceeds 1280", owner's log, 2026-12-13).
+- Areas: web player, apps, roku, playback | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `web/test/deviceProfile.test.ts`, `qa-playback.test.ts`
+
+### L38: A capability probe that can hang needs a time limit per question, and no answer is not a no
+- Do: wrap each platform capability call (MediaCapabilities, native module queries) in a time limit generous enough for a slow device (seconds: only a hung one should reach it), decide per question what an unanswered one means (unconfirmed / unknown / the cheaper answer stands), and when an answer comes in late, ask again once instead of keeping the fallback for the page; don't let one late check drop the others' answers.
+- Why: `decodingInfo` had no limit and the profile waited for both video and audio checks, so a TV whose media pipeline was slow or hung sent the screen-sized base profile on every play (no 2160p, no HDR → server transcodes); a 1-s limit then turned a TV that answered in 1.2 s into "no HDR10, 1080p" for the page (review, 2026-12-13).
+- Areas: web/src/player/capabilities.ts, audioCaps.ts, deviceProfile.ts | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `web/test/deviceProfile.test.ts`, `web/test/audioCaps.test.ts`
+
+### L39: Filter in SQL before a LIMIT, but only when the subset is small
+- Do: when rows from a `LIMIT`ed query are narrowed afterwards (to a set, a family, rules) and the subset can be a small share of the table, put the narrowing in the SQL. Keep the after-the-fact filter for big subsets: matching an id list costs each query about 2 µs per id.
+- Why: Your DJ in a small set (about 1 % of the library) filtered a 400-row random pool from the whole library to the set, so nothing was left and every kind ran at every relax level: 1.3–2.7 s per top-up with the server blocked, against 0.2 s or less with the set in SQL. Applying it to every set made big-set sessions about twice as slow (2026-12-13).
+- Areas: dj/session.ts, any builder with a fallback ladder | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `mix-scale.test.ts` "small set"
+
+### L40: Never rebuild a whole-library cache inside a request
+- Do: rebuild a whole-library structure (the music feature map) in the background, in slices that yield (`setImmediate` about every 25 ms), while the previous one serves; a change to one album or artist reloads just its tracks, and only when a field the cache reads changed. Never serve an empty cache while it builds, nor one missing what a request was just pointed at.
+- Why: any album or artist refresh, artwork retry or movie-library enrich made the whole map stale, and the next Your DJ or radio request rebuilt it: 1.5–4.6 s with the server blocked (the owner's 6 s "server blocked" on POST /dj/session). The first background version then served an empty map after a first scan, and radio from a just-scanned album failed until the build ended (review, 2026-12-13).
+- Areas: music/featureMap.ts, metadata, items | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `feature-map.test.ts`, `feature-map-hooks.test.ts`, `feature-map-background-adds.test.ts`
+
+### L41: A 429/503 is about the service, not the title
+- Do: hold the whole service, longer each time it goes on; follow Retry-After (seconds or HTTP date); don't send what would wait too long, counting the limit per call, not per try; let strikes decay as the service answers again; never count the refusal against the title (not fetched, not a failed try); log the hold once. Run user-started jobs in `inBackground`: a job started from a route inherits the request's limit.
+- Why: three quick retries per artist, then straight on to the next one, kept the server over MusicBrainz's 1 request/s ("all requests declined until the rate drops") and wrote one WARN per artist (owner's log, 2026-12-13); a playlist import started from a route lost songs to the 10 s request limit during a hold (review, 2026-12-13).
+- Areas: server/src/services/metadata, music/recognise, acoustid, playlistImport | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `provider-rate-limit.test.ts`, `music-art-retry.test.ts`, `recognise-music.test.ts`, `playlist-import-job.test.ts`
+
+### L42: Colour log lines by their level tag, not by words
+- Do: read the `[LEVEL]` tag that `util/log.ts` writes; never match "error" / "warn" anywhere in the line.
+- Why: INFO lines such as "Recognise music … 364 error(s)" and "Error opening input" were shown red in both admin log viewers, so the owner read them as failures (2026-12-13).
+- Areas: web/src/admin/Activity.tsx, apps/mobile/app/admin/activity.tsx | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `web/test/logLevel.test.ts`, `apps/mobile/tests/log-level.test.mjs`
+
+### L43: Judge a volume-only transition in seconds and beats, not by its effect's name
+- Do: when a player can only change volume (phones, Fire TV), check a transition by how long both songs are audible and how fast the old one leaves (seconds, beats), for each style; a test that only checks the shapes are distinct and equal power can't hear it.
+- Why: the phone played the server's 16-32 bar plans as 30 s equal-power crossings with 10-19 s handovers, so swap, slow fade, blend and every style sounded like one smooth crossfade although the plans differed (owner, 2026-12-13).
+- Areas: apps/mobile/src/player/automix.ts, state/music.tsx, state/dj.tsx, server dj/mix.ts | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `apps/mobile/tests/automix-phone.test.mjs`
 
 ## Retired

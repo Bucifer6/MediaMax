@@ -40,6 +40,9 @@ const speedLabel = (r: number) => `${r}x`;
 const SLEEP_MINUTES = [5, 15, 30, 45, 60];
 
 /** Now Playing is drawn on black in every theme: its shared controls take dark-mode colours (theme/onDarkTheme). */
+// A full-screen modal on iPads, TVs and foldables (npPresentation): a crash there gets Close, not only Restart.
+export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorBoundary';
+
 export default function NowPlaying() {
   return (
     <OnDarkTheme>

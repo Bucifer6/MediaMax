@@ -138,6 +138,9 @@ test('effects as volume shapes: every shape an equal-power crossfade from (1,0) 
   assert.equal(new Set(['none', 'bassSwap', 'filter', 'echo'].map(at)).size, 4, 'four distinct shapes');
   assert.equal(automixLabel({ fx: 'none', style: 'fade' }), 'Crossfade');
   assert.equal(automixLabel({ fx: 'bassSwap', style: 'blend' }), 'Beat-matched swap');
+  assert.equal(automixLabel({ fx: 'none', style: 'cut', crossfadeMs: 200 }), 'Quick cut', 'a drop-out off the beat plays as a quick cut');
+  assert.equal(automixLabel({ fx: 'none', style: 'cut', crossfadeMs: 1500 }), 'Quick cut', "the server's 1.5 s cut");
+  assert.equal(automixLabel({ fx: 'none', style: 'cut', crossfadeMs: 8000 }), 'Crossfade', "Smooth's 8 s 'cut' is a crossfade");
 });
 
 /* ----------------------------------------------- scheduling ----------------------------------------------- */
@@ -352,11 +355,16 @@ test('a late beat-matched start lands where the beat check expects, at any rates
   assert.ok(Math.abs(plan.startInMs - runner.inPosFor(203000)) < 1e-6, `${plan.startInMs} vs ${runner.inPosFor(203000)}`);
 });
 
-test('a drop-out needs matched beats: off the beat it is a short plain crossfade', () => {
-  const echo = fade({ style: 'fade', fx: 'echo', crossfadeMs: 9000 });
+test('a drop-out needs matched beats: off the beat it is a quick cut on the bar (Auto, Energetic) or a short plain crossfade', () => {
+  const echo = fade({ style: 'fade', fx: 'echo', crossfadeMs: 9000, beatMs: 500 });
   const plain = dropOutOnBeat(echo);
-  assert.equal(plain.fx, 'none');
+  assert.equal(plain.fx, 'none', 'no beat grid given: a plain fade');
   assert.equal(plain.crossfadeMs, OFF_BEAT_FADE_MS);
+  assert.equal(dropOutOnBeat(echo, 'smooth', ana('a', 120)).crossfadeMs, OFF_BEAT_FADE_MS, 'Smooth never cuts');
+  assert.equal(dropOutOnBeat(echo, 'minimal', ana('a', 120)).crossfadeMs, OFF_BEAT_FADE_MS, 'nor Minimal');
+  const cut = dropOutOnBeat(echo, 'energetic', ana('a', 120));
+  assert.deepEqual([cut.style, cut.fx, cut.crossfadeMs], ['cut', 'none', 200]);
+  assert.ok(onGrid(cut.mixOutMs + 100, 120, 120), 'on the outgoing track\'s bar line');
   const matched = fade({ style: 'blend', fx: 'echo', crossfadeMs: 9000 });
   assert.equal(dropOutOnBeat(matched), matched);
   const slow = fade({ style: 'fade', fx: 'filter', crossfadeMs: 9000 });
@@ -477,17 +485,23 @@ test('Previous goes back a track until the song has played 4 s from where it sta
 test('Auto style varies the transition per pair (never a drop-out off the beat); other styles keep the plan', () => {
   const blend = { mixOutMs: 1000, mixInMs: 0, crossfadeMs: 30000, tempoRatio: 1, style: 'blend', keyMatch: 'perfect', bpmDelta: 0, fx: 'bassSwap', swapAtMs: 15000 };
   const fade = { ...blend, style: 'fade', fx: 'none', crossfadeMs: 6000, swapAtMs: undefined };
+  // A drop-out between unmatched beats (the phone plays it as a quick cut): some pairs get a short slow fade instead.
+  const offBeat = { ...fade, fx: 'echo', crossfadeMs: 4800, beatMs: 600 };
   const fxs = new Set();
   for (let i = 0; i < 60; i++) {
     const a = { id: `a${i}` };
     const b = { id: `b${i}` };
     fxs.add(varyFx(blend, a, b, 'auto', 0.1).fx);
     fxs.add(`fade:${varyFx(fade, a, b, 'auto').fx}`);
+    const ob = varyFx(offBeat, a, b, 'auto');
+    fxs.add(`echo:${ob.fx}`);
+    if (ob.fx === 'filter') assert.equal(ob.crossfadeMs, OFF_BEAT_FADE_MS, 'a short slow fade');
     assert.deepEqual(varyFx(blend, a, b, 'auto', 0.1), varyFx(blend, a, b, 'auto', 0.1), 'stable per pair');
     assert.equal(varyFx(blend, a, b, 'smooth', 0.1), blend);
+    assert.equal(varyFx(offBeat, a, b, 'energetic'), offBeat, 'Energetic keeps its cuts');
   }
-  for (const want of ['bassSwap', 'echo', 'none', 'fade:none', 'fade:filter']) assert.ok(fxs.has(want), want);
-  assert.equal(fxs.size, 5, 'no drop-out for a pair whose beats are not matched');
+  for (const want of ['bassSwap', 'echo', 'none', 'fade:none', 'fade:filter', 'echo:echo', 'echo:filter']) assert.ok(fxs.has(want), want);
+  assert.equal(fxs.size, 7, 'no new drop-out for a pair whose beats are not matched');
   assert.ok(GLIDE_MIN_STEP >= 0.01, 'tempo glides change the rate in few, audible-free steps');
 });
 test('local automix merges only in the last quarter of A and the first quarter of B', () => {

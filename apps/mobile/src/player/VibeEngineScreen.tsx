@@ -19,8 +19,10 @@ import { Icon } from '@/components/Icon';
 import { Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
+import { DARK_BACKDROP } from '@/theme';
 import { useBackHandler, useTVRemote } from '@/tv';
 import { formatClock, languageName } from '@/utils/format';
+import { leave } from '@/utils/leave';
 import { NativePlayerView, mpvAvailable, type NativePlayerHandle } from '../../modules/mediamax-player';
 import { usePlayerEngine } from './deviceSettings';
 import { sidePadding } from './playerLayout';
@@ -178,11 +180,12 @@ function VibeEngine({ itemId, startMs, mediaId, audio, sub }: VibeEngineProps) {
     if (!(durRef.current > 0 || posRef.current > 0)) return;
     const next = infoRef.current?.nextItemId;
     if (next && user?.preferences.autoplayNext !== false) router.replace(`/player/${next}?start=0` as never);
-    else router.back();
+    else leave();
   }, [user?.preferences.autoplayNext]);
 
+  // Back, else Home: opened from a Play Next tile (a cold-start deep link) there is nothing behind the player.
   useBackHandler(() => {
-    router.back();
+    leave();
     return true;
   });
 
@@ -269,11 +272,11 @@ function VibeEngine({ itemId, startMs, mediaId, audio, sub }: VibeEngineProps) {
       <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 }}>
         <T color="#fff" center>{error}</T>
         <Button label={tr('app.vibeEngineScreen.playWithTheStandard')} onPress={standard} hasTVPreferredFocus />
-        <Button label={tr('player.back')} onPress={() => router.back()} />
+        <Button label={tr('player.back')} onPress={() => leave()} />
       </View>
     );
   }
-  if (!info || !source || !NativePlayerView) return <Loading style={{ flex: 1, backgroundColor: '#000' }} label={tr('app.vibeEngineScreen.startingThePlayer')} />;
+  if (!info || !source || !NativePlayerView) return <Loading style={{ flex: 1, backgroundColor: '#000' }} on={DARK_BACKDROP} label={tr('app.vibeEngineScreen.startingThePlayer')} />;
 
   const offset = info.streamStartMs ?? 0;
 

@@ -22,6 +22,10 @@ import { Sheet } from '@/components/Sheet';
 import { EmptyState } from '@/components/States';
 import { T } from '@/components/Text';
 import { t as tr } from '@/i18n';
+import { currentPlatform } from '@/api/device';
+import { getLiveDecode } from '@/player/deviceSettings';
+import { liveDecodeCapabilities, liveReencodeKey, liveReencodeRemembered, liveStartErrorText } from '@/player/liveCaps';
+import { nativeCapabilities } from '../../modules/mediamax-media';
 import {
   clampAudio, filterChannels, MULTIVIEW_HEARTBEAT_MS, MULTIVIEW_LINEUP_MS, MULTIVIEW_MAX, multiviewGrid, parseMultiviewIds, placeChannel, removeChannel,
 } from '@/live/multiviewPlan';
@@ -29,6 +33,9 @@ import { TakeOverAudio } from '@/player/TakeOverAudio';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { FocusGuide } from '@/tv';
+
+/** A crash here shows Close (iOS full-screen modals can't be swiped away), not only Try again. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorBoundary';
 
 export default function MultiviewScreen() {
   const t = useTheme();
@@ -196,7 +203,12 @@ function Tile({ channel, width, height, running, audio, preferred, onFocus, onPr
     setBuffering(true);
     (async () => {
       try {
-        const pi = await api.playChannel(channel.id, { forceHls: true, multiview: true });
+        // What this device decodes (as the full player): four copies cost the server nothing, four re-encodes four
+        // encoder slots. A channel that needed the re-encode in the player this app session asks for it here too.
+        const capabilities = liveDecodeCapabilities(nativeCapabilities(), currentPlatform(), await getLiveDecode());
+        if (cancelled) return;
+        const reencode = liveReencodeRemembered(liveReencodeKey(api.baseUrl, channel.id));
+        const pi = await api.playChannel(channel.id, { forceHls: true, multiview: true, ...(capabilities ? { capabilities } : {}), ...(reencode ? { reencode: 'always' } : {}) });
         if (cancelled) return void api.stopSession(pi.sessionId).catch(() => undefined);
         sessionId = pi.sessionId;
         player.replace({ uri: api.absolute(pi.url), contentType: pi.isHls ? 'hls' : 'auto', headers: api.headersFor(pi.url) });
@@ -208,7 +220,8 @@ function Tile({ channel, width, height, running, audio, preferred, onFocus, onPr
         }, MULTIVIEW_HEARTBEAT_MS);
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : String(e));
+          // tuner_busy / no_signal / transcoder_busy in the interface language.
+          setError(liveStartErrorText(e, tr('app.externalPlayerScreen.playbackFailed')));
           setBuffering(false);
         }
       }

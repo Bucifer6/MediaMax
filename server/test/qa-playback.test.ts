@@ -46,3 +46,21 @@ test('transcode output height honours maxHeight and the source aspect ratio', ()
   assert.equal(outputMaxHeight({ maxWidth: 3840, maxHeight: 1080 }, 3840, 2160), 1080);
   assert.equal(outputMaxHeight({}, 3840, 2160), null);
 });
+
+test('a 1080p MKV for a web browser is remuxed, not transcoded: maxWidth is a decode limit, the screen only caps output (owner log 2026-12-13)', () => {
+  const mkv = media({ container: 'mkv' });
+  // What the web player now sends from a 1280×720 TV viewport or a 1366×768 laptop: decode limit 1920, screen 720p.
+  const web = { videoCodecs: ['h264', 'hevc'], audioCodecs: ['aac', 'mp3'], containers: ['mp3', 'm4a', 'aac', 'flac'], supportsHls: true, maxWidth: 1920, maxOutputHeight: 720 };
+  const d = decide(mkv as any, web, base);
+  assert.equal(d.method, 'remux');
+  assert.equal(d.videoCopy, true);
+  assert.deepEqual(d.reasons, ['container mkv not supported']);
+  // The screen size alone never changes the decision.
+  const { maxOutputHeight: _drop, ...noScreen } = web;
+  assert.equal(decide(mkv as any, noScreen, base).method, 'remux');
+  // The profile it used to send (maxWidth from the screen's 1280 step) is the owner's log line: a real decode limit
+  // still forces the transcode.
+  const old = decide(mkv as any, { ...noScreen, maxWidth: 1280 }, base);
+  assert.equal(old.method, 'transcode');
+  assert.equal(old.reasons.join('; '), 'container mkv not supported; resolution exceeds 1280');
+});

@@ -10,7 +10,7 @@ const log = logger('metadata-http');
 
 /**
  * Outbound HTTP for the built-in metadata providers: one place for base URLs (overridable for tests),
- * the User-Agent, timeouts, per-provider rate limits, retries on 429/503 and the response cache.
+ * the User-Agent, timeouts, per-provider rate limits, holds after a 429/503 and the response cache.
  */
 
 const DEFAULT_BASE: Record<string, string> = {
@@ -102,12 +102,18 @@ const MIN_INTERVAL_MS: Record<string, number> = {
 /** Hard daily caps of free tiers (counted per server process). */
 const DAILY_CAP: Record<string, number> = { omdb: 1000, mdblist: 1000 };
 
-const overrides: Record<string, { base?: string; minIntervalMs?: number }> = {};
+const overrides: Record<string, { base?: string; minIntervalMs?: number; holdMs?: number }> = {};
 
-/** Internal: override a provider's base URL and/or rate limit (tests). */
-export function setProviderHttpOptions(id: string, o: { base?: string; minIntervalMs?: number } | null) {
+/**
+ * Internal: override a provider's base URL, rate limit and/or first hold after a refusal (tests). `null` drops the
+ * overrides and forgets the service's hold.
+ */
+export function setProviderHttpOptions(id: string, o: { base?: string; minIntervalMs?: number; holdMs?: number } | null) {
   if (o) overrides[id] = { ...overrides[id], ...o };
-  else delete overrides[id];
+  else {
+    delete overrides[id];
+    holds.delete(id);
+  }
 }
 
 export const baseUrl = (id: string): string => trimTrailingSlashes(overrides[id]?.base ?? process.env[ENV[id]] ?? DEFAULT_BASE[id]);
@@ -119,24 +125,178 @@ const gates = new Map<string, Promise<unknown>>();
 const lastAt = new Map<string, number>();
 const daily = new Map<string, { day: string; n: number }>();
 
-/** Serialise requests per service and keep at least the minimum interval between them. */
-function gate<T>(id: string, fn: () => Promise<T>): Promise<T> {
+export class ProviderError extends Error {
+  /** `held`: not sent, because the service was held back (after a 429/503) for longer than the caller could wait. */
+  constructor(message: string, readonly status: number | null = null, readonly held = false) {
+    super(message);
+  }
+}
+
+/**
+ * The service turned the request away (429, 503) or it was not sent while the service was held back: no answer about
+ * the title asked for, so it must not be marked as fetched or counted as a failed try; ask again in the next run.
+ * Network errors and timeouts are not counted: an unreachable provider would otherwise keep titles unfetched for ever.
+ */
+export const isUnavailable = (e: unknown): boolean => e instanceof ProviderError && (e.held || e.status === 429 || e.status === 503);
+
+/* ------------------------------ holds after a 429 / 503 ------------------------------ */
+
+/*
+ * A 429 (or a 503) holds back every request to that service, not only the one that got it: 1 s, then twice as long
+ * each time it continues, up to 5 min, or as long as its Retry-After asks (seconds or an HTTP date). MusicBrainz
+ * declines every request "until the rate drops again"; the old 1-2-4 s retries per title, then straight on to the
+ * next title, kept the rate up and the 503s coming. After a hold the gap between requests stays doubled for 10 min,
+ * and a refusal within those 10 min carries on where the last hold stopped, unless the service answered 5 requests
+ * in between (then it starts again from the first step). A run of refusals that never got an answer is dropped once
+ * 10 min have passed since its hold ended. One WARN when a service starts refusing (or, for a run that started too
+ * soon after the last WARN, once it is still refusing 10 min after it) and one INFO when it answers again after a
+ * WARN; at most one WARN per 10 min, never one per title.
+ */
+interface Hold {
+  /** Nothing is sent before this time. */
+  until: number;
+  /** Refusals in a row, kept for 10 min after the service answered again (or until it answered ANSWERS_TO_RESET). */
+  strikes: number;
+  /** Answers since the last refusal. */
+  answers: number;
+  /** When the current run of refusals started; 0 while the service answers. */
+  since: number;
+  refused: number;
+  notSent: number;
+  /** The gap between requests stays doubled until then. */
+  slowUntil: number;
+  /** This run was logged as a WARN, so its end is logged as INFO. */
+  warned: boolean;
+  lastWarnAt: number;
+}
+
+const HOLD_FIRST_MS = 1000;
+const HOLD_MAX_MS = 5 * 60_000;
+/** A Retry-After is followed in full, up to an hour (holds live in memory: a restart forgets them). */
+const RETRY_AFTER_MAX_MS = 60 * 60_000;
+const SLOW_FOR_MS = 10 * 60_000;
+/** A service that answered this many requests since its last refusal starts again from the first step. */
+const ANSWERS_TO_RESET = 5;
+const holds = new Map<string, Hold>();
+
+/**
+ * How long a request may wait for a held service before it fails without being sent: a few seconds while someone
+ * waits for the answer (Fix match, Your DJ facts, any request), a minute in background jobs (`inBackground`).
+ * Mutable for tests.
+ */
+export const holdWaitLimits = { request: 10_000, background: 60_000 };
+const backgroundScope = new AsyncLocalStorage<true>();
+/**
+ * Run a background job (scan enrichment, retries, Recognise music, playlist import): its requests may wait longer for
+ * a held service.
+ */
+export const inBackground = <T>(fn: () => Promise<T>): Promise<T> => backgroundScope.run(true, fn);
+
+/** A Retry-After header in milliseconds: seconds or an HTTP date; null when absent or unreadable. */
+export function parseRetryAfter(v: string | null, now = Date.now()): number | null {
+  const s = v?.trim();
+  if (!s) return null;
+  if (/^\d+(\.\d+)?$/.test(s)) return Math.min(Math.ceil(Number(s) * 1000), RETRY_AFTER_MAX_MS);
+  // Only something that looks like a date: Date.parse reads "1.5" or "-1" as dates in 2001.
+  if (!/[a-z]/i.test(s)) return null;
+  const at = Date.parse(s);
+  return Number.isFinite(at) ? Math.min(Math.max(0, at - now), RETRY_AFTER_MAX_MS) : null;
+}
+
+const duration = (ms: number) => {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+};
+
+/** MusicBrainz documents its 503 as its rate limit; for other services a 503 means "unavailable". */
+const refusal = (service: string, status: number) => (status === 429 || service === 'musicbrainz' ? 'rate limited' : 'unavailable');
+
+/**
+ * A run of refusals that ended without an answer (a job gave up while the service still refused) is dropped once
+ * 10 min have passed since its hold ended: the next refusal starts from the first step and is logged again.
+ */
+function closeStale(service: string, h: Hold, now: number) {
+  if (!h.since || now - h.until < SLOW_FOR_MS) return;
+  log.debug(`${service}: no request for ${duration(now - h.until)} after its last refusal; its run of ${h.refused} refusal(s) is dropped`);
+  h.since = 0;
+  h.strikes = 0;
+  h.slowUntil = 0;
+}
+
+/** A 429/503 came back: hold the whole service, longer while it goes on. */
+function refusedBy(service: string, status: number, retryAfterMs: number | null, now = Date.now()) {
+  let h = holds.get(service);
+  if (!h) holds.set(service, (h = { until: 0, strikes: 0, answers: 0, since: 0, refused: 0, notSent: 0, slowUntil: 0, warned: false, lastWarnAt: -Infinity }));
+  closeStale(service, h, now);
+  if (!h.since) {
+    // 10 calm minutes since the last hold, or several answers since the last refusal: start again from the first step.
+    if (now >= h.slowUntil || h.answers >= ANSWERS_TO_RESET) h.strikes = 0;
+    h.since = now;
+    h.refused = 0;
+    h.notSent = 0;
+    h.warned = now - h.lastWarnAt >= SLOW_FOR_MS;
+    if (h.warned) h.lastWarnAt = now;
+  }
+  h.answers = 0;
+  h.strikes++;
+  h.refused++;
+  const step = Math.min(HOLD_MAX_MS, (overrides[service]?.holdMs ?? HOLD_FIRST_MS) * 2 ** (h.strikes - 1));
+  // A Retry-After of 0 or a date already past (clock skew) is no reason not to hold: the escalating step applies.
+  const pause = retryAfterMs ? retryAfterMs : step;
+  h.until = Math.max(h.until, now + pause);
+  const what = `${service}: ${refusal(service, status)} (HTTP ${status})`;
+  if (h.warned && h.refused === 1) {
+    log.warn(`${what}; its requests wait ${duration(pause)}${retryAfterMs ? ', as it asked' : ', longer each time it goes on'}`);
+  } else if (!h.warned && now - h.lastWarnAt >= SLOW_FOR_MS) {
+    // A run that started within 10 min of the last WARN and is still going: log it now, and its end as INFO.
+    h.warned = true;
+    h.lastWarnAt = now;
+    log.warn(`${what}; still refusing after ${duration(now - h.since)} (${h.refused} refused); its requests wait ${duration(pause)}`);
+  } else log.debug(`${what}, ${h.strikes} in a row; its requests wait ${duration(pause)}`);
+}
+
+/** Any answer that is not a refusal ends the service's run of refusals. */
+function answered(service: string, now = Date.now()) {
+  const h = holds.get(service);
+  if (!h) return;
+  closeStale(service, h, now);
+  h.answers++;
+  if (!h.since) return;
+  const msg = `${service}: answering again after ${duration(now - h.since)}; ${h.refused} request(s) refused and ${h.notSent} not sent meanwhile`;
+  if (h.warned) log.info(msg);
+  else log.debug(msg);
+  h.since = 0;
+  h.slowUntil = now + SLOW_FOR_MS;
+}
+
+function notSent(id: string, h: Hold, waitMs: number) {
+  h.notSent++;
+  return new ProviderError(`${id}: busy, not asked (held ${Math.ceil(waitMs / 1000)} s more)`, 503, true);
+}
+
+/**
+ * Serialise requests per service and keep at least the minimum interval between them (doubled for 10 min after a
+ * hold), and nothing is sent while the service is held. A request that would wait for a hold past `deadline` (its
+ * call's start plus the longest it may wait, for all its tries together) fails at once without being sent.
+ */
+function gate<T>(id: string, fn: () => Promise<T>, deadline: number): Promise<T> {
+  const held = holds.get(id);
+  // Already held longer than this caller can wait: fail now instead of queueing behind requests that will wait.
+  if (held && held.until > deadline) return Promise.reject(notSent(id, held, held.until - Date.now()));
   const prev = gates.get(id) ?? Promise.resolve();
   const run = prev.then(async () => {
-    const min = overrides[id]?.minIntervalMs ?? MIN_INTERVAL_MS[id] ?? 100;
-    const wait = (lastAt.get(id) ?? 0) + min - Date.now();
-    if (wait > 0) await sleep(wait);
+    const now = Date.now();
+    const h = holds.get(id);
+    const min = (overrides[id]?.minIntervalMs ?? MIN_INTERVAL_MS[id] ?? 100) * (h && h.slowUntil > now ? 2 : 1);
+    const at = Math.max((lastAt.get(id) ?? 0) + min, h?.until ?? 0);
+    if (h && h.until > now && at > deadline) throw notSent(id, h, at - now);
+    if (at > now) await sleep(at - now);
     lastAt.set(id, Date.now());
     return fn();
   });
   gates.set(id, run.catch(() => undefined));
   return run;
-}
-
-export class ProviderError extends Error {
-  constructor(message: string, readonly status: number | null = null) {
-    super(message);
-  }
 }
 
 export interface FetchOptions {
@@ -156,6 +316,11 @@ export interface FetchOptions {
   manualRedirect?: boolean;
   /** Admin-configured base URL for providers without a built-in DEFAULT_BASE (e.g. parentalGuide). */
   allowedBase?: string;
+  /**
+   * Longest wait for a held service, counted from the start of the call (all its tries), before failing unsent;
+   * defaults to `holdWaitLimits` (request or background).
+   */
+  maxHoldWaitMs?: number;
 }
 
 export interface FetchResult<T> {
@@ -198,7 +363,8 @@ function allowedProviderUrl(service: string, raw: string, allowedBase?: string):
 
 /**
  * Fetch JSON from a provider. 404s are returned (and cached) as `{ status: 404, data: null }`;
- * network errors and other failures throw ProviderError (never cached).
+ * network errors and other failures throw ProviderError (never cached). A 429/503 holds the whole service and is
+ * tried again up to twice after the hold; a request the hold would keep waiting too long is not sent (`isUnavailable`).
  */
 export async function providerFetch<T = any>(provider: MetadataProviderId | string, url: string, opts: FetchOptions = {}): Promise<FetchResult<T>> {
   const service = opts.service ?? provider;
@@ -226,7 +392,9 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
     const day = new Date().toISOString().slice(0, 10);
     const d = daily.get(service);
     if (!d || d.day !== day) daily.set(service, { day, n: 0 });
-    if (daily.get(service)!.n >= cap) throw new ProviderError(`${service}: daily request limit (${cap}) reached`, 429);
+    // No status: this server's own daily quota is not a busy service (isUnavailable), so titles are not left unfetched
+    // for every scan to go through again until midnight.
+    if (daily.get(service)!.n >= cap) throw new ProviderError(`${service}: daily request limit (${cap}) reached`);
   }
   const headers: Record<string, string> = { 'User-Agent': userAgent(), Accept: 'application/json', ...(opts.headers ?? {}) };
   const payload = opts.form ? new URLSearchParams(opts.form).toString() : opts.body !== undefined ? JSON.stringify(opts.body) : undefined;
@@ -237,23 +405,27 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
   // after a timeout, a dropped connection or a 5xx it may have been used, and re-sending a code gets invalid_grant
   // (some services then revoke the tokens issued for it).
   const once = !!opts.form;
+  const refused = (status: number) => status === 429 || (status === 503 && !once);
+  const maxHoldWaitMs = opts.maxHoldWaitMs ?? (backgroundScope.getStore() ? holdWaitLimits.background : holdWaitLimits.request);
+  // One limit for the whole call: three tries that each wait almost the limit would keep the caller waiting three times it.
+  const deadline = Date.now() + maxHoldWaitMs;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await gate(service, () => {
+      const res = await gate(service, async () => {
         if (cap) daily.get(service)!.n++;
-        return fetch(targetUrl, {
+        const r = await fetch(targetUrl, {
           method, headers, body: payload,
           redirect: opts.manualRedirect ? 'manual' : 'follow', signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
         });
-      });
-      if (res.status === 429 || (res.status === 503 && !once)) {
-        const ra = Number(res.headers.get('retry-after'));
-        const pause = Math.min(Number.isFinite(ra) && ra > 0 ? ra * 1000 : 1000 * 2 ** attempt, 10000);
-        // The gate holds every request to this service back for the pause, not only this one; the retry waits there too.
-        lastAt.set(service, Math.max(lastAt.get(service) ?? 0, Date.now() + pause));
+        // Noted inside the gate, so the next request queued for this service already waits for the hold.
+        if (refused(r.status)) refusedBy(service, r.status, parseRetryAfter(r.headers.get('retry-after')));
+        else if (r.status < 500) answered(service);
+        return r;
+      }, deadline);
+      if (refused(res.status)) {
         await res.body?.cancel().catch(() => undefined);
-        lastErr = new ProviderError(`${service}: rate limited (HTTP ${res.status})`, res.status);
-        continue;
+        lastErr = new ProviderError(`${service}: ${refusal(service, res.status)} (HTTP ${res.status})`, res.status);
+        continue; // the next try waits for the hold in the gate, or fails at once when that is too long for this caller
       }
       if (opts.manualRedirect && res.status >= 300 && res.status < 400) {
         const location = res.headers.get('location');
@@ -291,6 +463,8 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
       if (ttl > 0) store(key, service, 200, data, ttl);
       return { status: res.status, data, cached: false };
     } catch (e) {
+      // Not sent (held too long for this caller): report the refusal this call already got, if any; no quick retries.
+      if (e instanceof ProviderError && e.held) throw isUnavailable(lastErr) ? lastErr! : e;
       if (e instanceof ProviderError && e.status !== null && e.status !== 429 && e.status !== 503 && e.status < 500) throw e;
       if (once) throw e instanceof ProviderError ? e : new ProviderError(`${service}: ${(e as Error)?.message ?? 'request failed'}`);
       lastErr = e as Error;

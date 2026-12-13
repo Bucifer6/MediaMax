@@ -4,6 +4,7 @@ import type { DeviceProfile } from './types';
 import { nativeCapabilities } from '../../modules/mediamax-media';
 import { t as tr } from '@/i18n';
 import { maxOutputHeightFor, onOuterDisplay } from '@/player/outputHeight';
+import { staticMaxWidth } from './decodeFloor';
 import { getHinge, isAvailable as isHingeAvailable } from 'expo-hinge';
 
 /** The app is on a foldable's small outer display (iPhone Duo, Galaxy Z Fold, Pixel Fold folded). */
@@ -61,7 +62,7 @@ export function videoDeviceProfile(maxBitrate?: number | null, opts: { external?
 function staticVideoProfile(maxBitrate?: number | null): DeviceProfile {
   const { width, height } = Dimensions.get('screen');
   const px = Math.round(Math.max(width, height) * PixelRatio.get());
-  const maxWidth = Platform.isTV ? Math.max(1920, px) : Math.min(3840, Math.max(1280, px));
+  const maxWidth = staticMaxWidth(px, Platform.isTV);
   if (Platform.OS === 'ios') {
     return {
       maxBitrate: maxBitrate ?? null,

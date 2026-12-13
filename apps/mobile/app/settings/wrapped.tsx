@@ -4,7 +4,6 @@
  * edge; on TV the remote's left/right moves between cards.
  */
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +22,10 @@ import { useTheme, type AppTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { getLocale, t as tr } from '@/i18n';
 import { weekdayNames } from '@/utils/format';
+import { leave } from '@/utils/leave';
+
+/** A crash here shows Close (iOS full-screen modals can't be swiped away), not only Try again. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorBoundary';
 
 /** One-letter month labels for the bar chart, in the interface language. */
 const monthLetters = () => Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat(getLocale(), { month: 'narrow', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, i, 1))).toUpperCase());
@@ -47,10 +50,20 @@ export default function WrappedScreen() {
   const waiting = (q.loading && !q.data) || (w.loading && !w.data && !w.error);
 
   const years = useMemo(() => Array.from({ length: 7 }, (_, i) => now.getFullYear() - i), [now.getFullYear()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const stories = !waiting && !!q.data;
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#000' }}>
+    // The stories draw their own colours; loading and errors use the theme's background (their text follows the theme).
+    <View style={{ flex: 1, backgroundColor: stories ? '#000' : t.colors.background }}>
       {waiting ? <Loading label={tr('app.wrapped.crunchingYourNumbers')} /> : q.error && !q.data ? <ErrorState error={q.error} onRetry={q.refresh} /> : q.data ? <Stories key={year ?? 'all'} stats={q.data} story={w.data ?? null} year={year} onPickYear={() => setPicker(true)} /> : null}
+      {/* A full-screen modal (no swipe to close on iOS): Close while loading and on an error too (the stories have their own). */}
+      {!stories && !t.isTV ? (
+        <Focusable onPress={() => leave('/(tabs)/settings')} accessibilityRole="button" accessibilityLabel={tr('player.close')} style={{ position: 'absolute', top: insets.top + 8, left: 12 + insets.left, padding: 6 }}>
+          <Icon name="close" color={t.colors.text} size={26} />
+        </Focusable>
+      ) : null}
       <OptionSheet
         visible={picker}
         title={tr('app.wrapped.chooseAYear')}
@@ -132,7 +145,7 @@ function Stories({ stats, story, year, onPickYear }: { stats: UserStats; story: 
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }} pointerEvents="box-none">
           {!t.isTV ? (
-            <Focusable onPress={() => (router.canGoBack() ? router.back() : router.dismissTo('/(tabs)/settings'))} accessibilityLabel={tr('player.close')} style={{ padding: 6 }}>
+            <Focusable onPress={() => leave('/(tabs)/settings')} accessibilityRole="button" accessibilityLabel={tr('player.close')} style={{ padding: 6 }}>
               <Icon name="close" color="#fff" size={26} />
             </Focusable>
           ) : null}

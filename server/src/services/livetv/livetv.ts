@@ -1,13 +1,13 @@
 import { USER_AGENT } from '../../util/userAgent.js';
 import type {
-  Channel, ChannelCategory, ChannelQuery, CreateLiveSourceRequest, GuideResponse, HomeRow, LivePlayRequest, LiveSource, Paged,
+  Channel, ChannelCategory, ChannelQuery, CreateLiveSourceRequest, GuideResponse, HomeRow, LiveDecodeCapabilities, LivePlayRequest, LiveSource, Paged,
   PlaybackInfo, Program, TestSourceResponse, UpdateLiveSourceRequest, User, XtreamAccountInfo,
 } from '@mediamax/shared';
 import { db, type Row } from '../../db.js';
 import { newId, stableId } from '../../util/ids.js';
 import { HttpError, badRequest, forbidden, notFound } from '../../util/errors.js';
 import { keptSecret } from '../../util/secrets.js';
-import { nowIso, parseJson, sortTitle, toInt, isSafeRemoteUrl, trimTrailingSlashes } from '../../util/misc.js';
+import { nowIso, parseJson, sortTitle, toInt, isSafeRemoteUrl, sleep, trimTrailingSlashes } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { registerRemoteImage, imageUrl } from '../images.js';
 import { isPrivateAddress } from '../../util/net.js';
@@ -17,7 +17,7 @@ import { getSettings } from '../settings.js';
 import { events, bus } from '../events.js';
 import { logActivity } from '../activity.js';
 import { homeHooks } from '../items.js';
-import { TranscodeJob } from '../transcoder.js';
+import { TranscodeJob, type InputFailure } from '../transcoder.js';
 import { assertCanStartSession, countEncoders, encoderLoad, getSession, reclaimWarmTranscodes, registerSession, replacedSessionIds, type PlaySession } from '../playback.js';
 import { liveDetails, type ClientHints } from '../sessionDetails.js';
 import { isLocalAddress } from '../dlna.js';
@@ -124,16 +124,123 @@ export function hdhrAllBusy(status: unknown): boolean {
 /** Sources that carry over-the-air or satellite broadcast video (MPEG-2, interlaced H.264): HDHomeRun and the tuner backends. */
 export const isBroadcastSource = (type: string | null | undefined): boolean => type === 'hdhomerun' || tuners.isTunerType(type);
 
+/** An HDHomeRun's own address (the source URL may be the device or its lineup.json). */
+function hdhrBase(url: string): string {
+  const base = trimTrailingSlashes(url).replace(/\/lineup\.json$/, '');
+  return /^https?:/.test(base) ? base : `http://${base}`;
+}
+
+/** An HDHomeRun's status.json (what each tuner is doing), or null when it doesn't answer in time. */
+async function hdhrStatus(src: Row, timeoutMs = 1500): Promise<unknown> {
+  try {
+    const res = await fetch(`${hdhrBase(src.url)}/status.json`, { signal: AbortSignal.timeout(timeoutMs) });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 async function sourceBusy(src: Row): Promise<boolean> {
   if (src.max_connections && activeUpstreams(src.id) >= src.max_connections) return true;
   if (src.type !== 'hdhomerun') return false;
+  return hdhrAllBusy(await hdhrStatus(src)); // unknown: try it
+}
+
+/** An HDHomeRun's tuner count (discover.json TunerCount), or null when it doesn't say within `timeoutMs`. */
+async function hdhrTunerCount(url: string, timeoutMs = 1500): Promise<number | null> {
   try {
-    const base = trimTrailingSlashes(src.url).replace(/\/lineup\.json$/, '');
-    const res = await fetch(`${/^https?:/.test(base) ? base : 'http://' + base}/status.json`, { signal: AbortSignal.timeout(1500) });
-    return res.ok && hdhrAllBusy(await res.json());
+    const res = await fetch(`${hdhrBase(url)}/discover.json`, { signal: AbortSignal.timeout(timeoutMs) });
+    const n = res.ok ? Number(((await res.json()) as { TunerCount?: unknown } | null)?.TunerCount) : NaN;
+    return Number.isInteger(n) && n > 0 && n <= 64 ? n : null;
   } catch {
-    return false; // unknown: try it
+    return null;
   }
+}
+
+/**
+ * An HDHomeRun's connection limit is its tuner count, so checkConnectionLimit gives up this server's warm channels
+ * (kept 15 s for flipping back) before asking it for one tuner too many. A limit set by hand is kept: only an empty one,
+ * or the one a refresh stored before (options.tunerCount), follows the device.
+ */
+function applyTunerCount(src: Row, count: number | null) {
+  if (!count) return;
+  const o = parseJson<Record<string, unknown>>(src.options, {});
+  if (src.max_connections != null && src.max_connections !== o.tunerCount) return;
+  if (src.max_connections === count && o.tunerCount === count) return;
+  db.run('UPDATE live_sources SET max_connections = ?, options = ? WHERE id = ?', count, JSON.stringify({ ...o, tunerCount: count }), src.id);
+}
+
+/** Why an HDHomeRun refused a stream: the HTTP status and its X-HDHomeRun-Error header ("805 All Tuners In Use"). */
+export interface HdhrRefusal { status: number; code: number | null; text: string | null }
+
+const parseHdhrError = (h: string | null): Pick<HdhrRefusal, 'code' | 'text'> => {
+  const m = (h ?? '').trim().match(/^(\d{3})\b\s*(.*)$/);
+  return { code: m ? Number(m[1]) : null, text: (m ? m[2] : (h ?? '').trim()) || null };
+};
+
+/**
+ * Ask an HDHomeRun why it refused a stream: one GET of the same URL, reading the status and X-HDHomeRun-Error, closed
+ * at once (a tuner it gives us this time is free again straight away). Only after a refusal, never before a start: the
+ * GET tunes a tuner. Null when it doesn't answer.
+ */
+export async function hdhrRefusal(url: string, userAgent: string, timeoutMs = 5000): Promise<HdhrRefusal | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': userAgent }, signal: ctrl.signal, redirect: 'manual' });
+    void res.body?.cancel().catch(() => {});
+    return { status: res.status, ...parseHdhrError(res.headers.get('x-hdhomerun-error')) };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    ctrl.abort();
+  }
+}
+
+const tunersBusy = (src: Row) =>
+  new HttpError(503, `All the tuners on "${src.name}" are in use (recordings, other viewers or other apps). Stop one and try again.`, 'tuner_busy');
+
+/**
+ * The error for an HDHomeRun's refusal, by its X-HDHomeRun-Error code: 804/805 (tuners in use) → tuner_busy, 806 (tune
+ * failed) and 807 (no video) → no_signal, both of which send playChannel to the same channel on another device;
+ * another code → stream_failed with the device's words. Null without a code.
+ */
+export function hdhrError(src: Row, channelName: string, r: HdhrRefusal): HttpError | null {
+  if (r.code === 804 || r.code === 805) return tunersBusy(src);
+  if (r.code === 806) return new HttpError(502, `"${src.name}" could not tune "${channelName}": check the aerial or cable.`, 'no_signal');
+  if (r.code === 807) return new HttpError(502, `"${channelName}" has no picture on "${src.name}" right now (no signal, or the channel is encrypted).`, 'no_signal');
+  if (r.code != null) return new HttpError(502, `"${src.name}" refused "${channelName}": ${r.code} ${r.text ?? ''}`.trim(), 'stream_failed');
+  return null;
+}
+
+/** Log what holds an HDHomeRun's tuners (status.json: the channel and the address it streams to), for the admin. */
+async function logTunerHolders(src: Row) {
+  const status = await hdhrStatus(src);
+  if (!Array.isArray(status)) return;
+  const held = status.filter((t) => typeof t?.Resource === 'string' && /^tuner/i.test(t.Resource) && (t.VctNumber || t.ChannelNumber || t.TargetIP || t.Frequency)).map((t) => {
+    const what = t.VctName || t.VctNumber || t.ChannelNumber || (t.Frequency ? `${t.Frequency} Hz` : 'in use');
+    return `${t.Resource}: ${what}${t.TargetIP ? ` for ${t.TargetIP}` : ''}`;
+  });
+  if (held.length) log.info(`"${src.name}" refused a stream with every tuner in use (${held.join('; ')})`);
+}
+
+/**
+ * The error a viewer gets when a channel's ffmpeg could not open its source (job.inputFailure). An HDHomeRun is asked
+ * why (hdhrRefusal) after an HTTP refusal; otherwise, and when it can't say, stream_failed with ffmpeg's reason.
+ */
+async function upstreamStartError(src: Row, r: Row, channelName: string, f: InputFailure, why: string): Promise<HttpError> {
+  if (src.type === 'hdhomerun' && f.kind === 'http') {
+    const probe = await hdhrRefusal(channelStreamUrl(r), channelUserAgent(r));
+    const err = probe ? hdhrError(src, channelName, probe) : null;
+    const busy = err?.code === 'tuner_busy' || (!err && probe?.status === 503 && hdhrAllBusy(await hdhrStatus(src)));
+    if (busy) {
+      void logTunerHolders(src);
+      return err ?? tunersBusy(src);
+    }
+    if (err) return err;
+  }
+  return new HttpError(502, `The channel did not start: ${why}`, 'stream_failed');
 }
 
 /**
@@ -150,8 +257,14 @@ export async function channelCandidates(r: Row, opts: { catchup?: boolean } = {}
   return [...free, ...busy];
 }
 
-/** Worth trying the next source: its tuners were all in use or the stream would not start. */
-export const isTunerFailure = (e: unknown) => e instanceof HttpError && (e.code === 'tuner_busy' || e.code === 'stream_failed');
+/** Every tuner (tuner_busy) or, IPTV, every connection the provider allows (source_busy) in use. */
+const isSourceBusy = (e: unknown) => e instanceof HttpError && (e.code === 'tuner_busy' || e.code === 'source_busy');
+
+/**
+ * Worth trying the next source: its tuners (or, IPTV, its connections) were all in use, it had no signal on the channel,
+ * or the stream would not start.
+ */
+export const isTunerFailure = (e: unknown) => e instanceof HttpError && (isSourceBusy(e) || e.code === 'no_signal' || e.code === 'stream_failed');
 
 const effEpg = epg.effEpg;
 
@@ -312,6 +425,20 @@ export interface HdhrLineupEntry { GuideNumber: string; GuideName: string; URL: 
 /** DVB HDHomeRuns list radio services too: they have an audio codec and no video codec. */
 export const hdhrIsRadio = (l: HdhrLineupEntry) => !!l.AudioCodec && !l.VideoCodec;
 
+/**
+ * ffprobe's name for a video codec however a lineup or a player spells it ('MPEG2' → 'mpeg2video', 'AVC' / 'H.264' →
+ * 'h264', 'H265' → 'hevc'; others lower-case), null when there is none.
+ */
+export function videoCodecName(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const c = v.trim().toLowerCase().replace(/[\s._-]/g, '');
+  if (!c) return null;
+  if (c === 'mpeg2' || c === 'mpeg2video') return 'mpeg2video';
+  if (c === 'h264' || c === 'avc' || c === 'avc1') return 'h264';
+  if (c === 'hevc' || c === 'h265' || c === 'hvc1' || c === 'hev1') return 'hevc';
+  return c;
+}
+
 async function hdhrLineup(url: string): Promise<HdhrLineupEntry[]> {
   const base = trimTrailingSlashes(url).replace(/\/lineup\.json$/, '');
   const res = await fetch(`${/^https?:/.test(base) ? base : 'http://' + base}/lineup.json`, { signal: AbortSignal.timeout(15000) });
@@ -343,6 +470,8 @@ interface ChannelIn {
   archiveDays: number;
   epgId: string | null;
   radio?: boolean;
+  /** The channel's video codec as ffprobe names it, when the source says (HDHomeRun lineups); left as it is when undefined. */
+  videoCodec?: string | null;
   custom?: Record<string, unknown>;
 }
 
@@ -375,6 +504,7 @@ function syncChannels(sourceId: string, cats: { remoteId: string; name: string }
         source_id: sourceId, remote_id: c.remoteId, number: c.number ?? i + 1, name: c.name, logo: logo(c.logo),
         category_id: c.category ? catIds.get(c.category) ?? null : null, stream_url: c.streamUrl, has_archive: c.archive, archive_days: c.archiveDays,
         epg_channel_id: c.epgId, sort_order: i, radio: c.radio ? 1 : 0,
+        ...(c.videoCodec !== undefined ? { video_codec: c.videoCodec } : {}),
       };
       if (db.get('SELECT 1 FROM channels WHERE id = ?', id)) db.update('channels', id, row);
       else db.insert('channels', { id, ...row, hidden: 0, custom: JSON.stringify(c.custom ?? {}) });
@@ -433,13 +563,18 @@ async function doRefresh(id: string, opts: { epgOnly?: boolean }) {
         }
         providerEpg = splitEpgUrls(pl.epgUrl);
       } else if (src.type === 'hdhomerun') {
+        // Its tuner count is asked alongside the lineup, briefly: a device that doesn't say never holds the refresh up.
+        const tunerCount = hdhrTunerCount(src.url);
         const lineup = await hdhrLineup(src.url);
         const cats = [{ remoteId: 'hd', name: 'HD' }, { remoteId: 'sd', name: 'SD' }];
         if (lineup.some(hdhrIsRadio)) cats.push({ remoteId: 'radio', name: 'Radio' });
+        // The lineup's VideoCodec (MPEG2, H264, HEVC) tells players that say what they decode whether to copy a channel.
         syncChannels(id, cats, lineup.map((l) => ({
           remoteId: l.GuideNumber, name: l.GuideName, number: parseFloat(l.GuideNumber) || null, logo: null,
           category: hdhrIsRadio(l) ? 'radio' : l.HD ? 'hd' : 'sd', streamUrl: l.URL, archive: false, archiveDays: 0, epgId: l.GuideNumber, radio: hdhrIsRadio(l),
+          videoCodec: videoCodecName(l.VideoCodec),
         })));
+        applyTunerCount(src, await tunerCount);
       } else if (tuners.isTunerType(src.type)) {
         const r = await tuners.syncTuner(tuners.sourceIn(src));
         if (!r.channels.length) throw new Error('The device reported no channels');
@@ -949,6 +1084,21 @@ bus.on('playback.stop', (s: PlaySession) => {
 });
 
 /**
+ * Stop the channels of a source this server keeps warm for channel-flipping (nobody watches them): each holds a tuner
+ * or a provider connection. Returns how many were stopped.
+ */
+function dropWarmJobs(sourceId: string): number {
+  let n = 0;
+  for (const [key, sh] of [...sharedLive]) {
+    if (sh.sourceId !== sourceId || sh.refs > 0) continue;
+    sharedLive.delete(key);
+    sh.job.stop();
+    n++;
+  }
+  return n;
+}
+
+/**
  * Refuse a new upstream connection when the source is at its limit. Before refusing, channels kept warm for
  * channel-flipping (no viewers) give their connection up, and with `ctx` the requesting device's own live
  * session, which the new one replaces, doesn't count: its shared channel (when nobody else watches it) stops
@@ -961,7 +1111,7 @@ export function checkConnectionLimit(src: Row, ctx?: AuthContext, multiview = fa
     sharedLive.delete(key);
     sh.job.stop();
   };
-  for (const [key, sh] of [...sharedLive]) if (sh.sourceId === src.id && sh.refs <= 0) drop(key, sh);
+  dropWarmJobs(src.id);
   let own = 0;
   if (ctx) {
     const mine = replacedSessionIds(ctx.deviceRowId, { multiview });
@@ -973,7 +1123,9 @@ export function checkConnectionLimit(src: Row, ctx?: AuthContext, multiview = fa
     for (const id of mine) own += (proxiedStreams.get(id) ?? []).filter((c) => c.sourceId === src.id).length;
   }
   if (activeUpstreams(src.id) - own >= max) {
-    throw new HttpError(503, `All ${max} connection(s) to "${src.name}" are in use. Stop another live stream and try again.`, 'tuner_busy');
+    // tuner_busy only for tuners: players say "All the tuners are in use" for it. An IPTV provider's limit has its own
+    // code, source_busy: players say the provider's connections are in use (this text is for logs and older apps).
+    throw new HttpError(503, `All ${max} connection(s) to "${src.name}" are in use. Stop another live stream and try again.`, isBroadcastSource(src.type) ? 'tuner_busy' : 'source_busy');
   }
 }
 
@@ -1011,7 +1163,13 @@ export async function openChannelStream(r: Row, url: string, signal: AbortSignal
     }
   }
   const res = await fetch(url, { headers: { 'User-Agent': channelUserAgent(r) }, signal, redirect: 'follow' });
-  if (res.status === 503) throw new HttpError(503, 'All the tuners on this source are in use', 'tuner_busy');
+  if (!res.ok) {
+    void res.body?.cancel().catch(() => {});
+    // An HDHomeRun says why in X-HDHomeRun-Error: a 503 is "no signal" (806, 807) as well as "all tuners in use" (805).
+    const hd = src.type === 'hdhomerun' ? hdhrError(src, r.name, { status: res.status, ...parseHdhrError(res.headers.get('x-hdhomerun-error')) }) : null;
+    if (hd) throw hd;
+    if (res.status === 503) throw new HttpError(503, 'All the tuners on this source are in use', 'tuner_busy');
+  }
   if (!res.ok || !res.body) throw notFound(`Provider returned ${res.status}`);
   return Readable.fromWeb(res.body as any);
 }
@@ -1035,18 +1193,77 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
   }
   // Fallback mode: the same channel on another source when this one's tuners are all in use (or it won't start).
   const rows = await channelCandidates(asked, { catchup: !!catchup });
+  const retried = new Set<number>();
   for (let i = 0; ; i++) {
     let pi: Awaited<ReturnType<typeof playChannelOn>>;
     try {
       pi = await playChannelOn(ctx, channelId, channel, rows[i]!, req, catchup, remoteAddr, hints);
     } catch (e) {
-      if (i >= rows.length - 1 || !isTunerFailure(e)) throw e;
-      log.info(`${channel.name}: ${(e as Error).message}; trying "${getSourceRow(rows[i + 1]!.source_id).name}"`);
+      // Every tuner in use, some by channels this server keeps warm for flipping back (nobody watching): give those
+      // up and ask the same device once more, after a moment for it to free them.
+      const warm = isSourceBusy(e) && !retried.has(i) ? dropWarmJobs(rows[i]!.source_id) : 0;
+      if (warm > 0) {
+        retried.add(i);
+        log.info(`${channel.name}: every tuner on "${getSourceRow(rows[i]!.source_id).name}" is in use; stopped ${warm} channel(s) kept warm there, trying again`);
+        await sleep(liveRetryDelay.ms);
+        i--;
+        continue;
+      }
+      if (i >= rows.length - 1 || !isTunerFailure(e)) {
+        // One line per failed start, naming the person and the device (a player retrying in a loop shows up here).
+        log.warn(`Live${catchup ? ' catch-up' : ''} "${channel.name}" did not start for ${ctx.user.displayName} on ${ctx.device.deviceName || ctx.device.platform}: ${(e as Error).message}`);
+        throw e;
+      }
+      log.info(`${channel.name}: ${(e as Error).message.replace(/\.$/, '')}; trying "${getSourceRow(rows[i + 1]!.source_id).name}"`);
       continue;
     }
     logLiveStart(ctx, channel.name, pi.sessionId, !!catchup);
     return pi;
   }
+}
+
+/** The pause before asking a tuner again after giving up this server's warm channels on it (a test shortens it). */
+export const liveRetryDelay = { ms: 500 };
+
+/**
+ * Whether a live channel is re-encoded for this player rather than copied for it to decode itself. Radio never (no
+ * video); reencode 'always' always (a player's last try). A player that says what it decodes (`capabilities`) gets the
+ * copy unless the channel's codec is known (HDHomeRun lineups) and not one it decodes, or the channel is broadcast
+ * video (interlaced, as tuners send it) and it takes progressive video only. Players that don't say (older apps) keep
+ * the earlier rule: 'broadcast', and the iPhone, iPad and Apple TV apps by default, re-encode tuner channels.
+ */
+export function liveNeedsReencode(o: {
+  radio: boolean; broadcast: boolean; videoCodec: string | null; reencode?: LivePlayRequest['reencode'];
+  capabilities?: LiveDecodeCapabilities | null; platform: string;
+}): boolean {
+  if (o.radio) return false;
+  if (o.reencode === 'always') return true;
+  const caps = o.capabilities;
+  if (caps && Array.isArray(caps.videoCodecs)) {
+    const codec = videoCodecName(o.videoCodec);
+    if (codec && !caps.videoCodecs.some((c) => videoCodecName(c) === codec)) return true;
+    return o.broadcast && caps.interlaced !== true;
+  }
+  const mode = o.reencode ?? (o.platform === 'ios' || o.platform === 'tvos' ? 'broadcast' : undefined);
+  return mode === 'broadcast' && o.broadcast;
+}
+
+/** The most codec names a player may list in `capabilities.videoCodecs`. */
+const MAX_CAPABILITY_CODECS = 16;
+
+/**
+ * A play request's `capabilities` (POST /livetv/channels/:id/play), checked: undefined when it has none, a 400 when it
+ * is not `{ videoCodecs: [short names], interlaced: true | false }`.
+ */
+export function liveCapabilities(v: unknown): LiveDecodeCapabilities | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'object' || Array.isArray(v)) throw badRequest('capabilities must be an object');
+  const { videoCodecs, interlaced } = v as Record<string, unknown>;
+  if (!Array.isArray(videoCodecs) || videoCodecs.length > MAX_CAPABILITY_CODECS || !videoCodecs.every((c) => typeof c === 'string' && c.trim().length > 0 && c.length <= 32)) {
+    throw badRequest(`capabilities.videoCodecs must be a list of at most ${MAX_CAPABILITY_CODECS} codec names`);
+  }
+  if (typeof interlaced !== 'boolean') throw badRequest('capabilities.interlaced must be true or false');
+  return { videoCodecs: [...new Set(videoCodecs.map((c: string) => c.trim().toLowerCase()))], interlaced };
 }
 
 /** One line per channel started, like a film's: who, which channel, on what, and how it reaches the player. */
@@ -1065,12 +1282,12 @@ async function playChannelOn(
   const radio = isRadioRow(r);
   const upstream = channelStreamUrl(r, catchup);
   const q = `?token=${encodeURIComponent(ctx.token)}`;
-  // Re-encode (deinterlaced, H.264) instead of copying the video: asked for by TV browsers for tuner channels, or by a
-  // player whose copied stream would not start. Apple's player (the iPhone, iPad and Apple TV apps) decodes neither the
-  // MPEG-2 nor the interlaced video tuners send, and those apps don't ask, so they get it for tuner channels by default.
-  // Radio has no video to re-encode.
-  const mode = req.reencode ?? (ctx.device.platform === 'ios' || ctx.device.platform === 'tvos' ? 'broadcast' : undefined);
-  const reencode = !radio && (mode === 'always' || (mode === 'broadcast' && isBroadcastSource(src.type)));
+  // Re-encode (deinterlaced, H.264) instead of copying the video only when this player can't decode the channel
+  // itself (liveNeedsReencode): by what it says it decodes, or (older apps) TV browsers and Apple's player for tuner
+  // channels; and for a player whose copied stream would not start. Radio has no video to re-encode.
+  const reencode = liveNeedsReencode({
+    radio, broadcast: isBroadcastSource(src.type), videoCodec: r.video_codec ?? null, reencode: req.reencode, capabilities: req.capabilities, platform: ctx.device.platform,
+  });
   const wantsTs = !req.forceHls && !reencode && (req.deviceProfile?.containers ?? []).map((c) => c.toLowerCase()).includes('ts');
   const isUpstreamHls = /\.m3u8(\?|$)/i.test(upstream);
   const now = channel.nowPlaying;
@@ -1127,9 +1344,12 @@ async function playChannelOn(
     const created: SharedLive = { job, refs: 0, sourceId: src.id, ready: Promise.resolve() };
     // Every viewer who joins while it starts waits for the same startup: until two segments are made, so players start
     // with some media in hand rather than on the only segment there is (a stall at the next late one).
-    created.ready = job.waitForPlaylist(30000, 2 * job.segmentSeconds).catch((e) => {
+    created.ready = job.waitForPlaylist(30000, 2 * job.segmentSeconds).catch(async (e) => {
       if (sharedLive.get(key) === created) sharedLive.delete(key);
       job.stop();
+      // The source refused or couldn't be reached (not the encoder): say why, so the player can show it and
+      // playChannel can try the channel on another tuner.
+      if (job.inputFailure) throw await upstreamStartError(src, r, channel.name, job.inputFailure, job.failed ?? (e as Error).message);
       throw new HttpError(502, `The channel did not start: ${(e as Error).message}`, 'stream_failed');
     });
     sharedLive.set(key, created);

@@ -1,18 +1,22 @@
 /**
  * Player settings kept on this device (not in the user's server preferences, since they depend on the device):
  *  - external player (Android): hand videos to VLC / Kodi / Just Player … instead of the built-in player;
- *  - frame-rate matching (Android TV / Fire TV): switch the TV's refresh rate to the video's.
+ *  - frame-rate matching (Android TV / Fire TV): switch the TV's refresh rate to the video's;
+ *  - "Decode live TV on this device": live channels as the tuner sends them (liveCaps.ts).
  */
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
+import { currentPlatform } from '@/api/device';
 import { getJSON, setJSON } from '@/api/storage';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
 import { EXTERNAL_DEFAULT, normalizeExternalSetting, type ExternalPlayerSetting } from './external';
+import { liveDecodeOn } from './liveCaps';
 import { nativePlayerAvailable, type HwDecMode, type PlayerEngineName } from '../../modules/mediamax-player';
 
 const EXTERNAL_KEY = 'mm.player.external';
 const ENGINE_KEY = 'mm.player.engine';
 const FRAME_RATE_KEY = 'mm.player.matchFrameRate';
+const LIVE_DECODE_KEY = 'mm.player.liveDecode';
 
 /** The native build can launch external players (Android with a MediaMaxMedia build that has openExternalPlayer). */
 export const externalPlayerSupported = Platform.OS === 'android' && typeof MediaMaxMedia?.openExternalPlayer === 'function';
@@ -56,6 +60,18 @@ export const useExternalPlayer = external.use;
 export const getMatchFrameRate = frameRate.get;
 export const setMatchFrameRate = frameRate.set;
 export const useMatchFrameRate = frameRate.use;
+
+/**
+ * "Decode live TV on this device" (Settings → Playback → This device). 'auto' until changed: it follows the platform's
+ * default (liveCaps.ts liveDecodeDefault: on for Android and Fire TV, off for Apple devices), so a default that changes
+ * in a later build reaches devices where nobody touched it.
+ */
+type LiveDecodeChoice = 'auto' | 'on' | 'off';
+const liveDecode = store<LiveDecodeChoice>(LIVE_DECODE_KEY, 'auto', (v) => (v === 'on' || v === 'off' ? v : 'auto'));
+const liveDecodeIn = (v: LiveDecodeChoice) => liveDecodeOn(v === 'auto' ? null : v === 'on', currentPlatform());
+export const getLiveDecode = async () => liveDecodeIn(await liveDecode.get());
+export const setLiveDecode = (on: boolean) => liveDecode.set(on ? 'on' : 'off');
+export const useLiveDecode = () => liveDecodeIn(liveDecode.use());
 
 /**
  * Player engine (Android): 'default' keeps the standard player; 'vibe' uses Vibe's own player view with the chosen
