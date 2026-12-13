@@ -440,7 +440,8 @@ export function videoCodecName(v: unknown): string | null {
 }
 
 async function hdhrLineup(url: string): Promise<HdhrLineupEntry[]> {
-  const res = await fetch(`${hdhrBase(url)}/lineup.json`, { signal: AbortSignal.timeout(15000) });
+  const base = trimTrailingSlashes(url).replace(/\/lineup\.json$/, '');
+  const res = await fetch(`${/^https?:/.test(base) ? base : 'http://' + base}/lineup.json`, { signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`HDHomeRun returned HTTP ${res.status}`);
   return res.json() as any;
 }
