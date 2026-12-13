@@ -1,7 +1,20 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.29
+version: 1.0.30
 ---
+
+**Safer server links, DJ sets that keep going and the Galaxy Fold in 1.0.30**
+
+- **A link can no longer send your sign-in to another server.** The app now reads a server address the same way the phone's network code does. An address with a backslash, a user name or spaces is refused, so a crafted invite link can't keep your saved sign-in while the app talks to a look-alike server, or reach an internet address over plain http as if it were on your home network.
+- **TV link codes can't be guessed.** After 10 wrong link codes from one account in 10 minutes, or 30 from one address, Vibe stops accepting link codes from it until the 10 minutes are up. Nobody can sign a waiting TV into their own account by trying codes.
+- **Recent searches are kept per person.** Each server, account and profile on the phone or TV has its own list, so a kids profile no longer sees a parent's searches. Signing out of a server clears its lists.
+- **DJ sets keep going.** A continuous set no longer stops after six songs when the DJ had to widen its mood, and a song is no longer queued twice at the start. The booth now says when the DJ widened the mood or tempo. A start that fails keeps the set and filters you chose and shows why at the top. Era and mood have a proper Any chip, a set starts the same from its card and its play button, and the set cards fit on Apple TV and Android TV. Starting a film or a stream now pauses a DJ mix, not only the music player.
+- **Radio says there isn't enough music in your language again** when nothing in your library fits, instead of the server's English message.
+- **Admin settings ask before throwing away changes.** Leaving a settings page, a user, a profile or a bulk edit with unsaved changes, by a tab, Back or a swipe, asks first.
+- **Notices on iPhone** appear above the keyboard and above Save buttons, and VoiceOver reads them once without losing your place.
+- **Galaxy Z Fold 3, 4 and 5:** the player and sheets now know which way the fold runs, so Flex Mode puts the picture above the fold and book pose keeps menus on one side. Option menus (audio, subtitles, quality, sort) keep clear of the crease too. Galaxy Z Flip and Razr screens get films converted for their own screen again, not in 4K.
+- **Smoother screens.** The tab bar's room stays put when a player closes over a show, so the last episode isn't hidden. The side rail stays while you type on an iPad. Back from Settings goes to where you opened it. The A–Z rail in a library no longer comes and goes with the mini player, and library tiles in a row line up. Movie Match finishes a deck whose film was deleted instead of loading for ever. Admin activity no longer shows a row twice, and saving a user someone else deleted no longer creates them again.
+- The changes need the new phone and TV app (the Galaxy Fold change needs the new Android app). The server gets the link-code limit and the Movie Match fix.
 
 **Live TV that says why, phones that decode it themselves, and errors you can always close in 1.0.29**
 
