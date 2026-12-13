@@ -5,7 +5,7 @@
  */
 import type { AiWeatherLocation } from '@mediamax/shared';
 import { db } from '../db.js';
-import { config } from '../config.js';
+import { CONTACT_USER_AGENT } from '../util/userAgent.js';
 import { getSettings } from './settings.js';
 import { logger } from '../util/log.js';
 
@@ -61,7 +61,7 @@ export async function currentWeather(): Promise<Weather | null> {
   inflight = (async () => {
     try {
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,weather_code&timezone=auto`;
-      const res = await fetch(url, { headers: { 'User-Agent': `Vibe/${config.version} (self-hosted media server)`, Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+      const res = await fetch(url, { headers: { 'User-Agent': CONTACT_USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const j = (await res.json()) as { current?: { temperature_2m?: number; weather_code?: number } };
       const t = j.current?.temperature_2m;

@@ -465,7 +465,7 @@ When Settings → DLNA is on, the server announces itself over SSDP and serves U
   (one explicit call that ignores cooldown and caps; save first; the TTS `sample` is a voice clip URL).
 * `ai.weatherLocation: { name, lat, lon } | null` (radio host weather; Open-Meteo, CC BY 4.0, non-commercial, cached
   30 min, coordinates rounded to 0.01°) and `ai.onlineFacts` (MusicBrainz + Wikidata artist facts, 1 request/s,
-  User-Agent `Vibe/<version> (self-hosted media server)`, cached 30 days) are off by default: no outbound request is
+  User-Agent `Vibe/<version> ( https://github.com/Bucifer6/MediaMax )`, cached 30 days) are off by default: no outbound request is
   made unless set. `ai.djTrackCooldownDays` (default 7): Your DJ replays a track it chose only after this.
 
 ## Trakt

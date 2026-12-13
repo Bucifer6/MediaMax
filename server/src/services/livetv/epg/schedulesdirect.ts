@@ -9,14 +9,14 @@
  *  - at most 5000 stations / programme ids per request, requests are sequential (no parallel hammering);
  *  - a descriptive User-Agent on every request.
  */
-import { USER_AGENT } from '../../../util/userAgent.js';
+import { CONTACT_USER_AGENT } from '../../../util/userAgent.js';
 import crypto from 'node:crypto';
 import { trimTrailingSlashes } from '../../../util/misc.js';
 
 const SD_DEFAULT_BASE = 'https://json.schedulesdirect.org/20141201';
 /** Overridable for tests and self-hosted mirrors. */
 const sdBase = () => trimTrailingSlashes(process.env.MEDIAMAX_SD_URL || SD_DEFAULT_BASE);
-export const SD_USER_AGENT = `${USER_AGENT} (self-hosted media server)`;
+export const SD_USER_AGENT = CONTACT_USER_AGENT;
 const SD_BATCH = 5000;
 const SD_ARTWORK_BATCH = 500;
 const TOKEN_TTL_MS = 23 * 3600000;

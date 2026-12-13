@@ -361,7 +361,8 @@ test('breaks: time checks near the hour; weather and online facts only when opte
   assert.ok(mbi >= 0);
   // Through the metadata fetcher's MusicBrainz queue, with its User-Agent.
   assert.equal(fetchHeaders[mbi]['user-agent'], userAgent());
-  assert.match(userAgent(), /^Vibe\/[\w.+-]+ \( self-hosted media server \)$/);
+  // MusicBrainz asks for "name/version ( contact )": the project's page, never the server or its owner.
+  assert.match(userAgent(), /^Vibe\/[\w.+-]+ \( https:\/\/github\.com\/[\w.-]+\/[\w.-]+ \)$/);
   // Cached: weather is not fetched again within 30 minutes, artist facts not again at all.
   fetches = [];
   resetHostMemory();
