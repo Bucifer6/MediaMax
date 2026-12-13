@@ -2,7 +2,7 @@
 // (segments, reasons, switch, requests without a model, cooldown, play attribution that keeps DJ picks out of
 // "on repeat"), and the radio host's break planner (frequency, time budget, anti-repeat, no outbound requests unless
 // weather / online facts are opted in). Outbound requests go to a stubbed fetch that counts them.
-import { test, after, beforeEach } from 'node:test';
+import { test, after, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 let fetches: string[] = [];
@@ -472,4 +472,30 @@ test('Radio moods: /dj/mix keeps to an energy band (percentiles of the library),
   const calm = (await post('/dj/mix', V, { energyMax: 0.25, count: 8, mode: 'radio' })).json();
   const p25 = energies[Math.round(0.25 * (energies.length - 1))];
   for (const t of calm.tracks) assert.ok(byId.get(t.item.id)!.energy <= p25 + 1e-9);
+});
+
+test('Your DJ: the history reaches the database as one parameter, so its length never makes new SQL to prepare', async () => {
+  const s = (await post('/dj/session', V, { hour: 9 })).json();
+  // Ids the client played that the library doesn't know (another server, removed songs) count as history all the same.
+  const history = (n: number) => [...tracks.map((t) => t.id), ...Array.from({ length: n }, (_, i) => `yd-gone-${i}`)].slice(0, n);
+  for (const n of [3, 4, 5]) await post(`/dj/session/${s.id}/more`, V, { history: history(n) }); // paths warmed
+  const prepare = db.raw.prepare.bind(db.raw);
+  const prepared: string[] = [];
+  const spy = mock.method(db.raw, 'prepare', (sql: string) => {
+    prepared.push(sql);
+    return prepare(sql);
+  });
+  try {
+    for (const n of [10, 50, 200, 500, 1200]) {
+      const r = await post(`/dj/session/${s.id}/more`, V, { history: history(n) });
+      assert.equal(r.statusCode, 200);
+      assert.ok(r.json().items.every((i: { id: string }) => !history(n).includes(i.id)), 'the history still keeps its songs out');
+    }
+  } finally {
+    spy.mock.restore();
+  }
+  // A `?` per history id made a statement for every length (about 0.1 MB each, kept for as long as the server ran).
+  const lists = prepared.filter((sql) => /(\?\s*,\s*){8}\?/.test(sql));
+  assert.deepEqual(lists.map((sql) => sql.replace(/\s+/g, ' ').slice(0, 120)), []);
+  assert.ok(db.preparedCount <= 2000, `${db.preparedCount} statements cached`);
 });

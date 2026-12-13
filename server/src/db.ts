@@ -22,8 +22,15 @@ export const dbPerf = { enabled: process.env.MEDIAMAX_PERF === '1', queries: 0, 
  */
 export const dbTrace: { start?: (sql: string) => void; end?: (sql: string, ms: number) => void } = {};
 
+/**
+ * Prepared statements kept at most; past it the least recently used is dropped. SQL built with a `?` per id makes a
+ * new statement for every list length (about 0.1 MB each), so without a cap the cache grew for as long as the server ran.
+ */
+const STMT_CACHE_MAX = 2000;
+
 class Database {
   readonly raw: DatabaseSync;
+  /** Least recently used first (a Map keeps insertion order; a hit moves its statement to the end). */
   private stmtCache = new Map<string, ReturnType<DatabaseSync['prepare']>>();
 
   constructor(file: string) {
@@ -41,12 +48,21 @@ class Database {
     this.raw.exec('PRAGMA cache_size = -65536; PRAGMA mmap_size = 268435456; PRAGMA temp_store = MEMORY;');
   }
 
+  /** How many prepared statements are cached (tests: SQL text that changes with its arguments keeps adding them). */
+  get preparedCount(): number {
+    return this.stmtCache.size;
+  }
+
   private stmt(sql: string) {
     let s = this.stmtCache.get(sql);
-    if (!s) {
-      s = this.raw.prepare(sql);
+    if (s) {
+      this.stmtCache.delete(sql);
       this.stmtCache.set(sql, s);
+      return s;
     }
+    s = this.raw.prepare(sql);
+    if (this.stmtCache.size >= STMT_CACHE_MAX) this.stmtCache.delete(this.stmtCache.keys().next().value!);
+    this.stmtCache.set(sql, s);
     return s;
   }
 

@@ -122,6 +122,25 @@ interface Ctx {
   profile?: StyleProfile;
   /** New listener: the `recent` segment is New music (fresh releases and additions) rather than Recently added. */
   newListener?: boolean;
+  /**
+   * The playing set's track ids (JSON array), set only around the themed builders inside a small set (SET_SQL_SHARE):
+   * their queries then look only inside the set. Filtering a library-wide `ORDER BY RANDOM() LIMIT` pool to a small
+   * set afterwards left almost nothing, so every kind ran at every relax level (~90 full-library queries, seconds per
+   * top-up).
+   */
+  setIds?: string;
+  /** Library-wide lookups of this call (genres, decades, energies), shared by every kind and relax level. */
+  memo?: Map<string, unknown>;
+}
+
+/** A set is "small" (its themed segments look inside it in SQL: Ctx.setIds) under 1/SET_SQL_SHARE of the library. */
+const SET_SQL_SHARE = 10;
+
+/** A library-wide lookup computed once per call: ctxFor makes a fresh Ctx for every request. */
+function once<T>(ctx: Ctx, key: string, f: () => T): T {
+  const memo = (ctx.memo ??= new Map());
+  if (!memo.has(key)) memo.set(key, f());
+  return memo.get(key) as T;
 }
 
 /** Base WHERE on alias i: playable tracks the user may see, within the rules, not in history, not cooling down, not often skipped. */
@@ -130,10 +149,16 @@ function baseWhere(ctx: Ctx, relax: number): { where: string[]; params: Param[] 
   const rw = rulesWhere(ctx.user, ctx.rules);
   const where = [acc.sql, "i.type = 'track'", 'EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)', ...rw.where];
   const params: Param[] = [...acc.params, ...rw.params];
+  if (ctx.setIds) {
+    where.push('i.id IN (SELECT value FROM json_each(?))');
+    params.push(ctx.setIds);
+  }
+  // One JSON parameter, not a `?` per id: the SQL text stays the same whatever the history's length, so the database
+  // reuses one prepared statement (a list of placeholders made a new one for every length, kept for good).
   const hist = [...ctx.history].slice(-1500);
   if (hist.length) {
-    where.push(`i.id NOT IN (${hist.map(() => '?').join(',')})`);
-    params.push(...hist);
+    where.push('i.id NOT IN (SELECT value FROM json_each(?))');
+    params.push(JSON.stringify(hist));
   }
   const days = relax === 0 ? ctx.cooldownDays : relax === 1 ? Math.min(1, ctx.cooldownDays) : 0;
   if (days > 0) {
@@ -256,10 +281,10 @@ function freshMusic(ctx: Ctx): Built | null {
 
 /** Genres the listener plays most (last 90 days), then the library's. */
 function topGenres(ctx: Ctx): string[] {
-  const rows = db.all<{ g: string; n: number }>(
+  return once(ctx, 'topGenres', () => db.all<{ g: string; n: number }>(
     `SELECT LOWER(j.value) g, COUNT(*) n FROM play_history h JOIN items i ON i.id = h.item_id, json_each(i.genres) j
-     WHERE h.user_id = ? AND h.started_at > ? AND ${REAL_PLAY} GROUP BY LOWER(j.value) ORDER BY n DESC LIMIT 8`, ctx.user.id, ago(90));
-  return rows.map((r) => r.g).filter(Boolean);
+     WHERE h.user_id = ? AND h.started_at > ? AND ${REAL_PLAY} GROUP BY LOWER(j.value) ORDER BY n DESC LIMIT 8`, ctx.user.id, ago(90))
+    .map((r) => r.g).filter(Boolean));
 }
 
 /** Family of a genre tag ("Rock, Pop" → the first part that has one), as the feature map reads tags. */
@@ -272,7 +297,7 @@ function genreFamily(tag: string): Family | null {
 }
 
 function genre(ctx: Ctx, used: Set<string>): Built | null {
-  const lib = libraryGenres(ctx.user);
+  const lib = once(ctx, 'libraryGenres', () => libraryGenres(ctx.user));
   const names = new Map(lib.map((g) => [g.toLowerCase(), g]));
   // Only genres of the session's family or a related one.
   const top = ctx.profile ? topFamily(ctx.profile) : null;
@@ -292,9 +317,10 @@ function genre(ctx: Ctx, used: Set<string>): Built | null {
 
 function decade(ctx: Ctx, used: Set<string>): Built | null {
   const yr = "COALESCE(i.year, (SELECT ya.year FROM items ya WHERE ya.id = i.parent_id))";
-  const fav = db.all<{ dec: number }>(
-    `SELECT (${yr} / 10) * 10 dec, COUNT(*) n FROM play_history h JOIN items i ON i.id = h.item_id WHERE h.user_id = ? AND ${REAL_PLAY} AND ${yr} > 1900 GROUP BY dec ORDER BY n DESC LIMIT 4`, ctx.user.id).map((r) => r.dec);
-  const libDecs = db.all<{ dec: number }>(`SELECT DISTINCT (${yr} / 10) * 10 dec FROM items i WHERE i.type = 'track' AND ${yr} > 1900 LIMIT 20`).map((r) => r.dec).sort(() => Math.random() - 0.5);
+  const fav = once(ctx, 'favDecades', () => db.all<{ dec: number }>(
+    `SELECT (${yr} / 10) * 10 dec, COUNT(*) n FROM play_history h JOIN items i ON i.id = h.item_id WHERE h.user_id = ? AND ${REAL_PLAY} AND ${yr} > 1900 GROUP BY dec ORDER BY n DESC LIMIT 4`, ctx.user.id).map((r) => r.dec));
+  const libDecs = [...once(ctx, 'libDecades', () => db.all<{ dec: number }>(`SELECT DISTINCT (${yr} / 10) * 10 dec FROM items i WHERE i.type = 'track' AND ${yr} > 1900 LIMIT 20`).map((r) => r.dec))]
+    .sort(() => Math.random() - 0.5);
   for (const d of [...new Set([...fav, ...libDecs])].filter((x) => !used.has(`decade:${x}`)).slice(0, 5)) {
     const rows = query(ctx, (w, p) => db.all<Row>(`SELECT i.id, i.grandparent_id artist_id, ${yr} n FROM items i WHERE ${w} AND ${yr} BETWEEN ? AND ? ORDER BY RANDOM() LIMIT ${SEGMENT_POOL}`, ...p, d, d + 9));
     if (rows.length >= 4) return { segment: { kind: 'decade', title: `Back to the ${d}s`, reason: `A trip to the ${d}s`, param: String(d) }, rows, reason: (r) => (r.n ? `From ${r.n}` : `From the ${d}s`) };
@@ -310,7 +336,7 @@ function mood(ctx: Ctx): Built | null {
     : h < 17 ? { title: 'Afternoon lift', reason: 'Upbeat songs for the afternoon', lo: 0.5, hi: 1, dir: 'DESC' }
     : { title: 'Evening feel-good', reason: 'Feel-good energy for the evening', lo: 0.45, hi: 0.9, dir: 'DESC' };
   // Energy is relative to the library: use percentiles of the analysed tracks.
-  const all = db.all<{ e: number }>("SELECT energy e FROM track_analysis WHERE error IS NULL AND energy > 0 ORDER BY energy").map((r) => r.e);
+  const all = once(ctx, 'energies', () => db.all<{ e: number }>('SELECT energy e FROM track_analysis WHERE error IS NULL AND energy > 0 ORDER BY energy').map((r) => r.e));
   if (all.length < 8) return null;
   const pct = (q: number) => all[Math.min(all.length - 1, Math.max(0, Math.round(q * (all.length - 1))))];
   const rows = query(ctx, (w, p) => db.all<Row>(
@@ -482,7 +508,15 @@ interface Lane {
   family: Family | null;
   /** The set's tracks: every segment while it plays is kept to them. */
   ids: Set<string>;
+  /** The same ids as a JSON array, for SQL (`json_each`); made on first use, once per lane. */
+  idsJson: () => string;
   build: (ctx: Ctx) => Built | null;
+}
+
+/** A lane's ids as JSON, made once and only when a query needs it (lanesFor makes many lanes and plays one). */
+function lazyJson(ids: string[]): () => string {
+  let json: string | undefined;
+  return () => (json ??= JSON.stringify(ids));
 }
 
 interface Mood { key: string; title: string; reason: string; lo: number; hi: number; bpmMin: number; bpmMax: number }
@@ -501,12 +535,12 @@ function weightedPick<T>(items: { item: T; weight: number }[]): T | null {
   return items[items.length - 1].item;
 }
 
-/** Rows (within the rules, cooldown and history: baseWhere) of the given track ids, random order. */
-function rowsOf(ctx: Ctx, ids: string[]): Row[] {
-  if (!ids.length) return [];
+/** Rows (within the rules, cooldown and history: baseWhere) of the given track ids (a JSON array), random order. */
+function rowsOf(ctx: Ctx, idsJson: string): Row[] {
+  if (idsJson === '[]') return [];
   return query(ctx, (w, p) => db.all<Row>(
     `SELECT i.id, i.grandparent_id artist_id, i.year n FROM json_each(?) j CROSS JOIN items i ON i.id = j.value WHERE ${w} ORDER BY RANDOM() LIMIT ${SEGMENT_POOL}`,
-    JSON.stringify(ids), ...p));
+    idsJson, ...p));
 }
 
 function lanesFor(user: User, s: Sess, type: LaneType, opts: { any?: boolean } = {}): { lane: Lane; weight: number }[] {
@@ -556,13 +590,14 @@ function lanesFor(user: User, s: Sess, type: LaneType, opts: { any?: boolean } =
     for (const [key, { title, family, ids }] of bySet) {
       if (ids.length < LANE_MIN || used.has(key) || s.set?.key === key) continue;
       const profile = family ? familyProfile(map, allowed, family) : profileOf(map, ids);
+      const idsJson = lazyJson(ids);
       all.push({
         family,
         weight: played.get(key) ?? 0,
         lane: {
-          key, title, profile, family, ids: new Set(ids),
+          key, title, profile, family, ids: new Set(ids), idsJson,
           build: (ctx) => {
-            const rows = rowsOf(ctx, ids);
+            const rows = rowsOf(ctx, idsJson());
             return rows.length >= 4 ? { segment: { kind: 'genre', title, reason: `Moving into ${title}`, param: key }, rows, reason: () => `${title} from your library` } : null;
           },
         },
@@ -586,12 +621,13 @@ function lanesFor(user: User, s: Sess, type: LaneType, opts: { any?: boolean } =
     for (const [d, ids] of byDecade) {
       if (ids.length < LANE_MIN || used.has(`decade:${d}`)) continue;
       const short = d >= 2000 ? `${d}s` : `${String(d).slice(2)}s`;
+      const idsJson = lazyJson(ids);
       out.push({
         weight: played.get(d) ?? 0,
         lane: {
-          key: `decade:${d}`, title: `the ${short}`, profile: profileOf(map, ids), family: null, ids: new Set(ids),
+          key: `decade:${d}`, title: `the ${short}`, profile: profileOf(map, ids), family: null, ids: new Set(ids), idsJson,
           build: (ctx) => {
-            const rows = rowsOf(ctx, ids);
+            const rows = rowsOf(ctx, idsJson());
             return rows.length >= 4 ? { segment: { kind: 'decade', title: `Back to the ${short}`, reason: `Moving into the ${short}`, param: String(d) }, rows, reason: (r) => (r.n ? `From ${r.n}` : `From the ${short}`) } : null;
           },
         },
@@ -610,12 +646,13 @@ function lanesFor(user: User, s: Sess, type: LaneType, opts: { any?: boolean } =
           return !!t && ok(t.idx) && r.e >= lo && r.e <= hi && (r.bpm == null || (r.bpm >= m.bpmMin && r.bpm <= m.bpmMax));
         }).map((r) => r.id);
         if (ids.length < LANE_MIN) continue;
+        const idsJson = lazyJson(ids);
         out.push({
           weight: 0,
           lane: {
-            key: `mood:${m.key}`, title: m.title, profile: profileOf(map, ids), family: null, ids: new Set(ids),
+            key: `mood:${m.key}`, title: m.title, profile: profileOf(map, ids), family: null, ids: new Set(ids), idsJson,
             build: (ctx) => {
-              const rows = rowsOf(ctx, ids);
+              const rows = rowsOf(ctx, idsJson());
               return rows.length >= 4 ? { segment: { kind: 'mood', title: m.title, reason: `Moving into ${m.title.toLowerCase()}`, param: m.key }, rows, reason: () => m.reason } : null;
             },
           },
@@ -764,7 +801,9 @@ async function nextSegment(user: User, s: Sess, history: string[], hour: number,
   let note: string | null = null;
   let lane: string | undefined;
   const map = getFeatureMap();
-  // While a set plays, every themed segment (On repeat, Forgotten favourites…) is kept to the set's tracks.
+  // While a set plays, every themed segment (On repeat, Forgotten favourites…) is kept to the set's tracks: inSet keeps
+  // only those and names the set in the title; inside a small set the queries already look only there (ctx.setIds,
+  // around the themed loop below).
   const inSet = (b: Built | null): Built | null => {
     if (!b || !s.set) return b;
     const rows = b.rows.filter((r) => s.set!.ids.has(r.id));
@@ -781,11 +820,15 @@ async function nextSegment(user: User, s: Sess, history: string[], hour: number,
   // A switch's new set opens with its own segment.
   if (opts.first && (built = tryLane(opts.first))) lane = opts.lane;
   // Every kind with the full cooldown first; only then relax it (small libraries), never the rules.
+  // A small set (under a tenth of the library) is looked up in SQL; a bigger one fills the usual pool anyway, and
+  // matching its id list would cost each query more than it saves (about 2 µs per id).
+  ctx.setIds = s.set && s.set.ids.size * SET_SQL_SHARE < map.size ? s.set.idsJson() : undefined;
   if (!built) for (const relax of [0, 1, 2]) {
     ctx.relax = relax;
     for (const k of order) if ((built = near(map, inSet(build(k, ctx, usedParams)), p))) break;
     if (built) break;
   }
+  ctx.setIds = undefined; // the set itself, the next set and the fallbacks below choose from their own tracks
   if (built && s.set) lane = s.set.key;
   // Then the set itself; when it has run dry, the next set (once), else themed segments without a set.
   if (!built && s.set) {

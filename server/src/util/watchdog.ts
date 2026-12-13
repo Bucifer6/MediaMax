@@ -44,6 +44,9 @@ export function inflightSummary(now = Date.now(), max = 10): string {
 /** Tracks the requests in progress, for stall and memory reports. */
 export function trackRequests(app: FastifyInstance) {
   app.addHook('onRequest', async (req) => {
+    // A WebSocket (live updates, remote workers) stays open for hours: listing it buried the request that really held
+    // the server ("GET /api/v1/ws (15215.0 s)" in every report).
+    if (String(req.headers.upgrade ?? '').toLowerCase() === 'websocket') return;
     // Path only: query strings can carry tokens.
     inflight.set(req.raw, { label: `${req.method} ${(req.raw.url ?? '').split('?')[0].slice(0, 200)}`, at: Date.now() });
   });

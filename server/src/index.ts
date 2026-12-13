@@ -25,7 +25,7 @@ import { stopActiveRecordings } from './services/dvr.js';
 import { stopNetwork } from './services/network.js';
 import { initHardwareDetection } from './services/hwdetect.js';
 import { initUpdates } from './services/updates.js';
-import { warmFeatureMap } from './services/music/featureMap.js';
+import { rebuildMode, warmFeatureMap } from './services/music/featureMap.js';
 import { startWatchdog } from './util/watchdog.js';
 import { startBandwidthSampler, stopBandwidthSampler } from './services/bandwidth.js';
 import { announceSetupCode } from './services/setupCode.js';
@@ -39,6 +39,9 @@ async function main() {
     return;
   }
   startWatchdog(config.logDir); // first: stalls and crashes during start-up are recorded too
+  // The music feature map rebuilds in the background while the previous one serves (a whole-library build held the
+  // server for seconds inside a Your DJ or radio request).
+  rebuildMode.background = true;
   if (!ffmpegAvailable()) log.warn('ffmpeg was not found — transcoding, live TV remuxing and DVR will not work. Set KINORA_FFMPEG.');
   cleanupTranscodeDir();
   initWebhooks();

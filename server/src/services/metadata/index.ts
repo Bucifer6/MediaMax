@@ -6,7 +6,7 @@ import { logger } from '../../util/log.js';
 import * as tmdb from './tmdb.js';
 import { applyPluginMetadata } from '../plugins.js';
 import { saveSchedule } from '../schedule.js';
-import { invalidate as invalidateFeatures, refreshFeatureMap } from '../music/featureMap.js';
+import { invalidate as invalidateFeatures, invalidateChangedParents, parentFieldsKey } from '../music/featureMap.js';
 import { invalidateAllowed } from '../music/allowed.js';
 import { protectedFields } from './protected.js';
 import { askedAgain, inBackground } from './http.js';
@@ -168,6 +168,8 @@ function markEpisodesAsked(showId: string) {
 export async function refreshItem(itemId: string, opts: { replace?: boolean } = {}) {
   const item = db.get('SELECT * FROM items WHERE id = ?', itemId);
   if (!item) return;
+  // What the feature map reads of an album or artist, to reload its tracks only when that changed (not for artwork).
+  const mapBefore = item.type === 'album' || item.type === 'artist' ? new Map([[item.id as string, parentFieldsKey(item)]]) : null;
   let target = item;
   if (item.type === 'season' || item.type === 'episode') {
     const showId = item.type === 'season' ? item.parent_id : item.grandparent_id;
@@ -191,7 +193,7 @@ export async function refreshItem(itemId: string, opts: { replace?: boolean } = 
     log.warn(`Provider refresh failed for ${item.title}`, (e as Error).message);
   }
   await applyPluginMetadata(itemId);
-  if (item.type === 'album' || item.type === 'artist') refreshFeatureMap();
+  if (mapBefore) invalidateChangedParents(mapBefore);
   else if (item.type === 'track') invalidateFeatures([itemId]);
   invalidateAllowed(); // ratings and genres may have changed
 }
@@ -315,10 +317,12 @@ async function retryMusicArt(onProgress: ((done: number, total: number) => void)
   let done = 0;
   let changed = 0;
   let waited = 0;
+  const mapBefore = new Map<string, string>(); // what the feature map reads of each, to reload only real changes
   for (const r of rows) {
     if (Date.now() > stopAt) break;
     const row = db.get('SELECT * FROM items WHERE id = ?', r.id);
     if (!row) continue;
+    mapBefore.set(r.id, parentFieldsKey(row));
     // An NFO's poster is the owner's choice: never replaced, only counted so it comes up less and less.
     if (protectedFields(row).has('poster')) count(r.id);
     else {
@@ -347,7 +351,7 @@ async function retryMusicArt(onProgress: ((done: number, total: number) => void)
     onProgress?.(done, rows.length);
   }
   if (changed) {
-    refreshFeatureMap(); // album and artist genres may have changed
+    invalidateChangedParents(mapBefore); // the tracks of those whose genres, year, title or occasion changed; not for artwork
     invalidateAllowed();
   }
   if (done) log.info(`Asked again for the artwork of ${done} artist(s) and album(s) that had none${waited ? `; ${waited} wait for the next run (a service was busy)` : ''}`);
@@ -387,6 +391,8 @@ async function enrich(libId: string, opts: { refresh?: boolean; local?: boolean;
     `SELECT i.*, ${needTmdb} need_tmdb, ${needBuiltin} need_builtin FROM items i
      WHERE i.library_id = ? AND i.type IN (${typeList}) AND (${needTmdb} OR ${needBuiltin})
      ORDER BY CASE i.type WHEN 'artist' THEN 0 ELSE 1 END, i.sort_title`, libId);
+  // Music: what the feature map reads of each artist and album, to reload only the tracks of those that changed.
+  const mapBefore = new Map<string, string>(lib!.type === 'music' ? rows.map((r) => [r.id as string, parentFieldsKey(r)]) : []);
   let done = 0;
   for (const r of rows) {
     // `local`: read NFOs and artwork from disk again first (a refresh that didn't follow a scan).
@@ -416,5 +422,6 @@ async function enrich(libId: string, opts: { refresh?: boolean; local?: boolean;
     if (r.type === 'movie' || r.type === 'show' || opts.refresh) await applyPluginMetadata(r.id);
     opts.onProgress?.(++done, rows.length);
   }
-  refreshFeatureMap(); // album/artist genres may have changed
+  // Only for music, and only tracks under what changed: a movie, show or DVR scan left the whole map stale before.
+  invalidateChangedParents(mapBefore);
 }

@@ -438,3 +438,214 @@ test('learned tags are ignored when online tags carry a family even if the album
   assert.deepEqual(t.styles, t.tagged.styles);
   assert.equal(t.learnable, false);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Album and artist changes reload only the tracks under them, and only when a field the map reads changed.
+const { FeatureMap, PAGE_SQL, invalidateChangedParents, parentFieldsKey, rebuildMode, whenFeatureMapBuilt } = await import('../src/services/music/featureMap.ts');
+const { updateItem } = await import('../src/services/items.ts');
+const keyOf = (id: string) => new Map([[id, parentFieldsKey(db.get('SELECT * FROM items WHERE id = ?', id)!)]]);
+
+test('an album or artist change reloads just its tracks, and only when genres, year, title or occasion changed', () => {
+  seed();
+  const m0 = getFeatureMap();
+  const v0 = m0.version;
+  const other = m0.byId('fm-comp-t');
+  // Artwork or a synopsis: nothing the map reads.
+  let before = keyOf('fm-bare-al');
+  db.run("UPDATE items SET poster = 'p.jpg', overview = 'An album' WHERE id = 'fm-bare-al'");
+  assert.equal(invalidateChangedParents(before), 0);
+  assert.ok(getFeatureMap() === m0);
+  assert.equal(m0.version, v0, 'nothing reloaded');
+  // The album's genres: its tracks reload in place (same map, one version on), the rest stay as they were.
+  before = keyOf('fm-bare-al');
+  db.run('UPDATE items SET genres = ? WHERE id = ?', '["Blues"]', 'fm-bare-al');
+  assert.equal(invalidateChangedParents(before), 1);
+  assert.ok(getFeatureMap() === m0, 'no rebuild');
+  assert.equal(m0.version, v0 + 1);
+  assert.equal(m0.byId('fm-bare-t')!.family, 'Blues');
+  assert.equal(m0.byId('fm-comp-t'), other, 'tracks of other albums are not reloaded');
+  // An artist's genres reach its tracks through grandparent_id.
+  db.run("UPDATE items SET genres = '[]' WHERE id = 'fm-bare-al'");
+  invalidateChangedParents(new Map([['fm-bare-al', '']]));
+  assert.equal(getFeatureMap().byId('fm-bare-t')!.family, 'Jazz', 'the artist (Jazz) fills in again');
+  before = keyOf('fm-jazz-artist');
+  db.run('UPDATE items SET genres = ? WHERE id = ?', '["Reggae"]', 'fm-jazz-artist');
+  invalidateChangedParents(before);
+  assert.ok(getFeatureMap() === m0);
+  assert.equal(m0.byId('fm-bare-t')!.family, 'Reggae');
+  // An album title that makes it a Christmas album (album rule) reaches its tracks.
+  before = keyOf('fm-bare-al');
+  db.run("UPDATE items SET title = 'A Merry Christmas' WHERE id = 'fm-bare-al'");
+  invalidateChangedParents(before);
+  assert.equal(getFeatureMap().byId('fm-bare-t')!.christmas, true);
+  db.run("UPDATE items SET title = 'fm-bare-al' WHERE id = 'fm-bare-al'");
+  invalidateChangedParents(new Map([['fm-bare-al', '']]));
+  assert.equal(getFeatureMap().byId('fm-bare-t')!.christmas, false);
+  assert.ok(getFeatureMap() === m0, 'never a whole-map rebuild');
+});
+
+test('the admin editing an album reloads its tracks only for fields the map reads (updateItem)', () => {
+  const m0 = getFeatureMap();
+  const v0 = m0.version;
+  updateItem('fm-bare-al', { overview: 'Liner notes' });
+  assert.ok(getFeatureMap() === m0);
+  assert.equal(m0.version, v0, 'a synopsis edit reloads nothing');
+  updateItem('fm-bare-al', { genres: ['Funk'] });
+  assert.ok(getFeatureMap() === m0, 'no whole-map rebuild');
+  assert.equal(m0.byId('fm-bare-t')!.family, 'Funk & Disco');
+  updateItem('fm-bare-al', { occasion: 'christmas' });
+  assert.equal(getFeatureMap().byId('fm-bare-t')!.christmas, true);
+  updateItem('fm-bare-al', { occasion: null, genres: [] });
+  assert.equal(getFeatureMap().byId('fm-bare-t')!.christmas, false);
+});
+
+// Background rebuilds (rebuildMode.background, on in the server): the previous map serves while a new one is built.
+const names = (m: InstanceType<typeof FeatureMap>, id: string) => m.byId(id)!.genres.map((g) => m.genreName(g));
+/** A background build starts on the next turn of the event loop; after this, it has read its first pages (lowest ids). */
+const firstSlice = () => new Promise((r) => setImmediate(r));
+
+test('a background build reads its pages through the id index, also on a database without statistics', () => {
+  // This test database is new: with the type index SQLite sorted every track for every page (minutes on a big library).
+  const plan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${PAGE_SQL}`, '', 500).map((r) => r.detail).join('\n');
+  assert.match(plan, /SEARCH i USING INDEX sqlite_autoindex_items_1 \(id>\?\)/, plan);
+  assert.doesNotMatch(plan, /TEMP B-TREE/, plan);
+});
+
+test('a background build has the same tracks and features as a synchronous one', async () => {
+  refreshFeatureMap();
+  const sync = getFeatureMap();
+  const bg = new FeatureMap();
+  bg.keepStylesOf(sync);
+  await bg.rebuildAsync(0, 997); // a yield after every page, and a short last page
+  assert.equal(bg.size, sync.size);
+  const view = (m: InstanceType<typeof FeatureMap>, id: string) => {
+    const { idx, genres, ...t } = m.byId(id)!;
+    return JSON.stringify({ ...t, genres: genres.map((g) => m.genreName(g)) });
+  };
+  const same = (a: Float32Array | null, b: Float32Array | null) => (a && b ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b);
+  let differ = 0;
+  for (let i = 0; i < sync.size; i++) {
+    const id = sync.at(i).id;
+    const t = bg.byId(id);
+    if (!t || view(bg, id) !== view(sync, id) || !same(bg.timbre(t.idx), sync.timbre(i)) || !same(bg.sound(t.idx), sync.sound(i))) differ++;
+  }
+  assert.equal(differ, 0, `${differ} of ${sync.size} tracks differ`);
+  for (let i = 0; i < bg.size; i++) assert.equal(bg.byId(bg.at(i).id)!.idx, i);
+});
+
+test('background mode: the previous map serves while a rebuild runs, without holding the thread; then the new one has the edit', async () => {
+  rebuildMode.background = true;
+  let gap = 0;
+  let last = performance.now();
+  const tick = setInterval(() => {
+    const now = performance.now();
+    gap = Math.max(gap, now - last);
+    last = now;
+  }, 5);
+  try {
+    const m0 = getFeatureMap();
+    const v0 = m0.version;
+    db.run('UPDATE items SET genres = ? WHERE id = ?', '["Soul"]', 'fm-album');
+    refreshFeatureMap();
+    const t0 = performance.now();
+    assert.ok(getFeatureMap() === m0, 'the same map while the new one is built');
+    const ms = performance.now() - t0;
+    assert.ok(ms < 300, `getFeatureMap on a stale map took ${ms.toFixed(0)} ms`);
+    assert.deepEqual(names(m0, 'fm-fill-1'), ['blues'], 'still the old album genre');
+    last = performance.now();
+    gap = 0;
+    await whenFeatureMapBuilt();
+    await new Promise((r) => setTimeout(r, 20)); // a tick after the last slice, so the gap counts it
+    const m1 = getFeatureMap();
+    assert.ok(m1 !== m0);
+    assert.equal(m1.version, v0 + 1);
+    assert.deepEqual(names(m1, 'fm-fill-1'), ['soul']);
+    assert.ok(m1.size >= 60000);
+    console.log(`background rebuild of ${m1.size} tracks: longest event-loop gap ${gap.toFixed(0)} ms`);
+    assert.ok(gap < 300, `the event loop was held ${gap.toFixed(0)} ms`);
+    assert.ok(getFeatureMap() === m1, 'not stale any more: no further build');
+    assert.equal(await Promise.race([whenFeatureMapBuilt().then(() => 'idle'), new Promise((r) => setTimeout(() => r('busy'), 50))]), 'idle');
+  } finally {
+    clearInterval(tick);
+    rebuildMode.background = false;
+  }
+});
+
+test('background mode: a track changed while the rebuild runs is reloaded into the new map', async () => {
+  rebuildMode.background = true;
+  try {
+    const m0 = getFeatureMap();
+    refreshFeatureMap();
+    assert.ok(getFeatureMap() === m0, 'schedules the build');
+    await firstSlice(); // the build has read its first pages ('fm-b' sorts near the start)
+    db.run('UPDATE items SET genres = ? WHERE id = ?', '["Gospel"]', 'fm-b');
+    invalidate(['fm-b']);
+    assert.deepEqual(names(getFeatureMap(), 'fm-b'), ['gospel'], 'the serving map reloads it at once');
+    await whenFeatureMapBuilt();
+    const m1 = getFeatureMap();
+    assert.ok(m1 !== m0);
+    assert.deepEqual(names(m1, 'fm-b'), ['gospel'], 'and so does the new map, which read it before the change');
+  } finally {
+    rebuildMode.background = false;
+  }
+});
+
+test('background mode: a refresh while a rebuild runs leads to another rebuild, which has the change', async () => {
+  rebuildMode.background = true;
+  try {
+    const v0 = getFeatureMap().version;
+    db.run('UPDATE items SET genres = ? WHERE id = ?', '["Jazz"]', 'fm-jazz-artist');
+    refreshFeatureMap();
+    getFeatureMap(); // schedules build 1
+    await firstSlice(); // build 1 has read its first pages ('fm-bare-t' among them)
+    db.run('UPDATE items SET genres = ? WHERE id = ?', '["Country"]', 'fm-jazz-artist');
+    refreshFeatureMap();
+    await whenFeatureMapBuilt();
+    const m1 = getFeatureMap(); // build 1 is published, read before the edit: still stale, so build 2 starts
+    assert.ok(m1.version > v0);
+    assert.equal(m1.byId('fm-bare-t')!.family, 'Jazz');
+    await whenFeatureMapBuilt();
+    const m2 = getFeatureMap();
+    assert.ok(m2 !== m1);
+    assert.equal(m2.byId('fm-bare-t')!.family, 'Country');
+  } finally {
+    rebuildMode.background = false;
+  }
+});
+
+test('background mode: a failed rebuild keeps the previous map, rejects nothing and is tried again later', async () => {
+  rebuildMode.background = true;
+  const rejected: unknown[] = [];
+  const onRejection = (e: unknown) => rejected.push(e);
+  process.on('unhandledRejection', onRejection);
+  const real = clock.now;
+  try {
+    const m0 = getFeatureMap(); // nothing pending
+    refreshFeatureMap();
+    const fail = mock.method(db, 'all', () => { throw new Error('SQLITE_BUSY'); });
+    let during;
+    try {
+      during = getFeatureMap(); // schedules the build
+      await firstSlice(); // which reads its first page, and fails
+    } finally {
+      fail.mock.restore();
+    }
+    assert.ok(during === m0);
+    await whenFeatureMapBuilt();
+    assert.ok(getFeatureMap() === m0, 'the previous map keeps serving');
+    await whenFeatureMapBuilt();
+    assert.ok(getFeatureMap() === m0, 'not tried again at once');
+    clock.now = () => real() + 31_000;
+    getFeatureMap();
+    await whenFeatureMapBuilt();
+    const m1 = getFeatureMap();
+    assert.ok(m1 !== m0, 'tried again after a while, and built');
+    assert.ok(m1.version > m0.version);
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(rejected, []);
+  } finally {
+    clock.now = real;
+    process.off('unhandledRejection', onRejection);
+    rebuildMode.background = false;
+  }
+});

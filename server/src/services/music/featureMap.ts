@@ -73,13 +73,19 @@ interface Row {
   sound: Uint8Array | null;
 }
 
-const SQL = `SELECT i.id, i.library_id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, al.genres album_genres, ar.genres artist_genres,
+const SELECT_FROM = `SELECT i.id, i.library_id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, al.genres album_genres, ar.genres artist_genres,
     i.locked_fields, i.title, al.title album_title, i.occasion, al.occasion album_occasion, i.duration_ms,
     COALESCE(i.year, al.year) year, a.bpm, a.camelot, a.energy, a.timbre, ts.vector sound
   FROM items i LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN items ar ON ar.id = i.grandparent_id
   LEFT JOIN track_analysis a ON a.item_id = i.id AND a.error IS NULL
-  LEFT JOIN track_sound ts ON ts.item_id = i.id AND ts.version = ${SOUND_VERSION} AND ts.error IS NULL
-  WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)`;
+  LEFT JOIN track_sound ts ON ts.item_id = i.id AND ts.version = ${SOUND_VERSION} AND ts.error IS NULL`;
+const HAS_MEDIA = 'EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)';
+const SQL = `${SELECT_FROM} WHERE i.type = 'track' AND ${HAS_MEDIA}`;
+/**
+ * One page of rebuildAsync, by id. `+i.type` keeps SQLite on the id index: on a database without statistics (a new
+ * install) it took the type index instead and sorted every track for each page (60,000 tracks: 11 s instead of 2).
+ */
+export const PAGE_SQL = `${SELECT_FROM} WHERE +i.type = 'track' AND ${HAS_MEDIA} AND i.id > ? ORDER BY i.id LIMIT ?`;
 
 /** A partial reload touching more than this share of the map is done as a full rebuild instead. */
 const REBUILD_SHARE = 0.05;
@@ -214,13 +220,15 @@ export class FeatureMap {
   private learnedCount: { version: number; n: number } | null = null;
 
   /**
-   * Start from another map's style numbering (before rebuild), so a style keeps its id across rebuilds: sessions keep
-   * style profiles keyed by id, and a fresh numbering in query order would shift them.
+   * Share another map's style numbering (before rebuild), so a style keeps its id across rebuilds: sessions keep style
+   * profiles keyed by id, and a fresh numbering in query order would shift them. Shared, not copied: the previous map
+   * keeps serving (and reloading) while a background rebuild runs, and a style either of them meets first must get
+   * one id in both. The numbering only ever grows.
    */
   keepStylesOf(prev: FeatureMap) {
-    this.styleNames = [...prev.styleNames];
-    this.styleFamilies = [...prev.styleFamilies];
-    this.styleIds = new Map(prev.styleIds);
+    this.styleNames = prev.styleNames;
+    this.styleFamilies = prev.styleFamilies;
+    this.styleIds = prev.styleIds;
   }
 
   private internStyle({ style, family }: StyleInfo): number {
@@ -364,8 +372,8 @@ export class FeatureMap {
     }
   }
 
-  /** Rebuild everything from the database (streamed, one pass). */
-  rebuild() {
+  /** Empty the map before a full build, sized for the tracks there are now. */
+  private reset() {
     this.trustLearned = isTrusted(getLearnerState());
     this.tracks = [];
     this.ids = new Map();
@@ -377,12 +385,45 @@ export class FeatureMap {
     this.albums = new Map();
     const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)")?.n ?? 0;
     this.ensureCap(total + 16);
-    for (const [r, online] of withTrackGenres(db.iterate<Row>(SQL))) { // online tags read per chunk of songs
-      const idx = this.tracks.length;
-      this.ensureCap(idx + 1);
-      const t = this.put(r, idx, online);
-      this.tracks.push(t);
-      this.ids.set(t.id, t);
+  }
+
+  private append(r: Row, online: SourceTags[] | undefined) {
+    const idx = this.tracks.length;
+    this.ensureCap(idx + 1);
+    const t = this.put(r, idx, online);
+    this.tracks.push(t);
+    this.ids.set(t.id, t);
+  }
+
+  /** Rebuild everything from the database (streamed, one pass). */
+  rebuild() {
+    this.reset();
+    for (const [r, online] of withTrackGenres(db.iterate<Row>(SQL))) this.append(r, online); // online tags read per chunk of songs
+    this.applyAlbumOccasions();
+    this.version++;
+  }
+
+  /**
+   * The same build as rebuild(), read in pages by track id and handing the thread back to other work (requests,
+   * timers) whenever `budgetMs` has passed, so a large library never holds the server for seconds. The same tracks and
+   * features as rebuild(); only the order of the slots (by id here) differs. Paging by id is safe while the library
+   * changes: rows added after the build passed their id are missed and rows changed after they were read are stale,
+   * both reported through invalidate() and reloaded after the swap (see scheduleRebuild).
+   */
+  async rebuildAsync(budgetMs = 25, pageSize = 500): Promise<void> {
+    this.reset();
+    let after = '';
+    let since = performance.now();
+    for (;;) {
+      const rows = db.all<Row>(PAGE_SQL, after, pageSize);
+      if (!rows.length) break;
+      after = rows[rows.length - 1].id;
+      const online = loadTrackGenres(rows.map((r) => r.id));
+      for (const r of rows) this.append(r, online.get(r.id));
+      if (performance.now() - since >= budgetMs) {
+        await new Promise((r) => setImmediate(r));
+        since = performance.now();
+      }
     }
     this.applyAlbumOccasions();
     this.version++;
@@ -435,6 +476,8 @@ export class FeatureMap {
 let map: FeatureMap | null = null;
 let builtAt = 0;
 let stale = false;
+/** Counts refreshFeatureMap() calls: a background build that began before the latest one leaves the map stale. */
+let staleGen = 0;
 const dirty = new Set<string>();
 /** A map older than this is rebuilt on next use (catches edits no hook sees). */
 export const MAX_AGE_MS = 6 * 3600_000;
@@ -442,36 +485,104 @@ export const MAX_AGE_MS = 6 * 3600_000;
 export const clock = { now: () => Date.now() };
 
 /**
+ * Background mode, on in the server (index.ts) and off unless a test turns it on: a map that is stale, older than
+ * MAX_AGE_MS or has more than REBUILD_SHARE of its tracks changed is rebuilt in the background (rebuildAsync, yielding)
+ * while the previous map keeps serving, so no request waits seconds for a whole-library build. An album or artist edit
+ * then reaches radio and Your DJ a few seconds later. Off, getFeatureMap() rebuilds before it returns. The first build
+ * (no map yet) is synchronous in both modes, except warmFeatureMap's at start-up, which yields.
+ */
+export const rebuildMode = { background: false };
+/** The background build running, if any. */
+let building: Promise<void> | null = null;
+/** Ids invalidated since the running background build began: it may have read them before they changed. */
+let changedSinceBuild: Set<string> | null = null;
+/** After a failed background build the next waits until then, so a database that keeps failing isn't hammered. */
+let retryAt = 0;
+const RETRY_MS = 30_000;
+
+/**
  * The feature map, built on first use; pending invalidations are applied first.
  * TrackFeatures objects are replaced when a track reloads and indexes shift when one is removed: callers must key
- * their caches on track id and `version`, not hold on to objects or idx across calls.
+ * their caches on track id and `version`, not hold on to objects or idx across calls. In background mode a call may
+ * also return a newer map object than the previous call did (after a rebuild finished in between).
  */
 export function getFeatureMap(): FeatureMap {
-  if (!map || stale || clock.now() - builtAt > MAX_AGE_MS) {
-    // Build aside and publish only on success, so a failed build is retried by the next call.
-    const m = new FeatureMap();
-    if (map) m.keepStylesOf(map);
-    m.rebuild();
-    if (map) m.version = map.version + 1;
-    map = m;
-    builtAt = clock.now();
-    stale = false;
-    dirty.clear();
-  } else if (dirty.size) {
+  const due = () => stale || clock.now() - builtAt > MAX_AGE_MS;
+  if (!map || (due() && !rebuildMode.background)) {
+    rebuildNow();
+    return map!;
+  }
+  if (due()) scheduleRebuild();
+  if (dirty.size) {
     const ids = [...dirty];
-    if (ids.length > map.size * REBUILD_SHARE) {
-      const m = new FeatureMap();
-      m.keepStylesOf(map);
-      m.rebuild();
-      m.version = map.version + 1;
-      map = m;
-      builtAt = clock.now();
-    } else {
+    if (ids.length <= map.size * REBUILD_SHARE) {
       map.reload(ids);
+      for (const id of ids) dirty.delete(id); // only after success; ids invalidated meanwhile stay
+    } else if (rebuildMode.background) {
+      scheduleRebuild(); // too many to reload in a request: the build reads them all, this map serves meanwhile
+    } else {
+      rebuildNow();
     }
-    for (const id of ids) dirty.delete(id); // only after success; ids invalidated meanwhile stay
   }
   return map;
+}
+
+/** Build a new map here and now and publish it (a failed build throws and is retried by the next call). */
+function rebuildNow(): void {
+  // Build aside and publish only on success.
+  const m = new FeatureMap();
+  if (map) m.keepStylesOf(map);
+  m.rebuild();
+  if (map) m.version = map.version + 1;
+  map = m;
+  builtAt = clock.now();
+  stale = false;
+  dirty.clear();
+}
+
+/**
+ * Start a background build unless one is running (or failed less than RETRY_MS ago); resolves when it has finished,
+ * never rejects. The new map replaces the current one only when nothing else published a map meanwhile (a synchronous
+ * build that ran during it read the database later). Ids invalidated during the build are reloaded into the new map
+ * on next use, and a refreshFeatureMap() during it leaves the new map stale, so another build follows.
+ */
+function scheduleRebuild(): Promise<void> {
+  if (building) return building;
+  if (clock.now() < retryAt) return Promise.resolve();
+  const prev = map;
+  const startGen = staleGen;
+  const startedAt = clock.now();
+  const t0 = performance.now();
+  const changed = (changedSinceBuild = new Set());
+  building = (async () => {
+    try {
+      await new Promise((r) => setImmediate(r)); // the request that found the map due answers first
+      const m = new FeatureMap();
+      if (prev) m.keepStylesOf(prev);
+      await m.rebuildAsync();
+      if (map !== prev) return; // a build published meanwhile, from a later read: keep it
+      if (prev) m.version = prev.version + 1;
+      map = m;
+      builtAt = startedAt;
+      if (staleGen === startGen) stale = false;
+      dirty.clear();
+      for (const id of changed) dirty.add(id);
+      retryAt = 0;
+      log.info(`Feature map: ${m.size} tracks in ${Math.round(performance.now() - t0)} ms (built in the background)`);
+    } catch (e) {
+      retryAt = clock.now() + RETRY_MS;
+      log.warn(`Feature map build failed (${prev ? `the previous map keeps serving; tried again in ${RETRY_MS / 1000} s` : 'built on first use instead'}): ${(e as Error).message}`);
+    } finally {
+      building = null;
+      changedSinceBuild = null;
+    }
+  })();
+  return building;
+}
+
+/** Resolves when the background build running now (if any) has finished. */
+export function whenFeatureMapBuilt(): Promise<void> {
+  return building ?? Promise.resolve();
 }
 
 let christmasIds: { map: FeatureMap; version: number; json: string } | null = null;
@@ -492,18 +603,58 @@ export function christmasIdsJson(): string {
 
 /** Mark tracks as added, changed or removed; the next getFeatureMap() reloads them. */
 export function invalidate(itemIds: string[]): void {
+  if (changedSinceBuild) for (const id of itemIds) changedSinceBuild.add(id); // the build may have read them already
   if (!map) return; // nothing built yet: the first build reads everything
   for (const id of itemIds) dirty.add(id);
 }
 
-/** Rebuild the whole map on next use: for changes that touch many tracks or are not tracked per id (album edits, library removal, scan end). */
-export function refreshFeatureMap(): void {
-  stale = true;
+/** The album and artist columns the map reads for the tracks under them (SQL above: genres, year, title, occasion). */
+const PARENT_FIELDS = ['genres', 'year', 'title', 'occasion'] as const;
+
+/** What the map reads of an album or artist row (`SELECT *`), to tell whether an edit or refresh changed it. */
+export function parentFieldsKey(row: Record<string, unknown>): string {
+  return JSON.stringify(PARENT_FIELDS.map((f) => row[f] ?? null));
 }
 
-/** Build the map in the background after start-up so the first radio does not pay for it. */
+/**
+ * After albums or artists were edited or refreshed: reload the tracks under those whose map fields changed since
+ * `before` (id → parentFieldsKey when the work began). An artwork-only refresh touches nothing. Returns how many changed.
+ */
+export function invalidateChangedParents(before: Map<string, string>): number {
+  if (!before.size) return 0;
+  const rows = db.all<Record<string, unknown> & { id: string }>(
+    'SELECT i.id, i.genres, i.year, i.title, i.occasion FROM json_each(?) j CROSS JOIN items i ON i.id = j.value', JSON.stringify([...before.keys()]));
+  const changed = rows.filter((r) => parentFieldsKey(r) !== before.get(r.id)).map((r) => r.id);
+  invalidateUnder(changed);
+  return changed.length;
+}
+
+/**
+ * Reload the tracks of these albums and artists (tracks take their album's genres, year, title and occasion and their
+ * artist's genres) instead of rebuilding the whole map. Changes to more than REBUILD_SHARE of it still rebuild it.
+ */
+export function invalidateUnder(parentIds: string[]): void {
+  if (!parentIds.length || (!map && !changedSinceBuild)) return;
+  const json = JSON.stringify(parentIds);
+  const rows = db.all<{ id: string }>(
+    `SELECT i.id FROM json_each(?) j CROSS JOIN items i ON i.parent_id = j.value WHERE i.type = 'track'
+     UNION SELECT i.id FROM json_each(?) j CROSS JOIN items i ON i.grandparent_id = j.value WHERE i.type = 'track'`, json, json);
+  invalidate(rows.map((r) => r.id));
+}
+
+/** Rebuild the whole map on next use: for changes that touch many tracks or are not tracked per id (library removal, scan end, the learner). */
+export function refreshFeatureMap(): void {
+  stale = true;
+  staleGen++;
+}
+
+/** Build the map after start-up so the first radio does not pay for it (in background mode yielding, as rebuilds do). */
 export async function warmFeatureMap(): Promise<void> {
   await new Promise((r) => setImmediate(r));
+  if (rebuildMode.background && !map) {
+    await scheduleRebuild(); // logs the result itself
+    return;
+  }
   const t = performance.now();
   try {
     const m = getFeatureMap();
