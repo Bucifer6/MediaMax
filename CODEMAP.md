@@ -450,6 +450,21 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   overlay / clock), `src/player/PlayerGestures.tsx` (brightness + volume swipes, expo-brightness), `src/player/ParentalGuide.tsx`,
   `src/player/ExternalPlayerScreen.tsx` + `modules/mediamax-media/.../ExternalPlayer.kt` (subtitle extras, auto-next), `app/settings/playback.tsx`,
   `src/components/MediaCard.tsx` + `Row.tsx` (spoiler blur), `src/screens/detail/ShowDetail.tsx`.
+- Tab bar on every screen (phones and tablets): `src/components/NavBar.tsx` draws the bar (or the side rail when
+  `railMode`) and the mini player over the root Stack in `app/_layout.tsx`; `src/components/TabBar.tsx` is the TV bar only
+  and `TabsBridge` (`src/state/tabsBridge.ts`) hands the tab navigator's state to it. Which screens show it: `src/utils/chrome.ts`
+  (`bottomChrome`; `appStack` unwraps expo-router's `__root` route, so read the route list through it, never
+  `useRootNavigationState().routes` directly). A tab pressed from a screen above the tabs uses `router.dismissTo`, so no
+  second tab navigator is pushed (`navigate`/`push`/`replace` of `/(tabs)/x` from a stack screen does that). Stack screens
+  keep their last rows above the bar with `useStackBottomSpace(base)` (`src/utils/stackSpace.ts`). Now Playing opens with
+  `src/utils/nav.ts openNowPlaying` (pops back to it when it is already open). Tests: `tests/chrome.test.mjs`.
+- DJ setup (`app/dj.tsx`): prebuilt sets, music types, eras, moods and tempo chips come from `src/player/djPresets.ts`
+  (pure; `tests/dj-presets.test.mjs`). Music types map the library's own tags (the server matches genres by exact name);
+  tempo chips are bounded windows because the server also accepts half and double tempo. `dj.start` (`src/state/dj.tsx`)
+  never rejects: pass `fallback` for the request to try when nothing matches, and read `{ ok, relaxed }`.
+- Foldables (iPhone Duo: inner ≈669×951 pt, outer 466×678 pt): size classes in `src/theme/sizeClass.ts`; the player's book and
+  tabletop layouts in `src/player/playerLayout.ts foldLayout` (flat on iOS below 600 pt, the outer display in tent pose);
+  `scripts/release-ios.sh` refuses an iOS SDK older than 27.1 (older builds are letterboxed on the inner display).
 - Downloads: `src/state/downloads.tsx` (queue; every transfer passes `smartDownloads.ts canTransfer`), device settings `SmartSettings`
   (`wifiOnly` default on). Settings → Download over sets `wifiOnly` for all downloads, music and video (`app/(tabs)/settings.tsx`;
   also the Wi-Fi toggle in `app/settings/downloads.tsx`); `setSmart` copies it onto this device's smart rules.

@@ -158,7 +158,7 @@ export function YourDjPanel() {
 
       <View style={{ gap: t.space.xs }}>
         <T variant="caption" color="rgba(255,255,255,0.7)" style={{ textTransform: 'uppercase' }}>{tr('settings.radioHost.djCommentary')}</T>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {COMMENTARY.map((c) => (
             <Chip key={c.key} label={c.label} selected={commentary === c.key} onPress={() => void updatePreferences({ yourDj: { commentary: c.key } }).catch(() => undefined)} />
           ))}

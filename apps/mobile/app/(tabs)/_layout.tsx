@@ -1,20 +1,22 @@
 import { Tabs } from 'expo-router';
 import { View } from 'react-native';
-import { RAIL_WIDTH, TabBar, railMode } from '@/components/TabBar';
+import { RAIL_WIDTH, TabBar, TabsBridge, railMode } from '@/components/TabBar';
 import { BleedProvider, useBleed } from '@/components/Screen';
 import { ThemeWidthInset, useTheme } from '@/theme';
 import { bleedBesideRail } from '@/utils/bleed';
 
 export default function TabsLayout() {
   const t = useTheme();
-  // Tablets / unfolded foldables (expanded width) and short landscape windows get a side navigation rail (TabBar);
-  // the tab screens then start to the right of it. The bar floats over the screens in both modes.
+  // Phones and tablets: the tab bar is the app-wide NavBar (src/components/NavBar.tsx), drawn over the root stack so it
+  // stays on the screens opened from a tab too; TabsBridge hands it this navigator's state. TVs keep their top bar.
+  // Tablets / unfolded foldables (expanded width) and short landscape windows get a side navigation rail; the tab
+  // screens then start to the right of it. The bar floats over the screens in both modes.
   const rail = railMode(t);
   const bleed = bleedBesideRail(useBleed(), rail);
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.background }}>
       <Tabs
-        tabBar={(props) => <TabBar {...props} />}
+        tabBar={(props) => (t.isTV ? <TabBar {...props} /> : <TabsBridge {...props} />)}
         screenLayout={({ children }) => (
           <BleedProvider value={bleed}>
             <ThemeWidthInset inset={rail ? RAIL_WIDTH : 0}>{children}</ThemeWidthInset>

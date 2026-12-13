@@ -13,12 +13,13 @@ import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatDate, formatDuration, progressFraction } from '@/utils/format';
 import { RatingStars, useUserDataActions } from './common';
-import { Header } from './MusicDetail';
+import { Header, useHeaderRow } from './MusicDetail';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 
 export function PodcastDetail({ item, onUserData }: { item: Item; onUserData: (ud: UserItemData) => void }) {
   const t = useTheme();
+  const headerRow = useHeaderRow();
   const bottomSpace = useStackBottomSpace(t.space.xxl * 3);
   const api = useApi();
   const music = useMusic();
@@ -59,7 +60,7 @@ export function PodcastDetail({ item, onUserData }: { item: Item; onUserData: (u
       contentContainerStyle={{ paddingBottom: bottomSpace }}
       ListHeaderComponent={
         <Header item={item} subtitle={[item.parentTitle, tr('common.episodes', { count: episodes.data?.total ?? item.childCount ?? 0 })].filter(Boolean).join(' · ')}>
-          <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: t.isTV ? 'flex-start' : 'center' }}>
+          <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: headerRow ? 'flex-start' : 'center' }}>
             <Button label={inProgress ? tr('common.resume') : tr('web.podcasts.playLatest')} icon="play" onPress={() => void play()} loading={resuming} disabled={!list.length} hasTVPreferredFocus />
             <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tr('item.favourite')} />
             <Button icon={item.userData.played ? 'checkmark-done-circle' : 'checkmark-circle-outline'} variant="secondary" onPress={() => void togglePlayed().then(() => episodes.refresh())} accessibilityLabel={item.userData.played ? tr('app.podcastDetail.markAllUnplayed') : tr('app.podcastDetail.markAllPlayed')} />
@@ -67,7 +68,7 @@ export function PodcastDetail({ item, onUserData }: { item: Item; onUserData: (u
           </View>
           <RatingStars rating={item.userData.rating} onRate={setRating} />
           {item.overview ? (
-            <T tone="muted" numberOfLines={t.isTV ? 3 : 4} center={!t.isTV} style={{ maxWidth: t.isTV ? t.width * 0.55 : undefined }}>
+            <T tone="muted" numberOfLines={headerRow ? 3 : 4} center={!headerRow} style={{ maxWidth: t.isTV ? t.width * 0.55 : undefined }}>
               {item.overview}
             </T>
           ) : null}

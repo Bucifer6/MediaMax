@@ -1,6 +1,6 @@
 /** Playlists or Collections as a grid (More → Playlists / Collections on phones; the Library tab has them as rows). */
 import { useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { FlatList, RefreshControl, ScrollView } from 'react-native';
 import type { Item, PlaylistKind } from '@/api/types';
 import { Chip } from '@/components/Chip';
@@ -11,6 +11,8 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { useStackBottomSpace } from '@/components/StackSpace';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { useTheme } from '@/theme';
+import { cardGrid } from '@/theme/grid';
+import { useGridAnchor } from '@/components/useGridAnchor';
 import { t as tr } from '@/i18n';
 
 export default function BrowseScreen() {
@@ -22,16 +24,15 @@ export default function BrowseScreen() {
   const q = useQuery(playlists ? 'browse:playlists' : 'collections', async (api) =>
     playlists ? [...(await api.playlists()), ...(await api.playlists('shared').catch(() => [] as Item[]))] : api.collections(),
   );
-  const avail = t.width - t.space.gutter * 2;
-  const base = playlists ? t.card.squareSize : t.card.posterWidth;
-  const cols = Math.max(2, Math.floor((avail + t.card.gap) / (base + t.card.gap)));
-  const cardW = Math.floor((avail - t.card.gap * (cols - 1)) / cols);
+  const { cols, cardWidth: cardW } = cardGrid(t.width - t.space.gutter * 2, playlists ? t.card.squareSize : t.card.posterWidth, t.card.gap, { tv: t.isTV });
   const title = playlists ? tr('nav.playlists') : tr('nav.collections');
   // Playlists are kept apart by what they hold: a chip per kind there is (none when they are all one kind).
   const groups = useMemo(() => (playlists ? groupByKind(q.data ?? []) : []), [playlists, q.data]);
   const [picked, setPicked] = useState<PlaylistKind | null>(null);
   const shownKind = groups.find(([k]) => k === picked)?.[0] ?? groups[0]?.[0] ?? null;
   const shown = playlists && shownKind ? groups.find(([k]) => k === shownKind)![1] : q.data ?? [];
+  const listRef = useRef<FlatList<Item>>(null);
+  const anchor = useGridAnchor(listRef, cols, shown.length, shownKind);
   return (
     <Screen>
       <ScreenHeader title={title} />
@@ -51,6 +52,7 @@ export default function BrowseScreen() {
           </ScrollView>
         ) : null}
         <FlatList
+          ref={listRef}
           key={cols}
           data={shown}
           numColumns={cols}
@@ -59,6 +61,7 @@ export default function BrowseScreen() {
           contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottom, gap: t.space.md, paddingTop: t.space.sm }}
           refreshControl={t.isTV ? undefined : <RefreshControl refreshing={q.refreshing} onRefresh={q.refresh} tintColor={t.colors.primary} />}
           renderItem={({ item, index }) => <MediaCard item={item} width={cardW} variant={playlists ? 'square' : 'poster'} hasTVPreferredFocus={index === 0 && groups.length <= 1} />}
+          {...anchor}
         />
         </>
       )}

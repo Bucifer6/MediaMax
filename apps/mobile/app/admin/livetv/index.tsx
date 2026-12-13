@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import type { ChannelCategory, LiveSource } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { useQuery } from '@/api/useQuery';
@@ -12,7 +12,7 @@ import { T } from '@/components/Text';
 import { relativeTime } from '@/admin/format';
 import { isTuner, moveCategory, sortCategories, upsertById } from '@/admin/liveTv';
 import { accountExpiry, accountStatusLabel, sourceTypeInfo } from '@/admin/liveTvLabels';
-import { AdminPage, Badge, Badges, Body, Card, confirmAction, Note, notify, showError, SwitchField } from '@/admin/ui';
+import { AdminPage, Badge, Badges, Body, Card, confirmAction, Note, notify, showError, SwitchField, useActionMenu } from '@/admin/ui';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatBytes, formatDate } from '@/utils/format';
@@ -183,14 +183,14 @@ export default function AdminLiveSources() {
       showError(e);
     }
   };
+  const menu = useActionMenu();
   const more = (s: LiveSource) =>
-    Alert.alert(s.name, sourceTypeInfo(s.type).label, [
-      { text: tr('common.edit'), onPress: () => router.push(`/admin/livetv/${s.id}` as never) },
-      { text: tr('admin.liveSources.categories'), onPress: () => setCats(s) },
-      { text: tr('admin.liveSources.refreshNow'), onPress: () => void refresh(s) },
-      ...(s.type === 'tvheadend' ? [{ text: tr('admin.liveSources.recordingsOnTvheadend'), onPress: () => setRecs(s) }] : []),
-      { text: tr('item.remove'), style: 'destructive' as const, onPress: () => void remove(s) },
-      { text: tr('player.cancel'), style: 'cancel' as const },
+    menu.open(s.name, [
+      { label: tr('common.edit'), icon: 'create-outline', onPress: () => router.push(`/admin/livetv/${s.id}` as never) },
+      { label: tr('admin.liveSources.categories'), icon: 'albums-outline', onPress: () => setCats(s) },
+      { label: tr('admin.liveSources.refreshNow'), icon: 'refresh', onPress: () => void refresh(s) },
+      ...(s.type === 'tvheadend' ? [{ label: tr('admin.liveSources.recordingsOnTvheadend'), icon: 'recording-outline' as const, onPress: () => setRecs(s) }] : []),
+      { label: tr('item.remove'), icon: 'trash-outline', destructive: true, onPress: () => void remove(s) },
     ]);
 
   return (
@@ -253,6 +253,7 @@ export default function AdminLiveSources() {
       </Body>
       <CategoriesSheet source={cats} onClose={() => setCats(null)} />
       <RecordingsSheet source={recs} onClose={() => setRecs(null)} />
+      {menu.sheet}
     </AdminPage>
   );
 }

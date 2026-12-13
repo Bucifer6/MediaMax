@@ -35,7 +35,7 @@ export function dayLabel(date: string, now = new Date()): string {
   return new Date(yy!, mm! - 1, dd!).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
-const epCode = (e: CalendarEntry) => (e.seasonNumber != null && e.episodeNumber != null ? `S${e.seasonNumber} · E${e.episodeNumber}` : null);
+const epCode = (e: CalendarEntry) => (e.seasonNumber != null && e.episodeNumber != null ? tr('item.episodeCode', { s: e.seasonNumber, e: e.episodeNumber }) : null);
 
 export default function CalendarScreen() {
   const t = useTheme();
@@ -91,7 +91,7 @@ export default function CalendarScreen() {
                 onPress={() => router.push(itemHref(target) as never)}
                 focusScale={t.isTV ? 1.02 : 1}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, marginBottom: t.space.xs }}
-                accessibilityLabel={`${e.show.title}${epCode(e) ? `, ${epCode(e)}` : ''}${e.title ? `, ${e.title}` : ''}`}
+                accessibilityLabel={[e.show.title, epCode(e), e.title, e.kind === 'added' ? tr('app.calendar.newBadge') : e.following ? tr('app.calendar.following') : null].filter(Boolean).join(', ')}
               >
                 <View style={{ width: thumbW, height: Math.round(thumbW * 9 / 16), borderRadius: t.radius * 0.6, overflow: 'hidden', backgroundColor: t.colors.surface }}>
                   {art ? <Img path={art} width={thumbW * 2} style={{ width: '100%', height: '100%' }} /> : null}

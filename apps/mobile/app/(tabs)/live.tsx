@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, ScrollView, View } from 'react-native';
 import type { Channel } from '@/api/types';
@@ -20,12 +20,14 @@ import { useTheme } from '@/theme';
 import { formatTime, programProgress } from '@/utils/format';
 import { playChannel } from '@/utils/nav';
 import { t as tr } from '@/i18n';
+import { useTabScrollRef } from '@/components/useTabScrollRef';
 
 const PAGE = 100;
 /** 'radio': the radio stations (a tuner's audio-only services); everything else lists TV channels. */
 type Cat = 'all' | 'fav' | 'radio' | string;
 
 export default function LiveScreen() {
+  const scrollRef = useTabScrollRef<FlatList<Channel>>();
   const t = useTheme();
   const api = useApi();
   const caps = useCapabilities();
@@ -84,14 +86,23 @@ export default function LiveScreen() {
   useEffect(() => subscribe('livetv:channel-order', () => void reload()), [reload]);
 
   // Re-render progress bars every 30 s (rows are memoized, so `now` goes to them as a prop); refresh now/next every 5 min.
+  // Only while this tab is in front (tabs stay mounted): on coming back, refresh at once if the last load is stale.
+  const focused = useIsFocused();
+  const lastLoad = useRef(Date.now());
   useEffect(() => {
+    lastLoad.current = Date.now();
+  }, [channels]);
+  useEffect(() => {
+    if (!focused) return;
+    setNow(Date.now());
+    if (Date.now() - lastLoad.current >= 300000) void reload();
     const a = setInterval(() => setNow(Date.now()), 30000);
     const b = setInterval(() => void reload(), 300000);
     return () => {
       clearInterval(a);
       clearInterval(b);
     };
-  }, [reload]);
+  }, [reload, focused]);
 
   const loadMore = async () => {
     if (loadingMore.current || channels.length >= total) return;
@@ -110,7 +121,10 @@ export default function LiveScreen() {
 
   const toggleFav = useCallback(
     async (c: Channel) => {
-      setChannels((list) => (cat === 'fav' && c.favorite ? list.filter((x) => x.id !== c.id) : list.map((x) => (x.id === c.id ? { ...x, favorite: !x.favorite } : x))));
+      const dropped = cat === 'fav' && c.favorite;
+      setChannels((list) => (dropped ? list.filter((x) => x.id !== c.id) : list.map((x) => (x.id === c.id ? { ...x, favorite: !x.favorite } : x))));
+      // One fewer favourite: otherwise the footer spinner (channels < total) never goes away.
+      if (dropped) setTotal((n) => Math.max(0, n - 1));
       try {
         await api.setChannelFavorite(c.id, !c.favorite);
       } catch {
@@ -157,11 +171,19 @@ export default function LiveScreen() {
       {loading && !channels.length ? (
         <Loading />
       ) : error && !channels.length ? (
-        <ErrorState error={error} onRetry={reload} />
+        <ErrorState
+          error={error}
+          onRetry={() => {
+            // Show the spinner while retrying, not the "No channels" empty state.
+            setLoading(true);
+            void reload();
+          }}
+        />
       ) : !channels.length ? (
         <EmptyState icon="tv-outline" title={cat === 'fav' ? tr('app.live.noFavouritesYet') : cat === 'radio' ? tr('app.live.noRadioStations') : tr('admin.channels.noChannels')} message={cat === 'fav' ? tr('app.live.tapTheStarOn') : tr('app.live.yourAdministratorHasNot')} />
       ) : (
         <FlatList
+          ref={scrollRef}
           data={channels}
           keyExtractor={(c) => c.id}
           extraData={now}

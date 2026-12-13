@@ -2,8 +2,8 @@
  * Create or edit a DVR series rule (web pages/Dvr.tsx rule modal): title match, padding, how many to keep, days,
  * an optional time window, priority, new-only / skip-repeats and on/off. PATCH /dvr/rules/:id or POST /dvr/rules.
  */
-import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, View } from 'react-native';
 import type { RecordingRule } from '@/api/types';
 import { dvr } from '@/api/dvr';
 import { useApi } from '@/state/session';
@@ -13,7 +13,7 @@ import { type RuleDraft, normalizeTime, ruleBody } from '@/utils/dvrRule';
 import { t as tr } from '@/i18n';
 import { Button } from './Button';
 import { Chip } from './Chip';
-import { Input } from './Input';
+import { Input, type TextInputRef } from './Input';
 import { SettingRow, SettingSection } from './SettingRow';
 import { Sheet } from './Sheet';
 import { T } from './Text';
@@ -29,12 +29,17 @@ export function RuleEditSheet({ rule, pad, onClose, onSaved }: { rule: RuleDraft
   const [to, setTo] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** A From / To that can't be read as a time: said under the two fields, in place of their hint. */
+  const [timeError, setTimeError] = useState(false);
+  const fromRef = useRef<TextInputRef>(null);
+  const toRef = useRef<TextInputRef>(null);
   useEffect(() => {
     if (!rule) return;
     setD(rule);
     setFrom(rule.timeFrom ?? '');
     setTo(rule.timeTo ?? '');
     setError(null);
+    setTimeError(false);
   }, [rule]);
   if (!rule) return null;
   const set = (p: RuleDraft) => setD((x) => ({ ...x, ...p }));
@@ -42,7 +47,15 @@ export function RuleEditSheet({ rule, pad, onClose, onSaved }: { rule: RuleDraft
   const save = async () => {
     const tf = from.trim() ? normalizeTime(from) : null;
     const tt = to.trim() ? normalizeTime(to) : null;
-    if ((from.trim() && !tf) || (to.trim() && !tt)) return setError(tr('web.dvr.optionalTimeWindow'));
+    const bad = from.trim() && !tf ? fromRef : to.trim() && !tt ? toRef : null;
+    if (bad) {
+      setTimeError(true);
+      // Into the field to fix (its outline lights up); not on TV, where that would open the keyboard.
+      if (!t.isTV) bad.current?.focus();
+      AccessibilityInfo.announceForAccessibility(tr('app.ruleEditSheet.timeInvalid'));
+      return;
+    }
+    setTimeError(false);
     setBusy(true);
     setError(null);
     try {
@@ -93,15 +106,43 @@ export function RuleEditSheet({ rule, pad, onClose, onSaved }: { rule: RuleDraft
       </View>
       <View style={{ flexDirection: 'row', gap: t.space.sm }}>
         <View style={{ flex: 1 }}>
-          <Input label={tr('admin.branding.from')} value={from} onChangeText={setFrom} placeholder="18:00" keyboardType="numbers-and-punctuation" maxLength={5} />
+          <Input
+            ref={fromRef}
+            label={tr('admin.branding.from')}
+            value={from}
+            onChangeText={(v) => {
+              setFrom(v);
+              setTimeError(false);
+            }}
+            placeholder="18:00"
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+          />
         </View>
         <View style={{ flex: 1 }}>
-          <Input label={tr('admin.branding.to')} value={to} onChangeText={setTo} placeholder="23:00" keyboardType="numbers-and-punctuation" maxLength={5} />
+          <Input
+            ref={toRef}
+            label={tr('admin.branding.to')}
+            value={to}
+            onChangeText={(v) => {
+              setTo(v);
+              setTimeError(false);
+            }}
+            placeholder="23:00"
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+          />
         </View>
       </View>
-      <T variant="small" tone="muted">
-        {tr('web.dvr.optionalTimeWindow')}
-      </T>
+      {timeError ? (
+        <T variant="small" tone="danger" weight="600">
+          {tr('app.ruleEditSheet.timeInvalid')}
+        </T>
+      ) : (
+        <T variant="small" tone="muted">
+          {tr('web.dvr.optionalTimeWindow')}
+        </T>
+      )}
       <SettingSection>
         <SettingRow label={tr('web.dvr.newEpisodesOnly')} toggle={d.newOnly ?? true} onToggle={(v) => set({ newOnly: v })} />
         <SettingRow label={tr('web.dvr.skipEpisodesAlreadyRecorded')} toggle={d.skipRepeats ?? true} onToggle={(v) => set({ skipRepeats: v })} />

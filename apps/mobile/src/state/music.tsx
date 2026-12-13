@@ -201,11 +201,12 @@ interface MusicValue {
   /**
    * Radio from the library (POST /dj/mix, like the web player): from a song, album or artist (`seedItemId`), or from
    * genres, a mood (energy band), a beat (BPM) or a decade. Topped up as it plays; follows the Normal / DJ mix choice.
-   * False when nothing matched.
+   * False when nothing matched or the request failed: a failure goes to `onError` when given (the caller shows it),
+   * else to the player's `error`.
    */
-  startRadio: (req: DjMixRequest, label: string) => Promise<boolean>;
+  startRadio: (req: DjMixRequest, label: string, opts?: { onError?: (message: string) => void }) => Promise<boolean>;
   /** Random play: random library tracks (optionally of one library / genre) as a normal player, never blended. */
-  playRandom: (opts?: { libraryId?: string; genre?: string; label?: string }) => Promise<boolean>;
+  playRandom: (opts?: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void }) => Promise<boolean>;
   /** The radio or random play the queue is, if any (its label, and whether it is random play). */
   radio: { label: string; random: boolean } | null;
   /** Endless: when a Mix runs out, keep going with similar tracks from the library (server only, no AI). */
@@ -238,6 +239,11 @@ interface MusicValue {
 }
 
 const Ctx = createContext<MusicValue | null>(null);
+/**
+ * The latest music value behind a stable ref. The value changes 4×/s while music plays (the position), so screens
+ * that only call actions (pause, playQueue, enqueue…) use `useMusicRef()` and don't re-render with every tick.
+ */
+const RefCtx = createContext<{ readonly current: MusicValue } | null>(null);
 
 /** Video players on screen: they own the Chromecast, so connecting one does not hand the music queue over. */
 let videoCastHolds = 0;
@@ -1917,7 +1923,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   };
 
   const startRadio = useCallback(
-    async (req: DjMixRequest, label: string): Promise<boolean> => {
+    async (req: DjMixRequest, label: string, opts: { onError?: (message: string) => void } = {}): Promise<boolean> => {
       const a = apiRef.current;
       if (!a) return false;
       const mode: DjMixRequest['mode'] = stRef.current.mixSession || automixPref ? 'mix' : 'radio';
@@ -1936,7 +1942,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         startRadioQueue(tracks, label, false, keep);
         return true;
       } catch (e) {
-        setError(e instanceof Error ? e.message : tx('app.music.couldNotStartThe'));
+        const message = e instanceof Error ? e.message : tx('app.music.couldNotStartThe');
+        if (opts.onError) opts.onError(message);
+        else setError(message);
         return false;
       }
     },
@@ -1954,7 +1962,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   };
 
   const playRandom = useCallback(
-    async (opts: { libraryId?: string; genre?: string; label?: string } = {}): Promise<boolean> => {
+    async (opts: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void } = {}): Promise<boolean> => {
       const r = { query: { libraryId: opts.libraryId, genre: opts.genre }, seed: Math.floor(Math.random() * 1e9), offset: 0, done: false };
       try {
         const tracks = await randomPage(r, 50);
@@ -1963,7 +1971,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         startRadioQueue(tracks, opts.label ?? tx('app.radio.randomPlay'), true, null);
         return true;
       } catch (e) {
-        setError(e instanceof Error ? e.message : tx('app.music.couldNotStartThe'));
+        const message = e instanceof Error ? e.message : tx('app.music.couldNotStartThe');
+        if (opts.onError) opts.onError(message);
+        else setError(message);
         return false;
       }
     },
@@ -2654,11 +2664,28 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     stopRef.current();
   }, [userId]);
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  return (
+    <RefCtx.Provider value={valueRef}>
+      <Ctx.Provider value={value}>{children}</Ctx.Provider>
+    </RefCtx.Provider>
+  );
 }
 
 export function useMusic(): MusicValue {
   const v = useContext(Ctx);
   if (!v) throw new Error('useMusic outside MusicProvider');
+  return v;
+}
+
+/**
+ * The music value through a stable ref, for calling actions (`ref.current.pause()`) from event handlers and effects
+ * without re-rendering 4×/s while music plays. Read state with useMusic() instead (a ref doesn't re-render).
+ */
+export function useMusicRef(): { readonly current: MusicValue } {
+  const v = useContext(RefCtx);
+  if (!v) throw new Error('useMusicRef outside MusicProvider');
   return v;
 }

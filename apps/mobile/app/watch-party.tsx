@@ -14,9 +14,11 @@ import { JoinForm, MemberList, RoomCode, SyncError } from '@/player/WatchTogethe
 import { useSyncPlay } from '@/state/syncplay';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 export default function WatchPartyScreen() {
   const t = useTheme();
+  const bottom = useStackBottomSpace(t.space.xl);
   const sync = useSyncPlay();
   const { hold } = sync;
   // Keep the room while this screen waits for the host.
@@ -27,7 +29,7 @@ export default function WatchPartyScreen() {
   return (
     <Screen>
       <ScreenHeader title={tr('app.settings.joinWatchParty')} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: t.space.gutter, gap: t.space.lg, alignItems: 'center' }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: t.space.gutter, paddingBottom: bottom, gap: t.space.lg, alignItems: 'center' }}>
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(620) : 480, gap: t.space.lg }}>
           {sync.room ? (
             <>

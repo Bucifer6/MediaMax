@@ -96,6 +96,18 @@ test('iPhone Duo / Fold8 half open: book in landscape, tabletop rotated', () => 
   assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, ...full(933, 704) }), { kind: 'book', hingeX: 467 });
 });
 
+test('iPhone Duo at its measured inner size (669×951 pt) splits the same way', () => {
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'ios', ...full(951, 669) }), { kind: 'book', hingeX: 476 });
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'ios', ...full(669, 951) }), { kind: 'tabletop', hingeY: 476 });
+});
+
+test('iPhone Duo tent pose (outer display in use, hinge half open) leaves the outer display whole', () => {
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'ios', ...full(678, 466) }), { kind: 'flat' });
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'ios', ...full(466, 678) }), { kind: 'flat' });
+  // A Flip's folding display is phone-sized on Android, and still splits there.
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(412, 960) }), { kind: 'tabletop', hingeY: 480 });
+});
+
 test('Flip half open in portrait is tabletop', () => {
   assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, ...full(412, 960) }), { kind: 'tabletop', hingeY: 480 });
 });

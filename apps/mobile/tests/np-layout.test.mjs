@@ -1,7 +1,7 @@
 // Phone Now Playing artwork sizing (src/player/npLayout.ts): controls must always fit under the artwork.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { npMode, panelChipActive, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth, NP_MIN_ART, QUEUE_MIN_PANEL } from '../src/player/npLayout.ts';
+import { npMode, panelChipActive, phoneArtSize, settleScroll, shortLayout, wideArtSize, wideColumnWidth, NP_MIN_ART, NP_WIDE_PANEL_MIN, QUEUE_MIN_PANEL } from '../src/player/npLayout.ts';
 
 test('layout mode follows the measured container (window sizes in pt / dp; foldables estimated)', () => {
   // Phones portrait: stacked.
@@ -16,14 +16,32 @@ test('layout mode follows the measured container (window sizes in pt / dp; folda
   assert.equal(npMode(667, 375), 'short'); // iPhone SE landscape
   assert.equal(npMode(852, 393), 'short'); // iPhone 16 landscape
   assert.equal(npMode(960, 411), 'short'); // Flip8 main, landscape
-  // Tablets and unfolded foldables: two columns.
-  assert.equal(npMode(890, 626), 'wide'); // iPhone Duo inner
-  assert.equal(npMode(626, 890), 'wide'); // iPhone Duo inner, portrait
+  // Tablets and unfolded foldables in landscape: two columns.
+  assert.equal(npMode(951, 669), 'wide'); // iPhone Duo inner (measured), open flat
+  assert.equal(npMode(890, 626), 'wide'); // iPhone Duo inner (estimate)
   assert.equal(npMode(933, 704), 'wide'); // Fold8 main
   assert.equal(npMode(859, 954), 'wide'); // Fold8 Ultra main
   assert.equal(npMode(1194, 834), 'wide'); // iPad landscape
+  assert.equal(npMode(744, 1133), 'wide'); // iPad mini portrait
   // Flip cover (≈361×399): short but not wider than tall, so stacked.
   assert.equal(npMode(361, 399), 'stacked');
+});
+
+test('wide only when the panel beside the column stays usable (it was ~200 pt at 600-720)', () => {
+  // iPhone Duo inner in portrait, a Split View pane, a resized window: stacked, the panel full width under the controls.
+  assert.equal(npMode(669, 951), 'stacked'); // iPhone Duo inner (measured), portrait
+  assert.equal(npMode(626, 890), 'stacked'); // iPhone Duo inner (estimate), portrait
+  assert.equal(npMode(600, 900), 'stacked');
+  assert.equal(npMode(694, 1000), 'stacked'); // iPad 2/3 Split View
+  // Every wide width leaves the panel at least NP_WIDE_PANEL_MIN next to the column (gutters 28, gap 48).
+  for (let w = 600; w <= 1400; w += 2) {
+    const panel = w - 56 - 48 - wideColumnWidth(w, 28, 48);
+    assert.equal(npMode(w, 900), panel >= NP_WIDE_PANEL_MIN ? 'wide' : 'stacked', `width ${w}`);
+  }
+  assert.equal(npMode(723, 900), 'stacked');
+  assert.equal(npMode(724, 900), 'wide');
+  // Other gutters (the caller passes the theme's).
+  assert.equal(npMode(724, 900, 40, 48), 'stacked');
 });
 
 test('short layout: the artwork fills the row height and leaves most of the width to the controls', () => {
@@ -118,4 +136,20 @@ test('panel chips light only while their panel is on screen (short layout: when 
   // Stacked / wide: the chosen panel is always shown.
   assert.equal(panelChipActive('lyrics', 'lyrics', 'stacked', false), true);
   assert.equal(panelChipActive('queue', 'queue', 'wide', false), true);
+});
+
+test('the main scroll stays within its content and gets back to the place in the panel after a fold', () => {
+  // Nothing to do while it is within the content.
+  assert.equal(settleScroll({ y: 300, want: null, contentH: 2000, viewH: 700 }), null);
+  // Content got shorter (wide: Up Next scrolled to 1800, then Lyrics, which fills the column): back within it.
+  assert.equal(settleScroll({ y: 1800, want: null, contentH: 700, viewH: 700 }), 0);
+  assert.equal(settleScroll({ y: 1800, want: null, contentH: 1500, viewH: 700 }), 800);
+  // Unfold (stacked -> wide): 600 into Up Next, whose top moved from 900 to 0.
+  assert.equal(settleScroll({ y: 1500, want: 0 + 600, contentH: 4000, viewH: 700 }), 600);
+  // Fold back (wide -> stacked): the artwork and controls are above it again.
+  assert.equal(settleScroll({ y: 600, want: 900 + 600, contentH: 4900, viewH: 700 }), 1500);
+  // A place past the end of what is measured so far goes as far as it can.
+  assert.equal(settleScroll({ y: 0, want: 1500, contentH: 1200, viewH: 700 }), 500);
+  // Not measured yet: stays at the top.
+  assert.equal(settleScroll({ y: 0, want: null, contentH: 0, viewH: 0 }), null);
 });

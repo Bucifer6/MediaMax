@@ -1,10 +1,15 @@
 /** A stream from a source plugin, played through the server's proxy (/api/v1/sources/play/<token>). */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Redirect, useLocalSearchParams, router } from 'expo-router';
-import { StatusBar, StyleSheet, View } from 'react-native';
+import { useEventListener } from 'expo';
+import { Platform, StatusBar, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { Button } from '@/components/Button';
+import { Focusable } from '@/components/Focusable';
+import { Icon } from '@/components/Icon';
 import { T } from '@/components/Text';
+import { useMusicRef } from '@/state/music';
 import { useApi } from '@/state/session';
 import { t as tr } from '@/i18n';
 import { keepSourceSession } from '@/utils/sourceSession';
@@ -24,6 +29,27 @@ function SourcePlayerScreen() {
   const player = useVideoPlayer(ok ? { uri: api.withAuthQuery(u!), headers: api.headersFor(u!), metadata: { title: t ?? '' } } : null, (p) => {
     p.play();
   });
+  const insets = useSafeAreaInsets();
+  const musicRef = useMusicRef();
+  // The stream takes over from the music (as the other players do): no two soundtracks at once.
+  useEffect(() => {
+    musicRef.current.pause();
+  }, [musicRef]);
+  // A dead upstream or an expired stream token: say so, with Retry and Back, instead of a black screen.
+  const [failed, setFailed] = useState<string | null>(null);
+  useEventListener(player, 'statusChange', ({ status, error }) => {
+    if (status === 'error') setFailed(error?.message || tr('app.externalPlayerScreen.playbackFailed'));
+    else if (status === 'readyToPlay') setFailed(null);
+  });
+  const retry = () => {
+    setFailed(null);
+    try {
+      player.replace({ uri: api.withAuthQuery(u!), headers: api.headersFor(u!), metadata: { title: t ?? '' } });
+      player.play();
+    } catch {
+      /* player released */
+    }
+  };
   // Refs: the effect below must only end the session when the screen closes, not when these change identity.
   const live = useRef({ api, player });
   live.current = { api, player };
@@ -60,6 +86,21 @@ function SourcePlayerScreen() {
           <Button label={tr('player.back')} onPress={() => router.back()} />
         </View>
       )}
+      {ok && failed ? (
+        <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 32, backgroundColor: 'rgba(0,0,0,0.85)' }]} accessibilityLiveRegion="polite">
+          <T color="#fff" center>{failed}</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
+            <Button label={tr('settings.retry')} icon="refresh" onPress={retry} hasTVPreferredFocus />
+            <Button label={tr('player.back')} variant="secondary" onPress={() => router.back()} />
+          </View>
+        </View>
+      ) : null}
+      {/* The native iOS controls have no Done button inline: a visible way out besides the edge swipe. */}
+      {ok && !Platform.isTV ? (
+        <Focusable onPress={() => router.back()} accessibilityLabel={tr('player.close')} ringRadius={999} containerStyle={{ position: 'absolute', top: Math.max(insets.top, 12), left: Math.max(insets.left, 12) }} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' }}>
+          <Icon name="chevron-down" size={22} color="#fff" />
+        </Focusable>
+      ) : null}
     </View>
   );
 }

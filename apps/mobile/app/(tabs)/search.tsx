@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, ScrollView, View } from 'react-native';
 import { getJSON, setJSON } from '@/api/storage';
 import type { Channel, Item, Program, SearchResponse } from '@/api/types';
@@ -13,13 +13,16 @@ import { Screen } from '@/components/Screen';
 import { EmptyState, ErrorState } from '@/components/States';
 import { useTabBarSpace } from '@/components/TabBar';
 import { T } from '@/components/Text';
-import { useMusic } from '@/state/music';
+import { useMusicRef } from '@/state/music';
 import { useApi, useCapabilities } from '@/state/session';
 import { useTheme } from '@/theme';
+import { addRecent, RECENT_SETTLE_MS } from '@/utils/recentSearches';
 import { formatDay, formatTime } from '@/utils/format';
 import { aiFeatures } from '@/api/ai';
 import { AskResults } from '@/components/AskResults';
 import { t as tr } from '@/i18n';
+import type { ScrollViewInstance } from 'react-native';
+import { useTabScrollRef } from '@/components/useTabScrollRef';
 
 const RECENT_KEY = 'mediamax.recentSearches';
 
@@ -38,7 +41,10 @@ export default function SearchScreen() {
   const t = useTheme();
   const api = useApi();
   const caps = useCapabilities();
-  const music = useMusic();
+  // Actions only: the ref doesn't re-render this tab 4×/s while music plays.
+  const musicRef = useMusicRef();
+  // Pressing the open Search tab again scrolls the results (or the Ask answers) back to the top.
+  const scrollRef = useTabScrollRef<ScrollViewInstance>();
   const bottom = useTabBarSpace();
   const [q, setQ] = useState('');
   const [results, setResults] = useState<SearchResponse | null>(null);
@@ -67,6 +73,14 @@ export default function SearchScreen() {
   useEffect(() => {
     getJSON<string[]>(RECENT_KEY, []).then(setRecent);
   }, []);
+  const recentRef = useRef(recent);
+  recentRef.current = recent;
+  const remember = (term: string) => {
+    const next = addRecent(recentRef.current, term);
+    recentRef.current = next;
+    setRecent(next);
+    void setJSON(RECENT_KEY, next);
+  };
 
   useEffect(() => {
     const term = q.trim();
@@ -78,6 +92,7 @@ export default function SearchScreen() {
       return;
     }
     const ctrl = new AbortController();
+    let settle: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
       setLoading(true);
       api
@@ -85,9 +100,8 @@ export default function SearchScreen() {
         .then((r) => {
           setResults(r);
           setSearchError(null);
-          const next = [term, ...recent.filter((x) => x.toLowerCase() !== term.toLowerCase())].slice(0, 8);
-          setRecent(next);
-          void setJSON(RECENT_KEY, next);
+          // A recent search once the term stays put with its results (not every pause while typing).
+          settle = setTimeout(() => remember(term), RECENT_SETTLE_MS);
         })
         .catch((e) => {
           if (ctrl.signal.aborted) return;
@@ -99,6 +113,7 @@ export default function SearchScreen() {
     }, 350);
     return () => {
       clearTimeout(timer);
+      clearTimeout(settle);
       ctrl.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -111,7 +126,7 @@ export default function SearchScreen() {
 
   const onTrack = (item: Item) => {
     const tracks = results?.items.filter((i) => i.type === 'track') ?? [item];
-    music.playQueue(tracks, Math.max(0, tracks.indexOf(item)));
+    musicRef.current.playQueue(tracks, Math.max(0, tracks.indexOf(item)));
   };
 
   const empty = results && !groups.length && !results.channels.length && !results.programs.length;
@@ -122,7 +137,10 @@ export default function SearchScreen() {
         {!t.isTV ? <T variant="title">{tr('nav.search')}</T> : null}
         <Input value={q} onChangeText={(v) => { setFocusResults(false); setQ(v); }} placeholder={asking ? tr('app.search.askAFunnyFilm') : tr('web.search.moviesShowsMusicChannels')} icon={asking ? 'sparkles-outline' : 'search'} autoCorrect={asking} autoCapitalize={asking ? 'sentences' : 'none'} returnKeyType="search" onSubmitEditing={() => {
           if (asking) submitAsk();
-          else Keyboard.dismiss();
+          else {
+            remember(q);
+            Keyboard.dismiss();
+          }
         }} clearButtonMode="while-editing" hasTVPreferredFocus />
         {askOn ? (
           <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
@@ -138,7 +156,7 @@ export default function SearchScreen() {
         ) : null}
       </View>
       {asking ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingTop: t.space.sm }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" focusable={false}>
+        <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: bottom, paddingTop: t.space.sm }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" focusable={false}>
           <AskResults q={askQ} onPick={(e) => {
             setQ(e);
             setAskQ(e);
@@ -146,7 +164,7 @@ export default function SearchScreen() {
         </ScrollView>
       ) : (
       <>
-      <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingTop: t.space.sm }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" focusable={false}>
+      <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: bottom, paddingTop: t.space.sm }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" focusable={false}>
         {loading && !results ? <ActivityIndicator color={t.colors.primary} style={{ marginTop: t.space.xl }} /> : null}
         {!q && recent.length ? (
           <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.sm }}>
@@ -176,6 +194,7 @@ export default function SearchScreen() {
                     key={p.id}
                     onPress={async () => setProgram({ p, c: ch ?? (await api.channel(p.channelId).catch(() => null)) })}
                     focusScale={t.isTV ? 1.02 : 1}
+                    accessibilityLabel={[formatTime(p.start), formatDay(p.start), p.title, ch?.name, p.subtitle, p.recordingId ? tr('web.livePlayer.recording') : null].filter(Boolean).join(', ')}
                     style={{ padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface, flexDirection: 'row', gap: t.space.md, alignItems: 'center' }}
                   >
                     <View style={{ width: t.s(90) }}>
@@ -194,7 +213,12 @@ export default function SearchScreen() {
                         {ch?.name ?? ''} {p.subtitle ? `· ${p.subtitle}` : ''}
                       </T>
                     </View>
-                    {p.recordingId ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: t.colors.danger }} /> : null}
+                    {/* A word, not only a red dot (as in the guide). */}
+                    {p.recordingId ? (
+                      <T variant="caption" weight="700" color={t.colors.danger}>
+                        {tr('app.guide.rec')}
+                      </T>
+                    ) : null}
                   </Focusable>
                 );
               })}

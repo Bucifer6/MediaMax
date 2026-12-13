@@ -41,13 +41,24 @@ import { t as tx, itemTitle } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 import { ExplicitBadge } from '@/components/ExplicitBadge';
 
+/**
+ * Whether the header lays the art beside the title and buttons: on TV, and on short windows (a phone or the iPhone
+ * Duo's outer display in landscape) or expanded ones, where 260 pt of art above them would push the list below the
+ * fold. Phones in portrait stack them. The header's children align with it.
+ */
+export function useHeaderRow(): boolean {
+  const t = useTheme();
+  return t.isTV || t.compactHeight || t.expanded;
+}
+
 export function Header({ item, subtitle, children }: { item: Item; subtitle: string; children?: React.ReactNode }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const art = t.isTV ? t.s(260) : Math.min(t.width * 0.6, 260);
+  const row = useHeaderRow();
+  const art = t.isTV ? t.s(260) : row ? Math.round(Math.min(t.compactHeight ? 140 : 220, t.width * 0.3)) : Math.min(t.width * 0.6, 260);
   const round = item.type === 'artist';
   return (
-    <View style={{ paddingTop: t.isTV ? t.space.xl : insets.top + 8, paddingHorizontal: t.space.gutter, paddingBottom: t.space.lg, alignItems: t.isTV ? 'flex-start' : 'center', flexDirection: t.isTV ? 'row' : 'column', gap: t.space.xl }}>
+    <View style={{ paddingTop: t.isTV ? t.space.xl : insets.top + 8, paddingHorizontal: t.space.gutter, paddingBottom: t.space.lg, alignItems: row ? 'flex-start' : 'center', flexDirection: row ? 'row' : 'column', gap: t.space.xl }}>
       <Img path={item.posterUrl ?? item.thumbUrl} width={t.width} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.35 }} blurRadius={40} />
       <LinearGradient colors={['transparent', t.colors.background]} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
       {!t.isTV ? (
@@ -58,17 +69,17 @@ export function Header({ item, subtitle, children }: { item: Item; subtitle: str
       <View style={{ width: art, height: art, borderRadius: round ? art / 2 : t.shapeRadius(art, art), overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 24, elevation: 12, marginTop: t.isTV ? 0 : 40, alignItems: 'center', justifyContent: 'center' }}>
         {item.posterUrl || item.thumbUrl ? <Img path={item.posterUrl ?? item.thumbUrl} width={art} style={{ width: '100%', height: '100%' }} /> : <Icon name="musical-notes" size={art / 3} color={t.colors.textMuted} />}
       </View>
-      <View style={{ gap: t.space.sm, alignItems: t.isTV ? 'flex-start' : 'center', flex: t.isTV ? 1 : undefined, justifyContent: 'flex-end', alignSelf: t.isTV ? 'stretch' : undefined }}>
+      <View style={{ gap: t.space.sm, alignItems: row ? 'flex-start' : 'center', flex: row ? 1 : undefined, justifyContent: 'flex-end', alignSelf: row ? 'stretch' : undefined }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <T variant="caption" tone="primary" style={{ textTransform: 'uppercase' }}>
             {itemTypeLabel(item.type)}
           </T>
           {item.smart ? <SmartBadge /> : null}
         </View>
-        <T variant={t.isTV ? 'hero' : 'title'} center={!t.isTV}>
+        <T variant={t.isTV ? 'hero' : 'title'} center={!row}>
           {itemTitle(item)}
         </T>
-        <T tone="muted" center={!t.isTV}>
+        <T tone="muted" center={!row}>
           {subtitle}
         </T>
         {children}
@@ -117,6 +128,7 @@ function TrackRow({ track, index, onPress, showArt, playingId }: { track: Item; 
 /** Album and playlist: header + track list. */
 export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUserData: (ud: UserItemData) => void; /** Replace the item (e.g. after editing a smart playlist). */ onItem?: (item: Item) => void }) {
   const t = useTheme();
+  const headerRow = useHeaderRow();
   const bottomSpace = useStackBottomSpace(t.space.xxl * 3);
   const music = useMusic();
   const caps = useCapabilities();
@@ -234,7 +246,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
       invalidate('playlists');
       invalidate(`item:${item.id}`);
       if (router.canGoBack()) router.back();
-      else router.replace('/(tabs)/libraries');
+      else router.dismissTo('/(tabs)/libraries');
     } catch (e) {
       setEditError(e instanceof Error ? e.message : tx('app.musicDetail.couldNotDeletePlaylist'));
     }
@@ -274,7 +286,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
       contentContainerStyle={{ paddingBottom: bottomSpace }}
       ListHeaderComponent={
         <Header item={item} subtitle={subtitle}>
-          <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: t.isTV ? 'flex-start' : 'center' }}>
+          <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: headerRow ? 'flex-start' : 'center' }}>
             {isBook ? (
               <Button label={started ? tx('common.resume') : tx('common.play')} icon="play" onPress={() => void playBook()} loading={resuming} disabled={!tracks.length} hasTVPreferredFocus />
             ) : (
@@ -291,10 +303,10 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             {isPlaylist && isSmart && !isGenerated ? <Button icon="options-outline" label={t.isTV ? tx('item.editRules') : undefined} variant="secondary" onPress={() => setEditRules(true)} accessibilityLabel={tx('app.musicDetail.editSmartPlaylistRules')} /> : null}
             {isPlaylist && (perms.canShare || perms.canRename || perms.canCopy || perms.canDelete) ? <Button icon="ellipsis-horizontal" label={t.isTV ? tx('app.musicDetail.playlistActions') : undefined} variant="secondary" onPress={() => setActionsSheet(true)} accessibilityLabel={tx('app.musicDetail.playlistActions')} /> : null}
           </View>
-          {isPlaylist && !perms.owner && !isGenerated && item.ownerName ? <T tone="muted" center={!t.isTV}>{tx('web.playlist.byOwner', { name: item.ownerName })}</T> : null}
+          {isPlaylist && !perms.owner && !isGenerated && item.ownerName ? <T tone="muted" center={!headerRow}>{tx('web.playlist.byOwner', { name: item.ownerName })}</T> : null}
           {!isPlaylist ? <RatingStars rating={item.userData.rating} onRate={setRating} /> : null}
           {editError ? (
-            <T tone="danger" weight="600" center={!t.isTV}>
+            <T tone="danger" weight="600" center={!headerRow}>
               {editError}
             </T>
           ) : null}
@@ -436,6 +448,7 @@ function RenamePlaylistSheet({ visible, item, onClose, onSaved }: { visible: boo
 
 export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud: UserItemData) => void }) {
   const t = useTheme();
+  const headerRow = useHeaderRow();
   const bottomSpace = useStackBottomSpace(t.space.xxl * 3);
   const api = useApi();
   const music = useMusic();
@@ -470,7 +483,7 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }}>
       <Header item={item} subtitle={tx('app.musicDetail.albums', { list: list.length })}>
-        <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: t.isTV ? 'flex-start' : 'center' }}>
+        <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: headerRow ? 'flex-start' : 'center' }}>
           <Button label={tx('common.play')} icon="play" onPress={() => playAll(false)} disabled={!list.length} hasTVPreferredFocus />
           <Button label={tx('item.shuffle')} icon="shuffle" variant="secondary" onPress={() => playAll(true)} disabled={!list.length} />
           <Button label={tx('item.mix')} icon="infinite-outline" variant="secondary" loading={mixing} onPress={() => void mixArtist()} disabled={!list.length} accessibilityLabel={tx('app.musicDetail.playAsAContinuous')} />

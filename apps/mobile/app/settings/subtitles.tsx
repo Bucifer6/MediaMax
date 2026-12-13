@@ -6,13 +6,14 @@
  */
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useState } from 'react';
-import { Platform, ScrollView, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import type { SubtitleStyle, SubtitleTextFilter } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Input } from '@/components/Input';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { OptionSheet } from '@/components/OptionSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow, SettingSection } from '@/components/SettingRow';
@@ -27,6 +28,7 @@ import {
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { FocusGuide } from '@/tv';
+import { showError } from '@/admin/ui';
 
 type ColourField = 'textColor' | 'backgroundColor' | 'outlineColor' | 'hdrTextColor';
 type Picker = { kind: 'preset'; field: SubtitlePresetField } | { kind: 'range'; field: RangeField } | { kind: 'mask' } | null;
@@ -49,19 +51,18 @@ export default function SubtitleSettings() {
   const bottomSpace = useStackBottomSpace(t.space.xxl);
   const { user, updatePreferences } = useSession();
   const [picker, setPicker] = useState<Picker>(null);
-  const [error, setError] = useState<string | null>(null);
   const p = user?.preferences;
   if (!p) return null;
   const style = subtitleStyleOf(p.subtitleStyle);
   const filter: SubtitleTextFilter = p.subtitleFilter ?? {};
 
+  // The change is undone when the save fails; say so where it can be seen, not at the top of a long page.
   const save = async (patch: Parameters<typeof updatePreferences>[0]) => {
     setPicker(null);
-    setError(null);
     try {
       await updatePreferences(patch);
     } catch (e) {
-      setError(e instanceof Error ? e.message : tr('app.settings.couldNotSave'));
+      showError(e, tr('app.settings.couldNotSave'));
     }
   };
   const set = (patch: Partial<SubtitleStyle>) => save({ subtitleStyle: { ...style, ...patch } });
@@ -81,9 +82,8 @@ export default function SubtitleSettings() {
   return (
     <Screen>
       <ScreenHeader title={tr('app.subtitles.appearance')} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: t.isTV ? 'center' : undefined }}>
+      <KeyboardAwareScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: t.isTV ? 'center' : undefined }}>
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(820) : undefined }}>
-          {error ? <T tone="danger">{error}</T> : null}
           <SubtitlePreview style={style} />
           <SettingSection title={tr('settings.subtitles')}>
             {presetFields.map((field, i) => (
@@ -127,7 +127,7 @@ export default function SubtitleSettings() {
             </View>
           ) : null}
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
       <OptionSheet
         visible={picker?.kind === 'preset'}
         title={picker?.kind === 'preset' ? tr(SUBTITLE_FIELD_KEYS[picker.field] as MessageKey) : undefined}

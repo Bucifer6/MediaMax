@@ -1,6 +1,7 @@
 /**
  * One Help Centre article (GET /help/:slug) rendered from its Markdown subset. On TV every block takes the focus, so
- * the D-pad scrolls through long articles; links to other articles open in the app, web links in the browser (phones).
+ * the D-pad scrolls through long articles, and a block with a link follows its first one; on phones every link is
+ * its own tappable (and screen-reader) link. Links to other articles open in the app, web links in the browser.
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo } from 'react';
@@ -11,6 +12,7 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
+import { MONO } from '@/theme/mono';
 import { helpSlugOf, parseHelpMarkdown, type Block, type Span } from '@/utils/helpMarkdown';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
@@ -21,9 +23,11 @@ function Spans({ spans, variant, weight }: { spans: Span[]; variant?: 'body' | '
     <T variant={variant} weight={weight}>
       {spans.map((s, i) =>
         s.kind === 'code' ? (
-          <T key={i} variant={variant} style={{ fontFamily: 'monospace', backgroundColor: t.colors.surfaceAlt }}>{` ${s.text} `}</T>
+          <T key={i} variant={variant} style={{ fontFamily: MONO, backgroundColor: t.colors.surfaceAlt }}>{` ${s.text} `}</T>
         ) : s.kind === 'link' ? (
-          <T key={i} variant={variant} tone="primary" weight="700">{s.text}</T>
+          <T key={i} variant={variant} tone="primary" weight="700" onPress={t.isTV ? undefined : () => follow(s.href)} accessibilityRole={t.isTV ? undefined : 'link'}>
+            {s.text}
+          </T>
         ) : (
           <T key={i} variant={variant} weight={s.bold ? '800' : weight} style={s.italic ? { fontStyle: 'italic' } : undefined}>{s.text}</T>
         ),
@@ -32,7 +36,7 @@ function Spans({ spans, variant, weight }: { spans: Span[]; variant?: 'body' | '
   );
 }
 
-/** First link of a block: pressing the block follows it (TVs can't focus a word inside a paragraph). */
+/** First link of a block: on TV, pressing the block follows it (the remote can't focus a word inside a paragraph). */
 const linkOf = (spans: Span[]) => spans.find((s): s is Extract<Span, { kind: 'link' }> => s.kind === 'link')?.href ?? null;
 
 function follow(href: string | null) {
@@ -62,7 +66,7 @@ function BlockView({ b, first }: { b: Block; first: boolean }) {
       case 'quote':
         return <View style={{ borderLeftWidth: 3, borderLeftColor: t.colors.primary, paddingLeft: t.space.md }}><Spans spans={b.spans} /></View>;
       case 'code':
-        return <T style={{ fontFamily: 'monospace', backgroundColor: t.colors.surfaceAlt, padding: t.space.sm, borderRadius: t.radius }}>{b.text}</T>;
+        return <T style={{ fontFamily: MONO, backgroundColor: t.colors.surfaceAlt, padding: t.space.sm, borderRadius: t.radius }}>{b.text}</T>;
       case 'table':
         return (
           <View style={{ borderWidth: 1, borderColor: t.alpha(t.colors.text, 0.15), borderRadius: t.radius, overflow: 'hidden' }}>
@@ -79,9 +83,10 @@ function BlockView({ b, first }: { b: Block; first: boolean }) {
         );
     }
   })();
-  if (!t.isTV && !href) return body;
+  if (!t.isTV) return body;
+  // A hint, not a label: a label would replace the paragraph's own text for screen readers.
   return (
-    <Focusable onPress={() => follow(href)} hasTVPreferredFocus={first} focusScale={1} style={{ borderRadius: t.radius, paddingHorizontal: t.isTV ? t.space.sm : 0, paddingVertical: t.isTV ? 2 : 0 }} accessibilityLabel={href ? tr('app.slug.openLinkedArticle') : undefined}>
+    <Focusable onPress={() => follow(href)} hasTVPreferredFocus={first} focusScale={1} style={{ borderRadius: t.radius, paddingHorizontal: t.space.sm, paddingVertical: 2 }} accessibilityHint={href && helpSlugOf(href) ? tr('app.slug.openLinkedArticle') : undefined}>
       {body}
     </Focusable>
   );

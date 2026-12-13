@@ -1,7 +1,19 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.27
+version: 1.0.28
 ---
+
+**Una barra de pestañas en cada pantalla, sets de DJ y el iPhone Duo en 1.0.28**
+
+- **La barra de pestañas se queda en todas las pantallas de la app del teléfono.** Antes desaparecía en las páginas abiertas desde una pestaña, como el modo DJ, Radio, Solicitudes o un álbum, y el minirreproductor se quedaba flotando sobre el hueco que dejaba la barra. Ahora la barra se queda, el minirreproductor va justo encima y tocar una pestaña te devuelve a ella en lugar de abrir una segunda copia. En las tabletas, la barra de navegación lateral también se queda.
+- **El modo DJ tiene sets prediseñados:** Calentamiento, Hora punta, Fiesta en casa, Fiesta retro, Entrenamiento, Viaje por carretera, Domingo por la mañana, Cena con amigos, Concentración, Hora dorada, After hours y Tus favoritas, además de una Fiesta de Navidad del 1 de diciembre al 6 de enero y Nochevieja. Un set rellena la configuración y puedes cambiar lo que quieras antes de empezar. Los sets basados en un solo tipo de música solo aparecen si tu biblioteca lo tiene.
+- **Elige la música por tipo, época y ambiente.** Tipos de música como Electrónica, Hip-hop y R&B o Soul, funk y disco reúnen los géneros propios de tu biblioteca, así que un solo toque elige Deep House, Techno y Drum & Bass a la vez. Las épocas van de los años 60 a los últimos tres años, además de «De los 80 a los 2000» y «Clásicos (antes de 1980)». Los botones de tempo ahora acotan de verdad la música, y los de lento y rápido también piden canciones tranquilas o animadas. Cuando nada de tu biblioteca encaja con un ambiente o un tempo, el DJ lo amplía y te lo dice en lugar de detenerse con un error.
+- **La cabina del DJ** muestra sus etiquetas y números en tu idioma, pregunta antes de que Detener descarte una mezcla que no has guardado (o la guarda por ti) y usa dos columnas en las tabletas.
+- **Preparada para el iPhone Duo y otros plegables.** La app ocupa toda la pantalla interior. El reproductor se reparte a ambos lados del pliegue cuando el teléfono está medio abierto, los paneles evitan el pliegue y las cuadrículas eligen sus columnas según el ancho. Plegar o desplegar el teléfono conserva tu sitio en las cuadrículas, el carrusel de Inicio, las fotos, la cola y la letra. Las páginas de álbumes, listas y pódcasts ponen la portada junto al título en pantallas bajas y anchas. Una película que empiezas con el teléfono plegado ya no se queda limitada a la calidad de la pantalla pequeña al desplegarlo.
+- **Reproduciendo ahora** se desplaza y avanza por la letra con más fluidez, el corazón junto a cada canción de A continuación funciona con VoiceOver y TalkBack, Detener pregunta antes de vaciar una cola larga y arrastrar la barra de progreso ya no choca con el desplazamiento de la página. Radio explica por qué no pudo empezar en lugar de culpar siempre a tu biblioteca.
+- **Más fácil de usar en todas partes.** Una revisión completa de la app ha corregido unos cien problemas. Los mosaicos de la biblioteca se leen bien en los temas claros. Los lectores de pantalla anuncian el progreso y el estado de visto en los pósteres, lo que hay en cada canal y cada dígito del PIN. Cancelar una descarga a medias, desvincular una TV, eliminar un marcador y restablecer el orden de los canales preguntan primero. Las horas siguen tu ajuste de 12 o 24 horas, y las valoraciones, tu idioma. El teclado ya no tapa los campos de comentarios, respuestas y ajustes. El botón Atrás de Android funciona en Ajustes y Descubrir. Movie Match mantiene sus botones en pantalla, y un voto que falla ya no hace que se pierda la tarjeta. En iPhone, avisos como «Añadido a la cola» aparecen un momento sobre la barra de pestañas en lugar de como una alerta que tienes que cerrar.
+- **Android:** los vídeos se pausan al desconectar los auriculares y dejan paso a las llamadas y al sonido de otras apps.
+- Los cambios necesitan la nueva app de teléfono y TV; el servidor no cambia, salvo por las traducciones.
 
 **Configuración inicial y contraseñas guardadas más seguras en 1.0.27**
 

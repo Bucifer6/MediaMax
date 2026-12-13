@@ -5,7 +5,7 @@
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 import type { MediaRequest } from '@/api/types';
 import { ApiError } from '@/api/client';
 import { seerr } from '@/api/seerr';
@@ -14,6 +14,7 @@ import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { Input } from '@/components/Input';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { Badge, Panel } from '@/components/Panel';
 import { ProgressBar } from '@/components/ProgressBar';
 import { ACTIVITY_ICON, ARR_FOR, REQUEST_TYPE_LABEL, ReviewRequestSheet, activityText, requestSeasonText } from '@/components/RequestReview';
@@ -74,15 +75,16 @@ export default function RequestScreen() {
 
   const body = () => {
     if (q.error && !r) {
-      if (q.error instanceof ApiError && q.error.status === 404) return <EmptyState icon="paper-plane-outline" title={tr('web.requests.noRequestsYet')} action={tr('admin.branding.requests')} onAction={() => router.replace('/requests' as never)} />;
+      if (q.error instanceof ApiError && q.error.status === 404) return <EmptyState icon="paper-plane-outline" title={tr('web.requests.requestNotFound')} message={tr('web.requests.itMayHaveBeenWithdrawn')} action={tr('admin.branding.requests')} onAction={() => router.replace('/requests' as never)} />;
       return <ErrorState error={q.error} onRetry={q.refresh} />;
     }
     if (!r) return <Loading />;
     const a = requestActions(r, { id: user?.id, manager });
     const meta = [r.year, REQUEST_TYPE_LABEL[r.mediaType]?.(), r.subtitle, r.mediaType === 'show' ? requestSeasonText(r) : null, r.also4k ? '+4K' : null].filter(Boolean).join(' · ');
     return (
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAwareScrollView
+        // Room for the Send button under the comment box, so both stay above the keyboard.
+        bottomOffset={t.space.xxl * 2}
         contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottom, gap: t.space.md }}
         refreshControl={
           t.isTV ? undefined : (
@@ -112,7 +114,7 @@ export default function RequestScreen() {
               {meta}
             </T>
             <T variant="small" tone="muted">
-              {tr('web.requests.requestedBy')} {r.requestedBy.displayName} · {formatDate(r.requestedAt)}
+              {tr('app.requests.requestedByWhen', { name: r.requestedBy.displayName, when: formatDate(r.requestedAt) })}
             </T>
             {manager && r.arr && (r.arr.instanceId || r.arr.qualityProfileId || r.arr.rootFolderPath) ? (
               <T variant="small" tone="muted">
@@ -205,7 +207,7 @@ export default function RequestScreen() {
         </Panel>
         <Input label={tr('web.requests.comment')} value={text} onChangeText={setText} multiline maxLength={2000} placeholder={tr('web.requests.addACommentFor')} style={{ minHeight: 72, textAlignVertical: 'top' }} />
         <Button label={tr('admin.overview.send')} icon="send" loading={busy === 'comment'} disabled={!text.trim() || !!busy} onPress={() => void send()} />
-      </ScrollView>
+      </KeyboardAwareScrollView>
     );
   };
 

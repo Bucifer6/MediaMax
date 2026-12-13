@@ -4,8 +4,8 @@
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, RefreshControl, ScrollView, View } from 'react-native';
-import type { Issue } from '@/api/types';
+import { Alert, RefreshControl, View } from 'react-native';
+import type { Issue, IssueKind } from '@/api/types';
 import { ApiError } from '@/api/client';
 import { seerr } from '@/api/seerr';
 import { invalidate, useQuery } from '@/api/useQuery';
@@ -13,6 +13,7 @@ import { Button } from '@/components/Button';
 import { Icon, type IconName } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { Input } from '@/components/Input';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { Badge, Panel } from '@/components/Panel';
 import { issueKind, issueWhereLabel } from '@/components/ReportIssueSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
@@ -23,9 +24,12 @@ import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatDate, formatTime } from '@/utils/format';
 import { ISSUE_STATUS_TONE, canManageRequests } from '@/utils/requests';
-import { t as tr } from '@/i18n';
+import { t as tr, type MessageKey } from '@/i18n';
 
 const when = (iso: string | null) => (iso ? `${formatDate(iso)} ${formatTime(iso)}` : '');
+
+/** "Video issue · Title": one key per kind, so each language words it its own way. */
+const HEADER_TITLE: Record<IssueKind, MessageKey> = { video: 'app.issues.titleVideo', audio: 'app.issues.titleAudio', subtitle: 'app.issues.titleSubtitle', other: 'app.issues.titleOther' };
 
 function Entry({ icon, who, verb, at, body }: { icon: IconName; who: string; verb?: string; at: string | null; body?: string }) {
   const t = useTheme();
@@ -103,8 +107,9 @@ export default function IssueScreen() {
     const where = issueWhereLabel(i);
     const mine = i.createdBy?.id === user?.id;
     return (
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAwareScrollView
+        // Room for the Send / Resolve / Delete row under the reply box, so it stays above the keyboard too.
+        bottomOffset={t.space.xxl * 2}
         contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottom }}
         refreshControl={t.isTV ? undefined : <RefreshControl refreshing={q.refreshing} onRefresh={q.refresh} tintColor={t.colors.primary} />}
       >
@@ -124,7 +129,7 @@ export default function IssueScreen() {
               <Badge label={k.label()} />
             </View>
             <T variant="small" tone="muted">
-              {tr('web.issues.reported')}: {i.createdBy?.displayName ?? '—'}, {when(i.createdAt)}
+              {tr('app.issues.reportedBy', { name: i.createdBy?.displayName ?? tr('web.issues.someone'), when: when(i.createdAt) })}
             </T>
             {i.itemId || i.rootItemId ? <Button label={tr('common.details')} icon="film-outline" size="sm" variant="secondary" onPress={() => router.push(`/item/${i.itemId ?? i.rootItemId}` as never)} /> : null}
           </View>
@@ -163,13 +168,13 @@ export default function IssueScreen() {
           )}
           {manager || (mine && !i.commentCount) ? <Button label={tr('item.delete')} icon="trash-outline" variant="ghost" onPress={remove} /> : null}
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
     );
   };
 
   return (
     <Screen>
-      <ScreenHeader title={i ? `${issueKind(i.kind).label()} ${tr('web.issues.issue')} ${i.title}` : tr('web.requests.issues')} />
+      <ScreenHeader title={i ? tr(HEADER_TITLE[issueKind(i.kind).value], { title: i.title }) : tr('web.requests.issues')} />
       {body()}
     </Screen>
   );

@@ -5,13 +5,14 @@
  * a Share button (the system share sheet has Copy).
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, Share, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Share, View } from 'react-native';
 import type { ApiKey, CreatedApiKey, TotpSetup } from '@/api/types';
 import { account, groupSecret } from '@/api/account';
 import { ApiError } from '@/api/client';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Input } from '@/components/Input';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { Badge, Panel } from '@/components/Panel';
 import { QrCode } from '@/components/QrCode';
 import { Screen, ScreenHeader } from '@/components/Screen';
@@ -19,6 +20,7 @@ import { useStackBottomSpace } from '@/components/StackSpace';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
+import { MONO } from '@/theme/mono';
 import { formatDate } from '@/utils/format';
 import { t as tr } from '@/i18n';
 
@@ -180,7 +182,7 @@ function TwoFactorCard() {
           <T tone="muted">{tr('settings.security.ifYouLoseYour')}</T>
           <View style={{ padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.background, gap: 4 }} accessibilityLabel={tr('settings.security.recoveryCodes')}>
             {codes.map((c) => (
-              <T key={c} selectable style={{ fontFamily: 'monospace' }}>
+              <T key={c} selectable style={{ fontFamily: MONO }}>
                 {c}
               </T>
             ))}
@@ -199,7 +201,7 @@ function TwoFactorCard() {
           {/* On the phone that holds the authenticator, scanning its own screen is impossible: open the otpauth link. */}
           {!t.isTV ? <Button label={tr('app.security.openInAuthenticator')} icon="open-outline" variant="secondary" onPress={() => void Linking.openURL(setup.otpauthUrl).catch(() => setError(tr('app.security.noAuthenticatorApp')))} /> : null}
           <T>2. {tr('web.securitySettings.cantScanItEnter')}</T>
-          <T selectable weight="700" style={{ fontFamily: 'monospace' }}>
+          <T selectable weight="700" style={{ fontFamily: MONO }}>
             {groupSecret(setup.secret)}
           </T>
           {!t.isTV ? <Button label={tr('app.security.share')} icon="share-outline" variant="ghost" size="sm" onPress={() => share(setup.secret)} /> : null}
@@ -290,13 +292,13 @@ function ApiKeysCard() {
     ]);
 
   return (
-    <Panel title={tr('settings.security.apiKeys')} subtitle={`${tr('settings.security.forHomeAssistantScripts')} X-Api-Key (${tr('settings.security.or')} ?api_key=).`}>
+    <Panel title={tr('settings.security.apiKeys')} subtitle={tr('app.security.apiKeysIntro', { header: 'X-Api-Key', param: '?api_key=' })}>
       {created ? (
         <View style={{ gap: t.space.sm, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.warning, 0.12) }} accessibilityLiveRegion="polite">
           <T weight="700">
             {tr('settings.security.copyThisKeyNow')} <T tone="muted">{tr('settings.security.forYourSecurityIt')}</T>
           </T>
-          <T selectable style={{ fontFamily: 'monospace' }}>
+          <T selectable style={{ fontFamily: MONO }}>
             {created.key}
           </T>
           <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
@@ -323,7 +325,7 @@ function ApiKeysCard() {
             <Icon name="key-outline" color={t.colors.textMuted} />
             <View style={{ flex: 1 }}>
               <T weight="700" numberOfLines={1}>
-                {k.name} <T tone="muted" style={{ fontFamily: 'monospace' }}>{k.prefix}…</T>
+                {k.name} <T tone="muted" style={{ fontFamily: MONO }}>{k.prefix}…</T>
               </T>
               <T variant="small" tone="muted" numberOfLines={2}>
                 {tr('settings.security.created', { when: formatDate(k.createdAt) })} · {k.lastUsedAt ? tr('settings.security.lastUsed', { when: formatDate(k.lastUsedAt) }) : tr('settings.security.neverUsed')}
@@ -357,7 +359,7 @@ function SubsonicCard() {
       {row(tr('settings.security.username'), user.username)}
       {row(
         tr('settings.password'),
-        user.totpEnabled ? `${tr('settings.security.usesTwoFactorCreate')} ${tr('settings.security.apiKey')} ${tr('settings.security.aboveAndUseIt')}` : tr('settings.security.yourVibePasswordOr'),
+        user.totpEnabled ? tr('app.security.subsonicUseApiKey') : tr('settings.security.yourVibePasswordOr'),
       )}
       <T variant="small" tone="muted" style={{ marginTop: t.space.xs }}>
         {tr('settings.security.ifTheAppOffers')}
@@ -428,7 +430,8 @@ export default function SecurityScreen() {
   return (
     <Screen>
       <ScreenHeader title={tr('settings.accountSecurity')} subtitle={user ? `@${user.username}` : undefined} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottom, alignItems: t.isTV ? 'center' : undefined }}>
+      {/* Room for the buttons under each field, so they stay above the keyboard too. */}
+      <KeyboardAwareScrollView bottomOffset={t.space.xxl * 2} contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottom, alignItems: t.isTV ? 'center' : undefined }}>
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(820) : 640, alignSelf: 'center' }}>
           {!profile ? <PasswordCard /> : null}
           <PinCard />
@@ -437,7 +440,7 @@ export default function SecurityScreen() {
           {!profile && info?.features.music !== false ? <SubsonicCard /> : null}
           {!profile ? <DeleteAccountCard /> : null}
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }

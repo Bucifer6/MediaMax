@@ -36,7 +36,27 @@ export function playChannel(ch: Pick<Channel, 'id'> | Channel, opts: { catchupSt
   router.push(`/live/${ch.id}${qs ? `?${qs}` : ''}` as never);
 }
 
-/** Open DJ mode, optionally seeded from an item (album / artist / playlist / track). */
+/** How many Now Playing screens are mounted (app/music.tsx registers itself with markNowPlayingOpen). */
+let nowPlayingOpen = 0;
+
+/** Called by Now Playing while it is mounted; returns the cleanup. */
+export function markNowPlayingOpen(): () => void {
+  nowPlayingOpen++;
+  return () => {
+    nowPlayingOpen--;
+  };
+}
+
+/**
+ * Open Now Playing. When it is already in the stack (Radio or an artist opened from it), go back to it instead of
+ * stacking a second copy that Close then reveals. `replace`: from a screen that only leads to Now Playing (Radio).
+ */
+export function openNowPlaying(opts: { replace?: boolean } = {}) {
+  if (nowPlayingOpen > 0) router.dismissTo('/music' as never);
+  else if (opts.replace) router.replace('/music' as never);
+  else router.push('/music' as never);
+}
+
 /** The Radio screen (app/radio.tsx), starting from `seed` (a song, album or artist) when given. */
 export function openRadio(seed?: Pick<Item, 'id' | 'title'>) {
   if (!seed) return router.push('/radio' as never);
@@ -44,6 +64,7 @@ export function openRadio(seed?: Pick<Item, 'id' | 'title'>) {
   router.push(`/radio?${q.toString()}` as never);
 }
 
+/** Open DJ mode, optionally seeded from an item (album / artist / playlist / track). */
 export function openDj(seed?: Pick<Item, 'id' | 'title' | 'type'>) {
   if (!seed) return router.push('/dj' as never);
   const q = new URLSearchParams({ seed: seed.id, seedTitle: seed.title, seedType: seed.type });
