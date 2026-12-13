@@ -855,6 +855,11 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX lastfm_queue_user ON lastfm_queue(user_id, id);
   `,
+  /* A live channel's video codec as ffprobe names it (mpeg2video, h264, hevc), from the source's own lineup (HDHomeRun
+     VideoCodec): players that say what they decode get the channel copied when they can decode it (livetv.ts
+     liveNeedsReencode). Null when the source doesn't say. */ `
+  ALTER TABLE channels ADD COLUMN video_codec TEXT;
+  `,
 ];
 
 function migrate(db: Database) {

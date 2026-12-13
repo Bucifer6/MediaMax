@@ -22,6 +22,10 @@ import { getBranding } from './branding.js';
 import { getSettings, publicSettings } from './settings.js';
 import { publicHaSettings } from './smarthome/homeassistant.js';
 import { publicSecuritySettings } from './security/dashboard.js';
+import { REDACTED, redactUrl } from '../util/redact.js';
+
+// Scheme + host (+ port) of a URL (util/redact.ts; the transcoder uses it too): kept exported here for existing callers.
+export { redactUrl };
 
 /** Settings keys whose own "public" view (the masked one the admin pages get) is used as the starting point. */
 const PUBLIC_VIEWS: Record<string, () => unknown> = {
@@ -29,8 +33,6 @@ const PUBLIC_VIEWS: Record<string, () => unknown> = {
   homeAssistant: () => publicHaSettings(),
   securityDashboard: () => publicSecuritySettings(),
 };
-
-const REDACTED = '[redacted]';
 
 /** Setting keys that are dropped outright (signing secrets with no diagnostic value). */
 // watch:pollSignatures lists every library folder path: not needed for a bug report.
@@ -41,22 +43,6 @@ const PER_USER_PREFIXES = ['playlistImport:'];
 const SECRET_KEY = /(pass(word|wd|phrase)?|secret|token|key$|apikey|credential|hash|cookie|signature|^pin$|authorization|^auth$|auth[-_]?header|webhook[-_]?(url|id)?$|^dsn$)/i;
 /** Long random-looking strings (tokens, keys) inside free text. */
 const LONG_SECRET = /\b[A-Za-z0-9_-]{32,}={0,2}(?![A-Za-z0-9])/g;
-
-/** Scheme + host (+ port) of a URL; path and query are hidden (they often carry tokens or IPTV credentials). */
-export function redactUrl(value: string): string {
-  return value.replace(/\b([a-z][a-z0-9+.-]{1,15}):\/\/([^\s"'<>]+)/gi, (_whole, scheme: string, rest: string) => {
-    const end = rest.search(/[/?#]/);
-    let authority = end < 0 ? rest : rest.slice(0, end);
-    const tailPart = end < 0 ? '' : rest.slice(end);
-    let user = '';
-    const at = authority.lastIndexOf('@');
-    if (at >= 0) {
-      user = `${REDACTED}@`;
-      authority = authority.slice(at + 1);
-    }
-    return `${scheme}://${user}${authority}${tailPart && tailPart !== '/' ? '/…' : tailPart}`;
-  });
-}
 
 /** Deep copy of settings-like data with every secret removed. */
 function redactValue(v: unknown, key = '', depth = 0): unknown {

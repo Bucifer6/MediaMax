@@ -5,7 +5,7 @@ import { config } from '../../config.js';
 import { nowIso, parseJson } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { badRequest, notFound } from '../../util/errors.js';
-import { baseUrl, providerFetch, url } from '../metadata/http.js';
+import { baseUrl, inBackground, isUnavailable, providerFetch, url } from '../metadata/http.js';
 import { rebuildCredits } from './credits.js';
 import { recognitionStatus } from './recognise.js';
 import { getMusicSettings, publicMusicSettings } from './settings.js';
@@ -45,6 +45,13 @@ function run(cmd: string, args: string[], timeoutMs = 60000): Promise<{ code: nu
   });
 }
 
+/** What to install when no fingerprinter was found: Windows and macOS have no libchromaprint-tools package. */
+export function fingerprinterHint(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') return 'Install fpcalc.exe (acoustid.org/chromaprint) and set VIBE_FPCALC to its path, or use an ffmpeg built with the chromaprint muxer';
+  if (platform === 'darwin') return 'Install Chromaprint (Homebrew: brew install chromaprint) or set VIBE_FPCALC';
+  return 'Install Chromaprint (fpcalc: Debian/Ubuntu package libchromaprint-tools) or set VIBE_FPCALC';
+}
+
 /** fpcalc (MEDIAMAX_FPCALC or PATH), else ffmpeg built with --enable-chromaprint. */
 export function detectFingerprinter(force = false): Promise<Fingerprinter> {
   if (detected && !force) return detected;
@@ -56,7 +63,7 @@ export function detectFingerprinter(force = false): Promise<Fingerprinter> {
     }
     const m = await run(config.ffmpeg, ['-hide_banner', '-muxers'], 10000);
     if (m.code === 0 && /\bchromaprint\b/.test(m.out)) return { available: true, tool: 'ffmpeg', detail: 'ffmpeg chromaprint muxer', path: config.ffmpeg } as Fingerprinter;
-    return { available: false, tool: null, detail: 'Install Chromaprint (fpcalc: Debian/Ubuntu package libchromaprint-tools) or set VIBE_FPCALC', path: null } as Fingerprinter;
+    return { available: false, tool: null, detail: fingerprinterHint(), path: null } as Fingerprinter;
   })();
   return detected;
 }
@@ -130,7 +137,10 @@ export async function identifyTrack(itemId: string): Promise<IdentifyResponse> {
     db.upsert('acoustid_results', { item_id: itemId, candidates: JSON.stringify(candidates), status: candidates.length ? 'pending' : 'nomatch', error: null, checked_at: nowIso(), applied_at: null }, 'item_id');
     return { available: true, reason: null, candidates };
   } catch (e) {
-    db.upsert('acoustid_results', { item_id: itemId, candidates: '[]', status: 'error', error: (e as Error).message.slice(0, 300), checked_at: nowIso(), applied_at: null }, 'item_id');
+    // AcoustID busy (429/503, or held back): not a failed identification, which would wait 30 days (RETRY_WHERE).
+    if (!isUnavailable(e)) {
+      db.upsert('acoustid_results', { item_id: itemId, candidates: '[]', status: 'error', error: (e as Error).message.slice(0, 300), checked_at: nowIso(), applied_at: null }, 'item_id');
+    }
     throw e;
   }
 }
@@ -176,29 +186,57 @@ const RETRY_WHERE = "(r.item_id IS NULL OR (r.status IN ('nomatch','error') AND 
 const retryBefore = () => new Date(Date.now() - 30 * 86400_000).toISOString();
 
 /**
- * Identify untagged tracks (admin task, and after scans when enabled). Matches at or above the admin's
- * auto-apply score are applied; others wait for confirmation in the track's Fix match dialog.
+ * An identification run: tracks looked up (answered or failed), matches applied, lookups that failed, lookups a busy
+ * AcoustID turned away (asked again next run), and why nothing ran (no key, no fingerprinter).
  */
-export async function identifyUntagged(progress: (p: number) => void = () => undefined, limit = 500): Promise<{ checked: number; applied: number }> {
-  if (await unavailableReason()) return { checked: 0, applied: 0 };
-  const rows = db.all<{ id: string }>(`SELECT i.id FROM items i LEFT JOIN acoustid_results r ON r.item_id = i.id WHERE ${UNTAGGED_WHERE}
-    AND ${RETRY_WHERE} ORDER BY i.added_at DESC LIMIT ?`, retryBefore(), limit);
-  const auto = getMusicSettings().acoustid.autoApplyScore;
-  let applied = 0;
-  for (let i = 0; i < rows.length; i++) {
+export interface IdentifyRun { checked: number; applied: number; failed: number; busy: number; skipped: string | null }
+
+/** After this many lookups in a row turned away by a busy AcoustID, the rest of the tracks wait for the next run. */
+const MAX_BUSY_IN_A_ROW = 5;
+
+async function identifyEach<R extends { id: string }>(rows: R[], apply: (row: R, best: AcoustIdCandidate | undefined) => boolean, progress: (p: number) => void): Promise<IdentifyRun> {
+  const run: IdentifyRun = { checked: 0, applied: 0, failed: 0, busy: 0, skipped: null };
+  let busyInARow = 0;
+  for (let i = 0; i < rows.length && busyInARow < MAX_BUSY_IN_A_ROW; i++) {
     try {
       const r = await identifyTrack(rows[i].id);
-      const best = r.candidates[0];
-      if (auto > 0 && best && best.score >= auto && best.recordingMbid && best.title) {
-        applyIdentification(rows[i].id, best);
-        applied++;
-      }
+      run.checked++;
+      busyInARow = 0;
+      if (apply(rows[i], r.candidates[0])) run.applied++;
     } catch (e) {
+      if (isUnavailable(e)) {
+        run.busy++;
+        busyInARow++;
+      } else {
+        run.checked++;
+        run.failed++;
+        busyInARow = 0;
+      }
       log.debug(`identify ${rows[i].id}: ${(e as Error).message}`);
     }
     progress(((i + 1) / rows.length) * 100);
   }
-  return { checked: rows.length, applied };
+  if (busyInARow >= MAX_BUSY_IN_A_ROW) log.info(`acoustid: busy, ${rows.length - run.checked - run.busy} more track(s) wait for the next run`);
+  return run;
+}
+
+/**
+ * Identify untagged tracks (admin task, and after scans when enabled). Matches at or above the admin's
+ * auto-apply score are applied; others wait for confirmation in the track's Fix match dialog.
+ */
+export function identifyUntagged(progress: (p: number) => void = () => undefined, limit = 500): Promise<IdentifyRun> {
+  return inBackground(async () => { // a background job: may wait longer for a busy service
+    const skipped = await unavailableReason();
+    if (skipped) return { checked: 0, applied: 0, failed: 0, busy: 0, skipped };
+    const rows = db.all<{ id: string }>(`SELECT i.id FROM items i LEFT JOIN acoustid_results r ON r.item_id = i.id WHERE ${UNTAGGED_WHERE}
+      AND ${RETRY_WHERE} ORDER BY i.added_at DESC LIMIT ?`, retryBefore(), limit);
+    const auto = getMusicSettings().acoustid.autoApplyScore;
+    return identifyEach(rows, (row, best) => {
+      if (!(auto > 0 && best && best.score >= auto && best.recordingMbid && best.title)) return false;
+      applyIdentification(row.id, best);
+      return true;
+    }, progress);
+  });
 }
 
 /** Tagged tracks get a match applied (ids only) at this score or above. */
@@ -209,39 +247,32 @@ const TAGGED_APPLY_SCORE = 0.9;
  * auto-apply score and get their title and credits as in identifyUntagged; tracks with their own artist/title tags
  * get only the recording id, from a match scoring at least 0.9.
  */
-export async function identifyUnidentified(progress: (p: number) => void = () => undefined, limit = 500): Promise<{ checked: number; applied: number }> {
-  if (await unavailableReason()) return { checked: 0, applied: 0 };
+export async function identifyUnidentified(progress: (p: number) => void = () => undefined, limit = 500): Promise<IdentifyRun> {
+  const skipped = await unavailableReason();
+  if (skipped) return { checked: 0, applied: 0, failed: 0, busy: 0, skipped };
   const rows = db.all<{ id: string; untagged: number }>(`SELECT i.id, (${UNTAGGED_WHERE}) untagged FROM items i LEFT JOIN acoustid_results r ON r.item_id = i.id
     WHERE ${UNIDENTIFIED_WHERE} AND ${RETRY_WHERE} AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND m.path IS NOT NULL)
     ORDER BY i.added_at DESC LIMIT ?`, retryBefore(), limit);
   const auto = getMusicSettings().acoustid.autoApplyScore;
-  let applied = 0;
-  for (let i = 0; i < rows.length; i++) {
-    try {
-      const r = await identifyTrack(rows[i].id);
-      const best = r.candidates[0];
-      if (rows[i].untagged) {
-        if (auto > 0 && best && best.score >= auto && best.recordingMbid && best.title) {
-          applyIdentification(rows[i].id, best);
-          applied++;
-        }
-      } else if (best && best.score >= TAGGED_APPLY_SCORE && best.recordingMbid) {
-        applyIdentification(rows[i].id, best, { idsOnly: true });
-        applied++;
-      }
-    } catch (e) {
-      log.debug(`identify ${rows[i].id}: ${(e as Error).message}`);
+  return identifyEach(rows, (row, best) => {
+    if (row.untagged) {
+      if (!(auto > 0 && best && best.score >= auto && best.recordingMbid && best.title)) return false;
+      applyIdentification(row.id, best);
+      return true;
     }
-    progress(((i + 1) / rows.length) * 100);
-  }
-  return { checked: rows.length, applied };
+    if (!(best && best.score >= TAGGED_APPLY_SCORE && best.recordingMbid)) return false;
+    applyIdentification(row.id, best, { idsOnly: true });
+    return true;
+  }, progress);
 }
 
 /** After a music scan: only when the admin turned automatic identification on. */
 export async function autoIdentifyAfterScan() {
   if (!getMusicSettings().acoustid.autoIdentify) return;
   const r = await identifyUntagged(undefined, 200);
-  if (r.checked) log.info(`AcoustID: checked ${r.checked} untagged track(s), applied ${r.applied}`);
+  if (r.checked || r.busy) {
+    log.info(`AcoustID: checked ${r.checked} untagged track(s), applied ${r.applied}${r.failed ? `, ${r.failed} failed` : ''}${r.busy ? `; ${r.busy} not answered (asked again next time)` : ''}`);
+  }
 }
 
 export async function musicSettingsState(): Promise<MusicSettingsResponse> {

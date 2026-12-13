@@ -9,7 +9,7 @@ import { logger } from '../../util/log.js';
 import { registerRemoteImage } from '../images.js';
 import { SECRET_MASK } from '../settings.js';
 import { getMetadataSettings, providerConfig, publicMetadataSettings } from './config.js';
-import { cacheStats, norm } from './http.js';
+import { cacheStats, isUnavailable, norm } from './http.js';
 import * as tmdb from './tmdb.js';
 import type { BuiltinProvider, ProviderItem, ProviderResult, TrackAdvisory } from './providers/types.js';
 import { tvdb } from './providers/tvdb.js';
@@ -86,6 +86,8 @@ interface ApplyState {
   /** Fields/art kinds already set during this refresh (by TMDB or a higher-priority provider). */
   touched: Set<string>;
   changed: number;
+  /** Providers that turned the request away (429/503, or held back): no answer about this item. */
+  unavailable: BuiltinProviderId[];
 }
 
 function applyResult(row: Row, p: BuiltinProvider, res: ProviderResult, st: ApplyState) {
@@ -302,12 +304,17 @@ function borrowFirstArtistPoster(row: Row) {
  * Run the enabled built-in providers for one item (movie, show, artist, album, audiobook), in priority order.
  * Fill-only by default; `replace` (Fix match) lets the first provider that has a value overwrite unlocked fields.
  * `touched` lists fields TMDB already set in this refresh (so replace mode doesn't undo them).
+ * A provider that turned the request away (429/503, or held back: `isUnavailable`) gave no answer about the item: no
+ * per-title WARN (http.ts logs the hold once), and the item is not marked as fetched, so the next scan or retry asks
+ * again. Returns how many fields changed and which providers did not answer.
  */
-export async function applyBuiltinProviders(itemId: string, opts: { replace?: boolean; touched?: Iterable<string>; only?: BuiltinProviderId[] } = {}): Promise<number> {
+export async function applyBuiltinProviders(
+  itemId: string, opts: { replace?: boolean; touched?: Iterable<string>; only?: BuiltinProviderId[] } = {},
+): Promise<{ changed: number; unavailable: BuiltinProviderId[] }> {
   const row = db.get('SELECT * FROM items WHERE id = ?', itemId);
-  if (!row) return 0;
+  if (!row) return { changed: 0, unavailable: [] };
   const list = providersFor(row.type).filter((p) => !opts.only || opts.only.includes(p.id));
-  const st: ApplyState = { replace: !!opts.replace, touched: new Set(opts.touched ?? []), changed: 0 };
+  const st: ApplyState = { replace: !!opts.replace, touched: new Set(opts.touched ?? []), changed: 0, unavailable: [] };
   for (const p of list) {
     try {
       const item = providerItem(row, st.replace);
@@ -316,15 +323,18 @@ export async function applyBuiltinProviders(itemId: string, opts: { replace?: bo
       if (p.id === 'tvdb') res.episodesAuthoritative = item.episodeOrder !== 'aired' || !tmdb.tmdbEnabled();
       applyResult(row, p, res, st);
     } catch (e) {
-      log.warn(`${p.name} failed for "${row.title}": ${(e as Error).message}`);
+      if (isUnavailable(e)) {
+        st.unavailable.push(p.id);
+        log.debug(`${p.name} gave no answer for "${row.title}" (asked again later): ${(e as Error).message}`);
+      } else log.warn(`${p.name} failed for "${row.title}": ${(e as Error).message}`);
     }
   }
   borrowFirstArtistPoster(row);
-  const done: Row = { providers_fetched_at: nowIso() };
+  const done: Row = st.unavailable.length ? {} : { providers_fetched_at: nowIso() };
   // Protect provider-filled music/audiobook fields from being overwritten by the next scan (movies/shows use TMDB's marker).
   if (st.changed && !row.metadata_fetched_at && !['movie', 'show'].includes(row.type)) done.metadata_fetched_at = nowIso();
   db.update('items', itemId, done);
-  return st.changed;
+  return { changed: st.changed, unavailable: st.unavailable };
 }
 
 /* ------------------------------ admin info ------------------------------ */

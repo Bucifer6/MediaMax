@@ -4,9 +4,11 @@ import { parseJson } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { soundStatus } from '../dj/soundAnalysis.js';
 import { getMetadataSettings } from '../metadata/config.js';
+import { inBackground } from '../metadata/http.js';
 import { getSettings } from '../settings.js';
 import { identifyUnidentified } from './acoustid.js';
 import { refreshArtistSimilarity } from './artistSimilarity.js';
+import { countFailure, failureSummary, newCallStats, type CallStats } from './callStats.js';
 import { getFeatureMap, invalidate } from './featureMap.js';
 import { lastfmTrackTags, lbRecordingTags, mbFindRecording, mbRecordingTags, type RecordingTag } from './recordingTags.js';
 import { getLearnerState } from './learnerState.js';
@@ -21,7 +23,11 @@ import { saveTrackGenres } from './trackGenres.js';
 
 const log = logger('recognise');
 
-export interface RecogniseResult { identified: number; tagged: number; artists: number; errors: number }
+/**
+ * `errors`: calls that failed; `busy`: calls a busy service turned away (429/503, or not sent while it was held back).
+ * Neither stores a check, so those tracks and artists are asked again in the next run.
+ */
+export interface RecogniseResult { identified: number; tagged: number; artists: number; errors: number; busy: number }
 
 type Source = 'musicbrainz' | 'listenbrainz' | 'lastfm';
 
@@ -71,7 +77,7 @@ function songOf(t: Pending): { artist: string; title: string } | null {
   return artist && title ? { artist, title } : null;
 }
 
-async function tagTracks(sources: Source[], limit: number, progress: (p: number) => void, result: RecogniseResult): Promise<void> {
+async function tagTracks(sources: Source[], limit: number, progress: (p: number) => void, result: RecogniseResult, stats: CallStats): Promise<void> {
   const cutoff = Date.now() - RECHECK_MS;
   const cols = (['musicbrainz', 'listenbrainz', 'lastfm'] as Source[]).map((s) => (sources.includes(s) ? `${needSql(s)} AS need_${s}` : `0 AS need_${s}`));
   const params = sources.map(() => cutoff);
@@ -83,23 +89,29 @@ async function tagTracks(sources: Source[], limit: number, progress: (p: number)
 
   const apiKey = getSettings().lastfm?.apiKey ?? '';
   const fails: Record<Source, number> = { musicbrainz: 0, listenbrainz: 0, lastfm: 0 };
+  const busyFails: Record<Source, number> = { musicbrainz: 0, listenbrainz: 0, lastfm: 0 };
   const aborted = new Set<Source>();
   const tagged = new Set<string>();
   let dirty = new Set<string>();
 
-  /** Run one provider call; undefined when it failed or the provider was given up on for this run. */
+  /**
+   * Run one provider call; undefined when it failed or the provider was given up on for this run (after 5 failures in
+   * a row, a busy service's refusals included: once its hold is longer than a background job waits, they come at once).
+   */
   const attempt = async <T>(source: Source, fn: () => Promise<T>): Promise<T | undefined> => {
     if (aborted.has(source)) return undefined;
     try {
       const v = await fn();
-      fails[source] = 0;
+      fails[source] = busyFails[source] = 0;
       return v;
     } catch (e) {
-      result.errors++;
+      const busy = countFailure(stats, source, e);
+      busyFails[source] = busy ? busyFails[source] + 1 : 0;
       log.debug(`${source}: ${(e as Error).message}`);
       if (++fails[source] >= MAX_CONSECUTIVE_ERRORS) {
         aborted.add(source);
-        log.warn(`${source}: ${MAX_CONSECUTIVE_ERRORS} errors in a row, skipped for the rest of this run`);
+        if (busyFails[source] >= fails[source]) log.info(`${source}: busy, skipped for the rest of this run (its tracks are asked again next run)`);
+        else log.warn(`${source}: ${MAX_CONSECUTIVE_ERRORS} errors in a row, skipped for the rest of this run`);
       }
       return undefined;
     }
@@ -167,27 +179,46 @@ async function tagTracks(sources: Source[], limit: number, progress: (p: number)
 /**
  * The "Recognise music" run: identification (0-30 %), per-song tags (30-85 %) and similar artists (85-100 %).
  * Does nothing, and makes no network call, when recognition is off; each step only uses the services the admin enabled.
+ * Identification by sound needs an AcoustID key and "Identify untagged tracks automatically". The summary line says
+ * whether identification ran (and if not, why), and which sources did not answer (asked again next run) or failed.
  */
-export async function recogniseMusic(progress: (p: number) => void = () => undefined, opts: { limit?: number } = {}): Promise<RecogniseResult> {
-  const result: RecogniseResult = { identified: 0, tagged: 0, artists: 0, errors: 0 };
+export function recogniseMusic(progress: (p: number) => void = () => undefined, opts: { limit?: number } = {}): Promise<RecogniseResult> {
+  return inBackground(() => recognise(progress, opts)); // a background job: may wait longer for a busy service
+}
+
+async function recognise(progress: (p: number) => void, opts: { limit?: number }): Promise<RecogniseResult> {
+  const result: RecogniseResult = { identified: 0, tagged: 0, artists: 0, errors: 0, busy: 0 };
   const ms = getMusicSettings();
   if (!ms.recognition.enabled) return result;
   const limit = opts.limit ?? DEFAULT_LIMIT;
+  const stats = newCallStats();
 
-  if (ms.acoustid.autoIdentify && ms.acoustid.apiKey) {
+  let identification: string;
+  let tried = false;
+  if (!ms.acoustid.apiKey) identification = 'identification off (no AcoustID key)';
+  else if (!ms.acoustid.autoIdentify) identification = 'identification off (automatic identification is off)';
+  else {
     const r = await identifyUnidentified((p) => progress(p * 0.3), limit);
     result.identified = r.applied;
+    tried = !!(r.checked || r.busy || r.skipped);
+    const busy = r.busy ? `${r.busy} not answered (asked again next run)` : '';
+    identification = r.skipped ? `identification skipped (${r.skipped})`
+      : r.checked ? `identified ${r.applied} of ${r.checked} checked${r.failed ? `, ${r.failed} failed` : ''}${busy ? `, ${busy}` : ''}`
+        : busy ? `identification: ${busy}` : 'no new tracks to identify';
   }
   progress(30);
 
   const sources = enabledSources();
-  if (sources.length) await tagTracks(sources, limit, progress, result);
+  if (sources.length) await tagTracks(sources, limit, progress, result, stats);
   progress(85);
 
-  result.artists = await refreshArtistSimilarity((p) => progress(85 + p * 0.15), undefined, result); // gated like MusicBrainz
+  result.artists = await refreshArtistSimilarity((p) => progress(85 + p * 0.15), undefined, stats); // gated like MusicBrainz
   progress(100);
-  if (result.identified || result.tagged || result.artists || result.errors) {
-    log.info(`Recognise music: identified ${result.identified}, tagged ${result.tagged}, linked ${result.artists} artist(s), ${result.errors} error(s)`);
+  result.errors = stats.errors;
+  result.busy = stats.busy;
+  if (tried || result.tagged || result.artists || result.errors || result.busy) {
+    const failures = failureSummary(stats);
+    log.info(`Recognise music: ${identification}; tagged ${result.tagged}, linked ${result.artists} artist(s)${failures ? `; ${failures}` : ''}`);
   }
   return result;
 }

@@ -1,6 +1,7 @@
 import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
 import { getMetadataSettings } from '../metadata/config.js';
+import { countFailure, newCallStats, type CallStats } from './callStats.js';
 import { linkToLibrary, similarArtistScores } from './musicbrainz.js';
 import { getMusicSettings } from './settings.js';
 import { isMbid } from './tags.js';
@@ -14,6 +15,7 @@ import { isMbid } from './tags.js';
 const log = logger('artist-similarity');
 
 const SOURCE = 'similar-artists';
+const SERVICE = 'listenbrainzLabs';
 const RECHECK_MS = 7 * 86400_000;
 const MAX_CONSECUTIVE_ERRORS = 5;
 const AFFINITY_CACHE_MAX = 200;
@@ -24,9 +26,10 @@ const affinityCache = new Map<string, Map<string, number>>();
 /**
  * Refresh the similar artists of up to `limit` library artists whose check is missing, over a week old, or made for
  * another MBID than the artist has now. Gated like MusicBrainz (and recognition). Returns how many artists got links;
- * failed calls are added to `stats.errors`, and the labs service is given up on after 5 errors in a row.
+ * failed calls are counted in `stats` (busy or failed, under 'listenbrainzLabs'), and the labs service is given up on
+ * after 5 failures in a row. An artist whose call failed has no check stored, so it is asked again next run.
  */
-export async function refreshArtistSimilarity(progress: (p: number) => void, limit = 300, stats: { errors: number } = { errors: 0 }): Promise<number> {
+export async function refreshArtistSimilarity(progress: (p: number) => void, limit = 300, stats: CallStats = newCallStats()): Promise<number> {
   if (!getMusicSettings().recognition.enabled || !getMetadataSettings().providers.musicbrainz?.enabled) {
     affinityCache.clear();
     return 0;
@@ -38,6 +41,7 @@ export async function refreshArtistSimilarity(progress: (p: number) => void, lim
     ORDER BY COALESCE(c.checked_at, 0) LIMIT ?`, Date.now() - RECHECK_MS, limit);
   let linked = 0;
   let fails = 0;
+  let busyFails = 0;
   try {
     for (let i = 0; i < rows.length && fails < MAX_CONSECUTIVE_ERRORS; i++) {
       const a = rows[i];
@@ -46,11 +50,15 @@ export async function refreshArtistSimilarity(progress: (p: number) => void, lim
       else {
         try {
           scores = await similarArtistScores(a.mbid);
-          fails = 0;
+          fails = busyFails = 0;
         } catch (e) {
-          stats.errors++;
+          const busy = countFailure(stats, SERVICE, e);
           log.debug(`similar artists of ${a.mbid}: ${(e as Error).message}`);
-          if (++fails >= MAX_CONSECUTIVE_ERRORS) log.warn(`listenbrainzLabs: ${MAX_CONSECUTIVE_ERRORS} errors in a row, skipped for the rest of this run`);
+          busyFails = busy ? busyFails + 1 : 0;
+          if (++fails >= MAX_CONSECUTIVE_ERRORS) {
+            if (busyFails >= fails) log.info(`${SERVICE}: busy, skipped for the rest of this run (asked again next run)`);
+            else log.warn(`${SERVICE}: ${MAX_CONSECUTIVE_ERRORS} errors in a row, skipped for the rest of this run`);
+          }
         }
       }
       if (scores && store(a.id, a.mbid, scores)) linked++;
