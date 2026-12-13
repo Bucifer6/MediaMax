@@ -238,6 +238,11 @@ interface MusicValue {
 }
 
 const Ctx = createContext<MusicValue | null>(null);
+/**
+ * The latest music value behind a stable ref. The value changes 4×/s while music plays (the position), so screens
+ * that only call actions (pause, playQueue, enqueue…) use `useMusicRef()` and don't re-render with every tick.
+ */
+const RefCtx = createContext<{ readonly current: MusicValue } | null>(null);
 
 /** Video players on screen: they own the Chromecast, so connecting one does not hand the music queue over. */
 let videoCastHolds = 0;
@@ -2654,11 +2659,28 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     stopRef.current();
   }, [userId]);
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  return (
+    <RefCtx.Provider value={valueRef}>
+      <Ctx.Provider value={value}>{children}</Ctx.Provider>
+    </RefCtx.Provider>
+  );
 }
 
 export function useMusic(): MusicValue {
   const v = useContext(Ctx);
   if (!v) throw new Error('useMusic outside MusicProvider');
+  return v;
+}
+
+/**
+ * The music value through a stable ref, for calling actions (`ref.current.pause()`) from event handlers and effects
+ * without re-rendering 4×/s while music plays. Read state with useMusic() instead (a ref doesn't re-render).
+ */
+export function useMusicRef(): { readonly current: MusicValue } {
+  const v = useContext(RefCtx);
+  if (!v) throw new Error('useMusicRef outside MusicProvider');
   return v;
 }

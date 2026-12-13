@@ -234,7 +234,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
       invalidate('playlists');
       invalidate(`item:${item.id}`);
       if (router.canGoBack()) router.back();
-      else router.replace('/(tabs)/libraries');
+      else router.dismissTo('/(tabs)/libraries');
     } catch (e) {
       setEditError(e instanceof Error ? e.message : tx('app.musicDetail.couldNotDeletePlaylist'));
     }

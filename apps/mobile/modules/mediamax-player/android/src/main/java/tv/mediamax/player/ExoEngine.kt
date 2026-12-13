@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.view.View
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -40,6 +41,9 @@ internal class ExoEngine(context: Context, private val listener: EngineListener)
     .setRenderersFactory(DefaultRenderersFactory(context).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true))
     .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSource))
     .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+    // A film: take audio focus, so other apps' audio pauses or ducks, and pause on headphone unplug.
+    .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+    .setHandleAudioBecomingNoisy(true)
     .build()
 
   private var unsupportedReported = false

@@ -36,6 +36,13 @@ export default function PhotoViewer() {
   const [index, setIndex] = useState(start);
   const ref = useRef<FlatList<Item>>(null);
   useEffect(() => setIndex(start), [start]);
+  // A rotation, fold or unfold changes the page width while the list keeps its old offset (index × old width):
+  // put the photo being viewed back in place.
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  useEffect(() => {
+    ref.current?.scrollToOffset({ offset: indexRef.current * t.width, animated: false });
+  }, [t.width]);
 
   useTVRemote((e) => {
     if (e.eventType === 'right' || e.eventType === 'left') {
@@ -69,7 +76,7 @@ export default function PhotoViewer() {
         initialScrollIndex={start}
         getItemLayout={(_, i) => ({ length: t.width, offset: t.width * i, index: i })}
         keyExtractor={(x) => x.id}
-        onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / t.width))}
+        onMomentumScrollEnd={(e) => setIndex(Math.max(0, Math.min(list.length - 1, Math.round(e.nativeEvent.contentOffset.x / t.width))))}
         showsHorizontalScrollIndicator={false}
         renderItem={({ item: p }) => (
           <View style={{ width: t.width, height: t.height, alignItems: 'center', justifyContent: 'center' }}>

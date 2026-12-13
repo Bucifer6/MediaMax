@@ -21,6 +21,7 @@ import { T } from '@/components/Text';
 import { playItem } from '@/utils/nav';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 /** Fills the card slot (StyleSheet.absoluteFillObject is gone from current React Native). */
 const FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
@@ -164,7 +165,9 @@ export default function MatchSessionScreen() {
 function Deck({ cards, onVote }: { cards: Item[]; onVote: (item: Item, v: MatchVote) => void }) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
-  const cardW = Math.min(width - t.space.gutter * 2, t.isTV ? t.s(380) : 360, (height - 330) * (2 / 3));
+  // The tab bar and the now-playing bar cover the bottom: the card and its buttons fit in what is left.
+  const cover = useStackBottomSpace(0);
+  const cardW = Math.max(140, Math.min(width - t.space.gutter * 2, t.isTV ? t.s(380) : 360, (height - 330 - cover) * (2 / 3)));
   const pos = useRef(new Animated.ValueXY()).current;
   const top = cards[0];
   const topRef = useRef(top);
@@ -199,7 +202,7 @@ function Deck({ cards, onVote }: { cards: Item[]; onVote: (item: Item, v: MatchV
   const next = cards[1];
   const meta = [top.year, top.contentRating, top.communityRating ? `★ ${top.communityRating.toFixed(1)}` : null].filter(Boolean).join(' · ');
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: t.space.md }}>
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: t.space.md, paddingBottom: cover }}>
       <View style={{ width: cardW, aspectRatio: 2 / 3 }}>
         {next && (
           <View style={{ ...FILL, transform: [{ scale: 0.95 }, { translateY: 12 }], borderRadius: t.radius * 1.5, overflow: 'hidden', opacity: 0.8 }}>

@@ -15,20 +15,23 @@ import { useDownloadedLists } from '@/state/downloadedLists';
 import { playableLists } from '@/utils/savedLists';
 import { ownerOf } from '@/state/downloadScope';
 import { waitingLabel } from '@/state/smartDownloads';
-import { useMusic } from '@/state/music';
+import { useMusicRef } from '@/state/music';
 import { useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatBytes, itemSubtitle } from '@/utils/format';
 import { isAudioItem } from '@/utils/library';
 import { playItem } from '@/utils/nav';
 import { t as tr } from '@/i18n';
+import { useTabScrollRef } from '@/components/useTabScrollRef';
 
 export default function DownloadsScreen() {
+  const scrollRef = useTabScrollRef<FlatList<(typeof list)[number]>>();
   const t = useTheme();
   const caps = useCapabilities();
   const { retry: reconnect, server, user } = useSession();
   const downloads = useDownloads();
-  const music = useMusic();
+  // Actions only: the ref doesn't re-render this tab 4×/s while music plays.
+  const musicRef = useMusicRef();
   const bottom = useTabBarSpace();
   // While online, Downloads is not a tab: it is opened from More or Settings → Downloads, so it needs a way back
   // (iOS had none, and Android Back went to Home). Phones go back to More, TVs (no More tab) to Settings.
@@ -73,7 +76,7 @@ export default function DownloadsScreen() {
         const art = done.get(tracks[0].id)?.posterUri;
         return (
           <View key={l.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-            <Focusable onPress={() => music.playQueue(tracks, 0)} containerStyle={{ flex: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
+            <Focusable onPress={() => musicRef.current.playQueue(tracks, 0)} containerStyle={{ flex: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
               <View style={{ width: 64, height: 64, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
                 {art ? <Img path={art} style={{ width: '100%', height: '100%' }} /> : <Icon name={l.type === 'album' ? 'disc-outline' : 'list-outline'} color={t.colors.textMuted} />}
                 <View style={{ position: 'absolute', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 999, padding: 6 }}>
@@ -101,7 +104,7 @@ export default function DownloadsScreen() {
     if (isAudioItem(r.item.type)) {
       // Music plays as a queue of downloaded songs; spoken audio plays on its own (and resumes).
       const tracks = r.item.type === 'track' ? list.filter((x) => x.state === 'done' && x.item.type === 'track').map((x) => x.item) : [r.item];
-      music.playQueue(tracks, tracks.findIndex((x) => x.id === r.id));
+      musicRef.current.playQueue(tracks, tracks.findIndex((x) => x.id === r.id));
       return;
     }
     playItem(r.id, { startMs: r.positionMs > 0 && r.item.durationMs && r.positionMs < r.item.durationMs * 0.95 ? r.positionMs : undefined });
@@ -152,6 +155,7 @@ export default function DownloadsScreen() {
         <EmptyState icon="download-outline" title={tr('admin.invites.noDownloads')} message={caps.downloads ? tr('app.downloads.tapTheDownloadButton') : tr('app.downloads.downloadsAreNotEnabled')} />
       ) : (
         <FlatList
+          ref={scrollRef}
           data={list}
           keyExtractor={(r) => r.id}
           ListHeaderComponent={listsHeader ?? undefined}

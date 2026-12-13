@@ -4,6 +4,16 @@ import type { DeviceProfile } from './types';
 import { nativeCapabilities } from '../../modules/mediamax-media';
 import { t as tr } from '@/i18n';
 import { maxOutputHeightFor } from '@/player/outputHeight';
+import { getHinge, isAvailable as isHingeAvailable } from 'expo-hinge';
+
+/** A foldable whose hinge the app can see (iPhone Duo, Android foldables on their folding display). */
+function hasHinge(): boolean {
+  try {
+    return isHingeAvailable() && getHinge() != null;
+  } catch {
+    return false; // no native module (Expo Go)
+  }
+}
 
 /**
  * Video profile with HDR / 10-bit / passthrough capabilities from the MediaMaxMedia native module (display HDR
@@ -17,7 +27,7 @@ export function videoDeviceProfile(maxBitrate?: number | null, opts: { external?
   const screen = Dimensions.get('screen');
   // Transcodes no taller than this screen shows (a 4K film for an iPhone comes out at 1440p, not 2160p); not while
   // AirPlay sends the picture to another screen (`external`).
-  const maxOutputHeight = maxOutputHeightFor({ displayHeight: n.displayHeight, screenShortPx: Math.round(Math.min(screen.width, screen.height) * PixelRatio.get()), isTV: Platform.isTV, external: !!opts.external });
+  const maxOutputHeight = maxOutputHeightFor({ displayHeight: n.displayHeight, screenShortPx: Math.round(Math.min(screen.width, screen.height) * PixelRatio.get()), isTV: Platform.isTV, external: !!opts.external, foldable: hasHinge() });
   const merge = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
   // Only codecs the hardware decodes (h264 always), so 4K HEVC/AV1 isn't direct-played onto a software decoder.
   const videoCodecs = merge(['h264'], n.videoCodecs.filter((c) => (base.videoCodecs ?? []).includes(c) || c === 'av1' || c === 'hevc'));

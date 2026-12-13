@@ -117,7 +117,7 @@ export function skipButtonBottom({ controls, barHeight, barFade, insetBottom }: 
 
 // ----- 6. rotation lock -----
 
-/** Android ignores orientation locks on displays this wide or wider (smallest width, dp); iPhone Duo inner is ≈626. */
+/** Android ignores orientation locks on displays this wide or wider (smallest width, dp); iPhone Duo inner is ≈626–669. */
 export const ROTATION_LOCK_MAX_SW = 600;
 
 /**
@@ -144,6 +144,9 @@ export type FoldLayout =
   /** Half-open with a vertical hinge at `hingeX`: keep buttons and subtitles off it. */
   | { kind: 'book'; hingeX: number };
 
+/** The iPhone Duo's inner (folding) display is ≈626–669 pt on its short side; its outer display is 466. */
+export const IOS_INNER_DISPLAY_MIN = 600;
+
 /** Keep interactive elements and text at least this far (pt) from the hinge line. */
 export const HINGE_CLEAR = 24;
 
@@ -159,13 +162,18 @@ export const SQUARE_FOLD_ASPECT = 1.18;
  * hinge runs through the middle of the display, which holds for every current foldable, and only answers while the
  * window fills the display (no Split View / pop-up window, where the hinge could be anywhere). A no-op (`flat`) on
  * TV, without a hinge, and unless the device is half open.
+ *
+ * On iOS a half-open hinge with the app on a phone-sized display means the iPhone Duo's OUTER display is in use (tent
+ * pose: standing on its fold, outer display in landscape). That display has no crease, so nothing moves. (Android
+ * reports no hinge state off the folding display, and a Flip's folding display is itself phone-sized.)
  */
-export function foldLayout({ status, isTV, window, screen }: { status: HingeStatus | null | undefined; isTV: boolean; window: Size; screen: Size }): FoldLayout {
+export function foldLayout({ status, isTV, window, screen, os }: { status: HingeStatus | null | undefined; isTV: boolean; window: Size; screen: Size; os?: string }): FoldLayout {
   if (isTV || status !== 'partiallyOpen') return { kind: 'flat' };
   const { width, height } = window;
   if (!(width > 0 && height > 0)) return { kind: 'flat' };
   const sLong = Math.max(screen.width, screen.height);
   const sShort = Math.min(screen.width, screen.height);
+  if (os === 'ios' && sShort < IOS_INNER_DISPLAY_MIN) return { kind: 'flat' };
   if (!(sShort > 0) || Math.max(width, height) < sLong * 0.9 || Math.min(width, height) < sShort * 0.9) return { kind: 'flat' };
   const aspect = Math.max(width, height) / Math.min(width, height);
   const splitsLong = aspect >= SQUARE_FOLD_ASPECT;

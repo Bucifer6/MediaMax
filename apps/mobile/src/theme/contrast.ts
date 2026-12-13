@@ -129,6 +129,25 @@ export function inkOn(fg: string, bgs: readonly string[], min: number = AA_TEXT)
   return v;
 }
 
+/**
+ * `fill` darkened (mixed towards black) just enough for white text to reach `min` on it; unchanged when it already
+ * does. For coloured tiles with white labels (Library tiles), whose light-theme tints are too pale for white.
+ */
+export function shadeForWhite(fill: string, min: number = AA_TEXT): string {
+  const from = rgb(fill);
+  if (!from) return fill;
+  if (contrastRatio(WHITE, fill) >= min) return fill;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 18; i++) {
+    const mid = (lo + hi) / 2;
+    if (contrastRatio(WHITE, hex(mixRgb(from, [0, 0, 0], mid))) >= min) hi = mid;
+    else lo = mid;
+  }
+  while (hi < 1 && contrastRatio(WHITE, hex(mixRgb(from, [0, 0, 0], hi))) < min) hi = Math.min(1, hi + 0.005);
+  return hex(mixRgb(from, [0, 0, 0], hi));
+}
+
 /** White or near-black, whichever reads better on `fill` (button labels on the brand colour). */
 export function bestOn(fill: string): string {
   return contrastRatio(WHITE, fill) >= contrastRatio(INK_DARK, fill) ? WHITE : INK_DARK;

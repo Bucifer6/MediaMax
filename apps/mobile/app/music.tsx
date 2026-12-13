@@ -27,10 +27,10 @@ import { SPEEDS, useMusic, type SleepOption } from '@/state/music';
 import { useRemote } from '@/state/remote';
 import { useSession } from '@/state/session';
 import { useAdvancedDj } from '@/state/dj';
-import { DARK_BACKDROP, useTheme } from '@/theme';
+import { DARK_BACKDROP, OnDarkTheme, useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
-import { openDj } from '@/utils/nav';
+import { markNowPlayingOpen, openDj } from '@/utils/nav';
 import { t as tr } from '@/i18n';
 import { ExplicitBadge } from '@/components/ExplicitBadge';
 import { isStation } from '@/player/station';
@@ -39,8 +39,19 @@ type Panel = 'queue' | 'lyrics' | 'chapters' | 'bookmarks' | 'yourdj' | 'visuali
 const speedLabel = (r: number) => `${r}x`;
 const SLEEP_MINUTES = [5, 15, 30, 45, 60];
 
+/** Now Playing is drawn on black in every theme: its shared controls take dark-mode colours (theme/onDarkTheme). */
 export default function NowPlaying() {
+  return (
+    <OnDarkTheme>
+      <NowPlayingScreen />
+    </OnDarkTheme>
+  );
+}
+
+function NowPlayingScreen() {
   const t = useTheme();
+  // Lets openNowPlaying() go back to this screen instead of stacking a second Now Playing.
+  useEffect(() => markNowPlayingOpen(), []);
   const m = useMusic();
   const insets = useSafeAreaInsets();
   const [panel, setPanel] = useState<Panel>('queue');

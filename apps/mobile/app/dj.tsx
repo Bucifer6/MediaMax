@@ -11,10 +11,9 @@
  * Route params (all optional): seed (item id), seedTitle, seedType.
  */
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Keyboard, ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { DjEnergyCurve, DjMixRequest, DjMixTrack, DjStatus, DjTransition, Item } from '@/api/types';
+import type { DjEnergyCurve, DjMixRequest, DjMixTrack, DjStatus, DjTransition, DjTransitionPreference, Item } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
@@ -23,10 +22,13 @@ import { Img } from '@/components/Img';
 import { Input } from '@/components/Input';
 import { ProgressBar } from '@/components/ProgressBar';
 import { Screen, ScreenHeader } from '@/components/Screen';
+import { useStackBottomSpace } from '@/components/StackSpace';
 import { SettingRow, SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { Focusable } from '@/components/Focusable';
 import { useAdvancedDj, useDj, type DeckView } from '@/state/dj';
+import { DEFAULT_CHOICE, DJ_TEMPOS, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, isNothingMatched, isSetChoice, relaxedRequest, toggleType, typeSelected, type DjChoice, type DjLength, type DjSet } from '@/player/djPresets';
+import { RADIO_MOODS } from '@/player/radioOptions';
 import { useMusic } from '@/state/music';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
@@ -43,20 +45,11 @@ const CURVES: { key: DjEnergyCurve; label: string; icon: IconName; description: 
   { key: 'chill', get label() { return tx('web.dj.chill'); }, icon: 'cafe-outline', get description() { return tx('app.dj.lowKeyMellowTracks'); } },
 ];
 
-type Length = 30 | 60 | 90 | 'continuous';
-const LENGTHS: { key: Length; label: string }[] = [
+const LENGTHS: { key: DjLength; label: string }[] = [
   { key: 30, get label() { return tx('web.dj.30Min'); } },
   { key: 60, get label() { return tx('app.dj.60Min'); } },
   { key: 90, get label() { return tx('web.dj.90Min'); } },
   { key: 'continuous', get label() { return tx('app.dj.continuous'); } },
-];
-
-const BPM_PRESETS: { key: string; label: string; min?: number; max?: number }[] = [
-  { key: 'any', get label() { return tx('app.dj.anyTempo'); } },
-  { key: 'slow', label: '< 100', max: 100 },
-  { key: 'mid', label: '100–120', min: 100, max: 120 },
-  { key: 'house', label: '120–130', min: 120, max: 130 },
-  { key: 'fast', label: '130+', min: 130 },
 ];
 
 type SeedKind = 'anything' | 'item' | 'current' | 'favourites';
@@ -88,22 +81,25 @@ function Setup() {
   const api = useApi();
   const dj = useDj();
   const music = useMusic();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useStackBottomSpace(t.space.xxl);
   const params = useLocalSearchParams<{ seed?: string; seedTitle?: string; seedType?: string }>();
   const currentTrack = music.current?.type === 'track' ? music.current : null;
   const [seed, setSeed] = useState<SeedKind>(params.seed ? 'item' : 'anything');
-  const [genres, setGenres] = useState<string[]>([]);
+  const [choice, setChoice] = useState<DjChoice>(DEFAULT_CHOICE);
+  /** The prebuilt set last chosen (its card stays lit while the setup is still what it filled in). */
+  const [setKey, setSetKey] = useState<string | null>(null);
   const [genreText, setGenreText] = useState('');
-  const [curve, setCurve] = useState<DjEnergyCurve>('steady');
-  const [length, setLength] = useState<Length>(60);
-  const [harmonic, setHarmonic] = useState(true);
-  const [bpm, setBpm] = useState('any');
+  const [genreFilter, setGenreFilter] = useState('');
+  const [allGenres, setAllGenres] = useState(false);
+  const [fineTune, setFineTune] = useState(false);
   const [bpmMin, setBpmMin] = useState('');
   const [bpmMax, setBpmMax] = useState('');
   const [starting, setStarting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [relaxed, setRelaxed] = useState(false);
   /** Which button the last attempt came from (errors show next to it). */
   const [via, setVia] = useState<'ask' | 'build'>('build');
+  const update = (patch: Partial<DjChoice>) => setChoice((c) => ({ ...c, ...patch }));
 
   // Genres of the music libraries (GET /genres?libraryId=…); free text when there are none.
   const genreList = useQuery(
@@ -117,12 +113,18 @@ function Setup() {
     { staleMs: 300000 },
   );
   const status = useQuery('dj:status', (a) => a.djStatus(), { staleMs: 30000 });
-  const hasGenres = !!genreList.data?.length;
+  const libraryGenres = genreList.data ?? [];
+  const hasGenres = libraryGenres.length > 0;
+  const types = useMemo(() => availableTypes(libraryGenres), [libraryGenres]);
+  const sets = useMemo(() => availableSets(libraryGenres, new Date()), [libraryGenres]);
+  const eras = useMemo(() => djEras(new Date().getFullYear()), []);
+  const activeSet = setKey ? sets.find((s) => s.key === setKey && isSetChoice(s, choice, libraryGenres)) ?? null : null;
   // Older servers have no `ai` block: treat as off. The AI DJ (prompt, spoken host) is part of the opt-in
   // Advanced DJ: without it this screen never talks to the language model or a speech service.
   const advancedDj = useAdvancedDj();
   const ai = advancedDj && status.data?.ai?.enabled ? status.data.ai : null;
   const playingArtist = music.playing && currentTrack ? currentTrack.grandparentTitle ?? currentTrack.parentTitle ?? null : null;
+  const analysedShare = status.data && status.data.total > 0 ? status.data.analyzed / status.data.total : 1;
 
   const ask = async (prompt: string) => {
     const p = prompt.trim();
@@ -130,6 +132,7 @@ function Setup() {
     Keyboard.dismiss();
     setVia('ask');
     setErr(null);
+    setRelaxed(false);
     setStarting(true);
     try {
       await dj.start({ prompt: p }, { ai });
@@ -140,33 +143,53 @@ function Setup() {
     }
   };
 
-  const go = async () => {
+  const go = async (c: DjChoice = choice, from: SeedKind = seed) => {
+    if (starting) return;
+    Keyboard.dismiss();
     setVia('build');
     setErr(null);
+    setRelaxed(false);
     setStarting(true);
     try {
-      const req: DjMixRequest = { curve, harmonic };
-      if (seed === 'item' && params.seed) req.seedItemId = params.seed;
-      if (seed === 'current' && currentTrack) req.seedItemId = currentTrack.id;
-      if (seed === 'favourites') {
+      const withTyped = !hasGenres ? { ...c, genres: genreText.split(',').map((x) => x.trim()).filter(Boolean) } : c;
+      const custom = c.tempo === 'custom' ? { bpmMin: Number(bpmMin) || undefined, bpmMax: Number(bpmMax) || undefined } : {};
+      const req: DjMixRequest = djMixRequest({ ...withTyped, ...custom }, { year: new Date().getFullYear(), analysedShare });
+      if (from === 'item' && params.seed) req.seedItemId = params.seed;
+      if (from === 'current' && currentTrack) req.seedItemId = currentTrack.id;
+      if (from === 'favourites') {
         req.preferFavorites = true;
         const fav = await api.items({ type: 'track', favorite: true, sort: 'random', limit: 1 }).catch(() => null);
         if (fav?.items[0]) req.seedItemId = fav.items[0].id;
       }
-      const g = hasGenres ? genres : genreText.split(',').map((x) => x.trim()).filter(Boolean);
-      if (g.length) req.genres = g;
-      const preset = BPM_PRESETS.find((p) => p.key === bpm);
-      const min = bpm === 'custom' ? Number(bpmMin) || undefined : preset?.min;
-      const max = bpm === 'custom' ? Number(bpmMax) || undefined : preset?.max;
-      if (min) req.bpmMin = min;
-      if (max) req.bpmMax = max;
-      if (length !== 'continuous') req.durationMin = length;
-      await dj.start(req, { continuous: length === 'continuous', ai });
+      const opts = { continuous: c.length === 'continuous', ai };
+      try {
+        await dj.start(req, opts);
+      } catch (e) {
+        // A mood or tempo that nothing analysed matches: widen it once (genres and era stay) rather than give up.
+        const wider = isNothingMatched(e) ? relaxedRequest(req) : null;
+        if (!wider) throw e;
+        await dj.start(wider, opts);
+        setRelaxed(true);
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : tx('app.dj.couldNotStart'));
     } finally {
       setStarting(false);
     }
+  };
+
+  const pickSet = (s: DjSet) => {
+    setSetKey(s.key);
+    setChoice(choiceOfSet(s, libraryGenres));
+    if (s.favourites) setSeed('favourites');
+  };
+  const playSet = (s: DjSet) => {
+    const c = choiceOfSet(s, libraryGenres);
+    setSetKey(s.key);
+    setChoice(c);
+    const from: SeedKind = s.favourites ? 'favourites' : seed === 'favourites' ? 'anything' : seed;
+    setSeed(from);
+    void go(c, from);
   };
 
   const seedOptions: { key: SeedKind; label: string; icon: IconName }[] = [
@@ -175,24 +198,45 @@ function Setup() {
     { key: 'favourites', label: tx('app.dj.myFavourites'), icon: 'heart-outline' },
     { key: 'anything', label: tx('app.dj.surpriseMe'), icon: 'shuffle-outline' },
   ];
-  const curveInfo = CURVES.find((c) => c.key === curve)!;
+  const curveInfo = CURVES.find((c) => c.key === choice.curve)!;
+  const transitionInfo = TRANSITIONS.find((x) => x.key === choice.transitions);
   const section = { marginBottom: t.space.lg, gap: t.space.sm } as const;
   const chips = { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm } as const;
+  const busy = starting || dj.phase === 'loading';
+  const startLabel = busy ? tx('app.dj.buildingYourMix') : activeSet ? tx('app.djSets.startSet', { name: activeSet.label }) : tx('app.dj.startDjMix');
+
+  // Genres: the chosen ones first, then the rest; a short list until "Show all", a search box for long libraries.
+  const q = genreFilter.trim().toLowerCase();
+  const ordered = [...choice.genres.filter((g) => libraryGenres.includes(g)), ...libraryGenres.filter((g) => !choice.genres.includes(g))];
+  const filtered = q ? ordered.filter((g) => g.toLowerCase().includes(q)) : ordered;
+  const shownGenres = allGenres || q ? filtered : filtered.slice(0, Math.max(GENRES_FOLDED, choice.genres.length));
+  const toggleGenre = (g: string) => update({ genres: choice.genres.includes(g) ? choice.genres.filter((x) => x !== g) : [...choice.genres, g] });
 
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: insets.bottom + t.space.xxl * 2, paddingTop: t.space.sm, maxWidth: t.isTV ? t.s(980) : undefined }}>
-      {ai ? <AskDj ai={ai} artist={playingArtist} busy={starting || dj.phase === 'loading'} onAsk={(p) => void ask(p)} /> : null}
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, paddingTop: t.space.sm, width: '100%', maxWidth: t.isTV ? t.s(980) : FORM_MAX_WIDTH, alignSelf: 'center' }}
+    >
+      {ai ? <AskDj ai={ai} artist={playingArtist} busy={busy} onAsk={(p) => void ask(p)} /> : null}
 
       {ai && via === 'ask' && (err || dj.error) ? (
-        <T tone="danger" weight="600" style={{ marginBottom: t.space.md }}>
+        <T tone="danger" weight="600" style={{ marginBottom: t.space.md }} accessibilityLiveRegion="polite">
           {err ?? dj.error}
         </T>
       ) : null}
 
       <AnalysisNote status={status.data} />
 
+      {sets.length ? (
+        <View style={section}>
+          <Label>{tx('app.djSets.sets')}</Label>
+          <SetGrid sets={sets} active={activeSet?.key ?? null} busy={busy} onPick={pickSet} onPlay={playSet} preferFocus={!ai} />
+        </View>
+      ) : null}
+
       {ai ? (
-        <T variant="heading" style={{ marginBottom: t.space.md }}>
+        <T variant="heading" style={{ marginBottom: t.space.md }} accessibilityRole="header">
           {tx('app.dj.orBuildItYourself')}
         </T>
       ) : null}
@@ -200,31 +244,87 @@ function Setup() {
       <View style={section}>
         <Label>{tx('web.dj.startFrom')}</Label>
         <View style={chips}>
-          {seedOptions.map((o, i) => (
-            <Chip key={o.key} label={o.label} icon={o.icon} selected={seed === o.key} onPress={() => setSeed(o.key)} hasTVPreferredFocus={!ai && i === 0} />
+          {seedOptions.map((o) => (
+            <Chip key={o.key} label={o.label} icon={o.icon} selected={seed === o.key} onPress={() => setSeed(o.key)} />
           ))}
         </View>
       </View>
 
-      <View style={section}>
-        <Label>{tx('roulette.genres')} {genres.length ? tx('app.dj.selected', { genres: genres.length }) : tx('web.match.any')}</Label>
-        {hasGenres ? (
+      {types.length ? (
+        <View style={section}>
+          <Label>{tx('app.djSets.musicTypes')}</Label>
           <View style={chips}>
-            {genreList.data!.map((g) => (
-              <Chip key={g} label={g} selected={genres.includes(g)} onPress={() => setGenres((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]))} />
+            {types.map(({ type, genres }) => (
+              <Chip
+                key={type.key}
+                label={type.label}
+                icon={type.icon as IconName}
+                selected={typeSelected(genres, choice.genres)}
+                onPress={() => update({ genres: toggleType(genres, choice.genres) })}
+                accessibilityLabel={tx('app.djSets.typeA11y', { name: type.label, count: genres.length })}
+              />
             ))}
-            {genres.length ? <Chip label={tx('admin.users.clear')} icon="close" onPress={() => setGenres([])} /> : null}
           </View>
+        </View>
+      ) : null}
+
+      <View style={section}>
+        <Label>
+          {tx('roulette.genres')} {choice.genres.length ? tx('app.dj.selected', { genres: choice.genres.length }) : tx('web.match.any')}
+        </Label>
+        {hasGenres ? (
+          <>
+            {allGenres && libraryGenres.length > GENRES_FOLDED ? (
+              <Input icon="search-outline" placeholder={tx('app.djSets.findGenre')} value={genreFilter} onChangeText={setGenreFilter} autoCapitalize="none" autoCorrect={false} returnKeyType="search" />
+            ) : null}
+            <View style={chips}>
+              {shownGenres.map((g) => (
+                <Chip key={g} label={g} selected={choice.genres.includes(g)} onPress={() => toggleGenre(g)} />
+              ))}
+              {!q && filtered.length > shownGenres.length ? (
+                <Chip label={tx('app.djSets.showAllGenres', { count: libraryGenres.length })} icon="chevron-down" onPress={() => setAllGenres(true)} />
+              ) : null}
+              {allGenres && !q && libraryGenres.length > GENRES_FOLDED ? (
+                <Chip label={tx('app.djSets.showFewerGenres')} icon="chevron-up" onPress={() => { setAllGenres(false); setGenreFilter(''); }} />
+              ) : null}
+              {choice.genres.length ? <Chip label={tx('admin.users.clear')} icon="close" onPress={() => update({ genres: [] })} /> : null}
+            </View>
+            {q && !filtered.length ? (
+              <T variant="small" tone="muted">
+                {tx('app.djSets.noGenreMatch', { query: genreFilter.trim() })}
+              </T>
+            ) : null}
+          </>
         ) : (
           <Input icon="pricetags-outline" placeholder={tx('app.dj.eGHouseDisco')} value={genreText} onChangeText={setGenreText} autoCapitalize="words" />
         )}
       </View>
 
       <View style={section}>
+        <Label>{tx('app.djSets.era')}</Label>
+        <View style={chips}>
+          <Chip label={tx('web.match.any')} selected={!choice.era} onPress={() => update({ era: null })} />
+          {eras.map((e) => (
+            <Chip key={e.key} label={e.label} selected={choice.era === e.key} onPress={() => update({ era: choice.era === e.key ? null : e.key })} />
+          ))}
+        </View>
+      </View>
+
+      <View style={section}>
+        <Label>{tx('app.djSets.mood')}</Label>
+        <View style={chips}>
+          <Chip label={tx('web.match.any')} selected={!choice.mood} onPress={() => update({ mood: null })} />
+          {RADIO_MOODS.map((m) => (
+            <Chip key={m.key} label={m.label} icon={m.icon as IconName} selected={choice.mood === m.key} onPress={() => update({ mood: choice.mood === m.key ? null : m.key })} />
+          ))}
+        </View>
+      </View>
+
+      <View style={section}>
         <Label>{tx('web.dj.energyCurve')}</Label>
         <View style={chips}>
           {CURVES.map((c) => (
-            <Chip key={c.key} label={c.label} icon={c.icon} selected={curve === c.key} onPress={() => setCurve(c.key)} />
+            <Chip key={c.key} label={c.label} icon={c.icon} selected={choice.curve === c.key} onPress={() => update({ curve: c.key })} />
           ))}
         </View>
         <T variant="small" tone="muted">
@@ -236,48 +336,182 @@ function Setup() {
         <Label>{tx('web.dj.length')}</Label>
         <View style={chips}>
           {LENGTHS.map((l) => (
-            <Chip key={String(l.key)} label={l.label} icon={l.key === 'continuous' ? 'infinite-outline' : 'time-outline'} selected={length === l.key} onPress={() => setLength(l.key)} />
+            <Chip key={String(l.key)} label={l.label} icon={l.key === 'continuous' ? 'infinite-outline' : 'time-outline'} selected={choice.length === l.key} onPress={() => update({ length: l.key })} />
           ))}
         </View>
-        {length === 'continuous' ? (
+        {choice.length === 'continuous' ? (
           <T variant="small" tone="muted">
             {tx('app.dj.keepsPickingTheNext')}
           </T>
         ) : null}
       </View>
 
-      <View style={section}>
-        <Label>{tx('app.dj.tempoBpm')}</Label>
-        <View style={chips}>
-          {BPM_PRESETS.map((p) => (
-            <Chip key={p.key} label={p.label} selected={bpm === p.key} onPress={() => setBpm(p.key)} />
-          ))}
-          {!t.isTV ? <Chip label={tx('app.dj.custom')} icon="create-outline" selected={bpm === 'custom'} onPress={() => setBpm('custom')} /> : null}
-        </View>
-        {bpm === 'custom' && !t.isTV ? (
-          <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-            <View style={{ flex: 1 }}>
-              <Input placeholder={tx('web.playRules.min')} keyboardType="number-pad" value={bpmMin} onChangeText={setBpmMin} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Input placeholder={tx('web.playRules.max')} keyboardType="number-pad" value={bpmMax} onChangeText={setBpmMax} />
-            </View>
-          </View>
-        ) : null}
-      </View>
+      {/* Progressive disclosure: tempo, transitions and harmonic mixing are for those who want them. */}
+      <Focusable
+        onPress={() => setFineTune((v) => !v)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: fineTune }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.sm, marginBottom: fineTune ? t.space.sm : t.space.lg }}
+      >
+        <Icon name="options-outline" size={t.isTV ? t.s(22) : 20} color={t.colors.primary} />
+        <T weight="700" style={{ flex: 1 }}>
+          {tx('app.djSets.fineTune')}
+        </T>
+        <T variant="small" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
+          {fineTuneSummary(choice)}
+        </T>
+        <Icon name={fineTune ? 'chevron-up' : 'chevron-down'} size={18} color={t.colors.textMuted} />
+      </Focusable>
 
-      <SettingSection>
-        <SettingRow icon="git-merge-outline" label={tx('web.dj.harmonicMixing')} value={harmonic ? tx('app.dj.keyCompatibleNeighbours') : tx('app.dj.anyKey')} toggle={harmonic} onToggle={setHarmonic} />
-        {ai ? <VoiceRow ai={ai} /> : null}
-      </SettingSection>
+      {fineTune ? (
+        <>
+          <View style={section}>
+            <Label>{tx('app.dj.tempoBpm')}</Label>
+            <View style={chips}>
+              {DJ_TEMPOS.map((p) => (
+                <Chip key={p.key} label={p.label ?? tx('app.dj.anyTempo')} selected={choice.tempo === p.key} onPress={() => update({ tempo: p.key })} />
+              ))}
+              {!t.isTV ? <Chip label={tx('app.dj.custom')} icon="create-outline" selected={choice.tempo === 'custom'} onPress={() => update({ tempo: 'custom' })} /> : null}
+            </View>
+            {choice.tempo === 'custom' && !t.isTV ? (
+              <View style={{ flexDirection: 'row', gap: t.space.sm }}>
+                <View style={{ flex: 1 }}>
+                  <Input placeholder={tx('web.playRules.min')} keyboardType="number-pad" value={bpmMin} onChangeText={setBpmMin} accessibilityLabel={`${tx('app.dj.tempoBpm')} ${tx('web.playRules.min')}`} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Input placeholder={tx('web.playRules.max')} keyboardType="number-pad" value={bpmMax} onChangeText={setBpmMax} accessibilityLabel={`${tx('app.dj.tempoBpm')} ${tx('web.playRules.max')}`} />
+                </View>
+              </View>
+            ) : null}
+          </View>
+
+          <View style={section}>
+            <Label>{tx('web.dj.transitions')}</Label>
+            <View style={chips}>
+              {TRANSITIONS.map((x) => (
+                <Chip key={x.key} label={x.label} selected={choice.transitions === x.key} onPress={() => update({ transitions: x.key })} />
+              ))}
+            </View>
+            {transitionInfo ? (
+              <T variant="small" tone="muted">
+                {transitionInfo.hint}
+              </T>
+            ) : null}
+          </View>
+
+          <SettingSection>
+            <SettingRow icon="git-merge-outline" label={tx('web.dj.harmonicMixing')} value={choice.harmonic ? tx('app.dj.keyCompatibleNeighbours') : tx('app.dj.anyKey')} toggle={choice.harmonic} onToggle={(v) => update({ harmonic: v })} />
+          </SettingSection>
+        </>
+      ) : null}
+
+      {ai ? (
+        <SettingSection>
+          <VoiceRow ai={ai} />
+        </SettingSection>
+      ) : null}
 
       {(!ai || via === 'build') && (err || dj.error) ? (
-        <T tone="danger" weight="600" style={{ marginBottom: t.space.md }}>
+        <T tone="danger" weight="600" style={{ marginBottom: t.space.md }} accessibilityLiveRegion="polite">
           {err ?? dj.error}
         </T>
       ) : null}
-      <Button label={dj.phase === 'loading' || starting ? tx('app.dj.buildingYourMix') : tx('app.dj.startDjMix')} icon="disc-outline" size="lg" block onPress={() => void go()} loading={starting} />
+      {relaxed ? (
+        <T variant="small" tone="muted" style={{ marginBottom: t.space.md }} accessibilityLiveRegion="polite">
+          {tx('app.djSets.relaxed')}
+        </T>
+      ) : null}
+      <Button label={startLabel} icon="disc-outline" size="lg" block onPress={() => void go()} loading={starting} />
     </ScrollView>
+  );
+}
+
+/** Genre chips shown before "Show all". */
+const GENRES_FOLDED = 15;
+/** Forms stay readable on wide windows (tablets, the iPhone Duo's inner display): about 75 characters a line. */
+const FORM_MAX_WIDTH = 760;
+
+const TRANSITIONS: { key: DjTransitionPreference; label: string; hint: string }[] = [
+  { key: 'auto', get label() { return tx('player.auto'); }, get hint() { return tx('web.dj.picksPerPairOf'); } },
+  { key: 'smooth', get label() { return tx('settings.smooth'); }, get hint() { return tx('web.dj.longBlendsAndFilter'); } },
+  { key: 'energetic', get label() { return tx('settings.energetic'); }, get hint() { return tx('web.dj.bassSwapsAndEcho'); } },
+  { key: 'minimal', get label() { return tx('settings.minimal'); }, get hint() { return tx('web.dj.shortPlainCrossfades'); } },
+];
+
+/** One line under "Fine-tune": what is set there, so a closed section still says what it does. */
+function fineTuneSummary(c: DjChoice): string {
+  const tempo = c.tempo === 'custom' ? tx('app.dj.custom') : DJ_TEMPOS.find((x) => x.key === c.tempo)?.label ?? tx('app.dj.anyTempo');
+  return [tempo, TRANSITIONS.find((x) => x.key === c.transitions)?.label, c.harmonic ? tx('web.dj.harmonicMixing') : null].filter(Boolean).join(' · ');
+}
+
+/**
+ * Prebuilt sets: a row of cards that scrolls sideways on narrow windows and wraps into a grid on wide ones (tablets,
+ * the iPhone Duo's inner display). Tapping a card fills in the setup below (so it can be changed before starting);
+ * its play button starts it straight away.
+ */
+function SetGrid({ sets, active, busy, onPick, onPlay, preferFocus }: { sets: DjSet[]; active: string | null; busy: boolean; onPick: (s: DjSet) => void; onPlay: (s: DjSet) => void; preferFocus: boolean }) {
+  const t = useTheme();
+  const gap = t.space.sm;
+  const avail = Math.min(t.width, FORM_MAX_WIDTH) - t.space.gutter * 2;
+  const cols = t.isTV ? 4 : t.wide ? Math.max(3, Math.floor((avail + gap) / (190 + gap))) : 0;
+  const width = cols ? (avail - gap * (cols - 1)) / cols : Math.min(176, Math.round(t.width * 0.44));
+  const cards = sets.map((s, i) => <SetCard key={s.key} set={s} width={width} active={active === s.key} busy={busy} onPick={onPick} onPlay={onPlay} preferFocus={preferFocus && i === 0} />);
+  if (cols) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>{cards}</View>;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -t.space.gutter }} contentContainerStyle={{ gap, paddingHorizontal: t.space.gutter }}>
+      {cards}
+    </ScrollView>
+  );
+}
+
+function SetCard({ set, width, active, busy, onPick, onPlay, preferFocus }: { set: DjSet; width: number; active: boolean; busy: boolean; onPick: (s: DjSet) => void; onPlay: (s: DjSet) => void; preferFocus: boolean }) {
+  const t = useTheme();
+  const tint = active ? t.colors.primary : t.colors.accent;
+  const play = t.isTV ? t.s(40) : 36;
+  return (
+    <View style={{ width }}>
+      <Focusable
+        onPress={() => onPick(set)}
+        hasTVPreferredFocus={preferFocus}
+        ringRadius={t.radius}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        accessibilityLabel={`${set.label}. ${set.description}`}
+        accessibilityHint={tx('app.djSets.pickHint')}
+        style={{
+          minHeight: t.isTV ? t.s(150) : 124,
+          padding: t.space.md,
+          paddingRight: t.space.md + play,
+          gap: t.space.xs,
+          borderRadius: t.radius,
+          backgroundColor: active ? t.alpha(t.colors.primary, 0.16) : t.colors.surface,
+          borderWidth: active ? 2 : 1,
+          borderColor: active ? t.colors.primary : t.colors.border,
+        }}
+      >
+        <View style={{ width: t.isTV ? t.s(40) : 34, height: t.isTV ? t.s(40) : 34, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: t.alpha(tint, 0.18) }}>
+          <Icon name={(active ? 'checkmark' : set.icon) as IconName} size={t.isTV ? t.s(22) : 18} color={tint} />
+        </View>
+        <T weight="700" numberOfLines={2}>
+          {set.label}
+        </T>
+        <T variant="small" tone="muted" numberOfLines={3}>
+          {set.description}
+        </T>
+      </Focusable>
+      {/* Its own target (the card's corner), not nested inside the card's. */}
+      <Focusable
+        onPress={busy ? undefined : () => onPlay(set)}
+        ringRadius={999}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: busy }}
+        accessibilityLabel={tx('app.djSets.playSet', { name: set.label })}
+        containerStyle={{ position: 'absolute', top: t.space.sm, right: t.space.sm }}
+        style={{ width: play, height: play, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.primary, opacity: busy ? 0.5 : 1 }}
+      >
+        <Icon name="play" size={t.isTV ? t.s(20) : 17} color={t.colors.primaryText} />
+      </Focusable>
+    </View>
   );
 }
 
@@ -368,7 +602,7 @@ function AnalysisNote({ status }: { status?: { analyzed: number; total: number; 
 function Booth() {
   const t = useTheme();
   const dj = useDj();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useStackBottomSpace(t.space.xxl);
   const status = useQuery('dj:status', (a) => a.djStatus(), { staleMs: 30000 });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<Item | null>(null);
@@ -395,7 +629,7 @@ function Booth() {
   };
 
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: insets.bottom + t.space.xxl * 2, gap: t.space.lg, paddingTop: t.space.sm }}>
+    <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.space.lg, paddingTop: t.space.sm }}>
       {dj.summary || dj.prompt ? <AskedFor prompt={dj.prompt} summary={dj.summary} understoodBy={dj.understoodBy} /> : null}
       <AnalysisNote status={status.data} />
       {dj.error ? (

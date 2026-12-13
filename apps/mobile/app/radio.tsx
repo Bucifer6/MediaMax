@@ -5,7 +5,8 @@
  *
  * Route params (all optional): seed, seedTitle (a song, album or artist to start from), libraryId.
  */
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
+import { openNowPlaying } from '@/utils/nav';
 import React, { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +14,7 @@ import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
 import type { IconName } from '@/components/Icon';
+import { useStackBottomSpace } from '@/components/StackSpace';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { T } from '@/components/Text';
 import { decadeLabel, RADIO_BEATS, RADIO_DECADES, RADIO_MOODS, radioLabel, radioRequest, type RadioChoice } from '@/player/radioOptions';
@@ -34,6 +36,7 @@ export default function RadioScreen() {
   const t = useTheme();
   const music = useMusic();
   const insets = useSafeAreaInsets();
+  const bottom = useStackBottomSpace(insets.bottom + t.space.xxl);
   const params = useLocalSearchParams<{ seed?: string; seedTitle?: string; libraryId?: string }>();
   const cur = music.current?.type === 'track' ? music.current : null;
   const [seed, setSeed] = useState<SeedKey>(params.seed ? 'param' : 'none');
@@ -77,7 +80,7 @@ export default function RadioScreen() {
     setBusy('radio');
     try {
       const ok = await music.startRadio(radioRequest(choice), radioLabel(choice));
-      if (ok) router.replace('/music');
+      if (ok) openNowPlaying({ replace: true });
       else setErr(tx('web.music.notEnoughMusicTo'));
     } finally {
       setBusy(null);
@@ -91,7 +94,7 @@ export default function RadioScreen() {
       // Random play takes a library and one genre (the library's own filter); moods and beats are radio choices.
       const genre = genres.length === 1 ? genres[0] : undefined;
       const ok = await music.playRandom({ libraryId: params.libraryId, genre, label: genre ? tx('app.radio.randomOf', { name: genre }) : undefined });
-      if (ok) router.replace('/music');
+      if (ok) openNowPlaying({ replace: true });
       else setErr(tx('app.libraryItem.nothingMatches'));
     } finally {
       setBusy(null);
@@ -105,7 +108,8 @@ export default function RadioScreen() {
   return (
     <Screen>
       <ScreenHeader title={tx('app.radio.title')} subtitle={tx('app.radio.subtitle')} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: insets.bottom + t.space.xxl * 2, paddingTop: t.space.sm, maxWidth: t.isTV ? t.s(980) : undefined }}>
+      {/* Clear of the tab bar and the now-playing bar; a readable column on tablets and unfolded foldables. */}
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottom, paddingTop: t.space.sm, width: '100%', maxWidth: t.isTV ? t.s(980) : t.wide ? 760 : undefined, alignSelf: 'center' }}>
         <View style={section}>
           <Label>{tx('web.dj.startFrom')}</Label>
           <View style={chips}>

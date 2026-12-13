@@ -9,7 +9,8 @@
  */
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, StatusBar, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, Pressable, StatusBar, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DeviceProfile, PlaybackInfo } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
@@ -17,11 +18,13 @@ import { OptionSheet, type SheetOption } from '@/components/OptionSheet';
 import { Icon } from '@/components/Icon';
 import { Loading } from '@/components/States';
 import { T } from '@/components/Text';
+import { useMusicRef } from '@/state/music';
 import { useApi, useSession } from '@/state/session';
 import { useBackHandler, useTVRemote } from '@/tv';
 import { formatClock, languageName } from '@/utils/format';
 import { NativePlayerView, mpvAvailable, type NativePlayerHandle } from '../../modules/mediamax-player';
 import { usePlayerEngine } from './deviceSettings';
+import { sidePadding } from './playerLayout';
 import { pickAudio, pickSubtitle } from './playerPrefs';
 import { textFilterKey, withTextFilter } from './profanity';
 import { matchDisplayFor } from './remoteKeys';
@@ -66,8 +69,20 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
   const durRef = useRef(0);
   const infoRef = useRef<PlaybackInfo | null>(null);
   const mpv = mpvAvailable() && setting.engine !== 'exo';
+  const insets = useSafeAreaInsets();
+  const musicRef = useMusicRef();
+  // With a screen reader on, the controls stay up: they'd otherwise vanish while being read (as in the standard player).
+  const [screenReader, setScreenReader] = useState(false);
+  useEffect(() => {
+    if (Platform.isTV) return;
+    void AccessibilityInfo.isScreenReaderEnabled().then(setScreenReader).catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', setScreenReader);
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
+    // The film takes over from the music (the standard player does the same): no two soundtracks at once.
+    musicRef.current.pause();
     let alive = true;
     (async () => {
       try {
@@ -144,10 +159,10 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
 
   // Controls fade after a few seconds.
   useEffect(() => {
-    if (!controls || paused || subSheet) return;
+    if (!controls || paused || subSheet || screenReader) return;
     const t = setTimeout(() => setControls(false), 4000);
     return () => clearTimeout(t);
-  }, [controls, paused, poked, subSheet]);
+  }, [controls, paused, poked, subSheet, screenReader]);
 
   const onEnd = useCallback(() => {
     // Only a stream that actually played can have ended (the standard player saw an empty player report "ended").
@@ -288,10 +303,11 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
       {/* TV: only while the controls are hidden, so it holds focus for the remote keys; once they show, focus goes to
           Pause (it kept focus before, and the buttons could not be reached). Phones: tap to show / hide. */}
       {!Platform.isTV || !controls ? (
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => (Platform.isTV ? undefined : setControls((c) => !c))} accessibilityLabel={tr('app.vibeEngineScreen.showControls')} {...(Platform.isTV ? { hasTVPreferredFocus: true } : null)} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => (Platform.isTV ? undefined : setControls((c) => !c))} accessibilityRole="button" accessibilityLabel={tr('app.vibeEngineScreen.showControls')} {...(Platform.isTV ? { hasTVPreferredFocus: true } : null)} />
       ) : null}
       {controls ? (
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, gap: 12, backgroundColor: 'rgba(0,0,0,0.55)' }}>
+        // Clear of the Android navigation bar, the home indicator and landscape cutouts (the route is full-bleed).
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, ...(Platform.isTV ? null : sidePadding(insets, 20)), paddingBottom: Platform.isTV ? 20 : Math.max(insets.bottom, 20), gap: 12, backgroundColor: 'rgba(0,0,0,0.55)' }}>
           <View style={{ height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)' }}>
             <View style={{ width: `${dur ? Math.min(100, (pos / dur) * 100) : 0}%`, height: 4, borderRadius: 2, backgroundColor: '#fff' }} />
           </View>

@@ -32,8 +32,33 @@ export function formatClock(ms: number): string {
   return `${h ? `${h}:` : ''}${mm}:${String(sec).padStart(2, '0')}`;
 }
 
+/** The device's own 12/24-hour habit (its region: en-US 12-hour, en-GB 24-hour); undefined when Intl can't tell. */
+function deviceHour12(): boolean | undefined {
+  try {
+    const hc = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle;
+    return hc ? hc === 'h12' || hc === 'h11' : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const timeFormats = new Map<string, Intl.DateTimeFormat | null>();
+
+/** A clock time ("18:30", "6:30 PM") in the interface language, with the device's 12/24-hour habit. */
 export function formatTime(iso: string | Date): string {
   const d = typeof iso === 'string' ? new Date(iso) : iso;
+  const locale = getLocale();
+  let f = timeFormats.get(locale);
+  if (f === undefined) {
+    try {
+      const hour12 = deviceHour12();
+      f = new Intl.DateTimeFormat(locale, { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', ...(hour12 === undefined ? {} : { hour12 }) });
+    } catch {
+      f = null;
+    }
+    timeFormats.set(locale, f);
+  }
+  if (f && !isNaN(d.getTime())) return f.format(d);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 

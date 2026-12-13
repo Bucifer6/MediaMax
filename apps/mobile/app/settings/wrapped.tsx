@@ -122,7 +122,7 @@ function Stories({ stats, story, year, onPickYear }: { stats: UserStats; story: 
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }} pointerEvents="box-none">
           {!t.isTV ? (
-            <Focusable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/settings'))} accessibilityLabel={tr('player.close')} style={{ padding: 6 }}>
+            <Focusable onPress={() => (router.canGoBack() ? router.back() : router.dismissTo('/(tabs)/settings'))} accessibilityLabel={tr('player.close')} style={{ padding: 6 }}>
               <Icon name="close" color="#fff" size={26} />
             </Focusable>
           ) : null}

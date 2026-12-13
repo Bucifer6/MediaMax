@@ -1,7 +1,7 @@
 // WCAG contrast helpers and the theme's text-safe "ink" tokens (src/theme/contrast.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contrastRatio, ensureContrast, minContrast, deriveInk, bestOn, composite, inkOn, textContrastMin, AA_TEXT, AA_NON_TEXT, AA_LARGE_TEXT, DARK_BACKDROP } from '../src/theme/contrast.ts';
+import { contrastRatio, ensureContrast, shadeForWhite, minContrast, deriveInk, bestOn, composite, inkOn, textContrastMin, AA_TEXT, AA_NON_TEXT, AA_LARGE_TEXT, DARK_BACKDROP } from '../src/theme/contrast.ts';
 
 const VIBE = {
   primary: '#D23A72',
@@ -150,4 +150,16 @@ test('ink on the dark player / Now Playing backdrops', () => {
   assert.ok(contrastRatio(inkOn(navy, DARK_BACKDROP), '#000000') > contrastRatio(navy, '#000000'));
   // Memoised: same answer.
   assert.equal(inkOn(navy, DARK_BACKDROP), inkOn(navy, DARK_BACKDROP));
+});
+
+test('shadeForWhite darkens pale light-theme tile tints until white text reaches the target', () => {
+  // Library tiles in light themes: tint mixed 75 % into a near-white background (Vibe Rose Light, Aurora Light, Ember Light).
+  for (const pale of ['#F3C9D8', '#BFEDE6', '#FFE1C9', '#F7F7FA']) {
+    const shaded = shadeForWhite(pale, 5.2);
+    assert.ok(contrastRatio('#FFFFFF', shaded) >= 5.2, `${pale} → ${shaded}`);
+    // 92 % white caption on it still passes AA.
+    assert.ok(contrastRatio(composite('rgba(255,255,255,0.92)', shaded), shaded) >= AA_TEXT, `caption on ${shaded}`);
+  }
+  // Already dark enough (dark themes): unchanged.
+  assert.equal(shadeForWhite('#3A1F2B', 5.2), '#3A1F2B');
 });

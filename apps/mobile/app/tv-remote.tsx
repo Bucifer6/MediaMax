@@ -13,6 +13,7 @@ import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatClock } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 /**
  * Phone remote for a TV running the web app (TV mode): touch-pad (swipe = D-pad, tap = OK), back / home / play-pause /
@@ -84,10 +85,11 @@ export default function TvRemoteScreen() {
 
 function TargetList({ targets, loaded }: { targets: Target[]; loaded: boolean }) {
   const t = useTheme();
+  const bottom = useStackBottomSpace(t.space.xl);
   return (
     <Screen>
       <ScreenHeader title={tr('web.phoneRemote.remote')} />
-      <ScrollView contentContainerStyle={{ padding: t.space.gutter, gap: t.space.md }}>
+      <ScrollView contentContainerStyle={{ padding: t.space.gutter, paddingBottom: bottom, gap: t.space.md }}>
         {loaded && !targets.length ? <T tone="muted">{tr('app.tvremote.noTvsYetOn')}</T> : null}
         {targets.map((x) => (
           <Pressable key={x.id} onPress={() => router.setParams({ device: x.id })} style={{ flexDirection: 'row', gap: t.space.md, alignItems: 'center', padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
@@ -186,6 +188,7 @@ function Pad({ paired, playing, volume, onKey, onToggle, onSeek, onVolume }: {
   paired: boolean; playing: boolean; volume: number | null; onKey: (k: RemoteKey, text?: string) => void; onToggle: () => void; onSeek: (ms: number) => void; onVolume: (d: number) => void;
 }) {
   const t = useTheme();
+  const bottom = useStackBottomSpace(t.space.xl);
   const keyRef = useRef(onKey);
   keyRef.current = onKey;
   const last = useRef({ dx: 0, dy: 0, emitted: false, t: 0 });
@@ -232,7 +235,7 @@ function Pad({ paired, playing, volume, onKey, onToggle, onSeek, onVolume }: {
     sent.current = v;
   };
   return (
-    <ScrollView contentContainerStyle={{ padding: t.space.gutter, gap: t.space.md }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={{ padding: t.space.gutter, paddingBottom: bottom, gap: t.space.md }} keyboardShouldPersistTaps="handled">
       <View {...pan.panHandlers} accessibilityLabel={tr('web.phoneRemote.touchPadSwipeTo')}
         style={{ height: 300, borderRadius: 28, backgroundColor: t.colors.surface, borderWidth: 1, borderColor: t.colors.border, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 14, opacity: paired ? 1 : 0.55 }}>
         <T variant="small" tone="muted">{paired ? tr('web.phoneRemote.swipeToMoveTap') : tr('web.phoneRemote.pairThisTvBy')}</T>
@@ -269,6 +272,7 @@ function Pad({ paired, playing, volume, onKey, onToggle, onSeek, onVolume }: {
 
 function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: (a: RemoteAction, o?: { itemId?: string; positionMs?: number; trackIndex?: number | null }) => void }) {
   const t = useTheme();
+  const bottom = useStackBottomSpace(t.space.xl);
   const api = useApi();
   const st = target.state;
   const [info, setInfo] = useState<SecondScreenInfo | null>(null);
@@ -304,7 +308,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
   const card = { backgroundColor: t.colors.surface, borderRadius: t.radius + 4, padding: t.space.md, gap: t.space.sm } as const;
   const people = (info?.item.people?.length ? info.item.people : info?.show?.people ?? []).slice(0, 16);
   return (
-    <ScrollView contentContainerStyle={{ padding: t.space.gutter, gap: t.space.md }}>
+    <ScrollView contentContainerStyle={{ padding: t.space.gutter, paddingBottom: bottom, gap: t.space.md }}>
       <View style={{ flexDirection: 'row', gap: t.space.md, alignItems: 'flex-end' }}>
         <Img path={st.posterUrl} width={90} style={{ width: 90, height: 135, borderRadius: 8 }} />
         <View style={{ flex: 1 }}>
@@ -421,6 +425,7 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
 
 function Browse({ target, onPlay }: { target: Target; onPlay: (it: Item) => void }) {
   const t = useTheme();
+  const bottom = useStackBottomSpace(t.space.xl);
   const api = useApi();
   const [q, setQ] = useState('');
   const [stack, setStack] = useState<Item[]>([]);
@@ -438,7 +443,7 @@ function Browse({ target, onPlay }: { target: Target; onPlay: (it: Item) => void
     };
   }, [api, target.id, q, parent]);
   return (
-    <ScrollView contentContainerStyle={{ padding: t.space.gutter, gap: t.space.sm }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={{ padding: t.space.gutter, paddingBottom: bottom, gap: t.space.sm }} keyboardShouldPersistTaps="handled">
       {parent ? (
         <Button label={parent.title} icon="chevron-back" variant="ghost" size="sm" onPress={() => setStack((s) => s.slice(0, -1))} style={{ alignSelf: 'flex-start' }} />
       ) : (

@@ -5,9 +5,9 @@
  * on the Discover watchlist or (request managers) blacklist it. Shown only when the server enables requests.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, RefreshControl, ScrollView, View } from 'react-native';
+import { ActivityIndicator, BackHandler, FlatList, Keyboard, RefreshControl, ScrollView, View } from 'react-native';
 import type { DiscoverGenres, DiscoverResult, DiscoverSlider, MediaRequest, RequestOptions } from '@/api/types';
 import { seerr, type DiscoverPersonHit } from '@/api/seerr';
 import { Button } from '@/components/Button';
@@ -28,6 +28,8 @@ import { useTheme } from '@/theme';
 import { canManageRequests } from '@/utils/requests';
 import { discoverTabs, type DiscoverTab } from '@/utils/discover';
 import { t as tr } from '@/i18n';
+import { useTabScrollRef } from '@/components/useTabScrollRef';
+import type { ScrollViewInstance } from 'react-native';
 
 const TAB_LABEL: Record<DiscoverTab, () => string> = {
   all: () => tr('web.requests.all'),
@@ -57,6 +59,9 @@ export default function DiscoverScreen() {
   const manager = canManageRequests(user);
   const bottom = useTabBarSpace();
   const isTab = useVisibleTabs()('discover');
+  // Pressing the open Discover tab again scrolls back to the top (start page or results grid; one is shown at a time).
+  const homeScrollRef = useTabScrollRef<ScrollViewInstance>();
+  const gridRef = useTabScrollRef<FlatList<DiscoverResult>>();
   const [q, setQ] = useState('');
   const [term, setTerm] = useState('');
   const [tab, setTab] = useState<DiscoverTab>('all');
@@ -79,7 +84,23 @@ export default function DiscoverScreen() {
   const [error, setError] = useState<unknown>(null);
   const [moreError, setMoreError] = useState<unknown>(null);
   const [retry, setRetry] = useState(0);
+  /** Pull-to-refresh on the start page: shown until the sliders reload settles. */
+  const [refreshing, setRefreshing] = useState(false);
   const reqId = useRef(0);
+
+  // Android Back matches the header's back button: close a "See all" list, else (Discover opened from More, not a
+  // tab) go back to More rather than the tab router's jump to Home.
+  useFocusEffect(
+    useCallback(() => {
+      if (t.isTV || (isTab && !listKey)) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (listKey) setListKey(null);
+        else router.navigate('/(tabs)/more' as never);
+        return true;
+      });
+      return () => sub.remove();
+    }, [t.isTV, isTab, listKey]),
+  );
 
   useEffect(() => {
     void AsyncStorage.getItem(HIDE_KEY).then((v) => v === '1' && setHide(true)).catch(() => undefined);
@@ -118,7 +139,8 @@ export default function DiscoverScreen() {
     seerr(api)
       .sliders(hide)
       .then((s) => alive && setSliders(s))
-      .catch((e) => alive && setSlidersError(e));
+      .catch((e) => alive && setSlidersError(e))
+      .finally(() => alive && setRefreshing(false));
     if (!genres) seerr(api).genres().then((g) => alive && setGenres(g)).catch(() => undefined);
     return () => {
       alive = false;
@@ -311,9 +333,21 @@ export default function DiscoverScreen() {
     if (home)
       return (
         <ScrollView
+          ref={homeScrollRef}
           contentContainerStyle={{ paddingBottom: bottom }}
           keyboardShouldPersistTaps="handled"
-          refreshControl={t.isTV ? undefined : <RefreshControl refreshing={false} onRefresh={() => setRetry((n) => n + 1)} tintColor={t.colors.primary} />}
+          refreshControl={
+            t.isTV ? undefined : (
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => {
+                  setRefreshing(true);
+                  setRetry((n) => n + 1);
+                }}
+                tintColor={t.colors.primary}
+              />
+            )
+          }
         >
           {controls}
           {slidersError && !sliders ? (
@@ -388,6 +422,7 @@ export default function DiscoverScreen() {
       );
     return (
       <FlatList
+        ref={gridRef}
         key={cols}
         data={errInfo ? [] : results}
         keyExtractor={keyOf}

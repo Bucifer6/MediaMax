@@ -28,6 +28,7 @@ import { tvGuidePreviewHeight, tvGuideRowHeight } from '@/utils/tvLayout';
 import { playChannel } from '@/utils/nav';
 import { on } from '@/utils/events';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const WINDOW_H = 6;
 const PAGE = 60;
@@ -39,6 +40,7 @@ function floorHalfHour(ms: number) {
 
 export default function GuideScreen() {
   const t = useTheme();
+  const bottom = useStackBottomSpace(t.space.md);
   const api = useApi();
   const params = useLocalSearchParams<{ category?: string }>();
   const [favOnly, setFavOnly] = useState(false);
@@ -250,6 +252,8 @@ export default function GuideScreen() {
                 onEndReached={loadMore}
                 onEndReachedThreshold={2}
                 showsVerticalScrollIndicator={false}
+                // The last channels scroll out from under the tab bar and the now-playing bar.
+                contentContainerStyle={t.isTV ? undefined : { paddingBottom: bottom }}
                 ListFooterComponent={hasMore ? <ActivityIndicator color={t.colors.primary} style={{ margin: t.space.md, alignSelf: 'flex-start', marginLeft: CH_W }} /> : undefined}
               />
               {/* Now line */}

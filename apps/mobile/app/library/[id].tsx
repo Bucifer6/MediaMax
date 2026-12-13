@@ -14,7 +14,7 @@ import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { LETTERS, browseTypes, libraryYears, showLetterJump } from '@/utils/library';
-import { openDj } from '@/utils/nav';
+import { openDj, openNowPlaying } from '@/utils/nav';
 import { useAdvancedDj } from '@/state/dj';
 import { useMusic } from '@/state/music';
 import { YourDjCard } from '@/components/YourDjCard';
@@ -171,7 +171,7 @@ export default function LibraryScreen() {
             icon="shuffle-outline"
             onPress={async () => {
               // Random tracks of this library (or the chosen genre), as a normal player: no blends.
-              if (await music.playRandom({ libraryId: lib.id, genre: genre ?? undefined, label: genre ? tr('app.radio.randomOf', { name: genre }) : tr('app.radio.randomOf', { name: lib.name }) })) router.push('/music');
+              if (await music.playRandom({ libraryId: lib.id, genre: genre ?? undefined, label: genre ? tr('app.radio.randomOf', { name: genre }) : tr('app.radio.randomOf', { name: lib.name }) })) openNowPlaying();
             }}
           />
         ) : null}
@@ -205,7 +205,7 @@ export default function LibraryScreen() {
           ListFooterComponent={items.length < total ? <ActivityIndicator style={{ margin: t.space.lg }} color={t.colors.primary} /> : undefined}
         />
         {rail ? (
-          <View accessibilityLabel={tr('web.library.jumpToLetter')} style={{ justifyContent: 'center', paddingRight: 2, paddingBottom: bottomSpace / 2 }}>
+          <View accessibilityLabel={tr('web.library.jumpToLetter')} style={{ justifyContent: 'center', paddingRight: 2, paddingBottom: bottomSpace }}>
             <Focusable onPress={() => setLetter(null)} accessibilityRole="button" accessibilityLabel={tr('web.library.allLetters')} accessibilityState={{ selected: !letter }} style={{ paddingHorizontal: 6, paddingVertical: 1 }}>
               <T variant="caption" weight="800" tone={!letter ? 'primary' : 'muted'} style={{ letterSpacing: 0, textAlign: 'center' }}>
                 •

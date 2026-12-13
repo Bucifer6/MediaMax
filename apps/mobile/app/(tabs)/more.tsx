@@ -11,11 +11,14 @@ import { useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { canManageRequests, canReportIssues } from '@/utils/requests';
 import { t as tr } from '@/i18n';
+import { useTabScrollRef } from '@/components/useTabScrollRef';
+import type { ScrollViewInstance } from 'react-native';
 
 const go = (path: string) => () => router.push(path as never);
 const tab = (path: string) => () => router.navigate(path as never);
 
 export default function MoreScreen() {
+  const scrollRef = useTabScrollRef<ScrollViewInstance>();
   const t = useTheme();
   const caps = useCapabilities();
   const { user } = useSession();
@@ -24,9 +27,12 @@ export default function MoreScreen() {
   const manager = canManageRequests(user);
   return (
     <Screen padTop={!t.isTV}>
-      <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingHorizontal: t.space.gutter }}>
-        <ScreenHeader title={tr('nav.more')} back={false} />
-        <View style={{ width: '100%' }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingHorizontal: t.space.gutter, alignItems: t.wide ? 'center' : undefined }} ref={scrollRef}>
+        {/* A readable column on tablets and unfolded foldables; the header's own padding lines its title up with the other tabs'. */}
+        <View style={{ width: '100%', maxWidth: t.wide ? 720 : undefined }}>
+          <View style={{ marginHorizontal: -t.space.gutter }}>
+            <ScreenHeader title={tr('nav.more')} back={false} />
+          </View>
           <SettingSection title={tr('nav.listenDiscover')}>
             {!visible('search') ? <SettingRow icon="search-outline" label={tr('nav.search')} onPress={tab('/(tabs)/search')} /> : null}
             {caps.requests ? <SettingRow icon="compass-outline" label={tr('nav.discover')} onPress={tab('/(tabs)/discover')} /> : null}

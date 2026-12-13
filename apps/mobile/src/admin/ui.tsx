@@ -11,7 +11,7 @@ import { Focusable } from '@/components/Focusable';
 import { Icon, type IconName } from '@/components/Icon';
 import { OptionSheet } from '@/components/OptionSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
-import { useStackBottomSpace } from '@/components/StackSpace';
+import { useBottomCover, useStackBottomSpace } from '@/components/StackSpace';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
@@ -93,7 +93,10 @@ export function AdminPage({
   scroll?: boolean;
 }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const bottom = useStackBottomSpace(t.space.xxl);
+  // A pinned footer sits above the app's bottom bar (tab bar and now-playing bar), or above the home indicator.
+  const cover = useBottomCover();
   const body = loading ? (
     <Loading />
   ) : error ? (
@@ -113,7 +116,7 @@ export function AdminPage({
     <Screen>
       <ScreenHeader title={title} subtitle={subtitle} right={right} />
       <View style={{ flex: 1 }}>{body}</View>
-      {footer && !loading && !error ? footer : null}
+      {footer && !loading && !error ? <View style={{ paddingBottom: cover > 0 ? cover : insets.bottom, backgroundColor: t.colors.background }}>{footer}</View> : null}
     </Screen>
   );
 }
@@ -208,9 +211,9 @@ export function Actions({ children, style }: { children: React.ReactNode; style?
 /** Sticky bottom bar with Save (and Discard) while a form has changes. */
 export function SaveBar({ dirty, saving, onSave, onDiscard, label }: { dirty: boolean; saving?: boolean; onSave: () => void; onDiscard?: () => void; label?: string }) {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
+  // AdminPage puts its footer above the app's bottom bar or the home indicator.
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingTop: t.space.sm, paddingBottom: insets.bottom + t.space.sm, borderTopWidth: 0.5, borderTopColor: t.colors.border, backgroundColor: t.colors.background }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingTop: t.space.sm, paddingBottom: t.space.sm, borderTopWidth: 0.5, borderTopColor: t.colors.border, backgroundColor: t.colors.background }}>
       <T variant="small" tone="muted" style={{ flex: 1 }} numberOfLines={1}>
         {dirty ? tr('app.admin.unsavedChanges') : tr('app.admin.allChangesSaved')}
       </T>

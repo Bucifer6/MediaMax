@@ -4,7 +4,7 @@ import { clearWatchNext } from '@/player/watchNext';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { getHinge, isAvailable as isHingeAvailable } from 'expo-hinge';
+import { addHingeListener, getHinge, isAvailable as isHingeAvailable } from 'expo-hinge';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, Platform, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,8 +13,9 @@ import { CastProvider } from '@/cast';
 import { BrandSplash } from '@/components/BrandSplash';
 import { CrashScreen } from '@/components/CrashScreen';
 import { KeyboardProvider } from '@/components/KeyboardAware';
-import { MiniPlayer } from '@/components/MiniPlayer';
-import { SafeSides } from '@/components/Screen';
+import { NavBar } from '@/components/NavBar';
+import { BleedProvider, SafeSides, useBleed } from '@/components/Screen';
+import { RAIL_WIDTH, railMode } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { syncLocale, t as tr } from '@/i18n';
 import { nextNowPlayingPresentation, nowPlayingPresentation, type NowPlayingPresentation } from '@/player/npPresentation';
@@ -24,11 +25,12 @@ import { MusicProvider } from '@/state/music';
 import { RemoteProvider, useRemote } from '@/state/remote';
 import { SessionProvider, useSession } from '@/state/session';
 import { SyncPlayProvider } from '@/state/syncplay';
-import { ThemeProvider, useTheme } from '@/theme';
+import { ThemeProvider, ThemeWidthInset, useTheme } from '@/theme';
 import { useResolvedTheme } from '@/theme/appearance';
 import { useTVMenuKeyManager } from '@/tv';
 import { AmbientMode } from '@/tv/Ambient';
-import { setMiniPlayerCover } from '@/utils/stackSpace';
+import { bleedBesideRail } from '@/utils/bleed';
+import { appStack, besideRail } from '@/utils/chrome';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -169,7 +171,12 @@ function Navigation() {
       ready || isPublicRoute(route.name) ? (
         // Every screen stays out of the side safe areas (landscape notch, cutouts, the iPhone Duo's side rail),
         // except the full-bleed players / Now Playing / photo viewer / Wrapped, which inset their own controls.
-        FULL_BLEED.has(route.name) ? children : <SafeSides>{children}</SafeSides>
+        // Screens that keep the app's navigation are laid out beside its rail on wide windows (RailSpace).
+        FULL_BLEED.has(route.name) ? (
+          children
+        ) : (
+          <SafeSides>{besideRail(route.name) && !Platform.isTV ? <RailSpace>{children}</RailSpace> : children}</SafeSides>
+        )
       ) : (
         <View style={{ flex: 1, backgroundColor: background }} />
       ),
@@ -182,11 +189,27 @@ function Navigation() {
 
   // Now Playing's presentation: from device traits, upgraded (never downgraded) only while it is not in the stack.
   const rootNav = useRootNavigationState();
-  const nowPlayingMounted = !!rootNav?.routes?.some((r) => r.name === 'music');
+  // The app's stack is inside expo-router's '__root' route of the container state (src/utils/chrome.ts appStack).
+  const nowPlayingMounted = !!appStack(rootNav)?.routes?.some((r) => r.name === 'music');
   const [npPresentation, setNpPresentation] = useState(deviceNowPlayingPresentation);
+  // expo-hinge attaches to the key window asynchronously, so the first read can miss the hinge on a folded iPhone Duo.
+  // Re-check once it reports (a boolean, so hinge angle changes don't re-render the whole stack).
+  const [hingeSeen, setHingeSeen] = useState(false);
+  useEffect(() => {
+    try {
+      if (!isHingeAvailable()) return;
+      if (getHinge() != null) setHingeSeen(true);
+      const sub = addHingeListener((e) => {
+        if (e.hinge != null) setHingeSeen(true);
+      });
+      return () => sub.remove();
+    } catch {
+      return; // no native module (Expo Go, web)
+    }
+  }, []);
   useEffect(() => {
     setNpPresentation((cur) => nextNowPlayingPresentation(cur, deviceNowPlayingPresentation(), nowPlayingMounted));
-  }, [t.width, t.height, nowPlayingMounted]);
+  }, [t.width, t.height, nowPlayingMounted, hingeSeen]);
 
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.background }}>
@@ -215,7 +238,8 @@ function Navigation() {
         <Stack.Screen name="photo/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="settings/wrapped" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
       </Stack>
-      <FloatingMiniPlayer />
+      {/* Phones and tablets: the tab bar / rail and the mini player, kept over every screen opened from a tab. */}
+      {t.isTV ? null : <NavBar />}
       <RemoteNotice />
       {t.isTV ? <AmbientMode /> : null}
       <BrandSplash />
@@ -253,42 +277,19 @@ function RemoteNotice() {
   );
 }
 
-/** Mini player on stack screens outside the tabs (the tab bar hosts its own). */
-function FloatingMiniPlayer() {
+/**
+ * A screen opened from a tab, laid out to the right of the navigation rail while the window is wide enough for one
+ * (NavBar draws the rail over the root stack). The same tree in both modes, so folding or rotating never remounts it.
+ */
+function RailSpace({ children }: { children: React.ReactNode }) {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
-  const segments = useSegments() as string[];
-  const first = segments[0];
-  // TV: the music controls live in the top bar of the main screens; a bar floating over the other screens covered
-  // their content (the remote's play/pause key still works everywhere).
-  const hidden =
-    t.isTV ||
-    !first ||
-    first === '(tabs)' ||
-    first === 'index' ||
-    isPublicRoute(first) ||
-    first === 'player' ||
-    first === 'music' ||
-    first === 'dj' ||
-    first === 'photo' ||
-    (first === 'settings' && segments[1] === 'wrapped') ||
-    (first === 'live' && segments[1] === '[id]');
-  const bottom = t.isTV ? t.space.lg : insets.bottom + 4;
-  // Tell stack screens how much the bar covers (useStackBottomSpace), so their last rows can scroll clear of it.
-  useEffect(() => {
-    if (hidden) setMiniPlayerCover(0);
-  }, [hidden]);
-  if (hidden) return null;
+  const rail = railMode(t);
+  const bleed = bleedBesideRail(useBleed(), rail);
   return (
-    <View
-      pointerEvents="box-none"
-      onLayout={(e) => {
-        const h = e.nativeEvent.layout.height;
-        setMiniPlayerCover(h > 0 ? h + bottom : 0);
-      }}
-      style={{ position: 'absolute', left: t.isTV ? 0 : insets.left, right: t.isTV ? 0 : insets.right, bottom, alignItems: t.isTV ? 'flex-end' : 'stretch', paddingRight: t.isTV ? t.space.gutter : 0 }}
-    >
-      <MiniPlayer />
+    <View style={{ flex: 1, paddingLeft: rail ? RAIL_WIDTH : 0 }}>
+      <BleedProvider value={bleed}>
+        <ThemeWidthInset inset={rail ? RAIL_WIDTH : 0}>{children}</ThemeWidthInset>
+      </BleedProvider>
     </View>
   );
 }

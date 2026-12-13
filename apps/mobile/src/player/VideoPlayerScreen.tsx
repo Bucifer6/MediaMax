@@ -111,7 +111,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   // keeps the centre transport and subtitles off the hinge. `flat` (no change) on TV and every other device.
   const hinge = useHinge();
   const screenSize = Dimensions.get('screen');
-  const fold = foldLayout({ status: hinge?.status, isTV: t.isTV, window: { width: t.width, height: t.height }, screen: screenSize });
+  const fold = foldLayout({ status: hinge?.status, isTV: t.isTV, window: { width: t.width, height: t.height }, screen: screenSize, os: Platform.OS });
   const tabletop = fold.kind === 'tabletop' ? tabletopRegions(t.height, fold.hingeY) : null;
   // Rotation locks are ignored on iPad, the iPhone Duo's inner screen and Android sw ≥ 600 dp: no button there.
   const lockAvailable = rotationLockAvailable({ os: Platform.OS, isTV: t.isTV, isPad: (Platform as { isPad?: boolean }).isPad === true, window: { width: t.width, height: t.height }, screen: screenSize });

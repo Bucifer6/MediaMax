@@ -12,9 +12,11 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 export default function MatchStartScreen() {
   const t = useTheme();
+  const bottom = useStackBottomSpace(t.space.xl);
   const api = useApi();
   const d = decide(api);
   const [kind, setKind] = useState<MatchContentKind>('movies');
@@ -39,7 +41,7 @@ export default function MatchStartScreen() {
   return (
     <Screen>
       <ScreenHeader title={tr('nav.movieMatch')} subtitle={tr('app.match.swipeTogetherFindA')} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: t.space.gutter, gap: t.space.lg }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: t.space.gutter, paddingBottom: bottom, gap: t.space.lg }}>
         <View style={{ gap: t.space.sm }}>
           <T variant="heading">{tr('player.join')}</T>
           <T tone="muted">{tr('app.match.typeTheCodeOn')}</T>

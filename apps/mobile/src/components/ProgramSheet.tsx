@@ -1,5 +1,5 @@
 /** Programme details + actions (watch live, catch-up, record, record series, remind me). */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Channel, Program } from '@/api/types';
@@ -34,6 +34,11 @@ export function ProgramSheet({
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const reminded = useReminder(program?.id);
+  // Callers keep the sheet mounted and swap the programme: don't carry the last programme's message or busy button over.
+  useEffect(() => {
+    setMsg(null);
+    setBusy(null);
+  }, [program?.id]);
   if (!program) return null;
 
   const now = Date.now();
@@ -89,9 +94,14 @@ export function ProgramSheet({
     <Modal visible transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       {/* Sheets sit on theme surfaces, also over the players: the ring goes back to the theme's text colour. */}
       <FocusRingColor.Provider value={null}>
-      <View style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch' }}>
-        <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)' }} onPress={onClose} focusable={false} />
-        <View style={{ backgroundColor: t.colors.surface, borderRadius: t.radius * 1.5, borderBottomLeftRadius: t.isTV ? t.radius * 1.5 : 0, borderBottomRightRadius: t.isTV ? t.radius * 1.5 : 0, width: t.isTV ? t.s(720) : undefined, maxHeight: '85%', paddingBottom: insets.bottom + t.space.lg, borderWidth: 1, borderColor: t.colors.border, overflow: 'hidden' }}>
+      <View style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch', paddingLeft: t.isTV ? 0 : insets.left, paddingRight: t.isTV ? 0 : insets.right }}>
+        {/* Hidden from screen readers: Close and the escape gesture close the sheet. */}
+        <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)' }} onPress={onClose} focusable={false} accessible={false} importantForAccessibility="no" />
+        <View
+          accessibilityViewIsModal
+          onAccessibilityEscape={onClose}
+          style={{ backgroundColor: t.colors.surface, borderRadius: t.radius * 1.5, borderBottomLeftRadius: t.isTV ? t.radius * 1.5 : 0, borderBottomRightRadius: t.isTV ? t.radius * 1.5 : 0, width: t.isTV ? t.s(720) : t.wide ? Math.min(t.width, 640) : undefined, alignSelf: t.wide && !t.isTV ? 'center' : undefined, maxHeight: '85%', paddingBottom: insets.bottom + t.space.lg, borderWidth: 1, borderColor: t.colors.border, overflow: 'hidden' }}
+        >
           <ScrollView contentContainerStyle={{ padding: t.space.lg, gap: t.space.md }}>
             <View style={{ flexDirection: 'row', gap: t.space.md, alignItems: 'flex-start' }}>
               {program.iconUrl ? <Img path={program.iconUrl} width={120} style={{ width: t.s(120), height: t.s(80), borderRadius: t.radius / 2 }} /> : null}

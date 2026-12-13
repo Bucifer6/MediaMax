@@ -151,7 +151,7 @@ export default function RequestsScreen() {
   const headerRight = t.isTV ? undefined : (
     <View style={{ flexDirection: 'row', gap: t.space.xs }}>
       {manager || canReportIssues(user) ? <Button icon="flag-outline" accessibilityLabel={tr('web.requests.issues')} size="sm" variant="ghost" onPress={() => router.push('/issues' as never)} /> : null}
-      {canRequest ? <Button icon="compass-outline" label={tr('nav.discover')} size="sm" variant="secondary" onPress={() => router.push('/(tabs)/discover' as never)} /> : null}
+      {canRequest ? <Button icon="compass-outline" label={tr('nav.discover')} size="sm" variant="secondary" onPress={() => router.dismissTo('/(tabs)/discover' as never)} /> : null}
     </View>
   );
 
@@ -212,7 +212,7 @@ export default function RequestsScreen() {
                 title={status ? tr(`web.requests.noRequestsByStatus.${status}`) : tr('web.requests.noRequestsYet')}
                 message={!canRequest ? tr('web.requests.youCantRequestTitles') : tr('app.requests.findAMovieOr')}
                 action={canRequest ? tr('app.requests.openDiscover') : undefined}
-                onAction={canRequest ? () => router.push('/(tabs)/discover' as never) : undefined}
+                onAction={canRequest ? () => router.dismissTo('/(tabs)/discover' as never) : undefined}
               />
             )
           }

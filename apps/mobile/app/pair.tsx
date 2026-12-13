@@ -11,6 +11,7 @@ import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 /**
  * Phone side of QR pairing. Opened by the deep link `kinora://pair?c=CODE&t=SECRET&s=SERVER` (or the legacy `mediamax://pair?…`) (the "Open in the app"
@@ -19,6 +20,7 @@ import { t as tr } from '@/i18n';
  */
 export default function PairScreen() {
   const t = useTheme();
+  const bottom = useStackBottomSpace(t.space.xl);
   const api = useApi();
   const { socket, server } = useSession();
   const params = useLocalSearchParams<{ c?: string; t?: string; s?: string }>();
@@ -84,7 +86,7 @@ export default function PairScreen() {
     <Screen>
       <ScreenHeader title={tr('web.pair.phoneRemote')} />
       {/* Scrolls on small phones: with the keyboard up the content is taller than what is left. */}
-      <KeyboardAwareScrollView contentContainerStyle={{ flexGrow: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
+      <KeyboardAwareScrollView contentContainerStyle={{ flexGrow: 1, padding: t.space.gutter, paddingBottom: bottom, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
         <View style={{ alignItems: 'center', gap: t.space.sm }}>
           <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: t.alpha(t.colors.primary, 0.15), alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="tv-outline" size={40} color={t.colors.primary} />

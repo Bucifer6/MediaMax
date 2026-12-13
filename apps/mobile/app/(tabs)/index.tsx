@@ -28,6 +28,8 @@ import { focusTrailersOn } from '@/tv/trailerPlan';
 import { bleedScroll } from '@/utils/bleed';
 import { on } from '@/utils/events';
 import { madeForYouVisible } from '@/utils/madeForYou';
+import { useTabScrollRef } from '@/components/useTabScrollRef';
+import type { ScrollViewInstance } from 'react-native';
 
 const DEFAULT_TITLES: Record<string, string> = {
   get continue() { return tr('home.row.continue'); },
@@ -108,6 +110,7 @@ export default function HomeScreen() {
 }
 
 function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshing: boolean; onRefresh: () => void }) {
+  const scrollRef = useTabScrollRef<ScrollViewInstance>();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { branding, user } = useSession();
@@ -125,6 +128,7 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
   return (
     <View style={{ flex: 1 }}>
       <ScrollView
+        ref={scrollRef}
         style={bleed.style}
         contentContainerStyle={[bleed.contentContainerStyle, { paddingBottom: bottom, paddingTop: hero ? 0 : insets.top + 60 }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.colors.primary} progressViewOffset={insets.top + 40} />}

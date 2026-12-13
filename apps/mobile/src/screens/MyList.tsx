@@ -14,6 +14,7 @@ import { on } from '@/utils/events';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 import { useTabBarSpace } from '@/components/TabBar';
+import { useTabScrollRef } from '@/components/useTabScrollRef';
 
 const PAGE = 60;
 
@@ -21,6 +22,8 @@ export function MyListScreen({ tab = false }: { tab?: boolean }) {
   const t = useTheme();
   const stackSpace = useStackBottomSpace(t.space.xxl * 2);
   const tabSpace = useTabBarSpace();
+  // As the My List tab: pressing it again scrolls back to the top (inert on the stack screen).
+  const scrollRef = useTabScrollRef<FlatList<Item>>();
   const bottomSpace = tab ? tabSpace + t.space.lg : stackSpace;
   const api = useApi();
   const [items, setItems] = useState<Item[]>([]);
@@ -83,6 +86,7 @@ export function MyListScreen({ tab = false }: { tab?: boolean }) {
         <EmptyState icon="add-circle-outline" title={tr('app.mylist.nothingSavedYet')} message={tr('app.mylist.useTheMyList')} />
       ) : (
         <FlatList
+          ref={scrollRef}
           key={cols}
           data={items}
           numColumns={cols}
