@@ -7076,4 +7076,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.admin.bulkMixed': 'Utilizatorii aceștia diferă la unele setări. Acelea pornesc fără nimic ales (comutatoarele oprite) și rămân cum le are fiecare, dacă nu le schimbi.',
   'app.admin.activityNoneInLatest': { one: 'Nimic în ultima intrare. Încarcă mai multe ca să cauți mai în urmă.', few: 'Nimic în ultimele {count} intrări. Încarcă mai multe ca să cauți mai în urmă.', other: 'Nimic în ultimele {count} de intrări. Încarcă mai multe ca să cauți mai în urmă.' },
   'app.downloads.serverUnreachable': '{name} nu poate fi contactat. Descărcările tale se redau în continuare offline.',
+  'app.admin.discardChangesTitle': 'Renunți la modificări?',
+  'app.admin.discardChangesMessage': 'Nu ai salvat ce ai schimbat pe această pagină.',
+  'app.admin.discardChangesConfirm': 'Renunță',
 };

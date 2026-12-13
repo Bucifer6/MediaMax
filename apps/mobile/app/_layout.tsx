@@ -16,6 +16,7 @@ import { KeyboardProvider } from '@/components/KeyboardAware';
 import { NavBar } from '@/components/NavBar';
 import { ToastHost } from '@/components/Toast';
 import { BleedProvider, SafeSides, useBleed } from '@/components/Screen';
+import { ScreenChrome } from '@/components/StackSpace';
 import { RAIL_WIDTH, railMode } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { syncLocale, t as tr } from '@/i18n';
@@ -31,7 +32,7 @@ import { useResolvedTheme } from '@/theme/appearance';
 import { useTVMenuKeyManager } from '@/tv';
 import { AmbientMode } from '@/tv/Ambient';
 import { bleedBesideRail } from '@/utils/bleed';
-import { appStack, besideRail } from '@/utils/chrome';
+import { appStack, besideRail, routeChrome } from '@/utils/chrome';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -143,13 +144,15 @@ function useAuthGuard() {
     } else if (status === 'signed-out') {
       if (!first || !isPublicRoute(first)) router.replace('/login');
     } else if (status === 'signed-in') {
+      // Into the app with dismissTo: back to the tabs still under the sign-in (a sign-out replaces only the screen on
+      // top) rather than a second tabs navigator over them; with none under it, it replaces the screen as replace does.
       if (needsProfilePick) {
         if (first !== 'profiles' && first !== 'profile-edit') router.replace('/profiles');
-      } else if (atRoot || first === 'login' || first === 'profiles') router.replace('/(tabs)');
+      } else if (atRoot || first === 'login' || first === 'profiles') router.dismissTo('/(tabs)');
       // Back online after starting offline: a TV was sent to the Downloads tab, which TVs don't support (empty).
       else if (Platform.isTV && was === 'offline' && first === '(tabs)' && second === 'downloads') router.replace('/(tabs)');
     } else if (status === 'offline') {
-      if (atRoot || first === 'login') router.replace('/(tabs)/downloads');
+      if (atRoot || first === 'login') router.dismissTo('/(tabs)/downloads');
     }
   }, [status, first, second, nav?.key, needsProfilePick]);
 }
@@ -170,14 +173,17 @@ function Navigation() {
   const screenLayout = useCallback(
     ({ route, children }: { route: { name: string }; children: React.ReactElement }) =>
       ready || isPublicRoute(route.name) ? (
-        // Every screen stays out of the side safe areas (landscape notch, cutouts, the iPhone Duo's side rail),
-        // except the full-bleed players / Now Playing / photo viewer / Wrapped, which inset their own controls.
-        // Screens that keep the app's navigation are laid out beside its rail on wide windows (RailSpace).
-        FULL_BLEED.has(route.name) ? (
-          children
-        ) : (
-          <SafeSides>{besideRail(route.name) && !Platform.isTV ? <RailSpace>{children}</RailSpace> : children}</SafeSides>
-        )
+        // Each screen knows whether it has the app's bar, to size its bottom space (src/components/StackSpace.ts).
+        <ScreenChrome.Provider value={routeChrome(route.name)}>
+          {/* Every screen stays out of the side safe areas (landscape notch, cutouts, the iPhone Duo's side rail),
+              except the full-bleed players / Now Playing / photo viewer / Wrapped, which inset their own controls.
+              Screens that keep the app's navigation are laid out beside its rail on wide windows (RailSpace). */}
+          {FULL_BLEED.has(route.name) ? (
+            children
+          ) : (
+            <SafeSides>{besideRail(route.name) && !Platform.isTV ? <RailSpace>{children}</RailSpace> : children}</SafeSides>
+          )}
+        </ScreenChrome.Provider>
       ) : (
         <View style={{ flex: 1, backgroundColor: background }} />
       ),

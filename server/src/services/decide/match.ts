@@ -5,7 +5,10 @@
  * Sessions live in memory (TTL 2 h after the last activity) and are keyed by member user id, so closing the app or
  * losing the connection never loses your place. The deck only ever contains titles every current member may see
  * (each member's own accessClause: libraries, parental rating cap, hide-unrated, kids profiles) — when someone with
- * a stricter profile joins, cards they can't see are taken out for everyone.
+ * a stricter profile joins, cards they can't see are taken out for everyone. So is a card a member can no longer open
+ * when their deck page is fetched (deleted, or their rating cap or library access changed mid-session). A card taken
+ * out keeps its place in the deck (see Session.gone): members page through the deck by position, so positions never
+ * move during a session.
  */
 import type { Item, MatchDeckResponse, MatchMember, MatchResult, MatchSessionState, MatchSettings, MatchVote, CreateMatchRequest, User } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
@@ -42,7 +45,14 @@ interface Session {
   hostDeviceName: string | null;
   settings: MatchSettings;
   members: Map<string, MemberRec>;
+  /** The deck in swipe order. Only ever grows (topUp): every client pages through it by position. */
   deck: string[];
+  /**
+   * Deck cards taken out mid-session (a stricter profile joined, or a member can no longer open them). They keep their
+   * place in `deck`, so pages and offsets members already hold stay right, but are never sent, never voted on (a vote
+   * is taken and ignored) and never become a match, and every cursor passes them. A match that goes stays a match.
+   */
+  gone: Set<string>;
   votes: Map<string, Map<string, MatchVote>>;
   matched: Map<string, string>;
   ended: boolean;
@@ -224,10 +234,17 @@ function newCode(): string {
 const isOnline = (userId: string) => events.clients().some((c) => c.userId === userId);
 const hostDeviceOnline = (s: Session) => !!s.hostDeviceRowId && events.clients().some((c) => c.deviceRowId === s.hostDeviceRowId);
 
+/** The first deck position `userId` still has to vote on: cards that are gone count as passed. */
 function cursorOf(s: Session, userId: string): number {
-  for (let i = 0; i < s.deck.length; i++) if (!s.votes.get(s.deck[i])?.has(userId)) return i;
+  for (let i = 0; i < s.deck.length; i++) {
+    const id = s.deck[i];
+    if (!s.gone.has(id) && !s.votes.get(id)?.has(userId)) return i;
+  }
   return s.deck.length;
 }
+
+/** Cards still to swipe from deck position `from` on (gone ones left out). */
+const liveFrom = (s: Session, from: number) => s.deck.slice(from).filter((id) => !s.gone.has(id)).length;
 
 function resultFor(s: Session, itemId: string, item?: Item | null): MatchResult {
   const v = [...(s.votes.get(itemId)?.entries() ?? [])].filter(([u]) => s.members.has(u)).map(([, x]) => x);
@@ -316,7 +333,7 @@ export function createMatch(user: User, device: { rowId?: string | null; name?: 
   const s: Session = {
     id: newId(), code: newCode(), hostUserId: user.id,
     hostDeviceRowId: device?.rowId && !device.rowId.startsWith('apikey:') ? device.rowId : null, hostDeviceName: device?.name ?? null,
-    settings, members: new Map([[user.id, memberRec(user)]]), deck: [], votes: new Map(), matched: new Map(), ended: false,
+    settings, members: new Map([[user.id, memberRec(user)]]), deck: [], gone: new Set(), votes: new Map(), matched: new Map(), ended: false,
     touchedAt: Date.now(), rng, onlineSig: '',
   };
   s.deck = buildDeck([user], settings, [], DECK_SIZE, rng, seeded);
@@ -325,27 +342,37 @@ export function createMatch(user: User, device: { rowId?: string | null; name?: 
 }
 
 /**
- * Remove deck cards the current group may no longer see (or has watched), then top the deck back up. Matches already
- * found stay found (with their votes); they only leave the deck, so a new member's cursor doesn't stop on a card
- * it can't be shown.
+ * Take out the deck cards the current group may no longer see (or has watched), then top the deck back up. Matches
+ * already found stay found (with their votes); they only leave the deck, so a new member's cursor doesn't stop on a
+ * card it can't be shown.
  */
 function reconcileDeck(s: Session) {
   const users = memberUsers(s);
   if (!users.length || !s.deck.length) return;
-  const ok = new Set(pool(users, s.settings, [], true, s.deck).map((r) => r.id));
-  const removed = s.deck.filter((id) => !ok.has(id));
-  if (removed.length) {
-    s.deck = s.deck.filter((id) => ok.has(id));
-    for (const id of removed) if (!s.matched.has(id)) s.votes.delete(id);
-  }
+  const live = s.deck.filter((id) => !s.gone.has(id));
+  const ok = new Set(pool(users, s.settings, [], true, live).map((r) => r.id));
+  dropCards(s, live.filter((id) => !ok.has(id)));
   topUp(s);
 }
 
+/**
+ * Take cards out of the deck for everyone: they become gone (see Session.gone) and lose their votes, except the votes
+ * of a match (matches stay found). They keep their places, so no member's page or offset moves under them.
+ */
+function dropCards(s: Session, ids: string[]) {
+  for (const id of ids) {
+    s.gone.add(id);
+    if (!s.matched.has(id)) s.votes.delete(id);
+  }
+}
+
+/** Add cards once the furthest member has 10 or fewer left to swipe (or always, `force`: "More cards"). */
 function topUp(s: Session, force = false) {
-  const furthest = Math.max(0, ...[...s.members.keys()].map((u) => cursorOf(s, u)));
-  if (!force && s.deck.length - furthest > 10) return;
   if (s.deck.length >= DECK_MAX) return;
-  const more = buildDeck(memberUsers(s), s.settings, [...s.deck, ...s.matched.keys()], Math.min(DECK_EXTEND, DECK_MAX - s.deck.length), s.rng);
+  const furthest = Math.max(0, ...[...s.members.keys()].map((u) => cursorOf(s, u)));
+  if (!force && liveFrom(s, furthest) > 10) return;
+  // The deck holds every card ever dealt (gone ones and matches included), so none comes back.
+  const more = buildDeck(memberUsers(s), s.settings, [...new Set([...s.deck, ...s.matched.keys()])], Math.min(DECK_EXTEND, DECK_MAX - s.deck.length), s.rng);
   s.deck.push(...more);
 }
 
@@ -353,7 +380,7 @@ function topUp(s: Session, force = false) {
 function evaluateAll(s: Session): MatchResult[] {
   const found: MatchResult[] = [];
   for (const id of s.deck) {
-    if (s.matched.has(id) || !s.votes.has(id)) continue;
+    if (s.gone.has(id) || s.matched.has(id) || !s.votes.has(id)) continue;
     const r = evaluate(s, id);
     if (r) found.push(r);
   }
@@ -361,7 +388,7 @@ function evaluateAll(s: Session): MatchResult[] {
 }
 
 function evaluate(s: Session, itemId: string): MatchResult | null {
-  if (s.matched.has(itemId)) return null;
+  if (s.matched.has(itemId) || s.gone.has(itemId)) return null;
   const v = [...(s.votes.get(itemId)?.entries() ?? [])].filter(([u]) => s.members.has(u)).map(([, x]) => x);
   if (!isMatch(s.settings.rule, s.members.size, v)) return null;
   s.matched.set(itemId, new Date().toISOString());
@@ -407,23 +434,53 @@ export function endMatch(user: User, id: string) {
   endSession(s, 'host');
 }
 
+/**
+ * A page of the deck: the cards at deck positions [offset, next) this member may open, in deck order. Positions are
+ * fixed for the session, so `next` (where the following page starts) is the end of the slice read, whatever was left
+ * out of it.
+ */
 export function matchDeck(user: User, id: string, offset = 0, limit = 20): MatchDeckResponse {
   const s = memberSession(user, id);
   const from = Math.max(0, Math.min(s.deck.length, Math.floor(offset) || 0));
   const ids = s.deck.slice(from, from + Math.max(1, Math.min(60, Math.floor(limit) || 20)));
-  const cards = itemsByIds(user, ids);
-  const myVotes: Record<string, MatchVote> = {};
-  for (const i of ids) {
-    const v = s.votes.get(i)?.get(user.id);
-    if (v) myVotes[i] = v;
+  const live = ids.filter((x) => !s.gone.has(x));
+  const cards = itemsByIds(user, live);
+  if (cards.length < live.length) {
+    // A card this member can no longer open (deleted, or out of reach since their rating cap or library access
+    // changed) is gone for everyone, as when a stricter profile joins: their cursor would otherwise stop for good on a
+    // card they are never sent. It keeps its place, so the pages other members hold stay right; the deck is topped up
+    // (at its end) and everyone hears of their new cursor.
+    const sent = new Set(cards.map((c) => c.id));
+    dropCards(s, live.filter((x) => !sent.has(x)));
+    topUp(s);
+    broadcast(s);
   }
-  return { offset: from, total: s.deck.length, cards, myVotes };
+  const myVotes: Record<string, MatchVote> = {};
+  for (const c of cards) {
+    const v = s.votes.get(c.id)?.get(user.id);
+    if (v) myVotes[c.id] = v;
+  }
+  // `offset` is `next` less the cards sent, so the 1.0.28 / 1.0.29 apps (which only read offset + cards.length) step to
+  // exactly where the following page starts and never re-read part of this one. The web and newer apps read `next`.
+  const next = from + ids.length;
+  return { offset: next - cards.length, next, total: s.deck.length, cards, myVotes };
 }
 
 export function voteMatch(user: User, id: string, itemId: string, vote: MatchVote): { state: MatchSessionState; match: MatchResult | null } {
   const s = memberSession(user, id);
   if (!['yes', 'no', 'super'].includes(vote)) throw badRequest('vote must be yes, no or super');
   if (!s.deck.includes(itemId)) throw badRequest('That card is not in this deck');
+  // A card that left the deck after it was sent: the vote is taken and changes nothing. Refusing it would block the
+  // 1.0.28 / 1.0.29 apps, which put a refused card back on top of the pile.
+  if (s.gone.has(itemId)) return { state: stateFor(s, user), match: null };
+  if (!db.get('SELECT 1 AS ok FROM items WHERE id = ?', itemId)) {
+    // Deleted after every member was sent it: paging only moves forward, so no page read would ever take it out, and a
+    // match on it would be announced with no title. It leaves the deck like any card nobody can open.
+    dropCards(s, [itemId]);
+    topUp(s);
+    broadcast(s);
+    return { state: stateFor(s, user), match: null };
+  }
   let v = s.votes.get(itemId);
   if (!v) s.votes.set(itemId, (v = new Map()));
   v.set(user.id, vote);

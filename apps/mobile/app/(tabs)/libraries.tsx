@@ -127,7 +127,9 @@ function YourDjTile({ width, index }: { width: number; index: number }) {
       ringRadius={t.radius}
       accessibilityLabel={tr('home.yourDj')}
       // A minimum height, not a fixed one: larger text sizes and two-line captions make the tile grow instead of clipping.
-      style={{ width, minHeight: height, borderRadius: t.shapeRadius(width, height) > height / 2 ? height / 2 : t.radius, overflow: 'hidden' }}
+      // The row stretches the Focusable's outer view to its tallest tile; flexGrow fills it, so tiles in a row line up
+      // and the TV focus halo (drawn on that view) matches the ring.
+      style={{ width, minHeight: height, flexGrow: 1, borderRadius: t.shapeRadius(width, height) > height / 2 ? height / 2 : t.radius, overflow: 'hidden' }}
     >
       <LinearGradient colors={tileStops(t, tint)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flexGrow: 1, minHeight: height, padding: t.space.md, gap: t.space.xs, justifyContent: 'space-between' }}>
         <Icon name="disc" size={t.isTV ? t.s(34) : 28} color="#fff" />
@@ -154,7 +156,9 @@ function LibraryTile({ lib, width, index }: { lib: Library; width: number; index
       hasTVPreferredFocus={index === 0}
       ringRadius={t.radius}
       // A minimum height, not a fixed one: larger text sizes and two-line captions make the tile grow instead of clipping.
-      style={{ width, minHeight: height, borderRadius: t.shapeRadius(width, height) > height / 2 ? height / 2 : t.radius, overflow: 'hidden' }}
+      // The row stretches the Focusable's outer view to its tallest tile; flexGrow fills it, so tiles in a row line up
+      // and the TV focus halo (drawn on that view) matches the ring.
+      style={{ width, minHeight: height, flexGrow: 1, borderRadius: t.shapeRadius(width, height) > height / 2 ? height / 2 : t.radius, overflow: 'hidden' }}
     >
       <LinearGradient colors={tileStops(t, tint)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flexGrow: 1, minHeight: height, padding: t.space.md, gap: t.space.xs, justifyContent: 'space-between' }}>
         <Icon name={LIBRARY_ICON[lib.type] ?? 'albums'} size={t.isTV ? t.s(34) : 28} color="#fff" />

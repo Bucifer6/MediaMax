@@ -145,8 +145,7 @@ export default async function authRoutes(app: FastifyInstance) {
   });
   app.get<{ Querystring: { code?: string } }>('/auth/link/preview', async (req, reply) => {
     noCache(reply);
-    requireDeviceSession(req);
-    return auth.previewLinkCode(String(req.query.code ?? ''), remoteAddr(req));
+    return auth.previewLinkCode(requireDeviceSession(req), String(req.query.code ?? ''), remoteAddr(req));
   });
   app.post<{ Body: { code: string } }>('/auth/link/approve', async (req) => auth.approveLinkCode(requireDeviceSession(req), req.body?.code, remoteAddr(req) ?? undefined));
 

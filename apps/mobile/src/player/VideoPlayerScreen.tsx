@@ -34,7 +34,7 @@ import { PlayOnSheet } from '@/components/PlayOnSheet';
 import { ProgressBar } from '@/components/ProgressBar';
 import { T } from '@/components/Text';
 import { useDownloads } from '@/state/downloads';
-import { useMusic, useVideoOwnsCast } from '@/state/music';
+import { useVideoOwnsCast } from '@/state/music';
 import { useRemote, type RemoteCommand } from '@/state/remote';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useSyncPlay } from '@/state/syncplay';
@@ -57,6 +57,7 @@ import { applySyncMap, cleanCueText, hdrActive, hdrControlsOpacity, hdrSubtitleC
 import { formatSubDelay, nudgeSubDelay, SUB_DELAY_STEP, subtitleLift, subtitleLook, syncMovedKind } from './subtitleStyle';
 import { textFilter, textFilterKey } from './profanity';
 import { ParentalGuideCard } from './ParentalGuide';
+import { TakeOverAudio } from './TakeOverAudio';
 import { PlayerGestures } from './PlayerGestures';
 import { createSeekCoalescer, seekBase, type SeekCoalescer } from './seekCoalesce';
 import { HINGE_CLEAR, bookSubtitleBox, foldLayout, rotationLockAvailable, sidePadding, skipButtonBottom, tabletopRegions } from './playerLayout';
@@ -135,7 +136,6 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   }, []);
   const { user, status } = useSession();
   const caps = useCapabilities();
-  const music = useMusic();
   // The video owns the Chromecast while it is open: connecting one must not load the paused song over the video.
   useVideoOwnsCast();
   const downloads = useDownloads();
@@ -729,7 +729,6 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
   // Initial load + live channel changes.
   useEffect(() => {
-    music.pause();
     // No start given (Continue Watching deep links, the next episode): undefined lets the server resume.
     // An audio track chosen on the title screen starts the stream with it.
     const chosenAudio = target.kind === 'vod' ? target.audio : undefined;
@@ -1860,6 +1859,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     <FocusRingColor.Provider value="#FFFFFF">
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       <StatusBar hidden />
+      {/* The video takes over from the music and a DJ mix, again on a channel change: no two soundtracks at once. */}
+      <TakeOverAudio source={channelId} />
       <VideoView
         ref={viewRef}
         player={player}

@@ -7,7 +7,7 @@ import { useTheme } from '@/theme';
 import { formatTime } from '@/utils/format';
 import { setTabBarFocused } from '@/tv/focusGate';
 import { getTabBarCover, subscribeTabBarCover, tabBarBottomSpace } from '@/utils/stackSpace';
-import { setTabsBridge } from '@/state/tabsBridge';
+import { clearTabsBridge, setTabsBridge } from '@/state/tabsBridge';
 import { Focusable, type FocusableRef } from './Focusable';
 import { Icon, type IconName } from './Icon';
 import { BrandWordmark } from './BrandWordmark';
@@ -171,7 +171,7 @@ export function TabsBridge({ state, emitter, navigateToTab }: BottomTabBarProps)
   useLayoutEffect(() => {
     setTabsBridge({ active, press });
   }, [active, press]);
-  useEffect(() => () => setTabsBridge(null), []);
+  useEffect(() => () => clearTabsBridge(press), [press]);
   return null;
 }
 

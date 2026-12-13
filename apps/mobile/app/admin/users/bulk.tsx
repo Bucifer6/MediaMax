@@ -8,7 +8,7 @@ import { Button } from '@/components/Button';
 import { SettingSection } from '@/components/SettingRow';
 import { permissionsPatch, sharedPermissions } from '@/admin/bulkPermissions';
 import { DEFAULT_QUOTAS, DEFAULT_REQUEST_PERMISSIONS, PermissionsEditor, QuotaFields } from '@/admin/RequestAccess';
-import { AdminPage, confirmAction, Note, notify, showError, SwitchField } from '@/admin/ui';
+import { AdminPage, confirmAction, Note, notify, showError, SwitchField, useDiscardGuard } from '@/admin/ui';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 
@@ -38,6 +38,8 @@ export default function AdminUsersBulk() {
   }, [start, users.data, settingsReady, chosen, settings.data]);
   const patch = start && perms ? permissionsPatch(start, perms) : {};
   const changed = Object.keys(patch).length > 0 || applyQuota;
+  // Not while applying: its own Back goes through.
+  useDiscardGuard(changed && !busy);
   const mixed = !!start && chosen.length > 1 && Object.keys(DEFAULT_REQUEST_PERMISSIONS).some((k) => !(k in start));
   const save = async () => {
     if (!changed) return;

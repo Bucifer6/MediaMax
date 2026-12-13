@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sameSubtitleTrack } from '../src/player/nativeTracks.ts';
-import { maxOutputHeightFor } from '../src/player/outputHeight.ts';
+import { maxOutputHeightFor, onOuterDisplay } from '../src/player/outputHeight.ts';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const screen = read('../src/player/VideoPlayerScreen.tsx');
@@ -44,16 +44,37 @@ test('output height: the screen rounded up to a standard height, at least 720', 
   assert.equal(maxOutputHeightFor({ displayHeight: 0, screenShortPx: 1080, isTV: true, external: false }), null);
 });
 
-test('foldables are not capped by the (possibly outer) screen in use when playback starts', () => {
+test('foldables are not capped by the outer screen in use when playback starts', () => {
   // iPhone Duo folded: outer display 1398 px → 1440p; unfolding onto the 1878 px inner display must not stay at 1440p.
   assert.equal(maxOutputHeightFor({ displayHeight: 1398, screenShortPx: 1398, isTV: false, external: false }), 1440);
-  assert.equal(maxOutputHeightFor({ displayHeight: 1398, screenShortPx: 1398, isTV: false, external: false, foldable: true }), null);
+  assert.equal(maxOutputHeightFor({ displayHeight: 1398, screenShortPx: 1398, isTV: false, external: false, outerDisplay: true }), null);
+});
+
+test('outer display: Android reports the hinge off the fold as unknown, the iPhone Duo by the screen size', () => {
+  assert.equal(onOuterDisplay({ os: 'android', hinge: null, screenShort: 360 }), false, 'no hinge');
+  assert.equal(onOuterDisplay({ os: 'android', hinge: 'unknown', screenShort: 344 }), true, 'Galaxy Z Fold folded');
+  assert.equal(onOuterDisplay({ os: 'android', hinge: 'fullyOpen', screenShort: 411 }), false, 'a Flip open');
+  assert.equal(onOuterDisplay({ os: 'android', hinge: 'partiallyOpen', screenShort: 690 }), false, 'a Fold half open');
+  assert.equal(onOuterDisplay({ os: 'ios', hinge: 'closed', screenShort: 466 }), true, 'iPhone Duo folded');
+  assert.equal(onOuterDisplay({ os: 'ios', hinge: 'partiallyOpen', screenShort: 466 }), true, 'iPhone Duo tent pose');
+  assert.equal(onOuterDisplay({ os: 'ios', hinge: 'fullyOpen', screenShort: 669 }), false, 'iPhone Duo open');
+});
+
+test('a Flip\'s folding display (1080 × 2640 px) keeps its 1080 cap; a Fold\'s inner display gets 2160', () => {
+  const flip = { displayHeight: 2640, screenShortPx: 1080, isTV: false, external: false };
+  assert.equal(maxOutputHeightFor({ ...flip, outerDisplay: onOuterDisplay({ os: 'android', hinge: 'fullyOpen', screenShort: 411 }) }), 1080);
+  assert.equal(maxOutputHeightFor({ ...flip, outerDisplay: onOuterDisplay({ os: 'android', hinge: 'partiallyOpen', screenShort: 411 }) }), 1080);
+  const fold = { displayHeight: 2176, screenShortPx: 1812, isTV: false, external: false };
+  assert.equal(maxOutputHeightFor({ ...fold, outerDisplay: onOuterDisplay({ os: 'android', hinge: 'fullyOpen', screenShort: 690 }) }), 2160);
+  // Folded, on its 904 px cover screen: no cap, so unfolding doesn't keep the film at 1080p.
+  assert.equal(maxOutputHeightFor({ displayHeight: 2316, screenShortPx: 904, isTV: false, external: false, outerDisplay: onOuterDisplay({ os: 'android', hinge: 'unknown', screenShort: 344 }) }), null);
 });
 
 test('wiring: the profile carries maxOutputHeight, left out during AirPlay', () => {
   const profiles = read('../src/api/profiles.ts');
   assert.match(profiles, /videoDeviceProfile\(maxBitrate\?: number \| null, opts: \{ external\?: boolean \} = \{\}\)/);
-  assert.match(profiles, /maxOutputHeightFor\(\{ displayHeight: n\.displayHeight,[^}]*external: !!opts\.external, foldable: hasHinge\(\) \}\)/);
+  assert.match(profiles, /maxOutputHeightFor\(\{ displayHeight: n\.displayHeight,[^}]*external: !!opts\.external, outerDisplay: outerDisplay\(screenShort\) \}\)/);
+  assert.match(profiles, /onOuterDisplay\(\{ os: Platform\.OS, hinge: getHinge\(\)\?\.status, screenShort \}\)/);
   assert.match(read('../src/player/warmup.ts'), /videoDeviceProfile\(o\.auto \? null : o\.bitrate, \{ external: o\.external \}\)/);
   assert.match(screen, /external: player\.isExternalPlaybackActive,/);
 });

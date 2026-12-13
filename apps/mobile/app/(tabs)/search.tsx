@@ -14,17 +14,15 @@ import { EmptyState, ErrorState } from '@/components/States';
 import { useTabBarSpace } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { useMusicRef } from '@/state/music';
-import { useApi, useCapabilities } from '@/state/session';
+import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
-import { addRecent, RECENT_SETTLE_MS } from '@/utils/recentSearches';
+import { addRecent, readRecent, RECENT_SETTLE_MS, recentSearchesKey } from '@/utils/recentSearches';
 import { formatDay, formatTime } from '@/utils/format';
 import { aiFeatures } from '@/api/ai';
 import { AskResults } from '@/components/AskResults';
 import { t as tr } from '@/i18n';
 import type { ScrollViewInstance } from 'react-native';
 import { useTabScrollRef } from '@/components/useTabScrollRef';
-
-const RECENT_KEY = 'mediamax.recentSearches';
 
 const GROUPS: { title: string; types: string[]; variant?: 'poster' | 'landscape' | 'square' }[] = [
   { get title() { return tr('admin.branding.movies'); }, types: ['movie'] },
@@ -40,6 +38,7 @@ const GROUPS: { title: string; types: string[]; variant?: 'poster' | 'landscape'
 export default function SearchScreen() {
   const t = useTheme();
   const api = useApi();
+  const { server, user } = useSession();
   const caps = useCapabilities();
   // Actions only: the ref doesn't re-render this tab 4×/s while music plays.
   const musicRef = useMusicRef();
@@ -70,16 +69,32 @@ export default function SearchScreen() {
     setAskQ(q.trim());
   };
 
+  // Recent searches are per server and per user or profile. Another profile, account or server (the tab stays mounted
+  // through a switch) starts with an empty box and its own list, never the previous one's terms.
+  const recentKey = server && user ? recentSearchesKey(server.id, user.id) : null;
+  const recentKeyRef = useRef(recentKey);
+  recentKeyRef.current = recentKey;
   useEffect(() => {
-    getJSON<string[]>(RECENT_KEY, []).then(setRecent);
-  }, []);
+    setQ('');
+    setAskQ('');
+    setRecent([]);
+    if (!recentKey) return;
+    let alive = true;
+    void getJSON<unknown>(recentKey, null).then((v) => {
+      if (alive) setRecent(readRecent(v));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [recentKey]);
   const recentRef = useRef(recent);
   recentRef.current = recent;
   const remember = (term: string) => {
+    if (!recentKeyRef.current) return;
     const next = addRecent(recentRef.current, term);
     recentRef.current = next;
     setRecent(next);
-    void setJSON(RECENT_KEY, next);
+    void setJSON(recentKeyRef.current, next);
   };
 
   useEffect(() => {

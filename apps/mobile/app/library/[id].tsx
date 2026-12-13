@@ -15,6 +15,7 @@ import { useApi } from '@/state/session';
 import { lineHeightOf, useTheme } from '@/theme';
 import { cardGrid } from '@/theme/grid';
 import { LETTERS, browseTypes, libraryYears, showLetterJump } from '@/utils/library';
+import { railFits, railRowHeight } from '@/utils/letterRail';
 import { openDj, openNowPlaying } from '@/utils/nav';
 import { useAdvancedDj } from '@/state/dj';
 import { useMusic } from '@/state/music';
@@ -77,8 +78,9 @@ export default function LibraryScreen() {
   const [error, setError] = useState<Error | null>(null);
   const [nonce, setNonce] = useState(0);
   const [moreError, setMoreError] = useState(false);
-  /** Height of the area under the chips (the grid and the letter rail beside it). */
-  const [areaH, setAreaH] = useState(0);
+  /** Height of the area under the chips (the grid and the letter rail beside it), and how much of it the bottom bar left
+   *  free when it was laid out (the letter rail is decided against that: utils/letterRail). */
+  const [area, setArea] = useState({ h: 0, free: 0 });
   const listRef = useRef<FlatList<Item>>(null);
   const loadingMore = useRef(false);
   // Bumped on every new first-page load (filter / sort / tab change): a page for an older query is dropped.
@@ -147,10 +149,12 @@ export default function LibraryScreen() {
   const railWanted = jump && !t.isTV && lib?.type !== 'music';
   // The rail (• and 27 letters, a caption line each) only where all of it fits above the bottom bar: not in phone
   // landscape, on small phones or with large text, where the letters past the ends couldn't be pressed. There the
-  // letter chip opens the sheet instead, as on TV.
+  // letter chip opens the sheet instead, as on TV. Decided when the area is laid out (utils/letterRail): a mini player
+  // that comes later closes the rail's rows up rather than taking the rail away and resizing the grid.
   const railEntry = lineHeightOf(t.text.caption, 'caption') * fontScale + 2;
-  const rail = railWanted && areaH > 0 && (LETTERS.length + 1) * railEntry <= areaH - bottomSpace - t.space.sm;
-  const letterSheet = t.isTV || (railWanted && areaH > 0 && !rail);
+  const rail = railWanted && railFits(area.free, railEntry, t.space.sm);
+  const railRow = railRowHeight(railEntry, area.h, bottomSpace);
+  const letterSheet = t.isTV || (railWanted && area.h > 0 && !rail);
   const railW = Math.ceil(t.text.caption * fontScale) + 14;
   const cardSize = variant === 'landscape' ? t.card.landscapeWidth : variant === 'square' ? t.card.squareSize : t.card.posterWidth;
   const { cols, cardWidth: cardW } = cardGrid(t.width - t.space.gutter * 2 - (rail ? railW : 0), cardSize, t.card.gap, { tv: t.isTV });
@@ -210,7 +214,13 @@ export default function LibraryScreen() {
       </ScrollView>
       </FocusGuide>
 
-      <View style={{ flex: 1 }} onLayout={(e) => setAreaH(Math.round(e.nativeEvent.layout.height))}>
+      <View
+        style={{ flex: 1 }}
+        onLayout={(e) => {
+          const h = Math.round(e.nativeEvent.layout.height);
+          setArea({ h, free: h - bottomSpace });
+        }}
+      >
       {loading && !items.length ? (
         <Loading />
       ) : error ? (
@@ -240,13 +250,13 @@ export default function LibraryScreen() {
         />
         {rail ? (
           <View accessibilityLabel={tr('web.library.jumpToLetter')} style={{ width: railW, justifyContent: 'center', paddingRight: 2, paddingBottom: bottomSpace }}>
-            <Focusable onPress={() => setLetter(null)} accessibilityRole="button" accessibilityLabel={tr('web.library.allLetters')} accessibilityState={{ selected: !letter }} style={{ paddingHorizontal: 6, paddingVertical: 1 }}>
+            <Focusable onPress={() => setLetter(null)} accessibilityRole="button" accessibilityLabel={tr('web.library.allLetters')} accessibilityState={{ selected: !letter }} style={{ paddingHorizontal: 6, height: railRow, justifyContent: 'center' }}>
               <T variant="caption" weight="800" tone={!letter ? 'primary' : 'muted'} style={{ letterSpacing: 0, textAlign: 'center' }}>
                 •
               </T>
             </Focusable>
             {LETTERS.map((l) => (
-              <Focusable key={l} onPress={() => setLetter(letter === l ? null : l)} accessibilityRole="button" accessibilityLabel={tr('web.library.startsWithLetter', { letter: l })} accessibilityState={{ selected: letter === l }} style={{ paddingHorizontal: 6, paddingVertical: 1 }}>
+              <Focusable key={l} onPress={() => setLetter(letter === l ? null : l)} accessibilityRole="button" accessibilityLabel={tr('web.library.startsWithLetter', { letter: l })} accessibilityState={{ selected: letter === l }} style={{ paddingHorizontal: 6, height: railRow, justifyContent: 'center' }}>
                 <T variant="caption" weight={letter === l ? '800' : '600'} tone={letter === l ? 'primary' : 'muted'} style={{ letterSpacing: 0, textAlign: 'center' }}>
                   {l}
                 </T>

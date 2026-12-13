@@ -11,9 +11,10 @@ import { SettingSection } from '@/components/SettingRow';
 import { EmptyState } from '@/components/States';
 import { T } from '@/components/Text';
 import { DjRestrictionsEditor } from '@/admin/DjRestrictions';
+import { isDirty } from '@/admin/form';
 import { CONTENT_RATINGS, isIptvLibrary } from '@/admin/format';
 import { DEFAULT_QUOTAS, DEFAULT_REQUEST_PERMISSIONS, PermissionsEditor, QuotaFields } from '@/admin/RequestAccess';
-import { ActionRow, AdminPage, confirmAction, MultiSelectField, notify, NumberField, SelectField, showError, SwitchField, TextField } from '@/admin/ui';
+import { ActionRow, AdminPage, confirmAction, MultiSelectField, notify, NumberField, SelectField, showError, SwitchField, TextField, useDiscardGuard } from '@/admin/ui';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
@@ -75,16 +76,20 @@ export default function AdminUserEdit() {
     };
   }, [settings.data]);
   const [f, setF] = useState<Form | null>(null);
+  // The form as it opened, to tell whether anything was changed.
+  const [base, setBase] = useState<Form | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [djr, setDjr] = useState<DjRules | null>(null);
   const [djrDirty, setDjrDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Deleted before the form opened (by another admin, or a stale link): say so rather than wait for a user who will not come.
-  // Only from a list fetched since the screen opened: a cached one may predate a user made elsewhere a moment ago
-  // (the query always fetches again, staleMs 0).
+  // Deleted (by another admin, or a stale link), before the form opened or while it is open: say so rather than wait
+  // for a user who will not come, or keep a form whose Save has no one to update. Only from a list fetched since the
+  // screen opened: a cached one may predate a user made elsewhere a moment ago (the query always fetches again,
+  // staleMs 0). Not after deleting them here, while the screen closes.
   const usersAtMount = useRef(users.data);
-  const notFound = !f && !isNew && !!users.data && users.data !== usersAtMount.current && !initial;
+  const removed = useRef(false);
+  const notFound = !isNew && !removed.current && !!users.data && users.data !== usersAtMount.current && !initial;
 
   // A profile (account member) has its own editor.
   useEffect(() => {
@@ -92,11 +97,11 @@ export default function AdminUserEdit() {
   }, [initial]);
   useEffect(() => {
     if (f) return;
-    if (isNew && settings.data) setF(initialForm(undefined, defaults.permissions));
-    else if (initial) {
-      setF(initialForm(initial, defaults.permissions));
-      setAvatarUrl(initial.avatarUrl);
-    }
+    const start = isNew && settings.data ? initialForm(undefined, defaults.permissions) : initial ? initialForm(initial, defaults.permissions) : null;
+    if (!start) return;
+    setF(start);
+    setBase(start);
+    if (initial) setAvatarUrl(initial.avatarUrl);
   }, [f, isNew, initial, settings.data, defaults.permissions]);
   useEffect(() => {
     if (!isNew && id) admin.djRestrictions(id).then(setDjr, () => setDjr({}));
@@ -105,6 +110,8 @@ export default function AdminUserEdit() {
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   const pinInvalid = !!f?.pin && f.pin.length < 4;
   const isSelf = initial?.id === me?.id;
+  // Not while saving: the save's own Back goes through.
+  const leave = useDiscardGuard((isDirty(base, f) || djrDirty) && !busy && !notFound);
 
   const save = async () => {
     if (!f) return;
@@ -114,12 +121,13 @@ export default function AdminUserEdit() {
       const body: Form = { ...f, displayName: f.displayName || f.username };
       if (!body.password) delete body.password;
       if (!body.pin) delete body.pin;
-      const u = initial ? await admin.updateUser(initial.id, body) : await admin.createUser(body);
-      if (initial && djr && djrDirty) await admin.setDjRestrictions(initial.id, djr);
+      // Create or update by the route, not by the list: a user deleted elsewhere meanwhile is not made again.
+      const u = isNew ? await admin.createUser(body) : await admin.updateUser(id, body);
+      if (!isNew && djr && djrDirty) await admin.setDjRestrictions(id, djr);
       users.setData((d) => ((d ?? []).some((x) => x.id === u.id) ? (d ?? []).map((x) => (x.id === u.id ? u : x)) : [...(d ?? []), u]));
       invalidate('admin:users');
       if (u.id === me?.id) void refreshUser();
-      notify(initial ? tr('admin.users.userUpdated') : tr('admin.users.userCreated'));
+      notify(isNew ? tr('admin.users.userCreated') : tr('admin.users.userUpdated'));
       router.back();
     } catch (e) {
       showError(e);
@@ -178,7 +186,9 @@ export default function AdminUserEdit() {
     if (!(await confirmAction(tr('admin.users.deleteDisplayname', { displayName: initial.displayName || initial.username }), tr('admin.users.theirWatchHistoryAnd'), tr('admin.users.deleteUser')))) return;
     try {
       await admin.deleteUser(initial.id);
+      removed.current = true;
       invalidate('admin:users');
+      leave();
       router.back();
     } catch (e) {
       showError(e);
@@ -197,14 +207,13 @@ export default function AdminUserEdit() {
       onRetry={() => void Promise.all([users.refresh(), settings.refresh()])}
       footer={
         notFound ? undefined : <View style={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm, borderTopWidth: 0.5, borderTopColor: t.colors.border }}>
-          <Button label={initial ? tr('settings.audio.save') : tr('admin.users.createUser')} onPress={() => void save()} loading={busy} disabled={!f?.username.trim() || pinInvalid} block />
+          <Button label={isNew ? tr('admin.users.createUser') : tr('settings.audio.save')} onPress={() => void save()} loading={busy} disabled={!f?.username.trim() || pinInvalid} block />
         </View>
       }
     >
       {notFound ? (
         <EmptyState icon="person-outline" title={tr('app.admin.userNotFound')} action={tr('web.notFound.goBack')} onAction={() => router.back()} />
-      ) : null}
-      {f ? (
+      ) : f ? (
         <>
           {initial ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, marginBottom: t.space.md }}>

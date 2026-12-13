@@ -46,7 +46,8 @@ function SetPasswordForm() {
     setError(null);
     try {
       await completeLogin(await account(api).usePasswordLink(token, password));
-      router.replace('/(tabs)');
+      // Back to the app the link was opened over, if any (replace would stack a second tabs navigator on it).
+      router.dismissTo('/(tabs)');
     } catch (e) {
       setError(e instanceof Error ? e.message : tr('web.invite.somethingWentWrong'));
     } finally {

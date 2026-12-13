@@ -2,6 +2,7 @@
  * Session: saved servers, the active server + its branding, the signed-in
  * user, the typed API client and the realtime socket.
  */
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { likeStore } from './likes';
@@ -17,6 +18,7 @@ import { ALL_FEATURES } from '@/theme/defaults';
 import { emit } from '@/utils/events';
 import { t as tr } from '@/i18n';
 import { newAiConsentGate } from '@/ai/consent';
+import { recentSearchesPrefix, SHARED_RECENT_SEARCHES_KEY } from '@/utils/recentSearches';
 
 export interface SavedServer {
   /** SystemInfo.id */
@@ -74,6 +76,16 @@ const LAST_SERVER_KEY = 'mediamax.lastServer';
 const brandingKey = (id: string) => `mediamax.branding.${id}`;
 const userKey = (id: string) => `mediamax.user.${id}`;
 const tokenKey = (id: string) => `mediamax.token.${id}`;
+
+/** The recent searches of everyone on a server: they go with this device's sign-in there. */
+async function forgetRecentSearches(serverId: string): Promise<void> {
+  try {
+    const prefix = recentSearchesPrefix(serverId);
+    await AsyncStorage.multiRemove((await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(prefix)));
+  } catch {
+    /* best effort */
+  }
+}
 
 /** `next`, or `prev` when it is the same value (keeps object identity, so nothing re-renders). */
 function sameJSON<T>(prev: T, next: T): T {
@@ -196,6 +208,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       ]);
       if (!alive) return;
       setDevice(dev);
+      void AsyncStorage.removeItem(SHARED_RECENT_SEARCHES_KEY).catch(() => undefined);
       let list = initialList;
       // White-label builds can bake in a server URL.
       if (!list.length && extra.defaultServerUrl) {
@@ -245,7 +258,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [api, server]);
 
   const clearToken = useCallback(async () => {
-    if (server) await secureRemove(tokenKey(server.id));
+    if (server) await Promise.all([secureRemove(tokenKey(server.id)), forgetRecentSearches(server.id)]);
     setToken(null);
     setUser(null);
     setNeedsProfilePick(false);
@@ -358,7 +371,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // Any address can answer with a saved server's id, so the sign-in saved for one address never goes to another:
       // the same server at a new address is signed in to again (QA, 2026-12-11).
       const moved = !!existing && !sameOrigin(existing.url, baseUrl);
-      if (moved) await Promise.all([secureRemove(tokenKey(existing.id)), setJSON(userKey(existing.id), null)]);
+      if (moved) await Promise.all([secureRemove(tokenKey(existing.id)), setJSON(userKey(existing.id), null), forgetRecentSearches(existing.id)]);
       const srv: SavedServer = existing
         ? { ...existing, url: baseUrl, name: sys.name, lastUsedAt: now, ...(moved ? { userName: null } : {}) }
         : { id: sys.id, name: sys.name, url: baseUrl, addedAt: now, lastUsedAt: now };
@@ -389,8 +402,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     async (id: string) => {
       const srv = serversRef.current.find((s) => s.id === id);
       const stored = await secureGet(tokenKey(id));
-      // Its cached profile and branding go with the sign-in.
-      await Promise.all([secureRemove(tokenKey(id)), setJSON(userKey(id), null), setJSON(brandingKey(id), null)]);
+      // Its cached profile, branding and recent searches go with the sign-in.
+      await Promise.all([secureRemove(tokenKey(id)), setJSON(userKey(id), null), setJSON(brandingKey(id), null), forgetRecentSearches(id)]);
       const list = serversRef.current.filter((s) => s.id !== id);
       await persistServers(list);
       emit('serverRemoved', { serverId: id });

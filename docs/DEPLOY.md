@@ -195,7 +195,7 @@ inside Caddy does, because it checks the client address.
 
 What they do: `proxy_buffering off` and `proxy_request_buffering off`, 1-hour idle timeouts for streams and a
 day for the WebSocket, WebSocket upgrade, `client_max_body_size 64m` (4 GB for the backup restore upload),
-rate limits on sign-in (`/api/v1/auth/login`, `profile-login`, `profiles/:id/switch`, `link/approve`, `me/2fa/*`: 10 per minute per
+rate limits on sign-in (`/api/v1/auth/login`, `profile-login`, `profiles/:id/switch`, `link/approve`, `link/preview`, `me/2fa/*`: 10 per minute per
 address with bursts of 10; the rest of `/api/v1/auth/`: 5 per second, bursts of 40), answer 429 when exceeded,
 the same "fill in, never override" security headers as Caddy, `X-Forwarded-For` set to the client address (not
 appended, so it can't be spoofed), and an access log in the combined format with secrets redacted.

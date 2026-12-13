@@ -378,6 +378,17 @@ export function availableSets(libraryGenres: readonly string[], now: Date): DjSe
   return DJ_SETS.filter((s) => inSeason(s.season, now) && (!s.types?.length || s.types.some((k) => types.has(k))));
 }
 
+/** Where a mix starts from ("Start from"): the item the screen was opened for, the track playing now, a favourite, or anything. */
+export type DjSeedKind = 'anything' | 'item' | 'current' | 'favourites';
+
+/**
+ * The "Start from" a set leaves, whether its card or its play button was used: the Favourites set starts from a
+ * favourite, and another set after it goes back to anything (a seed you picked yourself stays).
+ */
+export function seedOfSet(set: DjSet, seed: DjSeedKind): DjSeedKind {
+  return set.favourites ? 'favourites' : seed === 'favourites' ? 'anything' : seed;
+}
+
 /** A set as a setup: its choices over the defaults, and the library's tags of the music types it plays. */
 /** `base`: what a set leaves unsaid (the DJ screen passes DEFAULT_CHOICE with the Transition style setting). */
 export function choiceOfSet(set: DjSet, libraryGenres: readonly string[], base: DjChoice = DEFAULT_CHOICE): DjChoice {
