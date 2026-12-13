@@ -1,7 +1,20 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.29
+version: 1.0.30
 ---
+
+**Link più sicuri ai server, set DJ che non si fermano e il Galaxy Fold in 1.0.30**
+
+- **Un link non può più mandare il tuo accesso a un altro server.** L’app ora legge l’indirizzo di un server allo stesso modo del codice di rete del telefono. Un indirizzo con una barra rovesciata, un nome utente o degli spazi viene rifiutato, così un link d’invito costruito ad arte non può mantenere il tuo accesso salvato mentre l’app parla con un server sosia, né raggiungere un indirizzo internet in semplice http come se fosse sulla rete di casa.
+- **I codici di collegamento della TV non si possono indovinare.** Dopo 10 codici di collegamento sbagliati da un account in 10 minuti, o 30 da un indirizzo, Vibe non ne accetta più da quell’account o da quell’indirizzo finché non sono passati i 10 minuti. Nessuno può far accedere al proprio account una TV in attesa provando un codice dopo l’altro.
+- **Le ricerche recenti sono separate per persona.** Ogni server, account e profilo sul telefono o sulla TV ha il proprio elenco, così un profilo per bambini non vede più le ricerche di un genitore. Uscire da un server ne cancella gli elenchi.
+- **I set DJ non si fermano.** Un set continuo non si ferma più dopo sei brani quando il DJ ha dovuto ampliare l’atmosfera, e all’inizio un brano non viene più messo in coda due volte. La consolle ora dice quando il DJ ha ampliato l’atmosfera o il tempo. Se l’avvio non riesce, il set e i filtri che hai scelto restano e il motivo compare in alto. I pulsanti Qualsiasi di epoca e atmosfera si leggono correttamente, un set parte allo stesso modo dalla sua scheda e dal suo pulsante di riproduzione, e le schede dei set si adattano allo schermo di Apple TV e Android TV. Avviare un film o uno stream ora mette in pausa un mix DJ, non solo il lettore musicale.
+- **Radio torna a dirti nella tua lingua che non c’è abbastanza musica** quando niente nella tua libreria corrisponde, invece del messaggio in inglese del server.
+- **Le impostazioni di amministrazione nell’app chiedono prima di scartare le modifiche.** Uscire con modifiche non salvate da una pagina di impostazioni, un utente, un profilo o una modifica in blocco, con una scheda, con Indietro o con uno scorrimento, chiede prima conferma.
+- **I messaggi su iPhone** compaiono sopra la tastiera e sopra i pulsanti Salva, e VoiceOver li legge una volta sola senza farti perdere la posizione.
+- **Galaxy Z Fold 3, 4 e 5:** il player e i pannelli ora riconoscono l’orientamento della piega, così la Modalità Flex mette l’immagine sopra la piega e la posizione a libro tiene i menu da un lato. Anche i menu delle opzioni (audio, sottotitoli, qualità, ordinamento) evitano la piega. Sugli schermi di Galaxy Z Flip e Razr i film tornano a essere convertiti per il loro schermo, non in 4K.
+- **Schermate più fluide.** Lo spazio della barra delle schede resta al suo posto quando un player si chiude sopra una serie, così l’ultimo episodio non resta nascosto. Su iPad la barra di navigazione laterale resta mentre scrivi. Indietro da Impostazioni ti riporta al punto da cui le hai aperte. L’indice A–Z di una libreria non va e viene più insieme al mini lettore, e i riquadri della libreria sulla stessa riga sono allineati. Movie Match porta a termine un mazzo con un film eliminato invece di restare in caricamento all’infinito. Amministrazione → Attività non mostra più due volte la stessa riga, e salvare un utente che qualcun altro ha eliminato non lo ricrea più. Su un televisore, una sigla o la schermata ambiente non parte più sopra un mix DJ.
+- Le modifiche richiedono la nuova app per telefono e TV (quella per il Galaxy Fold richiede la nuova app Android). Il server riceve il limite sui codici di collegamento e la correzione di Movie Match.
 
 **TV in diretta che dice perché, telefoni che la decodificano da soli ed errori che puoi sempre chiudere in 1.0.29**
 
