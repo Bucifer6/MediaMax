@@ -194,6 +194,7 @@ export default function SearchScreen() {
                     key={p.id}
                     onPress={async () => setProgram({ p, c: ch ?? (await api.channel(p.channelId).catch(() => null)) })}
                     focusScale={t.isTV ? 1.02 : 1}
+                    accessibilityLabel={[formatTime(p.start), formatDay(p.start), p.title, ch?.name, p.subtitle, p.recordingId ? tr('web.livePlayer.recording') : null].filter(Boolean).join(', ')}
                     style={{ padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface, flexDirection: 'row', gap: t.space.md, alignItems: 'center' }}
                   >
                     <View style={{ width: t.s(90) }}>
@@ -212,7 +213,12 @@ export default function SearchScreen() {
                         {ch?.name ?? ''} {p.subtitle ? `· ${p.subtitle}` : ''}
                       </T>
                     </View>
-                    {p.recordingId ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: t.colors.danger }} /> : null}
+                    {/* A word, not only a red dot (as in the guide). */}
+                    {p.recordingId ? (
+                      <T variant="caption" weight="700" color={t.colors.danger}>
+                        {tr('app.guide.rec')}
+                      </T>
+                    ) : null}
                   </Focusable>
                 );
               })}

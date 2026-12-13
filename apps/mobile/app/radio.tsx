@@ -45,7 +45,8 @@ export default function RadioScreen() {
   const [beat, setBeat] = useState<string | null>(null);
   const [decade, setDecade] = useState<number | null>(null);
   const [busy, setBusy] = useState<'radio' | 'random' | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  /** Which start came back empty-handed (its message is worked out when shown, below). */
+  const [failed, setFailed] = useState<{ kind: 'radio' | 'random'; reason: string | null } | null>(null);
 
   // Genres of the music libraries (the same list as the DJ setup).
   const genreList = useQuery(
@@ -76,30 +77,35 @@ export default function RadioScreen() {
   };
 
   const start = async () => {
-    setErr(null);
+    setFailed(null);
     setBusy('radio');
     try {
-      const ok = await music.startRadio(radioRequest(choice), radioLabel(choice));
+      let reason: string | null = null;
+      const ok = await music.startRadio(radioRequest(choice), radioLabel(choice), { onError: (m) => (reason = m) });
       if (ok) openNowPlaying({ replace: true });
-      else setErr(tx('web.music.notEnoughMusicTo'));
+      else setFailed({ kind: 'radio', reason });
     } finally {
       setBusy(null);
     }
   };
 
   const random = async () => {
-    setErr(null);
+    setFailed(null);
     setBusy('random');
     try {
       // Random play takes a library and one genre (the library's own filter); moods and beats are radio choices.
       const genre = genres.length === 1 ? genres[0] : undefined;
-      const ok = await music.playRandom({ libraryId: params.libraryId, genre, label: genre ? tx('app.radio.randomOf', { name: genre }) : undefined });
+      let reason: string | null = null;
+      const ok = await music.playRandom({ libraryId: params.libraryId, genre, label: genre ? tx('app.radio.randomOf', { name: genre }) : undefined, onError: (m) => (reason = m) });
       if (ok) openNowPlaying({ replace: true });
-      else setErr(tx('app.libraryItem.nothingMatches'));
+      else setFailed({ kind: 'random', reason });
     } finally {
       setBusy(null);
     }
   };
+  // startRadio / playRandom resolve false both when nothing matched and when the request failed (network, server): a
+  // failure's own message is the real reason, so it is shown instead of "not enough music". Pressing Start again retries.
+  const err = !failed ? null : failed.reason ?? (failed.kind === 'radio' ? tx('web.music.notEnoughMusicTo') : tx('app.libraryItem.nothingMatches'));
 
   const section = { marginBottom: t.space.lg, gap: t.space.sm } as const;
   const chips = { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm } as const;
@@ -159,7 +165,7 @@ export default function RadioScreen() {
         ) : null}
 
         {err ? (
-          <T tone="danger" weight="600" style={{ marginBottom: t.space.md }}>
+          <T tone="danger" weight="600" style={{ marginBottom: t.space.md }} accessibilityLiveRegion="polite">
             {err}
           </T>
         ) : null}

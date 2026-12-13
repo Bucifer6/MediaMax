@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import type { DateAddedSource, Library } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { invalidate, useQuery } from '@/api/useQuery';
@@ -11,7 +11,7 @@ import { SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { moveItem } from '@/admin/form';
 import { DATE_ADDED_OPTIONS, isIptvLibrary, LIBRARY_ICONS, libraryTypeLabel, relativeTime } from '@/admin/format';
-import { AdminPage, Badge, Badges, Body, Card, confirmAction, Note, notify, SelectField, showError } from '@/admin/ui';
+import { AdminPage, Badge, Badges, Body, Card, confirmAction, Note, notify, SelectField, showError, useActionMenu } from '@/admin/ui';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
@@ -92,15 +92,15 @@ export default function AdminLibraries() {
       void q.refresh();
     }
   };
+  const menu = useActionMenu();
   const more = (l: Library, i: number) =>
-    Alert.alert(l.name, undefined, [
-      { text: tr('common.edit'), onPress: () => router.push(`/admin/libraries/${l.id}` as never) },
-      { text: tr('admin.metadataSettings.refreshAllMetadata'), onPress: () => void doScan(l, true) },
-      ...(isIptvLibrary(l.type) || l.type === 'podcasts' ? [] : [{ text: tr('admin.libraries.recalculateDateAdded'), onPress: () => void recalc(l) }]),
-      ...(i > 0 ? [{ text: tr('admin.branding.moveUp'), onPress: () => void move(l, -1) }] : []),
-      ...(i < list.length - 1 ? [{ text: tr('admin.branding.moveDown'), onPress: () => void move(l, 1) }] : []),
-      { text: tr('item.delete'), style: 'destructive' as const, onPress: () => void remove(l) },
-      { text: tr('player.cancel'), style: 'cancel' as const },
+    menu.open(l.name, [
+      { label: tr('common.edit'), icon: 'create-outline', onPress: () => router.push(`/admin/libraries/${l.id}` as never) },
+      { label: tr('admin.metadataSettings.refreshAllMetadata'), icon: 'refresh', onPress: () => void doScan(l, true) },
+      ...(isIptvLibrary(l.type) || l.type === 'podcasts' ? [] : [{ label: tr('admin.libraries.recalculateDateAdded'), icon: 'calendar-outline' as const, onPress: () => void recalc(l) }]),
+      ...(i > 0 ? [{ label: tr('admin.branding.moveUp'), icon: 'arrow-up' as const, onPress: () => void move(l, -1) }] : []),
+      ...(i < list.length - 1 ? [{ label: tr('admin.branding.moveDown'), icon: 'arrow-down' as const, onPress: () => void move(l, 1) }] : []),
+      { label: tr('item.delete'), icon: 'trash-outline', destructive: true, onPress: () => void remove(l) },
     ]);
   const saveDefaultDateAdded = async (v: DateAddedSource) => {
     try {
@@ -179,6 +179,7 @@ export default function AdminLibraries() {
           })
         }
       </Body>
+      {menu.sheet}
     </AdminPage>
   );
 }

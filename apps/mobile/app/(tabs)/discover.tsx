@@ -25,10 +25,12 @@ import { useTabBarSpace, useVisibleTabs } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
+import { gridCardWidth, gridColumns } from '@/theme/grid';
 import { canManageRequests } from '@/utils/requests';
 import { discoverTabs, type DiscoverTab } from '@/utils/discover';
 import { t as tr } from '@/i18n';
 import { useTabScrollRef } from '@/components/useTabScrollRef';
+import { useGridAnchor } from '@/components/useGridAnchor';
 import type { ScrollViewInstance } from 'react-native';
 
 const TAB_LABEL: Record<DiscoverTab, () => string> = {
@@ -243,6 +245,13 @@ export default function DiscoverScreen() {
     setListKey(key);
   };
 
+  const gap = t.card.gap;
+  const avail = t.width - t.space.gutter * 2;
+  // TV keeps its seven columns.
+  const cols = t.isTV ? 7 : gridColumns(avail, t.card.posterWidth, gap);
+  const cardW = gridCardWidth(avail, cols, gap);
+  const anchor = useGridAnchor(gridRef, cols, error ? 0 : results.length, fetchPage);
+
   if (!caps.requests) {
     return (
       <Screen padTop={!t.isTV}>
@@ -251,9 +260,6 @@ export default function DiscoverScreen() {
     );
   }
 
-  const cols = t.isTV ? 7 : t.wide ? 5 : 3;
-  const gap = t.card.gap;
-  const cardW = Math.floor((t.width - t.space.gutter * 2 - gap * (cols - 1)) / cols);
   const rowCardW = t.isTV ? t.card.posterWidth : Math.min(t.card.posterWidth, 128);
   const errInfo = error ? describeRequestError(error) : null;
   const blocked = opts?.permissions && !opts.movies && !opts.shows && !opts.music && !opts.books;
@@ -435,6 +441,7 @@ export default function DiscoverScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         removeClippedSubviews={!t.isTV}
+        {...anchor}
         ListHeaderComponent={
           <>
             {controls}

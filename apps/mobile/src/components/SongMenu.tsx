@@ -6,7 +6,7 @@
 import React, { useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import type { Item } from '@/api/types';
-import { notify, showError } from '@/admin/ui';
+import { confirmAction, notify, showError } from '@/admin/ui';
 import { AddToPlaylistSheet } from '@/components/AddToPlaylistSheet';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -77,14 +77,18 @@ export function SongMenu({ song, onClose, playing = false, hereId, extra = [], o
       positionMs: music.positionMs,
       durationMs: music.durationMs,
     });
+    // Queued songs say so (a song that starts playing shows for itself).
     switch (key as SongAction) {
       case 'next':
-        if (now) music.playQueue([s], 0);
-        else music.playNextInQueue(s);
+        if (now) return music.playQueue([s], 0);
+        music.playNextInQueue(s);
+        // TV: the queue on screen shows it (an alert there would have to be dismissed with the remote).
+        if (!Platform.isTV) notify(tx('app.songMenu.playingNext', { title: s.title }));
         return;
       case 'queue':
-        if (now) music.playQueue([s], 0);
-        else music.enqueue([s]);
+        if (now) return music.playQueue([s], 0);
+        music.enqueue([s]);
+        if (!Platform.isTV) notify(tx('app.songMenu.addedToQueue', { title: s.title }));
         return;
       case 'playlist':
         if (Platform.OS === 'ios') playlistNext.current = s;
@@ -92,9 +96,11 @@ export function SongMenu({ song, onClose, playing = false, hereId, extra = [], o
         return;
       case 'radio': {
         const seed = { id: s.id, title: s.title };
-        music.startRadio(radioRequest({ seed }), radioLabel({ seed })).then((ok) => {
-          if (!ok) notify(tx('web.music.notEnoughMusicTo'));
-        }, showError);
+        // False both when nothing matched and when the request failed: a failure's own message is the reason shown.
+        let reason: string | null = null;
+        void music.startRadio(radioRequest({ seed }), radioLabel({ seed }), { onError: (m) => (reason = m) }).then((ok) => {
+          if (!ok) notify(reason ?? tx('web.music.notEnoughMusicTo'));
+        });
         return;
       }
       case 'album':
@@ -104,7 +110,8 @@ export function SongMenu({ song, onClose, playing = false, hereId, extra = [], o
       case 'download':
         return void downloads.download(s, 'original').catch(showError);
       case 'undownload':
-        return downloads.remove(s.id);
+        // Asks first, as the Downloads tab does: the file is gone for good.
+        return void confirmAction(tx('app.downloads.removeDownload'), s.title, tx('item.remove')).then((ok) => ok && downloads.remove(s.id));
       case 'damaged':
         return void api.reportDamaged(s.id).then(() => notify(tx('app.damaged.thanks'))).catch(showError);
       default:

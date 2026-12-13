@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { QUALITY_OPTIONS } from '@/api/profiles';
 import type { DjTransitionPreference, HostChattiness, RadioHostPrefs, UserPreferences, YourDjCommentary } from '@/api/types';
 import { OptionSheet } from '@/components/OptionSheet';
@@ -7,6 +7,8 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow, SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { Input } from '@/components/Input';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
+import { showError } from '@/admin/ui';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { languageName } from '@/utils/format';
@@ -143,7 +145,6 @@ export default function PlaybackSettings() {
   const bottomSpace = useStackBottomSpace(t.space.xxl);
   const { user, info, updatePreferences } = useSession();
   const [sheet, setSheet] = useState<Sheet>(null);
-  const [error, setError] = useState<string | null>(null);
   const trickMode = useTrickplayMode();
   const ext = useExternalPlayer();
   const matchFrameRate = useMatchFrameRate();
@@ -163,13 +164,13 @@ export default function PlaybackSettings() {
   const hostNote = !m.djAi.on ? tr('app.playback.needsAiDj') : null;
   const autoVoiceLabel = m.djAi.serverVoice ? (m.djAi.hostName ? tr('app.playback.automaticVoice', { value: m.djAi.hostName }) : tr('app.playback.automaticServerVoice')) : tr('settings.radioHost.automaticThisDevice');
 
+  // The change is undone when the save fails; say so where it can be seen, not at the top of a long page.
   const set = async (patch: Partial<UserPreferences>) => {
     setSheet(null);
-    setError(null);
     try {
       await updatePreferences(patch);
     } catch (e) {
-      setError(e instanceof Error ? e.message : tr('app.settings.couldNotSave'));
+      showError(e, tr('app.settings.couldNotSave'));
     }
   };
   const audio = p.audio ?? {};
@@ -189,9 +190,8 @@ export default function PlaybackSettings() {
   return (
     <Screen>
       <ScreenHeader title={tr('player.stat.playback')} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: t.isTV ? 'center' : undefined }}>
+      <KeyboardAwareScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: t.isTV ? 'center' : undefined }}>
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(820) : undefined }}>
-          {error ? <T tone="danger">{error}</T> : null}
           <SettingSection title={tr('app.playback.streaming')}>
             <SettingRow icon="speedometer-outline" label={tr('settings.streamingQuality')} value={qualityLabel} onPress={() => setSheet('quality')} hasTVPreferredFocus />
           </SettingSection>
@@ -328,7 +328,7 @@ export default function PlaybackSettings() {
             <SettingRow icon="text-outline" label={tr('app.subtitles.appearance')} onPress={() => router.push('/settings/subtitles' as never)} />
           </SettingSection>
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
       <OptionSheet visible={sheet === 'ambient'} title={tr('settings.ambientMode')} options={AMBIENT_MINUTES.map((n) => ({ key: String(n), label: ambientLabel(n), selected: n === (p.ambientMinutes ?? 0) }))} onSelect={(k) => set({ ambientMinutes: Number(k) })} onClose={() => setSheet(null)} />
       <OptionSheet
         visible={sheet === 'quality'}

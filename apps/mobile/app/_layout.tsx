@@ -14,6 +14,7 @@ import { BrandSplash } from '@/components/BrandSplash';
 import { CrashScreen } from '@/components/CrashScreen';
 import { KeyboardProvider } from '@/components/KeyboardAware';
 import { NavBar } from '@/components/NavBar';
+import { ToastHost } from '@/components/Toast';
 import { BleedProvider, SafeSides, useBleed } from '@/components/Screen';
 import { RAIL_WIDTH, railMode } from '@/components/TabBar';
 import { T } from '@/components/Text';
@@ -240,6 +241,7 @@ function Navigation() {
       </Stack>
       {/* Phones and tablets: the tab bar / rail and the mini player, kept over every screen opened from a tab. */}
       {t.isTV ? null : <NavBar />}
+      {t.isTV ? null : <ToastHost />}
       <RemoteNotice />
       {t.isTV ? <AmbientMode /> : null}
       <BrandSplash />
@@ -271,7 +273,7 @@ function RemoteNotice() {
   return (
     <View pointerEvents="none" style={{ position: 'absolute', top: t.isTV ? t.space.lg : insets.top + 8, alignSelf: 'center', backgroundColor: t.alpha(t.colors.surface, 0.95), borderColor: t.colors.border, borderWidth: 1, paddingHorizontal: t.space.lg, paddingVertical: t.space.sm, borderRadius: 999 }}>
       <T variant="small" weight="700">
-        {ACTION_TEXT[lastCommand.action] ?? lastCommand.action} {tr('app.app.from')} {lastCommand.from}
+        {tr('app.app.commandFrom', { action: ACTION_TEXT[lastCommand.action] ?? tr('app.app.remoteCommand'), device: lastCommand.from })}
       </T>
     </View>
   );

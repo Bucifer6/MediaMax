@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import type { Channel } from '@/api/types';
 import { invalidate } from '@/api/useQuery';
+import { confirmAction } from '@/admin/ui';
 import { useDebounced } from '@/admin/useDebounced';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
@@ -24,6 +25,17 @@ import { t as tr } from '@/i18n';
 
 type Entry = Pick<Channel, 'id' | 'name' | 'number' | 'logoUrl'>;
 const label = (c: Entry) => (c.number != null ? `${c.number} · ${c.name}` : c.name);
+
+/** A channel's logo (or a TV icon). Its own component, so typing in the search box doesn't remount every logo. */
+function ChannelLogo({ c }: { c: Entry }) {
+  const t = useTheme();
+  const logo = t.isTV ? t.s(56) : 40;
+  return (
+    <View style={{ width: logo, height: logo * 0.7, alignItems: 'center', justifyContent: 'center' }}>
+      {c.logoUrl ? <Img path={c.logoUrl} width={logo} contentFit="contain" style={{ width: '100%', height: '100%' }} /> : <Icon name="tv-outline" color={t.colors.textMuted} size={18} />}
+    </View>
+  );
+}
 
 export default function ArrangeChannelsScreen() {
   const t = useTheme();
@@ -102,14 +114,13 @@ export default function ArrangeChannelsScreen() {
     }
   };
 
+  // The order follows the profile on every device: going back to the usual one is asked first.
+  const reset = async () => {
+    if (await confirmAction(tr('liveTv.arrange.resetConfirm'), tr('liveTv.arrange.resetConfirmBody'), tr('common.reset'))) await persist([]);
+  };
+
   const iconBtn = { padding: t.isTV ? t.s(10) : 8, borderRadius: 999 } as const;
-  const logo = t.isTV ? t.s(56) : 40;
   const row = { flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingLeft: t.space.md, paddingRight: t.space.xs, minHeight: t.isTV ? t.s(64) : 52, borderBottomWidth: 0.5, borderBottomColor: t.colors.border } as const;
-  const Logo = ({ c }: { c: Entry }) => (
-    <View style={{ width: logo, height: logo * 0.7, alignItems: 'center', justifyContent: 'center' }}>
-      {c.logoUrl ? <Img path={c.logoUrl} width={logo} contentFit="contain" style={{ width: '100%', height: '100%' }} /> : <Icon name="tv-outline" color={t.colors.textMuted} size={18} />}
-    </View>
-  );
   const arranged = new Set((list ?? []).map((c) => c.id));
   const card = { borderRadius: t.radius, backgroundColor: t.colors.surface, overflow: t.isTV ? 'visible' : 'hidden' } as const;
 
@@ -124,7 +135,7 @@ export default function ArrangeChannelsScreen() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
             <Button label={tr('settings.audio.save')} icon="checkmark" loading={busy} onPress={() => void persist(list.map((c) => c.id))} hasTVPreferredFocus />
             <Button label={tr('liveTv.arrange.addFavourites')} icon="star-outline" variant="secondary" disabled={busy} onPress={() => void addFavourites()} />
-            <Button label={tr('settings.resetToDefault')} icon="refresh" variant="secondary" disabled={busy} onPress={() => void persist([])} />
+            <Button label={tr('settings.resetToDefault')} icon="refresh" variant="secondary" disabled={busy} onPress={() => void reset()} />
           </View>
           {error ? <T tone="danger" weight="600">{error}</T> : null}
 
@@ -136,7 +147,7 @@ export default function ArrangeChannelsScreen() {
               {list.map((c, i) => (
                 <View key={c.id} style={row}>
                   <T tone="muted" style={{ width: t.isTV ? t.s(36) : 26, textAlign: 'right' }}>{i + 1}</T>
-                  <Logo c={c} />
+                  <ChannelLogo c={c} />
                   <T weight="600" numberOfLines={1} style={{ flex: 1 }}>{label(c)}</T>
                   <Focusable onPress={() => move(i, -1)} disabled={i === 0} accessibilityRole="button" accessibilityLabel={tr('web.customizeHome.moveTitleUp', { title: c.name })} style={[iconBtn, { opacity: i === 0 ? 0.3 : 1 }]}>
                     <Icon name="chevron-up" size={t.isTV ? t.s(22) : 20} />
@@ -157,7 +168,7 @@ export default function ArrangeChannelsScreen() {
           <View style={card}>
             {found.filter((c) => !arranged.has(c.id)).slice(0, 25).map((c) => (
               <Focusable key={c.id} onPress={() => setList((l) => (l && !l.some((x) => x.id === c.id) ? [...l, c] : l))} accessibilityRole="button" accessibilityLabel={tr('liveTv.arrange.addName', { name: c.name })} focusScale={t.isTV ? 1.02 : 1} style={row}>
-                <Logo c={c} />
+                <ChannelLogo c={c} />
                 <T numberOfLines={1} style={{ flex: 1 }}>{label(c)}</T>
                 <View style={iconBtn}><Icon name="add-circle-outline" color={t.colors.primary} size={t.isTV ? t.s(24) : 22} /></View>
               </Focusable>

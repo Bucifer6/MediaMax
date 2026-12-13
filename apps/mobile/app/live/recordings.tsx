@@ -37,6 +37,9 @@ function ruleFilters(rule: RecordingRule): string {
   return parts.join(' · ');
 }
 
+/** A finished or failed recording is deleted (trash icon); a scheduled or running one is cancelled. */
+const deletes = (r: Recording) => r.status === 'completed' || r.status === 'failed';
+
 const GROUPS: { status: RecordingStatus; title: string }[] = [
   { status: 'recording', get title() { return tr('web.dvr.recordingNow'); } },
   { status: 'scheduled', get title() { return tr('admin.backups.scheduled'); } },
@@ -111,9 +114,9 @@ export default function RecordingsScreen() {
     };
     // TV: cancelling a scheduled recording is one press, but a finished one (a file) is deleted only after asking.
     if (t.isTV && r.status !== 'completed') return void doIt();
-    Alert.alert(r.status === 'completed' ? tr('app.recordings.deleteRecording') : tr('app.recordings.cancelRecording'), r.title, [
+    Alert.alert(deletes(r) ? tr('app.recordings.deleteRecording') : tr('app.recordings.cancelRecording'), r.title, [
       { text: tr('app.recordings.keep'), style: 'cancel' },
-      { text: r.status === 'completed' ? tr('item.delete') : tr('web.dvr.cancelRecording'), style: 'destructive', onPress: doIt },
+      { text: deletes(r) ? tr('item.delete') : tr('web.dvr.cancelRecording'), style: 'destructive', onPress: doIt },
     ]);
   };
 
@@ -130,6 +133,8 @@ export default function RecordingsScreen() {
         },
       },
     ]);
+
+  const rowStyle = { flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface } as const;
 
   return (
     <Screen>
@@ -155,33 +160,27 @@ export default function RecordingsScreen() {
                 {g.items.map((r) => (
                   <View key={r.id} style={{ gap: t.space.xs }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-                      <Focusable
-                        onPress={() => (r.itemId ? playItem(r.itemId) : undefined)}
-                        containerStyle={{ flex: 1 }}
-                        focusScale={t.isTV ? 1.02 : 1}
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface }}
-                      >
-                        <Icon name={r.status === 'recording' ? 'radio-button-on' : r.status === 'completed' ? 'play-circle' : r.status === 'failed' ? 'alert-circle' : 'time-outline'} color={r.status === 'recording' || r.status === 'failed' ? t.colors.danger : t.colors.primary} />
-                        <View style={{ flex: 1 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-                            <T weight="700" numberOfLines={1} style={{ flexShrink: 1 }}>
-                              {r.title}
-                            </T>
-                            {r.conflict ? <Badge label={tr('web.dvr.conflict')} color={t.colors.danger} /> : null}
-                            {r.priority >= 100 && r.status === 'scheduled' ? <Badge label={tr('app.recordings.topPriority')} color={t.colors.primary} /> : null}
-                          </View>
-                          <T variant="small" tone="muted" numberOfLines={1}>
-                            {r.channelName} · {formatDay(r.start)} {formatTime(r.start)}–{formatTime(r.end)}
-                            {r.sizeBytes ? ` · ${formatBytes(r.sizeBytes)}` : ''}
-                          </T>
-                          {r.error ? (
-                            <T variant="small" tone="danger" numberOfLines={2}>
-                              {r.error}
-                            </T>
-                          ) : null}
+                      {/* Only a recording with a file plays; the others are plain rows on touch screens (TV keeps them focusable for the D-pad). */}
+                      {r.itemId || t.isTV ? (
+                        <Focusable
+                          onPress={r.itemId ? () => playItem(r.itemId!) : undefined}
+                          containerStyle={{ flex: 1 }}
+                          focusScale={t.isTV ? 1.02 : 1}
+                          style={rowStyle}
+                        >
+                          <RecordingInfo r={r} />
+                        </Focusable>
+                      ) : (
+                        <View accessible style={[rowStyle, { flex: 1 }]}>
+                          <RecordingInfo r={r} />
                         </View>
-                      </Focusable>
-                      <Button icon={r.status === 'completed' || r.status === 'failed' ? 'trash-outline' : 'close'} variant="secondary" onPress={() => remove(r)} accessibilityLabel={tr('item.remove')} />
+                      )}
+                      <Button
+                        icon={deletes(r) ? 'trash-outline' : 'close'}
+                        variant="secondary"
+                        onPress={() => remove(r)}
+                        accessibilityLabel={tr(deletes(r) ? 'app.recordings.deleteNamed' : 'app.recordings.cancelNamed', { title: r.title })}
+                      />
                     </View>
                     {r.conflict && r.status === 'scheduled' ? (
                       <View style={{ gap: t.space.sm, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.danger, 0.1), borderWidth: 1, borderColor: t.alpha(t.colors.danger, 0.35) }}>
@@ -225,6 +224,8 @@ export default function RecordingsScreen() {
               <Button
                 icon={rule.enabled ? 'pause-outline' : 'play-outline'}
                 variant="secondary"
+                // A switch, as on the web: "Rule “X” enabled, on / off" (the label alone said "enabled" for a paused rule too).
+                checked={rule.enabled}
                 accessibilityLabel={tr('web.dvr.ruleTitlematchEnabled', { titleMatch: rule.titleMatch })}
                 onPress={() => void toggleRule(rule)}
               />
@@ -249,6 +250,34 @@ export default function RecordingsScreen() {
         }}
       />
     </Screen>
+  );
+}
+
+/** A recording's status icon, title, badges, channel and time. */
+function RecordingInfo({ r }: { r: Recording }) {
+  const t = useTheme();
+  return (
+    <>
+      <Icon name={r.status === 'recording' ? 'radio-button-on' : r.status === 'completed' ? 'play-circle' : r.status === 'failed' ? 'alert-circle' : 'time-outline'} color={r.status === 'recording' || r.status === 'failed' ? t.colors.danger : t.colors.primary} />
+      <View style={{ flex: 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+          <T weight="700" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {r.title}
+          </T>
+          {r.conflict ? <Badge label={tr('web.dvr.conflict')} color={t.colors.danger} /> : null}
+          {r.priority >= 100 && r.status === 'scheduled' ? <Badge label={tr('app.recordings.topPriority')} color={t.colors.primary} /> : null}
+        </View>
+        <T variant="small" tone="muted" numberOfLines={1}>
+          {r.channelName} · {formatDay(r.start)} {formatTime(r.start)}–{formatTime(r.end)}
+          {r.sizeBytes ? ` · ${formatBytes(r.sizeBytes)}` : ''}
+        </T>
+        {r.error ? (
+          <T variant="small" tone="danger" numberOfLines={2}>
+            {r.error}
+          </T>
+        ) : null}
+      </View>
+    </>
   );
 }
 

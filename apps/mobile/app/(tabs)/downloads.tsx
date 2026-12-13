@@ -116,6 +116,15 @@ export default function DownloadsScreen() {
       { text: tr('item.remove'), style: 'destructive', onPress: () => downloads.remove(r.id) },
     ]);
 
+  /** The X beside Retry and Pause: once part of the file is down, it asks first (a mis-tap lost a half-downloaded film). */
+  const cancel = (r: DownloadRecord) => {
+    if (!(r.bytes > 0 || r.progress > 0)) return downloads.cancel(r.id);
+    Alert.alert(tr('app.downloads.cancelTitle'), [r.item.title, r.bytes > 0 ? tr('app.downloads.bytesDownloaded', { size: formatBytes(r.bytes) }) : null].filter(Boolean).join('\n'), [
+      { text: tr('app.downloads.keepDownloading'), style: 'cancel' },
+      { text: tr('a11y.cancelDownload'), style: 'destructive', onPress: () => downloads.cancel(r.id) },
+    ]);
+  };
+
   return (
     <Screen>
       <ScreenHeader
@@ -213,7 +222,7 @@ export default function DownloadsScreen() {
                 </Focusable>
                 {r.state === 'error' ? <Button icon="refresh" variant="secondary" onPress={() => downloads.retry(r.id)} accessibilityLabel={tr('settings.retry')} /> : null}
                 {r.state === 'downloading' || r.state === 'queued' ? (
-                  <Button icon="close" variant="secondary" onPress={() => downloads.cancel(r.id)} accessibilityLabel={tr('player.cancel')} />
+                  <Button icon="close" variant="secondary" onPress={() => cancel(r)} accessibilityLabel={tr('a11y.cancelDownload')} />
                 ) : (
                   <Button icon="trash-outline" variant="secondary" onPress={() => remove(r)} accessibilityLabel={tr('item.remove')} />
                 )}

@@ -4,7 +4,7 @@
  * release-group MBID, as on the web discography page) or its request's status; no Request when the listener can't
  * request music. The cover opens the artist's page.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, FlatList, View } from 'react-native';
 import type { NewReleasesResponse, RequestStatus } from '@/api/types';
 import { invalidate, useQuery } from '@/api/useQuery';
@@ -18,6 +18,8 @@ import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
+import { cardGrid } from '@/theme/grid';
+import { useGridAnchor } from '@/components/useGridAnchor';
 import { openItem } from '@/utils/nav';
 import { releaseAction, releaseDay, updatedWhen } from '@/utils/madeForYou';
 import { getLocale, t as tr } from '@/i18n';
@@ -57,9 +59,10 @@ export default function NewReleasesScreen() {
     }
   };
 
-  const avail = t.width - t.space.gutter * 2;
-  const cols = Math.max(2, Math.floor((avail + t.card.gap) / (t.card.squareSize + t.card.gap)));
-  const cardW = Math.floor((avail - t.card.gap * (cols - 1)) / cols);
+  // Each cover has a Request button under it: never much narrower than a cover's usual size.
+  const { cols, cardWidth: cardW } = cardGrid(t.width - t.space.gutter * 2, t.card.squareSize, t.card.gap, { tv: t.isTV, minCard: Math.round(t.card.squareSize * 0.9) });
+  const listRef = useRef<FlatList<Release>>(null);
+  const anchor = useGridAnchor(listRef, cols, d?.releases.length ?? 0);
 
   return (
     <Screen>
@@ -74,6 +77,7 @@ export default function NewReleasesScreen() {
         <EmptyState icon="sparkles-outline" title={tr('music.newReleases.emptyTitle')} message={tr('music.newReleases.emptyMessage')} />
       ) : (
         <FlatList
+          ref={listRef}
           key={cols}
           data={d.releases}
           numColumns={cols}
@@ -92,6 +96,7 @@ export default function NewReleasesScreen() {
               hasTVPreferredFocus={index === 0}
             />
           )}
+          {...anchor}
         />
       )}
     </Screen>

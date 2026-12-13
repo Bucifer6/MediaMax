@@ -34,6 +34,8 @@ export default function PodcastsScreen() {
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The subscriptions could not be loaded (kept apart from the actions' errors: a load that works clears it). */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<PodcastSubscription | null>(null);
 
@@ -60,9 +62,10 @@ export default function PodcastsScreen() {
   const loadSubs = useCallback(async () => {
     try {
       setSubs(await api.podcasts());
+      setLoadError(null);
     } catch (e) {
-      setSubs((s) => s ?? []);
-      setError(msg(e, tr('app.podcasts.couldNotLoad')));
+      // A first load that failed keeps `subs` null: "not subscribed to any podcasts" would not be true.
+      setLoadError(msg(e, tr('app.podcasts.couldNotLoad')));
     }
   }, [api]);
   useEffect(() => {
@@ -214,7 +217,13 @@ export default function PodcastsScreen() {
           <T variant="caption" tone="muted" style={{ textTransform: 'uppercase', marginTop: t.space.md }}>
             {tr('app.podcasts.onThisServer')}
           </T>
-          {!subs ? <ActivityIndicator color={t.colors.primary} /> : null}
+          {loadError ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+              <T tone="danger" weight="600" style={{ flex: 1 }}>{loadError}</T>
+              <Button label={tr('settings.retry')} icon="refresh" size="sm" variant="secondary" onPress={() => { setLoadError(null); void loadSubs(); }} />
+            </View>
+          ) : null}
+          {!subs && !loadError ? <ActivityIndicator color={t.colors.primary} /> : null}
           {subs && !subs.length ? <T tone="muted">{tr('app.podcasts.youreNotSubscribedTo')}</T> : null}
           {subs?.map((s) => (
             <View key={s.id} style={{ gap: t.space.sm, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>

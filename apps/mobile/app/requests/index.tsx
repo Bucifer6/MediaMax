@@ -5,8 +5,8 @@
  * blacklist. Filters: status, type, sort, and "only mine" for managers. Tapping a request opens its timeline.
  */
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { FlatList, RefreshControl, ScrollView, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, FlatList, RefreshControl, ScrollView, View } from 'react-native';
 import type { BlacklistEntry, MediaRequest, RequestMediaType, RequestStatus } from '@/api/types';
 import { seerr } from '@/api/seerr';
 import { invalidate, useQuery } from '@/api/useQuery';
@@ -83,7 +83,9 @@ export default function RequestsScreen() {
   }, [live, focused]);
 
   const [busy, setBusy] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<unknown>(null);
+  // A failed approve / retry / decline / delete, shown on the request's own row (the list header is usually out of view).
+  const [actionError, setActionError] = useState<{ id: string; error: unknown } | null>(null);
+  const listRef = useRef<FlatList<MediaRequest>>(null);
   const [reviewing, setReviewing] = useState<MediaRequest | null>(null);
   const [declining, setDeclining] = useState<MediaRequest | null>(null);
   const [reason, setReason] = useState('');
@@ -94,19 +96,24 @@ export default function RequestsScreen() {
     q.setData((prev) => prev?.map((r) => (r.id === req.id ? req : r)).filter((r) => !status || r.status === status));
     invalidate('requests:');
   };
+  const fail = (id: string, error: unknown) => {
+    setActionError({ id, error });
+    const info = describeRequestError(error);
+    AccessibilityInfo.announceForAccessibility(`${info.title}. ${info.message}`);
+  };
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
     setActionError(null);
     try {
       await fn();
     } catch (e) {
-      setActionError(e);
+      fail(key, e);
     } finally {
       setBusy(null);
     }
   };
   const failedSend = (out: MediaRequest) => {
-    if (out.status === 'failed') setActionError(new Error(tr('web.requests.approvedButSendingTo', { mediaType: ARR_FOR[out.mediaType] ?? tr('web.requests.theDownloadManager'), error: out.error ?? tr('admin.plugins.unknownError') })));
+    if (out.status === 'failed') fail(out.id, new Error(tr('web.requests.approvedButSendingTo', { mediaType: ARR_FOR[out.mediaType] ?? tr('web.requests.theDownloadManager'), error: out.error ?? tr('admin.plugins.unknownError') })));
   };
   const approve = (r: MediaRequest) =>
     run(r.id, async () => {
@@ -136,6 +143,13 @@ export default function RequestsScreen() {
       invalidate('requests:');
     });
   };
+
+  // A request the status filter no longer lists can't show its error on its row: the banner above the list does.
+  const errorOnRow = !!actionError && (q.data ?? []).some((r) => r.id === actionError.id);
+  useEffect(() => {
+    if (actionError && !errorOnRow) listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actionError]);
 
   if (!caps.requests) {
     return (
@@ -182,7 +196,7 @@ export default function RequestsScreen() {
           </ScrollView>
         </>
       ) : null}
-      {actionError ? <ErrorBanner error={actionError} /> : null}
+      {actionError && !errorOnRow ? <ErrorBanner error={actionError.error} /> : null}
     </View>
   );
 
@@ -196,6 +210,7 @@ export default function RequestsScreen() {
         </ScrollView>
       ) : (
         <FlatList
+          ref={listRef}
           data={list}
           keyExtractor={(r) => r.id}
           contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.space.sm }}
@@ -222,6 +237,7 @@ export default function RequestsScreen() {
               manager={manager}
               mine={r.requestedBy.id === user?.id}
               busy={busy === r.id}
+              error={actionError?.id === r.id ? actionError.error : null}
               preferred={!manager && index === 0}
               actions={requestActions(r, { id: user?.id, manager })}
               onOpen={() => router.push(`/requests/${encodeURIComponent(r.id)}` as never)}
@@ -298,6 +314,7 @@ function RequestRow({
   manager,
   mine,
   busy,
+  error,
   preferred,
   actions: a,
   onOpen,
@@ -311,6 +328,7 @@ function RequestRow({
   manager: boolean;
   mine: boolean;
   busy: boolean;
+  error?: unknown;
   preferred?: boolean;
   actions: ReturnType<typeof requestActions>;
   onOpen: () => void;
@@ -334,10 +352,28 @@ function RequestRow({
     .join(' · ');
   const who = [manager && !mine ? req.requestedBy.displayName : null, tr('web.requests.requestedAgo', { value: formatDate(req.requestedAt) })].filter(Boolean).join(' · ');
   const decided = req.decidedBy && req.decidedAt ? tr(req.status === 'declined' ? 'web.requests.declinedBy' : 'web.requests.approvedBy', { name: req.decidedBy.displayName }) : null;
+  const badge = req.download ? tr('web.requests.downloadingProgress', { progress: req.download.progress }) : REQUEST_STATUS[req.status].label;
+  const timeLeft = req.download?.timeLeft ? req.download.timeLeft.replace(/^00:/, '') : null;
+  const declined = req.status === 'declined' && req.declineReason ? tr('web.requests.declinedDeclinereason', { declineReason: req.declineReason }) : null;
+  // The label replaces the row's text for screen readers, so it carries everything the row shows.
+  const label = [
+    req.title,
+    badge,
+    meta,
+    who,
+    decided,
+    timeLeft ? tr('web.itemDetail.timeLeft', { value: timeLeft }) : null,
+    req.note,
+    declined,
+    req.error,
+    req.commentCount ? tr('app.requests.commentCount', { count: req.commentCount }) : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
   const hasActions = a.open || a.quickApprove || a.review || a.decline || a.remove;
   return (
     <View style={{ borderRadius: t.radius, backgroundColor: t.colors.surface, padding: t.space.md, gap: t.space.sm }}>
-      <Focusable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${req.title}, ${REQUEST_STATUS[req.status].label}`} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', gap: t.space.md }}>
+      <Focusable onPress={onOpen} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={tr('app.requests.opensTimeline')} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', gap: t.space.md }}>
         <View style={{ width: posterW, height: posterW * 1.5, borderRadius: t.radius * 0.6, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
           {req.posterUrl ? <Img path={req.posterUrl} width={posterW} style={{ width: '100%', height: '100%' }} /> : <Icon name={REQUEST_TYPE_ICON[req.mediaType] ?? 'film-outline'} color={t.colors.textMuted} />}
         </View>
@@ -346,7 +382,7 @@ function RequestRow({
             <T weight="700" numberOfLines={2} style={{ flex: 1 }}>
               {req.title}
             </T>
-            <Badge label={req.download ? tr('web.requests.downloadingProgress', { progress: req.download.progress }) : REQUEST_STATUS[req.status].label} tone={REQUEST_STATUS_TONE[req.status]} />
+            <Badge label={badge} tone={REQUEST_STATUS_TONE[req.status]} />
           </View>
           <T variant="small" tone="muted" numberOfLines={2}>
             {meta}
@@ -358,9 +394,9 @@ function RequestRow({
           {req.download ? (
             <View style={{ gap: 2 }}>
               <ProgressBar value={req.download.progress / 100} />
-              {req.download.timeLeft ? (
+              {timeLeft ? (
                 <T variant="caption" tone="muted" style={{ letterSpacing: 0 }}>
-                  {req.download.timeLeft.replace(/^00:/, '')}
+                  {timeLeft}
                 </T>
               ) : null}
             </View>
@@ -370,9 +406,9 @@ function RequestRow({
               “{req.note}”
             </T>
           ) : null}
-          {req.status === 'declined' && req.declineReason ? (
+          {declined ? (
             <T variant="small" numberOfLines={3}>
-              {tr('web.requests.declinedDeclinereason', { declineReason: req.declineReason })}
+              {declined}
             </T>
           ) : null}
           {req.error ? (
@@ -396,6 +432,7 @@ function RequestRow({
           {a.remove ? <Button label={a.withdraw ? tr('web.requests.withdraw') : tr('item.delete')} icon="trash-outline" size="sm" variant="ghost" onPress={onDelete} disabled={busy} hasTVPreferredFocus={preferred && !a.open} /> : null}
         </View>
       ) : null}
+      {error ? <ErrorBanner error={error} /> : null}
     </View>
   );
 }

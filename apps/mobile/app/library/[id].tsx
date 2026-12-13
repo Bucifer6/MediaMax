@@ -1,9 +1,9 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
+import { FlatList, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Focusable } from '@/components/Focusable';
 import { T } from '@/components/Text';
-import type { Item, ItemQuery, ItemSort } from '@/api/types';
+import type { Item, ItemQuery, ItemSort, ItemType } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Chip } from '@/components/Chip';
 import { FocusGuide } from '@/tv';
@@ -12,15 +12,18 @@ import { OptionSheet } from '@/components/OptionSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { useApi } from '@/state/session';
-import { useTheme } from '@/theme';
+import { lineHeightOf, useTheme } from '@/theme';
+import { cardGrid } from '@/theme/grid';
 import { LETTERS, browseTypes, libraryYears, showLetterJump } from '@/utils/library';
 import { openDj, openNowPlaying } from '@/utils/nav';
 import { useAdvancedDj } from '@/state/dj';
 import { useMusic } from '@/state/music';
 import { YourDjCard } from '@/components/YourDjCard';
 import { MadeForYouSection } from '@/components/MadeForYou';
-import { t as tr } from '@/i18n';
+import { t as tr, type MessageKey } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
+import { LoadMoreFooter } from '@/components/LoadMoreFooter';
+import { useGridAnchor } from '@/components/useGridAnchor';
 
 const SORTS: { key: ItemSort; label: string; order: 'asc' | 'desc' }[] = [
   { key: 'title', get label() { return tr('admin.branding.title'); }, order: 'asc' },
@@ -35,8 +38,22 @@ const SORTS: { key: ItemSort; label: string; order: 'asc' | 'desc' }[] = [
 const PAGE = 60;
 type Filter = 'all' | 'unplayed' | 'played' | 'favorites';
 
+/** The header's count in the tab's own noun, with its plural forms. */
+const COUNT_KEY: Partial<Record<ItemType, MessageKey>> = {
+  movie: 'web.library.count.movies',
+  show: 'web.library.count.shows',
+  album: 'web.library.count.albums',
+  artist: 'web.library.count.artists',
+  track: 'app.musicDetail.songs',
+  photo: 'web.library.count.photos',
+  audiobook: 'web.library.count.books',
+  podcast: 'web.library.count.podcasts',
+  video: 'app.libraryItem.videoCount',
+};
+
 export default function LibraryScreen() {
   const t = useTheme();
+  const { fontScale } = useWindowDimensions();
   const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const advancedDj = useAdvancedDj();
@@ -59,6 +76,10 @@ export default function LibraryScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const [nonce, setNonce] = useState(0);
+  const [moreError, setMoreError] = useState(false);
+  /** Height of the area under the chips (the grid and the letter rail beside it). */
+  const [areaH, setAreaH] = useState(0);
+  const listRef = useRef<FlatList<Item>>(null);
   const loadingMore = useRef(false);
   // Bumped on every new first-page load (filter / sort / tab change): a page for an older query is dropped.
   const queryGen = useRef(0);
@@ -90,6 +111,7 @@ export default function LibraryScreen() {
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
+    setMoreError(false);
     api
       .items({ ...query, limit: PAGE, offset: 0 }, ctrl.signal)
       .then((r) => {
@@ -101,9 +123,11 @@ export default function LibraryScreen() {
     return () => ctrl.abort();
   }, [api, query, nonce]);
 
-  const loadMore = useCallback(async () => {
-    if (!query || loading || loadingMore.current || items.length >= total) return;
+  // After a failed page only Retry asks again: reaching the end once more would just fail again, and again.
+  const loadMore = useCallback(async (retry = false) => {
+    if (!query || loading || loadingMore.current || items.length >= total || (moreError && !retry)) return;
     loadingMore.current = true;
+    setMoreError(false);
     const gen = queryGen.current;
     try {
       const r = await api.items({ ...query, limit: PAGE, offset: items.length });
@@ -111,25 +135,32 @@ export default function LibraryScreen() {
       setItems((prev) => [...prev, ...r.items.filter((i) => !prev.some((p) => p.id === i.id))]);
       setTotal(r.total);
     } catch {
-      /* ignore; user can scroll again */
+      if (gen === queryGen.current) setMoreError(true);
     } finally {
       loadingMore.current = false;
     }
-  }, [api, query, loading, items.length, total]);
+  }, [api, query, loading, items.length, total, moreError]);
+
+  const variant = type ? cardVariantFor({ type } as Item) : 'poster';
+  const jump = showLetterJump(sort, order);
+  // Phones get a letter rail beside the grid; TVs pick a letter from a sheet (a rail of 27 tiny targets is no use with a remote).
+  const railWanted = jump && !t.isTV && lib?.type !== 'music';
+  // The rail (• and 27 letters, a caption line each) only where all of it fits above the bottom bar: not in phone
+  // landscape, on small phones or with large text, where the letters past the ends couldn't be pressed. There the
+  // letter chip opens the sheet instead, as on TV.
+  const railEntry = lineHeightOf(t.text.caption, 'caption') * fontScale + 2;
+  const rail = railWanted && areaH > 0 && (LETTERS.length + 1) * railEntry <= areaH - bottomSpace - t.space.sm;
+  const letterSheet = t.isTV || (railWanted && areaH > 0 && !rail);
+  const railW = Math.ceil(t.text.caption * fontScale) + 14;
+  const cardSize = variant === 'landscape' ? t.card.landscapeWidth : variant === 'square' ? t.card.squareSize : t.card.posterWidth;
+  const { cols, cardWidth: cardW } = cardGrid(t.width - t.space.gutter * 2 - (rail ? railW : 0), cardSize, t.card.gap, { tv: t.isTV });
+  const anchor = useGridAnchor(listRef, cols, items.length, query);
 
   if (libs.loading && !libs.data) return <Loading />;
   if (libs.error && !libs.data) return <ErrorState error={libs.error} onRetry={libs.refresh} />;
   if (!lib) return <ErrorState error={tr('web.library.libraryNotFound')} />;
 
-  const variant = type ? cardVariantFor({ type } as Item) : 'poster';
-  const minCard = variant === 'landscape' ? t.card.landscapeWidth : variant === 'square' ? t.card.squareSize : t.card.posterWidth;
-  const avail = t.width - t.space.gutter * 2;
-  const cols = Math.max(2, Math.floor((avail + t.card.gap) / (minCard + t.card.gap)));
-  const cardW = Math.floor((avail - t.card.gap * (cols - 1)) / cols);
   const sortLabel = SORTS.find((s) => s.key === sort)?.label ?? tr('web.requests.sort');
-  const jump = showLetterJump(sort, order);
-  // Phones get a letter rail beside the grid; TVs pick a letter from a sheet (a rail of 27 tiny targets is no use with a remote).
-  const rail = jump && !t.isTV && lib.type !== 'music';
   const clearAll = () => {
     setGenre(null);
     setFilter('all');
@@ -139,14 +170,14 @@ export default function LibraryScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={lib.name} subtitle={total ? `${total.toLocaleString()} ${tabs[tab]?.label.toLowerCase() ?? tr('app.libraryItem.items')}` : undefined} />
+      <ScreenHeader title={lib.name} subtitle={total ? tr((type && COUNT_KEY[type]) || 'web.library.count.items', { count: total }) : undefined} />
       <FocusGuide style={{ flexGrow: 0, flexShrink: 0 }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }} style={{ flexGrow: 0, flexShrink: 0 }}>
         {tabs.length > 1 ? tabs.map((tb, i) => <Chip key={tb.key} label={tb.label} selected={i === tab} onPress={() => setTab(i)} hasTVPreferredFocus={i === 0} />) : null}
         <Chip label={`${sortLabel} ${order === 'asc' ? '↑' : '↓'}`} icon="swap-vertical" onPress={() => setSheet('sort')} hasTVPreferredFocus={tabs.length <= 1} />
         <Chip label={genre ?? tr('app.libraryItem.allGenres')} icon="pricetags-outline" selected={!!genre} onPress={() => setSheet('genre')} />
         <Chip label={year ? String(year) : tr('web.library.year')} icon="calendar-outline" selected={!!year} onPress={() => setSheet('year')} />
-        {jump && (t.isTV || letter) ? <Chip label={letter ? tr('web.library.startsWithLetter', { letter }) : tr('web.library.jumpToLetter')} icon="text-outline" selected={!!letter} onPress={() => (t.isTV ? setSheet('letter') : setLetter(null))} accessibilityLabel={letter && !t.isTV ? tr('web.library.showEveryLetter') : undefined} /> : null}
+        {jump && (letterSheet || letter) ? <Chip label={letter ? tr('web.library.startsWithLetter', { letter }) : tr('web.library.jumpToLetter')} icon="text-outline" selected={!!letter} onPress={() => (letterSheet ? setSheet('letter') : setLetter(null))} accessibilityLabel={letter && !letterSheet ? tr('web.library.showEveryLetter') : undefined} /> : null}
         <Chip label={{ all: tr('app.libraryItem.allItems'), unplayed: tr('web.library.unwatched'), played: tr('item.watched'), favorites: tr('home.row.favorites') }[filter]} icon="filter" selected={filter !== 'all'} onPress={() => setSheet('filter')} />
         {lib.type === 'music' ? (
           <Chip
@@ -179,6 +210,7 @@ export default function LibraryScreen() {
       </ScrollView>
       </FocusGuide>
 
+      <View style={{ flex: 1 }} onLayout={(e) => setAreaH(Math.round(e.nativeEvent.layout.height))}>
       {loading && !items.length ? (
         <Loading />
       ) : error ? (
@@ -188,6 +220,7 @@ export default function LibraryScreen() {
       ) : (
         <View style={{ flex: 1, flexDirection: 'row' }}>
         <FlatList
+          ref={listRef}
           style={{ flex: 1 }}
           key={`${cols}-${variant}`}
           data={items}
@@ -197,15 +230,16 @@ export default function LibraryScreen() {
           contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.isTV ? t.space.lg : t.space.md, paddingTop: t.space.sm }}
           renderItem={({ item }) => <MediaCard item={item} width={cardW} />}
           ListHeaderComponent={lib.type === 'music' ? <><YourDjCard hasMusic style={{ marginHorizontal: 0 }} /><MadeForYouSection inset={false} /></> : undefined}
-          onEndReached={loadMore}
+          onEndReached={() => void loadMore()}
           onEndReachedThreshold={1.5}
           initialNumToRender={cols * 4}
           windowSize={7}
           removeClippedSubviews={!t.isTV}
-          ListFooterComponent={items.length < total ? <ActivityIndicator style={{ margin: t.space.lg }} color={t.colors.primary} /> : undefined}
+          ListFooterComponent={<LoadMoreFooter more={items.length < total} failed={moreError} onRetry={() => void loadMore(true)} />}
+          {...anchor}
         />
         {rail ? (
-          <View accessibilityLabel={tr('web.library.jumpToLetter')} style={{ justifyContent: 'center', paddingRight: 2, paddingBottom: bottomSpace }}>
+          <View accessibilityLabel={tr('web.library.jumpToLetter')} style={{ width: railW, justifyContent: 'center', paddingRight: 2, paddingBottom: bottomSpace }}>
             <Focusable onPress={() => setLetter(null)} accessibilityRole="button" accessibilityLabel={tr('web.library.allLetters')} accessibilityState={{ selected: !letter }} style={{ paddingHorizontal: 6, paddingVertical: 1 }}>
               <T variant="caption" weight="800" tone={!letter ? 'primary' : 'muted'} style={{ letterSpacing: 0, textAlign: 'center' }}>
                 •
@@ -222,6 +256,7 @@ export default function LibraryScreen() {
         ) : null}
         </View>
       )}
+      </View>
 
       <OptionSheet
         visible={sheet === 'sort'}

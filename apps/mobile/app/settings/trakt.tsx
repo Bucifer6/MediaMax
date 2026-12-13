@@ -1,6 +1,6 @@
 /** Settings → Connected services → Trakt (device-code sign-in, scrobble toggle, disconnect). */
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, ScrollView, View } from 'react-native';
 import type { TraktDeviceCode, TraktStatus } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
@@ -10,6 +10,7 @@ import { ErrorState } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
+import { formatDate, formatTime } from '@/utils/format';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 
@@ -85,7 +86,15 @@ export default function TraktScreen() {
         throw e;
       }
     }, tr('common.couldNotSave'));
-  const disconnect = () => run(async () => setStatus(await api.traktDisconnect()), tr('common.couldNotDisconnect'));
+  // Reconnecting needs a new device code, so phones ask first (as ListenBrainz and SIMKL do).
+  const disconnect = () => {
+    const go = () => void run(async () => setStatus(await api.traktDisconnect()), tr('common.couldNotDisconnect'));
+    if (t.isTV) return go();
+    Alert.alert(tr('app.trakt.disconnectConfirm'), tr('app.trakt.disconnectMessage'), [
+      { text: tr('player.cancel'), style: 'cancel' },
+      { text: tr('settings.disconnect'), style: 'destructive', onPress: go },
+    ]);
+  };
 
   const body = () => {
     if (loadError && !status) return <ErrorState error={loadError} onRetry={load} />;
@@ -119,7 +128,7 @@ export default function TraktScreen() {
             <SettingRow icon="radio-outline" label={tr('settings.scrobbleWhatIWatch')} toggle={status.scrobble} onToggle={(v) => void setScrobble(v)} hasTVPreferredFocus />
             <SettingRow icon="cloud-upload-outline" label={tr('app.trakt.sendMyListAnd')} toggle={!!status.push} onToggle={(v) => void run(async () => setStatus(await api.traktSetPush(v)), tr('common.couldNotSave'))} />
             <SettingRow icon="download-outline" label={tr('app.trakt.bringMyTraktHistory')} toggle={!!status.pull} onToggle={(v) => void run(async () => setStatus(await api.traktSetPull(v)), tr('common.couldNotSave'))} />
-            <SettingRow icon="sync-outline" label={tr('settings.syncNow')} value={status.lastPullAt ? tr('app.trakt.last', { value: new Date(status.lastPullAt).toLocaleString() }) : undefined} onPress={() => void run(async () => {
+            <SettingRow icon="sync-outline" label={tr('settings.syncNow')} value={status.lastPullAt ? tr('app.trakt.last', { value: `${formatDate(status.lastPullAt)} ${formatTime(status.lastPullAt)}` }) : undefined} onPress={() => void run(async () => {
               const r = await api.traktSync();
               setStatus(await api.trakt());
               setNote(tr('app.trakt.syncSummary', { watched: r.watched, resumed: r.resumed, watchlist: r.watchlist, rated: r.rated }));
@@ -130,7 +139,7 @@ export default function TraktScreen() {
             {tr('app.trakt.scrobblingSendsPlaybackStart')}
           </T>
           <SettingSection>
-            <SettingRow icon="unlink-outline" label={tr('app.trakt.disconnectTrakt')} destructive chevron={false} onPress={() => void disconnect()} />
+            <SettingRow icon="unlink-outline" label={tr('app.trakt.disconnectTrakt')} destructive chevron={false} onPress={disconnect} />
           </SettingSection>
         </>
       );

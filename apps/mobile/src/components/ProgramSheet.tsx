@@ -12,6 +12,7 @@ import { remindersSupported, toggleReminder, useReminder } from '@/player/progra
 import { Button } from './Button';
 import { Img } from './Img';
 import { ProgressBar } from './ProgressBar';
+import { useSheetPanel } from './Sheet';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
 
@@ -33,11 +34,15 @@ export function ProgramSheet({
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  /** A series rule was made from this sheet: a second one would only duplicate it (and its recordings). */
+  const [seriesSet, setSeriesSet] = useState(false);
   const reminded = useReminder(program?.id);
+  const panel = useSheetPanel(!!program, 640);
   // Callers keep the sheet mounted and swap the programme: don't carry the last programme's message or busy button over.
   useEffect(() => {
     setMsg(null);
     setBusy(null);
+    setSeriesSet(false);
   }, [program?.id]);
   if (!program) return null;
 
@@ -78,7 +83,10 @@ export function ProgramSheet({
       // Use the server's DVR padding defaults; fall back if the call fails.
       const pad = await api.dvrDefaults().catch(() => ({ paddingBeforeMin: 1, paddingAfterMin: 5 }));
       await api.createRule({ titleMatch: program.title, channelId: program.channelId, newOnly: true, keepLatest: null, paddingBeforeMin: pad.paddingBeforeMin, paddingAfterMin: pad.paddingAfterMin });
+      setSeriesSet(true);
     }, tr('app.programSheet.recordingEvery', { title: program.title }));
+  /** One recording action at a time: the others wait while one is saving. */
+  const blocked = (key: string) => busy !== null && busy !== key;
 
   const remind = () =>
     void toggleReminder(program, channel)
@@ -100,7 +108,7 @@ export function ProgramSheet({
         <View
           accessibilityViewIsModal
           onAccessibilityEscape={onClose}
-          style={{ backgroundColor: t.colors.surface, borderRadius: t.radius * 1.5, borderBottomLeftRadius: t.isTV ? t.radius * 1.5 : 0, borderBottomRightRadius: t.isTV ? t.radius * 1.5 : 0, width: t.isTV ? t.s(720) : t.wide ? Math.min(t.width, 640) : undefined, alignSelf: t.wide && !t.isTV ? 'center' : undefined, maxHeight: '85%', paddingBottom: insets.bottom + t.space.lg, borderWidth: 1, borderColor: t.colors.border, overflow: 'hidden' }}
+          style={{ backgroundColor: t.colors.surface, borderRadius: t.radius * 1.5, borderBottomLeftRadius: t.isTV ? t.radius * 1.5 : 0, borderBottomRightRadius: t.isTV ? t.radius * 1.5 : 0, ...(t.isTV ? { width: t.s(720) } : panel), maxHeight: '85%', paddingBottom: insets.bottom + t.space.lg, borderWidth: 1, borderColor: t.colors.border, overflow: 'hidden' }}
         >
           <ScrollView contentContainerStyle={{ padding: t.space.lg, gap: t.space.md }}>
             <View style={{ flexDirection: 'row', gap: t.space.md, alignItems: 'flex-start' }}>
@@ -131,9 +139,15 @@ export function ProgramSheet({
               {(airing || past) && archiveOk && channel ? (
                 <Button label={airing ? tr('web.livePlayer.startOver') : tr('app.programSheet.watchCatchUp')} icon={airing ? 'refresh' : 'time-outline'} variant={airing ? 'secondary' : 'primary'} onPress={() => go(() => playChannel(channel, { catchupStart: program.start, durationMin }))} hasTVPreferredFocus={!airing} />
               ) : null}
-              {caps.dvr && (future || airing) && !program.recordingId ? <Button label={tr('web.livePlayer.record')} icon="radio-button-on" variant="secondary" onPress={record} loading={busy === 'rec'} hasTVPreferredFocus={future} /> : null}
-              {caps.dvr && program.recordingId ? <Button label={tr('web.dvr.cancelRecording')} icon="close-circle-outline" variant="secondary" onPress={cancel} loading={busy === 'cancel'} /> : null}
-              {caps.dvr && (future || airing) ? <Button label={tr('web.programModal.recordSeries')} icon="repeat" variant="secondary" onPress={series} loading={busy === 'series'} /> : null}
+              {caps.dvr && (future || airing) && !program.recordingId ? <Button label={tr('web.livePlayer.record')} icon="radio-button-on" variant="secondary" onPress={record} loading={busy === 'rec'} disabled={blocked('rec')} hasTVPreferredFocus={future} /> : null}
+              {caps.dvr && program.recordingId ? <Button label={tr('web.dvr.cancelRecording')} icon="close-circle-outline" variant="secondary" onPress={cancel} loading={busy === 'cancel'} disabled={blocked('cancel')} /> : null}
+              {caps.dvr && (future || airing) ? (
+                seriesSet ? (
+                  <Button label={tr('web.dvr.seriesRuleSaved')} icon="checkmark" variant="secondary" disabled />
+                ) : (
+                  <Button label={tr('web.programModal.recordSeries')} icon="repeat" variant="secondary" onPress={series} loading={busy === 'series'} disabled={blocked('series')} />
+                )
+              ) : null}
               {remindersSupported && future ? <Button label={reminded ? tr('web.programModal.reminderSet') : tr('web.programModal.remindMe')} icon={reminded ? 'notifications' : 'notifications-outline'} variant="secondary" onPress={remind} /> : null}
               <Button label={tr('player.close')} variant="ghost" onPress={onClose} hasTVPreferredFocus={past && !archiveOk} />
             </View>

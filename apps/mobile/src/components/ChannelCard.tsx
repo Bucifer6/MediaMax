@@ -16,6 +16,15 @@ export const ChannelCard = memo(function ChannelCard({ channel, onFocusChannel, 
   const h = t.card.channelHeight;
   const radius = t.shapeRadius(w, h);
   const now = channel.nowPlaying;
+  // What's on now is read with the channel (the caption below is hidden from screen readers so it isn't read twice).
+  const label = [
+    channel.number != null ? tr('web.guide.channelTyped', { typed: String(channel.number) }) : null,
+    channel.name,
+    now?.title,
+    now ? tr('a11y.timeRange', { start: formatTime(now.start), end: formatTime(now.end) }) : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
   return (
     <View style={{ width: w }}>
       <Focusable
@@ -23,7 +32,7 @@ export const ChannelCard = memo(function ChannelCard({ channel, onFocusChannel, 
         onFocus={() => onFocusChannel?.(channel)}
         hasTVPreferredFocus={hasTVPreferredFocus}
         ringRadius={radius}
-        accessibilityLabel={channel.name}
+        accessibilityLabel={label}
         style={{ width: w, height: h, borderRadius: radius, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, padding: t.space.md, justifyContent: 'space-between' }}
       >
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -44,7 +53,7 @@ export const ChannelCard = memo(function ChannelCard({ channel, onFocusChannel, 
           </View>
         ) : null}
       </Focusable>
-      <View style={{ marginTop: t.space.xs + 2, paddingHorizontal: 2 }}>
+      <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{ marginTop: t.space.xs + 2, paddingHorizontal: 2 }}>
         <T variant="small" weight="600" numberOfLines={1}>
           {now?.title ?? channel.name}
         </T>

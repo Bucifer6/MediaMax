@@ -12,8 +12,9 @@
  */
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Keyboard, ScrollView, View } from 'react-native';
-import type { DjEnergyCurve, DjMixRequest, DjMixTrack, DjStatus, DjTransition, DjTransitionPreference, Item } from '@/api/types';
+import { Alert, Animated, Easing, Keyboard, ScrollView, View } from 'react-native';
+import { notify } from '@/admin/ui';
+import type { DjEnergyCurve, DjMixRequest, DjMixTrack, DjPhraseType, DjStatus, DjTransition, DjTransitionPreference, Item } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
@@ -27,6 +28,7 @@ import { SettingRow, SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { Focusable } from '@/components/Focusable';
 import { useAdvancedDj, useDj, type DeckView } from '@/state/dj';
+import { djBpm, djDecimal, djMixPlaylistName } from '@/player/djFormat';
 import { DEFAULT_CHOICE, DJ_TEMPOS, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, isSetChoice, relaxedRequest, toggleType, typeSelected, type DjChoice, type DjLength, type DjSet } from '@/player/djPresets';
 import { RADIO_MOODS } from '@/player/radioOptions';
 import { useMusic } from '@/state/music';
@@ -35,7 +37,7 @@ import { useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
 import { openItem } from '@/utils/nav';
-import { t as tx } from '@/i18n';
+import { getLocale, t as tx } from '@/i18n';
 
 const CURVES: { key: DjEnergyCurve; label: string; icon: IconName; description: string }[] = [
   { key: 'steady', get label() { return tx('web.dj.steady'); }, icon: 'remove-outline', get description() { return tx('app.dj.keepsTheEnergyLevel'); } },
@@ -582,7 +584,7 @@ function AnalysisNote({ status }: { status?: { analyzed: number; total: number; 
     <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.warning, 0.12), marginBottom: t.space.lg }}>
       <Icon name="analytics-outline" color={t.colors.warning} size={t.isTV ? t.s(22) : 18} />
       <T variant="small" style={{ flex: 1 }}>
-        {tx('app.dj.analysed')} {tx('app.dj.xOfYTracks', { value: status.analyzed.toLocaleString(), total: status.total.toLocaleString() })}{status.running ? ` ${tx('app.dj.inProgress')}` : ''}. {tx('app.dj.mixesTighter')}
+        {tx('app.dj.analysed')} {tx('app.dj.xOfYTracks', { value: status.analyzed.toLocaleString(getLocale()), total: status.total.toLocaleString(getLocale()) })}{status.running ? ` ${tx('app.dj.inProgress')}` : ''}. {tx('app.dj.mixesTighter')}
       </T>
     </View>
   );
@@ -606,38 +608,44 @@ function Booth() {
   const played = Math.max(0, dj.currentIndex);
   const nextReady = dj.tracks[dj.currentIndex + 1] && dj.currentIndex >= 0;
   const stacked = !t.isTV && !t.wide;
+  // Tablets and the Duo's inner display: the decks and controls on the left, Up next beside them. Not phones in
+  // landscape (wide enough, but too short: the decks would get about 220 pt).
+  const twoColumns = t.expanded && !t.compactHeight;
 
-  const save = async () => {
+  const save = async (): Promise<boolean> => {
     setSaving(true);
     setSaveErr(null);
     try {
-      const d = new Date();
-      const pl = await dj.saveAsPlaylist(`DJ mix · ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
-      setSaved(pl);
+      setSaved(await dj.saveAsPlaylist(djMixPlaylistName(new Date())));
+      return true;
     } catch (e) {
       setSaveErr(e instanceof Error ? e.message : tx('app.dj.couldNotSavePlaylist'));
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.space.lg, paddingTop: t.space.sm }}>
-      {dj.summary || dj.prompt ? <AskedFor prompt={dj.prompt} summary={dj.summary} understoodBy={dj.understoodBy} /> : null}
-      <AnalysisNote status={status.data} />
-      {dj.error ? (
-        <T tone="warning" variant="small" weight="600">
-          {dj.error}
-        </T>
-      ) : null}
+  // Stopping throws the mix away (the setup comes back), so a mix not saved yet can be saved on the way out.
+  const stop = () => {
+    if (t.isTV || saved || !dj.tracks.length) return dj.stop();
+    Alert.alert(tx('app.dj.stopMixTitle'), tx('app.dj.stopMixMessage'), [
+      { text: tx('player.cancel'), style: 'cancel' },
+      {
+        text: tx('app.dj.saveAndStop'),
+        onPress: () =>
+          void save().then((ok) => {
+            if (!ok) return;
+            notify(tx('web.dj.savedAsAPlaylist'));
+            dj.stop();
+          }),
+      },
+      { text: tx('settings.downloadRules.stop'), style: 'destructive', onPress: dj.stop },
+    ], { cancelable: true });
+  };
 
-      {dj.phase === 'loading' && dj.currentIndex < 0 ? (
-        <View style={{ gap: t.space.sm }}>
-          <T weight="700">{dj.tracks.length ? tx('app.dj.cueingTheFirstTrack') : tx('app.dj.buildingYourMix')}</T>
-          <ProgressBar value={0} indeterminate />
-        </View>
-      ) : null}
-
+  const deck = (
+    <>
       <View style={{ flexDirection: stacked ? 'column' : 'row', gap: t.space.md }}>
         <DeckCard deck={dj.decks.A} />
         <DeckCard deck={dj.decks.B} />
@@ -654,7 +662,7 @@ function Booth() {
             <Button label={tx('web.dj.mixNow')} icon="git-merge-outline" variant="secondary" onPress={dj.mixNow} disabled={!nextReady || dj.mixing} />
             {ai ? <LoveButton /> : null}
             <Button label={tx('web.dj.skipNext')} icon="play-skip-forward-outline" variant="secondary" onPress={dj.skipNext} disabled={!upcoming.length} />
-            <Button label={tx('settings.downloadRules.stop')} icon="stop" variant="secondary" onPress={dj.stop} />
+            <Button label={tx('settings.downloadRules.stop')} icon="stop" variant="secondary" onPress={stop} />
           </>
         ) : (
           <Button label={tx('app.dj.newMix')} icon="disc-outline" onPress={dj.stop} hasTVPreferredFocus />
@@ -675,23 +683,56 @@ function Booth() {
       {ended ? (
         <T tone="muted">{tx('app.dj.thatsTheEndOf')}</T>
       ) : null}
+    </>
+  );
 
-      <View style={{ gap: t.space.sm }}>
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: t.space.sm }}>
-          <T variant="heading">{tx('item.upNext')}</T>
-          <T variant="small" tone="muted">
-            {played ? `${tx('app.dj.played', { played })} ` : ''}
-            {tx('app.dj.queued', { value: upcoming.length })}{dj.toppingUp ? ` ${tx('app.dj.findingMore')}` : ''}
-          </T>
-        </View>
-        {upcoming.length ? (
-          upcoming.map(({ tr, index }, i) => <QueueRow key={`${tr.item.id}-${index}`} tr={tr} first={i === 0} />)
-        ) : (
-          <T tone="muted" variant="small">
-            {dj.continuous ? tx('app.dj.pickingTheNextTracks') : tx('app.dj.noMoreTracksIn')}
-          </T>
-        )}
+  const upNext = (
+    <View style={{ gap: t.space.sm }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: t.space.sm }}>
+        <T variant="heading">{tx('item.upNext')}</T>
+        <T variant="small" tone="muted">
+          {played ? `${tx('app.dj.played', { played })} ` : ''}
+          {tx('app.dj.queued', { value: upcoming.length })}{dj.toppingUp ? ` ${tx('app.dj.findingMore')}` : ''}
+        </T>
       </View>
+      {upcoming.length ? (
+        upcoming.map(({ tr, index }, i) => <QueueRow key={`${tr.item.id}-${index}`} tr={tr} first={i === 0} />)
+      ) : (
+        <T tone="muted" variant="small">
+          {dj.continuous ? tx('app.dj.pickingTheNextTracks') : tx('app.dj.noMoreTracksIn')}
+        </T>
+      )}
+    </View>
+  );
+
+  return (
+    <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.space.lg, paddingTop: t.space.sm }}>
+      {dj.summary || dj.prompt ? <AskedFor prompt={dj.prompt} summary={dj.summary} understoodBy={dj.understoodBy} /> : null}
+      <AnalysisNote status={status.data} />
+      {dj.error ? (
+        <T tone="warning" variant="small" weight="600">
+          {dj.error}
+        </T>
+      ) : null}
+
+      {dj.phase === 'loading' && dj.currentIndex < 0 ? (
+        <View style={{ gap: t.space.sm }}>
+          <T weight="700">{dj.tracks.length ? tx('app.dj.cueingTheFirstTrack') : tx('app.dj.buildingYourMix')}</T>
+          <ProgressBar value={0} indeterminate />
+        </View>
+      ) : null}
+
+      {twoColumns ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: t.space.xl }}>
+          <View style={{ flex: 3, gap: t.space.lg }}>{deck}</View>
+          <View style={{ flex: 2 }}>{upNext}</View>
+        </View>
+      ) : (
+        <>
+          {deck}
+          {upNext}
+        </>
+      )}
     </ScrollView>
   );
 }
@@ -831,7 +872,7 @@ function DeckCard({ deck }: { deck: DeckView }) {
             {it ? it.grandparentTitle ?? it.parentTitle ?? '' : tx('app.dj.waitingForTheNext')}
           </T>
           <View style={{ flexDirection: 'row', gap: t.space.xs, flexWrap: 'wrap', marginTop: 2 }}>
-            {bpmNow ? <Badge label={`${bpmNow.toFixed(1)} BPM${Math.abs(deck.rate - 1) > 0.002 ? ` (${deck.rate > 1 ? '+' : ''}${((deck.rate - 1) * 100).toFixed(1)}%)` : ''}`} /> : null}
+            {bpmNow ? <Badge label={`${djBpm(bpmNow)}${Math.abs(deck.rate - 1) > 0.002 ? ` (${djDecimal(deck.rate - 1, { percent: true, signed: true })})` : ''}`} /> : null}
             {a?.camelot ? <Badge label={a.camelot} /> : null}
           </View>
         </View>
@@ -879,8 +920,8 @@ function Crossfader({ value, mixing }: { value: number; mixing: boolean }) {
         <T variant="caption" tone={value < 0.5 ? 'primary' : 'muted'}>
           A
         </T>
-        <T variant="caption" tone={mixing ? 'accent' : 'muted'}>
-          {mixing ? 'MIXING' : 'CROSSFADER'}
+        <T variant="caption" tone={mixing ? 'accent' : 'muted'} style={{ textTransform: 'uppercase' }}>
+          {mixing ? tx('app.dj.mixing') : tx('app.dj.crossfader')}
         </T>
         <T variant="caption" tone={value >= 0.5 ? 'primary' : 'muted'}>
           B
@@ -907,6 +948,11 @@ function Crossfader({ value, mixing }: { value: number; mixing: boolean }) {
 
 const STYLE_ICON: Record<DjTransition['style'], IconName> = { blend: 'git-merge-outline', fade: 'swap-horizontal-outline', cut: 'cut-outline' };
 const FX_LABEL: Record<NonNullable<DjTransition['fx']>, string | null> = { get bassSwap() { return tx('app.dj.bassSwap'); }, get filter() { return tx('app.dj.filterFade'); }, get echo() { return tx('app.dj.echoOut'); }, none: null };
+const STYLE_LABEL: Record<DjTransition['style'], string> = { get blend() { return tx('web.automix.beatMatchedBlend'); }, get fade() { return tx('web.djMixer.crossfade'); }, get cut() { return tx('web.djMixer.quickCut'); } };
+const PHRASE_LABEL: Record<DjPhraseType, string> = {
+  get intro() { return tx('app.dj.phrase.intro'); }, get verse() { return tx('app.dj.phrase.verse'); }, get buildup() { return tx('app.dj.phrase.buildup'); },
+  get drop() { return tx('app.dj.phrase.drop'); }, get breakdown() { return tx('app.dj.phrase.breakdown'); }, get outro() { return tx('app.dj.phrase.outro'); },
+};
 const KEY_LABEL: Record<DjTransition['keyMatch'], string | null> = { get perfect() { return tx('web.dj.sameKey'); }, get compatible() { return tx('app.dj.keyMatch'); }, get energy() { return tx('web.dj.energyBoost'); }, get clash() { return tx('app.dj.keyClash'); }, unknown: null };
 
 function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
@@ -928,14 +974,14 @@ function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
           {it.title}
         </T>
         <T variant="small" tone="muted" numberOfLines={1}>
-          {[it.grandparentTitle ?? it.parentTitle, tr.analysis?.bpm ? `${Math.round(tr.analysis.bpm)} BPM` : null, tr.analysis?.camelot].filter(Boolean).join(' · ')}
+          {[it.grandparentTitle ?? it.parentTitle, tr.analysis?.bpm ? tx('app.dj.bpmValue', { value: Math.round(tr.analysis.bpm) }) : null, tr.analysis?.camelot].filter(Boolean).join(' · ')}
         </T>
         {x ? (
           <View style={{ flexDirection: 'row', gap: t.space.xs, flexWrap: 'wrap' }}>
-            <Badge icon={STYLE_ICON[x.style]} label={FX_LABEL[x.fx ?? 'none'] ?? x.style} tone={x.style === 'blend' ? 'primary' : 'muted'} />
-            {x.phraseAligned && x.outPhrase && x.inPhrase ? <Badge label={`${x.outPhrase} → ${x.inPhrase}`} /> : null}
+            <Badge icon={STYLE_ICON[x.style]} label={FX_LABEL[x.fx ?? 'none'] ?? STYLE_LABEL[x.style] ?? x.style} tone={x.style === 'blend' ? 'primary' : 'muted'} />
+            {x.phraseAligned && x.outPhrase && x.inPhrase ? <Badge label={`${PHRASE_LABEL[x.outPhrase] ?? x.outPhrase} → ${PHRASE_LABEL[x.inPhrase] ?? x.inPhrase}`} /> : null}
             {KEY_LABEL[x.keyMatch] ? <Badge label={KEY_LABEL[x.keyMatch]!} tone={x.keyMatch === 'clash' ? 'danger' : x.keyMatch === 'perfect' || x.keyMatch === 'compatible' ? 'success' : 'muted'} /> : null}
-            {x.bpmDelta != null ? <Badge label={`${x.bpmDelta > 0 ? '+' : ''}${x.bpmDelta.toFixed(1)} BPM`} /> : null}
+            {x.bpmDelta != null ? <Badge label={djBpm(x.bpmDelta, true)} /> : null}
             {x.crossfadeMs > 0 && x.style !== 'cut' ? <Badge label={tx('app.dj.sMix', { value: Math.round(x.crossfadeMs / 1000) })} /> : null}
           </View>
         ) : null}

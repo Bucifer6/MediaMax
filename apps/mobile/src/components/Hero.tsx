@@ -1,12 +1,12 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, FlatList, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Animated, FlatList, Platform, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
 import { bleedMargins, bleedWidth } from '@/utils/bleed';
 import { tvSpotlightOverviewLines } from '@/utils/tvLayout';
-import { formatDuration, itemSubtitle, progressFraction } from '@/utils/format';
+import { formatDuration, formatRating, itemSubtitle, progressFraction } from '@/utils/format';
 import { openItem, playItem } from '@/utils/nav';
 import { Button } from './Button';
 import { Focusable } from './Focusable';
@@ -36,7 +36,7 @@ export function MetaLine({ item, center }: { item: Item; center?: boolean }) {
     item.type === 'episode' ? itemSubtitle(item) : item.year ? String(item.year) : null,
     item.contentRating,
     item.durationMs && item.type !== 'show' ? formatDuration(item.durationMs) : null,
-    item.communityRating ? `★ ${item.communityRating.toFixed(1)}` : null,
+    item.communityRating ? `★ ${formatRating(item.communityRating)}` : null,
     item.genres?.slice(0, 2).join(', ') || null,
   ].filter(Boolean);
   return (
@@ -46,13 +46,22 @@ export function MetaLine({ item, center }: { item: Item; center?: boolean }) {
   );
 }
 
+/** The title a hero slide shows (an episode's show). */
+const heroTitle = (item: Item) => (item.type === 'episode' ? item.grandparentTitle ?? item.title : item.title);
+
 function TitleOrLogo({ item, maxWidth, maxHeight, center }: { item: Item; maxWidth: number; maxHeight: number; center?: boolean }) {
   if (item.logoUrl) {
-    return <Img path={item.logoUrl} width={maxWidth} contentFit="contain" style={{ width: maxWidth, height: maxHeight, alignSelf: center ? 'center' : 'flex-start' }} transition={400} />;
+    // The logo is the title: screen readers read the title as the slide's heading. (Not on TV, where an accessible
+    // view on Android takes D-pad focus.)
+    return (
+      <View accessible={!Platform.isTV} accessibilityRole="header" accessibilityLabel={heroTitle(item)} style={{ alignSelf: center ? 'center' : 'flex-start' }}>
+        <Img path={item.logoUrl} width={maxWidth} contentFit="contain" style={{ width: maxWidth, height: maxHeight }} transition={400} />
+      </View>
+    );
   }
   return (
-    <T variant="hero" numberOfLines={maxHeight < 90 ? 1 : 2} center={center} style={{ maxWidth, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 12 }}>
-      {item.type === 'episode' ? item.grandparentTitle ?? item.title : item.title}
+    <T variant="hero" accessibilityRole="header" numberOfLines={maxHeight < 90 ? 1 : 2} center={center} style={{ maxWidth, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 12 }}>
+      {heroTitle(item)}
     </T>
   );
 }
@@ -150,8 +159,9 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
                 </T>
               ) : null}
               <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.xs }}>
-                <Button label={progressFraction(item) > 0.01 ? tr('common.resume') : tr('common.play')} icon="play" onPress={() => playOrOpen(item)} />
-                <Button label={tr('web.phoneRemote.info')} icon="information-circle-outline" variant="secondary" onPress={() => openItem(item)} />
+                {/* The spoken name starts with the visible word, so Voice Control's "Tap Play" / "Tap Info" still finds it. */}
+                <Button label={progressFraction(item) > 0.01 ? tr('common.resume') : tr('common.play')} icon="play" onPress={() => playOrOpen(item)} accessibilityLabel={`${progressFraction(item) > 0.01 ? tr('common.resume') : tr('common.play')}, ${heroTitle(item)}`} />
+                <Button label={tr('web.phoneRemote.info')} icon="information-circle-outline" variant="secondary" onPress={() => openItem(item)} accessibilityLabel={`${tr('web.phoneRemote.info')}, ${heroTitle(item)}`} />
               </View>
             </View>
           </View>

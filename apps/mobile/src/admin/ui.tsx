@@ -1,10 +1,11 @@
 /**
  * Building blocks of the admin screens: a scrolling page with pull-to-refresh, cards and badges, dense list-style
- * form fields (text, number, switch, choice) that sit inside a SettingSection, a sticky save bar, and the confirm /
- * error / notice helpers.
+ * form fields (text, number, switch, choice) that sit inside a SettingSection, a sticky save bar, a row's action menu,
+ * and the confirm / error / notice helpers.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, RefreshControl, ScrollView, TextInput, ToastAndroid, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native';
+import { showToast } from '@/components/Toast';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
@@ -41,10 +42,53 @@ export function showError(e: unknown, title = tr('web.subtitleSearch.somethingWe
   Alert.alert(title, errorText(e));
 }
 
-/** A short confirmation that something worked (a toast on Android, a small alert on iOS). */
+/** A short confirmation that something worked: a toast (Android's own; on iPhone and iPad src/components/Toast.tsx), an alert on Apple TV. */
 export function notify(message: string) {
   if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
-  else Alert.alert(message);
+  else if (Platform.isTV || !showToast(message)) Alert.alert(message);
+}
+
+export interface MenuAction {
+  label: string;
+  icon?: IconName;
+  destructive?: boolean;
+  onPress: () => void;
+}
+
+/**
+ * A row's "more" menu as a sheet: an Alert shows only its first three buttons on Android. The chosen action runs once
+ * the sheet has gone, so it can ask for confirmation or open another sheet (iOS shows no second one before then).
+ * Render `sheet` once in the screen and call `open` from the row's button.
+ */
+export function useActionMenu() {
+  // Kept while the sheet slides away, so it doesn't empty on the way out.
+  const [menu, setMenu] = useState<{ title: string; actions: MenuAction[] } | null>(null);
+  const [visible, setVisible] = useState(false);
+  const next = useRef<(() => void) | null>(null);
+  const run = () => {
+    const f = next.current;
+    next.current = null;
+    f?.();
+  };
+  const sheet = (
+    <OptionSheet
+      visible={visible}
+      title={menu?.title}
+      options={(menu?.actions ?? []).map((a, i) => ({ key: i, label: a.label, icon: a.icon, destructive: a.destructive }))}
+      onSelect={(i) => {
+        next.current = menu?.actions[i]?.onPress ?? null;
+        setVisible(false);
+        if (Platform.OS !== 'ios') run();
+      }}
+      onClose={() => setVisible(false)}
+      onDismiss={run}
+    />
+  );
+  const open = (title: string, actions: MenuAction[]) => {
+    setMenu({ title, actions });
+    setVisible(true);
+  };
+  return { open, sheet };
 }
 
 /** Run an action with a busy flag, reporting failures; resolves to the action's result or undefined. */

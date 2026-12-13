@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import type { User } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { useQuery } from '@/api/useQuery';
@@ -11,7 +11,7 @@ import { Img } from '@/components/Img';
 import { T } from '@/components/Text';
 import { relativeTime } from '@/admin/format';
 import { permissionSummary } from '@/admin/RequestAccess';
-import { AdminPage, Badge, Badges, Body, Card, confirmAction, notify, showError } from '@/admin/ui';
+import { AdminPage, Badge, Badges, Body, Card, confirmAction, notify, showError, useActionMenu } from '@/admin/ui';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
@@ -77,13 +77,13 @@ export default function AdminUsers() {
       showError(e);
     }
   };
+  const menu = useActionMenu();
   const more = (u: User) =>
-    Alert.alert(u.displayName || u.username, `@${u.username}`, [
-      { text: tr('common.edit'), onPress: () => router.push(`/admin/users/${u.id}` as never) },
-      ...(u.id !== me?.id ? [{ text: u.disabled ? tr('app.admin.enableUser') : tr('app.admin.disableUser'), onPress: () => void setDisabled(u, !u.disabled) }] : []),
-      ...(u.totpEnabled ? [{ text: tr('admin.users.resetTwoFactor'), onPress: () => void resetTotp(u) }] : []),
-      ...(u.id !== me?.id ? [{ text: tr('item.delete'), style: 'destructive' as const, onPress: () => void remove(u) }] : []),
-      { text: tr('player.cancel'), style: 'cancel' as const },
+    menu.open(u.displayName || u.username, [
+      { label: tr('common.edit'), icon: 'create-outline', onPress: () => router.push(`/admin/users/${u.id}` as never) },
+      ...(u.id !== me?.id ? [{ label: u.disabled ? tr('app.admin.enableUser') : tr('app.admin.disableUser'), icon: u.disabled ? ('person-outline' as const) : ('person-remove-outline' as const), onPress: () => void setDisabled(u, !u.disabled) }] : []),
+      ...(u.totpEnabled ? [{ label: tr('admin.users.resetTwoFactor'), icon: 'shield-outline' as const, onPress: () => void resetTotp(u) }] : []),
+      ...(u.id !== me?.id ? [{ label: tr('item.delete'), icon: 'trash-outline' as const, destructive: true, onPress: () => void remove(u) }] : []),
     ]);
 
   return (
@@ -183,6 +183,7 @@ export default function AdminUsers() {
           })
         }
       </Body>
+      {menu.sheet}
     </AdminPage>
   );
 }

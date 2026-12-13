@@ -6,6 +6,7 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
+import { showError } from '@/admin/ui';
 import { useTheme } from '@/theme';
 import { deviceNameLabel, formatDay, formatTime } from '@/utils/format';
 import { t as tr } from '@/i18n';
@@ -25,7 +26,10 @@ export default function DevicesScreen() {
   const revoke = (id: string, name: string) => {
     const go = async () => {
       q.setData((prev) => prev?.filter((d) => d.id !== id));
-      await api.revokeDevice(id).catch(() => q.refresh());
+      await api.revokeDevice(id).catch((e) => {
+        showError(e, tr('app.devices.couldNotSignOut'));
+        void q.refresh();
+      });
     };
     if (t.isTV) return void go();
     Alert.alert(tr('app.devices.signOutDevice'), name, [{ text: tr('player.cancel'), style: 'cancel' }, { text: tr('settings.signOut'), style: 'destructive', onPress: go }]);
@@ -41,8 +45,8 @@ export default function DevicesScreen() {
             <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
               <Icon name={ICONS[d.platform] ?? 'hardware-chip-outline'} color={t.colors.primary} />
               <View style={{ flex: 1 }}>
-                <T weight="700">{deviceNameLabel(d.deviceName)}{d.current ? ` ${tr('app.devices.thisDevice')}` : ''}</T>
-                <T variant="small" tone="muted">{platformLabel(d.platform)} · {d.appVersion ?? ''} · {tr('app.devices.lastSeenWhen', { when: `${formatDay(d.lastSeenAt)} ${formatTime(d.lastSeenAt)}` })}</T>
+                <T weight="700">{d.current ? tr('app.devices.nameThisDevice', { name: deviceNameLabel(d.deviceName) }) : deviceNameLabel(d.deviceName)}</T>
+                <T variant="small" tone="muted">{[platformLabel(d.platform), d.appVersion, tr('app.devices.lastSeenWhen', { when: `${formatDay(d.lastSeenAt)} ${formatTime(d.lastSeenAt)}` })].filter(Boolean).join(' · ')}</T>
               </View>
               {!d.current ? <Button icon="log-out-outline" variant="secondary" size="sm" onPress={() => revoke(d.id, deviceNameLabel(d.deviceName))} accessibilityLabel={tr('settings.signOutDevice')} hasTVPreferredFocus={d.id === firstOther} /> : null}
             </View>

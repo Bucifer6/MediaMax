@@ -1513,7 +1513,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     const more: SheetOption<string>[] = [];
     // Sync & delay: our own overlay draws server subtitles, so they can be moved (and AutoSynced) like on the web.
     if (sub.kind === 'server' && !casting) {
-      more.push({ key: 'sync', label: tx('player.syncDelay'), description: syncMaps[sub.track.index] ? `${formatSubDelay(subDelayMs)} · AutoSync` : formatSubDelay(subDelayMs), icon: 'timer-outline' });
+      more.push({ key: 'sync', label: tx('player.syncDelay'), description: syncMaps[sub.track.index] ? `${formatSubDelay(subDelayMs)} · ${tx('player.autoSync')}` : formatSubDelay(subDelayMs), icon: 'timer-outline' });
     }
     if (onlineVod) more.push({ key: 'online', label: tx('player.searchOnline'), description: tx('app.videoPlayerScreen.findAndDownloadSubtitles'), icon: 'cloud-download-outline' });
     if (more.length) sections.push({ title: tx('nav.more'), options: more });
@@ -1794,7 +1794,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         <View pointerEvents="none" style={{ position: 'absolute', left: t.isTV ? t.space.gutter : Math.max(insets.left, t.space.gutter), right: '30%', bottom: t.isTV ? t.s(120) : Math.max(60, insets.bottom + 24), gap: 4 }}>
           <T variant="caption" color="rgba(255,255,255,0.7)">{tx('player.paused')}</T>
           <T variant="title" color="#fff" numberOfLines={2}>{vodItem.title}</T>
-          {vodItem.type === 'episode' ? <T color="rgba(255,255,255,0.85)">{`${vodItem.grandparentTitle ?? ''} · S${vodItem.parentIndex ?? '?'} E${vodItem.index ?? '?'}`}</T> : null}
+          {vodItem.type === 'episode' ? <T color="rgba(255,255,255,0.85)">{[vodItem.grandparentTitle, tx('item.episodeCode', { s: vodItem.parentIndex ?? '?', e: vodItem.index ?? '?' })].filter(Boolean).join(' · ')}</T> : null}
           {vodItem.overview ? <T variant="small" color="rgba(255,255,255,0.8)" numberOfLines={4}>{vodItem.overview}</T> : null}
         </View>
       ) : null}
@@ -1965,7 +1965,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
               {vodItem?.type === 'episode' && vodItem.parentId ? <CtrlButton icon="albums-outline" a11y={tx('item.episodes')} label={t.isTV || t.wide ? tx('item.episodes') : undefined} onPress={() => setSheet('episodes')} size={iconSize} /> : null}
               {audioStreams.length > 1 ? <CtrlButton icon="musical-note-outline" a11y={tx('item.audio')} label={t.isTV || t.wide ? tx('item.audio') : undefined} onPress={() => setSheet('audio')} size={iconSize} /> : null}
               {(info?.subtitles.length ?? 0) + embeddedSubs.length > 0 || onlineVod ? <CtrlButton icon={sub.kind === 'off' ? 'chatbox-outline' : 'chatbox'} a11y={tx('settings.subtitles')} label={t.isTV || t.wide ? tx('settings.subtitles') : undefined} onPress={() => setSheet('subs')} size={iconSize} /> : null}
-              {!offlineUri && !isLive ? <CtrlButton icon="speedometer-outline" a11y={tx('player.quality')} label={t.isTV || t.wide ? (autoQuality ? tx('player.auto') : maxBitrate ? `${Math.round(maxBitrate / 1000)} Mbps` : tx('player.quality')) : undefined} onPress={() => setSheet('quality')} size={iconSize} /> : null}
+              {!offlineUri && !isLive ? <CtrlButton icon="speedometer-outline" a11y={tx('player.quality')} label={t.isTV || t.wide ? (autoQuality ? tx('player.auto') : maxBitrate ? tx('app.videoPlayerScreen.mbps', { value: Math.round(maxBitrate / 1000) }) : tx('player.quality')) : undefined} onPress={() => setSheet('quality')} size={iconSize} /> : null}
               {isLive && channelList.length > 1 ? <CtrlButton icon="list" a11y={tx('admin.overview.channels')} label={t.isTV || t.wide ? tx('admin.overview.channels') : undefined} onPress={() => setSheet('channels')} size={iconSize} /> : null}
               {isLive ? <CtrlButton icon="grid-outline" a11y={tx('nav.guide')} label={t.isTV || t.wide ? tx('nav.guide') : undefined} onPress={() => router.push('/live/guide' as never)} size={iconSize} /> : null}
               {/* Multiview (TVs and tablets): this channel becomes its first tile; the player closes so its stream stops. */}
@@ -2039,7 +2039,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           <T color="rgba(255,255,255,0.8)" center style={{ maxWidth: 520 }}>
             {error}
           </T>
-          <View style={{ flexDirection: 'row', gap: t.space.sm }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.sm }}>
             <Button label={tx('settings.retry')} icon="refresh" onPress={() => load(resumeAt(), { audio: audioIndex })} hasTVPreferredFocus />
             {!offlineUri && !isLive && status === 'signed-in' ? <Button label={tx('app.videoPlayerScreen.lowerQuality')} variant="secondary" onPress={() => selectQuality('3000')} /> : null}
             <Button label={tx('player.close')} variant="secondary" onPress={exit} />
@@ -2064,7 +2064,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           <T variant="small" tone="muted">{tx('app.subtitles.delayHint')}</T>
           {autoSyncRefs.length && sub.kind === 'server' && vodItemId && info?.mediaId ? (
             <View style={{ gap: t.space.sm }}>
-              <T weight="700">AutoSync · <T tone="muted" weight="400">{syncMap ? tx('player.autoSyncApplied') : tx('player.autoSyncMatch')}</T></T>
+              <T weight="700">{tx('player.autoSync')} · <T tone="muted" weight="400">{syncMap ? tx('player.autoSyncApplied') : tx('player.autoSyncMatch')}</T></T>
               <T variant="caption" tone="muted">{tx('player.referenceTrack')}</T>
               <FocusGuide style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
                 {autoSyncRefs.map((r) => (

@@ -140,7 +140,7 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
       <T tone="muted" style={{ textAlign: 'center', maxWidth: t.isTV ? t.s(720) : undefined }}>
         {phase.kind === 'playing' ? tr('app.externalPlayerScreen.closeThePlayerTo') : phase.message}
       </T>
-      <View style={{ flexDirection: 'row', gap: t.space.md }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.md }}>
         <Button label={tr('app.externalPlayerScreen.playHereInstead')} icon="play" variant={phase.kind === 'failed' ? 'primary' : 'secondary'} hasTVPreferredFocus={phase.kind === 'failed'} onPress={() => void finish(null, false).then(onPlayHere)} />
         <Button label={tr('common.done')} variant={phase.kind === 'playing' ? 'primary' : 'secondary'} hasTVPreferredFocus={phase.kind === 'playing'} onPress={() => void finish(null)} />
       </View>

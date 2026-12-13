@@ -76,6 +76,10 @@ export default function PhotoViewer() {
         initialScrollIndex={start}
         getItemLayout={(_, i) => ({ length: t.width, offset: t.width * i, index: i })}
         keyExtractor={(x) => x.id}
+        // Each page is a full-screen photo: keep only it and its neighbours mounted (the default window holds ~21).
+        windowSize={3}
+        initialNumToRender={1}
+        maxToRenderPerBatch={2}
         onMomentumScrollEnd={(e) => setIndex(Math.max(0, Math.min(list.length - 1, Math.round(e.nativeEvent.contentOffset.x / t.width))))}
         showsHorizontalScrollIndicator={false}
         renderItem={({ item: p }) => (
