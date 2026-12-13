@@ -1,7 +1,14 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.29
+version: 1.0.30
 ---
+
+**Recordings that use your second tuner in 1.0.30**
+
+- **Recordings use every source that carries the channel.** When two HDHomeRuns carry the same channel, or an HDHomeRun and an internet TV provider do, a recording is marked as a conflict only when all of them are busy. It records from whichever has a tuner free. Before, with two HDHomeRuns of 2 tuners each, a third recording at the same time was not recorded, even though the second device was idle. A recording waiting to resume keeps its tuner. A lower-priority recording never takes the tuner a higher-priority one needs. This applies when **Live TV sources with the same channels** (Server settings) is set to **Fallback**, the default. With **Separate**, each recording uses its own source, as before.
+- **Big channel lists are faster.** With two sources of tens of thousands of channels, the channel list and the switch to a backup tuner are much faster.
+- **Your DJ no longer adds to the server's memory.** Each top-up of a set used to leave a new database query in memory for as long as the server ran. Now one query is reused.
+- **Music information services know who is asking.** Vibe now gives its project page when it asks MusicBrainz, TheAudioDB, the weather service and Schedules Direct for information, as MusicBrainz asks every app to. It never names your server or you.
 
 **Live TV that says why, phones that decode it themselves, and errors you can always close in 1.0.29**
 

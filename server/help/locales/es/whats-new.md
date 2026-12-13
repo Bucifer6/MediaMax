@@ -1,7 +1,14 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.29
+version: 1.0.30
 ---
+
+**Grabaciones que usan tu segundo sintonizador en 1.0.30**
+
+- **Las grabaciones usan cada fuente que tiene el canal.** Cuando dos HDHomeRun tienen el mismo canal, o un HDHomeRun y un proveedor de TV por internet, una grabación solo se marca en conflicto cuando todos están ocupados. Graba desde el que tenga un sintonizador libre. Antes, con dos HDHomeRun de 2 sintonizadores cada uno, una tercera grabación a la vez no se hacía, aunque el segundo dispositivo estaba libre. Una grabación que espera para continuar conserva su sintonizador. Una grabación de menor prioridad nunca toma el sintonizador que necesita una de mayor prioridad. Se aplica cuando **Fuentes de TV en vivo con los mismos canales** (Ajustes del servidor) está en **Respaldo**, el valor predeterminado. Con **Separadas**, cada grabación usa su propia fuente, como antes.
+- **Las listas de canales grandes son más rápidas.** Con dos fuentes de decenas de miles de canales, la lista de canales y el cambio a un sintonizador de reserva son mucho más rápidos.
+- **Tu DJ ya no llena la memoria del servidor.** Cada recarga de un set dejaba en memoria una nueva consulta de la base de datos mientras el servidor seguía en marcha. Ahora se reutiliza una sola consulta.
+- **Los servicios de información musical saben quién pregunta.** Vibe ahora indica la página de su proyecto cuando pide información a MusicBrainz, TheAudioDB, al servicio del tiempo y a Schedules Direct, como MusicBrainz pide a todas las apps. Nunca nombra tu servidor ni a ti.
 
 **TV en vivo que dice por qué, teléfonos que la decodifican solos y errores que siempre puedes cerrar en 1.0.29**
 

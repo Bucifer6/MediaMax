@@ -1,7 +1,14 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.29
+version: 1.0.30
 ---
+
+**Registrazioni che usano il tuo secondo sintonizzatore in 1.0.30**
+
+- **Le registrazioni usano ogni sorgente che ha il canale.** Quando due HDHomeRun hanno lo stesso canale, o un HDHomeRun e un fornitore di TV via internet, una registrazione viene segnata in conflitto solo quando sono tutti occupati. Registra da quello che ha un sintonizzatore libero. Prima, con due HDHomeRun da 2 sintonizzatori ciascuno, una terza registrazione nello stesso momento non veniva fatta, anche se il secondo dispositivo era libero. Una registrazione che aspetta di riprendere tiene il suo sintonizzatore. Una registrazione con priorità più bassa non prende mai il sintonizzatore che serve a una con priorità più alta. Vale quando **Sorgenti TV in diretta con gli stessi canali** (Impostazioni del server) è su **Alternativa**, il valore predefinito. Con **Separate**, ogni registrazione usa la propria sorgente, come prima.
+- **Gli elenchi di canali grandi sono più veloci.** Con due sorgenti da decine di migliaia di canali, l’elenco dei canali e il passaggio a un sintonizzatore di riserva sono molto più veloci.
+- **Il tuo DJ non riempie più la memoria del server.** Ogni aggiunta a un set lasciava in memoria una nuova query del database, finché il server restava acceso. Ora viene riusata una sola query.
+- **I servizi di informazioni musicali sanno chi chiede.** Vibe ora indica la pagina del suo progetto quando chiede informazioni a MusicBrainz, TheAudioDB, al servizio meteo e a Schedules Direct, come MusicBrainz chiede a tutte le app. Non nomina mai il tuo server né te.
 
 **TV in diretta che dice perché, telefoni che la decodificano da soli ed errori che puoi sempre chiudere in 1.0.29**
 
