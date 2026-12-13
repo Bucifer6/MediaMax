@@ -1,7 +1,18 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.27
+version: 1.0.28
 ---
+
+**TV in diretta che dice perché, telefoni che la decodificano da soli ed errori che puoi sempre chiudere in 1.0.28**
+
+- **La TV in diretta dice perché un canale non parte.** Quando un HDHomeRun ha tutti i sintonizzatori in uso, o un canale non ha segnale, il player ora lo dice. Vibe non scambia più il rifiuto del sintonizzatore per un problema della scheda video: prima provava la scheda video, poi il processore, poi il software, all’infinito. Quando tutti i sintonizzatori sono occupati, Vibe libera quelli che teneva pronti per nessuno e riprova una volta. Un canale senza segnale su un HDHomeRun viene provato sul successivo. Vibe ora legge quanti sintonizzatori ha un HDHomeRun.
+- **Telefoni e Fire TV riproducono la TV in diretta da soli.** Le app dicono al server quale video sanno decodificare, così il server invia l’immagine del sintonizzatore così com’è e converte solo ciò che il dispositivo non può riprodurre. **Decodifica la TV in diretta su questo dispositivo** (Impostazioni → Riproduzione → Questo dispositivo) è attivo sui telefoni Android e su Fire TV, e disattivato su iPhone, iPad e Apple TV. Disattivalo se i canali non partono, scattano o mostrano righe. Nel browser di un televisore lo stesso interruttore si trova in modalità TV. I browser dei computer ora ricevono subito convertiti i canali MPEG-2 di un HDHomeRun, invece dell’audio con l’immagine nera.
+- **Un errore nell’app si può sempre chiudere.** La schermata di errore ha Chiudi e una freccia indietro, leggibili anche nei temi chiari, e il tasto Indietro di Android la chiude. Riprova ricomincia da capo. Il player, la TV in diretta, il multiview, le foto e Wrapped hanno una propria schermata di errore con una via d’uscita, così non devi più chiudere l’app.
+- **Il DJ su telefoni e chiavette TV suona come lo stile che hai scelto.** Morbido mantiene transizioni lunghe e delicate. Automatico mixa su circa 8 battute, con scambi rapidi. Energico usa transizioni brevi e un taglio netto sul beat quando due brani non si possono allineare. Minimo usa dissolvenze brevi e semplici. Gli scambi avvengono in un beat. La schermata DJ segue il tuo Stile di transizione, e Impostazioni → Riproduzione lo mostra anche con Automix spento. La durata delle transizioni segue lo stile anche sul web.
+- **Your DJ non blocca più il server.** Con grandi librerie musicali, avviare o allungare un set poteva bloccare tutto il server per 3-6 secondi mentre ricostruiva il suo indice musicale. Ora l’indice si ricostruisce in background, i set piccoli si cercano direttamente, e la modifica di un album o di un artista ricarica solo i suoi brani.
+- **Meno avvisi dai servizi musicali.** Quando MusicBrainz o TheAudioDB dicono di essere occupati, Vibe smette di interrogarli per un po’ e lo scrive nel registro una volta sola, non una volta per artista. Quei titoli vengono richiesti di nuovo al passaggio successivo invece di contare come falliti. Il riepilogo di Riconosci la musica dice se l’identificazione è attiva e quali servizi non hanno risposto. Le righe del registro del server sono colorate in base al livello, così una riga informativa che parla di errori non è più rossa.
+- **Meno conversioni per i film sui televisori.** Lo schermo 1280 × 720 del browser di un televisore non gli impedisce più di riprodurre film 1080p, così Vibe li reimpacchetta invece di convertirli. La riga di avvio del film nel registro indica il dispositivo.
+- La decodifica della TV in diretta, le schermate di errore e gli stili DJ richiedono le nuove app per telefono e TV. Il resto è nel server e nell’app web.
 
 **Prima configurazione e password salvate più sicure in 1.0.27**
 

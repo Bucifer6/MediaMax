@@ -1,7 +1,18 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.27
+version: 1.0.28
 ---
+
+**TV live care spune de ce, telefoane care îl decodează singure și erori care se pot închide mereu în 1.0.28**
+
+- **TV live spune de ce nu pornește un canal.** Când un HDHomeRun are toate tunerele ocupate sau un canal nu are semnal, playerul o spune. Vibe nu mai confundă refuzul tunerului cu o problemă a plăcii video: înainte încerca placa video, apoi procesorul, apoi software, iar și iar. Când toate tunerele sunt ocupate, Vibe le eliberează pe cele ținute pregătite degeaba și mai încearcă o dată. Un canal fără semnal pe un HDHomeRun e încercat pe următorul. Vibe citește acum câte tunere are un HDHomeRun.
+- **Telefoanele și Fire TV redau singure TV-ul live.** Aplicațiile îi spun serverului ce video pot decoda, așa că serverul trimite imaginea tunerului așa cum e și convertește doar ce nu poate reda dispozitivul. **Decodează TV live pe acest dispozitiv** (Setări → Redare → Acest dispozitiv) e activat pe telefoanele Android și pe Fire TV și dezactivat pe iPhone, iPad și Apple TV. Dezactivează-l dacă un canal nu pornește, sacadează sau imaginea are dungi. În browserul unui televizor, același comutator e acolo în modul TV. Browserele de pe calculator primesc acum canalele MPEG-2 ale unui HDHomeRun convertite din prima, în loc de sunet cu imagine neagră.
+- **O eroare în aplicație se poate închide mereu.** Ecranul de eroare are Închide și o săgeată înapoi, ușor de citit și în temele deschise, iar butonul Înapoi de pe Android îl închide. Reîncearcă pornește de la zero. Playerul, TV-ul live, multiview, fotografiile și Wrapped au propriul ecran de eroare, cu o cale înapoi, așa că nu mai trebuie să închizi aplicația.
+- **DJ-ul de pe telefoane și stick-uri TV sună ca stilul ales.** Lin păstrează tranziții lungi și blânde. Automat amestecă pe aproximativ 8 măsuri, cu schimbări rapide. Energic folosește tranziții scurte și o tăietură rapidă pe beat când două melodii nu se pot sincroniza. Minimal folosește treceri scurte și simple. Schimbările se fac într-un beat. Ecranul DJ urmează Stilul tranziției, iar Setări → Redare îl arată și cu Automix oprit. Lungimea tranzițiilor urmează stilul și pe web.
+- **Your DJ nu mai blochează serverul.** Pe biblioteci mari de muzică, pornirea sau completarea unui set putea ține tot serverul pe loc 3–6 secunde, cât își refăcea indexul de muzică. Indexul se reface acum în fundal, seturile mici sunt căutate direct, iar o modificare la un album sau artist reîncarcă doar melodiile lui.
+- **Mai puține avertismente de la serviciile de muzică.** Când MusicBrainz sau TheAudioDB spun că sunt ocupate, Vibe nu le mai întreabă o vreme și scrie asta o singură dată în jurnal, nu pentru fiecare artist. Titlurile acelea sunt întrebate din nou la următoarea rulare, în loc să conteze ca eșuate. Rezumatul Recunoaște muzica spune dacă identificarea e pornită și ce servicii n-au răspuns. Liniile din jurnalul serverului sunt colorate după nivel, așa că o linie de informare care pomenește erori nu mai e roșie.
+- **Mai puține conversii pentru filme pe televizoare.** Ecranul de 1280 × 720 al browserului unui televizor nu-l mai împiedică să redea filme 1080p, așa că Vibe le reîmpachetează în loc să le convertească. Linia de pornire a filmului din jurnal numește dispozitivul.
+- Decodarea TV live, ecranele de eroare și stilurile DJ au nevoie de noile aplicații de telefon și TV. Restul e în server și în aplicația web.
 
 **Configurare inițială mai sigură și parole salvate mai sigure în 1.0.27**
 
