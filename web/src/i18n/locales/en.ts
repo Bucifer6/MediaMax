@@ -7214,6 +7214,7 @@ export const en = {
   'app.admin.bulkApplyMessage': 'Only what you changed here is applied. Everything else stays as each user has it.',
   'app.admin.bulkMixed': 'These users differ in some settings. Those start with nothing chosen (switches off) and stay as each user has them unless you change them.',
   'app.admin.activityNoneInLatest': { one: 'None in the latest entry. Load more to look further back.', other: 'None in the latest {count} entries. Load more to look further back.' },
+  'app.downloads.serverUnreachable': '{name} is unreachable. Your downloads still play offline.',
 } as const;
 
 export type MessageKey = keyof typeof en;

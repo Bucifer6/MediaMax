@@ -7069,4 +7069,5 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.admin.bulkApplyMessage': 'Se aplică doar ce ai schimbat aici. Restul rămâne cum îl are fiecare utilizator.',
   'app.admin.bulkMixed': 'Utilizatorii aceștia diferă la unele setări. Acelea pornesc fără nimic ales (comutatoarele oprite) și rămân cum le are fiecare, dacă nu le schimbi.',
   'app.admin.activityNoneInLatest': { one: 'Nimic în ultima intrare. Încarcă mai multe ca să cauți mai în urmă.', few: 'Nimic în ultimele {count} intrări. Încarcă mai multe ca să cauți mai în urmă.', other: 'Nimic în ultimele {count} de intrări. Încarcă mai multe ca să cauți mai în urmă.' },
+  'app.downloads.serverUnreachable': '{name} nu poate fi contactat. Descărcările tale se redau în continuare offline.',
 };

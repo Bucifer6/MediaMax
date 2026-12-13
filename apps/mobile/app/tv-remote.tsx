@@ -19,6 +19,7 @@ import { useTheme } from '@/theme';
 import { formatClock } from '@/utils/format';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 
 /**
  * Phone remote for a TV running the web app (TV mode): touch-pad (swipe = D-pad, tap = OK), back / home / play-pause /
@@ -255,7 +256,8 @@ function Pad({ paired, playing, volume, onKey, onToggle, onSeek, onVolume }: {
     sent.current = v;
   };
   return (
-    <ScrollView contentContainerStyle={{ padding: t.space.gutter, paddingBottom: bottom, gap: t.space.md }} keyboardShouldPersistTaps="handled">
+    // Keyboard-aware: "Type on the TV" is the last field on the page and the keyboard used to cover it.
+    <KeyboardAwareScrollView contentContainerStyle={{ padding: t.space.gutter, paddingBottom: bottom, gap: t.space.md }}>
       {screenReader ? (
         <DPad onKey={onKey} />
       ) : (
@@ -302,7 +304,7 @@ function Pad({ paired, playing, volume, onKey, onToggle, onSeek, onVolume }: {
         returnKeyType="search"
         onSubmitEditing={() => { onKey('submit'); setText(''); sent.current = ''; }}
       />
-    </ScrollView>
+    </KeyboardAwareScrollView>
   );
 }
 

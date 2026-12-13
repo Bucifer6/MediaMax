@@ -6916,4 +6916,5 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'app.admin.bulkMixed': 'Estos usuarios difieren en algunos ajustes. Esos empiezan sin nada elegido (interruptores apagados) y se quedan como los tiene cada usuario a menos que los cambies.',
   'app.admin.activityNoneInLatest': { one: 'Nada en la última entrada. Carga más para buscar más atrás.', other: 'Nada en las últimas {count} entradas. Carga más para buscar más atrás.' },
   'web.phoneRemote.info': 'Información',
+  'app.downloads.serverUnreachable': '{name} no está accesible. Tus descargas se siguen reproduciendo sin conexión.',
 };

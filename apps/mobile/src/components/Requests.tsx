@@ -17,6 +17,7 @@ import { Sheet } from './Sheet';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
 import { openTrailer } from '@/utils/trailer';
+import { formatRating } from '@/utils/format';
 
 type Tone = 'primary' | 'accent' | 'success' | 'warning' | 'danger';
 
@@ -244,7 +245,7 @@ export function RequestSheet({
   };
 
   return (
-    <Sheet visible={!!result} title={result.title} subtitle={[result.year, result.subtitle ?? (isShow ? tr('web.smartListModal.tvShow') : result.mediaType === 'movie' ? tr('roulette.movie') : null), result.rating ? `★ ${result.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')} onClose={onClose} width={680}>
+    <Sheet visible={!!result} title={result.title} subtitle={[result.year, result.subtitle ?? (isShow ? tr('web.smartListModal.tvShow') : result.mediaType === 'movie' ? tr('roulette.movie') : null), result.rating ? `★ ${formatRating(result.rating)}` : null].filter(Boolean).join(' · ')} onClose={onClose} width={680}>
       <View style={{ flexDirection: 'row', gap: t.space.md }}>
         {result.posterUrl ? <Img path={result.posterUrl} width={t.s(96)} style={{ width: t.s(96), height: t.s(144), borderRadius: t.radius }} /> : null}
         <View style={{ flex: 1, gap: t.space.sm }}>

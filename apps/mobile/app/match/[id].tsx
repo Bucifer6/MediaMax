@@ -23,6 +23,7 @@ import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 import { useReduceMotion } from '@/components/useA11yPrefs';
+import { formatRating } from '@/utils/format';
 
 /** Fills the card slot (StyleSheet.absoluteFillObject is gone from current React Native). */
 const FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
@@ -222,7 +223,7 @@ function Deck({ cards, onVote }: { cards: Item[]; onVote: (item: Item, v: MatchV
   const sup = pos.y.interpolate({ inputRange: [-cardW * 0.3, 0], outputRange: [1, 0], extrapolate: 'clamp' });
   if (!top) return null;
   const next = cards[1];
-  const meta = [top.year, top.contentRating, top.communityRating ? `★ ${top.communityRating.toFixed(1)}` : null].filter(Boolean).join(' · ');
+  const meta = [top.year, top.contentRating, top.communityRating ? `★ ${formatRating(top.communityRating)}` : null].filter(Boolean).join(' · ');
   return (
     <View
       style={{ flex: 1, flexDirection: beside ? 'row' : 'column', alignItems: 'center', justifyContent: 'center', gap: beside ? t.space.xl : t.space.md, paddingBottom: cover }}

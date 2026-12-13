@@ -14,7 +14,7 @@ import { qualityLabel, useDownloads, type DownloadRecord } from '@/state/downloa
 import { useDownloadedLists } from '@/state/downloadedLists';
 import { playableLists } from '@/utils/savedLists';
 import { ownerOf } from '@/state/downloadScope';
-import { waitingLabel } from '@/state/smartDownloads';
+import { storageLimitLabel, waitingLabel } from '@/state/smartDownloads';
 import { useMusicRef } from '@/state/music';
 import { useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
@@ -131,7 +131,7 @@ export default function DownloadsScreen() {
         title={tr('settings.downloads')}
         back={!isTab}
         onBack={backToSettings}
-        subtitle={downloads.totalBytes ? tr('app.downloads.onThisDevice', { value: formatBytes(downloads.totalBytes), value2: downloads.smart.storageLimitGb ? ` ${tr('common.ofTotal', { total: `${downloads.smart.storageLimitGb} GB` })}` : '' }) : undefined}
+        subtitle={downloads.totalBytes ? tr('app.downloads.onThisDevice', { value: formatBytes(downloads.totalBytes), value2: downloads.smart.storageLimitGb ? ` ${tr('common.ofTotal', { total: storageLimitLabel(downloads.smart.storageLimitGb) })}` : '' }) : undefined}
         right={
           downloads.supported ? (
             <View style={{ flexDirection: 'row', gap: t.space.xs }}>
@@ -155,7 +155,7 @@ export default function DownloadsScreen() {
         <View style={{ marginHorizontal: t.space.gutter, marginBottom: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.warning, 0.15), flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <Icon name="cloud-offline-outline" color={t.colors.warning} />
           <T variant="small" style={{ flex: 1 }}>
-            {server?.name ?? tr('app.downloads.yourServer')} {tr('app.downloads.isUnreachableYourDownloads')}
+            {tr('app.downloads.serverUnreachable', { name: server?.name ?? tr('app.downloads.yourServer') })}
           </T>
           <Button label={tr('settings.retry')} size="sm" variant="secondary" onPress={reconnect} />
         </View>

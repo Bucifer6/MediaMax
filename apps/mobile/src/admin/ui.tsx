@@ -4,8 +4,9 @@
  * and the confirm / error / notice helpers.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, RefreshControl, ScrollView, TextInput, ToastAndroid, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Alert, Platform, RefreshControl, TextInput, ToastAndroid, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native';
 import { showToast } from '@/components/Toast';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
@@ -146,13 +147,13 @@ export function AdminPage({
   ) : error ? (
     <ErrorState error={error} onRetry={onRetry} />
   ) : scroll ? (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
+    // Keeps the field being typed in above the keyboard (forms low on the page were hidden behind it).
+    <KeyboardAwareScrollView
       contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: footer ? t.space.lg : bottom, gap: t.space.sm, width: '100%', maxWidth: 900, alignSelf: 'center' }}
       refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={t.colors.primary} colors={[t.colors.primary]} /> : undefined}
     >
       {children}
-    </ScrollView>
+    </KeyboardAwareScrollView>
   ) : (
     <View style={{ flex: 1 }}>{children}</View>
   );

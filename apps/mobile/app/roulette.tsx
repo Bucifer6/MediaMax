@@ -22,6 +22,7 @@ import { seerr } from '@/api/seerr';
 import { useQuery } from '@/api/useQuery';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
+import { formatRating } from '@/utils/format';
 
 const MOODS: { id: RouletteMood; label: string }[] = [
   { id: 'feel-good', get label() { return tr('roulette.mood.feel-good'); } }, { id: 'edge', get label() { return tr('roulette.mood.edge'); } }, { id: 'mind-bending', get label() { return tr('roulette.mood.mind-bending'); } },
@@ -183,7 +184,7 @@ export default function RouletteScreen() {
               <View style={{ flex: 1, gap: 4 }}>
                 <T variant="caption" tone="primary">{tr('app.roulette.tonightsPick')}</T>
                 <T variant="title" numberOfLines={2}>{pick.title}</T>
-                <T variant="small" tone="muted">{[pick.year, pick.contentRating, pick.communityRating ? `★ ${pick.communityRating.toFixed(1)}` : null].filter(Boolean).join(' · ')}</T>
+                <T variant="small" tone="muted">{[pick.year, pick.contentRating, pick.communityRating ? `★ ${formatRating(pick.communityRating)}` : null].filter(Boolean).join(' · ')}</T>
                 {res?.episode && <T variant="small" tone="primary">S{res.episode.parentIndex} · E{res.episode.index} — {res.episode.title}</T>}
               </View>
             </View>
