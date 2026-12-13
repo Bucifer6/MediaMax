@@ -887,6 +887,17 @@ const MIGRATIONS: string[] = [
   /* That codec (and an HDHomeRun's tuner count) read at the first Live TV refresh after the upgrade, not at each
      HDHomeRun's next due refresh (up to 12 h later). */
   HDHR_REFRESH_DUE,
+  /* DVR in fallback mode: the copy of the channel a recording records from, maybe another source's (dvr.ts
+     recordingCopy). A running recording counts against that source's tuners (dvr.ts planRecordings); each new part
+     sets it again. Kept when the recording ends (the copy it was last recorded from), but only a running recording's is
+     read. Null for recordings that never started and for those from before. */ `
+  ALTER TABLE recordings ADD COLUMN via_channel_id TEXT;
+  `,
+  /* Fallback mode finds a channel's copies on other sources by name and number (livetv.ts DUP_KEY, written exactly as
+     here or SQLite won't use the index): the DVR's plan for every recording and live playback's backups read the whole
+     channels table without it. */ `
+  CREATE INDEX channels_dup_key ON channels(lower(trim(name)) || '|' || COALESCE(number, ''));
+  `,
 ];
 
 function migrate(db: Database) {
