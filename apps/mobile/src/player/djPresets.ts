@@ -379,14 +379,15 @@ export function availableSets(libraryGenres: readonly string[], now: Date): DjSe
 }
 
 /** A set as a setup: its choices over the defaults, and the library's tags of the music types it plays. */
-export function choiceOfSet(set: DjSet, libraryGenres: readonly string[]): DjChoice {
+/** `base`: what a set leaves unsaid (the DJ screen passes DEFAULT_CHOICE with the Transition style setting). */
+export function choiceOfSet(set: DjSet, libraryGenres: readonly string[], base: DjChoice = DEFAULT_CHOICE): DjChoice {
   const genres = set.types?.length ? [...new Set(set.types.flatMap((k) => { const type = MUSIC_TYPES.find((x) => x.key === k); return type ? genresOfType(type, libraryGenres) : []; }))] : [];
-  return { ...DEFAULT_CHOICE, ...set.choice, genres };
+  return { ...base, ...set.choice, genres };
 }
 
 /** Whether the setup is still exactly what a set filled in (its card stays highlighted until something changes). */
-export function isSetChoice(set: DjSet, choice: DjChoice, libraryGenres: readonly string[]): boolean {
-  const want = choiceOfSet(set, libraryGenres);
+export function isSetChoice(set: DjSet, choice: DjChoice, libraryGenres: readonly string[], base: DjChoice = DEFAULT_CHOICE): boolean {
+  const want = choiceOfSet(set, libraryGenres, base);
   const sameGenres = want.genres.length === choice.genres.length && want.genres.every((g) => choice.genres.includes(g));
   return (
     sameGenres &&

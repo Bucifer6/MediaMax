@@ -189,6 +189,20 @@ test('a set fills in the setup, and stays chosen until something changes', () =>
   assert.equal(xmas.genres, undefined);
 });
 
+test('a set without a transition style of its own keeps the base (the Transition style setting); one with a style uses it', () => {
+  const lib = ['Rock', 'Pop'];
+  const base = { ...DEFAULT_CHOICE, transitions: 'minimal' };
+  const road = DJ_SETS.find((s) => s.key === 'roadTrip');
+  assert.equal(road.choice.transitions, undefined, 'Road trip has no style of its own');
+  const c = choiceOfSet(road, lib, base);
+  assert.equal(c.transitions, 'minimal');
+  assert.equal(isSetChoice(road, c, lib, base), true, 'its card stays lit');
+  assert.equal(choiceOfSet(road, lib).transitions, 'auto', 'without a base: DEFAULT_CHOICE');
+  const xmas = DJ_SETS.find((s) => s.key === 'christmas');
+  assert.equal(choiceOfSet(xmas, lib, base).transitions, 'smooth', "a set's own style wins");
+  assert.equal(isSetChoice(xmas, { ...choiceOfSet(xmas, lib, base), transitions: 'minimal' }, lib, base), false);
+});
+
 test('the Christmas set with genres chosen still plays any Christmas song (a Christmas tag joins the list)', () => {
   const set = DJ_SETS.find((s) => s.key === 'christmas');
   const rock = djMixRequest({ ...choiceOfSet(set, []), genres: ['Rock'] }, { year: 2026 });

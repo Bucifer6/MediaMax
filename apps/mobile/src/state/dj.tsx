@@ -793,6 +793,9 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const topUp = () => {
     const a = apiRef.current;
     if (!a || fetchingRef.current || exhaustedRef.current) return;
+    // Not before the first batch is in: start() is still asking (and may widen the request), and a top-up then would be
+    // seedless, know no history, and could end the mix with the strict request's "nothing matches".
+    if (!tracksRef.current.length) return;
     if (Date.now() < topUpRetry.current.at) return; // the last one failed: wait before asking again
     fetchingRef.current = true;
     /** The mix this top-up is for: another start meanwhile makes its answer stale. */

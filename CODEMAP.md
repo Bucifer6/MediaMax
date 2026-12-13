@@ -475,10 +475,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   "Quick cut" only for a 'cut' ≤ `QUICK_CUT_LABEL_MS` (2 s), else "Crossfade"; the DJ screen's queue badges use
   `automixLabel` too (the decks play volume-only shapes: no "Filter fade" or "Echo out"). The DJ screen mixes in
   `djStyle()`: `setStyleRef`, fixed at start from the request's own transitions (the booth always sends its chip, which
-  starts at the setting and is filled by a set from `djPresets.ts`; Auto = per pair), else the Transition style setting
+  starts at the setting; a set from `djPresets.ts` fills in its own style or keeps the setting, `choiceOfSet(…, base)`; Auto =
+  per pair), else the Transition style setting
   (`automixStyle`, shown in Settings → Playback whether Automix is on or off), for the start request, the fallback,
-  every top-up, `shapeDjTracks` and `PHONE_SWAP_BEATS`. A top-up answer for an earlier mix (`startGenRef` changed) is
-  dropped. Also `previousAction` (Previous measured
+  every top-up, `shapeDjTracks` and `PHONE_SWAP_BEATS`. No top-up before the first batch is in (it would race start()'s
+  request, seedless); a top-up answer for an earlier mix (`startGenRef` changed) is dropped. Also `previousAction` (Previous measured
   from where a mixed-in track started), `GLIDE_MIN_*` (few rate changes). On the beat: `state/music.tsx` checks the phase
   `PHASE_CHECK_MS` after the blend's cue lands (`BlendRunner.checkPhase`): ≤ `PHASE_NUDGE_MAX_MS` nudge, else re-cue at `inPosFor`
   aiming ahead by the last seek's time (`MAX_RECUES`), else `hurry` (a 2 s plain fade). Watch out: expo-audio's iOS `seekTo(s)` lands

@@ -89,8 +89,10 @@ function Setup() {
   const currentTrack = music.current?.type === 'track' ? music.current : null;
   const [seed, setSeed] = useState<SeedKind>(params.seed ? 'item' : 'anything');
   const { user } = useSession();
-  // Starts with Settings → Playback → Transition style; a set fills in its own (or Auto), and the chip is what is sent.
-  const [choice, setChoice] = useState<DjChoice>(() => ({ ...DEFAULT_CHOICE, transitions: user?.preferences.automixStyle ?? DEFAULT_CHOICE.transitions }));
+  /** The setup before anything is picked: Settings → Playback → Transition style. A set fills in its own style (or keeps
+   *  this one), and the chip is what is sent. */
+  const base: DjChoice = { ...DEFAULT_CHOICE, transitions: user?.preferences.automixStyle ?? DEFAULT_CHOICE.transitions };
+  const [choice, setChoice] = useState<DjChoice>(() => base);
   /** The prebuilt set last chosen (its card stays lit while the setup is still what it filled in). */
   const [setKey, setSetKey] = useState<string | null>(null);
   const [genreText, setGenreText] = useState('');
@@ -123,7 +125,7 @@ function Setup() {
   const types = useMemo(() => availableTypes(libraryGenres), [libraryGenres]);
   const sets = useMemo(() => availableSets(libraryGenres, new Date()), [libraryGenres]);
   const eras = useMemo(() => djEras(new Date().getFullYear()), []);
-  const activeSet = setKey ? sets.find((s) => s.key === setKey && isSetChoice(s, choice, libraryGenres)) ?? null : null;
+  const activeSet = setKey ? sets.find((s) => s.key === setKey && isSetChoice(s, choice, libraryGenres, base)) ?? null : null;
   // Older servers have no `ai` block: treat as off. The AI DJ (prompt, spoken host) is part of the opt-in
   // Advanced DJ: without it this screen never talks to the language model or a speech service.
   const advancedDj = useAdvancedDj();
@@ -180,11 +182,11 @@ function Setup() {
 
   const pickSet = (s: DjSet) => {
     setSetKey(s.key);
-    setChoice(choiceOfSet(s, libraryGenres));
+    setChoice(choiceOfSet(s, libraryGenres, base));
     if (s.favourites) setSeed('favourites');
   };
   const playSet = (s: DjSet) => {
-    const c = choiceOfSet(s, libraryGenres);
+    const c = choiceOfSet(s, libraryGenres, base);
     setSetKey(s.key);
     setChoice(c);
     const from: SeedKind = s.favourites ? 'favourites' : seed === 'favourites' ? 'anything' : seed;

@@ -6,7 +6,7 @@ import { Platform, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { Button } from '@/components/Button';
-import { Focusable } from '@/components/Focusable';
+import { FocusRingColor, Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { T } from '@/components/Text';
 import { useMusicRef } from '@/state/music';
@@ -81,6 +81,7 @@ function SourcePlayerScreen() {
     // The session id from the route only seeds it: the server names the live one from then on.
   }, [ok, u]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
+    <FocusRingColor.Provider value="#FFFFFF">
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       <StatusBar hidden />
       {ok ? <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls contentFit="contain" /> : (
@@ -105,5 +106,6 @@ function SourcePlayerScreen() {
         </Focusable>
       ) : null}
     </View>
+    </FocusRingColor.Provider>
   );
 }

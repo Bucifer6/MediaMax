@@ -77,6 +77,7 @@ test('buttons on the player\'s fixed dark surfaces use the overlay variant', () 
   const sp = read('../app/source-player.tsx');
   assert.doesNotMatch(sp, /variant="secondary"/, 'source player: Back on the error overlay');
   assert.match(sp, /<Button label=\{tr\('player\.back'\)\} variant="overlay" onPress=\{\(\) => leave\(\)\} \/>/);
+  assert.match(sp, /<FocusRingColor\.Provider value="#FFFFFF">/, 'a white TV focus ring on black');
 });
 
 test('the players leave with leave() (back, else Home), never a bare router.back(): a Play Next tile has nothing behind', () => {

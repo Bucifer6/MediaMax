@@ -307,12 +307,16 @@ test('Automix, Your DJ and the DJ screen all use phonePlan in the listener\'s st
   assert.match(dj, /setStyleRef\.current = req\.transitions \?\? styleRef\.current;\n\s*req = \{ mode: 'mix', \.\.\.req, transitions: djStyle\(\) \};/, 'the DJ screen sends the style, kept for the whole mix');
   // The booth starts with the setting and sends what its chip shows, Auto (per pair) included.
   const booth = src('app/dj.tsx');
-  assert.match(booth, /useState<DjChoice>\(\(\) => \(\{ \.\.\.DEFAULT_CHOICE, transitions: user\?\.preferences\.automixStyle \?\? DEFAULT_CHOICE\.transitions \}\)\)/);
+  assert.match(booth, /const base: DjChoice = \{ \.\.\.DEFAULT_CHOICE, transitions: user\?\.preferences\.automixStyle \?\? DEFAULT_CHOICE\.transitions \};\n\s*const \[choice, setChoice\] = useState<DjChoice>\(\(\) => base\);/);
+  assert.equal([...booth.matchAll(/choiceOfSet\(s, libraryGenres, base\)/g)].length, 2, 'a set keeps the setting unless it has its own');
+  assert.match(booth, /isSetChoice\(s, choice, libraryGenres, base\)/);
   assert.match(booth, /req\.transitions = c\.transitions;\n\s*const res = await dj\.start\(req,/);
   // A top-up still on its way when another mix starts is dropped, and doesn't block the new mix's top-ups.
   assert.match(dj, /const gen = startGenRef\.current;\n\s*const history = /);
   assert.match(dj, /if \(gen !== startGenRef\.current \|\| phaseRef\.current === 'idle' \|\| phaseRef\.current === 'ended'\) return;/);
   assert.match(dj, /exhaustedRef\.current = false;\n\s*fetchingRef\.current = false;/);
+  // …and none before the first batch is in (it would race start()'s own request).
+  assert.match(dj, /if \(!tracksRef\.current\.length\) return;/);
   assert.match(dj, /\.djMix\(\{ \.\.\.body, transitions: djStyle\(\), history, count: TOP_UP_COUNT \}\)/, 'top-ups too, a set\'s own kept');
   assert.equal([...dj.matchAll(/shapeDjTracks\([^;]*djStyle\(\)\);/g)].length, 2, 'shaped in the mix\'s style');
   assert.doesNotMatch(dj, /transitions: styleRef\.current|\[styleRef\.current\]|, styleRef\.current\)/, 'never the setting alone once a mix runs');
