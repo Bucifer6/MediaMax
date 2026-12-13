@@ -10,10 +10,12 @@ type Spot = Pick<MatchSessionState, 'myCursor' | 'deckSize'>;
 export const DECK_PAGE = 20;
 
 /**
- * Where the next page starts: the end of the slice asked for, not offset + cards sent. Older servers leave out a card
- * this member can no longer open, and counting only the cards sent pulled the offset back into the slice just loaded.
+ * Where the next page starts: the end of the slice the server read (`next`; deck positions never move during a
+ * session, and a card taken out keeps its place without being sent). Older servers leave `next` out: then the end of
+ * the slice asked for, not offset + cards sent, since they too leave out a card this member can no longer open and
+ * counting only the cards sent pulled the offset back into the slice just loaded.
  */
-export const nextDeckOffset = (r: Pick<MatchDeckResponse, 'offset' | 'total'>) => Math.min(r.offset + DECK_PAGE, r.total);
+export const nextDeckOffset = (r: Pick<MatchDeckResponse, 'offset' | 'total' | 'next'>) => r.next ?? Math.min(r.offset + DECK_PAGE, r.total);
 
 /** A member's place in the deck: a reload from their cursor that found nothing to vote on is not repeated for it. */
 export const deckSpot = (cursor: number, deckSize: number) => `${cursor}/${deckSize}`;

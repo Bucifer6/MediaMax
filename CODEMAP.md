@@ -888,6 +888,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: the settings pages send every field on each save. `updateSettings` checks only new or changed values (public URL,
   webhooks, plugin repositories), so a value saved before a check existed doesn't block the rest. Plugin repositories:
   `settings.ts isPluginRepository` (https, or http on this computer), the same rule `plugins.ts catalog()` uses.
+- Watch out (Movie Match deck, `decide/match.ts`): deck positions never move during a session. A card nobody may be sent
+  any more is marked gone (`Session.gone`): it keeps its place, is never sent again, counts as passed and never becomes a
+  match. Clients page from `MatchDeckResponse.next` (web `utils/matchDeck.ts`, app `src/utils/matchDeck.ts`); the returned
+  `offset` is `next` less the cards sent, for the 1.0.28 / 1.0.29 apps. Never splice `s.deck`. Tests: `match.test.ts`,
+  `match-paging.test.ts` (simulated web, app and 1.0.29 clients against the real service).
 - Watch out (access): Movie Match shows each viewer only the matches they may see (`decide/match.ts`); playlists never copy a
   member's art (`items.ts`); library folder paths are admin-only (`routes/library.ts`); a damaged report keeps its first
   reporter (`damaged.ts`); the now-playing status filters "recently added" per viewer (`smarthome/nowplaying.ts`).

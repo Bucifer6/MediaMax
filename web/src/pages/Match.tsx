@@ -19,6 +19,7 @@ import { Avatar, EmptyState, Img, PageLoader, Switch, useConfirm } from '../comp
 import { QrCode } from '../components/QrCode';
 import { Confetti } from '../components/decide/Confetti';
 import { dragHint, dragTransform, flyOut, joinUrl, keyVote, normalizeCode, swipeVote } from '../utils/decide';
+import { DECK_PAGE, deckLoad, deckSpot, deckThrough, freshCards, mergeDeck, nextDeckOffset } from '../utils/matchDeck';
 import { formatDuration } from '../utils/format';
 import { playLink } from '../utils/items';
 import { t as tr } from '../i18n';
@@ -182,24 +183,31 @@ function MatchSession({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
   const [cards, setCards] = useState<Item[]>([]);
+  /** Where the next deck page starts (a deck position). */
   const [deckOffset, setDeckOffset] = useState(0);
+  /** The place (cursor and deck size) a reload from the cursor last came back empty from: it is not repeated. */
+  const [spent, setSpent] = useState<string | null>(null);
   const [found, setFound] = useState<MatchResult | null>(null);
   const [tab, setTab] = useState<'swipe' | 'results'>('swipe');
   const loadingDeck = useRef(false);
+  /** Votes on their way to the server (no reload from the cursor under them). */
+  const voting = useRef(0);
   const host = state?.hostUserId === user?.id;
   const hostDevice = isHostDevice(id);
   const lastMatches = useRef<MatchResult[]>([]);
   if (state?.matches) lastMatches.current = state.matches;
 
-  const loadDeck = useCallback(async (from: number) => {
+  /** A page from deck position `from`: added to the cards in hand, or (`replace`, from the cursor) instead of them. */
+  const loadDeck = useCallback(async (from: number, replace: boolean) => {
     if (loadingDeck.current) return;
     loadingDeck.current = true;
     try {
-      const d = await decideApi.deck(id, from, 20);
-      setCards(d.cards.filter((c) => !d.myVotes[c.id]));
-      setDeckOffset(d.offset + d.cards.length);
+      const d = await decideApi.deck(id, from, DECK_PAGE);
+      setCards((c) => mergeDeck(c, d, replace));
+      setDeckOffset(nextDeckOffset(d));
+      if (replace && !freshCards(d).length) setSpent(deckSpot({ myCursor: from, deckSize: d.total }));
     } catch (e) {
-      setError(errorMessage(e));
+      if (replace) setError(errorMessage(e));
     } finally {
       loadingDeck.current = false;
     }
@@ -217,7 +225,7 @@ function MatchSession({ id }: { id: string }) {
   }, [id]);
 
   useEffect(() => {
-    void refresh().then((s) => s && loadDeck(s.myCursor));
+    void refresh().then((s) => s && loadDeck(s.myCursor, true));
     const t = window.setInterval(() => void refresh(), 20000);
     const off = realtime.onStatus((open) => open && void refresh());
     return () => {
@@ -234,28 +242,28 @@ function MatchSession({ id }: { id: string }) {
     else if (ev.type === 'remote.command' && ev.action === 'playItem' && ev.itemId && hostDevice) navigate(playLink({ id: ev.itemId }, { fromStart: true }));
   });
 
-  // Keep the local queue topped up (the server extends the deck as people near the end).
+  // Keep the local queue topped up (the server extends the deck as people near the end); out of cards while the server
+  // still waits for a vote (one that failed), load once from the cursor instead of "Loading cards…" for ever.
   useEffect(() => {
-    if (!state || cards.length > 4 || loadingDeck.current) return;
-    if (deckOffset < state.deckSize) {
-      const from = Math.max(state.myCursor, deckOffset);
-      decideApi.deck(id, from, 20).then((d) => {
-        setCards((c) => [...c, ...d.cards.filter((x) => !d.myVotes[x.id] && !c.some((y) => y.id === x.id))]);
-        setDeckOffset(d.offset + d.cards.length);
-      }).catch(() => undefined);
-    }
-  }, [state, cards.length, deckOffset, id]);
+    const next = state && deckLoad(state, cards.length, deckOffset, voting.current > 0, spent);
+    if (next) void loadDeck(next.from, next.replace);
+  }, [state, cards.length, deckOffset, spent, loadDeck]);
 
   const vote = useCallback(async (item: Item, v: MatchVote) => {
     setCards((c) => c.filter((x) => x.id !== item.id));
+    voting.current++;
     try {
       const r = await decideApi.vote(id, item.id, v);
       setState(r.state);
       if (r.match) setFound(r.match);
     } catch (e) {
       toast.error(e);
+      // The vote didn't count: with the session fetched again, the card comes back from the cursor once the hand is empty.
+      void refresh();
+    } finally {
+      voting.current--;
     }
-  }, [id, toast]);
+  }, [id, toast, refresh]);
 
   const playOnHost = async (m: MatchResult) => {
     try {
@@ -317,7 +325,7 @@ function MatchSession({ id }: { id: string }) {
           <button role="tab" aria-selected={tab === 'results'} className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}>{tr('web.match.matches')}{state.matches.length ? ` · ${state.matches.length}` : ''}</button>
         </div>
         {tab === 'swipe' ? (
-          <SwipeDeck cards={cards} onVote={vote} done={state.myCursor >= state.deckSize && !cards.length} onMore={() => decideApi.extend(id).then(setState).catch(toast.error)} />
+          <SwipeDeck cards={cards} onVote={vote} done={deckThrough(state, cards.length, deckOffset, spent)} onMore={() => decideApi.extend(id).then(setState).catch(toast.error)} />
         ) : (
           <ResultsList results={state.matches} hostName={state.hostDeviceOnline && !hostDevice ? state.hostDeviceName : null} onPlayOnHost={playOnHost} onPlayHere={(m) => navigate(playLink({ id: m.itemId }, { fromStart: true }))} />
         )}

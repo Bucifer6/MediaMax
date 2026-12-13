@@ -105,8 +105,9 @@ export default function MatchSessionScreen() {
       if (r.match) setFound(r.match);
     } catch (e) {
       if (e instanceof ApiError && e.status === 400) {
-        // The card has left the deck (deleted, or out of reach for someone in the group): it stays gone, and the
-        // session is fetched again for the deck as it is now.
+        // The card is not in the deck (an older server takes out a card that was deleted or is out of reach for someone
+        // in the group; current ones take such a vote and ignore it): it stays gone, and the session is fetched again
+        // for the deck as it is now.
         void refresh();
       } else {
         // The vote didn't count: the card goes back on top, so it can be voted on again.

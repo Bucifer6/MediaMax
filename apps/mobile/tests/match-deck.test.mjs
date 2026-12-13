@@ -5,27 +5,27 @@ import assert from 'node:assert/strict';
 import { DECK_PAGE, deckLoad, deckSpot, deckThrough, nextDeckOffset } from '../src/utils/matchDeck.ts';
 
 /**
- * A server holding a deck of `size` cards, some of which this member can no longer open (`dead`). `prunes`: the
- * current server, which takes such cards out of the deck when their page is fetched; else an older one, which only
- * leaves them out of the page.
+ * A server holding a deck of `size` cards, some of which this member can no longer open (`dead`). `current`: the
+ * current server, which takes such a card out of the deck for everyone when its page is fetched (it keeps its place,
+ * is never sent again, and cursors pass it) and says where the next page starts; else an older one, which only leaves
+ * them out of the page.
  */
-function server(size, dead, prunes) {
-  let deck = Array.from({ length: size }, (_, i) => `c${i}`);
+function server(size, dead, current) {
+  const deck = Array.from({ length: size }, (_, i) => `c${i}`);
+  const gone = new Set();
   const votes = new Set();
   const state = () => {
-    const i = deck.findIndex((id) => !votes.has(id));
+    const i = deck.findIndex((id) => !gone.has(id) && !votes.has(id));
     return { myCursor: i < 0 ? deck.length : i, deckSize: deck.length };
   };
   const page = (from) => {
-    let ids = deck.slice(from, from + DECK_PAGE);
-    if (prunes && ids.some((id) => dead.has(id))) {
-      deck = deck.filter((id) => !dead.has(id));
-      ids = deck.slice(from, from + DECK_PAGE);
-    }
-    const myVotes = Object.fromEntries(ids.filter((id) => votes.has(id)).map((id) => [id, 'no']));
-    return { offset: Math.min(from, deck.length), total: deck.length, cards: ids.filter((id) => !dead.has(id)), myVotes };
+    const ids = deck.slice(from, from + DECK_PAGE);
+    if (current) for (const id of ids) if (dead.has(id)) gone.add(id);
+    const cards = ids.filter((id) => !dead.has(id) && !gone.has(id));
+    const myVotes = Object.fromEntries(cards.filter((id) => votes.has(id)).map((id) => [id, 'no']));
+    return { offset: from, total: deck.length, cards, myVotes, ...(current ? { next: from + ids.length } : {}) };
   };
-  return { state, page, vote: (id) => votes.add(id) };
+  return { deck, gone, state, page, vote: (id) => votes.add(id) };
 }
 
 /** The screen's load effect, run until it stops asking for pages; the member votes on every card they are sent. */
@@ -45,7 +45,10 @@ function swipe(srv, start = { cards: [], offset: 0, spent: null }) {
   return { loads, offset, spent, through: deckThrough(srv.state(), offset, spent) };
 }
 
-test('the next page starts at the end of the slice asked for, never further back', () => {
+test('the next page starts at the end of the slice read, never further back', () => {
+  assert.equal(nextDeckOffset({ offset: 0, total: 60, next: 20 }), 20, 'as the server says');
+  assert.equal(nextDeckOffset({ offset: 25, total: 30, next: 30 }), 30);
+  // Older servers: the end of the slice asked for.
   assert.equal(nextDeckOffset({ offset: 0, total: 60 }), DECK_PAGE);
   assert.equal(nextDeckOffset({ offset: 25, total: 30 }), 30, 'four cards sent out of five asked for');
   assert.equal(nextDeckOffset({ offset: 30, total: 29 }), 29, 'the deck got smaller');
@@ -80,11 +83,36 @@ test('an older server: a card the member can no longer open stops the cursor, an
   assert.equal(swipe(srv, { cards: [], offset: 30, spent: null }).loads, 1);
 });
 
-test('the current server takes the card out of the deck: the member gets to the end', () => {
+test('the current server takes the card out of the deck, keeping its place: the member gets to the end', () => {
   const srv = server(30, new Set(['c3', 'c25']), true);
   const r = swipe(srv);
   assert.equal(r.loads, 2);
-  assert.deepEqual(srv.state(), { myCursor: 28, deckSize: 28 });
-  assert.equal(r.offset, 28);
+  assert.deepEqual(srv.state(), { myCursor: 30, deckSize: 30 }, 'positions stay; the cursor passes the cards taken out');
+  assert.deepEqual([...srv.gone], ['c3', 'c25']);
+  assert.equal(r.offset, 30);
   assert.equal(r.through, true);
+});
+
+test('cards another member takes out behind the pages read: nothing is skipped', () => {
+  const srv = server(60, new Set(), true);
+  // Two pages read (positions 0–39), the first swiped; then cards are taken out behind and ahead of the offset.
+  for (const id of srv.page(0).cards) srv.vote(id);
+  const hand = srv.page(20).cards;
+  for (const id of ['c22', 'c35', 'c47']) srv.gone.add(id);
+  let cards = [...hand];
+  let offset = 40;
+  const swiped = [];
+  for (let step, n = 0; n < 50; n++) {
+    if ((step = deckLoad(srv.state(), cards.length, offset, false, null))) {
+      const r = srv.page(step.from);
+      cards = [...cards, ...r.cards.filter((c) => !r.myVotes[c] && !cards.includes(c))];
+      offset = nextDeckOffset(r);
+    } else if (cards.length) {
+      const c = cards.shift();
+      swiped.push(c);
+      srv.vote(c);
+    } else break;
+  }
+  assert.deepEqual(swiped.filter((c) => !srv.gone.has(c)), srv.deck.slice(20).filter((c) => !srv.gone.has(c)), 'every card left from position 20 on, once, in order');
+  assert.deepEqual(srv.state(), { myCursor: 60, deckSize: 60 });
 });
