@@ -6848,4 +6848,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'app.admin.activityNoneInLatest': { one: 'Nulla nell’ultima voce. Carica altro per cercare più indietro.', other: 'Nulla nelle ultime {count} voci. Carica altro per cercare più indietro.' },
   'web.phoneRemote.info': 'Info',
   'app.downloads.serverUnreachable': '{name} non è raggiungibile. I tuoi download si possono comunque riprodurre offline.',
+  'app.admin.discardChangesTitle': 'Scartare le modifiche?',
+  'app.admin.discardChangesMessage': 'Non hai salvato ciò che hai cambiato in questa pagina.',
+  'app.admin.discardChangesConfirm': 'Scarta',
 };

@@ -24,6 +24,8 @@ import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 import { useReduceMotion } from '@/components/useA11yPrefs';
 import { formatRating } from '@/utils/format';
+import { DECK_PAGE, deckLoad, deckSpot, deckThrough, nextDeckOffset } from '@/utils/matchDeck';
+import { appendNew } from '@/utils/paging';
 
 /** Fills the card slot (StyleSheet.absoluteFillObject is gone from current React Native). */
 const FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
@@ -46,16 +48,19 @@ export default function MatchSessionScreen() {
   const loading = useRef(false);
   /** Votes on their way to the server (the deck is not reloaded under them). */
   const voting = useRef(0);
+  /** The spot (cursor and deck size) a reload from the cursor last came back empty from: it is not repeated. */
+  const [spent, setSpent] = useState<string | null>(null);
   const listBottom = useStackBottomSpace(t.space.gutter);
 
   const load = useCallback(async (from: number, replace = false) => {
     if (loading.current) return;
     loading.current = true;
     try {
-      const r = await d.deck(id, from, 20);
+      const r = await d.deck(id, from, DECK_PAGE);
       const fresh = r.cards.filter((c) => !r.myVotes[c.id]);
-      setCards((c) => (replace ? fresh : [...c, ...fresh.filter((x) => !c.some((y) => y.id === x.id))]));
-      setOffset(r.offset + r.cards.length);
+      setCards((c) => (replace ? fresh : appendNew(c, fresh)));
+      setOffset(nextDeckOffset(r));
+      if (replace && !fresh.length) setSpent(deckSpot(from, r.total));
     } catch (e) {
       if (sessionGone(e)) setEnded((e as Error).message);
     } finally {
@@ -86,11 +91,10 @@ export default function MatchSessionScreen() {
   }, [socket, id, refresh]);
 
   useEffect(() => {
-    if (!state || cards.length >= 4) return;
-    if (offset < state.deckSize) void load(Math.max(offset, state.myCursor));
-    // Out of cards while the server still waits for a vote: start again from its cursor instead of "Loading cards…" forever.
-    else if (!cards.length && !voting.current && state.myCursor < state.deckSize) void load(state.myCursor, true);
-  }, [state, cards.length, offset, load]);
+    // The next page, or one reload from the cursor when out of cards while the server still waits for a vote.
+    const next = state && deckLoad(state, cards.length, offset, voting.current > 0, spent);
+    if (next) void load(next.from, next.replace);
+  }, [state, cards.length, offset, spent, load]);
 
   const vote = useCallback(async (item: Item, v: MatchVote) => {
     setCards((c) => c.filter((x) => x.id !== item.id));
@@ -100,13 +104,19 @@ export default function MatchSessionScreen() {
       setState(r.state);
       if (r.match) setFound(r.match);
     } catch (e) {
-      // The vote didn't count: the card goes back on top, so it can be voted on again.
-      setCards((c) => [item, ...c.filter((x) => x.id !== item.id)]);
-      Alert.alert(tr('nav.movieMatch'), (e as Error).message);
+      if (e instanceof ApiError && e.status === 400) {
+        // The card has left the deck (deleted, or out of reach for someone in the group): it stays gone, and the
+        // session is fetched again for the deck as it is now.
+        void refresh();
+      } else {
+        // The vote didn't count: the card goes back on top, so it can be voted on again.
+        setCards((c) => [item, ...c.filter((x) => x.id !== item.id)]);
+        Alert.alert(tr('nav.movieMatch'), (e as Error).message);
+      }
     } finally {
       voting.current--;
     }
-  }, [d, id]);
+  }, [d, id, refresh]);
 
   const isHost = state?.hostUserId === user?.id;
   const leave = () => {
@@ -129,6 +139,7 @@ export default function MatchSessionScreen() {
   if (!state) return <Screen><ScreenHeader title={tr('nav.movieMatch')} /><Loading /></Screen>;
 
   const hostName = state.hostDeviceOnline ? state.hostDeviceName : null;
+  const through = deckThrough(state, offset, spent);
   return (
     <Screen>
       <ScreenHeader title={tr('web.match.codeCode', { code: state.code })} subtitle={`${tr('app.match.doneCount', { done: state.members.filter((m) => m.done).length, total: state.members.length })} · ${state.settings.rule === 'all' ? tr('web.match.everyoneMustSayYes') : tr('web.match.majorityWins')}`}
@@ -151,8 +162,8 @@ export default function MatchSessionScreen() {
       </View>
       {tab === 'swipe' ? (
         cards[0] ? <Deck cards={cards} onVote={vote} /> : (
-          <EmptyState icon="checkmark-circle-outline" title={state.myCursor >= state.deckSize ? tr('web.match.youreThroughTheDeck') : tr('web.match.loadingCards')}
-            action={state.myCursor >= state.deckSize ? tr('web.match.moreCards') : undefined} onAction={() => d.extend(id).then(setState).catch(() => undefined)} />
+          <EmptyState icon="checkmark-circle-outline" title={through ? tr('web.match.youreThroughTheDeck') : tr('web.match.loadingCards')}
+            action={through ? tr('web.match.moreCards') : undefined} onAction={() => d.extend(id).then(setState).catch(() => undefined)} />
         )
       ) : (
         <ScrollView contentContainerStyle={{ padding: t.space.gutter, paddingBottom: listBottom, gap: t.space.sm }}>

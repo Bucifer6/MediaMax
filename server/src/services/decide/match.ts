@@ -5,7 +5,8 @@
  * Sessions live in memory (TTL 2 h after the last activity) and are keyed by member user id, so closing the app or
  * losing the connection never loses your place. The deck only ever contains titles every current member may see
  * (each member's own accessClause: libraries, parental rating cap, hide-unrated, kids profiles) — when someone with
- * a stricter profile joins, cards they can't see are taken out for everyone.
+ * a stricter profile joins, cards they can't see are taken out for everyone. So is a card a member can no longer open
+ * when their deck page is fetched (deleted, or their rating cap or library access changed mid-session).
  */
 import type { Item, MatchDeckResponse, MatchMember, MatchResult, MatchSessionState, MatchSettings, MatchVote, CreateMatchRequest, User } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
@@ -333,12 +334,16 @@ function reconcileDeck(s: Session) {
   const users = memberUsers(s);
   if (!users.length || !s.deck.length) return;
   const ok = new Set(pool(users, s.settings, [], true, s.deck).map((r) => r.id));
-  const removed = s.deck.filter((id) => !ok.has(id));
-  if (removed.length) {
-    s.deck = s.deck.filter((id) => ok.has(id));
-    for (const id of removed) if (!s.matched.has(id)) s.votes.delete(id);
-  }
+  dropCards(s, s.deck.filter((id) => !ok.has(id)));
   topUp(s);
+}
+
+/** Take cards out of the deck with their votes, except the votes of a match (matches stay found). */
+function dropCards(s: Session, ids: string[]) {
+  if (!ids.length) return;
+  const gone = new Set(ids);
+  s.deck = s.deck.filter((id) => !gone.has(id));
+  for (const id of gone) if (!s.matched.has(id)) s.votes.delete(id);
 }
 
 function topUp(s: Session, force = false) {
@@ -410,14 +415,31 @@ export function endMatch(user: User, id: string) {
 export function matchDeck(user: User, id: string, offset = 0, limit = 20): MatchDeckResponse {
   const s = memberSession(user, id);
   const from = Math.max(0, Math.min(s.deck.length, Math.floor(offset) || 0));
-  const ids = s.deck.slice(from, from + Math.max(1, Math.min(60, Math.floor(limit) || 20)));
-  const cards = itemsByIds(user, ids);
+  const count = Math.max(1, Math.min(60, Math.floor(limit) || 20));
+  let ids = s.deck.slice(from, from + count);
+  let cards = itemsByIds(user, ids);
+  // A card this member can no longer open (deleted, or out of reach since their rating cap or library access changed)
+  // leaves the deck for everyone, as when a stricter profile joins: their cursor would otherwise stop for good on a card
+  // they are never sent. The slice is then taken again, so the cards sent are the deck from `from` on, without gaps.
+  const dropped = cards.length < ids.length;
+  while (cards.length < ids.length) {
+    const sent = new Set(cards.map((c) => c.id));
+    dropCards(s, ids.filter((x) => !sent.has(x)));
+    ids = s.deck.slice(from, from + count);
+    cards = itemsByIds(user, ids);
+  }
   const myVotes: Record<string, MatchVote> = {};
   for (const i of ids) {
     const v = s.votes.get(i)?.get(user.id);
     if (v) myVotes[i] = v;
   }
-  return { offset: from, total: s.deck.length, cards, myVotes };
+  const res: MatchDeckResponse = { offset: Math.min(from, s.deck.length), total: s.deck.length, cards, myVotes };
+  if (dropped) {
+    // Topped up after the slice is taken, so `total` still describes the cards sent; the new size goes out to everyone.
+    topUp(s);
+    broadcast(s);
+  }
+  return res;
 }
 
 export function voteMatch(user: User, id: string, itemId: string, vote: MatchVote): { state: MatchSessionState; match: MatchResult | null } {

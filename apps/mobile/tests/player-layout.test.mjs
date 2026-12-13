@@ -5,6 +5,7 @@ import {
   DOUBLE_TAP_MS, HINGE_CLEAR, SKIP_FALLBACK_BOTTOM, bookSubtitleBox, classifyTap, foldLayout, inSystemGestureZone,
   rotationLockAvailable, sidePadding, skipButtonBottom, tabletopRegions, tapGuardMs, tapZone,
 } from '../src/player/playerLayout.ts';
+import { setFoldReader } from '../modules/mediamax-media/fold.ts';
 
 test('side padding keeps each inset on its own side', () => {
   assert.deepEqual(sidePadding({ left: 59, right: 0 }, 12), { paddingLeft: 59, paddingRight: 12 });
@@ -115,6 +116,59 @@ test('Flip half open in portrait is tabletop', () => {
 test('near-square Fold (hinge across the short side): book in portrait, tabletop in landscape', () => {
   assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, ...full(750, 832) }), { kind: 'book', hingeX: 375 });
   assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, ...full(832, 750) }), { kind: 'tabletop', hingeY: 375 });
+});
+
+// What WindowManager reports (modules/mediamax-media/fold.ts): which way the fold runs, where, and the window's shape.
+const vertical = (portrait, at = 0.5) => ({ orientation: 'vertical', at, portrait });
+const horizontal = (portrait, at = 0.5) => ({ orientation: 'horizontal', at, portrait });
+
+test('Galaxy Z Fold4 / 5 (690×829, aspect 1.2): Android\'s fold orientation decides, not the aspect', () => {
+  // Half open as a book (portrait, the fold upright) and in Flex Mode (landscape, the fold across).
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(690, 829), fold: vertical(true) }), { kind: 'book', hingeX: 345 });
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(829, 690), fold: horizontal(false) }), { kind: 'tabletop', hingeY: 345 });
+  // The aspect alone gets both the wrong way round (it can't tell them from the landscape-native Pixel Fold).
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(690, 829), fold: null }), { kind: 'tabletop', hingeY: 415 });
+});
+
+test('Galaxy Z Fold3 (674×841, aspect 1.25) and the Pixel Fold (841×701) with the fold\'s orientation', () => {
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(674, 841), fold: vertical(true) }), { kind: 'book', hingeX: 337 });
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(841, 674), fold: horizontal(false) }), { kind: 'tabletop', hingeY: 337 });
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(841, 701), fold: vertical(false) }), { kind: 'book', hingeX: 421 });
+});
+
+test('the fold is placed where WindowManager reports it, and a report from before a quarter turn is turned', () => {
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(690, 829), fold: vertical(true, 0.48) }), { kind: 'book', hingeX: 331 });
+  // Turned to landscape before WindowManager reports it: the upright fold now runs across, through the middle.
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(829, 690), fold: vertical(true, 0.48) }), { kind: 'tabletop', hingeY: 345 });
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(690, 829), fold: horizontal(false) }), { kind: 'book', hingeX: 345 });
+  // No position worth having: the middle.
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', ...full(690, 829), fold: vertical(true, Number.NaN) }), { kind: 'book', hingeX: 345 });
+});
+
+test('without a fold passed, the one the native module last reported counts', () => {
+  const fold5 = { status: 'partiallyOpen', isTV: false, os: 'android', ...full(690, 829) };
+  try {
+    setFoldReader(() => vertical(true));
+    assert.deepEqual(foldLayout(fold5), { kind: 'book', hingeX: 345 });
+    // None reported (the outer display, older native builds) or the read fails: the aspect rule.
+    setFoldReader(() => null);
+    assert.deepEqual(foldLayout(fold5), { kind: 'tabletop', hingeY: 415 });
+    setFoldReader(() => {
+      throw new Error('no native module');
+    });
+    assert.deepEqual(foldLayout(fold5), { kind: 'tabletop', hingeY: 415 });
+  } finally {
+    setFoldReader(() => null);
+  }
+});
+
+test('the fold changes nothing unless half open, on TV, on iOS or in a window beside the fold', () => {
+  const fold = vertical(true);
+  assert.deepEqual(foldLayout({ status: 'fullyOpen', isTV: false, os: 'android', ...full(690, 829), fold }), { kind: 'flat' });
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: true, os: 'android', ...full(690, 829), fold }), { kind: 'flat' });
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'android', window: { width: 345, height: 829 }, screen: { width: 690, height: 829 }, fold }), { kind: 'flat' });
+  // iOS has no fold orientation: the iPhone Duo keeps the aspect rule whatever is passed.
+  assert.deepEqual(foldLayout({ status: 'partiallyOpen', isTV: false, os: 'ios', ...full(951, 669), fold: horizontal(false) }), { kind: 'book', hingeX: 476 });
 });
 
 test('tabletop regions keep video above and controls below the hinge', () => {

@@ -102,7 +102,8 @@ export default function BrandingThemeEditor() {
       loading={!draft && q.loading}
       error={!draft ? (q.error ?? (q.data ? tr('app.admin.themeNotFound') : null)) : null}
       onRetry={() => void q.refresh()}
-      footer={!builtIn ? <SaveBar dirty={dirty} saving={saving} onSave={() => void save()} onDiscard={() => setDraft(stored ?? null)} label={tr('admin.branding.publish')} /> : undefined}
+      // Duplicate and Delete leave by themselves.
+      footer={!builtIn ? <SaveBar dirty={dirty} saving={saving} guard={!busy} onSave={() => void save()} onDiscard={() => setDraft(stored ?? null)} label={tr('admin.branding.publish')} /> : undefined}
     >
       {draft && stored ? (
         <>

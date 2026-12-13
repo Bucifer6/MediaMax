@@ -29,11 +29,11 @@ import { T } from '@/components/Text';
 import { Focusable } from '@/components/Focusable';
 import { useAdvancedDj, useDj, type DeckView } from '@/state/dj';
 import { djBpm, djDecimal, djMixPlaylistName } from '@/player/djFormat';
-import { DEFAULT_CHOICE, DJ_TEMPOS, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, isSetChoice, relaxedRequest, toggleType, typeSelected, type DjChoice, type DjLength, type DjSet } from '@/player/djPresets';
+import { DEFAULT_CHOICE, DJ_TEMPOS, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, isSetChoice, relaxedRequest, seedOfSet, toggleType, typeSelected, type DjChoice, type DjLength, type DjSeedKind as SeedKind, type DjSet } from '@/player/djPresets';
 import { RADIO_MOODS } from '@/player/radioOptions';
 import { useMusic } from '@/state/music';
 import { useApi } from '@/state/session';
-import { useTheme } from '@/theme';
+import { useTheme, type AppTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
 import { openItem } from '@/utils/nav';
@@ -54,10 +54,10 @@ const LENGTHS: { key: DjLength; label: string }[] = [
   { key: 'continuous', get label() { return tx('app.dj.continuous'); } },
 ];
 
-type SeedKind = 'anything' | 'item' | 'current' | 'favourites';
-
 export default function DjScreen() {
   const dj = useDj();
+  const params = useLocalSearchParams<{ seed?: string }>();
+  const setup = useSetupState(params.seed ? 'item' : 'anything');
   const showBooth = dj.active || (dj.phase === 'ended' && dj.tracks.length > 0);
   // Only while this screen is in front (the remote handler is global; a screen pushed on top owns the keys).
   const focused = useIsFocused();
@@ -69,16 +69,37 @@ export default function DjScreen() {
   return (
     <Screen>
       <ScreenHeader title={tx('web.dj.djMode')} subtitle={showBooth ? (dj.continuous ? tx('app.dj.continuousMix') : tx('app.dj.tracks', { tracks: dj.tracks.length })) : tx('app.dj.automaticBeatMatchedMixes')} />
-      {showBooth ? <Booth /> : <Setup />}
+      {showBooth ? <Booth /> : <Setup state={setup} />}
     </Screen>
   );
+}
+
+/**
+ * What the setup holds, kept above the Setup / Booth switch: a start shows the booth while the mix loads, so a start
+ * that fails brings the setup back as it was (and the next one starts from the last mix's choices).
+ */
+function useSetupState(initialSeed: SeedKind) {
+  const [seed, setSeed] = useState<SeedKind>(initialSeed);
+  const [choice, setChoice] = useState<DjChoice>(DEFAULT_CHOICE);
+  /** The prebuilt set last chosen (its card stays lit while the setup is still what it filled in). */
+  const [setKey, setSetKey] = useState<string | null>(null);
+  const [genreText, setGenreText] = useState('');
+  const [fineTune, setFineTune] = useState(false);
+  const [bpmMin, setBpmMin] = useState('');
+  const [bpmMax, setBpmMax] = useState('');
+  /** What was typed into "Ask the DJ". */
+  const [prompt, setPrompt] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  /** Which button the last attempt came from (errors show next to it). */
+  const [via, setVia] = useState<'ask' | 'build'>('build');
+  return { seed, setSeed, choice, setChoice, setKey, setSetKey, genreText, setGenreText, fineTune, setFineTune, bpmMin, setBpmMin, bpmMax, setBpmMax, prompt, setPrompt, err, setErr, via, setVia };
 }
 
 /* ------------------------------------------------------------------ */
 /* Setup                                                               */
 /* ------------------------------------------------------------------ */
 
-function Setup() {
+function Setup({ state }: { state: ReturnType<typeof useSetupState> }) {
   const t = useTheme();
   const api = useApi();
   const dj = useDj();
@@ -86,21 +107,10 @@ function Setup() {
   const bottomSpace = useStackBottomSpace(t.space.xxl);
   const params = useLocalSearchParams<{ seed?: string; seedTitle?: string; seedType?: string }>();
   const currentTrack = music.current?.type === 'track' ? music.current : null;
-  const [seed, setSeed] = useState<SeedKind>(params.seed ? 'item' : 'anything');
-  const [choice, setChoice] = useState<DjChoice>(DEFAULT_CHOICE);
-  /** The prebuilt set last chosen (its card stays lit while the setup is still what it filled in). */
-  const [setKey, setSetKey] = useState<string | null>(null);
-  const [genreText, setGenreText] = useState('');
+  const { seed, setSeed, choice, setChoice, setKey, setSetKey, genreText, setGenreText, fineTune, setFineTune, bpmMin, setBpmMin, bpmMax, setBpmMax, prompt, setPrompt, err, setErr, via, setVia } = state;
   const [genreFilter, setGenreFilter] = useState('');
   const [allGenres, setAllGenres] = useState(false);
-  const [fineTune, setFineTune] = useState(false);
-  const [bpmMin, setBpmMin] = useState('');
-  const [bpmMax, setBpmMax] = useState('');
   const [starting, setStarting] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [relaxed, setRelaxed] = useState(false);
-  /** Which button the last attempt came from (errors show next to it). */
-  const [via, setVia] = useState<'ask' | 'build'>('build');
   const update = (patch: Partial<DjChoice>) => setChoice((c) => ({ ...c, ...patch }));
 
   // Genres of the music libraries (GET /genres?libraryId=…); free text when there are none.
@@ -134,7 +144,6 @@ function Setup() {
     Keyboard.dismiss();
     setVia('ask');
     setErr(null);
-    setRelaxed(false);
     setStarting(true);
     try {
       await dj.start({ prompt: p }, { ai });
@@ -150,7 +159,6 @@ function Setup() {
     Keyboard.dismiss();
     setVia('build');
     setErr(null);
-    setRelaxed(false);
     setStarting(true);
     try {
       const withTyped = !hasGenres ? { ...c, genres: genreText.split(',').map((x) => x.trim()).filter(Boolean) } : c;
@@ -164,8 +172,8 @@ function Setup() {
         if (fav?.items[0]) req.seedItemId = fav.items[0].id;
       }
       // A mood or tempo that nothing analysed matches: the DJ widens it once (genres and era stay) rather than give up.
-      const res = await dj.start(req, { continuous: c.length === 'continuous', ai, fallback: relaxedRequest(req) });
-      if (res.relaxed) setRelaxed(true);
+      // The booth says so (dj.relaxed): it has replaced this screen by the time the mix is in.
+      await dj.start(req, { continuous: c.length === 'continuous', ai, fallback: relaxedRequest(req) });
     } catch (e) {
       setErr(e instanceof Error ? e.message : tx('app.dj.couldNotStart'));
     } finally {
@@ -176,13 +184,13 @@ function Setup() {
   const pickSet = (s: DjSet) => {
     setSetKey(s.key);
     setChoice(choiceOfSet(s, libraryGenres));
-    if (s.favourites) setSeed('favourites');
+    setSeed(seedOfSet(s, seed));
   };
   const playSet = (s: DjSet) => {
     const c = choiceOfSet(s, libraryGenres);
     setSetKey(s.key);
     setChoice(c);
-    const from: SeedKind = s.favourites ? 'favourites' : seed === 'favourites' ? 'anything' : seed;
+    const from = seedOfSet(s, seed);
     setSeed(from);
     void go(c, from);
   };
@@ -207,19 +215,26 @@ function Setup() {
   const shownGenres = allGenres || q ? filtered : filtered.slice(0, Math.max(GENRES_FOLDED, choice.genres.length));
   const toggleGenre = (g: string) => update({ genres: choice.genres.includes(g) ? choice.genres.filter((x) => x !== g) : [...choice.genres, g] });
 
+  // The booth stands in for this screen while a mix loads, so a failed start comes back to the top of a fresh scroll:
+  // its error goes there (under the Ask box for "Ask the DJ"), not by the Start button at the bottom.
+  const startError = err ?? dj.error;
+  const errorLine = startError ? (
+    <T tone="danger" weight="600" style={{ marginBottom: t.space.md }} accessibilityLiveRegion="polite">
+      {startError}
+    </T>
+  ) : null;
+
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, paddingTop: t.space.sm, width: '100%', maxWidth: t.isTV ? t.s(980) : FORM_MAX_WIDTH, alignSelf: 'center' }}
+      contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, paddingTop: t.space.sm, width: '100%', maxWidth: formMaxWidth(t), alignSelf: 'center' }}
     >
-      {ai ? <AskDj ai={ai} artist={playingArtist} busy={busy} onAsk={(p) => void ask(p)} /> : null}
+      {!ai || via === 'build' ? errorLine : null}
 
-      {ai && via === 'ask' && (err || dj.error) ? (
-        <T tone="danger" weight="600" style={{ marginBottom: t.space.md }} accessibilityLiveRegion="polite">
-          {err ?? dj.error}
-        </T>
-      ) : null}
+      {ai ? <AskDj ai={ai} artist={playingArtist} busy={busy} text={prompt} onText={setPrompt} onAsk={(p) => void ask(p)} /> : null}
+
+      {ai && via === 'ask' ? errorLine : null}
 
       <AnalysisNote status={status.data} />
 
@@ -298,7 +313,7 @@ function Setup() {
       <View style={section}>
         <Label>{tx('app.djSets.era')}</Label>
         <View style={chips}>
-          <Chip label={tx('web.match.any')} selected={!choice.era} onPress={() => update({ era: null })} />
+          <Chip label={tx('web.dj.any')} selected={!choice.era} onPress={() => update({ era: null })} />
           {eras.map((e) => (
             <Chip key={e.key} label={e.label} selected={choice.era === e.key} onPress={() => update({ era: choice.era === e.key ? null : e.key })} />
           ))}
@@ -308,7 +323,7 @@ function Setup() {
       <View style={section}>
         <Label>{tx('app.djSets.mood')}</Label>
         <View style={chips}>
-          <Chip label={tx('web.match.any')} selected={!choice.mood} onPress={() => update({ mood: null })} />
+          <Chip label={tx('web.dj.any')} selected={!choice.mood} onPress={() => update({ mood: null })} />
           {RADIO_MOODS.map((m) => (
             <Chip key={m.key} label={m.label} icon={m.icon as IconName} selected={choice.mood === m.key} onPress={() => update({ mood: choice.mood === m.key ? null : m.key })} />
           ))}
@@ -406,16 +421,6 @@ function Setup() {
         </SettingSection>
       ) : null}
 
-      {(!ai || via === 'build') && (err || dj.error) ? (
-        <T tone="danger" weight="600" style={{ marginBottom: t.space.md }} accessibilityLiveRegion="polite">
-          {err ?? dj.error}
-        </T>
-      ) : null}
-      {relaxed ? (
-        <T variant="small" tone="muted" style={{ marginBottom: t.space.md }} accessibilityLiveRegion="polite">
-          {tx('app.djSets.relaxed')}
-        </T>
-      ) : null}
       <Button label={startLabel} icon="disc-outline" size="lg" block onPress={() => void go()} loading={starting} />
     </ScrollView>
   );
@@ -425,6 +430,7 @@ function Setup() {
 const GENRES_FOLDED = 15;
 /** Forms stay readable on wide windows (tablets, the iPhone Duo's inner display): about 75 characters a line. */
 const FORM_MAX_WIDTH = 760;
+const formMaxWidth = (t: AppTheme) => (t.isTV ? t.s(980) : FORM_MAX_WIDTH);
 
 const TRANSITIONS: { key: DjTransitionPreference; label: string; hint: string }[] = [
   { key: 'auto', get label() { return tx('player.auto'); }, get hint() { return tx('web.dj.picksPerPairOf'); } },
@@ -447,7 +453,8 @@ function fineTuneSummary(c: DjChoice): string {
 function SetGrid({ sets, active, busy, onPick, onPlay, preferFocus }: { sets: DjSet[]; active: string | null; busy: boolean; onPick: (s: DjSet) => void; onPlay: (s: DjSet) => void; preferFocus: boolean }) {
   const t = useTheme();
   const gap = t.space.sm;
-  const avail = Math.min(t.width, FORM_MAX_WIDTH) - t.space.gutter * 2;
+  // The setup form's own width (wider on TV), less its padding.
+  const avail = Math.min(t.width, formMaxWidth(t)) - t.space.gutter * 2;
   const cols = t.isTV ? 4 : t.wide ? Math.max(3, Math.floor((avail + gap) / (190 + gap))) : 0;
   const width = cols ? (avail - gap * (cols - 1)) / cols : Math.min(176, Math.round(t.width * 0.44));
   const cards = sets.map((s, i) => <SetCard key={s.key} set={s} width={width} active={active === s.key} busy={busy} onPick={onPick} onPlay={onPlay} preferFocus={preferFocus && i === 0} />);
@@ -515,9 +522,8 @@ function examplePrompts(artist: string | null): string[] {
   return [tx('web.dj.example1'), tx('web.dj.example2'), tx('web.dj.example3'), ...(artist ? [tx('web.dj.somethingLike', { artist })] : []), tx('web.dj.example4'), tx('app.dj.exampleDinner')].slice(0, 6);
 }
 
-function AskDj({ ai, artist, busy, onAsk }: { ai: DjStatus['ai']; artist: string | null; busy: boolean; onAsk: (prompt: string) => void }) {
+function AskDj({ ai, artist, busy, text, onText: setText, onAsk }: { ai: DjStatus['ai']; artist: string | null; busy: boolean; text: string; onText: (text: string) => void; onAsk: (prompt: string) => void }) {
   const t = useTheme();
-  const [text, setText] = useState('');
   const submit = (p: string) => {
     if (busy || !p.trim()) return;
     onAsk(p);
@@ -712,6 +718,11 @@ function Booth() {
       {dj.error ? (
         <T tone="warning" variant="small" weight="600">
           {dj.error}
+        </T>
+      ) : null}
+      {dj.relaxed ? (
+        <T variant="small" tone="muted" accessibilityLiveRegion="polite">
+          {tx('app.djSets.relaxed')}
         </T>
       ) : null}
 

@@ -9,7 +9,7 @@ import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { T } from '@/components/Text';
-import { useMusicRef } from '@/state/music';
+import { TakeOverAudio } from '@/player/TakeOverAudio';
 import { useApi } from '@/state/session';
 import { t as tr } from '@/i18n';
 import { keepSourceSession } from '@/utils/sourceSession';
@@ -30,11 +30,6 @@ function SourcePlayerScreen() {
     p.play();
   });
   const insets = useSafeAreaInsets();
-  const musicRef = useMusicRef();
-  // The stream takes over from the music (as the other players do): no two soundtracks at once.
-  useEffect(() => {
-    musicRef.current.pause();
-  }, [musicRef]);
   // A dead upstream or an expired stream token: say so, with Retry and Back, instead of a black screen.
   const [failed, setFailed] = useState<string | null>(null);
   useEventListener(player, 'statusChange', ({ status, error }) => {
@@ -80,6 +75,8 @@ function SourcePlayerScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       <StatusBar hidden />
+      {/* The stream takes over from the music and a DJ mix (as the other players do): no two soundtracks at once. */}
+      <TakeOverAudio />
       {ok ? <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls contentFit="contain" /> : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
           <T color="#fff">{tr('web.sources.thatStreamLinkIs')}</T>

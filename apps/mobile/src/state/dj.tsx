@@ -16,8 +16,9 @@
  *     new live deck eases its playback rate back to 1.0 over ~8 s.
  *
  * Continuous mode tops the queue up (history + count) whenever fewer than 3
- * tracks are left. While DJ mode plays, the normal music player is paused;
- * starting normal music stops DJ mode.
+ * tracks are left, once the start's own mix is in; an answer that comes back
+ * after a stop or a new start is dropped. While DJ mode plays, the normal
+ * music player is paused; starting normal music stops DJ mode.
  *
  * AI DJ:
  *  - A mix can start from a plain-language prompt. The server answers with the
@@ -139,6 +140,8 @@ export interface DjValue {
   mixing: boolean;
   /** Share of candidate tracks the server had analysed when it built the mix (0–1). */
   analyzedShare: number | null;
+  /** Nothing matched the mood or tempo asked for exactly, so the mix was built from the start's `fallback`. */
+  relaxed: boolean;
   /** Fetching more tracks (continuous mode). */
   toppingUp: boolean;
   /** AI DJ: the prompt this mix was asked for (null for mixes built from the explicit options). */
@@ -344,6 +347,11 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const startTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reqRef = useRef<DjMixRequest>({});
   const continuousRef = useRef(false);
+  /** Bumped by every start and stop: answers for an earlier mix (its start or a top-up) are dropped. */
+  const startGenRef = useRef(0);
+  /** The start request is still out: no top-ups until its mix is in. */
+  const mixPendingRef = useRef(false);
+  const relaxedRef = useRef(false);
   const fetchingRef = useRef(false);
   const exhaustedRef = useRef(false);
   /** When a failed top-up may be tried again, and the wait that set it (doubles per failure). */
@@ -779,9 +787,11 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
 
   const topUp = () => {
     const a = apiRef.current;
-    if (!a || fetchingRef.current || exhaustedRef.current) return;
+    // Not while the start request is out: its request may still be widened, and its tracks are the history.
+    if (!a || mixPendingRef.current || fetchingRef.current || exhaustedRef.current) return;
     if (Date.now() < topUpRetry.current.at) return; // the last one failed: wait before asking again
     fetchingRef.current = true;
+    const gen = startGenRef.current;
     const history = [...skippedRef.current, ...tracksRef.current.map((x) => x.item.id)];
     const { seedItemId: _seed, durationMin: _dur, prompt, ...rest } = reqRef.current;
     // The server's resolved request replaces the prompt (no re-parsing on every top-up); an older server
@@ -790,7 +800,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     void a
       .djMix({ ...body, history, count: TOP_UP_COUNT })
       .then((mix) => {
-        if (phaseRef.current === 'idle' || phaseRef.current === 'ended') return;
+        if (gen !== startGenRef.current) return; // stopped, or another mix started, meanwhile
         const known = new Set(history);
         const add = mix.tracks.filter((x) => !known.has(x.item.id));
         if (!add.length) exhaustedRef.current = true;
@@ -799,6 +809,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         topUpRetry.current = { at: 0, delay: 0 };
       })
       .catch((e) => {
+        if (gen !== startGenRef.current) return;
         // Offline or a server error: back off (2 s, doubling to a minute) rather than ask again on every tick. A
         // request the server refuses (4xx other than a rate limit) will not start working: the mix ends with what it has.
         if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
@@ -809,6 +820,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         topUpRetry.current = { at: Date.now() + delay, delay };
       })
       .finally(() => {
+        if (gen !== startGenRef.current) return;
         fetchingRef.current = false;
         publish();
       });
@@ -915,9 +927,11 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     openingWaitSince.current = null;
     phaseRef.current = phase;
     if (phase === 'idle') {
+      startGenRef.current++;
       tracksRef.current = [];
       curRef.current = -1;
       skippedRef.current = [];
+      relaxedRef.current = false;
     }
     setRunning(false);
     publish();
@@ -1190,6 +1204,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       crossfader,
       mixing: !!f,
       analyzedShare: analyzedShareRef.current,
+      relaxed: relaxedRef.current,
       toppingUp: fetchingRef.current,
       prompt: promptRef.current,
       summary: summaryRef.current,
@@ -1214,7 +1229,6 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const activeRef = useRef(false);
   activeRef.current = running;
   const musicPlayingPrev = useRef(music.playing);
-  const startGenRef = useRef(0);
   const stopRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const was = musicPlayingPrev.current;
@@ -1253,13 +1267,17 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       if (!a) return { ok: false };
       if (phaseRef.current !== 'idle') teardown('idle');
       const gen = ++startGenRef.current;
-      /** Stopped, or another start began, while this one waited for the server. */
-      const stale = () => gen !== startGenRef.current || phaseRef.current !== 'loading';
+      /** Stopped, or another start began, while this one waited for the server (paused is kept: Resume plays it). */
+      const stale = () => gen !== startGenRef.current;
       setError(null);
       const continuous = !!opts.continuous;
       continuousRef.current = continuous;
+      // Top-ups wait for this mix and drop answers meant for an earlier one, so they start from a clean slate.
+      mixPendingRef.current = true;
+      fetchingRef.current = false;
       exhaustedRef.current = false;
       topUpRetry.current = { at: 0, delay: 0 };
+      relaxedRef.current = false;
       skippedRef.current = [];
       // Mix mode: the closest songs, then the best key and tempo match among them (kept on top-ups).
       req = { mode: 'mix', ...req };
@@ -1293,13 +1311,15 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
           relaxed = true;
           mix = await a.djMix(bodyOf(req));
         }
-        if (stale() || tracksRef.current.length) return { ok: false }; // stopped meanwhile
+        if (stale()) return { ok: false }; // stopped meanwhile
         if (!mix.tracks.length) {
           setError(tx('app.dj.noTracksMatchedTry'));
           teardown('idle');
           return { ok: false };
         }
         tracksRef.current = mix.tracks.map((x, i) => (i === 0 ? { ...x, transition: null } : x));
+        mixPendingRef.current = false;
+        relaxedRef.current = relaxed;
         analyzedShareRef.current = mix.analyzedShare;
         if (mix.request) {
           reqRef.current = mix.request;
@@ -1325,7 +1345,11 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     [music.pause],
   );
 
-  const stop = () => teardown('idle');
+  // A mix you stop takes its messages with it (a failed start keeps its error: teardown alone leaves it for the setup).
+  const stop = () => {
+    setError(null);
+    teardown('idle');
+  };
   stopRef.current = stop;
 
   const value = useMemo<DjValue>(
@@ -1404,6 +1428,7 @@ function emptySnap(): Snap {
     crossfader: 0,
     mixing: false,
     analyzedShare: null,
+    relaxed: false,
     toppingUp: false,
     prompt: null,
     summary: null,

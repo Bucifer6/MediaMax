@@ -39,6 +39,13 @@ type Mode = 'profiles' | 'pin' | 'password' | 'link';
 
 const isTotpRequired = (e: unknown) => e instanceof ApiError && e.status === 401 && e.code === 'totp_required';
 
+/**
+ * Into the app. dismissTo, not replace: when this screen shows over the app (the auth guard put it in place of the
+ * screen on top when the session ended, or Switch server opened it), this goes back to the tabs still under it instead
+ * of stacking a second tabs navigator over them. With none under it, this screen is replaced.
+ */
+const enterApp = () => router.dismissTo('/(tabs)');
+
 export default function LoginScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -88,7 +95,7 @@ export default function LoginScreen() {
     try {
       const auth = await api.profileLogin(p.id, pinValue);
       await completeLogin(auth);
-      router.replace('/(tabs)');
+      enterApp();
     } catch (e) {
       if (isTotpRequired(e)) setTotp({ retry: (code) => api.profileLogin(p.id, pinValue, code) });
       else fail(e);
@@ -116,7 +123,7 @@ export default function LoginScreen() {
     try {
       const auth = await api.login(username.trim(), password);
       await completeLogin(auth);
-      router.replace('/(tabs)');
+      enterApp();
     } catch (e) {
       const u = username.trim();
       const pw = password;
@@ -142,7 +149,7 @@ export default function LoginScreen() {
       if (frag.error) throw new Error(frag.error);
       if (!frag.code) throw new Error(tr('app.login.noSessionReturned'));
       await completeLogin(await api.oidcExchange(frag.code, verifier));
-      router.replace('/(tabs)');
+      enterApp();
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : tr('app.login.singleSignOnFailed'));
     } finally {
@@ -218,7 +225,7 @@ export default function LoginScreen() {
               onSubmit={async (code) => {
                 const auth = await totp.retry(code);
                 await completeLogin(auth);
-                router.replace('/(tabs)');
+                enterApp();
               }}
               onBack={cancelTotp}
             />
@@ -256,7 +263,7 @@ export default function LoginScreen() {
               </View>
             ) : null}
 
-            {mode === 'link' ? <LinkCodePanel width={panelWidth} onLinked={async (auth) => { await completeLogin(auth); router.replace('/(tabs)'); }} /> : null}
+            {mode === 'link' ? <LinkCodePanel width={panelWidth} onLinked={async (auth) => { await completeLogin(auth); enterApp(); }} /> : null}
 
             {error ? (
               <T tone="danger" center>

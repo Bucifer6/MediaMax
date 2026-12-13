@@ -228,3 +228,52 @@ test('endpoints: auth required, join by code, vote, results', async () => {
   assert.equal((await call(tf, 'POST', `/match/${created.id}/end`)).statusCode, 403);
   assert.equal((await call(th, 'POST', `/match/${created.id}/end`)).statusCode, 200);
 });
+
+test('session: a card deleted mid-session leaves the deck, so the cursor moves past it and the deck can be finished', () => {
+  match._resetMatches();
+  fakeClient(friend.id, 'dev-friend-deleted');
+  const h = auth.getUser(host.id);
+  const st = match.createMatch(h, null, { kind: 'movies', unwatchedByAll: false, seed: 11 } as any);
+  match.joinMatch(auth.getUser(friend.id), st.code);
+  const first = match.matchDeck(h, st.id, 0, 5).cards.map((c) => c.id);
+  const dead = first[2];
+  for (const c of first.slice(0, 2)) match.voteMatch(h, st.id, c, 'no');
+  db.run('DELETE FROM items WHERE id = ?', dead);
+  const size = match.getMatch(h, st.id).deckSize;
+  assert.equal(match.getMatch(h, st.id).myCursor, 2, 'the cursor stops on the deleted card until its page is fetched');
+  inbox.get('dev-friend-deleted')!.length = 0;
+  const page = match.matchDeck(h, st.id, 2, 20);
+  assert.ok(!page.cards.some((c) => c.id === dead));
+  assert.equal(page.cards[0].id, first[3], 'the next card takes its place');
+  assert.equal(page.total, size - 1);
+  assert.equal(page.offset + page.cards.length, Math.min(2 + 20, page.total), 'the cards sent are the deck from the offset, without gaps');
+  assert.ok(inbox.get('dev-friend-deleted')!.some((e) => e.type === 'match.state' && e.session.deckSize === size - 1), 'everyone hears of the smaller deck');
+  assert.throws(() => match.voteMatch(h, st.id, dead, 'yes'), /not in this deck/);
+  // Swipe on from the cursor: the host gets to the end of the deck.
+  for (let i = 0, s = match.getMatch(h, st.id); i < 10 && s.myCursor < s.deckSize; i++, s = match.getMatch(h, st.id)) {
+    for (const c of match.matchDeck(h, st.id, s.myCursor, 20).cards) match.voteMatch(h, st.id, c.id, 'no');
+  }
+  const end = match.getMatch(h, st.id);
+  assert.equal(end.myCursor, end.deckSize);
+  assert.ok(end.members.find((m) => m.userId === host.id)!.done);
+});
+
+test('session: a card a member may no longer see (their rating cap went down) leaves the deck for everyone', () => {
+  match._resetMatches();
+  const h = auth.getUser(host.id);
+  const st = match.createMatch(h, null, { kind: 'movies', unwatchedByAll: false } as any);
+  match.joinMatch(auth.getUser(friend.id), st.code);
+  const before = match.matchDeck(h, st.id, 0, 60).cards;
+  const rated = before.filter((c) => c.contentRating === 'R').length;
+  assert.ok(rated > 0);
+  db.run('UPDATE users SET max_rating = ? WHERE id = ?', 'PG', friend.id);
+  try {
+    const page = match.matchDeck(auth.getUser(friend.id), st.id, 0, 60);
+    assert.equal(page.total, before.length - rated);
+    assert.equal(page.cards.length, page.total);
+    assert.ok(!page.cards.some((c) => c.contentRating === 'R'));
+    assert.ok(!match.matchDeck(h, st.id, 0, 60).cards.some((c) => c.contentRating === 'R'), 'taken out for the host too');
+  } finally {
+    db.run('UPDATE users SET max_rating = NULL WHERE id = ?', friend.id);
+  }
+});

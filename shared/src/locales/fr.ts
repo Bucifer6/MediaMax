@@ -6869,4 +6869,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'app.admin.bulkMixed': 'Ces utilisateurs diffèrent sur certains réglages. Ceux-ci démarrent sans choix (interrupteurs désactivés) et restent tels que chacun les a, sauf si vous les modifiez.',
   'app.admin.activityNoneInLatest': { one: 'Rien dans la dernière entrée. Chargez-en plus pour remonter plus loin.', other: 'Rien dans les {count} dernières entrées. Chargez-en plus pour remonter plus loin.' },
   'app.downloads.serverUnreachable': '{name} est injoignable. Vos téléchargements restent lisibles hors ligne.',
+  'app.admin.discardChangesTitle': 'Abandonner les modifications ?',
+  'app.admin.discardChangesMessage': 'Vous n’avez pas enregistré ce que vous avez modifié sur cette page.',
+  'app.admin.discardChangesConfirm': 'Abandonner',
 };

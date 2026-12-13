@@ -1,9 +1,10 @@
 /**
  * Building blocks of the admin screens: a scrolling page with pull-to-refresh, cards and badges, dense list-style
  * form fields (text, number, switch, choice) that sit inside a SettingSection, a sticky save bar, a row's action menu,
- * and the confirm / error / notice helpers.
+ * the unsaved-changes guard, and the confirm / error / notice helpers.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import { useIsFocused, usePreventRemove } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, RefreshControl, TextInput, ToastAndroid, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native';
 import { showToast } from '@/components/Toast';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
@@ -18,6 +19,7 @@ import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { clearPinnedFooter, setPinnedFooter } from '@/utils/footerSpace';
 import { parseNumberInput, type NumberRules } from './form';
 
 /* ------------------------------------------------------------------ */
@@ -92,6 +94,38 @@ export function useActionMenu() {
   return { open, sheet };
 }
 
+/* ------------------------------------------------------------------ */
+/* Unsaved changes                                                     */
+/* ------------------------------------------------------------------ */
+
+// A tab press closes the whole admin stack, which can hold more than one form with changes: one question for all.
+let discardPrompt: { action: object; answer: Promise<boolean> } | null = null;
+
+/**
+ * Asks before a form with unsaved changes is left by any way out of its screen: Back, the swipe, Android's Back, or a
+ * tab in the bottom bar. Pass false while a save is in flight, so the save's own navigation goes through. Returns a
+ * function that lets the screen go without asking (after a delete, say): call it just before navigating.
+ */
+export function useDiscardGuard(dirty: boolean): () => void {
+  // Kept in step with the hook once the form is let go (it warns when they disagree).
+  const [released, setReleased] = useState(false);
+  const allow = usePreventRemove(dirty && !released, ({ data, repeat }) => {
+    const shared = discardPrompt?.action === data.action ? discardPrompt : null;
+    const prompt = shared ?? (discardPrompt = { action: data.action, answer: confirmAction(tr('app.admin.discardChangesTitle'), tr('app.admin.discardChangesMessage'), tr('app.admin.discardChangesConfirm')) });
+    void prompt.answer.then((ok) => {
+      if (!ok) return;
+      setReleased(true);
+      // Only the form that asked carries on with the action; the others stand aside, so it runs once.
+      if (shared) allow();
+      else repeat();
+    });
+  });
+  return useCallback(() => {
+    setReleased(true);
+    allow();
+  }, [allow]);
+}
+
 /** Run an action with a busy flag, reporting failures; resolves to the action's result or undefined. */
 export async function attempt<T>(fn: () => Promise<T>, setBusy?: (b: boolean) => void): Promise<T | undefined> {
   setBusy?.(true);
@@ -161,8 +195,31 @@ export function AdminPage({
     <Screen>
       <ScreenHeader title={title} subtitle={subtitle} right={right} />
       <View style={{ flex: 1 }}>{body}</View>
-      {footer && !loading && !error ? <View style={{ paddingBottom: cover > 0 ? cover : insets.bottom, backgroundColor: t.colors.background }}>{footer}</View> : null}
+      {footer && !loading && !error ? <PinnedFooter style={{ paddingBottom: cover > 0 ? cover : insets.bottom, backgroundColor: t.colors.background }}>{footer}</PinnedFooter> : null}
     </Screen>
+  );
+}
+
+/** AdminPage's footer. Its height is reported while the screen is in front, so a toast sits above it rather than on Save. */
+function PinnedFooter({ style, children }: { style: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  const focused = useIsFocused();
+  const [owner] = useState(() => ({}));
+  const height = useRef(0);
+  useEffect(() => {
+    if (!focused) return;
+    setPinnedFooter(owner, height.current);
+    return () => clearPinnedFooter(owner);
+  }, [focused, owner]);
+  return (
+    <View
+      style={style}
+      onLayout={(e) => {
+        height.current = e.nativeEvent.layout.height;
+        if (focused) setPinnedFooter(owner, height.current);
+      }}
+    >
+      {children}
+    </View>
   );
 }
 
@@ -253,9 +310,13 @@ export function Actions({ children, style }: { children: React.ReactNode; style?
   return <View style={[{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center' }, style]}>{children}</View>;
 }
 
-/** Sticky bottom bar with Save (and Discard) while a form has changes. */
-export function SaveBar({ dirty, saving, onSave, onDiscard, label }: { dirty: boolean; saving?: boolean; onSave: () => void; onDiscard?: () => void; label?: string }) {
+/**
+ * Sticky bottom bar with Save (and Discard) while a form has changes. Leaving the screen with changes asks first
+ * (useDiscardGuard); pass `guard={false}` while the screen runs an action that leaves by itself (a delete).
+ */
+export function SaveBar({ dirty, saving, onSave, onDiscard, label, guard = true }: { dirty: boolean; saving?: boolean; onSave: () => void; onDiscard?: () => void; label?: string; guard?: boolean }) {
   const t = useTheme();
+  useDiscardGuard(dirty && !saving && guard);
   // AdminPage puts its footer above the app's bottom bar or the home indicator.
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingTop: t.space.sm, paddingBottom: t.space.sm, borderTopWidth: 0.5, borderTopColor: t.colors.border, backgroundColor: t.colors.background }}>

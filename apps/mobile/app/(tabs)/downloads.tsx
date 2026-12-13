@@ -17,7 +17,9 @@ import { ownerOf } from '@/state/downloadScope';
 import { storageLimitLabel, waitingLabel } from '@/state/smartDownloads';
 import { useMusicRef } from '@/state/music';
 import { useCapabilities, useSession } from '@/state/session';
+import { backFromTab } from '@/state/tabsBridge';
 import { useTheme } from '@/theme';
+import { tabHref } from '@/utils/chrome';
 import { formatBytes, itemSubtitle } from '@/utils/format';
 import { isAudioItem } from '@/utils/library';
 import { playItem } from '@/utils/nav';
@@ -34,20 +36,21 @@ export default function DownloadsScreen() {
   const musicRef = useMusicRef();
   const bottom = useTabBarSpace();
   // While online, Downloads is not a tab: it is opened from More or Settings → Downloads, so it needs a way back
-  // (iOS had none, and Android Back went to Home). Phones go back to More, TVs (no More tab) to Settings.
+  // (iOS had none, and Android Back went to Home). Phones go back to where it was opened from, else to More; TVs (no
+  // More tab) to Settings.
   const visibleTabs = useVisibleTabs();
   const isTab = visibleTabs('downloads');
   const hasMore = visibleTabs('more');
-  const backToSettings = useCallback(() => router.navigate(hasMore ? '/(tabs)/more' : '/(tabs)/settings'), [hasMore]);
+  const goBack = useCallback(() => router.navigate(tabHref(backFromTab('downloads') ?? (hasMore ? 'more' : 'settings')) as never), [hasMore]);
   useFocusEffect(
     useCallback(() => {
       if (isTab || t.isTV) return;
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        backToSettings();
+        goBack();
         return true;
       });
       return () => sub.remove();
-    }, [isTab, t.isTV, backToSettings]),
+    }, [isTab, t.isTV, goBack]),
   );
   const list = [...downloads.records].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // Albums and playlists saved with Download all: played whole, in their order, from the phone.
@@ -130,7 +133,7 @@ export default function DownloadsScreen() {
       <ScreenHeader
         title={tr('settings.downloads')}
         back={!isTab}
-        onBack={backToSettings}
+        onBack={goBack}
         subtitle={downloads.totalBytes ? tr('app.downloads.onThisDevice', { value: formatBytes(downloads.totalBytes), value2: downloads.smart.storageLimitGb ? ` ${tr('common.ofTotal', { total: storageLimitLabel(downloads.smart.storageLimitGb) })}` : '' }) : undefined}
         right={
           downloads.supported ? (

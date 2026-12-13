@@ -3,14 +3,16 @@
  * that fades out by itself, instead of an alert that has to be dismissed. Android has its own system toast, and the TV
  * apps keep the alert (see `notify` in src/admin/ui.tsx, which shows these through `showToast`).
  *
- * On iOS the card is drawn in a FullWindowOverlay, so it also shows over Now Playing and other native modals. Screen
- * readers hear the message; a tap dismisses it early.
+ * On iOS the card is drawn in a FullWindowOverlay, so it also shows over Now Playing and other native modals. It sits
+ * above the tab bar, a pinned save bar (src/utils/footerSpace.ts) and the keyboard. Screen readers hear the message
+ * announced without their focus moving; a tap dismisses it early.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Platform, Pressable, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AccessibilityInfo, Animated, Keyboard, Platform, Pressable, View } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
+import { getPinnedFooter, subscribePinnedFooter, toastBottom } from '@/utils/footerSpace';
 import { T } from './Text';
 import { useBottomCover } from './StackSpace';
 import { useReduceMotion } from './useA11yPrefs';
@@ -29,10 +31,27 @@ export function toastDuration(message: string): number {
   return Math.min(7000, 2500 + message.length * 40);
 }
 
+/** The keyboard's height while it is up, 0 otherwise. */
+function useKeyboardHeight(): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => setHeight(e.endCoordinates.height));
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return height;
+}
+
 export function ToastHost() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const cover = useBottomCover();
+  const footer = useSyncExternalStore(subscribePinnedFooter, getPinnedFooter, getPinnedFooter);
+  const keyboard = useKeyboardHeight();
   const reduceMotion = useReduceMotion();
   const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
   const opacity = useRef(new Animated.Value(0)).current;
@@ -66,13 +85,18 @@ export function ToastHost() {
   }, [toast]);
 
   if (!toast) return null;
+  const bottom = toastBottom({ bar: cover, footer, keyboard, inset: insets.bottom }, t.space.md);
   const card = (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: Math.max(cover, insets.bottom) + t.space.md, alignItems: 'center', paddingHorizontal: t.space.gutter }}>
+    // Left out of the accessibility tree: it is announced as it appears, and VoiceOver's focus stays where it was.
+    <View
+      pointerEvents="box-none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ position: 'absolute', left: 0, right: 0, bottom, alignItems: 'center', paddingHorizontal: t.space.gutter }}
+    >
       <Animated.View style={{ opacity, maxWidth: 520 }}>
         <Pressable
           onPress={() => hide(toast.id)}
-          // Announced on its own when it appears; as an element it is just the message.
-          accessibilityRole="text"
           style={{
             backgroundColor: t.colors.text,
             borderRadius: 14,
@@ -92,5 +116,7 @@ export function ToastHost() {
       </Animated.View>
     </View>
   );
-  return Platform.OS === 'ios' ? <FullWindowOverlay>{card}</FullWindowOverlay> : card;
+  // Not modal for VoiceOver (react-native-screens' default is modal), which would shut out the rest of the app while
+  // a toast shows.
+  return Platform.OS === 'ios' ? <FullWindowOverlay unstable_accessibilityContainerViewIsModal={false}>{card}</FullWindowOverlay> : card;
 }

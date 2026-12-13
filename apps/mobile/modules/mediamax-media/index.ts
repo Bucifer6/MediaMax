@@ -1,14 +1,15 @@
 /**
  * JS face of the `MediaMaxMedia` native module: what this device's player (expo-video → AVPlayer on iOS/tvOS,
  * Media3/ExoPlayer on Android/Android TV) can play — HDR10 / HDR10+ / HLG / Dolby Vision (with profiles), 10-bit
- * hardware decoders, audio passthrough — plus TV remote keys react-native-tvos doesn't forward (Android) and Apple TV
- * display matching (AVDisplayCriteria, tvOS 17+).
+ * hardware decoders, audio passthrough — plus TV remote keys react-native-tvos doesn't forward (Android), Apple TV
+ * display matching (AVDisplayCriteria, tvOS 17+) and which way an Android foldable's fold runs (fold.ts).
  *
  * The module is missing in Expo Go and on web; `nativeCapabilities()` then returns null and callers fall back to
  * conservative static profiles (src/api/profiles.ts).
  */
 import { Platform } from 'react-native';
 import { requireOptionalNativeModule, type NativeModule } from 'expo';
+import { setFoldReader, type FoldFeature } from './fold';
 
 export interface NativeMediaCapabilities {
   platform: 'android' | 'ios' | 'tvos';
@@ -107,6 +108,8 @@ export declare class MediaMaxMediaNativeModule extends NativeModule<MediaEvents>
   openExternalPlayer?(options: ExternalPlayerOptions): Promise<ExternalPlayerResult>;
   /** Android: which of these packages are installed. */
   installedPlayers?(packages: string[]): string[];
+  /** Android foldables: the fold in the app's window (Jetpack WindowManager), null off it. Missing on older builds. */
+  getFold?(): FoldFeature | null;
 }
 
 function load(): MediaMaxMediaNativeModule | null {
@@ -119,6 +122,10 @@ function load(): MediaMaxMediaNativeModule | null {
 }
 
 export const MediaMaxMedia: MediaMaxMediaNativeModule | null = load();
+
+// Which way a foldable's hinge runs, for the player's and the sheets' fold layout (fold.ts). Without it (iOS, older
+// native builds) the window's aspect decides.
+if (MediaMaxMedia?.getFold) setFoldReader(() => MediaMaxMedia?.getFold?.() ?? null);
 
 let cached: NativeMediaCapabilities | null | undefined;
 /** Native capabilities (cached), or null without the native module. */

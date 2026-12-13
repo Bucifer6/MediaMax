@@ -2,6 +2,7 @@ package tv.mediamax.media
 
 import android.content.Context
 import android.content.IntentFilter
+import android.hardware.SensorManager
 import android.hardware.display.DisplayManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -14,16 +15,22 @@ import android.view.Display
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.launch
 
 /**
  * Playback capabilities of this Android / Android TV / Google TV / Fire TV device for Vibe's device profile:
  * HDR types of the connected display, hardware decoders (HEVC Main10, AV1, VP9 profile 2, Dolby Vision profiles)
  * and the encoded audio formats the HDMI/eARC sink accepts for passthrough. Also forwards TV remote keys that
- * react-native-tvos doesn't (digits, colour keys, info/guide, track next/previous) as `onRemoteKey` events.
+ * react-native-tvos doesn't (digits, colour keys, info/guide, track next/previous) as `onRemoteKey` events, and tells
+ * which way a foldable's fold runs through the window (FoldObserver.kt).
  */
 class MediaMaxMediaModule : Module() {
   private val context: Context?
     get() = appContext.reactContext
+
+  private val foldObserver by lazy {
+    FoldObserver(appContext.reactContext?.getSystemService(Context.SENSOR_SERVICE) as? SensorManager)
+  }
 
   override fun definition() = ModuleDefinition {
     Name("MediaMaxMedia")
@@ -32,10 +39,28 @@ class MediaMaxMediaModule : Module() {
 
     OnCreate {
       RemoteKeys.listener = { key -> sendEvent("onRemoteKey", mapOf("key" to key)) }
+      attachFold()
+    }
+
+    // As expo-hinge: the activity may not exist yet when the module is created.
+    OnActivityEntersForeground {
+      attachFold()
+    }
+
+    OnActivityEntersBackground {
+      appContext.mainQueue.launch {
+        foldObserver.pause()
+      }
     }
 
     OnDestroy {
       RemoteKeys.listener = null
+      foldObserver.detach()
+    }
+
+    // Foldables: { orientation, at, portrait } while the window spans the fold, else null (modules/mediamax-media/fold.ts).
+    Function("getFold") {
+      foldObserver.fold
     }
 
     Function("getCapabilities") {
@@ -100,6 +125,13 @@ class MediaMaxMediaModule : Module() {
     }
     OnActivityResult { _, payload ->
       ExternalPlayer.onResult(payload.requestCode, payload.resultCode, payload.data)
+    }
+  }
+
+  private fun attachFold() {
+    val activity = appContext.currentActivity ?: return
+    appContext.mainQueue.launch {
+      foldObserver.attach(activity, appContext.mainQueue)
     }
   }
 

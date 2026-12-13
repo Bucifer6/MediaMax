@@ -22,7 +22,9 @@ import { DOWNLOAD_QUALITIES, qualityLabel, useDownloads } from '@/state/download
 import { setKeepReady, useKeepReadySetting } from '@/state/songCache';
 import { KEEP_READY_CHOICES, KEEP_READY_DEFAULT } from '@/player/keepReady';
 import { useCapabilities, useSession } from '@/state/session';
+import { backFromTab } from '@/state/tabsBridge';
 import { useTheme } from '@/theme';
+import { tabHref } from '@/utils/chrome';
 import { formatBytes } from '@/utils/format';
 import { webBrowser } from '@/utils/browser';
 import { CREDITS_URL, openAppLink, PRIVACY_URL, SUPPORT_URL } from '@/appLinks';
@@ -75,21 +77,21 @@ export default function SettingsScreen() {
   const deviceLabel = tr('settings.languageDevice', { name: langName(deviceLocale()) });
   const languageValue = prefs?.uiLanguage ? langName(prefs.uiLanguage) : deviceLabel;
 
-  // While online on phones Settings is not a tab: More opens it, so it needs a way back (iOS had none, and Android
-  // Back went to Home), as Downloads does.
+  // While online on phones Settings is not a tab: More and Home's account button open it, so it needs a way back
+  // (iOS had none), as Downloads does. Back goes to where it was opened from, else to More.
   const visibleTabs = useVisibleTabs();
   const isTab = visibleTabs('settings');
-  const backToMore = useCallback(() => router.navigate('/(tabs)/more'), []);
+  const goBack = useCallback(() => router.navigate(tabHref(backFromTab('settings') ?? 'more') as never), []);
   const showBack = !isTab && !t.isTV && visibleTabs('more');
   useFocusEffect(
     useCallback(() => {
       if (!showBack) return;
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        backToMore();
+        goBack();
         return true;
       });
       return () => sub.remove();
-    }, [showBack, backToMore]),
+    }, [showBack, goBack]),
   );
 
   const startEditing = () => {
@@ -171,7 +173,7 @@ export default function SettingsScreen() {
         <View style={{ width: '100%', maxWidth: maxW }}>
           {/* The header has its own side padding: undo the list's, so the title lines up with the other tabs'. */}
           <View style={{ marginHorizontal: t.isTV ? 0 : -t.space.gutter }}>
-            <ScreenHeader title={tr('nav.settings')} back={showBack} onBack={backToMore} />
+            <ScreenHeader title={tr('nav.settings')} back={showBack} onBack={goBack} />
           </View>
           {/* Account */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface, marginBottom: t.space.lg }}>

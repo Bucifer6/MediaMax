@@ -6917,4 +6917,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'app.admin.activityNoneInLatest': { one: 'Nada en la última entrada. Carga más para buscar más atrás.', other: 'Nada en las últimas {count} entradas. Carga más para buscar más atrás.' },
   'web.phoneRemote.info': 'Información',
   'app.downloads.serverUnreachable': '{name} no está accesible. Tus descargas se siguen reproduciendo sin conexión.',
+  'app.admin.discardChangesTitle': '¿Descartar los cambios?',
+  'app.admin.discardChangesMessage': 'No has guardado lo que has cambiado en esta página.',
+  'app.admin.discardChangesConfirm': 'Descartar',
 };

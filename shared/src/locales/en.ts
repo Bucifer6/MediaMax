@@ -7215,6 +7215,9 @@ export const en = {
   'app.admin.bulkMixed': 'These users differ in some settings. Those start with nothing chosen (switches off) and stay as each user has them unless you change them.',
   'app.admin.activityNoneInLatest': { one: 'None in the latest entry. Load more to look further back.', other: 'None in the latest {count} entries. Load more to look further back.' },
   'app.downloads.serverUnreachable': '{name} is unreachable. Your downloads still play offline.',
+  'app.admin.discardChangesTitle': 'Discard changes?',
+  'app.admin.discardChangesMessage': 'You haven\'t saved what you changed on this page.',
+  'app.admin.discardChangesConfirm': 'Discard',
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_CHOICE, DJ_SETS, DJ_TEMPOS, MUSIC_TYPES, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, genresOfType,
-  inSeason, isChristmasGenre, isNothingMatched, isSetChoice, normGenre, relaxedRequest, toggleType, typeSelected,
+  inSeason, isChristmasGenre, isNothingMatched, isSetChoice, normGenre, relaxedRequest, seedOfSet, toggleType, typeSelected,
 } from '../src/player/djPresets.ts';
 
 const type = (k) => MUSIC_TYPES.find((x) => x.key === k);
@@ -187,6 +187,16 @@ test('a set fills in the setup, and stays chosen until something changes', () =>
   const xmas = djMixRequest(choiceOfSet(DJ_SETS.find((s) => s.key === 'christmas'), lib), { year: 2026 });
   assert.equal(xmas.occasion, 'christmas');
   assert.equal(xmas.genres, undefined);
+});
+
+test('a set leaves the same "Start from" whether its card or its play button was used', () => {
+  const set = (k) => DJ_SETS.find((s) => s.key === k);
+  assert.equal(seedOfSet(set('favourites'), 'anything'), 'favourites');
+  assert.equal(seedOfSet(set('favourites'), 'current'), 'favourites');
+  assert.equal(seedOfSet(set('workout'), 'favourites'), 'anything', 'the Favourites card then another set: no favourites seed left behind');
+  assert.equal(seedOfSet(set('workout'), 'current'), 'current', 'a seed picked by hand stays');
+  assert.equal(seedOfSet(set('workout'), 'item'), 'item');
+  assert.equal(seedOfSet(set('workout'), 'anything'), 'anything');
 });
 
 test('the Christmas set with genres chosen still plays any Christmas song (a Christmas tag joins the list)', () => {
