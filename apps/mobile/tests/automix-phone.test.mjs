@@ -302,11 +302,15 @@ test('Automix, Your DJ and the DJ screen all use phonePlan in the listener\'s st
   assert.doesNotMatch(music, /sanitizePlan\(|varyFx\(/, 'no second shaping path');
   assert.match(music, /queue\.length - index - 1 >= \(yourDjRef\.current \? YOUR_DJ_LOW_WATER : MIX_LOW_WATER\)/, 'Your DJ asks for more only when 2 are left');
   const dj = src('src/state/dj.tsx');
-  assert.match(dj, /req = \{ mode: 'mix', transitions: styleRef\.current, \.\.\.req \};/, 'the DJ screen sends the Transition style');
-  assert.match(dj, /\.djMix\(\{ \.\.\.body, transitions: styleRef\.current, history, count: TOP_UP_COUNT \}\)/, 'top-ups too');
+  // The mix plays in the Transition style, unless it has its own (a DJ set's, the booth's choice): start, top-ups, decks.
+  assert.match(dj, /const djStyle = \(\): DjTransitionPreference => setStyleRef\.current \?\? styleRef\.current;/);
+  assert.match(dj, /setStyleRef\.current = req\.transitions \?\? null;\n\s*req = \{ mode: 'mix', \.\.\.req, transitions: djStyle\(\) \};/, 'the DJ screen sends the style');
+  assert.match(dj, /\.djMix\(\{ \.\.\.body, transitions: djStyle\(\), history, count: TOP_UP_COUNT \}\)/, 'top-ups too, a set\'s own kept');
+  assert.equal([...dj.matchAll(/shapeDjTracks\([^;]*djStyle\(\)\);/g)].length, 2, 'shaped in the mix\'s style');
+  assert.doesNotMatch(dj, /transitions: styleRef\.current|\[styleRef\.current\]|, styleRef\.current\)/, 'never the setting alone once a mix runs');
   assert.equal([...dj.matchAll(/shapeDjTracks\(/g)].length, 2, 'the first batch and every top-up are shaped');
   assert.match(dj, /fxGains\(f\.fx, p, f\.kSwap, f\.kCut, f\.beatP, f\.swapBeats, f\.trailBeats\)/, 'the DJ decks hand over within a beat too');
-  assert.match(dj, /const sw = PHONE_SWAP_BEATS\[styleRef\.current\]/, '…as wide as the Transition style\'s swap');
+  assert.match(dj, /const sw = PHONE_SWAP_BEATS\[djStyle\(\)\]/, '…as wide as the mix style\'s swap');
   assert.doesNotMatch(dj, /dropOutOnBeat\(/, 'shaped once, on arrival');
   const pb = src('app/settings/playback.tsx');
   const row = pb.indexOf("label={tr('app.playback.transitionStyle')}");
