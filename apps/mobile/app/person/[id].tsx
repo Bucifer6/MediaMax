@@ -1,9 +1,10 @@
 /** A person from Discover (web pages/DiscoverPerson.tsx): photo, facts, biography and their films / shows to request. */
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, View } from 'react-native';
 import type { DiscoverPerson, DiscoverResult, MediaRequest } from '@/api/types';
 import { seerr } from '@/api/seerr';
+import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { DiscoverCard, RequestSheet } from '@/components/Requests';
@@ -13,10 +14,14 @@ import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
+import { creditRows, personFacts, type CreditRow } from '@/utils/person';
 import { canManageRequests } from '@/utils/requests';
 import { t as tr } from '@/i18n';
 
 const keyOf = (r: DiscoverResult) => `${r.mediaType}:${r.tmdbId}`;
+type Credit = DiscoverResult & { character?: string | null; job?: string | null };
+/** The biography is clipped to this many lines until opened. */
+const BIO_LINES = 5;
 
 export default function PersonScreen() {
   const t = useTheme();
@@ -28,6 +33,7 @@ export default function PersonScreen() {
   const [error, setError] = useState<Error | null>(null);
   const [selected, setSelected] = useState<DiscoverResult | null>(null);
   const [bioOpen, setBioOpen] = useState(false);
+  const [bioClipped, setBioClipped] = useState(false);
   const load = useCallback(() => {
     setError(null);
     seerr(api)
@@ -47,22 +53,40 @@ export default function PersonScreen() {
   const cols = t.isTV ? 7 : t.wide ? 5 : 3;
   const gap = t.card.gap;
   const cardW = Math.floor((t.width - t.space.gutter * 2 - gap * (cols - 1)) / cols);
-  const grid = (list: (DiscoverResult & { character?: string | null; job?: string | null })[]) => (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, rowGap: t.space.lg, paddingHorizontal: t.space.gutter, marginBottom: t.space.lg }}>
-      {list.map((r, i) => (
-        <View key={`${keyOf(r)}:${i}`} style={{ width: cardW }}>
-          <DiscoverCard result={r} width={cardW} onPress={onPress} />
-          {r.character || r.job ? (
-            <T variant="caption" tone="muted" numberOfLines={1} style={{ paddingHorizontal: 2 }}>
-              {r.character ? tr('web.discoverPerson.as', { character: r.character }) : r.job}
-            </T>
-          ) : null}
-        </View>
-      ))}
-    </View>
-  );
-
   const p = person;
+  const rows = useMemo(
+    () =>
+      p
+        ? creditRows<Credit>(
+            [
+              { key: 'cast', title: tr('web.discoverPerson.appearances'), credits: p.cast },
+              { key: 'crew', title: tr('web.discoverPerson.crew'), credits: p.crew },
+            ],
+            cols,
+          )
+        : [],
+    [p, cols],
+  );
+  const renderRow = ({ item }: { item: CreditRow<Credit> }) =>
+    item.kind === 'heading' ? (
+      <T variant="heading" style={{ paddingHorizontal: t.space.gutter, marginBottom: t.space.sm }}>
+        {item.title}
+      </T>
+    ) : (
+      <View style={{ flexDirection: 'row', gap, paddingHorizontal: t.space.gutter, marginBottom: t.space.lg }}>
+        {item.cards.map((r, i) => (
+          <View key={`${keyOf(r)}:${i}`} style={{ width: cardW }}>
+            <DiscoverCard result={r} width={cardW} onPress={onPress} />
+            {r.character || r.job ? (
+              <T variant="caption" tone="muted" numberOfLines={1} style={{ paddingHorizontal: 2 }}>
+                {r.character ? tr('web.discoverPerson.as', { character: r.character }) : r.job}
+              </T>
+            ) : null}
+          </View>
+        ))}
+      </View>
+    );
+
   const photo = t.isTV ? t.s(160) : 110;
   return (
     <Screen>
@@ -72,43 +96,54 @@ export default function PersonScreen() {
       ) : !p ? (
         <Loading />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: bottom }}>
-          <View style={{ flexDirection: 'row', gap: t.space.md, paddingHorizontal: t.space.gutter, marginBottom: t.space.lg }}>
-            <View style={{ width: photo, height: photo * 1.5, borderRadius: t.radius, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-              {p.profileUrl ? <Img path={p.profileUrl} width={photo * 2} style={{ width: '100%', height: '100%' }} /> : <Icon name="person-outline" size={36} color={t.colors.textMuted} />}
-            </View>
-            <View style={{ flex: 1, gap: t.space.xs }}>
-              <T variant="title">{p.name}</T>
-              {[p.knownFor, p.birthday ? [p.birthday, p.placeOfBirth].filter(Boolean).join(', ') : null, p.deathday ? `† ${p.deathday}` : null].filter(Boolean).map((line) => (
-                <T key={line!} variant="small" tone="muted">
-                  {line}
-                </T>
-              ))}
-            </View>
-          </View>
-          {p.biography ? (
-            <T tone="muted" numberOfLines={bioOpen ? undefined : 5} onPress={() => setBioOpen((v) => !v)} style={{ paddingHorizontal: t.space.gutter, marginBottom: t.space.lg }}>
-              {p.biography}
-            </T>
-          ) : null}
-          {!p.cast.length && !p.crew.length ? <EmptyState icon="film-outline" title={tr('web.discoverPerson.noTitlesFound')} /> : null}
-          {p.cast.length ? (
+        // A list, not a ScrollView: well-known actors have up to 140 credits, each with a poster.
+        <FlatList
+          data={rows}
+          keyExtractor={(row) => row.key}
+          renderItem={renderRow}
+          initialNumToRender={6}
+          contentContainerStyle={{ paddingBottom: bottom }}
+          ListEmptyComponent={<EmptyState icon="film-outline" title={tr('web.discoverPerson.noTitlesFound')} />}
+          ListHeaderComponent={
             <>
-              <T variant="heading" style={{ paddingHorizontal: t.space.gutter, marginBottom: t.space.sm }}>
-                {tr('web.discoverPerson.appearances')}
-              </T>
-              {grid(p.cast)}
+              <View style={{ flexDirection: 'row', gap: t.space.md, paddingHorizontal: t.space.gutter, marginBottom: t.space.lg }}>
+                <View style={{ width: photo, height: photo * 1.5, borderRadius: t.radius, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
+                  {p.profileUrl ? <Img path={p.profileUrl} width={photo * 2} style={{ width: '100%', height: '100%' }} /> : <Icon name="person-outline" size={36} color={t.colors.textMuted} />}
+                </View>
+                <View style={{ flex: 1, gap: t.space.xs }}>
+                  <T variant="title">{p.name}</T>
+                  {personFacts(p).map((line) => (
+                    <T key={line} variant="small" tone="muted">
+                      {line}
+                    </T>
+                  ))}
+                </View>
+              </View>
+              {p.biography ? (
+                <View style={{ paddingHorizontal: t.space.gutter, marginBottom: t.space.lg, gap: t.space.xs }}>
+                  <T
+                    tone="muted"
+                    numberOfLines={bioOpen ? undefined : BIO_LINES}
+                    // Clipped (or exactly filling the lines): offer "Read more". Platforms differ in whether the lines
+                    // past the clip are reported, so reaching the limit counts.
+                    onTextLayout={bioOpen ? undefined : (e) => setBioClipped(e.nativeEvent.lines.length >= BIO_LINES)}
+                    onPress={() => setBioOpen((v) => !v)}
+                  >
+                    {p.biography}
+                  </T>
+                  {/* TV keeps the clipped biography without an extra focus stop. */}
+                  {bioClipped && !t.isTV ? (
+                    <Focusable onPress={() => setBioOpen((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: bioOpen }} containerStyle={{ alignSelf: 'flex-start' }} style={{ paddingVertical: t.space.xs }}>
+                      <T variant="small" tone="primary" weight="700">
+                        {bioOpen ? tr('app.person.bioLess') : tr('app.person.bioMore')}
+                      </T>
+                    </Focusable>
+                  ) : null}
+                </View>
+              ) : null}
             </>
-          ) : null}
-          {p.crew.length ? (
-            <>
-              <T variant="heading" style={{ paddingHorizontal: t.space.gutter, marginBottom: t.space.sm }}>
-                {tr('web.discoverPerson.crew')}
-              </T>
-              {grid(p.crew)}
-            </>
-          ) : null}
-        </ScrollView>
+          }
+        />
       )}
       <RequestSheet
         result={selected}

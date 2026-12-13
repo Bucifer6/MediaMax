@@ -198,6 +198,29 @@ export function ThemeWidthInset({ inset, children }: { inset: number; children: 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
+/**
+ * The theme for content drawn on a fixed black background whatever the theme (Now Playing): the neutrals (background,
+ * surfaces, text, borders) come from the default dark palette, so shared controls inside (Chip, Input, ghost Button,
+ * muted Text) stay readable under a light theme. The theme's brand colours stay. A dark theme is returned as is.
+ */
+export function onDarkTheme(parent: AppTheme): AppTheme {
+  if (parent.dark) return parent;
+  const d = FALLBACK_THEME.colors;
+  const colors: ThemeColors = { ...parent.colors, background: d.background, surface: d.surface, surfaceAlt: d.surfaceAlt, text: d.text, textMuted: d.textMuted, border: d.border, overlay: d.overlay };
+  const ink = deriveInk(colors);
+  colors.text = ink.text;
+  colors.textMuted = ink.textMuted;
+  colors.primaryText = ink.onPrimary;
+  return { ...parent, colors, ink, dark: true, theme: { ...parent.theme, mode: 'dark', colors } };
+}
+
+/** Children see `onDarkTheme` of the current theme (see there). */
+export function OnDarkTheme({ children }: { children: React.ReactNode }) {
+  const parent = useTheme();
+  const value = useMemo(() => onDarkTheme(parent), [parent]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
 export function useTheme(): AppTheme {
   const ctx = useContext(ThemeContext);
   if (!ctx) throw new Error('useTheme outside ThemeProvider');

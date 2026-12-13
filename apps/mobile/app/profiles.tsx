@@ -18,7 +18,7 @@ import { Input } from '@/components/Input';
 import { PinPad } from '@/components/PinPad';
 import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
-import { useTheme } from '@/theme';
+import { bestOn, useTheme } from '@/theme';
 import { useBackHandler } from '@/tv';
 import { t as tr } from '@/i18n';
 
@@ -72,8 +72,8 @@ function ProfileTile({ p, size, focusFirst, busy, editing, onPress }: { p: Accou
               </View>
             ) : null}
             {p.isKids ? (
-              <View style={{ position: 'absolute', bottom: -6, alignSelf: 'center', backgroundColor: '#ffd166', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 }}>
-                <T variant="caption" color="#1b1b2f" weight="800">{tr('app.profiles.kidsBadge')}</T>
+              <View style={{ position: 'absolute', bottom: -6, alignSelf: 'center', backgroundColor: t.colors.warning, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 }}>
+                <T variant="caption" color={bestOn(t.colors.warning)} weight="800">{tr('app.profiles.kidsBadge')}</T>
               </View>
             ) : null}
           </View>

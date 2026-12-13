@@ -1,8 +1,8 @@
 import Constants from 'expo-constants';
 import { AppUpdateRows } from '@/components/AppUpdate';
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Platform, ScrollView, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, BackHandler, Linking, Platform, ScrollView, View } from 'react-native';
 import { account } from '@/api/account';
 import { aiFeatures, setAiConsent } from '@/api/ai';
 import { recipientsText } from '@/ai/consentGate';
@@ -16,7 +16,7 @@ import { Input } from '@/components/Input';
 import { OptionSheet } from '@/components/OptionSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow, SettingSection } from '@/components/SettingRow';
-import { useTabBarSpace } from '@/components/TabBar';
+import { useTabBarSpace, useVisibleTabs } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { DOWNLOAD_QUALITIES, qualityLabel, useDownloads } from '@/state/downloads';
 import { setKeepReady, useKeepReadySetting } from '@/state/songCache';
@@ -27,6 +27,8 @@ import { formatBytes } from '@/utils/format';
 import { webBrowser } from '@/utils/browser';
 import { CREDITS_URL, openAppLink, PRIVACY_URL, SUPPORT_URL } from '@/appLinks';
 import { deviceLocale, LOCALES, t as tr } from '@/i18n';
+import { useTabScrollRef } from '@/components/useTabScrollRef';
+import type { ScrollViewInstance } from 'react-native';
 
 type ImagePickerModule = typeof import('expo-image-picker');
 
@@ -42,6 +44,7 @@ function imagePicker(): ImagePickerModule | null {
 }
 
 export default function SettingsScreen() {
+  const scrollRef = useTabScrollRef<ScrollViewInstance>();
   const t = useTheme();
   const { user, server, info, branding, device, api, signOut, switchProfile, refreshUser, lockServer, updatePreferences } = useSession();
   const caps = useCapabilities();
@@ -72,8 +75,35 @@ export default function SettingsScreen() {
   const deviceLabel = tr('settings.languageDevice', { name: langName(deviceLocale()) });
   const languageValue = prefs?.uiLanguage ? langName(prefs.uiLanguage) : deviceLabel;
 
+  // While online on phones Settings is not a tab: More opens it, so it needs a way back (iOS had none, and Android
+  // Back went to Home), as Downloads does.
+  const visibleTabs = useVisibleTabs();
+  const isTab = visibleTabs('settings');
+  const backToMore = useCallback(() => router.navigate('/(tabs)/more'), []);
+  const showBack = !isTab && !t.isTV && visibleTabs('more');
+  useFocusEffect(
+    useCallback(() => {
+      if (!showBack) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        backToMore();
+        return true;
+      });
+      return () => sub.remove();
+    }, [showBack, backToMore]),
+  );
+
+  const startEditing = () => {
+    // Start from the current name (not one typed and abandoned earlier, or changed on another device).
+    setName(user?.displayName ?? '');
+    setEditing(true);
+  };
+  const nameValid = !!name.trim() && name.trim() !== (user?.displayName ?? '');
   const saveName = async () => {
     if (!api || !name.trim()) return;
+    if (name.trim() === (user?.displayName ?? '')) {
+      setEditing(false);
+      return;
+    }
     try {
       await api.updateMe({ displayName: name.trim() });
       await refreshUser();
@@ -133,12 +163,16 @@ export default function SettingsScreen() {
   // The server's Help Centre, read in the app (phones and TVs: TVs have no browser).
   const openHelp = () => router.push('/help' as never);
 
-  const maxW = t.isTV ? t.s(820) : undefined;
+  // A readable column on TVs, tablets and unfolded foldables (rows 1000+ pt wide put labels and values far apart).
+  const maxW = t.isTV ? t.s(820) : t.wide ? 720 : undefined;
   return (
     <Screen padTop={!t.isTV}>
-      <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingHorizontal: t.space.gutter, alignItems: t.isTV ? 'center' : undefined }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingHorizontal: t.space.gutter, alignItems: t.isTV || t.wide ? 'center' : undefined }} ref={scrollRef}>
         <View style={{ width: '100%', maxWidth: maxW }}>
-          <ScreenHeader title={tr('nav.settings')} back={false} />
+          {/* The header has its own side padding: undo the list's, so the title lines up with the other tabs'. */}
+          <View style={{ marginHorizontal: t.isTV ? 0 : -t.space.gutter }}>
+            <ScreenHeader title={tr('nav.settings')} back={showBack} onBack={backToMore} />
+          </View>
           {/* Account */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface, marginBottom: t.space.lg }}>
             <Focusable onPress={canEditAvatar ? editAvatar : undefined} disabled={!canEditAvatar || avatarBusy} ring={false} accessibilityLabel={tr('app.settings.changeProfilePicture')} style={{ width: t.s(60), height: t.s(60), borderRadius: t.s(30), backgroundColor: t.colors.primary, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
@@ -155,7 +189,7 @@ export default function SettingsScreen() {
             </Focusable>
             <View style={{ flex: 1, gap: 2 }}>
               {editing ? (
-                <Input value={name} onChangeText={setName} autoFocus returnKeyType="done" onSubmitEditing={saveName} />
+                <Input value={name} onChangeText={setName} autoFocus returnKeyType="done" onSubmitEditing={saveName} accessibilityLabel={tr('app.settings.editName')} placeholder={user?.displayName ?? undefined} />
               ) : (
                 <T variant="heading" numberOfLines={1}>
                   {user?.displayName}
@@ -166,13 +200,20 @@ export default function SettingsScreen() {
                 {user?.isAdmin ? ` ${tr('app.settings.admin')}` : ''}
               </T>
             </View>
-            {editing ? <Button label={tr('settings.audio.save')} size="sm" onPress={saveName} /> : <Button icon="create-outline" variant="secondary" size="sm" onPress={() => setEditing(true)} accessibilityLabel={tr('app.settings.editName')} />}
+            {editing ? (
+              <View style={{ gap: t.space.xs }}>
+                <Button label={tr('settings.audio.save')} size="sm" onPress={saveName} disabled={!nameValid} />
+                <Button label={tr('player.cancel')} size="sm" variant="ghost" onPress={() => setEditing(false)} />
+              </View>
+            ) : (
+              <Button icon="create-outline" variant="secondary" size="sm" onPress={startEditing} accessibilityLabel={tr('app.settings.editName')} />
+            )}
           </View>
           {user?.isAdmin && !t.isTV ? <SettingSection><SettingRow icon="shield-checkmark-outline" label={tr('app.admin.serverAdmin')} value={tr('app.admin.serverAdminDetail')} onPress={() => router.push('/admin' as never)} /></SettingSection> : null}
 
           <SettingSection title={tr('app.settings.appearancePlayback')}>
             <SettingRow icon="color-palette-outline" label={tr('settings.theme')} value={branding?.allowUserThemes ? theme?.name : tr('app.settings.setByServer', { name: theme?.name ?? tr('admin.overview.server') })} onPress={branding?.allowUserThemes ? () => router.push('/settings/theme' as never) : undefined} hasTVPreferredFocus />
-            <SettingRow icon="play-circle-outline" label={tr('player.stat.playback')} value={prefs?.maxBitrate ? `${Math.round(prefs.maxBitrate / 1000)} Mbps` : prefs?.autoQuality !== false ? tr('player.auto') : tr('app.settings.originalQuality')} onPress={() => router.push('/settings/playback' as never)} />
+            <SettingRow icon="play-circle-outline" label={tr('player.stat.playback')} value={prefs?.maxBitrate ? tr('app.videoPlayerScreen.mbps', { value: String(Math.round(prefs.maxBitrate / 1000)) }) : prefs?.autoQuality !== false ? tr('player.auto') : tr('app.settings.originalQuality')} onPress={() => router.push('/settings/playback' as never)} />
             <SettingRow icon="language-outline" label={tr('settings.language')} value={languageValue} onPress={() => setLanguageSheet(true)} />
             <SettingRow icon="grid-outline" label={tr('home.customizeHome')} onPress={() => router.push('/settings/home' as never)} />
           </SettingSection>

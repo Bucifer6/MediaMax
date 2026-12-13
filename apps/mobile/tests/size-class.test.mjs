@@ -13,6 +13,10 @@ const cases = [
   ['Android 360x640 landscape', 640, 360, 'medium', 'compact', true, true, false],
   ['iPhone Duo outer', 466, 678, 'compact', 'medium', false, false, false],
   ['iPhone Duo outer landscape', 678, 466, 'medium', 'compact', true, true, false],
+  // The inner display: 951 × 669 as measured in the simulator, 890 × 626 as panel pixels ÷ 3 (Apple publishes neither).
+  ['iPhone Duo inner (measured)', 951, 669, 'expanded', 'medium', true, false, true],
+  ['iPhone Duo inner portrait (measured)', 669, 951, 'medium', 'expanded', true, false, false],
+  ['iPhone Duo inner 50/50 Split View (measured)', 469, 669, 'compact', 'medium', false, false, false],
   ['iPhone Duo inner', 890, 626, 'expanded', 'medium', true, false, true],
   ['iPhone Duo inner portrait', 626, 890, 'medium', 'medium', true, false, false],
   ['iPhone Duo inner 50/50 Split View', 445, 626, 'compact', 'medium', false, false, false],

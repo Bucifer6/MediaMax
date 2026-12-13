@@ -6,7 +6,7 @@ import type { DiscoverResult, MediaRequest, RequestOptions, RequestQuotaKind, Re
 import { seerr } from '@/api/seerr';
 import { invalidate } from '@/api/useQuery';
 import { useApi } from '@/state/session';
-import { useTheme } from '@/theme';
+import { bestOn, useTheme } from '@/theme';
 import { Button } from './Button';
 import { Chip } from './Chip';
 import { Focusable } from './Focusable';
@@ -17,6 +17,7 @@ import { Sheet } from './Sheet';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
 import { openTrailer } from '@/utils/trailer';
+import { formatRating } from '@/utils/format';
 
 type Tone = 'primary' | 'accent' | 'success' | 'warning' | 'danger';
 
@@ -38,7 +39,8 @@ function useToneColor() {
 export function StatusPill({ label, tone, icon, solid }: { label: string; tone: Tone; icon?: IconName; solid?: boolean }) {
   const t = useTheme();
   const color = useToneColor()(tone);
-  const fg = solid ? '#fff' : color;
+  // Solid pills: white or near-black, whichever reads on the fill (white on the yellow / green tones was ≈1.8:1).
+  const fg = solid ? bestOn(color) : color;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: t.isTV ? t.s(10) : 8, paddingVertical: t.isTV ? t.s(3) : 2, borderRadius: 999, backgroundColor: solid ? color : t.alpha(color, 0.16) }}>
       {icon ? <Icon name={icon} size={t.isTV ? t.s(14) : 12} color={fg} /> : null}
@@ -243,7 +245,7 @@ export function RequestSheet({
   };
 
   return (
-    <Sheet visible={!!result} title={result.title} subtitle={[result.year, isShow ? tr('web.smartListModal.tvShow') : tr('roulette.movie'), result.rating ? `★ ${result.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')} onClose={onClose} width={680}>
+    <Sheet visible={!!result} title={result.title} subtitle={[result.year, result.subtitle ?? (isShow ? tr('web.smartListModal.tvShow') : result.mediaType === 'movie' ? tr('roulette.movie') : null), result.rating ? `★ ${formatRating(result.rating)}` : null].filter(Boolean).join(' · ')} onClose={onClose} width={680}>
       <View style={{ flexDirection: 'row', gap: t.space.md }}>
         {result.posterUrl ? <Img path={result.posterUrl} width={t.s(96)} style={{ width: t.s(96), height: t.s(144), borderRadius: t.radius }} /> : null}
         <View style={{ flex: 1, gap: t.space.sm }}>

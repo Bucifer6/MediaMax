@@ -29,10 +29,13 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorBo
 
 /** One-letter month labels for the bar chart, in the interface language. */
 const monthLetters = () => Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat(getLocale(), { month: 'narrow', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, i, 1))).toUpperCase());
-const fmt = (n: number) => Math.round(n).toLocaleString();
-const hours = (min: number) => (min >= 600 ? fmt(min / 60) : (Math.round((min / 60) * 10) / 10).toLocaleString());
+const fmt = (n: number) => Math.round(n).toLocaleString(getLocale());
+const hours = (min: number) => (min >= 600 ? fmt(min / 60) : (Math.round((min / 60) * 10) / 10).toLocaleString(getLocale()));
 const hourLabel = (h: number) => (h === 0 ? tr('app.wrapped.midnight') : h === 12 ? tr('app.wrapped.noon') : h < 12 ? tr('app.wrapped.am', { value: h }) : tr('app.wrapped.pm', { value: h - 12 }));
 const argmax = (a: number[]) => a.reduce((best, v, i) => (v > a[best] ? i : best), 0);
+
+/** Display-size numbers and titles are already huge: they grow only a little with the system text size. */
+const DISPLAY_MAX_SCALE = 1.2;
 
 type CardDef = { key: string; colors: [string, string, ...string[]]; render: () => React.ReactNode };
 
@@ -112,9 +115,16 @@ function Stories({ stats, story, year, onPickYear }: { stats: UserStats; story: 
           <View key={c.key} style={{ width: W, height: '100%' }}>
             <LinearGradient colors={c.colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
             <Decor seed={i} />
-            <View style={{ flex: 1, paddingTop: (t.isTV ? t.s(70) : insets.top + 70), paddingBottom: t.isTV ? t.s(60) : insets.bottom + 40, paddingLeft: t.isTV ? t.s(120) : 28 + insets.left, paddingRight: t.isTV ? t.s(120) : 28 + insets.right, justifyContent: 'center' }}>
-              <View style={{ width: '100%', maxWidth: t.isTV ? t.s(980) : 560, alignSelf: 'center' }}>{c.render()}</View>
-            </View>
+            {t.isTV ? (
+              <View style={{ flex: 1, paddingTop: t.s(70), paddingBottom: t.s(60), paddingHorizontal: t.s(120), justifyContent: 'center' }}>
+                <View style={{ width: '100%', maxWidth: t.s(980), alignSelf: 'center' }}>{c.render()}</View>
+              </View>
+            ) : (
+              // In landscape or with large text a card can be taller than the screen: it scrolls instead of being cut off.
+              <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 70, paddingBottom: insets.bottom + 40, paddingLeft: 28 + insets.left, paddingRight: 28 + insets.right, justifyContent: 'center' }}>
+                <View style={{ width: '100%', maxWidth: 560, alignSelf: 'center' }}>{c.render()}</View>
+              </ScrollView>
+            )}
             {/* Tap the left / right edge to step through, like stories. */}
             {!t.isTV ? (
               <>
@@ -205,7 +215,7 @@ function Huge({ children, sub }: { children: React.ReactNode; sub?: string }) {
   const size = t.isTV ? t.s(130) : t.wide ? 110 : 84;
   return (
     <View>
-      <T weight="900" color="#fff" style={{ fontSize: size, lineHeight: size * 1.05, letterSpacing: -2 }} adjustsFontSizeToFit numberOfLines={1}>
+      <T weight="900" color="#fff" style={{ fontSize: size, lineHeight: size * 1.05, letterSpacing: -2 }} adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={DISPLAY_MAX_SCALE}>
         {children}
       </T>
       {sub ? (
@@ -228,7 +238,8 @@ function Line({ children }: { children: React.ReactNode }) {
 
 function TopEntryCard({ entry, others, unit }: { entry: StatsTopEntry; others: StatsTopEntry[]; unit: 'plays' | 'minutes' }) {
   const t = useTheme();
-  const pw = t.isTV ? t.s(220) : t.wide ? 180 : 140;
+  // Smaller artwork on short (landscape) screens, so more of the card fits without scrolling.
+  const pw = t.isTV ? t.s(220) : Math.min(t.wide ? 180 : 140, Math.round(t.height * 0.25));
   return (
     <View style={{ gap: t.space.lg }}>
       <View style={{ flexDirection: 'row', gap: t.space.lg, alignItems: 'flex-end' }}>
@@ -289,7 +300,7 @@ function Bars({ values, labels, highlight }: { values: number[]; labels: string[
 }
 
 /** "12 min" / "3.5 h" (web wrapped/cards.ts fmtMin). */
-const minLabel = (m: number) => (m < 60 ? `${Math.round(m)} min` : `${(m < 600 ? Math.round(m / 6) / 10 : Math.round(m / 60)).toLocaleString()} h`);
+const minLabel = (m: number) => (m < 60 ? tr('settings.minutes', { n: Math.round(m) }) : tr('app.wrapped.hoursShort', { value: (m < 600 ? Math.round(m / 6) / 10 : Math.round(m / 60)).toLocaleString(getLocale()) }));
 const monthLong = (i: number) => new Intl.DateTimeFormat(getLocale(), { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, Math.max(0, i), 1)));
 function prettyDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
@@ -299,7 +310,7 @@ function prettyDate(iso: string): string {
 /** A leading entry with artwork, then up to four more ranked rows. */
 function RankList({ lead, rows }: { lead: { title: string; meta: string; image: string | null; round?: boolean }; rows: { title: string; meta: string }[] }) {
   const t = useTheme();
-  const pw = t.isTV ? t.s(200) : t.wide ? 160 : 124;
+  const pw = t.isTV ? t.s(200) : Math.min(t.wide ? 160 : 124, Math.round(t.height * 0.22));
   return (
     <View style={{ gap: t.space.lg }}>
       <View style={{ flexDirection: 'row', gap: t.space.lg, alignItems: 'flex-end' }}>
@@ -372,7 +383,7 @@ function buildCards(t: AppTheme, s: UserStats, w: WrappedStory | null, period: s
   add('intro', () => (
     <View>
       <Kicker icon="sparkles">{serverName} {tr('web.wrapped.wrapped')}</Kicker>
-      <T weight="900" color="#fff" style={{ fontSize: t.isTV ? t.s(80) : 52, lineHeight: t.isTV ? t.s(88) : 58 }}>
+      <T weight="900" color="#fff" style={{ fontSize: t.isTV ? t.s(80) : 52, lineHeight: t.isTV ? t.s(88) : 58 }} maxFontSizeMultiplier={DISPLAY_MAX_SCALE}>
         {period === 'all time' ? tr('app.wrapped.yourStorySoFar') : tr('app.wrapped.your', { period })}
       </T>
       <Line>{empty ? (period === 'all time' ? tr('app.wrapped.nothingPlayedYet', { name }) : tr('app.wrapped.nothingPlayedIn', { name, period })) : `${tr('app.wrapped.heresWhatYouWatched', { name })} ${t.isTV ? tr('app.wrapped.pressToBegin') : tr('app.wrapped.swipeToBegin')}`}</Line>
@@ -428,7 +439,7 @@ function buildCards(t: AppTheme, s: UserStats, w: WrappedStory | null, period: s
                   {i + 1}. {x.genre}
                 </T>
                 <T variant="small" color="rgba(255,255,255,0.8)">
-                  {hours(x.minutes)} h
+                  {tr('app.wrapped.hoursShort', { value: hours(x.minutes) })}
                 </T>
               </View>
               <View style={{ height: t.isTV ? t.s(10) : 8, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.2)', overflow: 'hidden' }}>

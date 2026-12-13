@@ -32,9 +32,61 @@ export function formatClock(ms: number): string {
   return `${h ? `${h}:` : ''}${mm}:${String(sec).padStart(2, '0')}`;
 }
 
+/** The device's own 12/24-hour habit (its region: en-US 12-hour, en-GB 24-hour); undefined when Intl can't tell. */
+function deviceHour12(): boolean | undefined {
+  try {
+    const hc = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle;
+    return hc ? hc === 'h12' || hc === 'h11' : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const timeFormats = new Map<string, Intl.DateTimeFormat | null>();
+
+/** A clock time ("18:30", "6:30 PM") in the interface language, with the device's 12/24-hour habit. */
 export function formatTime(iso: string | Date): string {
   const d = typeof iso === 'string' ? new Date(iso) : iso;
+  const locale = getLocale();
+  let f = timeFormats.get(locale);
+  if (f === undefined) {
+    try {
+      const hour12 = deviceHour12();
+      f = new Intl.DateTimeFormat(locale, { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', ...(hour12 === undefined ? {} : { hour12 }) });
+    } catch {
+      f = null;
+    }
+    timeFormats.set(locale, f);
+  }
+  if (f && !isNaN(d.getTime())) return f.format(d);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+const numberFormats = new Map<string, Intl.NumberFormat | null>();
+
+function numberFormat(kind: 'rating' | 'percent'): Intl.NumberFormat | null {
+  const locale = getLocale();
+  const key = `${locale}:${kind}`;
+  let f = numberFormats.get(key);
+  if (f === undefined) {
+    try {
+      f = new Intl.NumberFormat(locale, kind === 'rating' ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { style: 'percent', maximumFractionDigits: 0 });
+    } catch {
+      f = null;
+    }
+    numberFormats.set(key, f);
+  }
+  return f;
+}
+
+/** A rating with one decimal in the interface language ("7.5", "7,5"). */
+export function formatRating(n: number): string {
+  return numberFormat('rating')?.format(n) ?? n.toFixed(1);
+}
+
+/** A fraction (0–1) as a whole percentage in the interface language ("45%", "45 %"). */
+export function formatPercent(fraction: number): string {
+  return numberFormat('percent')?.format(fraction) ?? `${Math.round(fraction * 100)}%`;
 }
 
 export function formatDay(iso: string | Date): string {
@@ -86,10 +138,10 @@ export function isAiring(p: Program, now = Date.now()) {
   return new Date(p.start).getTime() <= now && new Date(p.end).getTime() > now;
 }
 
-/** "S1 · E3" style label for episodes, "Disc 1 · 4" for tracks. */
+/** An episode's code in the interface language ("S1 E3", "T1 E3"); null for anything else. */
 export function episodeLabel(item: Item): string | null {
   if (item.type === 'episode' && item.index != null) {
-    return `S${item.parentIndex ?? '?'} · E${item.index}`;
+    return tr('item.episodeCode', { s: item.parentIndex ?? '?', e: item.index });
   }
   return null;
 }

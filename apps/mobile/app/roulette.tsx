@@ -22,6 +22,7 @@ import { seerr } from '@/api/seerr';
 import { useQuery } from '@/api/useQuery';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
+import { formatRating } from '@/utils/format';
 
 const MOODS: { id: RouletteMood; label: string }[] = [
   { id: 'feel-good', get label() { return tr('roulette.mood.feel-good'); } }, { id: 'edge', get label() { return tr('roulette.mood.edge'); } }, { id: 'mind-bending', get label() { return tr('roulette.mood.mind-bending'); } },
@@ -43,6 +44,9 @@ export default function RouletteScreen() {
   const [spinning, setSpinning] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [excluded, setExcluded] = useState<string[]>([]);
+  // Which button started a marathon that is still on its way (a second tap started a second one).
+  const [starting, setStarting] = useState<'shuffle' | 'reveal' | null>(null);
+  const startingRef = useRef(false);
   const x = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(0)).current;
   const reduce = useRef(false);
@@ -67,13 +71,17 @@ export default function RouletteScreen() {
     try {
       const r = await d.spin({ ...filters, excludeIds: [...excluded, ...extra] });
       setRes(r);
-      if (!r.pick) return setSpinning(false);
+      if (!r.pick) {
+        AccessibilityInfo.announceForAccessibility(tr('app.roulette.nothingMatchesTryLoosening'));
+        return setSpinning(false);
+      }
+      const picked = r.pick;
       const decoys = r.decoys.length ? r.decoys : [{ id: r.pick.id, title: r.pick.title, posterUrl: r.pick.posterUrl }];
       const strip: { id: string; path: string | null }[] = [];
       const n = Math.max(24, decoys.length * 3);
       for (let i = 0; i < n; i++) strip.push({ id: decoys[i % decoys.length].id, path: decoys[i % decoys.length].posterUrl });
       const target = strip.length;
-      strip.push({ id: r.pick.id, path: r.pick.posterUrl });
+      strip.push({ id: picked.id, path: picked.posterUrl });
       for (let i = 0; i < 3; i++) strip.push({ id: decoys[i % decoys.length].id, path: decoys[i % decoys.length].posterUrl });
       // Load the posters before the reel moves: otherwise most of the spin was grey placeholders, each poster only
       // starting to load as it flew past (seen on a Fire TV). Never wait more than 1.5 s.
@@ -87,6 +95,8 @@ export default function RouletteScreen() {
         setSpinning(false);
         setRevealed(true);
         Animated.timing(fade, { toValue: 1, duration: 250, useNativeDriver: true }).start();
+        // The reveal appears silently below the Spin button: say what was picked.
+        AccessibilityInfo.announceForAccessibility(tr('app.roulette.pickAnnounce', { title: picked.title }));
       };
       if (reduce.current) {
         x.setValue(finalX);
@@ -100,7 +110,10 @@ export default function RouletteScreen() {
     }
   };
 
-  const marathon = async (firstId?: string) => {
+  const marathon = async (from: 'shuffle' | 'reveal', firstId?: string) => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setStarting(from);
     try {
       const r = await d.startMarathon({ ...filters, randomEpisode: filters.kind === 'series' ? true : filters.randomEpisode, stillWatching: { ...STILL } });
       const id = firstId ?? r.item?.id;
@@ -108,6 +121,9 @@ export default function RouletteScreen() {
       router.push(`/player/${id}?start=0&marathon=${encodeURIComponent(r.marathon.id)}` as never);
     } catch (e) {
       Alert.alert(tr('nav.roulette'), (e as Error).message);
+    } finally {
+      startingRef.current = false;
+      setStarting(null);
     }
   };
 
@@ -157,7 +173,7 @@ export default function RouletteScreen() {
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: t.space.sm, flexWrap: 'wrap', paddingHorizontal: t.space.gutter }}>
           {/* The reveal card (and its focused button) unmounts while spinning or when nothing matched: keep TV focus here. */}
           <Button label={res ? tr('roulette.spinAgain') : tr('roulette.spin')} icon="shuffle" size="lg" loading={spinning} onPress={() => spin()} hasTVPreferredFocus={!!res && (spinning || !pick)} />
-          <Button label={tr('roulette.shufflePlay')} icon="play" size="lg" variant="secondary" onPress={() => marathon(revealed ? target?.id : undefined)} />
+          <Button label={tr('roulette.shufflePlay')} icon="play" size="lg" variant="secondary" loading={starting === 'shuffle'} disabled={starting === 'reveal'} onPress={() => void marathon('shuffle', revealed ? target?.id : undefined)} />
         </View>
         {res && !pick && !spinning && <T tone="muted" center>{tr('app.roulette.nothingMatchesTryLoosening')}</T>}
 
@@ -168,7 +184,7 @@ export default function RouletteScreen() {
               <View style={{ flex: 1, gap: 4 }}>
                 <T variant="caption" tone="primary">{tr('app.roulette.tonightsPick')}</T>
                 <T variant="title" numberOfLines={2}>{pick.title}</T>
-                <T variant="small" tone="muted">{[pick.year, pick.contentRating, pick.communityRating ? `★ ${pick.communityRating.toFixed(1)}` : null].filter(Boolean).join(' · ')}</T>
+                <T variant="small" tone="muted">{[pick.year, pick.contentRating, pick.communityRating ? `★ ${formatRating(pick.communityRating)}` : null].filter(Boolean).join(' · ')}</T>
                 {res?.episode && <T variant="small" tone="primary">S{res.episode.parentIndex} · E{res.episode.index} — {res.episode.title}</T>}
               </View>
             </View>
@@ -176,7 +192,7 @@ export default function RouletteScreen() {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
               {target && <Button label={tr('common.play')} icon="play" onPress={() => playItem(target.id, { restart: !target.userData.positionMs })} hasTVPreferredFocus />}
               <Button label={tr('roulette.notThisOne')} icon="close" variant="secondary" onPress={() => { setExcluded((e) => [...e, pick.id]); void spin([pick.id]); }} hasTVPreferredFocus={!target} />
-              {target && <Button label={tr('roulette.marathon')} icon="repeat" variant="ghost" onPress={() => marathon(target.id)} />}
+              {target && <Button label={tr('roulette.marathon')} icon="repeat" variant="ghost" loading={starting === 'reveal'} disabled={starting === 'shuffle'} onPress={() => void marathon('reveal', target.id)} />}
               <Button label={tr('common.details')} icon="information-circle-outline" variant="ghost" onPress={() => router.push(`/item/${pick.id}` as never)} />
             </View>
           </Animated.View>

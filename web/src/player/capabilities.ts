@@ -340,7 +340,7 @@ export const videoCaps = () => caps;
  * Settings → Playback → This device (shown in TV mode): "Decode live TV on this device", kept on this device as '1' or
  * '0'. Unset, it follows the platform: off in Samsung (Tizen), LG (webOS) and Hisense (VIDAA) TV browsers, which stall or
  * show no picture on a tuner's interlaced video (Samsung, 0.9.15) and always had it deinterlaced by the server; on
- * everywhere else, Fire TV, Android TV and BRAVIA browsers in TV mode included, which took copies before 1.0.28 too.
+ * everywhere else, Fire TV, Android TV and BRAVIA browsers in TV mode included, which have always taken copies.
  */
 const LIVE_DECODE_KEY = 'mediamax.liveDecode';
 

@@ -1,17 +1,19 @@
 /**
  * Building blocks of the admin screens: a scrolling page with pull-to-refresh, cards and badges, dense list-style
- * form fields (text, number, switch, choice) that sit inside a SettingSection, a sticky save bar, and the confirm /
- * error / notice helpers.
+ * form fields (text, number, switch, choice) that sit inside a SettingSection, a sticky save bar, a row's action menu,
+ * and the confirm / error / notice helpers.
  */
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, RefreshControl, ScrollView, TextInput, ToastAndroid, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Platform, RefreshControl, TextInput, ToastAndroid, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native';
+import { showToast } from '@/components/Toast';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon, type IconName } from '@/components/Icon';
 import { OptionSheet } from '@/components/OptionSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
-import { useStackBottomSpace } from '@/components/StackSpace';
+import { useBottomCover, useStackBottomSpace } from '@/components/StackSpace';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
@@ -41,10 +43,53 @@ export function showError(e: unknown, title = tr('web.subtitleSearch.somethingWe
   Alert.alert(title, errorText(e));
 }
 
-/** A short confirmation that something worked (a toast on Android, a small alert on iOS). */
+/** A short confirmation that something worked: a toast (Android's own; on iPhone and iPad src/components/Toast.tsx), an alert on Apple TV. */
 export function notify(message: string) {
   if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
-  else Alert.alert(message);
+  else if (Platform.isTV || !showToast(message)) Alert.alert(message);
+}
+
+export interface MenuAction {
+  label: string;
+  icon?: IconName;
+  destructive?: boolean;
+  onPress: () => void;
+}
+
+/**
+ * A row's "more" menu as a sheet: an Alert shows only its first three buttons on Android. The chosen action runs once
+ * the sheet has gone, so it can ask for confirmation or open another sheet (iOS shows no second one before then).
+ * Render `sheet` once in the screen and call `open` from the row's button.
+ */
+export function useActionMenu() {
+  // Kept while the sheet slides away, so it doesn't empty on the way out.
+  const [menu, setMenu] = useState<{ title: string; actions: MenuAction[] } | null>(null);
+  const [visible, setVisible] = useState(false);
+  const next = useRef<(() => void) | null>(null);
+  const run = () => {
+    const f = next.current;
+    next.current = null;
+    f?.();
+  };
+  const sheet = (
+    <OptionSheet
+      visible={visible}
+      title={menu?.title}
+      options={(menu?.actions ?? []).map((a, i) => ({ key: i, label: a.label, icon: a.icon, destructive: a.destructive }))}
+      onSelect={(i) => {
+        next.current = menu?.actions[i]?.onPress ?? null;
+        setVisible(false);
+        if (Platform.OS !== 'ios') run();
+      }}
+      onClose={() => setVisible(false)}
+      onDismiss={run}
+    />
+  );
+  const open = (title: string, actions: MenuAction[]) => {
+    setMenu({ title, actions });
+    setVisible(true);
+  };
+  return { open, sheet };
 }
 
 /** Run an action with a busy flag, reporting failures; resolves to the action's result or undefined. */
@@ -93,19 +138,22 @@ export function AdminPage({
   scroll?: boolean;
 }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const bottom = useStackBottomSpace(t.space.xxl);
+  // A pinned footer sits above the app's bottom bar (tab bar and now-playing bar), or above the home indicator.
+  const cover = useBottomCover();
   const body = loading ? (
     <Loading />
   ) : error ? (
     <ErrorState error={error} onRetry={onRetry} />
   ) : scroll ? (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
+    // Keeps the field being typed in above the keyboard (forms low on the page were hidden behind it).
+    <KeyboardAwareScrollView
       contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: footer ? t.space.lg : bottom, gap: t.space.sm, width: '100%', maxWidth: 900, alignSelf: 'center' }}
       refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={t.colors.primary} colors={[t.colors.primary]} /> : undefined}
     >
       {children}
-    </ScrollView>
+    </KeyboardAwareScrollView>
   ) : (
     <View style={{ flex: 1 }}>{children}</View>
   );
@@ -113,7 +161,7 @@ export function AdminPage({
     <Screen>
       <ScreenHeader title={title} subtitle={subtitle} right={right} />
       <View style={{ flex: 1 }}>{body}</View>
-      {footer && !loading && !error ? footer : null}
+      {footer && !loading && !error ? <View style={{ paddingBottom: cover > 0 ? cover : insets.bottom, backgroundColor: t.colors.background }}>{footer}</View> : null}
     </Screen>
   );
 }
@@ -208,9 +256,9 @@ export function Actions({ children, style }: { children: React.ReactNode; style?
 /** Sticky bottom bar with Save (and Discard) while a form has changes. */
 export function SaveBar({ dirty, saving, onSave, onDiscard, label }: { dirty: boolean; saving?: boolean; onSave: () => void; onDiscard?: () => void; label?: string }) {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
+  // AdminPage puts its footer above the app's bottom bar or the home indicator.
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingTop: t.space.sm, paddingBottom: insets.bottom + t.space.sm, borderTopWidth: 0.5, borderTopColor: t.colors.border, backgroundColor: t.colors.background }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingTop: t.space.sm, paddingBottom: t.space.sm, borderTopWidth: 0.5, borderTopColor: t.colors.border, backgroundColor: t.colors.background }}>
       <T variant="small" tone="muted" style={{ flex: 1 }} numberOfLines={1}>
         {dirty ? tr('app.admin.unsavedChanges') : tr('app.admin.allChangesSaved')}
       </T>

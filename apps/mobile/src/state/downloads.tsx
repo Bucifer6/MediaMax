@@ -599,7 +599,8 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const cancel = useCallback(
     (itemId: string) => {
       const rec = mineOf(itemId);
-      if (!rec) return;
+      // Finished meanwhile (a cancel confirmed after the download completed): keep the file.
+      if (!rec || rec.state === 'done') return;
       const key = recordKey(rec);
       tasks.current.get(key)?.cancel();
       tasks.current.delete(key);

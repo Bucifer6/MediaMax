@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { openNowPlaying } from '@/utils/nav';
 import { View } from 'react-native';
 import { useDj } from '@/state/dj';
 import { useMusic } from '@/state/music';
@@ -30,7 +31,7 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: top ? t.s(4) : t.space.sm }}>
         <Focusable
           containerStyle={{ flex: 1 }}
-          onPress={() => router.push('/music')}
+          onPress={() => openNowPlaying()}
           focusScale={1.03}
           // One summary for screen readers instead of art + two text lines.
           accessibilityLabel={tr('a11y.nowPlaying', { title: [m.current.title, m.current.grandparentTitle ?? m.current.parentTitle].filter(Boolean).join(', ') })}

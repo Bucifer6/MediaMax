@@ -28,6 +28,7 @@ import { tvGuidePreviewHeight, tvGuideRowHeight } from '@/utils/tvLayout';
 import { playChannel } from '@/utils/nav';
 import { on } from '@/utils/events';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const WINDOW_H = 6;
 const PAGE = 60;
@@ -39,6 +40,7 @@ function floorHalfHour(ms: number) {
 
 export default function GuideScreen() {
   const t = useTheme();
+  const bottom = useStackBottomSpace(t.space.md);
   const api = useApi();
   const params = useLocalSearchParams<{ category?: string }>();
   const [favOnly, setFavOnly] = useState(false);
@@ -55,6 +57,8 @@ export default function GuideScreen() {
   const [now, setNow] = useState(Date.now());
   const [nonce, setNonce] = useState(0);
   const loadingMore = useRef(false);
+  /** Bumped when the window or filter changes: a page still loading for the old grid is then dropped. */
+  const gen = useRef(0);
   const scrollX = useRef(new Animated.Value(0)).current;
   const hRef = useRef<ScrollViewLike>(null);
 
@@ -82,6 +86,7 @@ export default function GuideScreen() {
 
   useEffect(() => {
     let alive = true;
+    gen.current++;
     setLoading(true);
     setError(null);
     fetchPage(0)
@@ -122,8 +127,10 @@ export default function GuideScreen() {
   const loadMore = async () => {
     if (loadingMore.current || !hasMore) return;
     loadingMore.current = true;
+    const g = gen.current;
     try {
       const r = await fetchPage(channels.length);
+      if (g !== gen.current) return;
       setChannels((prev) => [...prev, ...r.channels.filter((c) => !prev.some((p) => p.id === c.id))]);
       setPrograms((prev) => new Map([...prev, ...r.programs]));
       setHasMore(r.channels.length >= PAGE);
@@ -250,6 +257,8 @@ export default function GuideScreen() {
                 onEndReached={loadMore}
                 onEndReachedThreshold={2}
                 showsVerticalScrollIndicator={false}
+                // The last channels scroll out from under the tab bar and the now-playing bar.
+                contentContainerStyle={t.isTV ? undefined : { paddingBottom: bottom }}
                 ListFooterComponent={hasMore ? <ActivityIndicator color={t.colors.primary} style={{ margin: t.space.md, alignSelf: 'flex-start', marginLeft: CH_W }} /> : undefined}
               />
               {/* Now line */}
@@ -354,9 +363,18 @@ const GuideRow = memo(function GuideRow({
           const width = Math.max(4, ((e - s) / 60000) * px - pad);
           const airing = new Date(p.start).getTime() <= now && new Date(p.end).getTime() > now;
           const past = new Date(p.end).getTime() <= now;
+          // Read out what the colours and the red dot show (as the web guide does).
+          const label = tr('web.guide.to', {
+            title: p.title,
+            value: formatTime(p.start),
+            value2: formatTime(p.end),
+            value3: airing ? tr('web.guide.onNowMinutesLeft', { minsLeft: Math.max(1, Math.round((new Date(p.end).getTime() - now) / 60000)) }) : '',
+            value4: `${p.recordingId ? tr('web.guide.recording') : ''}${p.isNew ? `, ${tr('web.cards.new')}` : ''}`,
+          });
           return (
             <Focusable
               key={p.id}
+              accessibilityLabel={label}
               containerStyle={{ position: 'absolute', left, top: 0, width, height: rowH - pad }}
               focusScale={1.02}
               hasTVPreferredFocus={preferred && airing}

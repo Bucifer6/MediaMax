@@ -1,11 +1,12 @@
 import { LinearGradient } from 'expo-linear-gradient';
+import { useIsFocused } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, FlatList, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Animated, FlatList, Platform, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
 import { bleedMargins, bleedWidth } from '@/utils/bleed';
 import { tvSpotlightOverviewLines } from '@/utils/tvLayout';
-import { formatDuration, itemSubtitle, progressFraction } from '@/utils/format';
+import { formatDuration, formatRating, itemSubtitle, progressFraction } from '@/utils/format';
 import { openItem, playItem } from '@/utils/nav';
 import { Button } from './Button';
 import { Focusable } from './Focusable';
@@ -35,7 +36,7 @@ export function MetaLine({ item, center }: { item: Item; center?: boolean }) {
     item.type === 'episode' ? itemSubtitle(item) : item.year ? String(item.year) : null,
     item.contentRating,
     item.durationMs && item.type !== 'show' ? formatDuration(item.durationMs) : null,
-    item.communityRating ? `★ ${item.communityRating.toFixed(1)}` : null,
+    item.communityRating ? `★ ${formatRating(item.communityRating)}` : null,
     item.genres?.slice(0, 2).join(', ') || null,
   ].filter(Boolean);
   return (
@@ -45,13 +46,22 @@ export function MetaLine({ item, center }: { item: Item; center?: boolean }) {
   );
 }
 
+/** The title a hero slide shows (an episode's show). */
+const heroTitle = (item: Item) => (item.type === 'episode' ? item.grandparentTitle ?? item.title : item.title);
+
 function TitleOrLogo({ item, maxWidth, maxHeight, center }: { item: Item; maxWidth: number; maxHeight: number; center?: boolean }) {
   if (item.logoUrl) {
-    return <Img path={item.logoUrl} width={maxWidth} contentFit="contain" style={{ width: maxWidth, height: maxHeight, alignSelf: center ? 'center' : 'flex-start' }} transition={400} />;
+    // The logo is the title: screen readers read the title as the slide's heading. (Not on TV, where an accessible
+    // view on Android takes D-pad focus.)
+    return (
+      <View accessible={!Platform.isTV} accessibilityRole="header" accessibilityLabel={heroTitle(item)} style={{ alignSelf: center ? 'center' : 'flex-start' }}>
+        <Img path={item.logoUrl} width={maxWidth} contentFit="contain" style={{ width: maxWidth, height: maxHeight }} transition={400} />
+      </View>
+    );
   }
   return (
-    <T variant="hero" numberOfLines={2} center={center} style={{ maxWidth, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 12 }}>
-      {item.type === 'episode' ? item.grandparentTitle ?? item.title : item.title}
+    <T variant="hero" accessibilityRole="header" numberOfLines={maxHeight < 90 ? 1 : 2} center={center} style={{ maxWidth, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 12 }}>
+      {heroTitle(item)}
     </T>
   );
 }
@@ -67,15 +77,30 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
   const list = style === 'static' ? items.slice(0, 1) : items.slice(0, 8);
   /** Page width: the content width plus the side safe areas the artwork extends under. */
   const width = bleedWidth(t.width, bleed);
-  const height = Math.round(Math.min(t.width * (t.wide ? 0.56 : 1.3), t.height * 0.7));
+  /** Short windows (phone landscape, a foldable's outer display on its side): smaller logo, no overview, so the slide's text fits. */
+  const short = t.compactHeight;
+  /** At least tall enough for the bottom-anchored title, meta line and buttons (plus the overview on taller wide windows). */
+  const minHeight = t.wide ? (short ? 230 : 340) : 0;
+  const height = Math.round(Math.max(Math.min(t.width * (t.wide ? 0.56 : 1.3), t.height * 0.7), minHeight));
   const ref = useRef<FlatList<Item>>(null);
-  const [index, setIndex] = useState(0);
+  const [rawIndex, setIndex] = useState(0);
+  const index = list.length ? Math.min(rawIndex, list.length - 1) : 0;
   const touching = useRef(false);
   const reduceMotion = useReduceMotion();
   const screenReader = useScreenReader();
+  // Tabs stay mounted: don't advance slides (and re-render) while Home is behind another tab or screen.
+  const focused = useIsFocused();
   // The user's pause button (or any interaction with the carousel) stops auto-advance.
   const [paused, setPaused] = useState(false);
-  const autoAdvance = list.length > 1 && !paused && !reduceMotion && !screenReader;
+  const autoAdvance = list.length > 1 && !paused && !reduceMotion && !screenReader && focused;
+
+  // Rotation, a fold or unfold, or a Split View resize changes the page width; the list keeps its old offset
+  // (index × old width), so put the current slide back in place.
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  useEffect(() => {
+    ref.current?.scrollToOffset({ offset: indexRef.current * width, animated: false });
+  }, [width]);
 
   useEffect(() => {
     if (!autoAdvance) return;
@@ -96,7 +121,7 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
 
   const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     touching.current = false;
-    setIndex(Math.round(e.nativeEvent.contentOffset.x / width));
+    setIndex(Math.max(0, Math.min(list.length - 1, Math.round(e.nativeEvent.contentOffset.x / width))));
   };
   const onDots = (e: AccessibilityActionEvent) => {
     setPaused(true);
@@ -126,16 +151,17 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
             <LinearGradient colors={['transparent', t.alpha(t.colors.overlay, 0.55), t.colors.background]} locations={[0.35, 0.7, 1]} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '75%' }} />
             <LinearGradient colors={[t.alpha(t.colors.background, 0.7), 'transparent']} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 120 }} />
             <View style={{ position: 'absolute', left: t.space.gutter + bleed.left, right: t.space.gutter + bleed.right, bottom: t.space.xl, alignItems: t.wide ? 'flex-start' : 'center', gap: t.space.sm }}>
-              <TitleOrLogo item={item} maxWidth={Math.min(t.width * 0.7, 420)} maxHeight={90} center={!t.wide} />
+              <TitleOrLogo item={item} maxWidth={Math.min(t.width * 0.7, 420)} maxHeight={short ? 56 : 90} center={!t.wide} />
               <MetaLine item={item} center={!t.wide} />
-              {t.wide && item.overview ? (
+              {t.wide && !short && item.overview ? (
                 <T tone="muted" numberOfLines={3} style={{ maxWidth: 560 }}>
                   {item.overview}
                 </T>
               ) : null}
               <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.xs }}>
-                <Button label={progressFraction(item) > 0.01 ? tr('common.resume') : tr('common.play')} icon="play" onPress={() => playOrOpen(item)} />
-                <Button label={tr('web.phoneRemote.info')} icon="information-circle-outline" variant="secondary" onPress={() => openItem(item)} />
+                {/* The spoken name starts with the visible word, so Voice Control's "Tap Play" / "Tap Info" still finds it. */}
+                <Button label={progressFraction(item) > 0.01 ? tr('common.resume') : tr('common.play')} icon="play" onPress={() => playOrOpen(item)} accessibilityLabel={`${progressFraction(item) > 0.01 ? tr('common.resume') : tr('common.play')}, ${heroTitle(item)}`} />
+                <Button label={tr('web.phoneRemote.info')} icon="information-circle-outline" variant="secondary" onPress={() => openItem(item)} accessibilityLabel={`${tr('web.phoneRemote.info')}, ${heroTitle(item)}`} />
               </View>
             </View>
           </View>

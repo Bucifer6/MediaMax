@@ -1,9 +1,9 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.28
+version: 1.0.29
 ---
 
-**Live TV that says why, phones that decode it themselves, and errors you can always close in 1.0.28**
+**Live TV that says why, phones that decode it themselves, and errors you can always close in 1.0.29**
 
 - **Live TV says why a channel won't start.** When an HDHomeRun has every tuner in use, or a channel has no signal, the player now says so. Vibe no longer mistakes the tuner's refusal for a graphics card problem: it used to try the graphics card, then the processor, then software, over and over. When every tuner is busy, Vibe frees the ones it was keeping ready for nobody and tries once more. A channel with no signal on one HDHomeRun is tried on the next. Vibe now reads how many tuners an HDHomeRun has.
 - **Phones and Fire TV play live TV themselves.** The apps tell the server which video they can decode, so the server sends the tuner's picture as it is and converts only what the device can't play. **Decode live TV on this device** (Settings → Playback → This device) is on for Android phones and Fire TV, and off for iPhone, iPad and Apple TV. Turn it off if channels don't start, stutter or look jagged. In a TV's browser the same switch is there in TV mode. It starts off on Samsung, LG and Hisense TVs, whose browsers often can't show a tuner's picture as it is sent, and on in Fire TV and Android TV browsers. Multiview tiles are converted only when the browser can't play their video. Desktop browsers now get an HDHomeRun's MPEG-2 channels converted at once, instead of sound with a black picture.
@@ -13,6 +13,18 @@ version: 1.0.28
 - **Fewer warnings from music services.** When MusicBrainz or TheAudioDB say they're busy, Vibe stops asking them for a while and logs it once, not once per artist. Those titles are asked again on the next run instead of counting as failed. The Recognise music summary says whether identification is on and which services didn't answer. Server log lines are coloured by their level, so an information line that mentions errors is no longer red.
 - **Fewer conversions for films on TVs.** A TV browser's 1280 × 720 screen no longer stops it from playing 1080p films, so Vibe repackages them instead of converting them. The film start line in the log names the device.
 - Live TV decoding, the error screens and the DJ styles need the new phone and TV apps. The rest is in the server and the web app.
+
+**A tab bar on every screen, DJ sets and the iPhone Duo in 1.0.28**
+
+- **The tab bar stays on every screen of the phone app.** It used to disappear on pages opened from a tab, such as DJ mode, Radio, Requests or an album, and the now-playing bar was left floating above the gap the tab bar left. Now the bar stays, the now-playing bar sits just above it, and tapping a tab takes you back to that tab instead of opening a second copy of it. On tablets the side rail stays the same way.
+- **DJ mode has ready-made sets:** Warm-up, Peak time, House party, Throwback party, Workout, Road trip, Sunday morning, Dinner party, Deep focus, Golden hour, After hours and Your favourites, plus a Christmas party from 1 December to 6 January and New Year’s Eve. A set fills in the setup, and you can change anything before you start. Sets built on one kind of music show only when your library has it.
+- **Pick the music by type, era and mood.** Music types such as Electronic, Hip-hop & R&B or Soul, funk & disco gather your library’s own genres, so one tap chooses Deep House, Techno and Drum & Bass together. Eras run from the ’60s to the last three years, plus ’80s–2000s and Classics (before 1980). The tempo chips now really narrow the music, and slow and fast also ask for calm or lively songs. When nothing in your library fits a mood or tempo, the DJ widens it and says so instead of stopping with an error.
+- **The DJ booth** shows its labels and numbers in your language, asks before Stop throws away a mix you haven’t saved (or saves it for you), and uses two columns on tablets.
+- **Ready for the iPhone Duo and other foldables.** The app fills the inner display. The player splits around the fold when the phone is half open, sheets stay clear of the crease, and grids choose their columns from the width. Folding or unfolding keeps your place in grids, the home carousel, photos, the queue and lyrics. Album, playlist and podcast pages put the cover beside the title on short and wide screens. A film started folded is no longer held to the smaller screen’s quality once you unfold.
+- **Now Playing** scrolls and plays lyrics more smoothly, the heart beside each Up Next song works with VoiceOver and TalkBack, Stop asks before clearing a long queue, and dragging the seek bar no longer fights the page scroll. Radio says why it couldn’t start instead of always blaming your library.
+- **Easier to use everywhere.** A full review of the app fixed about a hundred problems. Library tiles are readable in light themes. Screen readers hear progress and watched state on posters, what’s on each channel, and each PIN digit. Cancelling a half-finished download, unpairing a TV, deleting a bookmark and resetting the channel order ask first. Times follow your 12- or 24-hour setting and ratings your language. The keyboard no longer covers comment, reply and settings fields. Android’s Back button works in Settings and Discover. Movie Match keeps its buttons on screen, and a vote that fails no longer loses the card. On iPhone, notices such as “Added to queue” appear briefly above the tab bar instead of as an alert you have to dismiss.
+- **Android:** videos pause when headphones are unplugged and make way for calls and other apps’ sound.
+- The changes need the new phone and TV app; the server stays the same apart from translations.
 
 **Safer first-time setup and saved passwords in 1.0.27**
 

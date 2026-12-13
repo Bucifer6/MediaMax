@@ -46,14 +46,22 @@ export const wideColumnWidth = (width: number, gutter: number, gap: number) => M
  * a resized window, not the whole display):
  * - 'short'   height < 480 and wider than tall (phones in landscape, the iPhone Duo's outer display in landscape):
  *             artwork (or the open panel) on the left, controls on the right.
- * - 'wide'    width ≥ 600: artwork + controls column on the left, the panel on the right (tablets, unfolded foldables).
+ * - 'wide'    artwork + controls column on the left, the panel on the right (tablets, unfolded foldables in
+ *             landscape), when the panel beside the column still gets NP_WIDE_PANEL_MIN (width ≥ about 724).
  * - 'stacked' everything else: artwork, controls, then the panel.
+ * gutter / gap: the wide layout's side padding and column gap (the theme's on wide windows by default).
  */
 export type NpMode = 'stacked' | 'wide' | 'short';
 
-export function npMode(width: number, height: number): NpMode {
+/** Narrowest Up Next / lyrics panel beside the wide layout's column (a queue row's title needs it). */
+export const NP_WIDE_PANEL_MIN = 320;
+
+export function npMode(width: number, height: number, gutter = 28, gap = 48): NpMode {
   if (height < 480 && width > height) return 'short';
-  if (width >= 600) return 'wide';
+  // The column never goes under 300 pt (the transport row needs it), so between 600 and ~720 pt (the iPhone Duo's
+  // inner display in portrait, a Split View pane) the panel was left 200-260 pt: titles cut to a word, lyrics wrapped
+  // line by line. Stacked suits those widths better.
+  if (width >= 600 && width - gutter * 2 - gap - wideColumnWidth(width, gutter, gap) >= NP_WIDE_PANEL_MIN) return 'wide';
   return 'stacked';
 }
 
@@ -73,4 +81,15 @@ export function shortLayout(rowW: number, rowH: number, gap: number): { colW: nu
   const colW = Math.round(Math.min(420, Math.max(160, (rowW - gap) * 0.42)));
   const art = Math.floor(Math.min(colW, rowH));
   return { colW, art: art < NP_MIN_ART ? 0 : art };
+}
+
+/**
+ * Now Playing's main scroll (stacked and wide layouts): where it should be, or null to leave it. `want` is a place to
+ * get back to after a switch of layout (the panel's new top plus how far into the panel the listener had scrolled).
+ * The offset always stays within the content: iOS leaves it past the end when the content gets shorter (another
+ * panel, a fold), and a wide lyrics or chapters panel, which does not scroll there, was left off screen.
+ */
+export function settleScroll(o: { y: number; want: number | null; contentH: number; viewH: number }): number | null {
+  const y = Math.max(0, Math.min(o.want ?? o.y, o.contentH - o.viewH));
+  return Math.abs(y - o.y) < 1 ? null : y;
 }

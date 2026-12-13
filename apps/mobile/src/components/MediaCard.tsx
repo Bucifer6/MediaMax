@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
-import { episodeLabel, progressFraction } from '@/utils/format';
+import { episodeLabel, formatPercent, progressFraction } from '@/utils/format';
 import { openItem } from '@/utils/nav';
 import { itemTitle, t as tr } from '@/i18n';
 import { Focusable } from './Focusable';
@@ -74,8 +74,21 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width
     v === 'landscape' ? item.thumbUrl ?? item.backdropUrl ?? item.posterUrl : v === 'square' ? item.posterUrl ?? item.thumbUrl : item.posterUrl ?? item.thumbUrl;
   const progress = showProgress ? progressFraction(item) : 0;
   const unplayed = item.userData?.unplayedCount;
+  const played = !!item.userData?.played && !progress;
   const title = item.type === 'episode' && v === 'landscape' ? item.grandparentTitle ?? item.title : itemTitle(item);
   const subtitle = item.type === 'episode' ? [episodeLabel(item), item.title].filter(Boolean).join(' · ') : item.type === 'playlist' && !item.mine && item.ownerName ? tr('web.playlist.byOwner', { name: item.ownerName }) : item.year ? String(item.year) : item.parentTitle ?? '';
+  // One screen-reader stop with what the card shows: the title (an episode's show and code too), the caption, the
+  // badges and how far in it is. The caption below is hidden from screen readers so it isn't read twice.
+  const name = item.type === 'episode' ? [item.grandparentTitle, episodeLabel(item), item.title].filter(Boolean).join(', ') : title;
+  const label = [
+    rank ? tr('a11y.rankTitle', { rank, title: name }) : name,
+    item.type === 'episode' ? null : subtitle,
+    item.smart ? tr('app.smartBadge.smartList') : null,
+    progress > 0 ? tr('a11y.percentWatched', { percent: formatPercent(progress) }) : null,
+    played ? tr('item.watched') : unplayed ? tr('item.unwatchedCount', { count: unplayed }) : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   return (
     <View style={{ width: size.width }}>
@@ -84,7 +97,7 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width
         onFocus={() => onFocusItem?.(item)}
         hasTVPreferredFocus={hasTVPreferredFocus}
         ringRadius={radius}
-        accessibilityLabel={rank ? `${tr('admin.channels.number')} ${rank}, ${itemTitle(item)}` : itemTitle(item)}
+        accessibilityLabel={label}
         style={{ width: size.width, height: size.height, borderRadius: radius, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt }}
       >
         {image ? (
@@ -108,7 +121,7 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width
             <SmartBadge overlay />
           </View>
         ) : null}
-        {item.userData?.played && !progress ? (
+        {played ? (
           <View style={{ position: 'absolute', top: 6, right: 6, backgroundColor: t.colors.primary, borderRadius: 999, padding: 2 }}>
             <Icon name="checkmark" size={t.isTV ? t.s(16) : 12} color={t.colors.primaryText} />
           </View>
@@ -121,7 +134,7 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width
         ) : null}
       </Focusable>
       {showTitle ? (
-        <View style={{ marginTop: t.space.xs + 2, paddingHorizontal: 2 }}>
+        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{ marginTop: t.space.xs + 2, paddingHorizontal: 2 }}>
           <T variant="small" weight="600" numberOfLines={1}>
             {title}
           </T>

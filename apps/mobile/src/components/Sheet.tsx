@@ -1,13 +1,51 @@
 /** Free-form modal panel: bottom sheet on phones, centred panel on TV (same look as OptionSheet). */
-import React from 'react';
-import { Modal, Pressable, ScrollView, View } from 'react-native';
+import { addHingeListener, getHinge, isAvailable as isHingeAvailable } from 'expo-hinge';
+import React, { useEffect, useState } from 'react';
+import { Dimensions, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { HingeStatus } from '@/player/playerLayout';
+import { sheetPanel } from '@/utils/sheetPanel';
 import { KeyboardAvoidingView } from './KeyboardAware';
 import { useTheme } from '@/theme';
 import { FocusRingColor, Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
+
+/** The hinge's status: null without a hinge or its native module (Expo Go, web). */
+function readHingeStatus(): HingeStatus | null {
+  try {
+    return isHingeAvailable() ? getHinge()?.status ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The hinge's status, followed while `active` (a sheet is open). Only the status: folding doesn't re-render per degree. */
+function useHingeStatus(active: boolean): HingeStatus | null {
+  const [status, setStatus] = useState(readHingeStatus);
+  useEffect(() => {
+    if (!active) return;
+    setStatus(readHingeStatus());
+    try {
+      const sub = addHingeListener((e) => setStatus(e.hinge?.status ?? null));
+      return () => sub.remove();
+    } catch {
+      return; // no native module
+    }
+  }, [active]);
+  return status;
+}
+
+/** A phone / tablet sheet's panel width and place (utils/sheetPanel: clear of a foldable's hinge in book pose). TV sizes its own. */
+export function useSheetPanel(visible: boolean, max = 640): ReturnType<typeof sheetPanel> {
+  const t = useTheme();
+  const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const hinge = useHingeStatus(visible && !t.isTV);
+  if (t.isTV) return {};
+  return sheetPanel({ wide: t.wide, width: t.width, window, screen: Dimensions.get('screen'), insetLeft: insets.left, hinge, os: Platform.OS, max });
+}
 
 export function Sheet({
   visible,
@@ -29,6 +67,7 @@ export function Sheet({
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const panel = useSheetPanel(visible);
   const body = <View style={{ paddingHorizontal: t.space.lg, gap: t.space.md, paddingBottom: t.space.sm }}>{children}</View>;
   return (
     <Modal visible={visible} transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
@@ -49,8 +88,7 @@ export function Sheet({
             borderTopRightRadius: t.radius * 1.5,
             borderBottomLeftRadius: t.isTV ? t.radius * 1.5 : 0,
             borderBottomRightRadius: t.isTV ? t.radius * 1.5 : 0,
-            width: t.isTV ? t.s(width ?? 620) : t.wide ? Math.min(t.width, 640) : undefined,
-            alignSelf: t.wide && !t.isTV ? 'center' : undefined,
+            ...(t.isTV ? { width: t.s(width ?? 620) } : panel),
             maxHeight: t.isTV ? '85%' : '85%',
             paddingBottom: insets.bottom + t.space.md,
             paddingTop: t.space.md,

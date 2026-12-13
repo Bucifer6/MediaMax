@@ -23,8 +23,9 @@ export function useSettingsForm() {
     }
   }, [q.data, orig]);
   const dirty = isDirty(orig, draft);
-  const save = useCallback(async () => {
-    if (!orig || !draft) return;
+  /** Resolves false when it failed (the error is already shown). */
+  const save = useCallback(async (): Promise<boolean> => {
+    if (!orig || !draft) return false;
     setSaving(true);
     try {
       const s = await admin.saveSettings(topLevelPatch(orig, draft));
@@ -33,8 +34,10 @@ export function useSettingsForm() {
       setDraft(s);
       invalidate('admin:settings');
       notify(tr('app.admin.allChangesSaved'));
+      return true;
     } catch (e) {
       showError(e);
+      return false;
     } finally {
       setSaving(false);
     }

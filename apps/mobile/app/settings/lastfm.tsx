@@ -1,6 +1,6 @@
 /** Settings → Connected services → Last.fm (browser approval, scrobble toggle, disconnect). */
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, ScrollView, View } from 'react-native';
 import type { LastfmStatus } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
@@ -102,7 +102,15 @@ export default function LastfmScreen() {
         throw e;
       }
     }, tr('common.couldNotSave'));
-  const disconnect = () => run(async () => setStatus(await api.lastfmDisconnect()), tr('common.couldNotDisconnect'));
+  // Reconnecting means approving Vibe in the browser again, so phones ask first (as ListenBrainz and SIMKL do).
+  const disconnect = () => {
+    const go = () => void run(async () => setStatus(await api.lastfmDisconnect()), tr('common.couldNotDisconnect'));
+    if (t.isTV) return go();
+    Alert.alert(tr('app.lastfm.disconnectConfirm'), tr('app.lastfm.disconnectMessage'), [
+      { text: tr('player.cancel'), style: 'cancel' },
+      { text: tr('settings.disconnect'), style: 'destructive', onPress: go },
+    ]);
+  };
 
   const body = () => {
     if (loadError && !status) return <ErrorState error={loadError} onRetry={load} />;
@@ -139,7 +147,7 @@ export default function LastfmScreen() {
             {tr('app.lastfm.nowPlayingIsSent')}
           </T>
           <SettingSection>
-            <SettingRow icon="unlink-outline" label={tr('app.lastfm.disconnectLastFm')} destructive chevron={false} onPress={() => void disconnect()} />
+            <SettingRow icon="unlink-outline" label={tr('app.lastfm.disconnectLastFm')} destructive chevron={false} onPress={disconnect} />
           </SettingSection>
         </>
       );

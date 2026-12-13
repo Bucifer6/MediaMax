@@ -21,6 +21,9 @@ import { T } from '@/components/Text';
 import { playItem } from '@/utils/nav';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
+import { useReduceMotion } from '@/components/useA11yPrefs';
+import { formatRating } from '@/utils/format';
 
 /** Fills the card slot (StyleSheet.absoluteFillObject is gone from current React Native). */
 const FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
@@ -41,6 +44,9 @@ export default function MatchSessionScreen() {
   const [ended, setEnded] = useState<string | null>(null);
   const [tab, setTab] = useState<'swipe' | 'matches'>('swipe');
   const loading = useRef(false);
+  /** Votes on their way to the server (the deck is not reloaded under them). */
+  const voting = useRef(0);
+  const listBottom = useStackBottomSpace(t.space.gutter);
 
   const load = useCallback(async (from: number, replace = false) => {
     if (loading.current) return;
@@ -80,17 +86,25 @@ export default function MatchSessionScreen() {
   }, [socket, id, refresh]);
 
   useEffect(() => {
-    if (state && cards.length < 4 && offset < state.deckSize) void load(Math.max(offset, state.myCursor));
+    if (!state || cards.length >= 4) return;
+    if (offset < state.deckSize) void load(Math.max(offset, state.myCursor));
+    // Out of cards while the server still waits for a vote: start again from its cursor instead of "Loading cards…" forever.
+    else if (!cards.length && !voting.current && state.myCursor < state.deckSize) void load(state.myCursor, true);
   }, [state, cards.length, offset, load]);
 
   const vote = useCallback(async (item: Item, v: MatchVote) => {
     setCards((c) => c.filter((x) => x.id !== item.id));
+    voting.current++;
     try {
       const r = await d.vote(id, item.id, v);
       setState(r.state);
       if (r.match) setFound(r.match);
     } catch (e) {
+      // The vote didn't count: the card goes back on top, so it can be voted on again.
+      setCards((c) => [item, ...c.filter((x) => x.id !== item.id)]);
       Alert.alert(tr('nav.movieMatch'), (e as Error).message);
+    } finally {
+      voting.current--;
     }
   }, [d, id]);
 
@@ -119,7 +133,8 @@ export default function MatchSessionScreen() {
     <Screen>
       <ScreenHeader title={tr('web.match.codeCode', { code: state.code })} subtitle={`${tr('app.match.doneCount', { done: state.members.filter((m) => m.done).length, total: state.members.length })} · ${state.settings.rule === 'all' ? tr('web.match.everyoneMustSayYes') : tr('web.match.majorityWins')}`}
         right={<Button icon={isHost ? 'close' : 'exit-outline'} variant="ghost" size="sm" onPress={leave} accessibilityLabel={isHost ? tr('web.match.endSession') : tr('web.match.leave')} />} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm }}>
+      {/* Without flexGrow 0 the strip took half the height from the deck below. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm }}>
         {state.members.map((m) => (
           <View key={m.userId} style={{ alignItems: 'center', opacity: m.online ? 1 : 0.5, width: 64 }}>
             <View style={{ width: 40, height: 40, borderRadius: 20, overflow: 'hidden', borderWidth: 2, borderColor: m.done ? t.colors.success : m.online ? t.colors.primary : 'transparent', backgroundColor: t.alpha(t.colors.text, 0.1), alignItems: 'center', justifyContent: 'center' }}>
@@ -140,7 +155,7 @@ export default function MatchSessionScreen() {
             action={state.myCursor >= state.deckSize ? tr('web.match.moreCards') : undefined} onAction={() => d.extend(id).then(setState).catch(() => undefined)} />
         )
       ) : (
-        <ScrollView contentContainerStyle={{ padding: t.space.gutter, gap: t.space.sm }}>
+        <ScrollView contentContainerStyle={{ padding: t.space.gutter, paddingBottom: listBottom, gap: t.space.sm }}>
           {state.matches.length === 0 && <T tone="muted">{tr('app.matchItem.noMatchesYetKeep')}</T>}
           {state.matches.map((m, i) => (
             <View key={m.itemId} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.text, 0.06) }}>
@@ -164,7 +179,18 @@ export default function MatchSessionScreen() {
 function Deck({ cards, onVote }: { cards: Item[]; onVote: (item: Item, v: MatchVote) => void }) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
-  const cardW = Math.min(width - t.space.gutter * 2, t.isTV ? t.s(380) : 360, (height - 330) * (2 / 3));
+  // The tab bar and the now-playing bar cover the bottom: the card and its buttons fit in what is left.
+  const cover = useStackBottomSpace(0);
+  // Sized from the room the deck really has (under the header, members and chips), not from the window.
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const btn = 64 * (t.isTV ? 1.25 : 1); // RoundButton's full size
+  const room = box.h - cover - t.space.md * 2 - 12; // some air, and the next card peeking out under this one
+  const maxW = t.isTV ? t.s(380) : 360;
+  const stackedW = Math.min(box.w - t.space.gutter * 2, maxW, (room - btn - t.space.md) * (2 / 3));
+  const besideW = Math.min(box.w - t.space.gutter * 2 - btn - t.space.xl, maxW, room * (2 / 3));
+  // Short and wide (a phone in landscape): the buttons go beside the card, which then gets the whole height.
+  const beside = !t.isTV && box.w > box.h && besideW > stackedW;
+  const cardW = Math.max(90, Math.floor(beside ? besideW : stackedW));
   const pos = useRef(new Animated.ValueXY()).current;
   const top = cards[0];
   const topRef = useRef(top);
@@ -197,32 +223,42 @@ function Deck({ cards, onVote }: { cards: Item[]; onVote: (item: Item, v: MatchV
   const sup = pos.y.interpolate({ inputRange: [-cardW * 0.3, 0], outputRange: [1, 0], extrapolate: 'clamp' });
   if (!top) return null;
   const next = cards[1];
-  const meta = [top.year, top.contentRating, top.communityRating ? `★ ${top.communityRating.toFixed(1)}` : null].filter(Boolean).join(' · ');
+  const meta = [top.year, top.contentRating, top.communityRating ? `★ ${formatRating(top.communityRating)}` : null].filter(Boolean).join(' · ');
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: t.space.md }}>
-      <View style={{ width: cardW, aspectRatio: 2 / 3 }}>
-        {next && (
-          <View style={{ ...FILL, transform: [{ scale: 0.95 }, { translateY: 12 }], borderRadius: t.radius * 1.5, overflow: 'hidden', opacity: 0.8 }}>
-            <Img path={next.posterUrl} width={cardW} style={{ width: '100%', height: '100%' }} />
+    <View
+      style={{ flex: 1, flexDirection: beside ? 'row' : 'column', alignItems: 'center', justifyContent: 'center', gap: beside ? t.space.xl : t.space.md, paddingBottom: cover }}
+      onLayout={(e) => {
+        const { width: w, height: h } = e.nativeEvent.layout;
+        setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+      }}
+    >
+      {box.h > 0 ? (
+        <>
+          <View style={{ width: cardW, aspectRatio: 2 / 3 }}>
+            {next && (
+              <View style={{ ...FILL, transform: [{ scale: 0.95 }, { translateY: 12 }], borderRadius: t.radius * 1.5, overflow: 'hidden', opacity: 0.8 }}>
+                <Img path={next.posterUrl} width={cardW} style={{ width: '100%', height: '100%' }} />
+              </View>
+            )}
+            <Animated.View {...responder.panHandlers} style={{ ...FILL, borderRadius: t.radius * 1.5, overflow: 'hidden', backgroundColor: t.alpha(t.colors.text, 0.08), transform: [{ translateX: pos.x }, { translateY: pos.y }, { rotate }] }}>
+              <Img path={top.posterUrl} width={cardW} style={{ width: '100%', height: '100%' }} />
+              <Animated.View style={{ position: 'absolute', top: 24, left: 20, opacity: yes, transform: [{ rotate: '-14deg' }], borderWidth: 4, borderColor: t.colors.success, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.success}>{tr('app.match.stampYes')}</T></Animated.View>
+              <Animated.View style={{ position: 'absolute', top: 24, right: 20, opacity: no, transform: [{ rotate: '14deg' }], borderWidth: 4, borderColor: t.colors.danger, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.danger}>{tr('app.match.stampNope')}</T></Animated.View>
+              <Animated.View style={{ position: 'absolute', bottom: '40%', alignSelf: 'center', opacity: sup, borderWidth: 4, borderColor: t.colors.accent, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.accent}>{tr('app.match.stampSuper')}</T></Animated.View>
+              <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 14, backgroundColor: 'rgba(0,0,0,0.65)' }}>
+                <T variant="heading" color="#fff" numberOfLines={1}>{top.title}</T>
+                {meta ? <T variant="small" color="#ddd">{meta}</T> : null}
+                {top.overview && cardW >= 180 ? <T variant="small" color="#ddd" numberOfLines={2}>{top.overview}</T> : null}
+              </View>
+            </Animated.View>
           </View>
-        )}
-        <Animated.View {...responder.panHandlers} style={{ ...FILL, borderRadius: t.radius * 1.5, overflow: 'hidden', backgroundColor: t.alpha(t.colors.text, 0.08), transform: [{ translateX: pos.x }, { translateY: pos.y }, { rotate }] }}>
-          <Img path={top.posterUrl} width={cardW} style={{ width: '100%', height: '100%' }} />
-          <Animated.View style={{ position: 'absolute', top: 24, left: 20, opacity: yes, transform: [{ rotate: '-14deg' }], borderWidth: 4, borderColor: t.colors.success, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.success}>{tr('app.match.stampYes')}</T></Animated.View>
-          <Animated.View style={{ position: 'absolute', top: 24, right: 20, opacity: no, transform: [{ rotate: '14deg' }], borderWidth: 4, borderColor: t.colors.danger, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.danger}>{tr('app.match.stampNope')}</T></Animated.View>
-          <Animated.View style={{ position: 'absolute', bottom: '40%', alignSelf: 'center', opacity: sup, borderWidth: 4, borderColor: t.colors.accent, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.accent}>{tr('app.match.stampSuper')}</T></Animated.View>
-          <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 14, backgroundColor: 'rgba(0,0,0,0.65)' }}>
-            <T variant="heading" color="#fff" numberOfLines={1}>{top.title}</T>
-            {meta ? <T variant="small" color="#ddd">{meta}</T> : null}
-            {top.overview ? <T variant="small" color="#ddd" numberOfLines={2}>{top.overview}</T> : null}
+          <View style={{ flexDirection: beside ? 'column' : 'row', gap: t.space.lg, alignItems: 'center' }}>
+            <RoundButton icon="close" color={t.colors.danger} label={tr('web.match.no')} onPress={() => fling('no')} />
+            <RoundButton icon="star" color={t.colors.accent} label={tr('web.match.superLike')} onPress={() => fling('super')} small />
+            <RoundButton icon="heart" color={t.colors.success} label={tr('web.match.yes')} onPress={() => fling('yes')} preferred />
           </View>
-        </Animated.View>
-      </View>
-      <View style={{ flexDirection: 'row', gap: t.space.lg, alignItems: 'center' }}>
-        <RoundButton icon="close" color={t.colors.danger} label={tr('web.match.no')} onPress={() => fling('no')} />
-        <RoundButton icon="star" color={t.colors.accent} label={tr('web.match.superLike')} onPress={() => fling('super')} small />
-        <RoundButton icon="heart" color={t.colors.success} label={tr('web.match.yes')} onPress={() => fling('yes')} preferred />
-      </View>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -242,6 +278,7 @@ const CONFETTI = 36;
 function MatchReveal({ match, hostName, onPlayOnHost, onPlayHere, onClose }: { match: MatchResult | null; hostName: string | null; onPlayOnHost: () => void; onPlayHere: () => void; onClose: () => void }) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
+  const reduceMotion = useReduceMotion();
   const pop = useRef(new Animated.Value(0)).current;
   const fall = useRef(new Animated.Value(0)).current;
   const pieces = useMemo(() => Array.from({ length: CONFETTI }, (_, i) => ({
@@ -250,17 +287,19 @@ function MatchReveal({ match, hostName, onPlayOnHost, onPlayHere, onClose }: { m
   })), [match?.itemId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!match) return;
-    pop.setValue(0);
     fall.setValue(0);
+    // Reduce Motion: no confetti and no pop, the title is simply there (the modal still fades in).
+    if (reduceMotion) return void pop.setValue(1);
+    pop.setValue(0);
     Animated.parallel([
       Animated.spring(pop, { toValue: 1, friction: 5, tension: 80, useNativeDriver: true }),
       Animated.timing(fall, { toValue: 1, duration: 2600, easing: Easing.in(Easing.quad), useNativeDriver: true }),
     ]).start();
-  }, [match?.itemId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [match?.itemId, reduceMotion]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Modal visible={!!match} transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.88)', alignItems: 'center', justifyContent: 'center', padding: t.space.gutter, gap: t.space.md }}>
-        {pieces.map((p, i) => (
+        {reduceMotion ? null : pieces.map((p, i) => (
           <Animated.View key={i} pointerEvents="none" style={{
             position: 'absolute', top: -20, left: p.x, width: p.size, height: p.size * 0.5, backgroundColor: p.color,
             transform: [

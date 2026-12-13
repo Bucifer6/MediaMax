@@ -11,10 +11,12 @@ import type { LinkPreview } from '@/api/types';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 /** Phone side of TV pairing: approve the code the TV shows. */
 export default function LinkTvScreen() {
   const t = useTheme();
+  const bottom = useStackBottomSpace(t.space.xl);
   const api = useApi();
   const { user } = useSession();
   const [code, setCode] = useState('');
@@ -60,7 +62,7 @@ export default function LinkTvScreen() {
     <Screen>
       <ScreenHeader title={tr('app.settings.linkATv')} />
       {/* Scrolls on small phones: with the keyboard up the content is taller than what is left. */}
-      <KeyboardAwareScrollView contentContainerStyle={{ flexGrow: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
+      <KeyboardAwareScrollView contentContainerStyle={{ flexGrow: 1, padding: t.space.gutter, paddingBottom: bottom, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
         <View style={{ alignItems: 'center', gap: t.space.sm }}>
           <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: t.alpha(t.colors.primary, 0.15), alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="tv-outline" size={40} color={t.colors.primary} />

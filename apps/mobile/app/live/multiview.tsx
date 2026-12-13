@@ -9,6 +9,7 @@ import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Channel } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
@@ -40,6 +41,7 @@ export default function MultiviewScreen() {
   const t = useTheme();
   const api = useApi();
   const music = useMusic();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ ch?: string }>();
   const [ids, setIds] = useState(() => parseMultiviewIds(params.ch));
   const [lineup, setLineup] = useState<Channel[]>([]);
@@ -82,8 +84,12 @@ export default function MultiviewScreen() {
   const tile = actions != null ? tiles[actions] : undefined;
   const grid = multiviewGrid(tiles.length, !t.isTV && t.height > t.width);
   const gap = t.isTV ? t.s(8) : 4;
-  const cellW = grid.cols ? (box.w - gap * (grid.cols - 1)) / grid.cols : 0;
-  const cellH = grid.rows ? (box.h - gap * (grid.rows - 1)) / grid.rows : 0;
+  const padX = t.isTV ? t.tvSafe.side : t.space.sm;
+  // A full-screen modal without the tab bar: the bottom row keeps clear of the home indicator itself.
+  const padBottom = t.isTV ? t.tvSafe.bottom : insets.bottom + t.space.sm;
+  // `box` is the grid's outer size; the padding comes off here, so a rotation that changes the inset is followed too.
+  const cellW = grid.cols ? (box.w - padX * 2 - gap * (grid.cols - 1)) / grid.cols : 0;
+  const cellH = grid.rows ? (box.h - padBottom - gap * (grid.rows - 1)) / grid.rows : 0;
 
   return (
     <Screen>
@@ -103,11 +109,10 @@ export default function MultiviewScreen() {
       ) : (
         <FocusGuide style={{ flex: 1 }}>
           <View
-            style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap, paddingHorizontal: t.isTV ? t.tvSafe.side : t.space.sm, paddingBottom: t.isTV ? t.tvSafe.bottom : t.space.sm }}
+            style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap, paddingHorizontal: padX, paddingBottom: padBottom }}
             onLayout={(e) => {
               const { width, height } = e.nativeEvent.layout;
-              const pad = 2 * (t.isTV ? t.tvSafe.side : t.space.sm);
-              setBox({ w: width - pad, h: height - (t.isTV ? t.tvSafe.bottom : t.space.sm) });
+              setBox({ w: width, h: height });
             }}
           >
             {box.w > 0

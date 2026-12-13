@@ -21,6 +21,7 @@ import { useTheme } from '@/theme';
 import { FullBleed } from '@/components/Screen';
 import { useBackHandler } from '@/tv';
 import { webBrowser } from '@/utils/browser';
+import { mark, markedParts } from '@/utils/richText';
 import { base64Url, parseRedirectFragment, pkceVerifier } from '@/api/pkce';
 import { t as tr } from '@/i18n';
 
@@ -255,7 +256,7 @@ export default function LoginScreen() {
               </View>
             ) : null}
 
-            {mode === 'link' ? <LinkCodePanel onLinked={async (auth) => { await completeLogin(auth); router.replace('/(tabs)'); }} /> : null}
+            {mode === 'link' ? <LinkCodePanel width={panelWidth} onLinked={async (auth) => { await completeLogin(auth); router.replace('/(tabs)'); }} /> : null}
 
             {error ? (
               <T tone="danger" center>
@@ -272,7 +273,7 @@ export default function LoginScreen() {
               <Focusable onPress={() => router.push('/connect')} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, padding: t.space.sm }}>
                 <Icon name="swap-horizontal" size={t.isTV ? t.s(20) : 16} color={t.colors.textMuted} />
                 <T variant="small" tone="muted">
-                  {server?.url ?? tr('app.login.changeServer')} {tr('app.login.switchServer')}
+                  {server?.url ? tr('app.login.serverSwitch', { url: server.url }) : tr('app.login.changeServer')}
                 </T>
               </Focusable>
             ) : null}
@@ -434,7 +435,7 @@ function ProfileGrid({ profiles, onPick, busyId }: { profiles: PublicProfile[]; 
 }
 
 /** TV link-code sign-in: show a code, poll every 3 s until a signed-in phone/browser approves it. */
-function LinkCodePanel({ onLinked }: { onLinked: (auth: { token: string; user: NonNullable<import('@/api/types').LinkPollResponse['user']> }) => Promise<void> }) {
+function LinkCodePanel({ width, onLinked }: { width: number; onLinked: (auth: { token: string; user: NonNullable<import('@/api/types').LinkPollResponse['user']> }) => Promise<void> }) {
   const t = useTheme();
   const { api, info, server } = useSession();
   const [code, setCode] = useState<LinkCodeResponse | null>(null);
@@ -490,24 +491,36 @@ function LinkCodePanel({ onLinked }: { onLinked: (auth: { token: string; user: N
   }, [api, nonce]);
 
   const base = (info?.publicUrl ?? server?.url ?? '').replace(/\/+$/, '');
+  const steps = markedParts(tr('app.login.linkSteps', { url: mark(0), menu: mark(1) }));
+  // Phones: the code boxes share what is left of the panel after its padding, so four still fit a 320 pt screen.
+  const gap = t.space.sm;
+  const chars = code?.code.length || 4;
+  const box = t.isTV ? null : Math.min(52, Math.floor((width - 2 * t.space.xl - (chars - 1) * gap) / chars));
   return (
     <View style={{ width: '100%', alignItems: 'center', gap: t.space.lg, padding: t.space.xl, borderRadius: t.radius * 1.4, backgroundColor: t.alpha(t.colors.surface, 0.9), borderWidth: 1, borderColor: t.colors.border }}>
       <T variant="heading" center>
         {tr('app.login.signInWithYour')}
       </T>
       <T tone="muted" center>
-        {tr('settings.goTo')}{' '}
-        <T weight="800" tone="primary">
-          {base}/link
-        </T>{' '}
-        {tr('app.login.orOpenTheApp')}{' '}
-        <T weight="800">{tr('app.login.settingsLinkATv')}</T> {tr('app.login.thenEnter')}
+        {steps.map((p, i) =>
+          p === 0 ? (
+            <T key={i} weight="800" tone="primary">
+              {base}/link
+            </T>
+          ) : p === 1 ? (
+            <T key={i} weight="800">
+              {tr('app.login.settingsLinkATv')}
+            </T>
+          ) : (
+            p
+          ),
+        )}
       </T>
       {code ? (
-        <View style={{ flexDirection: 'row', gap: t.space.sm }}>
+        <View style={{ flexDirection: 'row', gap }}>
           {code.code.split('').map((ch, i) => (
-            <View key={i} style={{ minWidth: t.isTV ? t.s(84) : 52, paddingVertical: t.space.md, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.background, borderWidth: 2, borderColor: t.alpha(t.colors.primary, 0.6), alignItems: 'center' }}>
-              <T variant="hero" style={{ fontSize: t.isTV ? t.s(64) : 40, lineHeight: t.isTV ? t.s(76) : 48, fontVariant: ['tabular-nums'] }}>
+            <View key={i} style={{ ...(box ? { width: box } : { minWidth: t.s(84) }), paddingVertical: t.space.md, paddingHorizontal: box ? 0 : t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.background, borderWidth: 2, borderColor: t.alpha(t.colors.primary, 0.6), alignItems: 'center' }}>
+              <T variant="hero" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={{ fontSize: t.isTV ? t.s(64) : 40, lineHeight: t.isTV ? t.s(76) : 48, fontVariant: ['tabular-nums'] }}>
                 {ch}
               </T>
             </View>

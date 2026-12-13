@@ -4,7 +4,7 @@
  * The user can nudge the timing per track (saved on the server, added to their global offset), and switch to the
  * server's karaoke mix when the track has AI stems (prepared in the web app).
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import type { Lyrics, StemsJob, StemsStatus, TrackStems } from '@/api/types';
 import { Chip } from '@/components/Chip';
@@ -52,8 +52,31 @@ function useSmoothTime(positionMs: number, playing: boolean, stepMs = 60): numbe
   return now;
 }
 
+/**
+ * The synced line being sung, on the same extrapolated clock, checked every 100 ms; the view re-renders only when the
+ * line changes (it used to re-render every line on each 60 ms tick).
+ */
+function useActiveLine(lines: LrcLine[], synced: boolean, positionMs: number, playing: boolean, offset: number): number {
+  const [active, setActive] = useState(-1);
+  useEffect(() => {
+    if (!synced) return setActive(-1);
+    const at = Date.now();
+    const tick = () => setActive(lyricStateAt(lines, Math.max(0, positionMs + (playing ? Math.min(1500, Date.now() - at) : 0) + offset)).index);
+    tick();
+    if (!playing) return;
+    const iv = setInterval(tick, 100);
+    return () => clearInterval(iv);
+  }, [lines, synced, positionMs, playing, offset]);
+  return active;
+}
+
+/** What the line being sung needs for its clock; only that line reads it, so the others stay as they are. */
+const LyricsClock = createContext({ positionMs: 0, playing: false, offset: 0 });
+
 /** The current line, word by word: sung words in the theme colour, the word being sung fading in. */
-function KaraokeLine({ line, lines, timeMs, size, color }: { line: LrcLine; lines: LrcLine[]; timeMs: number; size: number; color: string }) {
+function KaraokeLine({ line, lines, size, color }: { line: LrcLine; lines: LrcLine[]; size: number; color: string }) {
+  const clock = useContext(LyricsClock);
+  const timeMs = Math.max(0, useSmoothTime(clock.positionMs, clock.playing) + clock.offset);
   const st = lyricStateAt(lines, timeMs);
   const fills = st.line === line ? wordFills(line, st) : wordFills(line, { progress: 0, wordIndex: -1, wordProgress: 0 });
   return (
@@ -67,6 +90,42 @@ function KaraokeLine({ line, lines, timeMs, size, color }: { line: LrcLine; line
   );
 }
 
+/** One line of the lyrics. Memoised: the view re-renders with every position report, a line only when its state changes. */
+const LyricLine = memo(function LyricLine({ line, lines, index, state, size, synced, lineY, onSeekLine }: {
+  line: LrcLine;
+  lines: LrcLine[];
+  index: number;
+  state: 'past' | 'active' | 'next';
+  size: number;
+  synced: boolean;
+  /** Where each line sits in the scroll (for keeping the active one in view). */
+  lineY: { current: number[] };
+  onSeekLine?: (startMs: number) => void;
+}) {
+  const t = useTheme();
+  const isActive = state === 'active';
+  const style = { fontSize: size, lineHeight: size * 1.35, fontWeight: '800' as const, color: !synced || isActive ? '#fff' : state === 'past' ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.6)' };
+  const text = line.text.trim() ? line.text : '♪';
+  return (
+    <View onLayout={(e) => (lineY.current[index] = e.nativeEvent.layout.y)}>
+      {synced && onSeekLine && line.startMs != null ? (
+        // Tap (or select on TV) a line to jump there.
+        <Focusable onPress={() => onSeekLine(line.startMs!)} focusScale={t.isTV ? 1.03 : 1} ring={false} style={{ paddingVertical: 2 }}>
+          {({ focused }) =>
+            isActive && line.text.trim() ? (
+              <KaraokeLine line={line} lines={lines} size={size} color={t.colors.primary} />
+            ) : (
+              <T style={[style, focused ? { color: t.colors.primary } : null]}>{text}</T>
+            )
+          }
+        </Focusable>
+      ) : (
+        <T style={style}>{text}</T>
+      )}
+    </View>
+  );
+});
+
 export function LyricsView({ lyrics, positionMs, onSeek, height: fixedHeight }: { lyrics: Lyrics | null | undefined; positionMs: number; onSeek?: (ms: number) => void; height?: number }) {
   const t = useTheme();
   const m = useMusic();
@@ -75,22 +134,29 @@ export function LyricsView({ lyrics, positionMs, onSeek, height: fixedHeight }: 
   const lineY = useRef<number[]>([]);
   const [height, setHeight] = useState(0);
   const userScrolledAt = useRef(0);
+  /** Scrolled to the active line once: later moves are animated, the first one (panel opened, layout changed) is not. */
+  const placed = useRef(false);
   const [trackOffset, setTrackOffset] = useState(0);
   useEffect(() => setTrackOffset(lyrics?.userOffsetMs ?? 0), [lyrics]);
   const offset = trackOffset + (user?.preferences.lyricsOffsetMs ?? 0);
-  const smooth = useSmoothTime(positionMs, m.playing);
-  const timeMs = Math.max(0, smooth + offset);
   const lines = useMemo(() => (lyrics?.lines ?? []) as LrcLine[], [lyrics]);
-
   const synced = !!lyrics?.synced;
-  const active = useMemo(() => (synced ? lyricStateAt(lines, timeMs).index : -1), [lines, synced, timeMs]);
+  const active = useActiveLine(lines, synced, positionMs, m.playing, offset);
+  const clock = useMemo(() => ({ positionMs, playing: m.playing, offset }), [positionMs, m.playing, offset]);
+  // Stable for the memoised lines (the player hands over a new seek with every position report).
+  const seekRef = useRef(onSeek);
+  seekRef.current = onSeek;
+  const offsetRef = useRef(offset);
+  offsetRef.current = offset;
+  const seekLine = useCallback((startMs: number) => seekRef.current?.(Math.max(0, startMs - offsetRef.current)), []);
 
   // Keep the active line about a third of the way down, unless the user just scrolled.
   useEffect(() => {
-    if (active < 0 || Date.now() - userScrolledAt.current < 4000) return;
+    if (active < 0 || !height || Date.now() - userScrolledAt.current < 4000) return;
     const y = lineY.current[active];
     if (y == null) return;
-    scroller.current?.scrollTo({ y: Math.max(0, y - height / 3), animated: true });
+    scroller.current?.scrollTo({ y: Math.max(0, y - height / 3), animated: placed.current });
+    placed.current = true;
   }, [active, height]);
 
   const nudge = (d: number) => {
@@ -122,29 +188,11 @@ export function LyricsView({ lyrics, positionMs, onSeek, height: fixedHeight }: 
         contentContainerStyle={{ paddingVertical: t.space.lg, paddingBottom: height / 2, gap: t.isTV ? t.s(12) : 10 }}
         showsVerticalScrollIndicator={false}
       >
-        {lines.map((l, i) => {
-          const isActive = i === active;
-          const style = { fontSize: size, lineHeight: size * 1.35, fontWeight: '800' as const, color: !synced ? '#fff' : isActive ? '#fff' : i < active ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.6)' };
-          const text = l.text.trim() ? l.text : '♪';
-          return (
-            <View key={i} onLayout={(e) => (lineY.current[i] = e.nativeEvent.layout.y)}>
-              {synced && onSeek && l.startMs != null ? (
-                // Tap (or select on TV) a line to jump there.
-                <Focusable onPress={() => onSeek(Math.max(0, l.startMs! - offset))} focusScale={t.isTV ? 1.03 : 1} ring={false} style={{ paddingVertical: 2 }}>
-                  {({ focused }) =>
-                    isActive && l.text.trim() ? (
-                      <KaraokeLine line={l} lines={lines} timeMs={timeMs} size={size} color={t.colors.primary} />
-                    ) : (
-                      <T style={[style, focused ? { color: t.colors.primary } : null]}>{text}</T>
-                    )
-                  }
-                </Focusable>
-              ) : (
-                <T style={style}>{text}</T>
-              )}
-            </View>
-          );
-        })}
+        <LyricsClock.Provider value={clock}>
+          {lines.map((l, i) => (
+            <LyricLine key={i} line={l} lines={lines} index={i} state={!synced || i > active ? 'next' : i === active ? 'active' : 'past'} size={size} synced={synced} lineY={lineY} onSeekLine={onSeek ? seekLine : undefined} />
+          ))}
+        </LyricsClock.Provider>
       </ScrollView>
       {synced ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.sm, paddingTop: t.space.sm }}>

@@ -50,7 +50,8 @@ export function OptionSheet<K extends string | number>({
     <Modal visible={visible} transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} onDismiss={onDismiss} supportedOrientations={['portrait', 'landscape']}>
       {/* Sheets sit on theme surfaces, also over the players: the ring goes back to the theme's text colour. */}
       <FocusRingColor.Provider value={null}>
-      <View style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch' }}>
+      {/* Kept out of the side safe areas (landscape notch, the iPhone Duo's side bar); a readable centred panel on wide windows. */}
+      <View style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch', paddingLeft: t.isTV ? 0 : insets.left, paddingRight: t.isTV ? 0 : insets.right }}>
         {/* Hidden from screen readers: the Close button and the escape gesture close the sheet. */}
         <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)' }} onPress={onClose} focusable={false} accessible={false} importantForAccessibility="no" />
         <View
@@ -62,7 +63,8 @@ export function OptionSheet<K extends string | number>({
             borderTopRightRadius: t.radius * 1.5,
             borderBottomLeftRadius: t.isTV ? t.radius * 1.5 : 0,
             borderBottomRightRadius: t.isTV ? t.radius * 1.5 : 0,
-            width: t.isTV ? t.s(520) : undefined,
+            width: t.isTV ? t.s(520) : t.wide ? Math.min(t.width, 560) : undefined,
+            alignSelf: t.wide && !t.isTV ? 'center' : undefined,
             maxHeight: t.isTV ? '80%' : '75%',
             paddingBottom: insets.bottom + t.space.md,
             paddingTop: t.space.md,

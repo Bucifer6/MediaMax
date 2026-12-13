@@ -56,7 +56,7 @@ test('liveDecodeCapabilities: desktop and Android TV browsers decode interlaced;
     env.tvMode = true;
     assert.equal(liveDecodeCapabilities().interlaced, false, ua);
   }
-  // A Fire TV / Android TV browser in TV mode took copies before 1.0.28 (no 'broadcast'): it still does by default.
+  // A Fire TV / Android TV browser in TV mode has always taken copies (no 'broadcast'): it still does by default.
   env.ua = FIRE_TV_SILK;
   assert.equal(liveDecodeCapabilities().interlaced, true);
   env.tvMode = false;

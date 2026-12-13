@@ -61,7 +61,8 @@ function SettingsTabForm({ id, title }: { id: SettingsTabId; title: string }) {
   const runTrickplay = async () => {
     setRunningTp(true);
     try {
-      if (f.dirty) await f.save();
+      // A failed save has been reported already; generating with the old settings is not what was asked for.
+      if (f.dirty && !(await f.save())) return;
       await admin.runTask('trickplay');
       notify(tr('admin.serverSettings.generatingScrubPreviewsFollow'));
     } catch (e) {

@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import type { CreateUserRequest, DjRules, RequestPermissions, RequestQuotas, User } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
@@ -8,6 +8,7 @@ import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Img } from '@/components/Img';
 import { SettingSection } from '@/components/SettingRow';
+import { EmptyState } from '@/components/States';
 import { T } from '@/components/Text';
 import { DjRestrictionsEditor } from '@/admin/DjRestrictions';
 import { CONTENT_RATINGS, isIptvLibrary } from '@/admin/format';
@@ -79,6 +80,11 @@ export default function AdminUserEdit() {
   const [djr, setDjr] = useState<DjRules | null>(null);
   const [djrDirty, setDjrDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Deleted before the form opened (by another admin, or a stale link): say so rather than wait for a user who will not come.
+  // Only from a list fetched since the screen opened: a cached one may predate a user made elsewhere a moment ago
+  // (the query always fetches again, staleMs 0).
+  const usersAtMount = useRef(users.data);
+  const notFound = !f && !isNew && !!users.data && users.data !== usersAtMount.current && !initial;
 
   // A profile (account member) has its own editor.
   useEffect(() => {
@@ -186,15 +192,18 @@ export default function AdminUserEdit() {
   return (
     <AdminPage
       title={title}
-      loading={!f && !users.error && !settings.error}
-      error={!f ? users.error ?? settings.error : null}
+      loading={!f && !notFound && !users.error && !settings.error}
+      error={!f && !notFound ? users.error ?? settings.error : null}
       onRetry={() => void Promise.all([users.refresh(), settings.refresh()])}
       footer={
-        <View style={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm, borderTopWidth: 0.5, borderTopColor: t.colors.border }}>
+        notFound ? undefined : <View style={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm, borderTopWidth: 0.5, borderTopColor: t.colors.border }}>
           <Button label={initial ? tr('settings.audio.save') : tr('admin.users.createUser')} onPress={() => void save()} loading={busy} disabled={!f?.username.trim() || pinInvalid} block />
         </View>
       }
     >
+      {notFound ? (
+        <EmptyState icon="person-outline" title={tr('app.admin.userNotFound')} action={tr('web.notFound.goBack')} onAction={() => router.back()} />
+      ) : null}
       {f ? (
         <>
           {initial ? (

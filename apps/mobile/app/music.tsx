@@ -1,11 +1,11 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Item } from '@/api/types';
 import { Visualizer } from '@/player/Visualizer';
-import { npMode, panelChipActive, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth } from '@/player/npLayout';
+import { npMode, panelChipActive, phoneArtSize, settleScroll, shortLayout, wideArtSize, wideColumnWidth, type NpMode } from '@/player/npLayout';
 import { CastButton } from '@/cast';
 import { FocusRingColor, Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -13,7 +13,7 @@ import { Img } from '@/components/Img';
 import { LikeButton } from '@/components/LikeButton';
 import { OptionSheet } from '@/components/OptionSheet';
 import { Button } from '@/components/Button';
-import { notify, showError } from '@/admin/ui';
+import { confirmAction, notify, showError } from '@/admin/ui';
 import { PlayOnSheet } from '@/components/PlayOnSheet';
 import { SongMenu } from '@/components/SongMenu';
 import { EmptyState } from '@/components/States';
@@ -23,14 +23,14 @@ import { LyricsView, useLyrics } from '@/player/Lyrics';
 import { Scrubber } from '@/player/Scrubber';
 import { HostCaption, YourDjPanel, YourDjStrip } from '@/player/YourDjPanel';
 import { SKIP_BACK_MS, SKIP_FORWARD_MS } from '@/car/policy';
-import { SPEEDS, useMusic, type SleepOption } from '@/state/music';
+import { SPEEDS, useMusic, useMusicRef, type SleepOption } from '@/state/music';
 import { useRemote } from '@/state/remote';
 import { useSession } from '@/state/session';
 import { useAdvancedDj } from '@/state/dj';
-import { DARK_BACKDROP, useTheme } from '@/theme';
+import { DARK_BACKDROP, OnDarkTheme, useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
-import { openDj } from '@/utils/nav';
+import { markNowPlayingOpen, openDj } from '@/utils/nav';
 import { t as tr } from '@/i18n';
 import { ExplicitBadge } from '@/components/ExplicitBadge';
 import { isStation } from '@/player/station';
@@ -39,8 +39,19 @@ type Panel = 'queue' | 'lyrics' | 'chapters' | 'bookmarks' | 'yourdj' | 'visuali
 const speedLabel = (r: number) => `${r}x`;
 const SLEEP_MINUTES = [5, 15, 30, 45, 60];
 
+/** Now Playing is drawn on black in every theme: its shared controls take dark-mode colours (theme/onDarkTheme). */
 export default function NowPlaying() {
+  return (
+    <OnDarkTheme>
+      <NowPlayingScreen />
+    </OnDarkTheme>
+  );
+}
+
+function NowPlayingScreen() {
   const t = useTheme();
+  // Lets openNowPlaying() go back to this screen instead of stacking a second Now Playing.
+  useEffect(() => markNowPlayingOpen(), []);
   const m = useMusic();
   const insets = useSafeAreaInsets();
   const [panel, setPanel] = useState<Panel>('queue');
@@ -66,6 +77,35 @@ export default function NowPlaying() {
   /** Short layout: measured height of the row under the header, and whether the panel replaces the artwork. */
   const [shortH, setShortH] = useState(0);
   const [panelOpen, setPanelOpen] = useState(false);
+  /** The seek bar is being dragged: the scroll around it stays put (it took the touch, and the seek was lost). */
+  const [scrubbing, setScrubbing] = useState(false);
+  /**
+   * The phone / wide layout's main scroll: its offset, content and view heights, where the panel starts in it, how far
+   * into the panel the listener has scrolled, and in which layout, so a fold or unfold keeps them at the same place in
+   * Up Next (settleScroll).
+   */
+  const mainScroll = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const place = useRef({ y: 0, top: 0, into: 0, contentH: 0, viewH: 0, mode: null as NpMode | null, want: null as { y: number; tries: number } | null });
+  const setMainScroll = useCallback((r: React.ComponentRef<typeof ScrollView> | null) => {
+    mainScroll.current = r;
+    place.current.y = 0;
+  }, []);
+  const settleMain = useCallback(() => {
+    const p = place.current;
+    // A place to get back to is tried for this layout pass and the next content size (they arrive in either order).
+    const want = p.want;
+    if (want && --want.tries <= 0) p.want = null;
+    const y = settleScroll({ y: p.y, want: want?.y ?? null, contentH: p.contentH, viewH: p.viewH });
+    if (y == null) return;
+    p.y = y;
+    mainScroll.current?.scrollTo({ y, animated: false });
+  }, []);
+  // Actions for the memoised queue rows: the value itself changes with every position report.
+  const musicRef = useMusicRef();
+  const jumpTo = useCallback((i: number) => musicRef.current.jumpTo(i), [musicRef]);
+  // Up Next: the current track and what comes after it (a long mix's played tracks used to fill the top of the list,
+  // so what was coming up was out of view). `index` stays the real queue position.
+  const upNext = useMemo(() => m.queue.slice(Math.max(0, m.index)).map((item, i) => ({ item, index: Math.max(0, m.index) + i })), [m.queue, m.index]);
   const remote = useRemote();
   const { status, api } = useSession();
   const advancedDj = useAdvancedDj();
@@ -113,7 +153,8 @@ export default function NowPlaying() {
   const padL = t.isTV ? 0 : insets.left;
   const padR = t.isTV ? 0 : insets.right;
   const innerW = Math.max(0, boxW - padL - padR);
-  const mode = npMode(innerW, boxH);
+  const mode = npMode(innerW, boxH, t.space.gutter, t.space.xxl);
+  const wideMode = mode === 'wide';
   const wideColW = wideColumnWidth(innerW, t.space.gutter, t.space.xxl);
   const short = shortLayout(innerW - t.space.gutter * 2, shortH, t.space.xl);
   const size = t.isTV
@@ -184,7 +225,7 @@ export default function NowPlaying() {
           <T variant="caption" weight="800" color="#fff" style={{ letterSpacing: 1 }}>{tr('web.livePlayer.live')}</T>
         </View>
       ) : (
-        <Scrubber positionMs={m.positionMs} durationMs={m.durationMs} onSeek={m.seek} />
+        <Scrubber positionMs={m.positionMs} durationMs={m.durationMs} onSeek={m.seek} onScrubbing={setScrubbing} />
       )}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         {intervalSkip ? (
@@ -265,6 +306,18 @@ export default function NowPlaying() {
         showError(e);
       });
   };
+  /**
+   * The header's Stop also clears the queue. With more than this song in it (or a radio, mix or Your DJ that would carry
+   * on) it asks first: a tap meant for Cast or Close lost a long queue for good.
+   */
+  const stopAndClose = () => {
+    const stop = () => {
+      musicRef.current.stop();
+      router.back();
+    };
+    if (upNext.length <= 1 && !m.radio && !m.mix && !m.yourDj) return stop();
+    void confirmAction(tr('app.music.stopTitle'), tr('app.music.stopMessage'), tr('settings.downloadRules.stop')).then((ok) => ok && stop());
+  };
   const chapterIdx = m.chapters.reduce((best, c, i) => (c.startMs <= m.positionMs + 500 ? i : best), -1);
   const chapterList = (
     <FlatList
@@ -291,33 +344,20 @@ export default function NowPlaying() {
   );
   const sidePanel = panel === 'visualizer' ? <View style={panelBox}><Visualizer art={art} /></View> : panel === 'lyrics' ? lyricsPanel : panel === 'chapters' ? chapterList : panel === 'bookmarks' ? <BookmarksPanel height={panelH} /> : panel === 'yourdj' && m.yourDj ? djPanel : null;
 
-  // Up Next: the current track and what comes after it (a long mix's played tracks used to fill the top of the list,
-  // so what was coming up was out of view). `index` stays the real queue position.
-  const upNext = m.queue.slice(Math.max(0, m.index)).map((item, i) => ({ item, index: Math.max(0, m.index) + i }));
   const queueHeading = <T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>{m.radio ? m.radio.label : tr('item.upNext')}</T>;
   const queueEmpty = <T variant="small" color="rgba(255,255,255,0.6)">{tr('app.music.nothingQueued')}</T>;
-  const queueRow = ({ item, index }: { item: (typeof upNext)[number]['item']; index: number }) => (
-    <Focusable key={`${item.id}-${index}`} onPress={() => m.jumpTo(index)} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: index === m.index ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
-      {index === m.index ? <Icon name="volume-high" size={16} color={t.colors.primary} /> : <T variant="small" color="rgba(255,255,255,0.6)" style={{ width: 16 }}>{index + 1}</T>}
-      <View style={{ flex: 1 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <T weight={index === m.index ? '800' : '600'} color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{item.title}</T>
-          <ExplicitBadge item={item} color="#ffffff" />
-        </View>
-        <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>{item.grandparentTitle ?? item.parentTitle ?? ''}</T>
-      </View>
-      {item.type === 'track' ? <LikeButton item={item} size={t.isTV ? t.s(22) : 20} mutedColor="rgba(255,255,255,0.6)" /> : null}
-      <T variant="small" color="rgba(255,255,255,0.6)">{item.durationMs ? formatClock(item.durationMs) : ''}</T>
-    </Focusable>
-  );
-  // Phones: plain rows in the screen's own scroll (a list inside it would scroll on its own), the first queueCap of them.
-  const queue = mode === 'stacked' && !t.isTV ? (
+  const queueRow = (x: (typeof upNext)[number]) => <QueueRow key={`${x.item.id}-${x.index}`} item={x.item} index={x.index} current={x.index === m.index} onJump={jumpTo} />;
+  // Phones and tablets: plain rows in the scroll they share with the artwork and controls (a list inside it would
+  // scroll on its own), the first queueCap of them.
+  const queueRows = (
     <View style={{ minHeight: panelH }}>
       {queueHeading}
       {upNext.length ? upNext.slice(0, queueCap).map(queueRow) : queueEmpty}
       {upNext.length > queueCap ? <Button label={tr('admin.activity.loadMore')} variant="ghost" size="sm" onPress={() => setQueueCap((n) => n + 150)} style={{ alignSelf: 'center', marginTop: t.space.sm }} /> : null}
     </View>
-  ) : (
+  );
+  // The TV side panel and the short layout's panel scroll on their own: a list.
+  const queueList = (
     <FlatList
       data={upNext}
       keyExtractor={(x) => `${x.item.id}-${x.index}`}
@@ -328,6 +368,12 @@ export default function NowPlaying() {
       renderItem={({ item }) => queueRow(item)}
     />
   );
+  const artwork = size > 0 ? (
+    <View style={[{ width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30 }, wideMode ? null : { alignSelf: 'center', elevation: 16 }]}>
+      {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : null}
+    </View>
+  ) : null;
+  const controlsBox = <View onLayout={(e) => setControlsH(Math.round(e.nativeEvent.layout.height))}>{controls}</View>;
 
   return (
     // Now Playing is dark whatever the theme: a white TV focus ring (sheets switch back to the theme's).
@@ -361,7 +407,7 @@ export default function NowPlaying() {
             </Focusable>
           ) : null}
           <CastButton tint="#fff" size={30} style={{ marginHorizontal: 4 }} />
-          <Focusable onPress={() => { m.stop(); router.back(); }} style={{ padding: 8 }} accessibilityLabel={tr('settings.downloadRules.stop')}>
+          <Focusable onPress={stopAndClose} style={{ padding: 8 }} accessibilityLabel={tr('settings.downloadRules.stop')}>
             <Icon name="stop-circle-outline" color="#fff" size={26} />
           </Focusable>
         </View>
@@ -388,15 +434,15 @@ export default function NowPlaying() {
           {/* Pinned to the row's edges: flex stretching and an explicit height both still left this panel 2 px tall on
               Fire TV (seen in the view hierarchy), so it is positioned absolutely, right of the controls. */}
           <View style={{ flex: 1 }} />
-          <View style={{ position: 'absolute', top: t.space.gutter, bottom: t.space.gutter, right: t.space.gutter, left: t.space.gutter + (panel === 'visualizer' ? 0 : tvArt + t.space.xl) + t.s(520) + t.space.xl }}>{sidePanel ?? queue}</View>
+          <View style={{ position: 'absolute', top: t.space.gutter, bottom: t.space.gutter, right: t.space.gutter, left: t.space.gutter + (panel === 'visualizer' ? 0 : tvArt + t.space.xl) + t.s(520) + t.space.xl }}>{sidePanel ?? queueList}</View>
         </View>
       ) : mode === 'short' ? (
         // Short landscape (phones in landscape, the iPhone Duo's outer display turned sideways): artwork on the left,
         // controls on the right (scrolling if they are taller than the screen). The panel is closed; a chip opens it
         // in place of the artwork, and tapping that chip again closes it.
-        <View style={{ flex: 1, flexDirection: 'row', paddingTop: t.space.sm, paddingBottom: Math.max(insets.bottom, t.space.sm), paddingLeft: padL + t.space.gutter, paddingRight: padR + t.space.gutter, gap: t.space.xl }} onLayout={(e) => setShortH(Math.round(e.nativeEvent.layout.height - t.space.sm - Math.max(insets.bottom, t.space.sm)))}>
+        <View key="short" style={{ flex: 1, flexDirection: 'row', paddingTop: t.space.sm, paddingBottom: Math.max(insets.bottom, t.space.sm), paddingLeft: padL + t.space.gutter, paddingRight: padR + t.space.gutter, gap: t.space.xl }} onLayout={(e) => setShortH(Math.round(e.nativeEvent.layout.height - t.space.sm - Math.max(insets.bottom, t.space.sm)))}>
           {panelOpen ? (
-            <View style={{ width: short.colW }}>{sidePanel ?? queue}</View>
+            <View style={{ width: short.colW }}>{sidePanel ?? queueList}</View>
           ) : size > 0 ? (
             <View style={{ width: short.colW, justifyContent: 'center', alignItems: 'center' }}>
               <View style={{ width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, elevation: 16 }}>
@@ -404,42 +450,76 @@ export default function NowPlaying() {
               </View>
             </View>
           ) : null}
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} bounces={false} showsVerticalScrollIndicator={false}>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} bounces={false} showsVerticalScrollIndicator={false} scrollEnabled={!scrubbing}>
             {controls}
           </ScrollView>
         </View>
-      ) : mode === 'wide' ? (
-        // Wide (tablets, unfolded foldables): the artwork is sized from the measured column so the transport stays on
-        // screen (wideArtSize), and the column scrolls if even the controls alone are taller than the screen.
-        <View style={{ flex: 1, flexDirection: 'row', paddingVertical: t.space.gutter, paddingLeft: padL + t.space.gutter, paddingRight: padR + t.space.gutter, gap: t.space.xxl }}>
-          <ScrollView
-            style={{ width: wideColW, flexGrow: 0 }}
-            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: t.space.xl }}
-            onLayout={(e) => setWideH(Math.round(e.nativeEvent.layout.height))}
-            bounces={false}
-          >
-            {size > 0 ? (
-              <View style={{ width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30 }}>
-                {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : null}
-              </View>
-            ) : null}
-            <View onLayout={(e) => setControlsH(Math.round(e.nativeEvent.layout.height))}>{controls}</View>
-          </ScrollView>
-          <View style={{ flex: 1 }}>{sidePanel ?? queue}</View>
-        </View>
       ) : (
-        // Phone: artwork, controls, then the panel. The artwork is sized from the measured space (phoneArtSize) so the
-        // transport stays visible on small screens; if even the controls alone are taller than the screen, the top part
-        // scrolls (it only shrinks below its content height when it has to).
-        <View style={{ flex: 1, paddingTop: t.space.lg }} onLayout={(e) => setAreaH(Math.round(e.nativeEvent.layout.height))}>
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingLeft: padL + 32, paddingRight: padR + 32, gap: t.space.xl, paddingBottom: insets.bottom + t.space.lg }} showsVerticalScrollIndicator={false}>
-            {size > 0 ? (
-              <View style={{ alignSelf: 'center', width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, elevation: 16 }}>
-                {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : null}
-              </View>
-            ) : null}
-            <View onLayout={(e) => setControlsH(Math.round(e.nativeEvent.layout.height))}>{controls}</View>
-            {sidePanel ?? queue}
+        // Phone (stacked) and wide (tablets, unfolded foldables) are one tree with the layout switched by styles, so a
+        // fold or unfold (the iPhone Duo is stacked outside, wide inside) keeps Up Next and the lyrics mounted and the
+        // listener's place in them.
+        // Stacked: artwork, controls, then the panel, in one scroll. The artwork is sized from the measured space
+        // (phoneArtSize) so the transport stays visible on small screens.
+        // Wide: artwork and controls in a column on the left, the artwork sized from the measured column (wideArtSize)
+        // and the column scrolling if even the controls alone are taller than the screen; the panel on the right.
+        <View
+          key="main"
+          style={wideMode ? { flex: 1, flexDirection: 'row', paddingVertical: t.space.gutter, paddingLeft: padL + t.space.gutter, paddingRight: padR + t.space.gutter, gap: t.space.xxl } : { flex: 1, paddingTop: t.space.lg }}
+          onLayout={(e) => setAreaH(Math.round(e.nativeEvent.layout.height))}
+        >
+          {wideMode ? (
+            <ScrollView
+              style={{ width: wideColW, flexGrow: 0 }}
+              contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: t.space.xl }}
+              onLayout={(e) => setWideH(Math.round(e.nativeEvent.layout.height))}
+              bounces={false}
+              scrollEnabled={!scrubbing}
+            >
+              {artwork}
+              {controlsBox}
+            </ScrollView>
+          ) : null}
+          <ScrollView
+            ref={setMainScroll}
+            style={{ flex: 1 }}
+            contentContainerStyle={wideMode ? { flexGrow: 1, paddingBottom: sidePanel ? 0 : insets.bottom + t.space.lg } : { paddingLeft: padL + 32, paddingRight: padR + 32, gap: t.space.xl, paddingBottom: insets.bottom + t.space.lg }}
+            showsVerticalScrollIndicator={wideMode}
+            // Wide: only Up Next scrolls here; the other panels fill the column and scroll themselves.
+            scrollEnabled={wideMode ? !sidePanel : !scrubbing}
+            scrollEventThrottle={100}
+            onScroll={(e) => {
+              const p = place.current;
+              p.y = e.nativeEvent.contentOffset.y;
+              p.into = p.y - p.top;
+            }}
+            onScrollBeginDrag={() => (place.current.want = null)}
+            onLayout={(e) => {
+              place.current.viewH = e.nativeEvent.layout.height;
+              settleMain();
+            }}
+            onContentSizeChange={(_, h) => {
+              place.current.contentH = h;
+              settleMain();
+            }}
+          >
+            {wideMode ? null : artwork}
+            {wideMode ? null : controlsBox}
+            <View
+              // Wide: at least the column's height (lyrics, chapters… fill it), taller with a long Up Next.
+              style={wideMode ? { flexGrow: 1 } : undefined}
+              onLayout={(e) => {
+                // Where the panel starts in the scroll. After a switch of layout with the listener scrolled into the
+                // panel, back to the same place in it (the artwork and controls above it came or went).
+                const p = place.current;
+                const switched = p.mode != null && p.mode !== mode;
+                p.top = e.nativeEvent.layout.y;
+                p.mode = mode;
+                if (switched && p.into > 0) p.want = { y: p.top + p.into, tries: 2 };
+                settleMain();
+              }}
+            >
+              {sidePanel ?? queueRows}
+            </View>
           </ScrollView>
         </View>
       )}
@@ -509,3 +589,55 @@ function PanelChip({ icon, label, active, onPress }: { icon: React.ComponentProp
     </Focusable>
   );
 }
+
+/**
+ * One Up Next row. Memoised: Now Playing re-renders with every position report (4×/s), a row only when its song, or
+ * whether it is the one playing, changes (up to 150 rows were rebuilt on each report).
+ */
+const QueueRow = React.memo(function QueueRow({ item, index, current, onJump }: { item: Item; index: number; current: boolean; onJump: (index: number) => void }) {
+  const t = useTheme();
+  const artist = item.grandparentTitle ?? item.parentTitle ?? '';
+  const duration = item.durationMs ? formatClock(item.durationMs) : '';
+  const lead = current ? <Icon name="volume-high" size={16} color={t.colors.primary} /> : <T variant="small" color="rgba(255,255,255,0.6)" style={{ width: 16 }}>{index + 1}</T>;
+  const titles = (
+    <View style={{ flex: 1 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <T weight={current ? '800' : '600'} color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{item.title}</T>
+        <ExplicitBadge item={item} color="#ffffff" />
+      </View>
+      <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>{artist}</T>
+    </View>
+  );
+  const like = item.type === 'track' ? <LikeButton item={item} size={t.isTV ? t.s(22) : 20} mutedColor="rgba(255,255,255,0.6)" /> : null;
+  const time = <T variant="small" color="rgba(255,255,255,0.6)">{duration}</T>;
+  const background = current ? 'rgba(255,255,255,0.12)' : 'transparent';
+  if (t.isTV) {
+    return (
+      <Focusable onPress={() => onJump(index)} focusScale={1.02} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: background }}>
+        {lead}
+        {titles}
+        {like}
+        {time}
+      </Focusable>
+    );
+  }
+  // The heart sits beside the row's button, not inside it: VoiceOver reads a button as one element, so a heart inside
+  // could not be reached and songs could not be liked from Up Next.
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingRight: t.space.xs, borderRadius: t.radius, backgroundColor: background }}>
+      <Focusable
+        onPress={() => onJump(index)}
+        focusScale={1}
+        containerStyle={{ flex: 1 }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingLeft: t.space.sm, borderRadius: t.radius }}
+        accessibilityLabel={[item.title, artist, duration].filter(Boolean).join(', ')}
+        accessibilityState={{ selected: current }}
+      >
+        {lead}
+        {titles}
+        {time}
+      </Focusable>
+      {like}
+    </View>
+  );
+});

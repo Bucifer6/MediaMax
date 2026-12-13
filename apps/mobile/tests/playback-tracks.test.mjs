@@ -44,10 +44,16 @@ test('output height: the screen rounded up to a standard height, at least 720', 
   assert.equal(maxOutputHeightFor({ displayHeight: 0, screenShortPx: 1080, isTV: true, external: false }), null);
 });
 
+test('foldables are not capped by the (possibly outer) screen in use when playback starts', () => {
+  // iPhone Duo folded: outer display 1398 px → 1440p; unfolding onto the 1878 px inner display must not stay at 1440p.
+  assert.equal(maxOutputHeightFor({ displayHeight: 1398, screenShortPx: 1398, isTV: false, external: false }), 1440);
+  assert.equal(maxOutputHeightFor({ displayHeight: 1398, screenShortPx: 1398, isTV: false, external: false, foldable: true }), null);
+});
+
 test('wiring: the profile carries maxOutputHeight, left out during AirPlay', () => {
   const profiles = read('../src/api/profiles.ts');
   assert.match(profiles, /videoDeviceProfile\(maxBitrate\?: number \| null, opts: \{ external\?: boolean \} = \{\}\)/);
-  assert.match(profiles, /maxOutputHeightFor\(\{ displayHeight: n\.displayHeight,[^}]*external: !!opts\.external \}\)/);
+  assert.match(profiles, /maxOutputHeightFor\(\{ displayHeight: n\.displayHeight,[^}]*external: !!opts\.external, foldable: hasHinge\(\) \}\)/);
   assert.match(read('../src/player/warmup.ts'), /videoDeviceProfile\(o\.auto \? null : o\.bitrate, \{ external: o\.external \}\)/);
   assert.match(screen, /external: player\.isExternalPlaybackActive,/);
 });

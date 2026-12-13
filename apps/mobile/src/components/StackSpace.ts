@@ -12,3 +12,11 @@ export function useStackBottomSpace(base?: number): number {
   const cover = useSyncExternalStore(subscribeMiniPlayerCover, getMiniPlayerCover, getMiniPlayerCover);
   return stackBottomSpace(base ?? t.space.xxl, cover);
 }
+
+/**
+ * How much of the window's bottom the app's bar (tab bar and now-playing bar) covers right now, 0 when nothing
+ * does. For UI pinned to the bottom of a stack screen (an admin save bar), which sits on top of it.
+ */
+export function useBottomCover(): number {
+  return useSyncExternalStore(subscribeMiniPlayerCover, getMiniPlayerCover, getMiniPlayerCover);
+}

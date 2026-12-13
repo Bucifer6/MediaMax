@@ -5,7 +5,6 @@
  * On TV every control is a remote-focusable pill, the card is width-capped, and "DJ mode" opens the DJ booth when the
  * Advanced DJ preference is on (the TV has no other obvious way in).
  */
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useQuery } from '@/api/useQuery';
@@ -15,7 +14,7 @@ import { segmentOf } from '@/player/yourDj';
 import { useMusic } from '@/state/music';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
-import { openDj } from '@/utils/nav';
+import { openDj, openNowPlaying } from '@/utils/nav';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { PlayRulesSheet, useRulePresets } from './PlayRulesSheet';
@@ -79,7 +78,7 @@ export function YourDjCard({ hasMusic, style, preferFocus }: { hasMusic?: boolea
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
         {live ? (
           <>
-            <Focusable onPress={() => router.push('/music')} hasTVPreferredFocus={preferFocus} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(6), paddingHorizontal: t.s(16), paddingVertical: t.s(9), borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }} accessibilityLabel={tr('app.yourDjCard.openNowPlaying')}>
+            <Focusable onPress={() => openNowPlaying()} hasTVPreferredFocus={preferFocus} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(6), paddingHorizontal: t.s(16), paddingVertical: t.s(9), borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }} accessibilityLabel={tr('app.yourDjCard.openNowPlaying')}>
               <Icon name="expand-outline" size={t.s(16)} />
               <T variant="small" weight="700">{tr('admin.plugins.open')}</T>
             </Focusable>

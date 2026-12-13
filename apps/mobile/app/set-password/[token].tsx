@@ -16,6 +16,7 @@ import { t as tr } from '@/i18n';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { passwordCheck } from '@/utils/links';
+import { mark, markedParts } from '@/utils/richText';
 
 export default function SetPasswordScreen() {
   const { s } = useLocalSearchParams<{ token: string; s?: string }>();
@@ -68,15 +69,17 @@ function SetPasswordForm() {
     );
   return (
     <View style={{ gap: t.space.md }}>
-      <T variant="heading">
-        {tr('web.setPassword.welcomeTo')} {p.serverName || branding?.serverName || ''}
-      </T>
+      <T variant="heading">{tr('app.setPassword.welcomeTo', { server: p.serverName || branding?.serverName || 'Vibe' })}</T>
       <T tone="muted">
-        {tr('web.setPassword.yourAccount')}{' '}
-        <T weight="700" tone="muted">
-          {p.username}
-        </T>{' '}
-        {tr('web.setPassword.isReadyChooseA')}
+        {markedParts(tr('app.setPassword.accountReady', { username: mark(0) })).map((part, i) =>
+          part === 0 ? (
+            <T key={i} weight="700" tone="muted">
+              {p.username}
+            </T>
+          ) : (
+            part
+          ),
+        )}
       </T>
       <Input label={tr('settings.newPassword')} value={password} onChangeText={setPassword} secureTextEntry textContentType="newPassword" icon="lock-closed-outline" />
       <T variant="small" tone={check.tooShort ? 'danger' : 'muted'}>

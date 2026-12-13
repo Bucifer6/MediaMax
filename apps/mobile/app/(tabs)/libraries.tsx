@@ -16,13 +16,16 @@ import { useTabBarSpace } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
 import { useAdvancedDj } from '@/state/dj';
-import { mix, useTheme } from '@/theme';
+import { mix, shadeForWhite, useTheme, type AppTheme } from '@/theme';
 import { LIBRARY_ICON } from '@/utils/library';
 import { openDj, openItem } from '@/utils/nav';
 import { t as tr } from '@/i18n';
 import { groupByKind, playlistKindLabel } from '@/utils/playlist';
+import { useTabScrollRef } from '@/components/useTabScrollRef';
+import type { ScrollViewInstance } from 'react-native';
 
 export default function LibrariesScreen() {
+  const scrollRef = useTabScrollRef<ScrollViewInstance>();
   const t = useTheme();
   const { features } = useSession();
   const advancedDj = useAdvancedDj();
@@ -59,6 +62,7 @@ export default function LibrariesScreen() {
   return (
     <Screen padTop={!t.isTV}>
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={{ paddingBottom: bottom }}
         refreshControl={t.isTV ? undefined : <RefreshControl refreshing={libs.refreshing} onRefresh={() => { void libs.refresh(); void collections.refresh(); void playlists.refresh(); void made.refresh(); void sharedBy.refresh(); void mfy.refresh(); }} tintColor={t.colors.primary} />}
       >
@@ -105,6 +109,14 @@ export default function LibrariesScreen() {
   );
 }
 
+/**
+ * A tile's gradient, both ends dark enough for its white label and caption (≥ 4.5:1 with margin for the caption's
+ * slight transparency). Unchanged in dark themes; in light themes the pale tints are shaded down.
+ */
+function tileStops(t: AppTheme, tint: string): [string, string] {
+  return [shadeForWhite(mix(tint, t.colors.surface, 0.25), 5.2), shadeForWhite(mix(tint, t.colors.background, 0.75), 5.2)];
+}
+
 function YourDjTile({ width, index }: { width: number; index: number }) {
   const t = useTheme();
   const height = Math.round(width * 0.56);
@@ -114,15 +126,16 @@ function YourDjTile({ width, index }: { width: number; index: number }) {
       onPress={() => router.push('/your-dj' as never)}
       ringRadius={t.radius}
       accessibilityLabel={tr('home.yourDj')}
-      style={{ width, height, borderRadius: t.shapeRadius(width, height) > height / 2 ? height / 2 : t.radius, overflow: 'hidden' }}
+      // A minimum height, not a fixed one: larger text sizes and two-line captions make the tile grow instead of clipping.
+      style={{ width, minHeight: height, borderRadius: t.shapeRadius(width, height) > height / 2 ? height / 2 : t.radius, overflow: 'hidden' }}
     >
-      <LinearGradient colors={[mix(tint, t.colors.surface, 0.25), mix(tint, t.colors.background, 0.75)]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1, padding: t.space.md, justifyContent: 'space-between' }}>
+      <LinearGradient colors={tileStops(t, tint)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flexGrow: 1, minHeight: height, padding: t.space.md, gap: t.space.xs, justifyContent: 'space-between' }}>
         <Icon name="disc" size={t.isTV ? t.s(34) : 28} color="#fff" />
         <View>
           <T variant="heading" color="#fff" numberOfLines={1}>
             {tr('home.yourDj')}
           </T>
-          <T variant="caption" color="rgba(255,255,255,0.8)">
+          <T variant="caption" color="rgba(255,255,255,0.92)" numberOfLines={2}>
             {tr('app.libraries.aSetPickedFrom')}
           </T>
         </View>
@@ -140,15 +153,16 @@ function LibraryTile({ lib, width, index }: { lib: Library; width: number; index
       onPress={() => router.push(`/library/${lib.id}` as never)}
       hasTVPreferredFocus={index === 0}
       ringRadius={t.radius}
-      style={{ width, height, borderRadius: t.shapeRadius(width, height) > height / 2 ? height / 2 : t.radius, overflow: 'hidden' }}
+      // A minimum height, not a fixed one: larger text sizes and two-line captions make the tile grow instead of clipping.
+      style={{ width, minHeight: height, borderRadius: t.shapeRadius(width, height) > height / 2 ? height / 2 : t.radius, overflow: 'hidden' }}
     >
-      <LinearGradient colors={[mix(tint, t.colors.surface, 0.25), mix(tint, t.colors.background, 0.75)]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1, padding: t.space.md, justifyContent: 'space-between' }}>
+      <LinearGradient colors={tileStops(t, tint)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flexGrow: 1, minHeight: height, padding: t.space.md, gap: t.space.xs, justifyContent: 'space-between' }}>
         <Icon name={LIBRARY_ICON[lib.type] ?? 'albums'} size={t.isTV ? t.s(34) : 28} color="#fff" />
         <View>
           <T variant="heading" color="#fff" numberOfLines={1}>
             {lib.name}
           </T>
-          <T variant="caption" color="rgba(255,255,255,0.8)">
+          <T variant="caption" color="rgba(255,255,255,0.92)" numberOfLines={2}>
             {tr('admin.libraries.items', { count: lib.itemCount, value: lib.itemCount.toLocaleString() })}{lib.scanning ? ` ${tr('app.libraries.scanning')}` : ''}
           </T>
         </View>

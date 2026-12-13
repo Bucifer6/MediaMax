@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Bookmark, Item } from '@/api/types';
+import { confirmAction } from '@/admin/ui';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -78,6 +79,9 @@ export function BookmarksPanel({ height }: { height?: number } = {}) {
   };
 
   const remove = async (b: Bookmark) => {
+    // A bookmark (and its note, up to 500 characters) cannot be got back: the trash icon sits right beside the row that
+    // plays it, so it asks first.
+    if (!(await confirmAction(tr('app.bookmarks.deleteTitle'), [formatClock(b.positionMs), b.note].filter(Boolean).join(' · '), tr('item.delete')))) return;
     setList((l) => (l ?? []).filter((x) => x.id !== b.id));
     try {
       await api.removeBookmark(b.itemId, b.id);

@@ -4,6 +4,7 @@ import type { ActivityEntry } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
+import { Icon, type IconName } from '@/components/Icon';
 import { Input } from '@/components/Input';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { useStackBottomSpace } from '@/components/StackSpace';
@@ -16,6 +17,17 @@ import { logLineLevel, type LogLineLevel } from '@/utils/logLevel';
 import { t as tr } from '@/i18n';
 
 const PAGE = 50;
+/** With a severity filter on, further pages are fetched until this many entries show (the server can't filter). */
+const FILTER_FILL = 20;
+/** …but no further back than this on its own: "Load more" goes on from there. */
+const FILTER_SCAN = 500;
+
+type Severity = ActivityEntry['severity'];
+const SEVERITY: Record<Severity, { icon: IconName; label: () => string }> = {
+  info: { icon: 'information-circle', label: () => tr('app.admin.sevInfo') },
+  warning: { icon: 'warning', label: () => tr('app.admin.sevWarning') },
+  error: { icon: 'alert-circle', label: () => tr('app.admin.sevError') },
+};
 
 /** Server log lines are coloured by their [LEVEL] tag, not by words in the message. */
 const LINE_TONE: Record<LogLineLevel, 'default' | 'warning' | 'danger'> = { debug: 'default', info: 'default', warn: 'warning', error: 'danger' };
@@ -28,7 +40,7 @@ function ActivityList() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sev, setSev] = useState<'' | ActivityEntry['severity']>('');
+  const [sev, setSev] = useState<'' | Severity>('');
   const load = useCallback(
     async (offset: number) => {
       setLoading(true);
@@ -49,6 +61,10 @@ function ActivityList() {
     void load(0);
   }, [load]);
   const shown = sev ? items.filter((i) => i.severity === sev) : items;
+  const more = items.length < total;
+  useEffect(() => {
+    if (sev && !loading && !error && more && shown.length < FILTER_FILL && items.length < FILTER_SCAN) void load(items.length);
+  }, [sev, loading, error, more, shown.length, items.length, load]);
   if (loading && !items.length) return <Loading />;
   if (error && !items.length) return <ErrorState error={error} onRetry={() => void load(0)} />;
   return (
@@ -64,10 +80,14 @@ function ActivityList() {
           ))}
         </View>
       }
-      ListEmptyComponent={<EmptyState icon="list-outline" title={tr('admin.activity.noActivity')} />}
+      ListEmptyComponent={
+        // Filtered on this phone: say how far back it looked, as older entries may still match ("Load more" goes on).
+        loading ? undefined : <EmptyState icon="list-outline" title={tr('admin.activity.noActivity')} message={sev && more ? tr('app.admin.activityNoneInLatest', { count: items.length }) : undefined} />
+      }
       renderItem={({ item: a }) => (
-        <View style={{ flexDirection: 'row', gap: t.space.sm, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
-          <View style={{ width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: a.severity === 'error' ? t.colors.danger : a.severity === 'warning' ? t.colors.warning : t.colors.success }} />
+        // The severity is a shape as well as a colour, and is read out first.
+        <View accessible accessibilityLabel={`${SEVERITY[a.severity]?.label() ?? a.severity}: ${a.message}, ${a.type}${a.userName ? `, ${a.userName}` : ''}, ${formatDay(a.at)} ${formatTime(a.at)}`} style={{ flexDirection: 'row', gap: t.space.sm, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
+          <Icon name={SEVERITY[a.severity]?.icon ?? 'ellipse'} size={16} color={a.severity === 'error' ? t.colors.danger : a.severity === 'warning' ? t.colors.warning : t.colors.success} style={{ marginTop: 1 }} />
           <View style={{ flex: 1, gap: 2 }}>
             <T variant="small">{a.message}</T>
             <T variant="caption" tone="muted" style={{ fontWeight: '400' }}>
@@ -77,7 +97,7 @@ function ActivityList() {
           </View>
         </View>
       )}
-      ListFooterComponent={items.length < total ? <Button label={tr('admin.activity.loadMore')} variant="secondary" loading={loading} onPress={() => void load(items.length)} style={{ alignSelf: 'center', marginTop: t.space.md }} /> : undefined}
+      ListFooterComponent={more ? <Button label={tr('admin.activity.loadMore')} variant="secondary" loading={loading} onPress={() => void load(items.length)} style={{ alignSelf: 'center', marginTop: t.space.md }} /> : undefined}
     />
   );
 }

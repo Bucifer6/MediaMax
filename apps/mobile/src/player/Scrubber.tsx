@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, View, type AccessibilityActionEvent, type LayoutChangeEvent } from 'react-native';
 import type { Chapter, Marker, TrickplayInfo } from '@/api/types';
 import { Focusable } from '@/components/Focusable';
@@ -42,36 +42,61 @@ export function Scrubber({
   const widthRef = useRef(1);
   const durRef = useRef(durationMs);
   durRef.current = durationMs;
+  // Through refs, so the responder is made once: Now Playing passes a new onSeek with every position report (4×/s),
+  // and a responder made again mid-drag started the gesture over (the thumb jumped back to where the finger landed).
+  const onSeekRef = useRef(onSeek);
+  onSeekRef.current = onSeek;
+  const onScrubbingRef = useRef(onScrubbing);
+  onScrubbingRef.current = onScrubbing;
   const startX = useRef(0);
+  const lastMs = useRef(0);
+  /** A sideways drag is under way (the bar holds on to it, and a scroll view around it stops scrolling). */
+  const dragging = useRef(false);
 
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderGrant: (e) => {
-          startX.current = e.nativeEvent.locationX;
-          const ms = Math.max(0, Math.min(1, startX.current / widthRef.current)) * durRef.current;
-          setDragMs(ms);
-          onScrubbing?.(true);
-        },
-        onPanResponderMove: (_, g) => {
-          const x = startX.current + g.dx;
-          setDragMs(Math.max(0, Math.min(1, x / widthRef.current)) * durRef.current);
-        },
-        onPanResponderRelease: (_, g) => {
-          const x = startX.current + g.dx;
-          const ms = Math.max(0, Math.min(1, x / widthRef.current)) * durRef.current;
-          setDragMs(null);
-          onScrubbing?.(false);
-          onSeek(ms);
-        },
-        onPanResponderTerminate: () => {
-          setDragMs(null);
-          onScrubbing?.(false);
-        },
-      }),
-    [onSeek, onScrubbing],
+  const pan = useMemo(() => {
+    const msAt = (x: number) => Math.max(0, Math.min(1, x / widthRef.current)) * durRef.current;
+    const end = (seekTo: number | null) => {
+      const wasDragging = dragging.current;
+      dragging.current = false;
+      setDragMs(null);
+      if (wasDragging) onScrubbingRef.current?.(false);
+      if (seekTo != null) onSeekRef.current(seekTo);
+    };
+    return PanResponder.create({
+      // Touch-down is taken so a tap seeks (on release); a drag only counts once it is clearly sideways, so a page
+      // scroll that happens to start on the 44 pt strip still scrolls and never seeks.
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
+      // Once dragging sideways, a scroll view around the bar (Now Playing on phones) must not take a drift up or down.
+      onPanResponderTerminationRequest: () => !dragging.current,
+      onPanResponderGrant: (e) => {
+        startX.current = e.nativeEvent.locationX;
+        lastMs.current = msAt(startX.current);
+        dragging.current = false;
+      },
+      onPanResponderMove: (_, g) => {
+        if (!dragging.current) {
+          if (Math.abs(g.dx) <= 8 || Math.abs(g.dx) <= Math.abs(g.dy)) return;
+          dragging.current = true;
+          onScrubbingRef.current?.(true);
+        }
+        lastMs.current = msAt(startX.current + g.dx);
+        setDragMs(lastMs.current);
+      },
+      // A drag seeks to where it ended, a tap to where it landed; a swipe up or down that ended here seeks nowhere.
+      onPanResponderRelease: (_, g) => end(dragging.current || (Math.abs(g.dx) <= 10 && Math.abs(g.dy) <= 10) ? msAt(startX.current + g.dx) : null),
+      // Taken away all the same (iOS cancels JS touches once a native scroll starts): a sideways drag seeks to where it
+      // had got to; anything else (the page scrolling) seeks nowhere.
+      onPanResponderTerminate: () => end(dragging.current ? lastMs.current : null),
+    });
+  }, []);
+
+  // Unmounted mid-drag (Now Playing switching layout on rotation or a fold): give scrolling back.
+  useEffect(
+    () => () => {
+      if (dragging.current) onScrubbingRef.current?.(false);
+    },
+    [],
   );
 
   const shown = dragMs ?? pendingMs ?? positionMs;

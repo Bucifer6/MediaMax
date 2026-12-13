@@ -85,6 +85,8 @@ export function PlayRulesSheet({ visible, onClose }: { visible: boolean; onClose
   const enforced = useEnforcedRules(visible);
   const [editing, setEditing] = useState<DjRulePreset | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The editor's button waiting for the server (it stays open until the save is through). */
+  const [busy, setBusy] = useState<'use' | 'save' | 'delete' | null>(null);
   useEffect(() => {
     if (!visible) {
       setEditing(null);
@@ -92,22 +94,33 @@ export function PlayRulesSheet({ visible, onClose }: { visible: boolean; onClose
     }
   }, [visible]);
 
-  const save = (p: DjRulesPrefs) => {
+  const edit = (p: DjRulePreset | null) => {
     setError(null);
-    setPrefs(p).catch(() => setError(tr('app.playRulesSheet.couldNotSaveYour')));
+    setEditing(p);
   };
-  const choose = (id: string | null) => save(setActivePreset(prefs, id));
+  // The change shows at once but is rolled back if the server refuses it, so callers wait for the answer.
+  const save = async (p: DjRulesPrefs): Promise<boolean> => {
+    setError(null);
+    try {
+      await setPrefs(p);
+      return true;
+    } catch {
+      setError(tr('app.playRulesSheet.couldNotSaveYour'));
+      return false;
+    }
+  };
+  /** Saves from the editor and closes it only once the server has it, so a failed save keeps what was typed. */
+  const saveAndClose = async (p: DjRulesPrefs, button: 'use' | 'save' | 'delete') => {
+    setBusy(button);
+    const ok = await save(p);
+    setBusy(null);
+    if (ok) setEditing(null);
+  };
+  const choose = (id: string | null) => void save(setActivePreset(prefs, id));
   const remove = (p: DjRulePreset) =>
     Alert.alert(tr('web.playRules.deleteName', { name: p.name }), tr('app.playRules.stopUsing'), [
       { text: tr('player.cancel'), style: 'cancel' },
-      {
-        text: tr('item.delete'),
-        style: 'destructive',
-        onPress: () => {
-          save(removePreset(prefs, p.id));
-          setEditing(null);
-        },
-      },
+      { text: tr('item.delete'), style: 'destructive', onPress: () => void saveAndClose(removePreset(prefs, p.id), 'delete') },
     ]);
 
   // One sheet (a second Modal while the first one closes misbehaves on iOS): the list, or the editor.
@@ -119,12 +132,11 @@ export function PlayRulesSheet({ visible, onClose }: { visible: boolean; onClose
         visible={visible}
         preset={editing}
         enforced={enforced}
-        onCancel={() => setEditing(null)}
+        busy={busy}
+        error={error}
+        onCancel={() => edit(null)}
         onDelete={editing.id ? () => remove(editing) : undefined}
-        onSave={(p, activate) => {
-          save(upsertPreset(prefs, { ...p, id: p.id || newPresetId() }, activate));
-          setEditing(null);
-        }}
+        onSave={(p, activate) => void saveAndClose(upsertPreset(prefs, { ...p, id: p.id || newPresetId() }, activate), activate ? 'use' : 'save')}
       />
       </Sheet>
     );
@@ -135,9 +147,9 @@ export function PlayRulesSheet({ visible, onClose }: { visible: boolean; onClose
       {error ? <T tone="danger" variant="small">{error}</T> : null}
       <PresetRow name={tr('web.playRules.everything')} summary={tr('web.playRules.yourWholeMusicLibrary')} selected={!prefs.activePresetId} onPress={() => choose(null)} />
       {prefs.presets.map((p) => (
-        <PresetRow key={p.id} name={p.name} summary={rulesSummary(p.rules, 3)} selected={prefs.activePresetId === p.id} onPress={() => choose(p.id)} onEdit={() => setEditing(p)} />
+        <PresetRow key={p.id} name={p.name} summary={rulesSummary(p.rules, 3)} selected={prefs.activePresetId === p.id} onPress={() => choose(p.id)} onEdit={() => edit(p)} />
       ))}
-      <Button label={tr('web.playRules.newPreset')} icon="add" variant="secondary" onPress={() => setEditing({ id: '', name: '', rules: {} })} />
+      <Button label={tr('web.playRules.newPreset')} icon="add" variant="secondary" onPress={() => edit({ id: '', name: '', rules: {} })} />
       <EnforcedChips rules={enforced} />
       <T variant="caption" tone="muted">{tr('app.playRulesSheet.changesApplyFromThe')}</T>
       <View style={{ height: t.space.xs }} />
@@ -189,12 +201,20 @@ const LENGTHS: { key: number; label: string }[] = [
   { key: 600, get label() { return tr('app.playRulesSheet.10Min'); } },
 ];
 
+/** Typed into "Another genre": added as an "only" genre (one already in the rules keeps its state). */
+function addGenre(r: DjRules, typed: string): DjRules {
+  const g = typed.trim();
+  return g && genreState(r, g) === 'any' ? cycleGenre(r, g) : r;
+}
+
 function PresetEditor({
-  visible, preset, enforced, onSave, onCancel, onDelete,
+  visible, preset, enforced, busy, error, onSave, onCancel, onDelete,
 }: {
   visible: boolean;
   preset: DjRulePreset;
   enforced: DjRules;
+  busy: 'use' | 'save' | 'delete' | null;
+  error: string | null;
   onSave: (p: DjRulePreset, activate: boolean) => void;
   onCancel: () => void;
   onDelete?: () => void;
@@ -223,11 +243,17 @@ function PresetEditor({
   }, [genres, rules.includeGenres, rules.excludeGenres]);
   const energyKey = rules.energyMax != null && rules.energyMax <= 0.5 ? 'calm' : rules.energyMin != null && rules.energyMin >= 0.6 ? 'lively' : 'any';
 
+  const addExtraGenre = () => {
+    setRules((r) => addGenre(r, extraGenre));
+    setExtraGenre('');
+  };
+
+  // A genre still in the "Another genre" box counts too: Save without pressing Return shouldn't lose it.
   const build = (): DjRulePreset => ({
     id: preset.id,
     name: name.trim() || tr('web.djRules.myRules'),
     rules: cleanRules({
-      ...rules,
+      ...addGenre(rules, extraGenre),
       includeArtists: splitList(incArtists),
       excludeArtists: splitList(excArtists),
       yearMin: numField(yearMin),
@@ -250,13 +276,9 @@ function PresetEditor({
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <View style={{ flex: 1 }}>
-            <Input value={extraGenre} onChangeText={setExtraGenre} placeholder={tr('app.playRulesSheet.anotherGenre')} returnKeyType="done"
-              onSubmitEditing={() => {
-                const g = extraGenre.trim();
-                if (g) setRules((r) => cycleGenre(r, g));
-                setExtraGenre('');
-              }} />
+            <Input value={extraGenre} onChangeText={setExtraGenre} placeholder={tr('app.playRulesSheet.anotherGenre')} returnKeyType="done" onSubmitEditing={addExtraGenre} />
           </View>
+          <Button icon="add" variant="secondary" onPress={addExtraGenre} disabled={!extraGenre.trim()} accessibilityLabel={tr('app.playRulesSheet.addGenre')} />
         </View>
       </Section>
 
@@ -307,11 +329,12 @@ function PresetEditor({
 
       <EnforcedChips rules={enforced} />
 
+      {error ? <T tone="danger" variant="small" accessibilityLiveRegion="polite">{error}</T> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, marginTop: t.space.sm }}>
-        <Button label={tr('web.playRules.saveAndUse')} icon="checkmark" onPress={() => onSave(build(), true)} />
-        <Button label={tr('settings.audio.save')} variant="secondary" onPress={() => onSave(build(), false)} />
-        <Button label={tr('player.cancel')} variant="ghost" onPress={onCancel} />
-        {onDelete ? <Button label={tr('item.delete')} icon="trash-outline" variant="danger" onPress={onDelete} /> : null}
+        <Button label={tr('web.playRules.saveAndUse')} icon="checkmark" onPress={() => onSave(build(), true)} loading={busy === 'use'} disabled={!!busy && busy !== 'use'} />
+        <Button label={tr('settings.audio.save')} variant="secondary" onPress={() => onSave(build(), false)} loading={busy === 'save'} disabled={!!busy && busy !== 'save'} />
+        <Button label={tr('player.cancel')} variant="ghost" onPress={onCancel} disabled={!!busy} />
+        {onDelete ? <Button label={tr('item.delete')} icon="trash-outline" variant="danger" onPress={onDelete} loading={busy === 'delete'} disabled={!!busy && busy !== 'delete'} /> : null}
       </View>
     </>
   );

@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ScrollView, View } from 'react-native';
 import type { BuiltinAvatar, Library, Profile, RequestPermissionLevel, RequestPermissions } from '@/api/types';
 import { account } from '@/api/account';
+import { errorText, notify, showError } from '@/admin/ui';
 import { Chip } from '@/components/Chip';
 import { Icon } from '@/components/Icon';
 import { OptionSheet } from '@/components/OptionSheet';
@@ -27,7 +28,7 @@ import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { useBackHandler } from '@/tv';
-import { t as tr } from '@/i18n';
+import { t as tr, type MessageKey } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 
 type PermKind = 'movie' | 'show' | 'movie4k' | 'show4k' | 'music' | 'book';
@@ -39,6 +40,19 @@ const PERM_ROWS: { key: PermKind; label: () => string }[] = [
   { key: 'music', label: () => tr('settings.music') },
   { key: 'book', label: () => tr('admin.serverSettings.books') },
 ];
+/** Spoken names of the profile colours (PROFILE_COLORS), instead of their hex codes. */
+const COLOR_NAMES: Record<string, MessageKey> = {
+  '#e50914': 'app.profileedit.colorRed',
+  '#f5b700': 'app.profileedit.colorGold',
+  '#2a9d8f': 'app.profileedit.colorTeal',
+  '#4361ee': 'app.profileedit.colorBlue',
+  '#7b2cbf': 'app.profileedit.colorPurple',
+  '#ef476f': 'app.profileedit.colorPink',
+  '#06d6a0': 'app.profileedit.colorMint',
+  '#ff7a59': 'app.profileedit.colorCoral',
+  '#8d6e63': 'app.profileedit.colorBrown',
+  '#48cae4': 'app.profileedit.colorSky',
+};
 const PERM_LEVELS: { value: RequestPermissionLevel; label: () => string }[] = [
   { value: 'none', label: () => tr('admin.requestPermissionsEditor.cantRequest') },
   { value: 'request', label: () => tr('admin.requestPermissionsEditor.needsApproval') },
@@ -71,6 +85,8 @@ export default function ProfileEditScreen() {
   // PIN: unchanged (null), being entered ('' / digits), or removed.
   const [pinMode, setPinMode] = useState<'keep' | 'set' | 'remove'>('keep');
   const [pin, setPin] = useState('');
+  // The first entry while the PIN is typed a second time to confirm it.
+  const [firstPin, setFirstPin] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!!id);
@@ -104,20 +120,46 @@ export default function ProfileEditScreen() {
       .finally(() => setLoading(false));
   }, [api, id]);
 
+  // Back from the PIN step returns to the form with every other edit kept.
+  const leavePin = () => {
+    setPinMode('keep');
+    setPin('');
+    setFirstPin(null);
+  };
   useBackHandler(() => {
-    if (pinMode === 'set') {
-      setPinMode('keep');
-      setPin('');
-      return true;
-    }
-    return false;
+    if (pinMode !== 'set') return false;
+    leavePin();
+    return true;
   });
+  // The confirmed PIN saves the profile, so a missing name is caught before the PIN pad (in a notice: the form's
+  // error line sits by Save, far below).
+  const startPin = () => {
+    if (!name.trim()) return notify(tr('web.profileEditor.giveTheProfileA'));
+    setError(null);
+    setPinMode('set');
+  };
+  const onPin = (v: string) => {
+    setPin('');
+    if (firstPin === null) {
+      setFirstPin(v);
+      setError(null);
+    } else if (v !== firstPin) {
+      setFirstPin(null);
+      setError(tr('app.profileedit.pinsDontMatch'));
+    } else void save(v);
+  };
 
   const save = async (pinValue?: string) => {
     const displayName = name.trim();
     if (!displayName) return setError(tr('web.profileEditor.giveTheProfileA'));
     setBusy(true);
     setError(null);
+    const fail = (message: string) => {
+      setError(message);
+      // From the PIN step the form opens at its top, out of sight of the message by the Save button.
+      if (pinValue) showError(message);
+      leavePin();
+    };
     try {
       const pinField = pinValue ? { pin: pinValue } : pinMode === 'remove' ? { pin: null } : {};
       const body = {
@@ -137,12 +179,18 @@ export default function ProfileEditScreen() {
         ...pinField,
       };
       const saved = existing ? await api.updateProfile(existing.id, body) : await api.createProfile(body);
-      if (upload) await account(api).uploadProfileAvatar(saved.id, upload);
+      // It exists from here on: trying again after a failed upload updates it instead of adding a second one.
+      setExisting(saved);
+      if (upload) {
+        try {
+          await account(api).uploadProfileAvatar(saved.id, upload);
+        } catch (e) {
+          return fail(tr('app.profileedit.pictureNotUploaded', { error: errorText(e) }));
+        }
+      }
       router.back();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setPinMode('keep');
-      setPin('');
+      fail(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -203,9 +251,18 @@ export default function ProfileEditScreen() {
   if (pinMode === 'set') {
     return (
       <Screen>
-        <ScreenHeader title={tr('app.profileedit.chooseAPin')} subtitle={tr('app.profileedit.4DigitsAskedWhen')} />
+        <ScreenHeader title={firstPin === null ? tr('app.profileedit.chooseAPin') : tr('app.profileedit.confirmPin')} subtitle={tr('app.profileedit.4DigitsAskedWhen')} onBack={leavePin} />
         <View style={{ alignItems: 'center', gap: t.space.lg, marginTop: t.space.lg }}>
-          <PinPad value={pin} onChange={setPin} length={4} onComplete={(v) => void save(v)} error={!!error} />
+          <PinPad
+            value={pin}
+            onChange={(v) => {
+              setPin(v);
+              if (v && error) setError(null);
+            }}
+            length={4}
+            onComplete={onPin}
+            error={error}
+          />
           {busy ? <ActivityIndicator color={t.colors.primary} /> : null}
           {error ? <T tone="danger">{error}</T> : null}
         </View>
@@ -248,15 +305,15 @@ export default function ProfileEditScreen() {
                 </Focusable>
               ) : null}
             </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }} accessibilityLabel={tr('substyle.field.color')}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }} accessibilityRole="radiogroup" accessibilityLabel={tr('substyle.field.color')}>
               {PROFILE_COLORS.map((c) => (
                 <Focusable
                   key={c}
                   onPress={() => setColor(c)}
                   ringRadius={999}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: color === c }}
-                  accessibilityLabel={`${tr('substyle.field.color')} ${c}`}
+                  accessibilityState={{ checked: color === c }}
+                  accessibilityLabel={COLOR_NAMES[c] ? tr(COLOR_NAMES[c]) : c}
                   style={{ width: t.isTV ? t.s(40) : 30, height: t.isTV ? t.s(40) : 30, borderRadius: 999, backgroundColor: c, borderWidth: 3, borderColor: color === c ? t.colors.text : 'transparent' }}
                 >
                   <View />
@@ -270,11 +327,11 @@ export default function ProfileEditScreen() {
           {kids ? <SettingRow icon="color-palette-outline" label={tr('web.profileEditor.kidsTheme')} toggle={kidsTheme} onToggle={setKidsTheme} /> : null}
           {existing?.hasPin && pinMode !== 'remove' ? (
             <>
-              <SettingRow icon="keypad-outline" label={tr('app.profileedit.changePin')} onPress={() => setPinMode('set')} />
+              <SettingRow icon="keypad-outline" label={tr('app.profileedit.changePin')} onPress={startPin} />
               <SettingRow icon="lock-open-outline" label={tr('settings.removePin')} onPress={() => setPinMode('remove')} />
             </>
           ) : (
-            <SettingRow icon="lock-closed-outline" label={pinMode === 'remove' ? tr('app.profileedit.pinWillBeRemoved') : tr('app.profileedit.addAPin')} onPress={() => setPinMode('set')} />
+            <SettingRow icon="lock-closed-outline" label={pinMode === 'remove' ? tr('app.profileedit.pinWillBeRemoved') : tr('app.profileedit.addAPin')} onPress={startPin} />
           )}
         </View>
         <SettingSection>

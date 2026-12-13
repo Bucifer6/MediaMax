@@ -49,6 +49,15 @@ step() { printf '\n▸ %s\n' "$*"; }
 
 [ -n "${APPLE_TEAM_ID:-}" ] || fail "APPLE_TEAM_ID is not set. Copy apps/mobile/release-ios.local.env.example to release-ios.local.env and fill it in."
 command -v xcodebuild >/dev/null || fail "Xcode is not installed."
+# An app built with an SDK older than iOS 27.1 runs letterboxed on the iPhone Duo's inner display, and expo-hinge
+# reports no hinge, which turns off the tabletop / book layouts. CI enforces the same minimum (.github/workflows/apps.yml).
+IOS_SDK_MIN=27.1
+# vge A B: is version A >= version B (numeric, field by field)?
+vge() { awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); k = n > m ? n : m;
+  for (i = 1; i <= k; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 0 }'; }
+IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)
+[ -n "$IOS_SDK" ] || fail "Could not read the iOS SDK version (xcrun --sdk iphoneos). Is a full Xcode selected (xcode-select -p)?"
+vge "$IOS_SDK" "$IOS_SDK_MIN" || fail "iOS SDK $IOS_SDK is older than $IOS_SDK_MIN: the app would be letterboxed on iPhone Duo. Install Xcode $IOS_SDK_MIN or newer and select it with sudo xcode-select -s."
 command -v pod >/dev/null || fail "CocoaPods is not installed (pod)."
 command -v node >/dev/null || fail "Node.js is not installed."
 
