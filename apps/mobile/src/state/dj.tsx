@@ -267,6 +267,8 @@ interface Duck {
 type Snap = Omit<DjValue, 'start' | 'pause' | 'resume' | 'toggle' | 'mixNow' | 'skipNext' | 'stop' | 'saveAsPlaylist' | 'love' | 'voice' | 'setVoice'>;
 
 const Ctx = createContext<DjValue | null>(null);
+/** Whether a mix is loading or playing, on its own: it changes rarely, while the full value is published 4 times a second. */
+const SoundingCtx = createContext(false);
 
 const other = (d: DeckId): DeckId => (d === 'A' ? 'B' : 'A');
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -1430,7 +1432,12 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     [snap, error, start, voice],
   );
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  const sounding = snap.phase === 'loading' || snap.phase === 'playing';
+  return (
+    <Ctx.Provider value={value}>
+      <SoundingCtx.Provider value={sounding}>{children}</SoundingCtx.Provider>
+    </Ctx.Provider>
+  );
 }
 
 function emptyDeck(id: DeckId): DeckView {
@@ -1466,6 +1473,14 @@ export function useDj(): DjValue {
   const v = useContext(Ctx);
   if (!v) throw new Error('useDj outside DjProvider');
   return v;
+}
+
+/**
+ * A DJ mode mix is loading or playing (so a theme song or the TV's ambient screen should not start). Re-renders only when
+ * that changes, unlike useDj.
+ */
+export function useDjSounding(): boolean {
+  return useContext(SoundingCtx);
 }
 
 /**

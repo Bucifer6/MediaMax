@@ -125,7 +125,6 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Medium — Unsaved changes are dropped without asking (Branding studio, Server settings) (B13). The phone/TV app asks since 1.0.30, except the admin library, Live TV source and guide source editors (no starting copy of the form to compare).
 - Low — Admin activity (web and app) pages by OFFSET: entries logged between two pages shift the list (the app now drops the repeats); a `before=<id>` cursor would page exactly (2026-12-13).
 - Low — Phone/TV app: a sign-out replaces only the top screen with login, so the earlier session's tab navigator stays mounted underneath (expo-router 58 has no clean imperative stack reset) (2026-12-13).
-- Low — TV: the theme song and the ambient screen check only the music player, so one may start while a DJ mode mix plays (2026-12-13).
 - Medium — Plugin catalog hides broken repositories and fetches them one after another (20 s each) (B14).
 - Medium — Live TV sources, Xtream, Home Assistant, CrowdSec and Ollama still say "fetch failed": use `util/net.ts fetchFailure` there too (B5).
 - Low — Collections copy the first member's art: a kids profile can see an R-rated poster as a collection cover (F3).
