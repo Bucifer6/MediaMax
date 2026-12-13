@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-11 (release 1.0.24)
+Updated: 2026-12-13 (release 1.0.29)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -214,8 +214,18 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: `transcoding.maxConcurrent` is checked against `encoderLoad()`: session transcodes plus every encoder
   registered with `countEncoders` (converted downloads, DLNA / Play To conversions, live re-encodes). A new kind of
   encoder registers there. Test: `instant-play.test.ts`, `livetv-followups.test.ts`.
-- Watch out: `DeviceProfile.maxOutputHeight` (phones and tablets: screen height rounded up to 720/1080/1440/2160, left out
-  during AirPlay and in Expo Go) caps transcode output only, as a 16:9 box (`outputMaxHeight`); `decide()` ignores it.
+- Watch out: `DeviceProfile.maxWidth` / `maxHeight` are DECODE limits: `decide()` refuses direct play AND remux past
+  them (`widthOk` gates the remux too), so no client may take them from its screen or viewport. The web floors maxWidth
+  at 1920 (3840 on a ≥ 3000-px screen, `web/src/player/deviceProfile.ts screenLimits`); the Expo Go static profile
+  likewise (`apps/mobile/src/api/profiles.ts staticVideoProfile`, `decodeFloor.ts staticMaxWidth`, no `maxHeight`).
+  Before 1.0.29 a 1080p MKV on a 1280×720 TV viewport, a 1366×768 laptop or iPhone Safari was transcoded for
+  "resolution exceeds 1280". `DeviceProfile.maxOutputHeight` (phones and tablets, and web browsers off TV mode: screen
+  height rounded up to 720/1080/1440/2160; left out on TVs, in TV mode, during AirPlay and in Expo Go) caps transcode
+  output only, as a 16:9 box (`outputMaxHeight`); `decide()` ignores it. Tests: `qa-playback.test.ts`,
+  `web/test/deviceProfile.test.ts`.
+- Watch out: the film / episode start line is `<user> → <method>[ (warm)] "<title>" on <device name or platform>:
+  <reasons>`, the same "on <device>" as the live lines (`livetv.ts logLiveStart`, and the failed-start WARN). Nothing
+  parses it. Test: `qa-playback-log.test.ts`.
 - Watch out: progress reports may carry `stalls` / `stallMs` (the app's stalls this session); `PlaySession.stalls` keeps
   them, session details add "Player stalled …" to the stream reasons, and `stopSession` logs them. A stall is never a
   pause: pause webhooks, Home Assistant and Trakt must only see the viewer's own pauses. Test: `playback-diag.test.ts`.
@@ -290,11 +300,21 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `paused` itself. Its streams fail through `streamFailedRef`, like start()'s (transcode fallback, reconnect).
 - Watch out: the warm-up and the player pick the audio track with the same `warmupCore.ts preferredAudioIndex` (server
   codes are 3 letters, 'ger' for 'de'); the server adopts a warm job only for the same audio index.
+- Watch out: every `MediaCapabilities.decodingInfo` call goes through `capabilities.ts answerWithin` with
+  `mediaCapsTiming.answerMs` (8 s, for a hung TV pipeline only: playback never waits for detection). Unanswered: video
+  "not confirmed" (no HDR claim, a TV stays at 1080p); Dolby Vision keeps the MSE answer; audio unknown (null:
+  multichannel claimed, Atmos not). An answer after the limit (`onLate`) re-runs that detection once with
+  `answerMs × rerunFactor` (4) (`rerunOnce` in capabilities.ts and audioCaps.ts); the first result stays until the
+  re-run completes, then `capabilitiesChanged` drops the cached profile. A re-run never starts another;
+  `resetCapabilities` allows one more. `detectDeviceProfile` uses the video caps as soon as they are in and caches the
+  profile only once audio is in too. Tests: `web/test/deviceProfile.test.ts`, `audioCaps.test.ts`, `audioCapsLate.test.ts`,
+  `capabilities.test.ts`.
 
 ### Live TV playback (`server/src/services/livetv/livetv.ts playChannelOn`, `transcoder.ts` live mode, `web/src/player/LivePlayer.tsx`)
-- Does: tuner and proxied channels become a shared HLS job per channel (remux, or re-encode for TV browsers and Apple
-  apps); viewers of the same channel and kind share it. One info line per channel started (`→ live "<channel>"`, how,
-  encoder); the job warns by channel name when it makes < 0.9 s of video per second over 2 minutes (`liveTiming.rateWindowMs`).
+- Does: tuner and proxied channels become a shared HLS job per channel (copy or re-encode, from what the player says it
+  decodes: `LivePlayRequest.capabilities`; older apps keep the platform rule); viewers of the same channel and kind
+  share it. One info line per channel started (`→ live "<channel>"`, how, encoder); the job warns by channel name when
+  it makes < 0.9 s of video per second over 2 minutes (`liveTiming.rateWindowMs`).
 - Watch out: live segments are a constant `min(2, segmentSeconds)` for encoded, copied and radio channels: no 1-s ramp
   and no `-hls_init_time` (the ramp changed EXT-X-TARGETDURATION from 1 to 4 and AVPlayer froze about 8 s after tuning).
   Players get the job's own playlist (`TranscodeJob.liveSync` / `livePlaylist`), never ffmpeg's `ff.m3u8`: TARGETDURATION
@@ -320,6 +340,61 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   "the viewer paused" must also check the hold (`heldPaused()` in LivePlayer; `data-live-hold` on the element for the TV
   remote's Play/Pause keys in `tv/spatial.ts`). Those keys are ignored unless trusted: test them with real key events
   (Playwright CDP `Input.dispatchKeyEvent`, keyCode 415 Play / 19 Pause), not `dispatchEvent`.
+- Copy or re-encode: `livetv.ts liveNeedsReencode`, used by `playChannelOn`. Radio never; `reencode: 'always'` always.
+  A player that sends `capabilities: { videoCodecs, interlaced }` (checked by `livetv.ts liveCapabilities` for the play
+  route: ≤ 16 names of ≤ 32 chars, `interlaced` boolean, else 400) gets the copy unless the channel's codec is known and
+  not in its list (`channels.video_codec`, from the HDHomeRun lineup's VideoCodec; null for other sources) or the
+  channel is broadcast video (`isBroadcastSource`) and `interlaced` isn't true. No capabilities (older apps): the old
+  rule, `reencode: 'broadcast'` and the `ios` / `tvos` platforms re-encode tuner channels. Tests:
+  `livetv-client-decode.test.ts`, `livetv-followups.test.ts`.
+- Watch out: a run that could not open its input, or lost it, is not a hardware failure. `transcoder.ts
+  inputFailure(stderr, input)`: "[in#0 @ …] Error opening input: <why>" (ffmpeg 6.1+) or "<input>: <why>" (6.0 and
+  older), or, for a remote input that had opened, protocol/demuxer network or HTTP errors with nothing from a decoder,
+  filter, encoder or GPU. "Error opening input files: …" alone is NOT one (a bad -hwaccel / decoder option prints it);
+  worker runs are never classified. Such a run skips `tryFallback` (no GPU → CPU decode → software walk); a live channel
+  that never made a segment fails at once (`job.inputFailure`, no reconnect); a refusal later gives up after
+  `liveTiming.refusedGiveUpMs` (60 s) instead of `giveUpMs` (5 min). The exit handler (`runEnded`) waits ≤ 250 ms for
+  stderr to end first: Node can report the exit before it. Tests: `live-input-failure.test.ts`, `live-recovery.test.ts`.
+- Watch out: an HDHomeRun refusal is explained only AFTER it happened (`upstreamStartError` → `hdhrRefusal`: one GET of
+  the stream URL, X-HDHomeRun-Error read, body closed at once). Never ask before a start: the GET tunes a free tuner.
+  804/805 → 503 `tuner_busy` (plus an INFO line naming what each busy tuner is tuned to, from status.json), 806/807 →
+  502 `no_signal`, other codes → 502 `stream_failed` with the device's words. `isTunerFailure` includes `no_signal`, so
+  `playChannel` and the restream route (`openChannelStream`) try the next device. On `tuner_busy` / `source_busy`
+  (`isSourceBusy`) `playChannel` first drops this server's warm channels on that source (`dropWarmJobs`) and, if it
+  dropped any, waits `liveRetryDelay.ms` (500) and asks the same device once more (the restream route doesn't). One
+  WARN per failed start: `Live "<channel>" did not start for <user> on <device>: <reason>`. Tests:
+  `livetv-refusal.test.ts`, `livetv-failover.test.ts`.
+- Watch out: `checkConnectionLimit` answers `tuner_busy` for tuner sources and `source_busy` for IPTV (`isBroadcastSource`;
+  the provider's name and count); players translate both (`web.livePlayer.tunerBusy` / `sourceBusy`). An HDHomeRun
+  refresh (`doRefresh`, `applyTunerCount`) reads discover.json `TunerCount` (1.5 s limit, never holds the refresh) into
+  `live_sources.max_connections`, remembered in `options.tunerCount`; a value that differs from it (set by hand or SQL:
+  no admin field) is kept. So the limit, `sourceBusy` and DVR conflicts (`dvr.ts recomputeConflicts`) apply to
+  HDHomeRun too. Test: `livetv-source-busy.test.ts`.
+- Watch out: a column filled only at a source refresh (`channels.video_codec`, TunerCount) needs a migration that marks
+  those sources due (`db.ts HDHR_REFRESH_DUE`: `last_refresh_at = NULL` for hdhomerun), or upgraded servers run without
+  it for up to `refresh_hours`. Test: `livetv-codec-backfill.test.ts`.
+- Watch out: ffmpeg error text that reaches logs, the dashboard (`hwFallback`, `failed`), players, recordings or webhooks
+  goes through `util/redact.ts redactUrl` (scheme + host + port kept; user:pass, path and query hidden), and so does the
+  debug ffmpeg command line. DVR: `dvr.ts errorTail` redacts before taking the last 300 chars (`recordings.error`
+  reaches other DVR users, the WebSocket, webhooks and Home Assistant). Tests: `live-input-failure.test.ts`,
+  `dvr-redact.test.ts`.
+- Watch out (web): `LivePlayer` sends `capabilities: liveDecodeCapabilities()` (capabilities.ts): `['h264']` plus
+  `'hevc'` when MSE (or Safari's native HLS) takes it, never `mpeg2video` (hls.js/MSE can't); `interlaced` =
+  "Decode live TV on this device" (`liveDecodeOnThisDevice`, localStorage `mediamax.liveDecode` '1' / '0'; unset: on
+  everywhere except Samsung, LG and Hisense TV browsers, `isTvPlatform`, which stalled on copied broadcast video, Samsung
+  0.9.15; the switch shows in Settings → Playback → This device in TV mode). TV mode itself doesn't matter
+  (`liveDecodeCapabilitiesFor({ hevc, decode })`). `Multiview` tiles send `liveTileCapabilities()`: interlaced always
+  true, so tiles stay copies shared with other viewers and only MPEG-2 is re-encoded (deinterlacing every tile took one
+  encoder per tile, the whole default `maxConcurrent` of 4, and, for a channel another device watched as a copy, a
+  second tuner). `reencode: 'always'` is only the last step for a stream that attached and couldn't be shown; the web
+  no longer sends 'broadcast'.
+- Watch out (web): a failed start REQUEST is the server's answer (`tuner_busy`, `source_busy`, `no_signal`,
+  `transcoder_busy`: translated by `liveStart.ts liveErrorMessage`, `LIVE_ERRORS`; other codes show the server's text)
+  and is never retried as a re-encode (that takes another tuner or encoder slot). Only a stream that attached steps down:
+  `startWatchStep` (20 s with no progress, or sound with `videoWidth === 0` on a server-made stream of a non-radio channel,
+  `watchPicture`; a stream straight from the provider may be an unflagged audio-only station, so it isn't checked) →
+  MPEG-TS → HLS → re-encode; `tileFatalStep` (multiview: an HLS copy that fails before it played → re-encode once). Retry
+  is `play(false)`: back to the capability-based choice. Test: `web/test/liveCaps.test.ts`.
 
 ### Movie scanning (`server/src/services/scanner.ts scanMovies`, names `parser.ts`)
 - Does: a movie in its own folder is keyed by the folder path (item id = `stableId(lib, 'movie', key)`); one in a shared
@@ -347,9 +422,25 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `provider_meta.borrowedPoster`): any provider's own picture replaces it, and the retry keeps asking. Nothing is
   searched online by a split name (a Deezer "Simon" must never stand in for "Simon and Garfunkel").
   Test: `music-art-retry.test.ts`.
-- Watch out: episodes TMDB doesn't list are asked again after a day (`extra.metaAskedAt`), not on every scan. A 429
-  or 503 holds back every request to that service (`http.ts gate`); TMDB calls take 30 ms slots (`tmdb.ts call`).
-  Tests: `metadata-retry.test.ts`, `provider-rate-limit.test.ts`.
+- Watch out: episodes TMDB doesn't list are asked again after a day (`extra.metaAskedAt`), not on every scan. TMDB calls
+  take 30 ms slots (`tmdb.ts call`). Test: `metadata-retry.test.ts`.
+- Watch out: a 429 or 503 holds back every request to that service (`http.ts gate` / `refusedBy`), longer while it goes
+  on: 1 s doubling to 5 min, or a Retry-After (seconds, decimals too, or an HTTP date) followed up to an hour; a
+  Retry-After of 0 or a past date gets the escalating step (`parseRetryAfter`). The gap between requests stays doubled
+  for 10 min after a hold; a refusal in those 10 min carries on from the last step unless the service answered 5
+  requests in between (`Hold.answers`); a run that never got an answer is dropped 10 min after its hold ended
+  (`closeStale`). A request whose wait would pass its caller's limit, counted from the start of the call over all 3
+  tries (`providerFetch` deadline), fails unsent (`ProviderError.held`): 10 s by default (anything serving a request:
+  Fix match, Your DJ facts, playlist sign-in and listing), 60 s inside `inBackground` (enrichLibrary,
+  retryMissingMetadata, retryMissingMusicArt, Recognise music, identifyUntagged, `playlistImport/index.ts
+  startPlaylistImport`); limits in `holdWaitLimits`. `isUnavailable(e)` = 429 / 503 / held; network errors, timeouts
+  and the OMDb/MDBList daily caps are NOT (an unreachable provider must not keep titles unfetched for ever).
+- Watch out: a refusal is not an answer about the title: `applyBuiltinProviders` returns `{ changed, unavailable }` and
+  leaves `providers_fetched_at` alone (the next scan asks again); the artwork retry doesn't count it in `artRetries` (if a
+  picture came anyway, `providers_fetched_at` is cleared so the busy provider is still asked). One WARN when a service
+  starts refusing (a run that starts within 10 min of the last WARN gets its WARN once it is still refusing 10 min after
+  that one), one INFO when a warned run ends; never one per title. Holds live in memory per process. Tests:
+  `provider-rate-limit.test.ts`, `music-art-retry.test.ts`, `metadata-retry.test.ts`.
 
 ### Music player extras (web `web/src/player/`, app `apps/mobile/src/state/music.tsx`)
 - EQ: `eq.ts` (bands, presets, per-device storage; test `web/test/eq.test.ts`) + `EqPanel.tsx`, wired in `musicOutput.ts`. Web/TV only.
@@ -364,14 +455,45 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - App radio and random play: `app/radio.tsx` + `src/player/radioOptions.ts` (seed / genre / mood / beat / decade → `DjMixRequest`,
   moods use `energyMin`/`energyMax` percentiles: `dj/mix.ts energyBand`), `state/music.tsx startRadio` / `playRandom` (`radio` state;
   random play is plain, no blends). Entry points: Now Playing chip, `MusicDetail.tsx` album/artist buttons, `app/library/[id].tsx`.
-- App transitions (`src/player/automix.ts`): `PHONE_CAPS` (all effects on), `fxGains` distinct shapes per style, `varyFx` per-pair
-  variety, `dropOutOnBeat` (a drop-out off the beat → short plain fade; Automix and `state/dj.tsx`), `previousAction` (Previous measured
+- App transitions (`src/player/automix.ts`): every plan (the server's or `planAutomix`'s) goes through ONE entry point,
+  `phonePlan` (Automix and Your DJ in `state/music.tsx`; the DJ screen through `state/dj.tsx shapeDjTracks` on the
+  first batch and every top-up, `DJ_MAX_STRETCH` 10 %, no music-player rules). Order: past the stretch limit →
+  `fixedFade`; `reducePlan(PHONE_CAPS)` (all effects on); `varyFx` (Auto only, per pair: swap ↔ blend ↔ drop-out, fade →
+  slow fade, an off-beat drop-out → a ≤ 4 s slow fade for about a third of pairs); `shortenForPhone` (blends capped per
+  style: `PHONE_BLEND_BARS` auto 8 / smooth 32 / energetic 4 / minimal 4 and `PHONE_BLEND_MAX_MS` 18 / 48 / 9 / 9 s,
+  halved down to 2 bars; a beat-matched drop-out `PHONE_ECHO_BARS` 2; the blend's END is kept: A starts whole bars
+  later, B still at its mix-in); `applyMusicRules`; `dropOutOnBeat` (a drop-out between unmatched beats: Auto/Energetic
+  → a `QUICK_CUT_MS` 200 ms cut, style 'cut', on A's bar line nearest the planned drop, B on its own bar line, only when
+  A's `bpmConfidence` ≥ `MIN_BEAT_CONFIDENCE` 0.35; otherwise, and for Smooth/Minimal, a ≤ `OFF_BEAT_FADE_MS` plain
+  fade); end fit. `fxGains(…, beatP, swapBeats, trailBeats)`: with `beatP` (one beat as a share of the transition,
+  `transitionPoints`, carried in `BlendPlan.beatP` and the DJ's `Fade.beatP`) a swap crosses in `PHONE_SWAP_BEATS` (1
+  beat, Smooth 4) and the old track is gone after the trail (4 beats, Smooth 16); a drop-out takes half a beat; beatP 0
+  = the old share-of-transition widths. `fxDoneP` → `BlendPlan.doneP`: `BlendRunner.step` completes once the old track
+  is silent (a pause can't bring it back). `prepareBlend(…, { coarseClock, style })` plays a quick cut that starts more
+  than `QUICK_CUT_LATE_MS` (40 ms) late, or on a coarse clock (`startBlend`: Android in the background, stepped only by
+  ~250 ms status updates), as a short plain fade. Labels: `automixLabel` (and web `djMixer.ts transitionLabel`) say
+  "Quick cut" only for a 'cut' ≤ `QUICK_CUT_LABEL_MS` (2 s), else "Crossfade"; the DJ screen's queue badges use
+  `automixLabel` too (the decks play volume-only shapes: no "Filter fade" or "Echo out"). The DJ screen mixes in
+  `djStyle()`: `setStyleRef`, fixed at start from the request's own transitions (the booth always sends its chip, which
+  starts at the setting and is filled by a set from `djPresets.ts`; Auto = per pair), else the Transition style setting
+  (`automixStyle`, shown in Settings → Playback whether Automix is on or off), for the start request, the fallback,
+  every top-up, `shapeDjTracks` and `PHONE_SWAP_BEATS`. A top-up answer for an earlier mix (`startGenRef` changed) is
+  dropped. Also `previousAction` (Previous measured
   from where a mixed-in track started), `GLIDE_MIN_*` (few rate changes). On the beat: `state/music.tsx` checks the phase
   `PHASE_CHECK_MS` after the blend's cue lands (`BlendRunner.checkPhase`): ≤ `PHASE_NUDGE_MAX_MS` nudge, else re-cue at `inPosFor`
   aiming ahead by the last seek's time (`MAX_RECUES`), else `hurry` (a 2 s plain fade). Watch out: expo-audio's iOS `seekTo(s)` lands
   anywhere near `s` (AVPlayer's default tolerance); every mix cue goes through `seekExact` (tests/automix.test.mjs lists the other seeks).
   iOS: `apps/mobile/patches/expo-audio+*.patch` keeps `setPlaybackRate` from re-assigning the pitch algorithm (dropouts).
-  Now Playing on phones scrolls as a whole; its panel is a full screen tall (`app/music.tsx panelH`). Tests: `tests/automix.test.mjs`.
+  Now Playing on phones scrolls as a whole; its panel is a full screen tall (`app/music.tsx panelH`). Tests:
+  `tests/automix.test.mjs`, `tests/automix-phone.test.mjs`.
+- Watch out: the server plans blends for a mixer with EQ, filters and echo (the web). On volume alone a 16-32 bar blend
+  is 15-30 s of two whole songs and a swap timed as a share of the transition hands over in 10-19 s: every style sounded
+  like one long crossfade (owner, 2026-12-13). Every phone plan goes through `phonePlan`; never play a server plan raw or
+  time a phone handover as a share of the transition. `sanitizePlan` stays only to keep step with the web copy.
+- Your DJ (phone) asks for more when 2 tracks are left (`state/music.tsx YOUR_DJ_LOW_WATER`; other Mix sources
+  `MIX_LOW_WATER` 5): at 5 it asked again the moment a 4-6 track start or switch arrived. A failed top-up
+  (`topUpFailedAtRef`) is asked again after `TOP_UP_RETRY_MS` (20 s, `yourDj.ts topUpDue`), checked on every player
+  status update (Android background too) and the 10 s progress timer, by bumping `topUpTick`. Test: `tests/your-dj.test.mjs`.
 - App song menu: `src/components/SongMenu.tsx` (+ `SongMenuButton`, the ⋮ on a row) on album / playlist rows (`MusicDetail.tsx`, with
   Move up / down on reorderable playlists), search songs, an artist's Appears on, and Now Playing's More chip. Its actions are
   `src/player/songActions.ts` (tests `tests/song-menu.test.mjs`). Play next / Add to queue start the song when nothing would
@@ -383,10 +505,6 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `POST /damaged/scan|dismiss|delete`; table `damaged_reports`). Delete removes files only inside the item's library folders.
   One-tap Report on Now Playing, tap again to cancel (`DELETE /items/:id/damaged`; app `app/music.tsx`, web `components/ReportDamagedButton.tsx`; reason `reported`); admin pages
   app `app/admin/damaged.tsx`, web `web/src/admin/Damaged.tsx` (`/admin/damaged`). Test: `server/test/damaged.test.ts`.
-- Live TV copy or re-encode: `livetv.ts playChannelOn`. Tuner channels (HDHomeRun and the tuner backends, `isBroadcastSource`) are
-  re-encoded to progressive H.264 for TV browsers (`reencode: 'broadcast'`) and, without asking, for the iPhone/iPad/Apple TV apps:
-  the signed-in device's platform `ios`/`tvos`, because Apple's player decodes neither MPEG-2 nor interlaced video. Radio is never
-  re-encoded. Test: `livetv-followups.test.ts`.
 - Per-profile channel order: `GET/PUT /livetv/channel-order` (`livetv.ts channelOrder`), `components/ArrangeChannels.tsx`,
   `app/live/arrange.tsx`; test `server/test/livetv-channel-order.test.ts`.
 
@@ -399,12 +517,51 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: a JSON id list joined to items must be `json_each(?) j CROSS JOIN items i ON i.id = j.value`. With a plain JOIN
   SQLite may walk the whole list for every track (Your DJ's New music froze the server 4–5 s per top-up). Enforced by
   `server/test/sql-json-joins.test.ts`; Your DJ speed on 50,000 tracks: `mix-scale.test.ts`.
+- Watch out (Your DJ inside a set): a themed segment (On repeat, New music…) inside a set keeps to the set's tracks.
+  In a set under a tenth of the library (`dj/session.ts SET_SQL_SHARE`) `nextSegment` sets `Ctx.setIds` (the lane's
+  `idsJson()`) around the themed loop and `baseWhere` adds `i.id IN (SELECT value FROM json_each(?))`: a library-wide
+  `ORDER BY RANDOM() LIMIT 400` pool filtered to a 1 % set was empty, so every kind ran at every relax level (1.3–2.7 s
+  per top-up, server blocked). Bigger sets keep the in-memory filter (`inSet`, which also names the set in the title):
+  an id list costs about 2 µs per id per query. Test: `mix-scale.test.ts` "small set".
+- Watch out: the history (any id list) goes to SQL as ONE JSON parameter (`NOT IN (SELECT value FROM json_each(?))`),
+  never a `?` per id: each list length made new SQL text and a new prepared statement. Library-wide lookups that every
+  kind and relax level repeat (top genres, decades, energies) run once per call (`once(ctx, key, …)`, `Ctx.memo` fresh
+  per request). Test: `your-dj.test.ts` "history reaches the database as one parameter".
+- Watch out (feature map, `music/featureMap.ts`): the server runs `rebuildMode.background = true` (`index.ts main()`;
+  `false`, the default, keeps tests and scripts synchronous). A stale or old map keeps serving while `scheduleRebuild`
+  builds a new one on the next turn of the event loop (`rebuildAsync`: pages of 500, `PAGE_SQL`, yielding with
+  `setImmediate` every ~25 ms), published only if the map wasn't replaced meanwhile. Ids invalidated during a build stay
+  dirty on the new map (`changedSinceBuild`); a `refreshFeatureMap()` during a build (`staleGen`) leaves it stale for
+  another build; a failed build keeps the old map, warns and retries after 30 s (`building` never rejects;
+  `whenFeatureMapBuilt()` waits for it). `getFeatureMap` builds synchronously when there is no map, or an empty one that
+  is dirty or due (nothing to serve meanwhile); start-up's `warmFeatureMap` yields. With > 5 % dirty, tracks the serving
+  map doesn't hold yet (a just-scanned album) are loaded into it at once, ≤ `ADD_NOW_MAX` (2,000, ~50 ms) per call;
+  changed tracks wait for the build. `keepStylesOf` SHARES the style tables with the previous map. Tests:
+  `feature-map.test.ts`, `feature-map-background-adds.test.ts`, `mix-scale.test.ts` "stale feature map".
+- Watch out (paged queries): `PAGE_SQL` says `+i.type = 'track'` so SQLite pages by the id index; without ANALYZE
+  statistics it picked `items_type_rating` and sorted every track for each page (11 s instead of 1.5 s for 60,000
+  tracks). Test: the plan test in `feature-map.test.ts` (no TEMP B-TREE).
+- Watch out (album/artist changes): change a parent through `invalidateChangedParents(before)`, never
+  `refreshFeatureMap()`: `before` maps the parent id to `parentFieldsKey(row)` (genres, year, title, occasion) taken
+  BEFORE the change, and only tracks under parents whose key changed are reloaded in place (`invalidateUnder`). Artwork,
+  overview and ratings never touch the map. Users: `metadata/index.ts` `refreshItem`, `retryMissingMusicArt`,
+  `enrichLibrary` (music libraries only) and `items.ts updateItem`. `refreshFeatureMap()` is for many tracks: a music
+  scan, a learner run, a library removal. Test: `feature-map-hooks.test.ts`.
+- `dj/mix.ts planTransition` blend lengths follow the style like the clients' `BLEND_BARS`: Smooth 16-32 bars (48 s
+  cap), Auto 8-16 (36 s cap), Energetic 8, Minimal 4 (then fitted into A's last / B's first quarter). A 'cut' (key clash,
+  tempos too far apart) is 1.5 s, except Smooth: 8 s (a filter fade, or plain without a beat). These reach the web mixer
+  too. Test: `dj-mix-styles.test.ts`.
 - Song recognition: `recognise.ts` (`recognise-music` task: AcoustID identification of tracks without a recording MBID,
   then per-song tags from `recordingTags.ts` (MusicBrainz, ListenBrainz, Last.fm) into `track_genres`, `recognitionStatus()`),
   `artistSimilarity.ts` (ListenBrainz labs similar artists → `artist_similarity`), `trackGenres.ts` (`resolveTrackStyles`
   blends own / album / artist / online tags; locked genres are exclusive). Settings: `MusicSettings.recognition`, shown and
   run from `web/src/admin/MusicIdentification.tsx` via `GET/PUT /admin/music` and `POST /tasks/recognise-music/run`.
-  Test: `server/test/recognise-music.test.ts`.
+  Identification by sound needs an AcoustID key AND "Identify untagged tracks automatically". The summary line (INFO,
+  `recognise`) says the identification state (off: no key / automatic identification off; skipped: no fingerprinter;
+  identified A of C checked, F failed, B not answered) and, per source, calls "not answered (asked again next run)"
+  (429/503/held) apart from "failed" (`music/callStats.ts`). `RecogniseResult.busy` sits next to `errors`; both count
+  toward the 5-in-a-row give-up. An AcoustID refusal is not stored as `acoustid_results.status = 'error'` (that waits
+  30 days, `acoustid.ts RETRY_WHERE`). Test: `server/test/recognise-music.test.ts`.
 - Sound and learned styles: `dj/sound.ts` (58-number sound vector from excerpts, `SOUND_VERSION`), `dj/soundAnalysis.ts` (measuring
   during DJ analysis, back-fill of `SOUND_BACKFILL_PER_RUN` per run, `track_sound`, `soundStatus()`), `music/learner.ts` (k-NN
   `buildModel`, `evaluate`, `learnStyles`, run at the end of the `dj-analysis` task), `music/learnerState.ts` (`getLearnerState()`,
@@ -505,11 +662,54 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `RESUME_AFTER_STALL_MS` (2 s) after it ends. Never set `player.subtitleTrack` without `nativeTracks.ts
   sameSubtitleTrack` (the iOS setter blocks JS while a stream loads). Don't switch `load()` to `replaceAsync` without
   moving the attach bookkeeping after the swap: iOS keeps the old item playing until the new asset loads, and the promise
-  resolves before the swap. A live channel that errors or hasn't played 20 s after attaching (`LIVE_START_MS`) gets one
-  retry with `reencode: 'always'` (`retryLiveReencoded`), like web LivePlayer. A step-down reload calls play() only when
+  resolves before the swap. What a failure does is decided in one place, `src/player/failurePolicy.ts failureAction`,
+  called through `recover()` (`recoverRef` from timers and the stall watch): a stream that had played reconnects within
+  the budget (`reconnect.ts reconnectBudget`, 5 per 10 min), then fails; a live channel that errors before any picture,
+  or hasn't played 20 s after attaching (`LIVE_START_MS`, source `noPicture`), gets one retry with `reencode: 'always'`,
+  remembered for the app session (`liveCaps.ts rememberLiveReencode`, key `${baseUrl}|${channelId}`), unless its copy
+  already played on this screen (`copyPlayed`; refs `attachedCopy` / `copyPlayedFor`: then a reconnect that fails before
+  its first frame is the network's and reconnects within the budget); a failed play request (`tuner_busy`,
+  `source_busy`, `no_signal`, `transcoder_busy`, `stream_failed`, a timeout) fails at once, never re-encoded. Casting
+  maps the same codes (`castLoadRef` → `liveStartErrorText`). A step-down reload calls play() only when
   the player is playing: a pause made during a stall (lock screen, AirPods out) raises no event, so load() leaves the
   native intent (AVPlayer rate / ExoPlayer playWhenReady) alone across replace(), and a step-down load gets the same 2 s
   "paused" check. Leaving the app while a stall is open reports `playing` (on TV leaving pauses the player).
+- Watch out (player errors): `fail()` (`failRef`) is terminal: it sets `errorRef` and the error at once, reports
+  `paused` first for VOD, bumps `loadGen`, pauses and `replace(null)`s the player and ends the server session (frees a
+  live channel's job and tuner). Nothing automatic may clear or re-trigger it: `readyToPlay` / `sourceLoad` clear the
+  error only when `attachedGen === loadGen`; the stall watch, the `LIVE_START_MS` timer and `playToEnd` check
+  `errorRef`. Only the viewer clears it: Retry (`retry()`: fresh reconnect budget; live: forgets the remembered
+  re-encode and `reencodeFor`, then `load(0)`), Lower quality (hidden at 3 Mbps or below), an audio choice, another
+  channel, Close. Casting keeps plain `setError`. For a local failure call `fail(msg)` or `recover()`, never `setError`.
+- Watch out (error overlay exits): the overlay hides the top bar, so it carries Close (`leave('/')`) and, on phones, a
+  top-left chevron; Android Back under the error leaves first in `useBackHandler` (before the Up Next card's branch).
+  TV remote under the error: only channel up/down (`tuneNext`) and MediaStop act; OK and the arrows belong to the
+  focused buttons. The message scrolls and the buttons wrap (Romanian, large text, landscape).
+- Watch out (buttons on dark surfaces): `Button variant="overlay"` (`src/components/buttonColors.ts`, pure) is for
+  surfaces that stay dark whatever the theme: the error overlay, the TV control bar, skip buttons, the Up Next card,
+  "Are you still watching?" (`marathon.tsx`), `ExternalPlayerScreen.tsx`. `secondary` follows the theme and is near-black
+  in light themes (Close was 1.13:1 on the error scrim, 2026-12-13). Muted text there takes `on={DARK_BACKDROP}`
+  (`src/theme/contrast.ts`; `Loading` takes `on` too). Tests: `button-colors.test.mjs` (every built-in theme, from
+  `server/src/services/themes.ts`), `player-exits.test.mjs`.
+- Watch out (full-screen modals): `player/[id]`, `live/[id]`, `live/multiview`, `photo/[id]` and `settings/wrapped` are
+  iOS `fullScreenModal`s (no swipe to close), and so is `music` (Now Playing) on iPads, TVs and foldables
+  (`npPresentation`). Each, and the full-bleed `source-player`, exports `ErrorBoundary` = `ScreenErrorBoundary` (`CrashScreen` with
+  Close, focused first on TV, next to Try again and Restart); the root boundary in `app/_layout.tsx` can't navigate.
+  Leave these screens, and the players they draw (`VibeEngineScreen`, `ExternalPlayerScreen`, `source-player`), with `src/utils/leave.ts
+  leave(fallback = '/')` (back when `canGoBack()`, else replace; pure part `leavePlan.ts leaveVia`), never a bare
+  `router.back()`: a cold-start deep link or a Play Next tile has nothing behind it. Wrapped and the photo viewer show
+  Close while loading and on an error (phones). A new full-screen route needs the export: `player-exits.test.mjs` lists
+  them from `_layout.tsx`.
+- Live TV capabilities: `src/player/liveCaps.ts` (pure). `liveDecodeCapabilities(nativeCapabilities(), currentPlatform(),
+  await getLiveDecode())` goes with every `api.playChannel` from `VideoPlayerScreen.load` and multiview's tiles:
+  `videoCodecs` = h264 plus hevc / av1 / mpeg2video when the native module lists them; h264 only on ios / tvos (live HLS
+  is MPEG-TS; AVPlayer takes HEVC / AV1 only in fMP4, `hwaccel.ts needsFmp4`, and has no MPEG-2 decoder); `interlaced` =
+  the device setting. Expo Go (no native module) sends nothing. "Decode live TV on this device" (Settings → Playback →
+  This device, when the server has live TV; `deviceSettings.ts` key `mm.player.liveDecode`, stored `auto` / `on` /
+  `off`): `auto` follows `liveDecodeDefault` (on for android / androidtv, off for ios / tvos), so a changed default
+  reaches untouched devices. Multiview asks for the re-encode on a channel remembered as needing it. Start errors go
+  through `liveStartErrorText` (`LIVE_ERRORS`: server codes → `web.livePlayer.*`, else the error's message). Tests:
+  `live-caps.test.mjs`, `failure-policy.test.mjs`.
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
 - Watch out (Cast): iOS suspends the Cast session whenever the app is in the background; `src/cast/suspend.ts` keeps it
   (the TV plays on). Music reports name the item the player holds (`music.tsx playerItemRef`, `s.itemId`), never `currentRef`.
@@ -577,25 +777,42 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `watcher.ts` / `storage/dirwatch.ts` / `StorageSettings.watchMode` | Admin → Storage on web and phone (mode list, poll field), a library on a share and on a local disk, a share that stops answering mid-poll | `storage.test.ts`, `scanner-followups.test.ts`, `watcher-detect.test.ts`, `detect-walk.test.ts`, `detect-poll.test.ts`, `detect-confirm.test.ts`, `detect-native.test.ts` |
 | `scanner.ts` removal guard / `scanLibrary` / `tasks.ts` scan task | a library folder offline, asleep, slow to answer or unmounted keeps its items and watch history; Admin → Tasks names it | `scan-offline-roots.test.ts`, `scan-results.test.ts`, `scan-stalls.test.ts`, `scan-scheduler.test.ts`, `storage.test.ts` |
 | `transcoder.ts` live args / `livePlaylist`, `hwaccel.ts` live scaling, `abr.ts` reaping, segment serving in `routes/playback.ts` | the served playlist's TARGETDURATION never changes; a cold start and a reconnect on an iPhone or Safari | `live-hls-playlist.test.ts`, `live-hls-route.test.ts`, `live-hls-ffmpeg.test.ts`, `live-hls-abr-switch.test.ts`, `hwaccel.test.ts`, `live-recovery.test.ts` |
-| `apps/mobile/src/player/stallAbr.ts`, `bandwidth.ts`, `VideoPlayerScreen.tsx` stall / cast / live-start wiring | Auto quality on a throttled link (Network Link Conditioner), casting mid-stall, a lock-screen pause during a stall, a live channel that won't start | `apps/mobile/tests/bandwidth-network.test.mjs`, `playback-stalls.test.mjs`, `playback-tracks.test.mjs` |
+| `apps/mobile/src/player/stallAbr.ts`, `bandwidth.ts`, `VideoPlayerScreen.tsx` stall / cast / live-start wiring | Auto quality on a throttled link (Network Link Conditioner), casting mid-stall, a lock-screen pause during a stall, a live channel that won't start | `apps/mobile/tests/bandwidth-network.test.mjs`, `playback-stalls.test.mjs`, `playback-tracks.test.mjs`, `failure-policy.test.mjs`, `player-exits.test.mjs` |
+| `apps/mobile/src/player/failurePolicy.ts`, `VideoPlayerScreen.tsx` `fail` / `recover` / `retry` / error overlay | a refused live channel shows the translated error once and stays (nothing clears it); a dropped stream reconnects, then stops after 5 in 10 min; Retry, Close, the chevron and Android Back work under the error, also with an Up Next card pending | `apps/mobile/tests/failure-policy.test.mjs`, `player-exits.test.mjs`, `playback-tracks.test.mjs`, `player-reconnect.test.mjs` |
+| `apps/mobile/src/components/buttonColors.ts` / `Button` variants, a new theme | `overlay` label ≥ 4.5:1 and outline ≥ 3:1 on the dark scrims in every built-in theme; a light theme on the error overlay, Up Next and "Are you still watching?" | `apps/mobile/tests/button-colors.test.mjs`, `player-exits.test.mjs` |
+| `apps/mobile/src/player/liveCaps.ts`, `deviceSettings.ts` live decode, live play requests (player, multiview) | the server's copy / re-encode choice for what is sent (`livetv.ts liveNeedsReencode`); an MPEG-2 channel on an iPhone; Retry goes back to the copy | `apps/mobile/tests/live-caps.test.mjs`, `failure-policy.test.mjs`, `player-exits.test.mjs`; server `livetv-client-decode.test.ts` |
+| `app/_layout.tsx` full-screen modal routes, `ScreenErrorBoundary.tsx`, `CrashScreen.tsx`, `src/utils/leave.ts` | each full-screen route exports `ErrorBoundary`; Close leaves (Home when opened from a deep link or Play Next) | `apps/mobile/tests/player-exits.test.mjs`, `leave.test.mjs` |
 | `util/servablePaths.ts confinedPath` | artwork in the data folder on Windows (shard folders differ only in case: `jQ` vs `JQ`), a library symlink to `/etc` (Linux) | `security-fixes-2.test.ts`, `nas-artwork.test.ts`, `security.test.ts` |
 | MusicBrainz calls anywhere (`facts.ts`, `music/musicbrainz.ts`, metadata provider) | all go through `providerFetch('musicbrainz')`: one 1 req/s queue per server, or MusicBrainz answers 503 | `facts-ratelimit.test.ts`, `musicbrainz.test.ts`, `your-dj.test.ts` |
 | `parser.ts parseMovieName` / movie keys in `scanMovies` | movies keep their id across the change (watch history), own-folder artwork and NFO, shared folders | `movie-folder-dots.test.ts`, `local-metadata.test.ts`, `scanner-renames.test.ts`, `parser.test.ts` |
-| `metadata/index.ts` retries / a new metadata provider | titles fetched before it existed (the retries), locked posters, libraries that don't fetch metadata | `metadata-retry.test.ts`, `music-art-retry.test.ts`, `metadata-providers.test.ts` |
-| `metadata/http.ts gate` / `tmdb.ts call` rate limits | a 429 holds back the whole service; calls made together are spaced | `provider-rate-limit.test.ts`, `facts-ratelimit.test.ts`, `musicbrainz.test.ts` |
+| `metadata/index.ts` retries / a new metadata provider | titles fetched before it existed (the retries), locked posters, libraries that don't fetch metadata; a refused request (429/503/held) is not the title's failure: not marked fetched, not counted | `metadata-retry.test.ts`, `music-art-retry.test.ts`, `metadata-providers.test.ts` |
+| `metadata/http.ts gate` / `refusedBy` holds / `tmdb.ts call` rate limits | a 429/503 holds back the whole service, longer while it goes on, Retry-After (seconds or date) followed; a request held past its limit is not sent; one WARN + one INFO per run of refusals; calls made together are spaced | `provider-rate-limit.test.ts`, `facts-ratelimit.test.ts`, `musicbrainz.test.ts`, `recording-tags.test.ts`, `playlist-import-links.test.ts`, `playlist-import-job.test.ts` |
+| `music/recognise.ts` / `acoustid.ts` identify loops / `artistSimilarity.ts` | busy vs failed per source in the summary line; AcoustID refusals not stored as 'error'; the identification state | `recognise-music.test.ts`, `artist-similarity.test.ts`, `recording-tags.test.ts` |
 | `scanner.ts ITEM_ROWS` / `carryOver*`, a new table with an item id | the rows follow a re-keyed, moved or renamed item (movies, episodes, music, audiobooks) | `scanner-renames.test.ts`, `movie-folder-dots.test.ts` |
 | `routes/library.ts` library folders (`folderClash`) | equal or nested folders of two libraries of the same kind are refused; renaming a library that already overlaps still works | `library-folders.test.ts`, `date-added.test.ts`, `qa-nas-routes.test.ts` |
 | `backup.ts createBackup` / `util/tar.ts writeTarGz` | `createBackup` is async and runs one at a time; the archive gets its name only when complete; a failed destination ends it with the error (no hang); a restore still reads it whole (8 GB cap) | `backup-stream.test.ts`, `restore-transaction.test.ts`, `rebranding.test.ts`, `security-review-1-0-14.test.ts` |
 | `services/import/` (Emby / Jellyfin / Plex / Vibe server import) | playlists and collections are made only when something in them matched (`common.ts upsertContainer` returns null), re-runs add no duplicates | `emby-import.test.ts`, `jellyfin-import.test.ts`, `plex-import.test.ts`, `self-import.test.ts` |
 | `dj/phrases.ts bestMixPoints` / `dj/mix.ts planTransition` / clients' `automix.ts planAutomix` | mixes start in A's last quarter and land in B's first quarter (`lastQuarterStart`/`firstQuarterEnd`), phrase-aligned when there is a grid; the two client copies stay identical | `dj-phrases.test.ts`, `dj.test.ts`, `web/test/djAutomix.test.ts`, `apps/mobile/tests/automix.test.mjs` |
-| `dj/session.ts` builders (`baseWhere`, segment queries) | Your DJ start and top-ups stay well under a second on a large library: they run on the main thread | `mix-scale.test.ts`, `your-dj.test.ts`, `sql-json-joins.test.ts` |
+| `dj/mix.ts planTransition` blend / cut lengths per style | Smooth 16-32 bars, Auto ≤ 16, Energetic 8, Minimal 4; Smooth's cut ≥ 7 s, Auto/Energetic cuts still 2-bar echoes | `dj-mix-styles.test.ts`, `dj-phrases.test.ts`, `dj.test.ts` |
+| phone `automix.ts phonePlan` / `shortenForPhone` / `dropOutOnBeat` / `fxGains` / `prepareBlend` / `BlendRunner` / `fxDoneP`, `state/dj.tsx shapeDjTracks` / `djStyle` | every style plans differently on volume alone (Smooth long, Auto 8 bars, Energetic 4 bars + quick cuts, Minimal short plain); swaps hand over within a beat (Smooth a bar), drop-outs within one; equal power; blends keep their end on A's bar grid; a quick cut that is late or on Android in the background is a fade; a blend completes when the old track is silent; Automix, Your DJ and the DJ screen (a DJ set's own style) all use phonePlan | `apps/mobile/tests/automix-phone.test.mjs`, `automix.test.mjs`, `web/test/djMix.test.ts` |
+| phone `yourDj.ts topUpDue` / `state/music.tsx` top-ups (`YOUR_DJ_LOW_WATER`) | Your DJ asks for more at 2 left; a failed top-up is asked again after 20 s, also in the Android background | `apps/mobile/tests/your-dj.test.mjs` |
+| `dj/session.ts` builders (`baseWhere`, segment queries, `Ctx.setIds` / `SET_SQL_SHARE`, `once`) | Your DJ start and top-ups stay well under a second on a large library and inside a small set: they run on the main thread; id lists go as one JSON parameter | `mix-scale.test.ts`, `your-dj.test.ts`, `sql-json-joins.test.ts` |
+| `music/featureMap.ts` (`getFeatureMap`, `scheduleRebuild`, `rebuildAsync`, `PAGE_SQL`, `invalidate*`, `keepStylesOf`, `ADD_NOW_MAX`) | the old map serves during a background build and the event loop keeps turning; changes made during a build reach the new map; a failed build keeps the old one; background equals synchronous; the page query's plan has no TEMP B-TREE; the first radio and Your DJ after a first scan, and radio from a just-scanned album, work at once | `feature-map.test.ts`, `feature-map-hooks.test.ts`, `feature-map-background-adds.test.ts`, `mix-scale.test.ts` |
+| `metadata/index.ts` `refreshItem` / `retryMissingMusicArt` / `enrichLibrary`, `items.ts updateItem` (album or artist fields) | `parentFieldsKey` taken before the change, `invalidateChangedParents` after; never `refreshFeatureMap` for one album; a movie library's enrich leaves the music map alone | `feature-map-hooks.test.ts`, `feature-map.test.ts`, `metadata-retry.test.ts`, `music-art-retry.test.ts` |
+| `db.ts` statement cache, or SQL text built from the number of arguments | the cache stays at 2,000 statements or fewer; id lists go as one JSON parameter | `db-statement-cache.test.ts`, `your-dj.test.ts`, `sql-json-joins.test.ts` |
+| `util/watchdog.ts` hooks | WebSocket upgrades are not requests in progress; ordinary slow requests still are | `watchdog.test.ts` |
 | `dj/mix.ts tempoTier`/`closestTempo`, `dj/session.ts rowsByTempo` | Play as mix and Your DJ keep the next track within 4/8/12 % of the last tempo (half/double counted as close) | `dj-tempo.test.ts`, `your-dj.test.ts` |
-| `livetv.ts playChannelOn` copy / re-encode choice | an iPhone signed in as `ios` gets H.264 on an MPEG-2 tuner channel; web and Android still get the copy; radio stays one shared remux | `livetv-followups.test.ts` |
+| `livetv.ts liveNeedsReencode` / `liveCapabilities` / POST `/livetv/channels/:id/play` | old apps (no capabilities) unchanged: an iPhone signed in as `ios` gets H.264 on an MPEG-2 tuner channel; iPhone / Android / Apple TV / web with capabilities; radio stays one shared remux; 400 for a malformed value | `livetv-client-decode.test.ts`, `livetv-followups.test.ts` |
+| `transcoder.ts inputFailure` / `runEnded` (exit handler), `liveTiming.refusedGiveUpMs` | a refused channel on a GPU entry stays on it (no "retrying in software"); a missing VA-API device still walks the ladder; a refused first start fails at once | `live-input-failure.test.ts`, `hwaccel.test.ts`, `live-recovery.test.ts`, `remote-workers.test.ts` |
+| `livetv.ts upstreamStartError` / `hdhrRefusal` / `hdhrError` / `playChannel` retry and WARN line, `openChannelStream`, `checkConnectionLimit` | 805 → next device, 806/807 → `no_signal`, warm channels dropped and the device asked once more, one WARN per failed start; an IPTV limit is `source_busy`, a tuner's `tuner_busy`, both fail over | `livetv-refusal.test.ts`, `livetv-failover.test.ts`, `livetv-source-busy.test.ts` |
+| HDHomeRun refresh (`doRefresh`: `video_codec`, `applyTunerCount`), `db.ts HDHR_REFRESH_DUE` | codecs stored; `max_connections` follows TunerCount, a hand-set value kept; a slow discover.json doesn't hold the refresh; after an upgrade every HDHomeRun is refreshed at the next scheduler run | `livetv-refusal.test.ts`, `livetv-codec-backfill.test.ts` |
+| `util/redact.ts redactUrl`, `dvr.ts errorTail` | no `user:pass@`, path or query in ffmpeg errors, the fallback reason, the log, the diagnostics ZIP, `recordings.error` or recording webhooks | `live-input-failure.test.ts`, `dvr-redact.test.ts`, `help.test.ts` |
+| `web/src/player/LivePlayer.tsx` / `Multiview.tsx` start request, `liveStart.ts`, `capabilities.ts liveDecodeCapabilities` / `liveDecodeOnThisDevice` | desktop: H.264 tuner channel copied, MPEG-2 re-encoded at once; Samsung / LG / Hisense TV browser: tuner channels re-encoded unless "Decode live TV on this device", multiview tiles copied; Fire TV / Android TV browsers take copies; tuner busy / no signal / provider limit shown translated with no second start request in the server log | `web/test/liveCaps.test.ts`, server `livetv-client-decode.test.ts`, `livetv-source-busy.test.ts` |
 | `childMode.ts` / `sea-entry.ts` (standalone build) | helper processes are the binary itself with `--vibe-child=<name>`; only names in CHILD_NAMES start a child | `child-mode.test.ts`, `dj-beat-model.test.ts` |
 | `music/autoCovers.ts` | drawn covers only replace no cover, a drawn one or one copied from a member; uploads win a race; made-for-you playlists untouched | `playlist-auto-covers.test.ts` |
 | `notifications.ts` topics (`notify`, `notifyNewContent`) | every kind maps to a topic in `NOTIFICATION_TOPIC`; new titles respect accessClause; a library's first scan (`initial`) announces nothing | `notification-topics.test.ts`, `discovery.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
-| playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
+| playback start (`startPlayback`) | markers, track choice, warm-up; the start line names the device like the live lines | `qa-playback.test.ts`, `instant-play.test.ts`, `qa-playback-log.test.ts` |
 | `modules/mediamax-car` commands / `CarNowPlaying` fields | `CarBridge.tsx`, `CarPlayController.swift`, `MediaMaxCarService.kt` + strings | `car-buttons.test.mjs`, `car-tree.test.mjs`, `car-policy.test.mjs`, CI iPhone simulator + Android |
 | POST `/items/:id/progress` (`reportProgress`, `recordFilePlay`) | play count / scrobble at 90 %, history rows for the app's file plays (stats, taste, Your DJ, Your Year) | `file-plays.test.ts`, `profiles.test.ts`, `music-plays.test.ts` |
 | `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key (also the owner's password from a kids profile); recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts`, `profiles.test.ts` |
@@ -607,6 +824,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `apps/roku/components/tasks/ApiTask.brs tokenFor` | the sign-in goes only to the saved server: checking a new address sends none; background requests keep their own server | `npm run lint` in `apps/roku` (no BrightScript test runner here) |
 | `tv/shared/start.js candidates` / `isLocal` | Samsung/LG/Hisense start page: internet addresses over https only unless http:// is typed; home-network ones over http on :8484 | `web/test/tvLauncher.test.ts`, `node tv/build.mjs` |
 | `web/src/player/engine.ts loadHls` (`loadOnce`) | a failed hls.js download is tried again at the next play, no reload needed | `web/test/loadOnce.test.ts` |
+| `web/src/player/deviceProfile.ts`, phone `api/profiles.ts staticVideoProfile` / `decodeFloor.ts`, any client's `maxWidth`·`maxHeight` | a 1080p MKV is remuxed (not transcoded) for a TV browser, a 1366×768 laptop, iPhone Safari and Expo Go on a small phone; the screen only caps transcode output | `server/test/qa-playback.test.ts`, `web/test/deviceProfile.test.ts`, `apps/mobile/tests/leave.test.mjs`, `profiles.test.mjs` |
+| `web/src/player/capabilities.ts` / `audioCaps.ts` (MediaCapabilities) | a hung `decodingInfo` doesn't hold the profile back; a late answer re-runs the detection once (HDR10 / 2160p / Atmos kept, profile rebuilt); video caps used while audio caps are late; This device on a TV still shows 2160p / HDR | `web/test/deviceProfile.test.ts`, `audioCaps.test.ts`, `audioCapsLate.test.ts`, `capabilities.test.ts` |
+| Server log viewers (web `admin/Activity.tsx`, phone `app/admin/activity.tsx`) | colour by the `[LEVEL]` tag only; same helper in both clients | `web/test/logLevel.test.ts`, `apps/mobile/tests/log-level.test.mjs` |
 | `items.ts allowedLibraryIds` (DVR library) | recordings for DVR users only, kids profiles of DVR accounts by rating, Home's recordings row | `recording-parts.test.ts` |
 | `dvr.ts cancelRecording` / recording parts | cancelling between two parts keeps what was recorded (saved as cancelled) | `recording-parts.test.ts` |
 | `dvr.ts basePathFor` / `deleteRecordingFiles` | a new recording never takes a file that exists or that another recording lists (" (2)"); a file two recordings list is deleted with the last | `recording-parts.test.ts` |
@@ -659,6 +879,15 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   A `videos` library whose folder list includes the recordings folder itself is marked too: point recordings at a folder of
   their own, or that whole library is hidden from people without DVR permission.
 - Errors: `server/src/util/errors.ts` (`HttpError`, `badRequest`, `forbidden`, `notFound`).
+- Watch out: `db.ts` keeps at most 2,000 prepared statements (`STMT_CACHE_MAX`, least recently used dropped): SQL text
+  that changes with its arguments used to add a statement per variant for the life of the server. Pass id lists as one
+  JSON parameter. `db.preparedCount` is for tests. Test: `db-statement-cache.test.ts`.
+- Watch out: the watchdog's "requests in progress" (`util/watchdog.ts`) skips WebSocket upgrades (`GET /api/v1/ws`), open
+  for the whole visit, which every stall report used to name. Test: `watchdog.test.ts`.
+- Watch out: server log viewers (web `admin/Activity.tsx`, phone `app/admin/activity.tsx`) colour a line by its `[LEVEL]`
+  tag only (`web/src/utils/logLevel.ts` and `apps/mobile/src/utils/logLevel.ts`, the same helper twice; format from
+  `server/src/util/log.ts`), never by words: an INFO line saying "364 error(s)" is not red. Tests:
+  `web/test/logLevel.test.ts`, `apps/mobile/tests/log-level.test.mjs`.
 - Watch out: a table keyed by request input (Subsonic methods, item sorts, roulette moods, branding asset kinds) is read with
   `Object.hasOwn`, never `in` or a plain lookup: `constructor`, `toString` and `__proto__` are keys of every object.
 - Background child processes (ffmpeg, whisper, tesseract …): `util/lowPriority.ts lowPriority(spawn(…))` (nice 19 / IDLE).

@@ -304,7 +304,15 @@ test('Automix, Your DJ and the DJ screen all use phonePlan in the listener\'s st
   const dj = src('src/state/dj.tsx');
   // The mix plays in the Transition style, unless it has its own (a DJ set's, the booth's choice): start, top-ups, decks.
   assert.match(dj, /const djStyle = \(\): DjTransitionPreference => setStyleRef\.current \?\? styleRef\.current;/);
-  assert.match(dj, /setStyleRef\.current = req\.transitions \?\? null;\n\s*req = \{ mode: 'mix', \.\.\.req, transitions: djStyle\(\) \};/, 'the DJ screen sends the style');
+  assert.match(dj, /setStyleRef\.current = req\.transitions \?\? styleRef\.current;\n\s*req = \{ mode: 'mix', \.\.\.req, transitions: djStyle\(\) \};/, 'the DJ screen sends the style, kept for the whole mix');
+  // The booth starts with the setting and sends what its chip shows, Auto (per pair) included.
+  const booth = src('app/dj.tsx');
+  assert.match(booth, /useState<DjChoice>\(\(\) => \(\{ \.\.\.DEFAULT_CHOICE, transitions: user\?\.preferences\.automixStyle \?\? DEFAULT_CHOICE\.transitions \}\)\)/);
+  assert.match(booth, /req\.transitions = c\.transitions;\n\s*const res = await dj\.start\(req,/);
+  // A top-up still on its way when another mix starts is dropped, and doesn't block the new mix's top-ups.
+  assert.match(dj, /const gen = startGenRef\.current;\n\s*const history = /);
+  assert.match(dj, /if \(gen !== startGenRef\.current \|\| phaseRef\.current === 'idle' \|\| phaseRef\.current === 'ended'\) return;/);
+  assert.match(dj, /exhaustedRef\.current = false;\n\s*fetchingRef\.current = false;/);
   assert.match(dj, /\.djMix\(\{ \.\.\.body, transitions: djStyle\(\), history, count: TOP_UP_COUNT \}\)/, 'top-ups too, a set\'s own kept');
   assert.equal([...dj.matchAll(/shapeDjTracks\([^;]*djStyle\(\)\);/g)].length, 2, 'shaped in the mix\'s style');
   assert.doesNotMatch(dj, /transitions: styleRef\.current|\[styleRef\.current\]|, styleRef\.current\)/, 'never the setting alone once a mix runs');
@@ -316,7 +324,8 @@ test('Automix, Your DJ and the DJ screen all use phonePlan in the listener\'s st
   const row = pb.indexOf("label={tr('app.playback.transitionStyle')}");
   assert.ok(row > 0);
   assert.doesNotMatch(pb.slice(Math.max(0, row - 300), row), /p\.automix \?\? AUTOMIX_DEFAULT \? \(/, 'not hidden while Automix is off');
-  assert.match(src('app/dj.tsx'), /FX_LABEL\[x\.fx \?\? 'none'\] \?\? automixLabel\(x\)/, 'the queue names a cut or blend, not its raw id');
+  assert.match(src('app/dj.tsx'), /<Badge icon=\{STYLE_ICON\[x\.style\]\} label=\{automixLabel\(x\)\}/, 'the queue names what the decks play (volume-only), not its raw id');
+  assert.doesNotMatch(src('app/dj.tsx'), /FX_LABEL/, 'not "Filter fade" / "Echo out": the phone has no filter or echo');
   // Automix and Your DJ: the swap's width follows the style; a quick cut on Android in the background is a fade.
   assert.match(music, /const coarseClock = Platform\.OS === 'android' && AppState\.currentState !== 'active';/);
   assert.match(music, /prepareBlend\(tr, \{ posMs, durMs, rate: liveRateRef\.current \}, AUTOMIX_MAX_STRETCH, \{ coarseClock, style: st\.mixStyle \}\)/);

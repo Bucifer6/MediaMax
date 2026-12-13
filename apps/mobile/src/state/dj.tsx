@@ -334,9 +334,10 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   /** The Transition style setting (shared with Automix): sent with the mix and used to shape its transitions. */
   const styleRef = useRef<DjTransitionPreference>('auto');
   styleRef.current = user?.preferences.automixStyle ?? 'auto';
-  /** The running mix's own style (a DJ set's, or the booth's Transitions choice); null: the setting above. */
+  /** The running mix's style, fixed at start: its request's own (a DJ set's, the booth's chip), else the setting above. */
   const setStyleRef = useRef<DjTransitionPreference | null>(null);
-  /** The style this mix plays with: sent on top-ups and used to shape and play its transitions on the decks. */
+  /** The style this mix plays with: sent on top-ups and used to shape and play its transitions on the decks. Before the
+   *  first start, the setting. */
   const djStyle = (): DjTransitionPreference => setStyleRef.current ?? styleRef.current;
 
   const mkDeck = (id: DeckId, player: AudioPlayer): DeckRt => ({ id, player, track: null, qIndex: -1, session: null, offsetMs: 0, seekMs: 0, awaitingLoad: false, ready: false, loading: false, token: 0, gain: 1, level: 0, rate: 1, volume: 0, lastReport: 0, seenPlaying: false });
@@ -794,6 +795,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     if (!a || fetchingRef.current || exhaustedRef.current) return;
     if (Date.now() < topUpRetry.current.at) return; // the last one failed: wait before asking again
     fetchingRef.current = true;
+    /** The mix this top-up is for: another start meanwhile makes its answer stale. */
+    const gen = startGenRef.current;
     const history = [...skippedRef.current, ...tracksRef.current.map((x) => x.item.id)];
     const { seedItemId: _seed, durationMin: _dur, prompt, ...rest } = reqRef.current;
     // The server's resolved request replaces the prompt (no re-parsing on every top-up); an older server
@@ -802,7 +805,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     void a
       .djMix({ ...body, transitions: djStyle(), history, count: TOP_UP_COUNT })
       .then((mix) => {
-        if (phaseRef.current === 'idle' || phaseRef.current === 'ended') return;
+        if (gen !== startGenRef.current || phaseRef.current === 'idle' || phaseRef.current === 'ended') return;
         const known = new Set(history);
         // Shaped for the decks like the first batch; the first new track mixes in from the last one already listed.
         const add = shapeDjTracks(mix.tracks.filter((x) => !known.has(x.item.id)), tracksRef.current[tracksRef.current.length - 1], djStyle());
@@ -812,6 +815,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         topUpRetry.current = { at: 0, delay: 0 };
       })
       .catch((e) => {
+        if (gen !== startGenRef.current) return;
         // Offline or a server error: back off (2 s, doubling to a minute) rather than ask again on every tick. A
         // request the server refuses (4xx other than a rate limit) will not start working: the mix ends with what it has.
         if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
@@ -822,6 +826,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         topUpRetry.current = { at: Date.now() + delay, delay };
       })
       .finally(() => {
+        if (gen !== startGenRef.current) return; // start() reset it for the new mix
         fetchingRef.current = false;
         publish();
       });
@@ -1272,11 +1277,13 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       const continuous = !!opts.continuous;
       continuousRef.current = continuous;
       exhaustedRef.current = false;
+      fetchingRef.current = false; // a top-up of the previous mix may still be on its way: it is dropped (topUp)
       topUpRetry.current = { at: 0, delay: 0 };
       skippedRef.current = [];
       // Mix mode: the closest songs, then the best key and tempo match among them (kept on top-ups). The Transition
-      // style setting goes with it, as it does for Automix and Your DJ; a request's own (a DJ set's) wins, top-ups too.
-      setStyleRef.current = req.transitions ?? null;
+      // style setting goes with it, as it does for Automix and Your DJ; a request's own (a DJ set's) wins. Either is kept
+      // for the whole mix, top-ups too, even if the setting changes meanwhile.
+      setStyleRef.current = req.transitions ?? styleRef.current;
       req = { mode: 'mix', ...req, transitions: djStyle() };
       reqRef.current = req;
       resolvedRef.current = false;

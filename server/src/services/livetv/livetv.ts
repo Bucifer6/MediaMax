@@ -1122,8 +1122,8 @@ export function checkConnectionLimit(src: Row, ctx?: AuthContext, multiview = fa
     for (const id of mine) own += (proxiedStreams.get(id) ?? []).filter((c) => c.sourceId === src.id).length;
   }
   if (activeUpstreams(src.id) - own >= max) {
-    // tuner_busy only for tuners: players say "All the tuners are in use" for it. An IPTV provider's limit keeps its
-    // own code, so they show this text (the provider's name and how many connections it allows).
+    // tuner_busy only for tuners: players say "All the tuners are in use" for it. An IPTV provider's limit has its own
+    // code, source_busy: players say the provider's connections are in use (this text is for logs and older apps).
     throw new HttpError(503, `All ${max} connection(s) to "${src.name}" are in use. Stop another live stream and try again.`, isBroadcastSource(src.type) ? 'tuner_busy' : 'source_busy');
   }
 }

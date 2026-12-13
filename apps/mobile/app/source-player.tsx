@@ -1,6 +1,6 @@
 /** A stream from a source plugin, played through the server's proxy (/api/v1/sources/play/<token>). */
 import { useEffect, useRef, useState } from 'react';
-import { Redirect, useLocalSearchParams, router } from 'expo-router';
+import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useEventListener } from 'expo';
 import { Platform, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +14,9 @@ import { useApi } from '@/state/session';
 import { t as tr } from '@/i18n';
 import { keepSourceSession } from '@/utils/sourceSession';
 import { STORE_BUILD } from '@/storeBuild';
+import { leave } from '@/utils/leave';
+
+export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorBoundary';
 
 /** Store builds leave source plugins out (see src/storeBuild.ts): a link to this screen goes home without playing. */
 export default function SourcePlayer() {
@@ -83,7 +86,7 @@ function SourcePlayerScreen() {
       {ok ? <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls contentFit="contain" /> : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
           <T color="#fff">{tr('web.sources.thatStreamLinkIs')}</T>
-          <Button label={tr('player.back')} onPress={() => router.back()} />
+          <Button label={tr('player.back')} onPress={() => leave()} />
         </View>
       )}
       {ok && failed ? (
@@ -91,13 +94,13 @@ function SourcePlayerScreen() {
           <T color="#fff" center>{failed}</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
             <Button label={tr('settings.retry')} icon="refresh" onPress={retry} hasTVPreferredFocus />
-            <Button label={tr('player.back')} variant="secondary" onPress={() => router.back()} />
+            <Button label={tr('player.back')} variant="overlay" onPress={() => leave()} />
           </View>
         </View>
       ) : null}
       {/* The native iOS controls have no Done button inline: a visible way out besides the edge swipe. */}
       {ok && !Platform.isTV ? (
-        <Focusable onPress={() => router.back()} accessibilityLabel={tr('player.close')} ringRadius={999} containerStyle={{ position: 'absolute', top: Math.max(insets.top, 12), left: Math.max(insets.left, 12) }} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' }}>
+        <Focusable onPress={() => leave()} accessibilityRole="button" accessibilityLabel={tr('player.close')} ringRadius={999} containerStyle={{ position: 'absolute', top: Math.max(insets.top, 12), left: Math.max(insets.left, 12) }} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' }}>
           <Icon name="chevron-down" size={22} color="#fff" />
         </Focusable>
       ) : null}

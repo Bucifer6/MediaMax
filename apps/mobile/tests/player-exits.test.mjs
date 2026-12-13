@@ -73,6 +73,10 @@ test('buttons on the player\'s fixed dark surfaces use the overlay variant', () 
   assert.match(ext, /<Loading style=\{\{ flex: 1, backgroundColor: '#000' \}\} on=\{DARK_BACKDROP\}/);
   assert.match(read('../src/player/VibeEngineScreen.tsx'), /<Loading style=\{\{ flex: 1, backgroundColor: '#000' \}\} on=\{DARK_BACKDROP\}/);
   assert.match(read('../src/components/States.tsx'), /<T tone="muted" on=\{on\}>\{label\}<\/T>/);
+  // A source plugin's stream (1.0.28): its error overlay is black too.
+  const sp = read('../app/source-player.tsx');
+  assert.doesNotMatch(sp, /variant="secondary"/, 'source player: Back on the error overlay');
+  assert.match(sp, /<Button label=\{tr\('player\.back'\)\} variant="overlay" onPress=\{\(\) => leave\(\)\} \/>/);
 });
 
 test('the players leave with leave() (back, else Home), never a bare router.back(): a Play Next tile has nothing behind', () => {
@@ -85,6 +89,9 @@ test('the players leave with leave() (back, else Home), never a bare router.back
   assert.match(vibe, /useBackHandler\(\(\) => \{\s*leave\(\);\s*return true;\s*\}\);/);
   assert.match(vibe, /<Button label=\{tr\('player\.back'\)\} onPress=\{\(\) => leave\(\)\} \/>/);
   assert.match(read('../src/player/ExternalPlayerScreen.tsx'), /if \(close\) leave\(\);/);
+  const sp = read('../app/source-player.tsx');
+  assert.doesNotMatch(sp, /router\.back\(\)/, 'source player');
+  assert.match(sp, /from '@\/utils\/leave'/, 'source player');
 });
 
 test('fail(): a steady error: unloads the player, ends the session, and nothing in flight counts any more', () => {
@@ -151,7 +158,9 @@ test('every full-screen modal route has an error boundary with Close', () => {
   const layout = read('../app/_layout.tsx');
   const modals = [...layout.matchAll(/<Stack\.Screen name="([^"]+)" options=\{\{ presentation: 'fullScreenModal'/g)].map((m) => m[1]);
   assert.deepEqual(modals.sort(), ['live/[id]', 'live/multiview', 'photo/[id]', 'player/[id]', 'settings/wrapped']);
-  for (const route of modals) {
+  // Now Playing is one on iPads, TVs and foldables (presentation: npPresentation); the source player is full-bleed.
+  assert.match(layout, /<Stack\.Screen name="music" options=\{\{ presentation: npPresentation/);
+  for (const route of [...modals, 'music', 'source-player']) {
     assert.match(read(`../app/${route}.tsx`), /export \{ ScreenErrorBoundary as ErrorBoundary \} from '@\/components\/ScreenErrorBoundary';/, route);
   }
   assert.match(read('../src/components/ScreenErrorBoundary.tsx'), /<CrashScreen \{\.\.\.props\} onLeave=\{\(\) => leave\(\)\} \/>/);

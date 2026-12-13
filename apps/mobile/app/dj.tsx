@@ -33,7 +33,7 @@ import { djBpm, djDecimal, djMixPlaylistName } from '@/player/djFormat';
 import { DEFAULT_CHOICE, DJ_TEMPOS, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, isSetChoice, relaxedRequest, toggleType, typeSelected, type DjChoice, type DjLength, type DjSet } from '@/player/djPresets';
 import { RADIO_MOODS } from '@/player/radioOptions';
 import { useMusic } from '@/state/music';
-import { useApi } from '@/state/session';
+import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
@@ -88,7 +88,9 @@ function Setup() {
   const params = useLocalSearchParams<{ seed?: string; seedTitle?: string; seedType?: string }>();
   const currentTrack = music.current?.type === 'track' ? music.current : null;
   const [seed, setSeed] = useState<SeedKind>(params.seed ? 'item' : 'anything');
-  const [choice, setChoice] = useState<DjChoice>(DEFAULT_CHOICE);
+  const { user } = useSession();
+  // Starts with Settings → Playback → Transition style; a set fills in its own (or Auto), and the chip is what is sent.
+  const [choice, setChoice] = useState<DjChoice>(() => ({ ...DEFAULT_CHOICE, transitions: user?.preferences.automixStyle ?? DEFAULT_CHOICE.transitions }));
   /** The prebuilt set last chosen (its card stays lit while the setup is still what it filled in). */
   const [setKey, setSetKey] = useState<string | null>(null);
   const [genreText, setGenreText] = useState('');
@@ -165,6 +167,8 @@ function Setup() {
         if (fav?.items[0]) req.seedItemId = fav.items[0].id;
       }
       // A mood or tempo that nothing analysed matches: the DJ widens it once (genres and era stay) rather than give up.
+      // The chip's style, Auto included (djMixRequest leaves Auto out, and a request without one gets the setting).
+      req.transitions = c.transitions;
       const res = await dj.start(req, { continuous: c.length === 'continuous', ai, fallback: relaxedRequest(req) });
       if (res.relaxed) setRelaxed(true);
     } catch (e) {
@@ -948,7 +952,6 @@ function Crossfader({ value, mixing }: { value: number; mixing: boolean }) {
 }
 
 const STYLE_ICON: Record<DjTransition['style'], IconName> = { blend: 'git-merge-outline', fade: 'swap-horizontal-outline', cut: 'cut-outline' };
-const FX_LABEL: Record<NonNullable<DjTransition['fx']>, string | null> = { get bassSwap() { return tx('app.dj.bassSwap'); }, get filter() { return tx('app.dj.filterFade'); }, get echo() { return tx('app.dj.echoOut'); }, none: null };
 const PHRASE_LABEL: Record<DjPhraseType, string> = {
   get intro() { return tx('app.dj.phrase.intro'); }, get verse() { return tx('app.dj.phrase.verse'); }, get buildup() { return tx('app.dj.phrase.buildup'); },
   get drop() { return tx('app.dj.phrase.drop'); }, get breakdown() { return tx('app.dj.phrase.breakdown'); }, get outro() { return tx('app.dj.phrase.outro'); },
@@ -978,7 +981,7 @@ function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
         </T>
         {x ? (
           <View style={{ flexDirection: 'row', gap: t.space.xs, flexWrap: 'wrap' }}>
-            <Badge icon={STYLE_ICON[x.style]} label={FX_LABEL[x.fx ?? 'none'] ?? automixLabel(x)} tone={x.style === 'blend' ? 'primary' : 'muted'} />
+            <Badge icon={STYLE_ICON[x.style]} label={automixLabel(x)} tone={x.style === 'blend' ? 'primary' : 'muted'} />
             {x.phraseAligned && x.outPhrase && x.inPhrase ? <Badge label={`${PHRASE_LABEL[x.outPhrase] ?? x.outPhrase} → ${PHRASE_LABEL[x.inPhrase] ?? x.inPhrase}`} /> : null}
             {KEY_LABEL[x.keyMatch] ? <Badge label={KEY_LABEL[x.keyMatch]!} tone={x.keyMatch === 'clash' ? 'danger' : x.keyMatch === 'perfect' || x.keyMatch === 'compatible' ? 'success' : 'muted'} /> : null}
             {x.bpmDelta != null ? <Badge label={djBpm(x.bpmDelta, true)} /> : null}
