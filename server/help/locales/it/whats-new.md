@@ -1,7 +1,12 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.31
+version: 1.0.32
 ---
+
+**TV in diretta che continua con i dati mobili in 1.0.32**
+
+- **La TV in diretta si adatta alla tua connessione.** Fuori casa, la TV in diretta veniva sempre inviata in Full HD (8 Mbps), qualunque fosse la connessione, così con i dati mobili si bloccava dopo circa un minuto. Le app per telefono e TV ora misurano la connessione quando parte un canale, e Vibe lo invia in 1080p, 720p, 480p o 360p a seconda di ciò che ci sta, come per i film. A casa con un Wi-Fi veloce non cambia nulla. Se il canale si ferma ancora un paio di volte, l'app lo riavvia a una qualità più bassa. Il **limite di bitrate remoto** (Impostazioni server) e il bitrate massimo di ogni persona ora valgono anche per la TV in diretta.
+- La misura della connessione richiede la nuova app per telefono e TV. I limiti valgono anche solo con il nuovo server.
 
 **Registrazioni che usano il tuo secondo sintonizzatore in 1.0.31**
 

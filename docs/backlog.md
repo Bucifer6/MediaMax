@@ -4,6 +4,9 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 
 - Medium — AutoSync alignment runs on the request thread (~0.3–0.6 s per film); move it to `server/src/threadpool.ts` if several viewers use it at once.
 - Medium — `server/test/livetv-followups.test.ts` hangs on Windows (also on main); find the open handle.
+- Medium — On Windows, `live-recovery`, `live-input-failure`, `live-hls-route` and `live-hls-playlist` fail 17 tests, `security-audit` fails 2 (WebSocket revoke, ffmpeg filter paths), and the mobile tests "phonePlan in the listener's style", "step-down reload never starts playback …" and "sideloaded APKs …" fail, all on untouched main too (2026-12-13); CI on Linux is the check until they are fixed.
+- Medium — Live TV at a lower quality (1.0.32) is a separate job per quality, so a home viewer at 8 Mbps and a phone at 4 Mbps on the same tuner channel take two tuners. Serving several qualities from one upstream (live ABR renditions) would need one.
+- Low — The web live player sends no `measuredBandwidth` yet; web viewers outside the LAN get 8 Mbps unless the remote limit or their max bitrate says less.
 - Low — AniSkip for anime without a MAL id in the NFO needs an id mapping (TMDB/TVDB → MAL); arm.haglund.dev was unreachable when tried.
 - Low — Mobile player: AutoSync and admin "Mark segment" are web-only for now (the server endpoints are client-neutral).
 - Low — Web: libass (ASS) only takes AutoSync's constant offset; rate / group fixes need the text renderer.

@@ -21,6 +21,7 @@ import { TranscodeJob, type InputFailure } from '../transcoder.js';
 import { assertCanStartSession, countEncoders, encoderLoad, getSession, reclaimWarmTranscodes, registerSession, replacedSessionIds, type PlaySession } from '../playback.js';
 import { liveDetails, type ClientHints } from '../sessionDetails.js';
 import { isLocalAddress } from '../dlna.js';
+import { bitrateCaps, streamingSettings } from '../abr.js';
 import type { AuthContext } from '../auth.js';
 import * as xt from './xtream.js';
 import { parseM3u, m3uCatchupUrl } from './m3u.js';
@@ -1302,11 +1303,33 @@ export function liveCapabilities(v: unknown): LiveDecodeCapabilities | undefined
   return { videoCodecs: [...new Set(videoCodecs.map((c: string) => c.trim().toLowerCase()))], interlaced };
 }
 
+/** Live re-encode qualities (video kbps), the 1080p-and-below rungs of a film's ladder (abr.ts). The first is the default. */
+const LIVE_QUALITIES = [
+  { height: 1080, kbps: 8000 }, { height: 720, kbps: 4000 }, { height: 480, kbps: 1500 }, { height: 360, kbps: 720 },
+] as const;
+
+/**
+ * What a live re-encode is sent at for this viewer: 1080p at 8 Mbps, lowered like a film's transcode (abr.ts
+ * bitrateCaps) to the user's max bitrate, the remote limit (viewers outside the LAN) and 80 % of the bandwidth the
+ * player measured. Before 1.0.32 every viewer got 8 Mbps, and a phone on mobile data ran dry and froze.
+ */
+export function liveQuality(i: { isLocal: boolean; userMax?: number | null; remoteMax?: number | null; measuredKbps?: number | null }): { height: number; kbps: number } {
+  const { decisionKbps } = bitrateCaps(i);
+  return LIVE_QUALITIES.find((q) => q.kbps <= decisionKbps) ?? LIVE_QUALITIES[LIVE_QUALITIES.length - 1];
+}
+
+/** A play request's `measuredBandwidth` (kbps), checked: undefined when it has none, a 400 when not a positive number. */
+export function liveMeasuredBandwidth(v: unknown): number | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > 10_000_000) throw badRequest('measuredBandwidth must be a positive number of kbps');
+  return v;
+}
+
 /** One line per channel started, like a film's: who, which channel, on what, and how it reaches the player. */
 function logLiveStart(ctx: AuthContext, channelName: string, sessionId: string, catchup: boolean) {
   const how = getSession(sessionId)?.details?.stream.delivery ?? 'started';
   const enc = liveJobBySession.get(sessionId)?.info;
-  const encoder = enc && enc.videoCodec !== 'copy' ? ` with ${enc.videoCodec} (${enc.hwAccel === 'none' ? 'software' : enc.hwAccel})` : '';
+  const encoder = enc && enc.videoCodec !== 'copy' ? ` with ${enc.videoCodec} (${enc.hwAccel === 'none' ? 'software' : enc.hwAccel})${enc.bitrate ? `, ${enc.bitrate} kbps` : ''}` : '';
   log.info(`${ctx.user.displayName} → live${catchup ? ' catch-up' : ''} "${channelName}" on ${ctx.device.deviceName || ctx.device.platform}: ${how}${encoder}`);
 }
 
@@ -1318,20 +1341,29 @@ async function playChannelOn(
   const radio = isRadioRow(r);
   const upstream = channelStreamUrl(r, catchup);
   const q = `?token=${encodeURIComponent(ctx.token)}`;
-  // Re-encode (deinterlaced, H.264) instead of copying the video only when this player can't decode the channel
-  // itself (liveNeedsReencode): by what it says it decodes, or (older apps) TV browsers and Apple's player for tuner
-  // channels; and for a player whose copied stream would not start. Radio has no video to re-encode.
-  const reencode = liveNeedsReencode({
+  const local = !!remoteAddr && isLocalAddress(remoteAddr);
+  // Tuner boxes are always restreamed (device credentials, RTSP).
+  if (tuners.isTunerType(src.type)) src.proxy_streams = 1;
+  // A stream Vibe serves itself goes out at what this viewer's connection carries (liveQuality). One the player gets
+  // straight from a provider never crosses this server's link, so it is never re-encoded only to lower it.
+  const quality = liveQuality({ isLocal: local, userMax: ctx.user.preferences.maxBitrate, remoteMax: streamingSettings().remoteMaxBitrate, measuredKbps: req.measuredBandwidth });
+  const lowered = !radio && !!src.proxy_streams && quality.kbps < LIVE_QUALITIES[0].kbps;
+  // Re-encode (deinterlaced, H.264) instead of copying the video when this player can't decode the channel itself
+  // (liveNeedsReencode): by what it says it decodes, or (older apps) TV browsers and Apple's player for tuner channels;
+  // for a player whose copied stream would not start; and when the viewer's connection needs less than the channel.
+  // Radio has no video to re-encode.
+  const needsReencode = liveNeedsReencode({
     radio, broadcast: isBroadcastSource(src.type), videoCodec: r.video_codec ?? null, reencode: req.reencode, capabilities: req.capabilities, platform: ctx.device.platform,
   });
-  const wantsTs = !req.forceHls && !reencode && (req.deviceProfile?.containers ?? []).map((c) => c.toLowerCase()).includes('ts');
+  let reencode = needsReencode || lowered;
+  // MPEG-TS players (VLC, ExoPlayer, mpegts.js) keep the plain restream: lowering is for the HLS path only.
+  const wantsTs = !req.forceHls && !needsReencode && (req.deviceProfile?.containers ?? []).map((c) => c.toLowerCase()).includes('ts');
   const isUpstreamHls = /\.m3u8(\?|$)/i.test(upstream);
   const now = channel.nowPlaying;
   const base = {
     ctx, itemId: null, channelId, mediaId: null, title: channel.name, subtitle: catchup ? `Catch-up · ${catchup.start.toLocaleString()}` : now?.title ?? null,
     posterUrl: channel.logoUrl, durationMs: catchup ? catchup.durationMin * 60000 : null, remoteAddr, multiview: !!req.multiview && !catchup,
   };
-  const local = !!remoteAddr && isLocalAddress(remoteAddr);
   const srcContainer = isUpstreamHls ? 'HLS' : 'MPEG-TS';
   const det = (delivery: string, note?: string) => liveDetails(ctx.device.platform, ctx.device.appVersion, hints, local, { container: srcContainer, delivery, note });
   const info = (session: PlaySession, url: string, mimeType: string, isHls: boolean): PlaybackInfo => ({
@@ -1339,8 +1371,6 @@ async function playChannelOn(
     audioStreams: [], subtitles: [], markers: [], nextItemId: null, title: channel.name, subtitle: base.subtitle, posterUrl: channel.logoUrl, backdropUrl: null,
   });
 
-  // Tuner boxes are always restreamed (device credentials, RTSP).
-  if (tuners.isTunerType(src.type)) src.proxy_streams = 1;
   // 1) Provider HLS, not proxied: hand the URL straight to the client.
   if (!src.proxy_streams && isUpstreamHls && !reencode) {
     const s = registerSession({ ...base, method: 'live', job: null, details: det('Direct from provider') });
@@ -1358,23 +1388,45 @@ async function playChannelOn(
     return info(s, `/api/v1/livetv/stream/${channelId}${q}&session=${s.id}${extra}`, 'video/mp2t', false);
   }
   // 3) Remux (or re-encode) to HLS, shared between viewers of the same live channel who want the same kind.
-  // Keyed by the source's own copy, so viewers who reached it through a fallback share it too.
-  const key = (catchup ? `${r.id}@${catchup.start.getTime()}@${ctx.deviceRowId}` : r.id) + (reencode ? '#reencode' : '');
+  // Keyed by the source's own copy, so viewers who reached it through a fallback share it too, and by quality: a
+  // viewer on mobile data doesn't join (or start) the 8 Mbps encode. Each quality of a channel is its own upstream.
+  const keyFor = (re: boolean, kbps: number) => (catchup ? `${r.id}@${catchup.start.getTime()}@${ctx.deviceRowId}` : r.id) + (re ? '#reencode' : '')
+    + (re && kbps < LIVE_QUALITIES[0].kbps ? `@${kbps}k` : '');
+  let key = keyFor(reencode, quality.kbps);
   let shared = liveShared(key);
+  // One more encoder is refused like a film's transcode when the server runs as many as it may (this device's own
+  // stream, which this one replaces, doesn't count).
+  const own = replacedSessionIds(ctx.deviceRowId, { multiview: base.multiview });
+  const encoderFull = () => {
+    reclaimWarmTranscodes(encoderLoad(own) + 1, ctx.deviceRowId);
+    return encoderLoad(own) >= getSettings().transcoding.maxConcurrent;
+  };
+  // Re-encoding only to lower the quality, with no encoder free: the full-rate copy rather than a refusal.
+  if (!shared && lowered && !needsReencode && encoderFull()) {
+    reencode = false;
+    key = keyFor(false, 0);
+    shared = liveShared(key);
+  }
   if (!shared) {
-    checkConnectionLimit(src, ctx, base.multiview);
-    if (reencode) {
-      // One more encoder: refused like a film's transcode when the server runs as many as it may (this device's own
-      // stream, which this one replaces, doesn't count).
-      const own = replacedSessionIds(ctx.deviceRowId, { multiview: base.multiview });
-      reclaimWarmTranscodes(encoderLoad(own) + 1, ctx.deviceRowId);
-      if (encoderLoad(own) >= getSettings().transcoding.maxConcurrent) {
-        throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly.', 'transcoder_busy');
-      }
+    try {
+      checkConnectionLimit(src, ctx, base.multiview);
+    } catch (e) {
+      // A lower quality is one more upstream. On a full source (one tuner left, a one-connection provider), join the
+      // channel's full-quality job if it runs: higher quality beats no picture.
+      const full = lowered ? [keyFor(true, LIVE_QUALITIES[0].kbps), ...(needsReencode ? [] : [keyFor(false, 0)])].find((k) => liveShared(k)) : undefined;
+      if (!full) throw e;
+      key = full;
+      shared = liveShared(full);
+      reencode = full.includes('#reencode');
+    }
+  }
+  if (!shared) {
+    if (reencode && encoderFull()) {
+      throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly.', 'transcoder_busy');
     }
     const job = new TranscodeJob(newId(), {
       input: upstream, inputArgs: channelInputArgs(r, upstream), startSec: 0, durationSec: null, mode: 'live', liveResume: !catchup, label: channel.name,
-      audioIndex: null, audioCopy: false, videoCopy: !reencode, bitrate: 8000, maxHeight: reencode ? 1080 : null, sourceHeight: null, sourceCodec: null, hdr: false, hasVideo: !radio,
+      audioIndex: null, audioCopy: false, videoCopy: !reencode, bitrate: quality.kbps, maxHeight: reencode ? quality.height : null, sourceHeight: null, sourceCodec: null, hdr: false, hasVideo: !radio,
     });
     job.start(0);
     const created: SharedLive = { job, refs: 0, sourceId: src.id, ready: Promise.resolve() };
@@ -1414,7 +1466,7 @@ async function playChannelOn(
     await sh.ready;
     s = registerSession({
       ...base, method: 'live', job: null,
-      details: reencode ? det('HLS (re-encoded)', 'Video re-encoded to progressive H.264 for this player, shared with other viewers who need it') : det('HLS (remux)', 'Remuxed to HLS, shared with other viewers of this channel'),
+      details: reencode ? det('HLS (re-encoded)', `Video re-encoded to progressive H.264 (${sh.job.opts.maxHeight ?? 1080}p, ${sh.job.opts.bitrate} kbps) for this player, shared with other viewers who need it`) : det('HLS (remux)', 'Remuxed to HLS, shared with other viewers of this channel'),
       onStop: release,
     });
   } catch (e) {
@@ -1423,7 +1475,8 @@ async function playChannelOn(
     throw e;
   }
   liveJobBySession.set(s.id, sh.job);
-  return info(s, `/api/v1/livetv/hls/${s.id}/index.m3u8${q}`, 'application/x-mpegURL', true);
+  // A re-encode says its bitrate, so the phone and TV apps can ask for a lower one after repeated stalls.
+  return { ...info(s, `/api/v1/livetv/hls/${s.id}/index.m3u8${q}`, 'application/x-mpegURL', true), ...(reencode ? { adaptiveMode: 'restart' as const, maxBitrate: sh.job.opts.bitrate } : {}) };
 }
 
 export const liveJobBySession = new Map<string, TranscodeJob>();

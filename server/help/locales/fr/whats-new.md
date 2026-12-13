@@ -1,7 +1,12 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.31
+version: 1.0.32
 ---
+
+**La TV en direct qui tient sur les données mobiles dans 1.0.32**
+
+- **La TV en direct s'adapte à votre connexion.** Hors de chez vous, la TV en direct était toujours envoyée en Full HD (8 Mbit/s), quelle que soit la connexion, si bien qu'en données mobiles elle se figeait au bout d'une minute environ. Les apps du téléphone et de la TV mesurent désormais la connexion au lancement d'une chaîne, et Vibe l'envoie en 1080p, 720p, 480p ou 360p selon ce qui passe, comme pour les films. À la maison en Wi-Fi rapide, rien ne change. Si la chaîne s'arrête encore quelques fois, l'app la relance en qualité inférieure. La **limite de débit à distance** (Paramètres du serveur) et le débit maximal de chaque personne s'appliquent maintenant aussi à la TV en direct.
+- La mesure de la connexion demande la nouvelle app du téléphone et de la TV. Les limites s'appliquent avec le nouveau serveur seul.
 
 **Des enregistrements qui utilisent votre deuxième tuner dans 1.0.31**
 

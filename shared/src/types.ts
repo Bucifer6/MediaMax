@@ -1497,6 +1497,12 @@ export interface LivePlayRequest {
    * send none: iPhone, iPad and Apple TV get tuner channels re-encoded, other players get them copied).
    */
   capabilities?: LiveDecodeCapabilities;
+  /**
+   * The player's measured network throughput (kbps), as for films. A channel the server restreams is then re-encoded at
+   * a quality that fits (80 % of it, also under the user's max bitrate and the remote limit): 1080p 8 Mbps, 720p 4 Mbps,
+   * 480p 1.5 Mbps or 360p 720 kbps. Absent: 8 Mbps unless a limit says otherwise.
+   */
+  measuredBandwidth?: number | null;
 }
 
 /** A live player's own decoding, sent with POST /livetv/channels/:id/play. */

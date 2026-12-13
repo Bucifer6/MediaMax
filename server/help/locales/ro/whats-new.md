@@ -1,7 +1,12 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.31
+version: 1.0.32
 ---
+
+**TV live care merge și pe date mobile în 1.0.32**
+
+- **TV-ul live se potrivește conexiunii tale.** Departe de casă, TV-ul live era trimis mereu în Full HD (8 Mbps), oricare ar fi fost conexiunea, așa că pe date mobile se bloca după aproximativ un minut. Aplicațiile de telefon și TV măsoară acum conexiunea când pornește un canal, iar Vibe îl trimite în 1080p, 720p, 480p sau 360p, cât încape, ca la filme. Acasă, pe Wi-Fi rapid, nu se schimbă nimic. Dacă imaginea se oprește de câteva ori, aplicația repornește canalul la o calitate mai mică. **Limita de bitrate la distanță** (Setări server) și bitrate-ul maxim al fiecărei persoane se aplică acum și la TV live.
+- Măsurarea conexiunii are nevoie de noua aplicație de telefon și TV. Limitele se aplică doar cu noul server.
 
 **Înregistrări care folosesc și al doilea tuner în 1.0.31**
 
