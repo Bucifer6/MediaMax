@@ -17,6 +17,7 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { useBottomCover, useStackBottomSpace } from '@/components/StackSpace';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
+import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 import { clearPinnedFooter, setPinnedFooter } from '@/utils/footerSpace';
@@ -104,12 +105,22 @@ let discardPrompt: { action: object; answer: Promise<boolean> } | null = null;
 /**
  * Asks before a form with unsaved changes is left by any way out of its screen: Back, the swipe, Android's Back, or a
  * tab in the bottom bar. Pass false while a save is in flight, so the save's own navigation goes through. Returns a
- * function that lets the screen go without asking (after a delete, say): call it just before navigating.
+ * function that lets the screen go without asking (after a delete, say): call it just before navigating. Off once the
+ * session has ended: the sign-in screen replaces the app then, and nothing left here could be saved.
  */
 export function useDiscardGuard(dirty: boolean): () => void {
   // Kept in step with the hook once the form is let go (it warns when they disagree).
   const [released, setReleased] = useState(false);
-  const allow = usePreventRemove(dirty && !released, ({ data, repeat }) => {
+  const signedIn = useSession().status === 'signed-in';
+  const signedInRef = useRef(signedIn);
+  signedInRef.current = signedIn;
+  const allow = usePreventRemove(dirty && !released && signedIn, ({ data, repeat }) => {
+    // The sign-out redirect can arrive before the switch-off above reaches the router: let it through, unasked.
+    if (!signedInRef.current) {
+      setReleased(true);
+      repeat();
+      return;
+    }
     const shared = discardPrompt?.action === data.action ? discardPrompt : null;
     const prompt = shared ?? (discardPrompt = { action: data.action, answer: confirmAction(tr('app.admin.discardChangesTitle'), tr('app.admin.discardChangesMessage'), tr('app.admin.discardChangesConfirm')) });
     void prompt.answer.then((ok) => {
