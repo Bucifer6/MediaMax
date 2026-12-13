@@ -22,7 +22,7 @@ import { useCapabilities } from '@/state/session';
 import { getTabsBridge, subscribeTabsBridge } from '@/state/tabsBridge';
 import { DENSE_CHROME_MAX_FONT_SCALE, useTheme } from '@/theme';
 import { activeTab, appStack, bottomChrome, stackNames, tabHref } from '@/utils/chrome';
-import { setMiniPlayerCover, setTabBarCover } from '@/utils/stackSpace';
+import { setBottomBarShown, setMiniPlayerCover, setTabBarCover } from '@/utils/stackSpace';
 import { TAB_ORDER, highlightedTab } from '@/utils/tabs';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
@@ -30,7 +30,10 @@ import { MiniPlayer } from './MiniPlayer';
 import { RAIL_WIDTH, TAB_META, railMode, useVisibleTabs } from './TabBar';
 import { T } from './Text';
 
-/** Keyboard on screen: the bar steps aside (Android may resize the window, which would lift it over the field). */
+/**
+ * Keyboard on screen: the bar (on the rail, only its mini player) steps aside (Android may resize the window, which
+ * would lift it over the field).
+ */
 function useKeyboardShown(): boolean {
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -58,10 +61,9 @@ export function NavBar() {
   const open = (onTabs ? bridge?.active : undefined) ?? activeTab(app);
   const keyboard = useKeyboardShown();
 
-  // Nothing at the bottom: stack screens stop reserving room for it (tab screens keep their last measurement).
-  useEffect(() => {
-    if (chrome === 'none') setMiniPlayerCover(0);
-  }, [chrome]);
+  // Nothing at the bottom: a toast drops to the window's edge. The screens keep their bottom space (the ones under a
+  // player come back as they were) and those that never have the bar reserve nothing (src/utils/stackSpace.ts).
+  useEffect(() => setBottomBarShown(chrome !== 'none'), [chrome]);
 
   if (chrome === 'none') return null;
 
@@ -159,9 +161,10 @@ function Bar({ open, onPress, top, hidden }: { open: string | undefined; onPress
     // Expanded width (tablets, unfolded foldables) or a short landscape window (phones, the iPhone Duo's outer
     // display in landscape): a rail at the left keeps the scarce height for content. Screens are laid out to its
     // right (app/(tabs)/_layout.tsx for the tabs, RailSpace in app/_layout.tsx for the others); the mini player
-    // floats at the bottom of the content area.
+    // floats at the bottom of the content area. The keyboard hides only the mini player: the rail, at the side, never
+    // meets it, and the screens keep their room for it.
     return (
-      <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, display: hidden ? 'none' : 'flex' }}>
+      <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>
         <View style={{ position: 'absolute', left: insets.left, top: 0, bottom: 0, width: RAIL_WIDTH, borderRightWidth: 0.5, borderRightColor: t.colors.border, overflow: 'hidden' }}>
           {surface(
             <ScrollView
@@ -180,7 +183,7 @@ function Bar({ open, onPress, top, hidden }: { open: string | undefined; onPress
             const h = e.nativeEvent.layout.height;
             cover(h > 0 ? h + insets.bottom + 8 : 0);
           }}
-          style={{ position: 'absolute', left: insets.left + RAIL_WIDTH, right: insets.right, bottom: insets.bottom + 8 }}
+          style={{ position: 'absolute', left: insets.left + RAIL_WIDTH, right: insets.right, bottom: insets.bottom + 8, display: hidden ? 'none' : 'flex' }}
         >
           <BarMini top={top} />
         </View>

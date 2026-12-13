@@ -164,23 +164,42 @@ export function buildQuery(q?: Query): string {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
-/** The host of a URL ("http://[fd00::1]:8484/x" -> "fd00::1"), lower-case; '' when there is none. */
+/**
+ * Backslashes, whitespace and control characters: URL parsers disagree on them (the WHATWG URL and Android's OkHttp end
+ * the host at a backslash, iOS reads it as part of a user name), so an address with them could name one host to a check
+ * and another to fetch.
+ */
+const AMBIGUOUS_URL = /[\\\s\x00-\x1f\x7f]/;
+
+/**
+ * A server address parsed the way fetch reads it, or null when it can't be one: not http(s), unreadable, with
+ * characters parsers disagree on, or with a user name or password (`https://vibe.example.com@evil.example`).
+ */
+function parseAddress(url: string): URL | null {
+  if (AMBIGUOUS_URL.test(url)) return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  return (u.protocol === 'http:' || u.protocol === 'https:') && !u.username && !u.password ? u : null;
+}
+
+const hostName = (u: URL) => u.hostname.replace(/^\[|\]$/g, '');
+
+/** The host of a server address ("http://[fd00::1]:8484/x" -> "fd00::1"), lower-case; '' when parseAddress refuses it. */
 export function hostOf(url: string): string {
-  const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?(\[[^\]]+\]|[^:/?#]+)/i.exec(url);
-  return m ? m[1].replace(/^\[|\]$/g, '').toLowerCase() : '';
+  const u = parseAddress(url);
+  return u ? hostName(u) : '';
 }
 
 /**
- * Scheme, host and port of a URL ("HTTPS://Vibe.example.com:443/x" -> "https://vibe.example.com"), lower-case and
- * without a default port; '' when there is none. Written out because React Native's URL has no `origin`.
+ * Scheme, host and port of a server address ("HTTPS://Vibe.example.com:443/x" -> "https://vibe.example.com"), lower-case
+ * and without a default port; '' when parseAddress refuses it.
  */
 export function originOf(url: string): string {
-  const m = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/?#]*@)?(\[[^\]]+\]|[^:/?#]+)(?::(\d{1,5}))?(?=[/?#]|$)/i.exec(url);
-  if (!m) return '';
-  const scheme = m[1].toLowerCase();
-  const port = m[3] === undefined ? '' : String(Number(m[3]));
-  const defaultPort = (scheme === 'https' && port === '443') || (scheme === 'http' && port === '80');
-  return `${scheme}://${m[2].toLowerCase()}${port && !defaultPort ? `:${port}` : ''}`;
+  return parseAddress(url)?.origin ?? '';
 }
 
 /** Whether two server addresses are the same origin, so a sign-in saved for one may be used with the other. */
@@ -227,23 +246,31 @@ export interface ConnectOptions {
 const appleRefusesHttp = (host: string, opts: ConnectOptions) => !!opts.apple && isLocalHost(host) && !appleAllowsHttp(host);
 
 /**
- * Normalise what a user typed ("media.local:8096", "https://x/api/v1/") into the base URLs to try, in order. A server on
- * the internet is only reached over HTTPS: `http://` to a public address is refused. On the local network HTTPS is
- * tried first, and plain HTTP only when the person chose it: typed `http://`, or `allowHttp` after they agreed to
- * connect without encryption (probeServer's `needs_http`).
+ * Normalise what a user typed ("media.local:8096", "https://x/api/v1/") into the base URLs to try, in order: scheme,
+ * host, port and path as parseAddress reads them (a query or fragment is dropped), and unreachable when it refuses the
+ * address. A server on the internet is only reached over HTTPS: `http://` to a public address is refused. On the local
+ * network HTTPS is tried first, and plain HTTP only when the person chose it: typed `http://`, or `allowHttp` after
+ * they agreed to connect without encryption (probeServer's `needs_http`).
  */
 export function candidateBaseUrls(input: string, opts: ConnectOptions = {}): string[] {
-  let s = input.trim().replace(/\/+$/, '');
-  s = s.replace(/\/api\/v1$/i, '');
-  if (/^https:\/\//i.test(s)) return [s];
-  if (/^http:\/\//i.test(s)) {
-    if (!isLocalHost(hostOf(s))) throw new ApiError(0, 'https_required', tr('app.connect.httpsRequired'));
-    if (appleRefusesHttp(hostOf(s), opts)) throw new ApiError(0, 'https_required', tr('app.connect.appleNeedsHttps', { host: hostOf(s) }));
-    return [s];
+  const s = input.trim();
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(s)?.[1].toLowerCase();
+  // Parsed, and returned the way it was parsed: the address saved and checked is exactly the one fetch contacts.
+  const base = (address: string) => {
+    const u = parseAddress(address);
+    if (!u) throw new ApiError(0, 'unreachable', tr('app.connect.couldNotReachServer'));
+    return { url: `${u.origin}${u.pathname.replace(/\/+$/, '').replace(/\/api\/v1$/i, '')}`, host: hostName(u) };
+  };
+  if (scheme === 'https') return [base(s).url];
+  if (scheme === 'http') {
+    const { url, host } = base(s);
+    if (!isLocalHost(host)) throw new ApiError(0, 'https_required', tr('app.connect.httpsRequired'));
+    if (appleRefusesHttp(host, opts)) throw new ApiError(0, 'https_required', tr('app.connect.appleNeedsHttps', { host }));
+    return [url];
   }
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) throw new ApiError(0, 'unreachable', tr('app.connect.couldNotReachServer'));
-  const host = hostOf(`http://${s}`);
-  return opts.allowHttp && isLocalHost(host) && !appleRefusesHttp(host, opts) ? [`https://${s}`, `http://${s}`] : [`https://${s}`];
+  if (scheme) throw new ApiError(0, 'unreachable', tr('app.connect.couldNotReachServer'));
+  const secure = base(`https://${s}`);
+  return opts.allowHttp && isLocalHost(secure.host) && !appleRefusesHttp(secure.host, opts) ? [secure.url, base(`http://${s}`).url] : [secure.url];
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
@@ -398,11 +425,7 @@ export class MediaMaxClient {
    * send these headers on every playlist and segment request: never hand the provider or its CDN our token.
    */
   headersFor(pathOrUrl: string): Record<string, string> | undefined {
-    try {
-      return new URL(this.absolute(pathOrUrl)).origin === new URL(this.baseUrl).origin ? this.headers(false) : undefined;
-    } catch {
-      return undefined;
-    }
+    return sameOrigin(this.absolute(pathOrUrl), this.baseUrl) ? this.headers(false) : undefined;
   }
 
   /** Make a server-relative path absolute. Leaves absolute URLs untouched. */
@@ -452,12 +475,7 @@ export class MediaMaxClient {
   withAuthQuery(pathOrUrl: string): string {
     const abs = this.absolute(pathOrUrl);
     const token = this.mediaToken();
-    if (!token || /[?&]token=/.test(abs)) return abs;
-    try {
-      if (new URL(abs).origin !== new URL(this.baseUrl).origin) return abs;
-    } catch {
-      return abs;
-    }
+    if (!token || /[?&]token=/.test(abs) || !sameOrigin(abs, this.baseUrl)) return abs;
     return `${abs}${abs.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
   }
 

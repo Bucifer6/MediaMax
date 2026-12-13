@@ -4,6 +4,7 @@
  * above the measured controls bar, where a rotation lock can work, and the fold (hinge) layout split.
  * No React Native imports, so the plain-Node tests (tests/player-layout.test.mjs) can load it.
  */
+import { latestFold, type FoldFeature } from '../../modules/mediamax-media/fold';
 
 export interface Insets {
   top: number;
@@ -151,23 +152,27 @@ export const IOS_INNER_DISPLAY_MIN = 600;
 export const HINGE_CLEAR = 24;
 
 /**
- * Below this aspect ratio (long / short side) the inner display is the near-square, portrait-native kind (Galaxy Z
- * Fold 3–7 / Fold Ultra, Pixel 9 Pro Fold) whose hinge splits the SHORT side; above it (iPhone Duo 1.42, Fold8 1.32,
- * Pixel Fold 1.2, every Flip) the hinge splits the LONG side.
+ * Without the fold's orientation (iOS, whose UIHinge gives none, and Android builds without MediaMaxMedia's `getFold`):
+ * below this aspect ratio (long / short side) the inner display is taken for the near-square, portrait-native kind
+ * (Galaxy Z Fold6 1.16, Fold7 1.11, Pixel 9 Pro Fold 1.04) whose hinge splits the SHORT side; above it (iPhone Duo
+ * 1.42, Fold8 1.32, Pixel Fold 1.2, every Flip) the hinge splits the LONG side. The Galaxy Z Fold3 (1.25) and Fold4 / 5
+ * (1.2) split the short side too but can't be told from the Pixel Fold this way: on Android the fold's orientation
+ * from WindowManager decides instead.
  */
 export const SQUARE_FOLD_ASPECT = 1.18;
 
 /**
- * Where the hinge is in this window, from expo-hinge's status (which gives no bounds or orientation). Assumes the
- * hinge runs through the middle of the display, which holds for every current foldable, and only answers while the
- * window fills the display (no Split View / pop-up window, where the hinge could be anywhere). A no-op (`flat`) on
- * TV, without a hinge, and unless the device is half open.
+ * Where the hinge is in this window, from expo-hinge's status and, on Android, the fold Jetpack WindowManager reports
+ * (`fold`; by default the latest one, modules/mediamax-media/fold.ts): which way it runs and where. Without it, from
+ * the window's aspect (SQUARE_FOLD_ASPECT), with the hinge through the middle of the display, which holds for every
+ * current foldable. Only answers while the window fills the display (no Split View / pop-up window, where the hinge
+ * could be anywhere). A no-op (`flat`) on TV, without a hinge, and unless the device is half open.
  *
  * On iOS a half-open hinge with the app on a phone-sized display means the iPhone Duo's OUTER display is in use (tent
  * pose: standing on its fold, outer display in landscape). That display has no crease, so nothing moves. (Android
  * reports no hinge state off the folding display, and a Flip's folding display is itself phone-sized.)
  */
-export function foldLayout({ status, isTV, window, screen, os }: { status: HingeStatus | null | undefined; isTV: boolean; window: Size; screen: Size; os?: string }): FoldLayout {
+export function foldLayout({ status, isTV, window, screen, os, fold }: { status: HingeStatus | null | undefined; isTV: boolean; window: Size; screen: Size; os?: string; fold?: FoldFeature | null }): FoldLayout {
   if (isTV || status !== 'partiallyOpen') return { kind: 'flat' };
   const { width, height } = window;
   if (!(width > 0 && height > 0)) return { kind: 'flat' };
@@ -175,6 +180,14 @@ export function foldLayout({ status, isTV, window, screen, os }: { status: Hinge
   const sShort = Math.min(screen.width, screen.height);
   if (os === 'ios' && sShort < IOS_INNER_DISPLAY_MIN) return { kind: 'flat' };
   if (!(sShort > 0) || Math.max(width, height) < sLong * 0.9 || Math.min(width, height) < sShort * 0.9) return { kind: 'flat' };
+  const known = os === 'ios' ? null : fold === undefined ? latestFold() : fold;
+  if (known) {
+    // Reported before a quarter turn (WindowManager reports the turned window a moment later): the fold now runs the
+    // other way, taken through the middle until then.
+    const turned = known.portrait !== (height > width);
+    const at = !turned && known.at > 0 && known.at < 1 ? known.at : 0.5;
+    return (known.orientation === 'horizontal') !== turned ? { kind: 'tabletop', hingeY: Math.round(height * at) } : { kind: 'book', hingeX: Math.round(width * at) };
+  }
   const aspect = Math.max(width, height) / Math.min(width, height);
   const splitsLong = aspect >= SQUARE_FOLD_ASPECT;
   const horizontalHinge = splitsLong ? height > width : height <= width;

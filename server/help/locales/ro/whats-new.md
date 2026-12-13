@@ -1,14 +1,27 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.30
+version: 1.0.31
 ---
 
-**Înregistrări care folosesc și al doilea tuner în 1.0.30**
+**Înregistrări care folosesc și al doilea tuner în 1.0.31**
 
 - **Înregistrările folosesc fiecare sursă care are canalul.** Când două HDHomeRun au același canal, sau un HDHomeRun și un furnizor de TV prin internet, o înregistrare e marcată ca în conflict doar când toate sunt ocupate. Ea înregistrează de pe cea care are un tuner liber. Înainte, cu două HDHomeRun de câte 2 tunere, o a treia înregistrare în același timp nu era făcută, deși al doilea dispozitiv stătea liber. O înregistrare care așteaptă să continue își păstrează tunerul. O înregistrare cu prioritate mai mică nu ia niciodată tunerul de care are nevoie una cu prioritate mai mare. Se aplică atunci când **Surse TV live cu aceleași canale** (Setări server) e pe **Rezervă**, valoarea implicită. Cu **Separat**, fiecare înregistrare își folosește propria sursă, ca înainte.
 - **Listele mari de canale sunt mai rapide.** Cu două surse de zeci de mii de canale, lista de canale și trecerea pe un tuner de rezervă sunt mult mai rapide.
 - **DJ-ul tău nu mai umple memoria serverului.** Fiecare completare a unui set lăsa în memorie o nouă interogare a bazei de date, cât timp rula serverul. Acum e refolosită o singură interogare.
 - **Serviciile de informații muzicale știu cine întreabă.** Vibe își dă acum pagina proiectului când cere informații de la MusicBrainz, TheAudioDB, serviciul meteo și Schedules Direct, așa cum MusicBrainz le cere tuturor aplicațiilor. Nu numește niciodată serverul tău sau pe tine.
+
+**Linkuri de server mai sigure, seturi DJ care nu se opresc și Galaxy Fold în 1.0.30**
+
+- **Un link nu-ți mai poate trimite autentificarea la alt server.** Aplicația citește acum adresa unui server la fel ca partea de rețea a telefonului. O adresă cu bară oblică inversă, cu nume de utilizator sau cu spații e refuzată, așa că un link de invitație măsluit nu-ți poate păstra autentificarea salvată în timp ce aplicația vorbește cu un server care doar seamănă cu al tău și nici nu poate ajunge la o adresă de pe internet prin http simplu, ca și cum ar fi în rețeaua ta de acasă.
+- **Codurile de asociere pentru TV nu pot fi ghicite.** După 10 coduri de asociere greșite de la un cont în 10 minute, sau 30 de la o adresă, Vibe nu mai acceptă coduri de asociere de la contul sau adresa respectivă până trec cele 10 minute. Nimeni nu poate autentifica în propriul cont un televizor care așteaptă, încercând coduri.
+- **Căutările recente sunt păstrate separat pentru fiecare persoană.** Fiecare server, cont și profil de pe telefon sau TV are propria listă, așa că un profil pentru copii nu mai vede căutările unui părinte. Deconectarea de la un server îi șterge listele.
+- **Seturile DJ nu se mai opresc.** Un set continuu nu se mai oprește după șase melodii când DJ-ul a trebuit să-și lărgească starea, iar o melodie nu mai e pusă de două ori în coadă la început. Cabina DJ spune acum când DJ-ul a lărgit starea sau tempoul. Dacă pornirea eșuează, setul și filtrele alese rămân, iar motivul apare în partea de sus. Butoanele Oricare pentru epocă și stare se citesc corect, un set pornește la fel din cardul lui și din butonul lui de redare, iar cardurile seturilor încap pe Apple TV și Android TV. Pornirea unui film sau a unui stream pune acum pe pauză și un mix DJ, nu doar playerul de muzică.
+- **Radioul îți spune din nou, în limba ta, că nu e destulă muzică** când nimic din biblioteca ta nu se potrivește, în loc de mesajul în engleză al serverului.
+- **Setările de administrare din aplicație întreabă înainte să arunce modificările.** Dacă părăsești cu modificări nesalvate o pagină de setări, un utilizator, un profil sau o editare în masă, printr-o filă, cu Înapoi sau cu o glisare, aplicația te întreabă întâi.
+- **Mesajele de pe iPhone** apar deasupra tastaturii și deasupra butoanelor Salvează, iar VoiceOver le citește o singură dată, fără să-ți pierzi locul.
+- **Galaxy Z Fold 3, 4 și 5:** playerul și panourile știu acum cum e orientat pliul, așa că în Flex Mode imaginea stă deasupra pliului, iar în poziția de carte meniurile rămân de o singură parte. Și meniurile de opțiuni (audio, subtitrări, calitate, sortare) ocolesc linia de pliere. Ecranele Galaxy Z Flip și Razr primesc din nou filme convertite pentru ecranul lor, nu în 4K.
+- **Ecrane mai fluide.** Spațiul barei de file rămâne neschimbat când se închide un player deschis peste un serial, așa că ultimul episod nu mai e ascuns. Bara de navigare laterală rămâne cât timp scrii pe un iPad. Înapoi din Setări te duce acolo de unde le-ai deschis. Bara A–Z dintr-o bibliotecă nu mai apare și dispare odată cu mini-playerul, iar cardurile bibliotecilor de pe un rând se aliniază. Potrivire filme duce la capăt un pachet în care un film a fost șters, în loc să se încarce la nesfârșit. Ecranul Activitate din Admin nu mai arată un rând de două ori, iar salvarea unui utilizator pe care altcineva l-a șters nu-l mai creează din nou. Pe un televizor, o melodie tematică sau ecranul ambiental nu mai pornește peste un mix DJ.
+- Schimbările au nevoie de noua aplicație de telefon și TV (schimbarea pentru Galaxy Fold are nevoie de noua aplicație Android). Serverul primește limita pentru codurile de asociere și remedierea pentru Potrivire filme.
 
 **TV live care spune de ce, telefoane care îl decodează singure și erori care se pot închide mereu în 1.0.29**
 

@@ -15,6 +15,7 @@ import { useTheme } from '@/theme';
 import { formatDay, formatTime } from '@/utils/format';
 import { logLineLevel, type LogLineLevel } from '@/utils/logLevel';
 import { t as tr } from '@/i18n';
+import { appendNew } from '@/utils/paging';
 
 const PAGE = 50;
 /** With a severity filter on, further pages are fetched until this many entries show (the server can't filter). */
@@ -37,6 +38,8 @@ function ActivityList() {
   const admin = useAdminApi();
   const bottom = useStackBottomSpace(t.space.xxl);
   const [items, setItems] = useState<ActivityEntry[]>([]);
+  /** Where the next page starts on the server: pages can overlap (see load), so not items.length. */
+  const [next, setNext] = useState(0);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +50,9 @@ function ActivityList() {
       setError(null);
       try {
         const r = await admin.activity(PAGE, offset);
-        setItems((l) => (offset ? [...l, ...r.items] : r.items));
+        // Newest first: entries logged since the last page push the older ones down, so a page can repeat some.
+        setItems((l) => (offset ? appendNew(l, r.items) : r.items));
+        setNext(offset + r.items.length);
         setTotal(r.total);
       } catch (e) {
         setError(errorText(e));
@@ -61,10 +66,10 @@ function ActivityList() {
     void load(0);
   }, [load]);
   const shown = sev ? items.filter((i) => i.severity === sev) : items;
-  const more = items.length < total;
+  const more = next < total;
   useEffect(() => {
-    if (sev && !loading && !error && more && shown.length < FILTER_FILL && items.length < FILTER_SCAN) void load(items.length);
-  }, [sev, loading, error, more, shown.length, items.length, load]);
+    if (sev && !loading && !error && more && shown.length < FILTER_FILL && next < FILTER_SCAN) void load(next);
+  }, [sev, loading, error, more, shown.length, next, load]);
   if (loading && !items.length) return <Loading />;
   if (error && !items.length) return <ErrorState error={error} onRetry={() => void load(0)} />;
   return (
@@ -97,7 +102,7 @@ function ActivityList() {
           </View>
         </View>
       )}
-      ListFooterComponent={more ? <Button label={tr('admin.activity.loadMore')} variant="secondary" loading={loading} onPress={() => void load(items.length)} style={{ alignSelf: 'center', marginTop: t.space.md }} /> : undefined}
+      ListFooterComponent={more ? <Button label={tr('admin.activity.loadMore')} variant="secondary" loading={loading} onPress={() => void load(next)} style={{ alignSelf: 'center', marginTop: t.space.md }} /> : undefined}
     />
   );
 }

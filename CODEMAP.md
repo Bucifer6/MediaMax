@@ -108,6 +108,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `util/lockout.ts limitAddress`: IPv6 counts by its /64, or one client could guess from endless addresses.
 - Watch out (maps anyone can fill): waiting SSO sign-ins (`oidc.ts OIDC_PENDING_LIMITS`), link codes (`LINK_LIMITS`) and one-time
   tickets (`TICKETS_PER_ACCOUNT`) are capped per `limitAddress` or per account and overall; a new one needs the same.
+- Watch out (link-code guessing, `auth.ts waitingLink`, `LINK_GUESS_LIMITS`): a wrong code on link preview / approve counts
+  against the account (10) and its `limitAddress` (30) for 10 minutes; past that it is 429 `rate_limited` with `retryAfter`,
+  even for the right code (as `pairing.ts claimPairing`). Codes stay 4 characters. Test: `link-code-guessing.test.ts`.
 - Watch out (profiles, `profiles.ts switchProfile`): a target with a PIN takes its PIN; a kids profile leaving for a grown-up profile
   with no PIN takes the account owner's password (`password_required` / `password_invalid`, the owner's `c:` lockout); an owner
   with no password (SSO only) gets `pin_needed`. Web `ProfilePicker.tsx` and app `app/profiles.tsx` show the password field.
@@ -220,7 +223,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   likewise (`apps/mobile/src/api/profiles.ts staticVideoProfile`, `decodeFloor.ts staticMaxWidth`, no `maxHeight`).
   Before 1.0.29 a 1080p MKV on a 1280×720 TV viewport, a 1366×768 laptop or iPhone Safari was transcoded for
   "resolution exceeds 1280". `DeviceProfile.maxOutputHeight` (phones and tablets, and web browsers off TV mode: screen
-  height rounded up to 720/1080/1440/2160; left out on TVs, in TV mode, during AirPlay and in Expo Go) caps transcode
+  height rounded up to 720/1080/1440/2160; left out on TVs, in TV mode, during AirPlay, on a foldable's outer display
+  (`apps/mobile/src/player/outputHeight.ts onOuterDisplay`; a Flip's main screen keeps its cap) and in Expo Go) caps transcode
   output only, as a 16:9 box (`outputMaxHeight`); `decide()` ignores it. Tests: `qa-playback.test.ts`,
   `web/test/deviceProfile.test.ts`.
 - Watch out: the film / episode start line is `<user> → <method>[ (warm)] "<title>" on <device name or platform>:
@@ -629,14 +633,39 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (`bottomChrome`; `appStack` unwraps expo-router's `__root` route, so read the route list through it, never
   `useRootNavigationState().routes` directly). A tab pressed from a screen above the tabs uses `router.dismissTo`, so no
   second tab navigator is pushed (`navigate`/`push`/`replace` of `/(tabs)/x` from a stack screen does that). Stack screens
-  keep their last rows above the bar with `useStackBottomSpace(base)` (`src/utils/stackSpace.ts`). Now Playing opens with
-  `src/utils/nav.ts openNowPlaying` (pops back to it when it is already open). Tests: `tests/chrome.test.mjs`.
+  keep their last rows above the bar with `useStackBottomSpace(base)` (`src/utils/stackSpace.ts`): each root-stack screen gets its
+  own chrome through the `ScreenChrome` context (`app/_layout.tsx screenLayout`), and `bottomCoverFor` keeps a covered screen's
+  space steady under a full-screen player (NavBar reports `setBottomBarShown`, never a zeroed cover). In rail mode the keyboard
+  hides only the floating mini player. Now Playing opens with `src/utils/nav.ts openNowPlaying` (pops back to it when it is
+  already open). Signing in, links and the auth guard enter the app with `router.dismissTo('/(tabs)')`, never `replace`, so
+  no second tab navigator stacks over the one under login. `tabsBridge.ts` keeps one registration per mounted tab navigator
+  (each withdraws only its own) and a history of opened tabs: `backFromTab(name)` sends Back from Settings, Downloads and
+  Discover to the tab they were opened from, else More (`backBehavior` stays `firstRoute`). Tests: `tests/chrome.test.mjs`,
+  `tests/tabs-bridge.test.mjs`, `tests/stack-space.test.mjs`.
+- Notices and unsaved changes (phones and tablets): `src/admin/ui.tsx notify` shows `src/components/Toast.tsx` on iOS (a
+  `FullWindowOverlay` that is not VoiceOver-modal; the card is hidden from accessibility and only announced). It sits above the
+  bar, the keyboard and a focused screen's pinned footer (`src/utils/footerSpace.ts toastBottom`; AdminPage's footer reports
+  itself). `useDiscardGuard(dirty)` (expo-router's own `usePreventRemove`: expo-router 58 bundles React Navigation, there is no
+  `@react-navigation/native`) asks before a dirty form is left by a tab, Back or a swipe; `SaveBar` applies it (off while saving),
+  and screens that leave after a delete call its `release()` first. Not yet on `admin/libraries/[id]`, `livetv/[id]`, `guide/[id]`.
+- Server addresses (`src/api/client.ts parseAddress`): parsed with the WHATWG URL, never a regex. A backslash, whitespace, control
+  characters or a user name / password is refused; `originOf` / `hostOf` / `sameOrigin` fail closed for them, the saved url is
+  the parsed origin + path, and media headers / `?token=` go only to `sameOrigin` URLs. Tests: `tests/connect-https.test.mjs`.
+  Recent searches are kept per server and user / profile (`src/utils/recentSearches.ts`); `session.tsx` clears a server's
+  lists when this device's sign-in there ends.
 - DJ setup (`app/dj.tsx`): prebuilt sets, music types, eras, moods and tempo chips come from `src/player/djPresets.ts`
   (pure; `tests/dj-presets.test.mjs`). Music types map the library's own tags (the server matches genres by exact name);
   tempo chips are bounded windows because the server also accepts half and double tempo. `dj.start` (`src/state/dj.tsx`)
-  never rejects: pass `fallback` for the request to try when nothing matches, and read `{ ok, relaxed }`.
+  never rejects: pass `fallback` for the request to try when nothing matches, and read `{ ok, relaxed }` (also `dj.relaxed`, which
+  the booth shows). The setup state lives in `DjScreen` (`useSetupState`) above the Setup / Booth switch, so a failed start keeps
+  the choices. Top-ups wait for the start's mix (`mixPendingRef`) and belong to a start generation (`startGenRef`, bumped by every
+  start and `teardown('idle')`). A film or stream takes the sound with `src/player/TakeOverAudio.tsx` (music player and DJ mix).
 - Foldables (iPhone Duo: inner ≈669×951 pt, outer 466×678 pt): size classes in `src/theme/sizeClass.ts`; the player's book and
-  tabletop layouts in `src/player/playerLayout.ts foldLayout` (flat on iOS below 600 pt, the outer display in tent pose);
+  tabletop layouts in `src/player/playerLayout.ts foldLayout` (flat on iOS below 600 pt, the outer display in tent pose).
+  On Android the fold's direction and crease come from Jetpack WindowManager: `modules/mediamax-media/.../FoldObserver.kt`
+  (androidx.window, the same version as expo-hinge) → `getFold()` → `modules/mediamax-media/fold.ts latestFold`, the default of
+  foldLayout's `fold`; `SQUARE_FOLD_ASPECT` is only the fallback (iOS, whose UIHinge has no direction, and older binaries).
+  Sheet, ProgramSheet and OptionSheet share `useSheetPanel` (`src/utils/sheetPanel.ts`);
   `scripts/release-ios.sh` refuses an iOS SDK older than 27.1 (older builds are letterboxed on the inner display).
 - Downloads: `src/state/downloads.tsx` (queue; every transfer passes `smartDownloads.ts canTransfer`), device settings `SmartSettings`
   (`wifiOnly` default on). Settings → Download over sets `wifiOnly` for all downloads, music and video (`app/(tabs)/settings.tsx`;
@@ -875,6 +904,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: the settings pages send every field on each save. `updateSettings` checks only new or changed values (public URL,
   webhooks, plugin repositories), so a value saved before a check existed doesn't block the rest. Plugin repositories:
   `settings.ts isPluginRepository` (https, or http on this computer), the same rule `plugins.ts catalog()` uses.
+- Watch out (Movie Match deck, `decide/match.ts`): deck positions never move during a session. A card nobody may be sent
+  any more is marked gone (`Session.gone`): it keeps its place, is never sent again, counts as passed and never becomes a
+  match. Clients page from `MatchDeckResponse.next` (web `utils/matchDeck.ts`, app `src/utils/matchDeck.ts`); the returned
+  `offset` is `next` less the cards sent, for the 1.0.28 / 1.0.29 apps. Never splice `s.deck`. Tests: `match.test.ts`,
+  `match-paging.test.ts` (simulated web, app and 1.0.29 clients against the real service).
 - Watch out (access): Movie Match shows each viewer only the matches they may see (`decide/match.ts`); playlists never copy a
   member's art (`items.ts`); library folder paths are admin-only (`routes/library.ts`); a damaged report keeps its first
   reporter (`damaged.ts`); the now-playing status filters "recently added" per viewer (`smarthome/nowplaying.ts`).

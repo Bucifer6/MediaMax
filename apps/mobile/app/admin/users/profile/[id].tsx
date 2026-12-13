@@ -6,8 +6,9 @@ import { useAdminApi } from '@/api/admin';
 import { invalidate, useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
 import { SettingSection } from '@/components/SettingRow';
+import { isDirty } from '@/admin/form';
 import { DEFAULT_QUOTAS, DEFAULT_REQUEST_PERMISSIONS, PermissionsEditor, QuotaFields } from '@/admin/RequestAccess';
-import { ActionRow, AdminPage, confirmAction, MultiSelectField, Note, notify, SelectField, showError, SwitchField, TextField } from '@/admin/ui';
+import { ActionRow, AdminPage, confirmAction, MultiSelectField, Note, notify, SelectField, showError, SwitchField, TextField, useDiscardGuard } from '@/admin/ui';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 import { KIDS_RATINGS } from '../defaults';
@@ -36,13 +37,20 @@ export default function AdminProfileEdit() {
   const isNew = id === 'new';
   const q = useQuery(isNew ? null : `admin:profile:${id}`, () => admin.profile(id!), { staleMs: 0 });
   const libs = useQuery('admin:libraries', () => admin.libraries());
-  const [f, setF] = useState<Form | null>(isNew ? fromProfile() : null);
+  // The form as it opened, to tell whether anything was changed.
+  const [base, setBase] = useState<Form | null>(() => (isNew ? fromProfile() : null));
+  const [f, setF] = useState<Form | null>(base);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!f && q.data) setF(fromProfile(q.data));
+    if (f || !q.data) return;
+    const start = fromProfile(q.data);
+    setF(start);
+    setBase(start);
   }, [f, q.data]);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
   const pinInvalid = !!f?.pin && f.pin.length < 4;
+  // Not while saving: the save's own Back goes through.
+  const leave = useDiscardGuard(isDirty(base, f) && !busy);
 
   const save = async () => {
     if (!f) return;
@@ -68,6 +76,7 @@ export default function AdminProfileEdit() {
       await admin.deleteProfile(q.data.id);
       invalidate('admin:users');
       notify(tr('app.admin.profileDeleted'));
+      leave();
       router.back();
     } catch (e) {
       showError(e);

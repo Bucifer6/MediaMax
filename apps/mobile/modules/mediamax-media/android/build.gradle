@@ -27,4 +27,6 @@ dependencies {
   if (System.getenv('VIBE_FFMPEG') != '0') {
     implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1'
   }
+  // Foldables: which way the fold runs (FoldObserver.kt). Keep it on expo-hinge's version (its android/build.gradle).
+  implementation 'androidx.window:window:1.5.1'
 }

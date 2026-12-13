@@ -11,6 +11,7 @@ import { Animated, Easing, Pressable, View } from 'react-native';
 import type { Item } from '@/api/types';
 import { Img } from '@/components/Img';
 import { T } from '@/components/Text';
+import { useDjSounding } from '@/state/dj';
 import { useMusic } from '@/state/music';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
@@ -23,7 +24,8 @@ export function AmbientMode() {
   const music = useMusic();
   const segments = useSegments() as string[];
   const minutes = user?.preferences.ambientMinutes ?? 0;
-  const blocked = ambientBlocked({ isTV: t.isTV, minutes, segments, musicPlaying: !!music.playing });
+  const djSounding = useDjSounding();
+  const blocked = ambientBlocked({ isTV: t.isTV, minutes, segments, musicPlaying: !!music.playing || djSounding });
   const [on, setOn] = useState(false);
   const [slides, setSlides] = useState<Item[]>([]);
   const [i, setI] = useState(0);

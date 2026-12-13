@@ -28,3 +28,21 @@ test('tabletop, the outer display and a Split View pane keep the centred panel',
   assert.deepEqual(sheetPanel({ wide: true, width: 678, window: outer, screen: outer, hinge: 'partiallyOpen', os: 'ios' }), { width: 640, alignSelf: 'center' });
   assert.deepEqual(sheetPanel({ wide: true, width: 640, window: { width: 640, height: 669 }, screen: inner, hinge: 'partiallyOpen', os: 'ios' }), { width: 640, alignSelf: 'center' });
 });
+
+// Galaxy Z Fold4 / 5 (690×829) and Fold3 (674×841), with the fold's orientation from WindowManager.
+const vertical = { orientation: 'vertical', at: 0.5, portrait: true };
+const horizontal = { orientation: 'horizontal', at: 0.5, portrait: false };
+
+test('a Galaxy Z Fold half open as a book keeps the panel in the start half', () => {
+  const fold5 = { width: 690, height: 829 };
+  assert.deepEqual(sheetPanel({ wide: true, width: 690, window: fold5, screen: fold5, hinge: 'partiallyOpen', os: 'android', fold: vertical }), { width: 345 - HINGE_CLEAR, alignSelf: 'flex-start' });
+  const fold3 = { width: 674, height: 841 };
+  assert.deepEqual(sheetPanel({ wide: true, width: 674, window: fold3, screen: fold3, hinge: 'partiallyOpen', os: 'android', fold: vertical }), { width: 337 - HINGE_CLEAR, alignSelf: 'flex-start' });
+});
+
+test('a Galaxy Z Fold in Flex Mode (the fold across a landscape window) keeps the centred panel', () => {
+  const fold5 = { width: 829, height: 690 };
+  assert.deepEqual(sheetPanel({ wide: true, width: 829, window: fold5, screen: fold5, hinge: 'partiallyOpen', os: 'android', fold: horizontal }), { width: 640, alignSelf: 'center' });
+  const fold3 = { width: 841, height: 674 };
+  assert.deepEqual(sheetPanel({ wide: true, width: 841, window: fold3, screen: fold3, hinge: 'partiallyOpen', os: 'android', fold: horizontal, max: 560 }), { width: 560, alignSelf: 'center' });
+});

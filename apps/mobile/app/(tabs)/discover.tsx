@@ -24,8 +24,10 @@ import { EmptyState } from '@/components/States';
 import { useTabBarSpace, useVisibleTabs } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { useApi, useCapabilities, useSession } from '@/state/session';
+import { backFromTab } from '@/state/tabsBridge';
 import { useTheme } from '@/theme';
 import { gridCardWidth, gridColumns } from '@/theme/grid';
+import { tabHref } from '@/utils/chrome';
 import { canManageRequests } from '@/utils/requests';
 import { discoverTabs, type DiscoverTab } from '@/utils/discover';
 import { t as tr } from '@/i18n';
@@ -91,17 +93,18 @@ export default function DiscoverScreen() {
   const reqId = useRef(0);
 
   // Android Back matches the header's back button: close a "See all" list, else (Discover opened from More, not a
-  // tab) go back to More rather than the tab router's jump to Home.
+  // tab) go back to the tab it was opened from (else More) rather than the tab router's jump to Home.
+  const goBack = useCallback(() => router.navigate(tabHref(backFromTab('discover') ?? 'more') as never), []);
   useFocusEffect(
     useCallback(() => {
       if (t.isTV || (isTab && !listKey)) return;
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
         if (listKey) setListKey(null);
-        else router.navigate('/(tabs)/more' as never);
+        else goBack();
         return true;
       });
       return () => sub.remove();
-    }, [t.isTV, isTab, listKey]),
+    }, [t.isTV, isTab, listKey, goBack]),
   );
 
   useEffect(() => {
@@ -313,7 +316,7 @@ export default function DiscoverScreen() {
     <ScreenHeader
       title={listKey ? listTitle || tr('nav.discover') : tr('nav.discover')}
       back={!isTab || !!listKey}
-      onBack={listKey ? () => setListKey(null) : () => router.navigate('/(tabs)/more' as never)}
+      onBack={listKey ? () => setListKey(null) : goBack}
       right={<Button label={manager ? tr('admin.branding.requests') : tr('web.requests.myRequests')} icon="list-outline" size="sm" variant="secondary" onPress={openRequests} />}
     />
   );

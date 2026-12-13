@@ -29,7 +29,7 @@ import { nativeCapabilities } from '../../modules/mediamax-media';
 import {
   clampAudio, filterChannels, MULTIVIEW_HEARTBEAT_MS, MULTIVIEW_LINEUP_MS, MULTIVIEW_MAX, multiviewGrid, parseMultiviewIds, placeChannel, removeChannel,
 } from '@/live/multiviewPlan';
-import { useMusic } from '@/state/music';
+import { TakeOverAudio } from '@/player/TakeOverAudio';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { FocusGuide } from '@/tv';
@@ -40,7 +40,6 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorBo
 export default function MultiviewScreen() {
   const t = useTheme();
   const api = useApi();
-  const music = useMusic();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ ch?: string }>();
   const [ids, setIds] = useState(() => parseMultiviewIds(params.ch));
@@ -54,7 +53,6 @@ export default function MultiviewScreen() {
   const shown = useIsFocused();
 
   useEffect(() => {
-    if (music.playing) music.pause();
     let alive = true;
     const load = () =>
       api
@@ -93,6 +91,8 @@ export default function MultiviewScreen() {
 
   return (
     <Screen>
+      {/* The channels take over from the music and a DJ mix: no two soundtracks at once. */}
+      <TakeOverAudio />
       <ScreenHeader
         title={tr('web.livePlayer.multiview')}
         subtitle={tiles.length ? tr(t.isTV ? 'app.multiview.hintTv' : 'app.multiview.hintTouch') : undefined}

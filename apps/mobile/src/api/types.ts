@@ -5891,7 +5891,17 @@ export interface MatchSessionState {
 
 /** GET /match/:id/deck */
 export interface MatchDeckResponse {
+  /**
+   * `next` less the number of cards sent, so a client that pages with offset + cards.length (the 1.0.28 and 1.0.29
+   * apps) lands on `next`. It equals the position asked for unless cards in the slice left the deck. Read `next`.
+   */
   offset: number;
+  /**
+   * Where the next page starts: the end of the slice read (deck positions never move during a session). Cards that
+   * left the deck keep their places but are not sent. Left out by older servers.
+   */
+  next?: number;
+  /** Deck positions in all (as `deckSize` in the session state). */
   total: number;
   cards: Item[];
   /** The viewer's votes on these cards (by item id). */

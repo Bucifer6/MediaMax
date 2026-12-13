@@ -18,7 +18,6 @@ import { OptionSheet, type SheetOption } from '@/components/OptionSheet';
 import { Icon } from '@/components/Icon';
 import { Loading } from '@/components/States';
 import { T } from '@/components/Text';
-import { useMusicRef } from '@/state/music';
 import { useApi, useSession } from '@/state/session';
 import { DARK_BACKDROP } from '@/theme';
 import { useBackHandler, useTVRemote } from '@/tv';
@@ -29,6 +28,7 @@ import { usePlayerEngine } from './deviceSettings';
 import { sidePadding } from './playerLayout';
 import { pickAudio, pickSubtitle } from './playerPrefs';
 import { textFilterKey, withTextFilter } from './profanity';
+import { TakeOverAudio } from './TakeOverAudio';
 import { matchDisplayFor } from './remoteKeys';
 import { t as tr } from '@/i18n';
 
@@ -49,7 +49,19 @@ export function vibeEngineProfile(mpv: boolean, maxBitrate: number | null): Devi
   };
 }
 
-export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen. */ audio?: number; sub?: number | 'off' }) {
+type VibeEngineProps = { itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen. */ audio?: number; sub?: number | 'off' };
+
+export function VibeEngineScreen(props: VibeEngineProps) {
+  return (
+    <>
+      {/* The film takes over from the music and a DJ mix (the standard player does the same): no two soundtracks at once. */}
+      <TakeOverAudio source={props.itemId} />
+      <VibeEngine {...props} />
+    </>
+  );
+}
+
+function VibeEngine({ itemId, startMs, mediaId, audio, sub }: VibeEngineProps) {
   const api = useApi();
   const { user } = useSession();
   const setting = usePlayerEngine();
@@ -72,7 +84,6 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
   const infoRef = useRef<PlaybackInfo | null>(null);
   const mpv = mpvAvailable() && setting.engine !== 'exo';
   const insets = useSafeAreaInsets();
-  const musicRef = useMusicRef();
   // With a screen reader on, the controls stay up: they'd otherwise vanish while being read (as in the standard player).
   const [screenReader, setScreenReader] = useState(false);
   useEffect(() => {
@@ -83,8 +94,6 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
   }, []);
 
   useEffect(() => {
-    // The film takes over from the music (the standard player does the same): no two soundtracks at once.
-    musicRef.current.pause();
     let alive = true;
     (async () => {
       try {

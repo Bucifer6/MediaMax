@@ -3,14 +3,14 @@ import { Dimensions, PixelRatio, Platform } from 'react-native';
 import type { DeviceProfile } from './types';
 import { nativeCapabilities } from '../../modules/mediamax-media';
 import { t as tr } from '@/i18n';
-import { maxOutputHeightFor } from '@/player/outputHeight';
+import { maxOutputHeightFor, onOuterDisplay } from '@/player/outputHeight';
 import { staticMaxWidth } from './decodeFloor';
 import { getHinge, isAvailable as isHingeAvailable } from 'expo-hinge';
 
-/** A foldable whose hinge the app can see (iPhone Duo, Android foldables on their folding display). */
-function hasHinge(): boolean {
+/** The app is on a foldable's small outer display (iPhone Duo, Galaxy Z Fold, Pixel Fold folded). */
+function outerDisplay(screenShort: number): boolean {
   try {
-    return isHingeAvailable() && getHinge() != null;
+    return isHingeAvailable() && onOuterDisplay({ os: Platform.OS, hinge: getHinge()?.status, screenShort });
   } catch {
     return false; // no native module (Expo Go)
   }
@@ -26,9 +26,10 @@ export function videoDeviceProfile(maxBitrate?: number | null, opts: { external?
   const n = nativeCapabilities();
   if (!n) return base;
   const screen = Dimensions.get('screen');
+  const screenShort = Math.min(screen.width, screen.height);
   // Transcodes no taller than this screen shows (a 4K film for an iPhone comes out at 1440p, not 2160p); not while
-  // AirPlay sends the picture to another screen (`external`).
-  const maxOutputHeight = maxOutputHeightFor({ displayHeight: n.displayHeight, screenShortPx: Math.round(Math.min(screen.width, screen.height) * PixelRatio.get()), isTV: Platform.isTV, external: !!opts.external, foldable: hasHinge() });
+  // AirPlay sends the picture to another screen (`external`) or on a foldable's outer display.
+  const maxOutputHeight = maxOutputHeightFor({ displayHeight: n.displayHeight, screenShortPx: Math.round(screenShort * PixelRatio.get()), isTV: Platform.isTV, external: !!opts.external, outerDisplay: outerDisplay(screenShort) });
   const merge = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
   // Only codecs the hardware decodes (h264 always), so 4K HEVC/AV1 isn't direct-played onto a software decoder.
   const videoCodecs = merge(['h264'], n.videoCodecs.filter((c) => (base.videoCodecs ?? []).includes(c) || c === 'av1' || c === 'hevc'));

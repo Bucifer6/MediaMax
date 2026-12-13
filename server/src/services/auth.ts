@@ -1223,7 +1223,10 @@ interface PendingLink {
 }
 const links = new Map<string, PendingLink>();
 /** Tests only. */
-export const _resetLinks = () => links.clear();
+export const _resetLinks = () => {
+  links.clear();
+  linkMisses.clear();
+};
 
 function sweepLinks() {
   const now = Date.now();
@@ -1268,13 +1271,45 @@ export function pollLinkCode(pollToken: string): LinkPollResponse {
 }
 
 /**
+ * Wrong link codes (preview or approve) per account and per client address, in a 10-minute window. A code has 4
+ * characters (a TV shows it), so endless guessing from a signed-in account would find a waiting TV's code and sign that
+ * TV in to the guesser's account. Past the limit even the right code waits for the window to end, as in claimPairing
+ * (pairing.ts).
+ */
+export const LINK_GUESS_LIMITS = { perAccount: 10, perAddress: 30, windowMs: 10 * 60000 };
+const linkMisses = new Map<string, Failure>();
+
+/** The code's device still waiting to be linked; a miss counts against the account and the address. */
+function waitingLink(ctx: AuthContext, code: string, remoteAddr?: string | null): PendingLink {
+  const keys: [string, number][] = [[`link:${accountIdOf(ctx.user)}`, LINK_GUESS_LIMITS.perAccount]];
+  if (remoteAddr) keys.push([`link@${limitAddress(remoteAddr)}`, LINK_GUESS_LIMITS.perAddress]);
+  const now = Date.now();
+  for (const [key, limit] of keys) {
+    const f = linkMisses.get(key);
+    if (f && f.until > now && f.n >= limit) {
+      securityEvent('AUTH_LOCKED', remoteAddr, { account: key });
+      throw retryLater(429, 'Too many wrong codes. Wait a few minutes and try again.', 'rate_limited', (f.until - now) / 1000);
+    }
+  }
+  const c = String(code ?? '').trim().toUpperCase();
+  const l = [...links.values()].find((x) => x.code === c && x.expiresAt > now && !x.result);
+  if (l) return l;
+  for (const [key] of keys) {
+    const f = linkMisses.get(key);
+    if (!f || f.until < now) {
+      sweepExpired(linkMisses);
+      linkMisses.set(key, { n: 1, until: now + LINK_GUESS_LIMITS.windowMs });
+    } else f.n++;
+  }
+  throw notFound('That code is invalid or has expired');
+}
+
+/**
  * What is about to be signed in, shown before approving: a code can arrive in a link someone else sent (/link?code=),
  * so the approver sees the device and where it asked from instead of approving blind.
  */
-export function previewLinkCode(code: string, remoteAddr?: string | null): LinkPreview {
-  const c = String(code ?? '').trim().toUpperCase();
-  const l = [...links.values()].find((x) => x.code === c && x.expiresAt > Date.now() && !x.result);
-  if (!l) throw notFound('That code is invalid or has expired');
+export function previewLinkCode(ctx: AuthContext, code: string, remoteAddr?: string | null): LinkPreview {
+  const l = waitingLink(ctx, code, remoteAddr);
   return {
     deviceName: l.device.deviceName,
     platform: l.device.platform,
@@ -1285,9 +1320,7 @@ export function previewLinkCode(code: string, remoteAddr?: string | null): LinkP
 }
 
 export function approveLinkCode(ctx: AuthContext, code: string, remoteAddr?: string) {
-  const c = String(code ?? '').trim().toUpperCase();
-  const l = [...links.values()].find((x) => x.code === c && x.expiresAt > Date.now() && !x.result);
-  if (!l) throw notFound('That code is invalid or has expired');
+  const l = waitingLink(ctx, code, remoteAddr);
   l.result = issueToken(ctx.user.id, l.device, remoteAddr);
   return { ok: true, deviceName: l.device.deviceName };
 }

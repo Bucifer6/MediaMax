@@ -220,6 +220,7 @@ test('endpoints: auth required, join by code, vote, results', async () => {
   assert.equal((await call(tt, 'GET', `/match/${created.id}/deck`)).statusCode, 403, 'non-members cannot read the deck');
   const deck = (await call(tf, 'GET', `/match/${created.id}/deck?limit=5`)).json();
   assert.equal(deck.cards.length, 5);
+  assert.equal(deck.next, 5, 'where the next page starts');
   assert.equal((await call(th, 'POST', `/match/${created.id}/vote`, { itemId: deck.cards[0].id, vote: 'yes' })).statusCode, 200);
   const v = (await call(tf, 'POST', `/match/${created.id}/vote`, { itemId: deck.cards[0].id, vote: 'yes' })).json();
   assert.equal(v.match.itemId, deck.cards[0].id);
@@ -227,4 +228,97 @@ test('endpoints: auth required, join by code, vote, results', async () => {
   assert.equal((await call(tf, 'GET', `/match/${created.id}/results`)).json().length, 1);
   assert.equal((await call(tf, 'POST', `/match/${created.id}/end`)).statusCode, 403);
   assert.equal((await call(th, 'POST', `/match/${created.id}/end`)).statusCode, 200);
+});
+
+test('session: a card deleted mid-session keeps its place but is never sent again: the cursor passes it and the deck can be finished', () => {
+  match._resetMatches();
+  fakeClient(friend.id, 'dev-friend-deleted');
+  const h = auth.getUser(host.id);
+  const st = match.createMatch(h, null, { kind: 'movies', unwatchedByAll: false, seed: 11 } as any);
+  match.joinMatch(auth.getUser(friend.id), st.code);
+  const first = match.matchDeck(h, st.id, 0, 5).cards.map((c) => c.id);
+  const friendsHand = match.matchDeck(auth.getUser(friend.id), st.id, 0, 20).cards.map((c) => c.id);
+  const dead = first[2];
+  for (const c of first.slice(0, 2)) match.voteMatch(h, st.id, c, 'no');
+  db.run('DELETE FROM items WHERE id = ?', dead);
+  const size = match.getMatch(h, st.id).deckSize;
+  assert.equal(match.getMatch(h, st.id).myCursor, 2, 'the cursor stops on the deleted card until its page is fetched');
+  inbox.get('dev-friend-deleted')!.length = 0;
+  const page = match.matchDeck(h, st.id, 2, 20);
+  assert.ok(!page.cards.some((c) => c.id === dead));
+  assert.equal(page.cards[0].id, first[3], 'the next card is sent after it');
+  assert.equal(page.next, 22, 'the next page starts after the slice read, the deleted card\'s place included');
+  assert.equal(page.offset, 3, 'offset + cards sent = next (the 1.0.28 / 1.0.29 apps page with that)');
+  assert.equal(page.cards.length, 19);
+  assert.equal(page.total, size, 'deck positions stay');
+  assert.equal(match.getMatch(h, st.id).myCursor, 3, 'the cursor passes it');
+  assert.ok(inbox.get('dev-friend-deleted')!.some((e) => e.type === 'match.state'), 'everyone hears of it');
+  // The friend read it before it went: their vote on it is taken and changes nothing, so their pages stay right.
+  assert.ok(friendsHand.includes(dead));
+  assert.equal(match.voteMatch(auth.getUser(friend.id), st.id, dead, 'yes').match, null);
+  assert.deepEqual(match.matchDeck(auth.getUser(friend.id), st.id, 0, 20).cards.map((c) => c.id), friendsHand.filter((id) => id !== dead), 'the friend\'s first page, without it');
+  assert.throws(() => match.voteMatch(h, st.id, 'never-dealt', 'yes'), /not in this deck/);
+  // Swipe on from the cursor: the host gets to the end of the deck.
+  for (let i = 0, s = match.getMatch(h, st.id); i < 10 && s.myCursor < s.deckSize; i++, s = match.getMatch(h, st.id)) {
+    for (const c of match.matchDeck(h, st.id, s.myCursor, 20).cards) match.voteMatch(h, st.id, c.id, 'no');
+  }
+  const end = match.getMatch(h, st.id);
+  assert.equal(end.myCursor, end.deckSize);
+  assert.ok(end.members.find((m) => m.userId === host.id)!.done);
+});
+
+test('session: a card deleted after every member was sent it never becomes a match', () => {
+  match._resetMatches();
+  fakeClient(friend.id, 'dev-friend-held');
+  const h = auth.getUser(host.id);
+  const f = auth.getUser(friend.id);
+  const st = match.createMatch(h, null, { kind: 'movies', unwatchedByAll: false, seed: 12 } as any);
+  match.joinMatch(f, st.code);
+  const hand = match.matchDeck(h, st.id, 0, 20).cards.map((c) => c.id);
+  assert.deepEqual(match.matchDeck(f, st.id, 0, 20).cards.map((c) => c.id), hand, 'both hold the same page');
+  const dead = hand[0];
+  const size = match.getMatch(h, st.id).deckSize;
+  const row = db.get<Record<string, unknown>>('SELECT * FROM items WHERE id = ?', dead)!;
+  db.run('DELETE FROM items WHERE id = ?', dead);
+  try {
+    inbox.get('dev-friend-held')!.length = 0;
+    // Paging only moves forward, so no page read takes it out: the first vote on it does.
+    assert.equal(match.voteMatch(h, st.id, dead, 'yes').match, null);
+    assert.equal(match.voteMatch(f, st.id, dead, 'yes').match, null, 'no match on a card that is gone');
+    assert.ok(!inbox.get('dev-friend-held')!.some((e) => e.type === 'match.found'), 'nothing announced');
+    assert.ok(inbox.get('dev-friend-held')!.some((e) => e.type === 'match.state'), 'everyone hears of it');
+    assert.equal(match.matchResults(h, st.id).length, 0);
+    assert.equal(match.getMatch(h, st.id).myCursor, 1, 'the host passes it');
+    assert.equal(match.getMatch(f, st.id).myCursor, 1, 'and so does the friend');
+    assert.equal(match.getMatch(h, st.id).deckSize, size, 'deck positions stay');
+    assert.ok(!match.matchDeck(h, st.id, 0, 20).cards.some((c) => c.id === dead));
+    // The rest of the page still counts.
+    match.voteMatch(h, st.id, hand[1], 'yes');
+    assert.equal(match.voteMatch(f, st.id, hand[1], 'yes').match?.itemId, hand[1]);
+  } finally {
+    db.insert('items', row as never);
+  }
+});
+
+test('session: a card a member may no longer see (their rating cap went down) leaves the deck for everyone, keeping its place', () => {
+  match._resetMatches();
+  const h = auth.getUser(host.id);
+  const st = match.createMatch(h, null, { kind: 'movies', unwatchedByAll: false } as any);
+  match.joinMatch(auth.getUser(friend.id), st.code);
+  const before = match.matchDeck(h, st.id, 0, 60);
+  const rated = before.cards.filter((c) => c.contentRating === 'R').length;
+  assert.ok(rated > 0);
+  db.run('UPDATE users SET max_rating = ? WHERE id = ?', 'PG', friend.id);
+  try {
+    const page = match.matchDeck(auth.getUser(friend.id), st.id, 0, 60);
+    const rest = before.cards.filter((c) => c.contentRating !== 'R').map((c) => c.id);
+    assert.deepEqual(page.cards.map((c) => c.id), rest, 'the other cards, in the same order');
+    assert.equal(page.total, before.total, 'deck positions stay');
+    assert.equal(page.next, before.next);
+    const hosts = match.matchDeck(h, st.id, 0, 60);
+    assert.deepEqual(hosts.cards.map((c) => c.id), rest, 'taken out for the host too');
+    assert.equal(match.getMatch(auth.getUser(friend.id), st.id).myCursor, before.cards.findIndex((c) => c.contentRating !== 'R'), 'cursors pass them');
+  } finally {
+    db.run('UPDATE users SET max_rating = NULL WHERE id = ?', friend.id);
+  }
 });

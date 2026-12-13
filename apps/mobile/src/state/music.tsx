@@ -62,6 +62,7 @@ import {
   crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, phonePlan, planAutomix, prepareBlend, seekExact, type MixDeck,
 } from '@/player/automix';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
+import { radioFailure } from '@/player/radioFailure';
 import { addToQueueAt, upNextAt } from '@/player/songActions';
 import { useDownloads } from './downloads';
 import { useCapabilities, useSession } from './session';
@@ -208,7 +209,7 @@ interface MusicValue {
    * Radio from the library (POST /dj/mix, like the web player): from a song, album or artist (`seedItemId`), or from
    * genres, a mood (energy band), a beat (BPM) or a decade. Topped up as it plays; follows the Normal / DJ mix choice.
    * False when nothing matched or the request failed: a failure goes to `onError` when given (the caller shows it),
-   * else to the player's `error`.
+   * else to the player's `error`. Nothing matched is not a failure: the caller shows its own, translated, message.
    */
   startRadio: (req: DjMixRequest, label: string, opts?: { onError?: (message: string) => void }) => Promise<boolean>;
   /** Random play: random library tracks (optionally of one library / genre) as a normal player, never blended. */
@@ -1973,7 +1974,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         startRadioQueue(tracks, label, false, keep);
         return true;
       } catch (e) {
-        const message = e instanceof Error ? e.message : tx('app.music.couldNotStartThe');
+        // Nothing matched is no failure: false, and the caller says so in the viewer's language.
+        const message = radioFailure(e);
+        if (message == null) return false;
         if (opts.onError) opts.onError(message);
         else setError(message);
         return false;
@@ -2002,7 +2005,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         startRadioQueue(tracks, opts.label ?? tx('app.radio.randomPlay'), true, null);
         return true;
       } catch (e) {
-        const message = e instanceof Error ? e.message : tx('app.music.couldNotStartThe');
+        const message = radioFailure(e);
+        if (message == null) return false;
         if (opts.onError) opts.onError(message);
         else setError(message);
         return false;

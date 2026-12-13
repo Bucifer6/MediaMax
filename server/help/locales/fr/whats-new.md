@@ -1,14 +1,27 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.30
+version: 1.0.31
 ---
 
-**Des enregistrements qui utilisent votre deuxième tuner dans 1.0.30**
+**Des enregistrements qui utilisent votre deuxième tuner dans 1.0.31**
 
 - **Les enregistrements utilisent chaque source qui a la chaîne.** Quand deux HDHomeRun ont la même chaîne, ou un HDHomeRun et un fournisseur de TV par internet, un enregistrement n’est marqué en conflit que lorsqu’ils sont tous occupés. Il enregistre depuis celui qui a un tuner libre. Avant, avec deux HDHomeRun de 2 tuners chacun, un troisième enregistrement en même temps n’était pas fait, alors que le second appareil était libre. Un enregistrement qui attend de reprendre garde son tuner. Un enregistrement de priorité plus basse ne prend jamais le tuner dont un enregistrement de priorité plus haute a besoin. Cela s’applique quand **Sources TV en direct avec les mêmes chaînes** (Paramètres du serveur) est sur **Secours**, la valeur par défaut. Avec **Séparées**, chaque enregistrement utilise sa propre source, comme avant.
 - **Les grandes listes de chaînes sont plus rapides.** Avec deux sources de plusieurs dizaines de milliers de chaînes, la liste des chaînes et le passage à un tuner de secours sont beaucoup plus rapides.
 - **Votre DJ ne remplit plus la mémoire du serveur.** Chaque complément d’un set laissait en mémoire une nouvelle requête de base de données, tant que le serveur tournait. Désormais, une seule requête est réutilisée.
 - **Les services d’informations musicales savent qui demande.** Vibe donne désormais la page de son projet quand il demande des informations à MusicBrainz, TheAudioDB, au service météo et à Schedules Direct, comme MusicBrainz le demande à toutes les applis. Il ne nomme jamais votre serveur ni vous.
+
+**Liens de serveur plus sûrs, des sets DJ qui continuent et le Galaxy Fold dans 1.0.30**
+
+- **Un lien ne peut plus envoyer votre connexion à un autre serveur.** L’appli lit désormais l’adresse d’un serveur de la même façon que le code réseau du téléphone. Une adresse avec une barre oblique inversée, un nom d’utilisateur ou des espaces est refusée : un lien d’invitation piégé ne peut donc pas garder votre connexion enregistrée pendant que l’appli communique avec un serveur qui imite le vôtre, ni joindre une adresse internet en simple http comme si elle se trouvait sur votre réseau domestique.
+- **Les codes d’association des TV ne peuvent pas être devinés.** Après 10 mauvais codes d’association depuis un même compte en 10 minutes, ou 30 depuis une même adresse, Vibe n’en accepte plus de sa part jusqu’à la fin de ces 10 minutes. Personne ne peut connecter une TV en attente à son propre compte en essayant des codes.
+- **Les recherches récentes sont propres à chaque personne.** Chaque serveur, compte et profil du téléphone ou de la TV a sa propre liste : un profil enfant ne voit plus les recherches d’un parent. Se déconnecter d’un serveur efface ses listes.
+- **Les sets DJ continuent sur leur lancée.** Un set continu ne s’arrête plus après six morceaux quand le DJ a dû élargir l’ambiance, et un morceau n’est plus ajouté deux fois à la file d’attente au démarrage. La cabine indique maintenant quand le DJ a élargi l’ambiance ou le tempo. Un démarrage qui échoue garde le set et les filtres que vous avez choisis, et indique pourquoi en haut de l’écran. Les boutons Tous de l’époque et de l’ambiance affichent le bon libellé, un set démarre de la même façon depuis sa carte et depuis son bouton de lecture, et les cartes des sets tiennent à l’écran sur Apple TV et Android TV. Lancer un film ou un flux met désormais en pause un mix DJ, et pas seulement le lecteur de musique.
+- **Radio vous dit de nouveau dans votre langue qu’il n’y a pas assez de musique** quand rien dans votre bibliothèque ne correspond, au lieu du message en anglais du serveur.
+- **Les paramètres d’administration de l’appli demandent avant d’abandonner des modifications.** Quitter une page de paramètres, un utilisateur, un profil ou une modification groupée sans avoir enregistré vos changements, par un onglet, Retour ou un balayage, demande d’abord confirmation.
+- **Les messages sur iPhone** apparaissent au-dessus du clavier et des boutons Enregistrer, et VoiceOver les lit une seule fois sans vous faire perdre votre position.
+- **Galaxy Z Fold 3, 4 et 5 :** le lecteur et les panneaux savent désormais dans quel sens va le pli, si bien que le mode Flex place l’image au-dessus du pli et que la position livre garde les menus d’un seul côté. Les menus d’options (audio, sous-titres, qualité, tri) évitent eux aussi la pliure. Les Galaxy Z Flip et Razr reçoivent de nouveau des films convertis pour leur propre écran, et non en 4K.
+- **Des écrans plus fluides.** L’espace de la barre d’onglets reste en place quand un lecteur ouvert par-dessus une série se ferme, et le dernier épisode n’est donc pas caché. La barre de navigation latérale reste affichée pendant que vous tapez sur un iPad. Dans Paramètres, Retour vous ramène à l’écran d’où vous les avez ouverts. La barre A–Z d’une bibliothèque n’apparaît et ne disparaît plus avec le mini-lecteur, et les tuiles des bibliothèques d’une même rangée s’alignent. Movie Match termine une série de cartes dont un film a été supprimé au lieu de charger indéfiniment. Dans l’administration, l’écran Activité n’affiche plus deux fois la même ligne, et enregistrer un utilisateur que quelqu’un d’autre a supprimé ne le recrée plus. Sur une TV, un générique ou l’écran d’ambiance ne démarre plus par-dessus un mix DJ.
+- Les changements demandent la nouvelle appli téléphone et TV (le changement pour le Galaxy Fold demande la nouvelle appli Android). Le serveur reçoit la limite des codes d’association et la correction de Movie Match.
 
 **Une TV en direct qui dit pourquoi, des téléphones qui la décodent eux-mêmes et des erreurs qu’on peut toujours fermer dans 1.0.29**
 

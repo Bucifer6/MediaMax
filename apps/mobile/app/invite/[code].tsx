@@ -49,7 +49,8 @@ function InviteForm() {
     try {
       const auth = await account(api).acceptInvite(code, { username: username.trim(), password, displayName: displayName.trim() || undefined });
       await completeLogin(auth);
-      router.replace('/(tabs)');
+      // Back to the app the link was opened over, if any (replace would stack a second tabs navigator on it).
+      router.dismissTo('/(tabs)');
     } catch (e) {
       setError(e instanceof Error ? e.message : tr('web.invite.somethingWentWrong'));
     } finally {
