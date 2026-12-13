@@ -1,0 +1,55 @@
+// What the video player does when playback goes wrong (src/player/failurePolicy.ts): reconnect a stream that had been
+// playing within the budget, re-encode a live channel this device can't take as sent (once), otherwise a steady error.
+// A failed play request (tuner busy, no signal…) is never retried or re-encoded on its own. Run: npm test in apps/mobile.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { failureAction } from '../src/player/failurePolicy.ts';
+import { reconnectBudget } from '../src/player/reconnect.ts';
+
+const base = { played: false, liveNow: true, offline: false, casting: false, reencoded: false };
+const budget = (n) => () => n-- > 0;
+const never = () => assert.fail('take() is only called when a reconnect would be the answer');
+
+test('a failed play request fails at once: no retry, no re-encode (another tuner or encoder slot)', () => {
+  for (const played of [false, true]) for (const liveNow of [false, true]) {
+    assert.equal(failureAction({ ...base, source: 'request', played, liveNow, take: never }), 'fail');
+  }
+});
+
+test('a live channel that errors before any picture: once more re-encoded, then a steady error', () => {
+  assert.equal(failureAction({ ...base, source: 'player', take: never }), 'reencode');
+  assert.equal(failureAction({ ...base, source: 'player', reencoded: true, take: never }), 'fail');
+});
+
+test('a live channel with no picture after 20 s: re-encoded once; after that, keep waiting (no error of its own)', () => {
+  assert.equal(failureAction({ ...base, source: 'noPicture', take: never }), 'reencode');
+  assert.equal(failureAction({ ...base, source: 'noPicture', reencoded: true, take: never }), 'wait');
+  assert.equal(failureAction({ ...base, source: 'noPicture', played: true, take: never }), 'wait', 'it played: a pause, not a decode problem');
+  assert.equal(failureAction({ ...base, source: 'noPicture', casting: true, take: never }), 'wait');
+  assert.equal(failureAction({ ...base, source: 'noPicture', liveNow: false, take: never }), 'wait', 'catch-up and VOD');
+});
+
+test('a stream that had been playing reconnects within the budget (5 per 10 minutes), then fails', () => {
+  let now = 0;
+  const rb = reconnectBudget(5, 600_000, () => (now += 1000));
+  const take = () => rb.take();
+  for (let i = 0; i < 5; i++) {
+    assert.equal(failureAction({ ...base, source: i % 2 ? 'stall' : 'player', played: true, take }), 'reconnect', `reconnect ${i + 1}`);
+  }
+  assert.equal(failureAction({ ...base, source: 'player', played: true, take }), 'fail', 'budget spent: a steady error, not a re-encode');
+  assert.equal(failureAction({ ...base, source: 'stall', played: true, take }), 'fail');
+  rb.reset();
+  assert.equal(failureAction({ ...base, source: 'player', played: true, take }), 'reconnect', 'Retry resets the budget');
+});
+
+test('catch-up and VOD never re-encode on their own', () => {
+  assert.equal(failureAction({ ...base, liveNow: false, source: 'player', take: never }), 'fail');
+  assert.equal(failureAction({ ...base, liveNow: false, source: 'player', played: true, take: budget(1) }), 'reconnect');
+  assert.equal(failureAction({ ...base, liveNow: false, source: 'stall', played: true, take: budget(0) }), 'fail');
+});
+
+test('a downloaded file or a Chromecast never reconnects or re-encodes', () => {
+  assert.equal(failureAction({ ...base, liveNow: false, offline: true, source: 'player', played: true, take: never }), 'fail');
+  assert.equal(failureAction({ ...base, casting: true, source: 'player', played: true, take: never }), 'fail');
+  assert.equal(failureAction({ ...base, casting: true, source: 'player', take: never }), 'fail');
+});

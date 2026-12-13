@@ -1,14 +1,17 @@
 /**
- * Root error boundary screen (exported as `ErrorBoundary` from app/_layout.tsx). It replaces the whole app, so it
- * must not depend on the session, theme or any provider: plain React Native views, neutral dark colours.
+ * Error boundary screen. The root one (exported as `ErrorBoundary` from app/_layout.tsx) replaces the whole app, so it
+ * must not depend on the session, theme or any provider: plain React Native views, neutral dark colours. It can't
+ * navigate (the Stack is gone with the crash), so it offers Try again and Restart. Full-screen routes have their own
+ * boundary (ScreenErrorBoundary.tsx), drawn inside the Stack, which adds Close (`onLeave`): iOS full-screen modals can't
+ * be swiped away, so without it a crash there left only Try again, which crashes again.
  */
 import { reloadAppAsync } from 'expo';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { t as tr } from '@/i18n';
 
-export function CrashScreen({ error, retry }: { error: Error; retry: () => Promise<void> }) {
-  const [focused, setFocused] = useState<'retry' | 'restart' | null>(null);
+export function CrashScreen({ error, retry, onLeave }: { error: Error; retry: () => Promise<void>; /** Leave the crashed screen (route boundaries). */ onLeave?: () => void }) {
+  const [focused, setFocused] = useState<'leave' | 'retry' | 'restart' | null>(null);
   const restart = () => {
     // A full JS reload starts the app from scratch (session boot included); fall back to re-rendering the tree.
     reloadAppAsync('error boundary').catch(() => void retry());
@@ -19,11 +22,24 @@ export function CrashScreen({ error, retry }: { error: Error; retry: () => Promi
       <Text style={[styles.title, tv && styles.titleTV]}>{tr('app.crash.title')}</Text>
       <Text style={[styles.body, tv && styles.bodyTV]}>{tr('app.crash.body')}</Text>
       <View style={styles.row}>
+        {onLeave ? (
+          // First and focused on TV: Try again re-renders the same screen, which usually crashes again.
+          <Pressable
+            onPress={onLeave}
+            onFocus={() => setFocused('leave')}
+            onBlur={() => setFocused(null)}
+            hasTVPreferredFocus
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.button, (pressed || focused === 'leave') && styles.focused]}
+          >
+            <Text style={styles.buttonText}>{tr('player.close')}</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           onPress={() => void retry()}
           onFocus={() => setFocused('retry')}
           onBlur={() => setFocused(null)}
-          hasTVPreferredFocus
+          hasTVPreferredFocus={!onLeave}
           accessibilityRole="button"
           style={({ pressed }) => [styles.button, styles.primary, (pressed || focused === 'retry') && styles.focused]}
         >

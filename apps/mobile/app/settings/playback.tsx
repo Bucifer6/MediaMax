@@ -7,7 +7,7 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow, SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { Input } from '@/components/Input';
-import { useSession } from '@/state/session';
+import { useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { languageName } from '@/utils/format';
 import { LIP_SYNC_OPTIONS, formatDelay } from '@/api/audio';
@@ -20,7 +20,7 @@ import { DEVICE_VOICE, radioHostPrefs, wantsDeviceVoice, withHostPatch } from '@
 import { yourDjCommentary } from '@/player/yourDj';
 import { useMusic } from '@/state/music';
 import { EXTERNAL_PLAYERS, externalPlayerLabel } from '@/player/external';
-import { externalPlayerSupported, frameRateMatchingSupported, playerEngineSupported, setExternalPlayer, setMatchFrameRate, setDisplayMode, setPlayerEngine, useDisplayMode, useExternalPlayer, useMatchFrameRate, usePlayerEngine } from '@/player/deviceSettings';
+import { externalPlayerSupported, frameRateMatchingSupported, playerEngineSupported, setExternalPlayer, setLiveDecode, setMatchFrameRate, setDisplayMode, setPlayerEngine, useDisplayMode, useExternalPlayer, useLiveDecode, useMatchFrameRate, usePlayerEngine } from '@/player/deviceSettings';
 import { mpvAvailable } from '../../modules/mediamax-player';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
 import { shouldAutoSkip, type SkipType } from '@/player/playerPrefs';
@@ -149,6 +149,8 @@ export default function PlaybackSettings() {
   const matchFrameRate = useMatchFrameRate();
   const engine = usePlayerEngine();
   const displayMode = useDisplayMode();
+  const liveDecode = useLiveDecode();
+  const caps = useCapabilities();
   const m = useMusic();
   const [rulesOpen, setRulesOpen] = useState(false);
   const { active: activeRules, prefs: rulePrefs } = useRulePresets();
@@ -222,6 +224,13 @@ export default function PlaybackSettings() {
               </>
             ) : null}
           </SettingSection>
+          {caps.liveTv ? (
+            // Kept on this device: what the server sends this player for live TV (player/liveCaps.ts).
+            <SettingSection title={tr('settings.thisDevice')}>
+              <SettingRow icon="tv-outline" label={tr('settings.liveDecode.label')} toggle={liveDecode} onToggle={(v) => void setLiveDecode(v)} />
+              <T variant="caption" tone="muted" style={{ paddingHorizontal: t.space.sm }}>{tr('settings.liveDecode.hint')}</T>
+            </SettingSection>
+          ) : null}
           {t.isTV ? (
             // As the web's Settings › Playback › TV: ambient slideshow (tv/Ambient) and focus trailers (tv/FocusTrailer).
             <SettingSection title={tr('settings.tv')}>

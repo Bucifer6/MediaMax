@@ -1,5 +1,6 @@
 import { ActivityIndicator, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '@/theme';
+import { buttonColors, type ButtonVariant } from './buttonColors';
 import { Focusable } from './Focusable';
 import { Icon, type IconName } from './Icon';
 import { T } from './Text';
@@ -8,7 +9,8 @@ export interface ButtonProps {
   label?: string;
   icon?: IconName;
   onPress?: () => void;
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  /** `overlay`: on the players' always-dark surfaces (fixed white label and outline, whatever the theme). */
+  variant?: ButtonVariant;
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
   disabled?: boolean;
@@ -37,13 +39,7 @@ export function Button({ label, icon, onPress, variant = 'primary', size = 'md',
     return <CaptionButton icon={icon} caption={caption} onPress={disabled || loading ? undefined : onPress} loading={loading} disabled={disabled} style={style} accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} accessibilityValueText={accessibilityValueText} checked={checked} />;
   }
   const pad = { sm: [8, 14], md: [12, 20], lg: [16, 28] }[size].map((v) => (t.isTV ? t.s(v) : v));
-  const bg = {
-    primary: t.colors.primary,
-    secondary: t.alpha(t.colors.text, t.dark ? 0.12 : 0.08),
-    ghost: 'transparent',
-    danger: t.colors.danger,
-  }[variant];
-  const fg = variant === 'primary' ? t.colors.primaryText : variant === 'danger' ? '#fff' : t.colors.text;
+  const { bg, fg, border, focusIcon } = buttonColors(variant, t.colors, t.dark, t.ink.border);
   const iconOnly = !label && !!icon;
   const radius = t.theme.posterShape === 'pill' ? 999 : t.radius;
   return (
@@ -69,9 +65,9 @@ export function Button({ label, icon, onPress, variant = 'primary', size = 'md',
         alignItems: 'center',
         justifyContent: 'center',
         gap: t.space.sm,
-        borderWidth: variant === 'ghost' ? 1 : 0,
+        borderWidth: border ? 1 : 0,
         // Outlined buttons: the outline is the control's boundary, so it gets the 3:1 control border.
-        borderColor: t.ink.border,
+        borderColor: border ?? t.ink.border,
       }}
     >
       {({ focused }) => (
@@ -79,7 +75,7 @@ export function Button({ label, icon, onPress, variant = 'primary', size = 'md',
           {loading ? (
             <ActivityIndicator color={fg} />
           ) : icon ? (
-            <Icon name={icon} color={focused && variant !== 'primary' ? t.colors.primary : fg} size={size === 'sm' ? (t.isTV ? t.s(20) : 16) : undefined} />
+            <Icon name={icon} color={focused ? focusIcon : fg} size={size === 'sm' ? (t.isTV ? t.s(20) : 16) : undefined} />
           ) : null}
           {label ? (
             // Shrinks (with an ellipsis) instead of pushing past the screen edge: long track / subtitle picker labels.

@@ -4,6 +4,7 @@ import type { DeviceProfile } from './types';
 import { nativeCapabilities } from '../../modules/mediamax-media';
 import { t as tr } from '@/i18n';
 import { maxOutputHeightFor } from '@/player/outputHeight';
+import { staticMaxWidth } from './decodeFloor';
 
 /**
  * Video profile with HDR / 10-bit / passthrough capabilities from the MediaMaxMedia native module (display HDR
@@ -50,7 +51,7 @@ export function videoDeviceProfile(maxBitrate?: number | null, opts: { external?
 function staticVideoProfile(maxBitrate?: number | null): DeviceProfile {
   const { width, height } = Dimensions.get('screen');
   const px = Math.round(Math.max(width, height) * PixelRatio.get());
-  const maxWidth = Platform.isTV ? Math.max(1920, px) : Math.min(3840, Math.max(1280, px));
+  const maxWidth = staticMaxWidth(px, Platform.isTV);
   if (Platform.OS === 'ios') {
     return {
       maxBitrate: maxBitrate ?? null,

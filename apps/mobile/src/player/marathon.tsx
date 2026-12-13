@@ -18,7 +18,7 @@ import { decide, stillWatchingDue } from '@/api/decide';
 import type { SheetOption } from '@/components/OptionSheet';
 import { Button } from '@/components/Button';
 import { T } from '@/components/Text';
-import { useTheme } from '@/theme';
+import { DARK_BACKDROP, useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 
 /** "Are you still watching?" settings for this app session (toggled from the sleep sheet). */
@@ -190,9 +190,10 @@ function StillWatching({ visible, seconds, onYes, onNo }: { visible: boolean; se
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', alignItems: 'center', justifyContent: 'center', padding: t.space.gutter }}>
         <View style={{ backgroundColor: 'rgba(20,20,28,0.96)', borderRadius: t.radius * 1.5, padding: t.space.lg, gap: t.space.md, maxWidth: 420, width: '100%' }}>
           <T variant="title" color="#fff" center>{tr('web.marathon.areYouStillWatching')}</T>
-          <T tone="muted" center>{tr('app.marathon.wellPauseInSeconds', { seconds })}</T>
+          <T tone="muted" on={DARK_BACKDROP} center>{tr('app.marathon.wellPauseInSeconds', { seconds })}</T>
           <Button label={tr('web.marathon.keepWatching')} icon="play" block onPress={onYes} hasTVPreferredFocus />
-          <Button label={tr('settings.downloadRules.stop')} variant="secondary" block onPress={onNo} />
+          {/* A dark card whatever the theme: the theme's secondary label is near-black in light themes. */}
+          <Button label={tr('settings.downloadRules.stop')} variant="overlay" block onPress={onNo} />
         </View>
       </View>
     </Modal>

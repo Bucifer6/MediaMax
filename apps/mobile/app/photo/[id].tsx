@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +12,10 @@ import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { t as tr } from '@/i18n';
+import { leave } from '@/utils/leave';
+
+/** A crash here shows Close (iOS full-screen modals can't be swiped away), not only Try again. */
+export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorBoundary';
 
 /** Full-screen photo viewer: swipe (phone) or D-pad (TV) through the album. */
 export default function PhotoViewer() {
@@ -49,15 +53,28 @@ export default function PhotoViewer() {
     return (
       <View style={{ flex: 1, backgroundColor: t.colors.background, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
         <ErrorState error={item.error} onRetry={item.refresh} />
+        {/* On the theme's background here (not the black viewer): the theme's text colour, readable in light themes too. */}
         {!t.isTV ? (
-          <Focusable onPress={() => router.back()} style={{ position: 'absolute', top: insets.top + 8, left: 12 + insets.left, padding: 8, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 999 }} accessibilityLabel={tr('player.close')}>
+          <Focusable onPress={() => leave()} style={{ position: 'absolute', top: insets.top + 8, left: 12 + insets.left, padding: 8 }} accessibilityRole="button" accessibilityLabel={tr('player.close')}>
+            <Icon name="close" color={t.colors.text} />
+          </Focusable>
+        ) : null}
+      </View>
+    );
+  }
+  if (!settled || !list.length) {
+    // A full-screen modal (no swipe to close on iOS): Close while it loads too.
+    return (
+      <View style={{ flex: 1, backgroundColor: '#000' }}>
+        <Loading />
+        {!t.isTV ? (
+          <Focusable onPress={() => leave()} style={{ position: 'absolute', top: insets.top + 8, left: 12 + insets.left, padding: 8, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 999 }} accessibilityRole="button" accessibilityLabel={tr('player.close')}>
             <Icon name="close" color="#fff" />
           </Focusable>
         ) : null}
       </View>
     );
   }
-  if (!settled || !list.length) return <View style={{ flex: 1, backgroundColor: '#000' }}><Loading /></View>;
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       <FlatList
@@ -79,7 +96,7 @@ export default function PhotoViewer() {
       />
       <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + 8, left: 12 + insets.left, right: 12 + insets.right, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {!t.isTV ? (
-          <Focusable onPress={() => router.back()} style={{ padding: 8, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 999 }} accessibilityLabel={tr('player.close')}>
+          <Focusable onPress={() => leave()} style={{ padding: 8, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 999 }} accessibilityRole="button" accessibilityLabel={tr('player.close')}>
             <Icon name="close" color="#fff" />
           </Focusable>
         ) : null}
