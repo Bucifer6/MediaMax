@@ -245,11 +245,14 @@ export function planTransition(a: TrackAnalysis | null, aDur: number, b: TrackAn
     const outroLen = Math.max(0, a.cueOutMs - outroStart);
     const introPhrase = b.phrases?.[0];
     const introLen = introPhrase ? introPhrase.endMs - firstIn : b.introEndMs != null ? b.introEndMs - b.cueInMs : 0;
+    // Per style, like the clients' local planner (automix.ts BLEND_BARS): Smooth long (16-32 bars, as the phrases
+    // allow), Auto 8-16, Energetic 8 ("short blends and quick swaps"), Minimal 4 ("short, plain crossfades"). Energetic
+    // used to reach 16 bars and Auto 32, as long as Smooth. Phones shorten them further (automix.ts phonePlan).
     let bars = snapBars(Math.max(outroLen, introLen) / barA);
-    if (pref === 'minimal') bars = Math.min(bars, 8);
-    else if (pref === 'energetic') bars = Math.max(8, Math.min(bars, 16));
+    if (pref === 'minimal') bars = 4;
+    else if (pref === 'energetic') bars = 8;
     else if (pref === 'smooth') bars = Math.max(bars, 16);
-    else bars = Math.max(8, Math.min(bars, 32));
+    else bars = Math.max(8, Math.min(bars, 16));
     crossfade = Math.min(Math.max(bars * barA, 6000), pref === 'smooth' ? 48000 : 36000);
     // Whole phrases (32 → 16 → 8 → 4 bars) that fit in A's last quarter, and in B's first quarter when they can.
     const inRoom = Math.max(0, firstQuarterEnd(b) - firstIn) / (tempoRatio || 1);
@@ -258,7 +261,9 @@ export function planTransition(a: TrackAnalysis | null, aDur: number, b: TrackAn
     const fit = lens.find((len) => fitsA(len) && len <= inRoom + 0.25 * barA) ?? lens.find(fitsA);
     crossfade = fit != null ? Math.min(fit, Math.max(1000, room)) : Math.max(1000, Math.min(crossfade, room));
   } else {
-    crossfade = style === 'fade' ? (pref === 'minimal' ? 3500 : pref === 'smooth' ? 8000 : 5000) : 1500;
+    // A cut (keys clash and tempos too far apart) is short, except in Smooth, where it is a filter fade (or a plain
+    // one without a beat) as long as Smooth's other fades: it used to be a 1.5 s "slow fade", the style's shortest.
+    crossfade = style === 'fade' || pref === 'smooth' ? (pref === 'minimal' ? 3500 : pref === 'smooth' ? 8000 : 5000) : 1500;
     crossfade = Math.max(Math.min(1000, crossfade), Math.min(crossfade, room));
   }
 

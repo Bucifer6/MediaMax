@@ -26,6 +26,7 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow, SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { Focusable } from '@/components/Focusable';
+import { automixLabel } from '@/player/automix';
 import { useAdvancedDj, useDj, type DeckView } from '@/state/dj';
 import { useMusic } from '@/state/music';
 import { useApi } from '@/state/session';
@@ -705,7 +706,7 @@ function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
         </T>
         {x ? (
           <View style={{ flexDirection: 'row', gap: t.space.xs, flexWrap: 'wrap' }}>
-            <Badge icon={STYLE_ICON[x.style]} label={FX_LABEL[x.fx ?? 'none'] ?? x.style} tone={x.style === 'blend' ? 'primary' : 'muted'} />
+            <Badge icon={STYLE_ICON[x.style]} label={FX_LABEL[x.fx ?? 'none'] ?? automixLabel(x)} tone={x.style === 'blend' ? 'primary' : 'muted'} />
             {x.phraseAligned && x.outPhrase && x.inPhrase ? <Badge label={`${x.outPhrase} → ${x.inPhrase}`} /> : null}
             {KEY_LABEL[x.keyMatch] ? <Badge label={KEY_LABEL[x.keyMatch]!} tone={x.keyMatch === 'clash' ? 'danger' : x.keyMatch === 'perfect' || x.keyMatch === 'compatible' ? 'success' : 'muted'} /> : null}
             {x.bpmDelta != null ? <Badge label={`${x.bpmDelta > 0 ? '+' : ''}${x.bpmDelta.toFixed(1)} BPM`} /> : null}

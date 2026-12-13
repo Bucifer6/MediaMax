@@ -281,9 +281,8 @@ export default function PlaybackSettings() {
           <SettingSection title={tr('settings.music')}>
             <SettingRow icon="volume-medium-outline" label={tr('settings.volumeLevellingReplaygain')} value={RG_MODES.find((m) => m.key === (p.replayGain ?? 'auto'))?.label} onPress={() => setSheet('rg')} />
             <SettingRow icon="infinite-outline" label={tr('app.playback.automixBlendTracksLike')} toggle={p.automix ?? AUTOMIX_DEFAULT} onToggle={(v) => set({ automix: v })} />
-            {p.automix ?? AUTOMIX_DEFAULT ? (
-              <SettingRow icon="git-merge-outline" label={tr('app.playback.transitionStyle')} value={MIX_STYLES.find((m) => m.key === (p.automixStyle ?? 'auto'))?.label} onPress={() => setSheet('mixStyle')} />
-            ) : null}
+            {/* Always shown: Your DJ, Play as mix and the DJ screen use the style while Automix is off too. */}
+            <SettingRow icon="git-merge-outline" label={tr('app.playback.transitionStyle')} value={MIX_STYLES.find((m) => m.key === (p.automixStyle ?? 'auto'))?.label} onPress={() => setSheet('mixStyle')} />
             <SettingRow icon="disc-outline" label={tr('app.playback.advancedDjDjScreen')} toggle={!!p.advancedDj} onToggle={(v) => set({ advancedDj: v })} />
             <SettingRow icon="swap-horizontal-outline" label={tr('settings.crossfadeSeconds')} value={crossfadeLabel(p.musicCrossfadeSec ?? 0)} onPress={() => setSheet('crossfade')} />
             <SettingRow icon="expand-outline" label={tr('settings.fullScreenPlayerOpens')} value={NP_VIEWS.find((v) => v.key === (p.nowPlayingView ?? 'cover'))?.label()} onPress={() => setSheet('npView')} />

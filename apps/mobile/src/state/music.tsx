@@ -59,7 +59,7 @@ import { useOnline } from '@/utils/connectivity';
 import { deviceSpeech } from '@/utils/speech';
 import {
   AUTOMIX_DEFAULT, AUTOMIX_MAX_STRETCH, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, previousAction, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside, trackEndLoadsNext,
-  crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, planAutomix, prepareBlend, sanitizePlan, seekExact, varyFx, type MixDeck,
+  crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, phonePlan, planAutomix, prepareBlend, seekExact, type MixDeck,
 } from '@/player/automix';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { addToQueueAt, upNextAt } from '@/player/songActions';
@@ -101,6 +101,12 @@ const BLEND_PUBLISH_MS = 250;
 const MIX_PAGE = 50;
 /** Mix: fetch more when fewer than this many tracks are left after the current one. */
 const MIX_LOW_WATER = 5;
+/**
+ * Your DJ asks for more only when this few are left (about 6-8 minutes of music, plenty of time for one request):
+ * at MIX_LOW_WATER the phone asked again the moment a 4-6 track start or switch arrived, a second server request
+ * that could block the server for seconds on a large library.
+ */
+const YOUR_DJ_LOW_WATER = 2;
 /** Radio Host: "mute on this device" (AsyncStorage). */
 const HOST_MUTE_KEY = 'vibe.host.muted';
 /** Radio Host scheduler (foreground; player status updates cover the background). */
@@ -1062,9 +1068,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
               return null;
             });
         }
-        tr = sanitizePlan(tr ?? planAutomix(a, aa, b, ab, style), a, aa, b, ab, style, AUTOMIX_MAX_STRETCH, PHONE_CAPS);
-        // Auto style: not every pair the same transition (stable per pair).
-        tr = varyFx(tr, a, b, style, (ab?.energy ?? 0.5) - (aa?.energy ?? 0.5));
+        // Shaped for volume-only players in the listener's style (shorter blends, beat-timed swaps, quick cuts;
+        // Auto varies per pair), the same way as the advanced DJ.
+        tr = phonePlan(tr ?? planAutomix(a, aa, b, ab, style), a, aa, b, ab, style);
       }
       if (planRef.current?.key === key) planRef.current = { key, ready: true, tr };
     })();
@@ -1830,7 +1836,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   // Keep a Mix going: the next page of a big source, then (Endless) similar tracks from the library.
   useEffect(() => {
     if (!mixSession || mixFetching.current || !api || !queue.length) return;
-    if (queue.length - index - 1 >= MIX_LOW_WATER) return;
+    if (queue.length - index - 1 >= (yourDjRef.current ? YOUR_DJ_LOW_WATER : MIX_LOW_WATER)) return;
     const src = mixSourceRef.current;
     const ids = queue.map((q) => q.id);
     let more: Promise<Item[]>;

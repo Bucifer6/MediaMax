@@ -38,12 +38,12 @@
  * Phone and TV only: CarPlay / Android Auto keep driving src/state/music.tsx.
  */
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { dropOutOnBeat, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, seekExact } from '@/player/automix';
+import { DJ_MAX_STRETCH, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type MediaMaxClient } from '@/api/client';
 import { audioDeviceProfile } from '@/api/profiles';
 import { getJSON, setJSON } from '@/api/storage';
-import type { DjHostLine, DjMixRequest, DjMixTrack, DjStatus, DjTransition, Item, PlaybackInfo } from '@/api/types';
+import type { DjHostLine, DjMixRequest, DjMixTrack, DjStatus, DjTransition, DjTransitionPreference, Item, PlaybackInfo } from '@/api/types';
 import { invalidate } from '@/api/useQuery';
 import { syncCarRemoteCommands } from '@/car/remote';
 import { deviceSpeech } from '@/utils/speech';
@@ -198,6 +198,8 @@ interface Fade {
   fx?: DjTransition['fx'];
   kSwap?: number;
   kCut?: number;
+  /** One beat as a fraction of the transition (transitionPoints): swaps and drop-outs hand over within a beat. */
+  beatP?: number;
   durMs: number;
   /** Elapsed time frozen while paused. */
   pausedElapsed: number | null;
@@ -306,6 +308,9 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const rgMode = user?.preferences.replayGain ?? 'auto';
   const rgModeRef = useRef(rgMode);
   rgModeRef.current = rgMode;
+  /** The Transition style setting (shared with Automix): sent with the mix and used to shape its transitions. */
+  const styleRef = useRef<DjTransitionPreference>('auto');
+  styleRef.current = user?.preferences.automixStyle ?? 'auto';
 
   const mkDeck = (id: DeckId, player: AudioPlayer): DeckRt => ({ id, player, track: null, qIndex: -1, session: null, offsetMs: 0, seekMs: 0, awaitingLoad: false, ready: false, loading: false, token: 0, gain: 1, level: 0, rate: 1, volume: 0, lastReport: 0, seenPlaying: false });
   const decksRef = useRef<Record<DeckId, DeckRt> | null>(null);
@@ -765,11 +770,12 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     // that didn't send one back still gets the prompt.
     const body: DjMixRequest = resolvedRef.current || !prompt ? rest : { ...rest, prompt };
     void a
-      .djMix({ ...body, history, count: TOP_UP_COUNT })
+      .djMix({ ...body, transitions: styleRef.current, history, count: TOP_UP_COUNT })
       .then((mix) => {
         if (phaseRef.current === 'idle' || phaseRef.current === 'ended') return;
         const known = new Set(history);
-        const add = mix.tracks.filter((x) => !known.has(x.item.id));
+        // Shaped for the decks like the first batch; the first new track mixes in from the last one already listed.
+        const add = shapeDjTracks(mix.tracks.filter((x) => !known.has(x.item.id)), tracksRef.current[tracksRef.current.length - 1], styleRef.current);
         if (!add.length) exhaustedRef.current = true;
         tracksRef.current = [...tracksRef.current, ...add];
         analyzedShareRef.current = mix.analyzedShare;
@@ -796,7 +802,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     // Host link (only if it's already here). The opening line ducks at once so the first track starts under it.
     maybeSpeak(inc.track, !deck(from).track);
     setVol(inc, crossfadeMs <= TICK_MS ? inc.gain : 0);
-    setRate(inc, clamp(tempoRatio || 1, 0.9, 1.1));
+    setRate(inc, clamp(tempoRatio || 1, 1 - DJ_MAX_STRETCH, 1 + DJ_MAX_STRETCH));
     try {
       inc.player.play();
     } catch {
@@ -806,10 +812,9 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     inc.seenPlaying = false;
     report(inc, 'playing');
     const L = Math.max(crossfadeMs, TICK_MS);
-    const kSwap = tr?.swapAtMs != null ? tr.swapAtMs / Math.max(1, tr.crossfadeMs) : 0.5;
-    const beat = tr?.beatMs ?? 0;
-    const kCut = tr?.fx === 'echo' && beat > 0 ? clamp((Math.round((L * 0.75) / beat) * beat) / L, 0.3, 0.95) : 0.75;
-    fadeRef.current = { from, to, startedAt: Date.now(), durMs: L, pausedElapsed: null, lockSwitched: false, fx: tr?.fx ?? 'none', kSwap, kCut };
+    // The same swap / drop-out points and beat as Automix (BlendPlan), as fractions of the planned transition.
+    const { kSwap, kCut, beatP } = tr ? transitionPoints(tr, 1) : { kSwap: 0.5, kCut: 0.75, beatP: 0 };
+    fadeRef.current = { from, to, startedAt: Date.now(), durMs: L, pausedElapsed: null, lockSwitched: false, fx: tr?.fx ?? 'none', kSwap, kCut, beatP };
     if (!deck(from).track) setLockScreen(inc);
     if (fadeRef.current && !deck(from).track) fadeRef.current.lockSwitched = true;
     if (phaseRef.current === 'loading') phaseRef.current = 'playing';
@@ -823,7 +828,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     const out = deck(f.from);
     const inc = deck(f.to);
     // Equal-power curve (perceived loudness stays constant), shaped by the transition effect.
-    const g = fxGains(f.fx, p, f.kSwap, f.kCut);
+    const g = fxGains(f.fx, p, f.kSwap, f.kCut, f.beatP);
     if (out.track) setVol(out, g.out * out.gain);
     setVol(inc, g.inc * inc.gain);
     if (p >= 0.5 && !f.lockSwitched) {
@@ -957,8 +962,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
 
       // 2. Start the transition.
       if (nextTrack && next.qIndex === nextIdx && next.ready) {
-        const planned = nextTrack.transition ?? (live.track ? fallbackTransition(live.track, nextTrack) : null);
-        const tr = planned ? dropOutOnBeat(planned) : null;
+        // Server plans were shaped for the decks when they arrived (shapeDjTracks); the fallback is a plain fade.
+        const tr = nextTrack.transition ?? (live.track ? fallbackTransition(live.track, nextTrack) : null);
         const force = forceRef.current;
         if (!live.track) {
           if (!holdForOpening(nextTrack, now)) beginFade(0, 1);
@@ -1223,8 +1228,9 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       continuousRef.current = continuous;
       exhaustedRef.current = false;
       skippedRef.current = [];
-      // Mix mode: the closest songs, then the best key and tempo match among them (kept on top-ups).
-      req = { mode: 'mix', ...req };
+      // Mix mode: the closest songs, then the best key and tempo match among them (kept on top-ups). The Transition
+      // style setting goes with it (a request's own wins), as it does for Automix and Your DJ.
+      req = { mode: 'mix', transitions: styleRef.current, ...req };
       reqRef.current = req;
       resolvedRef.current = false;
       promptRef.current = req.prompt?.trim() || null;
@@ -1249,7 +1255,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
           teardown('idle');
           return;
         }
-        tracksRef.current = mix.tracks.map((x, i) => (i === 0 ? { ...x, transition: null } : x));
+        // Transitions shaped for the decks' volume-only mixing, in the listener's style (as Automix: phonePlan).
+        tracksRef.current = shapeDjTracks(mix.tracks.map((x, i) => (i === 0 ? { ...x, transition: null } : x)), null, styleRef.current);
         analyzedShareRef.current = mix.analyzedShare;
         if (mix.request) {
           reqRef.current = mix.request;
