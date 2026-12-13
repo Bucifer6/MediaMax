@@ -492,6 +492,12 @@ test('Your DJ: the history reaches the database as one parameter, so its length 
       assert.equal(r.statusCode, 200);
       assert.ok(r.json().items.every((i: { id: string }) => !history(n).includes(i.id)), 'the history still keeps its songs out');
     }
+    // A list of ids to order (a queue, or a top-up's pool, whose size changes every time) goes in the same way.
+    for (const n of [9, 12, 17]) {
+      const r = await post('/dj/order', V, { itemIds: history(n), limit: n });
+      assert.equal(r.statusCode, 200);
+      assert.ok(r.json().items.length >= 1, 'the tracks are still found');
+    }
   } finally {
     spy.mock.restore();
   }

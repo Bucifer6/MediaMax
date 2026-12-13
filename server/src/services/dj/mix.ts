@@ -986,14 +986,13 @@ export function sourceWhere(user: User, src: DjOrderSource): { where: string[]; 
 
 /** Explicit ids (a queue): tracks as is; albums, artists and playlists expand to their tracks. */
 function idsCandidates(user: User, ids: string[], allowed: Uint8Array, taste: Taste): Cand[] {
-  const found: string[] = [];
-  for (let i = 0; i < ids.length; i += 400) {
-    const chunk = ids.slice(i, i + 400);
-    const q = chunk.map(() => '?').join(',');
-    const pl = accessClause(user, 'pl');
-    for (const r of db.iterate<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = 'track' AND (i.id IN (${q}) OR i.parent_id IN (${q}) OR i.grandparent_id IN (${q}) OR i.id IN (SELECT ci.item_id FROM collection_items ci WHERE ci.collection_id IN (SELECT pl.id FROM items pl WHERE pl.id IN (${q}) AND pl.type IN ('playlist','collection') AND ${pl.sql})))`,
-      ...chunk, ...chunk, ...chunk, ...chunk, ...pl.params)) found.push(r.id);
-  }
+  // The ids go in as one JSON parameter: a `?` per id made a new statement for every list length (a DJ top-up orders a
+  // pool of a different size each time), each kept for as long as the server runs.
+  const q = 'SELECT value FROM json_each(?)';
+  const list = JSON.stringify(ids);
+  const pl = accessClause(user, 'pl');
+  const found = db.all<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = 'track' AND (i.id IN (${q}) OR i.parent_id IN (${q}) OR i.grandparent_id IN (${q}) OR i.id IN (SELECT ci.item_id FROM collection_items ci WHERE ci.collection_id IN (SELECT pl.id FROM items pl WHERE pl.id IN (${q}) AND pl.type IN ('playlist','collection') AND ${pl.sql})))`,
+    list, list, list, list, ...pl.params).map((r) => r.id);
   return candsForIds(user, found, allowed, MAX_ORDER_IDS, taste);
 }
 
