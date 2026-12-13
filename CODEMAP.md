@@ -374,6 +374,21 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `live_sources.max_connections`, remembered in `options.tunerCount`; a value that differs from it (set by hand or SQL:
   no admin field) is kept. So the limit, `sourceBusy` and DVR conflicts (`dvr.ts recomputeConflicts`) apply to
   HDHomeRun too. Test: `livetv-source-busy.test.ts`.
+- Watch out (DVR, fallback mode): a recording may use any copy of its channel (`livetv.ts channelCopies`: its own, then
+  `backupRows`' order). `dvr.ts planRecordings` puts running recordings on the source they record from
+  (`recordings.via_channel_id`; a copy deleted since counts nowhere), then scheduled ones by priority on the first copy
+  with room for the whole window (`channelCopyIds`: one query); no room anywhere is a conflict. `tick` checks the flags
+  again whenever a recording is due, then starts them highest priority first. At start, `recordingCopy` takes the copy
+  it is counted on (the planned one; for a resumed part the one it recorded from) if its source has a connection free
+  now (`activeUpstreams` plus the running recordings waiting between two parts that the plan counts there, below
+  `max_connections`; no HDHomeRun status.json check), else another copy with one free that leaves every
+  higher-priority recording on the source the plan gives it (`displacesHigher`: a re-plan with it pinned there), else
+  the counted copy anyway. A start on another copy than counted checks the flags again. The plan is greedy: it never
+  moves an earlier recording to make room. Separate mode: own channel only, as before, except that the flags are
+  checked again before a start (a recording that no longer fits fails as a conflict instead of starting over the
+  limit). `applyRules` plans once for all the airings it adds (`addRecording` batch). The API shows the own channel;
+  `tick` checks the owner's access to it only. `livetv.ts DUP_KEY` is indexed as written (`db.ts channels_dup_key`):
+  change both together, or every copy lookup reads the whole channels table. Test: `dvr-fallback.test.ts`.
 - Watch out: a column filled only at a source refresh (`channels.video_codec`, TunerCount) needs a migration that marks
   those sources due (`db.ts HDHR_REFRESH_DUE`: `last_refresh_at = NULL` for hdhomerun), or upgraded servers run without
   it for up to `refresh_hours`. Test: `livetv-codec-backfill.test.ts`.
@@ -859,6 +874,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | Server log viewers (web `admin/Activity.tsx`, phone `app/admin/activity.tsx`) | colour by the `[LEVEL]` tag only; same helper in both clients | `web/test/logLevel.test.ts`, `apps/mobile/tests/log-level.test.mjs` |
 | `items.ts allowedLibraryIds` (DVR library) | recordings for DVR users only, kids profiles of DVR accounts by rating, Home's recordings row | `recording-parts.test.ts` |
 | `dvr.ts cancelRecording` / recording parts | cancelling between two parts keeps what was recorded (saved as cancelled) | `recording-parts.test.ts` |
+| `dvr.ts planRecordings` / `recomputeConflicts` / `recordingCopy` / `tick`, `livetv.ts channelCopies` / `channelCopyIds` / `backupRows` / `DUP_KEY` | fallback mode: overlapping recordings spread over the sources carrying the channel, the lowest priority conflicts only when every copy is full, a running recording counts on the source it records from (also between two parts: nothing due takes that tuner), a busy tuner sends the start to another copy only when no higher-priority recording moves for it, a resumed part goes on from its copy, out-of-date flags are checked again when due, a series rule's airings are planned once, copy lookups use `channels_dup_key`; separate mode as before (but stale flags fail a start instead of overcommitting); live fallback unchanged | `dvr-fallback.test.ts`, `livetv-failover.test.ts`, `recording-parts.test.ts` |
 | `dvr.ts basePathFor` / `deleteRecordingFiles` | a new recording never takes a file that exists or that another recording lists (" (2)"); a file two recordings list is deleted with the last | `recording-parts.test.ts` |
 | `components/ui.tsx` Modal / Dropdown, `player/controls.tsx` Popover | a dialog opened from a dialog (Escape closes one), menus by keyboard, TV remote arrows and Back in menus and player menus | no web unit test covers these: in a browser on /admin/libraries → Add library → Browse, and the player with `?tv=1` (open a menu, Back, Back) |
 | `web/src/api/client.ts` 401 handling, `state/app.tsx` boot, `styles/tv.css` | staying signed in across a profile switch and a server restart; one focus ring on Genre / Year / sort chips with `?tv=1` | `web/test/unauthorized.test.ts`; in a browser with `?tv=1`: Library → Genre chip (one ring), scroll (solid top bar); stop the server, reload (Offline, Retry signs back in) |

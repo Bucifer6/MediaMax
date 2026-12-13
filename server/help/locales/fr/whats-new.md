@@ -1,7 +1,14 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.30
+version: 1.0.31
 ---
+
+**Des enregistrements qui utilisent votre deuxième tuner dans 1.0.31**
+
+- **Les enregistrements utilisent chaque source qui a la chaîne.** Quand deux HDHomeRun ont la même chaîne, ou un HDHomeRun et un fournisseur de TV par internet, un enregistrement n’est marqué en conflit que lorsqu’ils sont tous occupés. Il enregistre depuis celui qui a un tuner libre. Avant, avec deux HDHomeRun de 2 tuners chacun, un troisième enregistrement en même temps n’était pas fait, alors que le second appareil était libre. Un enregistrement qui attend de reprendre garde son tuner. Un enregistrement de priorité plus basse ne prend jamais le tuner dont un enregistrement de priorité plus haute a besoin. Cela s’applique quand **Sources TV en direct avec les mêmes chaînes** (Paramètres du serveur) est sur **Secours**, la valeur par défaut. Avec **Séparées**, chaque enregistrement utilise sa propre source, comme avant.
+- **Les grandes listes de chaînes sont plus rapides.** Avec deux sources de plusieurs dizaines de milliers de chaînes, la liste des chaînes et le passage à un tuner de secours sont beaucoup plus rapides.
+- **Votre DJ ne remplit plus la mémoire du serveur.** Chaque complément d’un set laissait en mémoire une nouvelle requête de base de données, tant que le serveur tournait. Désormais, une seule requête est réutilisée.
+- **Les services d’informations musicales savent qui demande.** Vibe donne désormais la page de son projet quand il demande des informations à MusicBrainz, TheAudioDB, au service météo et à Schedules Direct, comme MusicBrainz le demande à toutes les applis. Il ne nomme jamais votre serveur ni vous.
 
 **Liens de serveur plus sûrs, des sets DJ qui continuent et le Galaxy Fold dans 1.0.30**
 

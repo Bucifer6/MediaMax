@@ -1,7 +1,14 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.30
+version: 1.0.31
 ---
+
+**Înregistrări care folosesc și al doilea tuner în 1.0.31**
+
+- **Înregistrările folosesc fiecare sursă care are canalul.** Când două HDHomeRun au același canal, sau un HDHomeRun și un furnizor de TV prin internet, o înregistrare e marcată ca în conflict doar când toate sunt ocupate. Ea înregistrează de pe cea care are un tuner liber. Înainte, cu două HDHomeRun de câte 2 tunere, o a treia înregistrare în același timp nu era făcută, deși al doilea dispozitiv stătea liber. O înregistrare care așteaptă să continue își păstrează tunerul. O înregistrare cu prioritate mai mică nu ia niciodată tunerul de care are nevoie una cu prioritate mai mare. Se aplică atunci când **Surse TV live cu aceleași canale** (Setări server) e pe **Rezervă**, valoarea implicită. Cu **Separat**, fiecare înregistrare își folosește propria sursă, ca înainte.
+- **Listele mari de canale sunt mai rapide.** Cu două surse de zeci de mii de canale, lista de canale și trecerea pe un tuner de rezervă sunt mult mai rapide.
+- **DJ-ul tău nu mai umple memoria serverului.** Fiecare completare a unui set lăsa în memorie o nouă interogare a bazei de date, cât timp rula serverul. Acum e refolosită o singură interogare.
+- **Serviciile de informații muzicale știu cine întreabă.** Vibe își dă acum pagina proiectului când cere informații de la MusicBrainz, TheAudioDB, serviciul meteo și Schedules Direct, așa cum MusicBrainz le cere tuturor aplicațiilor. Nu numește niciodată serverul tău sau pe tine.
 
 **Linkuri de server mai sigure, seturi DJ care nu se opresc și Galaxy Fold în 1.0.30**
 

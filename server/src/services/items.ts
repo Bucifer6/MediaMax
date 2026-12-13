@@ -512,10 +512,9 @@ export function selectItems(user: User, whereSql: string, params: Param[], tail 
 export function itemsByIds(user: User, ids: string[]): Item[] {
   if (!ids.length) return [];
   const out = new Map<string, Item>();
-  for (let i = 0; i < ids.length; i += 400) {
-    const chunk = ids.slice(i, i + 400);
-    for (const it of selectItems(user, `i.id IN (${chunk.map(() => '?').join(',')})`, chunk)) out.set(it.id, it);
-  }
+  // One JSON parameter, not a `?` per id: one prepared statement whatever the number of ids (each length made its own,
+  // kept for as long as the server runs).
+  for (const it of selectItems(user, 'i.id IN (SELECT value FROM json_each(?))', [JSON.stringify(ids)])) out.set(it.id, it);
   return ids.map((id) => out.get(id)).filter((x): x is Item => !!x);
 }
 

@@ -102,7 +102,10 @@ const RADIO_SQL = (a: string) => `COALESCE(json_extract(${a}.custom, '$.radio'),
 
 /* ---------------------- fallback sources (same channel on two tuners) ---------------------- */
 
-/** Every source's copy of a channel shares this key: the name and number the source itself reports (admin renames don't split them). */
+/**
+ * Every source's copy of a channel shares this key: the name and number the source itself reports (admin renames don't
+ * split them). Indexed as written (db.ts channels_dup_key): change both together.
+ */
 const DUP_KEY = (a: string) => `lower(trim(${a}.name)) || '|' || COALESCE(${a}.number, '')`;
 const failoverMode = () => getSettings().liveTvSourceMode !== 'separate';
 
@@ -112,6 +115,39 @@ function backupRows(r: Row): Row[] {
     `SELECT c.* FROM channels c JOIN live_sources s ON s.id = c.source_id
      WHERE s.enabled = 1 AND c.hidden = 0 AND c.source_id <> ? AND ${DUP_KEY('c')} = (SELECT ${DUP_KEY('x')} FROM channels x WHERE x.id = ?) ORDER BY s.rowid`,
     r.source_id, r.id);
+}
+
+/**
+ * A channel and, in fallback mode, its copies on other sources (`backupRows`), in the order they are tried. Separate
+ * mode: the channel alone. Live playback (`channelCandidates`) and the DVR (`dvr.ts planRecordings`, `recordingCopy`)
+ * use this. Needs only `id` and `source_id` of `r`.
+ */
+export const channelCopies = (r: Row): Row[] => (failoverMode() ? [r, ...backupRows(r)] : [r]);
+
+export interface ChannelCopy { id: string; source_id: string }
+
+/**
+ * `channelCopies` of many channels at once, ids and sources only, for the DVR's plan (`dvr.ts planRecordings`): one
+ * query for all of them, not one per channel. With a single source there is nothing to look up.
+ */
+export function channelCopyIds(chans: ChannelCopy[]): Map<string, ChannelCopy[]> {
+  const out = new Map(chans.map((c) => [c.id, [c]]));
+  if (!chans.length || !failoverMode() || db.get<{ n: number }>('SELECT COUNT(*) n FROM live_sources')!.n < 2) return out;
+  const ids = JSON.stringify([...out.keys()]);
+  const keyOf = new Map(db.all<{ id: string; k: string }>(`SELECT x.id, ${DUP_KEY('x')} k FROM json_each(?) j CROSS JOIN channels x ON x.id = j.value`, ids).map((r) => [r.id, r.k]));
+  const byKey = new Map<string, ChannelCopy[]>();
+  for (const c of db.all<ChannelCopy & { k: string }>(
+    `SELECT c.id, c.source_id, ${DUP_KEY('c')} k FROM channels c JOIN live_sources s ON s.id = c.source_id
+     WHERE s.enabled = 1 AND c.hidden = 0 AND ${DUP_KEY('c')} IN (SELECT ${DUP_KEY('x')} FROM json_each(?) j CROSS JOIN channels x ON x.id = j.value) ORDER BY s.rowid`, ids)) {
+    let list = byKey.get(c.k);
+    if (!list) byKey.set(c.k, (list = []));
+    list.push({ id: c.id, source_id: c.source_id });
+  }
+  for (const c of out.values()) {
+    const own = c[0]!;
+    c.push(...(byKey.get(keyOf.get(own.id) ?? '') ?? []).filter((x) => x.source_id !== own.source_id));
+  }
+  return out;
 }
 
 /** HDHomeRun status.json: every tuner is tuned (a busy tuner reports its channel or the client it streams to). */
@@ -248,8 +284,8 @@ async function upstreamStartError(src: Row, r: Row, channelName: string, f: Inpu
  * free tuners before busy ones. Separate mode (or catch-up) only ever uses the requested channel.
  */
 export async function channelCandidates(r: Row, opts: { catchup?: boolean } = {}): Promise<Row[]> {
-  if (opts.catchup || !failoverMode()) return [r];
-  const all = [r, ...backupRows(r)];
+  if (opts.catchup) return [r];
+  const all = channelCopies(r);
   if (all.length === 1) return all;
   const free: Row[] = [];
   const busy: Row[] = [];

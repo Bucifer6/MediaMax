@@ -13,7 +13,7 @@ import { runComskip, edlPathFor } from './edl.js';
 import { getSettings } from './settings.js';
 import { events, bus } from './events.js';
 import { logActivity } from './activity.js';
-import { accessibleChannelRow, assertLive, channelInputArgs, channelStreamUrl, channelWhere, ruleChannelRows, trackUpstream } from './livetv/livetv.js';
+import { accessibleChannelRow, activeUpstreams, assertLive, channelCopies, channelCopyIds, channelInputArgs, channelStreamUrl, channelWhere, ruleChannelRows, trackUpstream, type ChannelCopy } from './livetv/livetv.js';
 import { getUser } from './auth.js';
 import { effEpg } from './livetv/epg/epg.js';
 import { scanLibrary } from './scanner.js';
@@ -44,33 +44,82 @@ const toRule = (r: Row): RecordingRule => ({
   priority: r.priority ?? 50, daysOfWeek: parseJson<number[] | null>(r.days, null), timeFrom: r.time_from ?? null, timeTo: r.time_to ?? null, skipRepeats: r.skip_repeats !== 0,
 });
 
+/** A recording's channel copies chosen by `planRecordings`: each one's copy (and its source), null for a conflict. */
+interface Plan { rows: Row[]; copyOf: Map<string, ChannelCopy | null> }
+
 /**
- * Mark scheduled recordings that would exceed their source's tuner/connection limit.
- * Greedy by priority (then creation time); in-progress recordings always keep their slot.
+ * Which copy of its channel each upcoming or running recording uses, within the sources' tuner/connection limits
+ * (`live_sources.max_connections`; none is no limit). Greedy: running recordings first, each on the source it records
+ * from (`via_channel_id`; recordings from before it have none: their own channel's), then scheduled ones by priority
+ * (then creation time), each on the first copy (`channelCopyIds`: its own channel, then in fallback mode the same
+ * channel on other sources) whose source has room for its whole window. Null for a scheduled recording no copy has
+ * room for: a conflict. A scheduled recording whose own channel is gone isn't planned (tick cancels it when due).
+ * `pin`: plan as if that recording were running on that copy (`recordingCopy` asks what a start there would displace).
  */
-function recomputeConflicts() {
+function planRecordings(pin?: { id: string; copy: ChannelCopy }): Plan {
   const now = nowIso();
-  const rows = db.all(`SELECT r.*, c.source_id, s.max_connections FROM recordings r JOIN channels c ON c.id = r.channel_id JOIN live_sources s ON s.id = c.source_id
+  const found = db.all(`SELECT r.*, c.source_id, v.source_id via_source_id FROM recordings r LEFT JOIN channels c ON c.id = r.channel_id
+    LEFT JOIN channels v ON v.id = r.via_channel_id
     WHERE r.status IN ('scheduled','recording') AND r.end > ? ORDER BY CASE r.status WHEN 'recording' THEN 0 ELSE 1 END, r.priority DESC, r.created_at`, now);
+  const rows = pin ? [...found.filter((r) => r.id === pin.id), ...found.filter((r) => r.id !== pin.id)] : found;
+  const limits = new Map(db.all<{ id: string; max_connections: number | null }>('SELECT id, max_connections FROM live_sources').map((s) => [s.id, s.max_connections ?? 0]));
   const accepted = new Map<string, { start: string; end: string }[]>();
-  const changed: string[] = [];
+  const hasRoom = (sourceId: string, r: Row) => {
+    const max = limits.get(sourceId);
+    if (!max) return true;
+    // Peak overlap within this recording's window.
+    const overlapping = (accepted.get(sourceId) ?? []).filter((a) => a.start < r.end && a.end > r.start);
+    const points = [r.start, ...overlapping.map((a) => a.start)].filter((t) => t >= r.start && t < r.end);
+    const peak = Math.max(0, ...points.map((t) => overlapping.filter((a) => a.start <= t && a.end > t).length));
+    return peak < max;
+  };
+  const take = (sourceId: string, r: Row) => {
+    if (limits.get(sourceId)) accepted.set(sourceId, [...(accepted.get(sourceId) ?? []), { start: r.start, end: r.end }]);
+  };
+  // The other copies are looked up when a recording's own channel first has no room, for every planned channel at once.
+  let copies: Map<string, ChannelCopy[]> | undefined;
+  const copiesOf = (own: ChannelCopy) =>
+    (copies ??= channelCopyIds(rows.filter((x) => x.status === 'scheduled' && x.source_id).map((x) => ({ id: x.channel_id, source_id: x.source_id })))).get(own.id) ?? [own];
+  const copyOf = new Map<string, ChannelCopy | null>();
   for (const r of rows) {
-    let conflict = 0;
-    if (r.max_connections) {
-      const list = accepted.get(r.source_id) ?? [];
-      // Peak overlap within this recording's window.
-      const overlapping = list.filter((a) => a.start < r.end && a.end > r.start);
-      const points = [r.start, ...overlapping.map((a) => a.start)].filter((t) => t >= r.start && t < r.end);
-      const peak = Math.max(0, ...points.map((t) => overlapping.filter((a) => a.start <= t && a.end > t).length));
-      if (r.status !== 'recording' && peak >= r.max_connections) conflict = 1;
-      else accepted.set(r.source_id, [...list, { start: r.start, end: r.end }]);
+    if (pin && pin.id === r.id) {
+      take(pin.copy.source_id, r);
+      copyOf.set(r.id, pin.copy);
+      continue;
     }
+    if (r.status === 'recording') {
+      // Always keeps its slot, on one source only: the one it records from. A copy deleted since (its source removed,
+      // or a refresh dropped the channel) counts on none: which source it still holds isn't known.
+      const via: ChannelCopy | null = r.via_channel_id
+        ? (r.via_source_id ? { id: r.via_channel_id, source_id: r.via_source_id } : null)
+        : (r.source_id ? { id: r.channel_id, source_id: r.source_id } : null);
+      if (via) take(via.source_id, r);
+      copyOf.set(r.id, via);
+      continue;
+    }
+    if (!r.source_id) continue;
+    const own = { id: r.channel_id, source_id: r.source_id };
+    const copy = hasRoom(own.source_id, r) ? own : copiesOf(own).slice(1).find((c) => hasRoom(c.source_id, r));
+    if (copy) take(copy.source_id, r);
+    copyOf.set(r.id, copy ?? null);
+  }
+  return { rows, copyOf };
+}
+
+/** Mark scheduled recordings that no copy of their channel has a tuner/connection for (`planRecordings`). */
+function recomputeConflicts(): Plan {
+  const plan = planRecordings();
+  const changed: string[] = [];
+  for (const r of plan.rows) {
+    if (r.status !== 'recording' && !plan.copyOf.has(r.id)) continue; // its channel is gone: left as it was
+    const conflict = r.status !== 'recording' && plan.copyOf.get(r.id) === null ? 1 : 0;
     if ((r.conflict ? 1 : 0) !== conflict) {
       db.run('UPDATE recordings SET conflict = ? WHERE id = ?', conflict, r.id);
       changed.push(r.id);
     }
   }
   for (const id of changed) emit(id);
+  return plan;
 }
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -171,6 +220,14 @@ function currentRecorder(userId: string): User | null {
 }
 
 export function scheduleRecording(user: User, req: CreateRecordingRequest, ruleId: string | null = null, priority = 90): Recording {
+  return addRecording(user, req, ruleId, priority, false);
+}
+
+/**
+ * scheduleRecording; `batch` (applyRules) leaves out the conflict check and the tick: the caller runs each once for
+ * every airing it adds, instead of a whole plan per airing.
+ */
+function addRecording(user: User, req: CreateRecordingRequest, ruleId: string | null, priority: number, batch: boolean): Recording {
   // Rules schedule as their owner (applyRules): the same checks as a recording the owner schedules by hand.
   assertDvr(user);
   const ch = accessibleChannelRow(user, req.channelId);
@@ -207,10 +264,10 @@ export function scheduleRecording(user: User, req: CreateRecordingRequest, ruleI
     description, start: start.toISOString(), end: end.toISOString(), status: 'scheduled', rule_id: ruleId, created_by: user.id, created_at: nowIso(),
     priority: Math.max(0, Math.min(100, Math.round(priority))),
   });
-  recomputeConflicts();
+  if (!batch) recomputeConflicts();
   logActivity('dvr.schedule', `Recording scheduled: ${title} on ${ch.name}`, { userId: user.id, userName: user.displayName });
   emit(id);
-  void tick();
+  if (!batch) void tick();
   return toRecording(db.get('SELECT * FROM recordings WHERE id = ?', id)!);
 }
 
@@ -371,13 +428,84 @@ function gapBetween(parts: Part[]): number | null {
 const resumeTries = new Map<string, number>();
 const resumeNotBefore = new Map<string, number>();
 
-function startRecording(r: Row) {
-  const ch = db.get('SELECT * FROM channels WHERE id = ?', r.channel_id);
-  if (!ch) {
+/** What a tick knows of the plan (`planRecordings`): worked out when first needed, again whenever the flags are. */
+interface PlanCache { plan?: Plan }
+
+/** `x` comes before `r` in the plan: a higher priority, or the same and scheduled first. */
+const outranks = (x: Row, r: Row) => x.priority > r.priority || (x.priority === r.priority && x.created_at < r.created_at);
+
+/**
+ * Recording `r` running on `copy` would take the tuner/connection the plan gives a scheduled recording that outranks
+ * it: in a re-plan with `r` pinned there, that one gets no copy or a copy on another source. Moved at all, not only
+ * left without one: the source it would move to is often the one `r` left because it is busy now (a live viewer the
+ * plan doesn't see), so it would start on a busy tuner later. One that has left the re-plan (it failed to start
+ * since the plan was made) is not displaced.
+ */
+function displacesHigher(r: Row, copy: ChannelCopy, plan: Plan): boolean {
+  const re = planRecordings({ id: r.id, copy });
+  return plan.rows.some((x) => {
+    if (x.status !== 'scheduled' || x.id === r.id || !outranks(x, r)) return false;
+    const was = plan.copyOf.get(x.id);
+    const now = re.copyOf.get(x.id);
+    return !!was && now !== undefined && now?.source_id !== was.source_id;
+  });
+}
+
+/**
+ * The copy of its channel a recording is made from, out of `channelCopies` (its own channel alone in separate mode).
+ * First the copy the conflict flags count it on (`planRecordings`: for a recording just due its planned copy, for a
+ * resumed part the one it was recording from) when its source has a tuner/connection free now (`activeUpstreams`
+ * plus the running recordings waiting between two parts that the plan counts there, below `max_connections`, or no
+ * limit). Else, in `channelCopies` order, the first other copy with one free that moves no higher-priority recording
+ * off the source the plan gives it (`displacesHigher`). Else the counted copy anyway (its own channel when none is
+ * counted), as before.
+ * `tick` checked that the owner may still watch the recording's own channel; another copy is used by the server on
+ * their behalf, as live playback does, and is never shown to them (the API keeps the own channel).
+ * `moved`: not the copy the flags counted it on, so they need checking again.
+ */
+function recordingCopy(r: Row, own: Row, cache: PlanCache): { copy: Row; moved: boolean } {
+  const plan = (cache.plan ??= planRecordings());
+  const countedId = plan.copyOf.get(r.id)?.id ?? null;
+  const copies = channelCopies(own);
+  const counted = copies.find((c) => c.id === countedId);
+  // A running recording between two parts (its stream dropped and it waits to resume, or the server restarted and it
+  // isn't resumed yet) has no ffmpeg, so no upstream, but the plan keeps its slot on the source it records from: it
+  // uses that source here too, or a start could take the tuner it is about to resume on.
+  const waiting = new Map<string, number>();
+  for (const x of plan.rows) {
+    const via = plan.copyOf.get(x.id);
+    if (x.status === 'recording' && x.id !== r.id && via && !active.has(x.id) && !finishing.has(x.id)) waiting.set(via.source_id, (waiting.get(via.source_id) ?? 0) + 1);
+  }
+  const free = (c: Row) => {
+    const max = db.get<{ max_connections: number | null }>('SELECT max_connections FROM live_sources WHERE id = ?', c.source_id)?.max_connections;
+    return !max || activeUpstreams(c.source_id) + (waiting.get(c.source_id) ?? 0) < max;
+  };
+  const name = (c: Row) => redactUrl(db.get<{ name: string }>('SELECT name FROM live_sources WHERE id = ?', c.source_id)?.name ?? c.source_id);
+  const countedFree = !!counted && free(counted);
+  const pick = (countedFree ? counted : copies.find((c) => c !== counted && free(c) && !displacesHigher(r, { id: c.id, source_id: c.source_id }, plan))) ?? counted ?? own;
+  const busy = (c: Row) => `"${name(c)}" has no tuner or connection free`;
+  if (pick === counted && !countedFree && copies.length > 1) {
+    log.info(`Recording "${r.title}": ${busy(counted)} and no other source's copy can be used now; trying it anyway`);
+  } else if (pick.id !== own.id) {
+    const why = pick === counted
+      ? r.status === 'recording' ? 'the source it was recording from' : free(own) ? `planned so that "${name(own)}" stays free for other recordings` : busy(own)
+      : counted ? busy(counted) : free(own) ? `"${name(own)}" is kept for a higher-priority recording` : busy(own);
+    log.info(`Recording "${r.title}" from "${name(pick)}", the same channel on another source (${why})`);
+  } else if (counted && pick !== counted) {
+    log.info(`Recording "${r.title}" from its own channel on "${name(pick)}" (${busy(counted)})`);
+  }
+  return { copy: pick, moved: pick.id !== countedId };
+}
+
+function startRecording(r: Row, cache: PlanCache) {
+  // A resumed part whose own channel is gone (its source removed) goes on from the copy it was recording from.
+  const own = db.get('SELECT * FROM channels WHERE id = ?', r.channel_id) ?? (r.status === 'recording' && r.via_channel_id ? db.get('SELECT * FROM channels WHERE id = ?', r.via_channel_id) : undefined);
+  if (!own) {
     db.run("UPDATE recordings SET status = 'failed', error = 'Channel no longer exists' WHERE id = ?", r.id);
     emit(r.id);
     return;
   }
+  const { copy: ch, moved } = recordingCopy(r, own, cache);
   const base = basePathFor(r);
   fs.mkdirSync(path.dirname(base), { recursive: true });
   // Resumed after a restart: what was recorded so far stays as the earlier part(s); they're joined when it ends.
@@ -403,7 +531,7 @@ function startRecording(r: Row) {
   p.stderr?.on('data', (d) => (err = (err + d).slice(-2000)));
   active.set(r.id, p);
   trackUpstream(ch.source_id, 1);
-  db.run("UPDATE recordings SET status = 'recording', path = ?, parts = ? WHERE id = ?", file, JSON.stringify(parts), r.id);
+  db.run("UPDATE recordings SET status = 'recording', path = ?, parts = ?, via_channel_id = ? WHERE id = ?", file, JSON.stringify(parts), ch.id, r.id);
   emit(r.id);
   let ended = false;
   const end = (code: number | null, error: string) => {
@@ -430,15 +558,25 @@ function startRecording(r: Row) {
   p.on('exit', (code) => end(code, err));
   // ffmpeg could not be started (missing, not executable): finish now, as a failed recording when nothing was written.
   p.on('error', (e) => end(null, `${err}\nCould not run ffmpeg: ${e.message}`));
+  // Not on the copy the conflict flags counted it on (a busy tuner, or a resumed part that moved): check them again.
+  // After the handlers above, and caught: a failure here mustn't leave this ffmpeg without them.
+  if (moved) {
+    try {
+      cache.plan = recomputeConflicts();
+    } catch (e) {
+      cache.plan = undefined;
+      log.warn(`Checking recording conflicts again failed: ${(e as Error).message}`);
+    }
+  }
 }
 
 /**
  * startRecording for the scheduler: a recording that can't start (its folder can't be made) fails on its own instead
  * of stopping every recording after it in the same tick. A resumed one is tried again later, like a dropped stream.
  */
-function tryStartRecording(r: Row) {
+function tryStartRecording(r: Row, cache: PlanCache) {
   try {
-    startRecording(r);
+    startRecording(r, cache);
   } catch (e) {
     if (active.has(r.id)) return;
     const msg = (e as Error).message;
@@ -668,8 +806,11 @@ export function stopActiveRecordings() {
 /** Called every 15s by the scheduler. */
 export async function tick() {
   const now = new Date().toISOString();
-  const due = db.all("SELECT * FROM recordings WHERE status = 'scheduled' AND start <= ? AND end > ?", now, now);
-  if (due.some((r) => r.conflict)) recomputeConflicts();
+  // Highest priority first, as planned. The conflict flags are checked again before any starts: they may be out of date
+  // (a source disabled or removed, the Live TV source mode or a tuner count changed since they were set).
+  const due = db.all("SELECT * FROM recordings WHERE status = 'scheduled' AND start <= ? AND end > ? ORDER BY priority DESC, created_at", now, now);
+  const cache: PlanCache = {};
+  if (due.length) cache.plan = recomputeConflicts();
   for (const r of due) {
     if (active.has(r.id)) continue;
     // Whoever scheduled it must still be allowed to record this channel (permission revoked, account disabled,
@@ -686,7 +827,7 @@ export async function tick() {
     }
     if (!channelOk) {
       db.run("UPDATE recordings SET status = 'cancelled', error = 'Not recorded: the account that scheduled it may no longer record this channel' WHERE id = ?", r.id);
-      recomputeConflicts();
+      cache.plan = recomputeConflicts();
       emit(r.id);
       continue;
     }
@@ -696,7 +837,7 @@ export async function tick() {
       emit(r.id);
       continue;
     }
-    tryStartRecording(r);
+    tryStartRecording(r, cache);
   }
   db.run("UPDATE recordings SET status = 'failed', error = 'Missed (server was offline)' WHERE status = 'scheduled' AND end <= ?", now);
   // Recordings marked 'recording' but no process (server restart): resume them as a new part while the programme is
@@ -704,7 +845,7 @@ export async function tick() {
   for (const r of db.all("SELECT * FROM recordings WHERE status = 'recording'")) {
     if (active.has(r.id) || finishing.has(r.id) || shuttingDown) continue;
     if (r.end > now && Date.now() < (resumeNotBefore.get(r.id) ?? 0)) continue;
-    if (r.end > now) tryStartRecording(r);
+    if (r.end > now) tryStartRecording(r, cache);
     else void finishRecording(r.id, null, '').catch((e) => log.error(`Saving recording "${r.title}" failed`, e));
   }
   if (!legacyChecked) {
@@ -812,7 +953,7 @@ export function applyRules() {
   const now = nowIso();
   const horizon = new Date(Date.now() + 7 * 86400000).toISOString();
   const owners = new Map<string, User | null>();
-  let dropped = false;
+  let added = false;
   for (const rule of rules) {
     // The owner's permissions as they are now: a rule of an owner who may no longer record (disabled, DVR or Live TV
     // revoked, Kids profile, deleted) schedules nothing, and only channels the owner may watch are recorded.
@@ -833,7 +974,6 @@ export function applyRules() {
       if (allowedIds.has(old.channel_id)) continue;
       emit(old.id, { status: 'cancelled' });
       db.run('DELETE FROM recordings WHERE id = ?', old.id);
-      dropped = true;
     }
     if (!owner) continue;
     const epgToChannel = new Map<string, Row>();
@@ -868,13 +1008,18 @@ export function applyRules() {
         if (!p.episode_num && p.subtitle && db.get("SELECT 1 FROM recordings WHERE rule_id = ? AND title = ? AND status IN ('completed','scheduled','recording','cancelled')", rule.id, `${p.title} - ${p.subtitle}`)) continue;
       }
       try {
-        scheduleRecording(owner, { channelId: ch.id, programId: p.id, paddingBeforeMin: rule.padding_before, paddingAfterMin: rule.padding_after }, rule.id, rule.priority ?? 50);
+        addRecording(owner, { channelId: ch.id, programId: p.id, paddingBeforeMin: rule.padding_before, paddingAfterMin: rule.padding_after }, rule.id, rule.priority ?? 50, true);
+        added = true;
       } catch (e) {
         log.debug(`Rule ${rule.title_match}: ${(e as Error).message}`);
       }
     }
   }
-  if (dropped) recomputeConflicts();
+  // Once for every airing added above (not a whole plan per airing), and every time, not only when airings were added
+  // or dropped: this runs after each source refresh, which can change a tuner count or which sources carry a channel.
+  recomputeConflicts();
+  // An airing whose padding has already begun starts now, not at the next scheduler tick.
+  if (added) void tick();
 }
 
 bus.on('epg.refreshed', () => applyRules());

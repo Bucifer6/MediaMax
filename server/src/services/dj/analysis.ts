@@ -113,10 +113,9 @@ export function getAnalysis(itemId: string): TrackAnalysis | null {
 export function getAnalyses(ids: string[]): Map<string, TrackAnalysis> {
   ensureAnalysisColumns();
   const out = new Map<string, TrackAnalysis>();
-  for (let i = 0; i < ids.length; i += 500) {
-    const chunk = ids.slice(i, i + 500);
-    for (const r of db.all(`SELECT * FROM track_analysis WHERE error IS NULL AND item_id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) out.set(r.item_id, toAnalysis(r));
-  }
+  if (!ids.length) return out;
+  // One JSON parameter, not a `?` per id: one prepared statement whatever the number of ids.
+  for (const r of db.all('SELECT * FROM track_analysis WHERE error IS NULL AND item_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids))) out.set(r.item_id, toAnalysis(r));
   return out;
 }
 

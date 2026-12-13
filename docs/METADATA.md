@@ -276,14 +276,20 @@ admins may use a local-network address).
 ## Plugins
 
 The example plugins **omdb-ratings** and **musicbrainz** keep working: plugin providers run after the built-in ones and also
-fill only empty fields, so running both is harmless. You can uninstall them once the built-in providers are enabled.
+fill only empty fields. The **musicbrainz** plugin keeps its own once-a-second queue next to the built-in one, though, so
+running both doubles the requests to MusicBrainz and makes "busy" replies (503) more likely. Uninstall the plugins once the
+built-in providers are enabled.
 
 ## Privacy and network use
 
 * Requests carry only search terms (titles, years, artist/album names, track durations) and ids (TMDB/IMDb/TheTVDB ids,
   MBIDs, ASINs). They never carry user names, play history or file paths.
-* Every request sends `User-Agent: Kinora/<version>`, has a 15-second timeout, waits and retries after `429`/`503`, and goes
-  through a per-service client-side rate limit (MusicBrainz 1/s, TheAudioDB 30/min, Open Library ~2/s, others ~5–10/s).
+* Every request sends `User-Agent: Vibe/<version> ( https://github.com/Bucifer6/MediaMax )` (the project's page as the
+  contact MusicBrainz asks for; nothing about your server), has a 15-second timeout, and goes through a per-service
+  client-side rate limit (MusicBrainz 1/s, TheAudioDB 30/min, Open Library ~2/s, others ~5–10/s).
+* A `429` or `503` holds that whole service for a while (from a second, doubling up to 5 minutes, or as long as its
+  `Retry-After` asks, up to an hour) and is logged once. The titles it turned away are not counted as failures: the next
+  scan or retry asks again.
 * Images from providers are downloaded and cached by the server (through the SSRF guard for third-party URLs), so clients
   never contact the providers.
 * A first scan of a large music library takes a while because of MusicBrainz's 1 request/second (about 2 requests per album
