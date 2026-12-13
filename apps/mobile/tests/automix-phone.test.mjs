@@ -6,8 +6,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  automixLabel, BlendRunner, DJ_MAX_STRETCH, dropOutOnBeat, fxGains, OFF_BEAT_FADE_MS, PHONE_BLEND_BARS, PHONE_BLEND_MAX_MS, PHONE_ECHO_BARS,
-  phonePlan, prepareBlend, QUICK_CUT_MS, shapeDjTracks, shortenForPhone, transitionPoints, varyFx,
+  automixLabel, BlendRunner, DJ_MAX_STRETCH, dropOutOnBeat, fxDoneP, fxGains, MIN_BEAT_CONFIDENCE, OFF_BEAT_FADE_MS, PHONE_BLEND_BARS, PHONE_BLEND_MAX_MS,
+  PHONE_ECHO_BARS, PHONE_SWAP_BEATS, phonePlan, planAutomix, prepareBlend, QUICK_CUT_LATE_MS, QUICK_CUT_MS, shapeDjTracks, shortenForPhone, transitionPoints,
+  varyFx,
 } from '../src/player/automix.ts';
 
 const item = (id, durationMs = 240000) => ({ id, type: 'track', title: id, durationMs, parentId: null, index: null });
@@ -304,11 +305,185 @@ test('Automix, Your DJ and the DJ screen all use phonePlan in the listener\'s st
   assert.match(dj, /req = \{ mode: 'mix', transitions: styleRef\.current, \.\.\.req \};/, 'the DJ screen sends the Transition style');
   assert.match(dj, /\.djMix\(\{ \.\.\.body, transitions: styleRef\.current, history, count: TOP_UP_COUNT \}\)/, 'top-ups too');
   assert.equal([...dj.matchAll(/shapeDjTracks\(/g)].length, 2, 'the first batch and every top-up are shaped');
-  assert.match(dj, /fxGains\(f\.fx, p, f\.kSwap, f\.kCut, f\.beatP\)/, 'the DJ decks hand over within a beat too');
+  assert.match(dj, /fxGains\(f\.fx, p, f\.kSwap, f\.kCut, f\.beatP, f\.swapBeats, f\.trailBeats\)/, 'the DJ decks hand over within a beat too');
+  assert.match(dj, /const sw = PHONE_SWAP_BEATS\[styleRef\.current\]/, '…as wide as the Transition style\'s swap');
   assert.doesNotMatch(dj, /dropOutOnBeat\(/, 'shaped once, on arrival');
   const pb = src('app/settings/playback.tsx');
   const row = pb.indexOf("label={tr('app.playback.transitionStyle')}");
   assert.ok(row > 0);
   assert.doesNotMatch(pb.slice(Math.max(0, row - 300), row), /p\.automix \?\? AUTOMIX_DEFAULT \? \(/, 'not hidden while Automix is off');
   assert.match(src('app/dj.tsx'), /FX_LABEL\[x\.fx \?\? 'none'\] \?\? automixLabel\(x\)/, 'the queue names a cut or blend, not its raw id');
+  // Automix and Your DJ: the swap's width follows the style; a quick cut on Android in the background is a fade.
+  assert.match(music, /const coarseClock = Platform\.OS === 'android' && AppState\.currentState !== 'active';/);
+  assert.match(music, /prepareBlend\(tr, \{ posMs, durMs, rate: liveRateRef\.current \}, AUTOMIX_MAX_STRETCH, \{ coarseClock, style: st\.mixStyle \}\)/);
+});
+
+/* ------------------------------------------------- review fixes ------------------------------------------------- */
+
+// Wall ms over which the old track goes from above 0.89 to below 0.1 in a prepared blend (BlendPlan), as played.
+function planHandover(pl) {
+  let from = null;
+  let to = null;
+  for (let t = 0; t <= pl.durMs; t += 2) {
+    const g = fxGains(pl.tr.fx ?? 'none', t / pl.durMs, pl.kSwap, pl.kCut, pl.beatP, pl.swapBeats, pl.trailBeats);
+    if (g.out > 0.89) from = t;
+    if (to == null && g.out < 0.1) to = t;
+  }
+  return to - from;
+}
+
+test('a quick cut that would miss the bar (started late, or Android in the background) plays as a short plain fade', () => {
+  const cut = dropOutOnBeat(FAR.echo, 'auto', FAR.a, FAR.b);
+  assert.equal(cut.crossfadeMs, QUICK_CUT_MS);
+  assert.ok(QUICK_CUT_LATE_MS >= 30 && QUICK_CUT_LATE_MS < 60);
+  const at = (late) => ({ posMs: cut.mixOutMs + late, durMs: FAR.a.durationMs, rate: 1 });
+  // On time (the foreground's arm timer and 50 ms tick): the cut on the bar.
+  for (const late of [0, 30]) {
+    const p = prepareBlend(cut, at(late));
+    assert.deepEqual([p.tr.style, p.durMs, p.label], ['cut', QUICK_CUT_MS, 'Quick cut'], `late ${late} ms: still a cut`);
+  }
+  // Late: the new track's downbeat would land off the old one's bar, in one or two hard steps.
+  for (const late of [60, 120, 240]) {
+    const p = prepareBlend(cut, at(late));
+    assert.deepEqual([p.tr.style, p.tr.fx, p.label], ['fade', 'none', 'Crossfade'], `late ${late} ms`);
+    assert.ok(p.durMs >= 2000 && p.durMs <= OFF_BEAT_FADE_MS, `late ${late} ms: a short fade (${p.durMs} ms)`);
+    assert.equal(p.startInMs, cut.mixInMs, 'the new track still starts from its bar line');
+  }
+  // A coarse clock (Android, app in the background): always the fade, even on time.
+  for (const late of [0, 30, 120]) assert.equal(prepareBlend(cut, at(late), undefined, { coarseClock: true }).tr.style, 'fade', `coarse clock, late ${late}`);
+  // Other plans are not touched: the server's 1.5 s cut, a beat-matched blend.
+  assert.equal(prepareBlend({ ...cut, crossfadeMs: 1500 }, at(120), undefined, { coarseClock: true }).tr.style, 'cut');
+  assert.equal(prepareBlend(HOUSE.swap, { posMs: HOUSE.swap.mixOutMs + 120, durMs: 249422, rate: 1 }, undefined, { coarseClock: true }).tr.style, 'blend');
+  // Stepped as Android steps it in the background (player status updates every 250 ms), started 0-249 ms late:
+  // many small equal-power steps, never a full-scale jump.
+  for (let late = 0; late < 250; late += 9) {
+    const clock = { t: 0 };
+    const vols = { out: [], inc: [] };
+    const deck = (k) => ({ setVolume(v) { vols[k].push(v); }, setRate() {}, play() {}, pause() {} });
+    const r = new BlendRunner(prepareBlend(cut, at(late), undefined, { coarseClock: true }), deck('out'), deck('inc'), { now: () => clock.t, levels: () => ({ out: 1, inc: 1 }) });
+    r.start();
+    while (r.state === 'running' && clock.t < 10000) {
+      clock.t += 250;
+      r.step();
+    }
+    assert.equal(r.state, 'done');
+    assert.ok(vols.out.length >= 8, `late ${late}: ${vols.out.length} steps`);
+    for (const k of ['out', 'inc']) {
+      for (let i = 1; i < vols[k].length; i++) assert.ok(Math.abs(vols[k][i] - vols[k][i - 1]) <= 0.3, `late ${late}: ${k} jumps ${vols[k][i - 1]} -> ${vols[k][i]}`);
+    }
+    for (let i = 1; i < vols.out.length; i++) assert.ok(vols.out[i] <= vols.out[i - 1] + 1e-9, `late ${late}: the old track only goes down`);
+  }
+});
+
+test('Smooth swaps hand over gently (over a bar, trailing off over four); the other styles within a beat', () => {
+  const [ia, ib] = plainPair('house');
+  const a = item(ia, 249422);
+  const b = item(ib, 245490);
+  const run = (style, tr) => {
+    const t = phonePlan(tr, a, HOUSE.a, b, HOUSE.b, style);
+    return prepareBlend(t, { posMs: t.mixOutMs, durMs: 249422, rate: 1 }, undefined, { style });
+  };
+  const smooth = run('smooth', HOUSE.swap);
+  const auto = run('auto', HOUSE.swap);
+  const energetic = run('energetic', HOUSE.swap);
+  const minimal = run('minimal', HOUSE.minimal);
+  assert.deepEqual([smooth.tr.fx, auto.tr.fx, energetic.tr.fx, minimal.tr.fx], ['bassSwap', 'bassSwap', 'bassSwap', 'none']);
+  assert.ok(smooth.durMs > 30000, `Smooth: a 31 s swap (${smooth.durMs})`);
+  assert.deepEqual([smooth.swapBeats, smooth.trailBeats], [PHONE_SWAP_BEATS.smooth.cross, PHONE_SWAP_BEATS.smooth.trail]);
+  const h = { smooth: planHandover(smooth), auto: planHandover(auto), energetic: planHandover(energetic), minimal: planHandover(minimal) };
+  const beat = HOUSE.swap.beatMs;
+  assert.ok(h.smooth > h.auto, `Smooth hands over more gently than Auto: ${JSON.stringify(h)}`);
+  assert.ok(h.auto >= h.energetic - 20, `Auto no more abruptly than Energetic: ${JSON.stringify(h)}`);
+  assert.ok(h.smooth >= h.minimal, `Smooth no more abruptly than Minimal's plain blend: ${JSON.stringify(h)}`);
+  assert.ok(h.auto <= 5 * beat && h.energetic <= 5 * beat, `Auto and Energetic within 5 beats: ${JSON.stringify(h)}`);
+  assert.ok(h.smooth <= (PHONE_SWAP_BEATS.smooth.cross + PHONE_SWAP_BEATS.smooth.trail) * beat, `Smooth still done within its bar and trail: ${h.smooth}`);
+  // Smooth's wider swap is still equal power, starts on the old track and ends on the new one.
+  const { cross, trail } = PHONE_SWAP_BEATS.smooth;
+  for (const beatP of [0.004, 0.0156, 0.0625, 0.25]) {
+    for (const k of [0.2, 0.5, 0.8]) {
+      assert.equal(fxGains('bassSwap', 0, k, k, beatP, cross, trail).out, 1);
+      assert.ok(fxGains('bassSwap', 1, k, k, beatP, cross, trail).out < 1e-9);
+      for (let i = 0; i <= 200; i++) {
+        const g = fxGains('bassSwap', i / 200, k, k, beatP, cross, trail);
+        assert.ok(Math.abs(g.out ** 2 + g.inc ** 2 - 1) < 1e-9, `equal power at ${i / 200} (beat ${beatP}, k ${k})`);
+      }
+    }
+  }
+  // Without a style (or a beat), today's widths.
+  assert.equal(prepareBlend(HOUSE.swap, { posMs: HOUSE.swap.mixOutMs, durMs: 249422, rate: 1 }).swapBeats, 1);
+});
+
+test('a beat-timed swap or drop-out completes once the old track is silent: a pause after that keeps the new track', () => {
+  const [ia, ib] = plainPair('house');
+  const t = phonePlan(HOUSE.swap, item(ia, 249422), HOUSE.a, item(ib, 245490), HOUSE.b, 'smooth');
+  const pl = prepareBlend(t, { posMs: t.mixOutMs, durMs: 249422, rate: 1 }, undefined, { style: 'smooth' });
+  assert.ok(pl.doneP > 0.5 && pl.doneP < 0.9, `the old track is silent from ${pl.doneP} of the blend`);
+  for (let p = pl.doneP; p <= 1; p += 0.01) {
+    assert.ok(fxGains(pl.tr.fx, p, pl.kSwap, pl.kCut, pl.beatP, pl.swapBeats, pl.trailBeats).out < 1e-6, `silent for good at ${p}`);
+  }
+  const run = (atMs) => {
+    const clock = { t: 0 };
+    const deck = () => ({ volume: 1, paused: false, setVolume(v) { this.volume = v; }, setRate() {}, play() { this.paused = false; }, pause() { this.paused = true; } });
+    const out = deck();
+    const inc = deck();
+    const r = new BlendRunner(pl, out, inc, { now: () => clock.t, levels: () => ({ out: 0.8, inc: 0.8 }) });
+    r.start();
+    clock.t = atMs;
+    return { r, out, inc, state: r.step() };
+  };
+  // Just before: still mixing (a pause brings the old track back, as before).
+  const before = run(pl.doneP * pl.durMs - 300);
+  assert.equal(before.state, 'running');
+  // Just after: done, so the player has moved on to the new track; a pause no longer cuts back to the old one.
+  const after = run(pl.doneP * pl.durMs + 20);
+  assert.equal(after.state, 'done');
+  assert.equal(after.r.cut(), false);
+  assert.ok(after.out.paused && after.out.volume === 0 && Math.abs(after.inc.volume - 0.8) < 1e-9);
+  // fxDoneP: a beat-timed drop-out right after its drop; slow fades, plain blends and shapes without a beat at the end.
+  const kCut = 0.75;
+  assert.ok(Math.abs(fxDoneP('echo', 0.5, kCut, 0.05) - (kCut + 0.0125)) < 1e-12);
+  for (const [fx, beatP] of [['filter', 0.05], ['none', 0.05], ['bassSwap', 0], ['echo', 0]]) assert.equal(fxDoneP(fx, 0.5, 0.75, beatP), 1, `${fx} beat ${beatP}`);
+  // A slow fade still runs to its end.
+  const fade = prepareBlend(FAR.smooth, { posMs: FAR.smooth.mixOutMs, durMs: FAR.a.durationMs, rate: 1 }, undefined, { style: 'smooth' });
+  assert.equal(fade.doneP, 1);
+});
+
+test('a drop-out needs a confident beat grid for a quick cut, as the server\'s echo-out does', () => {
+  assert.equal(MIN_BEAT_CONFIDENCE, 0.35);
+  const [ia, ib] = plainPair('far');
+  const a = item(ia, 308880);
+  const b = item(ib, 241680);
+  // Energetic, the local planner (the server's plans failed): a beat but an unreliable one (classical, ambient).
+  const lowA = { ...FAR.a, bpmConfidence: 0.12 };
+  const local = planAutomix(a, lowA, b, FAR.b, 'energetic');
+  assert.equal(local.fx, 'echo', 'the local planner (kept in step with the web) still asks for a drop-out');
+  const p = phonePlan(local, a, lowA, b, FAR.b, 'energetic');
+  assert.deepEqual([p.style, p.fx], ['fade', 'none'], 'a plain fade, not a cut on a meaningless bar line');
+  assert.ok(p.crossfadeMs > 0 && p.crossfadeMs <= OFF_BEAT_FADE_MS);
+  for (const conf of [0.12, null, undefined]) {
+    assert.equal(dropOutOnBeat(FAR.echo, 'energetic', { ...FAR.a, bpmConfidence: conf }, FAR.b).style, 'fade', `A's confidence ${conf}`);
+  }
+  // B's grid isn't trusted: the cut keeps the planned mix-in instead of moving it to a bar line.
+  const kept = dropOutOnBeat({ ...FAR.echo, mixInMs: 10100 }, 'auto', FAR.a, { ...FAR.b, bpmConfidence: 0.1 });
+  assert.equal(kept.style, 'cut');
+  assert.equal(kept.mixInMs, 10100 - QUICK_CUT_MS / 2);
+  // Confident: still moved to B's bar line (the earlier test).
+  assert.equal(dropOutOnBeat({ ...FAR.echo, mixInMs: 10100 }, 'auto', FAR.a, FAR.b).mixInMs + QUICK_CUT_MS / 2, 180 + 5 * 1875);
+});
+
+test('a "cut" is labelled a quick cut only when it is one; the DJ screen shows any transition\'s length from 1 s', () => {
+  const [ia, ib] = plainPair('far');
+  const a = item(ia, 308880);
+  const b = item(ib, 241680);
+  // Smooth, A without a beat grid and the keys clash: the server's 8 s plain "cut".
+  const noBeatA = { ...FAR.a, bpm: null, bpmConfidence: null, beatOffsetMs: null, downbeatMs: null };
+  const smoothCut = { mixOutMs: 290000, mixInMs: 180, crossfadeMs: 8000, tempoRatio: 1, style: 'cut', keyMatch: 'clash', bpmDelta: null, fx: 'none', beatMs: null };
+  const p = phonePlan(smoothCut, a, noBeatA, b, FAR.b, 'smooth');
+  assert.ok(p.crossfadeMs > 2000, `still a long fade (${p.crossfadeMs})`);
+  assert.equal(automixLabel(p), 'Crossfade');
+  assert.equal(prepareBlend(p, { posMs: p.mixOutMs, durMs: 308880, rate: 1 }, undefined, { style: 'smooth' }).label, 'Crossfade');
+  assert.equal(automixLabel({ style: 'cut', fx: 'none', crossfadeMs: QUICK_CUT_MS }), 'Quick cut');
+  assert.equal(automixLabel({ style: 'cut', fx: 'none', crossfadeMs: 1500 }), 'Quick cut');
+  const dj = readFileSync(new URL('../app/dj.tsx', import.meta.url), 'utf8');
+  assert.match(dj, /\{x\.crossfadeMs >= 1000 \? <Badge label=\{tx\('app\.dj\.sMix'/, 'the length badge follows the length, not the style');
 });

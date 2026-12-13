@@ -22,7 +22,7 @@ order: 8
 
 ### Decode live TV on this device {#decode-on-device}
 
-**Settings → Playback → This device → Decode live TV on this device** (in a browser, shown in TV mode) plays tuner channels as the tuner sends them, so the server doesn't have to convert them: channels start sooner and the server keeps room for others. It is on by default in the Android and Fire TV apps, and off on iPhone, iPad, Apple TV and in TV browsers, whose players often can't show a tuner's picture as it is sent.
+**Settings → Playback → This device → Decode live TV on this device** (in a browser, shown in TV mode) plays tuner channels as the tuner sends them, so the server doesn't have to convert them: channels start sooner and the server keeps room for others. It is on by default in the Android and Fire TV apps, and off on iPhone, iPad, Apple TV and in the browsers of Samsung, LG and Hisense TVs, whose players often can't show a tuner's picture as it is sent. Browsers on Fire TV and Android TV start with it on.
 
 - Turn it **off** if channels don't start, stutter or look jagged (fine lines on moving pictures). The server then converts tuner channels for this device.
 - Turn it **on** if channels play well but are slow to start, or you often see *The server is busy converting other streams*.

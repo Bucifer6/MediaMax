@@ -2763,6 +2763,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'web.livePlayer.channelUnavailable': 'Canal no disponible',
   'web.livePlayer.retryAsHls': 'Reintentar como HLS',
   'web.livePlayer.tunerBusy': 'Todos los sintonizadores están en uso. Detén otro canal o una grabación e inténtalo de nuevo.',
+  'web.livePlayer.sourceBusy': 'Todas las conexiones que permite el proveedor de este canal están en uso. Detén otro canal o una grabación e inténtalo de nuevo.',
   'web.livePlayer.noSignal': 'Este canal no tiene señal ahora mismo.',
   'web.livePlayer.transcoderBusy': 'El servidor está ocupado convirtiendo otras emisiones. Inténtalo de nuevo en un momento.',
   'web.livePlayer.catchUp': 'DIFERIDO',

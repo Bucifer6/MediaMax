@@ -2724,6 +2724,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.livePlayer.channelUnavailable': 'Chaîne indisponible',
   'web.livePlayer.retryAsHls': 'Réessayer en HLS',
   'web.livePlayer.tunerBusy': 'Tous les tuners sont utilisés. Arrêtez une autre chaîne ou un enregistrement, puis réessayez.',
+  'web.livePlayer.sourceBusy': 'Toutes les connexions autorisées par le fournisseur de cette chaîne sont utilisées. Arrêtez une autre chaîne ou un enregistrement, puis réessayez.',
   'web.livePlayer.noSignal': 'Cette chaîne n’a pas de signal pour le moment.',
   'web.livePlayer.transcoderBusy': 'Le serveur convertit déjà d’autres flux. Réessayez dans un instant.',
   'web.livePlayer.catchUp': 'REPLAY',

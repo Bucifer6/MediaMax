@@ -52,7 +52,7 @@ import {
   type HostSnapshot, type HostVoice,
 } from '@/player/radioHost';
 import {
-  aiDjOn, isEarlySkip, isForbidden, moreOrRestart, requestOrMiss, sessionHistory, startSession, switchAck, switchQueue, yourDjAvailability,
+  aiDjOn, isEarlySkip, isForbidden, moreOrRestart, requestOrMiss, sessionHistory, startSession, switchAck, switchQueue, topUpDue, yourDjAvailability,
   yourDjCommentary, yourDjReducer, type YourDjAction, type YourDjState,
 } from '@/player/yourDj';
 import { useOnline } from '@/utils/connectivity';
@@ -1098,7 +1098,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
       stopGlide();
-      const plan = prepareBlend(tr, { posMs, durMs, rate: liveRateRef.current });
+      // Android in the background runs no JS timers: only the players' status updates (about every 250 ms) step the
+      // blend, too coarse for a quick cut on the bar (prepareBlend plays it as a short fade then). The style sets the
+      // swap's width (the plan was made for it: planKey).
+      const coarseClock = Platform.OS === 'android' && AppState.currentState !== 'active';
+      const plan = prepareBlend(tr, { posMs, durMs, rate: liveRateRef.current }, AUTOMIX_MAX_STRETCH, { coarseClock, style: st.mixStyle });
       // Exactly on the planned mix-in (plus however late the start is, so the beats still meet).
       let cue: Promise<void> | null = null;
       const cueFrom = Date.now();
@@ -1297,11 +1301,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const reportRef = useRef(report);
   reportRef.current = report;
   const playingRef = useRef(false);
+  /** Asks a failed Mix / Your DJ top-up again when it is due (set in the Mix section below). */
+  const topUpRetryRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const subs = [playerA, playerB].map((p) =>
       p.addListener('playbackStatusUpdate', () => {
         driveRef.current();
         hostStepRef.current();
+        topUpRetryRef.current();
         if (playingRef.current && Date.now() - lastReportAtRef.current >= 10_000) {
           reportRef.current('playing');
         }
@@ -1514,7 +1521,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   playingRef.current = playing;
   useEffect(() => {
     if (!playing) return;
-    const timer = setInterval(() => report('playing'), 10000);
+    const timer = setInterval(() => {
+      report('playing');
+      topUpRetryRef.current();
+    }, 10000);
     return () => clearInterval(timer);
   }, [playing, report]);
 
@@ -1783,6 +1793,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** Smart-ordered source still being paged in (a whole library streams in batches). */
   const mixSourceRef = useRef<{ base: DjOrderRequest; remaining: number } | null>(null);
   const mixFetching = useRef(false);
+  /** When the last top-up failed (null: it didn't), and a bump that runs the top-up effect again (topUpDue). */
+  const topUpFailedAtRef = useRef<number | null>(null);
+  const [topUpTick, setTopUpTick] = useState(0);
+  topUpRetryRef.current = () => {
+    const st = stRef.current;
+    if (!st.mixSession) return;
+    const lowWater = yourDjRef.current ? YOUR_DJ_LOW_WATER : MIX_LOW_WATER;
+    if (!topUpDue({ remaining: st.queue.length - st.index - 1, lowWater, fetching: mixFetching.current, failedAt: topUpFailedAtRef.current, now: Date.now() })) return;
+    topUpFailedAtRef.current = null;
+    setTopUpTick((n) => n + 1);
+  };
   /** Endless anchor of the current Mix session (resolved by the server on its first request). */
   const endlessAnchorRef = useRef<string[] | undefined>(undefined);
   useEffect(() => {
@@ -1878,16 +1899,20 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const label = mixSession.label;
     more
       .then((list) => {
+        topUpFailedAtRef.current = null;
         if (!stRef.current.queue.length) return;
         const seen = new Set(stRef.current.queue.map((q) => q.id));
         const add = list.filter((t) => t.type === 'track' && !seen.has(t.id));
         if (add.length && label) setQueue((q) => [...q, ...add]);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        // Asked again in TOP_UP_RETRY_MS while the queue is still low (topUpRetryRef), not only on the next track.
+        topUpFailedAtRef.current = Date.now();
+      })
       .finally(() => {
         mixFetching.current = false;
       });
-  }, [mixSession, endless, queue, index, mixStyle, api, seedAnalyses, dispatchDj]);
+  }, [mixSession, endless, queue, index, mixStyle, api, seedAnalyses, dispatchDj, topUpTick]);
 
   /* ---------------- Library radio and random play ---------------- */
   /** What a radio's top-ups ask for (the server's resolved request: its anchor keeps them close to the start). */

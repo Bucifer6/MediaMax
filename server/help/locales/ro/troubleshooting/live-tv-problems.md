@@ -21,7 +21,7 @@ order: 8
 
 ### Decodează TV live pe acest dispozitiv {#decode-on-device}
 
-**Setări → Redare → Acest dispozitiv → Decodează TV live pe acest dispozitiv** (într-un browser apare în modul TV) redă canalele tunerului așa cum le trimite, ca serverul să nu mai fie nevoit să le convertească: canalele pornesc mai repede, iar serverului îi rămâne loc pentru alții. E activată implicit în aplicațiile pentru Android și Fire TV și dezactivată pe iPhone, iPad, Apple TV și în browserele televizoarelor, ale căror playere de multe ori nu pot afișa imaginea tunerului așa cum vine.
+**Setări → Redare → Acest dispozitiv → Decodează TV live pe acest dispozitiv** (într-un browser apare în modul TV) redă canalele tunerului așa cum le trimite, ca serverul să nu mai fie nevoit să le convertească: canalele pornesc mai repede, iar serverului îi rămâne loc pentru alții. E activată implicit în aplicațiile pentru Android și Fire TV și dezactivată pe iPhone, iPad, Apple TV și în browserele televizoarelor Samsung, LG și Hisense, ale căror playere de multe ori nu pot afișa imaginea tunerului așa cum vine. În browserele de pe Fire TV și Android TV pornește activată.
 
 - **Dezactiveaz-o** dacă un canal nu pornește, sacadează sau imaginea are dungi (linii fine pe imaginile în mișcare). Serverul convertește atunci canalele tunerului pentru acest dispozitiv.
 - **Activeaz-o** dacă imaginea canalelor e bună, dar pornesc greu, sau dacă vezi des *Serverul convertește deja alte fluxuri*.

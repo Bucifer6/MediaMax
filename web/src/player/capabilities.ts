@@ -336,24 +336,27 @@ export const videoCaps = () => caps;
 
 /* ------------------------------ Live TV ------------------------------ */
 
-/** TV mode (tv/spatial.ts detectTv): the TV apps, and Fire TV / Android TV / BRAVIA browsers. */
-const tvMode = (): boolean => typeof document !== 'undefined' && document.documentElement.classList.contains('tv');
-
-/** Settings → Playback → This device (TV mode only): "Decode live TV on this device". Off unless turned on. */
+/**
+ * Settings → Playback → This device (shown in TV mode): "Decode live TV on this device", kept on this device as '1' or
+ * '0'. Unset, it follows the platform: off in Samsung (Tizen), LG (webOS) and Hisense (VIDAA) TV browsers, which stall or
+ * show no picture on a tuner's interlaced video (Samsung, 0.9.15) and always had it deinterlaced by the server; on
+ * everywhere else, Fire TV, Android TV and BRAVIA browsers in TV mode included, which took copies before 1.0.28 too.
+ */
 const LIVE_DECODE_KEY = 'mediamax.liveDecode';
 
 export function liveDecodeOnThisDevice(): boolean {
+  let v: string | null = null;
   try {
-    return localStorage.getItem(LIVE_DECODE_KEY) === '1';
+    v = localStorage.getItem(LIVE_DECODE_KEY);
   } catch {
-    return false;
+    /* storage blocked: the platform default */
   }
+  return v === '1' ? true : v === '0' ? false : !isTvPlatform(platformTag());
 }
 
 export function setLiveDecodeOnThisDevice(on: boolean) {
   try {
-    if (on) localStorage.setItem(LIVE_DECODE_KEY, '1');
-    else localStorage.removeItem(LIVE_DECODE_KEY);
+    localStorage.setItem(LIVE_DECODE_KEY, on ? '1' : '0');
   } catch {
     /* storage blocked: the choice lasts for this page only */
   }
@@ -362,12 +365,12 @@ export function setLiveDecodeOnThisDevice(on: boolean) {
 /**
  * What this player decodes for live TV (POST /livetv/channels/:id/play `capabilities`), from plain facts (exported for
  * tests). hls.js / MSE take H.264, and HEVC where MSE says so; never MPEG-2, so the server re-encodes an MPEG-2 channel
- * at once instead of sending sound with a black picture. Interlaced broadcast video: browsers on computers and phones
- * show it as it comes; TV browsers stall or show no picture on it (Samsung, 0.9.15), so the server keeps deinterlacing
- * for them unless the viewer turned on "Decode live TV on this device".
+ * at once instead of sending sound with a black picture. Interlaced broadcast video is taken as it comes when "Decode
+ * live TV on this device" is on (liveDecodeOnThisDevice: on by default except in Samsung, LG and Hisense TV browsers);
+ * off, the server deinterlaces tuner channels for this player.
  */
-export function liveDecodeCapabilitiesFor(o: { hevc: boolean; tv: boolean; decodeOnTv: boolean }): LiveDecodeCapabilities {
-  return { videoCodecs: o.hevc ? ['h264', 'hevc'] : ['h264'], interlaced: !o.tv || o.decodeOnTv };
+export function liveDecodeCapabilitiesFor(o: { hevc: boolean; decode: boolean }): LiveDecodeCapabilities {
+  return { videoCodecs: o.hevc ? ['h264', 'hevc'] : ['h264'], interlaced: o.decode };
 }
 
 /**
@@ -390,7 +393,6 @@ export function liveDecodeCapabilities(): LiveDecodeCapabilities {
   const nativeHevc = platform === 'safari' && typeof document !== 'undefined' && document.createElement('video').canPlayType(hvc) !== '';
   return liveDecodeCapabilitiesFor({
     hevc: mse(hvc) || mse('video/mp4; codecs="hev1.1.6.L120.90"') || nativeHevc,
-    tv: isTvPlatform(platform) || tvMode(),
-    decodeOnTv: liveDecodeOnThisDevice(),
+    decode: liveDecodeOnThisDevice(),
   });
 }

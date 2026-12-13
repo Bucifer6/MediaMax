@@ -710,7 +710,7 @@ function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
             {x.phraseAligned && x.outPhrase && x.inPhrase ? <Badge label={`${x.outPhrase} → ${x.inPhrase}`} /> : null}
             {KEY_LABEL[x.keyMatch] ? <Badge label={KEY_LABEL[x.keyMatch]!} tone={x.keyMatch === 'clash' ? 'danger' : x.keyMatch === 'perfect' || x.keyMatch === 'compatible' ? 'success' : 'muted'} /> : null}
             {x.bpmDelta != null ? <Badge label={`${x.bpmDelta > 0 ? '+' : ''}${x.bpmDelta.toFixed(1)} BPM`} /> : null}
-            {x.crossfadeMs > 0 && x.style !== 'cut' ? <Badge label={tx('app.dj.sMix', { value: Math.round(x.crossfadeMs / 1000) })} /> : null}
+            {x.crossfadeMs >= 1000 ? <Badge label={tx('app.dj.sMix', { value: Math.round(x.crossfadeMs / 1000) })} /> : null}
           </View>
         ) : null}
       </View>

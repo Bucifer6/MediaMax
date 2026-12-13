@@ -2889,6 +2889,7 @@ export const en = {
   'web.livePlayer.channelUnavailable': 'Channel unavailable',
   'web.livePlayer.retryAsHls': 'Retry as HLS',
   'web.livePlayer.tunerBusy': 'All the tuners are in use. Stop another channel or recording, then try again.',
+  'web.livePlayer.sourceBusy': 'All the connections this channel\'s provider allows are in use. Stop another channel or recording, then try again.',
   'web.livePlayer.noSignal': 'This channel has no signal right now.',
   'web.livePlayer.transcoderBusy': 'The server is busy converting other streams. Try again shortly.',
   'web.livePlayer.catchUp': 'CATCH-UP',

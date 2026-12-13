@@ -80,6 +80,10 @@ test('start errors: a code the server names reads in the interface language; any
   assert.equal(liveStartErrorText(new ApiError(502, 'no_signal', 'No signal'), 'fallback'), t('web.livePlayer.noSignal'));
   assert.equal(liveStartErrorText(new ApiError(503, 'transcoder_busy', 'Busy'), 'fallback'), t('web.livePlayer.transcoderBusy'));
   assert.equal(liveStartErrorText(new ApiError(502, 'stream_failed', 'The stream could not start'), 'fallback'), 'The stream could not start');
+  // An IPTV provider's connection limit is not about tuners: its own message.
+  const iptv = 'All 1 connection(s) to "MyProvider" are in use. Stop another live stream and try again.';
+  assert.equal(liveStartErrorText(new ApiError(503, 'source_busy', iptv), 'fallback'), t('web.livePlayer.sourceBusy'));
+  assert.notEqual(t('web.livePlayer.sourceBusy'), t('web.livePlayer.tunerBusy'));
   assert.equal(liveStartErrorText(new Error(''), 'fallback'), 'fallback');
   assert.equal(liveStartErrorText('boom', 'fallback'), 'fallback');
   assert.equal(liveStartErrorText(null, 'fallback'), 'fallback');

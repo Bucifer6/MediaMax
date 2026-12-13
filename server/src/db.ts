@@ -175,6 +175,14 @@ export const UNKNOWN_DURATION_RETRY = `
   DELETE FROM track_analysis WHERE error IS NULL AND duration_ms = 0;
 `;
 
+/**
+ * Every HDHomeRun is due for a refresh: channels.video_codec (and the tuner count as max_connections) are read from its
+ * lineup only at a refresh, up to 12 h after an upgrade, and until then players that say what they decode got MPEG-2
+ * channels copied (sound, black picture). The scheduler's next Live TV refresh, shortly after start, reads them; a
+ * lineup read never tunes a tuner.
+ */
+export const HDHR_REFRESH_DUE = `UPDATE live_sources SET last_refresh_at = NULL WHERE type = 'hdhomerun';`;
+
 const MIGRATIONS: string[] = [
   /* 1: initial schema */ `
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -876,6 +884,9 @@ const MIGRATIONS: string[] = [
      liveNeedsReencode). Null when the source doesn't say. */ `
   ALTER TABLE channels ADD COLUMN video_codec TEXT;
   `,
+  /* That codec (and an HDHomeRun's tuner count) read at the first Live TV refresh after the upgrade, not at each
+     HDHomeRun's next due refresh (up to 12 h later). */
+  HDHR_REFRESH_DUE,
 ];
 
 function migrate(db: Database) {

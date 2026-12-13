@@ -69,7 +69,7 @@ export function DeviceCapabilitiesCard() {
         </dl>
       )}
       {tv && liveTv && (
-        // TV browsers get interlaced tuner channels re-encoded by the server unless this is on (they can stall on them).
+        // Off: the server deinterlaces tuner channels for this player. Starts off on Samsung, LG and Hisense TVs (capabilities.ts liveDecodeOnThisDevice).
         <Switch
           checked={liveDecode}
           onChange={(v) => {

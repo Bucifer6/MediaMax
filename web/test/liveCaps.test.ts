@@ -34,16 +34,14 @@ const TIZEN = 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTM
 const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const FIRE_TV_SILK = 'Mozilla/5.0 (Linux; Android 9; AFTMM Build/PS7633) AppleWebKit/537.36 (KHTML, like Gecko) Silk/124.3.1 like Chrome/124.0.6367.219 Safari/537.36';
 
-test('liveDecodeCapabilitiesFor: H.264 always, HEVC when MSE takes it, never MPEG-2; interlaced off on TVs unless opted in', () => {
-  assert.deepEqual(liveDecodeCapabilitiesFor({ hevc: true, tv: false, decodeOnTv: false }), { videoCodecs: ['h264', 'hevc'], interlaced: true });
-  assert.deepEqual(liveDecodeCapabilitiesFor({ hevc: false, tv: false, decodeOnTv: false }), { videoCodecs: ['h264'], interlaced: true });
-  assert.deepEqual(liveDecodeCapabilitiesFor({ hevc: true, tv: true, decodeOnTv: false }), { videoCodecs: ['h264', 'hevc'], interlaced: false });
-  assert.deepEqual(liveDecodeCapabilitiesFor({ hevc: false, tv: true, decodeOnTv: true }), { videoCodecs: ['h264'], interlaced: true });
-  // The setting only matters on TVs.
-  assert.deepEqual(liveDecodeCapabilitiesFor({ hevc: false, tv: false, decodeOnTv: true }), { videoCodecs: ['h264'], interlaced: true });
+test('liveDecodeCapabilitiesFor: H.264 always, HEVC when MSE takes it, never MPEG-2; interlaced as the setting says', () => {
+  assert.deepEqual(liveDecodeCapabilitiesFor({ hevc: true, decode: true }), { videoCodecs: ['h264', 'hevc'], interlaced: true });
+  assert.deepEqual(liveDecodeCapabilitiesFor({ hevc: false, decode: true }), { videoCodecs: ['h264'], interlaced: true });
+  assert.deepEqual(liveDecodeCapabilitiesFor({ hevc: true, decode: false }), { videoCodecs: ['h264', 'hevc'], interlaced: false });
+  assert.deepEqual(liveDecodeCapabilitiesFor({ hevc: false, decode: false }), { videoCodecs: ['h264'], interlaced: false });
 });
 
-test('liveDecodeCapabilities: desktop decodes interlaced; TV browsers and TV mode leave it to the server until the opt-in is on', () => {
+test('liveDecodeCapabilities: desktop and Android TV browsers decode interlaced; Samsung, LG and Hisense leave it to the server until it is turned on', () => {
   env.ua = CHROME;
   env.tvMode = false;
   env.hevc = true;
@@ -58,23 +56,27 @@ test('liveDecodeCapabilities: desktop decodes interlaced; TV browsers and TV mod
     env.tvMode = true;
     assert.equal(liveDecodeCapabilities().interlaced, false, ua);
   }
-  // A browser in TV mode (Fire TV Silk) counts as a TV too.
+  // A Fire TV / Android TV browser in TV mode took copies before 1.0.28 (no 'broadcast'): it still does by default.
   env.ua = FIRE_TV_SILK;
-  assert.equal(liveDecodeCapabilities().interlaced, false);
+  assert.equal(liveDecodeCapabilities().interlaced, true);
   env.tvMode = false;
   assert.equal(liveDecodeCapabilities().interlaced, true, 'the same browser out of TV mode');
 
-  // "Decode live TV on this device", kept on this device.
+  // "Decode live TV on this device", kept on this device either way.
   env.ua = WEBOS;
   env.tvMode = true;
-  assert.equal(liveDecodeOnThisDevice(), false, 'off by default');
+  assert.equal(liveDecodeOnThisDevice(), false, 'off by default on LG');
   setLiveDecodeOnThisDevice(true);
   assert.equal(store.get('mediamax.liveDecode'), '1');
   assert.equal(liveDecodeOnThisDevice(), true);
   assert.equal(liveDecodeCapabilities().interlaced, true);
   setLiveDecodeOnThisDevice(false);
-  assert.equal(store.has('mediamax.liveDecode'), false);
+  assert.equal(store.get('mediamax.liveDecode'), '0');
   assert.equal(liveDecodeCapabilities().interlaced, false);
+  env.ua = FIRE_TV_SILK;
+  assert.equal(liveDecodeCapabilities().interlaced, false, 'turned off by hand on a Fire TV browser: the server deinterlaces');
+  store.delete('mediamax.liveDecode');
+  assert.equal(liveDecodeOnThisDevice(), true, 'unset again: the platform default');
 
   // Safari plays HLS natively: its own HEVC answer counts there (not elsewhere).
   env.ua = SAFARI;
@@ -121,9 +123,10 @@ test('live start errors: tuners in use, no signal and encoders busy in the inter
     'The channel did not start: the source refused the stream (HTTP 5XX)');
   assert.equal(liveErrorMessage(new ApiRequestError(404, 'constructor', 'Not found')), 'Not found', 'only known codes');
   assert.equal(liveErrorMessage(new Error('Failed to fetch')), 'Failed to fetch');
-  // An IPTV provider's connection limit is not about tuners: its own code, the server's text (provider, how many).
+  // An IPTV provider's connection limit is not about tuners: its own message.
   const iptv = 'All 1 connection(s) to "MyProvider" are in use. Stop another live stream and try again.';
-  assert.equal(liveErrorMessage(new ApiRequestError(503, 'source_busy', iptv)), iptv);
+  assert.equal(liveErrorMessage(new ApiRequestError(503, 'source_busy', iptv)),
+    "All the connections this channel's provider allows are in use. Stop another channel or recording, then try again.");
   i18n.syncLocale('ro');
   await i18n.ensureLocale('ro');
   assert.equal(liveErrorMessage(new ApiRequestError(503, 'tuner_busy', 'x')), 'Toate tunerele sunt ocupate. Oprește alt canal sau o înregistrare, apoi încearcă din nou.');

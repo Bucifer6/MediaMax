@@ -15,6 +15,7 @@ export type PlayStep = boolean | 'reencode';
 
 const LIVE_ERRORS = new Map<string, MessageKey>([
   ['tuner_busy', 'web.livePlayer.tunerBusy'],
+  ['source_busy', 'web.livePlayer.sourceBusy'],
   ['no_signal', 'web.livePlayer.noSignal'],
   ['transcoder_busy', 'web.livePlayer.transcoderBusy'],
 ]);

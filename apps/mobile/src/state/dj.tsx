@@ -38,7 +38,7 @@
  * Phone and TV only: CarPlay / Android Auto keep driving src/state/music.tsx.
  */
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { DJ_MAX_STRETCH, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
+import { DJ_MAX_STRETCH, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, PHONE_SWAP_BEATS, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type MediaMaxClient } from '@/api/client';
 import { audioDeviceProfile } from '@/api/profiles';
@@ -200,6 +200,9 @@ interface Fade {
   kCut?: number;
   /** One beat as a fraction of the transition (transitionPoints): swaps and drop-outs hand over within a beat. */
   beatP?: number;
+  /** A swap's width and the old track's trail after it, in beats (PHONE_SWAP_BEATS for the Transition style). */
+  swapBeats?: number;
+  trailBeats?: number;
   durMs: number;
   /** Elapsed time frozen while paused. */
   pausedElapsed: number | null;
@@ -814,7 +817,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     const L = Math.max(crossfadeMs, TICK_MS);
     // The same swap / drop-out points and beat as Automix (BlendPlan), as fractions of the planned transition.
     const { kSwap, kCut, beatP } = tr ? transitionPoints(tr, 1) : { kSwap: 0.5, kCut: 0.75, beatP: 0 };
-    fadeRef.current = { from, to, startedAt: Date.now(), durMs: L, pausedElapsed: null, lockSwitched: false, fx: tr?.fx ?? 'none', kSwap, kCut, beatP };
+    const sw = PHONE_SWAP_BEATS[styleRef.current] ?? PHONE_SWAP_BEATS.auto;
+    fadeRef.current = { from, to, startedAt: Date.now(), durMs: L, pausedElapsed: null, lockSwitched: false, fx: tr?.fx ?? 'none', kSwap, kCut, beatP, swapBeats: sw.cross, trailBeats: sw.trail };
     if (!deck(from).track) setLockScreen(inc);
     if (fadeRef.current && !deck(from).track) fadeRef.current.lockSwitched = true;
     if (phaseRef.current === 'loading') phaseRef.current = 'playing';
@@ -828,7 +832,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     const out = deck(f.from);
     const inc = deck(f.to);
     // Equal-power curve (perceived loudness stays constant), shaped by the transition effect.
-    const g = fxGains(f.fx, p, f.kSwap, f.kCut, f.beatP);
+    const g = fxGains(f.fx, p, f.kSwap, f.kCut, f.beatP, f.swapBeats, f.trailBeats);
     if (out.track) setVol(out, g.out * out.gain);
     setVol(inc, g.inc * inc.gain);
     if (p >= 0.5 && !f.lockSwitched) {

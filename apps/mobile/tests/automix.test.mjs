@@ -138,7 +138,9 @@ test('effects as volume shapes: every shape an equal-power crossfade from (1,0) 
   assert.equal(new Set(['none', 'bassSwap', 'filter', 'echo'].map(at)).size, 4, 'four distinct shapes');
   assert.equal(automixLabel({ fx: 'none', style: 'fade' }), 'Crossfade');
   assert.equal(automixLabel({ fx: 'bassSwap', style: 'blend' }), 'Beat-matched swap');
-  assert.equal(automixLabel({ fx: 'none', style: 'cut' }), 'Quick cut', 'a drop-out off the beat plays as a quick cut');
+  assert.equal(automixLabel({ fx: 'none', style: 'cut', crossfadeMs: 200 }), 'Quick cut', 'a drop-out off the beat plays as a quick cut');
+  assert.equal(automixLabel({ fx: 'none', style: 'cut', crossfadeMs: 1500 }), 'Quick cut', "the server's 1.5 s cut");
+  assert.equal(automixLabel({ fx: 'none', style: 'cut', crossfadeMs: 8000 }), 'Crossfade', "Smooth's 8 s 'cut' is a crossfade");
 });
 
 /* ----------------------------------------------- scheduling ----------------------------------------------- */

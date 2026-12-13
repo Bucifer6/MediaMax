@@ -488,8 +488,10 @@ export const clock = { now: () => Date.now() };
  * Background mode, on in the server (index.ts) and off unless a test turns it on: a map that is stale, older than
  * MAX_AGE_MS or has more than REBUILD_SHARE of its tracks changed is rebuilt in the background (rebuildAsync, yielding)
  * while the previous map keeps serving, so no request waits seconds for a whole-library build. An album or artist edit
- * then reaches radio and Your DJ a few seconds later. Off, getFeatureMap() rebuilds before it returns. The first build
- * (no map yet) is synchronous in both modes, except warmFeatureMap's at start-up, which yields.
+ * then reaches radio and Your DJ a few seconds later. Tracks the serving map does not hold yet (a scan's new album)
+ * are loaded at once, up to ADD_NOW_MAX per call, so they can be played and seeded while the build runs. Off,
+ * getFeatureMap() rebuilds before it returns. The first build (no map yet, or an empty one with something to build) is
+ * synchronous in both modes, except warmFeatureMap's at start-up, which yields.
  */
 export const rebuildMode = { background: false };
 /** The background build running, if any. */
@@ -499,6 +501,8 @@ let changedSinceBuild: Set<string> | null = null;
 /** After a failed background build the next waits until then, so a database that keeps failing isn't hammered. */
 let retryAt = 0;
 const RETRY_MS = 30_000;
+/** In background mode, at most this many new tracks are loaded into the serving map per call (about 50 ms here). */
+export const ADD_NOW_MAX = 2000;
 
 /**
  * The feature map, built on first use; pending invalidations are applied first.
@@ -508,7 +512,8 @@ const RETRY_MS = 30_000;
  */
 export function getFeatureMap(): FeatureMap {
   const due = () => stale || clock.now() - builtAt > MAX_AGE_MS;
-  if (!map || (due() && !rebuildMode.background)) {
+  // An empty map has nothing to serve while a build runs (the first music scan after start-up): build it here.
+  if (!map || (map.size === 0 && (dirty.size > 0 || due())) || (due() && !rebuildMode.background)) {
     rebuildNow();
     return map!;
   }
@@ -519,7 +524,15 @@ export function getFeatureMap(): FeatureMap {
       map.reload(ids);
       for (const id of ids) dirty.delete(id); // only after success; ids invalidated meanwhile stay
     } else if (rebuildMode.background) {
-      scheduleRebuild(); // too many to reload in a request: the build reads them all, this map serves meanwhile
+      // Too many to reload in a request: the build reads them all, this map serves meanwhile. Tracks it doesn't hold
+      // yet (a scan's new album) are loaded now, so they can be played and seeded at once; changed ones wait.
+      scheduleRebuild();
+      const added: string[] = [];
+      for (const id of ids) if (!map.byId(id) && added.push(id) >= ADD_NOW_MAX) break;
+      if (added.length) {
+        map.reload(added);
+        for (const id of added) dirty.delete(id);
+      }
     } else {
       rebuildNow();
     }

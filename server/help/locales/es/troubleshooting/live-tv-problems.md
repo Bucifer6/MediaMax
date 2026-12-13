@@ -21,7 +21,7 @@ order: 8
 
 ### Decodificar la TV en vivo en este dispositivo {#decode-on-device}
 
-**Ajustes → Reproducción → Este dispositivo → Decodificar la TV en vivo en este dispositivo** (en un navegador, aparece en el modo TV) reproduce los canales del sintonizador tal como los envía, así el servidor no tiene que convertirlos: los canales arrancan antes y al servidor le queda sitio para otros. Viene activado en las apps de Android y Fire TV, y desactivado en iPhone, iPad, Apple TV y en los navegadores de las TV, cuyos reproductores a menudo no pueden mostrar la imagen del sintonizador tal como llega.
+**Ajustes → Reproducción → Este dispositivo → Decodificar la TV en vivo en este dispositivo** (en un navegador, aparece en el modo TV) reproduce los canales del sintonizador tal como los envía, así el servidor no tiene que convertirlos: los canales arrancan antes y al servidor le queda sitio para otros. Viene activado en las apps de Android y Fire TV, y desactivado en iPhone, iPad, Apple TV y en los navegadores de las TV Samsung, LG y Hisense, cuyos reproductores a menudo no pueden mostrar la imagen del sintonizador tal como llega. En los navegadores de Fire TV y Android TV viene activado.
 
 - **Desactívalo** si los canales no arrancan, se entrecortan o se ven con rayas (líneas finas en las imágenes en movimiento). Entonces el servidor convierte los canales del sintonizador para este dispositivo.
 - **Actívalo** si los canales se ven bien pero tardan en arrancar, o si ves a menudo *El servidor está ocupado convirtiendo otras emisiones*.

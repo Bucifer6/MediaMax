@@ -21,7 +21,7 @@ order: 8
 
 ### Décoder la TV en direct sur cet appareil {#decode-on-device}
 
-**Paramètres → Lecture → Cet appareil → Décoder la TV en direct sur cet appareil** (dans un navigateur, visible en mode TV) lit les chaînes du tuner telles qu’il les envoie, pour que le serveur n’ait pas à les convertir : les chaînes démarrent plus vite et le serveur garde de la place pour les autres. Ce réglage est activé par défaut dans les applications Android et Fire TV, et désactivé sur iPhone, iPad, Apple TV et dans les navigateurs des TV, dont les lecteurs ne savent souvent pas afficher l’image d’un tuner telle qu’elle arrive.
+**Paramètres → Lecture → Cet appareil → Décoder la TV en direct sur cet appareil** (dans un navigateur, visible en mode TV) lit les chaînes du tuner telles qu’il les envoie, pour que le serveur n’ait pas à les convertir : les chaînes démarrent plus vite et le serveur garde de la place pour les autres. Ce réglage est activé par défaut dans les applications Android et Fire TV, et désactivé sur iPhone, iPad, Apple TV et dans les navigateurs des TV Samsung, LG et Hisense, dont les lecteurs ne savent souvent pas afficher l’image d’un tuner telle qu’elle arrive. Dans les navigateurs Fire TV et Android TV, il est activé au départ.
 
 - **Désactivez-le** si les chaînes ne démarrent pas, saccadent ou présentent des lignes (de fines rayures sur les images en mouvement). Le serveur convertit alors les chaînes du tuner pour cet appareil.
 - **Activez-le** si les chaînes s’affichent bien mais tardent à démarrer, ou si vous voyez souvent *Le serveur convertit déjà d’autres flux*.

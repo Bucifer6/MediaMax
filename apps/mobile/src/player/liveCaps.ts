@@ -59,6 +59,7 @@ export const forgetLiveReencode = (key: string) => void reencoded.delete(key);
 /** Server codes the interface says in its own words (the server's message stays English). */
 const LIVE_ERRORS: Record<string, MessageKey> = {
   tuner_busy: 'web.livePlayer.tunerBusy',
+  source_busy: 'web.livePlayer.sourceBusy',
   no_signal: 'web.livePlayer.noSignal',
   transcoder_busy: 'web.livePlayer.transcoderBusy',
 };

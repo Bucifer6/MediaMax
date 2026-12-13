@@ -2835,6 +2835,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.livePlayer.channelUnavailable': 'Canal indisponibil',
   'web.livePlayer.retryAsHls': 'Reîncearcă prin HLS',
   'web.livePlayer.tunerBusy': 'Toate tunerele sunt ocupate. Oprește alt canal sau o înregistrare, apoi încearcă din nou.',
+  'web.livePlayer.sourceBusy': 'Toate conexiunile permise de furnizorul acestui canal sunt ocupate. Oprește alt canal sau o înregistrare, apoi încearcă din nou.',
   'web.livePlayer.noSignal': 'Canalul nu are semnal acum.',
   'web.livePlayer.transcoderBusy': 'Serverul convertește deja alte fluxuri. Încearcă din nou puțin mai târziu.',
   'web.livePlayer.catchUp': 'CATCH-UP',

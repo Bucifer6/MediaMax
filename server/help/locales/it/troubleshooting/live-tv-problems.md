@@ -21,7 +21,7 @@ order: 8
 
 ### Decodifica la TV in diretta su questo dispositivo {#decode-on-device}
 
-**Impostazioni → Riproduzione → Questo dispositivo → Decodifica la TV in diretta su questo dispositivo** (in un browser compare in modalità TV) riproduce i canali del sintonizzatore così come li invia, così il server non deve convertirli: i canali partono prima e al server resta spazio per gli altri. È attiva di default nelle app per Android e Fire TV, e disattivata su iPhone, iPad, Apple TV e nei browser delle TV, i cui lettori spesso non riescono a mostrare l'immagine del sintonizzatore così come arriva.
+**Impostazioni → Riproduzione → Questo dispositivo → Decodifica la TV in diretta su questo dispositivo** (in un browser compare in modalità TV) riproduce i canali del sintonizzatore così come li invia, così il server non deve convertirli: i canali partono prima e al server resta spazio per gli altri. È attiva di default nelle app per Android e Fire TV, e disattivata su iPhone, iPad, Apple TV e nei browser delle TV Samsung, LG e Hisense, i cui lettori spesso non riescono a mostrare l'immagine del sintonizzatore così come arriva. Nei browser di Fire TV e Android TV parte attivata.
 
 - **Disattivala** se i canali non partono, scattano o mostrano righe (sottili linee sulle immagini in movimento). Il server allora converte i canali del sintonizzatore per questo dispositivo.
 - **Attivala** se i canali si vedono bene ma ci mettono un po' a partire, oppure se vedi spesso *Il server sta già convertendo altri flussi*.
