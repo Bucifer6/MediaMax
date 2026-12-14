@@ -1,7 +1,12 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.33
+version: 1.0.34
 ---
+
+**Vérifications de sécurité dans 1.0.34**
+
+- **Des vérifications de sécurité plus claires pour les sauvegardes et les listes de lecture vidéo.** L'analyse de sécurité automatique de GitHub a signalé trois endroits du serveur. Aucun ne pouvait être exploité. Restaurer, télécharger ou supprimer une sauvegarde n'utilise qu'un fichier du dossier des sauvegardes, et la liste de lecture d'une vidéo est toujours envoyée comme liste de lecture, jamais comme page web. Les deux font maintenant cette vérification sous une forme que l'analyse reconnaît. Leur fonctionnement ne change pas.
+- **L'explorateur de dossiers donne une erreur claire pour une demande inhabituelle.** Le troisième endroit est l'explorateur de dossiers pour choisir les dossiers d'une bibliothèque. Seuls les administrateurs peuvent l'ouvrir, et il affiche des noms de dossiers, jamais des fichiers ni leur contenu. Il doit pouvoir atteindre n'importe quel dossier du serveur, il reste donc tel quel. Une demande de deux dossiers à la fois donnait une erreur du serveur ; elle reçoit maintenant un message clair.
 
 **La TV en direct qui partage un tuner occupé dans 1.0.33**
 

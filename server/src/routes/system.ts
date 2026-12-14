@@ -94,6 +94,8 @@ export default async function systemRoutes(app: FastifyInstance) {
 
   app.get<{ Querystring: { path?: string } }>('/system/browse', async (req): Promise<DirectoryEntry[]> => {
     requireAdmin(req);
+    // A repeated ?path= arrives as an array: one folder at a time.
+    if (req.query.path !== undefined && typeof req.query.path !== 'string') throw badRequest('Give one folder to open.');
     // Windows has no single root: with no path, list the drives (the picker goes "up" from C:\ to here).
     if (!req.query.path && process.platform === 'win32') return listWindowsDrives();
     const abs = path.resolve(req.query.path || '/');
