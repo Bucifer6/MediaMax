@@ -1,4 +1,5 @@
 import { USER_AGENT } from '../../util/userAgent.js';
+import { clientLabel } from '../../util/clientLabel.js';
 import type {
   Channel, ChannelCategory, ChannelQuery, CreateLiveSourceRequest, GuideResponse, HomeRow, LiveDecodeCapabilities, LivePlayRequest, LiveSource, Paged,
   PlaybackInfo, Program, TestSourceResponse, UpdateLiveSourceRequest, User, XtreamAccountInfo,
@@ -1364,7 +1365,7 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
           if (why) log.info(`${channel.name}: not tried on another source: ${why}`);
         }
         // One line per failed start, naming the person and the device (a player retrying in a loop shows up here).
-        log.warn(`Live${catchup ? ' catch-up' : ''} "${channel.name}" did not start for ${ctx.user.displayName} on ${ctx.device.deviceName || ctx.device.platform}: ${(failed as Error).message}`);
+        log.warn(`Live${catchup ? ' catch-up' : ''} "${channel.name}" did not start for ${ctx.user.displayName} on ${clientLabel(ctx.device)}: ${(failed as Error).message}`);
         throw failed;
       }
       log.info(`${channel.name}: ${(e as Error).message.replace(/\.$/, '')}; trying "${getSourceRow(rows[i + 1]!.source_id).name}"`);
@@ -1407,7 +1408,7 @@ async function joinOtherQuality(
         throw e;
       }
       const job = liveJobBySession.get(pi.sessionId);
-      log.info(`${channel.name}: no copy had room for ${ctx.user.displayName}'s quality on ${ctx.device.deviceName || ctx.device.platform}; ${'copy' in how ? 'started the full-rate copy' : `joined the one running at ${job?.opts.videoCopy ? 'full rate (copy)' : `${job?.opts.bitrate} kbps`}`} on "${getSourceRow(r.source_id).name}"`);
+      log.info(`${channel.name}: no copy had room for ${ctx.user.displayName}'s quality on ${clientLabel(ctx.device)}; ${'copy' in how ? 'started the full-rate copy' : `joined the one running at ${job?.opts.videoCopy ? 'full rate (copy)' : `${job?.opts.bitrate} kbps`}`} on "${getSourceRow(r.source_id).name}"`);
       logLiveStart(ctx, channel.name, pi.sessionId, !!catchup);
       return pi;
     }
@@ -1489,7 +1490,7 @@ function logLiveStart(ctx: AuthContext, channelName: string, sessionId: string, 
   const how = getSession(sessionId)?.details?.stream.delivery ?? 'started';
   const enc = liveJobBySession.get(sessionId)?.info;
   const encoder = enc && enc.videoCodec !== 'copy' ? ` with ${enc.videoCodec} (${enc.hwAccel === 'none' ? 'software' : enc.hwAccel})${enc.bitrate ? `, ${enc.bitrate} kbps` : ''}` : '';
-  log.info(`${ctx.user.displayName} → live${catchup ? ' catch-up' : ''} "${channelName}" on ${ctx.device.deviceName || ctx.device.platform}: ${how}${encoder}`);
+  log.info(`${ctx.user.displayName} → live${catchup ? ' catch-up' : ''} "${channelName}" on ${clientLabel(ctx.device)}: ${how}${encoder}`);
 }
 
 async function playChannelOn(

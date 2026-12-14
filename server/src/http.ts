@@ -1,7 +1,7 @@
 import { securityEvent } from './util/securityLog.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DeviceInfo } from '@mediamax/shared';
-import { authenticate, authenticateApiKey, type AuthContext } from './services/auth.js';
+import { authenticate, authenticateApiKey, noteAppVersion, type AuthContext } from './services/auth.js';
 import { forbidden, HttpError, unauthorized } from './util/errors.js';
 import { rememberValidToken } from './util/rateLimit.js';
 
@@ -43,6 +43,7 @@ export async function authHook(req: FastifyRequest) {
   const token = apiKey ? null : extractToken(req);
   req.auth = apiKey ? authenticateApiKey(apiKey) : authenticate(token);
   if (req.auth && token) rememberValidToken(token);
+  if (req.auth && token && headerToken(req)) noteAppVersion(req.auth, clientHeader(req, 'version'));
   // A token in the address (<video>, <img>, downloads, Cast) only opens media, whatever kind of token it is, and so
   // does a media token (`mmd_`/`mmu_`) wherever it comes, a header included (owner, 2026-12-11): reads only (anything
   // else is refused here, before the route runs), never as an administrator, and no JSON answers (addressTokenGuard).

@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.36
+version: 1.0.37
 ---
+
+**Muzică descărcată care pornește și jurnale mai clare în 1.0.37**
+
+- **Melodiile descărcate pornesc.** O melodie cu coperta inclusă eșua de fiecare dată când serverul o convertea pentru o descărcare, așa că muzica descărcată rămânea cu eroare și nu pornea. iPhone și iPad converteau și melodii fără pierderi (FLAC, WAV, AIFF) pe care le redau ca atare. Acum o melodie convertită păstrează doar sunetul, iar cu aplicația 1.0.36 melodiile fără pierderi se descarcă ca atare.
+- **Descărcările țin muzica separat de filme (aplicația 1.0.36).** Ecranul Descărcări are o secțiune **Muzică** și una **Filme și seriale**. Un album sau un playlist salvat cu **Descarcă tot** ocupă un singur rând, cu câte melodii sunt descărcate, iar ștergerea lui îi șterge melodiile, în afară de cele pe care le mai are alt album sau playlist salvat. Melodiile nu mai arată o pictogramă de film sau o calitate video.
+- **Jurnale care arată ambele părți ale unei probleme.** Rândurile din jurnalul serverului despre redare numesc dispozitivul cu aplicația și versiunea lui, de exemplu *Living room TV (androidtv 1.0.35)*. **Dispozitive** (Administrare) arată acum versiunea pe care o rulează aplicația, nu pe cea de la conectare. Aplicația 1.0.36 pentru telefon și TV trimite erorile de redare și de descărcare în jurnalul serverului, cu contul, dispozitivul și versiunea aplicației.
 
 **TV live care găsește celălalt tuner în 1.0.36**
 

@@ -35,6 +35,7 @@
  * players. Only for music streamed from the server: never for downloads, offline, or while casting. Any failure is
  * silent and never touches playback.
  */
+import { reportProblem } from '@/utils/problemReports';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -1467,7 +1468,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           if (isSpoken && info.startMs) startMs = info.startMs;
           uri = api.absolute(info.url);
         } catch (e) {
-          setError(e instanceof Error ? e.message : tx('app.externalPlayerScreen.playbackFailed'));
+          const message = e instanceof Error ? e.message : tx('app.externalPlayerScreen.playbackFailed');
+          setError(message);
+          reportProblem('music', `"${current.title}": ${message}`, current.id);
           return;
         }
       }

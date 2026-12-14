@@ -68,3 +68,21 @@ test('a converted download whose ffmpeg run fails part-way breaks the transfer i
   const r = await download();
   assert.ok(r.status !== 200 || !r.complete, `the app must not see a finished file (status ${r.status}, ${r.body.length} bytes, complete ${r.complete})`);
 });
+
+test('a song with an embedded cover converts to audio only (the cover made every converted song fail)', async () => {
+  config.ffmpeg = real;
+  const { execFileSync } = await import('node:child_process');
+  const cover = path.join(work, 'cover.png');
+  const song = path.join(work, 'song.flac');
+  execFileSync(real, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=red:s=301x301', '-frames:v', '1', cover]);
+  execFileSync(real, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=d=2', '-i', cover, '-map', '0', '-map', '1', '-c:a', 'flac', '-c:v', 'png', '-disposition:v', 'attached_pic', song]);
+  db.insert('libraries', { id: 'cdl-music', name: 'Music', type: 'music', paths: JSON.stringify([work]), created_at: now });
+  db.insert('items', { id: 'cdl-song', library_id: 'cdl-music', type: 'track', title: 'Song', sort_title: 'song', added_at: now, updated_at: now });
+  db.insert('media', { id: 'cdl-ms', item_id: 'cdl-song', path: song, container: 'flac', duration_ms: 2000 });
+  const res = await fetch(`http://127.0.0.1:${port}/api/v1/stream/download/cdl-song?quality=1080p`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(res.status, 200);
+  const out = path.join(work, 'song.m4a');
+  fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
+  const streams = execFileSync(config.ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', out], { encoding: 'utf8' }).trim().split('\n');
+  assert.deepEqual(streams, ['audio']);
+});

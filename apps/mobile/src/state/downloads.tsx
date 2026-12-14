@@ -25,6 +25,7 @@
  * on iOS while the app is suspended (background URL session), but its completion
  * is only recorded when the app runs again.
  */
+import { reportProblem } from '@/utils/problemReports';
 import { Directory, File, Paths, type DownloadTask } from 'expo-file-system';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -139,8 +140,8 @@ const SYNC_KEY = 'mediamax.downloads.sync';
 const RULES_KEY = (serverId: string, userId: string) => `mediamax.downloads.rules.${serverId}.${userId}`;
 const SMART_INTERVAL_MS = 15 * 60 * 1000;
 
-/** Containers AVPlayer can play from a local file. */
-const IOS_PLAYABLE = new Set(['mp4', 'm4v', 'mov', 'm4a', 'mp3', 'aac']);
+/** Containers AVPlayer can play from a local file (FLAC, WAV, AIFF and CAF too: lossless songs were converted needlessly). */
+const IOS_PLAYABLE = new Set(['mp4', 'm4v', 'mov', 'm4a', 'mp3', 'aac', 'flac', 'wav', 'aif', 'aiff', 'caf']);
 
 function containersOf(item: Item): string[] {
   return (item.media?.[0]?.container ?? '')
@@ -496,7 +497,11 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       else if (requeue.current.delete(key)) {
         deleteQuietly(transferFile(nextRec));
         update(key, { state: 'queued', progress: 0, bytes: 0, total: isConverted(now) ? 0 : now.total });
-      } else if (now.state === 'downloading') update(key, { state: 'error', error: e instanceof Error ? e.message : tr('app.downloads.downloadFailed') });
+      } else if (now.state === 'downloading') {
+        const message = e instanceof Error ? e.message : tr('app.downloads.downloadFailed');
+        update(key, { state: 'error', error: message });
+        reportProblem('download', `${now.item.type} "${now.item.title}" (${now.quality ?? 'original'}): ${message}`, now.item.id);
+      }
     } finally {
       requeue.current.delete(key);
       running.current = null;

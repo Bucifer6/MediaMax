@@ -2,6 +2,7 @@
  * Session: saved servers, the active server + its branding, the signed-in
  * user, the typed API client and the realtime socket.
  */
+import { setProblemReporter } from '@/utils/problemReports';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -121,6 +122,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // A fresh permission check for hosted AI services per signed-in session (src/ai/consentGate.ts).
     return new MediaMaxClient({ baseUrl: server.url, token, device, onUnauthorized: (tok) => handleUnauthorizedRef.current(tok), beforeAi: newAiConsentGate() });
   }, [server, device, token]);
+  // Playback and download failures go to the server's log (src/utils/problemReports.ts) while signed in.
+  useEffect(() => {
+    setProblemReporter(api && token ? (r) => api.post('/client-log', r) : null);
+    return () => setProblemReporter(null);
+  }, [api, token]);
 
   const persistServers = useCallback(async (list: SavedServer[]) => {
     setServers(list);
