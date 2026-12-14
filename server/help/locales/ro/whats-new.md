@@ -5,8 +5,8 @@ version: 1.0.34
 
 **Verificări de securitate în 1.0.34**
 
-- **Verificări de securitate mai clare pentru copiile de rezervă și listele de redare video.** Scanarea automată de securitate a GitHub a semnalat trei locuri din server. Niciunul nu putea fi folosit abuziv. Restaurarea, descărcarea sau ștergerea unei copii de rezervă atinge doar fișiere din folderul copiilor de rezervă, iar lista de redare a unui video e trimisă mereu ca listă de redare, niciodată ca pagină web. Acum amândouă fac această verificare într-o formă pe care scanarea o recunoaște. Felul în care funcționează nu se schimbă.
-- **Navigatorul de foldere dă o eroare clară pentru o cerere neobișnuită.** Al treilea loc e navigatorul de foldere pentru alegerea folderelor unei biblioteci. Doar administratorii îl pot deschide și arată nume de foldere, niciodată fișiere sau conținutul lor. Trebuie să poată ajunge la orice folder de pe server, așa că rămâne cum e. O cerere pentru două foldere deodată primea o eroare de server; acum primește un mesaj clar.
+- **Verificări de securitate mai clare pentru copiile de rezervă și listele de redare video.** Scanarea automată de securitate a GitHub a semnalat trei locuri din server. Niciunul nu putea fi folosit abuziv. Restaurarea, descărcarea sau ștergerea unei copii de rezervă folosește doar un fișier din folderul copiilor de rezervă, iar lista de redare a unui video e trimisă mereu ca listă de redare, niciodată ca pagină web. Acum amândouă fac această verificare într-o formă pe care scanarea o recunoaște. Felul în care funcționează nu se schimbă.
+- **Navigatorul de foldere dă o eroare clară pentru o cerere neobișnuită.** Al treilea loc e navigatorul de foldere pentru alegerea folderelor unei biblioteci. Doar administratorii îl pot deschide, iar el arată nume de foldere, niciodată fișiere sau conținutul lor. Trebuie să poată ajunge la orice folder de pe server, așa că rămâne cum e. O cerere pentru două foldere deodată primea o eroare de server; acum primește un mesaj clar.
 
 **TV live care împarte un tuner ocupat în 1.0.33**
 

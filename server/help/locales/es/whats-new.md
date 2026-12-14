@@ -5,7 +5,7 @@ version: 1.0.34
 
 **Comprobaciones de seguridad en 1.0.34**
 
-- **Comprobaciones de seguridad más claras para las copias de seguridad y las listas de reproducción de vídeo.** El análisis de seguridad automático de GitHub señaló tres puntos del servidor. Ninguno se podía aprovechar. Restaurar, descargar o eliminar una copia de seguridad solo toca archivos de la carpeta de copias de seguridad, y la lista de reproducción de un vídeo siempre se envía como lista de reproducción, nunca como página web. Ahora ambos hacen esa comprobación de una forma que el análisis reconoce. Su funcionamiento no cambia.
+- **Comprobaciones de seguridad más claras para las copias de seguridad y las listas de reproducción de vídeo.** El análisis de seguridad automático de GitHub señaló tres puntos del servidor. Ninguno se podía aprovechar. Restaurar, descargar o eliminar una copia de seguridad solo usa un archivo de la carpeta de copias de seguridad, y la lista de reproducción de un vídeo siempre se envía como lista de reproducción, nunca como página web. Ahora ambos hacen esa comprobación de una forma que el análisis reconoce. Su funcionamiento no cambia.
 - **El explorador de carpetas da un error claro ante una petición extraña.** El tercer punto es el explorador de carpetas para elegir las carpetas de una biblioteca. Solo los administradores pueden abrirlo, y muestra nombres de carpetas, nunca archivos ni su contenido. Tiene que poder llegar a cualquier carpeta del servidor, así que se queda como está. Una petición de dos carpetas a la vez daba un error del servidor; ahora recibe un mensaje claro.
 
 **TV en directo que comparte un sintonizador ocupado en 1.0.33**
