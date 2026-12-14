@@ -355,10 +355,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   full-rate copy for a player lowered only for its connection. No caps here: the user's max bitrate and the remote
   limit can be exceeded when the server is full (a picture beats an error). Errors other than `isTunerFailure` (the
   account's stream limit) end it. The candidate lists are not deduplicated, so rank n is the same quality on every copy
-  (a copy the player takes on one source and re-encodes on another). A `stream_failed` on a source where the channel
-  already runs (`channelRunsOn`) counts as full: a provider's connection limit Vibe wasn't told (M3U). In
-  `playChannelOn` the encoder is checked before `checkConnectionLimit`, which stops warm jobs and this device's own
-  to make room: a start refused for the encoder must not stop the copy it can join. An MPEG-TS upstream remuxed for an HLS player is lowered even when not
+  (a copy the player takes on one source and re-encodes on another). A live (not catch-up) `stream_failed` on a
+  source where a job of the channel runs (`channelJobsOn`) is a provider's connection limit Vibe wasn't told (M3U): a
+  joinable job (a copy, or a watched re-encode) counts as full; when only warm re-encodes hold it, `dropWarmJobs` and
+  ask that copy once more. In `playChannelOn` the encoder is checked first and stops nothing, since
+  `checkConnectionLimit` stops warm jobs and this device's own to make room: a start refused for the encoder must not
+  stop the copy it can join. With the source full too, `connectionRefusal(..., free: false)` gives the source's error
+  (`source_busy` / `tuner_busy`), as 1.0.32 did. `reclaimWarmTranscodes` (prepared films' encoders) runs only after
+  both checks pass, for a re-encode that starts. An MPEG-TS upstream remuxed for an HLS player is lowered even when not
   `proxy_streams`. A re-encode answers `maxBitrate` (its kbps) and, unless catch-up or at the 360p floor,
   `adaptiveMode: 'restart'`, so the phone/TV app's stall step-down (`maybeStepDown`, never for catch-up) restarts it
   lower; `stallAbr.restartStreamKbps` takes a live stream's `maxBitrate` as its rate. Test: `livetv-remote-quality.test.ts`.

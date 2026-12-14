@@ -18,7 +18,7 @@ const { config } = await import('../src/config.ts');
 const live = await import('../src/services/livetv/livetv.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { createUser, issueToken, authenticate } = await import('../src/services/auth.ts');
-const { stopSession } = await import('../src/services/playback.ts');
+const { stopSession, warmSlots, countEncoders } = await import('../src/services/playback.ts');
 const { buildApp } = await import('../src/app.ts');
 
 const { liveQuality, liveMeasuredBandwidth } = live;
@@ -468,9 +468,12 @@ test('with several copies: the nearest quality on any copy, the own quality on a
   }
 });
 
-test('the copy already running is joined, not stopped; a provider refusing one more stream; ranks line up across a tuner and a provider', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
-  // A provider that keeps each stream open, refuses a second one of a channel while one is open ('/one-'), and for 3 s
-  // after the last one closed too ('/lag-'): tuners and many providers still count a connection for a moment.
+/**
+ * A provider that keeps each stream open, as a live one does, and refuses one more: '/one-' a second stream of a
+ * channel while one is open, '/lag-' also for 3 s after the last one closed (tuners and many providers still count a
+ * connection for a moment), '/acct-' any stream while another '/acct-' one is open (a per-account limit).
+ */
+async function heldProvider() {
   const body = fs.readFileSync(path.join(tmp, 'ch.ts'));
   const open = new Map<string, number>();
   const closed = new Map<string, number>();
@@ -479,7 +482,8 @@ test('the copy already running is joined, not stopped; a provider refusing one m
     const p = req.url!;
     hits.set(p, (hits.get(p) ?? 0) + 1);
     const o = open.get(p) ?? 0;
-    if ((p.startsWith('/one-') && o > 0) || (p.startsWith('/lag-') && (o > 0 || Date.now() - (closed.get(p) ?? 0) < 3000))) {
+    const acct = [...open].some(([k, n]) => k.startsWith('/acct-') && n > 0);
+    if ((p.startsWith('/one-') && o > 0) || (p.startsWith('/lag-') && (o > 0 || Date.now() - (closed.get(p) ?? 0) < 3000)) || (p.startsWith('/acct-') && acct)) {
       res.writeHead(503);
       res.end();
       return;
@@ -494,7 +498,11 @@ test('the copy already running is joined, not stopped; a provider refusing one m
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
   servers.push(srv);
-  const held = (srv.address() as AddressInfo).port;
+  return { port: (srv.address() as AddressInfo).port, open, hits };
+}
+
+test('the copy already running is joined, not stopped; a provider refusing one more stream; ranks line up across a tuner and a provider', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const { port: held, open, hits } = await heldProvider();
   const prevT = getSettings().transcoding;
   const started: string[] = [];
   const play = async (id: string, platform: string, channel: string, req: object, addr: string) => {
@@ -569,6 +577,96 @@ test('the copy already running is joined, not stopped; a provider refusing one m
     const home = await play('q-k-home', 'ios', 'q-k-t', { ...iphone, measuredBandwidth: 50000 }, HOME);
     assert.equal(home.job, ipad.job);
   } finally {
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prevT.maxConcurrent } });
+    stop();
+  }
+});
+
+test('both limits reached: the source answers; prepared films keep their encoders; a warm re-encode gives a provider back; catch-up asks once', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const { port: held, hits } = await heldProvider();
+  const prevT = getSettings().transcoding;
+  const started: string[] = [];
+  const play = async (id: string, platform: string, channel: string, req: object, addr: string) => {
+    const pi = await live.playChannel(device(id, platform), channel, req as any, addr);
+    started.push(pi.sessionId);
+    return { pi, job: live.liveJobBySession.get(pi.sessionId) };
+  };
+  const stop = () => {
+    for (const id of started.splice(0)) stopSession(id, 'stopped');
+  };
+  const decodes = { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true } };
+  const iphone = { capabilities: { videoCodecs: ['h264'], interlaced: false } };
+  const addSource = (id: string, type: string, proxy: number, max: number | null) =>
+    db.run('INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, max_connections, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)', id, id, type, `http://127.0.0.1:9/${id}.m3u`, proxy, max, now);
+  const addCopy = (id: string, source: string, number: string, file: string, codec: string | null = null) =>
+    db.run('INSERT INTO channels (id, source_id, remote_id, name, number, stream_url, epg_channel_id, video_codec) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, source, id, `Channel ${id}`, number, `http://127.0.0.1:${held}/${file}`, id, codec);
+  updateSettings({ liveTvSourceMode: 'failover', transcoding: { ...prevT, maxConcurrent: 1 } } as any);
+  let filmStopped = false;
+  const warmFilm = () => {
+    filmStopped = false;
+    warmSlots.put({ key: 'q-film', device: 'q-film-device', userId: admin.id, itemId: 'q-film', kind: 'transcode', startSegment: 0, job: { stop: () => { filmStopped = true; } } as any });
+  };
+  try {
+    // A one-connection provider and the one encoder, both held by an iPad's re-encode of another channel. A phone away
+    // (lowered for its connection: it could take the copy) and an iPhone that needs the re-encode are told the
+    // provider's connections are in use, as 1.0.32 told them, not that the server is busy converting: a free encoder
+    // would not help either of them.
+    addSource('q-b', 'm3u', 1, 1);
+    addCopy('q-b-x', 'q-b', '821', 'q-b-x.ts');
+    addCopy('q-b-y', 'q-b', '822', 'q-b-y.ts');
+    await play('q-b-ipad', 'ios', 'q-b-y', { ...iphone, reencode: 'always' }, HOME);
+    for (const [id, platform, req] of [['q-b-phone', 'android', { ...decodes, measuredBandwidth: 6000 }], ['q-b-iphone', 'ios', { ...iphone, measuredBandwidth: 6000 }]] as const) {
+      await assert.rejects(live.playChannel(device(id, platform), 'q-b-x', req as any, PHONE), (e: any) => e.code === 'source_busy', id);
+    }
+    stop();
+
+    // Three encoders, two busy (a film and an iPad's 8 Mbps re-encode of X on a one-tuner HDHomeRun), and another
+    // device's film prepared (warm). An iPhone away needs X re-encoded at 4 Mbps: the tuner is in use, so it joins the
+    // iPad's job, and the prepared film keeps its encoder. A start that goes ahead still takes it.
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: 3 } });
+    countEncoders('q-film', () => 1);
+    addSource('q-f-hd', 'hdhomerun', 1, 1);
+    addCopy('q-f-x', 'q-f-hd', '823', 'q-f-x.ts', 'h264');
+    addChannel('q-f-y', 'q-hdhr', `http://127.0.0.1:${port}/q-f-y.ts`, 'h264');
+    const ipad = await play('q-f-ipad', 'ios', 'q-f-x', { ...iphone, reencode: 'always' }, HOME);
+    warmFilm();
+    const away = await play('q-f-iphone', 'ios', 'q-f-x', { ...iphone, measuredBandwidth: 6000 }, PHONE);
+    assert.equal(away.job, ipad.job);
+    assert.equal(filmStopped, false, 'a start that did not go ahead stopped no prepared film');
+    await play('q-f-iphone2', 'ios', 'q-f-y', { ...iphone, measuredBandwidth: 6000 }, PHONE);
+    assert.equal(filmStopped, true, 'a re-encode that starts takes the prepared film\'s encoder');
+    warmSlots.drop('q-film-device');
+    countEncoders('q-film', () => 0);
+    stop();
+
+    // A provider not restreamed, its one-connection limit not entered: a phone away left its 4 Mbps re-encode of X
+    // (kept warm, nobody on it). The TV at home is refused; that warm job can't be joined, so it gives the connection
+    // back and the TV's copy is asked once more.
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: 8 } });
+    addSource('q-v', 'm3u', 0, null);
+    addCopy('q-v-x', 'q-v', '824', 'one-q-v-x.ts');
+    const phone = await play('q-v-phone', 'android', 'q-v-x', { capabilities: decodes.capabilities, measuredBandwidth: 6000 }, PHONE);
+    assert.equal(phone.job!.opts.videoCopy, false);
+    stopSession(started.pop()!, 'stopped');
+    const tv = await play('q-v-tv', 'android', 'q-v-x', decodes, HOME);
+    assert.equal(tv.job!.opts.videoCopy, true);
+    assert.ok(phone.job!.ended, 'the warm re-encode was stopped');
+    stop();
+
+    // Catch-up from a provider with one connection per account, while the TV watches the channel live: the refusal is
+    // the answer, after one request (a live job of the channel can't serve another device's catch-up).
+    const cu = 'q-c-x';
+    addSource('q-c', 'm3u', 0, null);
+    db.run('INSERT INTO channels (id, source_id, remote_id, name, number, stream_url, epg_channel_id, has_archive, custom) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      cu, 'q-c', cu, 'Catch-up X', '825', `http://127.0.0.1:${held}/acct-q-c-x.ts`, cu, 1, JSON.stringify({ catchup: 'append', catchupSource: '?utc={utc}' }));
+    await play('q-c-tv', 'android', cu, decodes, HOME);
+    const catchupStart = new Date(Date.now() - 3600_000).toISOString();
+    const asked = () => [...hits].filter(([k]) => k.startsWith('/acct-q-c-x.ts?')).reduce((n, [, c]) => n + c, 0);
+    await assert.rejects(live.playChannel(device('q-c-phone', 'android'), cu, { capabilities: decodes.capabilities, catchupStart, catchupDurationMin: 60, measuredBandwidth: 6000 } as any, PHONE), (e: any) => e.code === 'stream_failed');
+    assert.equal(asked(), 1);
+  } finally {
+    countEncoders('q-film', () => 0);
+    warmSlots.drop('q-film-device');
     updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prevT.maxConcurrent } });
     stop();
   }
