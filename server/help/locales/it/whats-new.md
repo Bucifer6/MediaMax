@@ -1,7 +1,16 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.32
+version: 1.0.33
 ---
+
+**TV in diretta che condivide un sintonizzatore occupato in 1.0.33**
+
+- **Un canale che qualcuno sta già guardando parte, invece di dare un errore.** Dalla 1.0.32, ogni qualità di un canale usa un proprio sintonizzatore (o una propria connessione al fornitore). Quando non ne restava nessuno libero, una TV a casa poteva dire che tutti i sintonizzatori erano occupati, per un canale che un telefono fuori casa stava già guardando a una qualità più bassa. Un iPhone fuori casa poteva dire che il server era occupato, anche se il canale veniva già convertito per qualcun altro. Ora Vibe prova prima tutte le sorgenti che hanno il canale. Quando nessuna ha più un sintonizzatore, una connessione o un convertitore liberi, si unisce allo stream del canale già in corso alla qualità più vicina, che può essere più bassa o più alta. Quando sono occupati solo i convertitori e non c'è niente in corso a cui unirsi, un player che può riprodurre il canale così come viene trasmesso lo riceve alla qualità piena. Quando il server è così occupato, il **limite di bitrate remoto** o il bitrate massimo di una persona possono essere superati, perché il canale parta.
+- **Abbassare la qualità non finisce più con un errore.** Quando l'app abbassava la qualità di un canale dopo alcune interruzioni e nessun sintonizzatore era libero, l'immagine diventava un errore. Ora il canale continua.
+- **Il catch-up mantiene il punto in cui eri.** Abbassare la qualità di un programma in catch-up lo faceva ripartire dall'inizio. Ora il catch-up mantiene la qualità con cui è partito.
+- **Più canali TV via internet si adattano alla tua connessione.** Un canale del fornitore che Vibe reimpacchetta per l'app del telefono o della TV ora viene inviato anche lui a una qualità adatta alla tua connessione.
+- **Un canale convertito si ricollega dopo un'interruzione.** Quando l'app chiede al server di convertire un canale che non riesce a riprodurre così come viene trasmesso, un'interruzione poteva finire con un errore. Ora si ricollega, come per gli altri canali.
+- Il ricollegamento di un canale convertito richiede la nuova app per telefono e TV. Per le altre correzioni basta il nuovo server.
 
 **TV in diretta che continua con i dati mobili in 1.0.32**
 

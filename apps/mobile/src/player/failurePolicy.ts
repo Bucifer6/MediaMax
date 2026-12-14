@@ -37,8 +37,9 @@ export function failureAction(o: {
   /** This channel was already asked for re-encoded (this screen, or remembered for the app session). */
   reencoded: boolean;
   /**
-   * This live channel already played as sent (not re-encoded) on this screen: it decodes here, so a later failure of a
-   * load that hasn't played yet (a reconnect after a dropout) is the network's, not the device's.
+   * This live channel already played as sent (not re-encoded) on this screen, or, when the failing load is a re-encode,
+   * a re-encode of it played here: it decodes here, so a later failure of a load that hasn't played yet (a reconnect
+   * after a dropout) is the network's, not the device's.
    */
   copyPlayed: boolean;
   /** Takes a reconnect from the budget; false when it is spent. Called only when a reconnect would be the answer. */

@@ -1,12 +1,21 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.32
+version: 1.0.33
 ---
+
+**TV live care împarte un tuner ocupat în 1.0.33**
+
+- **Un canal pe care cineva îl urmărește deja pornește, în loc de o eroare.** Din 1.0.32, fiecare calitate a unui canal folosește propriul tuner (sau propria conexiune la furnizor). Când nu mai era niciunul liber, un televizor de acasă putea spune că toate tunerele sunt ocupate, pentru un canal pe care un telefon departe de casă îl urmărea deja la o calitate mai mică. Un iPhone departe de casă putea spune că serverul e ocupat, deși canalul era deja convertit pentru altcineva. Acum Vibe încearcă mai întâi toate sursele care au canalul. Când niciuna nu mai are un tuner, o conexiune sau un convertor liber, se alătură fluxului canalului care rulează deja la calitatea cea mai apropiată, care poate fi mai mică sau mai mare. Când doar convertoarele sunt ocupate și nu rulează nimic la care să se alăture, un player care poate reda canalul așa cum e transmis îl primește la calitate maximă. Când serverul e atât de ocupat, se poate trece peste **Limita de bitrate la distanță** sau peste bitrate-ul maxim al unei persoane, ca să pornească canalul.
+- **Scăderea calității nu se mai termină cu o eroare.** Când aplicația scădea calitatea unui canal după opriri și nu era niciun tuner liber, imaginea devenea o eroare. Acum canalul merge mai departe.
+- **Catch-up-ul își păstrează locul.** Scăderea calității unei emisiuni în catch-up o pornea din nou de la început. Catch-up-ul păstrează acum calitatea cu care a pornit.
+- **Mai multe canale TV prin internet se potrivesc conexiunii tale.** Un canal al furnizorului pe care Vibe îl reîmpachetează pentru aplicația de telefon sau TV e trimis acum și el la o calitate potrivită conexiunii tale.
+- **Un canal convertit se reconectează după o întrerupere.** Când aplicația cere serverului să convertească un canal pe care nu îl poate reda așa cum e transmis, o întrerupere se putea termina cu o eroare. Acum se reconectează, ca la celelalte canale.
+- Reconectarea unui canal convertit are nevoie de noua aplicație de telefon și TV. Pentru celelalte reparații e de ajuns noul server.
 
 **TV live care merge și pe date mobile în 1.0.32**
 
 - **TV-ul live se potrivește conexiunii tale.** Departe de casă, TV-ul live era trimis mereu în Full HD (8 Mbps), oricare ar fi fost conexiunea, așa că pe date mobile se bloca după aproximativ un minut. Aplicațiile de telefon și TV măsoară acum conexiunea când pornește un canal, iar Vibe îl trimite în 1080p, 720p, 480p sau 360p, cât încape, ca la filme. Acasă, pe Wi-Fi rapid, nu se schimbă nimic. Dacă imaginea se oprește de câteva ori, aplicația repornește canalul la o calitate mai mică. **Limita de bitrate la distanță** (Setări server) și bitrate-ul maxim al fiecărei persoane se aplică acum și la TV live.
-- Măsurarea conexiunii are nevoie de noua aplicație de telefon și TV. Limitele se aplică doar cu noul server.
+- Măsurarea conexiunii are nevoie de noua aplicație de telefon și TV. Pentru limite e de ajuns noul server.
 
 **Înregistrări care folosesc și al doilea tuner în 1.0.31**
 

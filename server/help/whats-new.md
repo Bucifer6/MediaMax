@@ -1,7 +1,16 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.32
+version: 1.0.33
 ---
+
+**Live TV that shares a busy tuner in 1.0.33**
+
+- **A channel someone is already watching plays instead of an error.** Since 1.0.32, each quality of a channel uses a tuner (or a provider connection) of its own. When none was free, a TV at home could say all the tuners were in use, for a channel that a phone away was already watching at a lower quality. An iPhone away could say the server was busy, while that channel was already being converted for someone else. Now Vibe first tries every source that carries the channel. When none has a tuner, connection or converter left, it joins the stream of the channel already running at the nearest quality, which can be lower or higher. When only the converters are full and nothing is running to join, a player that can play the channel as broadcast gets it at full quality. When the server is that busy, this can go above the **Remote bitrate limit** or a person's maximum bitrate, so that the channel plays.
+- **Lowering the quality no longer ends in an error.** When the app lowered a channel's quality after stalls and no tuner was free, the picture turned into an error. Now the channel keeps playing.
+- **Catch-up keeps your place.** Lowering the quality of a catch-up programme started it again from the beginning. Catch-up now keeps the quality it started at.
+- **More internet TV fits your connection.** A provider's channel that Vibe repackages for the phone or TV app is now also sent at a quality that fits your connection.
+- **A converted channel reconnects after a dropout.** When the app asks the server to convert a channel it can't play as broadcast, a dropout could end in an error. Now it reconnects, as it does for other channels.
+- Reconnecting a converted channel needs the new phone and TV app. The other fixes need only the new server.
 
 **Live TV that keeps playing on mobile data in 1.0.32**
 

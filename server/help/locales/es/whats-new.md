@@ -1,12 +1,21 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.32
+version: 1.0.33
 ---
+
+**TV en directo que comparte un sintonizador ocupado en 1.0.33**
+
+- **Un canal que alguien ya está viendo se reproduce, en lugar de dar un error.** Desde la 1.0.32, cada calidad de un canal usa su propio sintonizador (o su propia conexión con el proveedor). Cuando no quedaba ninguno libre, una TV en casa podía decir que todos los sintonizadores estaban ocupados, para un canal que un teléfono fuera de casa ya estaba viendo con menos calidad. Un iPhone fuera de casa podía decir que el servidor estaba ocupado, aunque el canal ya se estaba convirtiendo para otra persona. Ahora Vibe prueba primero todas las fuentes que tienen el canal. Cuando ninguna tiene ya un sintonizador, una conexión o un conversor libre, se une a la emisión del canal que ya está en marcha con la calidad más cercana, que puede ser menor o mayor. Cuando solo los conversores están ocupados y no hay nada en marcha a lo que unirse, un reproductor que puede reproducir el canal tal como se emite lo recibe con la calidad completa. Cuando el servidor está así de ocupado, se puede superar el **límite de tasa de bits remota** o la tasa de bits máxima de una persona, para que el canal se reproduzca.
+- **Bajar la calidad ya no acaba en un error.** Cuando la app bajaba la calidad de un canal tras varios cortes y no había ningún sintonizador libre, la imagen se convertía en un error. Ahora el canal sigue.
+- **El catch-up conserva tu posición.** Bajar la calidad de un programa en catch-up lo volvía a empezar desde el principio. Ahora el catch-up mantiene la calidad con la que empezó.
+- **Más canales de TV por internet se adaptan a tu conexión.** Un canal del proveedor que Vibe reempaqueta para la app del teléfono o de la TV ahora también se envía con una calidad que se adapta a tu conexión.
+- **Un canal convertido se vuelve a conectar tras un corte.** Cuando la app pide al servidor que convierta un canal que no puede reproducir tal como se emite, un corte podía acabar en un error. Ahora se vuelve a conectar, como con los demás canales.
+- Volver a conectar un canal convertido requiere la nueva app del teléfono y de la TV. Para las demás correcciones basta con el servidor nuevo.
 
 **TV en directo que sigue funcionando con datos móviles en 1.0.32**
 
 - **La TV en directo se adapta a tu conexión.** Fuera de casa, la TV en directo se enviaba siempre en Full HD (8 Mbps), fuera cual fuera la conexión, así que con datos móviles se congelaba al cabo de un minuto. Las apps del teléfono y de la TV miden ahora la conexión al empezar un canal, y Vibe lo envía en 1080p, 720p, 480p o 360p según quepa, como con las películas. En casa con Wi-Fi rápido no cambia nada. Si el canal se detiene un par de veces, la app lo reinicia con menos calidad. El **límite de tasa de bits remota** (Ajustes del servidor) y la tasa de bits máxima de cada persona se aplican ahora también a la TV en directo.
-- Medir la conexión requiere la nueva app del teléfono y de la TV. Los límites se aplican solo con el servidor nuevo.
+- Medir la conexión requiere la nueva app del teléfono y de la TV. Para los límites basta con el servidor nuevo.
 
 **Grabaciones que usan tu segundo sintonizador en 1.0.31**
 

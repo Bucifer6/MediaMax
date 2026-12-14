@@ -1142,28 +1142,39 @@ function dropWarmJobs(sourceId: string): number {
  * now, and its proxied stream closes when the session is replaced.
  */
 export function checkConnectionLimit(src: Row, ctx?: AuthContext, multiview = false) {
+  const refusal = connectionRefusal(src, ctx, multiview, true);
+  if (refusal) throw refusal;
+}
+
+/**
+ * The refusal checkConnectionLimit gives, or null. With `free`, it stops what it counts as freed (channels kept warm,
+ * this device's own job); without, it only says whether the source is full even after those (stopping nothing).
+ */
+function connectionRefusal(src: Row, ctx: AuthContext | undefined, multiview: boolean, free: boolean): HttpError | null {
   const max = src.max_connections;
-  if (!max || activeUpstreams(src.id) < max) return;
+  let active = max ? activeUpstreams(src.id) : 0; // drops ended jobs from sharedLive, so the loops below see live ones
+  if (!max || active < max) return null;
   const drop = (key: string, sh: SharedLive) => {
+    active--;
+    if (!free) return;
     sharedLive.delete(key);
     sh.job.stop();
   };
-  dropWarmJobs(src.id);
+  for (const [key, sh] of [...sharedLive]) if (sh.sourceId === src.id && sh.refs <= 0) drop(key, sh);
   let own = 0;
   if (ctx) {
     const mine = replacedSessionIds(ctx.deviceRowId, { multiview });
     for (const [key, sh] of [...sharedLive]) {
-      if (sh.sourceId !== src.id || activeUpstreams(src.id) < max) continue;
+      if (sh.sourceId !== src.id || sh.refs <= 0 || active < max) continue;
       const held = [...mine].filter((id) => liveJobBySession.get(id) === sh.job).length;
       if (held && held >= sh.refs) drop(key, sh);
     }
     for (const id of mine) own += (proxiedStreams.get(id) ?? []).filter((c) => c.sourceId === src.id).length;
   }
-  if (activeUpstreams(src.id) - own >= max) {
-    // tuner_busy only for tuners: players say "All the tuners are in use" for it. An IPTV provider's limit has its own
-    // code, source_busy: players say the provider's connections are in use (this text is for logs and older apps).
-    throw new HttpError(503, `All ${max} connection(s) to "${src.name}" are in use. Stop another live stream and try again.`, isBroadcastSource(src.type) ? 'tuner_busy' : 'source_busy');
-  }
+  if (active - own < max) return null;
+  // tuner_busy only for tuners: players say "All the tuners are in use" for it. An IPTV provider's limit has its own
+  // code, source_busy: players say the provider's connections are in use (this text is for logs and older apps).
+  return new HttpError(503, `All ${max} connection(s) to "${src.name}" are in use. Stop another live stream and try again.`, isBroadcastSource(src.type) ? 'tuner_busy' : 'source_busy');
 }
 
 export function channelStreamUrl(r: Row, catchup?: { start: Date; durationMin: number }): string {
@@ -1231,25 +1242,54 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
   // Fallback mode: the same channel on another source when this one's tuners are all in use (or it won't start).
   const rows = await channelCandidates(asked, { catchup: !!catchup });
   const retried = new Set<number>();
+  // A copy refused this viewer's quality for want of a tuner, a connection or an encoder.
+  let full = false;
   for (let i = 0; ; i++) {
     let pi: Awaited<ReturnType<typeof playChannelOn>>;
     try {
       pi = await playChannelOn(ctx, channelId, channel, rows[i]!, req, catchup, remoteAddr, hints);
     } catch (e) {
-      // Every tuner in use, some by channels this server keeps warm for flipping back (nobody watching): give those
-      // up and ask the same device once more, after a moment for it to free them.
-      const warm = isSourceBusy(e) && !retried.has(i) ? dropWarmJobs(rows[i]!.source_id) : 0;
+      // A provider that refused one more stream while this channel runs on it at another quality: most likely its
+      // connection limit, which Vibe knows only when it was entered (M3U) or read from the provider (Xtream, tuners).
+      const refusedHere = e instanceof HttpError && e.code === 'stream_failed';
+      const onCopy = refusedHere ? channelJobsOn(rows[i]!) : [];
+      // A catch-up stream of the channel (any programme, any device) holds a connection too; it is never joined.
+      const catchupOn = refusedHere ? channelJobsOn(rows[i]!, true) : [];
+      // A job of it this viewer can join (joinOtherQuality): the copy only for a player that takes it, a re-encode
+      // only one someone watches. Never for catch-up: a live job can't serve a device's catch-up.
+      const takesCopy = !liveNeedsReencode({
+        radio: isRadioRow(rows[i]!), broadcast: isBroadcastSource(getSourceRow(rows[i]!.source_id).type), videoCodec: rows[i]!.video_codec ?? null,
+        reencode: req.reencode, capabilities: req.capabilities, platform: ctx.device.platform,
+      });
+      const joinable = !catchup && onCopy.some((sh) => (sh.job.opts.videoCopy ? takesCopy : sh.refs > 0));
+      // Every tuner in use, some by channels this server keeps warm for flipping back (nobody watching), or the
+      // provider refused while the channel runs there in nothing this viewer can join (kept warm, say): give the warm
+      // ones up and ask the same device once more, after a moment for it to free them.
+      const warm = !retried.has(i) && (isSourceBusy(e) || (onCopy.length + catchupOn.length > 0 && !joinable)) ? dropWarmJobs(rows[i]!.source_id) : 0;
       if (warm > 0) {
         retried.add(i);
-        log.info(`${channel.name}: every tuner on "${getSourceRow(rows[i]!.source_id).name}" is in use; stopped ${warm} channel(s) kept warm there, trying again`);
+        const name = getSourceRow(rows[i]!.source_id).name;
+        log.info(`${channel.name}: ${isSourceBusy(e) ? `every tuner on "${name}" is in use` : `"${name}" refused one more stream`}; stopped ${warm} channel(s) kept warm there, trying again`);
         await sleep(liveRetryDelay.ms);
         i--;
         continue;
       }
-      if (i >= rows.length - 1 || !isTunerFailure(e)) {
+      const encoderBusy = e instanceof HttpError && e.code === 'transcoder_busy';
+      full ||= isSourceBusy(e) || encoderBusy || joinable;
+      // No encoder free for this copy: the next copy may need none (a player that decodes it as sent).
+      if (i >= rows.length - 1 || !(isTunerFailure(e) || encoderBusy)) {
+        let failed = e;
+        if (full) {
+          try {
+            const pi = await joinOtherQuality(ctx, channelId, channel, rows, req, catchup, remoteAddr, hints);
+            if (pi) return pi;
+          } catch (e2) {
+            failed = e2;
+          }
+        }
         // One line per failed start, naming the person and the device (a player retrying in a loop shows up here).
-        log.warn(`Live${catchup ? ' catch-up' : ''} "${channel.name}" did not start for ${ctx.user.displayName} on ${ctx.device.deviceName || ctx.device.platform}: ${(e as Error).message}`);
-        throw e;
+        log.warn(`Live${catchup ? ' catch-up' : ''} "${channel.name}" did not start for ${ctx.user.displayName} on ${ctx.device.deviceName || ctx.device.platform}: ${(failed as Error).message}`);
+        throw failed;
       }
       log.info(`${channel.name}: ${(e as Error).message.replace(/\.$/, '')}; trying "${getSourceRow(rows[i + 1]!.source_id).name}"`);
       continue;
@@ -1258,6 +1298,49 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
     return pi;
   }
 }
+
+/** The live jobs of this copy of the channel, at any quality; with `catchup`, its catch-up jobs instead (per device). */
+const channelJobsOn = (r: Row, catchup = false) => [...sharedLive.keys()]
+  .filter((k) => (catchup ? k.startsWith(`${r.id}@`) : k === r.id || k.startsWith(`${r.id}#`)))
+  .map(liveShared).filter((sh): sh is SharedLive => !!sh);
+
+/**
+ * Each quality of a live channel is its own job, holding its own upstream (and encoder). When no copy of the channel
+ * had room for this viewer's quality (playChannel, every copy tried), rather than an error as 1.0.32 gave (1.0.31
+ * shared one job per channel): the channel's job at the nearest other quality running on any copy, and then, for a
+ * player that decodes the channel itself but was to be lowered, the full-rate copy where a copy has a connection (the
+ * encoders were what was missing). Neither needs an encoder more. The user's max bitrate and the remote limit can be
+ * exceeded here: any picture beats an error. undefined: nothing to join or start.
+ */
+async function joinOtherQuality(
+  ctx: AuthContext, channelId: string, channel: Channel, rows: Row[], req: LivePlayRequest & { deviceProfile?: { containers?: string[] } },
+  catchup: { start: Date; durationMin: number } | undefined, remoteAddr: string | null, hints?: ClientHints,
+): Promise<PlaybackInfo | undefined> {
+  // Rank by rank across every copy: rank n is the same quality on each (playChannelOn's candidates), so the nearest
+  // quality running anywhere wins over a farther one on the first copy.
+  const attempts: LiveFallback[] = [...Array.from({ length: LIVE_QUALITIES.length + 2 }, (_, rank) => ({ rank })), { copy: true }];
+  for (const how of attempts) {
+    for (const r of rows) {
+      let pi: PlaybackInfo;
+      try {
+        pi = await playChannelOn(ctx, channelId, channel, r, req, catchup, remoteAddr, hints, how);
+      } catch (e) {
+        // Nothing of the channel to join on this copy (or it would not start): the next. Anything else (the account's
+        // stream limit, say) is the answer.
+        if (isTunerFailure(e)) continue;
+        throw e;
+      }
+      const job = liveJobBySession.get(pi.sessionId);
+      log.info(`${channel.name}: no copy had room for ${ctx.user.displayName}'s quality on ${ctx.device.deviceName || ctx.device.platform}; ${'copy' in how ? 'started the full-rate copy' : `joined the one running at ${job?.opts.videoCopy ? 'full rate (copy)' : `${job?.opts.bitrate} kbps`}`} on "${getSourceRow(r.source_id).name}"`);
+      logLiveStart(ctx, channel.name, pi.sessionId, !!catchup);
+      return pi;
+    }
+  }
+  return undefined;
+}
+
+/** How playChannelOn serves a viewer once no copy had room for its quality: join the candidate of this rank, or the copy. */
+type LiveFallback = { rank: number } | { copy: true };
 
 /** The pause before asking a tuner again after giving up this server's warm channels on it (a test shortens it). */
 export const liveRetryDelay = { ms: 500 };
@@ -1336,6 +1419,8 @@ function logLiveStart(ctx: AuthContext, channelName: string, sessionId: string, 
 async function playChannelOn(
   ctx: AuthContext, channelId: string, channel: Channel, r: Row, req: LivePlayRequest & { deviceProfile?: { containers?: string[] } },
   catchup: { start: Date; durationMin: number } | undefined, remoteAddr: string | null, hints?: ClientHints,
+  /** Once no copy had room for this viewer's quality (joinOtherQuality): a job to join, or the copy to start. */
+  fallback?: LiveFallback,
 ): Promise<PlaybackInfo> {
   const src = getSourceRow(r.source_id);
   const radio = isRadioRow(r);
@@ -1344,10 +1429,12 @@ async function playChannelOn(
   const local = !!remoteAddr && isLocalAddress(remoteAddr);
   // Tuner boxes are always restreamed (device credentials, RTSP).
   if (tuners.isTunerType(src.type)) src.proxy_streams = 1;
-  // A stream Vibe serves itself goes out at what this viewer's connection carries (liveQuality). One the player gets
-  // straight from a provider never crosses this server's link, so it is never re-encoded only to lower it.
+  // A stream Vibe serves itself goes out at what this viewer's connection carries (liveQuality): a restreamed one, and
+  // an MPEG-TS one it remuxes to HLS for this player even when the source isn't restreamed. One the player gets straight
+  // from a provider (HLS, not restreamed) never crosses this server's link, so it is never re-encoded only to lower it.
+  const isUpstreamHls = /\.m3u8(\?|$)/i.test(upstream);
   const quality = liveQuality({ isLocal: local, userMax: ctx.user.preferences.maxBitrate, remoteMax: streamingSettings().remoteMaxBitrate, measuredKbps: req.measuredBandwidth });
-  const lowered = !radio && !!src.proxy_streams && quality.kbps < LIVE_QUALITIES[0].kbps;
+  const lowered = !radio && (!!src.proxy_streams || !isUpstreamHls) && quality.kbps < LIVE_QUALITIES[0].kbps;
   // Re-encode (deinterlaced, H.264) instead of copying the video when this player can't decode the channel itself
   // (liveNeedsReencode): by what it says it decodes, or (older apps) TV browsers and Apple's player for tuner channels;
   // for a player whose copied stream would not start; and when the viewer's connection needs less than the channel.
@@ -1358,7 +1445,6 @@ async function playChannelOn(
   let reencode = needsReencode || lowered;
   // MPEG-TS players (VLC, ExoPlayer, mpegts.js) keep the plain restream: lowering is for the HLS path only.
   const wantsTs = !req.forceHls && !needsReencode && (req.deviceProfile?.containers ?? []).map((c) => c.toLowerCase()).includes('ts');
-  const isUpstreamHls = /\.m3u8(\?|$)/i.test(upstream);
   const now = channel.nowPlaying;
   const base = {
     ctx, itemId: null, channelId, mediaId: null, title: channel.name, subtitle: catchup ? `Catch-up · ${catchup.start.toLocaleString()}` : now?.title ?? null,
@@ -1382,6 +1468,7 @@ async function playChannelOn(
       const s = registerSession({ ...base, method: 'live', job: null, details: det('Direct from provider') });
       return info(s, upstream, 'video/mp2t', false);
     }
+    if (fallback) throw new HttpError(503, 'An MPEG-TS restream has no job to join', 'source_busy');
     checkConnectionLimit(src, ctx, base.multiview);
     const s = registerSession({ ...base, method: 'live', job: null, details: det('MPEG-TS (proxied)', 'Restreamed through Vibe') });
     const extra = catchup ? `&catchupStart=${encodeURIComponent(catchup.start.toISOString())}&duration=${catchup.durationMin}` : '';
@@ -1389,7 +1476,7 @@ async function playChannelOn(
   }
   // 3) Remux (or re-encode) to HLS, shared between viewers of the same live channel who want the same kind.
   // Keyed by the source's own copy, so viewers who reached it through a fallback share it too, and by quality: a
-  // viewer on mobile data doesn't join (or start) the 8 Mbps encode. Each quality of a channel is its own upstream.
+  // viewer on mobile data doesn't join (or start) the 8 Mbps encode while a copy has room for its own (joinOtherQuality).
   const keyFor = (re: boolean, kbps: number) => (catchup ? `${r.id}@${catchup.start.getTime()}@${ctx.deviceRowId}` : r.id) + (re ? '#reencode' : '')
     + (re && kbps < LIVE_QUALITIES[0].kbps ? `@${kbps}k` : '');
   let key = keyFor(reencode, quality.kbps);
@@ -1397,33 +1484,39 @@ async function playChannelOn(
   // One more encoder is refused like a film's transcode when the server runs as many as it may (this device's own
   // stream, which this one replaces, doesn't count).
   const own = replacedSessionIds(ctx.deviceRowId, { multiview: base.multiview });
-  const encoderFull = () => {
-    reclaimWarmTranscodes(encoderLoad(own) + 1, ctx.deviceRowId);
-    return encoderLoad(own) >= getSettings().transcoding.maxConcurrent;
-  };
-  // Re-encoding only to lower the quality, with no encoder free: the full-rate copy rather than a refusal.
-  if (!shared && lowered && !needsReencode && encoderFull()) {
+  const encoderFull = () => encoderLoad(own) >= getSettings().transcoding.maxConcurrent;
+  if (fallback && 'rank' in fallback) {
+    // The viewer's own job first (it may have started meanwhile), then the nearest quality at or below its own, then
+    // the ones above, and the copy last for a player that decodes the channel itself. Only a job that needs no encoder
+    // more: a copy, or a re-encode someone is watching (one kept warm for channel flipping is not counted as one).
+    // Not deduplicated: rank n must be the same quality on every copy, whether this player takes the copy there or not
+    // (a key listed twice is only looked up twice).
+    const rungs = [...LIVE_QUALITIES.filter((x) => x.kbps <= quality.kbps), ...LIVE_QUALITIES.filter((x) => x.kbps > quality.kbps).reverse()];
+    const candidates = [key, ...rungs.map((x) => keyFor(true, x.kbps)), ...(needsReencode ? [] : [keyFor(false, 0)])];
+    const k = candidates[fallback.rank];
+    const sh = k ? liveShared(k) : undefined;
+    if (!k || !sh || !(sh.job.opts.videoCopy || sh.refs > 0)) throw new HttpError(503, 'Nothing of this channel to join on this source', 'source_busy');
+    key = k;
+    shared = sh;
+    reencode = k.includes('#reencode');
+  } else if (fallback) {
+    // Re-encoding only to lower the quality, and no encoder was free: the full-rate copy rather than a refusal.
+    if (!lowered || needsReencode) throw new HttpError(503, 'This player cannot take the copy', 'source_busy');
     reencode = false;
     key = keyFor(false, 0);
     shared = liveShared(key);
   }
-  if (!shared) {
-    try {
-      checkConnectionLimit(src, ctx, base.multiview);
-    } catch (e) {
-      // A lower quality is one more upstream. On a full source (one tuner left, a one-connection provider), join the
-      // channel's full-quality job if it runs: higher quality beats no picture.
-      const full = lowered ? [keyFor(true, LIVE_QUALITIES[0].kbps), ...(needsReencode ? [] : [keyFor(false, 0)])].find((k) => liveShared(k)) : undefined;
-      if (!full) throw e;
-      key = full;
-      shared = liveShared(full);
-      reencode = full.includes('#reencode');
-    }
+  // No encoder free or a full source (one tuner left, a one-connection provider) refuses: playChannel tries the
+  // channel's other copies, then joinOtherQuality. The encoder first, stopping nothing: the connection check stops this
+  // channel's warm job and this device's own one to make room, and a start refused anyway would have stopped the copy
+  // it could join. With the source full as well, its refusal is the answer (the copy fallback needs a connection, not
+  // an encoder). Prepared film transcodes give up their encoders only for a start that goes ahead.
+  if (!shared && reencode && encoderFull()) {
+    throw connectionRefusal(src, ctx, base.multiview, false) ?? new HttpError(503, 'The server is busy transcoding other streams. Try again shortly.', 'transcoder_busy');
   }
+  if (!shared) checkConnectionLimit(src, ctx, base.multiview);
+  if (!shared && reencode) reclaimWarmTranscodes(encoderLoad(own) + 1, ctx.deviceRowId);
   if (!shared) {
-    if (reencode && encoderFull()) {
-      throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly.', 'transcoder_busy');
-    }
     const job = new TranscodeJob(newId(), {
       input: upstream, inputArgs: channelInputArgs(r, upstream), startSec: 0, durationSec: null, mode: 'live', liveResume: !catchup, label: channel.name,
       audioIndex: null, audioCopy: false, videoCopy: !reencode, bitrate: quality.kbps, maxHeight: reencode ? quality.height : null, sourceHeight: null, sourceCodec: null, hdr: false, hasVideo: !radio,
@@ -1475,8 +1568,14 @@ async function playChannelOn(
     throw e;
   }
   liveJobBySession.set(s.id, sh.job);
-  // A re-encode says its bitrate, so the phone and TV apps can ask for a lower one after repeated stalls.
-  return { ...info(s, `/api/v1/livetv/hls/${s.id}/index.m3u8${q}`, 'application/x-mpegURL', true), ...(reencode ? { adaptiveMode: 'restart' as const, maxBitrate: sh.job.opts.bitrate } : {}) };
+  // A re-encode says its bitrate, so the phone and TV apps can ask for a lower one after repeated stalls. Not catch-up:
+  // asking again starts it over at the programme's start (its answer has no position). Not at the lowest quality:
+  // there is none lower to ask for.
+  const steps = reencode && !catchup && sh.job.opts.bitrate > LIVE_QUALITIES[LIVE_QUALITIES.length - 1].kbps;
+  return {
+    ...info(s, `/api/v1/livetv/hls/${s.id}/index.m3u8${q}`, 'application/x-mpegURL', true),
+    ...(reencode ? { maxBitrate: sh.job.opts.bitrate } : {}), ...(steps ? { adaptiveMode: 'restart' as const } : {}),
+  };
 }
 
 export const liveJobBySession = new Map<string, TranscodeJob>();

@@ -1,7 +1,16 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.32
+version: 1.0.33
 ---
+
+**La TV en direct qui partage un tuner occupé dans 1.0.33**
+
+- **Une chaîne que quelqu'un regarde déjà démarre, au lieu d'une erreur.** Depuis 1.0.32, chaque qualité d'une chaîne utilise son propre tuner (ou sa propre connexion au fournisseur). Quand il n'en restait aucun de libre, une TV à la maison pouvait indiquer que tous les tuners étaient occupés, pour une chaîne qu'un téléphone hors de chez vous regardait déjà en qualité inférieure. Un iPhone hors de chez vous pouvait indiquer que le serveur était occupé, alors que la chaîne était déjà convertie pour quelqu'un d'autre. Désormais, Vibe essaie d'abord toutes les sources qui ont la chaîne. Quand aucune n'a plus de tuner, de connexion ou de convertisseur libre, il rejoint le flux de la chaîne déjà en cours dans la qualité la plus proche, qui peut être inférieure ou supérieure. Quand seuls les convertisseurs sont occupés et que rien n'est en cours à rejoindre, un lecteur qui peut lire la chaîne telle qu'elle est diffusée la reçoit en pleine qualité. Quand le serveur est aussi occupé, la **limite de débit à distance** ou le débit maximal d'une personne peuvent être dépassés, pour que la chaîne démarre.
+- **Baisser la qualité ne finit plus par une erreur.** Quand l'app baissait la qualité d'une chaîne après des coupures et qu'aucun tuner n'était libre, l'image laissait place à une erreur. Maintenant, la chaîne continue.
+- **Le replay garde votre position.** Baisser la qualité d'un programme en replay le relançait depuis le début. Le replay garde désormais la qualité avec laquelle il a démarré.
+- **Plus de chaînes TV par internet s'adaptent à votre connexion.** Une chaîne du fournisseur que Vibe réempaquette pour l'app du téléphone ou de la TV est désormais elle aussi envoyée dans une qualité adaptée à votre connexion.
+- **Une chaîne convertie se reconnecte après une coupure.** Quand l'app demande au serveur de convertir une chaîne qu'elle ne peut pas lire telle qu'elle est diffusée, une coupure pouvait finir par une erreur. Maintenant, elle se reconnecte, comme pour les autres chaînes.
+- La reconnexion d'une chaîne convertie demande la nouvelle app du téléphone et de la TV. Les autres corrections ne demandent que le nouveau serveur.
 
 **La TV en direct qui tient sur les données mobiles dans 1.0.32**
 

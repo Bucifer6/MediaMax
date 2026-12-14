@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-13 (release 1.0.32)
+Updated: 2026-12-14 (release 1.0.33)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -341,11 +341,32 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `measuredBandwidth` (kbps, checked by `liveMeasuredBandwidth`: 400 if malformed). Below 8 Mbps a channel the server
   restreams (`proxy_streams`, tuners always) is re-encoded on the HLS path even for a player that could take the copy
   (a user's max bitrate or the remote limit alone does it too, as for films); MPEG-TS players keep the restream, and a
-  provider channel the player fetches itself is never re-encoded. Lowered only, with no encoder free: the copy, not a
-  `transcoder_busy`. A copy answers no `adaptiveMode`, so the app can't step it down. The shared-job key gets `@<kbps>k` below 8 Mbps, so each quality of a
-  channel is its own job and its own upstream (a tuner); at the source's connection limit a lowered viewer joins the
-  channel's running full-quality job instead of being refused. A re-encode answers `adaptiveMode: 'restart'` + `maxBitrate`,
-  so the phone/TV app's stall step-down (`maybeStepDown`) restarts it lower. Test: `livetv-remote-quality.test.ts`.
+  provider channel the player fetches itself is never re-encoded. Lowered only for the measurement, with no encoder
+  free on any copy: another running quality, else the full-rate copy for a player that decodes the channel and is
+  re-encoded only to lower it (by the measurement, the user's max bitrate or the remote limit), not a `transcoder_busy`.
+  A copy answers no `adaptiveMode`, so the app can't step it down. The shared-job key gets `@<kbps>k`
+  below 8 Mbps, so each quality of a channel is its own job and its own upstream (a tuner). `playChannel` tries the
+  viewer's own quality on every copy first (a `transcoder_busy` passes to the next copy, which may need no encoder;
+  a full source drops its warm jobs and is asked once more). Only when one refused for want of a tuner, a connection
+  or an encoder and none served it does `joinOtherQuality` run (1.0.33): `playChannelOn` with `fallback: { rank }`
+  for each rank across all copies (rank 0 the viewer's own key, then the nearest rung at or below, the ones above,
+  and the copy last for a player that decodes the channel), so the nearest quality on any copy wins; only a copy or a
+  re-encode someone watches (not a warm one), so never an encoder more; then `fallback: { copy: true }`, the
+  full-rate copy for a player lowered only for its connection. No caps here: the user's max bitrate and the remote
+  limit can be exceeded when the server is full (a picture beats an error). Errors other than `isTunerFailure` (the
+  account's stream limit) end it. The candidate lists are not deduplicated, so rank n is the same quality on every copy
+  (a copy the player takes on one source and re-encodes on another). A `stream_failed` on a source where a job of
+  the channel runs (`channelJobsOn`) is a provider's connection limit Vibe wasn't told (M3U): a job this viewer can
+  join (the copy only for a player that takes it, `liveNeedsReencode`; a re-encode someone watches; never for
+  catch-up) counts as full; otherwise, or when only catch-up jobs of the channel run there (`channelJobsOn(r,
+  true)`, never joined), `dropWarmJobs` and ask that copy once more. In `playChannelOn` the encoder is checked first and stops nothing, since
+  `checkConnectionLimit` stops warm jobs and this device's own to make room: a start refused for the encoder must not
+  stop the copy it can join. With the source full too, `connectionRefusal(..., free: false)` gives the source's error
+  (`source_busy` / `tuner_busy`), as 1.0.32 did. `reclaimWarmTranscodes` (prepared films' encoders) runs only after
+  both checks pass, for a re-encode that starts. An MPEG-TS upstream remuxed for an HLS player is lowered even when not
+  `proxy_streams`. A re-encode answers `maxBitrate` (its kbps) and, unless catch-up or at the 360p floor,
+  `adaptiveMode: 'restart'`, so the phone/TV app's stall step-down (`maybeStepDown`, never for catch-up) restarts it
+  lower; `stallAbr.restartStreamKbps` takes a live stream's `maxBitrate` as its rate. Test: `livetv-remote-quality.test.ts`.
 - Watch out: `devices.app_version` and `remote_addr` are written at sign-in only; they don't say what app or network a
   phone uses now. A live session's "stalled N times (X s)" line can be far below the freeze the viewer saw.
 - Watch out: a browser player sits a few seconds behind the newest segment, and every late segment stalls it. After a
@@ -725,7 +746,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   or hasn't played 20 s after attaching (`LIVE_START_MS`, source `noPicture`), gets one retry with `reencode: 'always'`,
   remembered for the app session (`liveCaps.ts rememberLiveReencode`, key `${baseUrl}|${channelId}`), unless its copy
   already played on this screen (`copyPlayed`; refs `attachedCopy` / `copyPlayedFor`: then a reconnect that fails before
-  its first frame is the network's and reconnects within the budget); a failed play request (`tuner_busy`,
+  its first frame is the network's and reconnects within the budget). A load the server answered with `maxBitrate` is a
+  re-encode (the app's ask, or the server's to fit the connection): it is never asked for re-encoded again, and once a
+  re-encode of the channel played (`reencodePlayedFor`) a re-encode reconnect that fails early reconnects too; a copy
+  that fails after one played is re-encoded for this screen but not remembered. A failed play request (`tuner_busy`,
   `source_busy`, `no_signal`, `transcoder_busy`, `stream_failed`, a timeout) fails at once, never re-encoded. Casting
   maps the same codes (`castLoadRef` → `liveStartErrorText`). A step-down reload calls play() only when
   the player is playing: a pause made during a stall (lock screen, AirPods out) raises no event, so load() leaves the
@@ -859,7 +883,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `db.ts` statement cache, or SQL text built from the number of arguments | the cache stays at 2,000 statements or fewer; id lists go as one JSON parameter | `db-statement-cache.test.ts`, `your-dj.test.ts`, `sql-json-joins.test.ts` |
 | `util/watchdog.ts` hooks | WebSocket upgrades are not requests in progress; ordinary slow requests still are | `watchdog.test.ts` |
 | `dj/mix.ts tempoTier`/`closestTempo`, `dj/session.ts rowsByTempo` | Play as mix and Your DJ keep the next track within 4/8/12 % of the last tempo (half/double counted as close) | `dj-tempo.test.ts`, `your-dj.test.ts` |
-| `livetv.ts liveQuality` / `liveMeasuredBandwidth`, the shared-live key, `abr.ts bitrateCaps` | a remote phone on a slow link gets its own lower re-encode, home viewers keep 8 Mbps and the copy; the remote limit applies; provider-direct channels untouched; the app steps a stalling live channel down | `livetv-remote-quality.test.ts`, `livetv-client-decode.test.ts`, `livetv-followups.test.ts`; mobile `playback-stalls.test.mjs` |
+| `livetv.ts liveQuality` / `liveMeasuredBandwidth`, the shared-live key, `joinOtherQuality`, `abr.ts bitrateCaps` | a remote phone on a slow link gets its own lower re-encode, home viewers keep 8 Mbps and the copy; the remote limit applies; provider-direct channels untouched; the own quality on any copy first, and only with no tuner or encoder left on any copy the nearest quality running on any copy, else the copy; catch-up and 360p offer no step-down; the app steps a stalling live channel down | `livetv-remote-quality.test.ts`, `livetv-client-decode.test.ts`, `livetv-followups.test.ts`; mobile `playback-stalls.test.mjs` |
 | `livetv.ts liveNeedsReencode` / `liveCapabilities` / POST `/livetv/channels/:id/play` | old apps (no capabilities) unchanged: an iPhone signed in as `ios` gets H.264 on an MPEG-2 tuner channel; iPhone / Android / Apple TV / web with capabilities; radio stays one shared remux; 400 for a malformed value | `livetv-client-decode.test.ts`, `livetv-followups.test.ts` |
 | `transcoder.ts inputFailure` / `runEnded` (exit handler), `liveTiming.refusedGiveUpMs` | a refused channel on a GPU entry stays on it (no "retrying in software"); a missing VA-API device still walks the ladder; a refused first start fails at once | `live-input-failure.test.ts`, `hwaccel.test.ts`, `live-recovery.test.ts`, `remote-workers.test.ts` |
 | `livetv.ts upstreamStartError` / `hdhrRefusal` / `hdhrError` / `playChannel` retry and WARN line, `openChannelStream`, `checkConnectionLimit` | 805 → next device, 806/807 → `no_signal`, warm channels dropped and the device asked once more, one WARN per failed start; an IPTV limit is `source_busy`, a tuner's `tuner_busy`, both fail over | `livetv-refusal.test.ts`, `livetv-failover.test.ts`, `livetv-source-busy.test.ts` |

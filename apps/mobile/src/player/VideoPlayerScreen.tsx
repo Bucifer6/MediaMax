@@ -477,13 +477,23 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const seekAt = useRef(0);
   /** A live channel this device couldn't play as sent, now asked for with its video re-encoded (failurePolicy.ts). */
   const reencodeFor = useRef<string | null>(null);
-  /** The attached load's channel when it is a live channel sent as-is (not re-encoded, not catch-up), else null. */
+  /**
+   * The attached load's channel when it is a live channel asked for as sent (the app asked for no re-encode, not
+   * catch-up), else null. The server may still have re-encoded it to fit the connection: its answer then names the
+   * bitrate (maxBitrate).
+   */
   const attachedCopy = useRef<string | null>(null);
   /**
    * A live channel whose copy has played on this screen: it decodes here, so a reconnect that fails before its first
    * frame is the network's and never marks the channel as needing the re-encode (failurePolicy.ts `copyPlayed`).
    */
   const copyPlayedFor = useRef<string | null>(null);
+  /**
+   * The same for a live channel's re-encode (the server's choice to fit the connection, or the app's ask): it played
+   * here, so a reconnect of a re-encode that fails before its first frame is the network's too. It says nothing about
+   * the copy, which may still not decode here.
+   */
+  const reencodePlayedFor = useRef<string | null>(null);
   /**
    * A failure nothing automatic will fix (failurePolicy.ts 'fail'): a steady error overlay. The player is unloaded and
    * the server session ended, which frees a live channel's shared job and its tuner; the old source's events and any
@@ -621,14 +631,17 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
    */
   const recover = (source: Exclude<FailureSource, 'request'>, message: string): boolean => {
     const key = liveReencodeKey(api.baseUrl, channelId);
+    // This load is already a re-encode (the server names its bitrate): asking for the re-encode would change nothing
+    // and be remembered for the app session (a copy at home would then be re-encoded).
+    const reencodeLoad = isLive && !!infoRef.current?.maxBitrate;
     const action = failureAction({
       source,
       played: playedGen.current === loadGen.current,
-      copyPlayed: copyPlayedFor.current === channelId,
+      copyPlayed: copyPlayedFor.current === channelId || (reencodeLoad && reencodePlayedFor.current === channelId),
       liveNow: isLive && !catchup,
       offline: !!offlineUri,
       casting: castingRef.current,
-      reencoded: reencodeFor.current === channelId || liveReencodeRemembered(key),
+      reencoded: reencodeLoad || reencodeFor.current === channelId || liveReencodeRemembered(key),
       take: () => reconnects.current.take(),
     });
     if (action === 'reconnect') {
@@ -637,9 +650,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       return true;
     }
     if (action === 'reencode') {
-      // Remembered for the app session: the next tune of this channel asks for the re-encode at once.
       reencodeFor.current = channelId;
-      rememberLiveReencode(key);
+      // Remembered for the app session (the next tune of this channel asks for the re-encode at once), unless a
+      // re-encode of it already played on this screen: the copy the server returned after it (a faster connection)
+      // may have failed for the network, and a copy at home would then be re-encoded for the rest of the session.
+      if (reencodePlayedFor.current !== channelId) rememberLiveReencode(key);
       void load(0);
       return true;
     }
@@ -668,8 +683,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
    */
   const maybeStepDown = () => {
     const pi = infoRef.current;
-    // Live too: a re-encoded channel says its bitrate (maxBitrate) and is restarted lower like a single transcode.
-    if (!autoRef.current || !pi || pi.adaptiveMode !== 'restart' || offlineUri) return;
+    // Live too: a re-encoded channel says its bitrate (maxBitrate) and is restarted lower like a single transcode. Not
+    // catch-up: asking again starts the programme over from its start (1.0.32 servers still answer 'restart' for it).
+    if (!autoRef.current || !pi || pi.adaptiveMode !== 'restart' || offlineUri || catchup) return;
     const now = Date.now();
     if (!stepDownDue(stalls.current.starts(), { now, playingSince: playingSince.current, lastTry: stepCheckAt.current, openSince: stalls.current.openSince() })) return;
     const streamKbps = restartStreamKbps(pi, startedWithBps.current);
@@ -788,7 +804,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (isPlaying && attachedGen.current === loadGen.current) {
       playedGen.current = loadGen.current;
       playingSince.current ??= Date.now();
-      if (attachedCopy.current) copyPlayedFor.current = attachedCopy.current;
+      if (isLive && !catchup && infoRef.current?.maxBitrate) reencodePlayedFor.current = channelId;
+      else if (attachedCopy.current) copyPlayedFor.current = attachedCopy.current;
     }
     // AVPlayer and ExoPlayer report a stall as status 'loading' before playing stops (counted there); make sure here.
     if (isPlaying) stalls.current.end();
@@ -1154,7 +1171,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const retry = () => {
     reconnects.current.reset();
     if (isLive) {
+      // Starting over: the copy is asked for again, and if it fails here again that is remembered (a re-encode that
+      // played before Retry doesn't make it look like the network's).
       reencodeFor.current = null;
+      reencodePlayedFor.current = null;
       forgetLiveReencode(liveReencodeKey(api.baseUrl, channelId));
     }
     void load(isLive && !catchup ? 0 : resumeAt(), { audio: audioIndex });
