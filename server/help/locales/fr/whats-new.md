@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.34
+version: 1.0.35
 ---
+
+**Lecture plus fluide dans la version 1.0.35**
+
+- **Télévision en direct, films et épisodes.** Quand le lecteur actualise la liste de lecture, le serveur conserve l’adresse de chaque segment vidéo déjà présent. Cela réduit les risques de répétition et de coupure sur les lecteurs qui vérifient ces adresses.
+- **iPhone et iPad.** Si un film ou un épisode en ligne se fige pendant 30 secondes sans signaler d’erreur, l’application tente de reprendre la lecture à la dernière position. Si vous avez mis la lecture en pause, elle le reste.
+- **Fire TV et Android TV.** L’application vérifie plus souvent la progression de la lecture pour éviter de recharger inutilement la chaîne quand la liste du direct défile.
 
 **Vérifications de sécurité dans 1.0.34**
 

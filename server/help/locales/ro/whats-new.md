@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.34
+version: 1.0.35
 ---
+
+**Redare mai fluentă în versiunea 1.0.35**
+
+- **TV în direct, filme și episoade.** Când playerul actualizează lista de redare, serverul păstrează adresa fiecărui segment video deja inclus. Astfel se reduc riscurile de repetare și de întrerupere pe dispozitivele care verifică aceste adrese.
+- **iPhone și iPad.** Dacă imaginea unui film sau episod redat online rămâne blocată timp de 30 de secunde fără să apară o eroare, aplicația încearcă să reia redarea de la ultima poziție. Dacă ai pus pauză, redarea rămâne oprită.
+- **Fire TV și Android TV.** Aplicația verifică mai des dacă redarea avansează, pentru a evita reîncărcarea inutilă a canalului la actualizarea listei de redare în direct.
 
 **Verificări de securitate în 1.0.34**
 

@@ -33,6 +33,9 @@ export interface StallTarget {
  */
 export function watchStall(v: StallTarget, onStall: () => void, opts: { stallMs?: number; checkMs?: number; active?: () => boolean; now?: () => number } = {}) {
   const stallMs = opts.stallMs ?? 30_000;
+  // ExoPlayer measures from the start of the live window, which moves every 1–2 seconds.
+  // Sampling every 2 seconds could see the same value for an entire healthy broadcast.
+  const checkMs = opts.checkMs ?? 500;
   const now = opts.now ?? Date.now;
   let last = v.currentTime;
   let movedAt = now();
@@ -44,8 +47,9 @@ export function watchStall(v: StallTarget, onStall: () => void, opts: { stallMs?
       movedAt = t;
       return;
     }
-    if (Math.abs(v.currentTime - last) > 0.1) {
-      last = v.currentTime;
+    const position = v.currentTime;
+    if (Math.abs(position - last) > 0.1) {
+      last = position;
       movedAt = t;
       return;
     }
@@ -53,6 +57,6 @@ export function watchStall(v: StallTarget, onStall: () => void, opts: { stallMs?
       movedAt = t;
       onStall();
     }
-  }, opts.checkMs ?? 2000);
+  }, checkMs);
   return () => clearInterval(iv);
 }

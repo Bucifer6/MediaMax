@@ -1,7 +1,13 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.34
+version: 1.0.35
 ---
+
+**Riproduzione più fluida nella versione 1.0.35**
+
+- **TV in diretta, film ed episodi.** Quando il lettore aggiorna la playlist, il server mantiene lo stesso indirizzo per ogni segmento video già presente. Questo aiuta a evitare ripetizioni e interruzioni nei lettori che verificano gli indirizzi.
+- **iPhone e iPad.** Se un film o un episodio in streaming si blocca per 30 secondi senza segnalare errori, l’app prova a riprendere la riproduzione dall’ultima posizione. Se hai messo in pausa, la pausa rimane attiva.
+- **Fire TV e Android TV.** L’app verifica più spesso l’avanzamento della riproduzione per evitare di ricaricare inutilmente il canale quando si aggiorna la playlist della diretta.
 
 **Controlli di sicurezza in 1.0.34**
 

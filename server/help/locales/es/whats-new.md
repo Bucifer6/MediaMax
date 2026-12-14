@@ -1,7 +1,13 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.34
+version: 1.0.35
 ---
+
+**Reproducción más fluida en 1.0.35**
+
+- **Televisión en directo, películas y episodios.** Cuando el reproductor actualiza la lista, el servidor mantiene la dirección de cada segmento de vídeo que ya aparecía en ella. Así se evitan repeticiones e interrupciones en los reproductores que comprueban esas direcciones.
+- **iPhone y iPad.** Si una película o un episodio en línea se queda bloqueado durante 30 segundos sin mostrar un error, la aplicación intenta reanudar la reproducción desde la última posición. Si has puesto la reproducción en pausa, se mantiene la pausa.
+- **Fire TV y Android TV.** La aplicación comprueba el avance con más frecuencia para evitar que la actualización de la lista de televisión en directo provoque una recarga innecesaria del canal.
 
 **Comprobaciones de seguridad en 1.0.34**
 
