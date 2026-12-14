@@ -68,12 +68,18 @@ export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 step "Finding what to build"
 # Every branch is fetched by name, so origin/main (for the check below) and origin/<branch> are current even in a
 # clone with a narrower fetch setting (a refspec on the command line replaces the configured ones).
-git -C "$ROOT" fetch --quiet --tags origin '+refs/heads/*:refs/remotes/origin/*'
+git -C "$ROOT" fetch --quiet --tags origin '+refs/heads/*:refs/remotes/origin/*' \
+  || fail "git fetch from origin failed (offline, or a local tag differs from origin's: git fetch --tags origin says which)."
+[ -n "$REF" ] && [ "$UPLOAD" = 0 ] || git -C "$ROOT" rev-parse -q --verify refs/remotes/origin/main >/dev/null \
+  || fail "origin has no main branch, so what is on main cannot be told."
+# A shallow checkout cuts main's history, so neither the newest tag on main nor whether a commit is on main can be told.
+shallow() { [ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" = true ]; }
+UNSHALLOW="This checkout is shallow, so what is on main cannot be told. Run git fetch --unshallow origin, then try again."
 if [ -z "$REF" ]; then
   # versionsort.suffix: a release (v1.1.0) sorts above its pre-releases (v1.1.0-beta.1).
   # Only tags on main count: a stray higher tag elsewhere is never picked.
   REF=$(git -C "$ROOT" -c versionsort.suffix=- tag --list 'v*' --merged refs/remotes/origin/main --sort=-v:refname | head -1)
-  [ -n "$REF" ] || fail "No v* tag on main found; pass a ref."
+  [ -n "$REF" ] || { ! shallow || fail "$UNSHALLOW"; fail "No v* tag on main found; pass a ref."; }
 fi
 if git -C "$ROOT" rev-parse -q --verify "refs/tags/$REF^{commit}" >/dev/null; then COMMIT=$(git -C "$ROOT" rev-parse "refs/tags/$REF^{commit}")
 elif git -C "$ROOT" rev-parse -q --verify "origin/$REF^{commit}" >/dev/null; then COMMIT=$(git -C "$ROOT" rev-parse "origin/$REF^{commit}")
@@ -84,8 +90,7 @@ echo "  $REF → version $VERSION (commit ${COMMIT:0:9})"
 # Only main is released: a tag or branch that is not on main (pushed by mistake, or by anyone else who can push tags)
 # is refused for upload. A dry run (--no-upload) builds any ref.
 if [ "$UPLOAD" = 1 ] && ! git -C "$ROOT" merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main; then
-  [ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" != true ] \
-    || fail "This checkout is shallow, so whether $REF is on main cannot be told. Run git fetch --unshallow origin, then try again."
+  ! shallow || fail "$UNSHALLOW"
   fail "$REF (commit ${COMMIT:0:9}) is not on main, so it is not uploaded. Merge it into main first, or add --no-upload for a test build."
 fi
 
