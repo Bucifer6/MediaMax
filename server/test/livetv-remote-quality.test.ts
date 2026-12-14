@@ -467,3 +467,109 @@ test('with several copies: the nearest quality on any copy, the own quality on a
     stop();
   }
 });
+
+test('the copy already running is joined, not stopped; a provider refusing one more stream; ranks line up across a tuner and a provider', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  // A provider that keeps each stream open, refuses a second one of a channel while one is open ('/one-'), and for 3 s
+  // after the last one closed too ('/lag-'): tuners and many providers still count a connection for a moment.
+  const body = fs.readFileSync(path.join(tmp, 'ch.ts'));
+  const open = new Map<string, number>();
+  const closed = new Map<string, number>();
+  const hits = new Map<string, number>();
+  const srv = http.createServer((req, res) => {
+    const p = req.url!;
+    hits.set(p, (hits.get(p) ?? 0) + 1);
+    const o = open.get(p) ?? 0;
+    if ((p.startsWith('/one-') && o > 0) || (p.startsWith('/lag-') && (o > 0 || Date.now() - (closed.get(p) ?? 0) < 3000))) {
+      res.writeHead(503);
+      res.end();
+      return;
+    }
+    open.set(p, o + 1);
+    res.on('close', () => {
+      open.set(p, (open.get(p) ?? 1) - 1);
+      closed.set(p, Date.now());
+    });
+    res.writeHead(200, { 'Content-Type': 'video/mp2t' });
+    res.write(body);
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  servers.push(srv);
+  const held = (srv.address() as AddressInfo).port;
+  const prevT = getSettings().transcoding;
+  const started: string[] = [];
+  const play = async (id: string, platform: string, channel: string, req: object, addr: string) => {
+    const pi = await live.playChannel(device(id, platform), channel, req as any, addr);
+    started.push(pi.sessionId);
+    return { pi, job: live.liveJobBySession.get(pi.sessionId) };
+  };
+  const stop = () => {
+    for (const id of started.splice(0)) stopSession(id, 'stopped');
+  };
+  const decodes = { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true } };
+  const iphone = { capabilities: { videoCodecs: ['h264'], interlaced: false } };
+  const addSource = (id: string, type: string, proxy: number, max: number | null) =>
+    db.run('INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, max_connections, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)', id, id, type, `http://127.0.0.1:9/${id}.m3u`, proxy, max, now);
+  const addCopy = (id: string, source: string, name: string, number: string, file: string, codec: string | null = null) =>
+    db.run('INSERT INTO channels (id, source_id, remote_id, name, number, stream_url, epg_channel_id, video_codec) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, source, id, name, number, `http://127.0.0.1:${held}/${file}`, id, codec);
+  updateSettings({ liveTvSourceMode: 'failover', transcoding: { ...prevT, maxConcurrent: 1 } } as any);
+  try {
+    // The one encoder busy with another channel. A one-connection provider: the TV at home played X (the copy) and
+    // stopped, so the copy is kept warm. A phone away, lowered for its connection, joins that copy: the encoder is
+    // checked before the connection, so the copy isn't stopped to make room for a re-encode that can't start, and the
+    // provider isn't asked again (it would refuse for a moment).
+    addSource('q-w', 'm3u', 1, 1);
+    addSource('q-w-other', 'm3u', 1, null);
+    addCopy('q-w-x', 'q-w', 'Warm X', '811', 'lag-q-w-x.ts');
+    addCopy('q-w-o', 'q-w-other', 'Warm other', '812', 'q-w-o.ts');
+    const busy = await play('q-w-ipad', 'ios', 'q-w-o', { ...iphone, reencode: 'always' }, HOME);
+    assert.equal(busy.job!.opts.videoCopy, false);
+    const tv = await play('q-w-tv', 'android', 'q-w-x', decodes, HOME);
+    assert.equal(tv.job!.opts.videoCopy, true);
+    stopSession(tv.pi.sessionId, 'stopped');
+    const phone = await play('q-w-phone', 'android', 'q-w-x', { ...decodes, measuredBandwidth: 6000 }, PHONE);
+    assert.equal(phone.job, tv.job, 'the warm copy is joined');
+    assert.equal(hits.get('/lag-q-w-x.ts'), 1, 'the provider is asked once');
+    // The same phone again (Wi-Fi to mobile data, its copy still open): its own copy is joined, not stopped.
+    const again = await play('q-w-phone', 'android', 'q-w-x', { ...decodes, measuredBandwidth: 3000 }, PHONE);
+    assert.equal(again.job, tv.job);
+    assert.equal(hits.get('/lag-q-w-x.ts'), 1);
+    stop();
+
+    // A provider whose one-connection limit Vibe wasn't told (M3U, not restreamed) refuses the phone's own lower
+    // stream while the TV's copy of the channel runs on it: the phone joins that copy, as 1.0.32 served it.
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: 8 } });
+    addSource('q-u', 'm3u', 0, null);
+    addCopy('q-u-x', 'q-u', 'Unknown limit X', '813', 'one-q-u-x.ts');
+    const tv2 = await play('q-u-tv', 'android', 'q-u-x', decodes, HOME);
+    assert.equal(tv2.job!.opts.videoCopy, true);
+    const phone2 = await play('q-u-phone', 'android', 'q-u-x', { capabilities: decodes.capabilities, measuredBandwidth: 6000 }, PHONE);
+    assert.equal(phone2.job, tv2.job);
+    stop();
+    // With nothing of the channel running (its one connection held outside Vibe), the refusal is the answer.
+    addCopy('q-u-y', 'q-u', 'Unknown limit Y', '814', 'one-q-u-y.ts');
+    open.set('/one-q-u-y.ts', 1);
+    try {
+      await assert.rejects(live.playChannel(device('q-u-phone2', 'android'), 'q-u-y', { capabilities: decodes.capabilities, measuredBandwidth: 6000 } as any, PHONE), (e: any) => e.code === 'stream_failed');
+    } finally {
+      open.set('/one-q-u-y.ts', 0);
+    }
+
+    // The channel on an HDHomeRun (broadcast video: re-encoded for an iPhone) and on an IPTV provider (h264: copied for
+    // it), one connection each. An iPhone away holds the tuner at 4 Mbps, an iPad at home the provider at 8 Mbps. An
+    // iPhone at home, both full, joins the 8 Mbps: rank n is the same quality on each copy, though the iPhone would take
+    // the provider's copy and not the tuner's.
+    addSource('q-k-hd', 'hdhomerun', 1, 1);
+    addSource('q-k-ip', 'm3u', 1, 1);
+    addCopy('q-k-t', 'q-k-hd', 'Rank X', '815', 'q-k-t.ts', 'h264');
+    addCopy('q-k-i', 'q-k-ip', 'Rank X', '815', 'q-k-i.ts', 'h264');
+    const away = await play('q-k-away', 'ios', 'q-k-t', { ...iphone, measuredBandwidth: 6000 }, PHONE);
+    assert.equal(away.job!.opts.bitrate, 4000);
+    const ipad = await play('q-k-ipad', 'ios', 'q-k-i', { ...iphone, reencode: 'always' }, HOME);
+    assert.equal(ipad.job!.opts.bitrate, 8000);
+    const home = await play('q-k-home', 'ios', 'q-k-t', { ...iphone, measuredBandwidth: 50000 }, HOME);
+    assert.equal(home.job, ipad.job);
+  } finally {
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prevT.maxConcurrent } });
+    stop();
+  }
+});

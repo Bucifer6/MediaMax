@@ -157,7 +157,7 @@ test('Retry: a fresh reconnect budget, and a live channel goes back to what the 
   assert.ok(at >= 0);
   const body = screen.slice(at, screen.indexOf('\n  };', at));
   assert.match(body, /reconnects\.current\.reset\(\);/);
-  assert.match(body, /reencodeFor\.current = null;\s*forgetLiveReencode\(liveReencodeKey\(api\.baseUrl, channelId\)\);/);
+  assert.match(body, /reencodeFor\.current = null;\s*reencodePlayedFor\.current = null;\s*forgetLiveReencode\(liveReencodeKey\(api\.baseUrl, channelId\)\);/);
   assert.match(body, /void load\(/);
 });
 

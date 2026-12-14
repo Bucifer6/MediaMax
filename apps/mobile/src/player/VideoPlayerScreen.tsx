@@ -1171,7 +1171,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const retry = () => {
     reconnects.current.reset();
     if (isLive) {
+      // Starting over: the copy is asked for again, and if it fails here again that is remembered (a re-encode that
+      // played before Retry doesn't make it look like the network's).
       reencodeFor.current = null;
+      reencodePlayedFor.current = null;
       forgetLiveReencode(liveReencodeKey(api.baseUrl, channelId));
     }
     void load(isLive && !catchup ? 0 : resumeAt(), { audio: audioIndex });

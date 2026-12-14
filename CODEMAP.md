@@ -342,7 +342,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   restreams (`proxy_streams`, tuners always) is re-encoded on the HLS path even for a player that could take the copy
   (a user's max bitrate or the remote limit alone does it too, as for films); MPEG-TS players keep the restream, and a
   provider channel the player fetches itself is never re-encoded. Lowered only for the measurement, with no encoder
-  free: another running quality, else the copy, not a `transcoder_busy`. A copy answers no `adaptiveMode`, so the app can't step it down. The shared-job key gets `@<kbps>k`
+  free on any copy: another running quality, else the full-rate copy for a player that decodes the channel and is
+  re-encoded only to lower it (by the measurement, the user's max bitrate or the remote limit), not a `transcoder_busy`.
+  A copy answers no `adaptiveMode`, so the app can't step it down. The shared-job key gets `@<kbps>k`
   below 8 Mbps, so each quality of a channel is its own job and its own upstream (a tuner). `playChannel` tries the
   viewer's own quality on every copy first (a `transcoder_busy` passes to the next copy, which may need no encoder;
   a full source drops its warm jobs and is asked once more). Only when one refused for want of a tuner, a connection
@@ -352,7 +354,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   re-encode someone watches (not a warm one), so never an encoder more; then `fallback: { copy: true }`, the
   full-rate copy for a player lowered only for its connection. No caps here: the user's max bitrate and the remote
   limit can be exceeded when the server is full (a picture beats an error). Errors other than `isTunerFailure` (the
-  account's stream limit) end it. An MPEG-TS upstream remuxed for an HLS player is lowered even when not
+  account's stream limit) end it. The candidate lists are not deduplicated, so rank n is the same quality on every copy
+  (a copy the player takes on one source and re-encodes on another). A `stream_failed` on a source where the channel
+  already runs (`channelRunsOn`) counts as full: a provider's connection limit Vibe wasn't told (M3U). In
+  `playChannelOn` the encoder is checked before `checkConnectionLimit`, which stops warm jobs and this device's own
+  to make room: a start refused for the encoder must not stop the copy it can join. An MPEG-TS upstream remuxed for an HLS player is lowered even when not
   `proxy_streams`. A re-encode answers `maxBitrate` (its kbps) and, unless catch-up or at the 360p floor,
   `adaptiveMode: 'restart'`, so the phone/TV app's stall step-down (`maybeStepDown`, never for catch-up) restarts it
   lower; `stallAbr.restartStreamKbps` takes a live stream's `maxBitrate` as its rate. Test: `livetv-remote-quality.test.ts`.
