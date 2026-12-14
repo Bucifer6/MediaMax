@@ -88,7 +88,7 @@ test('wiring: a live channel that fails to start is tried once more with the vid
   assert.ok(at >= 0);
   const recover = screen.slice(at, screen.indexOf('\n  };', at));
   assert.match(recover, /failureAction\(\{/);
-  assert.match(recover, /if \(action === 'reencode'\) \{[\s\S]{0,200}?reencodeFor\.current = channelId;\s*rememberLiveReencode\(key\);\s*void load\(0\);\s*return true;/);
+  assert.match(recover, /if \(action === 'reencode'\) \{\s*reencodeFor\.current = channelId;[\s\S]{0,400}?rememberLiveReencode\(key\);\s*void load\(0\);\s*return true;/);
   assert.match(recover, /if \(action === 'fail'\) fail\(message\);/);
   // Asked for at once on this tune, and on any later tune of the channel this app session.
   assert.match(screen, /const reencode = reencodeFor\.current === channelId \|\| liveReencodeRemembered\(liveReencodeKey\(api\.baseUrl, channelId\)\);/);

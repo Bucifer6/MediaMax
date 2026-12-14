@@ -1502,7 +1502,7 @@ export interface LivePlayRequest {
    * an MPEG-TS stream it remuxes) is then re-encoded at a quality that fits (80 % of it, also under the user's max
    * bitrate and the remote limit): 1080p 8 Mbps, 720p 4 Mbps, 480p 1.5 Mbps or 360p 720 kbps. Absent: 8 Mbps unless a
    * limit says otherwise. With no connection on any copy, or no encoder, left for that quality: the channel's job at
-   * another one, within the limits.
+   * the nearest other quality running, else the copy, even above those limits (a picture rather than an error).
    */
   measuredBandwidth?: number | null;
 }
