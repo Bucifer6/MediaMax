@@ -69,7 +69,8 @@ test('scanning with "file modified time": episodes, seasons and shows get file d
   await scanLibrary('da-shows');
 
   const day = (iso: string) => Math.round((now - Date.parse(iso)) / DAY);
-  assert.equal(day(added("library_id = 'da-shows' AND type = 'episode' AND path LIKE ?", '%S01E01.mkv')), 400);
+  // Old Show's own S01E01: Newer and Future Show have one too, and the scanner probes in parallel, so the order varies.
+  assert.equal(day(added("library_id = 'da-shows' AND type = 'episode' AND path LIKE ?", '%Old Show S01E01.mkv')), 400);
   assert.equal(day(added("library_id = 'da-shows' AND type = 'season' AND title = 'Season 1' AND parent_id = (SELECT id FROM items WHERE title = 'Old Show')")), 400, 'season = earliest episode');
   assert.equal(day(added("library_id = 'da-shows' AND type = 'season' AND title = 'Season 2'")), 30);
   assert.equal(day(added("library_id = 'da-shows' AND type = 'show' AND title = 'Old Show'")), 400, 'show = earliest season');
