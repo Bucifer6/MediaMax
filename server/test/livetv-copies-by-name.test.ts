@@ -127,6 +127,14 @@ test('copies are matched by name when the numbers differ, by name and number whe
 test('nothing else to try: the log says why (no such channel, two of that name, hidden, turned off, separate mode)', () => {
   assert.equal(live.noBackupReason(row(A.src.id, '9')), 'no other source ("HDHomeRun B") has a channel named "Only On A"');
   assert.equal(live.noBackupReason(row(A.src.id, '5')), '"HDHomeRun B" has more than one channel named "Kanal D" and none numbered 5');
+  // A copy there after all (B's own TVR 1 numbered 1; B's only "PRO TV HD"): no reason to give.
+  assert.equal(live.noBackupReason(row(A.src.id, '1')), null);
+  assert.equal(live.noBackupReason(row(A.src.id, '2')), null);
+  // One of B's two Kanal D hidden: the other is its only visible one, so it is a copy.
+  db.run('UPDATE channels SET hidden = 1 WHERE id = ?', row(B.src.id, '103').id);
+  assert.equal(live.noBackupReason(row(A.src.id, '5')), null);
+  assert.deepEqual(copiesOf(row(A.src.id, '5')), ['A5', 'B101']);
+  db.run('UPDATE channels SET hidden = 0 WHERE id = ?', row(B.src.id, '103').id);
   db.run('UPDATE channels SET hidden = 1 WHERE id = ?', row(B.src.id, '102').id);
   assert.equal(live.noBackupReason(row(A.src.id, '2')), 'it is hidden on "HDHomeRun B"');
   db.run('UPDATE channels SET hidden = 0 WHERE id = ?', row(B.src.id, '102').id);

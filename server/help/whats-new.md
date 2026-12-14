@@ -7,7 +7,7 @@ version: 1.0.36
 
 - **A channel plays from your other HDHomeRun when the first one is full.** Two HDHomeRuns can give the same channel different numbers, for example one on an aerial and one on cable. Vibe only treated channels with the same name and number as copies, so when every tuner on one device was in use, you were told so, even while the other device had tuners free. Now a channel with the same name on the other device is used too. When that device has two channels of that name and neither has the same number, Vibe does not guess. This applies when **Live TV sources with the same channels** (Server settings) is set to **Fallback**, the default. Recordings use the same rule.
 - **The server log says why no other tuner was tried.** When every tuner is in use and no other source has the channel, the log names the reason: no channel of that name, two of them, hidden, a source turned off, or **Separate**.
-- **Restarting or updating Vibe frees its tuners.** A channel stays tuned for a few seconds after you stop watching it, so switching back is instant. When Vibe stopped or updated during those seconds, that channel could keep its tuner, on Windows until it ended by itself. Now stopping Vibe ends those channels, and the Windows update stops every program Vibe started.
+- **Stopping Vibe ends the channels it keeps tuned.** A channel stays tuned for a few seconds after you stop watching it, so switching back is instant. When Vibe was stopped during those seconds, it left that channel to the operating system to end. Now Vibe ends those channels itself before it stops.
 
 **Smoother playback in 1.0.35**
 

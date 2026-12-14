@@ -144,7 +144,7 @@ function backupRows(r: Row): Row[] {
   if (!own) return [];
   return copiesBySource(db.all(
     `SELECT c.* FROM channels c JOIN live_sources s ON s.id = c.source_id
-     WHERE s.enabled = 1 AND c.hidden = 0 AND c.source_id <> ? AND ${NAME_KEY('c')} = ? ORDER BY s.rowid`,
+     WHERE s.enabled = 1 AND c.hidden = 0 AND c.source_id <> ? AND ${NAME_KEY('c')} = ? ORDER BY s.rowid, c.rowid`,
     r.source_id, own.n), String(own.k));
 }
 
@@ -169,7 +169,7 @@ export function channelCopyIds(chans: ChannelCopy[]): Map<string, ChannelCopy[]>
   const byName = new Map<string, (ChannelCopy & { number: unknown })[]>();
   for (const c of db.all<ChannelCopy & { number: unknown; n: string }>(
     `SELECT c.id, c.source_id, c.number, ${NAME_KEY('c')} n FROM channels c JOIN live_sources s ON s.id = c.source_id
-     WHERE s.enabled = 1 AND c.hidden = 0 AND ${NAME_KEY('c')} IN (SELECT ${NAME_KEY('x')} FROM json_each(?) j CROSS JOIN channels x ON x.id = j.value) ORDER BY s.rowid`, ids)) {
+     WHERE s.enabled = 1 AND c.hidden = 0 AND ${NAME_KEY('c')} IN (SELECT ${NAME_KEY('x')} FROM json_each(?) j CROSS JOIN channels x ON x.id = j.value) ORDER BY s.rowid, c.rowid`, ids)) {
     let list = byName.get(c.n);
     if (!list) byName.set(c.n, (list = []));
     list.push({ id: c.id, source_id: c.source_id, number: c.number });
@@ -335,11 +335,21 @@ export function noBackupReason(r: Row): string | null {
   const others = db.all<{ name: string; enabled: number }>('SELECT name, enabled FROM live_sources WHERE id <> ? ORDER BY rowid', r.source_id);
   if (!others.length) return null;
   if (!failoverMode()) return `no other source is tried: "Live TV sources with the same channels" (Server settings) is set to Separate`;
-  const same = db.all<{ source: string; enabled: number; hidden: number; number: string | null }>(
-    `SELECT s.name source, s.enabled, c.hidden, c.number FROM channels c JOIN live_sources s ON s.id = c.source_id
-     WHERE c.source_id <> ? AND ${NAME_KEY('c')} = lower(trim(?)) ORDER BY s.rowid`, r.source_id, String(r.name ?? ''));
+  const same = db.all<{ source_id: string; source: string; enabled: number; hidden: number; number: unknown }>(
+    `SELECT c.source_id, s.name source, s.enabled, c.hidden, c.number FROM channels c JOIN live_sources s ON s.id = c.source_id
+     WHERE c.source_id <> ? AND ${NAME_KEY('c')} = lower(trim(?)) ORDER BY s.rowid, c.rowid`, r.source_id, String(r.name ?? ''));
   if (!same.length) return `no other source (${others.map((o) => `"${o.name}"`).join(', ')}) has a channel named "${r.name}"`;
-  const why = [...new Set(same.map((c) => (!c.enabled ? `"${c.source}" is turned off` : c.hidden ? `it is hidden on "${c.source}"` : `"${c.source}" has more than one channel named "${r.name}" and none numbered ${r.number ?? '(none)'}`)))];
+  const usable = same.filter((c) => c.enabled && !c.hidden);
+  // A copy there after all (copiesBySource): the reason is not one of these.
+  if (copiesBySource(usable, String(r.number ?? '')).length) return null;
+  const why: string[] = [];
+  for (const src of [...new Set(same.map((c) => c.source))]) {
+    const here = same.filter((c) => c.source === src);
+    const ok = here.filter((c) => c.enabled && !c.hidden);
+    if (!here[0]!.enabled) why.push(`"${src}" is turned off`);
+    else if (!ok.length) why.push(`it is hidden on "${src}"`);
+    else why.push(`"${src}" has more than one channel named "${r.name}" and none numbered ${r.number ?? '(none)'}`);
+  }
   return why.join('; ');
 }
 
@@ -1170,9 +1180,9 @@ bus.on('playback.stop', (s: PlaySession) => {
 });
 
 /**
- * Server shutdown: stop every live channel job, those kept warm for channel-flipping too. Stopping the sessions
- * (stopAllSessions) only starts a channel's 15-second keep-warm, which the exit cuts short; and on Windows ffmpeg
- * outlives the server, so the tuner stayed taken after a restart. Returns how many were stopped.
+ * Server shutdown (SIGINT / SIGTERM): stop every live channel job, those kept warm for channel-flipping too. Stopping
+ * the sessions (stopAllSessions) only starts a channel's 15-second keep-warm, which the exit cut short, leaving its
+ * ffmpeg to the operating system. Returns how many were stopped.
  */
 export function stopAllLive(): number {
   const jobs = [...sharedLive.values()];
@@ -1348,7 +1358,8 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
             failed = e2;
           }
         }
-        if (rows.length === 1 && isSourceBusy(failed)) {
+        // Catch-up is never moved to another source (channelCandidates): nothing to explain there.
+        if (rows.length === 1 && !catchup && isSourceBusy(failed)) {
           const why = noBackupReason(asked);
           if (why) log.info(`${channel.name}: not tried on another source: ${why}`);
         }
