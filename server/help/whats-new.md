@@ -1,7 +1,12 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.33
+version: 1.0.34
 ---
+
+**Security checks in 1.0.34**
+
+- **Clearer safety checks for backups and video playlists.** GitHub's automatic security scan flagged three places in the server. None of them could be misused. Restoring, downloading or deleting a backup only ever touches files in the backups folder, and a video's playlist is always sent as a playlist, never as a web page. Both now make that check in a form the scanner recognises. Nothing changes in how they work.
+- **The folder browser gives a clear error for an odd request.** The third place is the folder browser for choosing library folders. Only administrators can open it, and it shows folder names, never files or what is in them. It has to reach every folder on the server, so it stays as it is. A request for two folders at once got a server error; now it gets a clear message.
 
 **Live TV that shares a busy tuner in 1.0.33**
 

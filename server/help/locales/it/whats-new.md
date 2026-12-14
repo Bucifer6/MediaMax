@@ -1,7 +1,12 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.33
+version: 1.0.34
 ---
+
+**Controlli di sicurezza in 1.0.34**
+
+- **Controlli di sicurezza più chiari per i backup e le playlist dei video.** L'analisi di sicurezza automatica di GitHub ha segnalato tre punti del server. Nessuno poteva essere sfruttato. Ripristinare, scaricare o eliminare un backup tocca solo file nella cartella dei backup, e la playlist di un video viene sempre inviata come playlist, mai come pagina web. Ora entrambi fanno questo controllo in una forma che l'analisi riconosce. Il loro funzionamento non cambia.
+- **Il selettore di cartelle dà un errore chiaro per una richiesta insolita.** Il terzo punto è il selettore di cartelle per scegliere le cartelle di una libreria. Solo gli amministratori possono aprirlo, e mostra nomi di cartelle, mai file o il loro contenuto. Deve poter raggiungere qualsiasi cartella del server, quindi resta com'è. Una richiesta di due cartelle insieme dava un errore del server; ora riceve un messaggio chiaro.
 
 **TV in diretta che condivide un sintonizzatore occupato in 1.0.33**
 
