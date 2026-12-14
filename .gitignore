@@ -15,4 +15,28 @@ build/
 init.mp4
 __pycache__/
 *.pyc
-
+# Signing material and local secrets, wherever they are saved (apps/mobile/.gitignore has the app's own list).
+# The repository is public: an App Store Connect key (.p8), a certificate or keystore pushed here can be used by anyone.
+*.p8
+*.p12
+*.pfx
+*.cer
+*.mobileprovision
+*.provisionprofile
+AuthKey_*
+*.jks
+*.keystore
+ExportOptions.plist
+credentials.json
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.local.env
+**/.claude/settings.local.json
+*.pem
+*.key
+.netrc
+*service-account*.json
+id_rsa*
+id_ed25519*
