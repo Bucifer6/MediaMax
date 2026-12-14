@@ -40,7 +40,12 @@ const hasFfmpeg = (() => {
 })();
 
 const admin = await createUser({ username: 'qualadmin', password: 'pw-123456', isAdmin: true });
-const device = (id: string, platform: string) => authenticate(issueToken(admin.id, { deviceId: id, deviceName: id, platform: platform as any }).token)!;
+// One sign-in per device id (issueToken makes a new device row each time): a device's second play replaces its first.
+const devices = new Map<string, NonNullable<ReturnType<typeof authenticate>>>();
+const device = (id: string, platform: string) => {
+  if (!devices.has(id)) devices.set(id, authenticate(issueToken(admin.id, { deviceId: id, deviceName: id, platform: platform as any }).token)!);
+  return devices.get(id)!;
+};
 const now = new Date().toISOString();
 let port = 9;
 if (hasFfmpeg) {
@@ -295,5 +300,100 @@ test('catch-up and the lowest quality name their bitrate but offer no step-down;
   } finally {
     updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prev.maxConcurrent } });
     for (const id of started) stopSession(id, 'stopped');
+  }
+});
+
+test('another quality is joined only when no copy of the channel has room, and never above the limits', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const prevT = getSettings().transcoding;
+  const prevS = getSettings().streaming;
+  const started: string[] = [];
+  const play = async (id: string, platform: string, channel: string, req: object, addr: string) => {
+    const pi = await live.playChannel(device(id, platform), channel, req as any, addr);
+    started.push(pi.sessionId);
+    return { pi, job: live.liveJobBySession.get(pi.sessionId) };
+  };
+  const stop = () => {
+    for (const id of started.splice(0)) stopSession(id, 'stopped');
+  };
+  const decodes = { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true } };
+  const iphone = { capabilities: { videoCodecs: ['h264'], interlaced: false } };
+  const addSource = (id: string) =>
+    db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, max_connections, created_at) VALUES (?, ?, 'm3u', ?, 1, 1, 1, ?)", id, id, `http://127.0.0.1:9/${id}.m3u`, now);
+  const addCopy = (id: string, source: string, name: string, number: string) =>
+    db.run('INSERT INTO channels (id, source_id, remote_id, name, number, stream_url, epg_channel_id, video_codec) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, source, id, name, number, `http://127.0.0.1:${port}/${id}.ts`, id, null);
+  updateSettings({ liveTvSourceMode: 'failover', transcoding: { ...prevT, maxConcurrent: 8 } } as any);
+  try {
+    // Two one-connection providers carry channel X. A phone away holds A at 4 Mbps; the TV at home holds B on Y.
+    addSource('q-fa');
+    addSource('q-fb');
+    addCopy('q-fa-x', 'q-fa', 'Failover X', '701');
+    addCopy('q-fb-x', 'q-fb', 'Failover X', '701');
+    addCopy('q-fb-y', 'q-fb', 'Only on B', '702');
+    addCopy('q-fb-z', 'q-fb', 'Also only on B', '703');
+    const tvY = await play('q-f-tv', 'android', 'q-fb-y', decodes, HOME);
+    const phone = await play('q-f-phone', 'android', 'q-fa-x', { ...decodes, measuredBandwidth: 6000 }, PHONE);
+    assert.equal(phone.job!.opts.bitrate, 4000);
+    // The TV flips to X: B's connection is its own (this play replaces it), so it gets X in full there, as in 1.0.32,
+    // instead of joining the phone's 4 Mbps job on A.
+    const tvX = await play('q-f-tv', 'android', 'q-fa-x', decodes, HOME);
+    assert.notEqual(tvX.job, phone.job);
+    assert.equal(tvX.job!.opts.videoCopy, true);
+    assert.notEqual(tvX.job, tvY.job);
+    stop();
+
+    // B held only by a channel kept warm for flipping: given up for the viewer's own quality.
+    const other = await play('q-g-other', 'android', 'q-fb-z', decodes, HOME);
+    stopSession(other.pi.sessionId, 'stopped');
+    const phone2 = await play('q-g-phone', 'android', 'q-fa-x', { ...decodes, measuredBandwidth: 6000 }, PHONE);
+    const tv2 = await play('q-g-tv', 'android', 'q-fa-x', decodes, HOME);
+    assert.notEqual(tv2.job, phone2.job);
+    assert.equal(tv2.job!.opts.videoCopy, true);
+
+    // Someone watches on B: no copy has room, so the TV joins the phone's job on A rather than being refused.
+    stop();
+    await play('q-h-other', 'android', 'q-fb-z', decodes, HOME);
+    const phone3 = await play('q-h-phone', 'android', 'q-fa-x', { ...decodes, measuredBandwidth: 6000 }, PHONE);
+    const tv3 = await play('q-h-tv', 'android', 'q-fa-x', decodes, HOME);
+    assert.equal(tv3.job, phone3.job);
+    stop();
+
+    // A step-down that reaches the server before the app's stop (endSession is fire and forget): alone on the job,
+    // the phone's own job gives way and the lower one starts; with someone else on it, it is joined again.
+    addSource('q-so');
+    addCopy('q-so-x', 'q-so', 'Step X', '711');
+    const alone = await play('q-s-phone', 'android', 'q-so-x', { ...decodes, measuredBandwidth: 6000 }, PHONE);
+    const lower = await play('q-s-phone', 'android', 'q-so-x', { ...decodes, measuredBandwidth: 2000 }, PHONE);
+    assert.equal(lower.job!.opts.bitrate, 1500);
+    assert.notEqual(lower.job, alone.job);
+    const tvS = await play('q-s-tv', 'android', 'q-so-x', decodes, HOME);
+    assert.equal(tvS.job, lower.job);
+    const lowest = await play('q-s-phone', 'android', 'q-so-x', { ...decodes, measuredBandwidth: 1000 }, PHONE);
+    assert.equal(lowest.job, lower.job, 'the TV still holds the only connection at 1.5 Mbps');
+    stop();
+
+    // One encoder. A lowered player that decodes the channel joins a watched re-encode instead of taking the copy (one
+    // more tuner); a re-encode nobody watches (kept warm) is not joined, since it would be one encoder more.
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: 1 } });
+    addChannel('q-e1', 'q-hdhr', `http://127.0.0.1:${port}/q-e1.ts`, 'h264');
+    addChannel('q-e2', 'q-hdhr', `http://127.0.0.1:${port}/q-e2.ts`, 'h264');
+    const ipad = await play('q-e-ipad', 'ios', 'q-e1', { ...iphone, measuredBandwidth: 50000 }, HOME);
+    const decoder = await play('q-e-android', 'android', 'q-e1', { ...decodes, measuredBandwidth: 2500 }, PHONE);
+    assert.equal(decoder.job, ipad.job);
+    stop();
+    const ipad2 = await play('q-e-ipad2', 'ios', 'q-e2', { ...iphone, measuredBandwidth: 50000 }, HOME);
+    assert.equal(ipad2.job!.opts.videoCopy, false); // the encoder is busy on q-e2; q-e1's 8 Mbps job is warm
+    await assert.rejects(play('q-e-iphone', 'ios', 'q-e1', { ...iphone, measuredBandwidth: 6000 }, PHONE), (e: any) => e.code === 'transcoder_busy');
+    stop();
+
+    // The remote limit (3 Mbps) holds even with no encoder free: an iPhone away is not put on the 8 Mbps encode, and
+    // a player that decodes the channel is not sent the full-rate copy.
+    updateSettings({ streaming: { ...(prevS ?? {}), remoteMaxBitrate: 3000 } as any });
+    addChannel('q-cap', 'q-hdhr', `http://127.0.0.1:${port}/q-cap.ts`, 'h264');
+    await play('q-c-ipad', 'ios', 'q-cap', { ...iphone, measuredBandwidth: 50000 }, HOME);
+    await assert.rejects(play('q-c-iphone', 'ios', 'q-cap', { ...iphone, measuredBandwidth: 50000 }, PHONE), (e: any) => e.code === 'transcoder_busy');
+    await assert.rejects(play('q-c-android', 'android', 'q-cap', { ...decodes, measuredBandwidth: 50000 }, PHONE), (e: any) => e.code === 'transcoder_busy');
+  } finally {
+    updateSettings({ liveTvSourceMode: 'failover', transcoding: { ...getSettings().transcoding, maxConcurrent: prevT.maxConcurrent }, streaming: prevS as any } as any);
+    stop();
   }
 });

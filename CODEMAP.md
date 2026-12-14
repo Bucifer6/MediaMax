@@ -341,13 +341,15 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `measuredBandwidth` (kbps, checked by `liveMeasuredBandwidth`: 400 if malformed). Below 8 Mbps a channel the server
   restreams (`proxy_streams`, tuners always) is re-encoded on the HLS path even for a player that could take the copy
   (a user's max bitrate or the remote limit alone does it too, as for films); MPEG-TS players keep the restream, and a
-  provider channel the player fetches itself is never re-encoded. Lowered only, with no encoder free: the copy, not a
-  `transcoder_busy`. A copy answers no `adaptiveMode`, so the app can't step it down. The shared-job key gets `@<kbps>k`
+  provider channel the player fetches itself is never re-encoded. Lowered only for the measurement, with no encoder
+  free: another running quality, else the copy, not a `transcoder_busy`. A copy answers no `adaptiveMode`, so the app can't step it down. The shared-job key gets `@<kbps>k`
   below 8 Mbps, so each quality of a channel is its own job and its own upstream (a tuner). With no room for one more
-  (the source's connection limit, or no encoder free for a re-encode) `playChannelOn`'s `runningAlt` joins the
-  channel's job at another quality instead of refusing (1.0.33): the nearest rung at or below the viewer's, then the
-  ones above, then the copy for a player that decodes the channel; with no encoder free only a copy or a re-encode
-  someone watches (not a warm one). An MPEG-TS upstream remuxed for an HLS player is lowered even when not
+  `playChannelOn`'s `runningAlt` joins the channel's job at another quality instead of refusing (1.0.33): at the
+  encoder limit on the same copy; at the connection limit only after every copy refused, when `playChannel` runs the
+  copies again with `joinOnly` (so a copy with room, or one that frees its warm jobs, always serves the viewer's own
+  quality). Order: the nearest rung at or below the viewer's, then the ones above up to `bitrateCaps().capKbps` (user
+  and remote limit), then the copy for a player that decodes the channel when no limit lowers it; only a copy or a
+  re-encode someone watches (not a warm one), so never an encoder more. An MPEG-TS upstream remuxed for an HLS player is lowered even when not
   `proxy_streams`. A re-encode answers `maxBitrate` (its kbps) and, unless catch-up or at the 360p floor,
   `adaptiveMode: 'restart'`, so the phone/TV app's stall step-down (`maybeStepDown`, never for catch-up) restarts it
   lower; `stallAbr.restartStreamKbps` takes a live stream's `maxBitrate` as its rate. Test: `livetv-remote-quality.test.ts`.

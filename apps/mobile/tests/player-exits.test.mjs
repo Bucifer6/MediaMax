@@ -122,12 +122,22 @@ test('casting a live channel: server codes in the interface language, as without
 test('a channel whose copy played on this screen is never marked as needing the re-encode by a failed reconnect', () => {
   const at = screen.indexOf('const recover = (');
   assert.ok(at >= 0);
-  assert.match(screen.slice(at, screen.indexOf('\n  };', at)), /copyPlayed: copyPlayedFor\.current === channelId,/);
-  // Only a live load asked for as sent and sent as is counts (not catch-up, not a re-encode the app asked for or the
-  // server chose to lower it, which names its bitrate), and only once it plays.
-  assert.match(screen, /copy = catchup \|\| reencode \|\| pi\.maxBitrate \? null : channelId;/);
+  assert.match(screen.slice(at, screen.indexOf('\n  };', at)), /copyPlayed: copyPlayedFor\.current === channelId[ ,]/);
+  // Only a live load asked for as sent (not re-encoded, not catch-up) counts, and only once it plays.
+  assert.match(screen, /copy = catchup \|\| reencode \? null : channelId;/);
   assert.match(screen, /attachedGen\.current = gen;\s*attachedCopy\.current = copy;/);
-  assert.match(screen, /if \(isPlaying && attachedGen\.current === loadGen\.current\) \{[\s\S]{0,160}?if \(attachedCopy\.current\) copyPlayedFor\.current = attachedCopy\.current;/);
+  assert.match(screen, /if \(isPlaying && attachedGen\.current === loadGen\.current\) \{[\s\S]{0,160}?if \(attachedCopy\.current\) \{\s*if \(infoRef\.current\?\.maxBitrate\) serverReencodePlayedFor\.current = attachedCopy\.current;\s*else copyPlayedFor\.current = attachedCopy\.current;/);
+});
+
+test('a re-encode the server chose for the connection: a failed reconnect reconnects, and is never asked for again re-encoded', () => {
+  // 1.0.32 lowers live TV on a slow link by re-encoding it, and names the bitrate. That it played is not the copy
+  // playing (a copy at home may still not decode here), but a reconnect of it that fails before its first frame is the
+  // network's; and asking for the re-encode would change nothing, yet be remembered for the app session.
+  const at = screen.indexOf('const recover = (');
+  const body = screen.slice(at, screen.indexOf('\n  };', at));
+  assert.match(body, /const serverReencode = isLive && !!infoRef\.current\?\.maxBitrate;/);
+  assert.match(body, /copyPlayed: copyPlayedFor\.current === channelId \|\| \(serverReencode && serverReencodePlayedFor\.current === channelId\),/);
+  assert.match(body, /reencoded: serverReencode \|\| reencodeFor\.current === channelId \|\| liveReencodeRemembered\(key\),/);
 });
 
 test('Retry: a fresh reconnect budget, and a live channel goes back to what the device decodes', () => {

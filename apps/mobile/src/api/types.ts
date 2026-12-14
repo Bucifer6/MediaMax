@@ -1498,10 +1498,11 @@ export interface LivePlayRequest {
    */
   capabilities?: LiveDecodeCapabilities;
   /**
-   * The player's measured network throughput (kbps), as for films. A channel the server restreams is then re-encoded at
-   * a quality that fits (80 % of it, also under the user's max bitrate and the remote limit): 1080p 8 Mbps, 720p 4 Mbps,
-   * 480p 1.5 Mbps or 360p 720 kbps. Absent: 8 Mbps unless a limit says otherwise. With no connection or encoder left
-   * for that quality, the channel's job at another one.
+   * The player's measured network throughput (kbps), as for films. A channel the server serves as HLS (restreamed, or
+   * an MPEG-TS stream it remuxes) is then re-encoded at a quality that fits (80 % of it, also under the user's max
+   * bitrate and the remote limit): 1080p 8 Mbps, 720p 4 Mbps, 480p 1.5 Mbps or 360p 720 kbps. Absent: 8 Mbps unless a
+   * limit says otherwise. With no connection on any copy, or no encoder, left for that quality: the channel's job at
+   * another one, within the limits.
    */
   measuredBandwidth?: number | null;
 }

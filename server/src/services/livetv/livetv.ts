@@ -1231,6 +1231,8 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
   // Fallback mode: the same channel on another source when this one's tuners are all in use (or it won't start).
   const rows = await channelCandidates(asked, { catchup: !!catchup });
   const retried = new Set<number>();
+  // A copy refused this viewer's quality for want of a tuner, a connection or an encoder.
+  let full = false;
   for (let i = 0; ; i++) {
     let pi: Awaited<ReturnType<typeof playChannelOn>>;
     try {
@@ -1246,7 +1248,22 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
         i--;
         continue;
       }
+      full ||= isSourceBusy(e) || (e instanceof HttpError && e.code === 'transcoder_busy');
       if (i >= rows.length - 1 || !isTunerFailure(e)) {
+        // Each quality of a channel is its own job holding its own upstream (and encoder). No room for this viewer's on
+        // any copy: the channel's job at another quality, on any copy, beats an error (1.0.31 shared one job per
+        // channel). Only now, so a copy with room (or that frees its warm jobs) always serves the viewer's own quality.
+        if (full) {
+          for (const r of rows) {
+            try {
+              const joined = await playChannelOn(ctx, channelId, channel, r, req, catchup, remoteAddr, hints, true);
+              logLiveStart(ctx, channel.name, joined.sessionId, !!catchup);
+              return joined;
+            } catch {
+              /* nothing of the channel running on this copy that the viewer can take */
+            }
+          }
+        }
         // One line per failed start, naming the person and the device (a player retrying in a loop shows up here).
         log.warn(`Live${catchup ? ' catch-up' : ''} "${channel.name}" did not start for ${ctx.user.displayName} on ${ctx.device.deviceName || ctx.device.platform}: ${(e as Error).message}`);
         throw e;
@@ -1336,6 +1353,8 @@ function logLiveStart(ctx: AuthContext, channelName: string, sessionId: string, 
 async function playChannelOn(
   ctx: AuthContext, channelId: string, channel: Channel, r: Row, req: LivePlayRequest & { deviceProfile?: { containers?: string[] } },
   catchup: { start: Date; durationMin: number } | undefined, remoteAddr: string | null, hints?: ClientHints,
+  /** Only join the channel's job running at another quality (playChannel, once every copy refused): start nothing. */
+  joinOnly = false,
 ): Promise<PlaybackInfo> {
   const src = getSourceRow(r.source_id);
   const radio = isRadioRow(r);
@@ -1348,7 +1367,10 @@ async function playChannelOn(
   // an MPEG-TS one it remuxes to HLS for this player even when the source isn't restreamed. One the player gets straight
   // from a provider (HLS, not restreamed) never crosses this server's link, so it is never re-encoded only to lower it.
   const isUpstreamHls = /\.m3u8(\?|$)/i.test(upstream);
-  const quality = liveQuality({ isLocal: local, userMax: ctx.user.preferences.maxBitrate, remoteMax: streamingSettings().remoteMaxBitrate, measuredKbps: req.measuredBandwidth });
+  const limits = { isLocal: local, userMax: ctx.user.preferences.maxBitrate, remoteMax: streamingSettings().remoteMaxBitrate };
+  const quality = liveQuality({ ...limits, measuredKbps: req.measuredBandwidth });
+  // The user's max bitrate and the remote limit, which nothing exceeds (the measurement is only an estimate).
+  const { capKbps } = bitrateCaps(limits);
   const lowered = !radio && (!!src.proxy_streams || !isUpstreamHls) && quality.kbps < LIVE_QUALITIES[0].kbps;
   // Re-encode (deinterlaced, H.264) instead of copying the video when this player can't decode the channel itself
   // (liveNeedsReencode): by what it says it decodes, or (older apps) TV browsers and Apple's player for tuner channels;
@@ -1383,6 +1405,7 @@ async function playChannelOn(
       const s = registerSession({ ...base, method: 'live', job: null, details: det('Direct from provider') });
       return info(s, upstream, 'video/mp2t', false);
     }
+    if (joinOnly) throw new HttpError(503, 'An MPEG-TS restream has no job to join', 'source_busy');
     checkConnectionLimit(src, ctx, base.multiview);
     const s = registerSession({ ...base, method: 'live', job: null, details: det('MPEG-TS (proxied)', 'Restreamed through Vibe') });
     const extra = catchup ? `&catchupStart=${encodeURIComponent(catchup.start.toISOString())}&duration=${catchup.durationMin}` : '';
@@ -1404,41 +1427,37 @@ async function playChannelOn(
   };
   // Each quality is its own job, holding its own upstream and encoder. When there is no room for one more, the
   // channel's job at another quality this player can take, so it gets a picture as it did when all viewers shared one
-  // job (1.0.31): the nearest quality at or below the one it asked for, then the ones above it, and last the copy
-  // (full rate) when the player decodes the channel itself. With no encoder free, only a job that needs none more: a
-  // copy, or a re-encode someone is watching (one kept warm for channel flipping is not counted as an encoder).
-  const runningAlt = (noEncoder: boolean) => {
-    const rungs = [...LIVE_QUALITIES.filter((x) => x.kbps <= quality.kbps), ...LIVE_QUALITIES.filter((x) => x.kbps > quality.kbps).reverse()];
-    return [...rungs.map((x) => keyFor(true, x.kbps)), ...(needsReencode ? [] : [keyFor(false, 0)])].find((k) => {
+  // job (1.0.31): the nearest quality at or below the one it asked for, then the ones above it up to the user's and
+  // the remote limit, and last the copy (full rate) when the player decodes the channel itself and no limit lowers it.
+  // Only a job that needs no encoder more: a copy, or a re-encode someone is watching (one kept warm for channel
+  // flipping is not counted as an encoder).
+  const fullRateOk = capKbps >= LIVE_QUALITIES[0].kbps;
+  const runningAlt = () => {
+    const rungs = [...LIVE_QUALITIES.filter((x) => x.kbps <= quality.kbps), ...LIVE_QUALITIES.filter((x) => x.kbps > quality.kbps && x.kbps <= capKbps).reverse()];
+    return [...rungs.map((x) => keyFor(true, x.kbps)), ...(needsReencode || !fullRateOk ? [] : [keyFor(false, 0)])].find((k) => {
       const sh = k === key ? undefined : liveShared(k);
-      return !!sh && (!noEncoder || sh.job.opts.videoCopy || sh.refs > 0);
+      return !!sh && (sh.job.opts.videoCopy || sh.refs > 0);
     });
   };
-  // Re-encoding only to lower the quality, with no encoder free: another running job, else the full-rate copy, rather
-  // than a refusal.
-  if (!shared && lowered && !needsReencode && encoderFull()) {
-    key = runningAlt(true) ?? keyFor(false, 0);
-    shared = liveShared(key);
-    reencode = key.includes('#reencode');
+  const join = (k: string | undefined) => {
+    if (!k) return;
+    key = k;
+    shared = liveShared(k);
+    reencode = k.includes('#reencode');
+  };
+  if (joinOnly && !shared) {
+    join(runningAlt());
+    if (!shared) throw new HttpError(503, 'Nothing of this channel runs on this source', 'source_busy');
   }
-  if (!shared) {
-    try {
-      checkConnectionLimit(src, ctx, base.multiview);
-    } catch (e) {
-      // A full source (one tuner left, a one-connection provider): any quality beats no picture.
-      const alt = runningAlt(false);
-      if (!alt) throw e;
-      key = alt;
-      shared = liveShared(alt);
-      reencode = alt.includes('#reencode');
-    }
-  }
+  // Re-encoding only to lower the quality for the connection, with no encoder free: another running job, else the
+  // full-rate copy, rather than a refusal.
+  if (!shared && lowered && !needsReencode && encoderFull()) join(runningAlt() ?? (fullRateOk ? keyFor(false, 0) : undefined));
+  // A full source (one tuner left, a one-connection provider) refuses; playChannel tries the channel's other copies,
+  // then a job of the channel at another quality on any of them.
+  if (!shared) checkConnectionLimit(src, ctx, base.multiview);
   if (!shared && reencode && encoderFull()) {
-    const alt = runningAlt(true);
-    if (!alt) throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly.', 'transcoder_busy');
-    key = alt;
-    shared = liveShared(alt);
-    reencode = alt.includes('#reencode');
+    join(runningAlt());
+    if (!shared) throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly.', 'transcoder_busy');
   }
   if (!shared) {
     const job = new TranscodeJob(newId(), {

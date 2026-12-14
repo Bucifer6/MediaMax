@@ -477,13 +477,22 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const seekAt = useRef(0);
   /** A live channel this device couldn't play as sent, now asked for with its video re-encoded (failurePolicy.ts). */
   const reencodeFor = useRef<string | null>(null);
-  /** The attached load's channel when it is a live channel sent as-is (not re-encoded, not catch-up), else null. */
+  /**
+   * The attached load's channel when it is a live channel asked for as sent (the app asked for no re-encode, not
+   * catch-up), else null. The server may still have re-encoded it to fit the connection: its answer then names the
+   * bitrate (maxBitrate).
+   */
   const attachedCopy = useRef<string | null>(null);
   /**
    * A live channel whose copy has played on this screen: it decodes here, so a reconnect that fails before its first
    * frame is the network's and never marks the channel as needing the re-encode (failurePolicy.ts `copyPlayed`).
    */
   const copyPlayedFor = useRef<string | null>(null);
+  /**
+   * The same for a re-encode the server chose to fit the connection: it played here, so a reconnect of it that fails
+   * before its first frame is the network's too. It says nothing about the copy, which may still not decode here.
+   */
+  const serverReencodePlayedFor = useRef<string | null>(null);
   /**
    * A failure nothing automatic will fix (failurePolicy.ts 'fail'): a steady error overlay. The player is unloaded and
    * the server session ended, which frees a live channel's shared job and its tuner; the old source's events and any
@@ -562,9 +571,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           });
           if (stale(pi)) return;
           uri = api.absolute(pi.url);
-          // Not when the server re-encoded on its own (lowered for this connection: it says the bitrate): that the
-          // channel played says nothing about whether this device decodes it.
-          copy = catchup || reencode || pi.maxBitrate ? null : channelId;
+          copy = catchup || reencode ? null : channelId;
         } else {
           const auto = opts.auto ?? autoRef.current;
           const burn = opts.burn !== undefined ? opts.burn : burnRef.current;
@@ -623,14 +630,17 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
    */
   const recover = (source: Exclude<FailureSource, 'request'>, message: string): boolean => {
     const key = liveReencodeKey(api.baseUrl, channelId);
+    // The server already re-encodes this load (lowered for the connection, it names the bitrate): asking for the
+    // re-encode would change nothing and be remembered for the app session (a copy at home would then be re-encoded).
+    const serverReencode = isLive && !!infoRef.current?.maxBitrate;
     const action = failureAction({
       source,
       played: playedGen.current === loadGen.current,
-      copyPlayed: copyPlayedFor.current === channelId,
+      copyPlayed: copyPlayedFor.current === channelId || (serverReencode && serverReencodePlayedFor.current === channelId),
       liveNow: isLive && !catchup,
       offline: !!offlineUri,
       casting: castingRef.current,
-      reencoded: reencodeFor.current === channelId || liveReencodeRemembered(key),
+      reencoded: serverReencode || reencodeFor.current === channelId || liveReencodeRemembered(key),
       take: () => reconnects.current.take(),
     });
     if (action === 'reconnect') {
@@ -791,7 +801,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (isPlaying && attachedGen.current === loadGen.current) {
       playedGen.current = loadGen.current;
       playingSince.current ??= Date.now();
-      if (attachedCopy.current) copyPlayedFor.current = attachedCopy.current;
+      if (attachedCopy.current) {
+        if (infoRef.current?.maxBitrate) serverReencodePlayedFor.current = attachedCopy.current;
+        else copyPlayedFor.current = attachedCopy.current;
+      }
     }
     // AVPlayer and ExoPlayer report a stall as status 'loading' before playing stops (counted there); make sure here.
     if (isPlaying) stalls.current.end();
