@@ -66,7 +66,12 @@ test('a cold live encode: one target duration in every playlist version, a new s
 
 test('a copied channel with keyframes 4 s apart: the first playlist lists two segments, not the one 4-s segment', { skip, timeout: 60000 }, async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-live-gop4-'));
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  // Windows holds the input open until the ffmpeg child has actually exited.
+  let stop: (() => void) | undefined;
+  t.after(async () => {
+    stop?.();
+    await fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
   const src = path.join(tmp, 'gop4.ts');
   execFileSync(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
     '-t', '14', '-c:v', 'mpeg2video', '-q:v', '4', '-g', '100', '-sc_threshold', '0', '-c:a', 'mp2', '-f', 'mpegts', '-y', src]);
@@ -74,7 +79,7 @@ test('a copied channel with keyframes 4 s apart: the first playlist lists two se
   const job = new TranscodeJob(`live-gop4-${Math.random().toString(36).slice(2)}`, {
     ...base, input: src, inputArgs: ['-re'], videoCopy: true, maxHeight: null, liveResume: false, sourceHeight: null,
   });
-  t.after(() => job.stop());
+  stop = () => job.stop();
   const t0 = Date.now();
   job.start(0);
   await job.waitForPlaylist(30000, 2 * job.segmentSeconds);

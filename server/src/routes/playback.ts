@@ -340,7 +340,12 @@ export default async function playbackRoutes(app: FastifyInstance) {
     const file = req.params.file;
     // The next segment asked for: the previous one has downloaded (its connection-speed sample).
     if (/(^|_)seg\d+\.(ts|m4s)$/.test(file)) segmentRequested(s.id);
-    const q = `?token=${encodeURIComponent(a.token)}`;
+    // A bearer header produces a newly timed media token on each request. HLS requires the URI
+    // of an already-listed segment to stay fixed across playlist reloads (RFC 8216 §6.3.4).
+    // Keep the original signed media token only for its own device. A different device on the
+    // same account, or a media-only link, must keep its own credentials and expiry.
+    const mediaToken = !a.viaUrlToken && a.deviceRowId === s.ctx.deviceRowId ? s.ctx.token : a.token;
+    const q = `?token=${encodeURIComponent(mediaToken)}`;
     // Adaptive transcode: master playlist of renditions + per-rendition playlists/segments (abr.ts).
     if (s.abr) {
       if (s.state === 'buffering' && file.endsWith('.m3u8')) s.state = 'playing';

@@ -40,3 +40,21 @@ test('stall watchdog: fires when playing time stands still, never while paused o
   assert.equal(stalls, 1);
   stop();
 });
+
+test('a sliding live window is not frozen when position repeats every two seconds', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let now = 0;
+  const v = { currentTime: 0, paused: false, ended: false };
+  const restarts = [];
+  const stop = watchStall(v, () => restarts.push(now), { now: () => now });
+  // ExoPlayer reports a position relative to the live window. Once full, it advances by two
+  // seconds every two seconds. Sampling exactly on that boundary always sees the same value.
+  for (now = 500; now <= 12 * 60_000; now += 500) {
+    v.currentTime = Math.min(now / 1000, 28 + (now % 2000) / 1000);
+    t.mock.timers.tick(500);
+  }
+  assert.deepEqual(restarts, []);
+  for (let i = 0; i < 61; i++, now += 500) t.mock.timers.tick(500);
+  assert.equal(restarts.length, 1, 'a real freeze is still detected');
+  stop();
+});

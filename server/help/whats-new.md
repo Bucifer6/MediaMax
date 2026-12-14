@@ -1,7 +1,13 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.34
+version: 1.0.35
 ---
+
+**Smoother playback in 1.0.35**
+
+- **Live TV, films and episodes.** When the player refreshes a playlist, the server keeps the same address for each video segment already listed. This helps prevent repeats and interruptions on players that check those addresses.
+- **iPhone and iPad.** If a streamed film or episode stops moving for 30 seconds without an error, the app tries to reconnect at your last position. A normal pause stays paused.
+- **Fire TV and Android TV.** The app checks playback more often so that a rolling live TV playlist is less likely to trigger an unnecessary channel reload.
 
 **Security checks in 1.0.34**
 

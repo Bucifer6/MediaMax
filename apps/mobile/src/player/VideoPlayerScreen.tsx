@@ -646,7 +646,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     });
     if (action === 'reconnect') {
       if (isLive && !catchup) void load(0);
-      else void load(resumeAt(), { audio: audioIndex });
+      // For a silent stall, preserve native pause intent across replace() as on a quality change.
+      // An explicit player error still needs play() on the new source.
+      else void load(resumeAt(), { audio: audioIndex, paused: source === 'stall' && !player.playing });
       return true;
     }
     if (action === 'reencode') {
@@ -709,9 +711,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     });
   };
 
-  // Live: a stream that stops moving raises no error in ExoPlayer when the playlist just stops advancing; reconnect.
+  // A live playlist can stop advancing without an error. On iOS a growing HLS movie/episode
+  // can also stay loading indefinitely. Watch the latter only after playback actually started.
   useEffect(() => {
-    if (!isLive || catchup) return;
+    if (catchup || (!isLive && (Platform.OS !== 'ios' || !info?.isHls || offlineUri))) return;
     const clock = {
       get currentTime() {
         try {
@@ -723,7 +726,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       // Buffering ('loading') or playing counts as meant to move; paused by the user or the system does not.
       get paused() {
         try {
-          return !(player.playing || player.status === 'loading');
+          return !(player.playing || (player.status === 'loading' && (isLive || stalls.current.openSince() != null)));
         } catch {
           return true;
         }
@@ -732,9 +735,14 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     };
     return watchStall(clock, () => {
       recoverRef.current('stall', tx('web.player.streamStopped'));
-    }, { active: () => playedGen.current === loadGen.current && !castingRef.current && !errorRef.current });
+    }, {
+      checkMs: isLive ? undefined : 2000,
+      active: () => playedGen.current === loadGen.current && !castingRef.current && !errorRef.current &&
+        (isLive || (AppState.currentState === 'active' && sourceReady.current && pendingStartRef.current == null &&
+          seekReload.current?.pending() == null && Date.now() - seekAt.current >= SEEK_SETTLE_MS)),
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLive, catchup, channelId]);
+  }, [isLive, catchup, channelId, info?.sessionId, info?.isHls, offlineUri, player]);
 
   // Live: AVPlayer can also just keep loading a channel it can't take as sent, with no error. A load that hasn't
   // played after LIVE_START_MS gets the re-encoded retry; loaded but not playing is the viewer's pause, not that.
