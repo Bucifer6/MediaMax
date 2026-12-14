@@ -186,7 +186,10 @@ test('a live channel made slower than real time is logged once, by name, with wh
   await new Promise((r) => setTimeout(r, 2000)); // another window: still slow, but no second warning
   const lines = rateLines('Slow One');
   assert.equal(lines.length, 1, lines.join('\n'));
-  assert.match(lines[0], /\[WARN\].*only 0\.(4[5-9]|5[0-5]) s of video per second.*players keep stopping to load; turn on hardware transcoding/);
+  // About half. The window opens when the watcher notices a segment (every watchMs, later on a loaded machine), and the
+  // first segment it counts was made from the one before, so it can hold up to a segment's worth of video from before
+  // the window: on a busy CI runner that read 0.57. Wide enough for that, still well below the 0.9 that warns.
+  assert.match(lines[0], /\[WARN\].*only 0\.(4\d|5\d|6[0-5]) s of video per second.*players keep stopping to load; turn on hardware transcoding/);
 });
 
 test('a live channel that keeps up with real time logs no warning', async (t) => {

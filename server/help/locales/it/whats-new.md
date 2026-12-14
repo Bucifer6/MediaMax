@@ -1,7 +1,15 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.32
+version: 1.0.33
 ---
+
+**TV in diretta che condivide un sintonizzatore occupato in 1.0.33**
+
+- **Un canale che qualcuno sta già guardando parte sempre.** Dalla 1.0.32, ogni qualità di un canale usa un proprio sintonizzatore (o una propria connessione al fornitore). Quando non ne restava nessuno libero, una TV a casa poteva dire che tutti i sintonizzatori erano occupati, per un canale che un telefono fuori casa stava già guardando a una qualità più bassa. Un iPhone fuori casa poteva dire che il server era occupato, anche se il canale veniva già convertito per qualcun altro. Ora si uniscono allo stream già in corso, alla sua qualità, come prima della 1.0.32.
+- **Abbassare la qualità non finisce più con un errore.** Quando l'app abbassava la qualità di un canale dopo alcune interruzioni e nessun sintonizzatore era libero, l'immagine diventava un errore. Ora il canale continua.
+- **Il catch-up mantiene il punto in cui eri.** Abbassare la qualità di un programma in catch-up lo faceva ripartire dall'inizio. Ora il catch-up mantiene la qualità con cui è partito.
+- **Più canali TV via internet si adattano alla tua connessione.** Un canale del fornitore che Vibe converte per l'app del telefono o della TV ora viene inviato anche lui a una qualità adatta alla tua connessione.
+- Per queste correzioni basta il nuovo server.
 
 **TV in diretta che continua con i dati mobili in 1.0.32**
 

@@ -123,8 +123,9 @@ test('a channel whose copy played on this screen is never marked as needing the 
   const at = screen.indexOf('const recover = (');
   assert.ok(at >= 0);
   assert.match(screen.slice(at, screen.indexOf('\n  };', at)), /copyPlayed: copyPlayedFor\.current === channelId,/);
-  // Only a live load asked for as sent (not re-encoded, not catch-up) counts, and only once it plays.
-  assert.match(screen, /copy = catchup \|\| reencode \? null : channelId;/);
+  // Only a live load asked for as sent and sent as is counts (not catch-up, not a re-encode the app asked for or the
+  // server chose to lower it, which names its bitrate), and only once it plays.
+  assert.match(screen, /copy = catchup \|\| reencode \|\| pi\.maxBitrate \? null : channelId;/);
   assert.match(screen, /attachedGen\.current = gen;\s*attachedCopy\.current = copy;/);
   assert.match(screen, /if \(isPlaying && attachedGen\.current === loadGen\.current\) \{[\s\S]{0,160}?if \(attachedCopy\.current\) copyPlayedFor\.current = attachedCopy\.current;/);
 });

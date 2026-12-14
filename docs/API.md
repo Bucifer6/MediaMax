@@ -240,6 +240,8 @@ Tuner sources (`type` `tvheadend`, `satip`, `enigma2`) take driver settings in `
 | GET 🔑 | `/livetv/stream/:channelId` | `?catchupStart=&duration=` | proxied MPEG-TS |
 | GET 🔑 | `/livetv/hls/:sessionId/:file` | | remuxed HLS |
 
+**Live quality.** `POST /livetv/channels/:id/play` may carry `measuredBandwidth` (kbps, the player's measured throughput; anything but a positive number up to 10,000,000 → 400). A channel the server serves as HLS (one it restreams, or an MPEG-TS stream it remuxes for this player) is re-encoded at the highest of 1080p 8 Mbps, 720p 4 Mbps, 480p 1.5 Mbps or 360p 720 kbps that fits 80 % of it, the user's max bitrate and, outside the LAN, the remote limit (these two apply without a measurement too); below 360p it still gets 360p. MPEG-TS players (`deviceProfile.containers` with `ts`) keep the plain restream, and a provider's HLS the player fetches itself is never re-encoded only to lower it. Each quality of a channel is its own job with its own upstream: when the source has no connection left, or (for a re-encode) no encoder is free, the viewer joins the channel's job at another quality instead — the nearest at or below the one it fits, then the ones above, and the copy last for a player that decodes the channel itself — and a viewer that would be re-encoded only to lower it gets the full-rate copy when no encoder is free. A re-encode answers `maxBitrate` (the encode's video kbps) and, unless it is catch-up or already 360p, `adaptiveMode: "restart"`: the player may ask again with a lower `measuredBandwidth` after stalls.
+
 Xtream VOD & series are imported into virtual libraries (`iptv-movies`, `iptv-shows`) so they
 browse, search, resume and play exactly like local media through `/items` and `/playback`.
 
@@ -893,8 +895,6 @@ Guides are their own entity, `EpgSource` (all endpoints 🛡️ admin). Kinds: `
 - **DVR:** with `settings.dvr.commercialDetection` on, finished recordings are passed to comskip (the `VIBE_COMSKIP` environment variable, default `comskip` on PATH; `dvr.comskipPath` is no longer used). If `dvr.comskipIni` is not set, Vibe supplies an EDL-only ini. The resulting `.edl` is imported straight away and deleted along with the recording.
 
 ## IPTV multiview
-
-`POST /livetv/channels/:id/play` may carry `measuredBandwidth` (kbps, the player's measured throughput; not a positive number → 400). A channel the server restreams is then re-encoded at the highest of 1080p 8 Mbps, 720p 4 Mbps, 480p 1.5 Mbps or 360p 720 kbps that fits 80 % of it, the user's max bitrate and, outside the LAN, the remote limit; a re-encode answers `adaptiveMode: "restart"` and `maxBitrate` (kbps), so the player can ask again lower after stalls.
 
 `POST /livetv/channels/:id/play` with `{"multiview": true}` starts a multiview tile. Normally a new playback on a device replaces that device's previous one. Multiview tiles from the same device run side by side instead, up to 4 (the oldest is stopped beyond that). Any normal playback on the device still replaces them all. Each tile counts toward the user's `maxStreams`. It uses a provider connection only when nobody else is already watching that channel, because tuners are shared. Catch-up streams cannot be multiview tiles.
 

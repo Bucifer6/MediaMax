@@ -194,11 +194,104 @@ test('review cases: older apps, MPEG-TS players, a full encoder and a one-connec
     assert.equal(full.job!.opts.videoCopy, true);
     const joined = await play('q-one-phone', 'android', 'q-one-ch', { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true }, measuredBandwidth: 3000 }, PHONE);
     assert.equal(joined.job, full.job, 'joins the running copy at the connection limit');
-    // No encoder free (and no 360p encode of the channel running to join): a player that can take the copy gets it.
+    // No encoder free and nothing of the channel running to join: a player that can take the copy gets it.
     updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: 0 } });
-    const busy = await play('q-busy', 'android', 'q-tuner', { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true }, measuredBandwidth: 1000 }, PHONE);
+    addChannel('q-busy-ch', 'q-hdhr', `http://127.0.0.1:${port}/q-busy-ch.ts`, 'h264');
+    const busy = await play('q-busy', 'android', 'q-busy-ch', { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true }, measuredBandwidth: 1000 }, PHONE);
     assert.equal(busy.job!.opts.videoCopy, true);
     assert.equal(busy.pi.adaptiveMode, undefined);
+    assert.equal(busy.pi.maxBitrate, undefined, 'the copy names no bitrate: the app may count it as the copy played');
+  } finally {
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prev.maxConcurrent } });
+    for (const id of started) stopSession(id, 'stopped');
+  }
+});
+
+test('no room for another quality: the channel runs at one the viewer can take, so it gets a picture (1.0.33)', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  // 1.0.32 made each quality its own job, with its own tuner and encoder, and only a slow viewer could fall back to the
+  // channel's full-quality job. Every other start that 1.0.31 served by sharing the channel's one job was refused.
+  const prev = getSettings().transcoding;
+  const started: string[] = [];
+  const play = async (id: string, platform: string, channel: string, req: object, addr: string) => {
+    const pi = await live.playChannel(device(id, platform), channel, req as any, addr);
+    started.push(pi.sessionId);
+    return { pi, job: live.liveJobBySession.get(pi.sessionId) };
+  };
+  const iphone = { capabilities: { videoCodecs: ['h264'], interlaced: false } }; // tuner video is re-encoded for it
+  const decodes = { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true } }; // takes the copy
+  db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, max_connections, created_at) VALUES ('q-one2', 'One connection 2', 'm3u', 'http://127.0.0.1:9/one2.m3u', 1, 1, 1, ?)", now);
+  addChannel('q-enc', 'q-hdhr', `http://127.0.0.1:${port}/q-enc.ts`, 'h264');
+  addChannel('q-enc2', 'q-hdhr', `http://127.0.0.1:${port}/q-enc2.ts`, 'h264');
+  addChannel('q-one2-ch', 'q-one2', `http://127.0.0.1:${port}/q-one2-ch.ts`, null);
+  try {
+    // One encoder, busy with the channel's 8 Mbps re-encode for an iPad at home: an iPhone away joins it.
+    updateSettings({ transcoding: { ...prev, maxConcurrent: 1 } });
+    const ipad = await play('q-enc-home', 'ios', 'q-enc', { ...iphone, measuredBandwidth: 50000 }, HOME);
+    assert.equal(ipad.job!.opts.bitrate, 8000);
+    const away = await play('q-enc-away', 'ios', 'q-enc', { ...iphone, measuredBandwidth: 6000 }, PHONE);
+    assert.equal(away.job, ipad.job, 'joined the running re-encode, not refused as transcoder_busy');
+    assert.equal(away.pi.maxBitrate, 8000, 'and told what it gets');
+    // Nothing of that channel running: still refused, as before.
+    await assert.rejects(play('q-enc2-away', 'ios', 'q-enc2', { ...iphone, measuredBandwidth: 6000 }, PHONE), (e: any) => e.statusCode === 503 && e.code === 'transcoder_busy');
+
+    // A one-connection source with the channel at 4 Mbps for a phone away.
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: 8 } });
+    const phone = await play('q-one2-phone', 'android', 'q-one2-ch', { ...decodes, measuredBandwidth: 6000 }, PHONE);
+    assert.equal(phone.job!.opts.bitrate, 4000);
+    // The TV at home wants the full copy: it joins the 4 Mbps job rather than being refused as source_busy.
+    const tv = await play('q-one2-tv', 'android', 'q-one2-ch', decodes, HOME);
+    assert.equal(tv.job, phone.job);
+    // A viewer on a slower link (1.5 Mbps) joins it too: the nearest quality running.
+    const slow = await play('q-one2-slow', 'android', 'q-one2-ch', { ...decodes, measuredBandwidth: 2500 }, PHONE);
+    assert.equal(slow.job, phone.job);
+    // The phone steps down after stalls: the app stops its stream, then asks at 1.5 Mbps. The others still hold the
+    // only connection at 4 Mbps, so it gets that again (the app's guard then stops asking) instead of an error.
+    stopSession(phone.pi.sessionId, 'stopped');
+    const stepped = await play('q-one2-phone', 'android', 'q-one2-ch', { ...decodes, measuredBandwidth: 2000 }, PHONE);
+    assert.equal(stepped.job, phone.job);
+    assert.equal(stepped.pi.maxBitrate, 4000);
+  } finally {
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prev.maxConcurrent } });
+    for (const id of started) stopSession(id, 'stopped');
+  }
+});
+
+test('catch-up and the lowest quality name their bitrate but offer no step-down; a remuxed provider stream is lowered too', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const prev = getSettings().transcoding;
+  const started: string[] = [];
+  const play = async (id: string, platform: string, channel: string, req: object, addr: string) => {
+    const pi = await live.playChannel(device(id, platform), channel, req as any, addr);
+    started.push(pi.sessionId);
+    return { pi, job: live.liveJobBySession.get(pi.sessionId) };
+  };
+  const decodes = { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true } };
+  db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, created_at) VALUES ('q-cu', 'Catch-up IPTV', 'm3u', 'http://127.0.0.1:9/cu.m3u', 1, 1, ?)", now);
+  db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, created_at) VALUES ('q-np', 'Not restreamed', 'm3u', 'http://127.0.0.1:9/np.m3u', 1, 0, ?)", now);
+  db.run('INSERT INTO channels (id, source_id, remote_id, name, stream_url, epg_channel_id, video_codec, has_archive, custom) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'q-cu-ch', 'q-cu', 'q-cu-ch', 'Catch-up channel', `http://127.0.0.1:${port}/q-cu-ch.ts`, 'q-cu-ch', null, 1, JSON.stringify({ catchup: 'append', catchupSource: '?utc={utc}' }));
+  addChannel('q-np-ch', 'q-np', `http://127.0.0.1:${port}/q-np-ch.ts`, null);
+  try {
+    updateSettings({ transcoding: { ...prev, maxConcurrent: 8 } });
+    // Asking again lower would start the programme over from its start (the answer has no position).
+    const start = new Date(Date.now() - 3600_000).toISOString();
+    const cu = await play('q-cu-phone', 'android', 'q-cu-ch', { ...decodes, catchupStart: start, catchupDurationMin: 60, measuredBandwidth: 3000 }, PHONE);
+    assert.equal(cu.job!.opts.bitrate, 1500);
+    assert.equal(cu.pi.maxBitrate, 1500);
+    assert.equal(cu.pi.adaptiveMode, undefined);
+    // 360p is the lowest: nothing lower to ask for.
+    const floor = await play('q-cu-slow', 'android', 'q-cu-ch', { ...decodes, measuredBandwidth: 500 }, PHONE);
+    assert.equal(floor.job!.opts.bitrate, 720);
+    assert.equal(floor.pi.maxBitrate, 720);
+    assert.equal(floor.pi.adaptiveMode, undefined);
+    // A provider's MPEG-TS stream (not restreamed) that Vibe remuxes for an HLS player crosses its link: lowered.
+    const remux = await play('q-np-phone', 'android', 'q-np-ch', { ...decodes, measuredBandwidth: 2000 }, PHONE);
+    assert.equal(remux.job!.opts.videoCopy, false);
+    assert.equal(remux.job!.opts.bitrate, 1500);
+    assert.equal(remux.pi.adaptiveMode, 'restart');
+    // An MPEG-TS player still gets it straight from the provider.
+    const ts = await play('q-np-ts', 'android', 'q-np-ch', { deviceProfile: { containers: ['ts'] }, capabilities: decodes.capabilities, measuredBandwidth: 2000 }, PHONE);
+    assert.equal(ts.pi.url, `http://127.0.0.1:${port}/q-np-ch.ts`);
+    assert.equal(ts.job, undefined);
   } finally {
     updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prev.maxConcurrent } });
     for (const id of started) stopSession(id, 'stopped');

@@ -82,13 +82,16 @@ export function stepDownDue(starts: readonly number[], o: { now: number; playing
 
 /**
  * Roughly what a 'restart' stream asks of the connection (kbps): the file's bitrate when it is sent as is (direct play,
- * remux), else the single transcode's target, which the server set from the measured bandwidth (× 0.8, as abr.ts),
- * the bitrate caps and the source. null = unknown.
+ * remux), a live re-encode's bitrate (maxBitrate), else the single transcode's target, which the server set from the
+ * measured bandwidth (× 0.8, as abr.ts), the bitrate caps and the source. null = unknown.
  */
 export function restartStreamKbps(info: Pick<PlaybackInfo, 'method' | 'sourceBitrate' | 'maxBitrate'>, startedWithBps: number | null): number | null {
   const source = info.sourceBitrate && info.sourceBitrate > 0 ? info.sourceBitrate : null;
   if (info.method === 'direct' || info.method === 'remux') return source;
   const cap = info.maxBitrate && info.maxBitrate > 0 ? info.maxBitrate : null;
+  // A live re-encode runs at one of the server's fixed qualities, which it names: that, not 0.8 × the measurement (at
+  // the lowest quality, or a job joined at a higher one when the server had no room, the stream is more than that).
+  if (info.method === 'live') return cap;
   // Started without a measurement, the server encoded at its own default bitrate (not known here) under the caps, so
   // only a cap bounds it. Taking the source instead could "step down" to a higher bitrate than the stream had.
   if (!startedWithBps) return cap != null ? Math.min(cap, source ?? cap) : null;

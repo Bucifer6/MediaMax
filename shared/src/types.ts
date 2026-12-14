@@ -1500,7 +1500,8 @@ export interface LivePlayRequest {
   /**
    * The player's measured network throughput (kbps), as for films. A channel the server restreams is then re-encoded at
    * a quality that fits (80 % of it, also under the user's max bitrate and the remote limit): 1080p 8 Mbps, 720p 4 Mbps,
-   * 480p 1.5 Mbps or 360p 720 kbps. Absent: 8 Mbps unless a limit says otherwise.
+   * 480p 1.5 Mbps or 360p 720 kbps. Absent: 8 Mbps unless a limit says otherwise. With no connection or encoder left
+   * for that quality, the channel's job at another one.
    */
   measuredBandwidth?: number | null;
 }
@@ -4647,7 +4648,10 @@ export interface PlaybackInfo {
    * restarts the stream at another bitrate; null = fixed.
    */
   adaptiveMode?: 'renditions' | 'restart' | null;
-  /** Effective bitrate cap (kbps) the server applied from the device profile, user preference and remote limit; null = none. */
+  /**
+   * Effective bitrate cap (kbps) the server applied from the device profile, user preference and remote limit; null =
+   * none. A live re-encode: the encode's video bitrate (absent for the copy).
+   */
   maxBitrate?: number | null;
   /** Source bitrate (kbps), for client ABR decisions about direct play. */
   sourceBitrate?: number | null;

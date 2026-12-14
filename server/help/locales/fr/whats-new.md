@@ -1,7 +1,15 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.32
+version: 1.0.33
 ---
+
+**La TV en direct qui partage un tuner occupé dans 1.0.33**
+
+- **Une chaîne que quelqu'un regarde déjà démarre toujours.** Depuis 1.0.32, chaque qualité d'une chaîne utilise son propre tuner (ou sa propre connexion au fournisseur). Quand il n'en restait aucun de libre, une TV à la maison pouvait indiquer que tous les tuners étaient occupés, pour une chaîne qu'un téléphone hors de chez vous regardait déjà en qualité inférieure. Un iPhone hors de chez vous pouvait indiquer que le serveur était occupé, alors que la chaîne était déjà convertie pour quelqu'un d'autre. Désormais, ils rejoignent le flux déjà en cours, dans sa qualité, comme avant 1.0.32.
+- **Baisser la qualité ne finit plus par une erreur.** Quand l'app baissait la qualité d'une chaîne après des coupures et qu'aucun tuner n'était libre, l'image laissait place à une erreur. Maintenant, la chaîne continue.
+- **Le replay garde votre position.** Baisser la qualité d'un programme en replay le relançait depuis le début. Le replay garde désormais la qualité avec laquelle il a démarré.
+- **Plus de chaînes TV par internet s'adaptent à votre connexion.** Une chaîne du fournisseur que Vibe convertit pour l'app du téléphone ou de la TV est désormais elle aussi envoyée dans une qualité adaptée à votre connexion.
+- Ces corrections ne demandent que le nouveau serveur.
 
 **La TV en direct qui tient sur les données mobiles dans 1.0.32**
 

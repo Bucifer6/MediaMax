@@ -92,6 +92,15 @@ test('what a restart stream asks of the connection', () => {
   assert.equal(restartStreamKbps({ method: 'transcode', sourceBitrate: 60_000, maxBitrate: 6000 }, null), 6000);
   assert.equal(restartStreamKbps({ method: 'transcode', sourceBitrate: 3000, maxBitrate: 6000 }, null), 3000);
   assert.equal(restartStreamKbps({ method: 'transcode', sourceBitrate: null, maxBitrate: null }, null), null);
+  // A live re-encode runs at the server's fixed quality, which it names. At the lowest (720) with a 600 kbps link,
+  // 0.8 × the measurement (480) understated it, and each new measurement "stepped down" to the same stream again.
+  assert.equal(restartStreamKbps({ method: 'live', sourceBitrate: null, maxBitrate: 720 }, 600e3), 720);
+  assert.equal(restartStreamKbps({ method: 'live', sourceBitrate: null, maxBitrate: 8000 }, 2e6), 8000, 'joined a higher quality: the server had no room');
+  assert.equal(restartStreamKbps({ method: 'live', sourceBitrate: null, maxBitrate: 4000 }, null), 4000);
+  // The copy names no bitrate (and answers no adaptiveMode): nothing to step down from.
+  assert.equal(restartStreamKbps({ method: 'live', sourceBitrate: null, maxBitrate: null }, 2e6), null);
+  // The guard then stops a step-down that rejoined the same job from looping.
+  assert.equal(stepDownBps(1e6, restartStreamKbps({ method: 'live', sourceBitrate: null, maxBitrate: 4000 }, 1e6), { last: { gen: 3, fromKbps: 4000 }, gen: 3 }), null);
 });
 
 test('reload lower only when the fresh measurement is below what the stream needs', () => {
@@ -177,6 +186,15 @@ test('wiring: live TV is started at the measured bandwidth and steps down like a
   assert.match(loadBody, /measured = \(opts\.auto \?\? autoRef\.current\) \? opts\.measuredBps \?\? \(await measureBandwidth\(api\)\) : null;\s*if \(stale\(null\)\) return;\s*const reencode/);
   assert.match(loadBody, /api\.playChannel\(channelId, \{[\s\S]*\.\.\.\(measured && measured >= 1000 \? \{ measuredBandwidth: Math\.round\(measured \/ 1000\) \} : \{\}\),/);
   assert.doesNotMatch(block('maybeStepDown'), /method === 'live'/);
+});
+
+test('wiring: catch-up is never stepped down, and a re-encode the server chose is not taken for the copy', () => {
+  // A catch-up reload asks for the programme's start again and gets no position back: a step-down started the
+  // programme over. 1.0.32 servers answer 'restart' for a re-encoded catch-up, so the app checks it itself.
+  assert.match(block('maybeStepDown'), /if \(!autoRef\.current \|\| !pi \|\| pi\.adaptiveMode !== 'restart' \|\| offlineUri \|\| catchup\) return;/);
+  // Lowered for the connection, the server re-encodes a channel this device could decode and says the bitrate: that it
+  // played must not mark the channel as one whose copy plays here (failurePolicy would then never try the re-encode).
+  assert.match(block('load'), /copy = catchup \|\| reencode \|\| pi\.maxBitrate \? null : channelId;/);
 });
 
 test('wiring: Auto quality steps down only on restart streams, with a fresh probe', () => {

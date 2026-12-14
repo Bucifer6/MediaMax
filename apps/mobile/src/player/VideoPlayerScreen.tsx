@@ -562,7 +562,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           });
           if (stale(pi)) return;
           uri = api.absolute(pi.url);
-          copy = catchup || reencode ? null : channelId;
+          // Not when the server re-encoded on its own (lowered for this connection: it says the bitrate): that the
+          // channel played says nothing about whether this device decodes it.
+          copy = catchup || reencode || pi.maxBitrate ? null : channelId;
         } else {
           const auto = opts.auto ?? autoRef.current;
           const burn = opts.burn !== undefined ? opts.burn : burnRef.current;
@@ -668,8 +670,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
    */
   const maybeStepDown = () => {
     const pi = infoRef.current;
-    // Live too: a re-encoded channel says its bitrate (maxBitrate) and is restarted lower like a single transcode.
-    if (!autoRef.current || !pi || pi.adaptiveMode !== 'restart' || offlineUri) return;
+    // Live too: a re-encoded channel says its bitrate (maxBitrate) and is restarted lower like a single transcode. Not
+    // catch-up: asking again starts the programme over from its start (1.0.32 servers still answer 'restart' for it).
+    if (!autoRef.current || !pi || pi.adaptiveMode !== 'restart' || offlineUri || catchup) return;
     const now = Date.now();
     if (!stepDownDue(stalls.current.starts(), { now, playingSince: playingSince.current, lastTry: stepCheckAt.current, openSince: stalls.current.openSince() })) return;
     const streamKbps = restartStreamKbps(pi, startedWithBps.current);
