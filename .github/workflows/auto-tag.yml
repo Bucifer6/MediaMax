@@ -47,7 +47,8 @@ jobs:
             echo "::error::Version mismatch: package.json $pkg, server/src/config.ts $srv. Bump them together."
             exit 1
           fi
-          for f in server/package.json shared/package.json web/package.json apps/mobile/package.json; do
+          # The phone and TV app (apps/mobile) has its own version: it is bumped only when the app changes.
+          for f in server/package.json shared/package.json web/package.json; do
             v=$(node -p "require('./$f').version")
             if [[ "$v" != "$pkg" ]]; then
               echo "::error::Version mismatch: package.json $pkg, $f $v. Bump them together."

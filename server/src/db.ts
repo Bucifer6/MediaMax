@@ -898,6 +898,11 @@ const MIGRATIONS: string[] = [
      channels table without it. */ `
   CREATE INDEX channels_dup_key ON channels(lower(trim(name)) || '|' || COALESCE(number, ''));
   `,
+  /* Fallback mode matches a channel's copies by name first, then number (livetv.ts NAME_KEY, copiesBySource: two devices
+     number the same channel differently), written exactly as here or SQLite won't use the index. The name-and-number
+     index stays for the channel list's merge and backup counts (DUP_KEY). */ `
+  CREATE INDEX channels_name_key ON channels(lower(trim(name)));
+  `,
 ];
 
 function migrate(db: Database) {

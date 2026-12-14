@@ -555,13 +555,13 @@ test('the plan looks up the other copies of every channel that needs one in one 
       for (const r of rows) db.run("INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES ('channels', ?, ?)", r.idx, r.stat);
       db.raw.exec('ANALYZE sqlite_schema');
     };
-    setStats([{ idx: 'channels_source', stat: '50000 25000' }, { idx: 'channels_dup_key', stat: '50000 2' }, { idx: 'channels_category', stat: '50000 500' },
+    setStats([{ idx: 'channels_source', stat: '50000 25000' }, { idx: 'channels_dup_key', stat: '50000 2' }, { idx: 'channels_name_key', stat: '50000 2' }, { idx: 'channels_category', stat: '50000 500' },
       { idx: 'channels_epg', stat: '50000 2' }, { idx: 'channels_guide_key', stat: '50000 2' }]);
     try {
       for (const sql of lookups) {
         const params = sql.includes('json_each') ? ['["news-a"]'] : ['fb-a', 'news-a'];
         const plan = db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params).map((r: any) => r.detail).join('; ');
-        assert.match(plan, /SEARCH c USING INDEX channels_dup_key/, plan);
+        assert.match(plan, /SEARCH c USING INDEX channels_name_key/, plan);
       }
     } finally {
       setStats(savedStats);

@@ -22,6 +22,7 @@ import { startRenderers, stopRenderers } from './services/renderers/index.js';
 import { helpArticleCount } from './services/help.js';
 import { stopAllSessions } from './services/playback.js';
 import { stopActiveRecordings } from './services/dvr.js';
+import { stopAllLive } from './services/livetv/livetv.js';
 import { stopNetwork } from './services/network.js';
 import { initHardwareDetection } from './services/hwdetect.js';
 import { initUpdates } from './services/updates.js';
@@ -62,6 +63,7 @@ async function main() {
     stopBandwidthSampler();
     // Child processes (transcodes, recordings) are not killed with the server on every platform.
     stopAllSessions();
+    stopAllLive(); // channels kept warm after their last viewer left hold a tuner each
     stopActiveRecordings();
     stopDlna();
     await stopHomeAssistant().catch(() => {});

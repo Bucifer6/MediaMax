@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.35
+version: 1.0.36
 ---
+
+**La TV en direct qui trouve votre autre tuner dans 1.0.36**
+
+- **Une chaîne démarre sur votre autre HDHomeRun quand le premier est plein.** Deux HDHomeRun peuvent donner des numéros différents à la même chaîne, par exemple l'un sur une antenne et l'autre sur le câble. Vibe ne considérait comme copies que les chaînes de même nom et de même numéro : quand tous les tuners d'un appareil étaient utilisés, il vous le disait, même si l'autre appareil avait des tuners libres. Désormais, une chaîne de même nom sur l'autre appareil est utilisée aussi. Quand cet appareil a deux chaînes de ce nom et qu'aucune n'a le même numéro, Vibe ne devine pas. Cela s'applique quand **Sources TV en direct avec les mêmes chaînes** (Paramètres du serveur) est sur **Secours**, la valeur par défaut. Les enregistrements suivent la même règle.
+- **Le journal du serveur dit pourquoi aucun autre tuner n'a été essayé.** Quand tous les tuners sont utilisés et qu'aucune autre source n'a la chaîne, le journal en donne la raison : aucune chaîne de ce nom, deux, masquée, une source désactivée, ou **Séparées**.
+- **Arrêter Vibe met fin aux chaînes qu'il garde réglées.** Une chaîne reste réglée quelques secondes après que vous avez arrêté de la regarder, pour y revenir instantanément. Quand Vibe s'arrêtait pendant ces secondes, il laissait le système d'exploitation mettre fin à cette chaîne. Désormais, Vibe met fin à ces chaînes avant de s'arrêter.
 
 **Lecture plus fluide dans la version 1.0.35**
 
