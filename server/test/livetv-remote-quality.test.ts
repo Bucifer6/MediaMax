@@ -1,0 +1,206 @@
+/**
+ * Live TV at a quality the viewer's connection carries: a channel the server restreams is re-encoded at 8 Mbps 1080p,
+ * lowered (like a film's transcode) to the bandwidth the player measured, the user's max bitrate and the remote limit.
+ * Before 1.0.32 every viewer got 8 Mbps, and an iPhone on mobile data ran dry and froze after about 40 s.
+ */
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import type { AddressInfo } from 'node:net';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-livequal-'));
+const { db } = await import('../src/db.ts');
+const { config } = await import('../src/config.ts');
+const live = await import('../src/services/livetv/livetv.ts');
+const { getSettings, updateSettings } = await import('../src/services/settings.ts');
+const { createUser, issueToken, authenticate } = await import('../src/services/auth.ts');
+const { stopSession } = await import('../src/services/playback.ts');
+const { buildApp } = await import('../src/app.ts');
+
+const { liveQuality, liveMeasuredBandwidth } = live;
+const servers: http.Server[] = [];
+after(() => {
+  for (const s of servers) {
+    s.close();
+    s.closeAllConnections();
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+const hasFfmpeg = (() => {
+  try {
+    execFileSync(config.ffmpeg, ['-version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+const admin = await createUser({ username: 'qualadmin', password: 'pw-123456', isAdmin: true });
+const device = (id: string, platform: string) => authenticate(issueToken(admin.id, { deviceId: id, deviceName: id, platform: platform as any }).token)!;
+const now = new Date().toISOString();
+let port = 9;
+if (hasFfmpeg) {
+  const ts = path.join(tmp, 'ch.ts');
+  execFileSync(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10', '-f', 'lavfi', '-i', 'sine', '-t', '6',
+    '-c:v', 'libx264', '-g', '10', '-c:a', 'aac', '-f', 'mpegts', '-y', ts]);
+  const body = fs.readFileSync(ts);
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'video/mp2t' });
+    res.end(body);
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  servers.push(srv);
+  port = (srv.address() as AddressInfo).port;
+}
+// A tuner channel (always restreamed) and a provider's HLS channel the player fetches itself (never crosses the server).
+db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, created_at) VALUES ('q-hdhr', 'HDHomeRun', 'hdhomerun', 'http://127.0.0.1:9', 1, 1, ?)", now);
+db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, created_at) VALUES ('q-iptv', 'IPTV', 'm3u', 'http://127.0.0.1:9/list.m3u', 1, 0, ?)", now);
+const addChannel = (id: string, source: string, url: string, codec: string | null) =>
+  db.run('INSERT INTO channels (id, source_id, remote_id, name, stream_url, epg_channel_id, video_codec) VALUES (?, ?, ?, ?, ?, ?, ?)', id, source, id, `Channel ${id}`, url, id, codec);
+addChannel('q-tuner', 'q-hdhr', `http://127.0.0.1:${port}/q-tuner.ts`, 'h264');
+addChannel('q-provider', 'q-iptv', 'http://127.0.0.1:9/q-provider/index.m3u8', null);
+
+const PHONE = '203.0.113.7'; // outside the LAN
+const HOME = '127.0.0.1';
+
+test('liveQuality: 8 Mbps 1080p unless the connection, the user or the remote limit asks for less', () => {
+  const rows: [string, Parameters<typeof liveQuality>[0], { height: number; kbps: number }][] = [
+    ['nothing known', { isLocal: false }, { height: 1080, kbps: 8000 }],
+    ['fast link (80 % of 20 Mbps)', { isLocal: false, measuredKbps: 20000 }, { height: 1080, kbps: 8000 }],
+    ['exactly enough (80 % of 10 Mbps = 8 Mbps)', { isLocal: false, measuredKbps: 10000 }, { height: 1080, kbps: 8000 }],
+    ['mobile data, 6 Mbps', { isLocal: false, measuredKbps: 6000 }, { height: 720, kbps: 4000 }],
+    ['weak signal, 2.5 Mbps', { isLocal: false, measuredKbps: 2500 }, { height: 480, kbps: 1500 }],
+    ['very slow, 1 Mbps', { isLocal: false, measuredKbps: 1000 }, { height: 360, kbps: 720 }],
+    ['below the lowest step: still the lowest', { isLocal: false, measuredKbps: 200 }, { height: 360, kbps: 720 }],
+    ['remote limit 3000', { isLocal: false, remoteMax: 3000 }, { height: 480, kbps: 1500 }],
+    ['remote limit, but at home', { isLocal: true, remoteMax: 3000 }, { height: 1080, kbps: 8000 }],
+    ["the user's max bitrate 4000", { isLocal: true, userMax: 4000 }, { height: 720, kbps: 4000 }],
+    ['at home, a slow measurement still counts', { isLocal: true, measuredKbps: 3000 }, { height: 480, kbps: 1500 }],
+  ];
+  for (const [what, i, want] of rows) assert.deepEqual(liveQuality(i), want, what);
+});
+
+test('liveMeasuredBandwidth: a positive number of kbps, absent, or a 400', () => {
+  assert.equal(liveMeasuredBandwidth(undefined), undefined);
+  assert.equal(liveMeasuredBandwidth(null), undefined);
+  assert.equal(liveMeasuredBandwidth(5200), 5200);
+  for (const v of [0, -1, '5000', NaN, Infinity, 1e8, {}, true]) assert.throws(() => liveMeasuredBandwidth(v), (e: any) => e.statusCode === 400, String(v));
+});
+
+test('a phone on a slow link gets its own lower re-encode; home viewers keep 8 Mbps', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const prev = getSettings().transcoding;
+  updateSettings({ transcoding: { ...prev, maxConcurrent: 8 } });
+  const started: string[] = [];
+  const play = async (id: string, platform: string, channel: string, req: object, addr: string) => {
+    const pi = await live.playChannel(device(id, platform), channel, req as any, addr);
+    started.push(pi.sessionId);
+    return { pi, job: live.liveJobBySession.get(pi.sessionId) };
+  };
+  try {
+    const caps = { videoCodecs: ['h264'], interlaced: false }; // the iPhone: progressive only, so tuner video is re-encoded
+    const phone = await play('q-phone', 'ios', 'q-tuner', { capabilities: caps, measuredBandwidth: 6000 }, PHONE);
+    assert.equal(phone.job!.opts.videoCopy, false);
+    assert.equal(phone.job!.opts.bitrate, 4000);
+    assert.equal(phone.job!.opts.maxHeight, 720);
+    assert.equal(phone.pi.adaptiveMode, 'restart', 'the app may step it down after stalls');
+    assert.equal(phone.pi.maxBitrate, 4000, 'and knows what it was sent');
+
+    const home = await play('q-home', 'ios', 'q-tuner', { capabilities: caps, measuredBandwidth: 50000 }, HOME);
+    assert.equal(home.job!.opts.bitrate, 8000);
+    assert.equal(home.job!.opts.maxHeight, 1080);
+    assert.notEqual(home.job, phone.job, 'a home viewer does not join the 4 Mbps encode');
+
+    const second = await play('q-phone2', 'ios', 'q-tuner', { capabilities: caps, measuredBandwidth: 5500 }, PHONE);
+    assert.equal(second.job, phone.job, 'viewers at the same quality share one encode');
+
+    // A player that would get the copy, on a slow link: re-encoded lower rather than sent the full broadcast.
+    const android = await play('q-android', 'android', 'q-tuner', { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true }, measuredBandwidth: 2500 }, PHONE);
+    assert.equal(android.job!.opts.videoCopy, false);
+    assert.equal(android.job!.opts.bitrate, 1500);
+    // …and with a fast one, still the copy, with no bitrate to step down from.
+    const fast = await play('q-android-fast', 'android', 'q-tuner', { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true }, measuredBandwidth: 40000 }, PHONE);
+    assert.equal(fast.job!.opts.videoCopy, true);
+    assert.equal(fast.pi.adaptiveMode, undefined);
+  } finally {
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prev.maxConcurrent } });
+    for (const id of started) stopSession(id, 'stopped');
+  }
+});
+
+test("the server's remote limit lowers live TV for viewers outside the LAN", { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const prevT = getSettings().transcoding;
+  const prevS = getSettings().streaming;
+  updateSettings({ transcoding: { ...prevT, maxConcurrent: 8 }, streaming: { ...(prevS ?? {}), remoteMaxBitrate: 3000 } as any });
+  const started: string[] = [];
+  try {
+    const pi = await live.playChannel(device('q-limit', 'ios'), 'q-tuner', {} as any, PHONE);
+    started.push(pi.sessionId);
+    assert.equal(live.liveJobBySession.get(pi.sessionId)!.opts.bitrate, 1500);
+  } finally {
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prevT.maxConcurrent }, streaming: prevS as any });
+    for (const id of started) stopSession(id, 'stopped');
+  }
+});
+
+test('a provider channel the player fetches itself is never re-encoded to lower it', async () => {
+  const pi = await live.playChannel(device('q-direct', 'android'), 'q-provider', { measuredBandwidth: 1000 } as any, PHONE);
+  try {
+    assert.equal(pi.url, 'http://127.0.0.1:9/q-provider/index.m3u8');
+    assert.equal(live.liveJobBySession.get(pi.sessionId), undefined);
+  } finally {
+    stopSession(pi.sessionId, 'stopped');
+  }
+});
+
+test('POST /livetv/channels/:id/play: a malformed measuredBandwidth is a 400', async () => {
+  const app = await buildApp();
+  const tok = issueToken(admin.id, { deviceId: 'q-route', deviceName: 'route', platform: 'android' }).token;
+  try {
+    for (const measuredBandwidth of ['fast', -5, 0]) {
+      const r = await app.inject({ method: 'POST', url: '/api/v1/livetv/channels/q-provider/play', headers: { authorization: `Bearer ${tok}` }, payload: { measuredBandwidth } });
+      assert.equal(r.statusCode, 400, String(measuredBandwidth));
+      assert.match(r.json().message, /measuredBandwidth/);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('review cases: older apps, MPEG-TS players, a full encoder and a one-connection source', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const prev = getSettings().transcoding;
+  const started: string[] = [];
+  const play = async (id: string, platform: string, channel: string, req: object, addr: string) => {
+    const pi = await live.playChannel(device(id, platform), channel, req as any, addr);
+    started.push(pi.sessionId);
+    return { pi, job: live.liveJobBySession.get(pi.sessionId) };
+  };
+  db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, max_connections, created_at) VALUES ('q-one', 'One connection', 'm3u', 'http://127.0.0.1:9/one.m3u', 1, 1, 1, ?)", now);
+  addChannel('q-one-ch', 'q-one', `http://127.0.0.1:${port}/q-one-ch.ts`, null);
+  try {
+    updateSettings({ transcoding: { ...prev, maxConcurrent: 8 } });
+    // An older iPhone app sends no measurement: 8 Mbps re-encode, as before.
+    const old = await play('q-old', 'ios', 'q-tuner', {}, PHONE);
+    assert.equal(old.job!.opts.bitrate, 8000);
+    // An MPEG-TS player on a slow link keeps the plain restream.
+    const ts = await play('q-ts', 'android', 'q-tuner', { deviceProfile: { containers: ['ts'] }, capabilities: { videoCodecs: ['h264'], interlaced: true }, measuredBandwidth: 2000 }, PHONE);
+    assert.equal(ts.pi.mimeType, 'video/mp2t');
+    assert.equal(ts.job, undefined);
+    // A one-connection source with a full-quality job running: a slow viewer joins it instead of being refused.
+    const full = await play('q-one-home', 'android', 'q-one-ch', { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true } }, HOME);
+    assert.equal(full.job!.opts.videoCopy, true);
+    const joined = await play('q-one-phone', 'android', 'q-one-ch', { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true }, measuredBandwidth: 3000 }, PHONE);
+    assert.equal(joined.job, full.job, 'joins the running copy at the connection limit');
+    // No encoder free (and no 360p encode of the channel running to join): a player that can take the copy gets it.
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: 0 } });
+    const busy = await play('q-busy', 'android', 'q-tuner', { forceHls: true, capabilities: { videoCodecs: ['h264'], interlaced: true }, measuredBandwidth: 1000 }, PHONE);
+    assert.equal(busy.job!.opts.videoCopy, true);
+    assert.equal(busy.pi.adaptiveMode, undefined);
+  } finally {
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prev.maxConcurrent } });
+    for (const id of started) stopSession(id, 'stopped');
+  }
+});

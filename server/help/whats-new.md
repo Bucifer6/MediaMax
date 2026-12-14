@@ -1,7 +1,12 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.31
+version: 1.0.32
 ---
+
+**Live TV that keeps playing on mobile data in 1.0.32**
+
+- **Live TV fits your connection.** Away from home, live TV was always sent in full HD (8 Mbps), whatever the connection, so on mobile data it froze after about a minute. The phone and TV apps now measure the connection when a channel starts, and Vibe sends it in 1080p, 720p, 480p or 360p to fit, as it does for films. At home on fast Wi-Fi nothing changes. If the channel still stalls a couple of times, the app restarts it at a lower quality. The **Remote bitrate limit** (Server settings) and each person's maximum bitrate now apply to live TV too.
+- Measuring the connection needs the new phone and TV app. The limits apply with the new server alone.
 
 **Recordings that use your second tuner in 1.0.31**
 

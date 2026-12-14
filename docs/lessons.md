@@ -214,4 +214,9 @@
 - Why: the phone played the server's 16-32 bar plans as 30 s equal-power crossings with 10-19 s handovers, so swap, slow fade, blend and every style sounded like one smooth crossfade although the plans differed (owner, 2026-12-13).
 - Areas: apps/mobile/src/player/automix.ts, state/music.tsx, state/dj.tsx, server dj/mix.ts | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `apps/mobile/tests/automix-phone.test.mjs`
 
+### L44: For stalls, find out where the viewer was before suspecting the encoder
+- Do: ask (or check) whether the player was on the LAN or mobile data, and whether sound stopped too, before testing ffmpeg, GPUs or tuners; check what bitrate the stream was sent at for that viewer.
+- Why: a 40 s live TV freeze on an iPhone (logged as "stalled 5 times, 3.2 s") had a clean real-time QSV encode and a free tuner; the phone was on mobile data and every viewer got a fixed 8 Mbps (2026-12-13). `devices.remote_addr` / `app_version` are from sign-in and misled the first look.
+- Areas: livetv, playback | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `server/test/livetv-remote-quality.test.ts`
+
 ## Retired

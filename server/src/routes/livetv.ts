@@ -96,7 +96,9 @@ export default async function liveRoutes(app: FastifyInstance) {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     // What the player decodes itself (copy or re-encode): checked here, a malformed value is a 400.
     const capabilities = live.liveCapabilities((body as { capabilities?: unknown }).capabilities);
-    return live.playChannel(a, req.params.id, { ...body, capabilities }, remoteAddr(req), clientHints(req));
+    // What the player's connection carries (kbps): sets the re-encode's bitrate. Also a 400 when malformed.
+    const measuredBandwidth = live.liveMeasuredBandwidth((body as { measuredBandwidth?: unknown }).measuredBandwidth);
+    return live.playChannel(a, req.params.id, { ...body, capabilities, measuredBandwidth }, remoteAddr(req), clientHints(req));
   });
 
   /** Raw MPEG-TS restream through the server (hides provider credentials). */

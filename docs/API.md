@@ -894,6 +894,8 @@ Guides are their own entity, `EpgSource` (all endpoints 🛡️ admin). Kinds: `
 
 ## IPTV multiview
 
+`POST /livetv/channels/:id/play` may carry `measuredBandwidth` (kbps, the player's measured throughput; not a positive number → 400). A channel the server restreams is then re-encoded at the highest of 1080p 8 Mbps, 720p 4 Mbps, 480p 1.5 Mbps or 360p 720 kbps that fits 80 % of it, the user's max bitrate and, outside the LAN, the remote limit; a re-encode answers `adaptiveMode: "restart"` and `maxBitrate` (kbps), so the player can ask again lower after stalls.
+
 `POST /livetv/channels/:id/play` with `{"multiview": true}` starts a multiview tile. Normally a new playback on a device replaces that device's previous one. Multiview tiles from the same device run side by side instead, up to 4 (the oldest is stopped beyond that). Any normal playback on the device still replaces them all. Each tile counts toward the user's `maxStreams`. It uses a provider connection only when nobody else is already watching that channel, because tuners are shared. Catch-up streams cannot be multiview tiles.
 
 The web app's multiview is at `/watch/multiview?ch=<id>,<id>,…`. Click a tile (or press 1–4 or Tab) to move the sound to it, double-click a tile to open it in the full player, and press F for full screen.

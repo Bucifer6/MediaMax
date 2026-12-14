@@ -549,12 +549,16 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           // What this device decodes: the server copies a channel it can play and re-encodes only one it can't. A
           // channel that needed the re-encode on this device (this screen or earlier this app session) asks for it.
           const capabilities = liveDecodeCapabilities(nativeCapabilities(), currentPlatform(), await getLiveDecode());
+          // Auto quality: the server re-encodes a restreamed channel at what this connection carries (8 Mbps used to
+          // go to everyone, and a phone on mobile data froze). A stall step-down passes its fresh measurement.
+          measured = (opts.auto ?? autoRef.current) ? opts.measuredBps ?? (await measureBandwidth(api)) : null;
           if (stale(null)) return;
           const reencode = reencodeFor.current === channelId || liveReencodeRemembered(liveReencodeKey(api.baseUrl, channelId));
           pi = await api.playChannel(channelId, {
             ...(catchup ? { catchupStart: catchup.start, catchupDurationMin: catchup.durationMin } : {}),
             ...(capabilities ? { capabilities } : {}),
             ...(reencode ? { reencode: 'always' } : {}),
+            ...(measured && measured >= 1000 ? { measuredBandwidth: Math.round(measured / 1000) } : {}),
           });
           if (stale(pi)) return;
           uri = api.absolute(pi.url);
@@ -664,7 +668,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
    */
   const maybeStepDown = () => {
     const pi = infoRef.current;
-    if (!autoRef.current || !pi || pi.adaptiveMode !== 'restart' || pi.method === 'live' || offlineUri) return;
+    // Live too: a re-encoded channel says its bitrate (maxBitrate) and is restarted lower like a single transcode.
+    if (!autoRef.current || !pi || pi.adaptiveMode !== 'restart' || offlineUri) return;
     const now = Date.now();
     if (!stepDownDue(stalls.current.starts(), { now, playingSince: playingSince.current, lastTry: stepCheckAt.current, openSince: stalls.current.openSince() })) return;
     const streamKbps = restartStreamKbps(pi, startedWithBps.current);

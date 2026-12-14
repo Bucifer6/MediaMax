@@ -170,6 +170,15 @@ test('wiring: a step-down reload never starts playback the viewer paused during 
   assert.match(listener('statusChange'), /if \(\(stalled \|\| steppedDown\.current\?\.gen === loadGen\.current\) && s === 'readyToPlay'\)/);
 });
 
+test('wiring: live TV is started at the measured bandwidth and steps down like a single transcode', () => {
+  // 1.0.32: the server re-encoded every live channel at 8 Mbps, and a phone on mobile data froze. The live start now
+  // sends what the connection carries, and a re-encoded channel (adaptiveMode 'restart', maxBitrate) can step down.
+  const loadBody = block('load');
+  assert.match(loadBody, /measured = \(opts\.auto \?\? autoRef\.current\) \? opts\.measuredBps \?\? \(await measureBandwidth\(api\)\) : null;\s*if \(stale\(null\)\) return;\s*const reencode/);
+  assert.match(loadBody, /api\.playChannel\(channelId, \{[\s\S]*\.\.\.\(measured && measured >= 1000 \? \{ measuredBandwidth: Math\.round\(measured \/ 1000\) \} : \{\}\),/);
+  assert.doesNotMatch(block('maybeStepDown'), /method === 'live'/);
+});
+
 test('wiring: Auto quality steps down only on restart streams, with a fresh probe', () => {
   const step = block('maybeStepDown');
   assert.match(step, /!autoRef\.current/);
