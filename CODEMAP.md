@@ -358,7 +358,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (a copy the player takes on one source and re-encodes on another). A `stream_failed` on a source where a job of
   the channel runs (`channelJobsOn`) is a provider's connection limit Vibe wasn't told (M3U): a job this viewer can
   join (the copy only for a player that takes it, `liveNeedsReencode`; a re-encode someone watches; never for
-  catch-up) counts as full; otherwise `dropWarmJobs` and ask that copy once more. In `playChannelOn` the encoder is checked first and stops nothing, since
+  catch-up) counts as full; otherwise, or when only catch-up jobs of the channel run there (`channelJobsOn(r,
+  true)`, never joined), `dropWarmJobs` and ask that copy once more. In `playChannelOn` the encoder is checked first and stops nothing, since
   `checkConnectionLimit` stops warm jobs and this device's own to make room: a start refused for the encoder must not
   stop the copy it can join. With the source full too, `connectionRefusal(..., free: false)` gives the source's error
   (`source_busy` / `tuner_busy`), as 1.0.32 did. `reclaimWarmTranscodes` (prepared films' encoders) runs only after

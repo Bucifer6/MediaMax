@@ -681,6 +681,11 @@ test('both limits reached: the source answers; prepared films keep their encoder
     const later = await play('q-c-phone', 'android', cu, catchupReq, PHONE);
     assert.ok(later.job, 'the catch-up started');
     assert.ok(liveJob!.ended, 'the warm live job was stopped');
+    // And back to live: the catch-up, kept warm, gives the connection back (it is never joined).
+    stop();
+    const backLive = await play('q-c-phone', 'android', cu, { capabilities: decodes.capabilities, measuredBandwidth: 6000 }, PHONE);
+    assert.ok(backLive.job && backLive.job !== later.job, 'live started');
+    assert.ok(later.job!.ended, 'the warm catch-up was stopped');
   } finally {
     countEncoders('q-film', () => 0);
     warmSlots.drop('q-film-device');
