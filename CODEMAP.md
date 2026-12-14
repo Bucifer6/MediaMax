@@ -700,7 +700,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   foldLayout's `fold`; `SQUARE_FOLD_ASPECT` is only the fallback (iOS, whose UIHinge has no direction, and older binaries).
   Sheet, ProgramSheet and OptionSheet share `useSheetPanel` (`src/utils/sheetPanel.ts`);
   `scripts/release-ios.sh` refuses an iOS SDK older than 27.1 (older builds are letterboxed on the inner display), and uploads
-  only a commit on `main` (it fetches `main` by name; `--no-upload` builds any ref).
+  only a commit on `main` (it fetches every branch by name; the default is the newest `v*` tag on `main`; `--no-upload` builds any ref).
 - Downloads: `src/state/downloads.tsx` (queue; every transfer passes `smartDownloads.ts canTransfer`), device settings `SmartSettings`
   (`wifiOnly` default on). Settings → Download over sets `wifiOnly` for all downloads, music and video (`app/(tabs)/settings.tsx`;
   also the Wi-Fi toggle in `app/settings/downloads.tsx`); `setSmart` copies it onto this device's smart rules.

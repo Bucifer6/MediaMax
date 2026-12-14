@@ -3,7 +3,8 @@
 #
 #   apps/mobile/scripts/release-ios.sh [ref] [--no-carplay] [--siri | --no-siri] [--no-upload] [--keep]
 #
-#   ref          tag, branch or commit to build (default: the newest v* tag on origin)
+#   ref          tag, branch or commit to build (default: the newest v* tag on main). Only a commit on main is
+#                uploaded; with --no-upload any ref is built.
 #   --no-carplay leave CarPlay out (default: whatever branding/defaults.json says)
 #   --siri       include "Play … in Vibe" (needs the SiriKit capability on the App ID); --no-siri leaves it out
 #   --no-upload  archive and export an .ipa only, without uploading (a dry run)
@@ -65,12 +66,14 @@ command -v node >/dev/null || fail "Node.js is not installed."
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 
 step "Finding what to build"
-# main is fetched by name so the check below sees the latest main even in a clone with a narrower fetch setting.
-git -C "$ROOT" fetch --quiet --tags origin '+refs/heads/main:refs/remotes/origin/main'
+# Every branch is fetched by name, so origin/main (for the check below) and origin/<branch> are current even in a
+# clone with a narrower fetch setting (a refspec on the command line replaces the configured ones).
+git -C "$ROOT" fetch --quiet --tags origin '+refs/heads/*:refs/remotes/origin/*'
 if [ -z "$REF" ]; then
   # versionsort.suffix: a release (v1.1.0) sorts above its pre-releases (v1.1.0-beta.1).
-  REF=$(git -C "$ROOT" -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname | head -1)
-  [ -n "$REF" ] || fail "No v* tag found; pass a ref."
+  # Only tags on main count: a stray higher tag elsewhere is never picked.
+  REF=$(git -C "$ROOT" -c versionsort.suffix=- tag --list 'v*' --merged refs/remotes/origin/main --sort=-v:refname | head -1)
+  [ -n "$REF" ] || fail "No v* tag on main found; pass a ref."
 fi
 if git -C "$ROOT" rev-parse -q --verify "refs/tags/$REF^{commit}" >/dev/null; then COMMIT=$(git -C "$ROOT" rev-parse "refs/tags/$REF^{commit}")
 elif git -C "$ROOT" rev-parse -q --verify "origin/$REF^{commit}" >/dev/null; then COMMIT=$(git -C "$ROOT" rev-parse "origin/$REF^{commit}")
@@ -81,6 +84,8 @@ echo "  $REF → version $VERSION (commit ${COMMIT:0:9})"
 # Only main is released: a tag or branch that is not on main (pushed by mistake, or by anyone else who can push tags)
 # is refused for upload. A dry run (--no-upload) builds any ref.
 if [ "$UPLOAD" = 1 ] && ! git -C "$ROOT" merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main; then
+  [ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" != true ] \
+    || fail "This checkout is shallow, so whether $REF is on main cannot be told. Run git fetch --unshallow origin, then try again."
   fail "$REF (commit ${COMMIT:0:9}) is not on main, so it is not uploaded. Merge it into main first, or add --no-upload for a test build."
 fi
 
