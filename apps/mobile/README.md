@@ -73,7 +73,8 @@ In the Organizer, **Distribute App > App Store Connect** uploads it to TestFligh
 **One command to TestFlight:** `npm run release:ios` (`scripts/release-ios.sh`) does all of the above on your Mac:
 it checks out the newest `v*` tag (or the ref you give it) in a separate git worktree, generates the project, archives
 it with Xcode's automatic signing and uploads it to App Store Connect. Signing uses the Apple ID signed in to Xcode
-(**Xcode > Settings > Accounts**), so no Apple credentials go into the repository or to any CI service.
+(**Xcode > Settings > Accounts**), so no Apple credentials go into the repository or to any CI service. It uploads only
+a commit that is on `main`: a tag or branch elsewhere is refused (`--no-upload` still builds any ref).
 
 ```bash
 cp release-ios.local.env.example release-ios.local.env   # once: your team id (git-ignored)

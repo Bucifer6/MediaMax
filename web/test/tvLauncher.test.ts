@@ -39,7 +39,7 @@ test('a server on the internet is tried over https only, never plain http, unles
   assert.deepEqual(type('vibe.example.com:443').tried, ['https://vibe.example.com']);
   assert.deepEqual(type('vibe.example.com:80').tried, ['https://vibe.example.com'], ':80 is http\'s port: https on its own');
   assert.match(type('vibe.example.com').error, /type http:\/\/ in front/, 'says how to reach a plain-http home server');
-  assert.deepEqual(type('90.84.236.69').tried, ['https://90.84.236.69'], 'a public IP is on the internet too');
+  assert.deepEqual(type('203.0.113.10').tried, ['https://203.0.113.10'], 'a public IP (here a documentation address) is on the internet too');
   assert.match(type('vibe.example.com').error, /answers over https:\/\//);
   assert.deepEqual(type('http://vibe.example.com:8484').tried, ['http://vibe.example.com:8484'], 'typed http:// is honoured');
   assert.deepEqual(type('https://vibe.example.com').tried, ['https://vibe.example.com']);

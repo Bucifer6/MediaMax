@@ -65,7 +65,8 @@ command -v node >/dev/null || fail "Node.js is not installed."
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 
 step "Finding what to build"
-git -C "$ROOT" fetch --quiet --tags origin
+# main is fetched by name so the check below sees the latest main even in a clone with a narrower fetch setting.
+git -C "$ROOT" fetch --quiet --tags origin '+refs/heads/main:refs/remotes/origin/main'
 if [ -z "$REF" ]; then
   # versionsort.suffix: a release (v1.1.0) sorts above its pre-releases (v1.1.0-beta.1).
   REF=$(git -C "$ROOT" -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname | head -1)
@@ -77,6 +78,11 @@ elif git -C "$ROOT" rev-parse -q --verify "$REF^{commit}" >/dev/null; then COMMI
 else fail "Unknown ref: $REF"; fi
 VERSION=$(git -C "$ROOT" show "$COMMIT:apps/mobile/package.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).version))')
 echo "  $REF → version $VERSION (commit ${COMMIT:0:9})"
+# Only main is released: a tag or branch that is not on main (pushed by mistake, or by anyone else who can push tags)
+# is refused for upload. A dry run (--no-upload) builds any ref.
+if [ "$UPLOAD" = 1 ] && ! git -C "$ROOT" merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main; then
+  fail "$REF (commit ${COMMIT:0:9}) is not on main, so it is not uploaded. Merge it into main first, or add --no-upload for a test build."
+fi
 
 STAMP=$(date +%Y%m%d-%H%M%S)
 WORK="${TMPDIR:-/tmp}/vibe-release-ios-$STAMP"
