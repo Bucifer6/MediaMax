@@ -105,11 +105,11 @@ test('the transcode playlist is a playlist (type, nosniff) and nothing from the 
     const r = await app.inject({ url: `/api/v1/stream/hls/${sessionId}/master.m3u8?token=${encodeURIComponent(forged)}` });
     assert.equal(r.statusCode, 401, forged);
     assert.match(String(r.headers['content-type']), /application\/json/);
-    assert.ok(!r.body.includes('<script>'));
+    assert.doesNotMatch(r.body, /[<>]/, 'nothing from the token is written back');
   }
   // A file name the server does not serve is not echoed either.
   const odd = await app.inject({ url: `/api/v1/stream/hls/${sessionId}/${encodeURIComponent(`${PAYLOAD}.m3u8`)}`, headers: bearer(viewerTok) });
-  assert.doesNotMatch(odd.body, /<script>/);
+  assert.doesNotMatch(odd.body, /[<>]/);
 });
 
 /* ------------------------------ #322: the folder picker ------------------------------ */
