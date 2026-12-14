@@ -652,6 +652,16 @@ test('both limits reached: the source answers; prepared films keep their encoder
     assert.equal(tv.job!.opts.videoCopy, true);
     assert.ok(phone.job!.ended, 'the warm re-encode was stopped');
     stop();
+    // The other way round: the app's copy didn't decode, so it ends that session and asks for the re-encode. The warm
+    // copy can't serve a player that needs the re-encode, so it gives the connection back too.
+    addCopy('q-v-y', 'q-v', '826', 'one-q-v-y.ts');
+    const copy = await play('q-v-app', 'android', 'q-v-y', { capabilities: decodes.capabilities }, HOME);
+    assert.equal(copy.job!.opts.videoCopy, true);
+    stopSession(started.pop()!, 'stopped');
+    const re = await play('q-v-app', 'android', 'q-v-y', { capabilities: decodes.capabilities, reencode: 'always' }, HOME);
+    assert.equal(re.job!.opts.videoCopy, false);
+    assert.ok(copy.job!.ended, 'the warm copy was stopped');
+    stop();
 
     // Catch-up from a provider with one connection per account, while the TV watches the channel live: the refusal is
     // the answer, after one request (a live job of the channel can't serve another device's catch-up).
@@ -662,8 +672,15 @@ test('both limits reached: the source answers; prepared films keep their encoder
     await play('q-c-tv', 'android', cu, decodes, HOME);
     const catchupStart = new Date(Date.now() - 3600_000).toISOString();
     const asked = () => [...hits].filter(([k]) => k.startsWith('/acct-q-c-x.ts?')).reduce((n, [, c]) => n + c, 0);
-    await assert.rejects(live.playChannel(device('q-c-phone', 'android'), cu, { capabilities: decodes.capabilities, catchupStart, catchupDurationMin: 60, measuredBandwidth: 6000 } as any, PHONE), (e: any) => e.code === 'stream_failed');
+    const catchupReq = { capabilities: decodes.capabilities, catchupStart, catchupDurationMin: 60, measuredBandwidth: 6000 } as any;
+    await assert.rejects(live.playChannel(device('q-c-phone', 'android'), cu, catchupReq, PHONE), (e: any) => e.code === 'stream_failed');
     assert.equal(asked(), 1);
+    // The TV stops: its live job is kept warm, holding the account's one connection. Now the catch-up gets it back.
+    const liveJob = live.liveJobBySession.get(started[started.length - 1]!);
+    stop();
+    const later = await play('q-c-phone', 'android', cu, catchupReq, PHONE);
+    assert.ok(later.job, 'the catch-up started');
+    assert.ok(liveJob!.ended, 'the warm live job was stopped');
   } finally {
     countEncoders('q-film', () => 0);
     warmSlots.drop('q-film-device');

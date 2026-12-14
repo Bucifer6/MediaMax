@@ -1251,12 +1251,17 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
     } catch (e) {
       // A provider that refused one more stream while this channel runs on it at another quality: most likely its
       // connection limit, which Vibe knows only when it was entered (M3U) or read from the provider (Xtream, tuners).
-      // Catch-up streams are per device, so a live one of the channel says nothing about them.
-      const onCopy = !catchup && e instanceof HttpError && e.code === 'stream_failed' ? channelJobsOn(rows[i]!) : [];
-      const joinable = onCopy.some((sh) => sh.job.opts.videoCopy || sh.refs > 0);
+      const onCopy = e instanceof HttpError && e.code === 'stream_failed' ? channelJobsOn(rows[i]!) : [];
+      // A job of it this viewer can join (joinOtherQuality): the copy only for a player that takes it, a re-encode
+      // only one someone watches. Never for catch-up: a live job can't serve a device's catch-up.
+      const takesCopy = !liveNeedsReencode({
+        radio: isRadioRow(rows[i]!), broadcast: isBroadcastSource(getSourceRow(rows[i]!.source_id).type), videoCodec: rows[i]!.video_codec ?? null,
+        reencode: req.reencode, capabilities: req.capabilities, platform: ctx.device.platform,
+      });
+      const joinable = !catchup && onCopy.some((sh) => (sh.job.opts.videoCopy ? takesCopy : sh.refs > 0));
       // Every tuner in use, some by channels this server keeps warm for flipping back (nobody watching), or the
-      // provider refused while only such a job of the channel holds it (a re-encode nobody watches can't be joined):
-      // give those up and ask the same device once more, after a moment for it to free them.
+      // provider refused while the channel runs there in nothing this viewer can join (kept warm, say): give the warm
+      // ones up and ask the same device once more, after a moment for it to free them.
       const warm = !retried.has(i) && (isSourceBusy(e) || (onCopy.length > 0 && !joinable)) ? dropWarmJobs(rows[i]!.source_id) : 0;
       if (warm > 0) {
         retried.add(i);
