@@ -1,4 +1,5 @@
 import { USER_AGENT } from '../util/userAgent.js';
+import { clientReport, type ClientReport } from '../services/clientLog.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
@@ -168,7 +169,9 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
     else activeConversions.set(userId, n);
   };
   const isAudio = !m.video_codec;
-  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs, '-map', '0:v:0?', '-map', '0:a:0?', '-sn', '-map_metadata', '0'];
+  // A song's embedded cover is a picture stream (not a video_codec): mapped as video it made ffmpeg fail ("Could not
+  // find tag for codec h264"), so every converted song with a cover failed to download. Songs keep only their sound.
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs, ...(isAudio ? ['-map', '0:a:0', '-vn'] : ['-map', '0:v:0?', '-map', '0:a:0?']), '-sn', '-map_metadata', '0'];
   if (!isAudio) {
     const copyVideo = m.video_codec === 'h264' && (m.height ?? 0) <= q.height && (m.bitrate ?? Infinity) <= q.bitrate * 1.5;
     if (copyVideo) args.push('-c:v', 'copy');
@@ -198,6 +201,11 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
 }
 
 export default async function playbackRoutes(app: FastifyInstance) {
+  // The apps' own problem reports, into the server log (services/clientLog.ts).
+  app.post<{ Body: ClientReport }>('/client-log', async (req, reply) => {
+    clientReport(requireUser(req), req.body ?? {});
+    return reply.code(204).send();
+  });
   app.post<{ Params: { itemId: string }; Body: PlaybackRequest }>('/playback/:itemId', async (req) => startPlayback(requireUser(req), req.params.itemId, req.body ?? {}, remoteAddr(req), clientHints(req)));
   // Instant play: decide now and start remux / transcode jobs early (no session, history or stream-limit use).
   app.post<{ Params: { itemId: string }; Body: PlaybackPrepareRequest }>('/playback/:itemId/prepare', async (req) => preparePlayback(requireUser(req), req.params.itemId, req.body ?? {}, remoteAddr(req)));

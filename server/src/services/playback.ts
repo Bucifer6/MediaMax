@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { clientLabel } from '../util/clientLabel.js';
 import path from 'node:path';
 import type {
   ActiveSession, SessionDetails, AudioComforts, AudioStream, DeviceProfile, HlsRendition, MediaSource, PlayMethod, PlaybackInfo, PlaybackPrepareRequest, PlaybackPrepareResult, PlaybackRequest,
@@ -212,7 +213,7 @@ export function stopSession(id: string, reason = 'stopped', notify = true) {
   if (s.preview) return;
   if (s.historyId) db.run('UPDATE play_history SET ended_at = ?, duration_ms = ? WHERE id = ?', nowIso(), Date.now() - s.startedAt, s.historyId);
   // One line per session that struggled: "it keeps buffering" reports can be matched to a user, device and title.
-  if (s.stalls?.count) log.info(`${s.ctx.user.displayName} on ${s.ctx.device.deviceName}, "${s.title}" (${s.method}): ${stallText(s.stalls.count, s.stalls.ms)}`);
+  if (s.stalls?.count) log.info(`${s.ctx.user.displayName} on ${clientLabel(s.ctx.device)}, "${s.title}" (${s.method}): ${stallText(s.stalls.count, s.stalls.ms)}`);
   if (notify && reason !== 'stopped' && reason !== 'replaced') events.toUser(s.ctx.user.id, { type: 'session.terminated', sessionId: id, reason });
   bus.emit('playback.stop', s);
   broadcastSessions();
@@ -990,7 +991,7 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     mimeType = 'application/x-mpegURL';
     isHls = true;
     // Names the device like the live TV lines (livetv.ts logLiveStart), so a transcode can be traced to the player.
-    log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}" on ${ctx.device.deviceName || ctx.device.platform}: ${decision.reasons.join('; ')}`);
+    log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}" on ${clientLabel(ctx.device)}: ${decision.reasons.join('; ')}`);
   }
   // A bitmap track with an OCR'd text copy is shown as text rather than burned in (Server settings → Subtitles).
   const subs = subtitleTrackList(tokenQuery(ctx), media.id, rawSubs, req.subtitleFormats, { preferOcr: getSettings().subtitles?.ocr?.preferOverBurnIn !== false });

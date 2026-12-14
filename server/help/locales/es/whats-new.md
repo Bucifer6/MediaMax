@@ -1,7 +1,13 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.36
+version: 1.0.37
 ---
+
+**Música descargada que se reproduce y registros más claros en 1.0.37**
+
+- **Las canciones descargadas se reproducen.** Una canción con la portada incluida fallaba siempre que el servidor la convertía para una descarga, así que la música descargada quedaba con error y no se reproducía. iPhone y iPad además convertían canciones sin pérdida (FLAC, WAV, AIFF) que reproducen tal cual. Ahora una canción convertida conserva solo el sonido, y con la app 1.0.36 las canciones sin pérdida se descargan tal cual.
+- **Las descargas separan la música de las películas (app 1.0.36).** La pantalla Descargas tiene una sección **Música** y otra **Películas y series**. Un álbum o una lista guardados con **Descargar todo** ocupan una fila, con cuántas de sus canciones están descargadas, y al quitarlos se quitan sus canciones, salvo las que aún tiene otro álbum o lista guardados. Las canciones ya no muestran un icono de película ni una calidad de vídeo.
+- **Registros que muestran los dos lados de un problema.** Las líneas del registro del servidor sobre la reproducción nombran el dispositivo con su app y versión, por ejemplo *Living room TV (androidtv 1.0.35)*. **Dispositivos** (Administración) muestra ahora la versión que ejecuta la app, no la del inicio de sesión. La app 1.0.36 del teléfono y la TV envía sus fallos de reproducción y descarga al registro del servidor, con la cuenta, el dispositivo y la versión de la app.
 
 **TV en vivo que encuentra tu otro sintonizador en 1.0.36**
 

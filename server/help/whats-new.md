@@ -1,7 +1,13 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.36
+version: 1.0.37
 ---
+
+**Downloaded music that plays, and clearer logs in 1.0.37**
+
+- **Downloaded songs play.** A song with its cover art built in failed whenever the server converted it for a download, so downloaded music stayed in error and did not play. iPhone and iPad also converted lossless songs (FLAC, WAV, AIFF) that they play as they are. Now a converted song keeps only its sound, and with the phone app 1.0.36 lossless songs download as they are.
+- **Downloads keep music apart from films (phone app 1.0.36).** The Downloads screen has a **Music** section and a **Movies and TV** section. An album or playlist saved with **Download all** is one row, with how many of its songs are downloaded, and removing it removes its songs, except those another saved album or playlist still has. Songs no longer show a film icon or a video quality.
+- **Logs that show both sides of a problem.** Server log lines about playback name the device with its app and version, for example *Living room TV (androidtv 1.0.35)*. **Devices** (Admin) now shows the version an app runs now, not the one it signed in with. The phone and TV app 1.0.36 sends its playback and download failures to the server log, with the account, the device and the app version.
 
 **Live TV that finds your other tuner in 1.0.36**
 

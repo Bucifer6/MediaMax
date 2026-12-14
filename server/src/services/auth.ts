@@ -788,6 +788,19 @@ export function consumeDeviceTicket(ticket: unknown, purpose: string): AuthConte
 }
 
 export const currentDeviceSession = (id: string) => deviceContext(id, 'd.id');
+/**
+ * The app's version, sent with every request (X-Kinora-Version): kept on the device so Admin → Devices and the
+ * sessions show the version running now, not the one it signed in with (an app updates without signing in again).
+ * Session tokens in a header only; written only when it changes.
+ */
+export function noteAppVersion(ctx: AuthContext, header: string | undefined): void {
+  if (!header || !ctx.deviceRowId || ctx.viaUrlToken || !ctx.device) return;
+  const v = header.trim();
+  if (v === '0' || v === ctx.device.appVersion || !/^[0-9A-Za-z.+-]{1,32}$/.test(v)) return;
+  db.run('UPDATE devices SET app_version = ? WHERE id = ?', v, ctx.deviceRowId);
+  ctx.device = { ...ctx.device, appVersion: v };
+}
+
 
 function deviceContext(key: string, column: 'd.token_hash' | 'd.id', incomingToken?: string): AuthContext | null {
   const row = db.get(

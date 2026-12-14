@@ -1,7 +1,13 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.36
+version: 1.0.37
 ---
+
+**Musica scaricata che si riproduce e log più chiari nella 1.0.37**
+
+- **I brani scaricati si riproducono.** Un brano con la copertina incorporata falliva ogni volta che il server lo convertiva per un download, così la musica scaricata restava in errore e non si riproduceva. iPhone e iPad convertivano anche brani lossless (FLAC, WAV, AIFF) che riproducono così come sono. Ora un brano convertito tiene solo l'audio, e con l'app 1.0.36 i brani lossless si scaricano così come sono.
+- **I download separano la musica dai film (app 1.0.36).** La schermata Download ha una sezione **Musica** e una **Film e serie TV**. Un album o una playlist salvati con **Scarica tutto** occupano una riga, con quanti brani sono scaricati, e rimuoverli rimuove i loro brani, tranne quelli che un altro album o playlist salvati hanno ancora. I brani non mostrano più l'icona di un film né una qualità video.
+- **Log che mostrano i due lati di un problema.** Le righe del log del server sulla riproduzione indicano il dispositivo con la sua app e versione, per esempio *Living room TV (androidtv 1.0.35)*. **Dispositivi** (Amministrazione) ora mostra la versione che l'app esegue adesso, non quella dell'accesso. L'app 1.0.36 per telefono e TV invia i suoi errori di riproduzione e download al log del server, con l'account, il dispositivo e la versione dell'app.
 
 **TV in diretta che trova l'altro sintonizzatore in 1.0.36**
 

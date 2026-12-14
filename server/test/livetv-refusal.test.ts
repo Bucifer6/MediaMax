@@ -209,7 +209,7 @@ test('no signal on either device: no_signal with the last device\'s reason, and 
   const lines = logSince(t0);
   assert.ok(lines.some((l) => l.includes('"TVR 1" has no picture on "HDHomeRun A"') && l.includes('trying "HDHomeRun B"')), 'A had no signal: B was tried');
   const warns = lines.filter((l) => l.includes('[WARN]'));
-  assert.deepEqual(warns.map((l) => l.replace(/^.*?\[WARN\] [\w-]+: /, '')), ['Live "TVR 1" did not start for Ref Admin on Living room TV: "HDHomeRun B" could not tune "TVR 1": check the aerial or cable.']);
+  assert.deepEqual(warns.map((l) => l.replace(/^.*?\[WARN\] [\w-]+: /, '')), ['Live "TVR 1" did not start for Ref Admin on Living room TV (web): "HDHomeRun B" could not tune "TVR 1": check the aerial or cable.']);
   A.state.error = null;
   B.state.error = null;
 });

@@ -29,3 +29,27 @@ test('Download all on an album or playlist page remembers the list for its accou
   const store = readFileSync(new URL('../src/state/downloadedLists.ts', import.meta.url), 'utf8');
   assert.match(store, /vibe\.downloads\.lists\.\$\{o\.serverId\}\.\$\{o\.userId\}/);
 });
+
+const { groupDownloads, songsToRemove } = await import('../src/utils/savedLists.ts');
+const rec = (id, type = 'track', state = 'done', bytes = 10) => ({ id, state, bytes, item: { id, type } });
+const audio = (t) => t === 'track' || t === 'audiobook' || t === 'podcastEpisode';
+
+test('Downloads groups music apart from films: a playlist is one row, its songs are not listed again', () => {
+  const records = [rec('s1'), rec('s2', 'track', 'queued', 0), rec('s3', 'track', 'error', 0), rec('loose'), rec('m1', 'movie'), rec('e1', 'episode')];
+  const g = groupDownloads(records, [list('P', ['s1', 's2', 's3', 'gone'])], audio);
+  assert.deepEqual(g.lists.map((x) => [x.list.id, x.records.map((r) => r.id), x.done, x.pending, x.failed, x.bytes]), [['P', ['s1', 's2', 's3'], 1, 1, 1, 10]]);
+  assert.deepEqual(g.songs.map((r) => r.id), ['loose']);
+  assert.deepEqual(g.videos.map((r) => r.id), ['m1', 'e1']);
+});
+
+test('a list shows while its songs are still queued, and not once none is on the device', () => {
+  assert.equal(groupDownloads([rec('a', 'track', 'queued', 0)], [list('L', ['a'])], audio).lists.length, 1);
+  assert.equal(groupDownloads([], [list('L', ['a'])], audio).lists.length, 0);
+});
+
+test('removing a list keeps the songs another saved list still has', () => {
+  const a = list('A', ['1', '2', '3']);
+  const b = list('B', ['3', '4']);
+  assert.deepEqual(songsToRemove(a, [a, b]), ['1', '2']);
+  assert.deepEqual(songsToRemove(b, [b]), ['3', '4']);
+});

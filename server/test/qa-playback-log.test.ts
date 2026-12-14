@@ -49,5 +49,5 @@ async function startLine(token: string): Promise<string> {
 
 test('the film start line names the device: "<user> → remux "<title>" on <device>: <reasons>"', { skip: !haveFfmpeg && 'ffmpeg not available' }, async () => {
   const line = await startLine(tv);
-  assert.match(line, /logviewer → remux "Start Line Film[^"]*" on LG TV \(webOS\): container mkv not supported$/);
+  assert.match(line, /logviewer → remux "Start Line Film[^"]*" on LG TV \(webOS\) \(web\): container mkv not supported$/);
 });

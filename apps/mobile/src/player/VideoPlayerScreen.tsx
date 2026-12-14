@@ -13,6 +13,7 @@
  * (pause, seek, volume, stop…) are applied here. "Play on…" hands the current
  * item or channel to another device.
  */
+import { reportProblem } from '@/utils/problemReports';
 import { useEventListener } from 'expo';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
@@ -502,6 +503,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
    */
   const failRef = useRef<(message: string) => void>(() => undefined);
   failRef.current = (message) => {
+    reportProblem(isLive ? 'live tv' : 'video', message, vodItemId);
     errorRef.current = message;
     setError(message);
     setLoading(false);

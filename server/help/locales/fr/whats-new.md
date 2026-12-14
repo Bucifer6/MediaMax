@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.36
+version: 1.0.37
 ---
+
+**De la musique téléchargée qui se lit, et des journaux plus clairs dans la 1.0.37**
+
+- **Les titres téléchargés se lisent.** Un titre avec sa pochette intégrée échouait chaque fois que le serveur le convertissait pour un téléchargement : la musique téléchargée restait en erreur et ne se lisait pas. L'iPhone et l'iPad convertissaient aussi des titres sans perte (FLAC, WAV, AIFF) qu'ils lisent tels quels. Désormais un titre converti ne garde que le son, et avec l'app 1.0.36 les titres sans perte se téléchargent tels quels.
+- **Les téléchargements séparent la musique des films (app 1.0.36).** L'écran Téléchargements a une section **Musique** et une section **Films et séries**. Un album ou une playlist enregistrés avec **Tout télécharger** tiennent sur une ligne, avec le nombre de titres téléchargés, et le retirer retire ses titres, sauf ceux qu'un autre album ou playlist enregistrés contient encore. Les titres n'affichent plus d'icône de film ni de qualité vidéo.
+- **Des journaux qui montrent les deux côtés d'un problème.** Les lignes du journal du serveur sur la lecture nomment l'appareil avec son app et sa version, par exemple *Living room TV (androidtv 1.0.35)*. **Appareils** (Administration) affiche maintenant la version qu'exécute l'app, pas celle de sa connexion. L'app 1.0.36 du téléphone et de la TV envoie ses échecs de lecture et de téléchargement au journal du serveur, avec le compte, l'appareil et la version de l'app.
 
 **La TV en direct qui trouve votre autre tuner dans 1.0.36**
 

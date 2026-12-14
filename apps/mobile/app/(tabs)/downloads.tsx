@@ -12,7 +12,7 @@ import { useTabBarSpace, useVisibleTabs } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { qualityLabel, useDownloads, type DownloadRecord } from '@/state/downloads';
 import { useDownloadedLists } from '@/state/downloadedLists';
-import { playableLists } from '@/utils/savedLists';
+import { groupDownloads, songsToRemove, type DownloadedList, type ListGroup } from '@/utils/savedLists';
 import { ownerOf } from '@/state/downloadScope';
 import { storageLimitLabel, waitingLabel } from '@/state/smartDownloads';
 import { useMusicRef } from '@/state/music';
@@ -26,8 +26,11 @@ import { playItem } from '@/utils/nav';
 import { t as tr } from '@/i18n';
 import { useTabScrollRef } from '@/components/useTabScrollRef';
 
+/** One row of the Downloads list: a section heading, a saved album or playlist, or one download. */
+type Row = { key: string; kind: 'section'; title: string } | { key: string; kind: 'list'; g: ListGroup<DownloadRecord> } | { key: string; kind: 'record'; r: DownloadRecord };
+
 export default function DownloadsScreen() {
-  const scrollRef = useTabScrollRef<FlatList<(typeof list)[number]>>();
+  const scrollRef = useTabScrollRef<FlatList<Row>>();
   const t = useTheme();
   const caps = useCapabilities();
   const { retry: reconnect, server, user } = useSession();
@@ -52,61 +55,86 @@ export default function DownloadsScreen() {
       return () => sub.remove();
     }, [isTab, t.isTV, goBack]),
   );
-  const list = [...downloads.records].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const list = useMemo(() => [...downloads.records].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [downloads.records]);
   // Albums and playlists saved with Download all: played whole, in their order, from the phone.
   const owner = useMemo(() => ownerOf(server?.id, user?.id), [server?.id, user?.id]);
   const saved = useDownloadedLists(owner);
   const done = useMemo(() => new Map(downloads.records.filter((r) => r.state === 'done' && r.fileUri).map((r) => [r.id, r] as const)), [downloads.records]);
-  const lists = useMemo(() => playableLists(saved.lists, new Map([...done].map(([id, r]) => [id, r.item]))), [saved.lists, done]);
-  const removeList = (id: string, title: string, trackIds: string[]) =>
-    Alert.alert(tr('app.downloads.removeDownload'), title, [
+  // Music apart from films and episodes; an album or playlist saved with Download all is one row (its songs are not
+  // listed again), removed in one go.
+  const groups = useMemo(() => groupDownloads(list, saved.lists, (type) => isAudioItem(type as DownloadRecord['item']['type'])), [list, saved.lists]);
+  const rows: Row[] = useMemo(() => {
+    const out: Row[] = [];
+    if (groups.lists.length || groups.songs.length) {
+      out.push({ key: 's:music', kind: 'section', title: tr('app.downloads.music') });
+      groups.lists.forEach((g) => out.push({ key: `l:${g.list.id}`, kind: 'list', g }));
+      groups.songs.forEach((r) => out.push({ key: r.id, kind: 'record', r }));
+    }
+    if (groups.videos.length) {
+      out.push({ key: 's:video', kind: 'section', title: tr('app.downloads.moviesAndTv') });
+      groups.videos.forEach((r) => out.push({ key: r.id, kind: 'record', r }));
+    }
+    return out;
+  }, [groups]);
+  const removeList = (l: DownloadedList) =>
+    Alert.alert(tr('app.downloads.removeDownload'), `${l.title}\n${tr('app.downloads.removeListSongs')}`, [
       { text: tr('player.cancel'), style: 'cancel' },
       {
         text: tr('item.remove'),
         style: 'destructive',
         onPress: () => {
-          for (const tid of trackIds) if (downloads.get(tid)) downloads.remove(tid);
-          saved.forget(id);
+          for (const id of songsToRemove(l, saved.lists)) {
+            const r = downloads.get(id);
+            if (!r) continue;
+            if (r.state === 'queued' || r.state === 'downloading') downloads.cancel(id);
+            else downloads.remove(id);
+          }
+          saved.forget(l.id);
         },
       },
     ]);
-  const listsHeader = lists.length ? (
-    <View style={{ gap: t.space.sm, marginBottom: t.space.md }}>
-      <T variant="small" weight="700" tone="muted">
-        {tr('app.downloads.albumsAndPlaylists')}
-      </T>
-      {lists.map(({ list: l, tracks }) => {
-        const art = done.get(tracks[0].id)?.posterUri;
-        return (
-          <View key={l.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-            <Focusable onPress={() => musicRef.current.playQueue(tracks, 0)} containerStyle={{ flex: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
-              <View style={{ width: 64, height: 64, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-                {art ? <Img path={art} style={{ width: '100%', height: '100%' }} /> : <Icon name={l.type === 'album' ? 'disc-outline' : 'list-outline'} color={t.colors.textMuted} />}
-                <View style={{ position: 'absolute', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 999, padding: 6 }}>
-                  <Icon name="play" size={16} color="#fff" />
-                </View>
+  const listRow = (g: ListGroup<DownloadRecord>) => {
+    const l = g.list;
+    const tracks = g.records.filter((r) => r.state === 'done' && done.has(r.id)).map((r) => r.item);
+    const art = g.records.map((r) => r.posterUri).find(Boolean);
+    const status = [
+      l.subtitle,
+      g.done === g.records.length ? tr('app.musicDetail.songs', { count: g.done }) : tr('app.downloads.songsProgress', { done: g.done, total: g.records.length }),
+      g.failed ? tr('app.downloads.songsFailed', { count: g.failed }) : null,
+      g.bytes ? formatBytes(g.bytes) : null,
+    ].filter(Boolean).join(' · ');
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+        <Focusable onPress={() => tracks.length && musicRef.current.playQueue(tracks, 0)} containerStyle={{ flex: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
+          <View style={{ width: 64, height: 64, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
+            {art ? <Img path={art} style={{ width: '100%', height: '100%' }} /> : <Icon name={l.type === 'album' ? 'disc-outline' : 'list-outline'} color={t.colors.textMuted} />}
+            {tracks.length ? (
+              <View style={{ position: 'absolute', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 999, padding: 6 }}>
+                <Icon name="play" size={16} color="#fff" />
               </View>
-              <View style={{ flex: 1, gap: 3 }}>
-                <T weight="700" numberOfLines={1}>
-                  {l.title}
-                </T>
-                <T variant="small" tone="muted" numberOfLines={1}>
-                  {[l.subtitle, tr('app.musicDetail.songs', { count: tracks.length })].filter(Boolean).join(' · ')}
-                </T>
-              </View>
-            </Focusable>
-            <Button icon="trash-outline" variant="secondary" onPress={() => removeList(l.id, l.title, l.trackIds)} accessibilityLabel={tr('item.remove')} />
+            ) : null}
           </View>
-        );
-      })}
-    </View>
-  ) : null;
+          <View style={{ flex: 1, gap: 3 }}>
+            <T weight="700" numberOfLines={1}>
+              {l.title}
+            </T>
+            <T variant="small" tone={g.failed ? 'danger' : 'muted'} numberOfLines={1}>
+              {status}
+            </T>
+            {g.pending ? <ProgressBar value={g.done / g.records.length} track={t.alpha(t.colors.text, 0.12)} /> : null}
+          </View>
+        </Focusable>
+        {g.failed ? <Button icon="refresh" variant="secondary" onPress={() => g.records.filter((r) => r.state === 'error').forEach((r) => downloads.retry(r.id))} accessibilityLabel={tr('settings.retry')} /> : null}
+        <Button icon="trash-outline" variant="secondary" onPress={() => removeList(l)} accessibilityLabel={tr('item.remove')} />
+      </View>
+    );
+  };
 
   const open = (r: DownloadRecord) => {
     if (r.state !== 'done') return;
     if (isAudioItem(r.item.type)) {
       // Music plays as a queue of downloaded songs; spoken audio plays on its own (and resumes).
-      const tracks = r.item.type === 'track' ? list.filter((x) => x.state === 'done' && x.item.type === 'track').map((x) => x.item) : [r.item];
+      const tracks = r.item.type === 'track' ? groups.songs.filter((x) => x.state === 'done' && x.item.type === 'track').map((x) => x.item) : [r.item];
       musicRef.current.playQueue(tracks, tracks.findIndex((x) => x.id === r.id));
       return;
     }
@@ -168,11 +196,20 @@ export default function DownloadsScreen() {
       ) : (
         <FlatList
           ref={scrollRef}
-          data={list}
-          keyExtractor={(r) => r.id}
-          ListHeaderComponent={listsHeader ?? undefined}
+          data={rows}
+          keyExtractor={(row) => row.key}
           contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottom, gap: t.space.sm }}
-          renderItem={({ item: r }) => {
+          renderItem={({ item: row }) => {
+            if (row.kind === 'section')
+              return (
+                <T variant="small" weight="700" tone="muted" style={{ marginTop: row.key === rows[0]?.key ? 0 : t.space.md }}>
+                  {row.title}
+                </T>
+              );
+            if (row.kind === 'list') return listRow(row.g);
+            const r = row.r;
+            // A song's conversion is to AAC whatever quality was asked: no "1080p" beside music.
+            const showQ = !isAudioItem(r.item.type) && !!r.quality && r.quality !== 'original';
             const square = isAudioItem(r.item.type) || r.item.type === 'album';
             const w = square ? 64 : 112;
             const h = square ? 64 : 63;
@@ -180,7 +217,7 @@ export default function DownloadsScreen() {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
                 <Focusable onPress={() => open(r)} onLongPress={() => r.state === 'done' && router.push(`/item/${r.id}` as never)} containerStyle={{ flex: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
                   <View style={{ width: w, height: h, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-                    {r.posterUri || r.backdropUri ? <Img path={(square ? r.posterUri : r.backdropUri ?? r.posterUri)!} style={{ width: '100%', height: '100%' }} /> : <Icon name="film-outline" color={t.colors.textMuted} />}
+                    {r.posterUri || r.backdropUri ? <Img path={(square ? r.posterUri : r.backdropUri ?? r.posterUri)!} style={{ width: '100%', height: '100%' }} /> : <Icon name={isAudioItem(r.item.type) ? 'musical-notes-outline' : 'film-outline'} color={t.colors.textMuted} />}
                     {r.state === 'done' ? (
                       <View style={{ position: 'absolute', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 999, padding: 6 }}>
                         <Icon name="play" size={16} color="#fff" />
@@ -204,10 +241,10 @@ export default function DownloadsScreen() {
                         <ProgressBar value={r.progress} indeterminate={r.state === 'downloading' && !r.total} track={t.alpha(t.colors.text, 0.12)} />
                         <T variant="caption" tone="muted">
                           {r.state === 'queued'
-                            ? tr('app.downloads.waiting', { value: r.quality && r.quality !== 'original' ? ` · ${qualityLabel(r.quality)}` : '' })
+                            ? tr('app.downloads.waiting', { value: showQ ? ` · ${qualityLabel(r.quality)}` : '' })
                             : r.total
                               ? tr('web.dj.of', { value: formatBytes(r.bytes), value2: formatBytes(r.total) })
-                              : tr('app.downloads.bytesDownloaded', { size: formatBytes(r.bytes) || '0 B' }) + (r.quality && r.quality !== 'original' ? ` ${tr('app.downloads.convertingTo', { value: qualityLabel(r.quality) })}` : '')}
+                              : tr('app.downloads.bytesDownloaded', { size: formatBytes(r.bytes) || '0 B' }) + (showQ ? ` ${tr('app.downloads.convertingTo', { value: qualityLabel(r.quality) })}` : '')}
                         </T>
                       </>
                     ) : r.state === 'error' ? (
@@ -217,7 +254,7 @@ export default function DownloadsScreen() {
                     ) : (
                       <T variant="caption" tone="muted">
                         {formatBytes(r.bytes)}
-                        {r.quality && r.quality !== 'original' ? ` · ${qualityLabel(r.quality)}` : ''}
+                        {showQ ? ` · ${qualityLabel(r.quality)}` : ''}
                         {r.pendingSync ? ` ${tr('app.downloads.progressWillSync')}` : ''}
                       </T>
                     )}
