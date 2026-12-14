@@ -33,7 +33,11 @@ export function listBackups(): BackupInfo[] {
 
 export function backupPath(id: string): string {
   if (!ID_RE.test(id)) throw notFound('Backup not found');
-  const p = path.join(backupsDir(), id);
+  const dir = backupsDir();
+  const p = path.join(dir, id);
+  // ID_RE already allows no separator or '..'; the containment check says so in the form code scanning recognises
+  // (CodeQL js/path-injection does not take a character-class allow-list as a sanitiser).
+  if (!p.startsWith(dir + path.sep)) throw notFound('Backup not found');
   if (!fs.existsSync(p)) throw notFound('Backup not found');
   return p;
 }

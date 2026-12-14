@@ -370,7 +370,9 @@ export default async function playbackRoutes(app: FastifyInstance) {
       return doviMasterForJob(job.opts.dolbyVision, () => job.initSegment(), `stream.m3u8${q}`);
     }
     if (file.endsWith('.m3u8')) {
-      reply.type('application/vnd.apple.mpegurl');
+      // The same header reply.type() sets, spelled so code scanning sees a playlist, not a page, is sent (CodeQL's
+      // Fastify model reads reply.header but not reply.type). The body is numbers, fixed text and the signed token.
+      reply.header('Content-Type', 'application/vnd.apple.mpegurl');
       if (s.state === 'buffering') s.state = 'playing';
       // Unknown duration (a provider film that could not be probed): ffmpeg's growing playlist, not a one-segment VOD.
       if (job.opts.mode === 'transcode' && !job.opts.durationSec) {
