@@ -1,7 +1,13 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.35
+version: 1.0.36
 ---
+
+**TV en vivo que encuentra tu otro sintonizador en 1.0.36**
+
+- **Un canal se reproduce desde tu otro HDHomeRun cuando el primero está lleno.** Dos HDHomeRun pueden dar al mismo canal números distintos, por ejemplo uno con antena y otro con cable. Vibe solo trataba como copias los canales con el mismo nombre y número, así que cuando todos los sintonizadores de un dispositivo estaban en uso, te lo decía, aunque el otro dispositivo tuviera sintonizadores libres. Ahora también se usa un canal con el mismo nombre en el otro dispositivo. Cuando ese dispositivo tiene dos canales con ese nombre y ninguno tiene el mismo número, Vibe no adivina. Se aplica cuando **Fuentes de TV en vivo con los mismos canales** (Ajustes del servidor) está en **Respaldo**, el valor predeterminado. Las grabaciones usan la misma regla.
+- **El registro del servidor dice por qué no se probó otro sintonizador.** Cuando todos los sintonizadores están en uso y ninguna otra fuente tiene el canal, el registro da el motivo: ningún canal con ese nombre, dos, oculto, una fuente desactivada o **Separadas**.
+- **Reiniciar o actualizar Vibe libera sus sintonizadores.** Un canal sigue sintonizado unos segundos después de dejar de verlo, para que volver a él sea instantáneo. Cuando Vibe se detenía o se actualizaba durante esos segundos, ese canal podía conservar su sintonizador, en Windows hasta que terminaba por sí solo. Ahora detener Vibe termina esos canales, y la actualización de Windows detiene todos los programas que Vibe inició.
 
 **Reproducción más fluida en 1.0.35**
 

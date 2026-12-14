@@ -292,7 +292,12 @@ begin
   if FileExists(AppDir + '\VibeTray.exe') then
     RunHidden(AppDir + '\VibeTray.exe', '--quit');
   Sleep(1500);
-  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM VibeTray.exe');
+  // /T: with the processes Vibe started (ffmpeg for live TV, transcodes and recordings). Stopped on their own they kept
+  // running after Vibe, each live channel holding its tuner, until they ended themselves.
+  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM VibeTray.exe');
+  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM vibe.exe');
+  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM kinora.exe');
+  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM mediamax.exe');
   if NamedTaskExists(TaskName) then
     RunHidden(ExpandConstant('{sys}\schtasks.exe'), '/End /TN ' + TaskName);
   if NamedTaskExists(LegacyTaskName) then

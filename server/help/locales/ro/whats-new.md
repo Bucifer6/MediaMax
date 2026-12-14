@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.35
+version: 1.0.36
 ---
+
+**TV live care găsește celălalt tuner în 1.0.36**
+
+- **Un canal pornește de pe celălalt HDHomeRun când primul e plin.** Două HDHomeRun pot da numere diferite aceluiași canal, de exemplu unul pe antenă și unul pe cablu. Vibe trata drept copii doar canalele cu același nume și același număr, așa că atunci când toate tunerele unui dispozitiv erau folosite, îți spunea asta, chiar dacă celălalt dispozitiv avea tunere libere. Acum e folosit și un canal cu același nume de pe celălalt dispozitiv. Când acel dispozitiv are două canale cu acel nume și niciunul nu are același număr, Vibe nu ghicește. Se aplică atunci când **Surse TV live cu aceleași canale** (Setări server) e pe **Rezervă**, valoarea implicită. Înregistrările folosesc aceeași regulă.
+- **Jurnalul serverului spune de ce nu a fost încercat alt tuner.** Când toate tunerele sunt folosite și nicio altă sursă nu are canalul, jurnalul dă motivul: niciun canal cu acel nume, două, ascuns, o sursă oprită sau **Separat**.
+- **Repornirea sau actualizarea Vibe îi eliberează tunerele.** Un canal rămâne acordat câteva secunde după ce te oprești din privit, ca să revii la el imediat. Când Vibe se oprea sau se actualiza în acele secunde, acel canal își putea păstra tunerul, pe Windows până se oprea singur. Acum oprirea Vibe închide acele canale, iar actualizarea pe Windows oprește toate programele pornite de Vibe.
 
 **Redare mai fluentă în versiunea 1.0.35**
 

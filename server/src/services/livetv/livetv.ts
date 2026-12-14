@@ -110,12 +110,42 @@ const RADIO_SQL = (a: string) => `COALESCE(json_extract(${a}.custom, '$.radio'),
 const DUP_KEY = (a: string) => `lower(trim(${a}.name)) || '|' || COALESCE(${a}.number, '')`;
 const failoverMode = () => getSettings().liveTvSourceMode !== 'separate';
 
-/** Other enabled sources' copies of this channel, in source order (oldest source first). */
+/**
+ * A channel's name as copies are matched by it when the numbers differ (copiesBySource). Indexed as written (db.ts
+ * channels_name_key): change both together.
+ */
+const NAME_KEY = (a: string) => `lower(trim(${a}.name))`;
+
+/**
+ * Out of other sources' channels with the same name (in source order), the copies: on each source, the one with the same
+ * number too; when that source has none, its only channel of that name. Two devices number the same channel
+ * differently (an aerial HDHomeRun and a cable one: up to 1.0.35 the second was never tried and the viewer got "all the
+ * tuners are in use"); two or more of that name and none with the number is a guess, so none.
+ */
+function copiesBySource<T extends { source_id: string; number?: unknown }>(sameName: T[], number: string): T[] {
+  const bySource = new Map<string, T[]>();
+  for (const c of sameName) {
+    let list = bySource.get(c.source_id);
+    if (!list) bySource.set(c.source_id, (list = []));
+    list.push(c);
+  }
+  const out: T[] = [];
+  for (const list of bySource.values()) {
+    const exact = list.filter((c) => String(c.number ?? '') === number);
+    if (exact.length) out.push(...exact);
+    else if (list.length === 1) out.push(list[0]!);
+  }
+  return out;
+}
+
+/** Other enabled sources' copies of this channel (copiesBySource), in source order (oldest source first). */
 function backupRows(r: Row): Row[] {
-  return db.all(
+  const own = db.get<{ n: string; k: string }>(`SELECT ${NAME_KEY('x')} n, COALESCE(x.number, '') k FROM channels x WHERE x.id = ?`, r.id);
+  if (!own) return [];
+  return copiesBySource(db.all(
     `SELECT c.* FROM channels c JOIN live_sources s ON s.id = c.source_id
-     WHERE s.enabled = 1 AND c.hidden = 0 AND c.source_id <> ? AND ${DUP_KEY('c')} = (SELECT ${DUP_KEY('x')} FROM channels x WHERE x.id = ?) ORDER BY s.rowid`,
-    r.source_id, r.id);
+     WHERE s.enabled = 1 AND c.hidden = 0 AND c.source_id <> ? AND ${NAME_KEY('c')} = ? ORDER BY s.rowid`,
+    r.source_id, own.n), String(own.k));
 }
 
 /**
@@ -135,18 +165,21 @@ export function channelCopyIds(chans: ChannelCopy[]): Map<string, ChannelCopy[]>
   const out = new Map(chans.map((c) => [c.id, [c]]));
   if (!chans.length || !failoverMode() || db.get<{ n: number }>('SELECT COUNT(*) n FROM live_sources')!.n < 2) return out;
   const ids = JSON.stringify([...out.keys()]);
-  const keyOf = new Map(db.all<{ id: string; k: string }>(`SELECT x.id, ${DUP_KEY('x')} k FROM json_each(?) j CROSS JOIN channels x ON x.id = j.value`, ids).map((r) => [r.id, r.k]));
-  const byKey = new Map<string, ChannelCopy[]>();
-  for (const c of db.all<ChannelCopy & { k: string }>(
-    `SELECT c.id, c.source_id, ${DUP_KEY('c')} k FROM channels c JOIN live_sources s ON s.id = c.source_id
-     WHERE s.enabled = 1 AND c.hidden = 0 AND ${DUP_KEY('c')} IN (SELECT ${DUP_KEY('x')} FROM json_each(?) j CROSS JOIN channels x ON x.id = j.value) ORDER BY s.rowid`, ids)) {
-    let list = byKey.get(c.k);
-    if (!list) byKey.set(c.k, (list = []));
-    list.push({ id: c.id, source_id: c.source_id });
+  const keyOf = new Map(db.all<{ id: string; n: string; k: string }>(`SELECT x.id, ${NAME_KEY('x')} n, COALESCE(x.number, '') k FROM json_each(?) j CROSS JOIN channels x ON x.id = j.value`, ids).map((r) => [r.id, r]));
+  const byName = new Map<string, (ChannelCopy & { number: unknown })[]>();
+  for (const c of db.all<ChannelCopy & { number: unknown; n: string }>(
+    `SELECT c.id, c.source_id, c.number, ${NAME_KEY('c')} n FROM channels c JOIN live_sources s ON s.id = c.source_id
+     WHERE s.enabled = 1 AND c.hidden = 0 AND ${NAME_KEY('c')} IN (SELECT ${NAME_KEY('x')} FROM json_each(?) j CROSS JOIN channels x ON x.id = j.value) ORDER BY s.rowid`, ids)) {
+    let list = byName.get(c.n);
+    if (!list) byName.set(c.n, (list = []));
+    list.push({ id: c.id, source_id: c.source_id, number: c.number });
   }
   for (const c of out.values()) {
     const own = c[0]!;
-    c.push(...(byKey.get(keyOf.get(own.id) ?? '') ?? []).filter((x) => x.source_id !== own.source_id));
+    const key = keyOf.get(own.id);
+    if (!key) continue;
+    const others = (byName.get(key.n) ?? []).filter((x) => x.source_id !== own.source_id);
+    c.push(...copiesBySource(others, String(key.k)).map((x) => ({ id: x.id, source_id: x.source_id })));
   }
   return out;
 }
@@ -292,6 +325,22 @@ export async function channelCandidates(r: Row, opts: { catchup?: boolean } = {}
   const busy: Row[] = [];
   for (const c of all) ((await sourceBusy(getSourceRow(c.source_id))) ? busy : free).push(c);
   return [...free, ...busy];
+}
+
+/**
+ * Why a channel whose source was full had no other source to try (playChannel logs it): the admin otherwise sees only
+ * "all the tuners are in use" while another device has tuners free. Null with a single source.
+ */
+export function noBackupReason(r: Row): string | null {
+  const others = db.all<{ name: string; enabled: number }>('SELECT name, enabled FROM live_sources WHERE id <> ? ORDER BY rowid', r.source_id);
+  if (!others.length) return null;
+  if (!failoverMode()) return `no other source is tried: "Live TV sources with the same channels" (Server settings) is set to Separate`;
+  const same = db.all<{ source: string; enabled: number; hidden: number; number: string | null }>(
+    `SELECT s.name source, s.enabled, c.hidden, c.number FROM channels c JOIN live_sources s ON s.id = c.source_id
+     WHERE c.source_id <> ? AND ${NAME_KEY('c')} = lower(trim(?)) ORDER BY s.rowid`, r.source_id, String(r.name ?? ''));
+  if (!same.length) return `no other source (${others.map((o) => `"${o.name}"`).join(', ')}) has a channel named "${r.name}"`;
+  const why = [...new Set(same.map((c) => (!c.enabled ? `"${c.source}" is turned off` : c.hidden ? `it is hidden on "${c.source}"` : `"${c.source}" has more than one channel named "${r.name}" and none numbered ${r.number ?? '(none)'}`)))];
+  return why.join('; ');
 }
 
 /** Every tuner (tuner_busy) or, IPTV, every connection the provider allows (source_busy) in use. */
@@ -1121,6 +1170,18 @@ bus.on('playback.stop', (s: PlaySession) => {
 });
 
 /**
+ * Server shutdown: stop every live channel job, those kept warm for channel-flipping too. Stopping the sessions
+ * (stopAllSessions) only starts a channel's 15-second keep-warm, which the exit cuts short; and on Windows ffmpeg
+ * outlives the server, so the tuner stayed taken after a restart. Returns how many were stopped.
+ */
+export function stopAllLive(): number {
+  const jobs = [...sharedLive.values()];
+  sharedLive.clear();
+  for (const sh of jobs) sh.job.stop();
+  return jobs.length;
+}
+
+/**
  * Stop the channels of a source this server keeps warm for channel-flipping (nobody watches them): each holds a tuner
  * or a provider connection. Returns how many were stopped.
  */
@@ -1286,6 +1347,10 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
           } catch (e2) {
             failed = e2;
           }
+        }
+        if (rows.length === 1 && isSourceBusy(failed)) {
+          const why = noBackupReason(asked);
+          if (why) log.info(`${channel.name}: not tried on another source: ${why}`);
         }
         // One line per failed start, naming the person and the device (a player retrying in a loop shows up here).
         log.warn(`Live${catchup ? ' catch-up' : ''} "${channel.name}" did not start for ${ctx.user.displayName} on ${ctx.device.deviceName || ctx.device.platform}: ${(failed as Error).message}`);
