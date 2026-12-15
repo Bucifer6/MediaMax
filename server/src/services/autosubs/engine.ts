@@ -14,6 +14,7 @@ import type { AutoSubtitleSettings, AutoSubtitleStatus, WhisperEngineReport, Whi
 import { config } from '../../config.js';
 import { logger } from '../../util/log.js';
 import { readZip } from '../../util/zip.js';
+import { renameWithRetry } from '../../util/renameRetry.js';
 import { lowPriority } from '../../util/lowPriority.js';
 import { findOnPath } from '../subtitleProviders/tools.js';
 import { openaiUrl } from '../ai/llm.js';
@@ -283,7 +284,7 @@ export function downloadWhisperBinary(fetchImpl: typeof fetch = fetch): Promise<
       throw new Error('The release did not contain whisper-cli.exe');
     }
     fs.rmSync(binDir(), { recursive: true, force: true });
-    fs.renameSync(tmp, binDir());
+    await renameWithRetry(tmp, binDir());
     fs.writeFileSync(path.join(binDir(), '.release'), JSON.stringify({ tag: j.tag_name, asset, sha256: sha, at: new Date().toISOString() }));
     log.info(`Downloaded whisper.cpp ${j.tag_name ?? ''}`);
   });
