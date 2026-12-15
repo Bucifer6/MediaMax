@@ -1,7 +1,11 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.37
+version: 1.0.38
 ---
+
+**Composants mis à jour dans la 1.0.38**
+
+- **Des briques plus récentes.** La bibliothèque de streaming du lecteur web (hls.js) passe de 1.5 à 1.7, et le serveur web (Fastify) reçoit ses derniers correctifs. Rien ne change dans votre façon d'utiliser Vibe ; les apps du téléphone et de la TV restent les mêmes.
 
 **De la musique téléchargée qui se lit, et des journaux plus clairs dans la 1.0.37**
 

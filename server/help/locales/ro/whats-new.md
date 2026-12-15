@@ -1,7 +1,11 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.37
+version: 1.0.38
 ---
+
+**Componente actualizate în 1.0.38**
+
+- **Componente mai noi.** Biblioteca de streaming a playerului web (hls.js) trece de la 1.5 la 1.7, iar serverul web (Fastify) primește ultimele remedieri. Nu se schimbă nimic în felul în care folosești Vibe; aplicațiile pentru telefon și TV rămân la fel.
 
 **Muzică descărcată care pornește și jurnale mai clare în 1.0.37**
 
