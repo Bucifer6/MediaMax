@@ -1,7 +1,11 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.38
+version: 1.0.39
 ---
+
+**Des téléchargements d'IA qui aboutissent sous Windows dans la 1.0.39**
+
+- **Beat This! et les sous-titres automatiques se téléchargent à nouveau.** Sur les PC Windows équipés de Bitdefender ou de Microsoft Defender, le téléchargement de l'environnement d'IA du modèle de rythme Beat This! (et du programme whisper pour les sous-titres automatiques) pouvait échouer avec « EPERM: operation not permitted ». L'antivirus vérifie un instant les nouveaux fichiers dès leur arrivée, et Vibe abandonnait au lieu d'attendre. Désormais il attend quelques secondes et termine le téléchargement. Si vous avez vu l'erreur, cliquez de nouveau sur Télécharger maintenant.
 
 **Composants mis à jour dans la 1.0.38**
 
