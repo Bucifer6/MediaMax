@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { Readable, Transform, type Writable } from 'node:stream';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
+import { renameWithRetry } from '../util/renameRetry.js';
 import { extractTar } from './stems.js';
 
 const log = logger('ort-node');
@@ -149,7 +150,7 @@ export function createOrtNodeRuntime({ dataDir = config.dataDir, fetchImpl = glo
       fs.writeFileSync(path.join(tmp, '.complete'), JSON.stringify({ version: ORT_NODE_VERSION, platform: process.platform, arch: process.arch, at: Date.now() }));
       await fs.promises.rm(dir, { recursive: true, force: true });
       await fs.promises.mkdir(path.dirname(dir), { recursive: true });
-      await fs.promises.rename(tmp, dir);
+      await renameWithRetry(tmp, dir);
       log.info(`onnxruntime-node ${ORT_NODE_VERSION} downloaded for AI stem separation (${process.platform}/${process.arch})`);
     } catch (e) {
       await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {});
