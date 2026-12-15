@@ -1,7 +1,11 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.38
+version: 1.0.39
 ---
+
+**Descărcări AI care se termină pe Windows în 1.0.39**
+
+- **Beat This! și subtitrările automate se descarcă din nou.** Pe calculatoarele cu Windows care au Bitdefender sau Microsoft Defender, descărcarea mediului AI pentru modelul de ritm Beat This! (și a programului whisper pentru subtitrări automate) putea eșua cu „EPERM: operation not permitted”. Antivirusul verifică pentru o clipă fișierele noi imediat ce ajung, iar Vibe renunța în loc să aștepte. Acum așteaptă câteva secunde și termină descărcarea. Dacă ai văzut eroarea, apasă din nou Descarcă acum.
 
 **Componente actualizate în 1.0.38**
 

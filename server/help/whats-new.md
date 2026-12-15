@@ -1,7 +1,11 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.38
+version: 1.0.39
 ---
+
+**AI downloads that finish on Windows in 1.0.39**
+
+- **Beat This! and auto-subtitles download again.** On Windows PCs with Bitdefender or Microsoft Defender, downloading the Beat This! beat model's AI runtime (and the whisper program for automatic subtitles) could fail with "EPERM: operation not permitted". The antivirus checks the new files for a moment right after they arrive, and Vibe gave up instead of waiting. Now it waits a few seconds and finishes the download. If you saw the error, click Download now again.
 
 **Updated components in 1.0.38**
 
