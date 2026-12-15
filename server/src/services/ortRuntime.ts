@@ -12,6 +12,7 @@ import zlib from 'node:zlib';
 import { Readable, Transform, type Writable } from 'node:stream';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
+import { renameWithRetry } from '../util/renameRetry.js';
 import { extractTar } from './stems.js';
 
 const log = logger('ort');
@@ -93,7 +94,7 @@ export function createOrtRuntime({ dataDir = config.dataDir, fetchImpl = globalT
       fs.writeFileSync(path.join(tmp, '.complete'), JSON.stringify({ version: ORT_VERSION, integrity, at: Date.now() }));
       await fs.promises.rm(dir, { recursive: true, force: true });
       await fs.promises.mkdir(path.dirname(dir), { recursive: true });
-      await fs.promises.rename(tmp, dir);
+      await renameWithRetry(tmp, dir);
       log.info(`onnxruntime-web ${ORT_VERSION} downloaded for AI karaoke`);
     } catch (e) {
       closeOpen();
