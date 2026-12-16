@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.40
+version: 1.0.41
 ---
+
+**Descărcări de muzică și CarPlay în versiunea 1.0.41**
+
+- **Aplicația pentru telefon și TV 1.0.38.** Găsești listele tale de redare și pe cele partajate cu tine în Muzică → Liste de redare. Pe telefon poți deschide o listă descărcată pentru a o asculta în ordine sau aleatoriu ori pentru a o șterge integral. Melodiile din alte liste sau albume descărcate rămân pe dispozitiv.
+- **Coperți offline.** Aplicația regăsește coperțile după actualizare și le caută pe cele lipsă atunci când descărcările sunt permise. Dacă melodiile unei liste mai vechi apar separat, apasă Descarcă tot în lista originală pentru a le regrupa. Aplicația reutilizează descărcările finalizate.
+- **CarPlay.** Pagina principală afișează liste de redare, melodii sugerate și descărcări. În timpul unui mix DJ, opțiunile de apreciere și raportare a unei melodii deteriorate se aplică piesei pe care o auzi în timpul tranziției.
 
 **Muzică și mixuri DJ în 1.0.40**
 

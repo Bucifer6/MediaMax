@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.40
+version: 1.0.41
 ---
+
+**Téléchargements de musique et CarPlay dans la version 1.0.41**
+
+- **Application mobile et TV 1.0.38.** Retrouvez vos playlists musicales et celles que l’on partage avec vous sous Musique → Playlists. Sur votre téléphone, ouvrez une playlist téléchargée pour la lire dans l’ordre ou en mode aléatoire, ou la supprimer en une fois. Les morceaux présents dans une autre playlist ou un autre album téléchargé sont conservés.
+- **Pochettes hors connexion.** L’application retrouve les pochettes après une mise à jour et recherche celles qui manquent lorsque les téléchargements sont autorisés. Si une ancienne playlist apparaît sous forme de morceaux séparés, touchez Tout télécharger dans la playlist d’origine pour les regrouper. Les téléchargements terminés sont réutilisés.
+- **CarPlay.** L’accueil affiche les playlists, des suggestions de morceaux et les téléchargements. Pendant un mix DJ, vous pouvez aimer ou signaler comme endommagé le morceau que vous entendez, même pendant une transition.
 
 **Musique et mix DJ dans la version 1.0.40**
 

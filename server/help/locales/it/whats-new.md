@@ -1,7 +1,13 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.40
+version: 1.0.41
 ---
+
+**Download musicali e CarPlay nella versione 1.0.41**
+
+- **App per telefoni e TV 1.0.38.** Trovi le tue playlist musicali e quelle condivise con te in Musica → Playlist. Sul telefono, apri una playlist scaricata per riprodurla in ordine o in modalità casuale oppure per rimuoverla in una volta sola. I brani presenti in altre playlist o album scaricati rimangono sul dispositivo.
+- **Copertine offline.** Dopo un aggiornamento l’app ripristina i percorsi delle copertine e cerca quelle mancanti quando i download sono consentiti. Se una vecchia playlist appare come una serie di brani separati, tocca Scarica tutto nella playlist originale per raggrupparli. I download già completati vengono riutilizzati.
+- **CarPlay.** La schermata Home mostra playlist, brani suggeriti e download. Durante un mix del DJ, i comandi per mettere Mi piace e segnalare un brano danneggiato seguono il brano che ascolti durante la transizione.
 
 **Musica e mix DJ nella versione 1.0.40**
 
