@@ -32,7 +32,8 @@ import { AppState, Platform } from 'react-native';
 import { getJSON, setJSON } from '@/api/storage';
 import type { DownloadQuality, DownloadRule, Item, OfflineSyncEntry, TrickplayInfo } from '@/api/types';
 import { isAudioItem } from '@/utils/library';
-import { currentDownloadUri, validAudioFile } from './localAudio';
+import type { MediaMaxClient } from '@/api/client';
+import { currentDownloadUri, currentArtworkUri, localArtwork, saveCover, validAudioFile } from './localAudio';
 import { getConditions, onConditionsChange } from '@/utils/connectivity';
 import { useSession } from './session';
 import { on } from '@/utils/events';
@@ -107,6 +108,8 @@ interface DownloadsValue {
   downloadShow: (showId: string, quality?: DownloadQuality) => Promise<void>;
   cancel: (itemId: string) => void;
   remove: (itemId: string) => void;
+  removeItems: (itemIds: string[]) => void;
+  artwork: (item?: Item | null) => string | null;
   retry: (itemId: string) => void;
   updateLocalPosition: (itemId: string, positionMs: number) => void;
   /** Mark a download watched / unwatched (works offline; synced later). */
@@ -208,6 +211,21 @@ const deleteFiles = (r: DownloadRecord) => {
   }
 };
 
+async function saveArtwork(api: MediaMaxClient, dir: Directory, name: string, path: string | null) {
+  const url = api.image(path, 600);
+  if (!url) return null;
+  const file = new File(dir, name);
+  try {
+    if (file.exists) file.delete();
+    const out = await File.downloadFileAsync(url, file, { headers: { ...api.headersFor(url), Accept: 'image/*' } });
+    if (out.size > 0) return out.uri;
+  } catch {
+    // Artwork is optional. A partial image must not mask the next candidate.
+  }
+  deleteQuietly(file);
+  return null;
+}
+
 export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const { api, server, status, user } = useSession();
   const supported = !Platform.isTV && Platform.OS !== 'web';
@@ -253,7 +271,11 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         if (r.state === 'downloading') return { ...r, state: 'queued' };
         if (r.state !== 'done' || !isAudioItem(r.item.type)) return r;
         const fileUri = currentDownloadUri(r, Paths.document.uri);
-        return fileUri ? { ...r, fileUri } : r;
+        return {
+          ...r, fileUri: fileUri ?? r.fileUri,
+          posterUri: currentArtworkUri(r, Paths.document.uri, 'poster', r.posterUri),
+          backdropUri: currentArtworkUri(r, Paths.document.uri, 'backdrop', r.backdropUri),
+        };
       }));
       setReady(true);
     });
@@ -385,20 +407,75 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
 
   const ruleOf = (r: Pick<DownloadRecord, 'ruleId'>) => (r.ruleId ? rulesRef.current.find((x) => x.id === r.ruleId) : undefined);
 
+  // Check existing covers in small batches, outside render and playback. Repair missing
+  // images without touching the audio file or bypassing download preferences.
+  useEffect(() => {
+    if (!ready || !owner || status !== 'signed-in' || !api?.token || !canTransfer(smart, conditions, undefined).ok) return;
+    let stopped = false;
+    const repair = async () => {
+      let checked = 0;
+      const exists = (uri: string | null) => {
+        try { return !!uri && validAudioFile(new File(uri), 0); } catch { return false; }
+      };
+      for (const r of ownedBy(recordsRef.current, owner)) {
+        if (r.hidden || r.state !== 'done' || r.item.type !== 'track') continue;
+        if (++checked % 15 === 0) await new Promise((resolve) => setTimeout(resolve, 16));
+        if (stopped || !sameOwner(ownerRef.current, owner) || liveToken.current !== api.token) return;
+        if (exists(r.posterUri)) continue;
+        const key = recordKey(r);
+        if (exists(r.backdropUri)) {
+          if (r.posterUri) update(key, { posterUri: null });
+          continue;
+        }
+        if (mineOf(r.id) !== r || !canTransfer(smart, conditions, ruleOf(r)).ok) continue;
+        const save = (path: string) => saveArtwork(api, dirFor(r.serverId, r.userId), `${safeSegment(r.id)}.poster.jpg`, path);
+        let posterUri = await saveCover(r.item, save);
+        if (!posterUri && !stopped && mineOf(r.id) === r && liveToken.current === api.token) {
+          // A rescan can replace image IDs or supply a previously missing album cover.
+          const fresh = await api.item(r.id).catch(() => null);
+          if (fresh && !stopped && (fresh.posterUrl !== r.item.posterUrl || fresh.thumbUrl !== r.item.thumbUrl || fresh.backdropUrl !== r.item.backdropUrl)) {
+            posterUri = await saveCover(fresh, save);
+          }
+        }
+        if (!recordsRef.current.some((x) => recordKey(x) === key)) {
+          if (posterUri) deleteQuietly(new File(posterUri));
+        } else if (posterUri || localArtwork(r)) {
+          update(key, { posterUri, backdropUri: null });
+        }
+      }
+    };
+    void repair().catch(() => undefined);
+    return () => { stopped = true; };
+  }, [ready, owner, status, api, smart, conditions, mineOf, update]);
+
   // Sequential worker: only the active user's downloads transfer (with their own token).
   const pump = useCallback(async () => {
     const own = ownerRef.current;
     // A stale pump (scheduled before a profile switch) must not start the new user's download with the old token.
     if (running.current || !api?.token || api.token !== liveToken.current || !server || !own) return;
     // First queued download allowed to transfer now (global Wi-Fi only / pause, its rule's own conditions).
-    const nextRec = recordsRef.current.find((r) => r.state === 'queued' && !r.hidden && belongsTo(r, own) && canTransfer(smartRef.current, condRef.current, ruleOf(r)).ok);
-    if (!nextRec) return;
+    const queuedRecord = recordsRef.current.find((r) => r.state === 'queued' && !r.hidden && belongsTo(r, own) && canTransfer(smartRef.current, condRef.current, ruleOf(r)).ok);
+    if (!queuedRecord) return;
+    let nextRec = queuedRecord;
     const id = nextRec.id;
     const key = recordKey(nextRec);
     const current = () => recordsRef.current.find((r) => recordKey(r) === key);
     running.current = key;
     try {
       update(key, { state: 'downloading', error: undefined });
+      // Queue the whole playlist at once. Resolve each song's container only as it
+      // reaches the worker, so Downloads can show or remove it immediately.
+      if (nextRec.item.type === 'track' && !nextRec.item.media && !pausedTasks.current.has(key)) {
+        const item = await api.item(id).catch(() => nextRec.item);
+        if (!current() || current()?.state === 'error') return;
+        if (api.token !== liveToken.current || !sameOwner(ownerRef.current, own) || requeue.current.has(key)) {
+          update(key, { state: 'queued' });
+          return;
+        }
+        const quality = effectiveQuality(item, nextRec.quality ?? 'original');
+        nextRec = { ...nextRec, item, quality };
+        update(key, { item, quality });
+      }
       const dir = dirFor(nextRec.serverId, nextRec.userId);
       const quality = nextRec.quality ?? 'original';
       const converted = isConverted(nextRec);
@@ -408,30 +485,25 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       if (!task) {
         if (dest.exists) dest.delete();
         // Artwork for offline browsing.
-        const art = async (path: string | null, name: string) => {
-          if (!path) return null;
-          try {
-            const f = new File(dir, name);
-            if (f.exists) f.delete();
-            const out = await File.downloadFileAsync(api.image(path, 600)!, f);
-            return out.uri;
-          } catch {
-            return null;
-          }
-        };
         const safeId = safeSegment(id);
-        const [posterUri, backdropUri] = await Promise.all([
-          art(nextRec.item.posterUrl ?? nextRec.item.thumbUrl, `${safeId}.poster.jpg`),
-          art(nextRec.item.backdropUrl ?? nextRec.item.thumbUrl, `${safeId}.backdrop.jpg`),
-        ]);
+        const poster = (path: string | null) => saveArtwork(api, dir, `${safeId}.poster.jpg`, path);
+        const [posterUri, backdropUri] = isAudioItem(nextRec.item.type)
+          ? [await saveCover(nextRec.item, poster), null]
+          : await Promise.all([
+              poster(nextRec.item.posterUrl ?? nextRec.item.thumbUrl),
+              saveArtwork(api, dir, `${safeId}.backdrop.jpg`, nextRec.item.backdropUrl ?? nextRec.item.thumbUrl),
+            ]);
         // Cancelled or removed while the artwork was fetched (seconds on a slow link): don't start the transfer.
         const now = current();
-        if (!now || now.state !== 'downloading' || requeue.current.has(key)) {
+        // With no cover URL the await above can resolve before React publishes
+        // the 'downloading' patch. The worker still owns this queued record.
+        const blocked = !canTransfer(smartRef.current, condRef.current, ruleOf(nextRec)).ok;
+        if (!now || now.state === 'error' || now.state === 'done' || requeue.current.has(key) || blocked) {
           if (!now) {
             for (const u of [posterUri, backdropUri]) if (u) deleteQuietly(new File(u));
           } else {
             // Keep the artwork with the record (deleted with it); a token change puts it back in the queue.
-            update(key, requeue.current.delete(key) ? { posterUri, backdropUri, state: 'queued' } : { posterUri, backdropUri });
+            update(key, now.state !== 'error' && (requeue.current.has(key) || blocked) ? { posterUri, backdropUri, state: 'queued' } : { posterUri, backdropUri });
           }
           return;
         }
@@ -537,10 +609,12 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       if (!api || !server || !owner || owner.serverId !== server.id) return;
       const list = Array.isArray(input) ? input : [input];
       const fresh: DownloadRecord[] = [];
+      const seen = new Set(ownedBy(recordsRef.current, owner).filter((r) => r.state !== 'error').map((r) => r.id));
       for (const it of list) {
-        if (recordsRef.current.some((r) => r.id === it.id && belongsTo(r, owner) && r.state !== 'error')) continue;
+        if (seen.has(it.id)) continue;
+        seen.add(it.id);
         let full = it;
-        if (!it.media) {
+        if (!it.media && it.type !== 'track') {
           try {
             full = await api.item(it.id);
           } catch {
@@ -568,7 +642,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
           ruleId,
         });
       }
-      if (!fresh.length) return;
+      if (!fresh.length || !sameOwner(ownerRef.current, owner)) return;
       const freshKeys = new Set(fresh.map(recordKey));
       setRecords((prev) => {
         const next = [...prev.filter((r) => !freshKeys.has(recordKey(r))), ...fresh];
@@ -802,15 +876,22 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<DownloadsValue>(() => {
     // Only the active user's downloads on the active server (none while signed out).
     const visible = ownedBy(records, owner).filter((r) => !r.hidden);
+    const byId = new Map(visible.map((r) => [r.id, r]));
     const queued = visible.filter((r) => r.state === 'queued');
     const blocked = queued.length && !queued.some((r) => canTransfer(smart, conditions, rules.find((x) => x.id === r.ruleId)).ok);
     const reason = blocked ? (canTransfer(smart, conditions, rules.find((x) => x.id === queued[0].ruleId)) as { waitingFor?: WaitingFor }).waitingFor ?? null : null;
     return {
       supported,
       records: visible,
-      get: (id) => visible.find((r) => r.id === id),
+      get: (id) => byId.get(id),
+      artwork: (item) => item ? localArtwork(byId.get(item.id)) ?? item.posterUrl ?? item.thumbUrl ?? item.backdropUrl ?? null : null,
+      removeItems: (ids) => {
+        if (!sameOwner(owner, ownerRef.current)) return;
+        const selected = new Set(ids);
+        removeMany(visible.filter((r) => selected.has(r.id)).map(recordKey));
+      },
       getAudio: (id) => {
-        const r = visible.find((x) => x.id === id);
+        const r = byId.get(id);
         if (!r || r.state !== 'done' || !r.fileUri) return r;
         try {
           if (validAudioFile(new File(r.fileUri), r.bytes)) return r;
@@ -842,7 +923,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       waitingFor: reason ?? smartWaiting,
       conditions,
     };
-  }, [supported, records, owner, download, downloadShow, cancel, remove, retry, updateLocalPosition, setWatched, defaultQuality, setDefaultQuality, smart, setSmart, pauseAll, resumeAll, rules, setRule, refreshSmart, smartWaiting, conditions]);
+  }, [supported, records, owner, download, downloadShow, cancel, remove, removeMany, retry, updateLocalPosition, setWatched, defaultQuality, setDefaultQuality, smart, setSmart, pauseAll, resumeAll, rules, setRule, refreshSmart, smartWaiting, conditions]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -46,6 +46,8 @@ struct CarNowPlayingRecord: Record {
   @Field var track: Bool = false
   /// Reported as damaged from the car: the Report button shows selected (a second tap cancels).
   @Field var reported: Bool = false
+  @Field var liked: Bool = false
+  @Field var dj: Bool = false
 }
 
 struct CarError: Error {

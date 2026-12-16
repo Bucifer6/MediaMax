@@ -60,3 +60,19 @@ test('subscribers hear changes, not repeats; clear forgets everything', () => {
   likeStore.set('a', true);
   assert.equal(n, 2);
 });
+
+test('late responses cannot overwrite another profile’s heart or clear its pending toggle', async () => {
+  likeStore.clear();
+  const old = Promise.withResolvers();
+  const next = Promise.withResolvers();
+  const first = toggleLike('song', false, () => old.promise, assert.fail);
+  likeStore.clear();
+  const second = toggleLike('song', true, () => next.promise, assert.fail);
+  old.resolve({ favorite: true });
+  await first;
+  assert.equal(likeStore.get('song'), false);
+  assert.ok(likeStore.isPending('song'));
+  next.resolve({ favorite: false });
+  await second;
+  likeStore.clear();
+});

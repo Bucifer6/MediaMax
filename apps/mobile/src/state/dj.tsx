@@ -47,6 +47,7 @@ import { ApiError, type MediaMaxClient } from '@/api/client';
 import { audioDeviceProfile } from '@/api/profiles';
 import { getJSON, setJSON } from '@/api/storage';
 import type { DjHostLine, DjMixRequest, DjMixTrack, DjStatus, DjTransition, DjTransitionPreference, Item, PlaybackInfo } from '@/api/types';
+import { likeStore } from './likes';
 import { invalidate } from '@/api/useQuery';
 import { syncCarRemoteCommands } from '@/car/remote';
 import { deviceSpeech } from '@/utils/speech';
@@ -681,7 +682,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     if (!a || !it) return;
     // expo-audio transfers ownership atomically, as in the regular music player.
     lockDeck.current = d.id;
-    const artwork = a.image(it.posterUrl ?? it.thumbUrl, 600) ?? undefined;
+    const artwork = a.image(downloadsRef.current.artwork(it), 600) ?? undefined;
     try {
       d.player.setActiveForLockScreen(
         true,
@@ -1418,6 +1419,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         const id = audibleDeck()?.track?.item.id;
         if (!a || !id) return null;
         await a.djFeedback({ itemId: id, kind: 'love' });
+        if (apiRef.current === a) likeStore.seed(id, true);
         invalidate(`item:${id}`);
         return id;
       },

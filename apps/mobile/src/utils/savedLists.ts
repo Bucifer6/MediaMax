@@ -11,12 +11,31 @@ export interface DownloadedList {
   createdAt: string;
 }
 
-/** At most this many lists are remembered (the oldest go first). */
-const MAX_LISTS = 200;
-
 /** `lists` with `list` first (an earlier copy of the same album or playlist replaced). */
 export function withList(lists: DownloadedList[], list: DownloadedList): DownloadedList[] {
-  return [list, ...lists.filter((l) => l.id !== list.id)].slice(0, MAX_LISTS);
+  return [list, ...lists.filter((l) => l.id !== list.id)];
+}
+
+/** A saved playlist may be longer than the first page on its detail screen. */
+export async function allTracks<T>(first: { items: T[]; total: number }, fetchPage: (offset: number) => Promise<{ items: T[]; total: number }>) {
+  const items = [...first.items];
+  while (items.length < first.total) {
+    const page = await fetchPage(items.length);
+    if (!page.items.length) break;
+    items.push(...page.items);
+    if (items.length >= page.total) break;
+  }
+  return items;
+}
+
+/** Keep updates ordered even when two playlist saves read the same storage key. */
+export function listWriter() {
+  let tail = Promise.resolve();
+  return (write: () => Promise<void>) => {
+    const next = tail.then(write);
+    tail = next.catch(() => undefined);
+    return next;
+  };
 }
 
 /** Each list with the songs of it that are downloaded, in the list's order; lists with none are left out. */

@@ -2,7 +2,7 @@
  * The browse tree shown in CarPlay and Android Auto, built from the Vibe REST API.
  *
  *   root
- *   ├── tab:home       Continue listening (audiobooks, podcast episodes) · Recently played (music)
+ *   ├── tab:home       Playlists · Songs · Downloads · Continue listening · Recently played
  *   ├── tab:music      Shuffle all · Liked Songs › tracks · Playlists › tracks · Artists › albums › tracks ·
  *   │                  Albums › tracks · Songs · Song radio › songs (each starts a radio) · Downloads (no signal needed)
  *   │                  · Radio stations
@@ -65,6 +65,8 @@ export interface CarTreeEnv {
   player: () => { currentId: string | null; queue: Item[]; index: number };
   /** Songs downloaded on this phone, newest first (they play with no connection). */
   downloadedSongs?: () => Item[];
+  downloadedLists?: () => { list: { id: string; title: string; type: 'playlist' | 'album' }; tracks: Item[] }[];
+  cover?: (id: string) => string | null;
 }
 
 /** What to do when something is picked in the car. */
@@ -98,7 +100,19 @@ export class CarTree {
 
   async children(parentId: string): Promise<CarNode[]> {
     if (parentId === 'root') return this.root();
-    if (parentId === 'music:downloads') return this.trackNodes(this.downloaded());
+    if (parentId === 'music:downloads' || parentId.startsWith('saved:')) {
+      if (this.env.needsProfilePick || !['signed-in', 'offline'].includes(this.env.status)) return [];
+      const lists = this.env.downloadedLists?.() ?? [];
+      if (parentId.startsWith('saved:')) {
+        return this.trackNodes(lists.find(({ list }) => parentId === `saved:${list.id}`)?.tracks ?? []);
+      }
+      const folders = lists.map(({ list, tracks }): CarNode => ({
+        id: `saved:${list.id}`, title: list.title, subtitle: tr('app.musicDetail.songs', { count: tracks.length }),
+        group: list.type === 'playlist' ? GROUP.playlists : GROUP.albums, mediaType: list.type,
+        artworkUrl: tracks.length ? this.art(tracks[0]) : null, browsable: true, playable: false,
+      }));
+      return [...folders, ...this.trackNodes(this.downloaded()).map((node) => ({ ...node, group: GROUP.songs }))];
+    }
     const api = this.requireApi();
     switch (parentId) {
       case 'tab:home':
@@ -131,16 +145,7 @@ export class CarTree {
         return this.trackNodes(res.items.filter((t) => isAudioItem(t.type)));
       }
       case 'music:playlists': {
-        const lists = await api.playlists('mine', 'music');
-        return lists.slice(0, LIMIT.playlists).map((p) => ({
-          id: `playlist:${p.id}`,
-          title: itemTitle(p),
-          subtitle: p.childCount ? tr('app.tree.items', { childCount: p.childCount }) : null,
-          artworkUrl: this.art(p),
-          browsable: true,
-          playable: false,
-          mediaType: 'playlist',
-        }));
+        return this.playlistNodes(api);
       }
       case 'music:artists': {
         const res = await api.items({ type: 'artist', sort: 'title', order: 'asc', limit: LIMIT.artists });
@@ -195,7 +200,7 @@ export class CarTree {
     const { status, api, needsProfilePick } = this.env;
     if (status === 'booting') throw new Error(tr('app.car.connecting'));
     const cantReach = () => [message('offline', tr('app.car.cantReach'), tr('app.car.checkConnection')), ...this.downloadsTab()];
-    if (status === 'offline') return cantReach();
+    if (status === 'offline' && !needsProfilePick) return cantReach();
     if (status !== 'signed-in' || !api || needsProfilePick) return [message('signin', tr('app.car.signIn'), tr('app.car.chooseServer'))];
     // No connection right now: the songs downloaded on the phone still play.
     const has = await this.sections().catch((e: unknown) => {
@@ -257,10 +262,34 @@ export class CarTree {
     }));
   }
 
+  private async playlistNodes(api: MediaMaxClient): Promise<CarNode[]> {
+    const lists = await api.playlists('mine', 'music');
+    return lists.filter((p) => !p.playlistKind || p.playlistKind === 'music').slice(0, LIMIT.playlists).map((p) => ({
+      id: `playlist:${p.id}`, title: itemTitle(p),
+      subtitle: p.childCount ? tr('app.tree.items', { childCount: p.childCount }) : null,
+      artworkUrl: this.art(p), browsable: true, playable: false, mediaType: 'playlist',
+    }));
+  }
+
   private async home(api: MediaMaxClient): Promise<CarNode[]> {
     const has = await this.sections();
-    const [spoken, recent] = await Promise.all([has.books || has.podcasts ? this.inProgress(api) : Promise.resolve([]), has.music ? this.recentTracks(api) : Promise.resolve([])]);
+    const [spoken, recent, lists, songs] = await Promise.all([
+      has.books || has.podcasts ? this.inProgress(api) : [],
+      has.music ? this.recentTracks(api) : [],
+      has.music ? this.playlistNodes(api).catch(() => []) : [],
+      has.music ? api.items({ type: 'track', sort: 'random', limit: 8 }).then((r) => r.items, () => []) : [],
+    ]);
     const nodes: CarNode[] = [];
+    if (has.music) {
+      nodes.push(
+        { id: 'music:playlists', title: GROUP.playlists, icon: 'music.note.list', browsable: true, playable: false, mediaType: 'folder' },
+        { id: 'music:songs', title: GROUP.songs, icon: 'music.note', browsable: true, playable: false, mediaType: 'folder' },
+        ...this.downloadsTab(),
+      );
+      for (const list of lists.slice(0, 4)) nodes.push({ ...list, group: GROUP.playlists });
+      const picks = songs.filter((s) => !recent.some((r) => r.id === s.id)).slice(0, 5);
+      if (picks.length) nodes.push(...this.trackNodes(picks).map((n) => ({ ...n, group: GROUP.songs })));
+    }
     for (const it of spoken.slice(0, LIMIT.continue)) {
       const node = it.type === 'bookpart' && it.parentId ? this.bookPartNode(it) : this.episodeNode(it);
       nodes.push({ ...node, group: GROUP.continueListening });
@@ -560,7 +589,7 @@ export class CarTree {
   }
 
   private art(it: Item): string | null {
-    return this.env.api?.image(it.posterUrl ?? it.thumbUrl, ART) ?? null;
+    return this.env.cover?.(it.id) ?? this.env.api?.image(it.posterUrl ?? it.thumbUrl ?? it.backdropUrl, ART) ?? null;
   }
 
   private context(items: Item[]): string {

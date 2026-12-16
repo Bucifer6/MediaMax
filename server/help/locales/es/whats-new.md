@@ -1,7 +1,13 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.40
+version: 1.0.41
 ---
+
+**Descargas de música y CarPlay en la versión 1.0.41**
+
+- **Aplicación para móviles y TV 1.0.38.** Encontrarás tus listas de música y las que han compartido contigo en Música → Listas de reproducción. En el móvil, abre una lista descargada para reproducirla en orden o al azar, o eliminarla de una vez. Se conservan las canciones de otros álbumes o listas que hayas descargado.
+- **Carátulas sin conexión.** La aplicación recupera las rutas de las carátulas tras una actualización y busca las que faltan cuando se permiten las descargas. Si una lista antigua aparece como canciones sueltas, pulsa Descargar todo en la lista original para volver a agruparlas. Se reutilizan las descargas completadas.
+- **CarPlay.** Inicio muestra listas, sugerencias de canciones y descargas. Durante una mezcla del DJ, Me gusta y la opción de informar de una canción dañada se aplican a la canción que escuchas en cada transición.
 
 **Música y mezclas de DJ en la versión 1.0.40**
 

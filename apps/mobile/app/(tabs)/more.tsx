@@ -42,7 +42,6 @@ export default function MoreScreen() {
           </SettingSection>
           <SettingSection title={tr('nav.more')}>
             <SettingRow icon="calendar-outline" label={tr('nav.calendar')} onPress={go('/calendar')} />
-            <SettingRow icon="list-outline" label={tr('nav.playlists')} onPress={go('/browse/playlists')} />
             <SettingRow icon="albums-outline" label={tr('nav.collections')} onPress={go('/browse/collections')} />
             <SettingRow icon="shuffle-outline" label={tr('nav.roulette')} onPress={go('/roulette')} />
             <SettingRow icon="heart-half-outline" label={tr('nav.movieMatch')} onPress={go('/match')} />

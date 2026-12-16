@@ -71,3 +71,38 @@ test('with no connection the car still offers the downloads; without any it says
   assert.deepEqual(await roots({ status: 'offline' }), ['msg:offline']);
   await assert.rejects(tree(fakeApi({ down: true })).children('root'), /Network request failed/);
 });
+
+test('Home offers real music playlists, playable songs, downloads and recent listening', async () => {
+  const api = fakeApi();
+  api.playlists = async (scope, kind) => {
+    assert.deepEqual([scope, kind], ['mine', 'music']);
+    return [{ id: 'road', title: 'Road', type: 'playlist', playlistKind: 'music' }, { id: 'films', type: 'playlist', playlistKind: 'video' }];
+  };
+  const t = tree(api, { downloads: [song('d1')] });
+  const rows = await t.children('tab:home');
+  for (const id of ['music:playlists', 'music:songs', 'music:downloads', 'playlist:road']) assert.ok(rows.find((r) => r.id === id), id);
+  assert.ok(!rows.find((r) => r.id === 'playlist:films'));
+  const pick = rows.find((r) => r.title === 'Song s2');
+  const play = await t.resolvePlay(pick.id);
+  assert.equal(play.index, 1);
+  assert.deepEqual(play.items.map((s) => s.id), ['s1', 's2']);
+  assert.ok(rows.some((r) => r.title === 'Song r1'));
+});
+
+test('offline car folders use local art and play the saved order without calling the server', async () => {
+  const api = fakeApi({ down: true });
+  const tracks = [song('b'), song('a')];
+  const env = { api, status: 'offline', musicEnabled: true, player: () => ({ currentId: null, queue: [], index: 0 }),
+    downloadedSongs: () => tracks, cover: (id) => 'file:///downloads/' + id + '.poster.jpg',
+    downloadedLists: () => [{ list: { id: 'road', type: 'playlist', title: 'Road' }, tracks }] };
+  const t = new CarTree(env);
+  const [folder] = await t.children('music:downloads');
+  assert.equal(folder.id, 'saved:road');
+  const rows = await t.children(folder.id);
+  assert.equal(rows[0].artworkUrl, 'file:///downloads/b.poster.jpg');
+  assert.deepEqual(await t.resolvePlay(rows[1].id), { kind: 'queue', items: tracks, index: 1 });
+  assert.deepEqual(api.calls, []);
+  const gated = new CarTree({ ...env, needsProfilePick: true });
+  assert.deepEqual(await gated.children('music:downloads'), []);
+  assert.deepEqual(await gated.children(folder.id), []);
+});

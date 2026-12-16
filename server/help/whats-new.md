@@ -1,7 +1,13 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.40
+version: 1.0.41
 ---
+
+**Music downloads and CarPlay in 1.0.41**
+
+- **Phone and TV app 1.0.38.** Find your music playlists and those shared with you under Music → Playlists. On your phone, open a downloaded playlist to play, shuffle or remove it in one go. Songs used by another downloaded playlist or album stay on your device.
+- **Offline covers.** The app restores artwork paths after an update and checks for missing covers when downloads are allowed. If an older playlist appears as individual songs, tap Download all on the original playlist to regroup them. Completed downloads are reused.
+- **CarPlay.** Home now shows playlists, song suggestions and downloads. During a DJ mix, Like and Report damaged follow the song you hear as the decks change over.
 
 **Music and DJ playback in 1.0.40**
 

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { playableLists, withList } from '../src/utils/savedLists.ts';
+import { allTracks, listWriter, playableLists, withList } from '../src/utils/savedLists.ts';
 
 const list = (id, trackIds) => ({ id, type: 'album', title: id, subtitle: null, trackIds, createdAt: '2026-12-11' });
 const song = (id) => ({ id, type: 'track', title: id });
@@ -52,4 +52,40 @@ test('removing a list keeps the songs another saved list still has', () => {
   const b = list('B', ['3', '4']);
   assert.deepEqual(songsToRemove(a, [a, b]), ['1', '2']);
   assert.deepEqual(songsToRemove(b, [b]), ['3', '4']);
+});
+
+test('large playlists continue past page one, preserving order and repeats', async () => {
+  const items = Array.from({ length: 2013 }, (_, i) => song(String(i % 1500)));
+  const pages = [];
+  const result = await allTracks({ items: items.slice(0, 1000), total: items.length }, async (offset) => {
+    pages.push(offset);
+    return { items: items.slice(offset, offset + 1000), total: items.length };
+  });
+  assert.deepEqual(pages, [1000, 2000]);
+  assert.deepEqual(result, items);
+});
+
+test('simultaneous saves keep both lists and a storage failure does not block removal', async () => {
+  const write = listWriter();
+  let saved = [];
+  const save = (id) => write(async () => {
+    const snapshot = saved;
+    await Promise.resolve();
+    saved = withList(snapshot, list(id, ['shared', id]));
+  });
+  await Promise.all([save('a'), save('b')]);
+  assert.deepEqual(saved.map((l) => l.id), ['b', 'a']);
+  await assert.rejects(write(async () => { throw new Error('full'); }));
+  await write(async () => { assert.deepEqual(songsToRemove(saved[0], saved), ['b']); });
+});
+
+test('removing a partial list deletes queued, failed and completed songs once, preserving other lists', () => {
+  const playlist = { ...list('road', ['1','2','1','3','4']), type: 'playlist' };
+  const other = list('album', ['3']);
+  const records = ['done','queued','downloading','error'].map((state, i) => ({ id: String(i + 1), state, item: song(String(i + 1)), bytes: i }));
+  const grouped = groupDownloads(records, [playlist, other], () => true);
+  assert.equal(grouped.songs.length, 0);
+  assert.equal(grouped.lists[0].pending, 2);
+  assert.equal(grouped.lists[0].failed, 1);
+  assert.deepEqual(songsToRemove(playlist, [playlist, other]), ['1','2','4']);
 });

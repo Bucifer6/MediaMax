@@ -20,6 +20,7 @@ import { openDj, openNowPlaying } from '@/utils/nav';
 import { useAdvancedDj } from '@/state/dj';
 import { useMusic } from '@/state/music';
 import { YourDjCard } from '@/components/YourDjCard';
+import { MusicPlaylists } from '@/components/MusicPlaylists';
 import { MadeForYouSection } from '@/components/MadeForYou';
 import { t as tr, type MessageKey } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
@@ -87,6 +88,7 @@ export default function LibraryScreen() {
   const queryGen = useRef(0);
   const genres = useQuery(lib ? `genres:${lib.id}` : null, (a) => a.genres(lib!.id), { staleMs: 300000 });
 
+  const playlists = lib?.type === 'music' && tab === tabs.length;
   const type = tabs[tab]?.type;
   const query = useMemo<ItemQuery | null>(
     () =>
@@ -174,10 +176,12 @@ export default function LibraryScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={lib.name} subtitle={total ? tr((type && COUNT_KEY[type]) || 'web.library.count.items', { count: total }) : undefined} />
+      <ScreenHeader title={lib.name} subtitle={!playlists && total ? tr((type && COUNT_KEY[type]) || 'web.library.count.items', { count: total }) : undefined} />
       <FocusGuide style={{ flexGrow: 0, flexShrink: 0 }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }} style={{ flexGrow: 0, flexShrink: 0 }}>
         {tabs.length > 1 ? tabs.map((tb, i) => <Chip key={tb.key} label={tb.label} selected={i === tab} onPress={() => setTab(i)} hasTVPreferredFocus={i === 0} />) : null}
+        {lib.type === 'music' ? <Chip label={tr('nav.playlists')} icon="list-outline" selected={playlists} onPress={() => setTab(tabs.length)} /> : null}
+        {!playlists ? <>
         <Chip label={`${sortLabel} ${order === 'asc' ? '↑' : '↓'}`} icon="swap-vertical" onPress={() => setSheet('sort')} hasTVPreferredFocus={tabs.length <= 1} />
         <Chip label={genre ?? tr('app.libraryItem.allGenres')} icon="pricetags-outline" selected={!!genre} onPress={() => setSheet('genre')} />
         <Chip label={year ? String(year) : tr('web.library.year')} icon="calendar-outline" selected={!!year} onPress={() => setSheet('year')} />
@@ -211,6 +215,7 @@ export default function LibraryScreen() {
           />
         ) : null}
         {lib.type === 'music' && advancedDj ? <Chip label="DJ" icon="disc-outline" onPress={() => openDj()} /> : null}
+        </> : null}
       </ScrollView>
       </FocusGuide>
 
@@ -221,7 +226,9 @@ export default function LibraryScreen() {
           setArea({ h, free: h - bottomSpace });
         }}
       >
-      {loading && !items.length ? (
+      {playlists ? (
+        <MusicPlaylists bottom={bottomSpace} />
+      ) : loading && !items.length ? (
         <Loading />
       ) : error ? (
         <ErrorState error={error} onRetry={() => setNonce((n) => n + 1)} />

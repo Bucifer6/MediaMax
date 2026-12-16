@@ -27,6 +27,7 @@ import { useDownloads } from '@/state/downloads';
 import { useMusic } from '@/state/music';
 import { useRemote } from '@/state/remote';
 import { useApi, useCapabilities, useSession } from '@/state/session';
+import { allTracks } from '@/utils/savedLists';
 import { rememberList } from '@/state/downloadedLists';
 import { ownerOf } from '@/state/downloadScope';
 import { useTheme } from '@/theme';
@@ -96,7 +97,7 @@ function TrackRow({ track, index, onPress, showArt, playingId }: { track: Item; 
   return (
     <Focusable onPress={onPress} focusScale={t.isTV ? 1.02 : 1} containerStyle={{ flex: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: active ? t.alpha(t.colors.primary, 0.12) : 'transparent' }}>
       {showArt ? (
-        <Img path={track.posterUrl ?? track.thumbUrl} width={44} style={{ width: t.s(44), height: t.s(44), borderRadius: 6 }} />
+        <Img path={downloads.artwork(track)} width={44} style={{ width: t.s(44), height: t.s(44), borderRadius: 6 }} />
       ) : (
         <View style={{ width: t.s(28), alignItems: 'center' }}>{active ? <Icon name="volume-high" size={t.isTV ? t.s(18) : 16} color={t.colors.primary} /> : <T tone="muted" variant="small">{track.index ?? index + 1}</T>}</View>
       )}
@@ -161,10 +162,23 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const audio = tracks.filter((x) => isAudioItem(x.type));
   const { server, user } = useSession();
   /** Download all: the songs, and (album or playlist) the list itself, so Downloads can play it whole offline. */
-  const downloadAll = () => {
-    void downloads.download(audio, 'original');
+  const [saving, setSaving] = useState(false);
+  const downloadAll = async () => {
     const owner = ownerOf(server?.id, user?.id);
-    if (owner) void rememberList(owner, item, audio).catch(() => undefined);
+    if (!owner || saving || !children.data) return;
+    setSaving(true);
+    setEditError(null);
+    try {
+      const tracks = await allTracks(children.data, (offset) =>
+        api.children(item.id, { sort: item.type === 'album' || isBook ? 'index' : undefined, order: 'asc', limit: 1000, offset }));
+      const audio = tracks.filter((x) => isAudioItem(x.type));
+      await rememberList(owner, item, audio);
+      await downloads.download(audio, 'original');
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : tx('app.downloads.downloadFailed'));
+    } finally {
+      setSaving(false);
+    }
   };
   const total = tracks.reduce((n, x) => n + (x.durationMs ?? 0), 0);
   const narrators = isBook ? (item.people ?? []).filter((p) => p.role?.toLowerCase() === 'narrator').map((p) => p.name) : [];
@@ -297,7 +311,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             {caps.music && item.type === 'album' && audio.some((x) => x.type === 'track') ? <Button label={tx('app.radio.title')} icon="radio-outline" variant="secondary" onPress={() => openRadio(item)} accessibilityLabel={tx('web.miniPlayer.albumRadio')} /> : null}
             {caps.music && advancedDj && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('app.dj.startDjMix')} icon="disc-outline" variant="secondary" onPress={() => openDj(item)} /> : null}
             {isGenerated ? null : <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tx('item.favourite')} />}
-            {caps.downloads && downloads.supported && audio.length ? <Button icon="arrow-down-circle-outline" variant="secondary" onPress={downloadAll} accessibilityLabel={tx('app.musicDetail.downloadAll')} /> : null}
+            {caps.downloads && downloads.supported && audio.length ? <Button icon="arrow-down-circle-outline" variant="secondary" onPress={downloadAll} loading={saving} accessibilityLabel={tx('app.musicDetail.downloadAll')} /> : null}
             {remote.enabled && audio.length ? <Button icon="phone-portrait-outline" label={t.isTV ? tx('app.music.playOn') : undefined} variant="secondary" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tx('app.music.playOnAnotherDevice')} /> : null}
             {!isPlaylist && tracks.length ? <Button icon="list-outline" label={t.isTV ? tx('admin.branding.playlist') : undefined} variant="secondary" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tx('item.addToPlaylist')} /> : null}
             {isPlaylist && isSmart && !isGenerated ? <Button icon="options-outline" label={t.isTV ? tx('item.editRules') : undefined} variant="secondary" onPress={() => setEditRules(true)} accessibilityLabel={tx('app.musicDetail.editSmartPlaylistRules')} /> : null}
