@@ -1,7 +1,12 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.39
+version: 1.0.40
 ---
+
+**Music and DJ playback in 1.0.40**
+
+- **More variety in DJ mixes.** Choose Anything on your phone to draw from across your eligible music library. The DJ still considers tempo and key. You can still start with a favourite or a specific song.
+- **Phone and TV app 1.0.37.** The player looks for downloads again after an app update and can stream a song if the local copy fails and you are online. Mix Now keeps the planned transition, including quick cuts and swaps. Background playback uses audio updates to keep the mix moving while the screen is locked.
 
 **AI downloads that finish on Windows in 1.0.39**
 
