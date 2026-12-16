@@ -827,7 +827,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const a = apiRef.current;
     if (!a) return;
     const isSpoken = isSpokenAudio(item.type);
-    const artwork = a.image(item.posterUrl ?? item.thumbUrl, 600) ?? undefined;
+    const artwork = a.image(downloadsRef.current.artwork(item), 600) ?? undefined;
     const meta = { title: explicitTitle(item.title, item), artist: item.grandparentTitle ?? item.parentTitle ?? undefined, albumTitle: item.parentTitle ?? undefined, artworkUrl: artwork };
     // Same ±15/30 s as the now-playing screen (also used by CarPlay / Android Auto). Long music
     // tracks add them on Android; see lockScreenOptions for why iOS keeps next/previous only.
@@ -1825,13 +1825,15 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       mixSourceRef.current = null;
       loadPaused.current = false;
       let list = tracks;
-      let start = Math.max(0, wanted ? tracks.indexOf(wanted) : Math.min(startIndex, tracks.length - 1));
+      // A saved playlist can repeat the same downloaded Item instance.
+      const selected = tracks[startIndex] === wanted ? startIndex : tracks.indexOf(wanted);
+      let start = Math.max(0, wanted ? selected : Math.min(startIndex, tracks.length - 1));
       if (opts.startMs != null && tracks[start]) startOverride.current = { id: tracks[start].id, ms: opts.startMs };
       // A normal Play after a Shuffle play is in album order again (button, Automix gapless joins, ReplayGain).
       setShuffleState(!!opts.shuffle);
       if (opts.shuffle) {
         const first = tracks[start];
-        list = [first, ...shuffled(tracks.filter((t) => t.id !== first.id))];
+        list = [first, ...shuffled(tracks.filter((_, i) => i !== start))];
         start = 0;
       }
       loadedId.current = null;

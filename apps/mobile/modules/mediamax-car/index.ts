@@ -68,6 +68,8 @@ export interface CarNowPlaying {
   track?: boolean;
   /** Reported as damaged from the car: the Report button shows it (a second tap cancels). */
   reported?: boolean;
+  liked?: boolean;
+  dj?: boolean;
 }
 
 /**
@@ -76,7 +78,7 @@ export interface CarNowPlaying {
  * (Android: Assistant "play at 1.5x speed" / `setPlaybackParameters`). A song's Now Playing buttons send
  * `mixItUp`, `radio` (radio from the song playing) and `reportDamaged` (toggles).
  */
-export type CarCommand = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seekTo' | 'seekBy' | 'rate' | 'stop' | 'mixItUp' | 'radio' | 'reportDamaged';
+export type CarCommand = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seekTo' | 'seekBy' | 'rate' | 'stop' | 'mixItUp' | 'radio' | 'reportDamaged' | 'like';
 
 /** Structured hints a voice assistant may send with "play …" (Siri INMediaSearch, Assistant extras). */
 export type CarSearchType = 'track' | 'album' | 'artist' | 'playlist' | 'audiobook' | 'podcast' | 'episode' | 'music';
@@ -96,7 +98,7 @@ export type CarEvents = {
   onSearch: (e: { requestId: string; query: string }) => void;
   onPlay: (e: { mediaId: string }) => void;
   onPlayFromSearch: (e: CarPlayFromSearch) => void;
-  onCommand: (e: { command: CarCommand; value?: number | null }) => void;
+  onCommand: (e: { command: CarCommand; value?: number | null; itemId?: string | null }) => void;
   onConnectionChange: (e: { connected: boolean; platform: 'carplay' | 'androidauto' }) => void;
 };
 

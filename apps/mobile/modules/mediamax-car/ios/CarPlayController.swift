@@ -332,10 +332,13 @@ final class CarPlayController: NSObject {
     let mode = nowPlaying?.spoken == true ? "spoken" : nowPlaying?.longTrack == true ? "long" : "none"
     let track = nowPlaying?.track == true
     let reported = nowPlaying?.reported == true
-    let key = "\(mode):\(track):\(reported)"
+    let liked = nowPlaying?.liked == true
+    let dj = nowPlaying?.dj == true
+    let itemId = nowPlaying?.id ?? ""
+    let key = "\(mode):\(track):\(reported):\(liked):\(dj):\(itemId)"
     if nowPlayingButtons != key {
       nowPlayingButtons = key
-      template.updateNowPlayingButtons(Self.buttons(for: mode, track: track, reported: reported))
+      template.updateNowPlayingButtons(Self.buttons(for: mode, track: track, reported: reported, liked: liked, dj: dj, itemId: itemId))
     }
   }
 
@@ -344,9 +347,8 @@ final class CarPlayController: NSObject {
   ///   controls already show ±15/30 s (expo-audio's skip commands).
   /// * Long music (mixes, live sets): back 15 s / forward 30 s, so the system controls keep
   ///   previous/next track.
-  /// * A library song: Mix it up (Your DJ switches style, otherwise what's coming is shuffled), Start radio
-  ///   from it, and Report damaged (shown selected once reported; a second tap cancels). At most 5 in all.
-  private static func buttons(for mode: String, track: Bool, reported: Bool) -> [CPNowPlayingButton] {
+  /// * A library song: Like and Report damaged first, then Mix and (when space allows) Radio.
+  private static func buttons(for mode: String, track: Bool, reported: Bool, liked: Bool, dj: Bool, itemId: String) -> [CPNowPlayingButton] {
     if mode == "spoken" {
       return [CPNowPlayingPlaybackRateButton(handler: { _ in
         CarEventEmitter.shared.emit("onCommand", ["command": "rate"])
@@ -360,18 +362,21 @@ final class CarPlayController: NSObject {
       ]
     }
     if track {
-      out += [
-        commandButton(symbol: "wand.and.stars", command: "mixItUp"),
-        commandButton(symbol: "dot.radiowaves.left.and.right", command: "radio"),
-        commandButton(symbol: reported ? "flag.fill" : "flag", command: "reportDamaged", selected: reported),
-      ]
+      out.insert(contentsOf: [
+        commandButton(symbol: liked ? "heart.fill" : "heart", command: "like", itemId: itemId, selected: liked),
+        commandButton(symbol: reported ? "flag.fill" : "flag", command: "reportDamaged", itemId: itemId, selected: reported),
+      ], at: 0)
+      out.append(commandButton(symbol: dj ? "forward.end.fill" : "wand.and.stars", command: "mixItUp", itemId: itemId))
+      if out.count < 5 {
+        out.append(commandButton(symbol: "dot.radiowaves.left.and.right", command: "radio", itemId: itemId))
+      }
     }
     return out
   }
 
-  private static func commandButton(symbol: String, command: String, selected: Bool = false) -> CPNowPlayingButton {
+  private static func commandButton(symbol: String, command: String, itemId: String, selected: Bool = false) -> CPNowPlayingButton {
     let button = CPNowPlayingImageButton(image: UIImage(systemName: symbol) ?? UIImage(), handler: { _ in
-      CarEventEmitter.shared.emit("onCommand", ["command": command])
+      CarEventEmitter.shared.emit("onCommand", ["command": command, "itemId": itemId])
     })
     button.isSelected = selected
     return button
@@ -425,12 +430,22 @@ final class CarPlayController: NSObject {
       return
     }
     Task { [weak self] in
-      guard let result = try? await URLSession.shared.data(from: url) else { return }
-      // Decode UIImage off the main actor to avoid frame drops while scrolling/loading 50-row lists.
-      let decoded: UIImage? = await Task.detached(priority: .utility) { UIImage(data: result.0) }.value
+      let data: Data
+      if url.isFileURL {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              url.standardizedFileURL.path.hasPrefix(documents.appendingPathComponent("downloads").standardizedFileURL.path + "/"),
+              url.lastPathComponent.hasSuffix(".poster.jpg") || url.lastPathComponent.hasSuffix(".backdrop.jpg") else { return }
+        guard let local = await Task.detached(priority: .utility, operation: { try? Data(contentsOf: url) }).value else { return }
+        data = local
+      } else {
+        guard let result = try? await URLSession.shared.data(from: url) else { return }
+        data = result.0
+      }
+      // Decode off the main actor while scrolling.
+      let decoded: UIImage? = await Task.detached(priority: .utility) { UIImage(data: data) }.value
       guard let image = decoded else { return }
       await MainActor.run {
-        self?.images.setObject(image, forKey: key, cost: result.0.count)
+        self?.images.setObject(image, forKey: key, cost: data.count)
         apply(image)
       }
     }

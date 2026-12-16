@@ -21,8 +21,8 @@ test('the buttons show only for a library song, and the bridge tells the car whi
   assert.match(bridge, /const track = current\?\.type === 'track' && !isStation\(current\);/);
   assert.match(bridge, /track,\s*reported: isReported,/);
   // Report damaged starts from what the server knows (it may have been reported from the phone) and a tap toggles.
-  assert.match(bridge, /api\.damagedState\(trackId\)/);
-  assert.match(bridge, /\(was \? a\.cancelDamaged\(id\) : a\.reportDamaged\(id\)\)/);
+  assert.match(bridge, /useDamageReport\(needsProfilePick \? null : trackId\)/);
+  assert.match(bridge, /damageReport\(a, id\)\.toggle\(\)/);
   // Mix it up: Your DJ switches style, otherwise what's coming is shuffled.
   assert.match(bridge, /if \(m\.yourDj\) void m\.djSwitch\(\);\s*else m\.setShuffle\(true\);/);
 });
@@ -54,4 +54,15 @@ test('Android Auto: only allowed controllers may use the song buttons (any app c
   const kt = read('modules/mediamax-car/android/src/main/java/tv/mediamax/car/MediaMaxCarService.kt');
   const custom = kt.slice(kt.indexOf('override fun onCustomCommand('));
   assert.match(custom, /JS_COMMANDS\[customCommand\.customAction\]\?\.let \{ command ->[^]*?if \(!canBrowse\(controller\)\) \{\s*CarControllers\.logRefused\(controller\)\s*return Futures\.immediateFuture\(SessionResult\(SessionError\.ERROR_PERMISSION_DENIED\)\)\s*\}[^]*?CarBridge\.emit\("onCommand", mapOf\("command" to command/);
+});
+
+test('CarPlay song buttons follow the DJ deck and reject a stale tap after a transition', () => {
+  const bridge = read('src/car/CarBridge.tsx');
+  assert.match(bridge, /djPlayer\(dj\) \?\? music/);
+  assert.match(bridge, /itemId && itemId !== cur\?\.id/);
+  assert.match(bridge, /case 'like':[\s\S]*toggleLike\(cur.id/);
+  const swift = read('modules/mediamax-car/ios/CarPlayController.swift');
+  assert.match(swift, /command: "like", itemId: itemId, selected: liked/);
+  assert.match(swift, /command: "reportDamaged", itemId: itemId, selected: reported/);
+  assert.match(swift, /if out.count < 5/);
 });

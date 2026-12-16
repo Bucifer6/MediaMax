@@ -10,6 +10,7 @@
  *
  * Route params (all optional): seed (item id), seedTitle, seedType.
  */
+import { useDownloads } from '@/state/downloads';
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, Easing, Keyboard, ScrollView, View } from 'react-native';
@@ -854,6 +855,7 @@ function DeckCard({ deck }: { deck: DeckView }) {
   const t = useTheme();
   const tr = deck.track;
   const it = tr?.item;
+  const cover = useDownloads().artwork(it);
   const a = tr?.analysis;
   const art = t.isTV ? t.s(120) : 72;
   const live = deck.role === 'live';
@@ -881,7 +883,7 @@ function DeckCard({ deck }: { deck: DeckView }) {
       </View>
       <View style={{ flexDirection: 'row', gap: t.space.md, alignItems: 'center' }}>
         <View style={{ width: art, height: art, borderRadius: t.radius / 1.5, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-          {it && (it.posterUrl || it.thumbUrl) ? <Img path={it.posterUrl ?? it.thumbUrl} width={art} style={{ width: '100%', height: '100%' }} /> : <Icon name="disc-outline" size={art / 2.5} color={t.colors.textMuted} />}
+          {cover ? <Img path={cover} width={art} style={{ width: '100%', height: '100%' }} /> : <Icon name="disc-outline" size={art / 2.5} color={t.colors.textMuted} />}
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <T weight="700" numberOfLines={1}>
@@ -975,6 +977,7 @@ const KEY_LABEL: Record<DjTransition['keyMatch'], string | null> = { get perfect
 function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
   const t = useTheme();
   const it = tr.item;
+  const cover = useDownloads().artwork(it);
   const x = tr.transition;
   const size = t.isTV ? t.s(52) : 44;
   return (
@@ -984,7 +987,7 @@ function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
       style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.sm, borderRadius: t.radius, backgroundColor: first ? t.alpha(t.colors.primary, 0.08) : 'transparent' }}
     >
       <View style={{ width: size, height: size, borderRadius: 6, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt }}>
-        {it.posterUrl || it.thumbUrl ? <Img path={it.posterUrl ?? it.thumbUrl} width={size} style={{ width: '100%', height: '100%' }} /> : null}
+        {cover ? <Img path={cover} width={size} style={{ width: '100%', height: '100%' }} /> : null}
       </View>
       <View style={{ flex: 1, gap: 3 }}>
         <T weight="600" numberOfLines={1}>

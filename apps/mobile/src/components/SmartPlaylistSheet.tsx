@@ -96,7 +96,7 @@ const DEFAULT_FILTER: SmartFilter = { match: 'all', rules: [newRule('genre')], s
 
 type Picker = { kind: 'field' | 'op' | 'genre'; index: number } | null;
 
-export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { visible: boolean; onClose: () => void; onSaved?: (item: Item) => void; /** Edit this smart playlist instead of creating one. */ existing?: Item | null }) {
+export function SmartPlaylistSheet({ visible, onClose, onSaved, existing, music = false }: { music?: boolean; visible: boolean; onClose: () => void; onSaved?: (item: Item) => void; /** Edit this smart playlist instead of creating one. */ existing?: Item | null }) {
   const t = useTheme();
   const api = useApi();
   const [title, setTitle] = useState('');
@@ -113,12 +113,12 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
   useEffect(() => {
     if (!visible) return;
     setTitle(existing?.title ?? '');
-    setFilter(existing?.smart ? { ...existing.smart, rules: existing.smart.rules.length ? existing.smart.rules : [newRule('genre')] } : DEFAULT_FILTER);
+    setFilter(existing?.smart ? { ...existing.smart, rules: existing.smart.rules.length ? existing.smart.rules : [newRule('genre')] } : music ? { ...DEFAULT_FILTER, rules: [{ field: 'type', op: 'is', value: 'track' }, newRule('genre')] } : DEFAULT_FILTER);
     setPreview(null);
     setPreviewError(null);
     setSaveError(null);
     setPicker(null);
-  }, [visible, existing]);
+  }, [visible, existing, music]);
 
   // Genre names for the genre picker.
   useEffect(() => {

@@ -7,12 +7,14 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Item } from '@/api/types';
 import { getJSON, setJSON } from '@/api/storage';
 import type { Owner } from './downloadScope';
-import { withList, type DownloadedList } from '@/utils/savedLists';
+import { listWriter, songsToRemove, withList, type DownloadedList } from '@/utils/savedLists';
 
 export type { DownloadedList };
 
 const key = (o: Owner) => `vibe.downloads.lists.${o.serverId}.${o.userId}`;
 const listeners = new Set<() => void>();
+
+const write = listWriter();
 
 /** Remember an album or playlist just saved with Download all. */
 export async function rememberList(owner: Owner, item: Item, tracks: Item[]): Promise<void> {
@@ -25,34 +27,46 @@ export async function rememberList(owner: Owner, item: Item, tracks: Item[]): Pr
     trackIds: tracks.map((t) => t.id),
     createdAt: new Date().toISOString(),
   };
-  await setJSON(key(owner), withList(await getJSON<DownloadedList[]>(key(owner), []), list));
-  listeners.forEach((l) => l());
+  await write(async () => {
+    await setJSON(key(owner), withList(await getJSON<DownloadedList[]>(key(owner), []), list));
+    listeners.forEach((l) => l());
+  });
 }
 
 /** This account's remembered lists on this device (newest first), and a way to forget one. */
-export function useDownloadedLists(owner: Owner | null): { lists: DownloadedList[]; forget: (id: string) => void } {
-  const [lists, setLists] = useState<DownloadedList[]>([]);
+export function useDownloadedLists(owner: Owner | null) {
+  const [snapshot, setSnapshot] = useState<{ key: string; lists: DownloadedList[] } | null>(null);
   const k = owner ? key(owner) : null;
   useEffect(() => {
     if (!k) {
-      setLists([]);
+      setSnapshot(null);
       return;
     }
-    let live = true;
-    const load = () => void getJSON<DownloadedList[]>(k, []).then((v) => live && setLists(Array.isArray(v) ? v : []));
+    let version = 0;
+    const load = () => {
+      const at = ++version;
+      void getJSON<DownloadedList[]>(k, []).then((v) => {
+        if (version === at) setSnapshot({ key: k, lists: Array.isArray(v) ? v : [] });
+      });
+    };
     load();
     listeners.add(load);
     return () => {
-      live = false;
+      ++version;
       listeners.delete(load);
     };
   }, [k]);
   const forget = useCallback(
-    (id: string) => {
+    (id: string, removeItems: (ids: string[]) => void) => write(async () => {
       if (!k) return;
-      void getJSON<DownloadedList[]>(k, []).then((v) => setJSON(k, v.filter((l) => l.id !== id))).then(() => listeners.forEach((l) => l()));
-    },
+      const lists = await getJSON<DownloadedList[]>(k, []);
+      const list = lists.find((l) => l.id === id);
+      if (!list) return;
+      await setJSON(k, lists.filter((l) => l.id !== id));
+      removeItems(songsToRemove(list, lists));
+      listeners.forEach((l) => l());
+    }),
     [k],
   );
-  return { lists, forget };
+  return { lists: snapshot?.key === k ? snapshot.lists : [], forget };
 }

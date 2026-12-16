@@ -2,13 +2,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
-import type { Item, Library } from '@/api/types';
+import type { Library } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
-import { ItemRow, RowHeader } from '@/components/Row';
-import { MadeForYouRow } from '@/components/MadeForYou';
+import { ItemRow } from '@/components/Row';
 import { SmartPlaylistSheet } from '@/components/SmartPlaylistSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
@@ -33,10 +32,7 @@ export default function LibrariesScreen() {
   const libs = useQuery('libraries', (api) => api.libraries());
   const collections = useQuery('collections', (api) => api.collections());
   const playlists = useQuery('playlists', (api) => api.playlists());
-  const made = useQuery('playlists:made', (api) => api.playlists('made'));
   const sharedBy = useQuery('playlists:shared', (api) => api.playlists('shared'));
-  // The New releases card and, for new listeners, what unlocks the mixes (the playlists themselves come from `made`).
-  const mfy = useQuery(features.music ? 'music:made-for-you' : null, (api) => api.madeForYou());
   const [smartSheet, setSmartSheet] = useState(false);
 
   const visible = useMemo(
@@ -64,7 +60,7 @@ export default function LibrariesScreen() {
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={{ paddingBottom: bottom }}
-        refreshControl={t.isTV ? undefined : <RefreshControl refreshing={libs.refreshing} onRefresh={() => { void libs.refresh(); void collections.refresh(); void playlists.refresh(); void made.refresh(); void sharedBy.refresh(); void mfy.refresh(); }} tintColor={t.colors.primary} />}
+        refreshControl={t.isTV ? undefined : <RefreshControl refreshing={libs.refreshing} onRefresh={() => { void libs.refresh(); void collections.refresh(); void playlists.refresh(); void sharedBy.refresh(); }} tintColor={t.colors.primary} />}
       >
         <ScreenHeader
           title={tr('roulette.library')}
@@ -88,20 +84,14 @@ export default function LibrariesScreen() {
           {features.music && visible.some((l) => l.type === 'music') ? <YourDjTile width={tileW} index={visible.length} /> : null}
         </View>
         {collections.data?.length ? <ItemRow title={tr('nav.collections')} items={collections.data} variant="poster" /> : null}
-        {/* Kept apart by what they hold: one row per kind (just "Your playlists" when they are all one kind). */}
-        {playlists.data?.length ? (
-          groupByKind(playlists.data as Item[]).map(([k, l], _i, all) => (
-            <ItemRow key={k} title={all.length > 1 ? `${tr('web.playlist.yourPlaylists')} · ${playlistKindLabel(k)}` : tr('web.playlist.yourPlaylists')} items={l} variant="square" />
-          ))
-        ) : (
-          <RowHeader title={tr('web.playlist.yourPlaylists')} />
-        )}
-        <View style={{ paddingHorizontal: t.space.gutter, marginTop: playlists.data?.length ? -t.space.sm : 0, marginBottom: t.space.lg }}>
+        {groupByKind(playlists.data ?? []).filter(([k]) => k !== 'music').map(([k, l]) => (
+          <ItemRow key={k} title={`${tr('web.playlist.yourPlaylists')} · ${playlistKindLabel(k)}`} items={l} variant="square" />
+        ))}
+        <View style={{ paddingHorizontal: t.space.gutter, marginBottom: t.space.lg }}>
           <Button label={tr('app.libraries.newSmartPlaylist')} icon="sparkles-outline" size="sm" variant="secondary" onPress={() => setSmartSheet(true)} />
         </View>
-        <MadeForYouRow title={tr('web.playlist.madeForYou')} items={(made.data ?? []) as Item[]} newReleases={mfy.data?.newReleases} locked={mfy.data?.locked} />
-        {groupByKind((sharedBy.data ?? []) as Item[]).map(([k, l], _i, all) => (
-          <ItemRow key={k} title={all.length > 1 ? `${tr('web.playlist.sharedByOthers')} · ${playlistKindLabel(k)}` : tr('web.playlist.sharedByOthers')} items={l} variant="square" />
+        {groupByKind(sharedBy.data ?? []).filter(([k]) => k !== 'music').map(([k, l]) => (
+          <ItemRow key={k} title={`${tr('web.playlist.sharedByOthers')} · ${playlistKindLabel(k)}`} items={l} variant="square" />
         ))}
       </ScrollView>
       <SmartPlaylistSheet visible={smartSheet} onClose={() => setSmartSheet(false)} onSaved={(pl) => { void playlists.refresh(); openItem(pl); }} />

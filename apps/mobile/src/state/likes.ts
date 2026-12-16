@@ -4,7 +4,7 @@
  * Mirrors web/src/utils/like.ts. No React or app imports here so it can be unit tested.
  */
 const state = new Map<string, boolean>();
-const pending = new Set<string>();
+const pending = new Map<string, symbol>();
 const listeners = new Set<() => void>();
 
 export const likeStore = {
@@ -45,14 +45,17 @@ export async function toggleLike(
   onError: (e: unknown) => void,
 ): Promise<boolean> {
   if (pending.has(id)) return likeStore.get(id) ?? current;
-  pending.add(id);
+  const request = Symbol();
+  pending.set(id, request);
   likeStore.set(id, !current);
   try {
     const ud = await setFavorite(id, !current);
+    if (pending.get(id) !== request) return current;
     pending.delete(id);
     likeStore.set(id, ud.favorite);
     return ud.favorite;
   } catch (e) {
+    if (pending.get(id) !== request) return current;
     pending.delete(id);
     likeStore.set(id, current);
     onError(e);

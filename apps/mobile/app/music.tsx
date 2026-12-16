@@ -1,3 +1,6 @@
+import { useDamageReport } from '@/state/useDamageReport';
+import { damageReport } from '@/state/damage';
+import { useDownloads } from '@/state/downloads';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -62,8 +65,6 @@ function NowPlayingScreen() {
   const [sleepSheet, setSleepSheet] = useState(false);
   /** The song the menu was opened for (kept: in a mix the song playing can change while it is open). */
   const [songMenu, setSongMenu] = useState<Item | null>(null);
-  /** Tracks reported as damaged from here (one tap; the chip stays lit for them). */
-  const [reported, setReported] = useState<Set<string>>(new Set());
   /** Phone Up Next: rows shown (Load more adds to it). */
   const [queueCap, setQueueCap] = useState(150);
   const [playOn, setPlayOn] = useState(false);
@@ -113,6 +114,7 @@ function NowPlayingScreen() {
   const { status, api } = useSession();
   const advancedDj = useAdvancedDj();
   const cur = m.current;
+  const art = useDownloads().artwork(cur);
   const isTrack = cur?.type === 'track';
   /** ±15/30 s buttons: spoken audio, and music longer than LONG_TRACK_MS (mixes, live sets…). */
   const intervalSkip = m.spoken || m.longTrack;
@@ -122,22 +124,7 @@ function NowPlayingScreen() {
     if (((panel === 'lyrics' || panel === 'visualizer') && !isTrack) || (panel === 'chapters' && !m.chapters.length) || (panel === 'bookmarks' && !m.spoken) || (panel === 'yourdj' && !m.yourDj)) setPanel('queue');
   }, [panel, isTrack, m.chapters.length, m.spoken, m.yourDj]);
   // Whether this listener already reported the track playing (the Report chip is lit, a tap cancels).
-  const curId = isTrack ? cur?.id : undefined;
-  useEffect(() => {
-    if (!curId || !api) return;
-    let live = true;
-    api.damagedState(curId).then((r) => {
-      if (live) setReported((s) => {
-        const n = new Set(s);
-        if (r.reported) n.add(curId);
-        else n.delete(curId);
-        return n;
-      });
-    }).catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [curId, api]);
+  const reported = useDamageReport(isTrack ? cur?.id : null);
   // The TV remote handler is global: Now Playing stays mounted under a video or the DJ booth pushed on top of it,
   // and must not also toggle the music there.
   const focused = useIsFocused();
@@ -148,7 +135,6 @@ function NowPlayingScreen() {
   }, focused);
   if (!cur) return <View style={{ flex: 1, backgroundColor: t.colors.background }}><EmptyState icon="musical-notes-outline" title={tr('web.phoneRemote.nothingPlaying')} action={tr('player.close')} onAction={() => router.back()} /></View>;
 
-  const art = cur.posterUrl ?? cur.thumbUrl;
   const boxW = box.w || t.width;
   const boxH = box.h || t.height;
   // Side safe areas, each on its own side: a landscape notch / Dynamic Island, an Android cutout or side nav bar, the
@@ -281,7 +267,7 @@ function NowPlayingScreen() {
         {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label={tr('music.mode.djMix')} active={m.automix} onPress={() => !m.automix && m.setAutomix(true)} /> : null}
         {m.mix && !m.castingTo ? <PanelChip icon="sync-outline" label={tr('app.music.endless2')} active={m.endless} onPress={() => m.setEndless(!m.endless)} /> : null}
         {isTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => router.push('/radio' as never)} /> : null}
-        {isTrack ? <PanelChip icon="flag-outline" label={reported.has(cur.id) ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported.has(cur.id)} onPress={() => reportDamaged(cur.id)} /> : null}
+        {isTrack ? <PanelChip icon="flag-outline" label={reported ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported} onPress={() => reportDamaged(cur.id)} /> : null}
         {isTrack ? <PanelChip icon="ellipsis-horizontal" label={tr('web.nowPlayingScreen.moreOptions')} active={false} onPress={() => setSongMenu(cur)} /> : null}
         {isTrack && !m.castingTo && advancedDj ? <PanelChip icon="disc-outline" label={tr('settings.advancedDj')} active={false} onPress={() => openDj(cur)} /> : null}
         {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
@@ -294,20 +280,10 @@ function NowPlayingScreen() {
 
   /** One tap puts the track on the damaged list (admins: Admin > Damaged tracks); a second tap cancels it. */
   const reportDamaged = (id: string) => {
-    const was = reported.has(id);
-    const set = (on: boolean) => setReported((s) => {
-      const n = new Set(s);
-      if (on) n.add(id);
-      else n.delete(id);
-      return n;
-    });
-    set(!was);
-    (was ? api?.cancelDamaged(id) : api?.reportDamaged(id))
-      ?.then(() => notify(tr(was ? 'app.damaged.cancelled' : 'app.damaged.thanks')))
-      .catch((e: unknown) => {
-        set(was);
-        showError(e);
-      });
+    if (!api) return;
+    damageReport(api, id).toggle().then((on) => {
+      if (on !== undefined) notify(tr(on ? 'app.damaged.thanks' : 'app.damaged.cancelled'));
+    }).catch(showError);
   };
   /**
    * The header's Stop also clears the queue. With more than this song in it (or a radio, mix or Your DJ that would carry

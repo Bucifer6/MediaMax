@@ -1,3 +1,4 @@
+import { useDownloads } from '@/state/downloads';
 import { router } from 'expo-router';
 import { openNowPlaying } from '@/utils/nav';
 import { View } from 'react-native';
@@ -22,9 +23,9 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
   const t = useTheme();
   const m = useMusic();
   const dj = useDj();
+  const art = useDownloads().artwork(m.current);
   if (dj.active) return <DjMiniPlayer top={top} />;
   if (!m.current) return null;
-  const art = m.current.posterUrl ?? m.current.thumbUrl;
   const size = top ? t.s(36) : t.isTV ? t.s(56) : 44;
   return (
     <View style={barStyle(t, top, t.colors.border)}>
@@ -85,7 +86,7 @@ function DjMiniPlayer({ top = false }: { top?: boolean }) {
   const dj = useDj();
   const deck = dj.decks[dj.mixing ? (dj.crossfader >= 0.5 ? 'B' : 'A') : dj.liveDeck];
   const it = deck.track?.item;
-  const art = it?.posterUrl ?? it?.thumbUrl;
+  const art = useDownloads().artwork(it);
   const size = top ? t.s(36) : t.isTV ? t.s(56) : 44;
   return (
     <View style={barStyle(t, top, t.colors.primary)}>
