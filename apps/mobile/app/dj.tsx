@@ -169,6 +169,7 @@ function Setup({ state }: { state: ReturnType<typeof useSetupState> }) {
       const withTyped = !hasGenres ? { ...c, genres: genreText.split(',').map((x) => x.trim()).filter(Boolean) } : c;
       const custom = c.tempo === 'custom' ? { bpmMin: Number(bpmMin) || undefined, bpmMax: Number(bpmMax) || undefined } : {};
       const req: DjMixRequest = djMixRequest({ ...withTyped, ...custom }, { year: new Date().getFullYear(), analysedShare });
+      if (from === 'anything') req.preferFavorites = false;
       if (from === 'item' && params.seed) req.seedItemId = params.seed;
       if (from === 'current' && currentTrack) req.seedItemId = currentTrack.id;
       if (from === 'favourites') {

@@ -118,6 +118,13 @@ export default async function djRoutes(app: FastifyInstance) {
       understoodBy = parsed.by;
       continuous = parsed.continuous;
     }
+    // Mobile 1.0.36 sends no preference for "Anything". Apply the default after
+    // parsing prompts so a request for favourites or a specific artist still wins.
+    const platform = req.headers['x-kinora-platform'];
+    if ((platform === 'ios' || platform === 'android') && body.mode === 'mix' &&
+        body.preferFavorites == null && !body.seedItemId && !body.anchorIds?.length) {
+      body = { ...body, preferFavorites: false };
+    }
     // Make sure the track we're mixing out of has been analysed, so the first transition is beat-matched.
     const last = body.history?.[body.history.length - 1];
     if (last && (!getAnalysis(last) || analysisOutdated(last))) {

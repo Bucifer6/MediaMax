@@ -344,6 +344,44 @@ export function phonePlan(
   return tr;
 }
 
+/** An audio callback can stand in for a throttled JS timer. Both decks can
+ * report the same instant, so claim the tick before invoking the scheduler. */
+export function djClock(step: () => void, interval: number, now = Date.now) {
+  let last = -Infinity;
+  return (audioEvent: boolean) => {
+    const t = now();
+    if (audioEvent && t >= last && t - last < interval) return;
+    last = t;
+    step();
+  };
+}
+
+/** Re-plan after a skip, when the previous transition is for a different pair.
+ * With no usable analysis, vary the contour without claiming to know a beat. */
+export function djJoin(
+  a: { item: Item; analysis: TrackAnalysis | null },
+  b: { item: Item; analysis: TrackAnalysis | null; transition: DjTransition | null },
+  style: DjTransitionPreference,
+): DjTransition {
+  const raw = b.transition ?? planAutomix(a.item, a.analysis, b.item, b.analysis, style, DJ_MAX_STRETCH);
+  const tr = phonePlan(raw, a.item, a.analysis, b.item, b.analysis, style, DJ_MAX_STRETCH, { musicRules: false });
+  if (tr.style !== 'fade' || tr.crossfadeMs < 1500 || (a.analysis?.bpm && b.analysis?.bpm)) return tr;
+  const variant = pairHash(a.item.id, b.item.id) % 6;
+  if (style !== 'energetic' && !(style === 'auto' && variant >= 4)) return tr;
+  const len = Math.min(tr.crossfadeMs, style === 'energetic' ? 1600 : 2400);
+  return { ...tr, mixOutMs: tr.mixOutMs + tr.crossfadeMs - len, crossfadeMs: len,
+    fx: 'bassSwap', swapAtMs: len / 2, beatMs: null, tempoRatio: 1 };
+}
+
+/** A manual or late handover can shorten a plan. Keep a cut short, and
+ * put the swap inside the time actually available to the players. */
+export function fitDjJoin(tr: DjTransition, availableMs: number): DjTransition {
+  const len = Math.max(0, Math.min(tr.crossfadeMs, availableMs));
+  if (len === tr.crossfadeMs) return tr;
+  const swapAtMs = tr.swapAtMs != null && tr.swapAtMs > len * 0.75 ? len / 2 : tr.swapAtMs;
+  return { ...tr, crossfadeMs: len, swapAtMs };
+}
+
 /**
  * The advanced DJ's tracks with each transition shaped by phonePlan (no music-player rules: a DJ set may trim intros
  * and outros) for `style`. `before` is the track already in the mix ahead of the first one (a top-up), else null.
@@ -353,7 +391,7 @@ export function shapeDjTracks<T extends { item: Item; analysis: TrackAnalysis | 
 ): T[] {
   let prev = before ?? null;
   return tracks.map((x) => {
-    const shaped = x.transition && prev ? { ...x, transition: phonePlan(x.transition, prev.item, prev.analysis, x.item, x.analysis, style, DJ_MAX_STRETCH, { musicRules: false }) } : x;
+    const shaped = prev ? { ...x, transition: djJoin(prev, x, style) } : x;
     prev = x;
     return shaped;
   });
