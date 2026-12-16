@@ -32,6 +32,7 @@ import { AppState, Platform } from 'react-native';
 import { getJSON, setJSON } from '@/api/storage';
 import type { DownloadQuality, DownloadRule, Item, OfflineSyncEntry, TrickplayInfo } from '@/api/types';
 import { isAudioItem } from '@/utils/library';
+import { currentDownloadUri, validAudioFile } from './localAudio';
 import { getConditions, onConditionsChange } from '@/utils/connectivity';
 import { useSession } from './session';
 import { on } from '@/utils/events';
@@ -98,6 +99,8 @@ interface DownloadsValue {
   supported: boolean;
   records: DownloadRecord[];
   get: (itemId: string) => DownloadRecord | undefined;
+  /** Verify just before use, not on every progress tick or for the entire library at launch. */
+  getAudio: (itemId: string) => DownloadRecord | undefined;
   /** Queue downloads. `quality` defaults to the user's default download quality. */
   download: (item: Item | Item[], quality?: DownloadQuality, ruleId?: string | null) => Promise<void>;
   /** Every episode of a show (all seasons). */
@@ -246,7 +249,12 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     if (!supported) return;
     getJSON<DownloadRecord[]>(KEY, []).then((list) => {
       // Anything mid-flight when the app died goes back to the queue.
-      setRecords(list.map((r) => (r.state === 'downloading' ? { ...r, state: 'queued' } : r)));
+      setRecords(list.map((r) => {
+        if (r.state === 'downloading') return { ...r, state: 'queued' };
+        if (r.state !== 'done' || !isAudioItem(r.item.type)) return r;
+        const fileUri = currentDownloadUri(r, Paths.document.uri);
+        return fileUri ? { ...r, fileUri } : r;
+      }));
       setReady(true);
     });
     getJSON<DownloadQuality>(QUALITY_KEY, 'original').then((q) => setDefaultQualityState(DOWNLOAD_QUALITIES.some((x) => x.key === q) ? q : 'original'));
@@ -456,6 +464,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         // Cancelled while the transfer was finishing: keep the cancel.
         deleteQuietly(dest);
       } else if (file) {
+        if (isAudioItem(nextRec.item.type) && !validAudioFile(file, 0)) throw new Error(tr('app.downloads.downloadFailed'));
         update(key, { state: 'done', progress: 1, fileUri: file.uri, bytes: file.size, total: file.size });
         // Trickplay sheets (a few MB) so seek previews work offline too. Optional: failures are ignored.
         if (nextRec.item.type === 'movie' || nextRec.item.type === 'episode' || nextRec.item.type === 'video') {
@@ -800,6 +809,16 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       supported,
       records: visible,
       get: (id) => visible.find((r) => r.id === id),
+      getAudio: (id) => {
+        const r = visible.find((x) => x.id === id);
+        if (!r || r.state !== 'done' || !r.fileUri) return r;
+        try {
+          if (validAudioFile(new File(r.fileUri), r.bytes)) return r;
+        } catch {
+          // The file may have been removed after the download finished.
+        }
+        return { ...r, fileUri: null };
+      },
       download,
       downloadShow,
       cancel,

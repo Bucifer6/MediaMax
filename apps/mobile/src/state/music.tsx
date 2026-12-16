@@ -66,6 +66,7 @@ import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { radioFailure } from '@/player/radioFailure';
 import { addToQueueAt, upNextAt } from '@/player/songActions';
 import { useDownloads } from './downloads';
+import { localLoadState, LOCAL_LOAD_TIMEOUT_MS } from './localAudio';
 import { useCapabilities, useSession } from './session';
 import { useKeepReadySetting, useSongCache } from './songCache';
 import { flushFilePlays, sendFilePlay } from './filePlayReports';
@@ -364,8 +365,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const downloadsRef = useRef(downloads);
   downloadsRef.current = downloads;
   // Two players for Automix: `live` is the current track's; the other one is the standby (next track).
-  const playerA = useAudioPlayer(null, { updateInterval: 250 });
-  const playerB = useAudioPlayer(null, { updateInterval: 250 });
+  const playerA = useAudioPlayer(null, { updateInterval: 250, preferredForwardBufferDuration: 30 });
+  const playerB = useAudioPlayer(null, { updateInterval: 250, preferredForwardBufferDuration: 30 });
   const statusA = useAudioPlayerStatus(playerA);
   const statusB = useAudioPlayerStatus(playerB);
   const [live, setLive] = useState<0 | 1>(0);
@@ -398,6 +399,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** The song playing from a file on the phone (downloaded or kept ready): no server session, so its stop is reported on its own. */
   const filePlayRef = useRef<string | null>(null);
   const loadedId = useRef<string | null>(null);
+  const retryStream = useRef<string | null>(null);
   /** Resume position to apply once the source has loaded (spoken audio). */
   const pendingSeek = useRef<number | null>(null);
   /**
@@ -886,7 +888,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       void (async () => {
         let uri: string;
         let headers: Record<string, string> | undefined;
-        const local = downloadsRef.current.get(item.id);
+        const local = downloadsRef.current.getAudio(item.id);
         // A kept song plays from its file, without a server session (its play is counted when it stops: report).
         const kept = keptFile(item.id);
         if (local?.state === 'done' && local.fileUri) uri = local.fileUri;
@@ -1254,7 +1256,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     if (g && playing) {
       const r = glideRate(g.from, now - g.t0, g.ms);
       // Few, larger steps: every rate change is a small audible hitch on iOS (see GLIDE_MIN_STEP).
-      if (r === 1 || (Math.abs(r - liveRateRef.current) >= GLIDE_MIN_STEP && now - g.lastSet >= GLIDE_MIN_INTERVAL_MS)) {
+      if (r === 1 || (Platform.OS !== 'ios' && Math.abs(r - liveRateRef.current) >= GLIDE_MIN_STEP && now - g.lastSet >= GLIDE_MIN_INTERVAL_MS)) {
         g.lastSet = now;
         liveRateRef.current = r;
         try {
@@ -1379,25 +1381,42 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     if (!current || !api) return;
     if (loadedId.current === current.id) return;
     loadedId.current = current.id;
+    const streamOnly = retryStream.current === current.id;
+    retryStream.current = null;
     // A real track change (not a blend handing over): any blend in progress is cut.
     abortBlend();
     stopGlide();
     const player = livePlayer();
     let alive = true;
+    let started = false;
+    let unwatch: (() => void) | undefined;
+    const failFile = () => {
+      unwatch?.();
+      if (!alive || loadedId.current !== current.id || livePlayer() !== player) return;
+      filePlayRef.current = null;
+      playerItemRef.current = null;
+      pendingSeek.current = null;
+      reportProblem('music', 'Local audio did not load', current.id);
+      if (djRef.current.online && djRef.current.signedIn) {
+        retryStream.current = current.id;
+        loadedId.current = null;
+        setReloadTick((n) => n + 1);
+      } else setError(tx('app.externalPlayerScreen.playbackFailed'));
+    };
     (async () => {
       setError(null);
       // A downloaded book keeps where it was left (it has no session, so no other stop report).
       if (session.current || filePlayRef.current || playerItemRef.current?.spoken) report('stopped');
       session.current = null;
       castModeRef.current = castOn;
-      const local = downloadsRef.current.get(current.id);
-      const kept = keptFile(current.id);
+      const local = streamOnly ? undefined : downloadsRef.current.getAudio(current.id);
+      const kept = streamOnly ? null : keptFile(current.id);
       const isSpoken = isSpokenAudio(current.type);
       // Spoken audio resumes; music always starts at the top.
       const override = startOverride.current?.id === current.id ? startOverride.current.ms : null;
       startOverride.current = null;
       const dur = current.durationMs ?? 0;
-      const saved = local?.state === 'done' && local.positionMs ? local.positionMs : current.userData.positionMs;
+      const saved = local?.state === 'done' && local.positionMs ? local.positionMs : current.userData?.positionMs ?? 0;
       let startMs = override ?? (isSpoken ? (dur && saved > dur * 0.95 ? 0 : saved) : 0);
       setChapters([]);
       // Remembered speed for this book / show (read in parallel with the playback request).
@@ -1417,6 +1436,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
       const client = castClientRef.current;
       if (castOn && client) {
+        started = true;
         // Play on the Chromecast: ask the server for something the receiver can decode.
         loadPaused.current = false;
         const autoplay = castAutoplayRef.current;
@@ -1457,6 +1477,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       } else if (kept) {
         uri = kept;
       } else {
+        if (local?.state === 'done' && (!djRef.current.online || !djRef.current.signedIn)) {
+          setError(tx('app.externalPlayerScreen.playbackFailed'));
+          return;
+        }
         try {
           const info = await startStream(api, current, { deviceProfile: audioDeviceProfile(), startMs: startMs > 0 ? Math.round(startMs) : undefined });
           if (!alive) {
@@ -1468,6 +1492,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           if (isSpoken && info.startMs) startMs = info.startMs;
           uri = api.absolute(info.url);
         } catch (e) {
+          if (!alive) return;
           const message = e instanceof Error ? e.message : tx('app.externalPlayerScreen.playbackFailed');
           setError(message);
           reportProblem('music', `"${current.title}": ${message}`, current.id);
@@ -1481,8 +1506,30 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       filePlayRef.current = !mine && !altRef.current && current.type === 'track' ? current.id : null;
-      playerItemRef.current = { id: current.id, spoken: isSpoken };
-      player.replace({ uri, headers: api.headersFor(uri) });
+      const fromFile = !mine && !altRef.current;
+      try {
+        playerItemRef.current = { id: current.id, spoken: isSpoken };
+        player.replace(fromFile ? { uri } : { uri, headers: api.headersFor(uri) });
+      } catch {
+        if (fromFile) failFile();
+        else setError(tx('app.externalPlayerScreen.playbackFailed'));
+        return;
+      }
+      started = true;
+      // A native decode error may arrive asynchronously. Only the owning load
+      // can retry, and the next attempt bypasses both local sources.
+      if (fromFile) {
+        const timer = setTimeout(() => {
+          if (localLoadState(player.isLoaded, LOCAL_LOAD_TIMEOUT_MS) === 'failed') failFile();
+          else unwatch?.();
+        }, LOCAL_LOAD_TIMEOUT_MS);
+        const sub = player.addListener('playbackStatusUpdate', (s) => {
+          const state = localLoadState(s.isLoaded, 0, !!('error' in s && s.error) || s.playbackState === 'failed');
+          if (state === 'failed') failFile();
+          else if (state === 'ready') unwatch?.();
+        });
+        unwatch = () => { clearTimeout(timer); sub.remove(); unwatch = undefined; };
+      }
       try {
         player.volume = clamp01(volumeRef.current * gainRef.current * sleepFactorRef.current * duckNow());
       } catch {
@@ -1501,9 +1548,13 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (loadPaused.current) loadPaused.current = false;
       else player.play();
       applyLockScreen(player, current, queue.length);
-    })();
+    })().catch(() => {
+      if (alive) setError(tx('app.externalPlayerScreen.playbackFailed'));
+    });
     return () => {
       alive = false;
+      unwatch?.();
+      if (!started && loadedId.current === current.id) loadedId.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, api, report, castOn, reloadTick]);
@@ -1532,7 +1583,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!playing) return;
     const timer = setInterval(() => {
-      report('playing');
+      if (Date.now() - lastReportAtRef.current >= 10_000) report('playing');
       topUpRetryRef.current();
     }, 10000);
     return () => clearInterval(timer);

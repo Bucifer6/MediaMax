@@ -2,7 +2,7 @@
  * DJ mode: plays a server-built mix (POST /dj/mix) on two expo-audio players
  * ("deck A" / "deck B") with beat- and key-aware transitions.
  *
- * How a transition is scheduled (all JS-driven, from one 50 ms timer):
+ * How a transition is scheduled (50 ms timer, backed by native audio events while locked):
  *  1. About 15 s before the outgoing track reaches the incoming track's
  *     `transition.mixOutMs`, the idle deck asks the server for a playback
  *     session starting at `transition.mixInMs`, loads it paused at volume 0 and
@@ -39,7 +39,9 @@
  * Phone and TV only: CarPlay / Android Auto keep driving src/state/music.tsx.
  */
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { DJ_MAX_STRETCH, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, PHONE_SWAP_BEATS, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
+import { AppState, Platform } from 'react-native';
+import { DJ_MAX_STRETCH, djClock, djJoin, fitDjJoin, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, PHONE_SWAP_BEATS, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
+import { localLoadState } from './localAudio';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type MediaMaxClient } from '@/api/client';
 import { audioDeviceProfile } from '@/api/profiles';
@@ -192,6 +194,7 @@ interface DeckRt {
   /** Stream position (ms) to seek to once loaded. */
   seekMs: number;
   awaitingLoad: boolean;
+  localSince?: number;
   ready: boolean;
   loading: boolean;
   /** Bumped on every (un)load so stale async work is dropped. */
@@ -322,8 +325,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const { api, user } = useSession();
   const downloads = useDownloads();
   const music = useMusic();
-  const playerA = useAudioPlayer(null, { updateInterval: 250 });
-  const playerB = useAudioPlayer(null, { updateInterval: 250 });
+  const playerA = useAudioPlayer(null, { updateInterval: 250, preferredForwardBufferDuration: 30 });
+  const playerB = useAudioPlayer(null, { updateInterval: 250, preferredForwardBufferDuration: 30 });
   /** AI DJ host: server-rendered speech. */
   const hostPlayer = useAudioPlayer(null, { updateInterval: 250 });
   const hostPlayerRef = useRef(hostPlayer);
@@ -676,14 +679,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     const a = apiRef.current;
     const it = d.track?.item;
     if (!a || !it) return;
-    const prev = lockDeck.current;
-    if (prev && prev !== d.id) {
-      try {
-        deck(prev).player.clearLockScreenControls();
-      } catch {
-        /* ignore */
-      }
-    }
+    // expo-audio transfers ownership atomically, as in the regular music player.
     lockDeck.current = d.id;
     const artwork = a.image(it.posterUrl ?? it.thumbUrl, 600) ?? undefined;
     try {
@@ -711,7 +707,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   };
 
   /** Load track `idx` onto deck `d`, paused at volume 0, cued to its mix-in point. */
-  const preload = (d: DeckRt, idx: number) => {
+  const preload = (d: DeckRt, idx: number, streamOnly = false) => {
     const tr = tracksRef.current[idx];
     const a = apiRef.current;
     if (!tr || !a) return;
@@ -730,7 +726,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     void (async () => {
       let uri: string;
       let headers: Record<string, string> | undefined;
-      const local = downloadsRef.current.get(tr.item.id);
+      const local = streamOnly ? undefined : downloadsRef.current.getAudio(tr.item.id);
       if (local?.state === 'done' && local.fileUri) {
         uri = local.fileUri;
         d.offsetMs = 0;
@@ -759,8 +755,11 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       try {
         d.player.pause();
         d.player.replace(headers ? { uri, headers } : { uri });
+        d.localSince = headers ? undefined : Date.now();
       } catch {
-        /* ignore */
+        if (!headers) preload(d, idx, true);
+        else dropTrack(idx);
+        return;
       }
       try {
         // Time-stretch without changing pitch when the tempo is matched (iOS: spectral algorithm below; Android keeps pitch).
@@ -790,7 +789,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     // The following track's transition was planned from the removed one: rebuild it from the analysis.
     const after = next[idx];
     const before = next[idx - 1];
-    if (after && before) next[idx] = { ...after, transition: fallbackTransition(before, after) };
+    if (after && before) next[idx] = { ...after, transition: djJoin(before, { ...after, transition: null }, djStyle()) };
     else if (after && !before) next[idx] = { ...after, transition: null };
     tracksRef.current = next;
     if (startTimer.current) {
@@ -872,7 +871,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     report(inc, 'playing');
     const L = Math.max(crossfadeMs, TICK_MS);
     // The same swap / drop-out points and beat as Automix (BlendPlan), as fractions of the planned transition.
-    const { kSwap, kCut, beatP } = tr ? transitionPoints(tr, 1) : { kSwap: 0.5, kCut: 0.75, beatP: 0 };
+    const { kSwap, kCut, beatP } = tr ? transitionPoints(fitDjJoin(tr, L), 1) : { kSwap: 0.5, kCut: 0.75, beatP: 0 };
     const sw = PHONE_SWAP_BEATS[djStyle()] ?? PHONE_SWAP_BEATS.auto;
     fadeRef.current = { from, to, startedAt: Date.now(), durMs: L, pausedElapsed: null, lockSwitched: false, fx: tr?.fx ?? 'none', kSwap, kCut, beatP, swapBeats: sw.cross, trailBeats: sw.trail };
     if (!deck(from).track) setLockScreen(inc);
@@ -925,7 +924,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     }
     const now = Date.now();
     const p = clamp((now - e.startedAt) / TEMPO_EASE_MS, 0, 1);
-    // Few, larger steps: every rate change of a playing item is a small hitch on iOS (heard as stutter after a while).
+    // Each iOS rate write also resets pitch processing. Return to 1x once, after the overlap.
+    if (Platform.OS === 'ios' && p < 1) return;
     const target = e.from + (1 - e.from) * p;
     if (p < 1 && (now - e.lastSet < GLIDE_MIN_INTERVAL_MS || Math.abs(target - d.rate) < GLIDE_MIN_STEP)) return;
     e.lastSet = now;
@@ -974,7 +974,10 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       } catch {
         /* ignore */
       }
-      if (!loaded) continue;
+      if (!loaded) {
+        if (d.localSince != null && localLoadState(false, now - d.localSince) === 'failed') preload(d, d.qIndex, true);
+        continue;
+      }
       d.awaitingLoad = false;
       const token = d.token;
       // Exactly on the mix-in point, even a short way in: a few hundred ms off the beat is heard as a flam.
@@ -1029,8 +1032,10 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         const force = forceRef.current;
         if (!live.track) {
           if (!holdForOpening(nextTrack, now)) beginFade(0, 1);
-        } else if (force) beginFade(force.crossfadeMs, force.keepTempo ? tr?.tempoRatio ?? 1 : 1);
-        else if (liveEnded) beginFade(0, 1);
+        } else if (force) {
+          const left = liveDur > 0 ? Math.max(0, liveDur - livePos) : force.crossfadeMs;
+          beginFade(Math.min(force.crossfadeMs, tr?.crossfadeMs ?? Infinity, left), force.keepTempo ? tr?.tempoRatio ?? 1 : 1, tr);
+        } else if (liveEnded) beginFade(0, 1);
         else if (mixOut != null) {
           const wantFade = tr?.crossfadeMs ?? FALLBACK_FADE_MS;
           // Never fade longer than what's left of the outgoing track.
@@ -1181,7 +1186,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
 
   // ----- UI snapshot -----
   const publishMaybe = (now: number) => {
-    if (now - lastPublish.current >= PUBLISH_MS) publish();
+    if (now - lastPublish.current >= (AppState.currentState === 'active' ? PUBLISH_MS : 1000)) publish();
   };
 
   const publish = () => {
@@ -1241,9 +1246,18 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   tickRef.current = tick;
   useEffect(() => {
     if (!running) return;
-    const timer = setInterval(() => tickRef.current(), TICK_MS);
-    return () => clearInterval(timer);
-  }, [running]);
+    // Timers may be throttled while locked. An audio event can drive the
+    // scheduler when a tick is overdue. Coalesce events from the two decks.
+    const tickNow = djClock(() => tickRef.current(), TICK_MS);
+    const timer = setInterval(() => tickNow(false), TICK_MS);
+    const subs = [playerA, playerB].map((p) => p.addListener('playbackStatusUpdate', () => {
+      if (AppState.currentState !== 'active') tickNow(true);
+    }));
+    return () => {
+      clearInterval(timer);
+      subs.forEach((s) => s.remove());
+    };
+  }, [running, playerA, playerB]);
 
   // ----- normal music interplay -----
   const activeRef = useRef(false);

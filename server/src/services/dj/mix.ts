@@ -788,7 +788,10 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   const seedTracks = resolveSeed(user, req, cands, byId);
   const history = (req.history ?? []).filter((id) => byId.has(id) || db.get('SELECT 1 FROM items WHERE id = ?', id));
   const occasion = christmasAsked(req, rules);
-  const anchor = resolveAnchor(user, req, seedTracks, history, occasion);
+  // "Anything" has no seed. On a refill the first song in history is an exclusion,
+  // not an implicit request for a radio station built around that song.
+  const explore = mode === 'mix' && req.preferFavorites === false && !req.seedItemId && !req.anchorIds?.length && !occasion;
+  const anchor = explore ? [] : resolveAnchor(user, req, seedTracks, history, occasion);
   const map = getFeatureMap(); // after allowedTracks (in resolveAnchor), which may reload it
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
   const indexed = [...byId.values()]; // candidates and seed tracks outside the rules (for the anchor's sound)
@@ -832,7 +835,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       const xmas = allowChristmas ? playable.filter((c) => c.christmas) : [];
       const open = xmas.length ? xmas : playable;
       const liked = open.filter((c) => c.favorite || (c.rating ?? 0) >= 8);
-      const from = liked.length ? liked : open;
+      const from = req.preferFavorites !== false && liked.length ? liked : open;
       start = from[Math.floor(Math.random() * from.length)] ?? null;
     }
   }
@@ -861,14 +864,36 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
 
   while (out.length < maxCount && (req.count != null || clock.totalMs < targetMs)) {
     const target = percentile(energies, curveTarget(curve, position(), seedPct));
-    // Follow the anchor, blended with the last three tracks so the radio can move a little.
-    const recent = profileOf(map, played.slice(-3), zOf, soundZ);
-    const p = anchorP ? blendProfiles(anchorP, recent, ANCHOR_WEIGHT) : recent;
     let left = playable.filter((c) => !used.has(c.id));
     if (christmasOnly) {
       const xmas = left.filter((c) => c.christmas);
       if (xmas.length) left = xmas;
     }
+    const blocked = new Set(artistGap ? recentArtists.slice(-artistGap).filter(Boolean) : []);
+    if (explore) {
+      // Draw without replacement across the filtered library before scoring. Otherwise the
+      // same small set of similar songs wins on every run, particularly for tied metadata.
+      const free = left.filter((c) => !c.artistId || !blocked.has(c.artistId));
+      const pool = free.length ? free : left;
+      const size = Math.min(24, pool.length);
+      for (let i = 0; i < size; i++) {
+        const j = i + Math.floor(Math.random() * (pool.length - i));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      const drawPool = pool.slice(0, size);
+      // Usually favour close tempos, occasionally change pace or bring in a song without a grid.
+      const sample = Math.random() < 0.85 ? closestTempo(drawPool, prev?.f?.bpm, (c) => c.f?.bpm) : drawPool;
+      // Random selection weighted for a good join, with a chance for unanalysed tracks too.
+      const weights = sample.map((c) => Math.exp(3 * ((mixability(ctx, prev, c, target) ?? 0.4) + tasteScore(ctx, c))));
+      let draw = Math.random() * weights.reduce((sum, w) => sum + w, 0);
+      const pick = sample.find((_, i) => (draw -= weights[i]) < 0) ?? sample[0];
+      if (!pick) break;
+      add(pick);
+      continue;
+    }
+    // Follow the anchor, blended with the last three tracks so the radio can move a little.
+    const recent = profileOf(map, played.slice(-3), zOf, soundZ);
+    const p = anchorP ? blendProfiles(anchorP, recent, ANCHOR_WEIGHT) : recent;
     let near = narrowByLadder(left, ladderOf(map, p, ctx.artistAffinity), minLevel).items;
     // Christmas music first, whatever its style.
     if (allowChristmas && near !== left) {
@@ -876,7 +901,6 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       const xmas = left.filter((c) => c.christmas && !inNear.has(c));
       if (xmas.length) near = near.concat(xmas);
     }
-    const blocked = new Set(artistGap ? recentArtists.slice(-artistGap).filter(Boolean) : []);
     const best = pickSimilar(ctx, p, near, blocked, prev, target, mode, allowChristmas);
     if (!best) break;
     add(best);

@@ -1,7 +1,12 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.39
+version: 1.0.40
 ---
+
+**Musique et mix DJ dans la version 1.0.40**
+
+- **Des mix plus variés.** Sur le téléphone, laissez le DJ choisir le premier titre pour qu’il puise dans toute la bibliothèque musicale disponible. Le DJ tient toujours compte du tempo et de la tonalité. Vous pouvez aussi commencer par un favori ou un morceau précis.
+- **Application pour téléphone et TV 1.0.37.** Le lecteur recherche les téléchargements après une mise à jour et peut lire le titre depuis le serveur si la copie locale ne s’ouvre pas et que vous êtes en ligne. Le mix immédiat conserve la transition prévue, y compris les coupes rapides. Quand l’écran est verrouillé, le DJ utilise aussi les signaux du lecteur audio pour synchroniser le mix.
 
 **Des téléchargements d'IA qui aboutissent sous Windows dans la 1.0.39**
 

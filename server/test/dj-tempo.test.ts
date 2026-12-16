@@ -70,6 +70,32 @@ test('mix-mode radio keeps each step close in tempo', async () => {
   assert.ok(d.every((x) => x <= SET_TEMPO_TIERS[SET_TEMPO_TIERS.length - 1] + 1e-9), `a step jumps in tempo: ${d.map((x) => (x * 100).toFixed(1)).join(', ')}`);
 });
 
+test('Anything draws across the library, respects exclusions and can still request favourites', async (t) => {
+  const user = await createUser({ username: 'djt-variety', password: 'pass1234' });
+  db.run('INSERT INTO user_data (user_id, item_id, favorite, favorited_at) VALUES (?, ?, 1, ?)', user.id, 'djt-5', NOW);
+  let seed = 42;
+  t.mock.method(Math, 'random', () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32));
+  const req = { mode: 'mix' as const, preferFavorites: false, count: 10 };
+  const openers = new Set<string>();
+  const songs = new Set<string>();
+  for (let i = 0; i < 32; i++) {
+    const first = buildMix(user, req).tracks.map((x) => x.item.id);
+    openers.add(first[0]);
+    const more = buildMix(user, { ...req, history: first });
+    assert.deepEqual(more.anchorIds, []);
+    const ids = [...first, ...more.tracks.map((x) => x.item.id)];
+    assert.equal(new Set(ids).size, 20);
+    ids.forEach((id) => songs.add(id));
+    const artists = ids.map((id) => Math.floor(Number(id.split('-')[1]) / 4));
+    for (let k = 1; k < artists.length; k++) assert.ok(!artists.slice(Math.max(0, k - 3), k).includes(artists[k]));
+  }
+  assert.ok(openers.size > 20);
+  assert.ok(songs.size > 140);
+  t.diagnostic(`${openers.size} distinct openers and ${songs.size}/160 songs across 32 sets`);
+  assert.equal(buildMix(user, { ...req, preferFavorites: true }).tracks[0].item.id, 'djt-5');
+  assert.equal(buildMix(user, { ...req, seedItemId: 'djt-12' }).tracks[0].item.id, 'djt-12');
+});
+
 test('Your DJ batches draw from the closest tempos to the last track played', () => {
   const rows = Array.from({ length: N }, (_, i) => ({ id: `djt-${i}` }));
   const last = 'djt-3';

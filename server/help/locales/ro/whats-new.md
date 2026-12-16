@@ -1,7 +1,12 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.39
+version: 1.0.40
 ---
+
+**Muzică și mixuri DJ în 1.0.40**
+
+- **Mai multă varietate în mixuri.** Pe telefon, alege orice melodie ca punct de pornire pentru ca DJ-ul să selecteze din toată biblioteca disponibilă, ținând cont de tempo și tonalitate. Poți începe în continuare cu o piesă preferată sau cu una aleasă de tine.
+- **Aplicația pentru telefon și TV 1.0.37.** Aplicația caută din nou fișierele descărcate după o actualizare și poate reda piesa de pe server dacă fișierul local nu se deschide și ești online. Mixarea imediată păstrează tranziția planificată, inclusiv trecerile rapide. Cu ecranul blocat, mixarea se sincronizează și pe baza semnalelor de la player.
 
 **Descărcări AI care se termină pe Windows în 1.0.39**
 

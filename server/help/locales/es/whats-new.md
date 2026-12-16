@@ -1,7 +1,12 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.39
+version: 1.0.40
 ---
+
+**Música y mezclas de DJ en la versión 1.0.40**
+
+- **Mezclas más variadas.** En el teléfono, deja que el DJ elija la primera canción para que seleccione temas de toda la biblioteca disponible. El DJ sigue teniendo en cuenta el tempo y la tonalidad. También puedes empezar con una favorita o una canción concreta.
+- **Aplicación para teléfono y TV 1.0.37.** El reproductor vuelve a buscar las descargas tras una actualización y puede reproducir la canción desde el servidor si la copia local falla y tienes conexión. La mezcla inmediata conserva la transición prevista, incluidos los cortes rápidos. Con la pantalla bloqueada, el DJ también usa las señales del reproductor de audio para sincronizar la mezcla.
 
 **Descargas de IA que terminan en Windows en 1.0.39**
 
