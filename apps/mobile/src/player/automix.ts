@@ -213,6 +213,10 @@ export function varyFx(tr: DjTransition, a: Pick<Item, 'id'>, b: Pick<Item, 'id'
     if (fx === 'bassSwap' && h === 0 && energyDelta >= -0.05) next = 'echo';
     else if (fx === 'bassSwap' && h === 1) next = 'none';
     else if (fx === 'none' && h <= 1) next = 'bassSwap';
+  } else if (tr.style === 'fade' && fx === 'filter' && h >= 2) {
+    // The server often sends only filter fades when there is tempo data
+    // but no common grid. Vary them like plain fades in Auto.
+    next = 'none';
   } else if (fx === 'none' && h <= 1) next = 'filter';
   else if (fx === 'echo' && h <= 1) {
     next = 'filter';
@@ -321,7 +325,8 @@ export const DJ_MAX_STRETCH = 0.1;
  *  4. blends shortened for the style (shortenForPhone), keeping their end;
  *  5. the music-player rules (applyMusicRules), unless `opts.musicRules` is false (the advanced DJ);
  *  6. a drop-out between unmatched beats becomes a quick cut or a short fade (dropOutOnBeat);
- *  7. the transition fits before the end of the outgoing track.
+ *  7. the transition fits before the end of the outgoing track;
+ *  8. vary plain fades without relying on a beat grid, preserving the planned end.
  * Swaps and drop-outs then hand over within a beat (fxGains with BlendPlan.beatP), so each style sounds like itself
  * on volume alone: Smooth long blends and slow fades, Auto 8-bar blends with quick swaps and cuts, Energetic short
  * blends and quick cuts, Minimal short plain crossfades.
@@ -339,9 +344,22 @@ export function phonePlan(
   const durA = aa?.durationMs || a.durationMs || 0;
   if (durA > 0 && tr.mixOutMs + tr.crossfadeMs > durA + 50) {
     const len = Math.min(tr.crossfadeMs, Math.max(0, durA - tr.mixOutMs));
-    return { ...tr, crossfadeMs: len, swapAtMs: tr.swapAtMs != null ? Math.min(tr.swapAtMs, len / 2) : undefined };
+    tr = { ...tr, crossfadeMs: len, swapAtMs: tr.swapAtMs != null ? Math.min(tr.swapAtMs, len / 2) : undefined };
   }
-  return tr;
+  return shapePlainFade(tr, a, b, style);
+}
+
+/** Both players can hand over by level alone. A BPM tag doesn't guarantee a usable
+ * grid, so use the actual plan after beat checks. Leave timed cuts, matched
+ * blends, deliberately shaped effects and very short joins intact. */
+function shapePlainFade(tr: DjTransition, a: Item, b: Item, style: DjTransitionPreference): DjTransition {
+  if (tr.style !== 'fade' || tr.crossfadeMs < 1500 || (tr.fx && tr.fx !== 'none')) return tr;
+  // varyFx already assigns slow fades to buckets 0–1. Keep 2–3 as ordinary
+  // crossfades, and use a shorter, centred handover for 4–5.
+  if (style !== 'energetic' && !(style === 'auto' && pairHash(a.id, b.id) % 6 >= 4)) return tr;
+  const len = Math.min(tr.crossfadeMs, style === 'energetic' ? 1600 : 2400);
+  return { ...tr, mixOutMs: tr.mixOutMs + tr.crossfadeMs - len, crossfadeMs: len,
+    fx: 'bassSwap', swapAtMs: len / 2, beatMs: null, tempoRatio: 1, phraseAligned: false, reason: tx('app.automix.swap') };
 }
 
 /** An audio callback can stand in for a throttled JS timer. Both decks can
@@ -364,13 +382,14 @@ export function djJoin(
   style: DjTransitionPreference,
 ): DjTransition {
   const raw = b.transition ?? planAutomix(a.item, a.analysis, b.item, b.analysis, style, DJ_MAX_STRETCH);
-  const tr = phonePlan(raw, a.item, a.analysis, b.item, b.analysis, style, DJ_MAX_STRETCH, { musicRules: false });
-  if (tr.style !== 'fade' || tr.crossfadeMs < 1500 || (a.analysis?.bpm && b.analysis?.bpm)) return tr;
-  const variant = pairHash(a.item.id, b.item.id) % 6;
-  if (style !== 'energetic' && !(style === 'auto' && variant >= 4)) return tr;
-  const len = Math.min(tr.crossfadeMs, style === 'energetic' ? 1600 : 2400);
-  return { ...tr, mixOutMs: tr.mixOutMs + tr.crossfadeMs - len, crossfadeMs: len,
-    fx: 'bassSwap', swapAtMs: len / 2, beatMs: null, tempoRatio: 1 };
+  return phonePlan(raw, a.item, a.analysis, b.item, b.analysis, style, DJ_MAX_STRETCH, { musicRules: false });
+}
+
+/** Keep a valid beat cue intact. Moving a 200 ms cut back by a fixed safety
+ * margin can put it more than a second before the intended bar. */
+export function djMixOut(tr: DjTransition, durationMs: number): number {
+  const latest = durationMs > 0 ? durationMs - tr.crossfadeMs : Infinity;
+  return Math.max(0, Math.min(tr.mixOutMs, latest));
 }
 
 /** A manual or late handover can shorten a plan. Keep a cut short, and

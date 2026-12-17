@@ -1,7 +1,12 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.41
+version: 1.0.42
 ---
+
+**Sesiones y transiciones de DJ · 1.0.42**
+
+- **iOS / Android 1.0.39.** Abre Biblioteca → Tu DJ para reproducir sesiones como Formato libre y Fiesta exprés. Toca la tarjeta para cambiar las transiciones o pulsa Reproducir para usar la mezcla sugerida.
+- El modo automático alterna fundidos y cambios incluso sin un ritmo fiable. El modo enérgico usa un cambio breve si no puede sincronizar el corte. La cabina respeta el compás previsto para los cortes rápidos.
 
 **Descargas de música y CarPlay en la versión 1.0.41**
 

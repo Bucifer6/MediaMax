@@ -1,7 +1,12 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.41
+version: 1.0.42
 ---
+
+**Sets et transitions DJ · 1.0.42**
+
+- **iOS / Android 1.0.39.** Dans Bibliothèque → Votre DJ, lancez un set comme Format libre ou Fête express. Touchez la carte pour modifier les transitions ou le bouton de lecture pour lancer le mix proposé.
+- Le mode automatique varie les fondus et les relais même si le rythme est mal détecté. Le mode énergique utilise un relais court si la synchronisation est incertaine. Les coupures rapides restent sur la mesure prévue.
 
 **Téléchargements de musique et CarPlay dans la version 1.0.41**
 

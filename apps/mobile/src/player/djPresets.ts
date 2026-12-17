@@ -344,6 +344,8 @@ export interface DjSet {
 export const DJ_SETS: DjSet[] = [
   { key: 'christmas', get label() { return tx('app.djSets.set.christmas'); }, get description() { return tx('app.djSets.set.christmasHint'); }, icon: 'gift-outline', season: { from: [12, 1], to: [1, 6] }, choice: { curve: 'steady', length: 'continuous', transitions: 'smooth', occasion: 'christmas' } },
   { key: 'newYear', get label() { return tx('app.djSets.set.newYear'); }, get description() { return tx('app.djSets.set.newYearHint'); }, icon: 'wine-outline', season: { from: [12, 26], to: [1, 1] }, choice: { curve: 'peak', length: 'continuous', mood: 'party', transitions: 'energetic' } },
+  { key: 'openFormat', get label() { return tx('app.djSets.set.openFormat'); }, get description() { return tx('app.djSets.set.openFormatHint'); }, icon: 'shuffle-outline', choice: { curve: 'wave', length: 30, transitions: 'auto' } },
+  { key: 'rush', get label() { return tx('app.djSets.set.rush'); }, get description() { return tx('app.djSets.set.rushHint'); }, icon: 'rocket-outline', choice: { curve: 'peak', length: 30, mood: 'party', transitions: 'energetic' } },
   { key: 'warmUp', get label() { return tx('app.djSets.set.warmUp'); }, get description() { return tx('app.djSets.set.warmUpHint'); }, icon: 'trending-up-outline', choice: { curve: 'build', length: 60, transitions: 'smooth' } },
   { key: 'peakTime', get label() { return tx('app.djSets.set.peakTime'); }, get description() { return tx('app.djSets.set.peakTimeHint'); }, icon: 'flash-outline', types: ['electronic'], choice: { curve: 'peak', length: 60, mood: 'club', transitions: 'energetic' } },
   { key: 'houseParty', get label() { return tx('app.djSets.set.houseParty'); }, get description() { return tx('app.djSets.set.housePartyHint'); }, icon: 'home-outline', choice: { curve: 'wave', length: 'continuous', mood: 'party', transitions: 'energetic' } },
@@ -411,4 +413,17 @@ export function isSetChoice(set: DjSet, choice: DjChoice, libraryGenres: readonl
     want.transitions === choice.transitions &&
     want.occasion === choice.occasion
   );
+}
+
+/** Build a one-tap set with the same filters as the booth. Explicit Auto must
+ * override a saved Smooth preference, including on a relaxed retry. */
+export function quickSetRequest(set: DjSet, genres: readonly string[], preferred: DjTransitionPreference,
+  override: DjTransitionPreference | null, opts: { year: number; analysedShare?: number }) {
+  const choice = choiceOfSet(set, genres, { ...DEFAULT_CHOICE, transitions: preferred });
+  const req: DjMixRequest = {
+    ...djMixRequest(choice, opts),
+    transitions: override ?? choice.transitions,
+    preferFavorites: !!set.favourites,
+  };
+  return { req, continuous: choice.length === 'continuous', fallback: relaxedRequest(req) };
 }

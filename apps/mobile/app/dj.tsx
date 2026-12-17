@@ -15,9 +15,11 @@ import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, Easing, Keyboard, ScrollView, View } from 'react-native';
 import { notify } from '@/admin/ui';
-import type { DjEnergyCurve, DjMixRequest, DjMixTrack, DjPhraseType, DjStatus, DjTransition, DjTransitionPreference, Item } from '@/api/types';
+import type { DjEnergyCurve, DjMixRequest, DjMixTrack, DjPhraseType, DjStatus, DjTransition, Item } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
+import { TransitionPicker } from '@/components/TransitionPicker';
+import { SetGrid, formMaxWidth, useDjCatalogue } from '@/components/DjSets';
 import { Chip } from '@/components/Chip';
 import { Icon, type IconName } from '@/components/Icon';
 import { Img } from '@/components/Img';
@@ -31,11 +33,11 @@ import { Focusable } from '@/components/Focusable';
 import { automixLabel } from '@/player/automix';
 import { useAdvancedDj, useDj, type DeckView } from '@/state/dj';
 import { djBpm, djDecimal, djMixPlaylistName } from '@/player/djFormat';
-import { DEFAULT_CHOICE, DJ_TEMPOS, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, isSetChoice, relaxedRequest, seedOfSet, toggleType, typeSelected, type DjChoice, type DjLength, type DjSeedKind as SeedKind, type DjSet } from '@/player/djPresets';
+import { DEFAULT_CHOICE, DJ_TEMPOS, availableTypes, choiceOfSet, djEras, djMixRequest, isSetChoice, relaxedRequest, seedOfSet, toggleType, typeSelected, type DjChoice, type DjLength, type DjSeedKind as SeedKind, type DjSet } from '@/player/djPresets';
 import { RADIO_MOODS } from '@/player/radioOptions';
 import { useMusic } from '@/state/music';
 import { useApi, useSession } from '@/state/session';
-import { useTheme, type AppTheme } from '@/theme';
+import { useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
 import { openItem } from '@/utils/nav';
@@ -119,24 +121,16 @@ function Setup({ state }: { state: ReturnType<typeof useSetupState> }) {
   const [starting, setStarting] = useState(false);
   const update = (patch: Partial<DjChoice>) => setChoice((c) => ({ ...c, ...patch }));
 
-  // Genres of the music libraries (GET /genres?libraryId=…); free text when there are none.
-  const genreList = useQuery(
-    'dj:genres',
-    async (a) => {
-      const libs = await a.libraries();
-      const music = libs.filter((l) => l.type === 'music');
-      const lists = await Promise.all(music.map((l) => a.genres(l.id).catch(() => [] as string[])));
-      return [...new Set(lists.flat())].sort((x, y) => x.localeCompare(y));
-    },
-    { staleMs: 300000 },
-  );
+  const { libraryGenres, sets } = useDjCatalogue();
   const status = useQuery('dj:status', (a) => a.djStatus(), { staleMs: 30000 });
-  const libraryGenres = genreList.data ?? [];
   const hasGenres = libraryGenres.length > 0;
   const types = useMemo(() => availableTypes(libraryGenres), [libraryGenres]);
-  const sets = useMemo(() => availableSets(libraryGenres, new Date()), [libraryGenres]);
   const eras = useMemo(() => djEras(new Date().getFullYear()), []);
-  const activeSet = setKey ? sets.find((s) => s.key === setKey && isSetChoice(s, choice, libraryGenres, base)) ?? null : null;
+  const activeSet = sets.find((s) => {
+    if (s.key !== setKey) return false;
+    // Overriding only the transition still plays this set.
+    return isSetChoice(s, { ...choice, transitions: s.choice.transitions ?? base.transitions }, libraryGenres, base);
+  }) ?? null;
   // Older servers have no `ai` block: treat as off. The AI DJ (prompt, spoken host) is part of the opt-in
   // Advanced DJ: without it this screen never talks to the language model or a speech service.
   const advancedDj = useAdvancedDj();
@@ -152,7 +146,7 @@ function Setup({ state }: { state: ReturnType<typeof useSetupState> }) {
     setErr(null);
     setStarting(true);
     try {
-      await dj.start({ prompt: p }, { ai });
+      await dj.start({ prompt: p, transitions: choice.transitions }, { ai });
     } catch (e) {
       setErr(e instanceof Error ? e.message : tx('app.dj.couldNotStart'));
     } finally {
@@ -197,6 +191,8 @@ function Setup({ state }: { state: ReturnType<typeof useSetupState> }) {
   };
   const playSet = (s: DjSet) => {
     const c = choiceOfSet(s, libraryGenres, base);
+    // Preserve the on-screen transition override when the same card starts the mix.
+    if (s.key === setKey) c.transitions = choice.transitions;
     setSetKey(s.key);
     setChoice(c);
     const from = seedOfSet(s, seed);
@@ -211,7 +207,6 @@ function Setup({ state }: { state: ReturnType<typeof useSetupState> }) {
     { key: 'anything', label: tx('app.dj.surpriseMe'), icon: 'shuffle-outline' },
   ];
   const curveInfo = CURVES.find((c) => c.key === choice.curve)!;
-  const transitionInfo = TRANSITIONS.find((x) => x.key === choice.transitions);
   const section = { marginBottom: t.space.lg, gap: t.space.sm } as const;
   const chips = { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm } as const;
   const busy = starting || dj.phase === 'loading';
@@ -250,9 +245,13 @@ function Setup({ state }: { state: ReturnType<typeof useSetupState> }) {
       {sets.length ? (
         <View style={section}>
           <Label>{tx('app.djSets.sets')}</Label>
-          <SetGrid sets={sets} active={activeSet?.key ?? null} busy={busy} onPick={pickSet} onPlay={playSet} preferFocus={!ai} />
+          <SetGrid sets={sets} active={activeSet?.key ?? null} activeStyle={choice.transitions} busy={busy} onPick={pickSet} onPlay={playSet} preferFocus={!ai} />
         </View>
       ) : null}
+
+      <View style={section}>
+        <TransitionPicker value={choice.transitions} onChange={(transitions) => update({ transitions })} />
+      </View>
 
       {ai ? (
         <T variant="heading" style={{ marginBottom: t.space.md }} accessibilityRole="header">
@@ -365,7 +364,7 @@ function Setup({ state }: { state: ReturnType<typeof useSetupState> }) {
         ) : null}
       </View>
 
-      {/* Progressive disclosure: tempo, transitions and harmonic mixing are for those who want them. */}
+      {/* Progressive disclosure: tempo and harmonic mixing are for those who want them. */}
       <Focusable
         onPress={() => setFineTune((v) => !v)}
         accessibilityRole="button"
@@ -404,20 +403,6 @@ function Setup({ state }: { state: ReturnType<typeof useSetupState> }) {
             ) : null}
           </View>
 
-          <View style={section}>
-            <Label>{tx('web.dj.transitions')}</Label>
-            <View style={chips}>
-              {TRANSITIONS.map((x) => (
-                <Chip key={x.key} label={x.label} selected={choice.transitions === x.key} onPress={() => update({ transitions: x.key })} />
-              ))}
-            </View>
-            {transitionInfo ? (
-              <T variant="small" tone="muted">
-                {transitionInfo.hint}
-              </T>
-            ) : null}
-          </View>
-
           <SettingSection>
             <SettingRow icon="git-merge-outline" label={tx('web.dj.harmonicMixing')} value={choice.harmonic ? tx('app.dj.keyCompatibleNeighbours') : tx('app.dj.anyKey')} toggle={choice.harmonic} onToggle={(v) => update({ harmonic: v })} />
           </SettingSection>
@@ -437,93 +422,10 @@ function Setup({ state }: { state: ReturnType<typeof useSetupState> }) {
 
 /** Genre chips shown before "Show all". */
 const GENRES_FOLDED = 15;
-/** Forms stay readable on wide windows (tablets, the iPhone Duo's inner display): about 75 characters a line. */
-const FORM_MAX_WIDTH = 760;
-const formMaxWidth = (t: AppTheme) => (t.isTV ? t.s(980) : FORM_MAX_WIDTH);
-
-const TRANSITIONS: { key: DjTransitionPreference; label: string; hint: string }[] = [
-  { key: 'auto', get label() { return tx('player.auto'); }, get hint() { return tx('web.dj.picksPerPairOf'); } },
-  { key: 'smooth', get label() { return tx('settings.smooth'); }, get hint() { return tx('web.dj.longBlendsAndFilter'); } },
-  { key: 'energetic', get label() { return tx('settings.energetic'); }, get hint() { return tx('web.dj.bassSwapsAndEcho'); } },
-  { key: 'minimal', get label() { return tx('settings.minimal'); }, get hint() { return tx('web.dj.shortPlainCrossfades'); } },
-];
-
 /** One line under "Fine-tune": what is set there, so a closed section still says what it does. */
 function fineTuneSummary(c: DjChoice): string {
   const tempo = c.tempo === 'custom' ? tx('app.dj.custom') : DJ_TEMPOS.find((x) => x.key === c.tempo)?.label ?? tx('app.dj.anyTempo');
-  return [tempo, TRANSITIONS.find((x) => x.key === c.transitions)?.label, c.harmonic ? tx('web.dj.harmonicMixing') : null].filter(Boolean).join(' · ');
-}
-
-/**
- * Prebuilt sets: a row of cards that scrolls sideways on narrow windows and wraps into a grid on wide ones (tablets,
- * the iPhone Duo's inner display). Tapping a card fills in the setup below (so it can be changed before starting);
- * its play button starts it straight away.
- */
-function SetGrid({ sets, active, busy, onPick, onPlay, preferFocus }: { sets: DjSet[]; active: string | null; busy: boolean; onPick: (s: DjSet) => void; onPlay: (s: DjSet) => void; preferFocus: boolean }) {
-  const t = useTheme();
-  const gap = t.space.sm;
-  // The setup form's own width (wider on TV), less its padding.
-  const avail = Math.min(t.width, formMaxWidth(t)) - t.space.gutter * 2;
-  const cols = t.isTV ? 4 : t.wide ? Math.max(3, Math.floor((avail + gap) / (190 + gap))) : 0;
-  const width = cols ? (avail - gap * (cols - 1)) / cols : Math.min(176, Math.round(t.width * 0.44));
-  const cards = sets.map((s, i) => <SetCard key={s.key} set={s} width={width} active={active === s.key} busy={busy} onPick={onPick} onPlay={onPlay} preferFocus={preferFocus && i === 0} />);
-  if (cols) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>{cards}</View>;
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -t.space.gutter }} contentContainerStyle={{ gap, paddingHorizontal: t.space.gutter }}>
-      {cards}
-    </ScrollView>
-  );
-}
-
-function SetCard({ set, width, active, busy, onPick, onPlay, preferFocus }: { set: DjSet; width: number; active: boolean; busy: boolean; onPick: (s: DjSet) => void; onPlay: (s: DjSet) => void; preferFocus: boolean }) {
-  const t = useTheme();
-  const tint = active ? t.colors.primary : t.colors.accent;
-  const play = t.isTV ? t.s(40) : 36;
-  return (
-    <View style={{ width }}>
-      <Focusable
-        onPress={() => onPick(set)}
-        hasTVPreferredFocus={preferFocus}
-        ringRadius={t.radius}
-        accessibilityRole="button"
-        accessibilityState={{ selected: active }}
-        accessibilityLabel={`${set.label}. ${set.description}`}
-        accessibilityHint={tx('app.djSets.pickHint')}
-        style={{
-          minHeight: t.isTV ? t.s(150) : 124,
-          padding: t.space.md,
-          paddingRight: t.space.md + play,
-          gap: t.space.xs,
-          borderRadius: t.radius,
-          backgroundColor: active ? t.alpha(t.colors.primary, 0.16) : t.colors.surface,
-          borderWidth: active ? 2 : 1,
-          borderColor: active ? t.colors.primary : t.colors.border,
-        }}
-      >
-        <View style={{ width: t.isTV ? t.s(40) : 34, height: t.isTV ? t.s(40) : 34, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: t.alpha(tint, 0.18) }}>
-          <Icon name={(active ? 'checkmark' : set.icon) as IconName} size={t.isTV ? t.s(22) : 18} color={tint} />
-        </View>
-        <T weight="700" numberOfLines={2}>
-          {set.label}
-        </T>
-        <T variant="small" tone="muted" numberOfLines={3}>
-          {set.description}
-        </T>
-      </Focusable>
-      {/* Its own target (the card's corner), not nested inside the card's. */}
-      <Focusable
-        onPress={busy ? undefined : () => onPlay(set)}
-        ringRadius={999}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: busy }}
-        accessibilityLabel={tx('app.djSets.playSet', { name: set.label })}
-        containerStyle={{ position: 'absolute', top: t.space.sm, right: t.space.sm }}
-        style={{ width: play, height: play, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.primary, opacity: busy ? 0.5 : 1 }}
-      >
-        <Icon name="play" size={t.isTV ? t.s(20) : 17} color={t.colors.primaryText} />
-      </Focusable>
-    </View>
-  );
+  return [tempo, c.harmonic ? tx('web.dj.harmonicMixing') : null].filter(Boolean).join(' · ');
 }
 
 /** Example prompts for "Ask the DJ". */

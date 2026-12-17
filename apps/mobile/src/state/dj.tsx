@@ -40,7 +40,7 @@
  */
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { AppState, Platform } from 'react-native';
-import { DJ_MAX_STRETCH, djClock, djJoin, fitDjJoin, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, PHONE_SWAP_BEATS, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
+import { DJ_MAX_STRETCH, djClock, djJoin, djMixOut, fitDjJoin, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, PHONE_SWAP_BEATS, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
 import { localLoadState } from './localAudio';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type MediaMaxClient } from '@/api/client';
@@ -317,9 +317,7 @@ function mixOutFor(out: DjMixTrack, inc: DjMixTrack | undefined): number | null 
   if (!inc) return null;
   const dur = trackDuration(out);
   const tr = inc.transition ?? fallbackTransition(out, inc);
-  let ms = tr.mixOutMs;
-  if (dur > 0) ms = Math.min(ms, Math.max(0, dur - Math.max(tr.crossfadeMs, 1000) - 500));
-  return Math.max(0, ms);
+  return djMixOut(tr, dur);
 }
 
 export function DjProvider({ children }: { children: React.ReactNode }) {

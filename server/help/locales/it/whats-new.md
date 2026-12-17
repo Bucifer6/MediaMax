@@ -1,7 +1,12 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.41
+version: 1.0.42
 ---
+
+**Set e transizioni DJ · 1.0.42**
+
+- **iOS / Android 1.0.39.** Apri Libreria → Il tuo DJ per avviare set come Formato libero e Festa lampo. Tocca la scheda per cambiare le transizioni o premi Riproduci per ascoltare il mix suggerito.
+- La modalità automatica alterna dissolvenze e cambi anche con dati ritmici incompleti. La modalità energica usa un cambio breve quando il ritmo è incerto. I tagli rapidi rispettano la battuta prevista.
 
 **Download musicali e CarPlay nella versione 1.0.41**
 
