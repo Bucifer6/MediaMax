@@ -114,7 +114,7 @@ function fitsTempo(t: { d: number; ratio: number }, limit: number) {
 
 /** Filter within the requested style before random sampling. When a playlist runs out
  * of matches, keep its songs playable as non-beatmatched transitions. */
-function tempoPool(list: Cand[], prev: Cand | null, limit = 0.06): Cand[] {
+function tempoPool(list: Cand[], prev: Cand | null, limit = 0.06, keepPlaylist = false): Cand[] {
   const bpm = prev?.f?.bpm;
   if (!bpm) return list;
   const matched: Cand[] = [], unknown: Cand[] = [];
@@ -123,7 +123,10 @@ function tempoPool(list: Cand[], prev: Cand | null, limit = 0.06): Cand[] {
     if (!t) unknown.push(c);
     else if (fitsTempo(t, limit)) matched.push(c);
   }
-  return matched.length ? matched : unknown.length ? unknown : list;
+  if (matched.length) return matched;
+  // A generated set can finish early. Only an explicitly ordered queue must
+  // retain out-of-range songs, and those must never be beat-matched.
+  return unknown.length || !keepPlaylist ? unknown : list;
 }
 
 export interface PlanOptions {
@@ -1172,7 +1175,7 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
     const p = profileOf(map, played.slice(-ORDER_RUN_TRACKS), (id) => z.get(id), (id) => sound.get(id));
     const remaining = cands.filter((c) => !used.has(c.id));
     const near = narrowByLadder(remaining, ladderOf(map, p, ctx.artistAffinity), ORDER_LADDER_MIN).items;
-    const next = pickSimilar(ctx, p, tempoPool(near, prev), new Set(recentArtists.slice(-2).filter(Boolean)), prev, target, 'mix', false);
+    const next = pickSimilar(ctx, p, tempoPool(near, prev, 0.06, true), new Set(recentArtists.slice(-2).filter(Boolean)), prev, target, 'mix', false);
     if (!next) break;
     take(next);
   }

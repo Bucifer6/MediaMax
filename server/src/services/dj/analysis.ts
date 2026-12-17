@@ -70,10 +70,11 @@ export function analysePcm(pcm: Float32Array, durationMs?: number, beats?: BeatR
     beatOffsetMs = grid.beatOffsetMs;
     bpmConfidence = Math.max(bpmConfidence, grid.fit);
   }
+  if (!grid && bpm && beatOffsetMs != null) beatOffsetMs = meter.kickOffset(bpm, beatOffsetMs);
   const structure = bpm && beatOffsetMs != null
     ? detectPhrases(pcm, RATE, bpm, beatOffsetMs, { startMs: points.cueInMs, endMs: Math.min(points.cueOutMs, Math.round((pcm.length / RATE) * 1000)), downbeatMs: grid?.downbeatMs ?? null })
     : { phrases: [], downbeatMs: null as number | null };
-  const mixProfile = meter.finish(pcm, RATE, env, fps, bpm, beatOffsetMs);
+  const mixProfile = meter.finish(pcm, RATE, fps, bpm, beatOffsetMs);
   const texture = timbre(pcm, RATE);
   const brightness = texture?.at(-2) ?? 0;
   const intensity = energyScore(mixProfile.lufs ?? l.meanDb, env, fps);

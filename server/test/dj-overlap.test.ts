@@ -68,3 +68,24 @@ test('analysis separates modulated harmonic leads from steady tones, bass and si
   const ref = Float32Array.from({ length: rate * 2 }, (_, i) => 0.1 * Math.sin(2 * Math.PI * 1000 * i / rate));
   assert.ok(Math.abs(monoLufs(ref, rate)! + 23) < 0.3);
 });
+
+test('loud swung hats do not become the kick grid or blend against straight drums', () => {
+  const sr = 11025;
+  for (const bpm of [95, 120, 140]) {
+    const beat = 60 / bpm;
+    const pair = [0.5, 2 / 3].map((swing) => {
+      let seed = 42;
+      const pcm = Float32Array.from({ length: sr * 40 }, (_, i) => {
+        const t = i / sr, kick = t % beat, hat = (t + beat * (1 - swing)) % beat;
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return 0.58 * Math.sin(2 * Math.PI * 62 * kick) * Math.exp(-20 * kick) + 0.25 * (seed / 2 ** 31 - 1) * Math.exp(-62 * hat);
+      });
+      const a = analysePcm(pcm);
+      const phase = a.beatOffsetMs! % (1000 * beat);
+      assert.ok(Math.min(phase, 1000 * beat - phase) < 35, String(phase));
+      return { ...track(), ...a, camelot: '8A' };
+    });
+    assert.equal(planTransition(pair[0], 40000, pair[1]).style, 'cut');
+    assert.equal(planTransition(pair[0], 40000, pair[0]).style, 'blend');
+  }
+});

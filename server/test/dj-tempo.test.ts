@@ -109,3 +109,12 @@ test('Your DJ batches draw from the closest tempos to the last track played', ()
   const fresh = rowsByTempo(rows, []);
   assert.equal(fresh[0].id, 'djt-0');
 });
+
+test('generated sets exclude out-of-limit partners even with one choice and no repeats', async () => {
+  const user = await createUser({ username: 'djt-hard-limit', password: 'pass1234' });
+  const history = Array.from({ length: N }, (_, i) => i).filter((i) => i !== 0 && i !== 1).map((i) => `djt-${i}`);
+  history.push('djt-0'); // 78 -> 115 BPM, no safe fold
+  const mix = buildMix(user, { mode: 'mix', count: 1, history });
+  assert.equal(mix.tracks.length, 0);
+  assert.deepEqual(orderTracks(user, { itemIds: ['djt-1'], history }).ids, ['djt-1']);
+});

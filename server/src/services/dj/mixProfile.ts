@@ -52,6 +52,7 @@ function bucket() {
  * flag a melodic instrument, so the fallback is a short join, never a mute. */
 export function measureWindows() {
   const bins: ReturnType<typeof bucket>[] = [];
+  const lows: number[] = [], highs: number[] = [], times: number[] = [];
   const observe = (seconds: number, mag: Float64Array, hz: number) => {
     const index = Math.floor(seconds * 1000 / WINDOW_MS);
     const b = bins[index] ??= bucket();
@@ -63,6 +64,9 @@ export function measureWindows() {
       else hi += power;
       if (k * hz >= 100 && k * hz <= 480 && mag[k] > mag[peak]) peak = k;
     }
+    times.push(seconds * 1000);
+    lows.push(Math.sqrt(lo));
+    highs.push(Math.sqrt(hi));
     b.frames++;
     const level = Math.sqrt(lo + mid + hi);
     b.envelope.push(Math.sqrt(mid));
@@ -84,16 +88,38 @@ export function measureWindows() {
     if (harmonics >= 2) b.voiced++;
   };
 
-  function finish(pcm: Float32Array, sr: number, env: Float64Array, fps: number, bpm: number | null, offset: number | null): MixProfile {
-    // Measure offbeat attacks against the final (possibly model-corrected) grid.
-    // Subtract the onset detector's latency using the same correction as analysePcm.
+  function attacks(level: number[]) {
+    const rise = level.map((v, i) => Math.max(0, v - (level[i - 1] ?? v)));
+    const threshold = 2.5 * rise.reduce((s, v) => s + v, 0) / Math.max(1, rise.length);
+    const peaks: number[] = [];
+    for (let i = 1; i < rise.length - 1; i++) {
+      if (rise[i] > threshold && rise[i] >= rise[i - 1] && rise[i] > rise[i + 1]) peaks.push(i);
+    }
+    return peaks;
+  }
+
+  // Strong swung hats can win the broadband phase search. Accept a bass
+  // reference only when repeated low attacks agree over most of the track.
+  function kickOffset(bpm: number, fallback: number) {
+    const period = 60000 / bpm;
+    const kicks = attacks(lows);
+    const beats = (times.at(-1) ?? 0) / period;
+    if (kicks.length < Math.max(6, beats * 0.65) || kicks.length > beats * 1.4) return fallback;
+    let x = 0, y = 0;
+    for (const i of kicks) {
+      const angle = times[i] * 2 * Math.PI / period;
+      x += Math.cos(angle);
+      y += Math.sin(angle);
+    }
+    if (Math.hypot(x, y) < 0.85 * kicks.length) return fallback;
+    return Math.round((Math.atan2(y, x) * period / (2 * Math.PI) + period) % period);
+  }
+
+  function finish(pcm: Float32Array, sr: number, fps: number, bpm: number | null, offset: number | null): MixProfile {
     if (bpm && offset != null) {
-      let sum = 0;
-      for (const v of env) sum += v;
-      const threshold = 1.5 * sum / Math.max(1, env.length);
-      for (let i = 1; i + 1 < env.length; i++) {
-        if (env[i] <= threshold || env[i] < env[i - 1] || env[i] <= env[i + 1]) continue;
-        const ms = i * 1000 / fps + 90;
+      for (const i of attacks(highs)) {
+        // The short high-frequency transient peaks earlier in a Hann frame than a kick.
+        const ms = times[i] + 10;
         const beat = (ms - offset) * bpm / 60000;
         const phase = beat - Math.floor(beat);
         if (phase >= 0.42 && phase <= 0.74) bins[Math.floor(ms / WINDOW_MS)]?.offbeats.push(clamp((phase - 0.5) * 6));
@@ -113,5 +139,5 @@ export function measureWindows() {
     });
     return { windows, lufs: monoLufs(pcm, sr) };
   }
-  return { observe, finish };
+  return { observe, finish, kickOffset };
 }
