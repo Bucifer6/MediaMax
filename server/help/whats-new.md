@@ -1,7 +1,12 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.42
+version: 1.0.43
 ---
+
+**Movie playback and CarPlay · 1.0.43**
+
+- New movies on Samsung TV and phones start at the beginning even when several minutes have already buffered. Resume keeps your saved position. If a previous jump was saved, use Start Over once.
+- **iOS / Android 1.0.40.** On CarPlay, use Shuffle and Repeat on the Now Playing screen. Repeat cycles through All, One and Off. Tap More for Mix it up and Start radio.
 
 **DJ sets and transitions · 1.0.42**
 
