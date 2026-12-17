@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_CHOICE, DJ_SETS, DJ_TEMPOS, MUSIC_TYPES, availableSets, availableTypes, choiceOfSet, djEras, djMixRequest, genresOfType,
-  inSeason, isChristmasGenre, isNothingMatched, isSetChoice, normGenre, relaxedRequest, seedOfSet, toggleType, typeSelected,
+  inSeason, isChristmasGenre, isNothingMatched, isSetChoice, normGenre, quickSetRequest, relaxedRequest, seedOfSet, toggleType, typeSelected,
 } from '../src/player/djPresets.ts';
 
 const type = (k) => MUSIC_TYPES.find((x) => x.key === k);
@@ -233,4 +233,25 @@ test('every set and type has a label, a description and an icon', () => {
     assert.ok(s.icon.endsWith('-outline'), `${s.key} icon`);
   }
   for (const t of MUSIC_TYPES) assert.ok(t.label && !t.label.startsWith('app.'), `${t.key} label`);
+});
+
+test('quick sets work without genre tags and retain explicit Auto on a relaxed retry', () => {
+  const sets = availableSets([], new Date(2026, 5, 1));
+  const start = (key, override = null) => quickSetRequest(sets.find((s) => s.key === key), [], 'smooth', override, { year: 2026 });
+  const open = start('openFormat');
+  assert.equal(open.req.durationMin, 30);
+  assert.equal(open.req.transitions, 'auto');
+  assert.equal(open.req.preferFavorites, false);
+  assert.equal(start('rush').req.transitions, 'energetic');
+  const rush = start('rush', 'auto');
+  assert.equal(rush.req.transitions, 'auto');
+  assert.equal(rush.fallback.transitions, 'auto');
+  assert.equal(rush.fallback.durationMin, 30);
+  assert.equal(rush.fallback.bpmMin, undefined);
+  assert.equal(start('favourites').req.preferFavorites, true);
+  assert.equal(start('favourites').continuous, true);
+  assert.equal(start('roadTrip').req.transitions, 'smooth');
+  const peak = quickSetRequest(DJ_SETS.find((s) => s.key === 'peakTime'), ['House', 'Rock'], 'minimal', null, { year: 2026 });
+  assert.deepEqual(peak.req.genres, ['House']);
+  assert.deepEqual(peak.fallback.genres, ['House']);
 });

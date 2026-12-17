@@ -1,6 +1,6 @@
 {
   "name": "mediamax-mobile",
-  "version": "1.0.38",
+  "version": "1.0.39",
   "license": "MIT",
   "main": "expo-router/entry",
   "dependencies": {

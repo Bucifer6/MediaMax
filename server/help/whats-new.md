@@ -1,7 +1,12 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.41
+version: 1.0.42
 ---
+
+**DJ sets and transitions · 1.0.42**
+
+- **iOS / Android 1.0.39.** Open Library → Your DJ to play a prebuilt set, including Open format and Party rush. Tap a card to change its transition style or press Play for the suggested mix.
+- Auto varies fades and swaps even with incomplete beat data. Energetic uses a short swap when a timed cut would be unreliable. The booth keeps quick cuts on their planned bar.
 
 **Music downloads and CarPlay in 1.0.41**
 

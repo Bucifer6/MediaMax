@@ -5,6 +5,7 @@
  * On TV every control is a remote-focusable pill, the card is width-capped, and "DJ mode" opens the DJ booth when the
  * Advanced DJ preference is on (the TV has no other obvious way in).
  */
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useQuery } from '@/api/useQuery';
@@ -97,6 +98,12 @@ export function YourDjCard({ hasMusic, style, preferFocus }: { hasMusic?: boolea
             <T weight="800" color={t.colors.primaryText}>{m.yourDjStarting ? tr('web.yourDjCard.warmingUp') : tr('common.play')}</T>
           </Focusable>
         )}
+        {!preferFocus ? (
+          <Focusable onPress={() => router.push('/your-dj' as never)} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingHorizontal: t.space.md, paddingVertical: t.space.sm, borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }}>
+            <Icon name="albums-outline" size={t.s(16)} />
+            <T variant="small" weight="700">{tr('app.djSets.sets')}</T>
+          </Focusable>
+        ) : null}
         {advancedDj ? (
           <Focusable onPress={() => openDj()} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(6), paddingHorizontal: t.s(16), paddingVertical: t.s(9), borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }} accessibilityLabel={tr('app.yourDjCard.openDjMode')}>
             <Icon name="disc-outline" size={t.s(16)} />

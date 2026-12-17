@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  automixLabel, BlendRunner, DJ_MAX_STRETCH, dropOutOnBeat, fxDoneP, fxGains, MIN_BEAT_CONFIDENCE, OFF_BEAT_FADE_MS, PHONE_BLEND_BARS, PHONE_BLEND_MAX_MS,
+  automixLabel, BlendRunner, djMixOut, DJ_MAX_STRETCH, dropOutOnBeat, fxDoneP, fxGains, MIN_BEAT_CONFIDENCE, OFF_BEAT_FADE_MS, PHONE_BLEND_BARS, PHONE_BLEND_MAX_MS,
   PHONE_ECHO_BARS, PHONE_SWAP_BEATS, phonePlan, planAutomix, prepareBlend, QUICK_CUT_LATE_MS, QUICK_CUT_MS, shapeDjTracks, shortenForPhone, transitionPoints,
   varyFx,
 } from '../src/player/automix.ts';
@@ -309,7 +309,7 @@ test('Automix, Your DJ and the DJ screen all use phonePlan in the listener\'s st
   const booth = src('app/dj.tsx');
   assert.match(booth, /const base: DjChoice = \{ \.\.\.DEFAULT_CHOICE, transitions: user\?\.preferences\.automixStyle \?\? DEFAULT_CHOICE\.transitions \};\n\s*const \[choice, setChoice\] = useState<DjChoice>\(\(\) => base\);/);
   assert.equal([...booth.matchAll(/choiceOfSet\(s, libraryGenres, base\)/g)].length, 2, 'a set keeps the setting unless it has its own');
-  assert.match(booth, /isSetChoice\(s, choice, libraryGenres, base\)/);
+  assert.match(booth, /isSetChoice\(s, \{ \.\.\.choice, transitions: s\.choice\.transitions \?\? base\.transitions \}, libraryGenres, base\)/);
   assert.match(booth, /req\.transitions = c\.transitions;\n\s*await dj\.start\(req,/);
   // A top-up still on its way when another mix starts is dropped, and doesn't block the new mix's top-ups.
   assert.match(dj, /const gen = startGenRef\.current;\n\s*const history = /);
@@ -475,7 +475,8 @@ test('a drop-out needs a confident beat grid for a quick cut, as the server\'s e
   const local = planAutomix(a, lowA, b, FAR.b, 'energetic');
   assert.equal(local.fx, 'echo', 'the local planner (kept in step with the web) still asks for a drop-out');
   const p = phonePlan(local, a, lowA, b, FAR.b, 'energetic');
-  assert.deepEqual([p.style, p.fx], ['fade', 'none'], 'a plain fade, not a cut on a meaningless bar line');
+  assert.deepEqual([p.style, p.fx, p.beatMs, p.tempoRatio], ['fade', 'bassSwap', null, 1], 'Energetic swaps by volume without a beat cut');
+  assert.equal(p.swapAtMs, p.crossfadeMs / 2);
   assert.ok(p.crossfadeMs > 0 && p.crossfadeMs <= OFF_BEAT_FADE_MS);
   for (const conf of [0.12, null, undefined]) {
     assert.equal(dropOutOnBeat(FAR.echo, 'energetic', { ...FAR.a, bpmConfidence: conf }, FAR.b).style, 'fade', `A's confidence ${conf}`);
@@ -503,4 +504,44 @@ test('a "cut" is labelled a quick cut only when it is one; the DJ screen shows a
   assert.equal(automixLabel({ style: 'cut', fx: 'none', crossfadeMs: 1500 }), 'Quick cut');
   const dj = readFileSync(new URL('../app/dj.tsx', import.meta.url), 'utf8');
   assert.match(dj, /\{x\.crossfadeMs >= 1000 \? <Badge label=\{tx\('app\.dj\.sMix'/, 'the length badge follows the length, not the style');
+});
+
+test('Your DJ and booth top-ups vary server fades even with BPM tags but no usable grid', () => {
+  const a = item('out');
+  const aa = ana(a.id, 128, { bpmConfidence: 0.1 });
+  const base = { style: 'fade', mixOutMs: 232000, mixInMs: 300, crossfadeMs: 6000, tempoRatio: 1, beatMs: 468.75 };
+  for (const fx of ['none', 'filter']) {
+    const raw = { ...base, fx };
+    const kinds = new Set();
+    for (let i = 0; i < 60; i++) {
+      const b = item('song-' + i);
+      const ab = ana(b.id, 124, { beatOffsetMs: null, downbeatMs: null });
+      const tr = phonePlan(raw, a, aa, b, ab, 'auto');
+      const [topUp] = shapeDjTracks([{ item: b, analysis: ab, transition: raw }], { item: a, analysis: aa }, 'auto');
+      assert.deepEqual(topUp.transition, tr);
+      assert.equal(tr.mixOutMs + tr.crossfadeMs, 238000);
+      assert.equal(tr.mixInMs, 300);
+      assert.equal(tr.tempoRatio, 1);
+      const p = prepareBlend(tr, { posMs: tr.mixOutMs, durMs: a.durationMs, rate: 1 });
+      kinds.add(p.label);
+      if (tr.fx === 'bassSwap') {
+        assert.equal(p.beatP, 0);
+        assert.equal(p.durMs, 2400);
+        assert.ok(fxGains(tr.fx, 0.4, p.kSwap).inc < 0.33);
+        assert.ok(fxGains(tr.fx, 0.6, p.kSwap).inc > 0.94);
+      }
+    }
+    assert.deepEqual(kinds, new Set(['Crossfade', 'Slow fade', 'Swap']));
+  }
+  const raw = { ...base, fx: 'none' };
+  for (const style of ['smooth', 'minimal']) assert.equal(phonePlan(raw, a, aa, item('in'), null, style).fx, 'none');
+  assert.equal(phonePlan({ ...raw, crossfadeMs: 900 }, a, aa, item('in'), null, 'energetic').fx, 'none');
+});
+
+test('the booth keeps a bar cut near the end and clamps only an overrun', () => {
+  const tr = { mixOutMs: 239500, crossfadeMs: 200 };
+  assert.equal(djMixOut(tr, 240000), 239500);
+  assert.equal(djMixOut(tr, 239600), 239400);
+  assert.equal(djMixOut(tr, 0), 239500);
+  assert.equal(djMixOut(tr, 100), 0);
 });

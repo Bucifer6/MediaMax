@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import type { YourDjCommentary } from '@/api/types';
+import { TransitionPicker } from '@/components/TransitionPicker';
 import { Chip } from '@/components/Chip';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -155,6 +156,8 @@ export function YourDjPanel() {
           </Focusable>
         </View>
       ) : null}
+
+      <TransitionPicker value={m.mixStyle} onChange={m.setMixStyle} onDark />
 
       <View style={{ gap: t.space.xs }}>
         <T variant="caption" color="rgba(255,255,255,0.7)" style={{ textTransform: 'uppercase' }}>{tr('settings.radioHost.djCommentary')}</T>

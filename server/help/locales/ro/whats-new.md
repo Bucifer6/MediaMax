@@ -1,7 +1,12 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.41
+version: 1.0.42
 ---
+
+**Seturi și tranziții DJ · 1.0.42**
+
+- **iOS / Android 1.0.39.** Din Bibliotecă → DJ-ul tău poți porni seturi precum Format liber și Petrecere rapidă. Atinge un set pentru a schimba tranzițiile sau apasă pe redare pentru mixul propus.
+- Modul automat alternează trecerile line și schimbările rapide chiar și cu date ritmice incomplete. Modul energic folosește o trecere scurtă când sincronizarea este incertă. Tăieturile rapide păstrează măsura planificată.
 
 **Descărcări de muzică și CarPlay în versiunea 1.0.41**
 
