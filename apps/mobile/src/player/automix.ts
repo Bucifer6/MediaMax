@@ -23,6 +23,7 @@
  *
  * Only the Vibe server is ever contacted (track analysis and the media streams): no AI, no third parties.
  */
+import { protectJoin } from './djOverlap';
 import type { DjTransition, DjTransitionFx, DjTransitionPreference, Item, TrackAnalysis } from '../api/types';
 import { t as tx } from '@/i18n';
 
@@ -346,7 +347,7 @@ export function phonePlan(
     const len = Math.min(tr.crossfadeMs, Math.max(0, durA - tr.mixOutMs));
     tr = { ...tr, crossfadeMs: len, swapAtMs: tr.swapAtMs != null ? Math.min(tr.swapAtMs, len / 2) : undefined };
   }
-  return shapePlainFade(tr, a, b, style);
+  return protectJoin(shapePlainFade(tr, a, b, style), aa, ab);
 }
 
 /** Both players can hand over by level alone. A BPM tag doesn't guarantee a usable
@@ -515,7 +516,7 @@ export function planAutomix(
     return fixedFade(a, aa, b, ab, style);
   }
   const ratio = foldTempo(aa.bpm, ab.bpm);
-  if (Math.abs(ratio - 1) > maxStretch) return fixedFade(a, aa, b, ab, style);
+  if (Math.max(Math.abs(ratio - 1), Math.abs(1 / ratio - 1)) > maxStretch + 1e-9) return fixedFade(a, aa, b, ab, style);
   const durA = aa.durationMs || a.durationMs || 0;
   const durB = ab.durationMs || b.durationMs || 0;
   const beatA = 60000 / aa.bpm;
@@ -557,6 +558,10 @@ export function planAutomix(
   if (mixOut < outFrom - 1) mixOut += barA; // the last bar line that fits fell just before the last quarter
   if (mixOut < 0 || mixOut < outFrom - 1 || mixOut + len > cueOutA + barA) return fixedFade(a, aa, b, ab, style);
   const keyMatch = camelotMatch(aa.camelot, ab.camelot);
+  if (keyMatch === 'clash') {
+    const fade = fixedFade(a, aa, b, ab, style);
+    return { ...fade, fx: pickFx(style, 0, keyMatch, true), crossfadeMs: Math.min(fade.crossfadeMs, 2 * beatA) };
+  }
   const fx = pickFx(style, (ab.energy ?? 0.5) - (aa.energy ?? 0.5), keyMatch, true);
   return {
     mixOutMs: Math.round(mixOut), mixInMs: Math.round(mixIn), crossfadeMs: Math.round(len),
@@ -672,7 +677,7 @@ export function applyMusicRules(tr: DjTransition, a: Item, aa: TrackAnalysis | n
   }
   out.mixOutMs = Math.round(Math.max(0, out.mixOutMs));
   out.mixInMs = Math.round(Math.max(0, out.mixInMs));
-  return out;
+  return protectJoin(out, aa, ab);
 }
 
 /** What a player can render: tempo changes, the EQ bass swap, the filter sweeps, the echo. Unset = yes. */

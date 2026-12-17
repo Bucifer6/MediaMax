@@ -6,6 +6,7 @@
  * (computeWaveform, detectPhrases, mixPoints). Changes: typed, milliseconds in/out, works on Vibe's
  * 11025 Hz analysis PCM, and returns the phrase list in the shared `DjPhrase` shape.
  */
+import { overlap } from './djOverlap.js';
 import type { DjPhrase, DjPhraseType, TrackAnalysis, TrackCues } from '@mediamax/shared';
 
 /** Waveform points per second. */
@@ -281,7 +282,7 @@ export function phraseMixPoints(phrases: DjPhrase[], downbeatMs: number, bpm: nu
 const MIX_OUT_FROM = 0.75;
 const MIX_IN_UNTIL = 0.25;
 
-type MixTrack = Pick<TrackAnalysis, 'bpm' | 'downbeatMs' | 'beatOffsetMs' | 'cueInMs' | 'cueOutMs' | 'phrases'>;
+type MixTrack = Pick<TrackAnalysis, 'bpm' | 'downbeatMs' | 'beatOffsetMs' | 'cueInMs' | 'cueOutMs' | 'phrases' | 'mixProfile'>;
 
 /** Where a track's last quarter starts (the earliest mix-out). */
 export const lastQuarterStart = (a: Pick<TrackAnalysis, 'cueInMs' | 'cueOutMs'>): number => a.cueInMs + MIX_OUT_FROM * Math.max(0, a.cueOutMs - a.cueInMs);
@@ -401,6 +402,10 @@ export function bestMixPoints(a: MixTrack, b: MixTrack | null, lenMs: number, ra
       if (b) {
         s += (i.phrase ? IN_TYPE[i.phrase.type] : 0.5) + 0.6 * ALIGN[i.kind];
         const landB = i.ms + lenMs * r;
+        const risk = overlap(a, b, o.ms, i.ms, lenMs, r);
+        // A clean pair always beats a double vocal, even on less ideal phrase lines.
+        if (risk) s -= (risk.vocals ? 20 : 0) + (risk.groove >= 0.7 ? 10 : risk.groove) + 1.5 * risk.density;
+        if (landB > b.cueOutMs + 1) s -= 40;
         const land = lineAt(b, landB);
         if (land.hit) s += land.next && (land.next.type === 'drop' || land.next.type === 'verse') ? 0.6 : 0.4;
         s += o.phrase && i.phrase ? 0.5 * (1 - Math.min(1, Math.abs(o.phrase.energy - i.phrase.energy))) : 0.25;

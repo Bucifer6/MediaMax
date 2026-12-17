@@ -290,7 +290,7 @@ function MixerSettings() {
         </Field>
         <Field label={tr('web.dj.largestTempoChange')} hint={tr('web.dj.songsFurtherApartAfter')}>
           <select className="input" value={o.maxStretchPct} onChange={(e) => set({ maxStretchPct: Number(e.target.value) })}>
-            {[4, 6, 8, 10, 12, 16].map((n) => <option key={n} value={n}>±{n}%{n === 8 ? ` ${tr('web.dj.default')}` : ''}</option>)}
+            {[4, 6, 8, 10, 12, 16].map((n) => <option key={n} value={n}>±{n}%{n === 6 ? ` ${tr('web.dj.default')}` : ''}</option>)}
           </select>
         </Field>
         <Field label={tr('web.dj.afterATransition')}>

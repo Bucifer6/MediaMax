@@ -1,7 +1,12 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.43
+version: 1.0.44
 ---
+
+**Tranziții DJ · 1.0.44**
+
+- DJ-ul verifică dacă vocile, basul sau ritmurile se suprapun neplăcut în timpul tranziției. Poate muta punctul de mixaj sau trece rapid la piesa următoare. Limita implicită de tempo este de 6%, inclusiv pentru tempo înjumătățit sau dublu.
+- Analiza pieselor existente se actualizează în loturi. Actualizează aplicația de pe telefon sau televizor la versiunea 1.0.41 pentru aceleași verificări după mutarea punctului de mixaj.
 
 **Filme și CarPlay · 1.0.43**
 

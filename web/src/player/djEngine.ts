@@ -40,7 +40,7 @@ export interface DjOptions {
   afterTransition: 'glide' | 'stay';
   glideBars: number;
 }
-export const DEFAULT_DJ_OPTIONS: DjOptions = { transitions: 'auto', keyLock: 'auto', maxStretchPct: 8, afterTransition: 'glide', glideBars: 16 };
+export const DEFAULT_DJ_OPTIONS: DjOptions = { transitions: 'auto', keyLock: 'auto', maxStretchPct: 6, afterTransition: 'glide', glideBars: 16 };
 
 export interface DeckState {
   track: DjMixTrack | null;
@@ -182,7 +182,7 @@ export class DjEngine {
 
   setOptions(o: Partial<DjOptions>) {
     this.options = { ...this.options, ...o };
-    this.options.maxStretchPct = Math.max(1, Math.min(16, Number(this.options.maxStretchPct) || 8));
+    this.options.maxStretchPct = Math.max(1, Math.min(16, Number(this.options.maxStretchPct) || 6));
     this.options.glideBars = Math.max(1, Math.min(64, Math.round(Number(this.options.glideBars) || 16)));
     try {
       localStorage.setItem(OPTIONS_KEY, JSON.stringify(this.options));

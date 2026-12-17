@@ -1,7 +1,12 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.43
+version: 1.0.44
 ---
+
+**Transitions DJ · 1.0.44**
+
+- Le DJ vérifie si les voix, les basses ou les rythmes se gênent pendant la transition. Il peut déplacer le point de mixage ou passer rapidement au morceau suivant. La limite de tempo par défaut est de 6 %, même à mi-tempo ou au double du tempo.
+- L’analyse des morceaux existants se fait par lots. Passez à la version 1.0.41 sur mobile ou TV pour conserver ces vérifications après un changement de point de mixage.
 
 **Films et CarPlay · 1.0.43**
 

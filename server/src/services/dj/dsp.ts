@@ -134,12 +134,14 @@ export function zeroNonFinite(pcm: Float32Array): number {
  * Onset strength envelope via log spectral flux (hop 256 → ~43 frames/s at 11025 Hz), plus the flux of the lowest
  * band alone (< ~160 Hz: kick drums and bass), which tells the beat from the off-beat hi-hats.
  */
-export function onsetEnvelope(pcm: Float32Array, rate: number, n = 1024, hop = 256): { env: Float64Array; fps: number; low: Float64Array } {
-  return runSteps(onsetEnvelopeSteps(pcm, rate, n, hop));
+export function onsetEnvelope(pcm: Float32Array, rate: number, n = 1024, hop = 256, observe?: SpectrumObserver): { env: Float64Array; fps: number; low: Float64Array } {
+  return runSteps(onsetEnvelopeSteps(pcm, rate, n, hop, observe));
 }
 
+type SpectrumObserver = (seconds: number, bins: Float64Array, hzPerBin: number) => void;
+
 /** onsetEnvelope as steps: pauses every 128 frames. */
-export function* onsetEnvelopeSteps(pcm: Float32Array, rate: number, n = 1024, hop = 256): Steps<{ env: Float64Array; fps: number; low: Float64Array }> {
+export function* onsetEnvelopeSteps(pcm: Float32Array, rate: number, n = 1024, hop = 256, observe?: SpectrumObserver): Steps<{ env: Float64Array; fps: number; low: Float64Array }> {
   const frames = Math.max(0, Math.floor((pcm.length - n) / hop));
   const env = new Float64Array(frames);
   const low = new Float64Array(frames);
@@ -166,6 +168,7 @@ export function* onsetEnvelopeSteps(pcm: Float32Array, rate: number, n = 1024, h
       }
       prev[k] = v;
     }
+    observe?.((off + n / 2) / rate, cur, rate / n);
     env[f] = flux;
     low[f] = lowFlux;
     if ((f & 127) === 127) yield;
@@ -405,6 +408,7 @@ export function keyCompatibility(a: string | null, b: string | null): 'perfect' 
   const na = +pa[1];
   const nb = +pb[1];
   const dist = Math.min((na - nb + 12) % 12, (nb - na + 12) % 12);
+  if (na < 1 || na > 12 || nb < 1 || nb > 12) return 'unknown';
   if (a === b) return 'perfect';
   if (pa[2] === pb[2] && dist === 1) return 'compatible';
   if (na === nb) return 'compatible'; // relative major/minor

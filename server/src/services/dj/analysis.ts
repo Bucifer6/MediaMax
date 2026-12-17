@@ -4,6 +4,7 @@ import { logger } from '../../util/log.js';
 import { nowIso } from '../../util/misc.js';
 import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre } from './dsp.js';
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
+import { measureWindows } from './mixProfile.js';
 import { detectPhrases, trackCues } from './phrases.js';
 import { sliceExcerpts, soundVectorAsync } from './sound.js';
 import { RATE, SOUND_BACKFILL_PER_RUN, decodeWindow, saveSound, soundAll, soundPending } from './soundAnalysis.js';
@@ -16,13 +17,14 @@ const log = logger('dj');
  * Bump when the algorithm changes so tracks are re-analysed. Older analyses stay usable until then: they are
  * upgraded lazily (on demand when a mix uses them, plus a throttled batch per background run), never all at once.
  * v3: phrase structure + downbeat.
+ * v5: local spectral, vocal and groove windows, gated mono loudness.
  * v4: beat-grid and key-detection fixes (DJ lite), cue points for automix and the radio host's talk-over window.
  *
  * beat_model records the optional Beat This! model's part (beatModel.ts): NULL = not run, 'applied' = the grid and
  * downbeat come from it, 'kept' = it ran but found no steady beat to improve on, 'failed' = it failed on this file.
  * With the model on, background runs refine tracks whose beat_model is NULL (a capped batch per run, as upgrades).
  */
-export const ANALYSIS_VERSION = 4;
+export const ANALYSIS_VERSION = 5;
 /** Background runs re-analyse at most this many outdated (but still usable) tracks; new/changed files are not capped. */
 const UPGRADE_PER_RUN = 150;
 
@@ -34,6 +36,7 @@ export function ensureAnalysisColumns() {
   if (!have.has('phrases')) db.exec('ALTER TABLE track_analysis ADD COLUMN phrases TEXT');
   if (!have.has('downbeat_ms')) db.exec('ALTER TABLE track_analysis ADD COLUMN downbeat_ms INTEGER');
   if (!have.has('beat_model')) db.exec('ALTER TABLE track_analysis ADD COLUMN beat_model TEXT');
+  if (!have.has('mix_profile')) db.exec('ALTER TABLE track_analysis ADD COLUMN mix_profile TEXT');
   columnsReady = true;
 }
 /** Longest stretch decoded per track (long DJ sets/podcasts are capped). */
@@ -49,7 +52,8 @@ export const decodePcm = (file: string, maxSeconds = MAX_SECONDS): Promise<Float
 export function analysePcm(pcm: Float32Array, durationMs?: number, beats?: BeatResult | null) {
   const dur = durationMs ?? Math.round((pcm.length / RATE) * 1000);
   const l = loudness(pcm, RATE);
-  const { env, fps, low } = onsetEnvelope(pcm, RATE);
+  const meter = measureWindows();
+  const { env, fps, low } = onsetEnvelope(pcm, RATE, 1024, 256, meter.observe);
   const tempo = estimateTempo(env, fps, low);
   const key = estimateKey(chroma(pcm, RATE));
   const points = mixPoints(l, Math.min(dur, Math.round((pcm.length / RATE) * 1000)));
@@ -69,9 +73,14 @@ export function analysePcm(pcm: Float32Array, durationMs?: number, beats?: BeatR
   const structure = bpm && beatOffsetMs != null
     ? detectPhrases(pcm, RATE, bpm, beatOffsetMs, { startMs: points.cueInMs, endMs: Math.min(points.cueOutMs, Math.round((pcm.length / RATE) * 1000)), downbeatMs: grid?.downbeatMs ?? null })
     : { phrases: [], downbeatMs: null as number | null };
+  const mixProfile = meter.finish(pcm, RATE, env, fps, bpm, beatOffsetMs);
+  const texture = timbre(pcm, RATE);
+  const brightness = texture?.at(-2) ?? 0;
+  const intensity = energyScore(mixProfile.lufs ?? l.meanDb, env, fps);
   return {
+    mixProfile,
     bpm, bpmConfidence, beatOffsetMs, key: key.key, camelot: key.camelot,
-    energy: energyScore(l.meanDb, env, fps), timbre: timbre(pcm, RATE), loudnessDb: Math.round(l.meanDb * 10) / 10, durationMs: dur, ...points,
+    energy: Math.round(1000 * (0.9 * intensity + 0.1 * Math.min(1, brightness * 3))) / 1000, timbre: texture, loudnessDb: Math.round(l.meanDb * 10) / 10, durationMs: dur, ...points,
     downbeatMs: structure.downbeatMs, phrases: structure.phrases.length ? structure.phrases : null,
     beatModel: beats === undefined ? null : beats === null ? 'failed' as const : grid ? 'applied' as const : 'kept' as const,
   };
@@ -83,6 +92,7 @@ const toAnalysis = (r: any): TrackAnalysis => {
     loudnessDb: r.loudness_db, cueInMs: r.cue_in_ms, cueOutMs: r.cue_out_ms, introEndMs: r.intro_end_ms, outroStartMs: r.outro_start_ms,
     durationMs: r.duration_ms, analyzedAt: r.analyzed_at, timbre: r.timbre ? JSON.parse(r.timbre) : null,
     downbeatMs: r.downbeat_ms ?? null, phrases: r.phrases ? JSON.parse(r.phrases) : null,
+    mixProfile: r.mix_profile ? JSON.parse(r.mix_profile) : null,
     beatSource: r.beat_model === 'applied' ? 'beat-this' : 'dsp',
   };
   a.cues = trackCues(a);
@@ -206,10 +216,10 @@ export async function analyseTrack(itemId: string, { useModel = false, withSound
     // 0 or missing = unknown (piped or streamed files): analysePcm then uses the decoded length.
     const a = analysePcm(pcm, m.duration_ms && m.duration_ms > 0 ? m.duration_ms : undefined, beats);
     const stored = whileExists(itemId, () => db.run(
-      `INSERT OR REPLACE INTO track_analysis (item_id, media_mtime, version, bpm, bpm_confidence, beat_offset_ms, key_name, camelot, energy, loudness_db, cue_in_ms, cue_out_ms, intro_end_ms, outro_start_ms, duration_ms, analyzed_at, timbre, phrases, downbeat_ms, beat_model, error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      `INSERT OR REPLACE INTO track_analysis (item_id, media_mtime, version, bpm, bpm_confidence, beat_offset_ms, key_name, camelot, energy, loudness_db, cue_in_ms, cue_out_ms, intro_end_ms, outro_start_ms, duration_ms, analyzed_at, timbre, phrases, downbeat_ms, beat_model, mix_profile, error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
       itemId, m.mtime, ANALYSIS_VERSION, a.bpm, a.bpmConfidence, a.beatOffsetMs, a.key, a.camelot, a.energy, a.loudnessDb, a.cueInMs, a.cueOutMs, a.introEndMs, a.outroStartMs, a.durationMs, nowIso(), a.timbre ? JSON.stringify(a.timbre) : null,
-      a.phrases ? JSON.stringify(a.phrases) : null, a.downbeatMs, a.beatModel,
+      a.phrases ? JSON.stringify(a.phrases) : null, a.downbeatMs, a.beatModel, JSON.stringify(a.mixProfile),
     ));
     if (!stored) return null;
     invalidateFeatures([itemId]);

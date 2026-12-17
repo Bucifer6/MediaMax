@@ -1,7 +1,12 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.43
+version: 1.0.44
 ---
+
+**Transizioni DJ · 1.0.44**
+
+- Il DJ controlla se voci, bassi o ritmi si sovrappongono male durante la transizione. Può spostare il punto di mixaggio o effettuare un taglio rapido. Il limite di tempo predefinito è del 6%, anche a tempo dimezzato o raddoppiato.
+- I brani esistenti vengono analizzati a gruppi. Aggiorna l’app per telefono o TV alla versione 1.0.41 per ripetere i controlli dopo lo spostamento del punto di mixaggio.
 
 **Film e CarPlay · 1.0.43**
 

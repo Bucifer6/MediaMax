@@ -956,7 +956,9 @@ analyses as analysed.
 - **Filters:** `genres`, `libraryId`, `bpmMin`/`bpmMax`. Half and double time count, so 70 BPM matches 140.
 - **Shape:** `curve` is `steady`, `build`, `peak`, `wave` or `chill`; `durationMin` sets the length.
 - **Mixing rules:** `harmonic` (default true), `artistGap` (default 3), `preferFavorites` (default true).
-- **Transitions:** `transitions` is `auto` (default), `smooth`, `energetic` or `minimal`; `maxStretchPct` (default 8, 1–16) is the largest tempo change used to beat-match.
+- **Transitions:** `transitions` is `auto` (default), `smooth`, `energetic` or `minimal`; `maxStretchPct` (default 6, 1–16) limits both the folded BPM gap and the actual playback-rate change. Mix mode filters by this limit within the requested style before sampling. When no match remains, a fade or cut keeps the queue playable.
+- **Mix scoring:** key 30, rhythm 25, target energy 20, MFCC texture 15, style 10. Turning off harmonic matching redistributes its weight. Taste and set preferences are separate. The finalists are checked against actual overlap windows.
+- **Analysis v5:** optional `mixProfile` carries a gated mono loudness estimate (`lufs`) and two-second windows from time zero. Entries are [low, mid, high, estimated vocal presence, swing] in percent, with -1 for unknown swing. Vocal estimates use modulated harmonic content and can flag instruments. Competing leads or very different grooves favour another bar or a short cut. Existing analyses continue to work during background upgrades.
 - **Continuous mode:** send `history` (ids already played or queued) plus `count` to get the next tracks. Tracks are never repeated, and the energy curve keeps moving.
 - **DJ rules:** `rules` (`DjRules`) or `presetId`; default the active preset. The user's admin-enforced restrictions always apply on top (also to every continuous top-up). See **DJ rules** below.
 
