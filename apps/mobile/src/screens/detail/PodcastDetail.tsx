@@ -9,7 +9,7 @@ import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { T } from '@/components/Text';
 import { useMusic } from '@/state/music';
-import { useApi } from '@/state/session';
+import { useApi, useCapabilities } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatDate, formatDuration, progressFraction } from '@/utils/format';
 import { RatingStars, useUserDataActions } from './common';
@@ -22,6 +22,7 @@ export function PodcastDetail({ item, onUserData }: { item: Item; onUserData: (u
   const headerRow = useHeaderRow();
   const bottomSpace = useStackBottomSpace(t.space.xxl * 3);
   const api = useApi();
+  const caps = useCapabilities();
   const music = useMusic();
   const episodes = useQuery(`children:${item.id}:newest`, (a) => a.children(item.id, { sort: 'releaseDate', order: 'desc', limit: 500 }));
   const { toggleFavorite, togglePlayed, setRating } = useUserDataActions(item, onUserData);
@@ -32,6 +33,11 @@ export function PodcastDetail({ item, onUserData }: { item: Item; onUserData: (u
   const playEpisode = (ep: Item) => music.playQueue([ep], 0);
   /** GET /items/:id/next = the in-progress or newest unplayed episode. */
   const play = async () => {
+    if (caps.offline) {
+      const ep = list.find((e) => !e.userData.played && progressFraction(e) > 0.01) ?? list.find((e) => !e.userData.played) ?? list[0];
+      if (ep) playEpisode(ep);
+      return;
+    }
     setResuming(true);
     try {
       const next = await api.next(item.id).catch(() => null);

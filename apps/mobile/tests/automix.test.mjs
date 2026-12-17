@@ -470,8 +470,11 @@ test('the Crossfade setting plays on the phone while Automix is off (it used to 
   assert.ok(crossfadePlan(item('a', { parentId: 'al' }), null, item('b', { parentId: 'al' }), null, 5, true), 'shuffled: fades');
   assert.equal(crossfadePlan(item('s', { durationMs: 9000 }), null, b, null, 12, false).crossfadeMs, 3000, 'a third of the shorter track');
   assert.equal(crossfadePlan(a, null, { ...b, type: 'episode' }, null, 5, false), null, 'music only');
-  // the phone renders every effect as its own volume shape, so plans keep their effect
-  assert.deepEqual(PHONE_CAPS, { tempo: true, eq: true, filter: true, echo: true });
+  // the phone renders every effect as its own volume shape, so plans keep their effect, but drops real-time pitch shift
+  assert.deepEqual(PHONE_CAPS, { tempo: true, eq: true, filter: true, echo: true, pitch: false });
+  const shifted = reducePlan({ ...tr, pitchShiftSemitones: 1 }, PHONE_CAPS);
+  assert.equal(shifted.pitchShiftSemitones, undefined);
+  assert.ok(shifted.reduced?.includes('pitch'));
 });
 
 test('Previous goes back a track until the song has played 4 s from where it started (its mix-in point in a mix)', () => {

@@ -55,13 +55,14 @@ const SAVER_BELOW_BPS = 3_000_000;
  * `offline` = manifest of a downloaded copy (sheets are local files). `active` = the user is scrubbing / dialling
  * a seek right now at `atMs` (sheets are fetched then in data-saver mode).
  */
-export function useTrickplay(itemId: string | null, opts: { offline?: TrickplayInfo | null; active?: boolean; atMs?: number } = {}): TrickplayInfo | null {
+export function useTrickplay(itemId: string | null, opts: { offline?: TrickplayInfo | null; disabled?: boolean; active?: boolean; atMs?: number } = {}): TrickplayInfo | null {
   const { api } = useSession();
   const mode = useTrickplayMode();
   const [info, setInfo] = useState<TrickplayInfo | null>(null);
   const saver = useRef(true);
   const warmed = useRef(new Set<number>());
   const offline = opts.offline ?? null;
+  const disabled = !!opts.disabled;
 
   useEffect(() => {
     setInfo(null);
@@ -71,7 +72,7 @@ export function useTrickplay(itemId: string | null, opts: { offline?: TrickplayI
       setInfo(offline);
       return;
     }
-    if (!itemId || !api) return;
+    if (disabled || !itemId || !api) return;
     const ctrl = new AbortController();
     void (async () => {
       const bps = await rememberedBandwidth(api).catch(() => null);
@@ -86,7 +87,7 @@ export function useTrickplay(itemId: string | null, opts: { offline?: TrickplayI
       }
     })();
     return () => ctrl.abort();
-  }, [itemId, api, mode, offline]);
+  }, [itemId, api, mode, offline, disabled]);
 
   const warm = useCallback(
     (ms: number) => {

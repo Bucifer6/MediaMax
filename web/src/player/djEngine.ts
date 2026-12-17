@@ -25,6 +25,7 @@ import {
   type KeyLockMode,
 } from './djMixer';
 import { buildEcho, buildStrip, echoDelaySec, restStrip, scheduleTransition, type EchoBus, type FxStrip } from './djStrip';
+import { protectJoin } from './djOverlap';
 import keylockWorkletUrl from './djKeylock.worklet.ts?worker&url';
 import type { DjTransitionPreference } from '@mediamax/shared';
 import { t as tx } from '../i18n';
@@ -95,6 +96,8 @@ interface Deck {
   queueIndex: number;
   ready: boolean;
   lastReport: number;
+  /** Real-time harmonic key shift applied via the WSOLA worklet (semitones, usually -2..+2). */
+  pitchSemitones: number;
   /** Bumped on every load/unload so a superseded async load can tell (and release what it started). */
   gen: number;
 }
@@ -152,7 +155,7 @@ export class DjEngine {
       const audio = new Audio();
       audio.preload = 'auto';
       (audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
-      return { audio, gain: null, strip: null, attached: null, sessionId: null, offsetMs: 0, queueIndex: -1, ready: false, lastReport: 0, gen: 0 };
+      return { audio, gain: null, strip: null, attached: null, sessionId: null, offsetMs: 0, queueIndex: -1, ready: false, lastReport: 0, pitchSemitones: 0, gen: 0 };
     };
     this.decks = [mk(), mk()];
     for (const d of this.decks) d.audio.addEventListener('ended', () => this.onEnded(d));
@@ -312,9 +315,15 @@ export class DjEngine {
   async start(mix: DjMix, request: DjMixRequest, continuous: boolean) {
     this.stop(false);
     this.ensureAudioGraph();
-    await this.prepareKeyLock();
+    const needsPitch = mix.tracks.some((t) => !!t.transition?.pitchShiftSemitones);
+    await this.prepareKeyLock(needsPitch);
     this.queue = mix.tracks;
-    this.request = { ...request, transitions: request.transitions ?? this.options.transitions, maxStretchPct: request.maxStretchPct ?? this.options.maxStretchPct };
+    this.request = {
+      ...request,
+      transitions: request.transitions ?? this.options.transitions,
+      maxStretchPct: request.maxStretchPct ?? this.options.maxStretchPct,
+      allowKeyShift: request.allowKeyShift ?? (this.options.keyLock !== 'off' && this.keyLockSupport().worklet),
+    };
     this.summary = mix.summary ?? null;
     this.understoodBy = mix.understoodBy ?? null;
     this.lines.clear();
@@ -391,13 +400,14 @@ export class DjEngine {
     const a = cur.analysis;
     // On the next bar line (counted from the first downbeat when known, not just any beat).
     const at = nextBarMs(pos + 300, a?.bpm, a?.downbeatMs ?? a?.beatOffsetMs) ?? pos + 200;
-    next.transition = {
+    const tr = {
       ...(next.transition ?? { mixInMs: next.analysis?.cueInMs ?? 0, tempoRatio: 1, keyMatch: 'unknown', bpmDelta: null }),
       mixOutMs: Math.round(at), crossfadeMs: Math.min(8000, Math.max(2000, (next.transition?.crossfadeMs ?? 8000))), style: next.transition?.style === 'cut' ? 'cut' : 'fade',
       // A manual mix happens off-phrase: a filter fade (or the planned echo-out) hides that best.
       fx: next.transition?.fx === 'echo' ? 'echo' : a?.bpm ? 'filter' : 'none', swapAtMs: undefined, phraseAligned: false,
     } as NonNullable<DjMixTrack['transition']>;
-    if (next.transition.style !== 'blend') next.transition.tempoRatio = 1;
+    if (tr.style !== 'blend') tr.tempoRatio = 1;
+    next.transition = protectJoin(tr, cur.analysis, next.analysis);
     const idle = this.decks[1 - this.live];
     if (idle.queueIndex !== this.index + 1) void this.preload();
     this.emit();
@@ -414,7 +424,9 @@ export class DjEngine {
     for (const k of [...this.lines.keys()]) if (k > this.index) this.lines.delete(k);
     // The new upcoming track keeps its own mix-in; reuse the removed track's mix-out timing from the live track.
     const next = this.queue[this.index + 1];
-    if (next && removed?.transition) next.transition = { ...(next.transition ?? removed.transition), mixOutMs: removed.transition.mixOutMs };
+    if (next && removed?.transition) {
+      next.transition = protectJoin({ ...(next.transition ?? removed.transition), mixOutMs: removed.transition.mixOutMs }, this.queue[this.index]?.analysis ?? null, next.analysis);
+    }
     void this.topUp();
     this.emit();
   }
@@ -504,39 +516,39 @@ export class DjEngine {
     }
   }
 
-  /** Decide the key-lock engine and, for the worklet, load it and insert it in front of each deck's strip. */
-  private async prepareKeyLock() {
+  /** Decide the key-lock engine and, when needed for key-lock or pitch shifting, insert the WSOLA worklet. */
+  private async prepareKeyLock(wantPitch = false) {
     const support = this.keyLockSupport();
     let mode = resolveKeyLock(this.options.keyLock, support);
-    if (mode === 'worklet') {
+    let mountWorklet = mode === 'worklet' || (wantPitch && mode !== 'off' && support.worklet);
+    if (mountWorklet) {
       const ok = await this.loadWorklet();
-      if (!ok) mode = support.native && this.options.keyLock !== 'off' ? 'native' : 'off';
+      if (!ok) {
+        mountWorklet = false;
+        if (mode === 'worklet') mode = support.native && this.options.keyLock !== 'off' ? 'native' : 'off';
+      }
     }
     this.keyLockMode = mode;
     for (const d of this.decks) {
-      const el = d.audio as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean };
-      const keep = mode !== 'worklet';
-      el.preservesPitch = keep;
-      el.webkitPreservesPitch = keep;
-      el.mozPreservesPitch = keep;
       const st = d.strip;
-      if (!st || !this.ctx) continue;
-      if (mode === 'worklet' && !st.keylock) {
-        try {
-          const node = new AudioWorkletNode(this.ctx, 'mediamax-keylock', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+      if (st && this.ctx) {
+        if (mountWorklet && !st.keylock) {
+          try {
+            const node = new AudioWorkletNode(this.ctx, 'mediamax-keylock', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+            st.src.disconnect();
+            st.src.connect(node).connect(st.input);
+            st.keylock = node;
+          } catch {
+            if (mode === 'worklet') this.keyLockMode = support.native ? 'native' : 'off';
+          }
+        } else if (!mountWorklet && st.keylock) {
           st.src.disconnect();
-          st.src.connect(node).connect(st.input);
-          st.keylock = node;
-        } catch {
-          this.keyLockMode = support.native ? 'native' : 'off';
+          st.keylock.disconnect();
+          st.src.connect(st.input);
+          st.keylock = null;
         }
-      } else if (mode !== 'worklet' && st.keylock) {
-        st.src.disconnect();
-        st.keylock.disconnect();
-        st.src.connect(st.input);
-        st.keylock = null;
       }
-      this.setRate(d, d.audio.playbackRate);
+      this.setRate(d, d.audio.playbackRate, d.pitchSemitones);
     }
   }
 
@@ -545,14 +557,23 @@ export class DjEngine {
     return (this.workletReady ??= this.ctx.audioWorklet.addModule(keylockWorkletUrl).then(() => true, () => false));
   }
 
-  /** Set a deck's tempo; the key stays put (browser time-stretch or the worklet undoing the resampling). */
-  private setRate(d: Deck, rate: number) {
+  /** Set a deck's tempo and optional harmonic key shift (semitones) without changing tempo. */
+  private setRate(d: Deck, rate: number, pitchSemitones = d.pitchSemitones) {
     const r = this.keyLockMode === 'off' ? 1 : rate;
-    d.audio.playbackRate = r;
     const kl = d.strip?.keylock;
+    const semi = this.keyLockMode === 'off' || !kl ? 0 : Math.max(-2, Math.min(2, pitchSemitones));
+    d.pitchSemitones = semi;
+    const el = d.audio as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean };
+    const useWorklet = !!kl && (this.keyLockMode === 'worklet' || Math.abs(semi) > 1e-4);
+    const keepNative = !useWorklet;
+    el.preservesPitch = keepNative;
+    el.webkitPreservesPitch = keepNative;
+    el.mozPreservesPitch = keepNative;
+    d.audio.playbackRate = r;
     if (kl && this.ctx) {
       const p = kl.parameters.get('pitch');
-      p?.setValueAtTime(1 / r, this.ctx.currentTime);
+      const factor = useWorklet ? Math.pow(2, semi / 12) / r : 1;
+      p?.setValueAtTime(factor, this.ctx.currentTime);
     }
   }
 
@@ -592,7 +613,7 @@ export class DjEngine {
     }
     d.sessionId = pi.sessionId;
     d.offsetMs = pi.streamStartMs ?? 0;
-    this.setRate(d, 1);
+    this.setRate(d, 1, 0);
     const attached = await attachStream(d.audio, pi, { onFatal: (_k, msg) => (d.gen === gen ? this.onDeckFailed(d, t, msg) : undefined) });
     if (superseded()) {
       attached.destroy();
@@ -655,7 +676,9 @@ export class DjEngine {
     const removed = this.queue.splice(i, 1)[0];
     for (const k of [...this.lines.keys()]) if (k >= i) this.lines.delete(k);
     const next = this.queue[i];
-    if (next && removed?.transition && i === this.index + 1) next.transition = { ...(next.transition ?? removed.transition), mixOutMs: removed.transition.mixOutMs };
+    if (next && removed?.transition && i === this.index + 1) {
+      next.transition = protectJoin({ ...(next.transition ?? removed.transition), mixOutMs: removed.transition.mixOutMs }, this.queue[this.index]?.analysis ?? null, next.analysis);
+    }
     return removed;
   }
 
@@ -685,6 +708,7 @@ export class DjEngine {
     d.queueIndex = -1;
     d.ready = false;
     d.offsetMs = 0;
+    d.pitchSemitones = 0;
   }
 
   private startTicking() {
@@ -771,7 +795,8 @@ export class DjEngine {
     const rates = wantMatch ? matchRates(tr!.tempoRatio, outgoing.audio.playbackRate || 1, this.options.maxStretchPct / 100) : { inRate: 1, outRate: outgoing.audio.playbackRate || 1 };
     if (Math.abs(rates.outRate - (outgoing.audio.playbackRate || 1)) > 1e-4) this.setRate(outgoing, rates.outRate);
     const outRate = rates.outRate;
-    this.setRate(incoming, rates.inRate);
+    const pitchShift = tr?.pitchShiftSemitones && tr.style === 'blend' ? tr.pitchShiftSemitones : 0;
+    this.setRate(incoming, rates.inRate, pitchShift);
     // Started late (throttled timers, a slow preload): skip the incoming track ahead by the same amount so its
     // beats still land on the outgoing track's.
     const lateMs = tr?.mixOutMs ? (this.position(outgoing) - tr.mixOutMs) / outRate : 0;
@@ -825,16 +850,17 @@ export class DjEngine {
     this.emit();
   }
 
-  /** Glide a tempo-matched deck back to its natural speed (key stays locked throughout). */
+  /** Glide a tempo-matched / key-shifted deck back to its natural speed and key. */
   private easeRate(d: Deck, ms: number) {
-    if (Math.abs(d.audio.playbackRate - 1) < 0.001) return;
+    if (Math.abs(d.audio.playbackRate - 1) < 0.001 && Math.abs(d.pitchSemitones) < 0.01) return;
     if (this.easeTimer) window.clearInterval(this.easeTimer);
-    const from = d.audio.playbackRate;
+    const fromRate = d.audio.playbackRate;
+    const fromSemi = d.pitchSemitones;
     const t0 = performance.now();
     this.easeTimer = window.setInterval(() => {
       if (this.status === 'paused') return;
       const x = Math.min(1, (performance.now() - t0) / Math.max(500, ms));
-      this.setRate(d, from + (1 - from) * x);
+      this.setRate(d, fromRate + (1 - fromRate) * x, fromSemi * (1 - x));
       if (x >= 1 && this.easeTimer) {
         window.clearInterval(this.easeTimer);
         this.easeTimer = null;
@@ -868,6 +894,9 @@ export class DjEngine {
     this.emit();
     try {
       const more = await api.dj.mix({ ...this.request, seedItemId: undefined, history: this.queue.map((t) => t.item.id), count: 5 });
+      if (more.tracks.some((t) => !!t.transition?.pitchShiftSemitones) && !this.decks[0].strip?.keylock) {
+        await this.prepareKeyLock(true);
+      }
       this.queue.push(...more.tracks);
     } catch {
       /* try again on a later tick */

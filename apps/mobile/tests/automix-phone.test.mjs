@@ -236,11 +236,13 @@ test('phonePlan: Automix\'s stretch limit, the local planner, and the Auto style
   const [ia, ib] = plainPair('x');
   const a = item(ia, 249422);
   const b = item(ib, 245490);
-  // A blend the phone would have to stretch past its limit becomes a plain crossfade.
+  // A blend the phone would have to stretch past its ±6 % limit becomes a plain crossfade.
   const wide = phonePlan({ ...HOUSE.swap, tempoRatio: 1.08 }, a, HOUSE.a, b, HOUSE.b, 'auto');
   assert.equal(wide.style, 'fade');
-  // …but the advanced DJ's decks go to ±10 %.
-  const dj = phonePlan({ ...HOUSE.swap, tempoRatio: 1.08 }, a, HOUSE.a, b, HOUSE.b, 'auto', DJ_MAX_STRETCH, { musicRules: false });
+  const djWide = phonePlan({ ...HOUSE.swap, tempoRatio: 1.08 }, a, HOUSE.a, b, HOUSE.b, 'auto', DJ_MAX_STRETCH, { musicRules: false });
+  assert.equal(djWide.style, 'fade');
+  // …within ±6 %, the advanced DJ's decks beat-match.
+  const dj = phonePlan({ ...HOUSE.swap, tempoRatio: 1.05 }, a, HOUSE.a, b, HOUSE.b, 'auto', DJ_MAX_STRETCH, { musicRules: false });
   assert.deepEqual([dj.style, bars(dj)], ['blend', 8]);
   // Auto, per pair (stable): an off-beat drop-out is a quick cut for most pairs and a short slow fade for some.
   const kinds = new Map();

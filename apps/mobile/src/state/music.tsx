@@ -827,7 +827,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const a = apiRef.current;
     if (!a) return;
     const isSpoken = isSpokenAudio(item.type);
-    const artwork = a.image(downloadsRef.current.artwork(item), 600) ?? undefined;
+    const rawArt = downloadsRef.current.artwork(item);
+    const artwork = rawArt?.startsWith('file://') ? rawArt : (djRef.current.online && djRef.current.signedIn) ? (a.image(rawArt, 600) ?? undefined) : undefined;
     const meta = { title: explicitTitle(item.title, item), artist: item.grandparentTitle ?? item.parentTitle ?? undefined, albumTitle: item.parentTitle ?? undefined, artworkUrl: artwork };
     // Same ±15/30 s as the now-playing screen (also used by CarPlay / Android Auto). Long music
     // tracks add them on Android; see lockScreenOptions for why iOS keeps next/previous only.
@@ -1033,8 +1034,15 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const m = analysesRef.current;
     let p = m.get(id);
     if (!p) {
+      if (!djRef.current.online || !djRef.current.signedIn) return Promise.resolve(null);
       const a = apiRef.current;
-      p = a ? a.trackAnalysis(id).catch(() => null) : Promise.resolve(null);
+      p = a
+        ? a.trackAnalysis(id).catch(() => {
+            // Do not permanently poison the cache on transient network/airplane-mode errors.
+            if (m.get(id) === p) m.delete(id);
+            return null;
+          })
+        : Promise.resolve(null);
       m.set(id, p);
       if (m.size > 500) m.delete(m.keys().next().value!);
     }
@@ -1064,12 +1072,13 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const style = mixStyle;
     const fadeSec = fadeOnly ? crossfadeSec : 0;
     void (async () => {
+      const canCallServer = djRef.current.online && djRef.current.signedIn;
       const [aa, ab] = await Promise.all([analysisFor(a.id), analysisFor(b.id)]);
       let tr: DjTransition | null = null;
       if (fadeSec) tr = crossfadePlan(a, aa, b, ab, fadeSec, shuffle);
       else if (!isGaplessJoin(a, b, aa, ab, shuffle)) {
-        // The server's planner (same per-pair logic as advanced DJ mixes); the local one if that isn't available.
-        if (serverPlansRef.current) {
+        // The server's planner (same per-pair logic as advanced DJ mixes); the local one if offline or unavailable.
+        if (serverPlansRef.current && canCallServer) {
           tr = await api
             .djTransitions({ pairs: [{ from: a.id, to: b.id }], transitions: style, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, capabilities: PHONE_CAPS })
             .then((r) => r.transitions[0] ?? null)
@@ -1377,8 +1386,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   }, [castOn, livePlayer, abortBlend, releaseStandby]);
 
   // Load the current track.
+  const downloadsReady = !downloads.supported || downloads.ready;
   useEffect(() => {
-    if (!current || !api) return;
+    if (!current || !api || !downloadsReady) return;
     if (loadedId.current === current.id) return;
     loadedId.current = current.id;
     const streamOnly = retryStream.current === current.id;
@@ -1418,7 +1428,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       const dur = current.durationMs ?? 0;
       const saved = local?.state === 'done' && local.positionMs ? local.positionMs : current.userData?.positionMs ?? 0;
       let startMs = override ?? (isSpoken ? (dur && saved > dur * 0.95 ? 0 : saved) : 0);
-      setChapters([]);
+      setChapters(local?.item?.chapters ?? current.chapters ?? []);
       // Remembered speed for this book / show (read in parallel with the playback request).
       const savedSpeed = isSpoken ? getJSON<number | null>(speedKey(current), null) : Promise.resolve(null);
       const applySavedSpeed = async () => {
@@ -1428,7 +1438,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           setRateState(r);
         }
       };
-      if (isSpoken) {
+      if (isSpoken && djRef.current.online && djRef.current.signedIn) {
         api
           .item(current.id)
           .then((full) => alive && setChapters(full.chapters ?? []))
@@ -1557,7 +1567,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (!started && loadedId.current === current.id) loadedId.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, api, report, castOn, reloadTick]);
+  }, [current, api, report, castOn, reloadTick, downloadsReady]);
 
   // Apply the resume position once the new source is ready.
   useEffect(() => {

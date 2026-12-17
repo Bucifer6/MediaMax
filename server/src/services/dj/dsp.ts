@@ -400,7 +400,9 @@ export function estimateKey(ch: Float64Array): { key: string | null; camelot: st
 }
 
 /** How well two Camelot keys mix. Same key or ±1 on the wheel (or the relative major/minor) are safe. */
-export function keyCompatibility(a: string | null, b: string | null): 'perfect' | 'compatible' | 'energy' | 'clash' | 'unknown' {
+export type KeyMatch = 'perfect' | 'compatible' | 'energy' | 'clash' | 'unknown';
+
+export function keyCompatibility(a: string | null, b: string | null): KeyMatch {
   if (!a || !b) return 'unknown';
   const pa = /^(\d+)([AB])$/.exec(a);
   const pb = /^(\d+)([AB])$/.exec(b);
@@ -414,6 +416,42 @@ export function keyCompatibility(a: string | null, b: string | null): 'perfect' 
   if (na === nb) return 'compatible'; // relative major/minor
   if (pa[2] === pb[2] && dist === 2) return 'energy'; // "energy boost" (+2) mixes are a deliberate DJ move
   return 'clash';
+}
+
+/** Shift a Camelot key by `semitones` (each semitone moves +7 steps around the circle of fifths, keeping A/B). */
+export function camelotShift(camelot: string | null, semitones: number): string | null {
+  if (!camelot) return null;
+  const m = /^(\d+)([AB])$/.exec(camelot);
+  if (!m) return null;
+  const n = +m[1];
+  if (n < 1 || n > 12) return null;
+  const shifted = ((((n - 1 + semitones * 7) % 12) + 12) % 12) + 1;
+  return `${shifted}${m[2]}`;
+}
+
+/**
+ * Find the smallest pitch shift on track B (within ±maxSemitones, default 2) that brings it into Camelot
+ * compatibility with track A. Never shifts when keys already match or when no shift within the limit helps.
+ */
+export function bestKeyShift(a: string | null, b: string | null, maxSemitones = 2): { semitones: number; match: KeyMatch; shifted: string | null } {
+  const raw = keyCompatibility(a, b);
+  if (raw === 'perfect' || raw === 'compatible' || raw === 'unknown' || maxSemitones <= 0) {
+    return { semitones: 0, match: raw, shifted: b };
+  }
+  const limit = Math.min(2, Math.floor(maxSemitones));
+  const rank = (m: KeyMatch) => (m === 'perfect' ? 2 : m === 'compatible' ? 1 : 0);
+  let best: { semitones: number; match: KeyMatch; shifted: string | null; score: number } = { semitones: 0, match: raw, shifted: b, score: 0 };
+  for (let abs = 1; abs <= limit; abs++) {
+    for (const s of [abs, -abs]) {
+      const shifted = camelotShift(b, s);
+      const match = keyCompatibility(a, shifted);
+      const score = rank(match);
+      // Prefer smallest |semitones|, then perfect over compatible.
+      if (score > best.score) best = { semitones: s, match, shifted, score };
+    }
+    if (best.score > 0) break;
+  }
+  return { semitones: best.semitones, match: best.match, shifted: best.shifted };
 }
 
 /* ---------------------------- mix points ---------------------------- */

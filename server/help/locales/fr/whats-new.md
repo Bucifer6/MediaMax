@@ -1,7 +1,12 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.44
+version: 1.0.45
 ---
+
+**Téléchargements hors ligne et améliorations DJ · 1.0.45**
+
+- **Les téléchargements fonctionnent en mode avion (app mobile 1.0.42).** Les films, épisodes et musiques téléchargés ne bloquent plus sur les intros cinéma, les chemins iOS déplacés après mise à jour ou les requêtes réseau en arrière-plan hors ligne. L’audio converti utilise désormais un conteneur M4A standard à démarrage rapide, et le passage en mode avion bascule immédiatement en mode hors ligne.
+- **Transitions DJ plus précises.** Le DJ web prend en charge un décalage harmonique subtil de ±1–2 demi-tons et un égaliseur 3 bandes pour dégager les médiums lors des échanges de basses, revérifie les chevauchements après un ajustement manuel et aligne la limite mobile à 6 %. L’analyse v6 ajoute des densités pondérées par le volume, le RMS par fenêtre, le swing en doubles-croches et des sections vérifiées par récurrence.
 
 **Transitions DJ · 1.0.44**
 

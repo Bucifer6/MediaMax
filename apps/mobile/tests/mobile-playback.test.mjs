@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { currentArtworkUri, localArtwork, saveCover } from '../src/state/localAudio.ts';
+import { currentArtworkUri, currentTrickplay, localArtwork, rebaseDownloadRecord, resolveDownloadUri, saveCover } from '../src/state/localAudio.ts';
 import { djPlayer } from '../src/car/djPlayer.ts';
 import { damageReport } from '../src/state/damage.ts';
 
@@ -11,6 +11,29 @@ test('iOS artwork moves with Documents and stays inside the correct server, prof
   for (const path of ['s/u/x.backdrop.jpg', 's/u/y.poster.jpg', 's/v/x.poster.jpg', 's/x.poster.jpg', 'z/u/x.poster.jpg']) assert.equal(restore(path), null);
   assert.equal(restore('s/x.poster.jpg', { ...record, legacy: true }), 'file:///new/Documents/downloads/s/x.poster.jpg');
   assert.equal(localArtwork({ posterUri: null, backdropUri: 'file:///saved.jpg' }), 'file:///saved.jpg');
+});
+
+test('iOS container moves rebase completed video and audio downloads, trickplay sheets, and resolve on demand', () => {
+  const video = {
+    id: 'mov1', serverId: 's1', userId: 'u1', state: 'done', bytes: 1024,
+    fileUri: 'file:///old/Documents/downloads/s1/u1/mov1.mp4',
+    posterUri: 'file:///old/Documents/downloads/s1/u1/mov1.poster.jpg',
+    backdropUri: 'file:///old/Documents/downloads/s1/u1/mov1.backdrop.jpg',
+    trickplay: { width: 320, height: 180, columns: 5, rows: 5, intervalMs: 10000, count: 2, sheets: ['file:///old/Documents/downloads/s1/u1/mov1.tp0.jpg', 'file:///old/Documents/downloads/s1/u1/mov1.tp1.jpg'] },
+  };
+  const moved = rebaseDownloadRecord(video, 'file:///new/Documents/');
+  assert.equal(moved.fileUri, 'file:///new/Documents/downloads/s1/u1/mov1.mp4');
+  assert.equal(moved.posterUri, 'file:///new/Documents/downloads/s1/u1/mov1.poster.jpg');
+  assert.equal(moved.backdropUri, 'file:///new/Documents/downloads/s1/u1/mov1.backdrop.jpg');
+  assert.deepEqual(moved.trickplay.sheets, ['file:///new/Documents/downloads/s1/u1/mov1.tp0.jpg', 'file:///new/Documents/downloads/s1/u1/mov1.tp1.jpg']);
+  // Unmatched trickplay sheet URIs are kept untouched rather than wiped.
+  const tp = currentTrickplay(video, 'file:///new/Documents/', { sheets: ['https://srv/tp0.jpg'] });
+  assert.deepEqual(tp.sheets, ['https://srv/tp0.jpg']);
+  // On-demand verification falls back to the rebased Documents URI when the stored old container path is gone.
+  const resolved = resolveDownloadUri(video, 'file:///new/Documents/', (uri) =>
+    uri === 'file:///new/Documents/downloads/s1/u1/mov1.mp4' ? { exists: true, size: 1024 } : { exists: false, size: 0 },
+  );
+  assert.equal(resolved, 'file:///new/Documents/downloads/s1/u1/mov1.mp4');
 });
 
 test('a missing poster falls back to the next distinct image without interrupting playback', async () => {

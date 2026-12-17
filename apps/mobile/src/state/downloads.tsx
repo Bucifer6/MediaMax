@@ -33,7 +33,7 @@ import { getJSON, setJSON } from '@/api/storage';
 import type { DownloadQuality, DownloadRule, Item, OfflineSyncEntry, TrickplayInfo } from '@/api/types';
 import { isAudioItem } from '@/utils/library';
 import type { MediaMaxClient } from '@/api/client';
-import { currentDownloadUri, currentArtworkUri, localArtwork, saveCover, validAudioFile } from './localAudio';
+import { localArtwork, rebaseDownloadRecord, resolveDownloadUri, saveCover, validAudioFile } from './localAudio';
 import { getConditions, onConditionsChange } from '@/utils/connectivity';
 import { useSession } from './session';
 import { on } from '@/utils/events';
@@ -98,10 +98,14 @@ export interface DownloadRecord {
 
 interface DownloadsValue {
   supported: boolean;
+  /** True once persisted download records have hydrated from storage. */
+  ready: boolean;
   records: DownloadRecord[];
   get: (itemId: string) => DownloadRecord | undefined;
   /** Verify just before use, not on every progress tick or for the entire library at launch. */
   getAudio: (itemId: string) => DownloadRecord | undefined;
+  /** Verify a downloaded video exists on disk (rebasing its Documents URI on demand if iOS moved containers). */
+  getVideo: (itemId: string) => DownloadRecord | undefined;
   /** Queue downloads. `quality` defaults to the user's default download quality. */
   download: (item: Item | Item[], quality?: DownloadQuality, ruleId?: string | null) => Promise<void>;
   /** Every episode of a show (all seasons). */
@@ -266,17 +270,20 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!supported) return;
     getJSON<DownloadRecord[]>(KEY, []).then((list) => {
-      // Anything mid-flight when the app died goes back to the queue.
-      setRecords(list.map((r) => {
-        if (r.state === 'downloading') return { ...r, state: 'queued' };
-        if (r.state !== 'done' || !isAudioItem(r.item.type)) return r;
-        const fileUri = currentDownloadUri(r, Paths.document.uri);
-        return {
-          ...r, fileUri: fileUri ?? r.fileUri,
-          posterUri: currentArtworkUri(r, Paths.document.uri, 'poster', r.posterUri),
-          backdropUri: currentArtworkUri(r, Paths.document.uri, 'backdrop', r.backdropUri),
-        };
-      }));
+      // Anything mid-flight when the app died goes back to the queue. Rebase every done record (video + audio)
+      // because iOS moves the app's Documents container UUID across updates.
+      let changed = false;
+      const hydrated = list.map((r) => {
+        if (r.state === 'downloading') {
+          changed = true;
+          return { ...r, state: 'queued' as const };
+        }
+        const rebased = rebaseDownloadRecord(r, Paths.document.uri);
+        if (rebased !== r) changed = true;
+        return rebased;
+      });
+      setRecords(hydrated);
+      if (changed) void setJSON(KEY, hydrated);
       setReady(true);
     });
     getJSON<DownloadQuality>(QUALITY_KEY, 'original').then((q) => setDefaultQualityState(DOWNLOAD_QUALITIES.some((x) => x.key === q) ? q : 'original'));
@@ -289,9 +296,13 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     return onConditionsChange(() => void getConditions().then(setConditions));
   }, [supported]);
 
-  const persist = useCallback((list: DownloadRecord[]) => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => void setJSON(KEY, list), 400);
+  const persist = useCallback((list: DownloadRecord[], flush = false) => {
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    if (flush) void setJSON(KEY, list);
+    else saveTimer.current = setTimeout(() => void setJSON(KEY, list), 400);
   }, []);
 
   // First run after downloads became per user: that server's old downloads and queued offline changes go to the account
@@ -304,8 +315,9 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     setRecords((prev) => {
       const next = claimUnowned(prev, claimer);
       if (!next) return prev;
-      persist(next);
-      return next;
+      const rebased = next.map((r) => rebaseDownloadRecord(r, Paths.document.uri));
+      persist(rebased, true);
+      return rebased;
     });
   }, [supported, ready, claimerKey, persist]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -388,9 +400,10 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   /** Patch one record (by recordKey). */
   const update = useCallback(
     (key: string, patch: Partial<DownloadRecord> | ((r: DownloadRecord) => Partial<DownloadRecord>)) => {
+      const flush = typeof patch !== 'function' && (patch.state === 'done' || patch.state === 'error' || patch.fileUri !== undefined);
       setRecords((prev) => {
         const next = prev.map((r) => (recordKey(r) === key ? { ...r, ...(typeof patch === 'function' ? patch(r) : patch) } : r));
-        persist(next);
+        persist(next, flush);
         return next;
       });
     },
@@ -880,8 +893,16 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     const queued = visible.filter((r) => r.state === 'queued');
     const blocked = queued.length && !queued.some((r) => canTransfer(smart, conditions, rules.find((x) => x.id === r.ruleId)).ok);
     const reason = blocked ? (canTransfer(smart, conditions, rules.find((x) => x.id === queued[0].ruleId)) as { waitingFor?: WaitingFor }).waitingFor ?? null : null;
+    const verifyFile = (id: string): DownloadRecord | undefined => {
+      const r = byId.get(id);
+      if (!r || r.state !== 'done' || !r.fileUri) return r;
+      const uri = resolveDownloadUri(r, Paths.document.uri, (u) => new File(u));
+      if (!uri) return { ...r, fileUri: null };
+      return uri === r.fileUri ? r : { ...rebaseDownloadRecord(r, Paths.document.uri), fileUri: uri };
+    };
     return {
       supported,
+      ready,
       records: visible,
       get: (id) => byId.get(id),
       artwork: (item) => item ? localArtwork(byId.get(item.id)) ?? item.posterUrl ?? item.thumbUrl ?? item.backdropUrl ?? null : null,
@@ -890,16 +911,8 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         const selected = new Set(ids);
         removeMany(visible.filter((r) => selected.has(r.id)).map(recordKey));
       },
-      getAudio: (id) => {
-        const r = byId.get(id);
-        if (!r || r.state !== 'done' || !r.fileUri) return r;
-        try {
-          if (validAudioFile(new File(r.fileUri), r.bytes)) return r;
-        } catch {
-          // The file may have been removed after the download finished.
-        }
-        return { ...r, fileUri: null };
-      },
+      getAudio: verifyFile,
+      getVideo: verifyFile,
       download,
       downloadShow,
       cancel,
@@ -923,7 +936,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       waitingFor: reason ?? smartWaiting,
       conditions,
     };
-  }, [supported, records, owner, download, downloadShow, cancel, remove, removeMany, retry, updateLocalPosition, setWatched, defaultQuality, setDefaultQuality, smart, setSmart, pauseAll, resumeAll, rules, setRule, refreshSmart, smartWaiting, conditions]);
+  }, [supported, ready, records, owner, download, downloadShow, cancel, remove, removeMany, retry, updateLocalPosition, setWatched, defaultQuality, setDefaultQuality, smart, setSmart, pauseAll, resumeAll, rules, setRule, refreshSmart, smartWaiting, conditions]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -1,7 +1,12 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.44
+version: 1.0.45
 ---
+
+**Offline downloads and DJ upgrades · 1.0.45**
+
+- **Downloads play in airplane mode (phone app 1.0.42).** Downloaded movies, episodes and music no longer stall on cinema intros, expired iOS container paths or background network calls when offline. Converted audio downloads now use standard fast-start M4A files for reliable local playback, and switching to airplane mode switches straight to offline mode.
+- **Smarter DJ transitions.** The web DJ now supports subtle ±1–2 semitone harmonic key shifting and 3-band EQ mid carving across bass swaps, re-checks manual cue overlaps, and aligns the mobile DJ stretch limit to 6%. Analysis v6 adds loudness-weighted band densities, per-window RMS, 16th-note swing detection and recurrence-checked section labels.
 
 **DJ transitions · 1.0.44**
 

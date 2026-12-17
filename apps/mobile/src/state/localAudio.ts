@@ -29,6 +29,57 @@ export function currentArtworkUri(record: LocalRecord, documents: string, kind: 
   return ownedUri(record, documents, uri, `${segment(record.id)}.${kind}.jpg`);
 }
 
+export function currentTrickplay<T extends { sheets: string[] }>(record: LocalRecord, documents: string, trickplay: T | null | undefined): T | null | undefined {
+  if (!trickplay?.sheets?.length) return trickplay;
+  let changed = false;
+  const sheets = trickplay.sheets.map((uri, i) => {
+    if (!uri?.startsWith('file://')) return uri;
+    const rebased = ownedUri(record, documents, uri, `${segment(record.id)}.tp${i}.jpg`);
+    if (rebased && rebased !== uri) {
+      changed = true;
+      return rebased;
+    }
+    return uri;
+  });
+  return changed ? { ...trickplay, sheets } : trickplay;
+}
+
+/** Rebase every local file:// URI on a completed download record (audio or video) when iOS moves Documents. */
+export function rebaseDownloadRecord<T extends LocalRecord & { state?: string; posterUri: string | null; backdropUri: string | null; trickplay?: { sheets: string[] } | null }>(
+  record: T,
+  documents: string,
+): T {
+  if (record.state !== 'done') return record;
+  const fileUri = currentDownloadUri(record, documents) ?? record.fileUri;
+  const posterUri = currentArtworkUri(record, documents, 'poster', record.posterUri) ?? record.posterUri;
+  const backdropUri = currentArtworkUri(record, documents, 'backdrop', record.backdropUri) ?? record.backdropUri;
+  const trickplay = currentTrickplay(record, documents, record.trickplay);
+  if (fileUri === record.fileUri && posterUri === record.posterUri && backdropUri === record.backdropUri && trickplay === record.trickplay) {
+    return record;
+  }
+  return { ...record, fileUri, posterUri, backdropUri, trickplay };
+}
+
+/** Verify a downloaded file exists on disk, falling back to its rebased Documents URI if iOS moved the container. */
+export function resolveDownloadUri(
+  record: LocalRecord & { bytes: number },
+  documents: string,
+  inspect: (uri: string) => { exists: boolean; size: number },
+): string | null {
+  const candidates = new Set<string>();
+  if (record.fileUri) candidates.add(record.fileUri);
+  const rebased = currentDownloadUri(record, documents);
+  if (rebased) candidates.add(rebased);
+  for (const uri of candidates) {
+    try {
+      if (validAudioFile(inspect(uri), record.bytes)) return uri;
+    } catch {
+      // Unreadable or removed: try next candidate.
+    }
+  }
+  return null;
+}
+
 export function localArtwork(record?: { posterUri: string | null; backdropUri: string | null }) {
   return record?.posterUri || record?.backdropUri || null;
 }
