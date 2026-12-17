@@ -1,4 +1,5 @@
 import CarPlay
+import MediaPlayer
 import UIKit
 
 /// Builds the CarPlay audio UI from the browse tree that JS serves.
@@ -335,9 +336,15 @@ final class CarPlayController: NSObject {
     let liked = nowPlaying?.liked == true
     let dj = nowPlaying?.dj == true
     let itemId = nowPlaying?.id ?? ""
-    let key = "\(mode):\(track):\(reported):\(liked):\(dj):\(itemId)"
+    let shuffle = nowPlaying?.shuffle == true
+    let repeatMode = nowPlaying?.repeatMode ?? "off"
+    let key = "\(mode):\(track):\(reported):\(liked):\(dj):\(shuffle):\(repeatMode):\(itemId)"
     if nowPlayingButtons != key {
       nowPlayingButtons = key
+      // CarPlay reads the native queue button states from the command center.
+      let commands = MPRemoteCommandCenter.shared()
+      commands.changeShuffleModeCommand.currentShuffleType = shuffle ? .items : .off
+      commands.changeRepeatModeCommand.currentRepeatType = repeatMode == "one" ? .one : repeatMode == "all" ? .all : .off
       template.updateNowPlayingButtons(Self.buttons(for: mode, track: track, reported: reported, liked: liked, dj: dj, itemId: itemId))
     }
   }
@@ -347,7 +354,7 @@ final class CarPlayController: NSObject {
   ///   controls already show ±15/30 s (expo-audio's skip commands).
   /// * Long music (mixes, live sets): back 15 s / forward 30 s, so the system controls keep
   ///   previous/next track.
-  /// * A library song: Like and Report damaged first, then Mix and (when space allows) Radio.
+  /// * Music queue: Shuffle and Repeat always fit. More holds the remaining song actions.
   private static func buttons(for mode: String, track: Bool, reported: Bool, liked: Bool, dj: Bool, itemId: String) -> [CPNowPlayingButton] {
     if mode == "spoken" {
       return [CPNowPlayingPlaybackRateButton(handler: { _ in
@@ -355,23 +362,62 @@ final class CarPlayController: NSObject {
       })]
     }
     var out: [CPNowPlayingButton] = []
+    if track && !dj {
+      out += [
+        CPNowPlayingShuffleButton(handler: { _ in
+          CarEventEmitter.shared.emit("onCommand", ["command": "shuffle", "itemId": itemId])
+        }),
+        CPNowPlayingRepeatButton(handler: { _ in
+          CarEventEmitter.shared.emit("onCommand", ["command": "repeat", "itemId": itemId])
+        }),
+      ]
+    }
     if mode == "long" {
       out += [
         skipButton(symbol: "gobackward.15", deltaMs: -15_000),
         skipButton(symbol: "goforward.30", deltaMs: 30_000),
       ]
     }
-    if track {
-      out.insert(contentsOf: [
+    if track && (mode != "long" || dj) {
+      out += [
         commandButton(symbol: liked ? "heart.fill" : "heart", command: "like", itemId: itemId, selected: liked),
         commandButton(symbol: reported ? "flag.fill" : "flag", command: "reportDamaged", itemId: itemId, selected: reported),
-      ], at: 0)
-      out.append(commandButton(symbol: dj ? "forward.end.fill" : "wand.and.stars", command: "mixItUp", itemId: itemId))
+      ]
+    }
+    if track && dj {
+      out.append(commandButton(symbol: "forward.end.fill", command: "mixItUp", itemId: itemId))
       if out.count < 5 {
         out.append(commandButton(symbol: "dot.radiowaves.left.and.right", command: "radio", itemId: itemId))
       }
+    } else if track {
+      out.append(CPNowPlayingImageButton(image: UIImage(systemName: "ellipsis.circle") ?? UIImage(), handler: { _ in
+        Task { @MainActor in CarPlayController.shared.showSongActions(itemId: itemId) }
+      }))
     }
     return out
+  }
+
+  private func showSongActions(itemId: String) {
+    guard let song = nowPlaying, song.id == itemId, song.track, !song.dj, !song.spoken else { return }
+    var actions = [(CarText.mix, "wand.and.stars", "mixItUp"), (CarText.radio, "dot.radiowaves.left.and.right", "radio")]
+    if song.longTrack {
+      actions.append((song.liked ? CarText.unlike : CarText.like, song.liked ? "heart.fill" : "heart", "like"))
+      actions.append((song.reported ? CarText.undoReport : CarText.report, song.reported ? "flag.fill" : "flag", "reportDamaged"))
+    }
+    let rows = actions.map { title, icon, command in
+      let row = CPListItem(text: title, detailText: nil, image: UIImage(systemName: icon), accessoryImage: nil, accessoryType: .none)
+      row.handler = { [weak self] _, completion in
+        Task { @MainActor in
+          defer { completion() }
+          guard let self, let controller = self.interfaceController else { return }
+          self.showNowPlaying(controller)
+          guard self.nowPlaying?.id == itemId, self.nowPlaying?.dj == false else { return }
+          CarEventEmitter.shared.emit("onCommand", ["command": command, "itemId": itemId])
+        }
+      }
+      return row
+    }
+    pushOverNowPlaying(CPListTemplate(title: song.title, sections: [CPListSection(items: rows)]))
   }
 
   private static func commandButton(symbol: String, command: String, itemId: String, selected: Bool = false) -> CPNowPlayingButton {
@@ -459,19 +505,24 @@ extension CarPlayController: CPNowPlayingTemplateObserver {
     guard interfaceController != nil else { return }
     // Only a list template may be pushed on top of Now Playing.
     request("onGetChildren", ["parentId": Self.queueId]) { [weak self] result in
-      guard let self, let controller = self.interfaceController else { return }
+      guard let self else { return }
       let list = CPListTemplate(title: CarText.upNext, sections: [])
       list.userInfo = ["parentId": Self.queueId]
       self.apply(result, to: list, parentId: Self.queueId)
-      if controller.templates.count >= Self.maxDepth {
-        controller.popToRootTemplate(animated: false) { _, _ in
-          controller.pushTemplate(CPNowPlayingTemplate.shared, animated: false) { _, _ in
-            controller.pushTemplate(list, animated: true, completion: nil)
-          }
+      self.pushOverNowPlaying(list)
+    }
+  }
+
+  private func pushOverNowPlaying(_ list: CPListTemplate) {
+    guard let controller = interfaceController, controller.topTemplate === CPNowPlayingTemplate.shared else { return }
+    if controller.templates.count >= Self.maxDepth {
+      controller.popToRootTemplate(animated: false) { _, _ in
+        controller.pushTemplate(CPNowPlayingTemplate.shared, animated: false) { _, _ in
+          controller.pushTemplate(list, animated: true, completion: nil)
         }
-      } else {
-        controller.pushTemplate(list, animated: true, completion: nil)
       }
+    } else {
+      controller.pushTemplate(list, animated: true, completion: nil)
     }
   }
 }

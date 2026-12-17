@@ -8,6 +8,22 @@ import { readFileSync } from 'node:fs';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const BUTTONS = ['mixItUp', 'radio', 'reportDamaged'];
 
+test('CarPlay native queue buttons reflect the phone and use its existing shuffle and repeat controls', () => {
+  const swift = read('modules/mediamax-car/ios/CarPlayController.swift');
+  const record = read('modules/mediamax-car/ios/CarShared.swift');
+  const bridge = read('src/car/CarBridge.tsx');
+  assert.match(swift, /if track && !dj \{[^]*CPNowPlayingShuffleButton[^]*"command": "shuffle", "itemId": itemId[^]*CPNowPlayingRepeatButton[^]*"command": "repeat", "itemId": itemId/);
+  assert.match(record, /@Field var shuffle: Bool/);
+  assert.match(record, /@Field var repeatMode: String/);
+  assert.match(swift, /currentShuffleType = shuffle \? \.items : \.off/);
+  assert.match(swift, /currentRepeatType = .*\.one.*\.all.*\.off/);
+  assert.match(bridge, /case 'shuffle':\s*case 'repeat':\s*if \(mix.active \|\| m.spoken \|\| cur\?\.type !== 'track' \|\| isStation\(cur\)\) break;/);
+  assert.match(bridge, /m.setShuffle\(!m.shuffle\);\s*else m.cycleRepeat\(\)/);
+  assert.match(bridge, /const key = JSON.stringify\([^\n]*shuffle, repeatMode/);
+  assert.match(bridge, /queueLength: queue.length,\s*shuffle,\s*repeatMode,/);
+  assert.match(bridge, /car\.invalidate\('queue'\)/);
+});
+
 test('every car command is handled by the bridge', () => {
   const union = /export type CarCommand = ([^;]+);/.exec(read('modules/mediamax-car/index.ts'))[1];
   const commands = [...union.matchAll(/'(\w+)'/g)].map((m) => m[1]);

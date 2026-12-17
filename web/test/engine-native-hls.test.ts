@@ -6,6 +6,7 @@ import { attachStream } from '../src/player/engine.ts';
 
 class FakeMedia extends EventTarget {
   src = '';
+  currentTime = 0;
   error: { message: string } | null = null;
   pause() {}
   removeAttribute(name: string) {
@@ -38,4 +39,23 @@ test('native HLS: a stream error is fatal for the player, and is not reported af
   assert.equal(el.src, '');
   el.dispatchEvent(new Event('error'));
   assert.equal(fatals.length, 1, 'no report once the stream is gone');
+});
+
+test('a growing movie starts at its requested stream time, without affecting live TV or later seeks', async (t) => {
+  const g = globalThis as unknown as { document?: unknown };
+  const prev = g.document;
+  g.document = { createElement: () => ({ canPlayType: () => 'maybe' }) };
+  t.after(() => { if (prev === undefined) delete g.document; else g.document = prev; });
+  for (const [startPosition, live, expected] of [[0, false, 0], [95, false, 95], [0, true, 480]] as const) {
+    const el = new FakeMedia();
+    const a = await attachStream(el as unknown as HTMLMediaElement, { isHls: true, url: '/film.m3u8' } as never,
+      { onFatal: () => assert.fail(), startPosition, live });
+    el.currentTime = 480;
+    el.dispatchEvent(new Event('playing'));
+    assert.equal(el.currentTime, expected);
+    el.currentTime = 900;
+    el.dispatchEvent(new Event('playing'));
+    assert.equal(el.currentTime, 900);
+    a.destroy();
+  }
 });

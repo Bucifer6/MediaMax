@@ -207,7 +207,20 @@ test('prepare (remux) warms a job without a session, history or stream-limit use
   const m = await app.inject({ method: 'GET', url: `/api/v1/stream/hls/${sid}/master.m3u8`, headers: auth(tokA) });
   assert.equal(m.statusCode, 200);
   assert.match(m.body, /#EXTINF/);
+  assert.match(m.body, /^#EXT-X-START:TIME-OFFSET=0\.000,PRECISE=YES$/m);
   await stopSessionReq(tokA, sid);
+});
+
+test('Start Over discards a remux prepared a few seconds into the film', async () => {
+  const id = idOf('Remux One');
+  await prepare(tokA, id, { startMs: 3000 });
+  const warm = warmSlots.entries()[0].job.spawned;
+  assert.equal(warm.streamStartMs, 3000);
+  const s = await start(tokA, id, { startMs: 0 });
+  assert.equal(s.statusCode, 200, s.body);
+  assert.equal(s.json().streamStartMs, 0);
+  assert.equal(warm.job.killed, true);
+  await stopSessionReq(tokA, s.json().sessionId);
 });
 
 test('a start with a different request does not adopt the warm job (and stops it)', async () => {

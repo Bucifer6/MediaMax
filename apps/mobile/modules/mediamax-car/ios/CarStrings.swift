@@ -84,6 +84,12 @@ final class CarStrings: @unchecked Sendable {
 
 /// The CarPlay strings native code shows (keys in `Strings/*.lproj/Localizable.strings`).
 enum CarText {
+  static var mix: String { CarStrings.shared.text("car.mix", "Mix it up") }
+  static var radio: String { CarStrings.shared.text("car.radio", "Start radio") }
+  static var like: String { CarStrings.shared.text("car.like", "Like") }
+  static var unlike: String { CarStrings.shared.text("car.unlike", "Remove like") }
+  static var report: String { CarStrings.shared.text("car.report", "Report damaged") }
+  static var undoReport: String { CarStrings.shared.text("car.undoReport", "Undo report") }
   static var upNext: String { CarStrings.shared.text("car.upNext", "Up Next") }
   static var starting: String { CarStrings.shared.text("car.starting", "Vibe is starting…") }
   static var loading: String { CarStrings.shared.text("car.loading", "Loading…") }

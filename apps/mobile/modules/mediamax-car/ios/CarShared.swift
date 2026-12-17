@@ -41,6 +41,8 @@ struct CarNowPlayingRecord: Record {
   @Field var hasNext: Bool = false
   @Field var hasPrevious: Bool = false
   @Field var queueLength: Int = 0
+  @Field var shuffle: Bool = false
+  @Field var repeatMode: String = "off"
   @Field var error: String? = nil
   /// A library song (not spoken audio or a live station): Mix it up, Start radio and Report damaged buttons.
   @Field var track: Bool = false

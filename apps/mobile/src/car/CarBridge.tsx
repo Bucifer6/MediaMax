@@ -205,6 +205,12 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
         case 'seekBy':
           if (typeof value === 'number') m.skip(value);
           break;
+        case 'shuffle':
+        case 'repeat':
+          if (mix.active || m.spoken || cur?.type !== 'track' || isStation(cur)) break;
+          if (name === 'shuffle') m.setShuffle(!m.shuffle);
+          else m.cycleRepeat();
+          break;
         case 'mixItUp':
           // Your DJ: a different style; otherwise what's coming is shuffled.
           if (m.yourDj) void m.djSwitch();
@@ -309,13 +315,19 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
   const cover = Platform.OS === 'ios' ? artwork(current) : current?.posterUrl ?? current?.thumbUrl;
   const artworkUrl = cover?.startsWith('file://') ? cover : api?.image(cover, 600) ?? null;
   const track = current?.type === 'track' && !isStation(current);
+  const canChangeQueue = track && !spoken && !dj.active;
+  const shuffle = canChangeQueue && music.shuffle;
+  const repeatMode = canChangeQueue ? music.repeat : 'off';
+  useEffect(() => {
+    if (Platform.OS === 'ios' && canChangeQueue && !needsProfilePick) car.invalidate('queue');
+  }, [car, canChangeQueue, needsProfilePick, shuffle]);
   // Whether this listener already reported the song playing (maybe from the phone): asked once per song.
   const trackId = track ? current.id : null;
   const liked = useSyncExternalStore(likeStore.subscribe, () => trackId ? likeStore.get(trackId) ?? current?.userData?.favorite ?? false : false);
   const isReported = useDamageReport(needsProfilePick ? null : trackId);
   const lastSent = useRef<{ at: number; positionMs: number; key: string } | null>(null);
   useEffect(() => {
-    const key = JSON.stringify([current?.id ?? null, playing, buffering, Math.round(durationMs / 1000), spoken, longTrack, rate, queue.length, index, error, artworkUrl, track, isReported, liked, dj.active, needsProfilePick]);
+    const key = JSON.stringify([current?.id ?? null, playing, buffering, Math.round(durationMs / 1000), spoken, longTrack, rate, queue.length, index, error, artworkUrl, track, isReported, liked, dj.active, needsProfilePick, shuffle, repeatMode]);
     const now = Date.now();
     const prev = lastSent.current;
     if (prev && prev.key === key) {
@@ -340,6 +352,8 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
           hasNext: index < queue.length - 1,
           hasPrevious: index > 0,
           queueLength: queue.length,
+          shuffle,
+          repeatMode,
           error,
           explicit: isExplicit(current),
           track,
@@ -353,7 +367,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
     } catch {
       /* ignore */
     }
-  }, [car, current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue.length, index, error, artworkUrl, track, isReported, liked, dj.active, needsProfilePick]);
+  }, [car, current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue.length, index, error, artworkUrl, track, isReported, liked, dj.active, needsProfilePick, shuffle, repeatMode]);
 
   return null;
 }
