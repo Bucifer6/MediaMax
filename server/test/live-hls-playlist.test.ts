@@ -22,6 +22,23 @@ const liveOpts = (o: Record<string, unknown> = {}) => ({
 });
 const val = (args: string[], k: string) => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
 
+test('a growing movie playlist starts at its first segment even after eight minutes of warm-up', (t) => {
+  for (const startSec of [0, 95]) {
+    const job = new TranscodeJob('movie-event-' + startSec, liveOpts({ mode: 'remux', videoCopy: true, startSec }) as any);
+    t.after(() => job.stop());
+    const segments = Array.from({ length: 123 }, (_, i) => '#EXTINF:4,\nseg' + i + '.m4s');
+    fs.writeFileSync(path.join(job.dir, 'ff.m3u8'), [
+      '#EXTM3U', '#EXT-X-PLAYLIST-TYPE:EVENT', '#EXT-X-TARGETDURATION:4', '#EXT-X-MAP:URI="init.mp4"', ...segments, '',
+    ].join(startSec ? '\r\n' : '\n'));
+    const playlist = job.rewrittenPlaylist('?t=test');
+    assert.deepEqual(playlist.match(/^#EXT-X-START:.*$/gm), ['#EXT-X-START:TIME-OFFSET=0.000,PRECISE=YES']);
+    assert.ok(playlist.includes('#EXT-X-MAP:URI="init.mp4?t=test"'));
+    assert.ok(playlist.includes('seg0.m4s?t=test\n'));
+    assert.ok(playlist.includes('seg122.m4s?t=test\n'));
+    assert.ok(!playlist.includes('#EXT-X-ENDLIST'));
+  }
+});
+
 test('live args: constant 2-second segments and keyframes (no 1-second ramp), a 24-segment window kept on disk 9 longer', () => {
   for (const [name, o, start] of [
     ['encoded', {}, 0],

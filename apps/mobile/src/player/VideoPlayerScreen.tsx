@@ -71,6 +71,7 @@ import { reconnectBudget, watchStall } from './reconnect';
 import { LONG_STALL_MS, RESUME_AFTER_STALL_MS, SEEK_SETTLE_MS, progressStateFor, restartStreamKbps, stallLog, stepDownBps, stepDownDue, type StepDown } from './stallAbr';
 import { sameSubtitleTrack } from './nativeTracks';
 import { failureAction, type FailureSource } from './failurePolicy';
+import { movieStartGuard } from './movieStart';
 import { forgetLiveReencode, liveDecodeCapabilities, liveReencodeKey, liveReencodeRemembered, liveStartErrorText, rememberLiveReencode } from './liveCaps';
 import { getLiveDecode } from './deviceSettings';
 import { nativeCapabilities } from '../../modules/mediamax-media';
@@ -286,6 +287,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const infoRef = useRef<PlaybackInfo | null>(null);
   const offsetRef = useRef(0);
   const pendingStartRef = useRef<number | null>(null);
+  const movieStart = useRef<ReturnType<typeof movieStartGuard>>(null);
   const posRef = useRef(0);
   /** Reloading seeks on transcoded streams, coalesced (src/player/seekCoalesce.ts); created below with `load`. */
   const seekReload = useRef<SeekCoalescer | null>(null);
@@ -535,6 +537,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       // quality measures, leaving mid-request) stops its own session instead.
       const gen = ++loadGen.current;
       sourceReady.current = false;
+      movieStart.current = null;
       const target = targetRef.current;
       const stale = (p: PlaybackInfo | null) => {
         if (gen === loadGen.current) return false;
@@ -595,9 +598,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         if (pi) applySubtitleDefaults(pi);
         const initialStart = (pi ? pi.startMs ?? startMs : startMs) ?? null;
         pendingStartRef.current = initialStart;
-        if (initialStart != null && initialStart > 0) {
-          posRef.current = initialStart;
-          setPos(initialStart);
+        movieStart.current = movieStartGuard(target.kind === 'vod' && !!pi?.isHls, initialStart, pi?.streamStartMs);
+        if (movieStart.current || (initialStart != null && initialStart > 0)) {
+          posRef.current = initialStart ?? 0;
+          setPos(initialStart ?? 0);
         }
         if (pi?.startMs != null) lastStartRef.current = pi.startMs;
         attachedGen.current = gen;
@@ -798,6 +802,15 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   // ----- player events -----
   useEventListener(player, 'timeUpdate', ({ currentTime, bufferedPosition }) => {
     if (castingRef.current) return;
+    if (movieStart.current) {
+      const action = movieStart.current(sourceReady.current, currentTime);
+      if (action === 'wait') return;
+      if (action === 'rewind') {
+        player.currentTime = 0;
+        return; // Never save the live edge as watched progress.
+      }
+      movieStart.current = null;
+    }
     const ms = currentTime * 1000 + offsetRef.current;
     // Don't let an initial 0s timeUpdate before the resume seek settles clobber posRef back to 0.
     const pending = pendingStartRef.current;
@@ -901,6 +914,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       // Leave pendingStartRef armed so readyToPlay can retry if ExoPlayer/AVPlayer drops this early seek.
       player.currentTime = (start - offset) / 1000;
     } else {
+      if (movieStart.current && player.currentTime > 2.5) player.currentTime = 0;
       pendingStartRef.current = null;
     }
     syncAfterLoad(start ?? 0);
@@ -1209,6 +1223,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (!canSeek) return;
       seekAt.current = Date.now();
       // An explicit user seek supersedes any pending initial resume seek.
+      movieStart.current = null;
       pendingStartRef.current = null;
       const d = durRef.current;
       const target = Math.max(0, d > 0 ? Math.min(ms, d - 1000) : ms);
@@ -1268,6 +1283,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     (action: 'play' | 'pause' | 'seek', positionMs: number, by: string | null) => {
       const drift = Math.abs(positionMs - posRef.current);
       if (action === 'seek' || drift > 1500) {
+        movieStart.current = null;
         // Source still loading: just move where it will start.
         if (pendingStartRef.current != null) pendingStartRef.current = positionMs;
         else seekTo(positionMs);

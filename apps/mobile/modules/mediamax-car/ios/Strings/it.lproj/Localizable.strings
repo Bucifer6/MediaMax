@@ -1,4 +1,10 @@
 "car.upNext" = "A seguire";
+"car.mix" = "Cambia mix";
+"car.radio" = "Avvia radio";
+"car.like" = "Mi piace";
+"car.unlike" = "Rimuovi Mi piace";
+"car.report" = "Segnala file danneggiato";
+"car.undoReport" = "Annulla segnalazione";
 "car.starting" = "Avvio di Vibe…";
 "car.loading" = "Caricamento…";
 "car.nothingHere" = "Ancora niente qui";

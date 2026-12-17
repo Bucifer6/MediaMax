@@ -1,4 +1,10 @@
 "car.upNext" = "Urmează";
+"car.mix" = "Schimbă mixul";
+"car.radio" = "Pornește radioul";
+"car.like" = "Îmi place";
+"car.unlike" = "Elimină aprecierea";
+"car.report" = "Raportează fișierul deteriorat";
+"car.undoReport" = "Anulează raportarea";
 "car.starting" = "Vibe pornește…";
 "car.loading" = "Se încarcă…";
 "car.nothingHere" = "Nimic aici deocamdată";

@@ -908,7 +908,9 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     const segSec = getSettings().transcoding.segmentSeconds;
     const expectedSeg = decision.method === 'transcode' && startMs > 0 ? Math.floor(startMs / 1000 / segSec) : 0;
     const warmMatch = decision.method === 'remux'
-      ? Math.abs((warm.job.spawned.streamStartMs ?? 0) - startMs) < 5000
+      // A remux cannot seek back before its first frame. In particular,
+      // Start Over must never inherit a nonzero offset from a prepared resume.
+      ? (warm.job.spawned.streamStartMs ?? 0) === startMs
       : warm.startSegment === expectedSeg;
     if (!warmMatch) {
       warm.job.stop();

@@ -1,7 +1,12 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.42
+version: 1.0.43
 ---
+
+**Filme și CarPlay · 1.0.43**
+
+- Pe televizoarele Samsung și pe telefon, filmele noi pornesc de la început chiar dacă s-au încărcat deja câteva minute. Reluarea păstrează poziția salvată. Dacă s-a salvat un salt anterior, alege o dată redarea de la început.
+- **iOS / Android 1.0.40.** Pe ecranul de redare din CarPlay poți activa redarea aleatorie și poți repeta toate melodiile, una singură sau niciuna. Apasă Mai multe pentru a schimba mixul sau a porni radioul.
 
 **Seturi și tranziții DJ · 1.0.42**
 

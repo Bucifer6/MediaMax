@@ -1,7 +1,12 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.42
+version: 1.0.43
 ---
+
+**Film e CarPlay · 1.0.43**
+
+- Su Samsung TV e smartphone i nuovi film partono dall’inizio anche se sono già stati caricati diversi minuti. Riprendi mantiene la posizione salvata. Se è stato salvato un salto precedente, scegli una volta di ricominciare dall’inizio.
+- **iOS / Android 1.0.40.** In CarPlay puoi attivare la riproduzione casuale e ripetere tutti i brani, uno solo o nessuno dalla schermata di riproduzione. Tocca Altro per cambiare mix o avviare la radio.
 
 **Set e transizioni DJ · 1.0.42**
 

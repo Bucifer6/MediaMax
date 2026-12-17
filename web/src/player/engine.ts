@@ -171,6 +171,14 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
       };
     }
     if (supportsNativeHls()) {
+      // Some TV/WebKit players choose the end of a growing EVENT playlist
+      // even when the initial metadata reported time zero. Check once at
+      // first playback, never after a subsequent pause or a manual seek.
+      const start = opts.startPosition;
+      const onFirstPlay = () => {
+        if (start != null && Math.abs(el.currentTime - start) > 2) el.currentTime = start;
+      };
+      if (!opts.live && start != null) el.addEventListener('playing', onFirstPlay, { once: true });
       el.src = url;
       // The element is the HLS player here: its error (session gone, segment 404) is the stream failing for good.
       const onErr = () => opts.onFatal('hls', el.error?.message || tr('web.engine.couldNotPlay'));
@@ -179,6 +187,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
         engine: 'native-hls',
         destroy: () => {
           el.removeEventListener('error', onErr);
+          el.removeEventListener('playing', onFirstPlay);
           detach(el);
         },
       };

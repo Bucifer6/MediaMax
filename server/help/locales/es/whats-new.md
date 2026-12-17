@@ -1,7 +1,12 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.42
+version: 1.0.43
 ---
+
+**Películas y CarPlay · 1.0.43**
+
+- En Samsung TV y en el móvil, las películas nuevas empiezan desde el principio aunque ya se hayan cargado varios minutos. Reanudar conserva tu posición. Si se guardó un salto anterior, elige empezar desde el principio una vez.
+- **iOS / Android 1.0.40.** En CarPlay puedes activar el modo aleatorio y repetir todas las canciones, una o ninguna desde Ahora suena. Pulsa Más para variar la mezcla o iniciar la radio.
 
 **Sesiones y transiciones de DJ · 1.0.42**
 

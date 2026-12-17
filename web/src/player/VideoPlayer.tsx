@@ -516,7 +516,8 @@ export default function VideoPlayer() {
       me = await attachStream(v, pi, {
         ...abrAttachOptions(opts),
         // hls.js fetches the resume fragment first instead of segment 0 (a transcode would encode both).
-        startPosition: seekTo > 0.5 ? seekTo : undefined,
+        // Zero is intentional. The HLS default joins an unfinished film at its live edge.
+        startPosition: Math.max(0, seekTo),
         onFatal: (kind, msg) => streamFailedRef.current(me, kind, msg, gen, pi, opts),
       });
       if (stale()) {
@@ -600,6 +601,7 @@ export default function VideoPlayer() {
     try {
       me = await attachStream(nv, pi, {
         ...abrAttachOptions(opts),
+        startPosition: Math.max(0, (startAt - (pi.streamStartMs ?? 0)) / 1000),
         // Before the swap this stream isn't the current one, so a failure is ignored (whenPlayable gives up instead).
         onFatal: (kind, msg) => {
           if (me) streamFailedRef.current(me, kind, msg, gen, pi, opts);

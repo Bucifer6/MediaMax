@@ -1401,7 +1401,11 @@ export class TranscodeJob {
     if (this.opts.mode === 'live') return this.livePlaylist(query);
     const p = path.join(this.dir, 'ff.m3u8');
     const txt = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '#EXTM3U\n';
-    return txt.split('\n').map((l) => {
+    // A movie remux can be minutes ahead by the time the player joins. Without
+    // a start hint, an unfinished EVENT looks like a live stream. Segment zero
+    // is already the requested point for a remux resumed by ffmpeg.
+    const anchored = txt.replace(/^#EXTM3U\r?\n/, '#EXTM3U\n#EXT-X-START:TIME-OFFSET=0.000,PRECISE=YES\n');
+    return anchored.split(/\r?\n/).map((l) => {
       if (l.startsWith('#EXT-X-MAP:')) return l.replace(/URI="([^"]+)"/, (_m, u: string) => `URI="${path.basename(u)}${query}"`);
       return (l.endsWith('.ts') || l.endsWith('.m4s')) && !l.startsWith('#') ? path.basename(l) + query : l;
     }).join('\n');

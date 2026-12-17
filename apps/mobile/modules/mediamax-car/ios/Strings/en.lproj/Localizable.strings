@@ -2,6 +2,12 @@
    Translations: ro, es, fr, it .lproj next to this one. "Vibe" is the product name, written
    the same way as in the JS catalogues (src/i18n). */
 "car.upNext" = "Up Next";
+"car.mix" = "Mix it up";
+"car.radio" = "Start radio";
+"car.like" = "Like";
+"car.unlike" = "Remove like";
+"car.report" = "Report damaged";
+"car.undoReport" = "Undo report";
 "car.starting" = "Vibe is starting…";
 "car.loading" = "Loading…";
 "car.nothingHere" = "Nothing here yet";
