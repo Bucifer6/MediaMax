@@ -161,7 +161,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const channelIdRef = useRef(channelId);
   channelIdRef.current = channelId;
   const [catchup, setCatchup] = useState(target.kind === 'live' && target.catchupStart ? { start: target.catchupStart, durationMin: target.durationMin } : null);
-  const offlineRec = target.kind === 'vod' ? downloads.get(target.itemId) : undefined;
+  const downloadsReady = !downloads.supported || downloads.ready;
+  const offlineRec = target.kind === 'vod' ? downloads.getVideo(target.itemId) : undefined;
   const offlineUri = offlineRec?.state === 'done' && offlineRec.fileUri ? offlineRec.fileUri : null;
 
   const [info, setInfo] = useState<PlaybackInfo | null>(null);
@@ -232,11 +233,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const lastChannelRef = useRef<string | null>(null);
   const surfTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [offlineItem] = useState<Item | null>(offlineRec?.item ?? null);
+  const offlineItem = offlineRec?.item ?? null;
   const vodItemId = target.kind === 'vod' ? target.itemId : null;
   const trickplay = useTrickplay(vodItemId, {
     // Downloads carry their own sprite sheets (local files), so previews work offline.
     offline: offlineUri ? offlineRec?.trickplay ?? null : null,
+    disabled: !!offlineUri || caps.offline,
     active: scrubbing || pendingSeek != null,
     atMs: pendingSeek ?? pos,
   });
@@ -252,7 +254,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   /** Chapter names for the scrub preview (PlaybackInfo doesn't carry them; the item does). */
   const [chapters, setChapters] = useState<Chapter[] | null>(offlineRec?.item?.chapters ?? null);
   useEffect(() => {
-    if (!vodItemId || offlineUri || !api) return;
+    if (!offlineItem) return;
+    setVodItem((prev) => prev ?? offlineItem);
+    if (offlineItem.chapters?.length) setChapters((prev) => prev ?? offlineItem.chapters ?? null);
+  }, [offlineItem]);
+  useEffect(() => {
+    if (!vodItemId || !downloadsReady || offlineUri || caps.offline || !api) return;
     let cancelled = false;
     api.item(vodItemId).then((it) => {
       if (cancelled) return;
@@ -612,7 +619,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         offsetRef.current = pi?.streamStartMs ?? 0;
         if (pi?.durationMs) setDur(pi.durationMs);
         else if (offlineItem?.durationMs) setDur(offlineItem.durationMs);
-        const artwork = pi?.posterUrl ? api.image(pi.posterUrl, 600) ?? undefined : undefined;
+        const artwork = offlineUri
+          ? offlineRec?.posterUri ?? offlineRec?.backdropUri ?? undefined
+          : pi?.posterUrl ? api.image(pi.posterUrl, 600) ?? undefined : undefined;
         player.replace({
           uri,
           contentType: pi?.isHls ? 'hls' : 'auto',
@@ -627,7 +636,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         fail(liveStartErrorText(e, tx('app.externalPlayerScreen.playbackFailed')));
       }
     },
-    [api, offlineUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults, endSession],
+    [api, offlineUri, offlineRec?.posterUri, offlineRec?.backdropUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults, endSession],
   );
 
   /**
@@ -764,13 +773,14 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
   // Initial load + live channel changes.
   useEffect(() => {
+    if (target.kind === 'vod' && !downloadsReady) return;
     // No start given (Continue Watching deep links, the next episode): undefined lets the server resume.
     // An audio track chosen on the title screen starts the stream with it.
     const chosenAudio = target.kind === 'vod' ? target.audio : undefined;
     if (chosenAudio != null) setAudioIndex(chosenAudio);
     void load(target.kind === 'vod' ? target.startMs : 0, chosenAudio != null ? { audio: chosenAudio } : {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelId, catchup]);
+  }, [channelId, catchup, downloadsReady]);
 
   // Stop the server session when leaving: flush final progress before DELETE /sessions/:id so the resume point isn't dropped.
   useEffect(

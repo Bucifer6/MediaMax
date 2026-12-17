@@ -12,13 +12,15 @@
 import type { DjTransitionFx } from '@mediamax/shared';
 import { automationCurves, ECHO_BEATS, ECHO_FEEDBACK, OPEN_HP, OPEN_LP, usedControls, type MixLevels } from './djMixer';
 
-/** Bass-swap crossover (Hz) and Butterworth Q in dB (Web Audio lowpass/highpass Q is in dB): LR4 = 2 × Butterworth. */
-const XOVER = 200;
+/** Bass/mid and mid/high crossovers (Hz) and Butterworth Q in dB (LR4 = 2 × Butterworth). */
+const XOVER_LOW = 200;
+const XOVER_HIGH = 3000;
 const Q_BUTTER_DB = -3.0103;
 
 export interface FxStrip {
   input: GainNode;
   low: GainNode;
+  mid: GainNode;
   high: GainNode;
   hp: BiquadFilterNode;
   lp: BiquadFilterNode;
@@ -53,20 +55,24 @@ export function buildEcho(ctx: BaseAudioContext, dest: AudioNode): EchoBus {
   return { delay, feedback, ret };
 }
 
-/** One deck's effect strip; the echo send goes to `echo` when given. */
+/** One deck's 3-band LR4 effect strip; the echo send goes to `echo` when given. */
 export function buildStrip(ctx: BaseAudioContext, echo: EchoBus | null): FxStrip {
   const input = ctx.createGain();
   const low = ctx.createGain();
+  const mid = ctx.createGain();
   const high = ctx.createGain();
   const hp = biquad(ctx, 'highpass', OPEN_HP);
   const lp = biquad(ctx, 'lowpass', OPEN_LP);
   const echoSend = ctx.createGain();
   echoSend.gain.value = 0;
-  input.connect(biquad(ctx, 'lowpass', XOVER)).connect(biquad(ctx, 'lowpass', XOVER)).connect(low).connect(hp);
-  input.connect(biquad(ctx, 'highpass', XOVER)).connect(biquad(ctx, 'highpass', XOVER)).connect(high).connect(hp);
+  // Split <200 Hz (low) and >=200 Hz (upper), then split upper at 3000 Hz into mid and high.
+  input.connect(biquad(ctx, 'lowpass', XOVER_LOW)).connect(biquad(ctx, 'lowpass', XOVER_LOW)).connect(low).connect(hp);
+  const upper = input.connect(biquad(ctx, 'highpass', XOVER_LOW)).connect(biquad(ctx, 'highpass', XOVER_LOW));
+  upper.connect(biquad(ctx, 'lowpass', XOVER_HIGH)).connect(biquad(ctx, 'lowpass', XOVER_HIGH)).connect(mid).connect(hp);
+  upper.connect(biquad(ctx, 'highpass', XOVER_HIGH)).connect(biquad(ctx, 'highpass', XOVER_HIGH)).connect(high).connect(hp);
   hp.connect(lp);
   if (echo) lp.connect(echoSend).connect(echo.delay);
-  return { input, low, high, hp, lp, echoSend, out: lp };
+  return { input, low, mid, high, hp, lp, echoSend, out: lp };
 }
 
 /** Put a strip's EQ / filters / echo send back to neutral at once. */
@@ -78,6 +84,7 @@ export function restStrip(ctx: BaseAudioContext, st: FxStrip | null | undefined)
     p.setValueAtTime(v, t);
   };
   set(st.low.gain, 1);
+  set(st.mid.gain, 1);
   set(st.high.gain, 1);
   set(st.hp.frequency, OPEN_HP);
   set(st.lp.frequency, OPEN_LP);
@@ -106,6 +113,7 @@ export function scheduleTransition(
   const params: Partial<Record<keyof MixLevels, AudioParam | null | undefined>> = {
     outGain: tg.outGain, inGain: tg.inGain,
     outLow: tg.out?.low.gain, inLow: tg.in?.low.gain,
+    outMid: tg.out?.mid.gain, inMid: tg.in?.mid.gain,
     outHp: tg.out?.hp.frequency, inLp: tg.in?.lp.frequency,
     echoSend: tg.out?.echoSend.gain,
   };

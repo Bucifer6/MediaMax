@@ -9,13 +9,17 @@ import { ArtistDetail, TrackListDetail } from '@/screens/detail/MusicDetail';
 import { PodcastDetail } from '@/screens/detail/PodcastDetail';
 import { ShowDetail } from '@/screens/detail/ShowDetail';
 import { VideoDetail } from '@/screens/detail/VideoDetail';
+import { useDownloads } from '@/state/downloads';
+import { useCapabilities } from '@/state/session';
 import { on } from '@/utils/events';
 import { t as tr } from '@/i18n';
 
 export default function ItemScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const q = useQuery(`item:${id}`, (api) => api.item(id), { staleMs: 10000 });
-  const item = q.data;
+  const caps = useCapabilities();
+  const downloadedItem = useDownloads().get(id)?.item ?? null;
+  const q = useQuery(caps.offline && downloadedItem ? null : `item:${id}`, (api) => api.item(id), { staleMs: 10000 });
+  const item = q.data ?? downloadedItem;
   // Seasons render inside their show with that season selected.
   const parentShow = useQuery(item?.type === 'season' && item.parentId ? `item:${item.parentId}` : null, (api) => api.item(item!.parentId!));
 
@@ -26,9 +30,9 @@ export default function ItemScreen() {
   const focusedOnce = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (focusedOnce.current) void refresh();
+      if (focusedOnce.current && !caps.offline) void refresh();
       focusedOnce.current = true;
-    }, [refresh]),
+    }, [refresh, caps.offline]),
   );
 
   // A track / audiobook part / podcast episode opens its album, book or show.

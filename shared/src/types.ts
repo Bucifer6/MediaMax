@@ -3216,8 +3216,8 @@ export interface TrackAnalysis {
   downbeatMs?: number | null;
   /** Song structure on 8/16/32-bar phrase boundaries (intro, verse, build, drop, breakdown, outro). */
   phrases?: DjPhrase[] | null;
-  /** Two-second source windows (low, mid, high, vocal %, swing % or -1) and mono loudness estimate. */
-  mixProfile?: { windows: [number, number, number, number, number][]; lufs: number | null } | null;
+  /** Two-second source windows (low, mid, high, vocal %, swing % or -1, optional rms %) and mono loudness estimate. */
+  mixProfile?: { windows: [number, number, number, number, number, number?][]; lufs: number | null } | null;
   /** Where the beat grid and downbeat came from: 'dsp' (signal analysis) or 'beat-this' (the optional AI model). */
   beatSource?: 'dsp' | 'beat-this';
   /** Ready-made automix cue points (smart crossfade), derived from the fields above. Always set by servers that know it. */
@@ -3301,6 +3301,8 @@ export interface DjMixRequest {
   transitions?: DjTransitionPreference;
   /** Largest tempo change used to beat-match two tracks, in percent (default 6, max 16). Half/double time counts as a match. */
   maxStretchPct?: number;
+  /** Allow ±1–2 semitone key shifting on the incoming track when the player supports real-time pitch shifting. */
+  allowKeyShift?: boolean;
   /**
    * 'radio' (default): stay close to the anchor's style and sound. 'mix': the same similar tracks, ordered to
    * beat-match (key, tempo, energy).
@@ -3322,11 +3324,13 @@ export interface DjTransition {
   mixInMs: number;
   /** Length of the crossfade. */
   crossfadeMs: number;
-  /** Playback rate for the incoming track to match tempo during the blend (1 = untouched; within ±8%). */
+  /** Playback rate for the incoming track to match tempo during the blend (1 = untouched; within ±6% by default). */
   tempoRatio: number;
   /** blend = long beat-matched mix; fade = plain crossfade; cut = quick swap (clashing keys or tempos). */
   style: 'blend' | 'fade' | 'cut';
   keyMatch: 'perfect' | 'compatible' | 'energy' | 'clash' | 'unknown';
+  /** Real-time pitch shift applied to the incoming track (±1 or ±2 semitones) to bring keys into Camelot compatibility. */
+  pitchShiftSemitones?: number;
   bpmDelta: number | null;
   /** Mixer effect on top of the crossfade: EQ bass swap, filter fade (HPF out / LPF in), echo-out. Absent = 'none'. */
   fx?: DjTransitionFx;
@@ -3341,7 +3345,7 @@ export interface DjTransition {
   beatMs?: number | null;
   /** Why this transition was chosen (short, for the UI). */
   reason?: string;
-  /** What the player could not render and was dropped from the plan (reducePlan): 'tempo', 'eq', 'filter', 'echo'. */
+  /** What the player could not render and was dropped from the plan (reducePlan): 'tempo', 'eq', 'filter', 'echo', 'pitch'. */
   reduced?: string[];
 }
 
@@ -3378,10 +3382,10 @@ export interface DjTransitionsRequest {
   /** Largest tempo change in percent (clamped to 1–16, default 6). */
   maxStretchPct?: number;
   /**
-   * What the client's player can render (unset = everything). The plans come back reduced to it (`reduced` on each
-   * transition): e.g. a volume-only phone player sends { eq: false, filter: false, echo: false }.
+   * What the client's player can render (unset = everything except pitch, which is opt-in). The plans come back
+   * reduced to it (`reduced` on each transition): e.g. a volume-only phone player sends { eq: false, filter: false, echo: false, pitch: false }.
    */
-  capabilities?: { tempo?: boolean; eq?: boolean; filter?: boolean; echo?: boolean };
+  capabilities?: { tempo?: boolean; eq?: boolean; filter?: boolean; echo?: boolean; pitch?: boolean };
 }
 
 export interface DjTransitionsResponse {

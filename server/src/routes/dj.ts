@@ -179,7 +179,7 @@ export default async function djRoutes(app: FastifyInstance) {
       const rb = seen.get(to);
       if (!ra || !rb) return null;
       const a = analyses.get(from) ?? null;
-      return reducePlan(planTransition(a, ra.duration_ms ?? a?.durationMs ?? 0, analyses.get(to) ?? null, { ...opts, genresA: genres(ra), genresB: genres(rb) }), caps);
+      return reducePlan(planTransition(a, ra.duration_ms ?? a?.durationMs ?? 0, analyses.get(to) ?? null, { ...opts, allowKeyShift: caps?.pitch === true, genresA: genres(ra), genresB: genres(rb) }), caps);
     });
     return { transitions };
   });
@@ -305,7 +305,7 @@ export default async function djRoutes(app: FastifyInstance) {
    * Hear a transition: renders "end of A → start of B" with the planned style (bass swap, filter fade, echo-out,
    * tempo match with key lock) through ffmpeg. ~25 s of MP3.
    */
-  app.get<{ Querystring: { from?: string; to?: string; transitions?: string; maxStretchPct?: string } }>('/dj/transition-preview', async (req, reply) => {
+  app.get<{ Querystring: { from?: string; to?: string; transitions?: string; maxStretchPct?: string; allowKeyShift?: string } }>('/dj/transition-preview', async (req, reply) => {
     const { user } = requireUser(req);
     // Rendered audio of library tracks: media bytes, so "home network only" accounts get none remotely.
     assertRemoteAllowed(user, remoteAddr(req));
@@ -331,6 +331,7 @@ export default async function djRoutes(app: FastifyInstance) {
       const [a, b] = await Promise.all([ensure(from), ensure(to)]);
       const tr = planTransition(a, fa.duration_ms ?? a?.durationMs ?? 0, b, {
         ...transitionOptions(req.query.transitions, req.query.maxStretchPct),
+        allowKeyShift: req.query.allowKeyShift === '1' || req.query.allowKeyShift === 'true',
         genresA: parseJson<string[]>(fa.genres, []).map((g) => g.toLowerCase()), genresB: parseJson<string[]>(fb.genres, []).map((g) => g.toLowerCase()),
       });
       const glideMs = tr.beatMs ? tr.beatMs * 4 * 8 : 8000;

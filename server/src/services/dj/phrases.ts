@@ -205,17 +205,25 @@ export function detectPhrases(pcm: Float32Array, sr: number, bpm: number | null,
   }
   const maxE = Math.max(...secs.map((s) => s.e), 1e-6);
   const maxLo = Math.max(...secs.map((s) => s.lo), 1e-6);
+  const secVec = (s: Sec): [number, number, number] => [m(0, s.a, s.b), m(1, s.a, s.b), m(2, s.a, s.b)];
+  const secSim = (x: Sec, y: Sec) => {
+    const u = secVec(x), v = secVec(y);
+    const num = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    const den = Math.hypot(u[0], u[1], u[2]) * Math.hypot(v[0], v[1], v[2]);
+    return den > 0 ? num / den : 0;
+  };
   for (const s of secs) {
     s.eRel = s.e / maxE;
     s.loRel = s.lo / maxLo;
     s.full = s.loRel >= 0.7 && s.eRel >= 0.75;
   }
   const n = secs.length;
+  const recursWithFull = (idx: number) => secs.some((other, j) => j !== idx && other.full && secSim(secs[idx], other) >= 0.97);
   let hadDrop = false;
   secs.forEach((s, i) => {
     if (n === 1) s.type = s.full ? 'drop' : 'verse';
-    else if (i === 0) s.type = 'intro';
-    else if (i === n - 1) s.type = 'outro';
+    else if (i === 0) s.type = s.full && s.loRel >= 0.85 && s.eRel >= 0.9 && recursWithFull(i) ? 'drop' : 'intro';
+    else if (i === n - 1) s.type = s.full && s.loRel >= 0.85 && s.eRel >= 0.9 && s.slope >= -0.05 && recursWithFull(i) ? 'drop' : 'outro';
     else if (s.full) s.type = 'drop';
     else {
       const next = secs[i + 1];

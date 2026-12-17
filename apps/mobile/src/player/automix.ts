@@ -314,8 +314,8 @@ export function shortenForPhone(tr: DjTransition, style: DjTransitionPreference)
   return { ...tr, mixOutMs: Math.round(tr.mixOutMs + shift), crossfadeMs: Math.round(len), swapAtMs, phraseAligned: !!tr.phraseAligned && (bars - max) % 8 === 0 };
 }
 
-/** The advanced DJ's largest tempo change (its decks' rate is held within ±10 %, state/dj.tsx). */
-export const DJ_MAX_STRETCH = 0.1;
+/** The advanced DJ's largest tempo change (its decks' rate is held within ±6 %, state/dj.tsx). */
+export const DJ_MAX_STRETCH = 0.06;
 
 /**
  * The one way a plan (the server's or planAutomix's) is made ready for the phone's players, for Automix, Your DJ and
@@ -680,12 +680,13 @@ export function applyMusicRules(tr: DjTransition, a: Item, aa: TrackAnalysis | n
   return protectJoin(out, aa, ab);
 }
 
-/** What a player can render: tempo changes, the EQ bass swap, the filter sweeps, the echo. Unset = yes. */
+/** What a player can render: tempo changes, the EQ bass swap, the filter sweeps, the echo, real-time pitch shift. Unset = yes. */
 export interface PlayerCapabilities {
   tempo?: boolean;
   eq?: boolean;
   filter?: boolean;
   echo?: boolean;
+  pitch?: boolean;
 }
 
 /**
@@ -702,6 +703,10 @@ export function reducePlan(tr: DjTransition, caps: PlayerCapabilities | null | u
     out = { ...out, style: 'fade', tempoRatio: 1, crossfadeMs: Math.min(out.crossfadeMs, 8000), swapAtMs: undefined };
     reduced.push('tempo');
   }
+  if (caps.pitch === false && out.pitchShiftSemitones) {
+    out = { ...out, pitchShiftSemitones: undefined };
+    reduced.push('pitch');
+  }
   const fx = out.fx ?? 'none';
   const lacks = (fx === 'bassSwap' && caps.eq === false) || (fx === 'filter' && caps.filter === false) || (fx === 'echo' && caps.echo === false);
   if (lacks) {
@@ -716,8 +721,9 @@ export function reducePlan(tr: DjTransition, caps: PlayerCapabilities | null | u
 /**
  * The phone's players change volume and tempo only (expo-audio), but every effect has its own volume shape there
  * (`fxGains`), so plans keep their effect: dropping them all to a plain crossfade made every transition sound alike.
+ * Real-time independent pitch shifting is not supported on expo-audio (`pitch: false`).
  */
-export const PHONE_CAPS: PlayerCapabilities = { tempo: true, eq: true, filter: true, echo: true };
+export const PHONE_CAPS: PlayerCapabilities = { tempo: true, eq: true, filter: true, echo: true, pitch: false };
 
 /**
  * The Crossfade setting (musicCrossfadeSec) while Automix is off, as on the web: a plain equal-power fade of `sec`

@@ -155,3 +155,14 @@ test('transition points, labels, key lock choice, tempo helpers', () => {
   assert.equal(incomingRate(1.1, 1.05, 0.08), 1.08, 'clamped to the stretch limit');
   assert.equal(glideMs(16, 120, 1), 32000);
 });
+
+test('3-band bass swap carves competing mids (-3 dB each at centre) and includes outMid/inMid curves', () => {
+  const db = (g: number) => 20 * Math.log10(g);
+  const mid = levelsAt('bassSwap', 0.5, 0.5);
+  assert.ok(Math.abs(db(mid.outMid) + 3) < 1e-6 && Math.abs(db(mid.inMid) + 3) < 1e-6, 'equal-power -3 dB mids at centre');
+  assert.equal(levelsAt('bassSwap', 0, 0.5).outMid, 1);
+  assert.equal(levelsAt('bassSwap', 1, 0.5).inMid, 1);
+  const c = automationCurves('bassSwap', 20, 0.5, 0.75);
+  assert.equal(c.outMid[0], 1);
+  assert.equal(c.inMid[c.inMid.length - 1], 1);
+});

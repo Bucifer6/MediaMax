@@ -40,7 +40,8 @@
  */
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { AppState, Platform } from 'react-native';
-import { DJ_MAX_STRETCH, djClock, djJoin, djMixOut, fitDjJoin, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, PHONE_SWAP_BEATS, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
+import { DJ_MAX_STRETCH, djClock, djJoin, djMixOut, fitDjJoin, foldTempo, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, matchRates, PHONE_SWAP_BEATS, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
+import { protectJoin } from '@/player/djOverlap';
 import { localLoadState } from './localAudio';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type MediaMaxClient } from '@/api/client';
@@ -54,6 +55,7 @@ import { deviceSpeech } from '@/utils/speech';
 import { useDownloads } from './downloads';
 import { useMusic } from './music';
 import { useSession } from './session';
+import { useOnline } from '@/utils/connectivity';
 import { t as tx } from '@/i18n';
 import { explicitTitle } from '@/utils/explicit';
 import { isNothingMatched } from '@/player/djPresets';
@@ -300,16 +302,16 @@ function fallbackTransition(out: DjMixTrack, inc: DjMixTrack): DjTransition {
   const mixOutMs = Math.max(0, out.analysis?.outroStartMs ?? (out.analysis?.cueOutMs ?? outDur) - FALLBACK_FADE_MS - 2000);
   const a = out.analysis?.bpm;
   const b = inc.analysis?.bpm;
-  const ratio = a && b ? a / b : 1;
-  return {
+  const ratio = a && b ? foldTempo(a, b) : 1;
+  return protectJoin({
     mixOutMs,
     mixInMs: inc.analysis?.cueInMs ?? 0,
     crossfadeMs: FALLBACK_FADE_MS,
-    tempoRatio: Math.abs(ratio - 1) <= 0.08 ? ratio : 1,
+    tempoRatio: Math.abs(ratio - 1) <= DJ_MAX_STRETCH ? ratio : 1,
     style: 'fade',
     keyMatch: 'unknown',
     bpmDelta: a && b ? Math.round((b - a) * 10) / 10 : null,
-  };
+  }, out.analysis, inc.analysis);
 }
 
 /** Where `out` should start mixing into `inc`, clamped to the track. */
@@ -321,7 +323,10 @@ function mixOutFor(out: DjMixTrack, inc: DjMixTrack | undefined): number | null 
 }
 
 export function DjProvider({ children }: { children: React.ReactNode }) {
-  const { api, user } = useSession();
+  const { api, user, status: sessionStatus } = useSession();
+  const online = useOnline();
+  const onlineRef = useRef(online);
+  onlineRef.current = online && sessionStatus === 'signed-in';
   const downloads = useDownloads();
   const music = useMusic();
   const playerA = useAudioPlayer(null, { updateInterval: 250, preferredForwardBufferDuration: 30 });
@@ -680,7 +685,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     if (!a || !it) return;
     // expo-audio transfers ownership atomically, as in the regular music player.
     lockDeck.current = d.id;
-    const artwork = a.image(downloadsRef.current.artwork(it), 600) ?? undefined;
+    const rawArt = downloadsRef.current.artwork(it);
+    const artwork = rawArt?.startsWith('file://') ? rawArt : onlineRef.current ? (a.image(rawArt, 600) ?? undefined) : undefined;
     try {
       d.player.setActiveForLockScreen(
         true,
@@ -853,13 +859,18 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     if (fadeRef.current) return;
     const from = liveRef.current;
     const to = other(from);
+    const out = deck(from);
     const inc = deck(to);
     if (!inc.ready) return;
     forceRef.current = null;
     // Host link (only if it's already here). The opening line ducks at once so the first track starts under it.
-    maybeSpeak(inc.track, !deck(from).track);
+    maybeSpeak(inc.track, !out.track);
     setVol(inc, crossfadeMs <= TICK_MS ? inc.gain : 0);
-    setRate(inc, clamp(tempoRatio || 1, 1 - DJ_MAX_STRETCH, 1 + DJ_MAX_STRETCH));
+    const rates = tr?.style === 'blend'
+      ? matchRates(tempoRatio || 1, out.track ? out.rate || 1 : 1, DJ_MAX_STRETCH)
+      : { inRate: 1, outRate: out.track ? out.rate || 1 : 1 };
+    if (out.track && Math.abs(rates.outRate - (out.rate || 1)) > 1e-4) setRate(out, rates.outRate);
+    setRate(inc, rates.inRate);
     try {
       inc.player.play();
     } catch {
@@ -868,13 +879,14 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     inc.lastReport = Date.now();
     inc.seenPlaying = false;
     report(inc, 'playing');
-    const L = Math.max(crossfadeMs, TICK_MS);
+    const outRate = rates.outRate || 1;
+    const L = Math.max(Math.round(crossfadeMs / outRate), TICK_MS);
     // The same swap / drop-out points and beat as Automix (BlendPlan), as fractions of the planned transition.
-    const { kSwap, kCut, beatP } = tr ? transitionPoints(fitDjJoin(tr, L), 1) : { kSwap: 0.5, kCut: 0.75, beatP: 0 };
+    const { kSwap, kCut, beatP } = tr ? transitionPoints(fitDjJoin(tr, crossfadeMs), outRate) : { kSwap: 0.5, kCut: 0.75, beatP: 0 };
     const sw = PHONE_SWAP_BEATS[djStyle()] ?? PHONE_SWAP_BEATS.auto;
     fadeRef.current = { from, to, startedAt: Date.now(), durMs: L, pausedElapsed: null, lockSwitched: false, fx: tr?.fx ?? 'none', kSwap, kCut, beatP, swapBeats: sw.cross, trailBeats: sw.trail };
-    if (!deck(from).track) setLockScreen(inc);
-    if (fadeRef.current && !deck(from).track) fadeRef.current.lockSwitched = true;
+    if (!out.track) setLockScreen(inc);
+    if (fadeRef.current && !out.track) fadeRef.current.lockSwitched = true;
     if (phaseRef.current === 'loading') phaseRef.current = 'playing';
     stepFade();
   };

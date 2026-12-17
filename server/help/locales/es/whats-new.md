@@ -1,7 +1,12 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.44
+version: 1.0.45
 ---
+
+**Descargas sin conexión y mejoras del DJ · 1.0.45**
+
+- **Las descargas se reproducen en modo avión (app móvil 1.0.42).** Las películas, episodios y música descargados ya no se bloquean por intros de cine, rutas caducadas tras actualizar iOS ni peticiones de red en segundo plano sin conexión. El audio convertido ahora usa archivos M4A estándar con inicio rápido y activar el modo avión cambia al instante al modo sin conexión.
+- **Transiciones de DJ más precisas.** El DJ web admite ajustes armónicos de ±1–2 semitonos y ecualización de 3 bandas para despejar medios en los cambios de graves, vuelve a comprobar solapamientos tras cambios manuales y unifica el límite de tempo móvil al 6 %. El análisis v6 añade densidad por bandas ponderada por sonoridad, RMS por ventana, detección de swing de semicorcheas y secciones verificadas por recurrencia.
 
 **Transiciones de DJ · 1.0.44**
 

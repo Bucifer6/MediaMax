@@ -1,7 +1,12 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.44
+version: 1.0.45
 ---
+
+**Descărcări offline și îmbunătățiri DJ · 1.0.45**
+
+- **Descărcările se redau în modul avion (aplicația mobilă 1.0.42).** Filmele, episoadele și muzica descărcate nu se mai blochează la intro-urile de cinema, la căile iOS mutate după actualizare sau la cererile de rețea din fundal fără internet. Fișierele audio convertite folosesc acum formatul M4A standard cu pornire rapidă, iar activarea modului avion trece imediat în modul offline.
+- **Tranziții DJ mai precise.** DJ-ul web oferă transpunere armonică de ±1–2 semitonuri și egalizator pe 3 benzi pentru a elibera mediile la schimbul de bas, reverifică suprapunerile după modificări manuale și aliniază limita mobilă la 6%. Analiza v6 adaugă densități spectrale ponderate după volum, RMS pe ferestre, detecție de swing la șaisprezecimi și secțiuni verificate prin recurență.
 
 **Tranziții DJ · 1.0.44**
 
