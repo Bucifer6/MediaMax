@@ -1,7 +1,12 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.43
+version: 1.0.44
 ---
+
+**DJ transitions · 1.0.44**
+
+- The DJ now checks the actual overlap for competing vocals, bass and conflicting rhythms. It can move the mix point or make a quick cut. The default tempo limit is 6%, including half-time and double-time matches.
+- Existing tracks gain the new analysis in batches. Update the phone or TV app to 1.0.41 for the same checks after a cue moves.
 
 **Movie playback and CarPlay · 1.0.43**
 

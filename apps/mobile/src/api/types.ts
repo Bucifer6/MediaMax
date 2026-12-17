@@ -3216,6 +3216,8 @@ export interface TrackAnalysis {
   downbeatMs?: number | null;
   /** Song structure on 8/16/32-bar phrase boundaries (intro, verse, build, drop, breakdown, outro). */
   phrases?: DjPhrase[] | null;
+  /** Two-second source windows (low, mid, high, vocal %, swing % or -1) and mono loudness estimate. */
+  mixProfile?: { windows: [number, number, number, number, number][]; lufs: number | null } | null;
   /** Where the beat grid and downbeat came from: 'dsp' (signal analysis) or 'beat-this' (the optional AI model). */
   beatSource?: 'dsp' | 'beat-this';
   /** Ready-made automix cue points (smart crossfade), derived from the fields above. Always set by servers that know it. */
@@ -3297,7 +3299,7 @@ export interface DjMixRequest {
   preferFavorites?: boolean;
   /** Transition feel (default auto). */
   transitions?: DjTransitionPreference;
-  /** Largest tempo change used to beat-match two tracks, in percent (default 8, max 16). Half/double time counts as a match. */
+  /** Largest tempo change used to beat-match two tracks, in percent (default 6, max 16). Half/double time counts as a match. */
   maxStretchPct?: number;
   /**
    * 'radio' (default): stay close to the anchor's style and sound. 'mix': the same similar tracks, ordered to
@@ -3373,7 +3375,7 @@ export interface DjTransitionsRequest {
   /** Up to 50 pairs. */
   pairs: { from: string; to: string }[];
   transitions?: DjTransitionPreference;
-  /** Largest tempo change in percent (clamped to 1–16, default 8). */
+  /** Largest tempo change in percent (clamped to 1–16, default 6). */
   maxStretchPct?: number;
   /**
    * What the client's player can render (unset = everything). The plans come back reduced to it (`reduced` on each

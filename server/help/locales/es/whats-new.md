@@ -1,7 +1,12 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.43
+version: 1.0.44
 ---
+
+**Transiciones de DJ · 1.0.44**
+
+- El DJ comprueba si las voces, los graves o los ritmos chocan durante la mezcla. Puede mover el punto de mezcla o hacer un corte rápido. El límite de tempo predeterminado es del 6 %, incluso a medio tiempo o al doble.
+- El análisis de las canciones se actualiza por lotes. Actualiza la aplicación móvil o de TV a la versión 1.0.41 para repetir la comprobación cuando cambie el punto de mezcla.
 
 **Películas y CarPlay · 1.0.43**
 

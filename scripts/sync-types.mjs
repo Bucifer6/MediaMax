@@ -26,6 +26,10 @@ for (const dir of ['server/src/services/i18n', 'web/src/i18n', 'apps/mobile/src/
   for (const f of readdirSync('shared/src/locales')) copyFileSync(`shared/src/locales/${f}`, `${dir}/locales/${f}`);
   console.log(`Synced shared/src/i18n.ts + locales -> ${dir}`);
 }
+// The same source-time overlap checks after a server plan or local cue changes.
+for (const dest of ['server/src/services/dj/djOverlap.ts', 'web/src/player/djOverlap.ts', 'apps/mobile/src/player/djOverlap.ts']) {
+  copyFileSync('shared/src/djOverlap.ts', dest);
+}
 // Watch-together clock offset, expected room position and drift correction.
 for (const dest of ['server/src/services/syncClock.ts', 'web/src/player/syncClock.ts', 'apps/mobile/src/player/syncClock.ts']) {
   copyFileSync('shared/src/syncClock.ts', dest);

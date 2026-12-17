@@ -267,3 +267,12 @@ test('local automix merges only in the last quarter of A and the first quarter o
   assert.equal(early.style, 'blend');
   assert.ok(early.mixOutMs >= 178000);
 });
+
+test('moving a clean mix-in to the intro skip limit rechecks for lead vocals', () => {
+  const profile = { lufs: -14, windows: Array.from({ length: 120 }, () => [40, 70, 10, 90, -1] as [number, number, number, number, number]) };
+  const aa = ana('a', 120, { mixProfile: profile }), ab = ana('b', 120, { mixProfile: profile });
+  const plan = { ...planAutomix(item('a'), aa, item('b'), ab), mixInMs: 30000 };
+  const safe = sanitizePlan(plan, item('a'), aa, item('b'), ab, 'smooth');
+  assert.deepEqual([safe.style, safe.crossfadeMs, safe.fx, safe.tempoRatio], ['cut', 400, 'none', 1]);
+  assert.ok(safe.mixInMs <= ab.cueInMs + MAX_INTRO_SKIP_MS);
+});
