@@ -69,7 +69,7 @@ import {
   crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, phonePlan, planAutomix, prepareBlend, seekExact, type MixDeck,
 } from '@/player/automix';
 import {
-  ClipRunner, CLIP_LEAD_MS, CLIP_TAIL_MS, clipGain, clipLabel, clipMatches, clipMix, clipPlans, clipRequestDue, CLIP_CAPS,
+  ClipJumpWatch, ClipRunner, CLIP_LEAD_MS, CLIP_TAIL_MS, clipGain, clipLabel, clipMatches, clipMix, clipPlans, clipPreloadPlan, clipRequestDue, CLIP_CAPS, songOffset,
   type ClipCmd, type ClipReading,
 } from '@/player/serverClip';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
@@ -383,6 +383,8 @@ interface ServerClip {
   /** B became the live player while the clip was audible: its glide back to 1× waits for the clip to end. */
   heldGlide: { tr: DjTransition | null } | null;
   label: string;
+  /** Catches a seek of the song player the app did not make (lock screen, CarPlay…) while the clip is committed. */
+  watch: ClipJumpWatch;
 }
 
 export function MusicProvider({ children }: { children: React.ReactNode }) {
@@ -1171,6 +1173,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (!bOn) return abandonClip();
     }
     const r = clipReading(k, now);
+    if (k.runner.committed()) {
+      // A seek from the lock screen, Control Center, CarPlay or the notification (native, JS isn't told): the music
+      // follows the listener, as an in-app seek would (seekAny): the clip stops, a blend is cut, the song plays on.
+      const songMs = onA ? r.aMs : r.bMs;
+      const off = live.playing && songMs != null && r.clipMs != null ? songOffset(k.res, r.clipMs, songMs, onA) : null;
+      if (k.watch.check(now, onA ? 'a' : 'b', off, !onA && k.seeking === 'b')) {
+        if (onA) abortBlend();
+        else abandonClip();
+        return;
+      }
+    } else k.watch.reset();
     applyClipCmds(k, k.runner.step(r));
     if (clipRef.current === k) applyClipLevels(k, now, r.clipMs);
   };
@@ -1220,7 +1233,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         }
         clipRef.current = {
           key, res, sent, runner: new ClipRunner(res), ctrl, aIdx, bIdx: aIdx === 0 ? 1 : 0, gainA, gainB, loadedAt: Date.now(),
-          seeking: null, seekTok: 0, stoppedSince: null, heldGlide: null, label: clipLabel(res.transition),
+          seeking: null, seekTok: 0, stoppedSince: null, heldGlide: null, label: clipLabel(res.transition), watch: new ClipJumpWatch(),
         };
       })
       .catch(() => {
@@ -1626,8 +1639,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     requestClip(cur, nx, posMs, playing);
     const mine = sb.itemId === nx.id;
     const stale = mine && sb.state !== 'failed' && tr !== undefined && (tr ? Math.abs(sb.startMs - tr.mixInMs) > 50 : sb.startMs > 0);
+    // A clip is loaded for this pair: B is prepared for the clip's mix-out (often well before the fallback's), so it is
+    // cued in time for the muted blend under the clip. Only the preload (standby none or stale) is timed so: start and
+    // arm follow planNow().
+    const pl = planRef.current;
+    const kc = clipRef.current;
+    const preTr = tr && (!mine || stale) && pl?.clipTr && kc?.key === pl.key ? clipPreloadPlan(tr, pl.clipTr) : tr;
     const action = automixAction({
-      posMs, durMs, rate: liveRateRef.current, playing, tr,
+      posMs, durMs, rate: liveRateRef.current, playing, tr: preTr,
       standby: !mine ? 'none' : sb.state === 'failed' ? 'loading' : sb.state, standbyStale: stale,
     });
     if (action.kind === 'preload') preloadStandby(nx, action.startMs);

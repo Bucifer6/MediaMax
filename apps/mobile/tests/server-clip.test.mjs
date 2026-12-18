@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aToClip, bToClip, clipGain, clipLabel, clipMatches, clipMix, clipPlans, clipRequestDue, clipToA, clipToB, clipWorthIt, ClipRunner, CLIP_CAPS, CLIP_CROSS_MS, CLIP_SEEK_SETTLE_MS, CLIP_STALL_MS,
+  aToClip, bToClip, CLIP_JUMP_MS, ClipJumpWatch, clipGain, clipLabel, clipMatches, clipMix, clipPlans, clipRequestDue, clipPreloadPlan, clipToA, clipToB, clipWorthIt, songOffset, ClipRunner, CLIP_CAPS, CLIP_CROSS_MS, CLIP_SEEK_SETTLE_MS, CLIP_STALL_MS,
 } from '../src/player/serverClip.ts';
-import { AUTOMIX_MAX_STRETCH, automixLabel, phonePlan } from '../src/player/automix.ts';
+import { AUTOMIX_MAX_STRETCH, automixAction, automixLabel, phonePlan } from '../src/player/automix.ts';
 import { t as tx } from '../src/i18n/index.ts';
 
 const item = (id) => ({ id, type: 'track', title: id, durationMs: 240000, parentId: null, index: null });
@@ -304,6 +304,71 @@ test('clipLabel: the clip plays the web effect, so it is named as the web names 
   assert.equal(clipLabel(blend({ fx: undefined })), tx('web.automix.beatMatchedBlend'));
 });
 
+test('songOffset: the song player carrying the sound against the clip, in clip ms (A before the hand-over, B after)', () => {
+  assert.equal(songOffset(T, 1000, 195000, true), 0);
+  assert.equal(songOffset(T, 1000, 195300, true), 300, 'A ahead');
+  assert.equal(songOffset(T, 16000, clipToB(T, 16000), false), 0);
+  assert.ok(Math.abs(songOffset(T, 16000, clipToB(T, 16000) - 1040, false) + 1000) < 1e-6, 'B 1040 ms behind at 1.04 = 1000 clip ms');
+});
+
+test('ClipJumpWatch: a song player that jumps against the clip (a seek from the lock screen) is caught; drift and steady offsets are not', () => {
+  const w = new ClipJumpWatch();
+  assert.equal(w.check(0, 'a', 5, false), false, 'first reading: the baseline');
+  assert.equal(w.check(250, 'a', 20, false), false, 'a few ms of drift');
+  assert.equal(w.check(500, 'a', 20 - 30000, false), true, 'scrubbed 30 s back');
+  const f = new ClipJumpWatch();
+  f.check(0, 'a', 0, false);
+  assert.equal(f.check(50, 'a', CLIP_JUMP_MS + 1, false), true, 'scrubbed forward');
+  // an offset that is off but steady (B started a little late) is not a jump
+  const s = new ClipJumpWatch();
+  for (const [i, off] of [400, 410, 420, 430].entries()) assert.equal(s.check(i * 250, 'b', off, false), false);
+  // slow drift adds up past the threshold without ever jumping
+  const d = new ClipJumpWatch();
+  for (let i = 0; i < 100; i++) assert.equal(d.check(i * 250, 'b', i * 15, false), false);
+});
+
+test('ClipJumpWatch: missing readings keep the baseline; the hand-over to B starts a new one', () => {
+  const w = new ClipJumpWatch();
+  w.check(0, 'a', 0, false);
+  assert.equal(w.check(250, 'a', null, false), false);
+  assert.equal(w.check(500, 'a', 5000, false), true, 'a jump across a missing reading is still a jump');
+  const h = new ClipJumpWatch();
+  h.check(0, 'a', 0, false);
+  assert.equal(h.check(250, 'b', 3000, false), false, 'another player: new baseline');
+  assert.equal(h.check(500, 'b', 3010, false), false);
+  assert.equal(h.check(750, 'b', 0, false), true);
+});
+
+test('ClipJumpWatch: the runner\'s own seek of B is not the listener\'s (quiet while it settles, then a new baseline)', () => {
+  const w = new ClipJumpWatch();
+  w.check(0, 'b', 600, false);
+  assert.equal(w.check(250, 'b', 600, true), false, 'own seek on its way');
+  assert.equal(w.check(300, 'b', 600, false), false, 'settled, but a stale reading may follow');
+  assert.equal(w.check(300 + CLIP_SEEK_SETTLE_MS - 1, 'b', 3, false), false, 'still quiet');
+  assert.equal(w.check(300 + CLIP_SEEK_SETTLE_MS, 'b', 2, false), false, 'new baseline');
+  assert.equal(w.check(300 + CLIP_SEEK_SETTLE_MS + 250, 'b', 4, false), false);
+  assert.equal(w.check(300 + CLIP_SEEK_SETTLE_MS + 500, 'b', 9000, false), true);
+  // reset (not committed): the next reading is a baseline
+  w.reset();
+  assert.equal(w.check(5000, 'b', -20000, false), false);
+});
+
+test('clipPreloadPlan: B is prepared for the clip\'s earlier mix-out, cued at the shared mix-in', () => {
+  const a = item('a'), b = item('b'), aa = ana('a', 124), ab = ana('b', 124);
+  const { clip, fallback } = clipPlans(blend({ tempoRatio: 1, crossfadeMs: 31000, mixOutMs: 180000 }), a, aa, b, ab, 'auto');
+  assert.ok(clip && clip.mixOutMs < fallback.mixOutMs, 'the phone blend is shorter: it starts A later');
+  assert.equal(clip.mixInMs, fallback.mixInMs, 'both share B\'s cue');
+  const pre = clipPreloadPlan(fallback, clip);
+  assert.equal(pre.mixOutMs, clip.mixOutMs);
+  assert.equal(pre.mixInMs, fallback.mixInMs);
+  // 15 s before the clip's mix-out: preload now, where the fallback alone would still wait
+  const at = { posMs: clip.mixOutMs - 14000, durMs: 240000, rate: 1, playing: true, standby: 'none' };
+  assert.deepEqual(automixAction({ ...at, tr: pre }), { kind: 'preload', startMs: fallback.mixInMs });
+  assert.deepEqual(automixAction({ ...at, tr: fallback }), { kind: 'none' });
+  assert.equal(clipPreloadPlan(fallback, null), fallback);
+  assert.equal(clipPreloadPlan(fallback, { ...clip, mixOutMs: fallback.mixOutMs + 1 }), fallback);
+});
+
 /* ------------------------------------------ Wiring in the music player ------------------------------------------ */
 
 test('music player wiring: clips requested only when the server renders them, abandoned whenever the music changes', async () => {
@@ -328,6 +393,11 @@ test('music player wiring: clips requested only when the server renders them, ab
   // B holds the clip's tempo until the clip hands over; no beat-phase checks under a clip
   assert.match(music, /\{ holdGlide: !!clipRef\.current\?\.runner\.committed\(\) \}/);
   assert.match(music, /phaseAt: cue \|\| clipHeld \? null :/);
+  // a seek the app did not make (lock screen, CarPlay…) is followed: cut like an in-app seek on A, the clip dropped on B
+  assert.match(music, /if \(k\.watch\.check\(now, onA \? 'a' : 'b', off, !onA && k\.seeking === 'b'\)\) \{\n\s*if \(onA\) abortBlend\(\);\n\s*else abandonClip\(\);/);
+  // B's preload is timed from the clip's earlier mix-out while a clip is loaded; start and arm stay on planNow()
+  assert.match(music, /const preTr = tr && \(!mine \|\| stale\) && pl\?\.clipTr && kc\?\.key === pl\.key \? clipPreloadPlan\(tr, pl\.clipTr\) : tr;/);
+  assert.match(music, /else if \(action\.kind === 'start' && tr\) startBlend\(tr\);/);
   // the runner steps before the blend
   assert.ok(music.indexOf('stepClip(now, { playing, buffering, posMs, durMs });') < music.indexOf('// 2. A running blend.'));
 });

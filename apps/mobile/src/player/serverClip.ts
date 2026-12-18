@@ -260,3 +260,62 @@ export function clipLabel(tr: Pick<DjTransition, 'fx' | 'style'> & { crossfadeMs
     default: return automixLabel(tr);
   }
 }
+
+/**
+ * A song player that moves against the clip by more than this between two readings was sought by the listener (lock
+ * screen, Control Center, CarPlay, the Android notification: expo-audio seeks those natively without telling JS).
+ */
+export const CLIP_JUMP_MS = 1000;
+
+/** Where the song player carrying the sound (A before the hand-over, B after) is against the clip, in clip ms (ahead > 0). */
+export function songOffset(t: ClipTimings, clipMs: number, songMs: number, onA: boolean): number {
+  return (onA ? aToClip(t, songMs) : bToClip(t, songMs)) - clipMs;
+}
+
+/**
+ * Watches the song player's offset against a committed clip for jumps. Steady offsets and slow drift are not jumps
+ * (the runner's hand-out lines B up); a jump between two readings is a seek the app did not make. The runner's own
+ * seeks of B are not counted: quiet while one is on its way and for CLIP_SEEK_SETTLE_MS after it settles, then a new
+ * baseline. A reading of the other player (the hand-over) also starts a new baseline.
+ */
+export class ClipJumpWatch {
+  private last: { who: 'a' | 'b'; off: number } | null = null;
+  private seekPending = false;
+  private quietUntil = 0;
+
+  /** True when the song player jumped. `off` null: no reading (the baseline is kept). `ownSeek`: the runner's seek of it is on its way. */
+  check(now: number, who: 'a' | 'b', off: number | null, ownSeek: boolean): boolean {
+    if (ownSeek) {
+      this.last = null;
+      this.seekPending = true;
+      return false;
+    }
+    if (this.seekPending) {
+      this.seekPending = false;
+      this.quietUntil = now + CLIP_SEEK_SETTLE_MS;
+    }
+    if (now < this.quietUntil) {
+      this.last = null;
+      return false;
+    }
+    if (off == null) return false;
+    const prev = this.last;
+    this.last = { who, off };
+    return !!prev && prev.who === who && Math.abs(off - prev.off) > CLIP_JUMP_MS;
+  }
+
+  reset(): void {
+    this.last = null;
+    this.seekPending = false;
+    this.quietUntil = 0;
+  }
+}
+
+/**
+ * The plan to time B's preload from while a clip is loaded for the pair: the fallback (`tr`, which shares B's mix-in,
+ * so the cue is the same) with the earlier of the two mix-outs. Phone blends are shorter, so the fallback's mix-out
+ * can be 16-48 s after the clip's; timed from it, B would only start loading when the clip takes over.
+ */
+export function clipPreloadPlan(tr: DjTransition, clipTr: DjTransition | null): DjTransition {
+  return clipTr && clipTr.mixOutMs < tr.mixOutMs ? { ...tr, mixOutMs: clipTr.mixOutMs } : tr;
+}
