@@ -1,0 +1,212 @@
+/**
+ * Server-rendered DJ transitions on the phone: planning and the state machine (pure, no React Native imports; tested
+ * in Node, tests/server-clip.test.mjs).
+ *
+ * The server renders lead (plain A) + transition + tail (plain B) as one clip (POST /dj/clip). The phone keeps its
+ * normal blend running on the two song players, muted, and moves the sound onto a third (clip) player during the
+ * clip's plain-A lead and back to B's player during the plain-B tail. `ClipRunner` decides every move from position
+ * readings; src/state/music.tsx and src/state/dj.tsx read the players, call `step`, and apply the commands (song
+ * players at cos(share·π/2), clip player at sin(share·π/2)).
+ *
+ * Clip timing: clip ms `c` is A ms `aStartMs + c` for c ≤ leadMs, and B ms `bStartMs + (c − leadMs) × ratio` after.
+ */
+import type { DjClipResponse, DjTransition, DjTransitionPreference, Item, TrackAnalysis } from '../api/types';
+import { AUTOMIX_MAX_STRETCH, dropOutOnBeat, phonePlan, reducePlan, sanitizePlan } from './automix';
+import type { PlayerCapabilities } from './automix';
+
+/** Plain A before the transition / plain B after it that the server renders around it. */
+export const CLIP_LEAD_MS = 6000;
+export const CLIP_TAIL_MS = 8000;
+/** The clip is requested this long (wall clock) before its lead begins. */
+export const CLIP_REQUEST_LEAD_MS = 30000;
+/** A player counts as lined up with the clip within this error. */
+export const CLIP_ALIGN_OK_MS = 10;
+/** Seeks tried to line a player up before giving up. */
+export const CLIP_MAX_SEEKS = 3;
+/** Equal-power hand-over between the song players and the clip. */
+export const CLIP_CROSS_MS = 120;
+/** A clip that is neither playing nor seeking for this long is dropped (the muted blend carries on). */
+export const CLIP_STALL_MS = 500;
+/** Clips never key-shift; the phone's players otherwise render everything as volume shapes. */
+export const CLIP_CAPS: PlayerCapabilities = { tempo: true, eq: true, filter: true, echo: true, pitch: false };
+
+export type ClipTimings = Pick<DjClipResponse, 'aStartMs' | 'leadMs' | 'transitionMs' | 'totalMs' | 'ratio' | 'bStartMs'>;
+
+export function clipToA(t: ClipTimings, clipMs: number): number { return t.aStartMs + clipMs; }
+export function aToClip(t: ClipTimings, aMs: number): number { return aMs - t.aStartMs; }
+export function clipToB(t: ClipTimings, clipMs: number): number { return t.bStartMs + (clipMs - t.leadMs) * t.ratio; }
+export function bToClip(t: ClipTimings, bMs: number): number { return t.leadMs + (bMs - t.bStartMs) / t.ratio; }
+
+/** A plain fade gains nothing from a clip (the phone's volume fade is the same sound). */
+export function clipWorthIt(tr: DjTransition | null): boolean {
+  return !!tr && (tr.style === 'blend' || (tr.fx ?? 'none') !== 'none');
+}
+
+/**
+ * The plan to send to the server (`clip`, null when not worth a clip) and the one to play if no clip can be had
+ * (`fallback`, today's phonePlan). `musicRules: false` (the DJ screen) skips the music-player rules, which
+ * sanitizePlan always applies, so the clip is built from the same steps without them; a blend past the stretch limit
+ * is then no clip at all.
+ */
+export function clipPlans(
+  raw: DjTransition, a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAnalysis | null, style: DjTransitionPreference,
+  opts: { musicRules?: boolean } = {},
+): { clip: DjTransition | null; fallback: DjTransition } {
+  const fallback = phonePlan(raw, a, aa, b, ab, style, AUTOMIX_MAX_STRETCH, opts);
+  let clip: DjTransition | null;
+  if (opts.musicRules !== false) {
+    clip = sanitizePlan(raw, a, aa, b, ab, style, AUTOMIX_MAX_STRETCH, CLIP_CAPS);
+  } else if (raw.style === 'blend' && Math.abs((raw.tempoRatio || 1) - 1) > AUTOMIX_MAX_STRETCH + 1e-9) {
+    clip = null;
+  } else {
+    clip = dropOutOnBeat(reducePlan(raw, CLIP_CAPS), style, aa, ab);
+    const durA = aa?.durationMs || a.durationMs || 0;
+    if (durA > 0 && clip.mixOutMs + clip.crossfadeMs > durA + 50) {
+      const len = Math.min(clip.crossfadeMs, Math.max(0, durA - clip.mixOutMs));
+      clip = { ...clip, crossfadeMs: len, swapAtMs: clip.swapAtMs != null ? Math.min(clip.swapAtMs, len / 2) : undefined };
+    }
+  }
+  return { clip: clipWorthIt(clip) ? clip : null, fallback };
+}
+
+/** Time to ask the server for the clip: not yet past the start of its lead, and within the request lead (wall clock). */
+export function clipRequestDue(tr: DjTransition, posMs: number, rate: number): boolean {
+  const left = tr.mixOutMs - CLIP_LEAD_MS - posMs;
+  return left > 0 && left / (rate > 0 ? rate : 1) <= CLIP_REQUEST_LEAD_MS;
+}
+
+/** The clip fetched is for this very pair and plan (a stale clip must never play over a different pair). */
+export function clipMatches(
+  c: { from: string; to: string; transition: DjTransition } | null, fromId: string, toId: string, tr: DjTransition,
+): boolean {
+  if (!c || c.from !== fromId || c.to !== toId) return false;
+  const p = c.transition;
+  return Math.abs(p.mixOutMs - tr.mixOutMs) <= 1 && Math.abs(p.mixInMs - tr.mixInMs) <= 1
+    && p.crossfadeMs === tr.crossfadeMs && (p.fx ?? 'none') === (tr.fx ?? 'none') && Math.abs(p.tempoRatio - tr.tempoRatio) < 1e-6;
+}
+
+export interface ClipReading {
+  now: number;
+  /** Positions of the three players (ms), null when unknown. */
+  aMs: number | null;
+  bMs: number | null;
+  clipMs: number | null;
+  clipLoaded: boolean;
+  clipPlaying: boolean;
+  /** A player is mid-seek (its position is not to be trusted). */
+  seeking: boolean;
+}
+
+export type ClipCmd =
+  | { kind: 'seekClip'; ms: number }
+  | { kind: 'playClip' }
+  | { kind: 'seekB'; ms: number }
+  | { kind: 'stopClip' }
+  | { kind: 'fallback' }
+  | { kind: 'finished' };
+
+export type ClipPhase = 'loading' | 'aligningIn' | 'crossIn' | 'onClip' | 'aligningOut' | 'crossOut' | 'done' | 'abandoned';
+
+export class ClipRunner {
+  readonly t: ClipTimings;
+  phase: ClipPhase = 'loading';
+  private crossStart = 0;
+  private inSeeks = 0;
+  private outSeeks = 0;
+  private stallSince: number | null = null;
+
+  constructor(t: ClipTimings) {
+    this.t = t;
+  }
+
+  step(r: ClipReading): ClipCmd[] {
+    const t = this.t;
+    if (this.phase === 'done' || this.phase === 'abandoned') return [];
+    if (this.phase === 'loading') {
+      if (r.aMs == null || r.aMs < t.aStartMs) return [];
+      const aClip = aToClip(t, r.aMs);
+      if (aClip >= t.leadMs - CLIP_CROSS_MS - 500) return this.giveUp();
+      if (!r.clipLoaded) return [];
+      this.phase = 'aligningIn';
+      this.inSeeks = 1;
+      return [{ kind: 'seekClip', ms: aClip }, { kind: 'playClip' }];
+    }
+    // crossIn … crossOut: a clip that stops without seeking is dropped and the muted blend carries on
+    if (this.phase !== 'aligningIn') {
+      if (!r.clipPlaying && !r.seeking) {
+        this.stallSince ??= r.now;
+        if (r.now - this.stallSince >= CLIP_STALL_MS) return this.abandon(r.now);
+      } else this.stallSince = null;
+    }
+    if (this.phase === 'onClip' && r.clipMs != null && r.bMs != null && r.clipMs >= t.totalMs - CLIP_TAIL_MS + 1000) this.phase = 'aligningOut';
+    switch (this.phase) {
+      case 'aligningIn': {
+        if (r.seeking || r.aMs == null || r.clipMs == null) return [];
+        const want = aToClip(t, r.aMs);
+        if (Math.abs(r.clipMs - want) <= CLIP_ALIGN_OK_MS) {
+          this.phase = 'crossIn';
+          this.crossStart = r.now;
+          this.stallSince = null;
+          return [];
+        }
+        if (this.inSeeks >= CLIP_MAX_SEEKS || r.clipMs >= t.leadMs - CLIP_CROSS_MS) return this.giveUp();
+        this.inSeeks++;
+        return [{ kind: 'seekClip', ms: want }];
+      }
+      case 'crossIn':
+        if (r.now - this.crossStart >= CLIP_CROSS_MS) this.phase = 'onClip';
+        return [];
+      case 'onClip':
+        if (r.clipMs != null && r.clipMs >= t.totalMs - CLIP_CROSS_MS - 300) return this.startCrossOut(r.now);
+        return [];
+      case 'aligningOut': {
+        if (r.clipMs == null) return [];
+        if (r.clipMs >= t.totalMs - CLIP_CROSS_MS - 300) return this.startCrossOut(r.now);
+        if (r.seeking || r.bMs == null) return [];
+        if (Math.abs(bToClip(t, r.bMs) - r.clipMs) <= CLIP_ALIGN_OK_MS) return this.startCrossOut(r.now);
+        if (this.outSeeks >= CLIP_MAX_SEEKS) return this.startCrossOut(r.now);
+        this.outSeeks++;
+        return [{ kind: 'seekB', ms: clipToB(t, r.clipMs) }];
+      }
+      case 'crossOut':
+        if (r.now - this.crossStart < CLIP_CROSS_MS) return [];
+        this.phase = 'done';
+        return [{ kind: 'stopClip' }, { kind: 'finished' }];
+      default:
+        return [];
+    }
+  }
+
+  /** Clip's share of the sound now, 0–1 (equal power: clip volume × sin, song players × cos of share·π/2). */
+  clipShare(now: number): number {
+    const ramp = Math.min(1, Math.max(0, (now - this.crossStart) / CLIP_CROSS_MS));
+    switch (this.phase) {
+      case 'crossIn': return ramp;
+      case 'onClip': case 'aligningOut': return 1;
+      case 'crossOut': return 1 - ramp;
+      default: return 0;
+    }
+  }
+
+  /** True from crossIn until done: the transition plays from the clip (no beat-phase nudges). */
+  committed(): boolean {
+    return this.phase === 'crossIn' || this.phase === 'onClip' || this.phase === 'aligningOut' || this.phase === 'crossOut';
+  }
+
+  /** The listener skipped, paused, sought or the queue changed: the clip stops at once and the share drops to 0. */
+  abandon(_now: number): ClipCmd[] {
+    if (this.phase === 'done' || this.phase === 'abandoned') return [];
+    this.phase = 'abandoned';
+    return [{ kind: 'stopClip' }];
+  }
+
+  private giveUp(): ClipCmd[] {
+    return [...this.abandon(0), { kind: 'fallback' }];
+  }
+
+  private startCrossOut(now: number): ClipCmd[] {
+    this.phase = 'crossOut';
+    this.crossStart = now;
+    return [];
+  }
+}

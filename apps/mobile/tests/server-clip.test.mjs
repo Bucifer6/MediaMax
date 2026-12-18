@@ -1,0 +1,229 @@
+// Server-rendered DJ transitions: clip planning and the ClipRunner state machine (src/player/serverClip.ts, pure).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  aToClip, bToClip, clipMatches, clipPlans, clipRequestDue, clipToA, clipToB, clipWorthIt, ClipRunner, CLIP_CAPS, CLIP_CROSS_MS, CLIP_STALL_MS,
+} from '../src/player/serverClip.ts';
+import { AUTOMIX_MAX_STRETCH, phonePlan } from '../src/player/automix.ts';
+
+const item = (id) => ({ id, type: 'track', title: id, durationMs: 240000, parentId: null, index: null });
+const ana = (id, bpm, extra = {}) => ({
+  itemId: id, bpm, bpmConfidence: 0.9, beatOffsetMs: 120, downbeatMs: 120, timbre: null, key: null, camelot: '8A', energy: 0.6, loudnessDb: -9,
+  cueInMs: 120, cueOutMs: 238000, introEndMs: null, outroStartMs: null, durationMs: 240000, analyzedAt: '', phrases: null, ...extra,
+});
+const fade = (extra = {}) => ({ mixOutMs: 200000, mixInMs: 500, crossfadeMs: 6000, tempoRatio: 1, style: 'fade', keyMatch: 'unknown', bpmDelta: null, ...extra });
+const blend = (extra = {}) => fade({ style: 'blend', crossfadeMs: 16000, tempoRatio: 1.04, fx: 'bassSwap', swapAtMs: 8000, beatMs: 480, ...extra });
+
+const T = { aStartMs: 194000, leadMs: 6000, transitionMs: 12000, totalMs: 26000, ratio: 1.04, bStartMs: 500 };
+
+test('clip time maps to A and B and back (ratio 1.04)', () => {
+  assert.equal(clipToA(T, 1000), 195000);
+  assert.equal(aToClip(T, 195000), 1000);
+  assert.equal(clipToB(T, 6000), 500);
+  assert.equal(clipToB(T, 16000), 500 + 10000 * 1.04);
+  for (const c of [6000, 9000, 20000]) assert.ok(Math.abs(bToClip(T, clipToB(T, c)) - c) < 1e-6);
+  for (const a of [194000, 197000]) assert.equal(clipToA(T, aToClip(T, a)), a);
+});
+
+test('clipWorthIt: plain fades are not, blends and effects are', () => {
+  assert.equal(clipWorthIt(null), false);
+  assert.equal(clipWorthIt(fade()), false);
+  assert.equal(clipWorthIt(fade({ fx: 'none' })), false);
+  assert.equal(clipWorthIt(blend()), true);
+  assert.equal(clipWorthIt(fade({ style: 'cut', fx: 'echo' })), true);
+});
+
+test('clipPlans: a key-shifted blend gives a clip without pitch shift, the fallback is today\'s phonePlan', () => {
+  const a = item('a'), b = item('b'), aa = ana('a', 124), ab = ana('b', 126);
+  const raw = blend({ pitchShiftSemitones: 1 });
+  const { clip, fallback } = clipPlans(raw, a, aa, b, ab, 'auto');
+  assert.ok(clip);
+  assert.equal(clip.pitchShiftSemitones, undefined);
+  assert.equal(clip.style, 'blend');
+  assert.deepEqual(fallback, phonePlan(raw, a, aa, b, ab, 'auto'));
+  assert.deepEqual(CLIP_CAPS, { tempo: true, eq: true, filter: true, echo: true, pitch: false });
+});
+
+test('clipPlans: a plain fade needs no clip, but still has a fallback', () => {
+  const { clip, fallback } = clipPlans(fade(), item('a'), ana('a', 124), item('b'), ana('b', 126), 'auto');
+  assert.equal(clip, null);
+  assert.ok(fallback);
+});
+
+test('clipPlans, DJ screen (musicRules false): no music rules, stretch past the limit is no clip', () => {
+  const a = item('a'), b = item('b'), aa = ana('a', 124), ab = ana('b', 126);
+  const raw = blend({ pitchShiftSemitones: 2, mixInMs: 90000 });
+  const dj = clipPlans(raw, a, aa, b, ab, 'auto', { musicRules: false });
+  assert.ok(dj.clip);
+  assert.equal(dj.clip.pitchShiftSemitones, undefined);
+  assert.equal(dj.clip.mixInMs, 90000, 'the DJ screen\'s own mix-in point is kept (no intro-skip rule)');
+  assert.deepEqual(dj.fallback, phonePlan(raw, a, aa, b, ab, 'auto', AUTOMIX_MAX_STRETCH, { musicRules: false }));
+  assert.equal(clipPlans(blend({ tempoRatio: 1.1 }), a, aa, b, ab, 'auto', { musicRules: false }).clip, null);
+  // trimmed to the end of A
+  const late = clipPlans(blend({ mixOutMs: 235000 }), a, aa, b, ab, 'auto', { musicRules: false }).clip;
+  assert.ok(late.mixOutMs + late.crossfadeMs <= 240050);
+});
+
+test('clipRequestDue: from 30 s before the lead begins, never after it', () => {
+  const tr = fade({ mixOutMs: 100000 }); // lead begins at 94 s
+  assert.equal(clipRequestDue(tr, 60000, 1), false); // 34 s to go
+  assert.equal(clipRequestDue(tr, 65000, 1), true); // 29 s to go
+  assert.equal(clipRequestDue(tr, 64000, 1), true); // 30 s: boundary
+  assert.equal(clipRequestDue(tr, 94000, 1), false); // lead has begun
+  assert.equal(clipRequestDue(tr, 99000, 1), false);
+  assert.equal(clipRequestDue(tr, 60000, 1.06), false); // 34 s of music is 32 s of wall time at 1.06
+  assert.equal(clipRequestDue(tr, 63000, 1.06), true); // 31 s of music is 29.2 s
+});
+
+test('clipMatches: same pair and plan only', () => {
+  const tr = blend();
+  const c = { from: 'a', to: 'b', transition: { ...tr, mixOutMs: tr.mixOutMs + 0.4 } };
+  assert.equal(clipMatches(c, 'a', 'b', tr), true);
+  assert.equal(clipMatches(null, 'a', 'b', tr), false);
+  assert.equal(clipMatches(c, 'a', 'x', tr), false);
+  assert.equal(clipMatches(c, 'x', 'b', tr), false);
+  assert.equal(clipMatches(c, 'a', 'b', { ...tr, mixOutMs: tr.mixOutMs + 5000 }), false);
+  assert.equal(clipMatches(c, 'a', 'b', { ...tr, mixInMs: tr.mixInMs + 5 }), false);
+  assert.equal(clipMatches(c, 'a', 'b', { ...tr, crossfadeMs: 8000 }), false);
+  assert.equal(clipMatches(c, 'a', 'b', { ...tr, fx: 'filter' }), false);
+  assert.equal(clipMatches(c, 'a', 'b', { ...tr, tempoRatio: 1.02 }), false);
+});
+
+/* ------------------------------------------ ClipRunner ------------------------------------------ */
+
+const read = (now, o = {}) => ({ now, aMs: null, bMs: null, clipMs: null, clipLoaded: true, clipPlaying: true, seeking: false, ...o });
+
+test('ClipRunner happy path: loading → aligningIn → crossIn → onClip → aligningOut → crossOut → done', () => {
+  const r = new ClipRunner(T);
+  assert.equal(r.phase, 'loading');
+  assert.deepEqual(r.step(read(0, { aMs: 193000, clipLoaded: true })), [], 'A has not reached the clip yet');
+  assert.deepEqual(r.step(read(1000, { aMs: 194500, clipLoaded: false })), [], 'not loaded yet');
+  assert.deepEqual(r.step(read(2000, { aMs: 194800 })), [{ kind: 'seekClip', ms: 800 }, { kind: 'playClip' }]);
+  assert.equal(r.phase, 'aligningIn');
+  assert.deepEqual(r.step(read(2100, { aMs: 194900, clipMs: 800, seeking: true })), []);
+  assert.deepEqual(r.step(read(2200, { aMs: 195000, clipMs: 1004 })), [], 'within 10 ms');
+  assert.equal(r.phase, 'crossIn');
+  assert.equal(r.committed(), true);
+  assert.deepEqual(r.step(read(2250, { aMs: 195050, clipMs: 1054 })), []);
+  assert.equal(r.phase, 'crossIn');
+  assert.deepEqual(r.step(read(2200 + CLIP_CROSS_MS, { aMs: 195120, clipMs: 1124 })), []);
+  assert.equal(r.phase, 'onClip');
+  assert.deepEqual(r.step(read(5000, { aMs: 198000, clipMs: 4000, bMs: 0 })), []);
+  // 26000 − 8000 + 1000 = 19000: B's player lines up
+  assert.deepEqual(r.step(read(9000, { clipMs: 19000, bMs: 0 })), [{ kind: 'seekB', ms: clipToB(T, 19000) }]);
+  assert.equal(r.phase, 'aligningOut');
+  assert.deepEqual(r.step(read(9100, { clipMs: 19100, bMs: clipToB(T, 19100) + 3 })), []);
+  assert.equal(r.phase, 'crossOut');
+  assert.deepEqual(r.step(read(9150, { clipMs: 19150, bMs: clipToB(T, 19150) })), []);
+  assert.deepEqual(r.step(read(9100 + CLIP_CROSS_MS, { clipMs: 19220, bMs: clipToB(T, 19220) })), [{ kind: 'stopClip' }, { kind: 'finished' }]);
+  assert.equal(r.phase, 'done');
+  assert.equal(r.committed(), false);
+  assert.deepEqual(r.step(read(20000, { clipMs: 20000 })), []);
+});
+
+test('ClipRunner: aligningIn re-seeks, then gives up with [stopClip, fallback] after 3 seeks', () => {
+  const r = new ClipRunner(T);
+  assert.deepEqual(r.step(read(0, { aMs: 194500 })), [{ kind: 'seekClip', ms: 500 }, { kind: 'playClip' }]);
+  assert.deepEqual(r.step(read(100, { aMs: 194700, clipMs: 900 })), [{ kind: 'seekClip', ms: 700 }]);
+  assert.deepEqual(r.step(read(200, { aMs: 194900, clipMs: 1100 })), [{ kind: 'seekClip', ms: 900 }]);
+  assert.deepEqual(r.step(read(300, { aMs: 195100, clipMs: 1300 })), [{ kind: 'stopClip' }, { kind: 'fallback' }]);
+  assert.equal(r.phase, 'abandoned');
+  assert.equal(r.clipShare(300), 0);
+  assert.equal(r.committed(), false);
+});
+
+test('ClipRunner: aligningIn gives up near the end of the lead', () => {
+  const r = new ClipRunner(T);
+  r.step(read(0, { aMs: 194500 }));
+  assert.deepEqual(r.step(read(100, { aMs: 199800, clipMs: 5900 })), [{ kind: 'stopClip' }, { kind: 'fallback' }]);
+});
+
+test('ClipRunner: a clip that loads too late falls back', () => {
+  const r = new ClipRunner(T);
+  assert.deepEqual(r.step(read(0, { aMs: 199500, clipLoaded: false })), [{ kind: 'stopClip' }, { kind: 'fallback' }]);
+  const loaded = new ClipRunner(T);
+  assert.deepEqual(loaded.step(read(0, { aMs: 199500, clipLoaded: true })), [{ kind: 'stopClip' }, { kind: 'fallback' }]);
+  assert.equal(loaded.phase, 'abandoned');
+});
+
+test('clipShare: 0 before, ramps over 120 ms, 1 on the clip, ramps back out', () => {
+  const r = new ClipRunner(T);
+  assert.equal(r.clipShare(0), 0);
+  r.step(read(0, { aMs: 194500 }));
+  assert.equal(r.clipShare(10), 0);
+  r.step(read(1000, { aMs: 195000, clipMs: 1000 }));
+  assert.equal(r.clipShare(1000), 0);
+  assert.ok(Math.abs(r.clipShare(1000 + CLIP_CROSS_MS / 2) - 0.5) < 0.05);
+  assert.equal(r.clipShare(1000 + CLIP_CROSS_MS), 1);
+  r.step(read(1000 + CLIP_CROSS_MS, { aMs: 195120, clipMs: 1120 }));
+  assert.equal(r.clipShare(5000), 1);
+  r.step(read(8000, { clipMs: 25600, bMs: 3000 })); // past the forced cross-out point
+  assert.equal(r.phase, 'crossOut');
+  assert.ok(Math.abs(r.clipShare(8000 + CLIP_CROSS_MS / 2) - 0.5) < 0.05);
+  assert.equal(r.clipShare(8000 + CLIP_CROSS_MS), 0);
+});
+
+function onClipRunner() {
+  const r = new ClipRunner(T);
+  r.step(read(0, { aMs: 194500 }));
+  r.step(read(100, { aMs: 194600, clipMs: 600 }));
+  r.step(read(100 + CLIP_CROSS_MS, { aMs: 194720, clipMs: 720 }));
+  assert.equal(r.phase, 'onClip');
+  return r;
+}
+
+test('ClipRunner: a stalled clip hands back (no fallback), share 0 at once', () => {
+  const r = onClipRunner();
+  assert.deepEqual(r.step(read(1000, { clipMs: 3000, clipPlaying: false })), []);
+  assert.equal(r.phase, 'onClip');
+  assert.deepEqual(r.step(read(1000 + CLIP_STALL_MS, { clipMs: 3000, clipPlaying: false })), [{ kind: 'stopClip' }]);
+  assert.equal(r.phase, 'abandoned');
+  assert.equal(r.clipShare(1000 + CLIP_STALL_MS), 0);
+});
+
+test('ClipRunner: a stall that recovers, or a seek in progress, is not a stall', () => {
+  const r = onClipRunner();
+  r.step(read(1000, { clipMs: 3000, clipPlaying: false }));
+  r.step(read(1300, { clipMs: 3300, clipPlaying: true }));
+  assert.deepEqual(r.step(read(1900, { clipMs: 3400, clipPlaying: false })), []);
+  assert.equal(r.phase, 'onClip');
+  const s = onClipRunner();
+  s.step(read(1000, { clipMs: 3000, clipPlaying: false, seeking: true }));
+  assert.deepEqual(s.step(read(2000, { clipMs: 3000, clipPlaying: false, seeking: true })), []);
+});
+
+test('ClipRunner: B lined up late is forced across at the deadline; seekB is tried at most 3 times', () => {
+  const r = onClipRunner();
+  assert.deepEqual(r.step(read(1000, { clipMs: 19000, bMs: 0 })), [{ kind: 'seekB', ms: clipToB(T, 19000) }]);
+  assert.deepEqual(r.step(read(1100, { clipMs: 19100, bMs: 10 })), [{ kind: 'seekB', ms: clipToB(T, 19100) }]);
+  assert.deepEqual(r.step(read(1200, { clipMs: 19200, bMs: 10 })), [{ kind: 'seekB', ms: clipToB(T, 19200) }]);
+  assert.equal(r.phase, 'aligningOut');
+  assert.deepEqual(r.step(read(1300, { clipMs: 19300, bMs: 10 })), []);
+  assert.equal(r.phase, 'crossOut', 'out of seeks: cross out regardless');
+  const d = onClipRunner();
+  d.step(read(1000, { clipMs: 19000, bMs: 0, seeking: true }));
+  assert.equal(d.phase, 'aligningOut');
+  assert.deepEqual(d.step(read(1100, { clipMs: 26000 - CLIP_CROSS_MS - 300, bMs: 0, seeking: true })), []);
+  assert.equal(d.phase, 'crossOut', 'forced at the deadline even while B is still seeking');
+});
+
+test('ClipRunner: with no reading of B the cross-out still comes at the deadline', () => {
+  const r = onClipRunner();
+  assert.deepEqual(r.step(read(1000, { clipMs: 20000, bMs: null })), []);
+  assert.equal(r.phase, 'onClip');
+  r.step(read(2000, { clipMs: 25600, bMs: null }));
+  assert.equal(r.phase, 'crossOut');
+});
+
+test('ClipRunner.abandon: from onClip → [stopClip], share 0, not committed; twice is a no-op', () => {
+  const r = onClipRunner();
+  assert.equal(r.clipShare(2000), 1);
+  assert.deepEqual(r.abandon(2000), [{ kind: 'stopClip' }]);
+  assert.equal(r.phase, 'abandoned');
+  assert.equal(r.clipShare(2000), 0);
+  assert.equal(r.committed(), false);
+  assert.deepEqual(r.abandon(2001), []);
+  assert.deepEqual(r.step(read(2002, { clipMs: 5000 })), []);
+  const l = new ClipRunner(T);
+  assert.deepEqual(l.abandon(0), [{ kind: 'stopClip' }]);
+});
