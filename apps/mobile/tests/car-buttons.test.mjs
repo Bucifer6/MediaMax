@@ -17,7 +17,7 @@ test('CarPlay native queue buttons reflect the phone and use its existing shuffl
   assert.match(record, /@Field var repeatMode: String/);
   assert.match(swift, /currentShuffleType = shuffle \? \.items : \.off/);
   assert.match(swift, /currentRepeatType = .*\.one.*\.all.*\.off/);
-  assert.match(bridge, /case 'shuffle':\s*case 'repeat':\s*if \(mix.active \|\| m.spoken \|\| cur\?\.type !== 'track' \|\| isStation\(cur\)\) break;/);
+  assert.match(bridge, /case 'shuffle':\s*case 'repeat':\s*if \(m.spoken \|\| cur\?\.type !== 'track' \|\| isStation\(cur\)\) break;/);
   assert.match(bridge, /m.setShuffle\(!m.shuffle\);\s*else m.cycleRepeat\(\)/);
   assert.match(bridge, /const key = JSON.stringify\([^\n]*shuffle, repeatMode/);
   assert.match(bridge, /queueLength: queue.length,\s*shuffle,\s*repeatMode,/);
@@ -39,8 +39,13 @@ test('the buttons show only for a library song, and the bridge tells the car whi
   // Report damaged starts from what the server knows (it may have been reported from the phone) and a tap toggles.
   assert.match(bridge, /useDamageReport\(needsProfilePick \? null : trackId\)/);
   assert.match(bridge, /damageReport\(a, id\)\.toggle\(\)/);
-  // Mix it up: Your DJ switches style, otherwise what's coming is shuffled.
-  assert.match(bridge, /if \(m\.yourDj\) void m\.djSwitch\(\);\s*else m\.setShuffle\(true\);/);
+});
+
+test('Mix it up always shuffles', () => {
+  const bridge = read('src/car/CarBridge.tsx');
+  assert.match(bridge, /case 'mixItUp':\s*(\/\/[^\n]*\s*)?m\.setShuffle\(true\);\s*break;/);
+  assert.doesNotMatch(bridge, /yourDj|djSwitch/);
+  assert.match(bridge, /dj: false,/);
 });
 
 test('CarPlay sends the same command names and reads the same fields', () => {
@@ -72,9 +77,9 @@ test('Android Auto: only allowed controllers may use the song buttons (any app c
   assert.match(custom, /JS_COMMANDS\[customCommand\.customAction\]\?\.let \{ command ->[^]*?if \(!canBrowse\(controller\)\) \{\s*CarControllers\.logRefused\(controller\)\s*return Futures\.immediateFuture\(SessionResult\(SessionError\.ERROR_PERMISSION_DENIED\)\)\s*\}[^]*?CarBridge\.emit\("onCommand", mapOf\("command" to command/);
 });
 
-test('CarPlay song buttons follow the DJ deck and reject a stale tap after a transition', () => {
+test('CarPlay song buttons reject a stale tap after a transition', () => {
   const bridge = read('src/car/CarBridge.tsx');
-  assert.match(bridge, /djPlayer\(dj\) \?\? music/);
+  assert.doesNotMatch(bridge, /djPlayer|useDj/);
   assert.match(bridge, /itemId && itemId !== cur\?\.id/);
   assert.match(bridge, /case 'like':[\s\S]*toggleLike\(cur.id/);
   const swift = read('modules/mediamax-car/ios/CarPlayController.swift');

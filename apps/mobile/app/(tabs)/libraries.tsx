@@ -14,10 +14,9 @@ import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { useTabBarSpace } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
-import { useAdvancedDj } from '@/state/dj';
 import { mix, shadeForWhite, useTheme, type AppTheme } from '@/theme';
 import { LIBRARY_ICON } from '@/utils/library';
-import { openDj, openItem } from '@/utils/nav';
+import { openItem } from '@/utils/nav';
 import { t as tr } from '@/i18n';
 import { groupByKind, playlistKindLabel } from '@/utils/playlist';
 import { useTabScrollRef } from '@/components/useTabScrollRef';
@@ -27,7 +26,6 @@ export default function LibrariesScreen() {
   const scrollRef = useTabScrollRef<ScrollViewInstance>();
   const t = useTheme();
   const { features } = useSession();
-  const advancedDj = useAdvancedDj();
   const bottom = useTabBarSpace();
   const libs = useQuery('libraries', (api) => api.libraries());
   const collections = useQuery('collections', (api) => api.collections());
@@ -67,7 +65,6 @@ export default function LibrariesScreen() {
           back={false}
           right={
             <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-              {features.music && advancedDj ? <Button label="DJ" icon="disc-outline" size="sm" variant="secondary" onPress={() => openDj()} accessibilityLabel={tr('web.dj.djMode')} /> : null}
               {/* TV: permanent entry points for My List and Calendar (on phones they live in the tab bar's More). */}
               {t.isTV ? <Button label={tr('nav.myList')} icon="bookmark-outline" size="sm" variant="secondary" onPress={() => router.push('/my-list' as never)} /> : null}
               {t.isTV ? <Button label={tr('nav.calendar')} icon="calendar-outline" size="sm" variant="secondary" onPress={() => router.push('/calendar' as never)} /> : null}
@@ -80,8 +77,8 @@ export default function LibrariesScreen() {
           {visible.map((lib, i) => (
             <LibraryTile key={lib.id} lib={lib} width={tileW} index={i} />
           ))}
-          {/* Your DJ (it used to be a card on Home): a tile next to the libraries when there is music. */}
-          {features.music && visible.some((l) => l.type === 'music') ? <YourDjTile width={tileW} index={visible.length} /> : null}
+          {/* Radio: a tile next to the libraries when there is music. */}
+          {features.music && visible.some((l) => l.type === 'music') ? <RadioTile width={tileW} index={visible.length} /> : null}
         </View>
         {collections.data?.length ? <ItemRow title={tr('nav.collections')} items={collections.data} variant="poster" /> : null}
         {groupByKind(playlists.data ?? []).filter(([k]) => k !== 'music').map(([k, l]) => (
@@ -107,28 +104,28 @@ function tileStops(t: AppTheme, tint: string): [string, string] {
   return [shadeForWhite(mix(tint, t.colors.surface, 0.25), 5.2), shadeForWhite(mix(tint, t.colors.background, 0.75), 5.2)];
 }
 
-function YourDjTile({ width, index }: { width: number; index: number }) {
+function RadioTile({ width, index }: { width: number; index: number }) {
   const t = useTheme();
   const height = Math.round(width * 0.56);
   const tint = index % 2 ? t.colors.accent : t.colors.primary;
   return (
     <Focusable
-      onPress={() => router.push('/your-dj' as never)}
+      onPress={() => router.push('/radio' as never)}
       ringRadius={t.radius}
-      accessibilityLabel={tr('home.yourDj')}
+      accessibilityLabel={tr('app.radio.title')}
       // A minimum height, not a fixed one: larger text sizes and two-line captions make the tile grow instead of clipping.
       // The row stretches the Focusable's outer view to its tallest tile; flexGrow fills it, so tiles in a row line up
       // and the TV focus halo (drawn on that view) matches the ring.
       style={{ width, minHeight: height, flexGrow: 1, borderRadius: t.shapeRadius(width, height) > height / 2 ? height / 2 : t.radius, overflow: 'hidden' }}
     >
       <LinearGradient colors={tileStops(t, tint)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flexGrow: 1, minHeight: height, padding: t.space.md, gap: t.space.xs, justifyContent: 'space-between' }}>
-        <Icon name="disc" size={t.isTV ? t.s(34) : 28} color="#fff" />
+        <Icon name="radio" size={t.isTV ? t.s(34) : 28} color="#fff" />
         <View>
           <T variant="heading" color="#fff" numberOfLines={1}>
-            {tr('home.yourDj')}
+            {tr('app.radio.title')}
           </T>
           <T variant="caption" color="rgba(255,255,255,0.92)" numberOfLines={2}>
-            {tr('app.libraries.aSetPickedFrom')}
+            {tr('app.radio.subtitle')}
           </T>
         </View>
       </LinearGradient>

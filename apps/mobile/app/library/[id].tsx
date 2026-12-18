@@ -16,10 +16,8 @@ import { lineHeightOf, useTheme } from '@/theme';
 import { cardGrid } from '@/theme/grid';
 import { LETTERS, browseTypes, libraryYears, showLetterJump } from '@/utils/library';
 import { railFits, railRowHeight } from '@/utils/letterRail';
-import { openDj, openNowPlaying } from '@/utils/nav';
-import { useAdvancedDj } from '@/state/dj';
+import { openNowPlaying } from '@/utils/nav';
 import { useMusic } from '@/state/music';
-import { YourDjCard } from '@/components/YourDjCard';
 import { MusicPlaylists } from '@/components/MusicPlaylists';
 import { MadeForYouSection } from '@/components/MadeForYou';
 import { t as tr, type MessageKey } from '@/i18n';
@@ -58,9 +56,7 @@ export default function LibraryScreen() {
   const { fontScale } = useWindowDimensions();
   const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
-  const advancedDj = useAdvancedDj();
   const music = useMusic();
-  const [mixing, setMixing] = useState(false);
   const params = useLocalSearchParams<{ id: string; sort?: ItemSort; genre?: string }>();
   const libs = useQuery('libraries', (a) => a.libraries());
   const lib = libs.data?.find((l) => l.id === params.id);
@@ -187,34 +183,17 @@ export default function LibraryScreen() {
         <Chip label={year ? String(year) : tr('web.library.year')} icon="calendar-outline" selected={!!year} onPress={() => setSheet('year')} />
         {jump && (letterSheet || letter) ? <Chip label={letter ? tr('web.library.startsWithLetter', { letter }) : tr('web.library.jumpToLetter')} icon="text-outline" selected={!!letter} onPress={() => (letterSheet ? setSheet('letter') : setLetter(null))} accessibilityLabel={letter && !letterSheet ? tr('web.library.showEveryLetter') : undefined} /> : null}
         <Chip label={{ all: tr('app.libraryItem.allItems'), unplayed: tr('web.library.unwatched'), played: tr('item.watched'), favorites: tr('home.row.favorites') }[filter]} icon="filter" selected={filter !== 'all'} onPress={() => setSheet('filter')} />
-        {lib.type === 'music' ? (
-          <Chip
-            label={mixing ? tr('app.libraryItem.mixing') : tr('item.mix')}
-            icon="infinite-outline"
-            onPress={async () => {
-              if (mixing) return;
-              // The whole library (or the chosen genre) in the server's smart order, 50 tracks at a time.
-              setMixing(true);
-              try {
-                await music.playAsMix(genre ? { label: genre, source: { type: 'genre', id: genre, libraryId: lib.id } } : { label: lib.name, source: { type: 'library', id: lib.id } });
-              } finally {
-                setMixing(false);
-              }
-            }}
-          />
-        ) : null}
         {lib.type === 'music' ? <Chip label={tr('app.radio.title')} icon="radio-outline" onPress={() => router.push(`/radio?libraryId=${encodeURIComponent(lib.id)}` as never)} /> : null}
         {lib.type === 'music' ? (
           <Chip
             label={tr('app.radio.random')}
             icon="shuffle-outline"
             onPress={async () => {
-              // Random tracks of this library (or the chosen genre), as a normal player: no blends.
+              // Random tracks of this library (or the chosen genre), played like any other queue.
               if (await music.playRandom({ libraryId: lib.id, genre: genre ?? undefined, label: genre ? tr('app.radio.randomOf', { name: genre }) : tr('app.radio.randomOf', { name: lib.name }) })) openNowPlaying();
             }}
           />
         ) : null}
-        {lib.type === 'music' && advancedDj ? <Chip label="DJ" icon="disc-outline" onPress={() => openDj()} /> : null}
         </> : null}
       </ScrollView>
       </FocusGuide>
@@ -246,7 +225,7 @@ export default function LibraryScreen() {
           columnWrapperStyle={{ gap: t.card.gap }}
           contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.isTV ? t.space.lg : t.space.md, paddingTop: t.space.sm }}
           renderItem={({ item }) => <MediaCard item={item} width={cardW} />}
-          ListHeaderComponent={lib.type === 'music' ? <><YourDjCard hasMusic style={{ marginHorizontal: 0 }} /><MadeForYouSection inset={false} /></> : undefined}
+          ListHeaderComponent={lib.type === 'music' ? <MadeForYouSection inset={false} /> : undefined}
           onEndReached={() => void loadMore()}
           onEndReachedThreshold={1.5}
           initialNumToRender={cols * 4}

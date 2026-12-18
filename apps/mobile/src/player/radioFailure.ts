@@ -6,7 +6,10 @@
  */
 import { ApiError } from '@/api/client';
 import { t as tx } from '@/i18n';
-import { isNothingMatched } from './djPresets';
+/** The server's answer when the filters left nothing (POST /dj/mix, 400). */
+export function isNothingMatched(e: unknown): boolean {
+  return e instanceof Error && /no music matches/i.test(e.message);
+}
 
 export function radioFailure(e: unknown): string | null {
   if (e instanceof ApiError && e.status === 400 && isNothingMatched(e)) return null;

@@ -45,7 +45,7 @@ export function onConditionsChange(cb: () => void): () => void {
 
 /**
  * Whether the device has a network connection (expo-network). Starts optimistic (true) and follows changes; used to
- * keep server-only features (Your DJ, the Radio Host) quiet while offline.
+ * keep server-only features quiet while offline.
  */
 export function useOnline(): boolean {
   const [online, setOnline] = React.useState(true);

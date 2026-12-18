@@ -101,3 +101,18 @@ export function radioLabel(c: RadioChoice): string {
   ].filter((x): x is string => !!x);
   return parts.length ? tx('app.radio.labelOf', { name: parts.join(' · ') }) : tx('app.radio.libraryRadio');
 }
+
+/** The POST /dj/mix request that starts a radio: always plain Radio (`mode: 'radio'`), never a preset or a Mix. */
+export function radioStartRequest(req: DjMixRequest): DjMixRequest {
+  const { presetId: _preset, ...rest } = req;
+  return { harmonic: true, curve: 'steady', ...rest, mode: 'radio' };
+}
+
+/** How many of the played tracks a top-up sends as history (never repeated), and how many it asks for. */
+const TOP_UP_HISTORY = 2000;
+const TOP_UP_COUNT = 10;
+
+/** A radio's top-up request: the server's resolved request (its anchor keeps it close to the start), without the seed. */
+export function radioTopUpRequest(resolved: DjMixRequest, playedIds: string[]): DjMixRequest {
+  return { ...radioStartRequest(resolved), seedItemId: undefined, history: playedIds.slice(-TOP_UP_HISTORY), count: TOP_UP_COUNT };
+}

@@ -39,7 +39,7 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | Christmas songs recognised from title, tags and album, played only when asked for (typed request, occasion, in-season chip) or when the radio started from a carol; seasonal Christmas Mix (1 Dec – 6 Jan); admin "Christmas music" override per album or track | ❌ | ❌ | ❌ | ✅ |
 | DJ phrase detection (intro/verse/build/drop/breakdown/outro on 8/16/32-bar lines); mixes start on phrase boundaries (outro → intro) | ❌ | ❌ | ❌ | ✅ |
 | Optional AI beat and downbeat tracking (Beat This!, downloaded on request): fixes half/double-time tempos, off-beat grids and bars that start on the wrong beat | ❌ | ❌ | ❌ | ✅ |
-| DJ transition styles: EQ bass swap, filter fade, echo-out, blend/fade/cut — chosen per pair, with an auto/smooth/energetic/minimal preference | ❌ | ❌ | ❌ | ✅ (full effects on web; volume-shaped on phone/TV) |
+| DJ transition styles: EQ bass swap, filter fade, echo-out, blend/fade/cut — chosen per pair, with an auto/smooth/energetic/minimal preference | ❌ | ❌ | ❌ | ✅ (web only; the phone/TV app is a plain player with an optional 1–12 s fade, 5 s by default) |
 | DJ tempo matching with key lock (±8 % default, half/double time aware), glide back over N bars or stay | 🟡 (Plexamp sweet fades, no beat-matching) | ❌ | ❌ | ✅ (browser time-stretch or WSOLA AudioWorklet) |
 | Hear a planned DJ transition rendered by the server (ffmpeg: bass swap, filter, echo, rubberband/atempo) | ❌ | ❌ | ❌ | ✅ |
 | Anime (AniList) and MusicBrainz/Cover Art Archive metadata | 🟡 | Plugin | Plugin | ✅ (MusicBrainz built in; AniList plugin) |

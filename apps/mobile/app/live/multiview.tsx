@@ -91,7 +91,7 @@ export default function MultiviewScreen() {
 
   return (
     <Screen>
-      {/* The channels take over from the music and a DJ mix: no two soundtracks at once. */}
+      {/* The channels take over from the music: no two soundtracks at once. */}
       <TakeOverAudio />
       <ScreenHeader
         title={tr('web.livePlayer.multiview')}

@@ -1,6 +1,6 @@
 /**
  * Radio from the music library (like the web player's song / album / artist radio), plus radio by genre, mood, beat
- * and decade, and Random play (random library tracks as a normal player, never blended). Playback is the normal music
+ * and decade, and Random play (random library tracks, fading like any other queue). Playback is the normal music
  * player (src/state/music.tsx startRadio / playRandom), which tops the radio up as it plays.
  *
  * Route params (all optional): seed, seedTitle (a song, album or artist to start from), libraryId.

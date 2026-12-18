@@ -39,7 +39,7 @@ export function upNextAt(queue: Pick<Item, 'id'>[], index: number, fadingInId: s
   return fadingInId && queue[index + 1]?.id === fadingInId ? index + 2 : index + 1;
 }
 
-/** Where Add to queue puts songs: after the songs added before them (`added`), not behind a whole radio or mix page. */
+/** Where Add to queue puts songs: after the songs added before them (`added`), not behind a whole radio page. */
 export function addToQueueAt(queue: Pick<Item, 'id'>[], index: number, fadingInId: string | undefined, added: ReadonlySet<string>): number {
   let at = upNextAt(queue, index, fadingInId);
   while (at < queue.length && added.has(queue[at].id)) at++;

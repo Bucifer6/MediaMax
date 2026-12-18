@@ -43,25 +43,9 @@ import type {
   Device,
   DeviceInfo,
   DiscoverResponse,
-  DjBreakRequest,
-  DjBreakResponse,
-  DjFeedback,
-  DjHostLine,
-  DjHostRequest,
   DjMix,
+  DjFeedback,
   DjMixRequest,
-  DjOrderRequest,
-  DjOrderResponse,
-  DjRulesResponse,
-  DjSession,
-  DjSessionNextRequest,
-  DjSessionRequestBody,
-  DjSessionRequestMiss,
-  DjSessionStartRequest,
-  DjSuggestions,
-  DjStatus,
-  DjTransitionsRequest,
-  DjTransitionsResponse,
   DownloadQuality,
   DvrDefaults,
   GuideResponse,
@@ -357,7 +341,7 @@ export interface ClientOptions {
 
 /**
  * Requests whose handling can call the server's AI services: Ask, recaps, and the AI DJ with its voice (a DJ mix only
- * when it carries a spoken request). Automix planning, DJ rules, feedback and status never do.
+ * when it carries a spoken request). Transition planning, DJ rules, feedback and status never do.
  */
 export function isAiRequest(method: string, path: string, body?: unknown): boolean {
   const p = path.split('?')[0];
@@ -937,54 +921,9 @@ export class MediaMaxClient {
   djMix(body: DjMixRequest, signal?: AbortSignal) {
     return this.post<DjMix>('/dj/mix', body, { timeoutMs: 60000, signal });
   }
-  /** AI DJ host: a short spoken link into `nextItemId` (text, plus server-rendered speech when configured). */
-  djHost(body: DjHostRequest, signal?: AbortSignal) {
-    return this.post<DjHostLine>('/dj/host', body, { timeoutMs: 20000, signal });
-  }
-  /** AI DJ feedback: 'skip' steers future picks away, 'love' steers towards (and favourites the track). */
+  /** "Not for me" on a track (an early skip during Radio): the server's skip penalty learns from it. */
   djFeedback(body: DjFeedback) {
-    return this.post<void>('/dj/feedback', body);
-  }
-  /** How much of the music library has been analysed. */
-  djStatus() {
-    return this.get<DjStatus>('/dj/status');
-  }
-  /** Automix (lite DJ): plan transitions between track pairs from stored analyses (local planner, no AI). */
-  djTransitions(body: DjTransitionsRequest, signal?: AbortSignal) {
-    return this.post<DjTransitionsResponse>('/dj/transitions', body, { timeoutMs: 15000, signal });
-  }
-  /** Automix "Mix": a source (library, genre, artist, album, playlist, folder) or ids in a mix-friendly order, paged via `history`. */
-  djOrder(body: DjOrderRequest, signal?: AbortSignal) {
-    return this.post<DjOrderResponse>('/dj/order', body, { timeoutMs: 30000, signal });
-  }
-  /* ----------------------- Your DJ / Radio Host (AI DJ) ----------------------- */
-  /** Your DJ: start a personal set. 403 when the admin switched the AI DJ off. */
-  djSession(body: DjSessionStartRequest, signal?: AbortSignal) {
-    return this.post<DjSession>('/dj/session', body, { timeoutMs: 30000, signal });
-  }
-  /** The next batch (same segment while it has tracks, else the next one). 404 = the session ended: start a new one. */
-  djSessionMore(id: string, body: DjSessionNextRequest, signal?: AbortSignal) {
-    return this.post<DjSession>(`/dj/session/${encodeURIComponent(id)}/more`, body, { timeoutMs: 30000, signal });
-  }
-  /** "Switch it up": always a different segment kind. */
-  djSessionSwitch(id: string, body: DjSessionNextRequest, signal?: AbortSignal) {
-    return this.post<DjSession>(`/dj/session/${encodeURIComponent(id)}/switch`, body, { timeoutMs: 30000, signal });
-  }
-  /** A typed request; nothing within the rules = HTTP 200 `{ ok: false, message }`. */
-  djSessionRequest(id: string, body: DjSessionRequestBody, signal?: AbortSignal) {
-    return this.post<DjSession | DjSessionRequestMiss>(`/dj/session/${encodeURIComponent(id)}/request`, body, { timeoutMs: 30000, signal });
-  }
-  /** Three request chips (history + time of day); fine before a session exists. */
-  djSuggestions(hour?: number, signal?: AbortSignal) {
-    return this.get<DjSuggestions>('/dj/session/suggestions', { hour }, signal);
-  }
-  /** Radio Host / Your DJ commentary: a break for the coming transition (`break: null` most of the time). */
-  djBreak(body: DjBreakRequest, signal?: AbortSignal) {
-    return this.post<DjBreakResponse>('/dj/break', body, { timeoutMs: 20000, signal });
-  }
-  /** Play rules in effect: the active preset ∩ the admin's enforced restrictions (shown as locked chips). */
-  djRules(signal?: AbortSignal) {
-    return this.get<DjRulesResponse>('/dj/rules', undefined, signal);
+    return this.post<{ ok: true }>('/dj/feedback', body);
   }
   /** BPM / key / energy / cue points of one track (analysed on demand). */
   trackAnalysis(itemId: string, signal?: AbortSignal) {

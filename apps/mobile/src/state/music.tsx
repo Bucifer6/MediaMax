@@ -11,64 +11,51 @@
  * Spoken audio also gets a sleep timer (minutes / end of chapter, with a short
  * fade-out) and remembers its playback speed per book or show (AsyncStorage).
  *
- * Automix (the "lite DJ", src/player/automix.ts): music plays on two expo-audio
- * players. The "live" one is the current track (status, lock screen, progress
- * reports); the "standby" one prepares the next track at its mix-in point about
- * 15 s before the planned mix-out (POST /dj/transitions, else the local
- * planner). At the mix-out point the standby player starts and both volumes
- * follow the transition's shape; when it ends the players swap roles and the
- * lock screen moves to the new live player. Gapless album joins never blend:
- * the next track waits on the standby player and takes over when the current
- * one ends. A pause, seek or track change during a blend cuts it (the current
- * track stays at full level); skipping completes it. The blend is stepped by a
- * 50 ms timer and by every player status update, because Android pauses JS
- * timers while the app is in the background (native status events still
- * arrive, as they do for the normal end-of-track advance). "Mix" (playAsMix)
- * plays a source as a continuous mix, smart-ordered via POST /dj/order for big
- * sources and kept going by POST /dj/mix without a prompt (Endless). Only the
- * Vibe server is contacted.
- *
- * Your DJ and the Radio Host (thin clients of the server's AI DJ endpoints; src/player/yourDj.ts, radioHost.ts):
- * Your DJ plays a server session (POST /dj/session, /more, /switch, /request) as a Mix. The host asks POST /dj/break
- * about 30 s before a transition and plays what comes back on a third expo-audio player (the server's clip) or with
- * expo-speech (the server's text), ducking the music through a volume envelope (`Ducker`) multiplied into both music
- * players. Only for music streamed from the server: never for downloads, offline, or while casting. Any failure is
- * silent and never touches playback.
+ * Fades and gapless joins (src/player/crossfade.ts): music plays on two
+ * expo-audio players. The "live" one is the current track (status, lock screen,
+ * progress reports); the "standby" one loads the next song about 15 s before
+ * the current one ends (or before the fade's mix-out), whatever the fade
+ * setting (`musicCrossfadeSec`, 0 = Off; the server's 0 plays 5 s until a
+ * value is picked in this phone's Crossfade sheet, effectiveFadeSec). A fade
+ * starts the standby player at the mix-out point and both volumes follow an
+ * equal-power curve; when it ends the players swap roles and the lock
+ * screen moves to the new live player. A gapless album join, or a join with the
+ * fade Off, swaps to the standby when the current song ends. A pause, seek or
+ * track change during a fade cuts it (the current track stays at full level);
+ * skipping completes it. The fade is stepped by a 50 ms timer and by every
+ * player status update, because Android pauses JS timers while the app is in
+ * the background (native status events still arrive, as they do for the normal
+ * end-of-track advance). Casting plays without fades or a standby. A Radio is
+ * topped up by POST /dj/mix (`mode: 'radio'`). Only the Vibe server is contacted.
  */
 import { reportProblem } from '@/utils/problemReports';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { audioDeviceProfile, castDeviceProfile } from '@/api/profiles';
 import { getJSON, setJSON } from '@/api/storage';
 import { lockScreenOptions, transportMode, type LockScreenOptions } from '@/car/policy';
 import { syncCarRemoteCommands } from '@/car/remote';
 import { castMediaInfo, isOurMedia, useCast } from '@/cast';
 import type { MediaMaxClient } from '@/api/client';
-import type { Chapter, DjBreak, DjMixRequest, DjOrderRequest, DjOrderSource, DjSession, DjStatus, DjTransition, DjTransitionPreference, Item, PlaybackInfo, TrackAnalysis, UserPreferences } from '@/api/types';
-import { activePresetIdOf } from '@/player/djRules';
-import {
-  askState, DEFAULT_RADIO_HOST, deviceVoiceId, Ducker, GAP_FADE_MS, hostMayAsk, RadioHost, radioHostPrefs, talkWindowMs, wantsDeviceVoice,
-  type HostSnapshot, type HostVoice,
-} from '@/player/radioHost';
-import {
-  aiDjOn, isEarlySkip, isForbidden, moreOrRestart, requestOrMiss, sessionHistory, startSession, switchAck, switchQueue, topUpDue, yourDjAvailability,
-  yourDjCommentary, yourDjReducer, type YourDjAction, type YourDjState,
-} from '@/player/yourDj';
+import type { Chapter, DjMixRequest, DjTransition, Item, PlaybackInfo, TrackAnalysis, UserPreferences } from '@/api/types';
 import { useOnline } from '@/utils/connectivity';
-import { deviceSpeech } from '@/utils/speech';
 import {
-  AUTOMIX_DEFAULT, AUTOMIX_MAX_STRETCH, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, previousAction, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside, trackEndLoadsNext,
-  crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, phonePlan, planAutomix, prepareBlend, seekExact, type MixDeck,
-} from '@/player/automix';
+  effectiveFadeSec, fadeApplies, FadeRunner, handoverAction, joinPlan, nextQueueIndex, pausedFromOutside, prepareFade, previousAction, seekExact, standbyExpired, trackEndLoadsNext,
+  type FadeDeck, type Join,
+} from '@/player/crossfade';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { radioFailure } from '@/player/radioFailure';
+import { lowOnQueue, topUpDue, topUpFailedAt } from '@/player/topUp';
+import { radioStartRequest, radioTopUpRequest } from '@/player/radioOptions';
+import { isEarlySkip } from '@/player/skipFeedback';
 import { addToQueueAt, upNextAt } from '@/player/songActions';
 import { useDownloads } from './downloads';
 import { localLoadState, LOCAL_LOAD_TIMEOUT_MS } from './localAudio';
 import { useCapabilities, useSession } from './session';
 import { useKeepReadySetting, useSongCache } from './songCache';
+import { useFadeChosen } from '@/state/fadeChoice';
 import { flushFilePlays, sendFilePlay } from './filePlayReports';
 import { t as tx } from '@/i18n';
 import { explicitTitle } from '@/utils/explicit';
@@ -78,9 +65,6 @@ import { isStation, setStationPlayer, stationChannelId, stationItem } from '@/pl
 function startStream(api: MediaMaxClient, item: Item, body: Parameters<MediaMaxClient['playback']>[1]): Promise<PlaybackInfo> {
   return isStation(item) ? api.playChannel(stationChannelId(item), { forceHls: true }) : api.playback(item.id, body);
 }
-
-/** Waits before asking /dj/status again after a failure (the last one repeats). */
-const DJ_STATUS_RETRY_MS = [3000, 10000, 30000, 60000];
 
 export type RepeatMode = 'off' | 'all' | 'one';
 export const SPEEDS = [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -96,53 +80,10 @@ export type SleepOption = { minutes: number } | 'chapter';
 const SLEEP_FADE_MS = 10000;
 /** Playback speed is remembered per book (parent of a part) or per podcast show. */
 const speedKey = (item: Item) => `mediamax.speed.${item.parentId ?? item.id}`;
-/** Automix scheduler / blend step (foreground; player status updates drive it in the background). */
-const AUTOMIX_TICK_MS = 50;
-/** "Mixing into …" progress refresh. */
-const BLEND_PUBLISH_MS = 250;
-/** Mix: page size for big sources (a whole library streams in batches). */
-const MIX_PAGE = 50;
-/** Mix: fetch more when fewer than this many tracks are left after the current one. */
-const MIX_LOW_WATER = 5;
-/**
- * Your DJ asks for more only when this few are left (about 6-8 minutes of music, plenty of time for one request):
- * at MIX_LOW_WATER the phone asked again the moment a 4-6 track start or switch arrived, a second server request
- * that could block the server for seconds on a large library.
- */
-const YOUR_DJ_LOW_WATER = 2;
-/** Radio Host: "mute on this device" (AsyncStorage). */
-const HOST_MUTE_KEY = 'vibe.host.muted';
-/** Radio Host scheduler (foreground; player status updates cover the background). */
-const HOST_TICK_MS = 500;
-/** Duck envelope step. */
-const DUCK_TICK_MS = 50;
-/** A server voice clip that hasn't loaded by then is dropped (device voice instead). */
-const CLIP_LOAD_TIMEOUT_MS = 10000;
-/** Your DJ "switch it up": fade the current song out this fast before the new direction. */
-const TURN_FADE_MS = 500;
-const hostKey = (a: Item, b: Item, i: number) => `${a.id}>${b.id}@${i}`;
-
-/** What "Mix" plays. */
-export interface MixSource {
-  /** Shown as "Mix · <label>". */
-  label: string;
-  /** Tracks in their own order (album, playlist). */
-  items?: Item[];
-  start?: number;
-  /** Smart order (tempo, key, energy flow) from the server: a library, genre or artist, paged in batches. */
-  source?: DjOrderSource;
-  /** Put `items` in smart order instead of their own. */
-  smart?: boolean;
-}
-
-/** A running Automix blend, for Now Playing and the mini player ("Mixing into …"). */
-export interface BlendView {
-  into: Item;
-  /** "Crossfade", "Beat-matched blend"… */
-  label: string;
-  /** 0–1. */
-  progress: number;
-}
+/** Handover scheduler / fade step (foreground; player status updates drive it in the background). */
+const HANDOVER_TICK_MS = 50;
+/** Radio: fetch more when fewer than this many tracks are left after the current one. */
+const RADIO_LOW_WATER = 5;
 
 interface MusicValue {
   queue: Item[];
@@ -196,55 +137,19 @@ interface MusicValue {
   altSource: string | null;
   /** Switch the current track to / from an alternative source at the same position. */
   setAltSource: (path: string | null) => void;
-  /** Automix (lite DJ) is on: music tracks blend like one continuous mix. The preference, or forced on by a Mix. */
-  automix: boolean;
-  /** Turn Automix on/off (saved as the `automix` preference, like the web app; off also ends a Mix). */
-  setAutomix: (on: boolean) => void;
-  /** Automix transition feel (saved as `automixStyle`). */
-  mixStyle: DjTransitionPreference;
-  setMixStyle: (s: DjTransitionPreference) => void;
-  /** The Mix that is playing, if any. */
-  mix: { label: string } | null;
-  /** Play a music source as a continuous mix (Automix on, Endless on). False when there was nothing to play. */
-  playAsMix: (source: MixSource) => Promise<boolean>;
   /**
    * Radio from the library (POST /dj/mix, like the web player): from a song, album or artist (`seedItemId`), or from
-   * genres, a mood (energy band), a beat (BPM) or a decade. Topped up as it plays; follows the Normal / DJ mix choice.
+   * genres, a mood (energy band), a beat (BPM) or a decade. Plain Radio (never a Mix), topped up as it plays.
    * False when nothing matched or the request failed: a failure goes to `onError` when given (the caller shows it),
    * else to the player's `error`. Nothing matched is not a failure: the caller shows its own, translated, message.
    */
   startRadio: (req: DjMixRequest, label: string, opts?: { onError?: (message: string) => void }) => Promise<boolean>;
-  /** Random play: random library tracks (optionally of one library / genre) as a normal player, never blended. */
+  /** Random play: random library tracks (optionally of one library / genre), fading like any other queue. */
   playRandom: (opts?: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void }) => Promise<boolean>;
   /** The radio or random play the queue is, if any (its label, and whether it is random play). */
   radio: { label: string; random: boolean } | null;
-  /** Endless: when a Mix runs out, keep going with similar tracks from the library (server only, no AI). */
-  endless: boolean;
-  setEndless: (on: boolean) => void;
-  /** The running blend, null between transitions. */
-  blend: BlendView | null;
-  /** Your DJ session, when the queue is one (segments, reasons, busy state, gentle messages). */
-  yourDj: YourDjState | null;
-  /** Can Your DJ start (server reachable, AI DJ on)? `hidden` = don't show the card; `note` = why it's disabled. */
-  yourDjAvailability: { available: boolean; hidden: boolean; note: string | null };
-  /** The server hasn't said yet whether Your DJ is on; pressing Play asks it again. */
-  yourDjChecking: boolean;
-  yourDjStarting: boolean;
   /** BPM / beat grid / energy of a track (cached; null when it can't be analysed). Drives the visualiser. */
   analysisFor: (id: string) => Promise<TrackAnalysis | null>;
-  /** One tap: a personal set from the library (server), played as an endless Automix mix. `message` when it couldn't start. */
-  startYourDj: () => Promise<{ ok: boolean; message?: string }>;
-  /** "Switch it up": a different segment, starting with the next track. */
-  djSwitch: () => Promise<void>;
-  /** A typed request; no match = a gentle message, the set carries on. */
-  djRequest: (text: string) => Promise<void>;
-  djDismiss: () => void;
-  /** Like a track (POST /dj/feedback love; the server also favourites it). */
-  djLove: (item: Item) => void;
-  /** What the server says about the AI DJ (null = unknown / unreachable). */
-  djAi: { on: boolean; radioHost: boolean; weather: boolean | null; serverVoice: boolean; hostName: string | null };
-  /** Radio Host / Your DJ voice: captions while it talks, skip talk, mute (this device). */
-  host: HostSnapshot & { muted: boolean; active: boolean; skip: () => void; setMuted: (m: boolean) => void };
 }
 
 const Ctx = createContext<MusicValue | null>(null);
@@ -289,22 +194,14 @@ function replayGainFor(item: Item | null | undefined, queue: Item[], shuffle: bo
   return Math.max(0.05, Math.min(1, f));
 }
 
-/** A player as the blend runner drives it. */
-function deckOf(p: AudioPlayer): MixDeck {
+/** A player as the fade runner drives it. */
+function deckOf(p: AudioPlayer): FadeDeck {
   return {
     setVolume: (v) => {
       try {
         p.volume = Math.max(0, Math.min(1, v));
       } catch {
         /* not ready */
-      }
-    },
-    setRate: (r) => {
-      try {
-        // 'high' = spectral pitch correction on iOS; Android keeps the pitch while shouldCorrectPitch is set.
-        p.setPlaybackRate(r, 'high');
-      } catch {
-        /* ignore */
       }
     },
     play: () => {
@@ -336,20 +233,15 @@ interface Standby {
   replacedAt: number;
 }
 
-interface RunningBlend {
-  runner: BlendRunner;
+interface RunningFade {
+  runner: FadeRunner;
   into: Item;
-  /** When to check the beat phase next (null: none due, or a seek is still on its way). */
-  phaseAt: number | null;
-  /** How long the incoming player's last seek took (ms): a re-cue aims that far ahead. */
-  seekLeadMs: number;
   /** When the outgoing player was first seen stopped (outside-pause detection). */
   stoppedSince: number | null;
-  lastPublish: number;
 }
 
 export function MusicProvider({ children }: { children: React.ReactNode }) {
-  const { api, user, server, updatePreferences, status: sessionStatus } = useSession();
+  const { api, user, server, status: sessionStatus } = useSession();
   /** Whose kept stop reports these are (src/state/filePlayReports.ts). */
   const reportOwner = server?.id && user?.id ? `${server.id}.${user.id}` : null;
   const reportOwnerRef = useRef(reportOwner);
@@ -364,7 +256,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   // re-run (and cancel) the track load and reset the progress timer.
   const downloadsRef = useRef(downloads);
   downloadsRef.current = downloads;
-  // Two players for Automix: `live` is the current track's; the other one is the standby (next track).
+  // Two players for fades and gapless joins: `live` is the current track's; the other one is the standby (next track).
   const playerA = useAudioPlayer(null, { updateInterval: 250, preferredForwardBufferDuration: 30 });
   const playerB = useAudioPlayer(null, { updateInterval: 250, preferredForwardBufferDuration: 30 });
   const statusA = useAudioPlayerStatus(playerA);
@@ -374,7 +266,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const playersRef = useRef<[AudioPlayer, AudioPlayer]>([playerA, playerB]);
   playersRef.current = [playerA, playerB];
   const status = live === 0 ? statusA : statusB;
-  /** The current track's player (always read through this: it changes when a blend completes). */
+  /** The current track's player (always read through this: it changes when a fade completes or the standby takes over). */
   const livePlayer = useCallback(() => playersRef.current[liveRef.current], []);
   const standbyPlayer = useCallback(() => playersRef.current[liveRef.current === 0 ? 1 : 0], []);
   const [queue, setQueue] = useState<Item[]>([]);
@@ -392,7 +284,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const [sleep, setSleepState] = useState<SleepTimer | null>(null);
   const sleepRef = useRef<SleepTimer | null>(sleep);
   sleepRef.current = sleep;
-  /** Sleep-timer fade factor (0–1) on top of the volume; a running blend applies it to both players. */
+  /** Sleep-timer fade factor (0–1) on top of the volume; a running fade applies it to both players. */
   const sleepFactorRef = useRef(1);
   const [sleepRemainingMs, setSleepRemaining] = useState<number | null>(null);
   const session = useRef<PlaybackInfo | null>(null);
@@ -403,9 +295,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** Resume position to apply once the source has loaded (spoken audio). */
   const pendingSeek = useRef<number | null>(null);
   /**
-   * Where the current track started playing (ms into it): 0 normally, its mix-in point after a blend. Previous goes
-   * back a track while less than PREVIOUS_RESTART_MS has played since then (a mixed-in track starts up to 10 s in, so
-   * measuring from 0:00 made Previous restart the song every time in a mix).
+   * Where the current track started playing (ms into it): 0 normally, its mix-in point after a fade. Previous goes
+   * back a track while less than PREVIOUS_RESTART_MS has played since then (a faded-in track can start seconds in, so
+   * measuring from 0:00 made Previous restart the song every time after a fade).
    */
   const trackStartPos = useRef(0);
   /** One-shot start override from playQueue(…, { startMs }). */
@@ -428,16 +320,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** What the lock screen was last set up with (re-applied when a long track's duration shows up late). */
   const lockScreen = useRef<{ itemId: string; meta: Record<string, string | undefined>; options: LockScreenOptions } | null>(null);
 
-  // ----- Automix preferences and Mix sessions -----
-  const automixPref = user?.preferences.automix ?? AUTOMIX_DEFAULT;
-  const mixStyle: DjTransitionPreference = user?.preferences.automixStyle ?? 'auto';
-  const [mixSession, setMixSession] = useState<{ label: string } | null>(null);
-  /** Library radio / random play (see startRadio, playRandom). Random play is a plain player: no blends, no crossfade. */
+  /** Library radio / random play (see startRadio, playRandom). Both follow the fade setting like any other queue. */
   const [radio, setRadio] = useState<{ label: string; random: boolean } | null>(null);
-  const plain = !!radio?.random;
-  const automixOn = !plain && (!!mixSession || automixPref);
-  const [endless, setEndless] = useState(true);
-  const [blend, setBlend] = useState<BlendView | null>(null);
+  /** A fade is running (keeps the step timer going while the outgoing player stops: outside-pause detection). */
+  const [fading, setFading] = useState(false);
 
   const rgMode = user?.preferences.replayGain ?? 'auto';
   const gain = useMemo(() => replayGainFor(current, queue, shuffle, rgMode), [current, queue, shuffle, rgMode]);
@@ -473,15 +359,21 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const altRef = useRef<{ itemId: string; path: string } | null>(null);
   const [altSource, setAltSourceState] = useState<string | null>(null);
 
-  /** The Crossfade setting (seconds, 0 = off): plays while Automix is off, on the same two players. */
-  const crossfadeSec = Math.max(0, Math.min(12, Number(user?.preferences.musicCrossfadeSec) || 0));
-  const fadeOnly = !automixOn && !plain && crossfadeSec > 0;
-  /** Automix (or the plain crossfade) runs on the phone's own players (not while casting). */
-  const automixLocal = (automixOn || fadeOnly) && !castOn;
-  const stRef = useRef({ queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal, mixSession, radio });
-  stRef.current = { queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal, mixSession, radio };
+  /**
+   * The fade in seconds (0 = Off): the server's 0 plays 5 s until a value is picked in this phone's Crossfade sheet,
+   * then the stored value, Off included (crossfade.ts effectiveFadeSec, state/fadeChoice.ts).
+   */
+  const fadeChosen = useFadeChosen();
+  const fadeSec = effectiveFadeSec(user?.preferences.musicCrossfadeSec, fadeChosen);
+  /**
+   * Songs hand over on the phone's own two players: local playback (not while casting). Which pairs join this way is
+   * decided per pair: music tracks only (fadeApplies), never Repeat One.
+   */
+  const localJoins = !castOn;
+  const stRef = useRef({ queue, index, repeat, shuffle, rgMode, localJoins, radio });
+  stRef.current = { queue, index, repeat, shuffle, rgMode, localJoins, radio };
 
-  const blendRef = useRef<RunningBlend | null>(null);
+  const fadeRef = useRef<RunningFade | null>(null);
   const sbRef = useRef<Standby>({ itemId: null, startMs: 0, state: 'none', token: 0, session: null, awaiting: false, replacedAt: 0 });
   // Songs kept ready (Settings; null until read, so nothing is saved before a 0 there is known).
   const keepReady = useKeepReadySetting();
@@ -494,287 +386,23 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     index,
     repeat,
     downloaded: (id) => downloadsRef.current.get(id)?.state === 'done',
-    inUse: () => [sbRef.current.itemId, blendRef.current?.into.id],
+    inUse: () => [sbRef.current.itemId, fadeRef.current?.into.id],
   });
-  /** One-shot timer that starts a blend exactly on its mix-out point. */
+  /** One-shot timer that starts a fade exactly on its mix-out point. */
   const armRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** The live player's playback rate (music): 1, or a tempo match gliding back to 1 after a blend. */
-  const liveRateRef = useRef(1);
-  const glideRef = useRef<{ from: number; t0: number; ms: number; lastSet: number } | null>(null);
 
-  /* ---------------- Your DJ / Radio Host (server-driven; src/player/yourDj.ts, radioHost.ts) ---------------- */
   const online = useOnline();
   const signedIn = sessionStatus === 'signed-in' && !!api;
-  const [djStatus, setDjStatus] = useState<DjStatus | null>(null);
-  /** The server answered 403 to /dj/session or /dj/break: the admin switched the AI DJ off. */
-  const [aiForbidden, setAiForbidden] = useState(false);
-  useEffect(() => setAiForbidden(false), [api]);
-  /** Bumped to ask /dj/status again (a failed check, the app coming back to the foreground, a press on Play). */
-  const [djStatusTick, setDjStatusTick] = useState(0);
-  const djStatusFails = useRef(0);
-  const recheckDjStatus = useCallback(() => setDjStatusTick((n) => n + 1), []);
-  useEffect(() => {
-    // Only the Vibe server is asked, and only while it can be reached (no requests offline / downloads-only).
-    if (!api || !signedIn || !online) {
-      setDjStatus(null);
-      djStatusFails.current = 0;
-      return;
-    }
-    let alive = true;
-    let retry: ReturnType<typeof setTimeout> | null = null;
-    api
-      .djStatus()
-      .then((st) => {
-        if (!alive) return;
-        djStatusFails.current = 0;
-        setDjStatus(st);
-      })
-      .catch(() => {
-        if (!alive) return;
-        // One failed check (a slow or restarting server at launch) used to leave Your DJ disabled for good: try again.
-        const delay = DJ_STATUS_RETRY_MS[Math.min(djStatusFails.current, DJ_STATUS_RETRY_MS.length - 1)]!;
-        djStatusFails.current++;
-        retry = setTimeout(() => alive && setDjStatusTick((n) => n + 1), delay);
-      });
-    return () => {
-      alive = false;
-      if (retry) clearTimeout(retry);
-    };
-  }, [api, signedIn, online, djStatusTick]);
-  const djStatusKnown = !!djStatus;
-  useEffect(() => {
-    if (djStatusKnown) return;
-    const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') setDjStatusTick((n) => n + 1);
-    });
-    return () => sub.remove();
-  }, [djStatusKnown]);
-  const aiOn = aiDjOn({ signedIn, online, status: djStatus, forbidden: aiForbidden });
-  const yourDjAvail = useMemo(
-    () => yourDjAvailability({ signedIn, online, status: djStatus, forbidden: aiForbidden, hasMusic: true }),
-    [signedIn, online, djStatus, aiForbidden],
-  );
-  const [yourDj, setYourDjState] = useState<YourDjState | null>(null);
-  const yourDjRef = useRef<YourDjState | null>(null);
-  const dispatchDj = useCallback((a: YourDjAction) => {
-    yourDjRef.current = yourDjReducer(yourDjRef.current, a);
-    setYourDjState(yourDjRef.current);
-  }, []);
-  const [yourDjStarting, setYourDjStarting] = useState(false);
-  const commentary = yourDjCommentary(user?.preferences);
-  const hostPrefs = user ? radioHostPrefs(user.preferences) : DEFAULT_RADIO_HOST;
-  const activePresetId = activePresetIdOf(user?.preferences);
-  /** Who talks between tracks: Your DJ (commentary Intros / Full), the Radio Host (any other music), or nobody. */
-  const hostMode: 'radio' | 'yourdj' | null = !aiOn
-    ? null
-    : yourDj
-      ? commentary !== 'off' && djStatus?.ai?.yourDj !== false ? 'yourdj' : null
-      : hostPrefs.enabled && djStatus?.ai?.radioHost !== false ? 'radio' : null;
-  const djRef = useRef({ aiOn, hostMode, hostVoice: hostPrefs.voice ?? null, commentary, activePresetId, available: yourDjAvail.available, signedIn, online });
-  djRef.current = { aiOn, hostMode, hostVoice: hostPrefs.voice ?? null, commentary, activePresetId, available: yourDjAvail.available, signedIn, online };
-  /** /dj/status hasn't answered yet: Play stays pressable (and focusable on TV) and asks again. */
-  const yourDjChecking = signedIn && online && !djStatus && !aiForbidden;
-  const [hostState, setHostState] = useState<HostSnapshot>({ caption: null, speaking: false, kind: null });
-  const [hostMuted, setHostMutedState] = useState(false);
-  /** Third player: the server-rendered host clips (never the lock-screen player). */
-  const voicePlayer = useAudioPlayer(null, { updateInterval: 250 });
-  const voicePlayerRef = useRef(voicePlayer);
-  voicePlayerRef.current = voicePlayer;
-  /** The music level while the host talks (multiplied into both music players' volumes). */
-  const duckerRef = useRef(new Ducker());
-  const [ducking, setDucking] = useState(false);
-  /** The envelope moved since it was last applied (one more apply after it ends). */
-  const duckDirtyRef = useRef(false);
-  const duckNow = () => duckerRef.current.factor(Date.now());
-  /** A gap break is running for this transition key (the outgoing player is paused on purpose). */
-  const gapRef = useRef<string | null>(null);
+  const netRef = useRef({ signedIn, online });
+  netRef.current = { signedIn, online };
   /** Songs added with Play next / Add to queue since the queue was last replaced: Add to queue goes after them. */
   const addedRef = useRef(new Set<string>());
-  /** Ends a gap break early; `cont` = carry on to the next track (assigned further down). */
-  const abortGapRef = useRef<(cont: boolean) => boolean>(() => false);
-  /** A Your DJ intro / "switch it up" acknowledgement to play once its track has started. */
-  const pendingIntroRef = useRef<{ brk: DjBreak; itemId: string } | null>(null);
-  /** Transitions already asked about (once per pair and queue position). */
-  const hostAskedRef = useRef(new Set<string>());
-  /** The transition the host last asked about, until it happened (`done`). */
-  const lastAskRef = useRef<{ key: string; nextId: string; introMs: number | null; done: boolean } | null>(null);
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-  /** Host scheduler + duck step (assigned further down; also called on every music player status update). */
-  const hostStepRef = useRef<() => void>(() => undefined);
-
-  /** A server-rendered clip on the voice player; null when it doesn't load in time (then the device voice speaks). */
-  const clipVoice = (url: string, knownMs: number | null, signal: AbortSignal): Promise<HostVoice | null> =>
-    new Promise((resolve) => {
-      const a = apiRef.current;
-      const p = voicePlayerRef.current;
-      if (!a) return resolve(null);
-      let settled = false;
-      let poll: ReturnType<typeof setInterval> | null = null;
-      const t0 = Date.now();
-      let finish: (() => void) | null = null;
-      let sub: { remove(): void } | null = null;
-      const drop = () => {
-        sub?.remove();
-        sub = null;
-      };
-      const voice: HostVoice = {
-        get durationMs() {
-          try {
-            return p.duration > 0 ? Math.round(p.duration * 1000) : knownMs;
-          } catch {
-            return knownMs;
-          }
-        },
-        play(volume) {
-          return new Promise<void>((res, rej) => {
-            finish = res;
-            drop();
-            sub = p.addListener('playbackStatusUpdate', (st) => {
-              if (st.didJustFinish) {
-                drop();
-                res();
-              } else if (st.error) {
-                drop();
-                rej(new Error(st.error));
-              }
-            });
-            try {
-              p.volume = clamp01(volume);
-              if (p.currentTime > 0.05) void p.seekTo(0).catch(() => undefined);
-              p.play();
-            } catch (e) {
-              drop();
-              rej(e);
-            }
-          });
-        },
-        stop() {
-          drop();
-          try {
-            p.pause();
-          } catch {
-            /* ignore */
-          }
-          finish?.();
-        },
-        setVolume(v) {
-          try {
-            p.volume = clamp01(v);
-          } catch {
-            /* ignore */
-          }
-        },
-      };
-      const done = (v: HostVoice | null) => {
-        if (settled) return;
-        settled = true;
-        if (poll) clearInterval(poll);
-        resolve(v);
-      };
-      signal.addEventListener('abort', () => done(null));
-      try {
-        p.pause();
-        p.volume = 0;
-        // Streamed from the Vibe server with the app's auth, like every other stream.
-        p.replace({ uri: a.withAuthQuery(url), headers: a.headersFor(url) });
-      } catch {
-        return done(null);
-      }
-      poll = setInterval(() => {
-        let loaded = false;
-        let err: string | null = null;
-        try {
-          loaded = p.isLoaded;
-          err = p.currentStatus?.error ?? null;
-        } catch {
-          /* ignore */
-        }
-        if (err) done(null);
-        else if (loaded && Date.now() - t0 >= 250) done(voice);
-        else if (Date.now() - t0 > CLIP_LOAD_TIMEOUT_MS) done(null);
-      }, 100);
-    });
-
-  /** The server's text in the device voice (expo-speech); null where there is none (tvOS): the break is skipped. */
-  const speechVoice = (text: string, pref: string | null): HostVoice | null => {
-    const sp = deviceSpeech;
-    if (!sp) return null;
-    let finish: (() => void) | null = null;
-    return {
-      durationMs: null,
-      play(volume) {
-        return new Promise<void>((res, rej) => {
-          finish = res;
-          try {
-            const voice = deviceVoiceId(pref);
-            sp.speak(text, { volume: clamp01(volume), ...(voice ? { voice } : {}), onDone: () => res(), onStopped: () => res(), onError: (e) => rej(e) });
-          } catch (e) {
-            rej(e);
-          }
-        });
-      },
-      stop() {
-        sp.stop().catch(() => undefined);
-        finish?.();
-      },
-      setVolume() {
-        /* can't change mid-utterance */
-      },
-    };
-  };
-
-  const hostRef = useRef<RadioHost | null>(null);
-  if (!hostRef.current) {
-    hostRef.current = new RadioHost({
-      now: () => Date.now(),
-      setTimer: (fn, ms) => setTimeout(fn, ms),
-      clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
-      fetchBreak: async (req, signal) => {
-        const a = apiRef.current;
-        if (!a || !djRef.current.aiOn) return null;
-        try {
-          return (await a.djBreak(req, signal)).break ?? null;
-        } catch (e) {
-          if (isForbidden(e)) setAiForbidden(true);
-          throw e;
-        }
-      },
-      prepareVoice: async (brk, signal) => {
-        const pref = djRef.current.hostVoice;
-        if (brk.audioUrl && !wantsDeviceVoice(pref)) {
-          const v = await clipVoice(brk.audioUrl, brk.durationMs, signal);
-          if (v || signal.aborted) return v;
-        }
-        return signal.aborted ? null : speechVoice(brk.text, pref);
-      },
-      duck: (duckInMs, releaseInMs, g, rampMs) => {
-        duckerRef.current.duck(Date.now(), duckInMs, releaseInMs, g, rampMs);
-        duckDirtyRef.current = true;
-        setDucking(true);
-        return true;
-      },
-      unduck: (rampMs) => {
-        duckerRef.current.unduck(Date.now(), rampMs);
-        duckDirtyRef.current = true;
-        setDucking(true);
-      },
-      volume: () => volumeRef.current,
-      onState: setHostState,
-      // Silent fallback: never a toast, never an interruption.
-      log: (...a) => console.debug(...a),
-    });
-  }
-  useEffect(() => {
-    void getJSON<boolean>(HOST_MUTE_KEY, false).then((m) => {
-      setHostMutedState(!!m);
-      hostRef.current?.setMuted(!!m);
-    });
-  }, []);
 
   useEffect(() => {
-    if (castModeRef.current || sleepRef.current || blendRef.current) return; // the sleep fade / a blend owns the volume while it runs
+    if (castModeRef.current || sleepRef.current || fadeRef.current) return; // the sleep fade / a song fade owns the volume while it runs
     try {
-      livePlayer().volume = clamp01(volumeRef.current * gain * duckNow());
+      livePlayer().volume = clamp01(volumeRef.current * gain);
     } catch {
       /* player not ready */
     }
@@ -799,8 +427,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (!s && !remote && held?.spoken && positionMs > 0) downloadsRef.current.updateLocalPosition(held.id, positionMs);
       if (!api) return;
       if (!s) {
-        // A song played from a file has no server session: its play (history row, play count, Last.fm / ListenBrainz,
-        // Your DJ credit) is sent when it stops, by its own id (when the next song loads, the current one has already
+        // A song played from a file has no server session: its play (history row, play count, Last.fm / ListenBrainz)
+        // is sent when it stops, by its own id (when the next song loads, the current one has already
         // moved on), with how long it was listened to (a song mixed in starts part-way through).
         const fileId = filePlayRef.current;
         if (state !== 'stopped') return;
@@ -828,7 +456,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     if (!a) return;
     const isSpoken = isSpokenAudio(item.type);
     const rawArt = downloadsRef.current.artwork(item);
-    const artwork = rawArt?.startsWith('file://') ? rawArt : (djRef.current.online && djRef.current.signedIn) ? (a.image(rawArt, 600) ?? undefined) : undefined;
+    const artwork = rawArt?.startsWith('file://') ? rawArt : (netRef.current.online && netRef.current.signedIn) ? (a.image(rawArt, 600) ?? undefined) : undefined;
     const meta = { title: explicitTitle(item.title, item), artist: item.grandparentTitle ?? item.parentTitle ?? undefined, albumTitle: item.parentTitle ?? undefined, artworkUrl: artwork };
     // Same ±15/30 s as the now-playing screen (also used by CarPlay / Android Auto). Long music
     // tracks add them on Android; see lockScreenOptions for why iOS keeps next/previous only.
@@ -845,14 +473,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  /* ---------------- Automix: standby player, blends ---------------- */
+  /* ---------------- Fades and gapless joins: the standby player (src/player/crossfade.ts) ---------------- */
 
   const clearArm = () => {
     if (armRef.current) clearTimeout(armRef.current);
     armRef.current = null;
   };
 
-  /** Drop whatever the standby player holds (stops its server session). Never during a blend (it is the incoming track). */
+  /** Drop whatever the standby player holds (stops its server session). Never during a fade (it is the incoming track). */
   const releaseStandby = useCallback(() => {
     clearArm();
     const sb = sbRef.current;
@@ -874,7 +502,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     }
   }, [standbyPlayer]);
 
-  /** Prepare `item` on the standby player, paused and silent, cued at `startMs` (its mix-in point). */
+  /** Prepare `item` on the standby player, paused and silent, cued at `startMs` (its mix-in point, or 0). */
   const preloadStandby = useCallback(
     (item: Item, startMs: number) => {
       const a = apiRef.current;
@@ -917,7 +545,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           p.volume = 0;
           p.replace(headers ? { uri, headers } : { uri });
           p.shouldCorrectPitch = true;
-          // The same pitch algorithm the blend uses ('high'), so starting the blend never switches it mid-play.
+          // The pitch algorithm music plays with ('high', see the load effect), so taking over never switches it mid-play.
           p.setPlaybackRate(1, 'high');
         } catch {
           /* ignore */
@@ -929,21 +557,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     [releaseStandby, standbyPlayer, keptFile],
   );
 
-  const stopGlide = () => {
-    glideRef.current = null;
-  };
-
   /**
-   * The standby player becomes the live one, playing `into` (after a blend or a gapless join): server sessions,
-   * queue position, lock screen and progress move over; a tempo-matched track glides back to its own tempo.
+   * The standby player becomes the live one, playing `into` (after a fade or a gapless join): server sessions,
+   * queue position, lock screen and progress move over.
    */
   const swapToStandby = useCallback(
-    (into: Item, rateNow: number, tr: DjTransition | null) => {
+    (into: Item) => {
       const st = stRef.current;
       let n = st.queue.findIndex((q, i) => i > st.index && q.id === into.id);
       if (n < 0) n = st.queue.findIndex((q) => q.id === into.id);
       if (n < 0) {
-        // Removed from the queue while it was mixing in: keep it, right after the current track.
+        // Removed from the queue while it was fading in: keep it, right after the current track.
         n = st.index + 1;
         setQueue((q) => [...q.slice(0, st.index + 1), into, ...q.slice(st.index + 1)]);
       }
@@ -962,7 +586,6 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       const next: 0 | 1 = liveRef.current === 0 ? 1 : 0;
       liveRef.current = next;
       setLive(next);
-      liveRateRef.current = rateNow;
       if (altRef.current) {
         altRef.current = null;
         setAltSourceState(null);
@@ -973,138 +596,133 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       setChapters([]);
       setIndex(n);
       applyLockScreen(livePlayer(), into, st.queue.length);
-      stopGlide();
-      if (Math.abs(rateNow - 1) > 0.002) {
-        // Back to its own tempo over 16 bars (its bpm = the outgoing beat's bpm / the ratio).
-        const bpmIn = tr?.beatMs ? 60000 / tr.beatMs / (tr.tempoRatio || 1) : null;
-        glideRef.current = { from: rateNow, t0: Date.now(), ms: glideMs(16, bpmIn, rateNow), lastSet: Date.now() };
-      }
       report('playing');
     },
     [report, applyLockScreen, livePlayer],
   );
 
-  /** Cut a running blend (pause, seek, track change): the current track stays at full level, the incoming one is dropped. */
-  const abortBlend = useCallback(() => {
+  /** Cut a running fade (pause, seek, track change): the current track stays at full level, the incoming one is dropped. */
+  const cutFade = useCallback(() => {
     clearArm();
-    const b = blendRef.current;
-    if (!b) return false;
-    blendRef.current = null;
-    setBlend(null);
-    b.runner.cut();
+    const f = fadeRef.current;
+    if (!f) return false;
+    fadeRef.current = null;
+    setFading(false);
+    f.runner.cut();
     releaseStandby();
     return true;
   }, [releaseStandby]);
 
-  /** Finish a running blend now (it ran its course, the outgoing track ended, or the listener skipped). */
-  const completeBlend = useCallback(() => {
-    const b = blendRef.current;
-    if (!b) return false;
-    blendRef.current = null;
-    setBlend(null);
-    b.runner.complete();
-    swapToStandby(b.into, b.runner.plan.inRate, b.runner.plan.tr);
+  /** Finish a running fade now (it ran its course, the outgoing track ended, or the listener skipped). */
+  const completeFade = useCallback(() => {
+    const f = fadeRef.current;
+    if (!f) return false;
+    fadeRef.current = null;
+    setFading(false);
+    f.runner.complete();
+    swapToStandby(f.into);
     return true;
   }, [swapToStandby]);
 
-  /** The current track ended and the next one is ready on the standby player (gapless join, or a blend that never started). */
+  /**
+   * The current track ended and the next one is ready on the standby player (a gapless join, a join with the fade
+   * Off, or a fade that never started): it plays on from there.
+   */
   const swapAtEnd = useCallback(() => {
     const st = stRef.current;
-    if (!st.automixLocal || st.repeat === 'one') return false;
+    if (!st.localJoins || st.repeat === 'one') return false;
     const n = nextQueueIndex(st.queue.length, st.index, st.repeat);
     const into = n >= 0 ? st.queue[n] : null;
     const sb = sbRef.current;
     if (!into || sb.state !== 'ready' || sb.itemId !== into.id) return false;
     const p = standbyPlayer();
     try {
-      p.volume = clamp01(volumeRef.current * replayGainFor(into, st.queue, st.shuffle, st.rgMode) * sleepFactorRef.current * duckNow());
-      p.setPlaybackRate(1, 'high');
+      p.volume = clamp01(volumeRef.current * replayGainFor(into, st.queue, st.shuffle, st.rgMode) * sleepFactorRef.current);
       p.play();
     } catch {
       return false;
     }
-    swapToStandby(into, 1, null);
+    swapToStandby(into);
     return true;
   }, [standbyPlayer, swapToStandby]);
 
-  /* ---------------- Automix: plans ---------------- */
+  /* ---------------- Plans: how the current song joins the next ---------------- */
   /** Track analysis per item (the server's own API; analysed on demand there). */
   const analysesRef = useRef(new Map<string, Promise<TrackAnalysis | null>>());
+  /** Analyses that have arrived: a plan uses only these (playback never waits for analysis). */
+  const knownAnalysesRef = useRef(new Map<string, TrackAnalysis | null>());
   const analysisFor = useCallback((id: string) => {
     const m = analysesRef.current;
     let p = m.get(id);
     if (!p) {
-      if (!djRef.current.online || !djRef.current.signedIn) return Promise.resolve(null);
+      if (!netRef.current.online || !netRef.current.signedIn) return Promise.resolve(null);
       const a = apiRef.current;
+      let failed = false;
       p = a
         ? a.trackAnalysis(id).catch(() => {
             // Do not permanently poison the cache on transient network/airplane-mode errors.
+            failed = true;
             if (m.get(id) === p) m.delete(id);
             return null;
           })
         : Promise.resolve(null);
       m.set(id, p);
       if (m.size > 500) m.delete(m.keys().next().value!);
+      void p.then((x) => {
+        // A failed request is not an answer: leave it unknown so a later call asks again.
+        if (failed) return;
+        const known = knownAnalysesRef.current;
+        known.set(id, x);
+        if (known.size > 500) known.delete(known.keys().next().value!);
+      });
     }
     return p;
   }, []);
   const seedAnalyses = useCallback((list: Record<string, TrackAnalysis | null> | { item: Item; analysis: TrackAnalysis | null }[]) => {
     const m = analysesRef.current;
+    const known = knownAnalysesRef.current;
     const entries = Array.isArray(list) ? list.map((t) => [t.item.id, t.analysis] as const) : Object.entries(list);
-    for (const [id, a] of entries) if (a) m.set(id, Promise.resolve(a));
+    for (const [id, a] of entries) {
+      if (!a) continue;
+      m.set(id, Promise.resolve(a));
+      known.set(id, a);
+    }
   }, []);
-  /** The plan for the move from the current track to the next: tr = null means a gapless join. */
-  const planRef = useRef<{ key: string; ready: boolean; tr: DjTransition | null } | null>(null);
-  const serverPlansRef = useRef(true);
-  const planKey = (a: Item, b: Item) => `${a.id}>${b.id}>${stRef.current.mixStyle}>${stRef.current.shuffle ? 1 : 0}>${fadeOnly ? crossfadeSec : 'mix'}`;
+  /** The join from the current track into the next (crossfade.ts joinPlan). */
+  const planRef = useRef<{ key: string; join: Join } | null>(null);
+  const planKey = (a: Item, b: Item) => `${a.id}>${b.id}>${stRef.current.shuffle ? 1 : 0}>${fadeSec}`;
   const nextIdx = nextQueueIndex(queue.length, index, repeat);
   const nextItem = nextIdx >= 0 ? queue[nextIdx] ?? null : null;
   useEffect(() => {
     const a = current;
     const b = nextItem;
-    if (!automixLocal || !api || !a || !b || a.id === b.id || !automixApplies(a, b) || repeat === 'one') {
+    if (!localJoins || !api || !a || !b || a.id === b.id || !fadeApplies(a, b) || repeat === 'one') {
       planRef.current = null;
       return;
     }
     const key = planKey(a, b);
     if (planRef.current?.key === key) return;
-    planRef.current = { key, ready: false, tr: null };
-    const style = mixStyle;
-    const fadeSec = fadeOnly ? crossfadeSec : 0;
-    void (async () => {
-      const canCallServer = djRef.current.online && djRef.current.signedIn;
-      const [aa, ab] = await Promise.all([analysisFor(a.id), analysisFor(b.id)]);
-      let tr: DjTransition | null = null;
-      if (fadeSec) tr = crossfadePlan(a, aa, b, ab, fadeSec, shuffle);
-      else if (!isGaplessJoin(a, b, aa, ab, shuffle)) {
-        // The server's planner (same per-pair logic as advanced DJ mixes); the local one if offline or unavailable.
-        if (serverPlansRef.current && canCallServer) {
-          tr = await api
-            .djTransitions({ pairs: [{ from: a.id, to: b.id }], transitions: style, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, capabilities: PHONE_CAPS })
-            .then((r) => r.transitions[0] ?? null)
-            .catch((e: { status?: number }) => {
-              if (e?.status === 404) serverPlansRef.current = false;
-              return null;
-            });
-        }
-        // Shaped for volume-only players in the listener's style (shorter blends, beat-timed swaps, quick cuts;
-        // Auto varies per pair), the same way as the advanced DJ.
-        tr = phonePlan(tr ?? planAutomix(a, aa, b, ab, style), a, aa, b, ab, style);
-      }
-      if (planRef.current?.key === key) planRef.current = { key, ready: true, tr };
-    })();
+    // Planned at once with the analysis already here (playback never waits for it). Analysis that arrives later
+    // refines the plan while the next track isn't on the standby player yet.
+    const known = knownAnalysesRef.current;
+    const plan = () => joinPlan(a, known.get(a.id) ?? null, b, known.get(b.id) ?? null, fadeSec, shuffle);
+    planRef.current = { key, join: plan() };
+    if (known.has(a.id) && known.has(b.id)) return;
+    void Promise.all([analysisFor(a.id), analysisFor(b.id)]).then(() => {
+      if (planRef.current?.key === key && sbRef.current.itemId !== b.id) planRef.current = { key, join: plan() };
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id, nextItem?.id, automixLocal, mixStyle, shuffle, repeat, api, fadeOnly, crossfadeSec]);
+  }, [current?.id, nextItem?.id, localJoins, shuffle, repeat, api, fadeSec]);
 
-  /** Start the planned blend into the prepared standby player. */
-  const startBlend = useCallback(
+  /** Start the planned fade into the prepared standby player. */
+  const startFade = useCallback(
     (tr: DjTransition) => {
       clearArm();
       const st = stRef.current;
       const n = nextQueueIndex(st.queue.length, st.index, st.repeat);
       const into = n >= 0 ? st.queue[n] : null;
       const sb = sbRef.current;
-      if (blendRef.current || gapRef.current || !into || sb.state !== 'ready' || sb.itemId !== into.id) return false;
+      if (fadeRef.current || !into || sb.state !== 'ready' || sb.itemId !== into.id) return false;
       const out = livePlayer();
       const inc = standbyPlayer();
       let posMs = 0;
@@ -1116,63 +734,40 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       } catch {
         return false;
       }
-      stopGlide();
-      // Android in the background runs no JS timers: only the players' status updates (about every 250 ms) step the
-      // blend, too coarse for a quick cut on the bar (prepareBlend plays it as a short fade then). The style sets the
-      // swap's width (the plan was made for it: planKey).
-      const coarseClock = Platform.OS === 'android' && AppState.currentState !== 'active';
-      const plan = prepareBlend(tr, { posMs, durMs, rate: liveRateRef.current }, AUTOMIX_MAX_STRETCH, { coarseClock, style: st.mixStyle });
-      // Exactly on the planned mix-in (plus however late the start is, so the beats still meet).
-      let cue: Promise<void> | null = null;
-      const cueFrom = Date.now();
+      const plan = prepareFade(tr, { posMs, durMs, rate: 1 });
+      // The incoming track starts on its mix-in point: the standby was cued there; cue it again if it has moved.
       try {
-        if (Math.abs(inc.currentTime * 1000 - plan.startInMs) > 60) cue = seekExact(inc, plan.startInMs).catch(() => undefined);
+        if (Math.abs(inc.currentTime * 1000 - plan.startInMs) > 60) void seekExact(inc, plan.startInMs).catch(() => undefined);
       } catch {
         /* ignore */
       }
       const intoGain = replayGainFor(into, st.queue, st.shuffle, st.rgMode);
-      const runner = new BlendRunner(plan, deckOf(out), deckOf(inc), {
+      const runner = new FadeRunner(plan, deckOf(out), deckOf(inc), {
         now: Date.now,
-        // The host's duck applies to both players (an over-intro break starts with the blend).
-        levels: () => {
-          const d = duckNow();
-          return { out: volumeRef.current * gainRef.current * sleepFactorRef.current * d, inc: volumeRef.current * intoGain * sleepFactorRef.current * d };
-        },
+        levels: () => ({ out: volumeRef.current * gainRef.current * sleepFactorRef.current, inc: volumeRef.current * intoGain * sleepFactorRef.current }),
       });
-      const rec: RunningBlend = { runner, into, phaseAt: cue ? null : Date.now() + PHASE_CHECK_MS, seekLeadMs: 0, stoppedSince: null, lastPublish: Date.now() };
-      blendRef.current = rec;
-      // The first beat check waits for the cue to land, or it would measure the seek on its way.
-      void cue?.finally(() => {
-        rec.seekLeadMs = Date.now() - cueFrom;
-        if (blendRef.current === rec) rec.phaseAt = Date.now() + PHASE_CHECK_MS;
-      });
+      fadeRef.current = { runner, into, stoppedSince: null };
       runner.start();
-      // Radio Host: the transition it asked about starts now.
-      const la = lastAskRef.current;
-      if (la && !la.done && la.nextId === into.id) {
-        la.done = true;
-        hostRef.current?.onTransition(la.key);
-      }
-      setBlend({ into, label: plan.label, progress: 0 });
+      setFading(true);
       return true;
     },
     [livePlayer, standbyPlayer],
   );
 
-  /** The current plan, when it is for the current → next pair (undefined while it is being made). */
-  const planNow = (): DjTransition | null | undefined => {
+  /** The current join, when it is for the current → next pair (undefined when none is planned). */
+  const planNow = (): Join | undefined => {
     const st = stRef.current;
     const a = st.queue[st.index];
     const n = nextQueueIndex(st.queue.length, st.index, st.repeat);
     const b = n >= 0 ? st.queue[n] : undefined;
     const p = planRef.current;
-    if (!a || !b || p?.key !== planKey(a, b) || !p.ready) return undefined;
-    return p.tr;
+    if (!a || !b || p?.key !== planKey(a, b)) return undefined;
+    return p.join;
   };
 
   /**
-   * One scheduler / blend step: finish loading the standby, run the blend (and notice an outside pause), glide
-   * a tempo-matched track home, then preload / arm / start the next blend. Idempotent; reads only refs.
+   * One scheduler / fade step: finish loading the standby, run the fade (and notice an outside pause), then
+   * preload / arm / start the next handover. Idempotent; reads only refs.
    */
   const drive = () => {
     const now = Date.now();
@@ -1214,72 +809,28 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // 2. A running blend.
-    const b = blendRef.current;
-    if (b) {
-      if (!playing && !buffering) b.stoppedSince ??= now;
-      else b.stoppedSince = null;
+    // 2. A running fade.
+    const f = fadeRef.current;
+    if (f) {
+      if (!playing && !buffering) f.stoppedSince ??= now;
+      else f.stoppedSince = null;
       if (!playing && durMs > 0 && posMs >= durMs - 500) {
-        completeBlend(); // the outgoing track ran out
+        completeFade(); // the outgoing track ran out
         return;
       }
-      if (pausedFromOutside({ playing, buffering, posMs, durMs, stoppedSinceMs: b.stoppedSince, now })) {
-        // Lock screen / headset / a call paused the current track: cut the blend so the incoming one doesn't play on alone.
-        abortBlend();
+      if (pausedFromOutside({ playing, buffering, posMs, durMs, stoppedSinceMs: f.stoppedSince, now })) {
+        // Lock screen / headset / a call paused the current track: cut the fade so the incoming one doesn't play on alone.
+        cutFade();
         report('paused');
         return;
       }
-      if (b.phaseAt != null && now >= b.phaseAt) {
-        // Beat-phase check once playback has settled: a little off → a brief rate nudge; further off → cue the incoming
-        // track on the beat (aiming ahead by what its last seek took) and check again; still off → finish with a short
-        // fade instead of two tracks out of time.
-        b.phaseAt = null;
-        try {
-          const inc = standbyPlayer();
-          if (b.runner.checkPhase(posMs, inc.currentTime * 1000) === 'recue') {
-            const from = Date.now();
-            void seekExact(inc, b.runner.inPosFor(posMs + b.seekLeadMs * b.runner.plan.outRate))
-              .catch(() => undefined)
-              .finally(() => {
-                b.seekLeadMs = Date.now() - from;
-                if (blendRef.current === b) b.phaseAt = Date.now() + PHASE_CHECK_MS;
-              });
-          }
-        } catch {
-          /* ignore */
-        }
-      }
-      if (b.runner.step() === 'done') {
-        completeBlend();
-        return;
-      }
-      if (now - b.lastPublish >= BLEND_PUBLISH_MS) {
-        b.lastPublish = now;
-        setBlend({ into: b.into, label: b.runner.plan.label, progress: b.runner.progress() });
-      }
+      f.runner.step();
+      if (f.runner.state === 'done') completeFade();
       return;
     }
 
-    // 3. Tempo glide back to 1× after a beat-matched blend.
-    const g = glideRef.current;
-    if (g && playing) {
-      const r = glideRate(g.from, now - g.t0, g.ms);
-      // Few, larger steps: every rate change is a small audible hitch on iOS (see GLIDE_MIN_STEP).
-      if (r === 1 || (Platform.OS !== 'ios' && Math.abs(r - liveRateRef.current) >= GLIDE_MIN_STEP && now - g.lastSet >= GLIDE_MIN_INTERVAL_MS)) {
-        g.lastSet = now;
-        liveRateRef.current = r;
-        try {
-          out.setPlaybackRate(r, 'high');
-        } catch {
-          /* ignore */
-        }
-      }
-      if (r === 1) glideRef.current = null;
-    }
-
-    // 4. Schedule the next blend (not while a gap break holds the transition, nor with a sleep timer "end of this
-    // track": the track must end on its own instead of blending into the next one).
-    if (gapRef.current) return;
+    // 3. Schedule the next handover (not with a sleep timer "end of this track": the track must end on its own instead
+    // of moving on to the next one).
     if (sleepRef.current?.mode === 'part') {
       if (armRef.current) {
         clearTimeout(armRef.current);
@@ -1289,44 +840,48 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const cur = st.queue[st.index];
-    const n = st.automixLocal && st.repeat !== 'one' ? nextQueueIndex(st.queue.length, st.index, st.repeat) : -1;
+    const n = st.localJoins && st.repeat !== 'one' ? nextQueueIndex(st.queue.length, st.index, st.repeat) : -1;
     const nx = n >= 0 ? st.queue[n] : undefined;
-    // The queue / repeat changed, or Automix went off: a stale preload.
+    // The queue / repeat changed, or casting started: a stale preload.
     if (sb.itemId && sb.itemId !== nx?.id) releaseStandby();
-    if (!cur || !nx || loadedId.current !== cur.id || nx.id === cur.id || !automixApplies(cur, nx)) return;
-    const tr = planNow();
+    // Prepared before a long pause: the server has ended (or soon ends) its idle stream session. Prepare it again.
+    if (sb.itemId && standbyExpired(sb.session != null, sb.replacedAt, now)) releaseStandby();
+    if (!cur || !nx || loadedId.current !== cur.id || nx.id === cur.id || !fadeApplies(cur, nx)) return;
+    const join = planNow();
     const mine = sb.itemId === nx.id;
-    const stale = mine && sb.state !== 'failed' && tr !== undefined && (tr ? Math.abs(sb.startMs - tr.mixInMs) > 50 : sb.startMs > 0);
-    const action = automixAction({
-      posMs, durMs, rate: liveRateRef.current, playing, tr,
+    const stale = mine && sb.state !== 'failed' && join !== undefined && (join.kind === 'fade' ? Math.abs(sb.startMs - join.tr.mixInMs) > 50 : sb.startMs > 0);
+    const action = handoverAction({
+      posMs, durMs, rate: 1, playing, join,
       standby: !mine ? 'none' : sb.state === 'failed' ? 'loading' : sb.state, standbyStale: stale,
     });
-    if (action.kind === 'preload') preloadStandby(nx, action.startMs);
-    else if (action.kind === 'start' && tr) startBlend(tr);
-    else if (action.kind === 'arm' && tr && !armRef.current) {
+    // Only while playing: a paused song would otherwise prepare a fresh standby every STANDBY_MAX_AGE_MS.
+    if (action.kind === 'preload') {
+      if (playing) preloadStandby(nx, action.startMs);
+    }
+    else if (action.kind === 'start' && join?.kind === 'fade') startFade(join.tr);
+    else if (action.kind === 'arm' && join?.kind === 'fade' && !armRef.current) {
       armRef.current = setTimeout(() => {
         armRef.current = null;
-        const t = planNow();
-        if (t && !blendRef.current) startBlend(t);
+        const j = planNow();
+        if (j?.kind === 'fade' && !fadeRef.current) startFade(j.tr);
       }, Math.max(0, action.waitMs - 8));
     }
   };
   const driveRef = useRef(drive);
   driveRef.current = drive;
 
-  // Player status updates drive Automix and background progress reporting (Android pauses JS setInterval
+  // Player status updates drive fades / handovers and background progress reporting (Android pauses JS setInterval
   // while the screen is off / driving on Android Auto, whereas native playbackStatusUpdate keeps firing).
   const lastReportAtRef = useRef(0);
   const reportRef = useRef(report);
   reportRef.current = report;
   const playingRef = useRef(false);
-  /** Asks a failed Mix / Your DJ top-up again when it is due (set in the Mix section below). */
+  /** Asks a failed Radio top-up again when it is due (set in the Radio section below). */
   const topUpRetryRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const subs = [playerA, playerB].map((p) =>
       p.addListener('playbackStatusUpdate', () => {
         driveRef.current();
-        hostStepRef.current();
         topUpRetryRef.current();
         if (playingRef.current && Date.now() - lastReportAtRef.current >= 10_000) {
           reportRef.current('playing');
@@ -1341,7 +896,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   // it later: toggle() sees the receiver playing something else).
   useEffect(() => {
     if (castOn) {
-      abortBlend();
+      cutFade();
       releaseStandby();
     }
     if (castOn === castModeRef.current) return;
@@ -1383,7 +938,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       castUrl.current = null;
       castHeldRef.current = null;
     }
-  }, [castOn, livePlayer, abortBlend, releaseStandby]);
+  }, [castOn, livePlayer, cutFade, releaseStandby]);
 
   // Load the current track.
   const downloadsReady = !downloads.supported || downloads.ready;
@@ -1393,9 +948,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     loadedId.current = current.id;
     const streamOnly = retryStream.current === current.id;
     retryStream.current = null;
-    // A real track change (not a blend handing over): any blend in progress is cut.
-    abortBlend();
-    stopGlide();
+    // A real track change (not a fade or gapless join handing over): any fade in progress is cut.
+    cutFade();
     const player = livePlayer();
     let alive = true;
     let started = false;
@@ -1407,7 +961,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       playerItemRef.current = null;
       pendingSeek.current = null;
       reportProblem('music', 'Local audio did not load', current.id);
-      if (djRef.current.online && djRef.current.signedIn) {
+      if (netRef.current.online && netRef.current.signedIn) {
         retryStream.current = current.id;
         loadedId.current = null;
         setReloadTick((n) => n + 1);
@@ -1438,7 +992,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           setRateState(r);
         }
       };
-      if (isSpoken && djRef.current.online && djRef.current.signedIn) {
+      if (isSpoken && netRef.current.online && netRef.current.signedIn) {
         api
           .item(current.id)
           .then((full) => alive && setChapters(full.chapters ?? []))
@@ -1487,7 +1041,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       } else if (kept) {
         uri = kept;
       } else {
-        if (local?.state === 'done' && (!djRef.current.online || !djRef.current.signedIn)) {
+        if (local?.state === 'done' && (!netRef.current.online || !netRef.current.signedIn)) {
           setError(tx('app.externalPlayerScreen.playbackFailed'));
           return;
         }
@@ -1541,15 +1095,15 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         unwatch = () => { clearTimeout(timer); sub.remove(); unwatch = undefined; };
       }
       try {
-        player.volume = clamp01(volumeRef.current * gainRef.current * sleepFactorRef.current * duckNow());
+        player.volume = clamp01(volumeRef.current * gainRef.current * sleepFactorRef.current);
       } catch {
         /* ignore */
       }
       pendingSeek.current = startMs > 1000 ? startMs : null;
       trackStartPos.current = Math.max(0, startMs);
-      liveRateRef.current = 1;
       try {
-        // Music: the pitch algorithm blends use, set once per track (switching it on a playing item is a dropout).
+        // Music: the 'high' pitch algorithm, set once per track (switching it on a playing item is a dropout); the
+        // standby player is prepared the same way.
         if (isSpoken) player.setPlaybackRate(rateRef.current);
         else player.setPlaybackRate(1, 'high');
       } catch {
@@ -1599,19 +1153,18 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [playing, report]);
 
-  // Automix scheduler in the foreground (player status updates cover the background).
-  const blendActive = blend != null;
+  // Handover scheduler / fade step in the foreground (player status updates cover the background).
   useEffect(() => {
-    if (!automixLocal || (!playing && !blendActive)) return;
-    const timer = setInterval(() => driveRef.current(), AUTOMIX_TICK_MS);
+    if (!localJoins || (!playing && !fading)) return;
+    const timer = setInterval(() => driveRef.current(), HANDOVER_TICK_MS);
     return () => clearInterval(timer);
-  }, [automixLocal, playing, blendActive]);
+  }, [localJoins, playing, fading]);
 
-  // Automix turned off (or casting started): no more blends; a preload is dropped.
+  // Casting started: no more fades; a preload is dropped.
   useEffect(() => {
-    if (automixLocal) return;
-    if (!blendRef.current) releaseStandby();
-  }, [automixLocal, releaseStandby]);
+    if (localJoins) return;
+    if (!fadeRef.current) releaseStandby();
+  }, [localJoins, releaseStandby]);
 
   // Long-track buttons depend on the duration. When the item had none in its metadata, the player
   // reports it once loaded: set the lock screen up again if that changes its buttons.
@@ -1633,6 +1186,21 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       /* not supported on this platform */
     }
   }, [mode.longTrack, livePlayer]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The listener moved on from a Radio track early: tell the server ("not for me"). Fire and forget, online only; never disturbs playback. */
+  const noteSkipRef = useRef<() => void>(() => undefined);
+  noteSkipRef.current = () => {
+    try {
+      const st = stRef.current;
+      const cur = st.queue[st.index];
+      const a = apiRef.current;
+      if (!st.radio || st.radio.random || !cur || cur.type !== 'track' || !a || !netRef.current.online || spokenRef.current) return;
+      const positionMs = castModeRef.current ? castPosRef.current : Math.round(livePlayer().currentTime * 1000);
+      if (isEarlySkip(positionMs, durationMs)) a.djFeedback({ itemId: cur.id, kind: 'skip' }).catch(() => undefined);
+    } catch {
+      /* feedback is best effort */
+    }
+  };
 
   const advance = useCallback(
     (dir: 1 | -1, auto = false) => {
@@ -1667,15 +1235,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (status.didJustFinish && !finishedRef.current) {
       finishedRef.current = true;
-      // A gap break holds the transition (it moves on when the host is done); in the background it is dropped.
-      if (gapRef.current) {
-        if (AppState.currentState === 'active') return;
-        abortGapRef.current(false);
-      }
-      // Automix: the outgoing track ran out during a blend, or the next one waits on the standby player (not with a
+      // The outgoing track ran out during a fade, or the next one waits on the standby player (not with a
       // sleep timer "end of this track": the next one must not start).
       const endOfPart = sleepRef.current?.mode === 'part';
-      if (completeBlend() || (!endOfPart && swapAtEnd())) return;
+      if (completeFade() || (!endOfPart && swapAtEnd())) return;
       report('stopped');
       session.current = null;
       if (endOfPart) {
@@ -1687,7 +1250,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
       advance(1, true);
     } else if (!status.didJustFinish) finishedRef.current = false;
-  }, [status.didJustFinish, advance, report, completeBlend, swapAtEnd]);
+  }, [status.didJustFinish, advance, report, completeFade, swapAtEnd]);
 
   // Track finished on the Chromecast.
   const castEndedFor = useRef<string | null>(null);
@@ -1702,20 +1265,20 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     advance(1, true);
   }, [cast.mediaStatus, castOn, ours, report, advance]);
 
-  /** Seek on whichever player is active (ms). A seek cuts a running blend. */
+  /** Seek on whichever player is active (ms). A seek cuts a running fade. */
   const seekAny = useCallback(
     (ms: number) => {
       const client = castClientRef.current;
       if (castModeRef.current && client) void client.seek({ position: Math.max(0, ms / 1000) }).catch(() => undefined);
       else {
-        abortBlend();
+        cutFade();
         void livePlayer().seekTo(Math.max(0, ms / 1000));
       }
     },
-    [livePlayer, abortBlend],
+    [livePlayer, cutFade],
   );
 
-  /** Pause whichever player is active (cuts a running blend). */
+  /** Pause whichever player is active (cuts a running fade). */
   const pauseAny = useCallback(() => {
     const client = castClientRef.current;
     if (castModeRef.current && client) {
@@ -1725,20 +1288,20 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
       return;
     }
-    abortBlend();
+    cutFade();
     const p = livePlayer();
     if (p.playing) {
       p.pause();
       report('paused');
     }
-  }, [livePlayer, report, abortBlend]);
+  }, [livePlayer, report, cutFade]);
 
   // ----- Sleep timer -----
   const setSleep = useCallback(
     (opt: SleepOption | null) => {
       sleepFactorRef.current = 1;
       try {
-        if (!castModeRef.current && !blendRef.current) livePlayer().volume = clamp01(volumeRef.current * gainRef.current * duckNow());
+        if (!castModeRef.current && !fadeRef.current) livePlayer().volume = clamp01(volumeRef.current * gainRef.current);
       } catch {
         /* ignore */
       }
@@ -1769,7 +1332,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       setTimeout(() => {
         sleepFactorRef.current = 1;
         try {
-          livePlayer().volume = clamp01(volumeRef.current * gainRef.current * duckNow());
+          livePlayer().volume = clamp01(volumeRef.current * gainRef.current);
         } catch {
           /* ignore */
         }
@@ -1800,10 +1363,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       // Fade out over the last few seconds (local playback; "end of part" is handled when the track finishes).
       if (!remote && isPlaying && sleep.mode !== 'part' && Number.isFinite(remaining)) {
         sleepFactorRef.current = Math.max(0, Math.min(1, remaining / SLEEP_FADE_MS));
-        // During a blend the runner applies the factor to both players.
-        if (!blendRef.current) {
+        // During a fade the runner applies the factor to both players.
+        if (!fadeRef.current) {
           try {
-            player.volume = clamp01(volumeRef.current * gainRef.current * sleepFactorRef.current * duckNow());
+            player.volume = clamp01(volumeRef.current * gainRef.current * sleepFactorRef.current);
           } catch {
             /* ignore */
           }
@@ -1824,22 +1387,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       const tracks = items.filter((i) => isAudioItem(i.type));
       if (!tracks.length) return;
       addedRef.current.clear();
-      abortBlend();
-      abortGapRef.current(false);
-      hostRef.current?.cancel();
-      // Normal Play follows the Automix preference (a Mix, Your DJ and a radio end here).
-      dispatchDj({ type: 'end' });
-      pendingIntroRef.current = null;
-      setMixSession(null);
+      cutFade();
+      // A normal Play ends a radio.
       setRadio(null);
-      mixSourceRef.current = null;
+      topUpFailedAtRef.current = null;
       loadPaused.current = false;
       let list = tracks;
       // A saved playlist can repeat the same downloaded Item instance.
       const selected = tracks[startIndex] === wanted ? startIndex : tracks.indexOf(wanted);
       let start = Math.max(0, wanted ? selected : Math.min(startIndex, tracks.length - 1));
       if (opts.startMs != null && tracks[start]) startOverride.current = { id: tracks[start].id, ms: opts.startMs };
-      // A normal Play after a Shuffle play is in album order again (button, Automix gapless joins, ReplayGain).
+      // A normal Play after a Shuffle play is in album order again (button, gapless joins, ReplayGain).
       setShuffleState(!!opts.shuffle);
       if (opts.shuffle) {
         const first = tracks[start];
@@ -1853,7 +1411,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       // effect would not run: force it.
       setReloadTick((n) => n + 1);
     },
-    [abortBlend, dispatchDj],
+    [cutFade],
   );
 
   // Live TV radio stations (utils/nav playChannel) play here, like music.
@@ -1862,150 +1420,30 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     return () => setStationPlayer(null);
   }, [playQueue]);
 
-  /* ---------------- Mix ---------------- */
-  /** Smart-ordered source still being paged in (a whole library streams in batches). */
-  const mixSourceRef = useRef<{ base: DjOrderRequest; remaining: number } | null>(null);
-  const mixFetching = useRef(false);
-  /** When the last top-up failed (null: it didn't), and a bump that runs the top-up effect again (topUpDue). */
-  const topUpFailedAtRef = useRef<number | null>(null);
-  const [topUpTick, setTopUpTick] = useState(0);
-  topUpRetryRef.current = () => {
-    const st = stRef.current;
-    if (!st.mixSession) return;
-    const lowWater = yourDjRef.current ? YOUR_DJ_LOW_WATER : MIX_LOW_WATER;
-    if (!topUpDue({ remaining: st.queue.length - st.index - 1, lowWater, fetching: mixFetching.current, failedAt: topUpFailedAtRef.current, now: Date.now() })) return;
-    topUpFailedAtRef.current = null;
-    setTopUpTick((n) => n + 1);
-  };
-  /** Endless anchor of the current Mix session (resolved by the server on its first request). */
-  const endlessAnchorRef = useRef<string[] | undefined>(undefined);
-  useEffect(() => {
-    endlessAnchorRef.current = undefined;
-  }, [mixSession]);
-  const playAsMix = useCallback(
-    async (src: MixSource) => {
-      const a = apiRef.current;
-      if (!a) return false;
-      try {
-        let tracks: Item[];
-        let start = src.start ?? 0;
-        let paged: { base: DjOrderRequest; remaining: number } | null = null;
-        if (src.source || src.smart) {
-          // Play rules: the active preset (the server intersects the admin's enforced restrictions).
-          const presetId = djRef.current.activePresetId;
-          const base: DjOrderRequest = src.source ? { source: src.source, harmonic: true, presetId } : { itemIds: (src.items ?? []).map((i) => i.id).slice(0, 5000), harmonic: true, presetId };
-          const r = await a.djOrder({ ...base, limit: src.source ? MIX_PAGE : 500 });
-          seedAnalyses(r.analyses);
-          tracks = r.items.filter((i) => i.type === 'track');
-          paged = r.remaining > 0 ? { base, remaining: r.remaining } : null;
-          start = 0;
-        } else tracks = (src.items ?? []).filter((i) => i.type === 'track');
-        if (!tracks.length) return false;
-        abortBlend();
-        abortGapRef.current(false);
-        hostRef.current?.cancel();
-        dispatchDj({ type: 'end' });
-        pendingIntroRef.current = null;
-        mixSourceRef.current = paged;
-        loadPaused.current = false;
-        setShuffleState(false);
-        setRepeat('off');
-        setRadio(null);
-        setMixSession({ label: src.label });
-        setEndless(true);
-        startOverride.current = null;
-        loadedId.current = null;
-        setQueue(tracks);
-        setIndex(Math.max(0, Math.min(start, tracks.length - 1)));
-        setReloadTick((n) => n + 1);
-        return true;
-      } catch (e) {
-        setError(e instanceof Error ? e.message : tx('app.music.couldNotStartThe'));
-        return false;
-      }
-    },
-    [seedAnalyses, abortBlend, dispatchDj],
-  );
-
-  // Keep a Mix going: the next page of a big source, then (Endless) similar tracks from the library.
-  useEffect(() => {
-    if (!mixSession || mixFetching.current || !api || !queue.length) return;
-    if (queue.length - index - 1 >= (yourDjRef.current ? YOUR_DJ_LOW_WATER : MIX_LOW_WATER)) return;
-    const src = mixSourceRef.current;
-    const ids = queue.map((q) => q.id);
-    let more: Promise<Item[]>;
-    const dj = yourDjRef.current;
-    if (dj) {
-      // Your DJ: more of the current segment, or the next one (the server decides). An expired session restarts quietly.
-      if (!djRef.current.aiOn) return;
-      more = moreOrRestart(api, dj.sessionId, sessionHistory(queue, queue.length - 1), djRef.current.activePresetId)
-        .then((r) => {
-          if (yourDjRef.current?.sessionId !== dj.sessionId) return [];
-          const tracks = r.items.filter((t) => t.type === 'track');
-          seedAnalyses(r.analyses);
-          dispatchDj({ type: 'more', session: { ...r, items: tracks } });
-          // A new segment's spoken intro (when the server made one for it).
-          const first = tracks.find((t) => !stRef.current.queue.some((q) => q.id === t.id));
-          if (r.intro && first && djRef.current.commentary !== 'off') pendingIntroRef.current = { brk: r.intro, itemId: first.id };
-          return tracks;
-        })
-        .catch((e) => {
-          if (isForbidden(e)) setAiForbidden(true);
-          throw e;
-        });
-    } else if (src && src.remaining > 0) {
-      more = api.djOrder({ ...src.base, history: ids.slice(-5000), limit: MIX_PAGE }).then((r) => {
-        seedAnalyses(r.analyses);
-        src.remaining = r.remaining;
-        return r.items;
-      });
-    } else if (endless) {
-      // Seeded from the last played tracks; the server's local scoring only (no prompt, so no AI).
-      const session = mixSession;
-      more = api.djMix({ history: ids.slice(-200), count: 10, mode: 'mix', anchorIds: endlessAnchorRef.current ?? ids.slice(-10), harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, presetId: djRef.current.activePresetId }).then((m) => {
-        if (m.request?.anchorIds?.length && !endlessAnchorRef.current && stRef.current.mixSession === session) endlessAnchorRef.current = m.request.anchorIds;
-        seedAnalyses(m.tracks);
-        return m.tracks.map((t) => t.item);
-      });
-    } else return;
-    mixFetching.current = true;
-    const label = mixSession.label;
-    more
-      .then((list) => {
-        topUpFailedAtRef.current = null;
-        if (!stRef.current.queue.length) return;
-        const seen = new Set(stRef.current.queue.map((q) => q.id));
-        const add = list.filter((t) => t.type === 'track' && !seen.has(t.id));
-        if (add.length && label) setQueue((q) => [...q, ...add]);
-      })
-      .catch(() => {
-        // Asked again in TOP_UP_RETRY_MS while the queue is still low (topUpRetryRef), not only on the next track.
-        topUpFailedAtRef.current = Date.now();
-      })
-      .finally(() => {
-        mixFetching.current = false;
-      });
-  }, [mixSession, endless, queue, index, mixStyle, api, seedAnalyses, dispatchDj, topUpTick]);
-
   /* ---------------- Library radio and random play ---------------- */
   /** What a radio's top-ups ask for (the server's resolved request: its anchor keeps them close to the start). */
   const radioReqRef = useRef<DjMixRequest>({});
   /** Random play: the shuffle's seed and the next page (sort=random pages never repeat or skip). */
   const randomRef = useRef<{ query: { libraryId?: string; genre?: string }; seed: number; offset: number; done: boolean } | null>(null);
   const radioFetching = useRef(false);
+  /** When the last top-up failed (null: it didn't), and a bump that runs the top-up effect again (topUpDue). */
+  const topUpFailedAtRef = useRef<number | null>(null);
+  const [topUpTick, setTopUpTick] = useState(0);
+  topUpRetryRef.current = () => {
+    const st = stRef.current;
+    if (!st.radio) return;
+    if (!topUpDue({ remaining: st.queue.length - st.index - 1, lowWater: RADIO_LOW_WATER, fetching: radioFetching.current, failedAt: topUpFailedAtRef.current, now: Date.now() })) return;
+    topUpFailedAtRef.current = null;
+    setTopUpTick((n) => n + 1);
+  };
 
   /** Start a new queue for a radio / random play (keeps `keep` playing when it is the track already playing). */
   const startRadioQueue = (tracks: Item[], label: string, random: boolean, keep: Item | null) => {
-    abortBlend();
-    abortGapRef.current(false);
-    hostRef.current?.cancel();
-    dispatchDj({ type: 'end' });
-    pendingIntroRef.current = null;
-    mixSourceRef.current = null;
-    setMixSession(null);
+    cutFade();
     loadPaused.current = false;
     setShuffleState(false);
     setRepeat('off');
+    topUpFailedAtRef.current = null;
     setRadio({ label, random });
     if (keep) {
       // The seed keeps playing; the radio is what comes after it.
@@ -2024,16 +1462,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     async (req: DjMixRequest, label: string, opts: { onError?: (message: string) => void } = {}): Promise<boolean> => {
       const a = apiRef.current;
       if (!a) return false;
-      const mode: DjMixRequest['mode'] = stRef.current.mixSession || automixPref ? 'mix' : 'radio';
-      const presetId = djRef.current.activePresetId ?? undefined;
-      const base: DjMixRequest = { harmonic: true, curve: 'steady', ...req, mode, presetId };
+      const base = radioStartRequest(req);
       try {
         const mix = await a.djMix({ ...base, count: 25 });
         seedAnalyses(mix.tracks);
         const tracks = mix.tracks.map((t) => t.item).filter((i) => i.type === 'track');
         if (!tracks.length) return false;
         // Top-ups: the resolved request (its anchor), without the seed.
-        radioReqRef.current = { ...(mix.request ?? base), seedItemId: undefined, mode, presetId };
+        radioReqRef.current = { ...(mix.request ?? base), seedItemId: undefined };
         randomRef.current = null;
         const cur = currentRef.current;
         const keep = cur && req.seedItemId === cur.id && playingRef.current && loadedId.current === cur.id ? cur : null;
@@ -2049,7 +1485,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [automixPref, seedAnalyses, abortBlend, dispatchDj],
+    [seedAnalyses, cutFade],
   );
 
   const randomPage = async (r: NonNullable<typeof randomRef.current>, limit: number): Promise<Item[]> => {
@@ -2079,14 +1515,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [abortBlend, dispatchDj],
+    [cutFade],
   );
 
   // Keep a radio / random play going: more when only a few tracks are left.
   useEffect(() => {
     const a = api;
     if (!radio || !a || radioFetching.current || !queue.length) return;
-    if (queue.length - index - 1 >= MIX_LOW_WATER) return;
+    if (!lowOnQueue(queue.length, index, RADIO_LOW_WATER)) return;
     const rnd = randomRef.current;
     if (radio.random && (!rnd || rnd.done)) return;
     radioFetching.current = true;
@@ -2094,419 +1530,28 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const ids = queue.map((q) => q.id);
     const more: Promise<Item[]> = radio.random && rnd
       ? randomPage(rnd, 50)
-      : a.djMix({ ...radioReqRef.current, history: ids.slice(-200), count: 10 }).then((m) => {
+      : a.djMix(radioTopUpRequest(radioReqRef.current, ids)).then((m) => {
           seedAnalyses(m.tracks);
           return m.tracks.map((t) => t.item);
         });
     more
       .then((list) => {
+        topUpFailedAtRef.current = null;
         if (stRef.current.radio?.label !== label) return;
         const seen = new Set(stRef.current.queue.map((q) => q.id));
         const add = list.filter((t) => t.type === 'track' && !seen.has(t.id));
         if (add.length) setQueue((q) => [...q, ...add]);
       })
-      .catch(() => undefined)
+      .catch((e: unknown) => {
+        // Asked again in TOP_UP_RETRY_MS while the queue is still low (topUpRetryRef), not only on the next track;
+        // "nothing matched" is not asked again every 20 s (topUpFailedAt), only once on each new track while low.
+        topUpFailedAtRef.current = topUpFailedAt(e, Date.now());
+      })
       .finally(() => {
         radioFetching.current = false;
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [radio, queue, index, api, seedAnalyses]);
-
-  /* ---------------- Radio Host / Your DJ voice: scheduling ---------------- */
-  const advanceRef = useRef(advance);
-  advanceRef.current = advance;
-
-  /** Put the live player at its level (volume × ReplayGain × sleep fade × host duck). A running blend does both itself. */
-  const applyDuck = () => {
-    if (castModeRef.current || blendRef.current) return;
-    try {
-      livePlayer().volume = clamp01(volumeRef.current * gainRef.current * sleepFactorRef.current * duckNow());
-    } catch {
-      /* not ready */
-    }
-  };
-  const applyDuckRef = useRef(applyDuck);
-  applyDuckRef.current = applyDuck;
-  useEffect(() => {
-    if (!ducking) return;
-    const timer = setInterval(() => {
-      const active = duckerRef.current.active(Date.now());
-      applyDuckRef.current();
-      if (!active) {
-        duckDirtyRef.current = false;
-        setDucking(false);
-      }
-    }, DUCK_TICK_MS);
-    return () => clearInterval(timer);
-  }, [ducking]);
-
-  /** Move on from a held transition (gap break over or dropped): the prepared next track, else the normal advance. */
-  const continueAfterGap = () => {
-    if (swapAtEnd()) return;
-    report('stopped');
-    session.current = null;
-    advanceRef.current(1, true);
-  };
-
-  /** End a gap break early (seek, skip, play, the app going to the background). `cont` = go on to the next track. */
-  const abortGap = (cont: boolean) => {
-    if (!gapRef.current) return false;
-    gapRef.current = null;
-    hostRef.current?.cancel();
-    duckerRef.current.reset();
-    applyDuck();
-    if (cont) {
-      let playingNow = true;
-      try {
-        playingNow = livePlayer().playing;
-      } catch {
-        /* ignore */
-      }
-      if (!playingNow) continueAfterGap();
-    }
-    return true;
-  };
-  abortGapRef.current = abortGap;
-
-  /** Gap break: the outgoing track fades, a brief pause while the host talks, then the next track. */
-  const startGap = (key: string) => {
-    gapRef.current = key;
-    clearArm();
-    duckerRef.current.fadeOut(Date.now(), GAP_FADE_MS);
-    duckDirtyRef.current = true;
-    setDucking(true);
-    setTimeout(() => {
-      if (gapRef.current !== key) return;
-      try {
-        livePlayer().pause();
-      } catch {
-        /* ignore */
-      }
-      duckerRef.current.reset();
-      void (hostRef.current?.playGap(key) ?? Promise.resolve()).then(() => {
-        if (gapRef.current !== key) return;
-        gapRef.current = null;
-        applyDuck();
-        continueAfterGap();
-      });
-    }, GAP_FADE_MS);
-  };
-
-  /** One host step: ask for a break ~30 s before the next transition, keep its timing, start a gap, fire onTransition. */
-  const hostTick = () => {
-    const h = hostRef.current;
-    const d = djRef.current;
-    const st = stRef.current;
-    if (!h || gapRef.current || blendRef.current) return;
-    const cur = st.queue[st.index];
-    if (!cur || loadedId.current !== cur.id) return;
-    const p = livePlayer();
-    let playingNow = false;
-    let posMs = 0;
-    let durMs = 0;
-    try {
-      playingNow = p.playing;
-      posMs = p.currentTime * 1000;
-      durMs = p.duration * 1000 || 0;
-    } catch {
-      return;
-    }
-    if (!playingNow) return;
-    // The track the host asked about started (plain track change or gapless join; a blend reports it itself).
-    const la = lastAskRef.current;
-    if (la && !la.done && la.nextId === cur.id && posMs < 20000) {
-      la.done = true;
-      h.onTransition(la.key, la.introMs == null ? null : Math.max(0, la.introMs - posMs));
-    }
-    // A Your DJ segment intro / "switch it up" acknowledgement over the start of its track.
-    const pi = pendingIntroRef.current;
-    if (pi && pi.itemId === cur.id && d.hostMode === 'yourdj' && !castModeRef.current) {
-      pendingIntroRef.current = null;
-      void analysisFor(cur.id).then((a) => {
-        if (currentRef.current?.id !== cur.id) return;
-        let pos = posMs;
-        try {
-          pos = livePlayer().currentTime * 1000;
-        } catch {
-          /* ignore */
-        }
-        h.playNow(pi.brk, talkWindowMs(a?.cues?.introEndMs ?? a?.introEndMs ?? null, pos));
-      });
-    }
-    const n = nextQueueIndex(st.queue.length, st.index, st.repeat);
-    const nx = n >= 0 ? st.queue[n] : undefined;
-    const dl = downloadsRef.current;
-    const gate = {
-      mode: d.hostMode, aiOn: d.aiOn, casting: castModeRef.current, muted: h.isMuted,
-      localFile: dl.get(cur.id)?.state === 'done' || (!!nx && dl.get(nx.id)?.state === 'done'),
-      tracks: cur.type === 'track' && nx?.type === 'track' && n !== st.index, repeatOne: st.repeat === 'one',
-    };
-    if (!nx || !hostMayAsk(gate) || !durMs) return;
-    const key = hostKey(cur, nx, st.index);
-    let tr: DjTransition | null = null;
-    if (st.automixLocal && automixApplies(cur, nx)) {
-      const t = planNow();
-      if (t === undefined) return; // the plan is still being made
-      tr = t;
-    }
-    const rate = liveRateRef.current || 1;
-    const remaining = ((tr ? tr.mixOutMs : durMs) - posMs) / rate;
-    const at = Date.now() + remaining;
-    if (h.wantsGap(key) && remaining <= GAP_FADE_MS + 150) {
-      // Only in the foreground: a paused track must never wait on a throttled timer.
-      if (AppState.currentState === 'active') startGap(key);
-      return;
-    }
-    if (h.current?.key === key) {
-      h.retime(key, at);
-      return;
-    }
-    if (hostAskedRef.current.has(key)) return;
-    const ask = askState(remaining);
-    if (ask === 'wait') return;
-    hostAskedRef.current.add(key);
-    if (hostAskedRef.current.size > 200) hostAskedRef.current.delete(hostAskedRef.current.values().next().value!);
-    if (ask === 'late') return; // too close to prepare a break: stay quiet
-    if (pendingIntroRef.current?.itemId === nx.id) return; // Your DJ already has an intro for it
-    const mode = d.hostMode!;
-    const sessionId = yourDjRef.current?.sessionId;
-    void analysisFor(nx.id).then((ab) => {
-      if (stRef.current.queue[stRef.current.index]?.id !== cur.id) return;
-      const introEnd = ab?.cues?.introEndMs ?? ab?.introEndMs ?? null;
-      const introMs = talkWindowMs(introEnd, tr?.mixInMs ?? 0, tr?.style === 'blend' ? tr.tempoRatio || 1 : 1);
-      const now = new Date();
-      lastAskRef.current = { key, nextId: nx.id, introMs, done: false };
-      h.ask(key, {
-        mode, previousItemId: cur.id, nextItemId: nx.id, sessionId: mode === 'yourdj' ? sessionId : undefined, ...h.stats(),
-        introMs: introMs ?? undefined, hour: now.getHours(), minute: now.getMinutes(),
-      }, at, introMs);
-    });
-  };
-  const lastHostStep = useRef(0);
-  hostStepRef.current = () => {
-    const now = Date.now();
-    const active = duckerRef.current.active(now);
-    if (active || duckDirtyRef.current) {
-      applyDuck();
-      duckDirtyRef.current = active;
-    }
-    if (now - lastHostStep.current < HOST_TICK_MS - 100) return;
-    lastHostStep.current = now;
-    if (djRef.current.hostMode) hostTick();
-  };
-
-  const hostActive = !!hostMode && !castOn;
-  useEffect(() => {
-    if (!hostActive || !playing) return;
-    const timer = setInterval(() => hostStepRef.current(), HOST_TICK_MS);
-    return () => clearInterval(timer);
-  }, [hostActive, playing]);
-  // The host turned off (or casting started, or the server went away): it stops talking; the music carries on.
-  useEffect(() => {
-    if (hostActive) return;
-    abortGapRef.current(true);
-    hostRef.current?.cancel();
-    pendingIntroRef.current = null;
-  }, [hostActive]);
-  // The app went to the background during a gap break: don't leave the music waiting on a throttled timer.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (st) => {
-      if (st !== 'active') abortGapRef.current(true);
-    });
-    return () => sub.remove();
-  }, []);
-  // A new track: count it for the host's spacing.
-  useEffect(() => {
-    if (current) hostRef.current?.noteTrackStarted();
-  }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /* ---------------- Your DJ ---------------- */
-  const djPresetRef = useRef<string | null>(null);
-
-  /** Introduce a new direction once its first track plays: the DJ's voice, or a caption when commentary is off. */
-  const introduce = (sess: DjSession, ack: boolean) => {
-    const first = sess.items[0];
-    if (!first) return;
-    if (djRef.current.commentary === 'off') {
-      if (ack) hostRef.current?.caption(switchAck(sess.segment));
-      return;
-    }
-    const brk: DjBreak | null =
-      sess.intro ?? (ack ? { id: `ack-${sess.segment.id}`, kind: 'segment-intro', text: switchAck(sess.segment), placement: 'over-intro', maxMs: 8000, audioUrl: null, durationMs: null } : null);
-    if (brk) pendingIntroRef.current = { brk, itemId: first.id };
-  };
-
-  const startYourDj = useCallback(async (): Promise<{ ok: boolean; message?: string }> => {
-    const a = apiRef.current;
-    const d = djRef.current;
-    if (!a) return { ok: false };
-    if (!d.available) {
-      if (!d.signedIn || !d.online) return { ok: false };
-      // Status still unknown: ask now, and start straight away if the server says Your DJ is on.
-      setYourDjStarting(true);
-      try {
-        const st = await a.djStatus();
-        setDjStatus(st);
-        if (!yourDjAvailability({ signedIn: true, online: true, status: st, forbidden: false, hasMusic: true }).available) {
-          return { ok: false, message: tx('app.music.yourDjIsSwitched') };
-        }
-      } catch {
-        recheckDjStatus();
-        return { ok: false, message: tx('app.music.couldntReachYourVibe') };
-      } finally {
-        setYourDjStarting(false);
-      }
-    }
-    setYourDjStarting(true);
-    try {
-      const presetId = d.activePresetId;
-      djPresetRef.current = presetId ?? null;
-      const sess = await startSession(a, d.available, presetId);
-      if (!sess) return { ok: false };
-      const tracks = sess.items.filter((i) => i.type === 'track');
-      if (!tracks.length) return { ok: false, message: sess.note || tx('web.music.yourDjNeedsA') };
-      seedAnalyses(sess.analyses);
-      abortBlend();
-      abortGapRef.current(false);
-      hostRef.current?.cancel();
-      mixSourceRef.current = null;
-      loadPaused.current = false;
-      setShuffleState(false);
-      setRepeat('off');
-      setMixSession({ label: tx('home.yourDj') });
-      setRadio(null);
-      setEndless(true);
-      const started = { ...sess, items: tracks };
-      dispatchDj({ type: 'start', session: started });
-      pendingIntroRef.current = null;
-      introduce(started, false);
-      startOverride.current = null;
-      loadedId.current = null;
-      setQueue(tracks);
-      setIndex(0);
-      setReloadTick((n) => n + 1);
-      return { ok: true };
-    } catch (e) {
-      if (isForbidden(e)) setAiForbidden(true);
-      console.debug('[your dj] start failed', e);
-      return { ok: false, message: tx('web.music.yourDjIsntAvailable') };
-    } finally {
-      setYourDjStarting(false);
-    }
-  }, [seedAnalyses, abortBlend, dispatchDj]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /** Apply a new direction (switch / request): it replaces what was coming up and starts with the next track. */
-  const turnTo = (sess: DjSession) => {
-    const tracks = sess.items.filter((i) => i.type === 'track');
-    const i = stRef.current.index;
-    if (!tracks.length) return;
-    seedAnalyses(sess.analyses);
-    abortGapRef.current(false);
-    hostRef.current?.cancel();
-    introduce({ ...sess, items: tracks }, true);
-    setQueue((q) => switchQueue(q, i, tracks, (id) => addedRef.current.has(id)));
-    abortBlend();
-    // A short fade out of the current song, then the new segment.
-    duckerRef.current.fadeOut(Date.now(), TURN_FADE_MS);
-    duckDirtyRef.current = true;
-    setDucking(true);
-    setTimeout(() => {
-      duckerRef.current.reset();
-      if (stRef.current.index === i) {
-        loadedId.current = null;
-        setIndex(i + 1);
-      }
-      applyDuckRef.current();
-    }, TURN_FADE_MS);
-  };
-
-  const djSwitch = useCallback(async () => {
-    const dj = yourDjRef.current;
-    const a = apiRef.current;
-    if (!dj || dj.busy || !a || !djRef.current.aiOn) return;
-    dispatchDj({ type: 'busy', busy: 'switch' });
-    try {
-      const st = stRef.current;
-      const sess = await a.djSessionSwitch(dj.sessionId, { history: sessionHistory(st.queue, st.queue.length - 1), hour: new Date().getHours() });
-      if (yourDjRef.current?.sessionId !== dj.sessionId) return;
-      dispatchDj({ type: 'switch', session: sess });
-      turnTo(sess);
-    } catch (e) {
-      // Silent: the set just carries on.
-      if (isForbidden(e)) setAiForbidden(true);
-      console.debug('[your dj] switch failed', e);
-      dispatchDj({ type: 'busy', busy: null });
-    }
-  }, [dispatchDj]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const djRequest = useCallback(async (text: string) => {
-    const dj = yourDjRef.current;
-    const a = apiRef.current;
-    const q = text.trim();
-    if (!dj || !q || dj.busy || !a || !djRef.current.aiOn) return;
-    dispatchDj({ type: 'busy', busy: 'request' });
-    const st = stRef.current;
-    const result = await requestOrMiss(a, dj.sessionId, q, sessionHistory(st.queue, st.queue.length - 1));
-    if (yourDjRef.current?.sessionId !== dj.sessionId) return;
-    dispatchDj({ type: 'request', result });
-    if ('id' in result && result.items?.length) turnTo(result);
-  }, [dispatchDj]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const djLove = useCallback((item: Item) => {
-    const d = djRef.current;
-    if (!d.signedIn || !d.online) return;
-    apiRef.current?.djFeedback({ itemId: item.id, kind: 'love' }).catch(() => undefined);
-  }, []);
-
-  /** The listener moved on from a track early: DJ feedback ("not for me") for Your DJ and mixes. */
-  const noteSkip = () => {
-    const cur = currentRef.current;
-    const a = apiRef.current;
-    const d = djRef.current;
-    if (!a || !cur || cur.type !== 'track' || !d.signedIn || !d.online || (!yourDjRef.current && !mixSession)) return;
-    try {
-      const p = livePlayer();
-      if (isEarlySkip(p.currentTime * 1000, p.duration * 1000 || cur.durationMs || 0)) a.djFeedback({ itemId: cur.id, kind: 'skip' }).catch(() => undefined);
-    } catch {
-      /* ignore */
-    }
-  };
-
-  // Play rules changed during Your DJ: what's coming up is re-picked within the new rules (the current song plays on).
-  useEffect(() => {
-    const dj = yourDjRef.current;
-    const a = apiRef.current;
-    const pid = activePresetId ?? null;
-    if (!dj || !a || djPresetRef.current === pid) return;
-    djPresetRef.current = pid;
-    if (!djRef.current.aiOn) return;
-    a.djSession(pid ? { presetId: pid, hour: new Date().getHours() } : { hour: new Date().getHours() })
-      .then((sess) => {
-        if (yourDjRef.current?.sessionId !== dj.sessionId) return;
-        const tracks = sess.items.filter((t) => t.type === 'track');
-        if (!tracks.length) {
-          dispatchDj({ type: 'request', result: { ok: false, message: sess.note || tx('web.music.nothingInYourLibrary') } });
-          return;
-        }
-        seedAnalyses(sess.analyses);
-        dispatchDj({ type: 'more', session: { ...sess, items: tracks } });
-        const i = stRef.current.index;
-        setQueue((q) => switchQueue(q, i, tracks, (id) => addedRef.current.has(id)));
-      })
-      .catch((e) => console.debug('[your dj] rules change', e));
-  }, [activePresetId, dispatchDj, seedAnalyses]);
-
-  const setHostMuted = useCallback((mu: boolean) => {
-    hostRef.current?.setMuted(mu);
-    setHostMutedState(mu);
-    void setJSON(HOST_MUTE_KEY, mu).catch(() => undefined);
-  }, []);
-
-  /** A listener action that changes what plays (skip, seek, pause…): the host stops, a gap break ends. */
-  const hostInterrupt = () => {
-    abortGapRef.current(false);
-    hostRef.current?.cancel();
-  };
+  }, [radio, queue, index, api, seedAnalyses, topUpTick]);
 
   const value = useMemo<MusicValue>(
     () => ({
@@ -2536,7 +1581,6 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       },
       chapters,
       skip: (deltaMs) => {
-        hostInterrupt();
         if (castModeRef.current) return seekAny(castPosRef.current + deltaMs);
         const p = livePlayer();
         const d = p.duration > 0 ? p.duration : Infinity;
@@ -2547,14 +1591,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         const add = items.filter((i) => isAudioItem(i.type));
         if (!add.length) return;
         setQueue((q) => {
-          const at = addToQueueAt(q, index, blendRef.current?.into.id, addedRef.current);
+          const at = addToQueueAt(q, index, fadeRef.current?.into.id, addedRef.current);
           return [...q.slice(0, at), ...add, ...q.slice(at)];
         });
         for (const i of add) addedRef.current.add(i.id);
       },
       playNextInQueue: (item) => {
         setQueue((q) => {
-          const at = upNextAt(q, index, blendRef.current?.into.id);
+          const at = upNextAt(q, index, fadeRef.current?.into.id);
           return [...q.slice(0, at), item, ...q.slice(at)];
         });
         addedRef.current.add(item.id);
@@ -2572,39 +1616,31 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           } else void client.play().catch(() => undefined);
           return;
         }
-        // Play during a gap break: the talk is skipped and the next track starts.
-        if (abortGapRef.current(true)) return;
         const p = livePlayer();
         if (p.playing) {
-          hostInterrupt();
-          abortBlend();
+          cutFade();
           p.pause();
           report('paused');
         } else p.play();
       },
       pause: () => {
-        hostInterrupt();
         pauseAny();
       },
       next: () => {
-        noteSkip();
-        const inGap = !!gapRef.current;
-        hostInterrupt();
-        // Skipping during a blend completes it: the incoming track simply takes over.
-        if (completeBlend()) return;
-        if (inGap && swapAtEnd()) return;
+        // Skipping during a fade completes it: the incoming track simply takes over.
+        if (completeFade()) return;
+        noteSkipRef.current();
         advance(1);
       },
       previous: () => {
-        hostInterrupt();
-        // Mid-blend the incoming track is what you hear: Previous goes back to the outgoing one, at its start.
-        if (blendRef.current) {
-          abortBlend();
+        // Mid-fade the incoming track is what you hear: Previous goes back to the outgoing one, at its start.
+        if (fadeRef.current) {
+          cutFade();
           trackStartPos.current = 0;
           seekAny(0);
           return;
         }
-        abortBlend();
+        cutFade();
         const posMs = castModeRef.current ? castPosRef.current : livePlayer().currentTime * 1000;
         const st = stRef.current;
         const action = previousAction({ posMs, startPosMs: trackStartPos.current, index: st.index, repeat: st.repeat });
@@ -2614,13 +1650,12 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         } else advance(-1);
       },
       seek: (ms) => {
-        hostInterrupt();
         seekAny(ms);
       },
       jumpTo: (i, startMs) => {
         if (!Number.isInteger(i) || i < 0 || i >= queue.length) return;
-        hostInterrupt();
-        abortBlend();
+        if (i !== index) noteSkipRef.current();
+        cutFade();
         const target = queue[i];
         if (target && startMs != null) startOverride.current = { id: target.id, ms: startMs };
         loadedId.current = null;
@@ -2629,11 +1664,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         if (i === index) setReloadTick((n) => n + 1);
       },
       stop: () => {
-        hostInterrupt();
-        abortBlend();
+        cutFade();
         releaseStandby();
-        dispatchDj({ type: 'end' });
-        pendingIntroRef.current = null;
         if (castModeRef.current) void castClientRef.current?.stop().catch(() => undefined);
         const p = livePlayer();
         p.pause();
@@ -2649,15 +1681,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         loadPaused.current = false;
         setSleepState(null);
         setSleepRemaining(null);
-        setMixSession(null);
         setRadio(null);
-        mixSourceRef.current = null;
+        topUpFailedAtRef.current = null;
         loadedId.current = null;
         setQueue([]);
         setIndex(0);
       },
       setShuffle: (v) => {
-        abortBlend();
+        cutFade();
         setShuffleState(v);
         if (v && queue.length > 1) {
           const cur = queue[index];
@@ -2675,8 +1706,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         volumeRef.current = vol;
         try {
           if (castModeRef.current) void castClientRef.current?.setStreamVolume(vol).catch(() => undefined);
-          // During a blend the runner picks the new volume up on its next step.
-          else if (!blendRef.current) livePlayer().volume = clamp01(vol * gainRef.current * sleepFactorRef.current * duckNow());
+          // During a fade the runner picks the new volume up on its next step.
+          else if (!fadeRef.current) livePlayer().volume = clamp01(vol * gainRef.current * sleepFactorRef.current);
         } catch {
           /* ignore */
         }
@@ -2688,63 +1719,21 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       setAltSource: (path: string | null) => {
         const cur = currentRef.current;
         if (!cur || (altRef.current?.path ?? null) === path) return;
-        abortBlend();
+        cutFade();
         altRef.current = path ? { itemId: cur.id, path } : null;
         setAltSourceState(path);
         startOverride.current = { id: cur.id, ms: Math.round(livePlayer().currentTime * 1000) };
         loadedId.current = null;
         setReloadTick((n) => n + 1);
       },
-      automix: automixOn,
-      setAutomix: (on) => {
-        // DJ mix chosen during random play: the same random queue, blended from now on.
-        if (on && radio?.random) setRadio({ ...radio, random: false });
-        if (!on) {
-          setMixSession(null);
-          dispatchDj({ type: 'end' });
-          mixSourceRef.current = null;
-          completeBlend();
-        }
-        if (on !== automixPref || user?.preferences.automix === undefined) void updatePreferences({ automix: on }).catch(() => undefined);
-      },
-      mixStyle,
-      setMixStyle: (s) => void updatePreferences({ automixStyle: s }).catch(() => undefined),
-      mix: mixSession,
-      playAsMix,
       startRadio,
       playRandom,
       radio,
-      endless,
-      setEndless,
-      blend,
-      yourDj,
-      yourDjAvailability: yourDjAvail,
-      yourDjChecking,
       analysisFor,
-      yourDjStarting,
-      startYourDj,
-      djSwitch,
-      djRequest,
-      djDismiss: () => dispatchDj({ type: 'dismiss' }),
-      djLove,
-      djAi: {
-        on: aiOn,
-        radioHost: aiOn && djStatus?.ai?.radioHost !== false,
-        weather: djStatus?.ai?.weather ?? null,
-        serverVoice: !!djStatus?.ai?.serverVoice,
-        hostName: djStatus?.ai?.hostName || null,
-      },
-      host: {
-        ...hostState,
-        muted: hostMuted,
-        active: !!hostMode,
-        skip: () => hostRef.current?.skip(),
-        setMuted: setHostMuted,
-      },
     }),
     [queue, index, current, status, durationMs, mode.longTrack, shuffle, repeat, error, spoken, rate, chapters, playQueue, livePlayer, report, advance, playing, castOn, castState, ours, cast.positionMs, cast.mediaStatus, cast.deviceName, seekAny, pauseAny, volume, sleep, sleepRemainingMs, setSleep, altSource,
-      automixOn, automixPref, mixStyle, mixSession, playAsMix, startRadio, playRandom, radio, endless, blend, abortBlend, completeBlend, releaseStandby, updatePreferences, user?.preferences.automix,
-      yourDj, yourDjAvail, yourDjChecking, analysisFor, yourDjStarting, startYourDj, djSwitch, djRequest, djLove, dispatchDj, aiOn, djStatus, hostState, hostMuted, hostMode, setHostMuted, swapAtEnd],
+      startRadio, playRandom, radio, cutFade, completeFade, releaseStandby,
+      analysisFor],
   );
 
   // Signed out, or another user / profile took over: the previous queue (maybe explicit, maybe a parent's) must not

@@ -45,7 +45,7 @@ const MINI = new Set<string>([]);
  */
 const NATIVE_MODALS = new Set(['player/[id]', 'live/[id]', 'live/multiview', 'music', 'photo/[id]', 'settings/wrapped']);
 
-/** The chrome one root-stack route asks for (its name as the root stack knows it: 'dj', 'item/[id]', 'admin'…). */
+/** The chrome one root-stack route asks for (its name as the root stack knows it: 'item/[id]', 'admin'…). */
 export function routeChrome(name: string | undefined): BottomChrome {
   if (!name) return 'none';
   if (NONE.has(name) || NONE_PREFIX.some((p) => name === p || name.startsWith(`${p}/`))) return 'none';

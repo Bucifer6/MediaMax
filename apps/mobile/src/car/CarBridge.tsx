@@ -1,7 +1,7 @@
 /**
  * Connects the car (CarPlay / Android Auto, via modules/mediamax-car) to the phone app.
  *
- * Mounted once, inside MusicProvider and DjProvider, in app/_layout.tsx. It
+ * Mounted once, inside MusicProvider, in app/_layout.tsx. It
  *  - answers the car's browse and search requests from `CarTree` (REST API, current session),
  *  - plays what is picked in the car through the existing queue (`useMusic().playQueue`), so the
  *    phone's mini player, lock screen, Chromecast hand-off and progress reporting stay in charge,
@@ -21,8 +21,6 @@ import { useDamageReport } from '@/state/useDamageReport';
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { SPEEDS, useMusic } from '@/state/music';
 import { useCapabilities, useSession } from '@/state/session';
-import { useDj } from '@/state/dj';
-import { djPlayer } from './djPlayer';
 import { likeStore, toggleLike } from '@/state/likes';
 import { ownerOf } from '@/state/downloadScope';
 import { localArtwork } from '@/state/localAudio';
@@ -66,12 +64,6 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
   const { api, status, needsProfilePick, server, user } = useSession();
   const caps = useCapabilities();
   const music = useMusic();
-  const dj = useDj();
-  const djRef = useRef(dj);
-  djRef.current = dj;
-  const player = djPlayer(dj) ?? music;
-  const playerRef = useRef(player);
-  playerRef.current = player;
   const musicRef = useRef(music);
   musicRef.current = music;
   const apiRef = useRef(api);
@@ -101,7 +93,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
         musicEnabled: caps.music,
         liveTvEnabled: caps.liveTv,
         player: () => {
-          const m = playerRef.current;
+          const m = musicRef.current;
           return { currentId: m.current?.id ?? null, queue: m.queue, index: m.index };
         },
         downloadedSongs: () => downloadedRef.current,
@@ -164,23 +156,8 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
     };
     const command = (name: CarCommand, value: number | null | undefined, itemId?: string | null) => {
       const m = musicRef.current;
-      const mix = djRef.current;
-      const cur = playerRef.current.current;
+      const cur = m.current;
       if (gated.current || (itemId && itemId !== cur?.id)) return; // A tap on a button from before a transition.
-      if (mix.active) {
-        switch (name) {
-          case 'play': if (mix.phase === 'paused') mix.resume(); return;
-          case 'pause': mix.pause(); return;
-          case 'stop': mix.stop(); return;
-          case 'toggle': mix.toggle(); return;
-          case 'next':
-          case 'mixItUp': mix.mixNow(); return;
-          case 'previous':
-          case 'seekTo':
-          case 'seekBy':
-          case 'rate': return;
-        }
-      }
       switch (name) {
         case 'play':
           if (!m.current) playFromSearchRef.current({ query: '' });
@@ -207,14 +184,12 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
           break;
         case 'shuffle':
         case 'repeat':
-          if (mix.active || m.spoken || cur?.type !== 'track' || isStation(cur)) break;
+          if (m.spoken || cur?.type !== 'track' || isStation(cur)) break;
           if (name === 'shuffle') m.setShuffle(!m.shuffle);
           else m.cycleRepeat();
           break;
         case 'mixItUp':
-          // Your DJ: a different style; otherwise what's coming is shuffled.
-          if (m.yourDj) void m.djSwitch();
-          else m.setShuffle(true);
+          m.setShuffle(true);
           break;
         case 'radio': {
           if (cur?.type === 'track' && !isStation(cur)) startRadioFrom(m, { id: cur.id, title: cur.title });
@@ -252,10 +227,6 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
       const empty = !query.trim() && !hints.artist && !hints.album;
       // "Play Vibe" with something already queued: just resume it.
       if (gated.current) return;
-      if (empty && djRef.current.active) {
-        if (djRef.current.phase === 'paused') djRef.current.resume();
-        return;
-      }
       if (empty && m.current) {
         if (!m.playing) m.toggle();
         return;
@@ -311,11 +282,11 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
 
   // Mirror the player into the car. Positions are extrapolated natively while playing, so only
   // send on changes and when the position jumps (seek, buffering).
-  const { current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue, index, error } = player;
+  const { current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue, index, error } = music;
   const cover = Platform.OS === 'ios' ? artwork(current) : current?.posterUrl ?? current?.thumbUrl;
   const artworkUrl = cover?.startsWith('file://') ? cover : api?.image(cover, 600) ?? null;
   const track = current?.type === 'track' && !isStation(current);
-  const canChangeQueue = track && !spoken && !dj.active;
+  const canChangeQueue = track && !spoken;
   const shuffle = canChangeQueue && music.shuffle;
   const repeatMode = canChangeQueue ? music.repeat : 'off';
   useEffect(() => {
@@ -327,7 +298,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
   const isReported = useDamageReport(needsProfilePick ? null : trackId);
   const lastSent = useRef<{ at: number; positionMs: number; key: string } | null>(null);
   useEffect(() => {
-    const key = JSON.stringify([current?.id ?? null, playing, buffering, Math.round(durationMs / 1000), spoken, longTrack, rate, queue.length, index, error, artworkUrl, track, isReported, liked, dj.active, needsProfilePick, shuffle, repeatMode]);
+    const key = JSON.stringify([current?.id ?? null, playing, buffering, Math.round(durationMs / 1000), spoken, longTrack, rate, queue.length, index, error, artworkUrl, track, isReported, liked, needsProfilePick, shuffle, repeatMode]);
     const now = Date.now();
     const prev = lastSent.current;
     if (prev && prev.key === key) {
@@ -359,7 +330,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
           track,
           reported: isReported,
           liked,
-          dj: dj.active,
+          dj: false,
         }
       : null;
     try {
@@ -367,7 +338,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
     } catch {
       /* ignore */
     }
-  }, [car, current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue.length, index, error, artworkUrl, track, isReported, liked, dj.active, needsProfilePick, shuffle, repeatMode]);
+  }, [car, current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue.length, index, error, artworkUrl, track, isReported, liked, needsProfilePick, shuffle, repeatMode]);
 
   return null;
 }

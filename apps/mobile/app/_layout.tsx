@@ -21,7 +21,6 @@ import { RAIL_WIDTH, railMode } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { syncLocale, t as tr } from '@/i18n';
 import { nextNowPlayingPresentation, nowPlayingPresentation, type NowPlayingPresentation } from '@/player/npPresentation';
-import { DjProvider } from '@/state/dj';
 import { DownloadsProvider } from '@/state/downloads';
 import { MusicProvider } from '@/state/music';
 import { RemoteProvider, useRemote } from '@/state/remote';
@@ -86,16 +85,14 @@ function ThemedApp() {
         <DownloadsProvider>
           <MusicProvider>
             {/* The car bridge follows whichever player owns playback. */}
-            <DjProvider>
-              {/* CarPlay / Android Auto (renders nothing; absent in Expo Go and TV builds) */}
-              <CarBridge locale={locale} />
-              {/* Remote control ("Play on…"): reports player state, applies commands from your other devices */}
-              <RemoteProvider>
-                <SyncPlayProvider>
-                  <Navigation key={locale} />
-                </SyncPlayProvider>
-              </RemoteProvider>
-            </DjProvider>
+            {/* CarPlay / Android Auto (renders nothing; absent in Expo Go and TV builds) */}
+            <CarBridge locale={locale} />
+            {/* Remote control ("Play on…"): reports player state, applies commands from your other devices */}
+            <RemoteProvider>
+              <SyncPlayProvider>
+                <Navigation key={locale} />
+              </SyncPlayProvider>
+            </RemoteProvider>
           </MusicProvider>
         </DownloadsProvider>
       </CastProvider>

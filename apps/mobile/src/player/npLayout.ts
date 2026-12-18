@@ -1,5 +1,5 @@
 /**
- * Phone Now Playing (stacked layout): how big the artwork may be so the title, Your DJ card, scrubber, transport
+ * Phone Now Playing (stacked layout): how big the artwork may be so the title, scrubber, transport
  * buttons and panel chips always stay on screen. Small phones (or a phone app in a split / compact window) used to
  * push the transport controls below the screen edge, with no way to scroll to them.
  *
@@ -17,7 +17,7 @@ export function phoneArtSize(o: { width: number; height: number; areaH: number; 
   const preferred = Math.min(o.width - (o.padX ?? 64), o.height * (o.panel === 'queue' ? 0.42 : 0.22), 420);
   if (!o.areaH || !o.controlsH) return Math.max(0, Math.floor(preferred));
   // Every panel keeps a usable strip: lyrics, chapters… 160 px, the queue about two rows (it used to shrink to
-  // nothing, so with the taller DJ controls Up Next showed only its heading and looked empty). On a screen too small
+  // nothing, so with taller controls Up Next showed only its heading and looked empty). On a screen too small
   // for the artwork and that strip, the queue gives way (the artwork is kept).
   const room = o.areaH - (o.padTop ?? 0) - o.controlsH - o.gap * 2;
   let fit = room - (o.panel === 'queue' ? QUEUE_MIN_PANEL : 160);

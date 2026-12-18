@@ -1920,7 +1920,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     <FocusRingColor.Provider value="#FFFFFF">
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       <StatusBar hidden />
-      {/* The video takes over from the music and a DJ mix, again on a channel change: no two soundtracks at once. */}
+      {/* The video takes over from the music, again on a channel change: no two soundtracks at once. */}
       <TakeOverAudio source={channelId} />
       <VideoView
         ref={viewRef}
