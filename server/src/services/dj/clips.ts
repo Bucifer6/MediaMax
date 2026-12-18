@@ -75,9 +75,32 @@ export function clipKey(a: StatSource, b: StatSource, tr: DjTransition, leadMs: 
   return crypto.createHash('sha256').update(JSON.stringify([CLIP_RENDERER_VERSION, src(a), src(b), tr, leadMs, tailMs, format, rubberband])).digest('hex').slice(0, 32);
 }
 
+const CLIP_ID_RE = /^[0-9a-f]{32}$/;
+
+/**
+ * The cache path of one clip file: `<dir>/<id>.<ext>`, or null when the id is not a 32-character lower-case hex key.
+ * The extension is mapped to a literal so nothing from outside reaches the name, and the containment check is written
+ * the way code scanning recognises (as in backupPath): the result must start with the cache directory and a separator.
+ */
+export function clipPath(dir: string, id: string, ext: 'flac' | 'wav' | 'json'): string | null {
+  if (!CLIP_ID_RE.test(id)) return null;
+  const literal = ext === 'wav' ? 'wav' : ext === 'json' ? 'json' : 'flac';
+  const p = path.join(dir, `${id}.${literal}`);
+  if (!p.startsWith(dir + path.sep)) return null;
+  return p;
+}
+
+const mustClipPath = (dir: string, id: string, ext: 'flac' | 'wav' | 'json'): string => {
+  const p = clipPath(dir, id, ext);
+  if (!p) throw new Error('Invalid clip id');
+  return p;
+};
+
 const readMeta = (dir: string, id: string): ClipMeta | null => {
+  const p = clipPath(dir, id, 'json');
+  if (!p) return null;
   try {
-    return JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8')) as ClipMeta;
+    return JSON.parse(fs.readFileSync(p, 'utf8')) as ClipMeta;
   } catch {
     return null;
   }
@@ -135,7 +158,9 @@ function releaseSlot(): void {
 async function doRender(a: ClipSource, b: ClipSource, tr: DjTransition, id: string, opts: { leadMs: number; tailMs: number; format: ClipFormat }, rubberband: boolean, signal: AbortSignal): Promise<ClipMeta> {
   const dir = clipDir();
   await acquireSlot(signal);
-  const tmp = path.join(dir, `${id}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`);
+  const finalClip = mustClipPath(dir, id, opts.format);
+  const finalMeta = mustClipPath(dir, id, 'json');
+  const tmp = `${finalMeta.slice(0, -'.json'.length)}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`; // built from the confined path
   const tmpClip = `${tmp}.${opts.format}`;
   const tmpMeta = `${tmp}.json`;
   try {
@@ -146,8 +171,8 @@ async function doRender(a: ClipSource, b: ClipSource, tr: DjTransition, id: stri
       totalMs: plan.totalMs, ratio: plan.ratio, bStartMs: plan.bStartMs, transition: tr,
     };
     fs.writeFileSync(tmpMeta, JSON.stringify(meta));
-    fs.renameSync(tmpClip, path.join(dir, `${id}.${opts.format}`));
-    fs.renameSync(tmpMeta, path.join(dir, `${id}.json`));
+    fs.renameSync(tmpClip, finalClip);
+    fs.renameSync(tmpMeta, finalMeta);
     return meta;
   } finally {
     releaseSlot();
@@ -166,10 +191,10 @@ export async function renderClip(a: ClipSource, b: ClipSource, tr: DjTransition,
   const id = clipKey(stat(a), stat(b), tr, opts.leadMs, opts.tailMs, opts.format, rubberband);
   const dir = clipDir();
   const hit = readMeta(dir, id);
-  const file = path.join(dir, `${id}.${opts.format}`);
+  const file = mustClipPath(dir, id, opts.format);
   if (hit && fs.existsSync(file)) {
     const t = new Date();
-    for (const f of [file, path.join(dir, `${id}.json`)]) fs.utimesSync(f, t, t);
+    for (const f of [file, mustClipPath(dir, id, 'json')]) fs.utimesSync(f, t, t);
     return hit;
   }
   let job = jobs.get(id);
@@ -211,12 +236,11 @@ export async function renderClip(a: ClipSource, b: ClipSource, tr: DjTransition,
 }
 
 export function getClip(id: string): { file: string; meta: ClipMeta } | null {
-  if (!/^[0-9a-f]{32}$/.test(id)) return null;
   const dir = clipDir();
   const meta = readMeta(dir, id);
   if (!meta) return null;
-  const file = path.join(dir, `${id}.${meta.format}`);
-  return fs.existsSync(file) ? { file, meta } : null;
+  const file = clipPath(dir, id, meta.format === 'wav' ? 'wav' : 'flac');
+  return file && fs.existsSync(file) ? { file, meta } : null;
 }
 
 /** Deletes the oldest clips (by modification time) until the cache is under `capBytes`. */

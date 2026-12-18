@@ -1,6 +1,7 @@
 // The three code-scanning alerts of December 2026, held as behaviour: backup ids never leave <data>/backups (#324),
 // the transcode playlist is sent as a playlist with nothing from the request in it but the signed token (#323), and
 // the administrator's folder picker lists folder names only, for administrators only, one folder at a time (#322).
+// Also js/path-injection on the DJ clip cache: clip paths are built by clipPath() and stay inside <cache>/dj-clips.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -149,4 +150,39 @@ test('a repeated ?path= is a bad request, not a server error', async () => {
   assert.equal(r.statusCode, 400, r.body);
   const one = await app.inject({ url: browse(scratch), headers: bearer(adminTok) });
   assert.equal(one.statusCode, 200, one.body);
+});
+
+/* --------------------- js/path-injection: DJ clip cache paths --------------------- */
+
+test('clipPath and getClip refuse anything but a lower-case 32-hex id, and a real clip resolves inside the cache', async () => {
+  const { clipPath, getClip } = await import('../src/services/dj/clips.ts');
+  const dir = path.join(config.cacheDir, 'dj-clips');
+  fs.mkdirSync(dir, { recursive: true });
+  const good = 'ab12cd34ef56ab12cd34ef56ab12cd34';
+  const bad = ['../x', `../${good}`, `${good.slice(0, 8)}/../${good.slice(0, 8)}`, `a\\${good.slice(1)}`, good.toUpperCase(), good.slice(1), `${good}0`, `${good}\n`, `${good.slice(0, 31)}\0`, '', '..'];
+  for (const id of bad) {
+    assert.equal(clipPath(dir, id, 'flac'), null, JSON.stringify(id));
+    assert.equal(clipPath(dir, id, 'json'), null, JSON.stringify(id));
+    assert.equal(getClip(id), null, JSON.stringify(id));
+  }
+  assert.equal(clipPath(dir, good, 'wav'), path.join(dir, `${good}.wav`));
+  fs.writeFileSync(path.join(dir, `${good}.json`), JSON.stringify({ id: good, from: 'a', to: 'b', format: 'flac' }));
+  fs.writeFileSync(path.join(dir, `${good}.flac`), 'x');
+  try {
+    const clip = getClip(good);
+    assert.ok(clip, 'a stored clip is found');
+    assert.ok(clip.file.startsWith(dir + path.sep), clip.file);
+    assert.equal(clip.file, path.join(dir, `${good}.flac`));
+  } finally {
+    fs.rmSync(path.join(dir, `${good}.json`), { force: true });
+    fs.rmSync(path.join(dir, `${good}.flac`), { force: true });
+  }
+});
+
+test('GET /dj/clip/:id answers 404 for ids that are not clip keys, encoded traversal included', async () => {
+  const good = 'ab12cd34ef56ab12cd34ef56ab12cd34';
+  for (const id of ['..%2Fx', '%2e%2e%2f%2e%2e%2fetc%2fpasswd', `..%2F${good}`, good.toUpperCase(), good.slice(1), `${good}0`, `a%5C${good.slice(1)}`]) {
+    const r = await app.inject({ url: `/api/v1/dj/clip/${id}`, headers: bearer(adminTok) });
+    assert.equal(r.statusCode, 404, `${id}: ${r.statusCode} ${r.body}`);
+  }
 });
