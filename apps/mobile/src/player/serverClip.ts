@@ -11,7 +11,7 @@
  * Clip timing: clip ms `c` is A ms `aStartMs + c` for c ≤ leadMs, and B ms `bStartMs + (c − leadMs) × ratio` after.
  */
 import type { DjClipResponse, DjTransition, DjTransitionPreference, Item, TrackAnalysis } from '../api/types';
-import { AUTOMIX_MAX_STRETCH, automixLabel, dropOutOnBeat, phonePlan, reducePlan, sanitizePlan } from './automix';
+import { AUTOMIX_LATE_MS, AUTOMIX_MAX_STRETCH, automixLabel, dropOutOnBeat, phonePlan, reducePlan, sanitizePlan } from './automix';
 import type { PlayerCapabilities } from './automix';
 import { t as tx } from '@/i18n';
 
@@ -318,4 +318,56 @@ export class ClipJumpWatch {
  */
 export function clipPreloadPlan(tr: DjTransition, clipTr: DjTransition | null): DjTransition {
   return clipTr && clipTr.mixOutMs < tr.mixOutMs ? { ...tr, mixOutMs: clipTr.mixOutMs } : tr;
+}
+
+/* ----------------------------------------- DJ screen host (src/state/dj.tsx) ----------------------------------------- */
+
+/** A server transition kept as it came (before shapeDjTracks reshapes it), with the track it was planned from. */
+export interface RawJoin { from: string; tr: DjTransition }
+
+/**
+ * The server's own transitions of a batch of DJ tracks, keyed by the incoming track's item id, paired the way
+ * shapeDjTracks pairs them: each from the track before it, the first from `before` (the last one already listed, on a
+ * top-up). Tracks without a server transition have none.
+ */
+export function rawJoins<T extends { item: Pick<Item, 'id'>; transition: DjTransition | null }>(tracks: T[], before: T | null | undefined): Array<[string, RawJoin]> {
+  const out: Array<[string, RawJoin]> = [];
+  let prev = before ?? null;
+  for (const x of tracks) {
+    if (prev && x.transition) out.push([x.item.id, { from: prev.item.id, tr: x.transition }]);
+    prev = x;
+  }
+  return out;
+}
+
+/**
+ * The clip plan for the DJ screen's pair a → b (clipPlans without the music-player rules, in the mix's style), from
+ * the server's transition into b; null when there is none or it was planned from another track (one was dropped in
+ * between: the decks then play a local plan). Its fallback is what shapeDjTracks gave the decks.
+ */
+export function djClipPlan(
+  raw: RawJoin | undefined, a: { item: Item; analysis: TrackAnalysis | null }, b: { item: Item; analysis: TrackAnalysis | null }, style: DjTransitionPreference,
+): DjTransition | null {
+  if (!raw || raw.from !== a.item.id) return null;
+  return clipPlans(raw.tr, a.item, a.analysis, b.item, b.analysis, style, { musicRules: false }).clip;
+}
+
+/**
+ * Whether a clip still fits what the DJ screen's decks play (checked every step, before the runner):
+ *  - `pairOk`: the live track and the next one are still the clip's pair with the same plan (after the hand-over: B is
+ *    the live track);
+ *  - `fade`: the decks' blend, none / begun under this clip / any other (Mix now, the track ended, a fallback fade that
+ *    started first, the next transition during the tail): only the clip's own may run with it;
+ *  - committed on A with no blend more than AUTOMIX_LATE_MS past the clip plan's mix-out: B's deck never got ready,
+ *    so the sound goes back to A before the clip plays B over nothing;
+ *  - the hand-out (aligningOut, crossOut) needs B's player playing or buffering, else the sound would cross to silence.
+ */
+export function clipHostVerdict(s: {
+  phase: ClipPhase; committed: boolean; onA: boolean; pairOk: boolean; fade: 'none' | 'clip' | 'other';
+  aMs: number | null; mixOutMs: number; bOn: boolean;
+}): 'ok' | 'abandon' {
+  if (!s.pairOk || s.fade === 'other') return 'abandon';
+  if (s.committed && s.onA && s.fade === 'none' && s.aMs != null && s.aMs > s.mixOutMs + AUTOMIX_LATE_MS) return 'abandon';
+  if ((s.phase === 'aligningOut' || s.phase === 'crossOut') && !s.bOn) return 'abandon';
+  return 'ok';
 }

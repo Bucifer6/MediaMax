@@ -36,18 +36,31 @@
  *  - Every deck's volume is crossfade × ReplayGain × duck: `DeckRt.level` is
  *    crossfade × ReplayGain, `setVol` multiplies in the current duck.
  *
+ * Server-rendered transitions (src/player/serverClip.ts, as the music player's): when the server renders clips
+ * (DjStatus.clips, read at start) and the app is online and signed in, a transition with a blend or an effect is
+ * asked for as a clip (POST /dj/clip) about 30 s before its lead and played on a fourth player. The decks still run
+ * the transition (the clip's plan), muted, so the lock screen, plays and the deck swap stay as above; ClipRunner
+ * moves the sound onto the clip during its plain-A lead and back onto B's deck during its plain-B tail, and B keeps
+ * the matched tempo until then (the tail is rendered at it). Pause, Mix now, skip, stop, a new mix, a seek from the
+ * lock screen or a stalled clip stop the clip and the decks carry on at their levels; no clip (busy, error, late,
+ * offline) plays today's shaped transition.
+ *
  * Phone and TV only: CarPlay / Android Auto keep driving src/state/music.tsx.
  */
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { AppState, Platform } from 'react-native';
 import { DJ_MAX_STRETCH, djClock, djJoin, djMixOut, fitDjJoin, foldTempo, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, matchRates, PHONE_SWAP_BEATS, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
+import {
+  ClipJumpWatch, ClipRunner, CLIP_LEAD_MS, CLIP_TAIL_MS, clipGain, clipHostVerdict, clipMatches, clipMix, clipRequestDue, djClipPlan, rawJoins, songOffset,
+  type ClipCmd, type ClipReading, type RawJoin,
+} from '@/player/serverClip';
 import { protectJoin } from '@/player/djOverlap';
 import { localLoadState } from './localAudio';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type MediaMaxClient } from '@/api/client';
 import { audioDeviceProfile } from '@/api/profiles';
 import { getJSON, setJSON } from '@/api/storage';
-import type { DjHostLine, DjMixRequest, DjMixTrack, DjStatus, DjTransition, DjTransitionPreference, Item, PlaybackInfo } from '@/api/types';
+import type { DjClipResponse, DjHostLine, DjMixRequest, DjMixTrack, DjStatus, DjTransition, DjTransitionPreference, Item, PlaybackInfo } from '@/api/types';
 import { likeStore } from './likes';
 import { invalidate } from '@/api/useQuery';
 import { syncCarRemoteCommands } from '@/car/remote';
@@ -77,6 +90,8 @@ const MIX_NOW_MS = 8000;
 const TOP_UP_BELOW = 3;
 const TOP_UP_COUNT = 5;
 const FALLBACK_FADE_MS = 8000;
+/** A lock-screen pause while a server clip carries the sound is followed this fast (the clip is not the lock-screen player). */
+const CLIP_PAUSE_HOLD_MS = 300;
 
 /** AI DJ host: deck volume while the host talks, and how fast to get there / back. */
 const DUCK_LEVEL = 0.3;
@@ -236,6 +251,8 @@ interface Fade {
   /** Elapsed time frozen while paused. */
   pausedElapsed: number | null;
   lockSwitched: boolean;
+  /** Begun under this server clip (its pair key): the clip plays the transition, the decks run its plan muted. */
+  clipKey?: string;
 }
 
 interface Ease {
@@ -244,6 +261,33 @@ interface Ease {
   startedAt: number;
   pausedElapsed: number | null;
   lastSet: number;
+}
+
+/** A server-rendered transition (POST /dj/clip) on the clip player, and what the DJ screen needs to run it. */
+interface DeckClip {
+  /** The pair it is for (`from>to`). */
+  key: string;
+  res: DjClipResponse;
+  /** What was asked and rendered (the server's echo; clipMatches checks it against the pair's clip plan). */
+  sent: { from: string; to: string; transition: DjTransition };
+  /** The clip plan it was asked for: the decks run it, muted, while the clip plays it. */
+  plan: DjTransition;
+  runner: ClipRunner;
+  ctrl: AbortController;
+  /** The decks holding A (live when it was asked for) and B. */
+  aDeck: DeckId;
+  bDeck: DeckId;
+  /** ReplayGain of A and B (the clip's level: A's before the transition's midpoint, B's after). */
+  gainA: number;
+  gainB: number;
+  loadedAt: number;
+  /** The player a runner seek is on its way on (reported as `seeking` until that seek settles). */
+  seeking: 'clip' | 'b' | null;
+  seekTok: number;
+  /** B became the live deck while the clip was audible: its tempo ease waits for the clip to hand over. */
+  heldEase: { deck: DeckId } | null;
+  /** Catches a seek of a deck the app did not make (lock screen, Control Center…) while the clip is committed. */
+  watch: ClipJumpWatch;
 }
 
 interface HostPending {
@@ -335,6 +379,10 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const hostPlayer = useAudioPlayer(null, { updateInterval: 250 });
   const hostPlayerRef = useRef(hostPlayer);
   hostPlayerRef.current = hostPlayer;
+  /** Server-rendered transitions: the clip player (never the lock-screen one). */
+  const clipPlayer = useAudioPlayer(null, { updateInterval: 250, preferredForwardBufferDuration: 30 });
+  const clipPlayerRef = useRef(clipPlayer);
+  clipPlayerRef.current = clipPlayer;
 
   const apiRef = useRef<MediaMaxClient | null>(api);
   apiRef.current = api;
@@ -399,6 +447,16 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const hostLoadedUrl = useRef<string | null>(null);
   const duckRef = useRef<Duck>({ value: 1, from: 1, target: 1, startedAt: 0, durMs: 0 });
   const openingWaitSince = useRef<number | null>(null);
+  // Server-rendered transitions
+  /** The server's own transitions (before shapeDjTracks), by incoming item id, with the track each was planned from. */
+  const rawTransRef = useRef(new Map<string, RawJoin>());
+  /** Clip plans by pair (`from>to`), made when first asked; null: none (a plain fade, or no clip can be had for it). */
+  const clipTrRef = useRef(new Map<string, DjTransition | null>());
+  const clipRef = useRef<DeckClip | null>(null);
+  /** The clip request on its way (one at a time). */
+  const clipReqRef = useRef<{ key: string; ctrl: AbortController } | null>(null);
+  /** The server renders clips (DjStatus.clips, read once per start; false if that failed). */
+  const clipsRef = useRef(false);
 
   const [running, setRunning] = useState(false);
   const [snap, setSnap] = useState<Snap>(() => emptySnap());
@@ -428,10 +486,13 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  /** Set a deck's crossfade × ReplayGain level; the player gets that × the host duck. */
+  /** The decks' share of the sound while a server clip is audible (equal power with the clip player; 1 with none). */
+  const songShare = () => clipMix(clipRef.current?.runner.clipShare(Date.now()) ?? 0).song;
+
+  /** Set a deck's crossfade × ReplayGain level; the player gets that × the host duck (× its share under a server clip). */
   const setVol = (d: DeckRt, v: number) => {
     d.level = v;
-    d.volume = v * duckRef.current.value;
+    d.volume = v * duckRef.current.value * songShare();
     try {
       d.player.volume = clamp(d.volume, 0, 1);
     } catch {
@@ -825,8 +886,12 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         // Stopped, or another mix started, meanwhile.
         if (gen !== startGenRef.current || phaseRef.current === 'idle' || phaseRef.current === 'ended') return;
         const known = new Set(history);
-        // Shaped for the decks like the first batch; the first new track mixes in from the last one already listed.
-        const add = shapeDjTracks(mix.tracks.filter((x) => !known.has(x.item.id)), tracksRef.current[tracksRef.current.length - 1], djStyle());
+        // Shaped for the decks like the first batch; the first new track mixes in from the last one already listed. The
+        // server's own transitions are kept for its clips.
+        const fresh = mix.tracks.filter((x) => !known.has(x.item.id));
+        const last = tracksRef.current[tracksRef.current.length - 1];
+        for (const [id, raw] of rawJoins(fresh, last)) rawTransRef.current.set(id, raw);
+        const add = shapeDjTracks(fresh, last, djStyle());
         if (!add.length) exhaustedRef.current = true;
         tracksRef.current = [...tracksRef.current, ...add];
         analyzedShareRef.current = mix.analyzedShare;
@@ -850,8 +915,11 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       });
   };
 
-  /** Start the crossfade from the live deck into the deck holding the next track. */
-  const beginFade = (crossfadeMs: number, tempoRatio: number, tr?: DjTransition | null) => {
+  /**
+   * Start the crossfade from the live deck into the deck holding the next track. `clipKey`: a server clip plays this
+   * transition (`tr` is its plan): the decks run it muted under the clip.
+   */
+  const beginFade = (crossfadeMs: number, tempoRatio: number, tr?: DjTransition | null, clipKey?: string) => {
     if (startTimer.current) {
       clearTimeout(startTimer.current);
       startTimer.current = null;
@@ -884,7 +952,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     // The same swap / drop-out points and beat as Automix (BlendPlan), as fractions of the planned transition.
     const { kSwap, kCut, beatP } = tr ? transitionPoints(fitDjJoin(tr, crossfadeMs), outRate) : { kSwap: 0.5, kCut: 0.75, beatP: 0 };
     const sw = PHONE_SWAP_BEATS[djStyle()] ?? PHONE_SWAP_BEATS.auto;
-    fadeRef.current = { from, to, startedAt: Date.now(), durMs: L, pausedElapsed: null, lockSwitched: false, fx: tr?.fx ?? 'none', kSwap, kCut, beatP, swapBeats: sw.cross, trailBeats: sw.trail };
+    fadeRef.current = { from, to, startedAt: Date.now(), durMs: L, pausedElapsed: null, lockSwitched: false, fx: tr?.fx ?? 'none', kSwap, kCut, beatP, swapBeats: sw.cross, trailBeats: sw.trail, clipKey };
     if (!out.track) setLockScreen(inc);
     if (fadeRef.current && !out.track) fadeRef.current.lockSwitched = true;
     if (phaseRef.current === 'loading') phaseRef.current = 'playing';
@@ -920,7 +988,11 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     liveRef.current = f.to;
     curRef.current = inc.qIndex;
     if (Math.abs(inc.rate - 1) > 0.001) {
-      easeRef.current = { deck: f.to, from: inc.rate, startedAt: Date.now(), pausedElapsed: null, lastSet: 0 };
+      // Under a server clip B keeps the matched tempo (the clip's tail is rendered at it) until the clip hands over:
+      // its 'finished' (or the clip stopping) starts the ease.
+      const k = clipRef.current;
+      if (k && f.clipKey === k.key && k.runner.committed()) k.heldEase = { deck: f.to };
+      else easeRef.current = { deck: f.to, from: inc.rate, startedAt: Date.now(), pausedElapsed: null, lastSet: 0 };
     }
     publish();
   };
@@ -944,7 +1016,252 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     if (p >= 1) easeRef.current = null;
   };
 
+  /* ---------------- Server-rendered DJ transitions (src/player/serverClip.ts) ---------------- */
+
+  const pairKey = (a: DjMixTrack, b: DjMixTrack) => `${a.item.id}>${b.item.id}`;
+
+  /** The clip plan for the pair a → b (made from the server's transition into b on first use), null when there is none. */
+  const clipPlanFor = (a: DjMixTrack, b: DjMixTrack): DjTransition | null => {
+    const key = pairKey(a, b);
+    const m = clipTrRef.current;
+    if (!m.has(key)) m.set(key, djClipPlan(rawTransRef.current.get(b.item.id), a, b, djStyle()));
+    return m.get(key) ?? null;
+  };
+
+  /** The clip on the clip player for the pair a → b, if any. */
+  const clipFor = (a: DjMixTrack | null, b: DjMixTrack | undefined): DeckClip | null => {
+    const k = clipRef.current;
+    return k && a && b && k.key === pairKey(a, b) ? k : null;
+  };
+
+  /** B became the live deck under the clip: its tempo eases back to 1× now that the clip has handed over (or stopped). */
+  const releaseHeldEase = (k: DeckClip) => {
+    const h = k.heldEase;
+    k.heldEase = null;
+    if (!h) return;
+    const d = deck(h.deck);
+    if (liveRef.current !== h.deck || !d.track || easeRef.current || Math.abs(d.rate - 1) <= 0.001) return;
+    easeRef.current = { deck: h.deck, from: d.rate, startedAt: Date.now(), pausedElapsed: null, lastSet: 0 };
+  };
+
+  /** Stop the clip player and put the decks back at their levels (a running fade carries on from them). */
+  const stopClip = (k: DeckClip) => {
+    if (clipRef.current === k) clipRef.current = null;
+    k.ctrl.abort();
+    const cp = clipPlayerRef.current;
+    try {
+      cp.pause();
+      cp.volume = 0;
+      cp.replace(null);
+    } catch {
+      /* ignore */
+    }
+    releaseHeldEase(k);
+    applyDuck();
+  };
+
+  /** Seek a player for the runner; it reads `seeking` for that player until the seek settles. */
+  const clipSeek = (k: DeckClip, which: 'clip' | 'b', p: AudioPlayer, ms: number) => {
+    const tok = ++k.seekTok;
+    k.seeking = which;
+    void seekExact(p, ms)
+      .catch(() => undefined)
+      .finally(() => {
+        if (k.seekTok === tok) k.seeking = null;
+      });
+  };
+
+  /** Carry out the runner's commands. */
+  const applyClipCmds = (k: DeckClip, cmds: ClipCmd[]) => {
+    for (const c of cmds) {
+      switch (c.kind) {
+        case 'seekClip':
+          clipSeek(k, 'clip', clipPlayerRef.current, c.ms);
+          break;
+        case 'seekB': {
+          // Runner positions are media ms; the deck's player is on stream time (media − offsetMs).
+          const b = deck(k.bDeck);
+          clipSeek(k, 'b', b.player, c.ms - b.offsetMs);
+          break;
+        }
+        case 'playClip':
+          try {
+            clipPlayerRef.current.play();
+          } catch {
+            /* ignore */
+          }
+          break;
+        case 'stopClip':
+          stopClip(k);
+          break;
+        case 'fallback':
+          // No clip for this pair: the decks play its shaped transition, as without a server.
+          clipTrRef.current.set(k.key, null);
+          break;
+        case 'finished':
+          releaseHeldEase(k);
+          break;
+      }
+    }
+  };
+
+  /** The music changed under the clip (pause, Mix now, skip, stop, a new mix, a seek from outside): stop it now. */
+  const abandonClip = () => {
+    const req = clipReqRef.current;
+    if (req) {
+      clipReqRef.current = null;
+      req.ctrl.abort();
+    }
+    const k = clipRef.current;
+    if (k) applyClipCmds(k, k.runner.abandon(Date.now()));
+  };
+
+  /** What the runner reads: A's deck while it is the live one, B's once cued, the clip player (all in media ms). */
+  const clipReading = (k: DeckClip, now: number, onA: boolean): ClipReading => {
+    const msOf = (d: DeckRt): number | null => {
+      try {
+        return d.player.isLoaded ? d.offsetMs + d.player.currentTime * 1000 : null;
+      } catch {
+        return null;
+      }
+    };
+    const b = deck(k.bDeck);
+    const cp = clipPlayerRef.current;
+    let clipLoaded = false;
+    let clipPlaying = false;
+    let clipMs: number | null = null;
+    try {
+      clipLoaded = cp.isLoaded && !cp.currentStatus?.error && now - k.loadedAt >= 250;
+      clipPlaying = cp.playing && !cp.isBuffering;
+      clipMs = clipLoaded ? cp.currentTime * 1000 : null;
+    } catch {
+      /* ignore */
+    }
+    const ph = k.runner.phase;
+    return {
+      now,
+      aMs: onA ? msOf(deck(k.aDeck)) : null,
+      bMs: b.track?.item.id === k.sent.to && b.ready ? msOf(b) : null,
+      clipMs,
+      clipLoaded,
+      clipPlaying,
+      // Only the player the runner is waiting on (the clip lining up with A, B lining up with the clip).
+      seeking: (ph === 'aligningIn' && k.seeking === 'clip') || (ph === 'aligningOut' && k.seeking === 'b'),
+    };
+  };
+
+  /** The clip player at its share of the sound (A's ReplayGain, then B's; the host duck applies), the decks at theirs. */
+  const applyClipLevels = (k: DeckClip, now: number, clipMs: number | null) => {
+    const mix = clipMix(k.runner.clipShare(now));
+    try {
+      clipPlayerRef.current.volume = clamp(mix.clip * clipGain(k.res, clipMs, k.gainA, k.gainB) * duckRef.current.value, 0, 1);
+    } catch {
+      /* ignore */
+    }
+    applyDuck();
+  };
+
+  /**
+   * One clip step (from tick, before the decks' fade): the clip must still fit what the decks play (clipHostVerdict),
+   * a seek of the deck carrying the sound that the app did not make drops it; then the runner steps and the levels
+   * follow its share.
+   */
+  const stepClip = (now: number) => {
+    const k = clipRef.current;
+    if (!k) return;
+    const a = deck(k.aDeck);
+    const b = deck(k.bDeck);
+    const onA = liveRef.current === k.aDeck && a.track?.item.id === k.sent.from;
+    const onB = liveRef.current === k.bDeck && b.track?.item.id === k.sent.to;
+    const nx = tracksRef.current[curRef.current + 1];
+    const plan = clipTrRef.current.get(k.key);
+    // Before the hand-over: still A into B with the same plan; after it: B is the live track.
+    const pairOk = onA ? nx?.item.id === k.sent.to && !!plan && clipMatches(k.sent, k.sent.from, k.sent.to, plan) : onB;
+    const f = fadeRef.current;
+    const r = clipReading(k, now, onA);
+    const committed = k.runner.committed();
+    const verdict = clipHostVerdict({
+      phase: k.runner.phase, committed, onA, pairOk, fade: !f ? 'none' : f.clipKey === k.key ? 'clip' : 'other',
+      aMs: r.aMs, mixOutMs: djMixOut(k.plan, trackDuration(a.track)), bOn: b.track?.item.id === k.sent.to && (safePlaying(b) || safeBuffering(b)),
+    });
+    if (verdict === 'abandon') return abandonClip();
+    if (committed) {
+      // A seek from the lock screen, Control Center or the notification (native, JS isn't told): the music follows the
+      // listener: the clip stops and the decks play on from where they were put (a running fade carries on).
+      const songMs = onA ? r.aMs : r.bMs;
+      const off = safePlaying(onA ? a : b) && songMs != null && r.clipMs != null ? songOffset(k.res, r.clipMs, songMs, onA) : null;
+      if (k.watch.check(now, onA ? 'a' : 'b', off, !onA && k.seeking === 'b')) return abandonClip();
+    } else k.watch.reset();
+    applyClipCmds(k, k.runner.step(r));
+    if (clipRef.current === k) applyClipLevels(k, now, r.clipMs);
+  };
+
+  /**
+   * Ask the server for the clip of the transition from the live deck into the next track (about 30 s before its lead),
+   * load it paused and silent on the clip player and make its runner. Any failure: the pair plays its shaped transition.
+   */
+  const requestClip = (live: DeckRt, nx: DjMixTrack | undefined, posMs: number) => {
+    const a = apiRef.current;
+    const cur = live.track;
+    if (!a || !cur || !nx || clipRef.current || !clipsRef.current || !onlineRef.current) return;
+    if (fadeRef.current || forceRef.current || phaseRef.current !== 'playing' || !safePlaying(live)) return;
+    const key = pairKey(cur, nx);
+    if (clipReqRef.current) {
+      if (clipReqRef.current.key === key) return;
+      clipReqRef.current.ctrl.abort();
+      clipReqRef.current = null;
+    }
+    const plan = clipPlanFor(cur, nx);
+    // A's clip time runs at 1× (the clip's lead is plain A).
+    if (!plan || live.rate !== 1 || !clipRequestDue(plan, posMs, live.rate)) return;
+    const gen = startGenRef.current;
+    const aDeck = live.id;
+    const ctrl = new AbortController();
+    clipReqRef.current = { key, ctrl };
+    const gainA = live.gain;
+    const gainB = trackGain(nx.item, rgModeRef.current);
+    a.djClip({ from: cur.item.id, to: nx.item.id, transition: plan, leadMs: CLIP_LEAD_MS, tailMs: CLIP_TAIL_MS }, ctrl.signal)
+      .then((res) => {
+        if (clipReqRef.current?.ctrl !== ctrl) return;
+        clipReqRef.current = null;
+        if (gen !== startGenRef.current || liveRef.current !== aDeck || deck(aDeck).track?.item.id !== cur.item.id) return;
+        if (tracksRef.current[curRef.current + 1]?.item.id !== nx.item.id || fadeRef.current || clipRef.current) return;
+        const sent = { from: cur.item.id, to: nx.item.id, transition: res.transition };
+        // The server renders what it validated: a clip that no longer matches the pair's clip plan never plays.
+        const q = clipTrRef.current.get(key);
+        if (!q || !clipMatches(sent, cur.item.id, nx.item.id, q)) {
+          clipTrRef.current.set(key, null);
+          return;
+        }
+        const cp = clipPlayerRef.current;
+        try {
+          cp.pause();
+          cp.volume = 0;
+          // Streamed from the Vibe server with the app's auth, like the decks.
+          cp.replace({ uri: a.withAuthQuery(a.absolute(res.url)), headers: a.headersFor(res.url) });
+          cp.shouldCorrectPitch = true;
+          cp.setPlaybackRate(1, 'high');
+        } catch {
+          clipTrRef.current.set(key, null);
+          return;
+        }
+        clipRef.current = {
+          key, res, sent, plan: q, runner: new ClipRunner(res), ctrl, aDeck, bDeck: other(aDeck), gainA, gainB, loadedAt: Date.now(),
+          seeking: null, seekTok: 0, heldEase: null, watch: new ClipJumpWatch(),
+        };
+      })
+      .catch(() => {
+        // Busy (503), a render error, offline: the shaped transition for this pair. Our own abort is not a failure.
+        if (clipReqRef.current?.ctrl !== ctrl) return;
+        clipReqRef.current = null;
+        if (gen === startGenRef.current) clipTrRef.current.set(key, null);
+      });
+  };
+
   const teardown = (phase: 'idle' | 'ended') => {
+    abandonClip();
+    rawTransRef.current.clear();
+    clipTrRef.current.clear();
     if (startTimer.current) clearTimeout(startTimer.current);
     startTimer.current = null;
     for (const id of ['A', 'B'] as DeckId[]) unload(deck(id), true);
@@ -1024,22 +1341,36 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
 
     if (continuousRef.current && tracks.length - nextIdx < TOP_UP_BELOW) topUp();
 
+    // A server-rendered transition on the clip player (it takes the sound from the decks and hands it back).
+    stepClip(now);
+
     if (fadeRef.current) {
       stepFade();
     } else {
       const livePos = live.track ? mediaPos(live) : 0;
-      const mixOut = live.track ? mixOutFor(live.track, nextTrack) : 0;
       const liveDur = trackDuration(live.track);
+      // A server clip loaded for this pair: while it plays the transition, the decks start its plan (muted) at its
+      // mix-out; B is cued in time for the earlier of the two mix-outs either way (both share B's mix-in).
+      const kc = clipFor(live.track, nextTrack);
+      const underClip = kc?.runner.committed() ? kc : null;
+      const clipOut = kc ? djMixOut(kc.plan, liveDur) : null;
+      const mixOut = underClip ? clipOut : live.track ? mixOutFor(live.track, nextTrack) : 0;
+      const cueBy = mixOut != null && clipOut != null ? Math.min(mixOut, clipOut) : mixOut;
       const liveEnded = !!live.track && didFinish(live, livePos, liveDur);
-      const wantSoon = !live.track || forceRef.current != null || liveEnded || (mixOut != null && livePos >= mixOut - PRELOAD_LEAD_MS);
+      const wantSoon = !live.track || forceRef.current != null || liveEnded || (cueBy != null && livePos >= cueBy - PRELOAD_LEAD_MS);
+
+      // 0. Ask the server for the next transition's clip when it is due.
+      if (live.track && nextTrack) requestClip(live, nextTrack, livePos);
 
       // 1. Cue the next track on the idle deck.
       if (nextTrack && next.qIndex !== nextIdx && wantSoon) preload(next, nextIdx);
 
       // 2. Start the transition.
       if (nextTrack && next.qIndex === nextIdx && next.ready) {
-        // Server plans were shaped for the decks when they arrived (shapeDjTracks); the fallback is a plain fade.
-        const tr = nextTrack.transition ?? (live.track ? fallbackTransition(live.track, nextTrack) : null);
+        // Server plans were shaped for the decks when they arrived (shapeDjTracks); the fallback is a plain fade. Under a
+        // server clip, the clip's own plan.
+        const tr = underClip?.plan ?? nextTrack.transition ?? (live.track ? fallbackTransition(live.track, nextTrack) : null);
+        const clipKey = underClip?.key;
         const force = forceRef.current;
         if (!live.track) {
           if (!holdForOpening(nextTrack, now)) beginFade(0, 1);
@@ -1054,13 +1385,13 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
           const fadeMs = Math.min(wantFade, left);
           const ratio = tr?.tempoRatio ?? 1;
           const remaining = mixOut - livePos;
-          if (remaining <= 0) beginFade(fadeMs, ratio, tr);
+          if (remaining <= 0) beginFade(fadeMs, ratio, tr, clipKey);
           else if (remaining < 400 && !startTimer.current) {
             // Precise start: a one-shot timer instead of waiting for the next 50 ms tick.
             const rate = live.rate || 1;
             startTimer.current = setTimeout(() => {
               startTimer.current = null;
-              if (phaseRef.current === 'playing') beginFade(fadeMs, ratio, tr);
+              if (phaseRef.current === 'playing') beginFade(fadeMs, ratio, tr, clipKey);
             }, remaining / rate);
           }
         }
@@ -1091,7 +1422,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       if (isPlaying) lock.seenPlaying = true;
       if (lock.seenPlaying && !isPlaying && !buffering && loaded && !ended) {
         extPauseSince.current = extPauseSince.current ?? now;
-        if (now - extPauseSince.current > 1500) {
+        // Faster while a server clip carries the sound: the lock screen paused only the (muted) deck.
+        if (now - extPauseSince.current > (clipRef.current?.runner.committed() ? CLIP_PAUSE_HOLD_MS : 1500)) {
           extPauseSince.current = null;
           pauseAll();
           return;
@@ -1112,6 +1444,14 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   const safePlaying = (d: DeckRt) => {
     try {
       return d.player.playing;
+    } catch {
+      return false;
+    }
+  };
+
+  const safeBuffering = (d: DeckRt) => {
+    try {
+      return d.player.isBuffering;
     } catch {
       return false;
     }
@@ -1138,6 +1478,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
 
   const pauseAll = () => {
     if (phaseRef.current !== 'playing' && phaseRef.current !== 'loading') return;
+    // A server clip stops first (the decks come back at their levels, then pause).
+    abandonClip();
     if (startTimer.current) {
       clearTimeout(startTimer.current);
       startTimer.current = null;
@@ -1210,12 +1552,14 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       const d = decks[id];
       const pos = d.track ? mediaPos(d) : 0;
       const nextT = d.qIndex >= 0 ? tracks[d.qIndex + 1] : undefined;
+      // While a server clip plays the transition, the decks mix at its plan's mix-out.
+      const kc = d.track ? clipFor(d.track, nextT) : null;
       return {
         id,
         track: d.track,
         positionMs: pos,
         durationMs: trackDuration(d.track),
-        mixOutMs: d.track ? mixOutFor(d.track, nextT) : null,
+        mixOutMs: !d.track ? null : kc?.runner.committed() ? djMixOut(kc.plan, trackDuration(d.track)) : mixOutFor(d.track, nextT),
         playing: d.track ? safePlaying(d) : false,
         loading: d.loading || d.awaitingLoad || (!!d.track && !d.ready),
         role: !d.track ? 'idle' : id === live ? 'live' : f && f.to === id ? 'live' : 'next',
@@ -1261,14 +1605,15 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     // scheduler when a tick is overdue. Coalesce events from the two decks.
     const tickNow = djClock(() => tickRef.current(), TICK_MS);
     const timer = setInterval(() => tickNow(false), TICK_MS);
-    const subs = [playerA, playerB].map((p) => p.addListener('playbackStatusUpdate', () => {
+    // The clip player's updates step it too (Android in the background runs no JS timers).
+    const subs = [playerA, playerB, clipPlayer].map((p) => p.addListener('playbackStatusUpdate', () => {
       if (AppState.currentState !== 'active') tickNow(true);
     }));
     return () => {
       clearInterval(timer);
       subs.forEach((s) => s.remove());
     };
-  }, [running, playerA, playerB]);
+  }, [running, playerA, playerB, clipPlayer]);
 
   // ----- normal music interplay -----
   const activeRef = useRef(false);
@@ -1300,6 +1645,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     () => () => {
       if (startTimer.current) clearTimeout(startTimer.current);
       hostPendingRef.current?.ctrl.abort();
+      clipReqRef.current?.ctrl.abort();
       if (speakingRef.current?.kind === 'device') deviceSpeech?.stop().catch(() => undefined);
     },
     [],
@@ -1314,6 +1660,16 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       const gen = ++startGenRef.current;
       /** Stopped, or another start began, while this one waited for the server (paused is kept: Resume plays it). */
       const stale = () => gen !== startGenRef.current;
+      // Server-rendered transitions for this mix only if the server says it renders them (asked once; a failure: none).
+      clipsRef.current = false;
+      rawTransRef.current.clear();
+      clipTrRef.current.clear();
+      void a
+        .djStatus()
+        .then((st) => {
+          if (!stale()) clipsRef.current = !!st.clips;
+        })
+        .catch(() => undefined);
       setError(null);
       const continuous = !!opts.continuous;
       continuousRef.current = continuous;
@@ -1365,8 +1721,11 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
           teardown('idle');
           return { ok: false };
         }
-        // Transitions shaped for the decks' volume-only mixing, in the listener's style (as Automix: phonePlan).
-        tracksRef.current = shapeDjTracks(mix.tracks.map((x, i) => (i === 0 ? { ...x, transition: null } : x)), null, djStyle());
+        // Transitions shaped for the decks' volume-only mixing, in the listener's style (as Automix: phonePlan). The
+        // server's own are kept for the clips it renders (djClipPlan).
+        const batch = mix.tracks.map((x, i) => (i === 0 ? { ...x, transition: null } : x));
+        for (const [id, raw] of rawJoins(batch, null)) rawTransRef.current.set(id, raw);
+        tracksRef.current = shapeDjTracks(batch, null, djStyle());
         mixPendingRef.current = false;
         relaxedRef.current = relaxed;
         analyzedShareRef.current = mix.analyzedShare;
@@ -1411,11 +1770,15 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       toggle: () => (phaseRef.current === 'paused' ? resumeAll() : pauseAll()),
       mixNow: () => {
         if (fadeRef.current || !tracksRef.current[curRef.current + 1] || !deck(liveRef.current).track) return;
+        // A server clip stops: Mix now is today's 8 s fade.
+        abandonClip();
         if (phaseRef.current === 'paused') resumeAll();
         forceRef.current = { crossfadeMs: MIX_NOW_MS, keepTempo: true };
         tickRef.current();
       },
       skipNext: () => {
+        // A server clip stops (the decks come back at their levels), as today's skip.
+        abandonClip();
         const idx = curRef.current + 1;
         const f = fadeRef.current;
         // Mid-blend the incoming track is already audible: skip the one after it instead.
