@@ -54,7 +54,7 @@ type VibeEngineProps = { itemId: string; startMs?: number; mediaId?: string; /**
 export function VibeEngineScreen(props: VibeEngineProps) {
   return (
     <>
-      {/* The film takes over from the music and a DJ mix (the standard player does the same): no two soundtracks at once. */}
+      {/* The film takes over from the music (the standard player does the same): no two soundtracks at once. */}
       <TakeOverAudio source={props.itemId} />
       <VibeEngine {...props} />
     </>

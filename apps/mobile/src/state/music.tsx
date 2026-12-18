@@ -295,8 +295,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const pendingSeek = useRef<number | null>(null);
   /**
    * Where the current track started playing (ms into it): 0 normally, its mix-in point after a fade. Previous goes
-   * back a track while less than PREVIOUS_RESTART_MS has played since then (a mixed-in track starts up to 10 s in, so
-   * measuring from 0:00 made Previous restart the song every time in a mix).
+   * back a track while less than PREVIOUS_RESTART_MS has played since then (a faded-in track can start seconds in, so
+   * measuring from 0:00 made Previous restart the song every time after a fade).
    */
   const trackStartPos = useRef(0);
   /** One-shot start override from playQueue(…, { startMs }). */
@@ -1510,7 +1510,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       })
       .catch((e: unknown) => {
         // Asked again in TOP_UP_RETRY_MS while the queue is still low (topUpRetryRef), not only on the next track;
-        // "nothing matched" is not asked again (topUpFailedAt): the Radio plays out what it has.
+        // "nothing matched" is not asked again every 20 s (topUpFailedAt), only once on each new track while low.
         topUpFailedAtRef.current = topUpFailedAt(e, Date.now());
       })
       .finally(() => {
@@ -1697,7 +1697,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     }),
     [queue, index, current, status, durationMs, mode.longTrack, shuffle, repeat, error, spoken, rate, chapters, playQueue, livePlayer, report, advance, playing, castOn, castState, ours, cast.positionMs, cast.mediaStatus, cast.deviceName, seekAny, pauseAny, volume, sleep, sleepRemainingMs, setSleep, altSource,
       startRadio, playRandom, radio, cutFade, completeFade, releaseStandby,
-      analysisFor, swapAtEnd],
+      analysisFor],
   );
 
   // Signed out, or another user / profile took over: the previous queue (maybe explicit, maybe a parent's) must not

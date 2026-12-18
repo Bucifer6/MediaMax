@@ -61,7 +61,7 @@ function NowPlayingScreen() {
   const [panel, setPanel] = useState<Panel>('queue');
   const [speedSheet, setSpeedSheet] = useState(false);
   const [sleepSheet, setSleepSheet] = useState(false);
-  /** The song the menu was opened for (kept: in a mix the song playing can change while it is open). */
+  /** The song the menu was opened for (kept: the song playing can change while it is open). */
   const [songMenu, setSongMenu] = useState<Item | null>(null);
   /** Phone Up Next: rows shown (Load more adds to it). */
   const [queueCap, setQueueCap] = useState(150);
@@ -105,7 +105,7 @@ function NowPlayingScreen() {
   // Actions for the memoised queue rows: the value itself changes with every position report.
   const musicRef = useMusicRef();
   const jumpTo = useCallback((i: number) => musicRef.current.jumpTo(i), [musicRef]);
-  // Up Next: the current track and what comes after it (a long mix's played tracks used to fill the top of the list,
+  // Up Next: the current track and what comes after it (a long queue's played tracks used to fill the top of the list,
   // so what was coming up was out of view). `index` stays the real queue position.
   const upNext = useMemo(() => m.queue.slice(Math.max(0, m.index)).map((item, i) => ({ item, index: Math.max(0, m.index) + i })), [m.queue, m.index]);
   const remote = useRemote();
@@ -263,8 +263,8 @@ function NowPlayingScreen() {
     }).catch(showError);
   };
   /**
-   * The header's Stop also clears the queue. With more than this song in it (or a radio or mix that would carry
-   * on) it asks first: a tap meant for Cast or Close lost a long queue for good.
+   * The header's Stop also clears the queue. With more than this song in it (or a radio that would carry on) it
+   * asks first: a tap meant for Cast or Close lost a long queue for good.
    */
   const stopAndClose = () => {
     const stop = () => {

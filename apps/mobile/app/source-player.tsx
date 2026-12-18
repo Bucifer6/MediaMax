@@ -79,7 +79,7 @@ function SourcePlayerScreen() {
     <FocusRingColor.Provider value="#FFFFFF">
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       <StatusBar hidden />
-      {/* The stream takes over from the music and a DJ mix (as the other players do): no two soundtracks at once. */}
+      {/* The stream takes over from the music (as the other players do): no two soundtracks at once. */}
       <TakeOverAudio />
       {ok ? <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls contentFit="contain" /> : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>

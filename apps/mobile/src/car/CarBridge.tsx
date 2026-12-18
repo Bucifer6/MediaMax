@@ -64,9 +64,6 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
   const { api, status, needsProfilePick, server, user } = useSession();
   const caps = useCapabilities();
   const music = useMusic();
-  const player = music;
-  const playerRef = useRef(player);
-  playerRef.current = player;
   const musicRef = useRef(music);
   musicRef.current = music;
   const apiRef = useRef(api);
@@ -96,7 +93,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
         musicEnabled: caps.music,
         liveTvEnabled: caps.liveTv,
         player: () => {
-          const m = playerRef.current;
+          const m = musicRef.current;
           return { currentId: m.current?.id ?? null, queue: m.queue, index: m.index };
         },
         downloadedSongs: () => downloadedRef.current,
@@ -159,7 +156,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
     };
     const command = (name: CarCommand, value: number | null | undefined, itemId?: string | null) => {
       const m = musicRef.current;
-      const cur = playerRef.current.current;
+      const cur = m.current;
       if (gated.current || (itemId && itemId !== cur?.id)) return; // A tap on a button from before a transition.
       switch (name) {
         case 'play':
@@ -285,7 +282,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
 
   // Mirror the player into the car. Positions are extrapolated natively while playing, so only
   // send on changes and when the position jumps (seek, buffering).
-  const { current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue, index, error } = player;
+  const { current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue, index, error } = music;
   const cover = Platform.OS === 'ios' ? artwork(current) : current?.posterUrl ?? current?.thumbUrl;
   const artworkUrl = cover?.startsWith('file://') ? cover : api?.image(cover, 600) ?? null;
   const track = current?.type === 'track' && !isStation(current);

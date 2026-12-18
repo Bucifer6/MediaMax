@@ -15,7 +15,8 @@ You need: a few albums, some songs that are not on the same album, and one song 
    You should see: the "Crossfade seconds" row showing "Crossfade · 5 s". There is no Automix, no Transition style and no DJ setting anywhere.
    The phone shows 5 s until you pick a value on this phone, even if Crossfade is Off on the website: Off picked on the website still shows "Crossfade · 5 s" here (and plays 5 s) until you pick Off on the phone. A value set on the website other than Off (for example 8 s) shows as it is ("Crossfade · 8 s").
 3. Look at the Library tab, the Home screen, Now Playing and a song's menu.
-   You should see: no DJ button, no Your DJ, no Mix and no "Play as mix". The Radio tile in the Library tab is still there.
+   You should see: no DJ button, no Your DJ, no Mix and no "Play as mix". The Radio tile in the Library tab is still there; tap it and the Radio screen opens.
+   Two things that are not failures: in the car (CarPlay / Android Auto) the "Mix it up" button stays, and it only turns shuffle on. Settings → Home can still list a "Your DJ" row: that row belongs to the website's Home layout, which the app shares.
 
 ## 2. The fade setting
 
@@ -51,9 +52,10 @@ Do each of these while a fade is happening (the first song is fading out and the
 14. Press Pause, wait a moment, press Play.
     You should hear: the song that was current stays at full volume (it is not left half quiet) and carries on. The lock screen shows the song you can actually hear.
 15. Press Next (skip).
-    You should hear: the fade finishes quickly and the next song plays at full volume.
+    You should hear: the fade finishes at once: the first song stops and the next song plays at full volume.
 16. Press Previous.
-    You should see and hear: the right song comes back. If the song has played for more than 4 seconds, Previous restarts it; before that, it goes back one song.
+    You should hear: the fade stops and the song that was fading out starts again from its beginning, at full volume; the song that was coming in stops. (During a fade the 4-second rule does not apply.) The lock screen shows the song that was fading out.
+    Outside a fade: if the song has played for more than 4 seconds, Previous restarts it; before that, it goes back one song.
 17. Drag the seek bar in the app to somewhere else in the song.
     You should hear: the song jumps there at full volume, the fade stops and the next song is not left playing underneath.
 18. Lock-screen seek bar during a fade: drag the lock-screen seek bar while a fade is playing.

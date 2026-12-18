@@ -1,7 +1,7 @@
 /**
  * The app-wide navigation on phones, tablets and foldables: the bottom tab bar (or, on expanded and short landscape
  * windows, a side navigation rail) with the now-playing bar just above it. It is drawn once, over the root stack
- * (app/_layout.tsx), so it stays put while screens are pushed under it (DJ, a title, a library, Settings pages…), as
+ * (app/_layout.tsx), so it stays put while screens are pushed under it (a title, a library, Settings pages…), as
  * on iOS and Android, instead of being covered by them. src/utils/chrome.ts decides per screen whether it shows the
  * bar, only the mini player, or nothing (players, Now Playing, viewers, sign-in).
  *

@@ -506,7 +506,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   Car: `src/car/tree.ts` `music:radio` / `tab:radio`, `CarMediaType 'station'`.
 - App radio and random play: `app/radio.tsx` + `src/player/radioOptions.ts` (seed / genre / mood / beat / decade → `DjMixRequest`,
   moods use `energyMin`/`energyMax` percentiles: `dj/mix.ts energyBand`), `state/music.tsx startRadio` / `playRandom` (`radio` state;
-  random play is plain, no blends). Entry points: Now Playing chip, `MusicDetail.tsx` album/artist buttons, `app/library/[id].tsx`.
+  random play fades like any other queue). Entry points: Now Playing chip, `MusicDetail.tsx` album/artist buttons, `app/library/[id].tsx`.
 - App fades and gapless joins (`src/player/crossfade.ts`, pure, tests `tests/crossfade.test.mjs`): the phone and TV app is a plain
   music player (no Automix, Your DJ, DJ screen, radio host or Mix on the app; the web and the server keep the DJ). One
   setting, Settings → Playback → Crossfade seconds (`musicCrossfadeSec`): Off (0) or 1-12 s. The server always sends a
@@ -537,7 +537,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Radio on the app asks `POST /dj/mix` with `mode: 'radio'` and no preset (`radioOptions.ts`), and asks for more when 5 songs are
   left (`state/music.tsx RADIO_LOW_WATER`). A failed top-up is asked again after `TOP_UP_RETRY_MS` (20 s, `topUp.ts topUpDue`),
   checked on every player status update (Android background too) and the 10 s progress timer; a Radio that runs out of matches
-  plays out what it has and stops asking (`topUpFailedAt`); one that finds nothing at the start says "not enough music" (`radioFailure.ts`). Tests: `tests/top-up.test.mjs`, `tests/radio-plain.test.mjs`, `tests/radio-failure.test.mjs`.
+  plays out what it has and is not asked again every 20 s (`topUpFailedAt`); each new song while the queue is low asks once; one that finds nothing at the start says "not enough music" (`radioFailure.ts`). Tests: `tests/top-up.test.mjs`, `tests/radio-plain.test.mjs`, `tests/radio-failure.test.mjs`.
 - App song menu: `src/components/SongMenu.tsx` (+ `SongMenuButton`, the ⋮ on a row) on album / playlist rows (`MusicDetail.tsx`, with
   Move up / down on reorderable playlists), search songs, an artist's Appears on, and Now Playing's More chip. Its actions are
   `src/player/songActions.ts` (tests `tests/song-menu.test.mjs`). Play next / Add to queue start the song when nothing would
