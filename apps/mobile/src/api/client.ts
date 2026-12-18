@@ -44,6 +44,7 @@ import type {
   DeviceInfo,
   DiscoverResponse,
   DjMix,
+  DjFeedback,
   DjMixRequest,
   DownloadQuality,
   DvrDefaults,
@@ -919,6 +920,10 @@ export class MediaMaxClient {
    */
   djMix(body: DjMixRequest, signal?: AbortSignal) {
     return this.post<DjMix>('/dj/mix', body, { timeoutMs: 60000, signal });
+  }
+  /** "Not for me" on a track (an early skip during Radio): the server's skip penalty learns from it. */
+  djFeedback(body: DjFeedback) {
+    return this.post<{ ok: true }>('/dj/feedback', body);
   }
   /** BPM / key / energy / cue points of one track (analysed on demand). */
   trackAnalysis(itemId: string, signal?: AbortSignal) {

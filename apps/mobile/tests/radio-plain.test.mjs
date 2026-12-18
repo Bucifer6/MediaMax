@@ -10,6 +10,7 @@ import { isNothingMatched } from '../src/player/radioFailure.ts';
 import { crossfadeLabel } from '../src/player/crossfadeLabel.ts';
 import { effectiveFadeSec } from '../src/player/crossfade.ts';
 import { lowOnQueue } from '../src/player/topUp.ts';
+import { isEarlySkip, SKIP_FEEDBACK_MS } from '../src/player/skipFeedback.ts';
 
 test('a radio start request is always mode radio, with no preset, whatever the choice or old settings', () => {
   const req = radioStartRequest(radioRequest({ seed: { id: 's1', title: 'Song' }, mood: 'party' }));
@@ -33,7 +34,7 @@ test('a radio top-up asks the same plain request, from the resolved anchor, with
   assert.deepEqual(r.anchorIds, ['a1']);
   assert.deepEqual(r.history, ['x', 'y']);
   assert.equal(r.count, 10);
-  assert.equal(radioTopUpRequest({}, Array.from({ length: 300 }, (_, i) => String(i))).history.length, 200, 'the last 200 played');
+  assert.equal(radioTopUpRequest({}, Array.from({ length: 3000 }, (_, i) => String(i))).history.length, 2000, 'the last 2000 played');
 });
 
 test('the queue running low asks for more', () => {
@@ -70,4 +71,25 @@ test('the Mix and Automix settings are gone from the app', () => {
   const music = src('src/state/music.tsx');
   assert.doesNotMatch(music, /playAsMix|mixSession|endless|djOrder/i);
   assert.doesNotMatch(music, /mode: stRef/);
+});
+
+test('a top-up sends the last 2000 played ids in order and carries energyPct and the anchor', () => {
+  const played = Array.from({ length: 2500 }, (_, i) => `t${i}`);
+  const r = radioTopUpRequest({ harmonic: true, curve: 'steady', energyPct: 0.2, anchorIds: ['a1', 'a2'] }, played);
+  assert.equal(r.energyPct, 0.2);
+  assert.deepEqual(r.anchorIds, ['a1', 'a2']);
+  assert.equal(r.history.length, 2000);
+  assert.deepEqual(r.history, played.slice(500));
+});
+
+test('isEarlySkip: under 30 s in and not within 3 s of the end', () => {
+  assert.equal(SKIP_FEEDBACK_MS, 30000);
+  assert.equal(isEarlySkip(5000, 200000), true);
+  assert.equal(isEarlySkip(31000, 200000), false);
+  assert.equal(isEarlySkip(30000, 200000), false, 'exactly 30 s is not early');
+  assert.equal(isEarlySkip(198000, 200000), false, 'within 3 s of the end');
+  assert.equal(isEarlySkip(20000, 22000), false, 'a short track nearly over');
+  assert.equal(isEarlySkip(5000, 0), true, 'unknown duration: only the 30 s rule');
+  assert.equal(isEarlySkip(5000, undefined), true);
+  assert.equal(isEarlySkip(40000, 0), false);
 });

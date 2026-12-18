@@ -49,6 +49,7 @@ import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { radioFailure } from '@/player/radioFailure';
 import { lowOnQueue, topUpDue, topUpFailedAt } from '@/player/topUp';
 import { radioStartRequest, radioTopUpRequest } from '@/player/radioOptions';
+import { isEarlySkip } from '@/player/skipFeedback';
 import { addToQueueAt, upNextAt } from '@/player/songActions';
 import { useDownloads } from './downloads';
 import { localLoadState, LOCAL_LOAD_TIMEOUT_MS } from './localAudio';
@@ -1181,6 +1182,21 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     }
   }, [mode.longTrack, livePlayer]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** The listener moved on from a Radio track early: tell the server ("not for me"). Fire and forget, online only; never disturbs playback. */
+  const noteSkipRef = useRef<() => void>(() => undefined);
+  noteSkipRef.current = () => {
+    try {
+      const st = stRef.current;
+      const cur = st.queue[st.index];
+      const a = apiRef.current;
+      if (!st.radio || st.radio.random || !cur || cur.type !== 'track' || !a || !netRef.current.online || spokenRef.current) return;
+      const positionMs = castModeRef.current ? castPosRef.current : Math.round(livePlayer().currentTime * 1000);
+      if (isEarlySkip(positionMs, durationMs)) a.djFeedback({ itemId: cur.id, kind: 'skip' }).catch(() => undefined);
+    } catch {
+      /* feedback is best effort */
+    }
+  };
+
   const advance = useCallback(
     (dir: 1 | -1, auto = false) => {
       if (!queue.length) return;
@@ -1608,6 +1624,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       next: () => {
         // Skipping during a fade completes it: the incoming track simply takes over.
         if (completeFade()) return;
+        noteSkipRef.current();
         advance(1);
       },
       previous: () => {
@@ -1632,6 +1649,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       },
       jumpTo: (i, startMs) => {
         if (!Number.isInteger(i) || i < 0 || i >= queue.length) return;
+        if (i !== index) noteSkipRef.current();
         cutFade();
         const target = queue[i];
         if (target && startMs != null) startOverride.current = { id: target.id, ms: startMs };

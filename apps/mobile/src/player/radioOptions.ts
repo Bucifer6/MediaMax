@@ -109,7 +109,7 @@ export function radioStartRequest(req: DjMixRequest): DjMixRequest {
 }
 
 /** How many of the played tracks a top-up sends as history (never repeated), and how many it asks for. */
-const TOP_UP_HISTORY = 200;
+const TOP_UP_HISTORY = 2000;
 const TOP_UP_COUNT = 10;
 
 /** A radio's top-up request: the server's resolved request (its anchor keeps it close to the start), without the seed. */
