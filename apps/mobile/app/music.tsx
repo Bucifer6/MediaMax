@@ -190,19 +190,6 @@ function NowPlayingScreen() {
         <Focusable onPress={() => cur.grandparentId && router.push(`/item/${cur.grandparentId}` as never)} focusScale={1}>
           <T color="rgba(255,255,255,0.75)" numberOfLines={1}>{[cur.grandparentTitle, cur.parentTitle].filter(Boolean).join(' — ')}</T>
         </Focusable>
-        {m.blend ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }} accessibilityLiveRegion="polite">
-            <Icon name="infinite-outline" size={14} color={t.colors.primary} />
-            <T variant="small" weight="700" color={t.colors.primary} on={DARK_BACKDROP} numberOfLines={1} style={{ flexShrink: 1 }}>
-              {tr('app.music.mixingIntoTitle', { title: m.blend.into.title })}
-            </T>
-            <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>· {m.blend.label}</T>
-          </View>
-        ) : m.mix ? (
-          <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1} style={{ marginTop: 2 }}>
-            {tr('app.music.mix')} {m.mix.label}{m.endless ? ` ${tr('app.music.endless')}` : ''}
-          </T>
-        ) : null}
       </View>
       {isStation(cur) ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 5, backgroundColor: t.colors.danger }}>
@@ -257,10 +244,6 @@ function NowPlayingScreen() {
         {m.spoken ? <PanelChip icon="bookmark-outline" label={tr('web.nowPlayingScreen.bookmarks')} active={chipOn('bookmarks')} onPress={() => choosePanel('bookmarks')} /> : null}
         {m.spoken ? <PanelChip icon="speedometer-outline" label={speedLabel(m.rate)} active={m.rate !== 1} onPress={() => setSpeedSheet(true)} /> : null}
         <PanelChip icon={m.sleep ? 'moon' : 'moon-outline'} label={sleepLabel} active={!!m.sleep} onPress={() => setSleepSheet(true)} />
-        {/* Normal / DJ mix: the plain choice behind Automix (the `automix` preference). */}
-        {isTrack && !m.castingTo ? <PanelChip icon="musical-notes-outline" label={tr('music.mode.normal')} active={!m.automix} onPress={() => m.automix && m.setAutomix(false)} /> : null}
-        {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label={tr('music.mode.djMix')} active={m.automix} onPress={() => !m.automix && m.setAutomix(true)} /> : null}
-        {m.mix && !m.castingTo ? <PanelChip icon="sync-outline" label={tr('app.music.endless2')} active={m.endless} onPress={() => m.setEndless(!m.endless)} /> : null}
         {isTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => router.push('/radio' as never)} /> : null}
         {isTrack ? <PanelChip icon="flag-outline" label={reported ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported} onPress={() => reportDamaged(cur.id)} /> : null}
         {isTrack ? <PanelChip icon="ellipsis-horizontal" label={tr('web.nowPlayingScreen.moreOptions')} active={false} onPress={() => setSongMenu(cur)} /> : null}
@@ -288,7 +271,7 @@ function NowPlayingScreen() {
       musicRef.current.stop();
       router.back();
     };
-    if (upNext.length <= 1 && !m.radio && !m.mix) return stop();
+    if (upNext.length <= 1 && !m.radio) return stop();
     void confirmAction(tr('app.music.stopTitle'), tr('app.music.stopMessage'), tr('settings.downloadRules.stop')).then((ok) => ok && stop());
   };
   const chapterIdx = m.chapters.reduce((best, c, i) => (c.startMs <= m.positionMs + 500 ? i : best), -1);

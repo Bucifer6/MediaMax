@@ -23,10 +23,8 @@
  * track stays at full level); skipping completes it. The blend is stepped by a
  * 50 ms timer and by every player status update, because Android pauses JS
  * timers while the app is in the background (native status events still
- * arrive, as they do for the normal end-of-track advance). "Mix" (playAsMix)
- * plays a source as a continuous mix, smart-ordered via POST /dj/order for big
- * sources and kept going by POST /dj/mix without a prompt (Endless). Only the
- * Vibe server is contacted.
+ * arrive, as they do for the normal end-of-track advance). A Radio plays plain and is
+ * topped up by POST /dj/mix (`mode: 'radio'`). Only the Vibe server is contacted.
  */
 import { reportProblem } from '@/utils/problemReports';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio';
@@ -39,7 +37,7 @@ import { lockScreenOptions, transportMode, type LockScreenOptions } from '@/car/
 import { syncCarRemoteCommands } from '@/car/remote';
 import { castMediaInfo, isOurMedia, useCast } from '@/cast';
 import type { MediaMaxClient } from '@/api/client';
-import type { Chapter, DjMixRequest, DjOrderRequest, DjOrderSource, DjTransition, DjTransitionPreference, Item, PlaybackInfo, TrackAnalysis, UserPreferences } from '@/api/types';
+import type { Chapter, DjMixRequest, DjTransition, DjTransitionPreference, Item, PlaybackInfo, TrackAnalysis, UserPreferences } from '@/api/types';
 import { useOnline } from '@/utils/connectivity';
 import {
   AUTOMIX_DEFAULT, AUTOMIX_MAX_STRETCH, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, previousAction, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside, trackEndLoadsNext,
@@ -47,7 +45,8 @@ import {
 } from '@/player/automix';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { radioFailure } from '@/player/radioFailure';
-import { topUpDue } from '@/player/topUp';
+import { lowOnQueue, topUpDue } from '@/player/topUp';
+import { radioStartRequest, radioTopUpRequest } from '@/player/radioOptions';
 import { addToQueueAt, upNextAt } from '@/player/songActions';
 import { useDownloads } from './downloads';
 import { localLoadState, LOCAL_LOAD_TIMEOUT_MS } from './localAudio';
@@ -81,23 +80,8 @@ const speedKey = (item: Item) => `mediamax.speed.${item.parentId ?? item.id}`;
 const AUTOMIX_TICK_MS = 50;
 /** "Mixing into …" progress refresh. */
 const BLEND_PUBLISH_MS = 250;
-/** Mix: page size for big sources (a whole library streams in batches). */
-const MIX_PAGE = 50;
-/** Mix: fetch more when fewer than this many tracks are left after the current one. */
+/** Radio: fetch more when fewer than this many tracks are left after the current one. */
 const MIX_LOW_WATER = 5;
-/** What "Mix" plays. */
-export interface MixSource {
-  /** Shown as "Mix · <label>". */
-  label: string;
-  /** Tracks in their own order (album, playlist). */
-  items?: Item[];
-  start?: number;
-  /** Smart order (tempo, key, energy flow) from the server: a library, genre or artist, paged in batches. */
-  source?: DjOrderSource;
-  /** Put `items` in smart order instead of their own. */
-  smart?: boolean;
-}
-
 /** A running Automix blend, for Now Playing and the mini player ("Mixing into …"). */
 export interface BlendView {
   into: Item;
@@ -159,20 +143,9 @@ interface MusicValue {
   altSource: string | null;
   /** Switch the current track to / from an alternative source at the same position. */
   setAltSource: (path: string | null) => void;
-  /** Automix (lite DJ) is on: music tracks blend like one continuous mix. The preference, or forced on by a Mix. */
-  automix: boolean;
-  /** Turn Automix on/off (saved as the `automix` preference, like the web app; off also ends a Mix). */
-  setAutomix: (on: boolean) => void;
-  /** Automix transition feel (saved as `automixStyle`). */
-  mixStyle: DjTransitionPreference;
-  setMixStyle: (s: DjTransitionPreference) => void;
-  /** The Mix that is playing, if any. */
-  mix: { label: string } | null;
-  /** Play a music source as a continuous mix (Automix on, Endless on). False when there was nothing to play. */
-  playAsMix: (source: MixSource) => Promise<boolean>;
   /**
    * Radio from the library (POST /dj/mix, like the web player): from a song, album or artist (`seedItemId`), or from
-   * genres, a mood (energy band), a beat (BPM) or a decade. Topped up as it plays; follows the Normal / DJ mix choice.
+   * genres, a mood (energy band), a beat (BPM) or a decade. Plain Radio (never a Mix), topped up as it plays.
    * False when nothing matched or the request failed: a failure goes to `onError` when given (the caller shows it),
    * else to the player's `error`. Nothing matched is not a failure: the caller shows its own, translated, message.
    */
@@ -181,9 +154,6 @@ interface MusicValue {
   playRandom: (opts?: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void }) => Promise<boolean>;
   /** The radio or random play the queue is, if any (its label, and whether it is random play). */
   radio: { label: string; random: boolean } | null;
-  /** Endless: when a Mix runs out, keep going with similar tracks from the library (server only, no AI). */
-  endless: boolean;
-  setEndless: (on: boolean) => void;
   /** The running blend, null between transitions. */
   blend: BlendView | null;
   /** BPM / beat grid / energy of a track (cached; null when it can't be analysed). Drives the visualiser. */
@@ -292,7 +262,7 @@ interface RunningBlend {
 }
 
 export function MusicProvider({ children }: { children: React.ReactNode }) {
-  const { api, user, server, updatePreferences, status: sessionStatus } = useSession();
+  const { api, user, server, status: sessionStatus } = useSession();
   /** Whose kept stop reports these are (src/state/filePlayReports.ts). */
   const reportOwner = server?.id && user?.id ? `${server.id}.${user.id}` : null;
   const reportOwnerRef = useRef(reportOwner);
@@ -371,15 +341,13 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** What the lock screen was last set up with (re-applied when a long track's duration shows up late). */
   const lockScreen = useRef<{ itemId: string; meta: Record<string, string | undefined>; options: LockScreenOptions } | null>(null);
 
-  // ----- Automix preferences and Mix sessions -----
+  // ----- Automix preferences -----
   const automixPref = user?.preferences.automix ?? AUTOMIX_DEFAULT;
   const mixStyle: DjTransitionPreference = user?.preferences.automixStyle ?? 'auto';
-  const [mixSession, setMixSession] = useState<{ label: string } | null>(null);
   /** Library radio / random play (see startRadio, playRandom). Random play is a plain player: no blends, no crossfade. */
   const [radio, setRadio] = useState<{ label: string; random: boolean } | null>(null);
   const plain = !!radio?.random;
-  const automixOn = !plain && (!!mixSession || automixPref);
-  const [endless, setEndless] = useState(true);
+  const automixOn = !plain && automixPref;
   const [blend, setBlend] = useState<BlendView | null>(null);
 
   const rgMode = user?.preferences.replayGain ?? 'auto';
@@ -421,8 +389,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const fadeOnly = !automixOn && !plain && crossfadeSec > 0;
   /** Automix (or the plain crossfade) runs on the phone's own players (not while casting). */
   const automixLocal = (automixOn || fadeOnly) && !castOn;
-  const stRef = useRef({ queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal, mixSession, radio });
-  stRef.current = { queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal, mixSession, radio };
+  const stRef = useRef({ queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal, radio });
+  stRef.current = { queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal, radio };
 
   const blendRef = useRef<RunningBlend | null>(null);
   const sbRef = useRef<Standby>({ itemId: null, startMs: 0, state: 'none', token: 0, session: null, awaiting: false, replacedAt: 0 });
@@ -982,7 +950,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const reportRef = useRef(report);
   reportRef.current = report;
   const playingRef = useRef(false);
-  /** Asks a failed Mix top-up again when it is due (set in the Mix section below). */
+  /** Asks a failed Radio top-up again when it is due (set in the Radio section below). */
   const topUpRetryRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const subs = [playerA, playerB].map((p) =>
@@ -1480,10 +1448,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (!tracks.length) return;
       addedRef.current.clear();
       abortBlend();
-      // Normal Play follows the Automix preference (a Mix and a radio end here).
-      setMixSession(null);
+      // A normal Play ends a radio.
       setRadio(null);
-      mixSourceRef.current = null;
       loadPaused.current = false;
       let list = tracks;
       // A saved playlist can repeat the same downloaded Item instance.
@@ -1513,117 +1479,26 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     return () => setStationPlayer(null);
   }, [playQueue]);
 
-  /* ---------------- Mix ---------------- */
-  /** Smart-ordered source still being paged in (a whole library streams in batches). */
-  const mixSourceRef = useRef<{ base: DjOrderRequest; remaining: number } | null>(null);
-  const mixFetching = useRef(false);
-  /** When the last top-up failed (null: it didn't), and a bump that runs the top-up effect again (topUpDue). */
-  const topUpFailedAtRef = useRef<number | null>(null);
-  const [topUpTick, setTopUpTick] = useState(0);
-  topUpRetryRef.current = () => {
-    const st = stRef.current;
-    if (!st.mixSession) return;
-    if (!topUpDue({ remaining: st.queue.length - st.index - 1, lowWater: MIX_LOW_WATER, fetching: mixFetching.current, failedAt: topUpFailedAtRef.current, now: Date.now() })) return;
-    topUpFailedAtRef.current = null;
-    setTopUpTick((n) => n + 1);
-  };
-  /** Endless anchor of the current Mix session (resolved by the server on its first request). */
-  const endlessAnchorRef = useRef<string[] | undefined>(undefined);
-  useEffect(() => {
-    endlessAnchorRef.current = undefined;
-  }, [mixSession]);
-  const playAsMix = useCallback(
-    async (src: MixSource) => {
-      const a = apiRef.current;
-      if (!a) return false;
-      try {
-        let tracks: Item[];
-        let start = src.start ?? 0;
-        let paged: { base: DjOrderRequest; remaining: number } | null = null;
-        if (src.source || src.smart) {
-          const base: DjOrderRequest = src.source ? { source: src.source, harmonic: true } : { itemIds: (src.items ?? []).map((i) => i.id).slice(0, 5000), harmonic: true };
-          const r = await a.djOrder({ ...base, limit: src.source ? MIX_PAGE : 500 });
-          seedAnalyses(r.analyses);
-          tracks = r.items.filter((i) => i.type === 'track');
-          paged = r.remaining > 0 ? { base, remaining: r.remaining } : null;
-          start = 0;
-        } else tracks = (src.items ?? []).filter((i) => i.type === 'track');
-        if (!tracks.length) return false;
-        abortBlend();
-        mixSourceRef.current = paged;
-        loadPaused.current = false;
-        setShuffleState(false);
-        setRepeat('off');
-        setRadio(null);
-        setMixSession({ label: src.label });
-        setEndless(true);
-        startOverride.current = null;
-        loadedId.current = null;
-        setQueue(tracks);
-        setIndex(Math.max(0, Math.min(start, tracks.length - 1)));
-        setReloadTick((n) => n + 1);
-        return true;
-      } catch (e) {
-        setError(e instanceof Error ? e.message : tx('app.music.couldNotStartThe'));
-        return false;
-      }
-    },
-    [seedAnalyses, abortBlend],
-  );
-
-  // Keep a Mix going: the next page of a big source, then (Endless) similar tracks from the library.
-  useEffect(() => {
-    if (!mixSession || mixFetching.current || !api || !queue.length) return;
-    if (queue.length - index - 1 >= MIX_LOW_WATER) return;
-    const src = mixSourceRef.current;
-    const ids = queue.map((q) => q.id);
-    let more: Promise<Item[]>;
-    if (src && src.remaining > 0) {
-      more = api.djOrder({ ...src.base, history: ids.slice(-5000), limit: MIX_PAGE }).then((r) => {
-        seedAnalyses(r.analyses);
-        src.remaining = r.remaining;
-        return r.items;
-      });
-    } else if (endless) {
-      // Seeded from the last played tracks; the server's local scoring only (no prompt, so no AI).
-      const session = mixSession;
-      more = api.djMix({ history: ids.slice(-200), count: 10, mode: 'mix', anchorIds: endlessAnchorRef.current ?? ids.slice(-10), harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100 }).then((m) => {
-        if (m.request?.anchorIds?.length && !endlessAnchorRef.current && stRef.current.mixSession === session) endlessAnchorRef.current = m.request.anchorIds;
-        seedAnalyses(m.tracks);
-        return m.tracks.map((t) => t.item);
-      });
-    } else return;
-    mixFetching.current = true;
-    const label = mixSession.label;
-    more
-      .then((list) => {
-        topUpFailedAtRef.current = null;
-        if (!stRef.current.queue.length) return;
-        const seen = new Set(stRef.current.queue.map((q) => q.id));
-        const add = list.filter((t) => t.type === 'track' && !seen.has(t.id));
-        if (add.length && label) setQueue((q) => [...q, ...add]);
-      })
-      .catch(() => {
-        // Asked again in TOP_UP_RETRY_MS while the queue is still low (topUpRetryRef), not only on the next track.
-        topUpFailedAtRef.current = Date.now();
-      })
-      .finally(() => {
-        mixFetching.current = false;
-      });
-  }, [mixSession, endless, queue, index, mixStyle, api, seedAnalyses, topUpTick]);
-
   /* ---------------- Library radio and random play ---------------- */
   /** What a radio's top-ups ask for (the server's resolved request: its anchor keeps them close to the start). */
   const radioReqRef = useRef<DjMixRequest>({});
   /** Random play: the shuffle's seed and the next page (sort=random pages never repeat or skip). */
   const randomRef = useRef<{ query: { libraryId?: string; genre?: string }; seed: number; offset: number; done: boolean } | null>(null);
   const radioFetching = useRef(false);
+  /** When the last top-up failed (null: it didn't), and a bump that runs the top-up effect again (topUpDue). */
+  const topUpFailedAtRef = useRef<number | null>(null);
+  const [topUpTick, setTopUpTick] = useState(0);
+  topUpRetryRef.current = () => {
+    const st = stRef.current;
+    if (!st.radio) return;
+    if (!topUpDue({ remaining: st.queue.length - st.index - 1, lowWater: MIX_LOW_WATER, fetching: radioFetching.current, failedAt: topUpFailedAtRef.current, now: Date.now() })) return;
+    topUpFailedAtRef.current = null;
+    setTopUpTick((n) => n + 1);
+  };
 
   /** Start a new queue for a radio / random play (keeps `keep` playing when it is the track already playing). */
   const startRadioQueue = (tracks: Item[], label: string, random: boolean, keep: Item | null) => {
     abortBlend();
-    mixSourceRef.current = null;
-    setMixSession(null);
     loadPaused.current = false;
     setShuffleState(false);
     setRepeat('off');
@@ -1645,15 +1520,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     async (req: DjMixRequest, label: string, opts: { onError?: (message: string) => void } = {}): Promise<boolean> => {
       const a = apiRef.current;
       if (!a) return false;
-      const mode: DjMixRequest['mode'] = stRef.current.mixSession || automixPref ? 'mix' : 'radio';
-      const base: DjMixRequest = { harmonic: true, curve: 'steady', ...req, mode };
+      const base = radioStartRequest(req);
       try {
         const mix = await a.djMix({ ...base, count: 25 });
         seedAnalyses(mix.tracks);
         const tracks = mix.tracks.map((t) => t.item).filter((i) => i.type === 'track');
         if (!tracks.length) return false;
         // Top-ups: the resolved request (its anchor), without the seed.
-        radioReqRef.current = { ...(mix.request ?? base), seedItemId: undefined, mode };
+        radioReqRef.current = { ...(mix.request ?? base), seedItemId: undefined };
         randomRef.current = null;
         const cur = currentRef.current;
         const keep = cur && req.seedItemId === cur.id && playingRef.current && loadedId.current === cur.id ? cur : null;
@@ -1669,7 +1543,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [automixPref, seedAnalyses, abortBlend],
+    [seedAnalyses, abortBlend],
   );
 
   const randomPage = async (r: NonNullable<typeof randomRef.current>, limit: number): Promise<Item[]> => {
@@ -1706,7 +1580,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const a = api;
     if (!radio || !a || radioFetching.current || !queue.length) return;
-    if (queue.length - index - 1 >= MIX_LOW_WATER) return;
+    if (!lowOnQueue(queue.length, index, MIX_LOW_WATER)) return;
     const rnd = randomRef.current;
     if (radio.random && (!rnd || rnd.done)) return;
     radioFetching.current = true;
@@ -1714,23 +1588,27 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const ids = queue.map((q) => q.id);
     const more: Promise<Item[]> = radio.random && rnd
       ? randomPage(rnd, 50)
-      : a.djMix({ ...radioReqRef.current, history: ids.slice(-200), count: 10 }).then((m) => {
+      : a.djMix(radioTopUpRequest(radioReqRef.current, ids)).then((m) => {
           seedAnalyses(m.tracks);
           return m.tracks.map((t) => t.item);
         });
     more
       .then((list) => {
+        topUpFailedAtRef.current = null;
         if (stRef.current.radio?.label !== label) return;
         const seen = new Set(stRef.current.queue.map((q) => q.id));
         const add = list.filter((t) => t.type === 'track' && !seen.has(t.id));
         if (add.length) setQueue((q) => [...q, ...add]);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        // Asked again in TOP_UP_RETRY_MS while the queue is still low (topUpRetryRef), not only on the next track.
+        topUpFailedAtRef.current = Date.now();
+      })
       .finally(() => {
         radioFetching.current = false;
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [radio, queue, index, api, seedAnalyses]);
+  }, [radio, queue, index, api, seedAnalyses, topUpTick]);
 
   const value = useMemo<MusicValue>(
     () => ({
@@ -1858,9 +1736,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         loadPaused.current = false;
         setSleepState(null);
         setSleepRemaining(null);
-        setMixSession(null);
         setRadio(null);
-        mixSourceRef.current = null;
         loadedId.current = null;
         setQueue([]);
         setIndex(0);
@@ -1904,31 +1780,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         loadedId.current = null;
         setReloadTick((n) => n + 1);
       },
-      automix: automixOn,
-      setAutomix: (on) => {
-        // DJ mix chosen during random play: the same random queue, blended from now on.
-        if (on && radio?.random) setRadio({ ...radio, random: false });
-        if (!on) {
-          setMixSession(null);
-          mixSourceRef.current = null;
-          completeBlend();
-        }
-        if (on !== automixPref || user?.preferences.automix === undefined) void updatePreferences({ automix: on }).catch(() => undefined);
-      },
-      mixStyle,
-      setMixStyle: (s) => void updatePreferences({ automixStyle: s }).catch(() => undefined),
-      mix: mixSession,
-      playAsMix,
       startRadio,
       playRandom,
       radio,
-      endless,
-      setEndless,
       blend,
       analysisFor,
     }),
     [queue, index, current, status, durationMs, mode.longTrack, shuffle, repeat, error, spoken, rate, chapters, playQueue, livePlayer, report, advance, playing, castOn, castState, ours, cast.positionMs, cast.mediaStatus, cast.deviceName, seekAny, pauseAny, volume, sleep, sleepRemainingMs, setSleep, altSource,
-      automixOn, automixPref, mixStyle, mixSession, playAsMix, startRadio, playRandom, radio, endless, blend, abortBlend, completeBlend, releaseStandby, updatePreferences, user?.preferences.automix,
+      startRadio, playRandom, radio, blend, abortBlend, completeBlend, releaseStandby,
       analysisFor, swapAtEnd],
   );
 

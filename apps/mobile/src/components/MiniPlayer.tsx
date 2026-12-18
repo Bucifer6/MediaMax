@@ -44,11 +44,7 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
               </T>
               <ExplicitBadge item={m.current} />
             </View>
-            {top ? null : m.blend ? (
-              <T variant="caption" tone="primary" numberOfLines={1}>
-                {tr('app.music.mixingIntoTitle', { title: m.blend.into.title })}
-              </T>
-            ) : (
+            {top ? null : (
               <T variant="caption" tone="muted" numberOfLines={1}>
                 {m.current.grandparentTitle ?? m.current.parentTitle ?? ''}
               </T>

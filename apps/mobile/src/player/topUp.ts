@@ -1,5 +1,5 @@
 /**
- * When a failed Mix / Endless top-up is asked again. Pure (no React Native imports); unit-tested in Node
+ * When a failed Radio top-up is asked again. Pure (no React Native imports); unit-tested in Node
  * (tests/top-up.test.mjs).
  */
 
@@ -15,4 +15,9 @@ export const TOP_UP_RETRY_MS = 20000;
 export function topUpDue(s: { remaining: number; lowWater: number; fetching: boolean; failedAt: number | null; now: number; retryMs?: number }): boolean {
   if (s.failedAt == null || s.fetching || s.remaining >= s.lowWater) return false;
   return s.now - s.failedAt >= (s.retryMs ?? TOP_UP_RETRY_MS);
+}
+
+/** Is the queue low enough to ask for more? Fewer than `lowWater` tracks are left after the current one. */
+export function lowOnQueue(queueLength: number, index: number, lowWater: number): boolean {
+  return queueLength > 0 && queueLength - index - 1 < lowWater;
 }

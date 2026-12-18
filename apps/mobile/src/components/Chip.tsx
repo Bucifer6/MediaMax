@@ -5,7 +5,7 @@ import { T } from './Text';
 
 /**
  * Pill-shaped choice. `selected` is announced as "selected" (filters, one-of-many); pass `toggle` for on/off chips
- * (automix, endless…) so screen readers announce a switch that is on or off. Touch area grows to the platform
+ * (shuffle, repeat…) so screen readers announce a switch that is on or off. Touch area grows to the platform
  * minimum through Focusable; the label is capped at 1.3× font scale so a row of chips stays a row.
  */
 export function Chip({

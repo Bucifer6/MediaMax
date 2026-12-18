@@ -57,7 +57,6 @@ export default function LibraryScreen() {
   const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const music = useMusic();
-  const [mixing, setMixing] = useState(false);
   const params = useLocalSearchParams<{ id: string; sort?: ItemSort; genre?: string }>();
   const libs = useQuery('libraries', (a) => a.libraries());
   const lib = libs.data?.find((l) => l.id === params.id);
@@ -184,22 +183,6 @@ export default function LibraryScreen() {
         <Chip label={year ? String(year) : tr('web.library.year')} icon="calendar-outline" selected={!!year} onPress={() => setSheet('year')} />
         {jump && (letterSheet || letter) ? <Chip label={letter ? tr('web.library.startsWithLetter', { letter }) : tr('web.library.jumpToLetter')} icon="text-outline" selected={!!letter} onPress={() => (letterSheet ? setSheet('letter') : setLetter(null))} accessibilityLabel={letter && !letterSheet ? tr('web.library.showEveryLetter') : undefined} /> : null}
         <Chip label={{ all: tr('app.libraryItem.allItems'), unplayed: tr('web.library.unwatched'), played: tr('item.watched'), favorites: tr('home.row.favorites') }[filter]} icon="filter" selected={filter !== 'all'} onPress={() => setSheet('filter')} />
-        {lib.type === 'music' ? (
-          <Chip
-            label={mixing ? tr('app.libraryItem.mixing') : tr('item.mix')}
-            icon="infinite-outline"
-            onPress={async () => {
-              if (mixing) return;
-              // The whole library (or the chosen genre) in the server's smart order, 50 tracks at a time.
-              setMixing(true);
-              try {
-                await music.playAsMix(genre ? { label: genre, source: { type: 'genre', id: genre, libraryId: lib.id } } : { label: lib.name, source: { type: 'library', id: lib.id } });
-              } finally {
-                setMixing(false);
-              }
-            }}
-          />
-        ) : null}
         {lib.type === 'music' ? <Chip label={tr('app.radio.title')} icon="radio-outline" onPress={() => router.push(`/radio?libraryId=${encodeURIComponent(lib.id)}` as never)} /> : null}
         {lib.type === 'music' ? (
           <Chip

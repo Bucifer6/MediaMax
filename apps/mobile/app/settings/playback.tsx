@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { QUALITY_OPTIONS } from '@/api/profiles';
-import type { DjTransitionPreference, UserPreferences } from '@/api/types';
+import type { UserPreferences } from '@/api/types';
 import { OptionSheet } from '@/components/OptionSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow, SettingSection } from '@/components/SettingRow';
@@ -15,7 +15,8 @@ import { languageName } from '@/utils/format';
 import { LIP_SYNC_OPTIONS, formatDelay } from '@/api/audio';
 import { deviceInfoSync } from '@/api/device';
 import { setTrickplayMode, useTrickplayMode, type TrickplayMode } from '@/player/Trickplay';
-import { AUTOMIX_DEFAULT } from '@/player/automix';
+import { fadeSecOf } from '@/player/crossfade';
+import { crossfadeLabel, crossfadeLabelOf } from '@/player/crossfadeLabel';
 import { EXTERNAL_PLAYERS, externalPlayerLabel } from '@/player/external';
 import { externalPlayerSupported, frameRateMatchingSupported, playerEngineSupported, setExternalPlayer, setLiveDecode, setMatchFrameRate, setDisplayMode, setPlayerEngine, useDisplayMode, useExternalPlayer, useLiveDecode, useMatchFrameRate, usePlayerEngine } from '@/player/deviceSettings';
 import { mpvAvailable } from '../../modules/mediamax-player';
@@ -63,7 +64,6 @@ const VOCAL_LEVELS = [0, 5, 10, 15, 20, 30, 50];
 const vocalLabel = (v: number) => (v === 0 ? tr('settings.vocalsOff') : `${v} %`);
 const SCREENSAVER_MINUTES = [0, 1, 3, 5, 10, 30];
 const screensaverLabel = (v: number) => (v ? tr('settings.minutes', { n: v }) : tr('settings.off'));
-const crossfadeLabel = (n: number) => (n ? tr('settings.crossfadeSec', { n }) : tr('settings.crossfadeOff'));
 const POST_PLAY = [90, 94, 96, 98, 100];
 const postPlayLabel = (v: number) => (v === 100 ? tr('settings.never') : tr('settings.atPercent', { n: v }));
 const SOURCE_AUTO: { key: 'manual' | 'first' | 'regex'; label: () => string }[] = [
@@ -88,19 +88,11 @@ const RG_MODES: { key: NonNullable<UserPreferences['replayGain']>; label: string
   { key: 'off', get label() { return tr('player.off'); }, get description() { return tr('app.playback.playFilesAtTheir'); } },
 ];
 
-/** Automix transition feel: the same choices (and preference) as the web app. */
-const MIX_STYLES: { key: DjTransitionPreference; label: string; description: string }[] = [
-  { key: 'auto', get label() { return tr('settings.automatic'); }, get description() { return tr('app.playback.picksPerPairBeat'); } },
-  { key: 'smooth', get label() { return tr('settings.smooth'); }, get description() { return tr('app.playback.longGentleBlends'); } },
-  { key: 'energetic', get label() { return tr('settings.energetic'); }, get description() { return tr('app.playback.shortBlendsAndQuick'); } },
-  { key: 'minimal', get label() { return tr('settings.minimal'); }, get description() { return tr('web.dj.shortPlainCrossfades'); } },
-];
-
 /** Ambient mode idle times (web: Settings › Playback › TV). */
 const AMBIENT_MINUTES = [0, 2, 5, 10, 20, 30];
 const ambientLabel = (n: number) => (n ? tr('settings.afterMinutes', { n }) : tr('settings.off'));
 
-type Sheet = 'crossfade' | 'npView' | 'visualizer' | 'lyricsOffset' | 'vocal' | 'screensaver' | 'postPlay' | 'sourceAuto' | 'quality' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'externalPlayer' | 'ambient' | null;
+type Sheet = 'crossfade' | 'npView' | 'visualizer' | 'lyricsOffset' | 'vocal' | 'screensaver' | 'postPlay' | 'sourceAuto' | 'quality' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'externalPlayer' | 'ambient' | null;
 
 /** External players offered: "Ask every time" plus the ones installed (all of them on builds that can't tell). */
 function externalChoices(): typeof EXTERNAL_PLAYERS {
@@ -242,19 +234,12 @@ export default function PlaybackSettings() {
           ) : null}
           <SettingSection title={tr('settings.music')}>
             <SettingRow icon="volume-medium-outline" label={tr('settings.volumeLevellingReplaygain')} value={RG_MODES.find((m) => m.key === (p.replayGain ?? 'auto'))?.label} onPress={() => setSheet('rg')} />
-            <SettingRow icon="infinite-outline" label={tr('app.playback.automixBlendTracksLike')} toggle={p.automix ?? AUTOMIX_DEFAULT} onToggle={(v) => set({ automix: v })} />
-            {/* Always shown: Play as mix uses the style while Automix is off too. */}
-            <SettingRow icon="git-merge-outline" label={tr('app.playback.transitionStyle')} value={MIX_STYLES.find((m) => m.key === (p.automixStyle ?? 'auto'))?.label} onPress={() => setSheet('mixStyle')} />
-            <SettingRow icon="disc-outline" label={tr('app.playback.advancedDjDjScreen')} toggle={!!p.advancedDj} onToggle={(v) => set({ advancedDj: v })} />
-            <SettingRow icon="swap-horizontal-outline" label={tr('settings.crossfadeSeconds')} value={crossfadeLabel(p.musicCrossfadeSec ?? 0)} onPress={() => setSheet('crossfade')} />
+            <SettingRow icon="swap-horizontal-outline" label={tr('settings.crossfadeSeconds')} value={crossfadeLabelOf(p.musicCrossfadeSec)} onPress={() => setSheet('crossfade')} />
             <SettingRow icon="expand-outline" label={tr('settings.fullScreenPlayerOpens')} value={NP_VIEWS.find((v) => v.key === (p.nowPlayingView ?? 'cover'))?.label()} onPress={() => setSheet('npView')} />
             <SettingRow icon="pulse-outline" label={tr('settings.visualiserStyle')} value={VIS_STYLES.find((v) => v.key === (p.visualizerStyle ?? 'ring'))?.label()} onPress={() => setSheet('visualizer')} />
             <SettingRow icon="text-outline" label={tr('settings.lyricsTimingAllTracks')} value={lyricsOffsetLabel(p.lyricsOffsetMs ?? 0)} onPress={() => setSheet('lyricsOffset')} />
             <SettingRow icon="mic-outline" label={tr('settings.karaokeVocalLevel')} value={vocalLabel(p.karaokeVocalLevel ?? 15)} onPress={() => setSheet('vocal')} />
             <SettingRow icon="tv-outline" label={tr('settings.tvMusicScreensaver')} value={screensaverLabel(p.musicScreensaverMinutes ?? 3)} onPress={() => setSheet('screensaver')} />
-            <T tone="muted" style={{ marginTop: t.space.xs, marginHorizontal: t.space.sm }}>
-              {tr('app.playback.automixPlaysAlbumsPlaylists')}
-            </T>
           </SettingSection>
           <SettingSection title={tr('admin.subtitleSettings.languages')}>
             <SettingRow icon="musical-note-outline" label={tr('app.playback.audioLanguage')} value={langLabel(p.audioLanguage)} onPress={() => setSheet('audioLang')} />
@@ -278,7 +263,7 @@ export default function PlaybackSettings() {
       />
       <OptionSheet visible={sheet === 'postPlay'} title={tr('settings.suggestionsNearTheEnd')} options={POST_PLAY.map((v) => ({ key: String(v), label: postPlayLabel(v), description: v === 96 ? tr('settings.youMightAlsoLike') : undefined, selected: v === (p.postPlayThreshold ?? 96) }))} onSelect={(k) => set({ postPlayThreshold: Number(k) })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'sourceAuto'} title={tr('settings.whenIPressMore')} options={SOURCE_AUTO.map((o) => ({ key: o.key, label: o.label(), selected: o.key === (p.sourceAutoplay ?? 'manual') }))} onSelect={(k) => set({ sourceAutoplay: k })} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'crossfade'} title={tr('settings.crossfadeSeconds')} options={Array.from({ length: 13 }, (_, n) => ({ key: String(n), label: crossfadeLabel(n), selected: n === (p.musicCrossfadeSec ?? 0) }))} onSelect={(k) => set({ musicCrossfadeSec: Number(k) })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'crossfade'} title={tr('settings.crossfadeSeconds')} options={Array.from({ length: 13 }, (_, n) => ({ key: String(n), label: crossfadeLabel(n), selected: n === fadeSecOf(p.musicCrossfadeSec) }))} onSelect={(k) => set({ musicCrossfadeSec: Number(k) })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'npView'} title={tr('settings.fullScreenPlayerOpens')} options={NP_VIEWS.map((v) => ({ key: v.key, label: v.label(), selected: v.key === (p.nowPlayingView ?? 'cover') }))} onSelect={(k) => set({ nowPlayingView: k })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'visualizer'} title={tr('settings.visualiserStyle')} options={VIS_STYLES.map((v) => ({ key: v.key, label: v.label(), selected: v.key === (p.visualizerStyle ?? 'ring') }))} onSelect={(k) => set({ visualizerStyle: k })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'lyricsOffset'} title={tr('settings.lyricsTimingAllTracks')} options={LYRICS_OFFSETS.map((v) => ({ key: String(v), label: lyricsOffsetLabel(v), description: v === 100 ? tr('settings.positiveShowsLyricsEarlier') : undefined, selected: v === (p.lyricsOffsetMs ?? 0) }))} onSelect={(k) => set({ lyricsOffsetMs: Number(k) })} onClose={() => setSheet(null)} />
@@ -301,7 +286,6 @@ export default function PlaybackSettings() {
         }}
         onClose={() => setSheet(null)}
       />
-      <OptionSheet visible={sheet === 'mixStyle'} title={tr('app.playback.transitionStyle')} options={MIX_STYLES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === (p.automixStyle ?? 'auto') }))} onSelect={(k) => set({ automixStyle: k as DjTransitionPreference })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'rg'} title={tr('app.playback.volumeLevelling')} options={RG_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === (p.replayGain ?? 'auto') }))} onSelect={(k) => set({ replayGain: k })} onClose={() => setSheet(null)} />
       <OptionSheet
         visible={sheet === 'engine'}

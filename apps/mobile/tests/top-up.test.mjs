@@ -1,4 +1,4 @@
-// A failed Mix top-up is asked again (src/player/topUp.ts), and how the player wires it. Run: npm test in apps/mobile.
+// A failed Radio top-up is asked again (src/player/topUp.ts), and how the player wires it. Run: npm test in apps/mobile.
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ test('a failed top-up is asked again while the queue is low, not only on the nex
   assert.equal(due({ failedAt: now - 5000 }), false, 'not again at once');
   assert.equal(due({ fetching: true }), false, 'one request at a time');
   assert.equal(due({ remaining: 2 }), false, 'enough left');
-  assert.equal(due({ remaining: 4, lowWater: 5 }), true, 'other Mix sources use their own low-water mark');
+  assert.equal(due({ remaining: 4, lowWater: 5 }), true, 'other sources use their own low-water mark');
   assert.equal(due({ failedAt: now - 3000, retryMs: 2000 }), true);
   // Wired into the player: a failure is recorded, player status updates (which run in the background too) and the
   // foreground progress timer check it, and a due retry runs the top-up effect again.
@@ -23,5 +23,5 @@ test('a failed top-up is asked again while the queue is low, not only on the nex
   assert.match(music, /topUpDue\(\{ remaining: st\.queue\.length - st\.index - 1, lowWater: MIX_LOW_WATER,/);
   assert.match(music, /p\.addListener\('playbackStatusUpdate', \(\) => \{[^}]*topUpRetryRef\.current\(\);/, 'checked on status updates');
   assert.match(music, /report\('playing'\);\s*topUpRetryRef\.current\(\);/, 'and by the foreground progress timer');
-  assert.match(music, /\}, \[mixSession, endless, queue, index, mixStyle, api, seedAnalyses, topUpTick\]\);/, 'a retry runs the top-up effect again');
+  assert.match(music, /\}, \[radio, queue, index, api, seedAnalyses, topUpTick\]\);/, 'a retry runs the top-up effect again');
 });

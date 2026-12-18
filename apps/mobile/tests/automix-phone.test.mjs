@@ -294,17 +294,12 @@ test('advanced DJ: tracks are shaped in the listener\'s style, top-ups from the 
 
 /* ------------------------------------------ wiring in the players and settings ------------------------------------------ */
 
-test('Automix uses phonePlan in the listener\'s style; the style row is always shown', () => {
+test('Automix uses phonePlan in the listener\'s style', () => {
   const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
   const music = src('src/state/music.tsx');
   assert.match(music, /tr = phonePlan\(tr \?\? planAutomix\(a, aa, b, ab, style\), a, aa, b, ab, style\);/, 'Automix plans go through phonePlan');
   assert.match(music, /\.djTransitions\(\{ pairs: \[\{ from: a\.id, to: b\.id \}\], transitions: style,/, 'the server plans in the listener\'s style');
   assert.doesNotMatch(music, /sanitizePlan\(|varyFx\(/, 'no second shaping path');
-  assert.match(music, /queue\.length - index - 1 >= MIX_LOW_WATER/, 'a Mix asks for more when 5 are left');
-  const pb = src('app/settings/playback.tsx');
-  const row = pb.indexOf("label={tr('app.playback.transitionStyle')}");
-  assert.ok(row > 0);
-  assert.doesNotMatch(pb.slice(Math.max(0, row - 300), row), /p\.automix \?\? AUTOMIX_DEFAULT \? \(/, 'not hidden while Automix is off');
   // Automix: the swap's width follows the style; a quick cut on Android in the background is a fade.
   assert.match(music, /const coarseClock = Platform\.OS === 'android' && AppState\.currentState !== 'active';/);
   assert.match(music, /prepareBlend\(tr, \{ posMs, durMs, rate: liveRateRef\.current \}, AUTOMIX_MAX_STRETCH, \{ coarseClock, style: st\.mixStyle \}\)/);
