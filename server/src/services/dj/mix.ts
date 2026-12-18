@@ -912,10 +912,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   const seedTracks = resolveSeed(user, req, cands, byId);
   const history = (req.history ?? []).filter((id) => byId.has(id) || db.get('SELECT 1 FROM items WHERE id = ?', id));
   const occasion = christmasAsked(req, rules);
-  // "Anything" has no seed. On a refill the first song in history is an exclusion,
-  // not an implicit request for a radio station built around that song.
-  const explore = mode === 'mix' && req.preferFavorites === false && !req.seedItemId && !req.anchorIds?.length && !occasion;
-  const anchor = explore ? [] : resolveAnchor(user, req, seedTracks, history, opts.anchorOnHistory !== false);
+  const anchor = resolveAnchor(user, req, seedTracks, history, opts.anchorOnHistory !== false);
   const map = getFeatureMap(); // after allowedTracks (in resolveAnchor), which may reload it
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
   const indexed = [...byId.values()]; // candidates and seed tracks outside the rules (for the anchor's sound)
@@ -925,7 +922,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   const soundZ = (id: string) => sound.get(id);
   let anchorP = anchor.length ? profileOf(map, anchor, zOf, soundZ) : null;
   // Nothing to stay close to (a new genre or occasion radio): the radio's own first songs become its anchor.
-  const selfAnchored = !explore && !anchor.length;
+  const selfAnchored = !anchor.length;
 
   // Christmas music only when asked for (or the anchor is Christmas music); otherwise just a seed song itself. Asked
   // for with enough Christmas songs available: only those until they run out; with fewer, they come first. When the
@@ -1032,35 +1029,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       const xmas = left.filter((c) => c.christmas);
       if (xmas.length) left = xmas;
     }
-    if (explore) left = tempoPool(left, prev, options.maxStretch);
     const blocked = new Set(artistGap ? recentArtists.slice(-artistGap).filter(Boolean) : []);
-    if (explore) {
-      // Draw without replacement across the filtered library before scoring. Otherwise the
-      // same small set of similar songs wins on every run, particularly for tied metadata.
-      // Songs heard this week only when nothing else is left.
-      const fresh = left.filter((c) => !heardThisWeek(c));
-      const open = fresh.length ? fresh : left;
-      const free = open.filter((c) => !c.artistId || !blocked.has(c.artistId));
-      const pool = free.length ? free : open;
-      const size = Math.min(24, pool.length);
-      for (let i = 0; i < size; i++) {
-        const j = i + Math.floor(random() * (pool.length - i));
-        [pool[i], pool[j]] = [pool[j], pool[i]];
-      }
-      const drawPool = pool.slice(0, size);
-      // Draw a varied subset inside the eligible tempo pool.
-      const sample = random() < 0.85 ? closestTempo(drawPool, prev?.f?.bpm, (c) => c.f?.bpm) : drawPool;
-      const evals = sample.map((c) => ({ c, ev: overlapEval(ctx, prev, c) }));
-      const clean = evals.filter((x) => !x.ev.hardCut);
-      const chosen = clean.length ? clean : evals;
-      // Random selection weighted for a good join, with a chance for unanalysed tracks too.
-      const weights = chosen.map((x) => Math.exp(3 * ((mixability(ctx, prev, x.c, target) ?? 0.4) + tasteScore(ctx, x.c) - x.ev.cost)));
-      let draw = random() * weights.reduce((sum, w) => sum + w, 0);
-      const pick = chosen.find((_, i) => (draw -= weights[i]) < 0)?.c ?? chosen[0]?.c;
-      if (!pick) break;
-      add(pick);
-      continue;
-    }
     if (selfAnchored && !anchorP && out.length >= ANCHOR_START) anchorP = profileOf(map, out.slice(0, ANCHOR_START).map((c) => c.id), zOf, soundZ);
     // Follow the anchor, blended with the last three tracks so the radio can move a little.
     const recent = profileOf(map, played.slice(-3), zOf, soundZ);

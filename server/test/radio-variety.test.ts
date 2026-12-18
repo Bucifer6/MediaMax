@@ -302,6 +302,32 @@ test('a steady radio keeps its starting energy on top-ups', async () => {
   assert.ok(mean < 0.45, `mean energy percentile ${mean.toFixed(3)}: ${pct.join(', ')}`);
 });
 
+test('an "Anything" mix keeps one style', async () => {
+  const u = await createUser({ username: 'rv-anything', password: 'pass1234' });
+  const LIB6 = 'rv-lib6';
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB6, 'Music 6', 'music', '[]', iso);
+  const genreOf = new Map<string, string>();
+  ['Pop', 'Metal', 'Folk'].forEach((name, gi) => {
+    const ids = 'abcd'.split('').flatMap((k) => album(`rv6-${name}-${k}`, `rv6-${name}-artist-${k}`, name, 10, LIB6));
+    analyse(ids, () => 0.5, gi * 8);
+    ids.forEach((id) => genreOf.set(id, name));
+  });
+  refreshFeatureMap();
+  const run = (n: number) => buildMix(u, { mode: 'mix', preferFavorites: false, count: 20, libraryId: LIB6 }, undefined, { random: seeded(n) });
+  const a = run(1);
+  const ids = a.tracks.map((t) => t.item.id);
+  assert.equal(ids.length, 20);
+  assert.equal(a.anchorIds.length, 3);
+  assert.deepEqual(a.anchorIds, ids.slice(0, 3));
+  const same = ids.filter((id) => genreOf.get(id) === genreOf.get(ids[0])).length;
+  assert.ok(same >= 16, `only ${same} of 20 share the start's genre`);
+  const starts = new Set([1, 2, 3, 4, 5, 6].map((n) => run(n).tracks[0].item.id));
+  assert.ok(starts.size > 1, 'another seed starts on another song');
+  // An old phone's top-up (history only) anchors on the first songs of that history.
+  const more = buildMix(u, { mode: 'mix', preferFavorites: false, count: 10, history: ids.slice(0, 10), libraryId: LIB6 }, undefined, { random: seeded(9) });
+  assert.deepEqual(more.anchorIds, ids.slice(0, 3));
+});
+
 const { buildApp } = await import('../src/app.ts');
 const app = await buildApp();
 after(() => app.close());
