@@ -45,11 +45,24 @@ export interface RenderPlan {
   bDurMs: number;
   /** Output length (ms). */
   totalMs: number;
+  /** Plain A before the transition (ms) = round(T0 × 1000); clip ms c ↔ A ms aStartMs + c for c ≤ leadMs. */
+  leadMs: number;
+  /** Length of the transition (ms) = round(L × 1000). */
+  transitionMs: number;
+  /** B's playback rate in the clip: tempoRatio for a blend, else 1. Clip ms c ≥ leadMs ↔ B ms bStartMs + (c − leadMs) × ratio. */
+  ratio: number;
   /** -filter_complex graph with inputs [0:a] (A) and [1:a] (B), output [out]. */
   graph: string;
   /** Which time-stretch filter was used ('none' when the tempo is untouched). */
   stretch: 'rubberband' | 'atempo' | 'none';
 }
+
+/**
+ * Where B's material lands relative to the clip timing rule (clip ms c ↔ B ms bStartMs + (c − leadMs) × ratio), measured
+ * with a click-track onset test (server/test/dj-clip-render.test.ts, ratio 1.04, 44.1 kHz): rubberband (transients=crisp)
+ * plays B 6.3 ms late; atempo plays it 15.7 ms early (±2 ms spread). B is delayed by T0 minus this, so the rule holds.
+ */
+const STRETCH_LATENCY_MS = { rubberband: 6.3, atempo: -15.7 } as const;
 
 const f3 = (x: number) => (Math.round(x * 1000) / 1000).toString();
 
@@ -86,9 +99,10 @@ export function buildTransitionGraph(t: DjTransition, opts: { leadMs?: number; t
   const fmt = `aformat=sample_fmts=fltp:sample_rates=${sr}:channel_layouts=stereo`;
   const parts: string[] = [];
   const aLen = T1 + 0.05;
-  // B's track time covered: transition at `ratio`, then the glide (average speed ≈ (ratio+1)/2), then 1.0.
+  // B's track time covered: transition at `ratio`, then the glide (average speed ≈ (ratio+1)/2), then 1.0 —
+  // or, with no glide, the matched tempo (`ratio`) for the whole tail (else B runs out early when ratio > 1).
   const glideLen = stretching ? Math.min(glide, tail) : 0;
-  const bTrack = L * ratio + glideLen * ((ratio + 1) / 2) + (tail - glideLen) + 0.1;
+  const bTrack = L * ratio + glideLen * ((ratio + 1) / 2) + (tail - glideLen) * (glideLen > 0 ? 1 : ratio) + 0.1;
   const v = (expr: string) => `volume=eval=frame:volume='${expr}'`;
   const fadeOut = `if(lt(t,${f3(T0)}),1,if(lt(t,${f3(T1)}),cos((t-${f3(T0)})/${f3(L)}*PI/2),0))`;
   const fadeIn = `if(lt(t,${f3(T0)}),0,if(lt(t,${f3(T1)}),sin((t-${f3(T0)})/${f3(L)}*PI/2),1))`;
@@ -143,7 +157,7 @@ export function buildTransitionGraph(t: DjTransition, opts: { leadMs?: number; t
       bChain = bChain.replace(`[1:a]${fmt},atrim=0:${f3(bTrack)},asetpts=PTS-STARTPTS`, `[1:a]${fmt},atrim=0:${f3(bTrack)},asetpts=PTS-STARTPTS,asendcmd=c='${cmds.join(';')}'`);
     }
   }
-  const ms = Math.round(T0 * 1000);
+  const ms = Math.max(0, Math.round(T0 * 1000 - (stretching && semitones === 0 ? STRETCH_LATENCY_MS[stretch as 'rubberband' | 'atempo'] : 0)));
   bChain += `,adelay=${ms}|${ms}`;
   parts.push(`${bChain}[b0]`);
   if (fx === 'bassSwap') {
@@ -172,24 +186,26 @@ export function buildTransitionGraph(t: DjTransition, opts: { leadMs?: number; t
   return {
     aStartMs: Math.max(0, Math.round(t.mixOutMs - T0 * 1000)), aDurMs: Math.round(aLen * 1000 + (fx === 'echo' ? 8000 : 0)),
     bStartMs: Math.max(0, Math.round(t.mixInMs)), bDurMs: Math.round(bTrack * 1000),
-    totalMs: Math.round(total * 1000), graph: parts.join(';'), stretch,
+    totalMs: Math.round(total * 1000), leadMs: Math.round(T0 * 1000), transitionMs: Math.round(L * 1000), ratio, graph: parts.join(';'), stretch,
   };
 }
 
+export type RenderFormat = 'mp3' | 'wav' | 'flac';
+
 /** ffmpeg arguments that render a plan from two files to `out` (format from the extension, or '-' + format). */
-function renderArgs(aFile: string, bFile: string, plan: RenderPlan, out: string, format: 'mp3' | 'wav' = 'mp3'): string[] {
+function renderArgs(aFile: string, bFile: string, plan: RenderPlan, out: string, format: RenderFormat = 'mp3'): string[] {
   return [
     '-v', 'error', '-nostdin', '-y',
     '-ss', f3(plan.aStartMs / 1000), '-t', f3(plan.aDurMs / 1000), '-i', aFile,
     '-ss', f3(plan.bStartMs / 1000), '-t', f3(plan.bDurMs / 1000), '-i', bFile,
     '-filter_complex', plan.graph, '-map', '[out]',
-    ...(format === 'mp3' ? ['-c:a', 'libmp3lame', '-b:a', '192k', '-f', 'mp3'] : ['-c:a', 'pcm_s16le', '-f', 'wav']),
+    ...(format === 'mp3' ? ['-c:a', 'libmp3lame', '-b:a', '192k', '-f', 'mp3'] : format === 'flac' ? ['-c:a', 'flac', '-f', 'flac'] : ['-c:a', 'pcm_s16le', '-f', 'wav']),
     out,
   ];
 }
 
 /** Render a transition to a file. `signal` stops it (the listener went away). */
-export function renderTransition(aFile: string, bFile: string, plan: RenderPlan, out: string, format: 'mp3' | 'wav' = 'mp3', ffmpeg = config.ffmpeg, signal?: AbortSignal): Promise<void> {
+export function renderTransition(aFile: string, bFile: string, plan: RenderPlan, out: string, format: RenderFormat = 'mp3', ffmpeg = config.ffmpeg, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const p = spawn(ffmpeg, renderArgs(aFile, bFile, plan, out, format), { stdio: ['ignore', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' });
     let err = '';
