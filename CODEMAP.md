@@ -574,19 +574,27 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
     topped up to `minLevel` with heard-this-week ones, least recently played first; `leastRecentFirst` also fills a start when nothing is fresh.
     It runs over the whole library on every pick, so it is one pass (a level per song, counts per level for all and fresh songs): keep it that way (`mix-scale.test.ts`).
     Christmas songs keep first place when asked for (`carolsHeard`: every carol left was heard this week, so `pickSimilar` gives the penalty back).
+    Mix mode's finalists score similarity at 0.1 but take the heard penalty in full (an extra 0.9 ×), so the carol give-back cancels it exactly.
+  - Pool played out: when every playable song is in `history` (up to 2,000 ids), the songs played longest ago (start of `history`) come back, the oldest
+    `minLevel` at a time, never one already in the answer or the seed; before that, unheard and unused songs as above.
   - Start: a track seed always starts (even if played yesterday); an album/artist seed starts on its best-liked song not heard this week; seedless
     ("Anything", genre, mood) starts on a random not-heard-this-week song, among favourites / rating >= 8 when there are any unless `preferFavorites` is false. The explore draw branch is gone: an "Anything" mix keeps the style it started in.
   - Pick: `pickSimilar(…, choose)`. `buildMix` ('sample'): `sample.ts sampleTop` draws among the best few, weight exp((s - best) / T): radio top `RADIO_TOP_K` 12 at T 0.05, mix top `MIX_TOP_K_SAMPLE` 6 at T 0.03 (beat-match finalists).
     `orderTracks` (`/dj/order`, Play as mix) passes 'greedy': the best clean finalist after a ±0.04 random tie-break, unchanged from before Radio variety.
+    `MixOptions.variety: false` (`similarSongs`: "More like this", Subsonic getSimilarSongs) turns Radio variety off: no play history (no exclusion, no
+    penalty), 'greedy', and a random seeded by the seed's id, so the list is the closest matches and the same between views.
   - Anchor (`resolveAnchor`): `anchorIds` (top-ups) → seed's tracks → first `ANCHOR_START` (3) songs of `history` → else the radio anchors on its own first 3 picks (`selfAnchored`).
-    `MixOptions { random, now, anchorOnHistory }`: `dj/session.ts` always passes `anchorOnHistory: false` (the session's history is never the request's own radio), so a genre/occasion request, or one whose last track is hidden by the rules, anchors on its own songs.
+    `MixOptions { random, now, anchorOnHistory, variety }`: `dj/session.ts` always passes `anchorOnHistory: false` (the session's history is never the request's own radio), so a genre/occasion request, or one whose last track is hidden by the rules, anchors on its own songs.
     `energyPct` (0-1, `DjMixRequest` / `DjMix`, validated in `routes/dj.ts`, echoed in `request`) is the energy percentile the radio started at; top-ups send it back so a steady radio keeps its level.
   - Clients: `web/src/player/history.ts mixHistory` (last 2,000 ids; the server takes 2,000) for Radio, DJ and endless/automix top-ups. Tests: `radio-variety.test.ts`, `web/test/history.test.ts`.
   - Coverage: `dj/analysis.ts analysisStatus().failed` (failed for the file as it is now), `RecognitionStatus.djAnalysed` / `djAnalysisTotal` / `djAnalysisFailed`
     (`music/recognise.ts`), a badge in `web/src/admin/MusicIdentification.tsx`. New music is analysed soon after any scan (Scan all libraries, watchers, arr webhooks, DVR):
     the scanner's `library.new` event (and the end of the `scan-libraries` task, for changed files) pokes `dj/afterScan.ts analyseAfterScans`, debounced
     `ANALYSE_AFTER_SCAN_DELAY_MS` (60 s); if `analysis.ts newTracksPending` it calls `tasks.ts requestTaskRun('dj-analysis')`, which the scheduler starts at its next
-    check through the usual gates (one CPU-heavy task at a time, disk-friendly mode). Wired in `startScheduler`, undone by `stopScheduler`. Tests: `dj-coverage.test.ts`, `scan-scheduler.test.ts`.
+    check through the usual gates (one CPU-heavy task at a time, disk-friendly mode). While `dj-analysis` runs, the trigger waits another delay and checks again
+    (tracks that run has not reached still count as waiting). `newTracksPending` counts a track with no analysis, or none of whose files has the stored mtime
+    (`analyseTrack` stores one file's: a track with two files is not waiting for ever). Wired in `startScheduler`, undone by `stopScheduler`; with no scheduler
+    (`MEDIAMAX_NO_SCHEDULER=1`) the end of `scan-libraries` starts the analysis directly (`runTask`). Tests: `dj-coverage.test.ts`, `scan-scheduler.test.ts`.
 - Watch out: a JSON id list joined to items must be `json_each(?) j CROSS JOIN items i ON i.id = j.value`. With a plain JOIN
   SQLite may walk the whole list for every track (Your DJ's New music froze the server 4–5 s per top-up). Enforced by
   `server/test/sql-json-joins.test.ts`; Your DJ speed on 50,000 tracks: `mix-scale.test.ts`.
