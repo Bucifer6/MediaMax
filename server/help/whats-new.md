@@ -1,7 +1,13 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.45
+version: 1.0.46
 ---
+
+**Radio that stays fresh · 1.0.46**
+
+- **Radio no longer plays the same songs in the same order.** Songs you played in the last week stay out of Radio while there is enough else to play, and Radio picks among the best-fitting songs instead of always the same one. Every radio, genre radios included, keeps the style and energy it started with.
+- **Phone app 1.0.43: a simpler music player.** The DJ, Your DJ and Automix are now on the web only. On the phone, songs fade into each other over 5 seconds by default (Off or 1–12 seconds under Crossfade), albums played in order run on without a gap, and skipping a song early counts against it in Radio.
+- **New music is analysed after a scan.** Music added by any library scan is analysed for Radio and the DJ about a minute later, and the admin music settings show how much of the library is analysed.
 
 **Offline downloads and DJ upgrades · 1.0.45**
 

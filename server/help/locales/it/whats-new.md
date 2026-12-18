@@ -1,7 +1,13 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.45
+version: 1.0.46
 ---
+
+**Una radio sempre fresca · 1.0.46**
+
+- **La radio non ripete più gli stessi brani nello stesso ordine.** I brani ascoltati nell’ultima settimana restano fuori dalla radio finché c’è altro da suonare, e la radio sceglie tra i brani più adatti invece di prendere sempre lo stesso. Ogni radio, comprese quelle per genere, mantiene lo stile e l’energia con cui è partita.
+- **App mobile 1.0.43: un lettore musicale più semplice.** Il DJ, Il tuo DJ e Automix sono ora solo sul web. Sul telefono i brani sfumano l’uno nell’altro in 5 secondi per impostazione predefinita (disattivato o da 1 a 12 secondi in Dissolvenza), gli album ascoltati in ordine proseguono senza pause e saltare un brano all’inizio conta contro di lui nella radio.
+- **La nuova musica viene analizzata dopo ogni scansione.** La musica aggiunta da qualsiasi scansione della libreria viene analizzata per la radio e il DJ circa un minuto dopo, e le impostazioni musicali dell’amministrazione mostrano quanta parte della libreria è analizzata.
 
 **Download offline e miglioramenti DJ · 1.0.45**
 
