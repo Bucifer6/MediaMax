@@ -5079,7 +5079,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'app.playback.automixBlendTracksLike': 'Automix (enchaîner les morceaux comme un DJ)',
   'app.playback.transitionStyle': 'Style de transition',
   'app.playback.advancedDjDjScreen': 'DJ avancé (écran DJ, DJ IA et sa voix)',
-  'app.playback.automixPlaysAlbumsPlaylists': 'Automix lit les albums, les playlists et votre bibliothèque comme un mix continu : enchaînements calés sur le tempo quand les tempos sont proches, fondus enchaînés doux sinon. Les albums conçus sans pause restent sans blanc. Sur le téléphone, les effets DJ (échange de basses, filtre, écho) sont joués sous forme de fondus de volume. Tout provient de votre serveur Vibe.',
+  'app.playback.automixPlaysAlbumsPlaylists': 'Automix lit les albums, les playlists et votre bibliothèque comme un mix continu : enchaînements calés sur le tempo quand les tempos sont proches, fondus enchaînés doux sinon. Les albums conçus sans pause restent sans blanc. Quand votre serveur Vibe est joignable, il mixe les effets DJ (échange de basses, filtre, écho) pour le téléphone ; hors ligne, ils sont joués sous forme de fondus de volume. Tout provient de votre serveur Vibe.',
   'app.playback.likeListeningToThe': 'Comme écouter la radio, sans les pubs : un animateur présente les chansons et partage de temps en temps une anecdote, l’heure ou la météo, en parlant sur les intros avec la musique baissée. Fonctionne avec la musique diffusée depuis votre serveur Vibe (pas les téléchargements ni la lecture hors ligne) ; ce que dit l’animateur provient du serveur.',
   'app.playback.presetSaved': { one: '{count} préréglage enregistré.', other: '{count} préréglages enregistrés.' },
   'app.playback.audioLanguage': 'Langue audio',

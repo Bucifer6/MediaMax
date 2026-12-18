@@ -11,8 +11,9 @@
  * Clip timing: clip ms `c` is A ms `aStartMs + c` for c ≤ leadMs, and B ms `bStartMs + (c − leadMs) × ratio` after.
  */
 import type { DjClipResponse, DjTransition, DjTransitionPreference, Item, TrackAnalysis } from '../api/types';
-import { AUTOMIX_MAX_STRETCH, dropOutOnBeat, phonePlan, reducePlan, sanitizePlan } from './automix';
+import { AUTOMIX_MAX_STRETCH, automixLabel, dropOutOnBeat, phonePlan, reducePlan, sanitizePlan } from './automix';
 import type { PlayerCapabilities } from './automix';
+import { t as tx } from '@/i18n';
 
 /** Plain A before the transition / plain B after it that the server renders around it. */
 export const CLIP_LEAD_MS = 6000;
@@ -233,5 +234,29 @@ export class ClipRunner {
     this.phase = 'crossOut';
     this.crossStart = now;
     return [];
+  }
+}
+
+/* ------------------------------- Host helpers (src/state/music.tsx, dj.tsx) ------------------------------- */
+
+/** Levels at clip share `share` (equal power): the song players × `song`, the clip player × `clip`. */
+export function clipMix(share: number): { song: number; clip: number } {
+  const s = Math.max(0, Math.min(1, share));
+  if (s === 0) return { song: 1, clip: 0 };
+  return { song: Math.max(0, Math.cos((s * Math.PI) / 2)), clip: Math.min(1, Math.sin((s * Math.PI) / 2)) };
+}
+
+/** The clip's ReplayGain: A's before the transition's midpoint (leadMs + transitionMs / 2), B's from there on. */
+export function clipGain(t: Pick<ClipTimings, 'leadMs' | 'transitionMs'>, clipMs: number | null, gainA: number, gainB: number): number {
+  return (clipMs ?? 0) < t.leadMs + t.transitionMs / 2 ? gainA : gainB;
+}
+
+/** "Mixing into" label while a clip plays: it is the web's real effect, so the web's name for it (else automixLabel). */
+export function clipLabel(tr: Pick<DjTransition, 'fx' | 'style'> & { crossfadeMs?: number }): string {
+  switch (tr.fx) {
+    case 'bassSwap': return tx('web.automix.bassSwap');
+    case 'filter': return tx('web.automix.filterFade');
+    case 'echo': return tx('web.automix.echoOut');
+    default: return automixLabel(tr);
   }
 }

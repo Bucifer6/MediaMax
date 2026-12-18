@@ -61,6 +61,8 @@ import type {
   DjSuggestions,
   DjStatus,
   DjTransitionsRequest,
+  DjClipRequest,
+  DjClipResponse,
   DjTransitionsResponse,
   DownloadQuality,
   DvrDefaults,
@@ -952,6 +954,10 @@ export class MediaMaxClient {
   /** Automix (lite DJ): plan transitions between track pairs from stored analyses (local planner, no AI). */
   djTransitions(body: DjTransitionsRequest, signal?: AbortSignal) {
     return this.post<DjTransitionsResponse>('/dj/transitions', body, { timeoutMs: 15000, signal });
+  }
+  /** Server-rendered DJ transition (lead + transition + tail) for the phone's players; 503 when the server is busy. */
+  djClip(body: DjClipRequest, signal?: AbortSignal) {
+    return this.post<DjClipResponse>('/dj/clip', body, { timeoutMs: 25000, signal });
   }
   /** Automix "Mix": a source (library, genre, artist, album, playlist, folder) or ids in a mix-friendly order, paged via `history`. */
   djOrder(body: DjOrderRequest, signal?: AbortSignal) {

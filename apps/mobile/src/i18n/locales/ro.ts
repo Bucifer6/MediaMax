@@ -5233,7 +5233,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.playback.automixBlendTracksLike': 'Automix (îmbină piesele ca un DJ)',
   'app.playback.transitionStyle': 'Stilul tranziției',
   'app.playback.advancedDjDjScreen': 'DJ avansat (ecranul DJ, DJ-ul AI și vocea lui)',
-  'app.playback.automixPlaysAlbumsPlaylists': 'Automix redă albumele, playlisturile și biblioteca ta ca un singur mix continuu: tranziții sincronizate pe ritm când tempourile sunt apropiate, altfel crossfade-uri line. Albumele care curg fără pauză rămân fără pauze. Pe telefon efectele DJ (schimb de bas, filtru, ecou) se redau ca estompări de volum. Totul vine de pe serverul tău Vibe.',
+  'app.playback.automixPlaysAlbumsPlaylists': 'Automix redă albumele, playlisturile și biblioteca ta ca un singur mix continuu: tranziții sincronizate pe ritm când tempourile sunt apropiate, altfel crossfade-uri line. Albumele care curg fără pauză rămân fără pauze. Când serverul tău Vibe este accesibil, el mixează efectele DJ (schimb de bas, filtru, ecou) pentru telefon; offline se redau ca estompări de volum. Totul vine de pe serverul tău Vibe.',
   'app.playback.likeListeningToThe': 'Ca la radio, dar fără reclame: un prezentator care anunță piesele și spune din când în când o curiozitate, ora sau vremea, vorbind peste introducerile pieselor cu muzica dată mai încet. Funcționează cu muzica transmisă de pe serverul Vibe (nu cu descărcări sau redare offline); ce spune prezentatorul vine de la server.',
   'app.playback.presetSaved': { one: '{count} presetare salvată.', few: '{count} presetări salvate.', other: '{count} de presetări salvate.' },
   'app.playback.audioLanguage': 'Limba audio',

@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aToClip, bToClip, clipMatches, clipPlans, clipRequestDue, clipToA, clipToB, clipWorthIt, ClipRunner, CLIP_CAPS, CLIP_CROSS_MS, CLIP_SEEK_SETTLE_MS, CLIP_STALL_MS,
+  aToClip, bToClip, clipGain, clipLabel, clipMatches, clipMix, clipPlans, clipRequestDue, clipToA, clipToB, clipWorthIt, ClipRunner, CLIP_CAPS, CLIP_CROSS_MS, CLIP_SEEK_SETTLE_MS, CLIP_STALL_MS,
 } from '../src/player/serverClip.ts';
-import { AUTOMIX_MAX_STRETCH, phonePlan } from '../src/player/automix.ts';
+import { AUTOMIX_MAX_STRETCH, automixLabel, phonePlan } from '../src/player/automix.ts';
+import { t as tx } from '../src/i18n/index.ts';
 
 const item = (id) => ({ id, type: 'track', title: id, durationMs: 240000, parentId: null, index: null });
 const ana = (id, bpm, extra = {}) => ({
@@ -270,4 +271,63 @@ test('ClipRunner: re-seeks of B aim ahead by the measured seek time', () => {
   assert.deepEqual(r.step(read(1000, { clipMs: 19000, bMs: 0 })), [{ kind: 'seekB', ms: clipToB(T, 19000) }]);
   r.step(read(1100, { clipMs: 19100, bMs: 0, seeking: true }));
   assert.deepEqual(r.step(read(1300, { clipMs: 19300, bMs: 10 })), [{ kind: 'seekB', ms: clipToB(T, 19300 + 300) }]);
+});
+
+/* ------------------------------------------ Host helpers ------------------------------------------ */
+
+test('clipMix: equal power, song players full with no clip, silent on the clip', () => {
+  assert.deepEqual(clipMix(0), { song: 1, clip: 0 });
+  const one = clipMix(1);
+  assert.ok(one.song < 1e-9 && one.song >= 0);
+  assert.equal(one.clip, 1);
+  const half = clipMix(0.5);
+  assert.ok(Math.abs(half.song ** 2 + half.clip ** 2 - 1) < 1e-9);
+  assert.ok(Math.abs(half.song - half.clip) < 1e-9);
+  assert.deepEqual(clipMix(-1), { song: 1, clip: 0 }, 'clamped');
+  assert.deepEqual(clipMix(2), clipMix(1));
+});
+
+test('clipGain: A\'s ReplayGain before the transition midpoint, B\'s from it', () => {
+  // lead 6000 + transition 12000 / 2 = 12000
+  assert.equal(clipGain(T, 0, 0.5, 0.8), 0.5);
+  assert.equal(clipGain(T, 11999, 0.5, 0.8), 0.5);
+  assert.equal(clipGain(T, 12000, 0.5, 0.8), 0.8);
+  assert.equal(clipGain(T, 25000, 0.5, 0.8), 0.8);
+  assert.equal(clipGain(T, null, 0.5, 0.8), 0.5, 'no reading yet: still A');
+});
+
+test('clipLabel: the clip plays the web effect, so it is named as the web names it', () => {
+  assert.equal(clipLabel(blend({ fx: 'bassSwap' })), tx('web.automix.bassSwap'));
+  assert.equal(clipLabel(blend({ fx: 'filter' })), tx('web.automix.filterFade'));
+  assert.equal(clipLabel(fade({ fx: 'echo' })), tx('web.automix.echoOut'));
+  assert.equal(clipLabel(blend({ fx: 'none' })), automixLabel(blend({ fx: 'none' })));
+  assert.equal(clipLabel(blend({ fx: undefined })), tx('web.automix.beatMatchedBlend'));
+});
+
+/* ------------------------------------------ Wiring in the music player ------------------------------------------ */
+
+test('music player wiring: clips requested only when the server renders them, abandoned whenever the music changes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  const music = src('src/state/music.tsx');
+  const client = src('src/api/client.ts');
+  assert.match(client, /djClip\(body: DjClipRequest, signal\?: AbortSignal\) \{\n\s*return this\.post<DjClipResponse>\('\/dj\/clip', body, \{ timeoutMs: 25000, signal \}\);/);
+  // every volume setter mutes the song players under the clip
+  assert.match(music, /const duckNow = \(\) => rawDuckNow\(\) \* clipMix\(clipRef\.current\?\.runner\.clipShare\(Date\.now\(\)\) \?\? 0\)\.song;/);
+  // plans: the clip plan only with the server's say-so; the fallback otherwise
+  assert.match(music, /const clips = canCallServer && djClipsRef\.current;/);
+  assert.match(music, /capabilities: clips \? CLIP_CAPS : PHONE_CAPS/);
+  assert.match(music, /return k && k\.key === p\.key && p\.clipTr && k\.runner\.committed\(\) \? p\.clipTr : p\.tr;/, 'the clip plan only while the clip plays');
+  // requests: not casting, online and signed in, the server renders clips, at 1×
+  assert.match(music, /if \(castModeRef\.current \|\| !djRef\.current\.online \|\| !djRef\.current\.signedIn \|\| !djClipsRef\.current\) return;/);
+  assert.match(music, /if \(liveRateRef\.current !== 1 \|\| !clipRequestDue\(p\.clipTr, posMs, liveRateRef\.current\)\) return;/);
+  assert.match(music, /if \(!q\.clipTr \|\| !clipMatches\(sent, cur\.id, nx\.id, q\.clipTr\)\) return dropClipPlan\(key\);/, 'a stale clip never plays');
+  // abandon: abortBlend (pause, seek, Previous, new queue, Cast, sleep timer, track load) and skip
+  assert.match(music, /const abortBlend = useCallback\(\(\) => \{\n\s*clearArm\(\);\n[^\n]*\n\s*abandonClipRef\.current\(\);\n\s*const b = blendRef\.current;/);
+  assert.match(music, /abandonClipRef\.current\(\);\n\s*\/\/ Skipping during a blend completes it/);
+  // B holds the clip's tempo until the clip hands over; no beat-phase checks under a clip
+  assert.match(music, /\{ holdGlide: !!clipRef\.current\?\.runner\.committed\(\) \}/);
+  assert.match(music, /phaseAt: cue \|\| clipHeld \? null :/);
+  // the runner steps before the blend
+  assert.ok(music.indexOf('stepClip(now, { playing, buffering, posMs, durMs });') < music.indexOf('// 2. A running blend.'));
 });

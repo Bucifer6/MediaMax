@@ -28,6 +28,12 @@
  * sources and kept going by POST /dj/mix without a prompt (Endless). Only the
  * Vibe server is contacted.
  *
+ * Server-rendered transitions (src/player/serverClip.ts): when the server renders clips (DjStatus.clips), online and
+ * not casting, an effect transition is asked for as a clip (POST /dj/clip) about 30 s ahead and played on its own
+ * player. The blend still runs on the two song players, muted (so the lock screen, progress and swap stay as above);
+ * ClipRunner moves the sound onto the clip during its plain-A lead and back onto B during its plain-B tail. Anything
+ * that changes the music stops the clip; no clip (busy, error, late, offline) plays today's volume blend.
+ *
  * Your DJ and the Radio Host (thin clients of the server's AI DJ endpoints; src/player/yourDj.ts, radioHost.ts):
  * Your DJ plays a server session (POST /dj/session, /more, /switch, /request) as a Mix. The host asks POST /dj/break
  * about 30 s before a transition and plays what comes back on a third expo-audio player (the server's clip) or with
@@ -46,7 +52,7 @@ import { lockScreenOptions, transportMode, type LockScreenOptions } from '@/car/
 import { syncCarRemoteCommands } from '@/car/remote';
 import { castMediaInfo, isOurMedia, useCast } from '@/cast';
 import type { MediaMaxClient } from '@/api/client';
-import type { Chapter, DjBreak, DjMixRequest, DjOrderRequest, DjOrderSource, DjSession, DjStatus, DjTransition, DjTransitionPreference, Item, PlaybackInfo, TrackAnalysis, UserPreferences } from '@/api/types';
+import type { Chapter, DjBreak, DjClipResponse, DjMixRequest, DjOrderRequest, DjOrderSource, DjSession, DjStatus, DjTransition, DjTransitionPreference, Item, PlaybackInfo, TrackAnalysis, UserPreferences } from '@/api/types';
 import { activePresetIdOf } from '@/player/djRules';
 import {
   askState, DEFAULT_RADIO_HOST, deviceVoiceId, Ducker, GAP_FADE_MS, hostMayAsk, RadioHost, radioHostPrefs, talkWindowMs, wantsDeviceVoice,
@@ -59,9 +65,13 @@ import {
 import { useOnline } from '@/utils/connectivity';
 import { deviceSpeech } from '@/utils/speech';
 import {
-  AUTOMIX_DEFAULT, AUTOMIX_MAX_STRETCH, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, previousAction, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside, trackEndLoadsNext,
+  AUTOMIX_DEFAULT, AUTOMIX_LATE_MS, AUTOMIX_MAX_STRETCH, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, previousAction, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside, trackEndLoadsNext,
   crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, phonePlan, planAutomix, prepareBlend, seekExact, type MixDeck,
 } from '@/player/automix';
+import {
+  ClipRunner, CLIP_LEAD_MS, CLIP_TAIL_MS, clipGain, clipLabel, clipMatches, clipMix, clipPlans, clipRequestDue, CLIP_CAPS,
+  type ClipCmd, type ClipReading,
+} from '@/player/serverClip';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { radioFailure } from '@/player/radioFailure';
 import { addToQueueAt, upNextAt } from '@/player/songActions';
@@ -346,6 +356,33 @@ interface RunningBlend {
   /** When the outgoing player was first seen stopped (outside-pause detection). */
   stoppedSince: number | null;
   lastPublish: number;
+  /** Started under a server clip: no beat-phase checks (the clip plays the transition); back on if the clip stops. */
+  clipHeld: boolean;
+}
+
+/** A server-rendered transition (POST /dj/clip) on the clip player, and what the provider needs to run it. */
+interface ServerClip {
+  /** planKey of the pair it is for. */
+  key: string;
+  res: DjClipResponse;
+  /** What was asked and rendered (clipMatches checks it against the plan). */
+  sent: { from: string; to: string; transition: DjTransition };
+  runner: ClipRunner;
+  ctrl: AbortController;
+  /** The players holding A (live when it was requested) and B (the standby then). */
+  aIdx: 0 | 1;
+  bIdx: 0 | 1;
+  gainA: number;
+  gainB: number;
+  loadedAt: number;
+  /** The player a runner seek is on its way on (reported as `seeking` until that seek settles). */
+  seeking: 'clip' | 'b' | null;
+  seekTok: number;
+  /** When the live song player was first seen stopped (an outside pause abandons the clip). */
+  stoppedSince: number | null;
+  /** B became the live player while the clip was audible: its glide back to 1× waits for the clip to end. */
+  heldGlide: { tr: DjTransition | null } | null;
+  label: string;
 }
 
 export function MusicProvider({ children }: { children: React.ReactNode }) {
@@ -585,7 +622,19 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const [ducking, setDucking] = useState(false);
   /** The envelope moved since it was last applied (one more apply after it ends). */
   const duckDirtyRef = useRef(false);
-  const duckNow = () => duckerRef.current.factor(Date.now());
+  const rawDuckNow = () => duckerRef.current.factor(Date.now());
+  /** Server-rendered DJ transitions: the clip player (a fourth player, never the lock-screen one) and the clip on it. */
+  const clipPlayer = useAudioPlayer(null, { updateInterval: 250, preferredForwardBufferDuration: 30 });
+  const clipRef = useRef<ServerClip | null>(null);
+  /** The clip request on its way (one at a time). */
+  const clipReqRef = useRef<{ key: string; ctrl: AbortController } | null>(null);
+  const djClipsRef = useRef(false);
+  djClipsRef.current = !!djStatus?.clips;
+  /**
+   * The music players' level factor: the host duck × their share of the sound while a server clip is audible (equal
+   * power, clipMix), so every volume setter mutes them under the clip.
+   */
+  const duckNow = () => rawDuckNow() * clipMix(clipRef.current?.runner.clipShare(Date.now()) ?? 0).song;
   /** A gap break is running for this transition key (the outgoing player is paused on purpose). */
   const gapRef = useRef<string | null>(null);
   /** Songs added with Play next / Add to queue since the queue was last replaced: Add to queue goes after them. */
@@ -933,12 +982,268 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     glideRef.current = null;
   };
 
+  /** The live track glides back to its own tempo over 16 bars after a beat-matched blend (its bpm = the outgoing beat's bpm / the ratio). */
+  const startGlide = (rateNow: number, tr: DjTransition | null) => {
+    stopGlide();
+    if (Math.abs(rateNow - 1) <= 0.002) return;
+    const bpmIn = tr?.beatMs ? 60000 / tr.beatMs / (tr.tempoRatio || 1) : null;
+    glideRef.current = { from: rateNow, t0: Date.now(), ms: glideMs(16, bpmIn, rateNow), lastSet: Date.now() };
+  };
+
+  /* ---------------- Server-rendered DJ transitions (src/player/serverClip.ts) ---------------- */
+
+  /** Drop the clip plan for `key`: the pair plays the fallback (today's volume blend). */
+  const dropClipPlan = (key: string) => {
+    const p = planRef.current;
+    if (p?.key === key && p.clipTr) planRef.current = { ...p, clipTr: null };
+  };
+
+  /** A held glide starts once B carries the sound on its own (the clip ended or was dropped after the hand-over). */
+  const releaseHeldGlide = (k: ServerClip) => {
+    const h = k.heldGlide;
+    k.heldGlide = null;
+    if (h && liveRef.current === k.bIdx && !blendRef.current) startGlide(liveRateRef.current, h.tr);
+  };
+
+  /** Stop the clip player and put the song players back at their full level (a running blend does that on its next step). */
+  const stopClip = (k: ServerClip) => {
+    if (clipRef.current === k) clipRef.current = null;
+    k.ctrl.abort();
+    try {
+      clipPlayer.pause();
+      clipPlayer.volume = 0;
+      clipPlayer.replace(null);
+    } catch {
+      /* ignore */
+    }
+    const b = blendRef.current;
+    if (b?.clipHeld) {
+      // The blend carries on by itself: its beat checks come back.
+      b.clipHeld = false;
+      b.phaseAt = Date.now() + PHASE_CHECK_MS;
+    }
+    releaseHeldGlide(k);
+    if (!castModeRef.current && !blendRef.current) {
+      try {
+        livePlayer().volume = clamp01(volumeRef.current * (liveRef.current === k.bIdx ? k.gainB : gainRef.current) * sleepFactorRef.current * duckNow());
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  /** Seek a player for the runner; it reads `seeking` for that player until the seek settles. */
+  const clipSeek = (k: ServerClip, which: 'clip' | 'b', p: AudioPlayer, ms: number) => {
+    const tok = ++k.seekTok;
+    k.seeking = which;
+    void seekExact(p, ms)
+      .catch(() => undefined)
+      .finally(() => {
+        if (k.seekTok === tok) k.seeking = null;
+      });
+  };
+
+  /** Carry out the runner's commands. */
+  const applyClipCmds = (k: ServerClip, cmds: ClipCmd[]) => {
+    for (const c of cmds) {
+      switch (c.kind) {
+        case 'seekClip':
+          clipSeek(k, 'clip', clipPlayer, c.ms);
+          break;
+        case 'seekB':
+          clipSeek(k, 'b', playersRef.current[k.bIdx], c.ms);
+          break;
+        case 'playClip':
+          try {
+            clipPlayer.play();
+          } catch {
+            /* ignore */
+          }
+          break;
+        case 'stopClip':
+          stopClip(k);
+          break;
+        case 'fallback':
+          // planNow returns the fallback; the standby's stale check re-cues B if its mix-in differs.
+          dropClipPlan(k.key);
+          break;
+        case 'finished':
+          releaseHeldGlide(k);
+          break;
+      }
+    }
+  };
+
+  /** Music changed under the clip (skip, Previous, seek, pause, a new queue, Cast, sleep timer, track load): stop it now. */
+  const abandonClip = () => {
+    const req = clipReqRef.current;
+    if (req) {
+      clipReqRef.current = null;
+      req.ctrl.abort();
+    }
+    const k = clipRef.current;
+    if (k) applyClipCmds(k, k.runner.abandon(Date.now()));
+  };
+  const abandonClipRef = useRef(abandonClip);
+  abandonClipRef.current = abandonClip;
+
+  /** What the runner reads: A's and B's players (A only while it is still the live one), the clip player. */
+  const clipReading = (k: ServerClip, now: number): ClipReading => {
+    const ps = playersRef.current;
+    const msOf = (p: AudioPlayer): number | null => {
+      try {
+        return p.isLoaded ? p.currentTime * 1000 : null;
+      } catch {
+        return null;
+      }
+    };
+    const bHeld = liveRef.current === k.bIdx || sbRef.current.itemId === k.sent.to;
+    let clipLoaded = false;
+    let clipPlaying = false;
+    try {
+      clipLoaded = clipPlayer.isLoaded && !clipPlayer.currentStatus?.error && now - k.loadedAt >= 250;
+      clipPlaying = clipPlayer.playing && !clipPlayer.isBuffering;
+    } catch {
+      /* ignore */
+    }
+    const ph = k.runner.phase;
+    return {
+      now,
+      aMs: liveRef.current === k.aIdx ? msOf(ps[k.aIdx]) : null,
+      bMs: bHeld ? msOf(ps[k.bIdx]) : null,
+      clipMs: clipLoaded ? msOf(clipPlayer) : null,
+      clipLoaded,
+      clipPlaying,
+      // Only the player the runner is waiting on (the clip lining up with A, B lining up with the clip).
+      seeking: (ph === 'aligningIn' && k.seeking === 'clip') || (ph === 'aligningOut' && k.seeking === 'b'),
+    };
+  };
+
+  /** Clip player at its share of the sound (A's ReplayGain, then B's); the song players at theirs when no blend sets them. */
+  const applyClipLevels = (k: ServerClip, now: number, clipMs: number | null) => {
+    const mix = clipMix(k.runner.clipShare(now));
+    try {
+      clipPlayer.volume = clamp01(mix.clip * volumeRef.current * sleepFactorRef.current * rawDuckNow() * clipGain(k.res, clipMs, k.gainA, k.gainB));
+    } catch {
+      /* ignore */
+    }
+    if (castModeRef.current || blendRef.current) return;
+    try {
+      const g = liveRef.current === k.bIdx ? k.gainB : gainRef.current;
+      livePlayer().volume = clamp01(volumeRef.current * g * sleepFactorRef.current * rawDuckNow() * mix.song);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  /**
+   * One clip step (from drive, before the blend): the clip must still be for what plays, an outside pause of the
+   * song player drops it, B must be playing by the hand-out; then the runner steps and the levels follow its share.
+   */
+  const stepClip = (now: number, live: { playing: boolean; buffering: boolean; posMs: number; durMs: number }) => {
+    const k = clipRef.current;
+    if (!k) return;
+    const st = stRef.current;
+    const cur = st.queue[st.index];
+    const n = nextQueueIndex(st.queue.length, st.index, st.repeat);
+    const nx = n >= 0 ? st.queue[n] : undefined;
+    const p = planRef.current;
+    const onA = liveRef.current === k.aIdx;
+    const valid = st.automixLocal && (onA
+      ? cur?.id === k.sent.from && nx?.id === k.sent.to && p?.key === k.key && !!p.clipTr && clipMatches(k.sent, k.sent.from, k.sent.to, p.clipTr)
+      : cur?.id === k.sent.to || cur?.id === k.sent.from);
+    if (!valid) return abandonClip();
+    if (!live.playing && !live.buffering) k.stoppedSince ??= now;
+    else k.stoppedSince = null;
+    if (pausedFromOutside({ ...live, stoppedSinceMs: k.stoppedSince, now })) return abandonClip();
+    // The muted blend never got going (B not ready): back on the songs before the fallback's late start turns into a fade.
+    if (onA && k.runner.committed() && !blendRef.current && live.posMs > k.sent.transition.mixOutMs + AUTOMIX_LATE_MS) return abandonClip();
+    const ph = k.runner.phase;
+    if (ph === 'aligningOut' || ph === 'crossOut') {
+      // The hand-out needs B playing (the blend started it, or it is the live track by now): else stay on the songs.
+      const bp = playersRef.current[k.bIdx];
+      let bOn = false;
+      try {
+        bOn = bp.playing || bp.isBuffering;
+      } catch {
+        /* ignore */
+      }
+      if (!bOn) return abandonClip();
+    }
+    const r = clipReading(k, now);
+    applyClipCmds(k, k.runner.step(r));
+    if (clipRef.current === k) applyClipLevels(k, now, r.clipMs);
+  };
+
+  /**
+   * Ask the server for the clip of the planned transition (about 30 s before its lead), load it paused and silent on
+   * the clip player and make its runner. Any failure: the pair plays the fallback.
+   */
+  const requestClip = (cur: Item, nx: Item, posMs: number, playing: boolean) => {
+    const p = planRef.current;
+    const a = apiRef.current;
+    if (!a || !p?.ready || !p.clipTr || p.key !== planKey(cur, nx) || clipRef.current || !playing) return;
+    if (clipReqRef.current) {
+      if (clipReqRef.current.key === p.key) return;
+      clipReqRef.current.ctrl.abort();
+      clipReqRef.current = null;
+    }
+    if (castModeRef.current || !djRef.current.online || !djRef.current.signedIn || !djClipsRef.current) return;
+    if (liveRateRef.current !== 1 || !clipRequestDue(p.clipTr, posMs, liveRateRef.current)) return;
+    const key = p.key;
+    const transition = p.clipTr;
+    const aIdx = liveRef.current;
+    const ctrl = new AbortController();
+    clipReqRef.current = { key, ctrl };
+    const st = stRef.current;
+    const gainA = replayGainFor(cur, st.queue, st.shuffle, st.rgMode);
+    const gainB = replayGainFor(nx, st.queue, st.shuffle, st.rgMode);
+    a.djClip({ from: cur.id, to: nx.id, transition, leadMs: CLIP_LEAD_MS, tailMs: CLIP_TAIL_MS }, ctrl.signal)
+      .then((res) => {
+        if (clipReqRef.current?.ctrl !== ctrl) return;
+        clipReqRef.current = null;
+        const st2 = stRef.current;
+        const q = planRef.current;
+        const sent = { from: cur.id, to: nx.id, transition: res.transition };
+        if (!q || q.key !== key || st2.queue[st2.index]?.id !== cur.id || liveRef.current !== aIdx || castModeRef.current || clipRef.current) return;
+        // The server renders what it validated: a clip that no longer matches the plan never plays (fallback).
+        if (!q.clipTr || !clipMatches(sent, cur.id, nx.id, q.clipTr)) return dropClipPlan(key);
+        try {
+          clipPlayer.pause();
+          clipPlayer.volume = 0;
+          // Streamed from the Vibe server with the app's auth, like every other stream.
+          clipPlayer.replace({ uri: a.withAuthQuery(a.absolute(res.url)), headers: a.headersFor(res.url) });
+          clipPlayer.shouldCorrectPitch = true;
+          clipPlayer.setPlaybackRate(1, 'high');
+        } catch {
+          return dropClipPlan(key);
+        }
+        clipRef.current = {
+          key, res, sent, runner: new ClipRunner(res), ctrl, aIdx, bIdx: aIdx === 0 ? 1 : 0, gainA, gainB, loadedAt: Date.now(),
+          seeking: null, seekTok: 0, stoppedSince: null, heldGlide: null, label: clipLabel(res.transition),
+        };
+      })
+      .catch(() => {
+        // Busy (503), a render error, offline: today's fades for this pair. Our own abort is not a failure.
+        if (clipReqRef.current?.ctrl !== ctrl) return;
+        clipReqRef.current = null;
+        dropClipPlan(key);
+      });
+  };
+
+  /** "Mixing into" label: the clip's effect while the clip plays the transition, else the blend's own. */
+  const blendLabel = (label: string) => {
+    const k = clipRef.current;
+    return k?.runner.committed() ? k.label : label;
+  };
+
   /**
    * The standby player becomes the live one, playing `into` (after a blend or a gapless join): server sessions,
-   * queue position, lock screen and progress move over; a tempo-matched track glides back to its own tempo.
+   * queue position, lock screen and progress move over; a tempo-matched track glides back to its own tempo
+   * (`holdGlide`: not yet, a server clip still plays at the matched tempo; its 'finished' starts the glide).
    */
   const swapToStandby = useCallback(
-    (into: Item, rateNow: number, tr: DjTransition | null) => {
+    (into: Item, rateNow: number, tr: DjTransition | null, opts: { holdGlide?: boolean } = {}) => {
       const st = stRef.current;
       let n = st.queue.findIndex((q, i) => i > st.index && q.id === into.id);
       if (n < 0) n = st.queue.findIndex((q) => q.id === into.id);
@@ -974,11 +1279,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       setIndex(n);
       applyLockScreen(livePlayer(), into, st.queue.length);
       stopGlide();
-      if (Math.abs(rateNow - 1) > 0.002) {
-        // Back to its own tempo over 16 bars (its bpm = the outgoing beat's bpm / the ratio).
-        const bpmIn = tr?.beatMs ? 60000 / tr.beatMs / (tr.tempoRatio || 1) : null;
-        glideRef.current = { from: rateNow, t0: Date.now(), ms: glideMs(16, bpmIn, rateNow), lastSet: Date.now() };
-      }
+      const k = clipRef.current;
+      if (opts.holdGlide && k) k.heldGlide = { tr };
+      else startGlide(rateNow, tr);
       report('playing');
     },
     [report, applyLockScreen, livePlayer],
@@ -987,6 +1290,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** Cut a running blend (pause, seek, track change): the current track stays at full level, the incoming one is dropped. */
   const abortBlend = useCallback(() => {
     clearArm();
+    // A server clip stops with it (also between blends: the clip's lead and tail play without one).
+    abandonClipRef.current();
     const b = blendRef.current;
     if (!b) return false;
     blendRef.current = null;
@@ -1003,7 +1308,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     blendRef.current = null;
     setBlend(null);
     b.runner.complete();
-    swapToStandby(b.into, b.runner.plan.inRate, b.runner.plan.tr);
+    // Under a server clip B stays at the clip's tempo until the clip hands the sound over.
+    swapToStandby(b.into, b.runner.plan.inRate, b.runner.plan.tr, { holdGlide: !!clipRef.current?.runner.committed() });
     return true;
   }, [swapToStandby]);
 
@@ -1053,8 +1359,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const entries = Array.isArray(list) ? list.map((t) => [t.item.id, t.analysis] as const) : Object.entries(list);
     for (const [id, a] of entries) if (a) m.set(id, Promise.resolve(a));
   }, []);
-  /** The plan for the move from the current track to the next: tr = null means a gapless join. */
-  const planRef = useRef<{ key: string; ready: boolean; tr: DjTransition | null } | null>(null);
+  /**
+   * The plan for the move from the current track to the next: tr = null means a gapless join. `clipTr`: the plan the
+   * server renders as a clip (serverClip.ts clipPlans; `tr` is then its fallback), null when there is none to ask for.
+   */
+  const planRef = useRef<{ key: string; ready: boolean; tr: DjTransition | null; clipTr: DjTransition | null } | null>(null);
   const serverPlansRef = useRef(true);
   const planKey = (a: Item, b: Item) => `${a.id}>${b.id}>${stRef.current.mixStyle}>${stRef.current.shuffle ? 1 : 0}>${fadeOnly ? crossfadeSec : 'mix'}`;
   const nextIdx = nextQueueIndex(queue.length, index, repeat);
@@ -1068,30 +1377,40 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     }
     const key = planKey(a, b);
     if (planRef.current?.key === key) return;
-    planRef.current = { key, ready: false, tr: null };
+    planRef.current = { key, ready: false, tr: null, clipTr: null };
     const style = mixStyle;
     const fadeSec = fadeOnly ? crossfadeSec : 0;
     void (async () => {
       const canCallServer = djRef.current.online && djRef.current.signedIn;
+      // The server renders this transition as a clip (its DJ effects) when it can: the plan is then made for that.
+      const clips = canCallServer && djClipsRef.current;
       const [aa, ab] = await Promise.all([analysisFor(a.id), analysisFor(b.id)]);
       let tr: DjTransition | null = null;
+      let clipTr: DjTransition | null = null;
       if (fadeSec) tr = crossfadePlan(a, aa, b, ab, fadeSec, shuffle);
       else if (!isGaplessJoin(a, b, aa, ab, shuffle)) {
         // The server's planner (same per-pair logic as advanced DJ mixes); the local one if offline or unavailable.
         if (serverPlansRef.current && canCallServer) {
           tr = await api
-            .djTransitions({ pairs: [{ from: a.id, to: b.id }], transitions: style, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, capabilities: PHONE_CAPS })
+            .djTransitions({ pairs: [{ from: a.id, to: b.id }], transitions: style, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, capabilities: clips ? CLIP_CAPS : PHONE_CAPS })
             .then((r) => r.transitions[0] ?? null)
             .catch((e: { status?: number }) => {
               if (e?.status === 404) serverPlansRef.current = false;
               return null;
             });
         }
-        // Shaped for volume-only players in the listener's style (shorter blends, beat-timed swaps, quick cuts;
-        // Auto varies per pair), the same way as the advanced DJ.
-        tr = phonePlan(tr ?? planAutomix(a, aa, b, ab, style), a, aa, b, ab, style);
+        if (tr && clips) {
+          // The clip plays the web's shaping of the server plan (no key shift); the fallback is today's phone plan.
+          const plans = clipPlans(tr, a, aa, b, ab, style);
+          tr = plans.fallback;
+          clipTr = plans.clip;
+        } else {
+          // Shaped for volume-only players in the listener's style (shorter blends, beat-timed swaps, quick cuts;
+          // Auto varies per pair), the same way as the advanced DJ.
+          tr = phonePlan(tr ?? planAutomix(a, aa, b, ab, style), a, aa, b, ab, style);
+        }
       }
-      if (planRef.current?.key === key) planRef.current = { key, ready: true, tr };
+      if (planRef.current?.key === key) planRef.current = { key, ready: true, tr, clipTr };
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id, nextItem?.id, automixLocal, mixStyle, shuffle, repeat, api, fadeOnly, crossfadeSec]);
@@ -1139,12 +1458,16 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           return { out: volumeRef.current * gainRef.current * sleepFactorRef.current * d, inc: volumeRef.current * intoGain * sleepFactorRef.current * d };
         },
       });
-      const rec: RunningBlend = { runner, into, phaseAt: cue ? null : Date.now() + PHASE_CHECK_MS, seekLeadMs: 0, stoppedSince: null, lastPublish: Date.now() };
+      // A server clip plays the transition: the muted blend gets no beat-phase checks (nudges or re-cues).
+      const clipHeld = !!clipRef.current?.runner.committed();
+      const rec: RunningBlend = {
+        runner, into, phaseAt: cue || clipHeld ? null : Date.now() + PHASE_CHECK_MS, seekLeadMs: 0, stoppedSince: null, lastPublish: Date.now(), clipHeld,
+      };
       blendRef.current = rec;
       // The first beat check waits for the cue to land, or it would measure the seek on its way.
       void cue?.finally(() => {
         rec.seekLeadMs = Date.now() - cueFrom;
-        if (blendRef.current === rec) rec.phaseAt = Date.now() + PHASE_CHECK_MS;
+        if (blendRef.current === rec && !rec.clipHeld) rec.phaseAt = Date.now() + PHASE_CHECK_MS;
       });
       runner.start();
       // Radio Host: the transition it asked about starts now.
@@ -1153,7 +1476,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         la.done = true;
         hostRef.current?.onTransition(la.key);
       }
-      setBlend({ into, label: plan.label, progress: 0 });
+      setBlend({ into, label: blendLabel(plan.label), progress: 0 });
       return true;
     },
     [livePlayer, standbyPlayer],
@@ -1167,7 +1490,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const b = n >= 0 ? st.queue[n] : undefined;
     const p = planRef.current;
     if (!a || !b || p?.key !== planKey(a, b) || !p.ready) return undefined;
-    return p.tr;
+    // While a server clip plays this transition the muted blend follows the clip's plan (so it carries on if the clip stalls).
+    const k = clipRef.current;
+    return k && k.key === p.key && p.clipTr && k.runner.committed() ? p.clipTr : p.tr;
   };
 
   /**
@@ -1214,6 +1539,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    // 1b. A server-rendered transition on the clip player (it hands the sound to the clip and back).
+    stepClip(now, { playing, buffering, posMs, durMs });
+
     // 2. A running blend.
     const b = blendRef.current;
     if (b) {
@@ -1255,7 +1583,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
       if (now - b.lastPublish >= BLEND_PUBLISH_MS) {
         b.lastPublish = now;
-        setBlend({ into: b.into, label: b.runner.plan.label, progress: b.runner.progress() });
+        setBlend({ into: b.into, label: blendLabel(b.runner.plan.label), progress: b.runner.progress() });
       }
       return;
     }
@@ -1295,6 +1623,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     if (sb.itemId && sb.itemId !== nx?.id) releaseStandby();
     if (!cur || !nx || loadedId.current !== cur.id || nx.id === cur.id || !automixApplies(cur, nx)) return;
     const tr = planNow();
+    requestClip(cur, nx, posMs, playing);
     const mine = sb.itemId === nx.id;
     const stale = mine && sb.state !== 'failed' && tr !== undefined && (tr ? Math.abs(sb.startMs - tr.mixInMs) > 50 : sb.startMs > 0);
     const action = automixAction({
@@ -1610,8 +1939,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   // Automix turned off (or casting started): no more blends; a preload is dropped.
   useEffect(() => {
     if (automixLocal) return;
+    abandonClipRef.current();
     if (!blendRef.current) releaseStandby();
   }, [automixLocal, releaseStandby]);
+
+  // The clip player's own status updates step it too (Android in the background runs no JS timers).
+  useEffect(() => {
+    const sub = clipPlayer.addListener('playbackStatusUpdate', () => {
+      if (clipRef.current) driveRef.current();
+    });
+    return () => sub.remove();
+  }, [clipPlayer]);
 
   // Long-track buttons depend on the duration. When the item had none in its metadata, the player
   // reports it once loaded: set the lock screen up again if that changes its buttons.
@@ -2590,6 +2928,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         noteSkip();
         const inGap = !!gapRef.current;
         hostInterrupt();
+        // A server clip stops first (B comes back at the blend's level, then takes over).
+        abandonClipRef.current();
         // Skipping during a blend completes it: the incoming track simply takes over.
         if (completeBlend()) return;
         if (inGap && swapAtEnd()) return;
@@ -2703,6 +3043,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           setMixSession(null);
           dispatchDj({ type: 'end' });
           mixSourceRef.current = null;
+          abandonClipRef.current();
           completeBlend();
         }
         if (on !== automixPref || user?.preferences.automix === undefined) void updatePreferences({ automix: on }).catch(() => undefined);

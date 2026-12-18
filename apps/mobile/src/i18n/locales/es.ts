@@ -5121,7 +5121,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'app.playback.automixBlendTracksLike': 'Automix (mezcla las pistas como un DJ)',
   'app.playback.transitionStyle': 'Estilo de transición',
   'app.playback.advancedDjDjScreen': 'DJ avanzado (pantalla de DJ, DJ con IA y su voz)',
-  'app.playback.automixPlaysAlbumsPlaylists': 'Automix reproduce álbumes, listas y tu biblioteca como una mezcla continua: mezclas sincronizadas al ritmo si los tempos son parecidos y fundidos suaves si no. Los álbumes que van seguidos se mantienen sin pausas. En el teléfono, los efectos de DJ (intercambio de graves, filtro, eco) suenan como fundidos de volumen. Todo viene de tu servidor Vibe.',
+  'app.playback.automixPlaysAlbumsPlaylists': 'Automix reproduce álbumes, listas y tu biblioteca como una mezcla continua: mezclas sincronizadas al ritmo si los tempos son parecidos y fundidos suaves si no. Los álbumes que van seguidos se mantienen sin pausas. Cuando tu servidor Vibe está disponible, mezcla los efectos de DJ (intercambio de graves, filtro, eco) para el teléfono; sin conexión suenan como fundidos de volumen. Todo viene de tu servidor Vibe.',
   'app.playback.likeListeningToThe': 'Como escuchar la radio, pero sin anuncios: un locutor que presenta las canciones y de vez en cuando comparte un dato, la hora o el tiempo, hablando sobre las intros con la música bajada. Funciona con música transmitida desde tu servidor Vibe (no con descargas ni reproducción sin conexión); lo que dice el locutor viene del servidor.',
   'app.playback.presetSaved': { one: '{count} preajuste guardado.', other: '{count} preajustes guardados.' },
   'app.playback.audioLanguage': 'Idioma del audio',
