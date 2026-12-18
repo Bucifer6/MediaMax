@@ -11,7 +11,7 @@ import { detectIfChanged } from './hwdetect.js';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { getKv, setKv, getSettings } from './settings.js';
-import { events } from './events.js';
+import { bus, events } from './events.js';
 import { logger } from '../util/log.js';
 import { notFound } from '../util/errors.js';
 import { parseJson } from '../util/misc.js';
@@ -31,7 +31,7 @@ import { generateMissing } from './trickplay.js';
 import { pluginTasks } from './plugins.js';
 import { createBackup } from './backup.js';
 import { analyseAll, newTracksPending } from './dj/analysis.js';
-import { analyseAfterScan } from './dj/afterScan.js';
+import { ANALYSE_AFTER_SCAN_DELAY_MS, analyseAfterScans } from './dj/afterScan.js';
 import { learnStyles } from './music/learner.js';
 import { pruneVoices } from './dj/ai.js';
 import { pruneOrphanStems } from './stems.js';
@@ -130,8 +130,9 @@ const DEFS: TaskDef[] = [
         if (!r.complete) problems.push(`${libs[i].name} (${r.error ?? folders})`);
         progress(Math.round(((i + 1) / libs.length) * 100));
       }
-      // New music is analysed now, not up to 6 hours later (runTask is a no-op if the analysis task is already running).
-      void analyseAfterScan(newTracksPending, () => runTask('dj-analysis', filter)).catch((e) => log.warn(`Analysis after scan failed: ${(e as Error).message}`));
+      // New or changed music is analysed soon, not up to 6 hours later (scans that add items also announce them with
+      // library.new; both land on the same debounced trigger, so one scan asks for one analysis run).
+      afterScan?.poke();
       if (problems.length) throw new Error(`Could not read: ${problems.join('; ')}`);
     },
   },
@@ -473,6 +474,8 @@ export function pruneSubtitleCache(cacheDir = config.cacheDir): number {
 }
 
 const running = new Map<string, number>(); // id -> progress
+/** Tasks asked to run soon (requestTaskRun): the scheduler starts them at its next check that its gates allow. */
+const requested = new Set<string>();
 
 function state(id: string): TaskState {
   return getKv<TaskState>(`task:${id}`, { lastRunAt: null, lastDurationMs: null, lastResult: null, lastError: null });
@@ -517,6 +520,8 @@ export async function runTask(id: string, filter?: PathFilter, plan?: RunPlan): 
   if (running.has(id)) return false;
   if (filter && !d.diskFilter) return false;
   running.set(id, 0);
+  // A full run answers an earlier request; one asked for while it runs (new music since it started) stays asked.
+  if (!filter || plan) requested.delete(id);
   events.toAdmins({ type: 'task.updated', task: toTask(d) });
   const started = Date.now();
   let lastEmit = 0;
@@ -563,8 +568,24 @@ const HEAVY_TASKS = new Set([...DISK_TASKS, 'ask-embeddings', 'identify-untagged
 const isHeavyTask = (id: string) => HEAVY_TASKS.has(id);
 
 let timers: NodeJS.Timeout[] = [];
-/** When the scheduler first looks for due tasks after it starts (tests shorten it). */
-export const schedulerTiming = { firstCheckMs: 20000 };
+/** When the scheduler first looks for due tasks after it starts, and how long after a scan it asks for DJ analysis (tests shorten them). */
+export const schedulerTiming = { firstCheckMs: 20000, analyseAfterScanMs: ANALYSE_AFTER_SCAN_DELAY_MS };
+/** Scheduler housekeeping undone by stopScheduler (listeners, the after-scan trigger). */
+let stops: (() => void)[] = [];
+/** DJ analysis after a scan (any scan: Scan all libraries, watchers, arr webhooks, DVR); set while the scheduler runs. */
+let afterScan: { poke(): void; stop(): void } | null = null;
+/** The scheduler's due-task check, while it runs. */
+let checkNow: (() => void) | null = null;
+
+/**
+ * Ask for a task to run soon, as a scheduled run: at the scheduler's next check, through the same gates as a due task
+ * (one CPU-heavy task at a time, disk-friendly mode), so it waits for a heavy task that is running instead of starting
+ * beside it. A request stays until the task runs in full.
+ */
+export function requestTaskRun(id: string) {
+  requested.add(id);
+  checkNow?.();
+}
 
 export function startScheduler() {
   // Fast housekeeping loops.
@@ -587,19 +608,20 @@ export function startScheduler() {
     void (async () => {
       for (const d of allDefs()) {
         const iv = d.interval();
-        if (!iv || running.has(d.id)) continue;
+        const asked = requested.has(d.id);
+        if ((!iv && !asked) || running.has(d.id)) continue;
         const st = state(d.id);
         const since = st.lastRunAt ? Date.now() - Date.parse(st.lastRunAt) : Infinity;
         // A scheduled run that failed (a share offline) is due again sooner, for tasks that say so.
         const retry = !!st.retryAt && Date.now() >= Date.parse(st.retryAt);
-        if (since <= iv * 60000 && !retry) continue;
+        if (iv && since <= iv * 60000 && !retry && !asked) continue;
         // Disk-friendly: one media-disk job at a time (scan first), instead of all of them at window start.
         if (isDiskTask(d.id) && getStorageSettings().diskFriendly && [...running.keys()].some(isDiskTask)) continue;
         // CPU-heavy jobs (decoding media, fingerprinting, embeddings) run one at a time whatever the disk mode, so a
         // fresh start or a big library doesn't launch scans, thumbnails, intro detection and music analysis together.
         // The library scan waits too, but only until it is a whole extra interval late: it is the catch-all for files
         // automatic detection missed, and thumbnails or music analysis of a big library can take many hours.
-        const overdue = d.id === 'scan-libraries' && since > 2 * iv * 60000;
+        const overdue = d.id === 'scan-libraries' && !!iv && since > 2 * iv * 60000;
         if (isHeavyTask(d.id) && !overdue && [...running.keys()].some(isHeavyTask)) continue;
         const plan = await planScheduledRun(d.id).catch(() => ({ run: true }) as RunPlan);
         if (!plan.run) continue;
@@ -613,9 +635,26 @@ export function startScheduler() {
   // Give the server a moment to boot before heavy work.
   timers.push(setTimeout(check, schedulerTiming.firstCheckMs));
   timers.push(setInterval(check, 60000));
+  checkNow = check;
+  // New music from any scan is analysed for DJ mode a quiet minute later, as a scheduled run (see requestTaskRun).
+  const trigger = analyseAfterScans(newTracksPending, async () => {
+    requestTaskRun('dj-analysis');
+    return true;
+  }, schedulerTiming.analyseAfterScanMs, (e) => log.warn(`Analysis after scan failed: ${e.message}`));
+  afterScan = trigger;
+  const onNew = () => trigger.poke();
+  bus.on('library.new', onNew);
+  stops.push(() => {
+    bus.off('library.new', onNew);
+    trigger.stop();
+    if (afterScan === trigger) afterScan = null;
+    checkNow = null;
+  });
 }
 
 export function stopScheduler() {
   timers.forEach((t) => clearInterval(t));
   timers = [];
+  stops.forEach((f) => f());
+  stops = [];
 }

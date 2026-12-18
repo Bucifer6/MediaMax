@@ -1,11 +1,11 @@
 // Admin view of how much music is analysed for Radio/DJ (failures counted apart), and analysis after a scan.
-import { beforeEach, test } from 'node:test';
+import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { db } = await import('../src/db.ts');
 const { analysisStatus, ensureAnalysisColumns } = await import('../src/services/dj/analysis.ts');
 const { recognitionStatus } = await import('../src/services/music/recognise.ts');
-const { analyseAfterScan } = await import('../src/services/dj/afterScan.ts');
+const { analyseAfterScan, analyseAfterScans, ANALYSE_AFTER_SCAN_DELAY_MS } = await import('../src/services/dj/afterScan.ts');
 
 const now = new Date().toISOString();
 const LIB = 'cov-lib';
@@ -54,4 +54,38 @@ test('analyseAfterScan runs analysis only when new tracks are waiting', async ()
   assert.equal(runs, 0);
   assert.equal(await analyseAfterScan(() => 3, run), true);
   assert.equal(runs, 1);
+});
+
+test('after a burst of scans, analysis is asked for once, a quiet minute after the last', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    assert.equal(ANALYSE_AFTER_SCAN_DELAY_MS, 60_000);
+    let runs = 0;
+    let waiting = 4;
+    const trigger = analyseAfterScans(() => waiting, async () => { runs++; return true; });
+    trigger.poke();
+    mock.timers.tick(30_000);
+    trigger.poke(); // a watcher scan half a minute later
+    mock.timers.tick(50_000);
+    trigger.poke();
+    mock.timers.tick(59_999);
+    assert.equal(runs, 0, 'not while scans keep coming');
+    mock.timers.tick(1);
+    assert.equal(runs, 1);
+    mock.timers.tick(10 * 60_000);
+    assert.equal(runs, 1, 'once');
+    // A scan that left nothing to analyse asks for nothing.
+    waiting = 0;
+    trigger.poke();
+    mock.timers.tick(60_000);
+    assert.equal(runs, 1);
+    // stop() (server shutdown) drops a waiting trigger.
+    waiting = 2;
+    trigger.poke();
+    trigger.stop();
+    mock.timers.tick(60_000);
+    assert.equal(runs, 1);
+  } finally {
+    mock.timers.reset();
+  }
 });
