@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aToClip, bToClip, clipMatches, clipPlans, clipRequestDue, clipToA, clipToB, clipWorthIt, ClipRunner, CLIP_CAPS, CLIP_CROSS_MS, CLIP_STALL_MS,
+  aToClip, bToClip, clipMatches, clipPlans, clipRequestDue, clipToA, clipToB, clipWorthIt, ClipRunner, CLIP_CAPS, CLIP_CROSS_MS, CLIP_SEEK_SETTLE_MS, CLIP_STALL_MS,
 } from '../src/player/serverClip.ts';
 import { AUTOMIX_MAX_STRETCH, phonePlan } from '../src/player/automix.ts';
 
@@ -101,7 +101,7 @@ test('ClipRunner happy path: loading → aligningIn → crossIn → onClip → a
   assert.deepEqual(r.step(read(2000, { aMs: 194800 })), [{ kind: 'seekClip', ms: 800 }, { kind: 'playClip' }]);
   assert.equal(r.phase, 'aligningIn');
   assert.deepEqual(r.step(read(2100, { aMs: 194900, clipMs: 800, seeking: true })), []);
-  assert.deepEqual(r.step(read(2200, { aMs: 195000, clipMs: 1004 })), [], 'within 10 ms');
+  assert.deepEqual(r.step(read(2200, { aMs: 195000, clipMs: 1004 })), [], 'seek settled, within 10 ms');
   assert.equal(r.phase, 'crossIn');
   assert.equal(r.committed(), true);
   assert.deepEqual(r.step(read(2250, { aMs: 195050, clipMs: 1054 })), []);
@@ -112,10 +112,10 @@ test('ClipRunner happy path: loading → aligningIn → crossIn → onClip → a
   // 26000 − 8000 + 1000 = 19000: B's player lines up
   assert.deepEqual(r.step(read(9000, { clipMs: 19000, bMs: 0 })), [{ kind: 'seekB', ms: clipToB(T, 19000) }]);
   assert.equal(r.phase, 'aligningOut');
-  assert.deepEqual(r.step(read(9100, { clipMs: 19100, bMs: clipToB(T, 19100) + 3 })), []);
+  assert.deepEqual(r.step(read(9500, { clipMs: 19500, bMs: clipToB(T, 19500) + 3 })), [], 'seek settled (400 ms window), within 10 ms');
   assert.equal(r.phase, 'crossOut');
-  assert.deepEqual(r.step(read(9150, { clipMs: 19150, bMs: clipToB(T, 19150) })), []);
-  assert.deepEqual(r.step(read(9100 + CLIP_CROSS_MS, { clipMs: 19220, bMs: clipToB(T, 19220) })), [{ kind: 'stopClip' }, { kind: 'finished' }]);
+  assert.deepEqual(r.step(read(9550, { clipMs: 19550, bMs: clipToB(T, 19550) })), []);
+  assert.deepEqual(r.step(read(9500 + CLIP_CROSS_MS, { clipMs: 19220, bMs: clipToB(T, 19220) })), [{ kind: 'stopClip' }, { kind: 'finished' }]);
   assert.equal(r.phase, 'done');
   assert.equal(r.committed(), false);
   assert.deepEqual(r.step(read(20000, { clipMs: 20000 })), []);
@@ -124,18 +124,19 @@ test('ClipRunner happy path: loading → aligningIn → crossIn → onClip → a
 test('ClipRunner: aligningIn re-seeks, then gives up with [stopClip, fallback] after 3 seeks', () => {
   const r = new ClipRunner(T);
   assert.deepEqual(r.step(read(0, { aMs: 194500 })), [{ kind: 'seekClip', ms: 500 }, { kind: 'playClip' }]);
-  assert.deepEqual(r.step(read(100, { aMs: 194700, clipMs: 900 })), [{ kind: 'seekClip', ms: 700 }]);
-  assert.deepEqual(r.step(read(200, { aMs: 194900, clipMs: 1100 })), [{ kind: 'seekClip', ms: 900 }]);
-  assert.deepEqual(r.step(read(300, { aMs: 195100, clipMs: 1300 })), [{ kind: 'stopClip' }, { kind: 'fallback' }]);
+  // each seek settles after 500 ms (the settle window), so the next aims 500 ms ahead
+  assert.deepEqual(r.step(read(500, { aMs: 194700, clipMs: 900 })), [{ kind: 'seekClip', ms: 700 + 500 }]);
+  assert.deepEqual(r.step(read(1000, { aMs: 194900, clipMs: 1100 })), [{ kind: 'seekClip', ms: 900 + 500 }]);
+  assert.deepEqual(r.step(read(1500, { aMs: 195100, clipMs: 1300 })), [{ kind: 'stopClip' }, { kind: 'fallback' }]);
   assert.equal(r.phase, 'abandoned');
-  assert.equal(r.clipShare(300), 0);
+  assert.equal(r.clipShare(1500), 0);
   assert.equal(r.committed(), false);
 });
 
 test('ClipRunner: aligningIn gives up near the end of the lead', () => {
   const r = new ClipRunner(T);
   r.step(read(0, { aMs: 194500 }));
-  assert.deepEqual(r.step(read(100, { aMs: 199800, clipMs: 5900 })), [{ kind: 'stopClip' }, { kind: 'fallback' }]);
+  assert.deepEqual(r.step(read(500, { aMs: 199800, clipMs: 5900 })), [{ kind: 'stopClip' }, { kind: 'fallback' }]);
 });
 
 test('ClipRunner: a clip that loads too late falls back', () => {
@@ -151,7 +152,7 @@ test('clipShare: 0 before, ramps over 120 ms, 1 on the clip, ramps back out', ()
   assert.equal(r.clipShare(0), 0);
   r.step(read(0, { aMs: 194500 }));
   assert.equal(r.clipShare(10), 0);
-  r.step(read(1000, { aMs: 195000, clipMs: 1000 }));
+  r.step(read(1000, { aMs: 195000, clipMs: 1000 })); // settled long ago
   assert.equal(r.clipShare(1000), 0);
   assert.ok(Math.abs(r.clipShare(1000 + CLIP_CROSS_MS / 2) - 0.5) < 0.05);
   assert.equal(r.clipShare(1000 + CLIP_CROSS_MS), 1);
@@ -166,8 +167,8 @@ test('clipShare: 0 before, ramps over 120 ms, 1 on the clip, ramps back out', ()
 function onClipRunner() {
   const r = new ClipRunner(T);
   r.step(read(0, { aMs: 194500 }));
-  r.step(read(100, { aMs: 194600, clipMs: 600 }));
-  r.step(read(100 + CLIP_CROSS_MS, { aMs: 194720, clipMs: 720 }));
+  r.step(read(500, { aMs: 195000, clipMs: 1000 }));
+  r.step(read(500 + CLIP_CROSS_MS, { aMs: 195120, clipMs: 1120 }));
   assert.equal(r.phase, 'onClip');
   return r;
 }
@@ -195,10 +196,10 @@ test('ClipRunner: a stall that recovers, or a seek in progress, is not a stall',
 test('ClipRunner: B lined up late is forced across at the deadline; seekB is tried at most 3 times', () => {
   const r = onClipRunner();
   assert.deepEqual(r.step(read(1000, { clipMs: 19000, bMs: 0 })), [{ kind: 'seekB', ms: clipToB(T, 19000) }]);
-  assert.deepEqual(r.step(read(1100, { clipMs: 19100, bMs: 10 })), [{ kind: 'seekB', ms: clipToB(T, 19100) }]);
-  assert.deepEqual(r.step(read(1200, { clipMs: 19200, bMs: 10 })), [{ kind: 'seekB', ms: clipToB(T, 19200) }]);
+  assert.deepEqual(r.step(read(1500, { clipMs: 19500, bMs: 10 })), [{ kind: 'seekB', ms: clipToB(T, 19500 + 500) }]);
+  assert.deepEqual(r.step(read(2000, { clipMs: 20000, bMs: 10 })), [{ kind: 'seekB', ms: clipToB(T, 20000 + 500) }]);
   assert.equal(r.phase, 'aligningOut');
-  assert.deepEqual(r.step(read(1300, { clipMs: 19300, bMs: 10 })), []);
+  assert.deepEqual(r.step(read(2500, { clipMs: 20500, bMs: 10 })), []);
   assert.equal(r.phase, 'crossOut', 'out of seeks: cross out regardless');
   const d = onClipRunner();
   d.step(read(1000, { clipMs: 19000, bMs: 0, seeking: true }));
@@ -226,4 +227,47 @@ test('ClipRunner.abandon: from onClip → [stopClip], share 0, not committed; tw
   assert.deepEqual(r.step(read(2002, { clipMs: 5000 })), []);
   const l = new ClipRunner(T);
   assert.deepEqual(l.abandon(0), [{ kind: 'stopClip' }]);
+});
+
+test('ClipRunner: a seek that has not settled yet is not counted as a miss (stale position, seeking false)', () => {
+  const r = new ClipRunner(T);
+  r.step(read(0, { aMs: 194500 }));
+  for (const now of [50, 100, 200, 399]) assert.deepEqual(r.step(read(now, { aMs: 194500 + now, clipMs: 5 })), []);
+  assert.equal(r.phase, 'aligningIn');
+  assert.deepEqual(r.step(read(CLIP_SEEK_SETTLE_MS, { aMs: 194900, clipMs: 5 })), [{ kind: 'seekClip', ms: 900 + CLIP_SEEK_SETTLE_MS }], 'window over: the second seek');
+  // settling as seen (seeking true, then false) ends the wait early and measures the lead
+  const q = new ClipRunner(T);
+  q.step(read(0, { aMs: 194500 }));
+  assert.deepEqual(q.step(read(50, { aMs: 194550, clipMs: 5, seeking: true })), []);
+  assert.deepEqual(q.step(read(150, { aMs: 194650, clipMs: 700 })), [{ kind: 'seekClip', ms: 650 + 150 }], 'aims ahead by the 150 ms the seek took');
+});
+
+test('ClipRunner: aligningIn gives up at the end of the lead even with no clip reading or a stuck seek', () => {
+  const nul = new ClipRunner(T);
+  nul.step(read(0, { aMs: 194500 }));
+  assert.deepEqual(nul.step(read(1000, { aMs: 199900, clipMs: null })), [{ kind: 'stopClip' }, { kind: 'fallback' }]);
+  const stuck = new ClipRunner(T);
+  stuck.step(read(0, { aMs: 194500 }));
+  assert.deepEqual(stuck.step(read(100, { aMs: 195000, clipMs: 0, seeking: true })), []);
+  assert.deepEqual(stuck.step(read(5000, { aMs: 199900, clipMs: 0, seeking: true })), [{ kind: 'stopClip' }, { kind: 'fallback' }]);
+});
+
+test('ClipRunner: forced cross-out at the deadline without a clip reading (B position used) or while seeking', () => {
+  const r = onClipRunner();
+  r.step(read(1000, { clipMs: null, bMs: clipToB(T, 25000) }));
+  assert.equal(r.phase, 'onClip');
+  r.step(read(1100, { clipMs: null, bMs: clipToB(T, 25700) }));
+  assert.equal(r.phase, 'crossOut');
+  const a = onClipRunner();
+  a.step(read(1000, { clipMs: 19000, bMs: 0 }));
+  assert.equal(a.phase, 'aligningOut');
+  a.step(read(1100, { clipMs: null, bMs: clipToB(T, 25700), seeking: true }));
+  assert.equal(a.phase, 'crossOut');
+});
+
+test('ClipRunner: re-seeks of B aim ahead by the measured seek time', () => {
+  const r = onClipRunner();
+  assert.deepEqual(r.step(read(1000, { clipMs: 19000, bMs: 0 })), [{ kind: 'seekB', ms: clipToB(T, 19000) }]);
+  r.step(read(1100, { clipMs: 19100, bMs: 0, seeking: true }));
+  assert.deepEqual(r.step(read(1300, { clipMs: 19300, bMs: 10 })), [{ kind: 'seekB', ms: clipToB(T, 19300 + 300) }]);
 });

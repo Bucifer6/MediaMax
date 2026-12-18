@@ -27,6 +27,8 @@ export const CLIP_MAX_SEEKS = 3;
 export const CLIP_CROSS_MS = 120;
 /** A clip that is neither playing nor seeking for this long is dropped (the muted blend carries on). */
 export const CLIP_STALL_MS = 500;
+/** After a seek, readings are ignored until it is seen to settle (seeking true, then false) or this long has passed. */
+export const CLIP_SEEK_SETTLE_MS = 400;
 /** Clips never key-shift; the phone's players otherwise render everything as volume shapes. */
 export const CLIP_CAPS: PlayerCapabilities = { tempo: true, eq: true, filter: true, echo: true, pitch: false };
 
@@ -114,6 +116,11 @@ export class ClipRunner {
   private inSeeks = 0;
   private outSeeks = 0;
   private stallSince: number | null = null;
+  /** The seek in flight: which player, when it was issued, and whether `seeking` has been seen since. */
+  private pending: { player: 'clip' | 'b'; at: number; sawSeeking: boolean } | null = null;
+  /** How long the last seek of each player took to settle: the next one aims ahead by it. */
+  private clipLead = 0;
+  private bLead = 0;
 
   constructor(t: ClipTimings) {
     this.t = t;
@@ -129,8 +136,12 @@ export class ClipRunner {
       if (!r.clipLoaded) return [];
       this.phase = 'aligningIn';
       this.inSeeks = 1;
-      return [{ kind: 'seekClip', ms: aClip }, { kind: 'playClip' }];
+      this.pending = { player: 'clip', at: r.now, sawSeeking: false };
+      return [{ kind: 'seekClip', ms: aClip + this.clipLead }, { kind: 'playClip' }];
     }
+    // A-based deadline of the lead: no dependence on the clip's own reading
+    if (this.phase === 'aligningIn' && r.aMs != null && aToClip(t, r.aMs) >= t.leadMs - CLIP_CROSS_MS) return this.giveUp();
+    const settling = this.settle(r);
     // crossIn … crossOut: a clip that stops without seeking is dropped and the muted blend carries on
     if (this.phase !== 'aligningIn') {
       if (!r.clipPlaying && !r.seeking) {
@@ -138,10 +149,11 @@ export class ClipRunner {
         if (r.now - this.stallSince >= CLIP_STALL_MS) return this.abandon(r.now);
       } else this.stallSince = null;
     }
+    const pos = r.clipMs ?? (r.bMs != null ? bToClip(t, r.bMs) : null);
     if (this.phase === 'onClip' && r.clipMs != null && r.bMs != null && r.clipMs >= t.totalMs - CLIP_TAIL_MS + 1000) this.phase = 'aligningOut';
     switch (this.phase) {
       case 'aligningIn': {
-        if (r.seeking || r.aMs == null || r.clipMs == null) return [];
+        if (settling || r.seeking || r.aMs == null || r.clipMs == null) return [];
         const want = aToClip(t, r.aMs);
         if (Math.abs(r.clipMs - want) <= CLIP_ALIGN_OK_MS) {
           this.phase = 'crossIn';
@@ -151,22 +163,23 @@ export class ClipRunner {
         }
         if (this.inSeeks >= CLIP_MAX_SEEKS || r.clipMs >= t.leadMs - CLIP_CROSS_MS) return this.giveUp();
         this.inSeeks++;
-        return [{ kind: 'seekClip', ms: want }];
+        this.pending = { player: 'clip', at: r.now, sawSeeking: false };
+        return [{ kind: 'seekClip', ms: want + this.clipLead }];
       }
       case 'crossIn':
         if (r.now - this.crossStart >= CLIP_CROSS_MS) this.phase = 'onClip';
         return [];
       case 'onClip':
-        if (r.clipMs != null && r.clipMs >= t.totalMs - CLIP_CROSS_MS - 300) return this.startCrossOut(r.now);
+        if (pos != null && pos >= t.totalMs - CLIP_CROSS_MS - 300) return this.startCrossOut(r.now);
         return [];
       case 'aligningOut': {
-        if (r.clipMs == null) return [];
-        if (r.clipMs >= t.totalMs - CLIP_CROSS_MS - 300) return this.startCrossOut(r.now);
-        if (r.seeking || r.bMs == null) return [];
+        if (pos != null && pos >= t.totalMs - CLIP_CROSS_MS - 300) return this.startCrossOut(r.now);
+        if (settling || r.seeking || r.bMs == null || r.clipMs == null) return [];
         if (Math.abs(bToClip(t, r.bMs) - r.clipMs) <= CLIP_ALIGN_OK_MS) return this.startCrossOut(r.now);
         if (this.outSeeks >= CLIP_MAX_SEEKS) return this.startCrossOut(r.now);
         this.outSeeks++;
-        return [{ kind: 'seekB', ms: clipToB(t, r.clipMs) }];
+        this.pending = { player: 'b', at: r.now, sawSeeking: false };
+        return [{ kind: 'seekB', ms: clipToB(t, r.clipMs + this.bLead) }];
       }
       case 'crossOut':
         if (r.now - this.crossStart < CLIP_CROSS_MS) return [];
@@ -198,6 +211,18 @@ export class ClipRunner {
     if (this.phase === 'done' || this.phase === 'abandoned') return [];
     this.phase = 'abandoned';
     return [{ kind: 'stopClip' }];
+  }
+
+  /** True while a seek issued earlier has not settled; records how long it took once it has. */
+  private settle(r: ClipReading): boolean {
+    const p = this.pending;
+    if (!p) return false;
+    if (r.seeking) p.sawSeeking = true;
+    if (!(p.sawSeeking && !r.seeking) && r.now - p.at < CLIP_SEEK_SETTLE_MS) return true;
+    if (p.player === 'clip') this.clipLead = Math.max(0, r.now - p.at);
+    else this.bLead = Math.max(0, r.now - p.at);
+    this.pending = null;
+    return false;
   }
 
   private giveUp(): ClipCmd[] {
