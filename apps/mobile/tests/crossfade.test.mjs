@@ -274,6 +274,10 @@ test('joinPlan: an out-of-order pair from one album (track 5 then 3, not shuffle
   const d2 = item('d2', { parentId: 'alb', parentIndex: 2, index: 1, durationMs: 200000 });
   assert.equal(isGaplessJoin(d1, d2, null, null, false), true, 'next disc');
   assert.equal(joinPlan(d1, null, item('d3', { parentId: 'alb', parentIndex: 2, index: 3, durationMs: 200000 }), null, 5, false).kind, 'fade');
+  // A one-album Repeat All wraps from the last track to the first like an album: no fade.
+  const last = item('t9', { parentId: 'alb', index: 9, durationMs: 200000 });
+  const firstTrack = item('t1b', { parentId: 'alb', index: 1, durationMs: 200000 });
+  assert.notEqual(joinPlan(last, null, firstTrack, null, 5, false).kind, 'fade', 'the album starting over');
 });
 
 test('standbyExpired: a server-session standby is prepared again once older than STANDBY_MAX_AGE_MS; a file never', () => {

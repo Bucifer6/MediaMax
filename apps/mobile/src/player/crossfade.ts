@@ -43,12 +43,15 @@ const CONTINUOUS_MS = 500;
 
 /**
  * `b` is the next track of `a`'s album, played in order (shuffle off; track numbers unknown count as in order, and
- * a disc's first track follows the previous disc). Any
+ * a disc's first track follows the previous disc, and the album starting over at its first track is in order).
+ * Any
  * other pair, an out-of-order pair from one album included, follows the Fade setting like songs from different albums.
  */
 export function albumInOrder(a: Item, b: Item, shuffle: boolean): boolean {
   if (shuffle || !a.parentId || a.parentId !== b.parentId) return false;
   if (a.index == null || b.index == null || b.index === a.index + 1) return true;
+  // The album starting over (a one-album Repeat All wraps like an album: no fade).
+  if (b.index === 1 && (b.parentIndex ?? 1) === 1) return true;
   // Into the next disc: its first track follows the previous disc's last (index is the track number on its disc).
   return a.parentIndex != null && b.parentIndex != null && b.parentIndex === a.parentIndex + 1 && b.index === 1;
 }
