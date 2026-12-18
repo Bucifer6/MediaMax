@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.45
+version: 1.0.46
 ---
+
+**Un radio mereu proaspăt · 1.0.46**
+
+- **Radioul nu mai repetă aceleași melodii în aceeași ordine.** Melodiile ascultate în ultima săptămână rămân în afara radioului cât timp există altceva de redat, iar radioul alege dintre melodiile cele mai potrivite în loc să aleagă mereu aceeași. Fiecare radio, inclusiv cele pe gen, își păstrează stilul și energia de la început.
+- **Aplicația mobilă 1.0.43: un player de muzică mai simplu.** DJ-ul, DJ-ul tău și Automix sunt acum doar pe web. Pe telefon, melodiile trec una în alta în 5 secunde implicit (oprit sau 1–12 secunde la Crossfade), albumele ascultate în ordine curg fără pauze, iar sărirea unei melodii la început contează împotriva ei în radio.
+- **Muzica nouă este analizată după fiecare scanare.** Muzica adăugată de orice scanare a bibliotecii este analizată pentru radio și DJ cam un minut mai târziu, iar setările de muzică din administrare arată cât din bibliotecă este analizat.
 
 **Descărcări offline și îmbunătățiri DJ · 1.0.45**
 

@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.45
+version: 1.0.46
 ---
+
+**Une radio toujours renouvelée · 1.0.46**
+
+- **La radio ne rejoue plus les mêmes morceaux dans le même ordre.** Les morceaux écoutés la semaine dernière restent hors de la radio tant qu’il y a autre chose à jouer, et la radio choisit parmi les morceaux qui conviennent le mieux au lieu de toujours prendre le même. Chaque radio, y compris les radios par genre, garde le style et l’énergie de son début.
+- **App mobile 1.0.43 : un lecteur de musique plus simple.** Le DJ, Votre DJ et Automix sont désormais sur le web uniquement. Sur le téléphone, les morceaux s’enchaînent en fondu sur 5 secondes par défaut (désactivé ou de 1 à 12 secondes dans Fondu enchaîné), les albums joués dans l’ordre s’enchaînent sans blanc, et passer un morceau dès le début compte contre lui dans la radio.
+- **La nouvelle musique est analysée après chaque scan.** La musique ajoutée par un scan de bibliothèque est analysée pour la radio et le DJ environ une minute plus tard, et les réglages musique de l’administration indiquent la part de la bibliothèque déjà analysée.
 
 **Téléchargements hors ligne et améliorations DJ · 1.0.45**
 

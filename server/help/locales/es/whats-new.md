@@ -1,7 +1,13 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.45
+version: 1.0.46
 ---
+
+**Una radio siempre fresca · 1.0.46**
+
+- **La radio ya no repite las mismas canciones en el mismo orden.** Las canciones que escuchaste la última semana quedan fuera de la radio mientras haya otras que poner, y la radio elige entre las que mejor encajan en lugar de elegir siempre la misma. Cada radio, también las de género, mantiene el estilo y la energía con que empezó.
+- **App móvil 1.0.43: un reproductor de música más sencillo.** El DJ, Tu DJ y Automix ahora solo están en la web. En el teléfono, las canciones se funden durante 5 segundos de forma predeterminada (desactivado o de 1 a 12 segundos en Fundido), los álbumes en orden suenan sin pausas y saltar una canción al principio cuenta en su contra en la radio.
+- **La música nueva se analiza tras cada escaneo.** La música que añade cualquier escaneo de biblioteca se analiza para la radio y el DJ un minuto después, y los ajustes de música de la administración muestran cuánta música está analizada.
 
 **Descargas sin conexión y mejoras del DJ · 1.0.45**
 
