@@ -394,7 +394,7 @@ export default async function djRoutes(app: FastifyInstance) {
       throw e;
     }
     const { id, format: f, aStartMs, leadMs: lead, transitionMs, totalMs, ratio, bStartMs, transition } = meta;
-    return { id, url: `/dj/clip/${id}`, format: f, aStartMs, leadMs: lead, transitionMs, totalMs, ratio, bStartMs, transition };
+    return { id, url: `/api/v1/dj/clip/${id}`, format: f, aStartMs, leadMs: lead, transitionMs, totalMs, ratio, bStartMs, transition };
   });
 
   app.get<{ Params: { id: string } }>('/dj/clip/:id', async (req, reply) => {

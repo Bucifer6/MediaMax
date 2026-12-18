@@ -51,7 +51,7 @@ import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { AppState, Platform } from 'react-native';
 import { DJ_MAX_STRETCH, djClock, djJoin, djMixOut, fitDjJoin, foldTempo, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, matchRates, PHONE_SWAP_BEATS, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
 import {
-  ClipJumpWatch, ClipRunner, CLIP_LEAD_MS, CLIP_TAIL_MS, clipGain, clipHostVerdict, clipLabel, clipMatches, clipMix, clipRequestDue, djClipPlan, outsidePauseHold, rawJoins, songOffset,
+  ClipJumpWatch, ClipRunner, CLIP_LEAD_MS, CLIP_TAIL_MS, clipGain, clipHostVerdict, clipSource, clipLabel, clipMatches, clipMix, clipRequestDue, djClipPlan, outsidePauseHold, rawJoins, songOffset,
   type ClipCmd, type ClipReading, type RawJoin,
 } from '@/player/serverClip';
 import { protectJoin } from '@/player/djOverlap';
@@ -1245,7 +1245,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
           cp.pause();
           cp.volume = 0;
           // Streamed from the Vibe server with the app's auth, like the decks.
-          cp.replace({ uri: a.withAuthQuery(a.absolute(res.url)), headers: a.headersFor(res.url) });
+          cp.replace(clipSource(a, res));
           cp.shouldCorrectPitch = true;
           cp.setPlaybackRate(1, 'high');
         } catch {

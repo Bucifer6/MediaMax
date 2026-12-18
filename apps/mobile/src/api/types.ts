@@ -3488,7 +3488,7 @@ export interface AiDjSettings {
 
 /** Body of POST /dj/clip: a transition the phone planned, to be rendered by the server. */
 export interface DjClipRequest { from: string; to: string; transition: DjTransition; leadMs?: number; tailMs?: number; format?: 'flac' | 'wav' }
-/** A rendered transition clip: GET `url` (relative to the API base) for the audio; timings place it on both tracks. */
+/** A rendered transition clip: GET `url` (a server path that already includes /api/v1, like DjHostLine.audioUrl) for the audio; timings place it on both tracks. */
 export interface DjClipResponse { id: string; url: string; format: 'flac' | 'wav'; aStartMs: number; leadMs: number; transitionMs: number; totalMs: number; ratio: number; bStartMs: number; transition: DjTransition }
 
 export interface DjStatus {

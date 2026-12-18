@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aToClip, bToClip, CLIP_JUMP_MS, ClipJumpWatch, clipGain, clipLabel, clipMatches, clipMix, clipPlans, clipRequestDue, clipPreloadPlan, clipToA, clipToB, clipWorthIt, songOffset, ClipRunner, CLIP_CAPS, CLIP_CROSS_MS, CLIP_SEEK_SETTLE_MS, CLIP_STALL_MS,
+  aToClip, bToClip, CLIP_JUMP_MS, ClipJumpWatch, clipGain, clipLabel, clipSource, clipMatches, clipMix, clipPlans, clipRequestDue, clipPreloadPlan, clipToA, clipToB, clipWorthIt, songOffset, ClipRunner, CLIP_CAPS, CLIP_CROSS_MS, CLIP_SEEK_SETTLE_MS, CLIP_STALL_MS,
 } from '../src/player/serverClip.ts';
 import { AUTOMIX_MAX_STRETCH, automixAction, automixLabel, phonePlan } from '../src/player/automix.ts';
 import { t as tx } from '../src/i18n/index.ts';
@@ -367,6 +367,29 @@ test('clipPreloadPlan: B is prepared for the clip\'s earlier mix-out, cued at th
   assert.deepEqual(automixAction({ ...at, tr: fallback }), { kind: 'none' });
   assert.equal(clipPreloadPlan(fallback, null), fallback);
   assert.equal(clipPreloadPlan(fallback, { ...clip, mixOutMs: fallback.mixOutMs + 1 }), fallback);
+});
+
+/* ------------------------------------------- The clip's source URL ------------------------------------------- */
+
+test('clipSource: the clip is loaded from the server\'s /api/v1 path, with the app\'s auth (both hosts use it)', async () => {
+  const { MediaMaxClient } = await import('../src/api/client.ts');
+  const { readFileSync } = await import('node:fs');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{}', { status: 500 }); // no media token: the URL stays bare
+  try {
+    const device = { deviceId: 'd', deviceName: 'Test', platform: 'android', appVersion: '1' };
+    const api = new MediaMaxClient({ baseUrl: 'http://server.test:8096', token: 't', device });
+    // The response's url as the server builds it (server/src/routes/dj.ts, POST /dj/clip).
+    const src = clipSource(api, { url: '/api/v1/dj/clip/0123456789abcdef0123456789abcdef' });
+    assert.ok(src.uri.startsWith('http://server.test:8096/api/v1/dj/clip/0123456789abcdef0123456789abcdef'), src.uri);
+    assert.ok(src.headers && Object.keys(src.headers).length > 0, 'same-origin: the session headers go along');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  for (const f of ['src/state/music.tsx', 'src/state/dj.tsx']) {
+    const host = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    assert.match(host, /\.replace\(clipSource\(a, res\)\);/, f);
+  }
 });
 
 /* ------------------------------------------ Wiring in the music player ------------------------------------------ */

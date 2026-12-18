@@ -40,6 +40,20 @@ export function aToClip(t: ClipTimings, aMs: number): number { return aMs - t.aS
 export function clipToB(t: ClipTimings, clipMs: number): number { return t.bStartMs + (clipMs - t.leadMs) * t.ratio; }
 export function bToClip(t: ClipTimings, bMs: number): number { return t.leadMs + (bMs - t.bStartMs) / t.ratio; }
 
+/** The bits of the API client a clip source needs (src/api/client.ts MediaMaxClient). */
+export interface ClipSourceApi {
+  withAuthQuery(pathOrUrl: string): string;
+  headersFor(pathOrUrl: string): Record<string, string> | undefined;
+}
+
+/**
+ * What the clip player loads: the response's `url` (a server path that already includes /api/v1) on this server, with
+ * the app's auth, like every other stream. `withAuthQuery` makes it absolute (server address only, no API prefix).
+ */
+export function clipSource(api: ClipSourceApi, res: Pick<DjClipResponse, 'url'>): { uri: string; headers?: Record<string, string> } {
+  return { uri: api.withAuthQuery(res.url), headers: api.headersFor(res.url) };
+}
+
 /** A plain fade gains nothing from a clip (the phone's volume fade is the same sound). */
 export function clipWorthIt(tr: DjTransition | null): boolean {
   return !!tr && (tr.style === 'blend' || (tr.fx ?? 'none') !== 'none');

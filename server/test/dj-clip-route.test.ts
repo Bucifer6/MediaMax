@@ -50,8 +50,9 @@ const transition = (over: Record<string, unknown> = {}) => ({
 });
 const post = (authz: string, body: unknown, remoteAddress = '127.0.0.1') =>
   app.inject({ method: 'POST', url: '/api/v1/dj/clip', headers: { authorization: authz }, payload: body as object, remoteAddress });
+// GETs the URL exactly as given (the clip's `url` is what the phone loads, so nothing is added to it here).
 const get = (authz: string, url: string, headers: Record<string, string> = {}, remoteAddress = '127.0.0.1') =>
-  app.inject({ method: 'GET', url: `/api/v1${url}`, headers: { authorization: authz, ...headers }, remoteAddress });
+  app.inject({ method: 'GET', url, headers: { authorization: authz, ...headers }, remoteAddress });
 const body = (over: Record<string, unknown> = {}) => ({ from: 'dcr-a', to: 'dcr-b', transition: transition(), ...over });
 const skip = { skip: process.platform === 'win32' && 'shell script ffmpeg' };
 
@@ -59,7 +60,7 @@ test('POST /dj/clip renders and GET serves the bytes, with ranges', skip, async 
   const r = await post(auth, body());
   assert.equal(r.statusCode, 200, r.body);
   const c = r.json();
-  assert.equal(c.url, `/dj/clip/${c.id}`);
+  assert.equal(c.url, `/api/v1/dj/clip/${c.id}`);
   assert.equal(c.format, 'flac');
   for (const k of ['aStartMs', 'leadMs', 'transitionMs', 'totalMs', 'ratio', 'bStartMs']) assert.equal(typeof c[k], 'number', k);
   assert.equal(c.transition.pitchShiftSemitones, undefined);
@@ -76,6 +77,16 @@ test('POST /dj/clip renders and GET serves the bytes, with ranges', skip, async 
   const w = (await post(auth, body({ format: 'wav' }))).json();
   assert.equal(w.format, 'wav');
   assert.equal((await get(auth, w.url)).headers['content-type'], 'audio/wav');
+});
+
+test('the clip url is the full API path: fetched exactly as returned, it is the audio (not the web app)', skip, async () => {
+  const c = (await post(auth, body({ leadMs: 4000 }))).json();
+  // The phone loads `absolute(url)`, which adds only the server address: the url must already carry /api/v1.
+  assert.ok(c.url.startsWith('/api/v1/'), c.url);
+  const g = await app.inject({ method: 'GET', url: c.url, headers: { authorization: auth } });
+  assert.equal(g.statusCode, 200, g.body);
+  assert.equal(g.headers['content-type'], 'audio/flac');
+  assert.equal(g.body, '0123456789');
 });
 
 test('/dj/status says clips are available', async () => {
@@ -110,8 +121,8 @@ test('bad requests: a non-track, a bad transition, a bad format, a missing file'
 });
 
 test('GET of an unknown or evicted clip is 404', skip, async () => {
-  assert.equal((await get(auth, '/dj/clip/' + '0'.repeat(32))).statusCode, 404);
-  assert.equal((await get(auth, '/dj/clip/not-an-id')).statusCode, 404);
+  assert.equal((await get(auth, '/api/v1/dj/clip/' + '0'.repeat(32))).statusCode, 404);
+  assert.equal((await get(auth, '/api/v1/dj/clip/not-an-id')).statusCode, 404);
   const c = (await post(auth, body({ leadMs: 3000 }))).json();
   for (const f of fs.readdirSync(path.join(config.cacheDir, 'dj-clips'))) if (f.startsWith(c.id)) fs.rmSync(path.join(config.cacheDir, 'dj-clips', f));
   assert.equal((await get(auth, c.url)).statusCode, 404);

@@ -69,7 +69,7 @@ import {
   crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, phonePlan, planAutomix, prepareBlend, seekExact, type MixDeck,
 } from '@/player/automix';
 import {
-  ClipJumpWatch, ClipRunner, CLIP_LEAD_MS, CLIP_TAIL_MS, clipGain, clipLabel, clipMatches, clipMix, clipPlans, clipPreloadPlan, clipRequestDue, CLIP_CAPS, songOffset,
+  ClipJumpWatch, ClipRunner, CLIP_LEAD_MS, CLIP_TAIL_MS, clipGain, clipLabel, clipSource, clipMatches, clipMix, clipPlans, clipPreloadPlan, clipRequestDue, CLIP_CAPS, songOffset,
   type ClipCmd, type ClipReading,
 } from '@/player/serverClip';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
@@ -1225,7 +1225,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           clipPlayer.pause();
           clipPlayer.volume = 0;
           // Streamed from the Vibe server with the app's auth, like every other stream.
-          clipPlayer.replace({ uri: a.withAuthQuery(a.absolute(res.url)), headers: a.headersFor(res.url) });
+          clipPlayer.replace(clipSource(a, res));
           clipPlayer.shouldCorrectPitch = true;
           clipPlayer.setPlaybackRate(1, 'high');
         } catch {
