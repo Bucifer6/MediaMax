@@ -567,6 +567,35 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   album rule, `items.occasion` override: `christmas` / `none` / automatic), `similarity.ts` (style profiles, widening ladder),
   `featureMap.ts` (per-track style, family and `christmas`), `dj/mix.ts` (`buildMix` radio and mix mode, `orderTracks` style runs),
   `dj/session.ts` (Your DJ: club sets via `Sess.set` / `lanesFor` / `startingSet`, "Switch it up" lanes, Christmas chip), `madeForYou.ts` (Christmas Mix, no carols in the others).
+- Radio variety (`dj/mix.ts buildMix`, `dj/heard.ts`, `dj/sample.ts`): same seed, different radio each time, and not the songs just heard.
+  - Memory: `heard.ts recentlyHeard` = the user's last play per song in 60 days (one query on `play_history_user`; Your DJ plays count).
+    Songs played < 7 days ago (`isRecent`) stay out while enough else fits; `heardPenalty` takes 0.25 off the score up to 7 days, fading linearly to 0 at 60.
+  - Per pick, `nearAndFresh` takes the closest ladder level that holds enough fresh songs (`narrowByLadder`'s rule, `ladderMin`), else that level's fresh songs
+    topped up to `minLevel` with heard-this-week ones, least recently played first; `leastRecentFirst` also fills a start when nothing is fresh.
+    It runs over the whole library on every pick, so it is one pass (a level per song, counts per level for all and fresh songs): keep it that way (`mix-scale.test.ts`).
+    Christmas songs keep first place when asked for (`carolsHeard`: every carol left was heard this week, so `pickSimilar` gives the penalty back).
+    Mix mode's finalists score similarity at 0.1 but take the heard penalty in full (an extra 0.9 ×), so the carol give-back cancels it exactly.
+  - Pool played out: when every playable song is in `history` (up to 2,000 ids), the songs played longest ago (start of `history`) come back, the oldest
+    `minLevel` at a time, never one already in the answer or the seed, nor the last `min(max(artistGap, 1), P - 1)` played (P = the played-out pool), so a
+    small pool never repeats the song just played; before that, unheard and unused songs as above.
+  - Start: a track seed always starts (even if played yesterday); an album/artist seed starts on its best-liked song not heard this week; seedless
+    ("Anything", genre, mood) starts on a random not-heard-this-week song, among favourites / rating >= 8 when there are any unless `preferFavorites` is false. The explore draw branch is gone: an "Anything" mix keeps the style it started in.
+  - Pick: `pickSimilar(…, choose)`. `buildMix` ('sample'): `sample.ts sampleTop` draws among the best few, weight exp((s - best) / T): radio top `RADIO_TOP_K` 12 at T 0.05, mix top `MIX_TOP_K_SAMPLE` 6 at T 0.03 (beat-match finalists).
+    `orderTracks` (`/dj/order`, Play as mix) passes 'greedy': the best clean finalist after a ±0.04 random tie-break, unchanged from before Radio variety.
+    `MixOptions.variety: false` (`similarSongs`: "More like this", Subsonic getSimilarSongs) turns Radio variety off: no play history (no exclusion, no
+    penalty), 'greedy', and a random seeded by the seed's id, so the list is the closest matches and the same between views.
+  - Anchor (`resolveAnchor`): `anchorIds` (top-ups) → seed's tracks → first `ANCHOR_START` (3) songs of `history` → else the radio anchors on its own first 3 picks (`selfAnchored`).
+    `MixOptions { random, now, anchorOnHistory, variety }`: `dj/session.ts` always passes `anchorOnHistory: false` (the session's history is never the request's own radio), so a genre/occasion request, or one whose last track is hidden by the rules, anchors on its own songs.
+    `energyPct` (0-1, `DjMixRequest` / `DjMix`, validated in `routes/dj.ts`, echoed in `request`) is the energy percentile the radio started at; top-ups send it back so a steady radio keeps its level.
+  - Clients: `web/src/player/history.ts mixHistory` (last 2,000 ids; the server takes 2,000) for Radio, DJ and endless/automix top-ups. Tests: `radio-variety.test.ts`, `web/test/history.test.ts`.
+  - Coverage: `dj/analysis.ts analysisStatus().failed` (failed for the file as it is now), `RecognitionStatus.djAnalysed` / `djAnalysisTotal` / `djAnalysisFailed`
+    (`music/recognise.ts`), a badge in `web/src/admin/MusicIdentification.tsx`. New music is analysed soon after any scan (Scan all libraries, watchers, arr webhooks, DVR):
+    the scanner's `library.new` event (and the end of the `scan-libraries` task, for changed files) pokes `dj/afterScan.ts analyseAfterScans`, debounced
+    `ANALYSE_AFTER_SCAN_DELAY_MS` (60 s); if `analysis.ts newTracksPending` it calls `tasks.ts requestTaskRun('dj-analysis')`, which the scheduler starts at its next
+    check through the usual gates (one CPU-heavy task at a time, disk-friendly mode). While `dj-analysis` runs, the trigger waits another delay and checks again
+    (tracks that run has not reached still count as waiting). `newTracksPending` counts a track with no analysis, or none of whose files has the stored mtime
+    (`analyseTrack` stores one file's: a track with two files is not waiting for ever). Wired in `startScheduler`, undone by `stopScheduler`; with no scheduler
+    (`MEDIAMAX_NO_SCHEDULER=1`) the end of `scan-libraries` starts the analysis directly (`runTask`). Tests: `dj-coverage.test.ts`, `scan-scheduler.test.ts`.
 - Watch out: a JSON id list joined to items must be `json_each(?) j CROSS JOIN items i ON i.id = j.value`. With a plain JOIN
   SQLite may walk the whole list for every track (Your DJ's New music froze the server 4–5 s per top-up). Enforced by
   `server/test/sql-json-joins.test.ts`; Your DJ speed on 50,000 tracks: `mix-scale.test.ts`.
@@ -883,6 +912,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `metadata/index.ts` `refreshItem` / `retryMissingMusicArt` / `enrichLibrary`, `items.ts updateItem` (album or artist fields) | `parentFieldsKey` taken before the change, `invalidateChangedParents` after; never `refreshFeatureMap` for one album; a movie library's enrich leaves the music map alone | `feature-map-hooks.test.ts`, `feature-map.test.ts`, `metadata-retry.test.ts`, `music-art-retry.test.ts` |
 | `db.ts` statement cache, or SQL text built from the number of arguments | the cache stays at 2,000 statements or fewer; id lists go as one JSON parameter | `db-statement-cache.test.ts`, `your-dj.test.ts`, `sql-json-joins.test.ts` |
 | `util/watchdog.ts` hooks | WebSocket upgrades are not requests in progress; ordinary slow requests still are | `watchdog.test.ts` |
+| `dj/heard.ts` / `dj/sample.ts` / `dj/mix.ts` anchors, `energyPct`, `pickSimilar` `choose` | a radio leaves out songs played in the last 7 days and falls back to the least recently played; a track seed still starts; carols stay first; the same seed gives different radios in the same style; mix-mode radios draw too, `/dj/order` keeps taking the best; top-ups keep the start's style and energy; a DJ session's request anchors on its own songs; "Anything" keeps one style; `energyPct` outside 0-1 is a 400; a 2,000-id history is taken, 2,001 is a 400; an old client's top-up anchors on its history's first songs | `radio-variety.test.ts`; speed `mix-scale.test.ts` |
+| `dj/analysis.ts analysisStatus` / `afterScan.ts` / `tasks.ts requestTaskRun` / `recognitionStatus` DJ counts | failed analyses counted apart (an older file's failure is not); analysis is asked for once, a quiet minute after a burst of scans, only when new tracks wait, and waits for a running CPU-heavy task | `dj-coverage.test.ts`, `scan-scheduler.test.ts` |
+| `web/src/player/history.ts mixHistory` | the last 2,000 ids in order; a short list unchanged | `web/test/history.test.ts` |
 | `dj/mix.ts tempoTier`/`closestTempo`, `dj/session.ts rowsByTempo` | Play as mix and Your DJ keep the next track within 4/8/12 % of the last tempo (half/double counted as close) | `dj-tempo.test.ts`, `your-dj.test.ts` |
 | `livetv.ts liveQuality` / `liveMeasuredBandwidth`, the shared-live key, `joinOtherQuality`, `abr.ts bitrateCaps` | a remote phone on a slow link gets its own lower re-encode, home viewers keep 8 Mbps and the copy; the remote limit applies; provider-direct channels untouched; the own quality on any copy first, and only with no tuner or encoder left on any copy the nearest quality running on any copy, else the copy; catch-up and 360p offer no step-down; the app steps a stalling live channel down | `livetv-remote-quality.test.ts`, `livetv-client-decode.test.ts`, `livetv-followups.test.ts`; mobile `playback-stalls.test.mjs` |
 | `livetv.ts liveNeedsReencode` / `liveCapabilities` / POST `/livetv/channels/:id/play` | old apps (no capabilities) unchanged: an iPhone signed in as `ios` gets H.264 on an MPEG-2 tuner channel; iPhone / Android / Apple TV / web with capabilities; radio stays one shared remux; 400 for a malformed value | `livetv-client-decode.test.ts`, `livetv-followups.test.ts` |

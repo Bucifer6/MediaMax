@@ -3,6 +3,7 @@ import { db } from '../../db.js';
 import { parseJson } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { soundStatus } from '../dj/soundAnalysis.js';
+import { analysisStatus } from '../dj/analysis.js';
 import { getMetadataSettings } from '../metadata/config.js';
 import { inBackground } from '../metadata/http.js';
 import { getSettings } from '../settings.js';
@@ -234,8 +235,10 @@ export function recognitionStatus(): RecognitionStatus {
     FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)`)!;
   const a = db.get<{ n: number }>('SELECT COUNT(DISTINCT artist_id) n FROM artist_similarity')!;
   const sound = soundStatus();
+  const dj = analysisStatus();
   return {
     tracks: t.tracks, identified: Math.round(t.identified), withSongGenres: Math.round(t.withSongGenres), artistsLinked: a.n,
     soundAnalysed: sound.analysed, soundTotal: sound.total, learned: getFeatureMap().learnedInUse(), learnerAccuracy: getLearnerState()?.accuracy ?? null,
+    djAnalysed: Math.max(0, dj.analyzed - dj.failed), djAnalysisTotal: dj.total, djAnalysisFailed: dj.failed,
   };
 }

@@ -70,7 +70,7 @@ test('mix-mode radio keeps each step close in tempo', async () => {
   assert.ok(d.every((x) => x <= SET_TEMPO_TIERS[SET_TEMPO_TIERS.length - 1] + 1e-9), `a step jumps in tempo: ${d.map((x) => (x * 100).toFixed(1)).join(', ')}`);
 });
 
-test('Anything draws across the library, respects exclusions and can still request favourites', async (t) => {
+test('Anything starts anywhere in the library, respects exclusions and can still request favourites', async (t) => {
   const user = await createUser({ username: 'djt-variety', password: 'pass1234' });
   db.run('INSERT INTO user_data (user_id, item_id, favorite, favorited_at) VALUES (?, ?, 1, ?)', user.id, 'djt-5', NOW);
   let seed = 42;
@@ -82,7 +82,7 @@ test('Anything draws across the library, respects exclusions and can still reque
     const first = buildMix(user, req).tracks.map((x) => x.item.id);
     openers.add(first[0]);
     const more = buildMix(user, { ...req, history: first });
-    assert.deepEqual(more.anchorIds, []);
+    assert.deepEqual(more.anchorIds, first.slice(0, 3), 'a history-only top-up anchors on the first songs of the history');
     const ids = [...first, ...more.tracks.map((x) => x.item.id)];
     assert.equal(new Set(ids).size, 20);
     ids.forEach((id) => songs.add(id));

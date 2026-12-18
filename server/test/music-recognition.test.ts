@@ -283,8 +283,8 @@ test('unanalysed tracks get no free pass', () => {
   assert.ok(!ids(mix).some((id) => fam(id) === 'Electronic'));
   assert.ok(!ids(mix).some((id) => getFeatureMap().byId(id)!.christmas));
 });
-test('top-ups keep the anchor: explicit anchorIds, and history[0] for older apps', () => {
-  const drift = ['rock0-al0-t0', 'rock0-al0-t1', 'jazz0-al0-t0', 'jazz0-al0-t1', 'jazz0-al0-t2'];
+test('top-ups keep the anchor: explicit anchorIds, and the first 3 songs of the history for older apps', () => {
+  const drift = ['rock0-al0-t0', 'rock0-al0-t1', 'rock0-al0-t2', 'jazz0-al0-t0', 'jazz0-al0-t1', 'jazz0-al0-t2'];
   for (const req of [{ anchorIds: ['rock0-al0-t0'], history: drift.slice(1) }, { history: drift }]) {
     const mix = buildMix(viewer, { ...req, count: 10 });
     assert.ok(ids(mix).filter((id) => fam(id) === 'Rock').length >= 8, JSON.stringify(req));
@@ -306,12 +306,16 @@ test('Christmas: never in ordinary radio; a carol seed or occasion gives Christm
   assert.ok(!ids(pop).some((id) => getFeatureMap().byId(id)!.christmas && id !== 'pop-summer-last-christmas'));
 });
 const xmasId = (id: string) => getFeatureMap().byId(id)!.christmas;
-/** A Christmas filter keeps filtering past the last carol: only carols, then nothing (not the rest of the library). */
+/**
+ * A Christmas filter keeps filtering past the last carol: only carols, then (on a top-up) the carols played longest ago
+ * come round again, never the rest of the library.
+ */
 function christmasOnlyToTheEnd(req: import('@mediamax/shared').DjMixRequest) {
   const all = ids(buildMix(viewer, { ...req, count: 60 }));
   assert.ok(all.length >= 15 && all.length < 60 && all.every(xmasId), all.join());
-  const more = buildMix(viewer, { ...req, history: all, count: 10 }); // carols used up: an empty top-up, no error
-  assert.deepEqual(ids(more), []);
+  const more = ids(buildMix(viewer, { ...req, history: all, count: 10 })); // carols used up: they come round again
+  assert.ok(more.length === 10 && more.every(xmasId), more.join());
+  assert.equal(new Set(more).size, more.length, 'no carol twice');
 }
 test('a genre filter of "Xmas" means Christmas music', () => {
   const x = buildMix(viewer, { genres: ['Xmas'], count: 10 });

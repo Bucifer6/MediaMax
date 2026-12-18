@@ -30,6 +30,7 @@ import keylockWorkletUrl from './djKeylock.worklet.ts?worker&url';
 import type { DjTransitionPreference } from '@mediamax/shared';
 import { t as tx } from '../i18n';
 import { explicitTitle } from '../utils/explicit';
+import { mixHistory } from './history';
 
 /** DJ mixer settings (kept per browser by the DJ page). */
 export interface DjOptions {
@@ -893,7 +894,7 @@ export class DjEngine {
     this.fetching = true;
     this.emit();
     try {
-      const more = await api.dj.mix({ ...this.request, seedItemId: undefined, history: this.queue.map((t) => t.item.id), count: 5 });
+      const more = await api.dj.mix({ ...this.request, seedItemId: undefined, history: mixHistory(this.queue.map((t) => t.item.id)), count: 5 });
       if (more.tracks.some((t) => !!t.transition?.pitchShiftSemitones) && !this.decks[0].strip?.keylock) {
         await this.prepareKeyLock(true);
       }
