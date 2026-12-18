@@ -24,6 +24,7 @@ import { PlayRulesHost } from '../components/PlayRules';
 import { t as tx } from '../i18n';
 import { explicitTitle } from '../utils/explicit';
 import { isStation, stationChannelId } from './station';
+import { mixHistory } from './history';
 
 type Repeat = 'off' | 'all' | 'one';
 
@@ -1619,7 +1620,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     if (!radio || radioFetching.current || index < 0) return;
     if (queue.length - index - 1 >= RADIO_LOW_WATER) return;
     radioFetching.current = true;
-    const history = queue.map((q) => q.id).slice(-200);
+    const history = mixHistory(queue.map((q) => q.id));
     api.dj
       .mix({ ...radioReq.current, seedItemId: undefined, history, count: 10 })
       .then((mix) => {
