@@ -269,6 +269,11 @@ test('joinPlan: an out-of-order pair from one album (track 5 then 3, not shuffle
   assert.notEqual(joinPlan(item('x', { parentId: 'al' }), null, item('y', { parentId: 'al' }), null, 5, false).kind, 'fade');
   const silent = ana('t5', { durationMs: 200000, cueOutMs: 195000 });
   assert.deepEqual(joinPlan(t5, silent, t6, ana('t6', { cueInMs: 2000 }), 5, false), { kind: 'end' }, 'in order with real silence: end');
+  // Disc 1's last track into disc 2's first is the album in order; disc 2 track 3 after disc 1 is not.
+  const d1 = item('d1', { parentId: 'alb', parentIndex: 1, index: 12, durationMs: 200000 });
+  const d2 = item('d2', { parentId: 'alb', parentIndex: 2, index: 1, durationMs: 200000 });
+  assert.equal(isGaplessJoin(d1, d2, null, null, false), true, 'next disc');
+  assert.equal(joinPlan(d1, null, item('d3', { parentId: 'alb', parentIndex: 2, index: 3, durationMs: 200000 }), null, 5, false).kind, 'fade');
 });
 
 test('standbyExpired: a server-session standby is prepared again once older than STANDBY_MAX_AGE_MS; a file never', () => {

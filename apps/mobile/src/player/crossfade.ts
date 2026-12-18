@@ -42,12 +42,15 @@ export function fadeApplies(a: Item | null | undefined, b: Item | null | undefin
 const CONTINUOUS_MS = 500;
 
 /**
- * `b` is the next track of `a`'s album, played in order (shuffle off; track numbers unknown count as in order). Any
+ * `b` is the next track of `a`'s album, played in order (shuffle off; track numbers unknown count as in order, and
+ * a disc's first track follows the previous disc). Any
  * other pair, an out-of-order pair from one album included, follows the Fade setting like songs from different albums.
  */
 export function albumInOrder(a: Item, b: Item, shuffle: boolean): boolean {
   if (shuffle || !a.parentId || a.parentId !== b.parentId) return false;
-  return a.index == null || b.index == null || b.index === a.index + 1;
+  if (a.index == null || b.index == null || b.index === a.index + 1) return true;
+  // Into the next disc: its first track follows the previous disc's last (index is the track number on its disc).
+  return a.parentIndex != null && b.parentIndex != null && b.parentIndex === a.parentIndex + 1 && b.index === 1;
 }
 
 /**
