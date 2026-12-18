@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { currentArtworkUri, localArtwork, saveCover } from '../src/state/localAudio.ts';
-import { djPlayer } from '../src/car/djPlayer.ts';
 import { damageReport } from '../src/state/damage.ts';
 
 test('iOS artwork moves with Documents and stays inside the correct server, profile and song', () => {
@@ -22,21 +21,6 @@ test('a missing poster falls back to the next distinct image without interruptin
   });
   assert.equal(uri, 'file:///album.jpg');
   assert.deepEqual(paths, ['broken','album']);
-});
-
-test('DJ feedback follows the audible deck in both directions and never the paused music queue', () => {
-  const deck = (id, positionMs) => ({ track: { item: { id, type: 'track' } }, playing: true, positionMs });
-  const mix = { active: true, liveDeck: 'A', decks: { A: deck('a', 30000), B: deck('b', 4000) } };
-  assert.equal(djPlayer(mix).current, null);
-  for (const liveDeck of ['A','B']) {
-    for (const audibleItemId of ['a','b']) {
-      const p = djPlayer({ ...mix, liveDeck, audibleItemId });
-      assert.equal(p.current.id, audibleItemId);
-      assert.equal(p.positionMs, audibleItemId === 'a' ? 30000 : 4000);
-      assert.deepEqual(p.queue, [p.current]);
-    }
-  }
-  assert.equal(djPlayer({ active: false }), null);
 });
 
 test('damage state is shared, rejects stale responses, ignores double taps and rolls back failures', async () => {

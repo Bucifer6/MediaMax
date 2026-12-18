@@ -33,10 +33,9 @@ import { ownerOf } from '@/state/downloadScope';
 import { useTheme } from '@/theme';
 import { formatClock, formatDuration, itemTypeLabel, progressFraction } from '@/utils/format';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
-import { openDj, openItem, openRadio, playItem } from '@/utils/nav';
+import { openItem, openRadio, playItem } from '@/utils/nav';
 import { ArtistDiscography, RelatedArtists } from './ArtistMusic';
 import { createReorderGuard, playlistPerms, reorderGuarded } from '@/utils/playlist';
-import { useAdvancedDj } from '@/state/dj';
 import { RatingStars, useUserDataActions } from './common';
 import { t as tx, itemTitle } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
@@ -157,7 +156,6 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const [editError, setEditError] = useState<string | null>(null);
   const similar = useQuery(item.type === 'album' ? `similar:${item.id}` : null, (api) => api.similar(item.id, 12), { staleMs: 300000 });
   const { toggleFavorite, setRating } = useUserDataActions(item, onUserData);
-  const advancedDj = useAdvancedDj();
   const tracks = children.data?.items ?? [];
   const audio = tracks.filter((x) => isAudioItem(x.type));
   const { server, user } = useSession();
@@ -309,7 +307,6 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             {audio.length > 1 && !isBook ? <Button label={tx('item.shuffle')} icon="shuffle" variant="secondary" onPress={() => playAt(tracks.indexOf(audio[Math.floor(Math.random() * audio.length)]), true)} /> : null}
             {caps.music && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('item.mix')} icon="infinite-outline" variant="secondary" loading={mixing} onPress={() => void mixAll()} accessibilityLabel={tx('app.musicDetail.playAsAContinuous')} /> : null}
             {caps.music && item.type === 'album' && audio.some((x) => x.type === 'track') ? <Button label={tx('app.radio.title')} icon="radio-outline" variant="secondary" onPress={() => openRadio(item)} accessibilityLabel={tx('web.miniPlayer.albumRadio')} /> : null}
-            {caps.music && advancedDj && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('app.dj.startDjMix')} icon="disc-outline" variant="secondary" onPress={() => openDj(item)} /> : null}
             {isGenerated ? null : <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tx('item.favourite')} />}
             {caps.downloads && downloads.supported && audio.length ? <Button icon="arrow-down-circle-outline" variant="secondary" onPress={downloadAll} loading={saving} accessibilityLabel={tx('app.musicDetail.downloadAll')} /> : null}
             {remote.enabled && audio.length ? <Button icon="phone-portrait-outline" label={t.isTV ? tx('app.music.playOn') : undefined} variant="secondary" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tx('app.music.playOnAnotherDevice')} /> : null}
@@ -469,7 +466,6 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
   const albums = useQuery(`children:${item.id}`, (a) => a.children(item.id, { sort: 'year', order: 'desc', limit: 200 }));
   const similar = useQuery(`similar:${item.id}`, (a) => a.similar(item.id, 12), { staleMs: 300000 });
   const { toggleFavorite, setRating } = useUserDataActions(item, onUserData);
-  const advancedDj = useAdvancedDj();
   const list = albums.data?.items ?? [];
 
   const playAll = async (shuffle: boolean) => {
@@ -502,7 +498,6 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
           <Button label={tx('item.shuffle')} icon="shuffle" variant="secondary" onPress={() => playAll(true)} disabled={!list.length} />
           <Button label={tx('item.mix')} icon="infinite-outline" variant="secondary" loading={mixing} onPress={() => void mixArtist()} disabled={!list.length} accessibilityLabel={tx('app.musicDetail.playAsAContinuous')} />
           <Button label={tx('app.radio.title')} icon="radio-outline" variant="secondary" onPress={() => openRadio(item)} disabled={!list.length} accessibilityLabel={tx('web.miniPlayer.artistRadio')} />
-          {advancedDj ? <Button label={tx('app.dj.startDjMix')} icon="disc-outline" variant="secondary" onPress={() => openDj(item)} disabled={!list.length} /> : null}
           <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tx('item.favourite')} />
         </View>
         <RatingStars rating={item.userData.rating} onRate={setRating} />

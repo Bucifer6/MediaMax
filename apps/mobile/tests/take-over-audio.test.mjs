@@ -1,14 +1,14 @@
-// Video takes over the sound (src/player/TakeOverAudio.tsx): every screen that plays video pauses both the music
-// player and a DJ mode mix, which plays on its own decks and so kept playing under a film that only paused the music.
+// Video takes over the sound (src/player/TakeOverAudio.tsx): every screen that plays video pauses the music player.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('the take-over pauses the music player and a DJ mix', () => {
+test('the take-over pauses the music player', () => {
   const src = read('src/player/TakeOverAudio.tsx');
-  assert.match(src, /useEffect\(\(\) => \{\s*musicRef\.current\.pause\(\);[\s\S]*?djRef\.current\.pause\(\);\s*\}, \[musicRef, source\]\);/);
+  assert.match(src, /useEffect\(\(\) => \{\s*musicRef\.current\.pause\(\);\s*\}, \[musicRef, source\]\);/);
+  assert.doesNotMatch(src, /state\/dj|djRef/);
 });
 
 test('every video screen takes over through it, none pauses only the music', () => {

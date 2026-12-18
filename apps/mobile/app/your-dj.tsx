@@ -6,7 +6,6 @@ import { ScrollView } from 'react-native';
 import { useQuery } from '@/api/useQuery';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
-import { QuickSets } from '@/components/DjSets';
 import { YourDjCard } from '@/components/YourDjCard';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
@@ -34,7 +33,6 @@ export default function YourDjScreen() {
       {body ?? (
         <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }}>
           <YourDjCard hasMusic preferFocus />
-          <QuickSets />
         </ScrollView>
       )}
     </Screen>

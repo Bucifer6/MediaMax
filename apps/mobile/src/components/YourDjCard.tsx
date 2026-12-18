@@ -5,17 +5,15 @@
  * On TV every control is a remote-focusable pill, the card is width-capped, and "DJ mode" opens the DJ booth when the
  * Advanced DJ preference is on (the TV has no other obvious way in).
  */
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useQuery } from '@/api/useQuery';
 import { DjSwitchButton } from '@/player/YourDjPanel';
-import { useAdvancedDj } from '@/state/dj';
 import { segmentOf } from '@/player/yourDj';
 import { useMusic } from '@/state/music';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
-import { openDj, openNowPlaying } from '@/utils/nav';
+import { openNowPlaying } from '@/utils/nav';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { PlayRulesSheet, useRulePresets } from './PlayRulesSheet';
@@ -42,7 +40,6 @@ export function YourDjCard({ hasMusic, style, preferFocus }: { hasMusic?: boolea
   const { active } = useRulePresets();
   const [rulesOpen, setRulesOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const advancedDj = useAdvancedDj();
   const avail = m.yourDjAvailability;
   if (!music || features.music === false || avail.hidden) return null;
   const live = !!m.yourDj;
@@ -98,18 +95,6 @@ export function YourDjCard({ hasMusic, style, preferFocus }: { hasMusic?: boolea
             <T weight="800" color={t.colors.primaryText}>{m.yourDjStarting ? tr('web.yourDjCard.warmingUp') : tr('common.play')}</T>
           </Focusable>
         )}
-        {!preferFocus ? (
-          <Focusable onPress={() => router.push('/your-dj' as never)} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingHorizontal: t.space.md, paddingVertical: t.space.sm, borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }}>
-            <Icon name="albums-outline" size={t.s(16)} />
-            <T variant="small" weight="700">{tr('app.djSets.sets')}</T>
-          </Focusable>
-        ) : null}
-        {advancedDj ? (
-          <Focusable onPress={() => openDj()} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(6), paddingHorizontal: t.s(16), paddingVertical: t.s(9), borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }} accessibilityLabel={tr('app.yourDjCard.openDjMode')}>
-            <Icon name="disc-outline" size={t.s(16)} />
-            <T variant="small" weight="700">{tr('web.dj.djMode')}</T>
-          </Focusable>
-        ) : null}
         <Focusable onPress={() => setRulesOpen(true)} disabled={status !== 'signed-in'} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(4), paddingHorizontal: t.s(10), paddingVertical: t.s(6) }} accessibilityLabel={tr('web.yourDjCard.chooseWhatYourDj')}>
           <Icon name="options-outline" size={t.s(14)} color={t.colors.textMuted} />
           <T variant="caption" tone="muted" numberOfLines={1}>{active ? active.name : tr('web.yourDjCard.playRulesEverything')}</T>

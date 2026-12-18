@@ -14,10 +14,9 @@ import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { useTabBarSpace } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
-import { useAdvancedDj } from '@/state/dj';
 import { mix, shadeForWhite, useTheme, type AppTheme } from '@/theme';
 import { LIBRARY_ICON } from '@/utils/library';
-import { openDj, openItem } from '@/utils/nav';
+import { openItem } from '@/utils/nav';
 import { t as tr } from '@/i18n';
 import { groupByKind, playlistKindLabel } from '@/utils/playlist';
 import { useTabScrollRef } from '@/components/useTabScrollRef';
@@ -27,7 +26,6 @@ export default function LibrariesScreen() {
   const scrollRef = useTabScrollRef<ScrollViewInstance>();
   const t = useTheme();
   const { features } = useSession();
-  const advancedDj = useAdvancedDj();
   const bottom = useTabBarSpace();
   const libs = useQuery('libraries', (api) => api.libraries());
   const collections = useQuery('collections', (api) => api.collections());
@@ -67,7 +65,6 @@ export default function LibrariesScreen() {
           back={false}
           right={
             <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-              {features.music && advancedDj ? <Button label="DJ" icon="disc-outline" size="sm" variant="secondary" onPress={() => openDj()} accessibilityLabel={tr('web.dj.djMode')} /> : null}
               {/* TV: permanent entry points for My List and Calendar (on phones they live in the tab bar's More). */}
               {t.isTV ? <Button label={tr('nav.myList')} icon="bookmark-outline" size="sm" variant="secondary" onPress={() => router.push('/my-list' as never)} /> : null}
               {t.isTV ? <Button label={tr('nav.calendar')} icon="calendar-outline" size="sm" variant="secondary" onPress={() => router.push('/calendar' as never)} /> : null}

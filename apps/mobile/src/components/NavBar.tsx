@@ -17,7 +17,6 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Keyboard, Platform, ScrollView, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t as tr } from '@/i18n';
-import { useDj } from '@/state/dj';
 import { useCapabilities } from '@/state/session';
 import { getTabsBridge, subscribeTabsBridge } from '@/state/tabsBridge';
 import { DENSE_CHROME_MAX_FONT_SCALE, useTheme } from '@/theme';
@@ -89,23 +88,15 @@ export function NavBar() {
         }}
         style={{ position: 'absolute', left: insets.left, right: insets.right, bottom, display: keyboard ? 'none' : 'flex' }}
       >
-        <BarMini top={top} />
+        <MiniPlayer />
       </View>
     );
   }
 
-  return <Bar open={open} onPress={press} top={top} hidden={keyboard} />;
+  return <Bar open={open} onPress={press} hidden={keyboard} />;
 }
 
-/** The now-playing bar, except on the DJ booth while a mix plays (the booth shows the decks itself). Its own component, so
- *  DJ and playback ticks re-render only it, not the whole bar. */
-function BarMini({ top }: { top: string | undefined }) {
-  const dj = useDj();
-  if (top === 'dj' && dj.active) return null;
-  return <MiniPlayer />;
-}
-
-function Bar({ open, onPress, top, hidden }: { open: string | undefined; onPress: (name: string) => void; top: string | undefined; hidden: boolean }) {
+function Bar({ open, onPress, hidden }: { open: string | undefined; onPress: (name: string) => void; hidden: boolean }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const visible = useVisibleTabs();
@@ -185,7 +176,7 @@ function Bar({ open, onPress, top, hidden }: { open: string | undefined; onPress
           }}
           style={{ position: 'absolute', left: insets.left + RAIL_WIDTH, right: insets.right, bottom: insets.bottom + 8, display: hidden ? 'none' : 'flex' }}
         >
-          <BarMini top={top} />
+          <MiniPlayer />
         </View>
       </View>
     );
@@ -198,7 +189,7 @@ function Bar({ open, onPress, top, hidden }: { open: string | undefined; onPress
       pointerEvents="box-none"
       style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingLeft: insets.left, paddingRight: insets.right, display: hidden ? 'none' : 'flex' }}
     >
-      <BarMini top={top} />
+      <MiniPlayer />
       <View style={{ borderTopWidth: 0.5, borderTopColor: t.colors.border, overflow: 'hidden', marginLeft: -insets.left, marginRight: -insets.right }}>
         {surface(
           <View accessibilityRole="tablist" accessibilityLabel={tr('nav.main')} style={{ flexDirection: 'row', paddingBottom: Math.max(insets.bottom, 8), paddingTop: 6, paddingLeft: t.space.sm + insets.left, paddingRight: t.space.sm + insets.right }}>

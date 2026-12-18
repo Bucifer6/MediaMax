@@ -29,11 +29,10 @@ import { SKIP_BACK_MS, SKIP_FORWARD_MS } from '@/car/policy';
 import { SPEEDS, useMusic, useMusicRef, type SleepOption } from '@/state/music';
 import { useRemote } from '@/state/remote';
 import { useSession } from '@/state/session';
-import { useAdvancedDj } from '@/state/dj';
 import { DARK_BACKDROP, OnDarkTheme, useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
-import { markNowPlayingOpen, openDj } from '@/utils/nav';
+import { markNowPlayingOpen } from '@/utils/nav';
 import { t as tr } from '@/i18n';
 import { ExplicitBadge } from '@/components/ExplicitBadge';
 import { isStation } from '@/player/station';
@@ -112,7 +111,6 @@ function NowPlayingScreen() {
   const upNext = useMemo(() => m.queue.slice(Math.max(0, m.index)).map((item, i) => ({ item, index: Math.max(0, m.index) + i })), [m.queue, m.index]);
   const remote = useRemote();
   const { status, api } = useSession();
-  const advancedDj = useAdvancedDj();
   const cur = m.current;
   const art = useDownloads().artwork(cur);
   const isTrack = cur?.type === 'track';
@@ -269,7 +267,6 @@ function NowPlayingScreen() {
         {isTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => router.push('/radio' as never)} /> : null}
         {isTrack ? <PanelChip icon="flag-outline" label={reported ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported} onPress={() => reportDamaged(cur.id)} /> : null}
         {isTrack ? <PanelChip icon="ellipsis-horizontal" label={tr('web.nowPlayingScreen.moreOptions')} active={false} onPress={() => setSongMenu(cur)} /> : null}
-        {isTrack && !m.castingTo && advancedDj ? <PanelChip icon="disc-outline" label={tr('settings.advancedDj')} active={false} onPress={() => openDj(cur)} /> : null}
         {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
         {/* Phones stop from the header (hidden on TV, where Back only leaves the screen and the music keeps going). */}
         {t.isTV ? <PanelChip icon="stop-circle-outline" label={tr('settings.downloadRules.stop')} active={false} onPress={() => { m.stop(); router.back(); }} /> : null}

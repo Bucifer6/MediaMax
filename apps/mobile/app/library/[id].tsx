@@ -16,8 +16,7 @@ import { lineHeightOf, useTheme } from '@/theme';
 import { cardGrid } from '@/theme/grid';
 import { LETTERS, browseTypes, libraryYears, showLetterJump } from '@/utils/library';
 import { railFits, railRowHeight } from '@/utils/letterRail';
-import { openDj, openNowPlaying } from '@/utils/nav';
-import { useAdvancedDj } from '@/state/dj';
+import { openNowPlaying } from '@/utils/nav';
 import { useMusic } from '@/state/music';
 import { YourDjCard } from '@/components/YourDjCard';
 import { MusicPlaylists } from '@/components/MusicPlaylists';
@@ -58,7 +57,6 @@ export default function LibraryScreen() {
   const { fontScale } = useWindowDimensions();
   const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
-  const advancedDj = useAdvancedDj();
   const music = useMusic();
   const [mixing, setMixing] = useState(false);
   const params = useLocalSearchParams<{ id: string; sort?: ItemSort; genre?: string }>();
@@ -214,7 +212,6 @@ export default function LibraryScreen() {
             }}
           />
         ) : null}
-        {lib.type === 'music' && advancedDj ? <Chip label="DJ" icon="disc-outline" onPress={() => openDj()} /> : null}
         </> : null}
       </ScrollView>
       </FocusGuide>

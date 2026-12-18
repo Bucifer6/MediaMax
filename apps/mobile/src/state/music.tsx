@@ -2015,15 +2015,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       const a = apiRef.current;
       if (!a) return false;
       const mode: DjMixRequest['mode'] = stRef.current.mixSession || automixPref ? 'mix' : 'radio';
-      const presetId = djRef.current.activePresetId ?? undefined;
-      const base: DjMixRequest = { harmonic: true, curve: 'steady', ...req, mode, presetId };
+      const base: DjMixRequest = { harmonic: true, curve: 'steady', ...req, mode };
       try {
         const mix = await a.djMix({ ...base, count: 25 });
         seedAnalyses(mix.tracks);
         const tracks = mix.tracks.map((t) => t.item).filter((i) => i.type === 'track');
         if (!tracks.length) return false;
         // Top-ups: the resolved request (its anchor), without the seed.
-        radioReqRef.current = { ...(mix.request ?? base), seedItemId: undefined, mode, presetId };
+        radioReqRef.current = { ...(mix.request ?? base), seedItemId: undefined, mode };
         randomRef.current = null;
         const cur = currentRef.current;
         const keep = cur && req.seedItemId === cur.id && playingRef.current && loadedId.current === cur.id ? cur : null;

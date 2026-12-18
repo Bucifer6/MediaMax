@@ -7,7 +7,6 @@ import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { useIsFocused } from 'expo-router';
 import { useEffect, useMemo } from 'react';
 import type { Item } from '@/api/types';
-import { useDjSounding } from '@/state/dj';
 import { useMusic } from '@/state/music';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
@@ -37,12 +36,11 @@ export function useThemeSong(item: Item | null | undefined) {
   const t = useTheme();
   const { api, user } = useSession();
   const music = useMusic();
-  const djSounding = useDjSounding();
   const screenFocused = useIsFocused();
   const random = useMemo(() => Math.random(), [item?.id]);
   const n = themeSongIndex({
     isTV: t.isTV, themeSongs: user?.preferences.themeSongs, item, screenFocused,
-    musicPlaying: (!!music.current && music.playing) || djSounding, random,
+    musicPlaying: (!!music.current && music.playing), random,
   });
   const id = item?.id;
   useEffect(() => {

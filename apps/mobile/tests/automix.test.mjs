@@ -379,7 +379,6 @@ test('the mix seeks land exactly (iOS lands anywhere near without zero tolerance
   const src = (p) => readFileSync(new URL(`../src/state/${p}`, import.meta.url), 'utf8');
   const direct = (text) => [...text.matchAll(/\.seekTo\(([^)]*)\)/g)].map((m) => m[1]);
   assert.deepEqual(direct(src('music.tsx')), ['0', 'ms / 1000', 'Math.max(0, ms / 1000'], 'music.tsx seeks other than seekExact');
-  assert.deepEqual(direct(src('dj.tsx')), ['0'], 'dj.tsx seeks other than seekExact');
 });
 
 test('tempo glide and outside-pause detection', () => {

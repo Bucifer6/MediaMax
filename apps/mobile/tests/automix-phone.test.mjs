@@ -301,35 +301,10 @@ test('Automix, Your DJ and the DJ screen all use phonePlan in the listener\'s st
   assert.match(music, /\.djTransitions\(\{ pairs: \[\{ from: a\.id, to: b\.id \}\], transitions: style,/, 'the server plans in the listener\'s style');
   assert.doesNotMatch(music, /sanitizePlan\(|varyFx\(/, 'no second shaping path');
   assert.match(music, /queue\.length - index - 1 >= \(yourDjRef\.current \? YOUR_DJ_LOW_WATER : MIX_LOW_WATER\)/, 'Your DJ asks for more only when 2 are left');
-  const dj = src('src/state/dj.tsx');
-  // The mix plays in the Transition style, unless it has its own (a DJ set's, the booth's choice): start, top-ups, decks.
-  assert.match(dj, /const djStyle = \(\): DjTransitionPreference => setStyleRef\.current \?\? styleRef\.current;/);
-  assert.match(dj, /setStyleRef\.current = req\.transitions \?\? styleRef\.current;\n\s*req = \{ mode: 'mix', \.\.\.req, transitions: djStyle\(\) \};/, 'the DJ screen sends the style, kept for the whole mix');
-  // The booth starts with the setting and sends what its chip shows, Auto (per pair) included.
-  const booth = src('app/dj.tsx');
-  assert.match(booth, /const base: DjChoice = \{ \.\.\.DEFAULT_CHOICE, transitions: user\?\.preferences\.automixStyle \?\? DEFAULT_CHOICE\.transitions \};\n\s*const \[choice, setChoice\] = useState<DjChoice>\(\(\) => base\);/);
-  assert.equal([...booth.matchAll(/choiceOfSet\(s, libraryGenres, base\)/g)].length, 2, 'a set keeps the setting unless it has its own');
-  assert.match(booth, /isSetChoice\(s, \{ \.\.\.choice, transitions: s\.choice\.transitions \?\? base\.transitions \}, libraryGenres, base\)/);
-  assert.match(booth, /req\.transitions = c\.transitions;\n\s*await dj\.start\(req,/);
-  // A top-up still on its way when another mix starts is dropped, and doesn't block the new mix's top-ups.
-  assert.match(dj, /const gen = startGenRef\.current;\n\s*const history = /);
-  assert.match(dj, /if \(gen !== startGenRef\.current \|\| phaseRef\.current === 'idle' \|\| phaseRef\.current === 'ended'\) return;/);
-  assert.match(dj, /exhaustedRef\.current = false;\n\s*fetchingRef\.current = false;/);
-  // …and none before the first batch is in (it would race start()'s own request).
-  assert.match(dj, /if \(mixPendingRef\.current \|\| !tracksRef\.current\.length\) return;/);
-  assert.match(dj, /\.djMix\(\{ \.\.\.body, transitions: djStyle\(\), history, count: TOP_UP_COUNT \}\)/, 'top-ups too, a set\'s own kept');
-  assert.equal([...dj.matchAll(/shapeDjTracks\([^;]*djStyle\(\)\);/g)].length, 2, 'shaped in the mix\'s style');
-  assert.doesNotMatch(dj, /transitions: styleRef\.current|\[styleRef\.current\]|, styleRef\.current\)/, 'never the setting alone once a mix runs');
-  assert.equal([...dj.matchAll(/shapeDjTracks\(/g)].length, 2, 'the first batch and every top-up are shaped');
-  assert.match(dj, /fxGains\(f\.fx, p, f\.kSwap, f\.kCut, f\.beatP, f\.swapBeats, f\.trailBeats\)/, 'the DJ decks hand over within a beat too');
-  assert.match(dj, /const sw = PHONE_SWAP_BEATS\[djStyle\(\)\]/, '…as wide as the mix style\'s swap');
-  assert.doesNotMatch(dj, /dropOutOnBeat\(/, 'shaped once, on arrival');
   const pb = src('app/settings/playback.tsx');
   const row = pb.indexOf("label={tr('app.playback.transitionStyle')}");
   assert.ok(row > 0);
   assert.doesNotMatch(pb.slice(Math.max(0, row - 300), row), /p\.automix \?\? AUTOMIX_DEFAULT \? \(/, 'not hidden while Automix is off');
-  assert.match(src('app/dj.tsx'), /<Badge icon=\{STYLE_ICON\[x\.style\]\} label=\{automixLabel\(x\)\}/, 'the queue names what the decks play (volume-only), not its raw id');
-  assert.doesNotMatch(src('app/dj.tsx'), /FX_LABEL/, 'not "Filter fade" / "Echo out": the phone has no filter or echo');
   // Automix and Your DJ: the swap's width follows the style; a quick cut on Android in the background is a fade.
   assert.match(music, /const coarseClock = Platform\.OS === 'android' && AppState\.currentState !== 'active';/);
   assert.match(music, /prepareBlend\(tr, \{ posMs, durMs, rate: liveRateRef\.current \}, AUTOMIX_MAX_STRETCH, \{ coarseClock, style: st\.mixStyle \}\)/);
@@ -502,8 +477,6 @@ test('a "cut" is labelled a quick cut only when it is one; the DJ screen shows a
   assert.equal(prepareBlend(p, { posMs: p.mixOutMs, durMs: 308880, rate: 1 }, undefined, { style: 'smooth' }).label, 'Crossfade');
   assert.equal(automixLabel({ style: 'cut', fx: 'none', crossfadeMs: QUICK_CUT_MS }), 'Quick cut');
   assert.equal(automixLabel({ style: 'cut', fx: 'none', crossfadeMs: 1500 }), 'Quick cut');
-  const dj = readFileSync(new URL('../app/dj.tsx', import.meta.url), 'utf8');
-  assert.match(dj, /\{x\.crossfadeMs >= 1000 \? <Badge label=\{tx\('app\.dj\.sMix'/, 'the length badge follows the length, not the style');
 });
 
 test('Your DJ and booth top-ups vary server fades even with BPM tags but no usable grid', () => {
