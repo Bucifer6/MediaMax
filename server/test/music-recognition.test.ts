@@ -283,8 +283,8 @@ test('unanalysed tracks get no free pass', () => {
   assert.ok(!ids(mix).some((id) => fam(id) === 'Electronic'));
   assert.ok(!ids(mix).some((id) => getFeatureMap().byId(id)!.christmas));
 });
-test('top-ups keep the anchor: explicit anchorIds, and history[0] for older apps', () => {
-  const drift = ['rock0-al0-t0', 'rock0-al0-t1', 'jazz0-al0-t0', 'jazz0-al0-t1', 'jazz0-al0-t2'];
+test('top-ups keep the anchor: explicit anchorIds, and the first 3 songs of the history for older apps', () => {
+  const drift = ['rock0-al0-t0', 'rock0-al0-t1', 'rock0-al0-t2', 'jazz0-al0-t0', 'jazz0-al0-t1', 'jazz0-al0-t2'];
   for (const req of [{ anchorIds: ['rock0-al0-t0'], history: drift.slice(1) }, { history: drift }]) {
     const mix = buildMix(viewer, { ...req, count: 10 });
     assert.ok(ids(mix).filter((id) => fam(id) === 'Rock').length >= 8, JSON.stringify(req));

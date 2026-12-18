@@ -1,10 +1,10 @@
 // Radio stays fresh across sessions: songs the listener played in the last 7 days are kept out (they come back, least
 // recently played first, only when too little else is left), older plays count against a song a little, a song radio
 // still starts with its seed, and a Christmas radio still plays carols first.
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createUser } = await import('../src/services/auth.ts');
+const { createUser, issueToken } = await import('../src/services/auth.ts');
 const { db } = await import('../src/db.ts');
 const { buildMix } = await import('../src/services/dj/mix.ts');
 const { refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
@@ -206,4 +206,105 @@ test('the same song radio twice gives different songs in the same style', async 
   for (let i = 0; i < 25; i++) if (a[i] !== b[i]) differ++;
   assert.ok(differ >= 8, `only ${differ} of 25 differ`);
   for (const ids of [a, b]) for (const id of ids.slice(1)) assert.ok(pop.includes(id), `${id} is not Pop`);
+});
+
+// A home for every radio: a genre or occasion radio anchors on its first songs, top-ups stay near them (older clients'
+// too, from the first songs of their history), and a steady radio keeps the energy it started at.
+const { encodeVector } = await import('../src/services/dj/soundAnalysis.ts');
+const { SOUND_DIM, SOUND_VERSION } = await import('../src/services/dj/sound.ts');
+const { ANALYSIS_VERSION } = await import('../src/services/dj/analysis.ts');
+
+/** Analysis (identical timbre and tempo) for each track, with a sound vector whose strong dimension is `hot`. */
+function analyse(ids: string[], energy: (i: number) => number, hot: number | null) {
+  ids.forEach((id, i) => {
+    db.insert('track_analysis', { item_id: id, media_mtime: 1, version: ANALYSIS_VERSION, analyzed_at: iso, timbre: JSON.stringify([1, 0.2, 0.1, 0.3]), bpm: 120, energy: energy(i), camelot: '8A' });
+    if (hot != null) {
+      const v = Array.from({ length: SOUND_DIM }, (_, d) => (d === hot ? 1 : 0));
+      db.insert('track_sound', { item_id: id, media_mtime: 1, version: SOUND_VERSION, vector: encodeVector(v), analyzed_at: iso, error: null });
+    }
+  });
+}
+// Two Rock sound clusters of 100 songs each, 10 albums and artists apiece.
+const LIB4 = 'rv-lib4';
+db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB4, 'Music 4', 'music', '[]', iso);
+const clusterA = 'abcdefghij'.split('').flatMap((k) => album(`rv4-a-${k}`, `rv4-a-artist-${k}`, 'Rock', 10, LIB4));
+const clusterB = 'abcdefghij'.split('').flatMap((k) => album(`rv4-b-${k}`, `rv4-b-artist-${k}`, 'Rock', 10, LIB4));
+analyse(clusterA, () => 0.5, 0);
+analyse(clusterB, () => 0.5, 20);
+// 40 Rock songs, each its own album and artist, energy rising evenly from 0.3 to 0.7 (most music sits mid-range).
+const LIB5 = 'rv-lib5';
+db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB5, 'Music 5', 'music', '[]', iso);
+const ramp = Array.from({ length: 40 }, (_, i) => album(`rv5-${i}`, `rv5-artist-${i}`, 'Rock', 1, LIB5)[0]);
+analyse(ramp, (i) => 0.3 + (0.4 * i) / 39, null);
+refreshFeatureMap();
+
+test('a genre radio anchors on its first 3 songs', async () => {
+  const u = await createUser({ username: 'rv-home', password: 'pass1234' });
+  const mix = buildMix(u, { genres: ['Rock'], count: 10, libraryId: LIB4 }, undefined, { random: seeded(1) });
+  assert.equal(mix.tracks.length, 10);
+  assert.deepEqual(mix.anchorIds, mix.tracks.slice(0, 3).map((t) => t.item.id));
+});
+
+test('a genre radio top-up stays near its start', async () => {
+  const u = await createUser({ username: 'rv-home-topup', password: 'pass1234' });
+  const req = { genres: ['Rock'], count: 10, libraryId: LIB4 };
+  // A radio whose first song is in cluster A.
+  let n = 1;
+  while (!clusterA.includes(buildMix(u, req, undefined, { random: seeded(n) }).tracks[0].item.id)) n++;
+  const random = seeded(n);
+  let mix = buildMix(u, req, undefined, { random });
+  const picks = mix.tracks.map((t) => t.item.id);
+  for (let i = 0; i < 4; i++) {
+    mix = buildMix(u, { ...req, history: [...picks], anchorIds: mix.anchorIds, energyPct: mix.energyPct }, undefined, { random });
+    assert.equal(mix.tracks.length, 10);
+    picks.push(...mix.tracks.map((t) => t.item.id));
+  }
+  const inA = picks.filter((id) => clusterA.includes(id)).length;
+  assert.equal(picks.length, 50);
+  assert.ok(inA >= 40, `${inA} of 50 in cluster A`);
+  // Three songs from cluster B queued by hand: the next top-up still heads back to where the radio started.
+  const detour = clusterB.slice(0, 3);
+  mix = buildMix(u, { ...req, history: [...picks, ...detour], anchorIds: mix.anchorIds, energyPct: mix.energyPct }, undefined, { random });
+  const back = mix.tracks.filter((t) => clusterA.includes(t.item.id)).length;
+  assert.ok(back >= 8, `${back} of 10 back in cluster A after a detour`);
+});
+
+test('an old client top-up (history only) anchors on the first songs of the history', async () => {
+  const u = await createUser({ username: 'rv-home-old', password: 'pass1234' });
+  const history = [clusterA[0], clusterA[11], clusterA[22], clusterA[33], clusterA[44]];
+  const mix = buildMix(u, { genres: ['Rock'], history, count: 10, libraryId: LIB4 }, undefined, { random: seeded(3) });
+  assert.equal(mix.tracks.length, 10);
+  assert.deepEqual(mix.anchorIds, history.slice(0, 3));
+});
+
+test('a steady radio keeps its starting energy on top-ups', async () => {
+  const u = await createUser({ username: 'rv-home-energy', password: 'pass1234' });
+  // The last song is the most energetic one.
+  const history = [ramp[5], ramp[8], ramp[39]];
+  const mix = buildMix(u, { genres: ['Rock'], history, count: 10, energyPct: 0.2, libraryId: LIB5 }, undefined, { random: seeded(4) });
+  assert.equal(mix.tracks.length, 10);
+  assert.equal(mix.energyPct, 0.2);
+  // ramp[i] is at percentile i / 40 of the library's energies.
+  const pct = mix.tracks.map((t) => ramp.indexOf(t.item.id) / ramp.length);
+  const mean = pct.reduce((a, b) => a + b, 0) / pct.length;
+  assert.ok(mean < 0.45, `mean energy percentile ${mean.toFixed(3)}: ${pct.join(', ')}`);
+});
+
+const { buildApp } = await import('../src/app.ts');
+const app = await buildApp();
+after(() => app.close());
+
+test('energyPct outside 0–1 is rejected', async () => {
+  const u = await createUser({ username: 'rv-home-route', password: 'pass1234' });
+  const headers = { authorization: `Bearer ${issueToken(u.id, { deviceId: 'rv-route', deviceName: 'test', platform: 'web' }).token}` };
+  const post = (body: object) => app.inject({ method: 'POST', url: '/api/v1/dj/mix', headers, payload: body });
+  for (const energyPct of [-0.1, 1.01, '0.5', [0.5]]) {
+    const r = await post({ genres: ['Rock'], count: 3, libraryId: LIB5, energyPct });
+    assert.equal(r.statusCode, 400, JSON.stringify(energyPct));
+    assert.match(r.body, /energyPct must be between 0 and 1/);
+  }
+  const ok = await post({ genres: ['Rock'], count: 3, libraryId: LIB5, energyPct: 0.3 });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal(ok.json().request.energyPct, 0.3);
+  assert.equal(ok.json().request.anchorIds.length, 3);
 });

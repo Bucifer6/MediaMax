@@ -103,6 +103,9 @@ export default async function djRoutes(app: FastifyInstance) {
     if (body.anchorIds != null && (!Array.isArray(body.anchorIds) || body.anchorIds.length > 50 || body.anchorIds.some((x) => typeof x !== 'string'))) {
       throw badRequest('anchorIds must be a list of up to 50 item ids');
     }
+    if (body.energyPct != null && (typeof body.energyPct !== 'number' || !(body.energyPct >= 0 && body.energyPct <= 1))) {
+      throw badRequest('energyPct must be between 0 and 1');
+    }
     let summary: string | undefined;
     let understoodBy: 'llm' | 'rules' | undefined;
     let continuous: boolean | undefined;
@@ -147,8 +150,8 @@ export default async function djRoutes(app: FastifyInstance) {
     // Tracks with an older-version analysis (no phrases yet) are upgraded in the background, a few per request.
     upgradeLazily(mix.tracks.map((t) => t.item.id));
     const { history: _h, count: _c, ...resolved } = body;
-    // The anchor goes back with the request, so top-ups stay close to what the radio started from.
-    return { ...mix, summary, understoodBy, continuous, request: { ...resolved, anchorIds: mix.anchorIds } };
+    // The anchor and starting energy go back with the request, so top-ups stay close to how the radio started.
+    return { ...mix, summary, understoodBy, continuous, request: { ...resolved, anchorIds: mix.anchorIds, energyPct: mix.energyPct } };
   });
 
   /**

@@ -3310,9 +3310,11 @@ export interface DjMixRequest {
   mode?: 'radio' | 'mix';
   /**
    * Up to 50 track ids the mix should stay close to. Send back the `request.anchorIds` of the previous response on
-   * top-ups; without it the seed's tracks are used, else the first track of `history`.
+   * top-ups; without it the seed's tracks are used, else the first 3 tracks of `history`.
    */
   anchorIds?: string[];
+  /** The energy percentile (0–1) a radio started at; send back `request.energyPct` on top-ups so a steady radio keeps its level. */
+  energyPct?: number;
   /** Asked for Christmas music (a genre filter such as "Xmas" or "Christmas" means the same). */
   occasion?: 'christmas';
 }
@@ -3372,6 +3374,8 @@ export interface DjMix {
   continuous?: boolean;
   /** The tracks this mix stays close to (POST /dj/mix copies it into `request.anchorIds` for top-ups). */
   anchorIds?: string[];
+  /** The energy percentile (0–1) this mix started at (POST /dj/mix copies it into `request.energyPct` for top-ups). */
+  energyPct?: number;
 }
 
 /** POST /dj/transitions: plan many transitions at once from stored analyses (no AI, no on-demand analysis). */

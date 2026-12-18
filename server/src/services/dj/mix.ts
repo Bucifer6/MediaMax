@@ -28,6 +28,8 @@ export const CHRISTMAS_MIN = 15;
 const ANCHOR_WEIGHT = 0.6;
 /** Most tracks an anchor keeps (and a request may send). */
 const ANCHOR_MAX = 50;
+/** A radio with nothing else to stay close to anchors on this many of its first songs. */
+export const ANCHOR_START = 3;
 
 /** Lean analysis features for scoring; timbre is a view into the feature map (L2-normalised). */
 type CandFeatures = Pick<MixFeatures, 'bpm' | 'camelot' | 'energy'> & { timbre: ArrayLike<number> | null };
@@ -542,10 +544,11 @@ function seedPool(user: User, seedItemId: string, cands: Cand[], byId: Map<strin
 const spread = <T>(list: T[], n: number): T[] => (list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.floor((i * list.length) / n)]));
 
 /**
- * What a radio stays close to, the first that applies: the request's anchorIds (a top-up), the seed's tracks, nothing
- * for a genre or occasion radio, the first track of the history (older apps' top-ups), nothing.
+ * What a radio stays close to, the first that applies: the request's anchorIds (a top-up), the seed's tracks, the
+ * radio's first ANCHOR_START songs in the history (older apps' top-ups), nothing (buildMix then anchors on the first
+ * songs it picks).
  */
-function resolveAnchor(user: User, req: DjMixRequest, seedTracks: Cand[] | null, history: string[], occasion: boolean): string[] {
+function resolveAnchor(user: User, req: DjMixRequest, seedTracks: Cand[] | null, history: string[]): string[] {
   const visible = (list: unknown[]) => {
     const allowed = allowedTracks(user);
     const map = getFeatureMap();
@@ -559,8 +562,7 @@ function resolveAnchor(user: User, req: DjMixRequest, seedTracks: Cand[] | null,
     if (ids.length) return ids;
   }
   if (seedTracks?.length) return spread(seedTracks.map((c) => c.id), ANCHOR_MAX);
-  if (req.genres?.length || occasion) return [];
-  return history.length ? visible([history[0]]) : [];
+  return visible(history.slice(0, ANCHOR_START));
 }
 
 /** Christmas music was asked for: the occasion, or a Christmas tag among the genres (request or play rule). */
@@ -908,7 +910,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   // "Anything" has no seed. On a refill the first song in history is an exclusion,
   // not an implicit request for a radio station built around that song.
   const explore = mode === 'mix' && req.preferFavorites === false && !req.seedItemId && !req.anchorIds?.length && !occasion;
-  const anchor = explore ? [] : resolveAnchor(user, req, seedTracks, history, occasion);
+  const anchor = explore ? [] : resolveAnchor(user, req, seedTracks, history);
   const map = getFeatureMap(); // after allowedTracks (in resolveAnchor), which may reload it
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
   const indexed = [...byId.values()]; // candidates and seed tracks outside the rules (for the anchor's sound)
@@ -916,7 +918,9 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   const sound = zIndex(indexed, soundOf);
   const zOf = (id: string) => z.get(id);
   const soundZ = (id: string) => sound.get(id);
-  const anchorP = anchor.length ? profileOf(map, anchor, zOf, soundZ) : null;
+  let anchorP = anchor.length ? profileOf(map, anchor, zOf, soundZ) : null;
+  // Nothing to stay close to (a new genre or occasion radio): the radio's own first songs become its anchor.
+  const selfAnchored = !explore && !anchor.length;
 
   // Christmas music only when asked for (or the anchor is Christmas music); otherwise just a seed song itself. Asked
   // for with enough Christmas songs available: only those until they run out; with fewer, they come first. When the
@@ -970,7 +974,9 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     }
   }
   const seedEnergy = (start ?? prev)?.f?.energy;
-  const seedPct = seedEnergy != null && energies.length ? Math.max(0, energies.findIndex((e) => e >= seedEnergy)) / energies.length : 0.55;
+  // A top-up sends back the energy its radio started at, so a steady radio keeps its level.
+  const seedPct = typeof req.energyPct === 'number' && Number.isFinite(req.energyPct) && req.energyPct >= 0 && req.energyPct <= 1 ? req.energyPct
+    : seedEnergy != null && energies.length ? Math.max(0, energies.findIndex((e) => e >= seedEnergy)) / energies.length : 0.55;
 
   const options: PlanOptions = { ...transitionOptions(req.transitions, req.maxStretchPct), allowKeyShift: !!req.allowKeyShift };
   const planOpts = (x: Cand, y: Cand): PlanOptions => ({ ...options, genresA: x.genres, genresB: y.genres });
@@ -1050,6 +1056,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       add(pick);
       continue;
     }
+    if (selfAnchored && !anchorP && out.length >= ANCHOR_START) anchorP = profileOf(map, out.slice(0, ANCHOR_START).map((c) => c.id), zOf, soundZ);
     // Follow the anchor, blended with the last three tracks so the radio can move a little.
     const recent = profileOf(map, played.slice(-3), zOf, soundZ);
     const p = anchorP ? blendProfiles(anchorP, recent, ANCHOR_WEIGHT) : recent;
@@ -1085,7 +1092,11 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     asPlayed.add(c.durationMs, transition, transition?.mixInMs ?? 0);
     before = c;
   }
-  return { tracks, durationMs: Math.max(0, asPlayed.totalMs), curve, analyzedShare: Math.round(analyzedShare * 100) / 100, anchorIds: anchor };
+  const anchorIds = selfAnchored ? out.slice(0, ANCHOR_START).map((c) => c.id) : anchor;
+  return {
+    tracks, durationMs: Math.max(0, asPlayed.totalMs), curve, analyzedShare: Math.round(analyzedShare * 100) / 100, anchorIds,
+    energyPct: Math.round(seedPct * 1000) / 1000,
+  };
 }
 
 /**
