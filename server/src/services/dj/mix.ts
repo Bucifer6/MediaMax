@@ -843,15 +843,16 @@ function ladderOf(map: FeatureMap, p: StyleProfile, affinity?: Map<string, numbe
 /**
  * The next radio track among `near` (unused, already narrowed to the closest styles): the most similar one with a
  * loose energy/tempo flow, or in mix mode the best beat-match among the MIX_TOP_K most similar. Artists played in the
- * last `artistGap` tracks only when nothing else is left. Large lists are sampled.
+ * last `artistGap` tracks only when nothing else is left. Large lists are sampled. With `carolsHeard` (Christmas first
+ * and every carol left was heard this week) a carol's heard penalty is given back, so the carols still come first.
  */
 function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<string | null>, prev: Cand | null, target: number,
-  mode: 'radio' | 'mix', christmasFirst: boolean): Cand | null {
+  mode: 'radio' | 'mix', christmasFirst: boolean, carolsHeard = false): Cand | null {
   const random = ctx.random ?? Math.random;
   const sample = near.length > SAMPLE_OVER ? Array.from({ length: SAMPLE_OVER }, () => near[Math.floor(random() * near.length)]) : near;
   const free = sample.filter((c) => !c.artistId || !blocked.has(c.artistId));
   const group = free.length ? free : sample;
-  const bonus = (c: Cand) => (christmasFirst && c.christmas ? 0.5 : 0);
+  const bonus = (c: Cand) => (christmasFirst && c.christmas ? 0.5 + (carolsHeard ? ctx.heard?.(c.id) ?? 0 : 0) : 0);
   let best: Cand | null = null;
   let bestScore = -Infinity;
   const offer = (c: Cand, score: number) => {
@@ -962,7 +963,10 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     // (a Christmas song when Christmas music was asked for and there is one).
     const fromSeed = seedTracks?.filter((c) => allowChristmas || !c.christmas || c.id === req.seedItemId);
     const byTaste = (list: Cand[]) => list.slice().sort((x, y) => Number(y.favorite) - Number(x.favorite) || (y.rating ?? 0) - (x.rating ?? 0));
-    if (fromSeed?.length) start = fromSeed.find((c) => c.id === req.seedItemId) ?? byTaste(fromSeed)[0];
+    // The seed song itself, even when heard this week; else the seed's best-liked track not heard this week, else its
+    // least recently played.
+    const unheard = fromSeed?.filter((c) => !heardThisWeek(c));
+    if (fromSeed?.length) start = fromSeed.find((c) => c.id === req.seedItemId) ?? (unheard?.length ? byTaste(unheard)[0] : leastRecentFirst(fromSeed)[0]);
     else if (!seedTracks) {
       const xmas = allowChristmas ? playable.filter((c) => c.christmas) : [];
       const open = xmas.length ? xmas : playable;
@@ -1060,14 +1064,15 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     const p = anchorP ? blendProfiles(anchorP, recent, ANCHOR_WEIGHT) : recent;
     let near = nearAndFresh(left, ladderOf(map, p, ctx.artistAffinity));
     // Christmas music first, whatever its style (those not heard this week when there are any).
+    const carolsHeard = allowChristmas && !left.some((c) => c.christmas && !heardThisWeek(c));
     if (allowChristmas) {
       const inNear = new Set(near);
       const xmas = left.filter((c) => c.christmas && !inNear.has(c));
-      const carols = left.some((c) => c.christmas && !heardThisWeek(c)) ? xmas.filter((c) => !heardThisWeek(c)) : xmas;
+      const carols = carolsHeard ? xmas : xmas.filter((c) => !heardThisWeek(c));
       if (carols.length) near = near.concat(carols);
     }
     if (mode === 'mix') near = tempoPool(near, prev, options.maxStretch);
-    const best = pickSimilar(ctx, p, near, blocked, prev, target, mode, allowChristmas);
+    const best = pickSimilar(ctx, p, near, blocked, prev, target, mode, allowChristmas, carolsHeard);
     if (!best) break;
     add(best);
   }

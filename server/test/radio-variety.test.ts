@@ -16,13 +16,13 @@ const LIB = 'rv-lib';
 db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB, 'Music', 'music', '[]', iso);
 
 /** An album of n tracks (`<id>-t0` …) by `artist` in `genre`, each with a media row. */
-function album(id: string, artist: string, genre: string, n: number): string[] {
-  if (!db.get('SELECT 1 FROM items WHERE id = ?', artist)) db.insert('items', { id: artist, library_id: LIB, type: 'artist', title: artist, sort_title: artist, added_at: iso, updated_at: iso });
-  db.insert('items', { id, library_id: LIB, type: 'album', title: id, sort_title: id, parent_id: artist, genres: JSON.stringify([genre]), added_at: iso, updated_at: iso });
+function album(id: string, artist: string, genre: string, n: number, lib = LIB): string[] {
+  if (!db.get('SELECT 1 FROM items WHERE id = ?', artist)) db.insert('items', { id: artist, library_id: lib, type: 'artist', title: artist, sort_title: artist, added_at: iso, updated_at: iso });
+  db.insert('items', { id, library_id: lib, type: 'album', title: id, sort_title: id, parent_id: artist, genres: JSON.stringify([genre]), added_at: iso, updated_at: iso });
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
     const t = `${id}-t${i}`;
-    db.insert('items', { id: t, library_id: LIB, type: 'track', title: t, sort_title: t, parent_id: id, grandparent_id: artist, genres: JSON.stringify([genre]), duration_ms: 180000, added_at: iso, updated_at: iso });
+    db.insert('items', { id: t, library_id: lib, type: 'track', title: t, sort_title: t, parent_id: id, grandparent_id: artist, genres: JSON.stringify([genre]), duration_ms: 180000, added_at: iso, updated_at: iso });
     db.insert('media', { id: `${t}-m`, item_id: t, path: `/music/${t}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
     ids.push(t);
   }
@@ -53,6 +53,13 @@ const rock = ['a', 'b', 'c', 'd'].flatMap((k) => album(`rv-rock-${k}`, `rv-rocke
 const grass = ['a', 'b', 'c'].flatMap((k) => album(`rv-grass-${k}`, `rv-picker-${k}`, 'Bluegrass', 4));
 const jazz = album('rv-jazz', 'rv-jazzer', 'Jazz', 8);
 const carols = ['a', 'b'].flatMap((k) => album(`rv-carols-${k}`, `rv-choir-${k}`, 'Christmas', 8));
+// A smaller Christmas library (under CHRISTMAS_MIN carols, so they come first rather than alone) with its own Rock.
+const LIB2 = 'rv-lib2';
+db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB2, 'Music 2', 'music', '[]', iso);
+const fewRock = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].flatMap((k) => album(`rv-few-rock-${k}`, `rv-few-rocker-${k}`, 'Rock', 5, LIB2));
+const fewCarols = ['a', 'b'].flatMap((k) => album(`rv-few-carols-${k}`, `rv-few-choir-${k}`, 'Christmas', 5, LIB2));
+// An album whose favourite track the listener played yesterday.
+const soul = album('rv-soul', 'rv-soulster', 'Soul', 6);
 refreshFeatureMap();
 
 test("recentlyHeard reads one user's last play per song within 60 days", async () => {
@@ -86,7 +93,7 @@ test('a radio leaves out songs played in the last 7 days', async () => {
   const u = await createUser({ username: 'rv-fresh', password: 'pass1234' });
   const recent = rock.filter((_, i) => i % 4 === 0); // 10 tracks spread over the 4 albums
   for (const id of recent) play(u.id, id, 2);
-  const mix = buildMix(u, { genres: ['Rock'], count: 20 }, undefined, { random: seeded(1) });
+  const mix = buildMix(u, { genres: ['Rock'], count: 20, libraryId: LIB }, undefined, { random: seeded(1) });
   assert.equal(mix.tracks.length, 20);
   const got = mix.tracks.map((t) => t.item.id);
   assert.deepEqual(got.filter((id) => recent.includes(id)), [], 'no song heard this week');
@@ -96,7 +103,7 @@ test('songs heard 10 days ago come after songs not heard lately', async () => {
   const u = await createUser({ username: 'rv-older', password: 'pass1234' });
   const unheard = rock.filter((_, i) => i % 4 === 1);
   for (const id of rock) if (!unheard.includes(id)) play(u.id, id, 10);
-  const mix = buildMix(u, { genres: ['Rock'], count: 10, artistGap: 0 }, undefined, { random: seeded(7) });
+  const mix = buildMix(u, { genres: ['Rock'], count: 10, artistGap: 0, libraryId: LIB }, undefined, { random: seeded(7) });
   // The start is any song not heard this week; every pick after it is scored, and an older play counts against a song.
   assert.deepEqual(mix.tracks.slice(1).map((t) => t.item.id).filter((id) => !unheard.includes(id)), []);
 });
@@ -124,9 +131,33 @@ test('Christmas songs still come first when all of them were heard this week', a
   const u = await createUser({ username: 'rv-xmas', password: 'pass1234' });
   carols.forEach((id, i) => play(u.id, id, 1 + i * 0.3));
   for (const n of [3, 4, 5]) {
-    const mix = buildMix(u, { occasion: 'christmas', count: 10 }, undefined, { random: seeded(n) });
+    const mix = buildMix(u, { occasion: 'christmas', count: 10, libraryId: LIB }, undefined, { random: seeded(n) });
     const first = mix.tracks.slice(0, 5).map((t) => t.item.id);
     assert.equal(first.length, 5);
     assert.deepEqual(first.filter((id) => !carols.includes(id)), [], `radio ${n}: carols first`);
   }
+});
+
+test('with fewer carols than a Christmas-only radio needs, carols heard this week still come before other music', async () => {
+  const u = await createUser({ username: 'rv-few-xmas', password: 'pass1234' });
+  const req = { seedItemId: fewRock[0], occasion: 'christmas' as const, count: 8, libraryId: LIB2 };
+  const carolsIn = (m: ReturnType<typeof buildMix>) => m.tracks.slice(1).filter((t) => fewCarols.includes(t.item.id)).length;
+  const before = [1, 2, 3].map((n) => carolsIn(buildMix(u, req, undefined, { random: seeded(n) })));
+  assert.ok(before.every((n) => n > 0), `carols with no plays: ${before}`);
+  for (const id of fewCarols) play(u.id, id, 2);
+  const after = [1, 2, 3].map((n) => carolsIn(buildMix(u, req, undefined, { random: seeded(n) })));
+  assert.deepEqual(after, before, 'the same carols as before they were heard');
+});
+
+test('an album radio starts with a song not heard this week', async () => {
+  const u = await createUser({ username: 'rv-album-seed', password: 'pass1234' });
+  db.run('INSERT INTO user_data (user_id, item_id, favorite) VALUES (?, ?, 1)', u.id, soul[2]);
+  db.run('INSERT INTO user_data (user_id, item_id, rating) VALUES (?, ?, 9)', u.id, soul[4]);
+  assert.equal(buildMix(u, { seedItemId: 'rv-soul', count: 4 }, undefined, { random: seeded(1) }).tracks[0].item.id, soul[2], 'the favourite, unheard');
+  play(u.id, soul[2], 1);
+  assert.equal(buildMix(u, { seedItemId: 'rv-soul', count: 4 }, undefined, { random: seeded(1) }).tracks[0].item.id, soul[4], 'the best of the rest');
+  // Every track heard this week: the least recently played.
+  soul.forEach((id, i) => { if (id !== soul[2]) play(u.id, id, 1.5 - i * 0.1); });
+  play(u.id, soul[0], 3);
+  assert.equal(buildMix(u, { seedItemId: 'rv-soul', count: 4 }, undefined, { random: seeded(1) }).tracks[0].item.id, soul[0]);
 });
