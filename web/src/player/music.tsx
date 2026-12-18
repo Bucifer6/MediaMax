@@ -1709,7 +1709,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       });
     } else if (endless) {
       // Seeded from the last played tracks; local scoring only (no prompt, so no AI).
-      more = api.dj.mix({ history: ids.slice(-200), count: 10, mode: 'mix', anchorIds: endlessAnchorRef.current ?? ids.slice(-10), harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, presetId: stateRef.current.activePresetId ?? undefined }).then((m) => {
+      more = api.dj.mix({ history: mixHistory(ids), count: 10, mode: 'mix', anchorIds: endlessAnchorRef.current ?? ids.slice(-10), harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, presetId: stateRef.current.activePresetId ?? undefined }).then((m) => {
         if (m.request?.anchorIds?.length && !endlessAnchorRef.current && stateRef.current.mixSession === session) endlessAnchorRef.current = m.request.anchorIds;
         seedAnalyses(m.tracks);
         return m.tracks.map((t) => t.item);
