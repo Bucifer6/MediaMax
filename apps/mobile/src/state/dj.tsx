@@ -51,7 +51,7 @@ import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { AppState, Platform } from 'react-native';
 import { DJ_MAX_STRETCH, djClock, djJoin, djMixOut, fitDjJoin, foldTempo, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, matchRates, PHONE_SWAP_BEATS, seekExact, shapeDjTracks, transitionPoints } from '@/player/automix';
 import {
-  ClipJumpWatch, ClipRunner, CLIP_LEAD_MS, CLIP_TAIL_MS, clipGain, clipHostVerdict, clipMatches, clipMix, clipRequestDue, djClipPlan, rawJoins, songOffset,
+  ClipJumpWatch, ClipRunner, CLIP_LEAD_MS, CLIP_TAIL_MS, clipGain, clipHostVerdict, clipLabel, clipMatches, clipMix, clipRequestDue, djClipPlan, outsidePauseHold, rawJoins, songOffset,
   type ClipCmd, type ClipReading, type RawJoin,
 } from '@/player/serverClip';
 import { protectJoin } from '@/player/djOverlap';
@@ -90,8 +90,6 @@ const MIX_NOW_MS = 8000;
 const TOP_UP_BELOW = 3;
 const TOP_UP_COUNT = 5;
 const FALLBACK_FADE_MS = 8000;
-/** A lock-screen pause while a server clip carries the sound is followed this fast (the clip is not the lock-screen player). */
-const CLIP_PAUSE_HOLD_MS = 300;
 
 /** AI DJ host: deck volume while the host talks, and how fast to get there / back. */
 const DUCK_LEVEL = 0.3;
@@ -177,6 +175,11 @@ export interface DjValue {
   hostLine: { text: string; by: DjHostLine['by'] } | null;
   /** Item id of the track you hear right now (the incoming one from halfway through a blend). */
   audibleItemId: string | null;
+  /**
+   * The transition into `itemId` plays as a server-rendered clip right now: its plan and the web's name for its effect
+   * (the queue shows them instead of the decks' volume-only shaping).
+   */
+  clipFx: { itemId: string; transition: DjTransition; label: string } | null;
   /** "DJ voice" preference (persisted; on by default). */
   voice: boolean;
   setVoice: (on: boolean) => void;
@@ -284,6 +287,8 @@ interface DeckClip {
   /** The player a runner seek is on its way on (reported as `seeking` until that seek settles). */
   seeking: 'clip' | 'b' | null;
   seekTok: number;
+  /** When the runner's last seek of B's deck settled (its "not playing" then is no outside pause). */
+  bSettledAt: number | null;
   /** B became the live deck while the clip was audible: its tempo ease waits for the clip to hand over. */
   heldEase: { deck: DeckId } | null;
   /** Catches a seek of a deck the app did not make (lock screen, Control Center…) while the clip is committed. */
@@ -1067,7 +1072,9 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     void seekExact(p, ms)
       .catch(() => undefined)
       .finally(() => {
-        if (k.seekTok === tok) k.seeking = null;
+        if (k.seekTok !== tok) return;
+        k.seeking = null;
+        if (which === 'b') k.bSettledAt = Date.now();
       });
   };
 
@@ -1247,7 +1254,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         }
         clipRef.current = {
           key, res, sent, plan: q, runner: new ClipRunner(res), ctrl, aDeck, bDeck: other(aDeck), gainA, gainB, loadedAt: Date.now(),
-          seeking: null, seekTok: 0, heldEase: null, watch: new ClipJumpWatch(),
+          seeking: null, seekTok: 0, bSettledAt: null, heldEase: null, watch: new ClipJumpWatch(),
         };
       })
       .catch(() => {
@@ -1420,10 +1427,14 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       const ended = didFinish(lock, mediaPos(lock), trackDuration(lock.track));
       const isPlaying = safePlaying(lock);
       if (isPlaying) lock.seenPlaying = true;
-      if (lock.seenPlaying && !isPlaying && !buffering && loaded && !ended) {
+      // Faster while a server clip carries the sound (the lock screen paused only the muted deck); not counted while
+      // the clip's runner seeks this very deck (B, lining up for the hand-out).
+      const k = clipRef.current;
+      const ownDeck = !!k && lock.id === k.bDeck;
+      const hold = outsidePauseHold({ committed: !!k?.runner.committed(), ownSeek: ownDeck && k?.seeking === 'b', settledAt: ownDeck ? k!.bSettledAt : null, now }, 1500);
+      if (lock.seenPlaying && !isPlaying && !buffering && loaded && !ended && hold != null) {
         extPauseSince.current = extPauseSince.current ?? now;
-        // Faster while a server clip carries the sound: the lock screen paused only the (muted) deck.
-        if (now - extPauseSince.current > (clipRef.current?.runner.committed() ? CLIP_PAUSE_HOLD_MS : 1500)) {
+        if (now - extPauseSince.current > hold) {
           extPauseSince.current = null;
           pauseAll();
           return;
@@ -1593,6 +1604,9 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       hostName: aiRef.current?.hostName || null,
       hostLine: speakingRef.current ? { text: speakingRef.current.line.text, by: speakingRef.current.line.by } : null,
       audibleItemId: audibleDeck()?.track?.item.id ?? null,
+      clipFx: clipRef.current?.runner.committed()
+        ? { itemId: clipRef.current.sent.to, transition: clipRef.current.plan, label: clipLabel(clipRef.current.res.transition) }
+        : null,
     });
   };
 
@@ -1777,13 +1791,14 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         tickRef.current();
       },
       skipNext: () => {
-        // A server clip stops (the decks come back at their levels), as today's skip.
-        abandonClip();
         const idx = curRef.current + 1;
         const f = fadeRef.current;
         // Mid-blend the incoming track is already audible: skip the one after it instead.
         const target = f ? idx + 1 : idx;
         const skipped = tracksRef.current[target]?.item.id;
+        // A server clip (or its request) stops only when its own B is dropped (before the fade); mid-fade and in the
+        // tail the track after B goes and the clip plays on (stepClip's pair check stays the safety net).
+        if (skipped && (clipRef.current?.sent.to === skipped || clipReqRef.current?.key.endsWith(`>${skipped}`))) abandonClip();
         dropTrack(target);
         if (skipped) apiRef.current?.djFeedback({ itemId: skipped, kind: 'skip' }).catch(() => undefined);
       },
@@ -1855,6 +1870,7 @@ function emptySnap(): Snap {
     hostName: null,
     hostLine: null,
     audibleItemId: null,
+    clipFx: null,
   };
 }
 

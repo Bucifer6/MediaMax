@@ -330,7 +330,7 @@ test('Automix, Your DJ and the DJ screen all use phonePlan in the listener\'s st
   const row = pb.indexOf("label={tr('app.playback.transitionStyle')}");
   assert.ok(row > 0);
   assert.doesNotMatch(pb.slice(Math.max(0, row - 300), row), /p\.automix \?\? AUTOMIX_DEFAULT \? \(/, 'not hidden while Automix is off');
-  assert.match(src('app/dj.tsx'), /<Badge icon=\{STYLE_ICON\[x\.style\]\} label=\{automixLabel\(x\)\}/, 'the queue names what the decks play (volume-only), not its raw id');
+  assert.match(src('app/dj.tsx'), /<Badge icon=\{STYLE_ICON\[x\.style\]\} label=\{clip\?\.label \?\? automixLabel\(x\)\}/, 'the queue names what plays (volume-only, or a server clip\'s effect), not its raw id');
   assert.doesNotMatch(src('app/dj.tsx'), /FX_LABEL/, 'not "Filter fade" / "Echo out": the phone has no filter or echo');
   // Automix and Your DJ: the swap's width follows the style; a quick cut on Android in the background is a fade.
   assert.match(music, /const coarseClock = Platform\.OS === 'android' && AppState\.currentState !== 'active';/);

@@ -371,3 +371,17 @@ export function clipHostVerdict(s: {
   if ((s.phase === 'aligningOut' || s.phase === 'crossOut') && !s.bOn) return 'abandon';
   return 'ok';
 }
+
+/** A lock-screen pause while a server clip carries the sound is followed this fast (the clip is not the lock-screen player). */
+export const CLIP_PAUSE_HOLD_MS = 300;
+
+/**
+ * How long the DJ screen's lock-screen deck must be seen stopped (not playing, not buffering) before the whole mix
+ * pauses as paused from outside: `normalMs`, or CLIP_PAUSE_HOLD_MS while a clip is committed (it carries the sound, so
+ * the pause would otherwise go unheard for long). Null: that deck's "not playing" is not counted at all, because a
+ * runner seek of it is on its way (`ownSeek`) or settled less than CLIP_SEEK_SETTLE_MS ago (`settledAt`).
+ */
+export function outsidePauseHold(s: { committed: boolean; ownSeek: boolean; settledAt: number | null; now: number }, normalMs: number): number | null {
+  if (s.ownSeek || (s.settledAt != null && s.now - s.settledAt < CLIP_SEEK_SETTLE_MS)) return null;
+  return s.committed ? CLIP_PAUSE_HOLD_MS : normalMs;
+}

@@ -613,7 +613,9 @@ function Booth() {
         </T>
       </View>
       {upcoming.length ? (
-        upcoming.map(({ tr, index }, i) => <QueueRow key={`${tr.item.id}-${index}`} tr={tr} first={i === 0} />)
+        upcoming.map(({ tr, index }, i) => (
+          <QueueRow key={`${tr.item.id}-${index}`} tr={tr} first={i === 0} clip={dj.clipFx?.itemId === tr.item.id ? dj.clipFx : null} />
+        ))
       ) : (
         <T tone="muted" variant="small">
           {dj.continuous ? tx('app.dj.pickingTheNextTracks') : tx('app.dj.noMoreTracksIn')}
@@ -876,11 +878,12 @@ const PHRASE_LABEL: Record<DjPhraseType, string> = {
 };
 const KEY_LABEL: Record<DjTransition['keyMatch'], string | null> = { get perfect() { return tx('web.dj.sameKey'); }, get compatible() { return tx('app.dj.keyMatch'); }, get energy() { return tx('web.dj.energyBoost'); }, get clash() { return tx('app.dj.keyClash'); }, unknown: null };
 
-function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
+/** `clip`: the transition into this track plays as a server-rendered clip (its plan and the web's name for its effect). */
+function QueueRow({ tr, first, clip }: { tr: DjMixTrack; first: boolean; clip: { transition: DjTransition; label: string } | null }) {
   const t = useTheme();
   const it = tr.item;
   const cover = useDownloads().artwork(it);
-  const x = tr.transition;
+  const x = clip?.transition ?? tr.transition;
   const size = t.isTV ? t.s(52) : 44;
   return (
     <Focusable
@@ -900,7 +903,7 @@ function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
         </T>
         {x ? (
           <View style={{ flexDirection: 'row', gap: t.space.xs, flexWrap: 'wrap' }}>
-            <Badge icon={STYLE_ICON[x.style]} label={automixLabel(x)} tone={x.style === 'blend' ? 'primary' : 'muted'} />
+            <Badge icon={STYLE_ICON[x.style]} label={clip?.label ?? automixLabel(x)} tone={x.style === 'blend' ? 'primary' : 'muted'} />
             {x.phraseAligned && x.outPhrase && x.inPhrase ? <Badge label={`${PHRASE_LABEL[x.outPhrase] ?? x.outPhrase} → ${PHRASE_LABEL[x.inPhrase] ?? x.inPhrase}`} /> : null}
             {KEY_LABEL[x.keyMatch] ? <Badge label={KEY_LABEL[x.keyMatch]!} tone={x.keyMatch === 'clash' ? 'danger' : x.keyMatch === 'perfect' || x.keyMatch === 'compatible' ? 'success' : 'muted'} /> : null}
             {x.bpmDelta != null ? <Badge label={djBpm(x.bpmDelta, true)} /> : null}

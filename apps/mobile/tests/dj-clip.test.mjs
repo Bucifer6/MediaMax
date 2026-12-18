@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AUTOMIX_LATE_MS, djJoin, shapeDjTracks } from '../src/player/automix.ts';
-import { clipHostVerdict, clipPlans, djClipPlan, rawJoins } from '../src/player/serverClip.ts';
+import { CLIP_PAUSE_HOLD_MS, CLIP_SEEK_SETTLE_MS, clipHostVerdict, clipPlans, djClipPlan, outsidePauseHold, rawJoins } from '../src/player/serverClip.ts';
 
 const item = (id) => ({ id, type: 'track', title: id, durationMs: 240000, parentId: null, index: null });
 const ana = (id, bpm, extra = {}) => ({
@@ -87,6 +87,18 @@ test('clipHostVerdict: the clip carries on only while it still fits what the dec
   assert.equal(clipHostVerdict({ ...ok, phase: 'loading', committed: false, fade: 'none', bOn: false }), 'ok');
 });
 
+test('outsidePauseHold: short under a committed clip; the lock-screen deck\'s own runner seek is never a pause', () => {
+  const base = { committed: false, ownSeek: false, settledAt: null, now: 10000 };
+  assert.equal(outsidePauseHold(base, 1500), 1500, 'no clip: today\'s hold');
+  assert.equal(outsidePauseHold({ ...base, committed: true }, 1500), CLIP_PAUSE_HOLD_MS);
+  assert.equal(CLIP_PAUSE_HOLD_MS, 300);
+  // B owns the lock screen in aligningOut while the runner seeks it
+  assert.equal(outsidePauseHold({ ...base, committed: true, ownSeek: true }, 1500), null, 'on its way');
+  assert.equal(outsidePauseHold({ ...base, committed: true, settledAt: 10000 - CLIP_SEEK_SETTLE_MS + 1 }, 1500), null, 'settling');
+  assert.equal(outsidePauseHold({ ...base, committed: true, settledAt: 10000 - CLIP_SEEK_SETTLE_MS }, 1500), CLIP_PAUSE_HOLD_MS, 'settled: counted again');
+  assert.equal(outsidePauseHold({ ...base, ownSeek: true }, 1500), null);
+});
+
 /* ------------------------------------------- Wiring in the DJ screen ------------------------------------------- */
 
 test('DJ screen wiring: clips asked for only when the server renders them, played under the decks, stopped whenever the music changes', () => {
@@ -117,7 +129,15 @@ test('DJ screen wiring: clips asked for only when the server renders them, playe
   assert.match(dj, /if \(phaseRef\.current !== 'playing' && phaseRef\.current !== 'loading'\) return;\n\s*\/\/[^\n]*\n\s*abandonClip\(\);/, 'pause');
   assert.match(dj, /const teardown = \(phase: 'idle' \| 'ended'\) => \{\n\s*abandonClip\(\);/, 'stop, a new mix, the end');
   assert.match(dj, /\/\/ A server clip stops: Mix now is today's 8 s fade\.\n\s*abandonClip\(\);/);
-  assert.match(dj, /skipNext: \(\) => \{\n\s*\/\/[^\n]*\n\s*abandonClip\(\);/);
+  // skip stops the clip only when it drops the clip's own B (before the fade); mid-fade and in the tail it plays on
+  assert.match(dj, /if \(skipped && \(clipRef\.current\?\.sent\.to === skipped \|\| clipReqRef\.current\?\.key\.endsWith\(`>\$\{skipped\}`\)\)\) abandonClip\(\);/);
+  assert.doesNotMatch(dj, /skipNext: \(\) => \{\n\s*(\/\/[^\n]*\n\s*)*abandonClip\(\);/, 'not on every skip');
+  // the lock-screen pause hold: short under a clip, the runner's own seek of B's deck not counted
+  assert.match(dj, /const hold = outsidePauseHold\(\{ committed: !!k\?\.runner\.committed\(\), ownSeek: ownDeck && k\?\.seeking === 'b', settledAt: ownDeck \? k!\.bSettledAt : null, now \}, 1500\);/);
+  assert.match(dj, /if \(which === 'b'\) k\.bSettledAt = Date\.now\(\);/);
+  // the queue names the clip's effect while it plays (as the music player's "Mixing into")
+  assert.match(dj, /clipFx: clipRef\.current\?\.runner\.committed\(\)\n\s*\? \{ itemId: clipRef\.current\.sent\.to, transition: clipRef\.current\.plan, label: clipLabel\(clipRef\.current\.res\.transition\) \}/);
+  assert.match(readFileSync(new URL('../app/dj.tsx', import.meta.url), 'utf8'), /clip=\{dj\.clipFx\?\.itemId === tr\.item\.id \? dj\.clipFx : null\}/);
   // B's tempo ease waits for the clip to hand over; an outside seek is followed
   assert.match(dj, /if \(k && f\.clipKey === k\.key && k\.runner\.committed\(\)\) k\.heldEase = \{ deck: f\.to \};/);
   assert.match(dj, /if \(k\.watch\.check\(now, onA \? 'a' : 'b', off, !onA && k\.seeking === 'b'\)\) return abandonClip\(\);/);
