@@ -543,21 +543,28 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `POST /dj/clip` + `GET /dj/clip/:id` in `routes/dj.ts`, `services/dj/clips.ts`, clip timings in `services/dj/render.ts`;
   design `docs/superpowers/specs/2026-12-18-server-dj-transitions-design.md`, owner's listening checklist
   `docs/superpowers/plans/2026-12-18-server-dj-transitions-device-check.md`). Flow: about `CLIP_REQUEST_LEAD_MS` (30 s)
-  before the mix the phone POSTs the transition it plans (`clipPlans`: the web's shaping `reducePlan(CLIP_CAPS)`, no key
-  shift; the fallback stays `phonePlan`) with lead 6 s / tail 8 s; the server validates it (`validateClipTransition`),
+  before the mix the phone POSTs the transition it plans (music player: `clipPlans` → `sanitizePlan(…, CLIP_CAPS)`; DJ
+  screen: `djClipPlan`, the web's shaping without the music-player rules; no key shift; the fallback stays `phonePlan`)
+  with lead 6 s / tail 8 s; the server validates it (`validateClipTransition`),
   renders FLAC (or `format: 'wav'`) once, caches it (`<cacheDir>/dj-clips`, 512 MB, oldest first) and returns the timings
-  (`aStartMs`, `leadMs`, `transitionMs`, `totalMs`, `ratio`, `bStartMs`). The phone loads it on a third expo-audio player (the clip
+  (`aStartMs`, `leadMs`, `transitionMs`, `totalMs`, `ratio`, `bStartMs`) and `url`, a server path that already includes
+  `/api/v1` (the app loads it with `clipSource` → `withAuthQuery`, which adds only the server address). The phone loads it on a third expo-audio player (the clip
   player) and keeps today's blend running on the two song players, muted; `ClipRunner` (pure) moves the sound onto the clip during
   its plain-A lead (cross `CLIP_CROSS_MS` 120 ms, A and clip lined up within `CLIP_ALIGN_OK_MS` 10 ms) and back onto B's
   player during its plain-B tail; the hosts only read positions and apply its commands. Fallback = today's volume fades:
   offline, signed out, server without `DjStatus.clips`, 503 busy, render error, clip late or not lined up, Cast.
   Access on both routes: `requireUser`, `assertCanSee` (tracks only), `assertRemoteAllowed`. Renders at once:
   `MEDIAMAX_DJ_CLIP_RENDERS` (1-8, default 2), apart from the preview's 2.
-- Watch out (server clips): B stays at the matched tempo (`ratio`) until the clip hands back (the tail is rendered at
-  `ratio`, `clipToB`); the usual tempo ease then runs on the song player. While a clip is loaded for a pair, B is preloaded from
-  the earlier of the clip's and the fallback's mix-outs (`clipPreloadPlan`). The stretcher's latency is compensated in B's
-  `adelay` (calibrated at ratio 1.04, `dj-clip-render.test.ts` click-track onset); change the stretcher or its settings and
-  that test must pass again. Clips never key-shift and are never MP3/AAC (encoder delay). Outside seeks (lock screen,
+- Watch out (server clips): B stays at the matched tempo until the clip hands back (the tail is rendered at `ratio`,
+  `clipToB`); the usual tempo ease then runs on the song player. `ratio` is the rate B is rendered at: a blend within
+  0.0005 of 1 is not stretched and reports 1, while B's muted player keeps the plan's `tempoRatio` (the fallback); the
+  hand-out lines B up by `ratio`. The clip's ReplayGain is A's in the lead and B's in the tail and crosses on the
+  equal-power curve over the transition (`clipGain`). While a clip is loaded for a pair, B is preloaded from
+  the earlier of the clip's and the fallback's mix-outs (`clipPreloadPlan`). The limiter's 5 ms lookahead is taken back out
+  (`alimiter …:latency=1`; older ffmpeg: a 220-sample front trim, `limiterDelaySamples`) and the stretcher's latency is
+  compensated in B's `adelay` by ratio (`stretchLatencyMs`, measured at 0.90-1.16, `dj-clip-render.test.ts` click-track
+  onsets for A in the lead, unstretched B and stretched B); change the stretcher, the limiter or their settings and that test
+  must pass again, and bump `CLIP_RENDERER_VERSION` (`clips.ts`) whenever the render changes so cached clips are not served. Clips never key-shift and are never MP3/AAC (encoder delay). Outside seeks (lock screen,
   CarPlay, notification) during a committed clip are a jump of more than `CLIP_JUMP_MS` (1 s) of a song player against the
   clip (`ClipJumpWatch`): the music follows the listener's seek. Every cue of a clip goes through `seekExact`. A stale clip
   never plays over another pair (`clipMatches`). DJ screen: skip stops the clip only when it drops the clip's own B; the queue
@@ -946,10 +953,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `oidc.ts` / `/auth/oidc/start` | failures go back to the sign-in page as `#error=` (unreachable issuer, page opened by another address than the Public URL) | `qa-oidc.test.ts` |
 | `auth.ts totpEnable` / `updateUser` request permissions, `requestPerms.ts capProfilesToOwner`, `routes/network.ts` PUT | turning on 2FA asks the current password (web Settings → Security and the phone's security screen show the field); profiles lose what their owner loses; network settings need an admin device | `security-review-1-0-25.test.ts`, `auth-followups.test.ts`, `requests-seerr.test.ts` |
 | `routes/subsonic.ts` | getArtists / getIndexes read every page (Subsonic can't page them); album lists by year / recent / frequent page in SQL; conversions: 3 per account, 12 in all, then the original file; starred, playlists and an artist's albums read every page too; search3 pages each kind in SQL (`searchMusic`); song lists load media and credits in one go (`songsOf`) | `subsonic-lists.test.ts`, `subsonic-download.test.ts`, `security-audit.test.ts`, `subsonic-music.test.ts`, `music-plays.test.ts` |
-| `render.ts` clip timings (`renderClip` / `buildTransitionGraph` `bTrack`, B's `adelay`) | the clip's B continues sample-exactly into B's own stream at `bStartMs + (t - leadMs) * ratio`; no key shift; FLAC/WAV start sample-exact | `dj-clip-render.test.ts` |
-| `dj/clips.ts` (`validateClipTransition`, `clipKey`, `clipPath`, render limit, cache prune) | a phone-sent transition is checked against both tracks; same pair renders once; cache paths stay inside `dj-clips`; at most `MEDIAMAX_DJ_CLIP_RENDERS` renders, then 503 | `dj-clips.test.ts` |
-| POST/GET `/dj/clip` (`routes/dj.ts`), `DjStatus.clips` | `requireUser` + `assertCanSee` (tracks only) + `assertRemoteAllowed` on both; the listener leaving stops the render; range requests work | `dj-clip-route.test.ts` |
-| phone `serverClip.ts` (`clipPlans`, `ClipRunner`, `ClipJumpWatch`, `clipMatches`, `outsidePauseHold`), clip hosting in `state/music.tsx` / `state/dj.tsx` | clip joins are inaudible; skip / pause / seek / Previous leave no clip playing alone; a stalled or late clip hands back to the muted song players; a stale clip never plays over another pair | `apps/mobile/tests/server-clip.test.mjs`, `dj-clip.test.mjs`, `automix.test.mjs` |
+| `render.ts` clip timings (`buildTransitionGraph` `bTrack`, B's `adelay`, `stretchLatencyMs`, the limiter's latency) | A in the lead plays at `aStartMs + t` and B in the tail at `bStartMs + (t - leadMs) * ratio`, within about 2 ms; `ratio` is 1 when B is not stretched; no key shift; FLAC/WAV start sample-exact | `dj-clip-render.test.ts` |
+| `dj/clips.ts` (`renderClip`, `validateClipTransition`, `clipKey` with `CLIP_RENDERER_VERSION`, `clipPath`, render limit, cache prune) | a phone-sent transition is checked against both tracks; same pair renders once; cache paths stay inside `dj-clips`; at most `MEDIAMAX_DJ_CLIP_RENDERS` renders, then 503 | `dj-clips.test.ts` |
+| POST/GET `/dj/clip` (`routes/dj.ts`), `DjStatus.clips` | `requireUser` + `assertCanSee` (tracks only) + `assertRemoteAllowed` on both; the returned `url` includes `/api/v1` and serves the audio as given; the listener leaving stops the render; range requests work | `dj-clip-route.test.ts` |
+| phone `serverClip.ts` (`clipPlans`, `ClipRunner`, `ClipJumpWatch`, `clipMatches`, `clipGain`, `clipSource`, `outsidePauseHold`), clip hosting in `state/music.tsx` / `state/dj.tsx` | clip joins are inaudible; skip / pause / seek / Previous leave no clip playing alone; a stalled or late clip hands back to the muted song players; a stale clip never plays over another pair | `apps/mobile/tests/server-clip.test.mjs`, `dj-clip.test.mjs`, `automix.test.mjs` |
 | `stems.ts mix` (karaoke mixes), `/dj/transition-preview` | two renders at once each; 6 mixes kept per track (a cache hit counts as a use); a preview stops rendering when the listener leaves, without an error log | `karaoke.test.ts`, `route-inputs.test.ts`, `dj-preview-abort.test.ts` |
 | `lastfm.ts` scrobbles | a scrobble Last.fm can't take now waits in `lastfm_queue` (1,000 per person, 14 days) and goes in batches of 50, oldest first | `lastfm-queue.test.ts` |
 | `listenbrainz.ts matchToLibrary` | recommendations match by recording MBID, then one pass over the person's songs by normalised title and artist | `listenbrainz-match.test.ts`, `musicbrainz.test.ts` |

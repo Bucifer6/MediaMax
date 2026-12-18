@@ -8,7 +8,11 @@ volume fade instead, and the music never stops.
 
 ## Before you start
 
-- [ ] The server is the new build, and the app is the new build (Settings should show the DJ working as before).
+- [ ] The server is the new build, and the app is the new build.
+- [ ] First check, on Wi-Fi: turn Automix on and listen to two changes between songs the server has analysed. You should
+  hear a real effect (the bass moving across, a filter sweep or an echo), not only one song getting quieter while the
+  other gets louder. If every change is a plain volume fade, stop here and tell the developer: the phone is not getting
+  the server's mixes.
 - [ ] Use songs the server has analysed (they have a tempo and mix points). Pick a playlist with at least 8 songs.
 - [ ] Do the lists below on an iPhone and an Android phone. Do each part with the app in front, then with the screen off.
 - [ ] Do the Wi-Fi round, then the mobile-data round.
@@ -28,6 +32,10 @@ volume fade instead, and the music never stops.
 - [ ] Echo out: the old song ends in an echo tail on the beat, the new song starts clean.
 - [ ] Tempo match: the two songs stay on the same beat through the mix. Afterwards the new song eases back to its own tempo without a jump in pitch (the key should not change at any point).
 - [ ] The next song is not early or late: it starts where the mix said it would, and carries on in time after the clip hands back (about 8 s after the transition ends).
+- [ ] Two songs at the same tempo (no tempo change needed): at the moment the clip hands back, no double hit and no
+  "swishy", hollow sound for a moment. Listen for this with drums, where it is easiest to hear.
+- [ ] Two songs of different loudness (one clearly louder than the other, with ReplayGain levelling on, the default): the
+  level moves smoothly from the old song's to the new song's during the mix. No sudden jump up or down in the middle.
 - [ ] Now Playing shows the effect name ("Bass swap", "Filter fade", "Echo out") during the mix, in your language. Try one other language.
 - [ ] Do 10 changes in a row. Count how many sound wrong, and how many fall back to a plain fade (a plain fade is acceptable but should be rare on Wi-Fi).
 
@@ -51,7 +59,7 @@ Do each one a few times, during the lead (old song still plain), during the effe
 - [ ] Pause from the lock screen / notification / CarPlay / Android Auto, then play: same.
 - [ ] Skip (next) from the app and from the lock screen.
 - [ ] Previous from the app and from the lock screen.
-- [ ] Seek with the slider in the app (not on B during the first second after the new song begins; see Known gaps).
+- [ ] Seek with the slider in the app. Avoid seeking in the first second after the new song takes over (see Known gaps).
 - [ ] Seek from the lock screen / notification / CarPlay: the music follows where you put it (no jump back to the clip).
 - [ ] Never: a silent player, a song playing twice at once, or sound that carries on after you paused.
 
@@ -80,16 +88,20 @@ Do each one a few times, during the lead (old song still plain), during the effe
 ## 8. FLAC over HTTP on iOS
 
 - [ ] On the iPhone, with the server reached over plain HTTP (not HTTPS), clips play. Listen for the effects. If every change is a plain fade on iPhone but clips work on Android, iOS is probably refusing the FLAC file.
-  Fix: make the app ask for `format: 'wav'` on iOS (the server already supports it). Bigger files, same sound.
+  If so, tell the developer, and pass this on: the fix is to make the app ask for `format: 'wav'` on iOS (the server
+  already supports it). Bigger files, same sound.
 
 ## Known gaps to listen for
 
 These are known and judged rare. Tell me if they are not rare for you.
 
 - [ ] A seek of the new song from outside the app (lock screen, CarPlay) in the first second or so after the new song takes over, while the app is lining it up. The app can't tell this from its own correction, so it may ignore your seek.
-- [ ] DJ screen only: a decks' fade that started late can still be running when the clip hands back. You hear the old song faintly under the new song's tail.
+- [ ] DJ screen only: now and then, the old song can be heard faintly under the new song for a few seconds near the end
+  of a mix (about 8 s after the effect ends). Note the two songs and the effect.
 - [ ] The first change after the app starts may not get a clip (a plain fade instead). Later changes should.
-- [ ] DJ screen: pausing from outside is held for 300 ms before the app believes it. Does expo-audio report "buffering" during an exact seek? If you hear the music stop and start by itself around the point where the clip hands back, that is this: tell me which phone.
+- [ ] DJ screen: around the point where the clip hands back (about 8 s after the effect ends), the music stops by
+  itself for a moment, or stops and does not come back until you press play. Note which phone, screen on or off, and the
+  songs.
 - [ ] iOS FLAC over HTTP (section 8).
 
 ## Write down
