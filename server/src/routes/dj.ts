@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { BeatModelStatus, DjBreakRequest, DjBreakResponse, DjFeedback, DjHostRequest, DjRules, DjRulesResponse, DjSessionNextRequest, DjSessionRequestBody, DjSessionStartRequest, DjSuggestions, DjMixRequest, DjOrderRequest, DjOrderResponse, DjStatus, DjTransition, DjTransitionsRequest, DjTransitionsResponse, TrackAnalysis } from '@mediamax/shared';
+import type { BeatModelStatus, DjBreakRequest, DjClipRequest, DjClipResponse, DjBreakResponse, DjFeedback, DjHostRequest, DjRules, DjRulesResponse, DjSessionNextRequest, DjSessionRequestBody, DjSessionStartRequest, DjSuggestions, DjMixRequest, DjOrderRequest, DjOrderResponse, DjStatus, DjTransition, DjTransitionsRequest, DjTransitionsResponse, TrackAnalysis } from '@mediamax/shared';
 import { db } from '../db.js';
 import { remoteAddr, requireAdmin, requireUser } from '../http.js';
 import { assertRemoteAllowed } from '../services/playback.js';
@@ -11,6 +11,8 @@ import { analyseOnDemand, analysisOutdated, beatModelCounts, getAnalyses, analys
 import { beatModel, setBeatModel } from '../services/dj/beatModel.js';
 import { buildMix, orderTracks, planTransition, playerCapabilities, reducePlan, transitionOptions } from '../services/dj/mix.js';
 import { buildTransitionGraph, ffmpegHasFilter, renderTransition } from '../services/dj/render.js';
+import { clipLimits, getClip, renderClip, validateClipTransition, type ClipSource } from '../services/dj/clips.js';
+import { sendFileRange } from './playback.js';
 import { parseJson } from '../util/misc.js';
 import { findSeed, hostLine, llmChat, llmUsage, parsePrompt, recordFeedback, serverVoiceConfigured, speak, voiceFile } from '../services/dj/ai.js';
 import { getSettings } from '../services/settings.js';
@@ -42,6 +44,7 @@ export default async function djRoutes(app: FastifyInstance) {
     const ai = getSettings().aiDj;
     return {
       ...analysisStatus(),
+      clips: true,
       ai: {
         enabled: ai.enabled, llm: llmAvailable('dj'),
         serverVoice: serverVoiceConfigured(), hostName: ai.hostName, chattiness: ai.chattiness,
@@ -351,6 +354,57 @@ export default async function djRoutes(app: FastifyInstance) {
       previews--;
       fs.rm(out, { force: true }, () => {});
     }
+  });
+
+  /**
+   * A transition clip for the phone app: lead + transition + tail of the planned mix, rendered once (FLAC/WAV, sample-exact)
+   * and cached. The phone sends the transition it planned; the server validates it and returns the clip's timings.
+   */
+  app.post<{ Body: DjClipRequest }>('/dj/clip', async (req, reply): Promise<DjClipResponse> => {
+    const { user } = requireUser(req);
+    assertRemoteAllowed(user, remoteAddr(req));
+    const b = req.body;
+    if (!b || typeof b.from !== 'string' || typeof b.to !== 'string' || !b.transition || typeof b.transition !== 'object') throw badRequest('from, to and transition are required');
+    if (b.format != null && b.format !== 'flac' && b.format !== 'wav') throw badRequest('format must be flac or wav');
+    const format = b.format ?? 'flac';
+    const source = async (id: string): Promise<ClipSource> => {
+      if (assertCanSee(user, id).type !== 'track') throw badRequest('Only music tracks can be mixed');
+      const m = db.get<{ path: string; duration_ms: number | null }>('SELECT m.path, m.duration_ms FROM media m WHERE m.item_id = ? AND m.path IS NOT NULL LIMIT 1', id);
+      if (!m || !fs.existsSync(m.path)) throw notFound('Track file not found');
+      const durationMs = m.duration_ms ?? (await analyseOnDemand(id))?.durationMs ?? 0;
+      if (!(durationMs > 0)) throw badRequest('Track length is unknown');
+      return { id, path: m.path, durationMs };
+    };
+    const a = await source(b.from);
+    const c = await source(b.to);
+    const tr = validateClipTransition(b.transition, a.durationMs, c.durationMs);
+    const { leadMs, tailMs } = clipLimits(b.leadMs, b.tailMs);
+    // A listener who skips on stops the wait (and the render, if nobody else wants it).
+    const ctrl = new AbortController();
+    reply.raw.on('close', () => {
+      if (!reply.raw.writableFinished) ctrl.abort();
+    });
+    let meta;
+    try {
+      meta = await renderClip(a, c, tr, { leadMs, tailMs, format, signal: ctrl.signal });
+    } catch (e) {
+      if (ctrl.signal.aborted) throw new HttpError(499, 'The listener went away', 'client_closed');
+      // A source that vanished between the check and the render.
+      if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') throw notFound('Track file not found');
+      throw e;
+    }
+    const { id, format: f, aStartMs, leadMs: lead, transitionMs, totalMs, ratio, bStartMs, transition } = meta;
+    return { id, url: `/dj/clip/${id}`, format: f, aStartMs, leadMs: lead, transitionMs, totalMs, ratio, bStartMs, transition };
+  });
+
+  app.get<{ Params: { id: string } }>('/dj/clip/:id', async (req, reply) => {
+    const { user } = requireUser(req);
+    assertRemoteAllowed(user, remoteAddr(req));
+    const clip = getClip(req.params.id);
+    if (!clip) throw notFound('Clip not found');
+    // Same visibility as when it was rendered: a clip id is no way round a library's access rules.
+    for (const id of [clip.meta.from, clip.meta.to]) assertCanSee(user, id);
+    return sendFileRange(req, reply, clip.file, clip.meta.format === 'wav' ? 'audio/wav' : 'audio/flac', undefined, [path.dirname(clip.file)]);
   });
 
   app.get<{ Params: { file: string } }>('/dj/voice/:file', async (req, reply) => {

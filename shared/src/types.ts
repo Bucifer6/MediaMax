@@ -3486,10 +3486,17 @@ export interface AiDjSettings {
   hostName: string;
 }
 
+/** Body of POST /dj/clip: a transition the phone planned, to be rendered by the server. */
+export interface DjClipRequest { from: string; to: string; transition: DjTransition; leadMs?: number; tailMs?: number; format?: 'flac' | 'wav' }
+/** A rendered transition clip: GET `url` (relative to the API base) for the audio; timings place it on both tracks. */
+export interface DjClipResponse { id: string; url: string; format: 'flac' | 'wav'; aStartMs: number; leadMs: number; transitionMs: number; totalMs: number; ratio: number; bStartMs: number; transition: DjTransition }
+
 export interface DjStatus {
   analyzed: number;
   total: number;
   running: boolean;
+  /** The server renders transition clips (POST /dj/clip). */
+  clips?: boolean;
   /** AI DJ availability for clients. */
   ai: {
     enabled: boolean; llm: boolean; serverVoice: boolean; hostName: string; chattiness: AiDjSettings['chattiness'];
