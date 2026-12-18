@@ -277,6 +277,18 @@ test('an old client top-up (history only) anchors on the first songs of the hist
   assert.deepEqual(mix.anchorIds, history.slice(0, 3));
 });
 
+test('a DJ session request for a genre anchors on its own first songs, not on the session so far', async () => {
+  const u = await createUser({ username: 'rv-home-session', password: 'pass1234' });
+  // Songs from an earlier, unrelated request in the session, then the last few played.
+  const history = [clusterB[0], clusterB[11], clusterB[22], clusterA[0], clusterA[11], clusterA[22]];
+  const req = { genres: ['Rock'], history, count: 10, mode: 'mix' as const, libraryId: LIB4 };
+  const mix = buildMix(u, req, undefined, { random: seeded(5), anchorOnHistory: false });
+  assert.equal(mix.tracks.length, 10);
+  assert.deepEqual(mix.anchorIds, mix.tracks.slice(0, 3).map((t) => t.item.id));
+  // /dj/mix keeps anchoring older apps' top-ups on the first songs of their history.
+  assert.deepEqual(buildMix(u, req, undefined, { random: seeded(5) }).anchorIds, history.slice(0, 3));
+});
+
 test('a steady radio keeps its starting energy on top-ups', async () => {
   const u = await createUser({ username: 'rv-home-energy', password: 'pass1234' });
   // The last song is the most energetic one.

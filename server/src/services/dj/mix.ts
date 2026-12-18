@@ -548,7 +548,7 @@ const spread = <T>(list: T[], n: number): T[] => (list.length <= n ? list : Arra
  * radio's first ANCHOR_START songs in the history (older apps' top-ups), nothing (buildMix then anchors on the first
  * songs it picks).
  */
-function resolveAnchor(user: User, req: DjMixRequest, seedTracks: Cand[] | null, history: string[]): string[] {
+function resolveAnchor(user: User, req: DjMixRequest, seedTracks: Cand[] | null, history: string[], anchorOnHistory: boolean): string[] {
   const visible = (list: unknown[]) => {
     const allowed = allowedTracks(user);
     const map = getFeatureMap();
@@ -562,7 +562,7 @@ function resolveAnchor(user: User, req: DjMixRequest, seedTracks: Cand[] | null,
     if (ids.length) return ids;
   }
   if (seedTracks?.length) return spread(seedTracks.map((c) => c.id), ANCHOR_MAX);
-  return visible(history.slice(0, ANCHOR_START));
+  return anchorOnHistory ? visible(history.slice(0, ANCHOR_START)) : [];
 }
 
 /** Christmas music was asked for: the occasion, or a Christmas tag among the genres (request or play rule). */
@@ -880,6 +880,11 @@ export interface MixOptions {
   random?: () => number;
   /** The time the listener's recent plays are measured from (ms, default Date.now()). */
   now?: number;
+  /**
+   * Whether the first songs of `history` may anchor the radio when no anchorIds or seed do (default true: older apps'
+   * top-ups). False when the history belongs to something else, e.g. an earlier request in a DJ session.
+   */
+  anchorOnHistory?: boolean;
 }
 
 /**
@@ -910,7 +915,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   // "Anything" has no seed. On a refill the first song in history is an exclusion,
   // not an implicit request for a radio station built around that song.
   const explore = mode === 'mix' && req.preferFavorites === false && !req.seedItemId && !req.anchorIds?.length && !occasion;
-  const anchor = explore ? [] : resolveAnchor(user, req, seedTracks, history);
+  const anchor = explore ? [] : resolveAnchor(user, req, seedTracks, history, opts.anchorOnHistory !== false);
   const map = getFeatureMap(); // after allowedTracks (in resolveAnchor), which may reload it
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
   const indexed = [...byId.values()]; // candidates and seed tracks outside the rules (for the anchor's sound)

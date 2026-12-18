@@ -954,11 +954,14 @@ async function requestBatch(user: User, s: Sess, parsed: ParsedPrompt, history: 
   const n = batchSize();
   const used = ctx.history;
   try {
-    // A seed ("like Daft Punk") starts fresh from it; genres or an occasion set the style; otherwise continue from, and
-    // stay close to, the last track played.
+    // A seed ("like Daft Punk") starts fresh from it; genres or an occasion set the style (the session's earlier songs
+    // are no anchor: the request anchors on its own first songs); otherwise continue from, and stay close to, the last
+    // track played.
     const last = history[history.length - 1];
-    const anchor = !seedId && !req.genres?.length && !req.occasion && last ? { anchorIds: [last] } : {};
-    const mix = buildMix(user, { ...req, ...anchor, ...(seedId ? { seedItemId: seedId } : {}), history: seedId ? [] : history.slice(-200), count: n + Math.min(30, used.size) }, ctx.rules);
+    const ownStyle = !!req.genres?.length || !!req.occasion;
+    const anchor = !seedId && !ownStyle && last ? { anchorIds: [last] } : {};
+    const mix = buildMix(user, { ...req, ...anchor, ...(seedId ? { seedItemId: seedId } : {}), history: seedId ? [] : history.slice(-200), count: n + Math.min(30, used.size) }, ctx.rules,
+      { anchorOnHistory: !ownStyle });
     const ids = mix.tracks.map((t) => t.item.id).filter((id) => !used.has(id)).slice(0, n);
     if (!ids.length) return null;
     // The request sets the style the session carries on in (the request itself is the announcement).
