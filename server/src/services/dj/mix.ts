@@ -18,6 +18,7 @@ import { withoutChristmasGenres } from '../music/occasion.js';
 import { blendProfiles, ladderLevel, ladderMin, narrowByLadder, profileOf, styleSimilarity, type LadderLevel, type StyleProfile } from '../music/similarity.js';
 import { artistAffinity } from '../music/artistSimilarity.js';
 import { heardPenalty, isRecent, recentlyHeard } from './heard.js';
+import { MIX_TEMPERATURE, MIX_TOP_K_SAMPLE, RADIO_TEMPERATURE, RADIO_TOP_K, sampleTop } from './sample.js';
 
 /** Mix mode beat-matches among this many of the most similar tracks. */
 const MIX_TOP_K = 40;
@@ -842,7 +843,7 @@ function ladderOf(map: FeatureMap, p: StyleProfile, affinity?: Map<string, numbe
 
 /**
  * The next radio track among `near` (unused, already narrowed to the closest styles): the most similar one with a
- * loose energy/tempo flow, or in mix mode the best beat-match among the MIX_TOP_K most similar. Artists played in the
+ * loose energy/tempo flow, or in mix mode the best beat-match among the MIX_TOP_K most similar. Drawn by sampleTop from the best few, not always the best. Artists played in the
  * last `artistGap` tracks only when nothing else is left. Large lists are sampled. With `carolsHeard` (Christmas first
  * and every carol left was heard this week) a carol's heard penalty is given back, so the carols still come first.
  */
@@ -853,18 +854,9 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
   const free = sample.filter((c) => !c.artistId || !blocked.has(c.artistId));
   const group = free.length ? free : sample;
   const bonus = (c: Cand) => (christmasFirst && c.christmas ? 0.5 + (carolsHeard ? ctx.heard?.(c.id) ?? 0 : 0) : 0);
-  let best: Cand | null = null;
-  let bestScore = -Infinity;
-  const offer = (c: Cand, score: number) => {
-    score += random() * 0.04; // tie-break, so a radio from the same seed varies
-    if (score > bestScore) {
-      bestScore = score;
-      best = c;
-    }
-  };
   if (mode !== 'mix') {
-    for (const c of group) offer(c, similarityScore(ctx, p, c, prev) + bonus(c) + 0.2 * flowScore(prev, c, target));
-    return best;
+    return sampleTop(group.map((c) => ({ x: c, s: similarityScore(ctx, p, c, prev) + bonus(c) + 0.2 * flowScore(prev, c, target) })),
+      RADIO_TOP_K, RADIO_TEMPERATURE, random);
   }
   // The most similar tracks, kept to the closest tempo after the previous track (looking a little deeper into the
   // similarity ranking for them), so a set never jumps in tempo.
@@ -878,8 +870,7 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
     .sort((a, b) => b.score - a.score).slice(0, 16);
   const evals = finalists.map((x) => ({ ...x, ev: overlapEval(ctx, prev, x.c) }));
   const clean = evals.filter((x) => !x.ev.hardCut);
-  for (const x of clean.length ? clean : evals) offer(x.c, x.score - x.ev.cost);
-  return best;
+  return sampleTop((clean.length ? clean : evals).map((x) => ({ x: x.c, s: x.score - x.ev.cost })), MIX_TOP_K_SAMPLE, MIX_TEMPERATURE, random);
 }
 
 export interface MixOptions {

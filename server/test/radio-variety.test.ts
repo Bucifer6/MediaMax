@@ -161,3 +161,49 @@ test('an album radio starts with a song not heard this week', async () => {
   play(u.id, soul[0], 3);
   assert.equal(buildMix(u, { seedItemId: 'rv-soul', count: 4 }, undefined, { random: seeded(1) }).tracks[0].item.id, soul[0]);
 });
+
+const { sampleTop } = await import('../src/services/dj/sample.ts');
+const items = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ x: i, s: 1 - i * 0.03 }));
+
+test('sampleTop returns the best when random is 0', () => {
+  assert.equal(sampleTop(items, 6, 0.05, () => 0), 0);
+  assert.equal(sampleTop([...items].reverse(), 6, 0.05, () => 0), 0);
+});
+
+test('sampleTop never returns anything outside the top k', () => {
+  const r = seeded(11);
+  for (let i = 0; i < 1000; i++) assert.ok((sampleTop(items, 3, 5, r) as number) < 3);
+});
+
+test('sampleTop favours higher scores', () => {
+  const r = seeded(5);
+  const n = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < 2000; i++) n[sampleTop(items, 8, 0.05, r) as number]++;
+  assert.ok(n[0] > n[4], `top drawn ${n[0]}, 5th ${n[4]}`);
+});
+
+test('sampleTop of an empty list is null', () => {
+  assert.equal(sampleTop([], 5, 0.05, Math.random), null);
+  assert.equal(sampleTop(items, 0, 0.05, Math.random), null);
+});
+
+test('the same song radio twice gives different songs in the same style', async () => {
+  const u = await createUser({ username: 'rv-variety', password: 'pass1234' });
+  const LIB3 = 'rv-lib3';
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB3, 'Music 3', 'music', '[]', iso);
+  const g = (name: string) => ['a', 'b', 'c', 'd'].flatMap((k) => album(`rv3-${name}-${k}`, `rv3-${name}-artist-${k}`, name, 10, LIB3));
+  const pop = g('Pop');
+  g('Metal');
+  g('Folk');
+  refreshFeatureMap();
+  const seed = pop[0];
+  const run = (n: number) => buildMix(u, { seedItemId: seed, count: 25, libraryId: LIB3 }, undefined, { random: seeded(n) }).tracks.map((t) => t.item.id);
+  const a = run(1);
+  const b = run(2);
+  assert.equal(a.length, 25);
+  assert.equal(b.length, 25);
+  let differ = 0;
+  for (let i = 0; i < 25; i++) if (a[i] !== b[i]) differ++;
+  assert.ok(differ >= 8, `only ${differ} of 25 differ`);
+  for (const ids of [a, b]) for (const id of ids.slice(1)) assert.ok(pop.includes(id), `${id} is not Pop`);
+});
