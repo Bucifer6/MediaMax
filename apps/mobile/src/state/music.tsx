@@ -1121,7 +1121,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  /** Clip player at its share of the sound (A's ReplayGain, then B's); the song players at theirs when no blend sets them. */
+  /** Clip player at its share of the sound (A's ReplayGain crossing to B's over the transition, clipGain); the song players at theirs when no blend sets them. */
   const applyClipLevels = (k: ServerClip, now: number, clipMs: number | null) => {
     const mix = clipMix(k.runner.clipShare(now));
     try {

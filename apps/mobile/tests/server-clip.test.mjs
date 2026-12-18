@@ -306,13 +306,32 @@ test('clipMix: equal power, song players full with no clip, silent on the clip',
   assert.deepEqual(clipMix(2), clipMix(1));
 });
 
-test('clipGain: A\'s ReplayGain before the transition midpoint, B\'s from it', () => {
-  // lead 6000 + transition 12000 / 2 = 12000
-  assert.equal(clipGain(T, 0, 0.5, 0.8), 0.5);
-  assert.equal(clipGain(T, 11999, 0.5, 0.8), 0.5);
-  assert.equal(clipGain(T, 12000, 0.5, 0.8), 0.8);
-  assert.equal(clipGain(T, 25000, 0.5, 0.8), 0.8);
-  assert.equal(clipGain(T, null, 0.5, 0.8), 0.5, 'no reading yet: still A');
+test('clipGain: A\'s ReplayGain in the lead, B\'s in the tail, crossing smoothly over the transition (equal power)', () => {
+  const T = { leadMs: 6000, transitionMs: 12000 };
+  const gA = 0.5, gB = 0.8;
+  assert.equal(clipGain(T, 0, gA, gB), gA);
+  assert.equal(clipGain(T, 6000, gA, gB), gA, 'the hand-in point: A\'s level, as the song players have it');
+  assert.equal(clipGain(T, 18000, gA, gB), gB);
+  assert.equal(clipGain(T, 25000, gA, gB), gB, 'the hand-out: B\'s level');
+  assert.equal(clipGain(T, null, gA, gB), gA, 'no reading yet: still A');
+  // the midpoint: the power mean, between the two
+  assert.ok(Math.abs(clipGain(T, 12000, gA, gB) - Math.sqrt((gA * gA + gB * gB) / 2)) < 1e-12);
+  // the transition at 50 ms steps (the hosts' tick): monotone, and no step bigger than 0.5 dB (a 4 dB gap: 0.63 → 1)
+  for (const [a, b] of [[gA, gB], [gB, gA], [Math.pow(10, -4 / 20), 1]]) {
+    let prev = clipGain(T, 6000, a, b);
+    let maxDb = 0;
+    for (let c = 6050; c <= 18000; c += 50) {
+      const g = clipGain(T, c, a, b);
+      assert.ok(a < b ? g >= prev - 1e-12 : g <= prev + 1e-12, `monotone at ${c}`);
+      maxDb = Math.max(maxDb, Math.abs(20 * Math.log10(g / prev)));
+      prev = g;
+    }
+    assert.ok(maxDb < 0.5, `largest step ${maxDb.toFixed(3)} dB`);
+    assert.ok(Math.abs(prev - b) < 1e-12);
+  }
+  // equal gains stay put; a zero-length transition steps at the lead's end
+  for (const c of [0, 7000, 12000, 17000, 30000]) assert.ok(Math.abs(clipGain(T, c, 0.7, 0.7) - 0.7) < 1e-12);
+  assert.equal(clipGain({ leadMs: 6000, transitionMs: 0 }, 6001, gA, gB), gB);
 });
 
 test('clipLabel: the clip plays the web effect, so it is named as the web names it', () => {

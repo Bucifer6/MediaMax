@@ -280,7 +280,7 @@ interface DeckClip {
   /** The decks holding A (live when it was asked for) and B. */
   aDeck: DeckId;
   bDeck: DeckId;
-  /** ReplayGain of A and B (the clip's level: A's before the transition's midpoint, B's after). */
+  /** ReplayGain of A and B (the clip's level: A's in the lead, crossing to B's over the transition, clipGain). */
   gainA: number;
   gainB: number;
   loadedAt: number;
@@ -1157,7 +1157,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  /** The clip player at its share of the sound (A's ReplayGain, then B's; the host duck applies), the decks at theirs. */
+  /** The clip player at its share of the sound (A's ReplayGain crossing to B's over the transition; the host duck applies), the decks at theirs. */
   const applyClipLevels = (k: DeckClip, now: number, clipMs: number | null) => {
     const mix = clipMix(k.runner.clipShare(now));
     try {

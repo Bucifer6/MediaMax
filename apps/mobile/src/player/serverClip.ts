@@ -263,9 +263,19 @@ export function clipMix(share: number): { song: number; clip: number } {
   return { song: Math.max(0, Math.cos((s * Math.PI) / 2)), clip: Math.min(1, Math.sin((s * Math.PI) / 2)) };
 }
 
-/** The clip's ReplayGain: A's before the transition's midpoint (leadMs + transitionMs / 2), B's from there on. */
+/**
+ * The clip's ReplayGain: A's in the lead, B's in the tail, crossing over the transition on the render's equal-power
+ * curve. At share p of the transition the clip is A × cos(pπ/2) + B × sin(pπ/2); the fallback blend would play those
+ * at A's and B's own gains, so the clip gets the gain of the same power: √(gainA² cos² + gainB² sin²). No step, and
+ * the level the song players have at the hand-in (A's gain) and hand-out (B's) is the clip's there too.
+ * No clip reading yet (null): A's.
+ */
 export function clipGain(t: Pick<ClipTimings, 'leadMs' | 'transitionMs'>, clipMs: number | null, gainA: number, gainB: number): number {
-  return (clipMs ?? 0) < t.leadMs + t.transitionMs / 2 ? gainA : gainB;
+  const c = clipMs ?? 0;
+  if (c <= t.leadMs) return gainA;
+  if (t.transitionMs <= 0 || c >= t.leadMs + t.transitionMs) return gainB;
+  const th = ((c - t.leadMs) / t.transitionMs) * (Math.PI / 2);
+  return Math.sqrt(gainA * gainA * Math.cos(th) ** 2 + gainB * gainB * Math.sin(th) ** 2);
 }
 
 /** "Mixing into" label while a clip plays: it is the web's real effect, so the web's name for it (else automixLabel). */
