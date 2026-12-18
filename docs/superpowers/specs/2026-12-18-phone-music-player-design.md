@@ -1,6 +1,6 @@
 # Phone app: a plain music player (DJ stays on the server)
 
-Date: 2026-12-18. Status: approved direction; this document records it.
+Date: 2026-12-18. Status: approved by the owner (5-second default fade, all calls below).
 
 ## Intent and why
 
