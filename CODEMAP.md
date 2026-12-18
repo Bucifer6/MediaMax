@@ -576,7 +576,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
     Christmas songs keep first place when asked for (`carolsHeard`: every carol left was heard this week, so `pickSimilar` gives the penalty back).
     Mix mode's finalists score similarity at 0.1 but take the heard penalty in full (an extra 0.9 ×), so the carol give-back cancels it exactly.
   - Pool played out: when every playable song is in `history` (up to 2,000 ids), the songs played longest ago (start of `history`) come back, the oldest
-    `minLevel` at a time, never one already in the answer or the seed; before that, unheard and unused songs as above.
+    `minLevel` at a time, never one already in the answer or the seed, nor the last `min(max(artistGap, 1), P - 1)` played (P = the played-out pool), so a
+    small pool never repeats the song just played; before that, unheard and unused songs as above.
   - Start: a track seed always starts (even if played yesterday); an album/artist seed starts on its best-liked song not heard this week; seedless
     ("Anything", genre, mood) starts on a random not-heard-this-week song, among favourites / rating >= 8 when there are any unless `preferFavorites` is false. The explore draw branch is gone: an "Anything" mix keeps the style it started in.
   - Pick: `pickSimilar(…, choose)`. `buildMix` ('sample'): `sample.ts sampleTop` draws among the best few, weight exp((s - best) / T): radio top `RADIO_TOP_K` 12 at T 0.05, mix top `MIX_TOP_K_SAMPLE` 6 at T 0.03 (beat-match finalists).

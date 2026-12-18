@@ -471,3 +471,26 @@ test('a session that played the whole pool goes on with the songs it played long
     assert.deepEqual(ids.filter((id) => !oldest.includes(id)), [], `${mode}: from the start of the history`);
   }
 });
+
+test('a small played-out pool never plays the song just played again', async () => {
+  const u = await createUser({ username: 'rv-pool-small', password: 'pass1234' });
+  const LIB10 = 'rv-lib10';
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB10, 'Music 10', 'music', '[]', iso);
+  // Four songs by one artist, all played in this session.
+  const pool = album('rv10-a', 'rv10-artist', 'Rock', 4, LIB10);
+  refreshFeatureMap();
+  const history = [pool[2], pool[0], pool[3], pool[1]];
+  const last = history[history.length - 1];
+  for (const mode of ['radio', 'mix'] as const) {
+    for (const artistGap of [3, 0]) {
+      for (let n = 1; n <= 40; n++) {
+        const ids = buildMix(u, { genres: ['Rock'], count: 2, mode, artistGap, history, libraryId: LIB10 }, undefined, { random: seeded(n) })
+          .tracks.map((t) => t.item.id);
+        const what = `${mode}, artistGap ${artistGap}, run ${n}: ${ids.join()}`;
+        assert.ok(ids.length >= 1, what);
+        assert.notEqual(ids[0], last, `${what}: the song just played`);
+        assert.equal(new Set(ids).size, ids.length, `${what}: a song twice`);
+      }
+    }
+  }
+});

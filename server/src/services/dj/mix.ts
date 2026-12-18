@@ -1070,9 +1070,15 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     const target = stepTarget(prev, desired, curve);
     let left = playable.filter((c) => !used.has(c.id));
     // Every song was played in this session (clients send up to 2,000): the ones played longest ago come back, the
-    // oldest minLevel at a time, never one already in this answer or the seed.
+    // oldest minLevel at a time, never one already in this answer or the seed. The last few played (artistGap, at
+    // least 1, at most all but one) stay out, so even a small pool never plays the song just played again.
     if (!left.length) {
-      left = playable.filter((c) => historyAt.has(c.id) && !picked.has(c.id) && c.id !== req.seedItemId)
+      const pool = playable.filter((c) => historyAt.has(c.id) && c.id !== req.seedItemId);
+      const inPool = new Set(pool.map((c) => c.id));
+      const keepOut = Math.min(Math.max(artistGap, 1), pool.length - 1);
+      const justPlayed = new Set<string>();
+      for (let i = played.length - 1; i >= 0 && justPlayed.size < keepOut; i--) if (inPool.has(played[i])) justPlayed.add(played[i]);
+      left = pool.filter((c) => !picked.has(c.id) && !justPlayed.has(c.id))
         .sort((x, y) => historyAt.get(x.id)! - historyAt.get(y.id)!).slice(0, minLevel);
     }
     if (christmasOnly) {
