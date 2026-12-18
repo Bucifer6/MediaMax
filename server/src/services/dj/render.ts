@@ -38,6 +38,28 @@ export function ffmpegHasFilter(name: string, ffmpeg = config.ffmpeg): boolean {
   return ok;
 }
 
+const optionCache = new Map<string, boolean>();
+/** Does this ffmpeg build's filter have an option (e.g. alimiter's `latency`, FFmpeg 5.0+)? Checked once per pair. */
+export function ffmpegFilterHasOption(filter: string, option: string, ffmpeg = config.ffmpeg): boolean {
+  const key = `${ffmpeg}|${filter}|${option}`;
+  const hit = optionCache.get(key);
+  if (hit != null) return hit;
+  let ok = false;
+  try {
+    const r = spawnSync(ffmpeg, ['-hide_banner', '-h', `filter=${filter}`], { encoding: 'utf8', timeout: 10000 });
+    ok = new RegExp(`^\\s+${option}\\s`, 'm').test(r.stdout ?? '');
+  } catch {
+    ok = false;
+  }
+  optionCache.set(key, ok);
+  return ok;
+}
+
+/** alimiter's lookahead (its default attack, 5 ms) in whole samples per channel, as it sizes its buffer: its output delay. */
+export function limiterDelaySamples(sr: number): number {
+  return Math.floor(Math.floor(sr * 0.005 * 2) / 2);
+}
+
 export interface RenderPlan {
   /** Seek into A (ms) and how much of it to read. */
   aStartMs: number;
@@ -51,7 +73,10 @@ export interface RenderPlan {
   leadMs: number;
   /** Length of the transition (ms) = round(L × 1000). */
   transitionMs: number;
-  /** B's playback rate in the clip: tempoRatio for a blend, else 1. Clip ms c ≥ leadMs ↔ B ms bStartMs + (c − leadMs) × ratio. */
+  /**
+   * B's playback rate in the clip: tempoRatio when B is stretched (a blend more than 0.0005 from 1, or key-shifted), else 1
+   * (a blend at 1.0003 is rendered unstretched and says 1). Clip ms c ≥ leadMs ↔ B ms bStartMs + (c − leadMs) × ratio.
+   */
   ratio: number;
   /** -filter_complex graph with inputs [0:a] (A) and [1:a] (B), output [out]. */
   graph: string;
@@ -60,11 +85,21 @@ export interface RenderPlan {
 }
 
 /**
- * Where B's material lands relative to the clip timing rule (clip ms c ↔ B ms bStartMs + (c − leadMs) × ratio), measured
- * with a click-track onset test (server/test/dj-clip-render.test.ts, ratio 1.04, 44.1 kHz): rubberband (transients=crisp)
- * plays B 6.3 ms late; atempo plays it 15.7 ms early (±2 ms spread). B is delayed by T0 minus this, so the rule holds.
+ * How late a stretcher plays B against the clip timing rule (clip ms c ↔ B ms bStartMs + (c − leadMs) × ratio), in ms
+ * of clip time: offsetMs + pivotMs × (1 − 1/ratio). Each stretcher maps B's input ms x to output (x − pivot)/ratio +
+ * pivot (it pins about half an analysis window, not sample 0), plus a fixed offset. Measured with the click-track onset
+ * test (server/test/dj-clip-render.test.ts) on ffmpeg 6.1 at 44.1 kHz, alimiter latency compensated, ratios 0.90–1.16
+ * and two B start points, fitted by least squares:
+ *  - rubberband (transients=crisp): offset 0.0, pivot 31.8; every click within ±0.3 ms at 0.94–1.06, ±0.6 ms at 0.90–1.16.
+ *  - atempo: offset −21.7, pivot 28.5; clicks within ±2.3 ms (its WSOLA segments spread them over about 4 ms), and below
+ *    ratio 1 a few clicks (up to 1 in 6) that fall across a repeated segment land 10–15 ms late.
+ * B is delayed by T0 minus this, so the rule holds.
  */
-const STRETCH_LATENCY_MS = { rubberband: 6.3, atempo: -15.7 } as const;
+export const STRETCH_LATENCY = { rubberband: { offsetMs: 0, pivotMs: 31.8 }, atempo: { offsetMs: -21.7, pivotMs: 28.5 } } as const;
+export function stretchLatencyMs(stretch: 'rubberband' | 'atempo', ratio: number): number {
+  const c = STRETCH_LATENCY[stretch];
+  return c.offsetMs + c.pivotMs * (1 - 1 / ratio);
+}
 
 const f3 = (x: number) => (Math.round(x * 1000) / 1000).toString();
 
@@ -84,7 +119,10 @@ function tempoFilter(ratio: number, rubberband: boolean, label: string, semitone
  * leadMs = how much of A plays before the transition starts; tailMs = how much of B after it ends;
  * glideMs = after the transition, ease B's tempo back to 1.0 over this long (0 = stay at the matched tempo).
  */
-export function buildTransitionGraph(t: DjTransition, opts: { leadMs?: number; tailMs?: number; glideMs?: number; rubberband?: boolean; sampleRate?: number } = {}): RenderPlan {
+export function buildTransitionGraph(
+  t: DjTransition,
+  opts: { leadMs?: number; tailMs?: number; glideMs?: number; rubberband?: boolean; sampleRate?: number; limiterLatency?: boolean } = {},
+): RenderPlan {
   const lead = Math.max(0, opts.leadMs ?? 8000) / 1000;
   const tail = Math.max(0, opts.tailMs ?? 8000) / 1000;
   const glide = Math.max(0, opts.glideMs ?? 0) / 1000;
@@ -159,8 +197,9 @@ export function buildTransitionGraph(t: DjTransition, opts: { leadMs?: number; t
       bChain = bChain.replace(`[1:a]${fmt},atrim=0:${f3(bTrack)},asetpts=PTS-STARTPTS`, `[1:a]${fmt},atrim=0:${f3(bTrack)},asetpts=PTS-STARTPTS,asendcmd=c='${cmds.join(';')}'`);
     }
   }
-  const ms = Math.max(0, Math.round(T0 * 1000 - (stretching && semitones === 0 ? STRETCH_LATENCY_MS[stretch as 'rubberband' | 'atempo'] : 0)));
-  bChain += `,adelay=${ms}|${ms}`;
+  // In samples ('S'), so the compensation is not rounded to whole ms.
+  const delay = Math.max(0, Math.round(((T0 * 1000 - (stretching && semitones === 0 ? stretchLatencyMs(stretch as 'rubberband' | 'atempo', ratio) : 0)) * sr) / 1000));
+  bChain += `,adelay=${delay}S|${delay}S`;
   parts.push(`${bChain}[b0]`);
   if (fx === 'bassSwap') {
     const S = T0 + Math.max(0, Math.min(L, (t.swapAtMs ?? t.crossfadeMs / 2) / 1000));
@@ -184,11 +223,18 @@ export function buildTransitionGraph(t: DjTransition, opts: { leadMs?: number; t
   // Sample-count timestamps on both branches (aecho/apad tails can leave gaps), then trim by samples.
   parts.push(`[aout]asetpts=N/SR/TB[aoutn]`);
   parts.push(`[bout]asetpts=N/SR/TB[boutn]`);
-  parts.push(`[aoutn][boutn]amix=inputs=2:normalize=0:duration=longest,atrim=end_sample=${Math.round(total * sr)},alimiter=limit=0.97:level=disabled[out]`);
+  // The limiter looks ahead 5 ms and delays everything by that unless `latency=1` (FFmpeg 5.0+) takes it back out
+  // (`limiterLatency`, default on); on older builds render that many samples more and trim them off the front.
+  const end = Math.round(total * sr);
+  const lim = 'alimiter=limit=0.97:level=disabled';
+  const la = limiterDelaySamples(sr);
+  parts.push(opts.limiterLatency === false
+    ? `[aoutn][boutn]amix=inputs=2:normalize=0:duration=longest,atrim=end_sample=${end + la},${lim},atrim=start_sample=${la},asetpts=N/SR/TB[out]`
+    : `[aoutn][boutn]amix=inputs=2:normalize=0:duration=longest,atrim=end_sample=${end},${lim}:latency=1[out]`);
   return {
     aStartMs: Math.max(0, Math.round(t.mixOutMs - T0 * 1000)), aDurMs: Math.round(aLen * 1000 + (fx === 'echo' ? 8000 : 0)),
     bStartMs: Math.max(0, Math.round(t.mixInMs)), bDurMs: Math.round(bTrack * 1000),
-    totalMs: Math.round(total * 1000), leadMs: Math.round(T0 * 1000), transitionMs: Math.round(L * 1000), ratio, graph: parts.join(';'), stretch,
+    totalMs: Math.round(total * 1000), leadMs: Math.round(T0 * 1000), transitionMs: Math.round(L * 1000), ratio: stretching ? ratio : 1, graph: parts.join(';'), stretch,
   };
 }
 

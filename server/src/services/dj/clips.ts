@@ -4,11 +4,12 @@ import path from 'node:path';
 import type { DjTransition } from '@mediamax/shared';
 import { config } from '../../config.js';
 import { badRequest, retryLater } from '../../util/errors.js';
-import { buildTransitionGraph, ffmpegHasFilter, renderTransition } from './render.js';
+import { buildTransitionGraph, ffmpegFilterHasOption, ffmpegHasFilter, renderTransition } from './render.js';
 
 /** Server-rendered transition clips for the phone app: lead + transition + tail as a sample-exact FLAC/WAV, cached. */
 
-export const CLIP_RENDERER_VERSION = 1;
+/** Part of every clip's cache key: bump when the render changes, so clips rendered the old way are not served. 2: alimiter latency compensated, stretch latency by ratio, ratio 1 when B is not stretched. */
+export const CLIP_RENDERER_VERSION = 2;
 export const CLIP_CACHE_CAP_BYTES = 512 * 1024 * 1024;
 
 export interface ClipSource {
@@ -164,7 +165,7 @@ async function doRender(a: ClipSource, b: ClipSource, tr: DjTransition, id: stri
   const tmpClip = `${tmp}.${opts.format === 'wav' ? 'wav' : 'flac'}`; // a literal extension, so nothing from the request reaches the name
   const tmpMeta = `${tmp}.json`;
   try {
-    const plan = buildTransitionGraph(tr, { leadMs: opts.leadMs, tailMs: opts.tailMs, glideMs: 0, rubberband });
+    const plan = buildTransitionGraph(tr, { leadMs: opts.leadMs, tailMs: opts.tailMs, glideMs: 0, rubberband, limiterLatency: ffmpegFilterHasOption('alimiter', 'latency') });
     await renderTransition(a.path, b.path, plan, tmpClip, opts.format, undefined, signal);
     const meta: ClipMeta = {
       id, from: a.id, to: b.id, format: opts.format, aStartMs: plan.aStartMs, leadMs: plan.leadMs, transitionMs: plan.transitionMs,

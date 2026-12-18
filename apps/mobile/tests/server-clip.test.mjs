@@ -209,6 +209,25 @@ test('ClipRunner: B lined up late is forced across at the deadline; seekB is tri
   assert.equal(d.phase, 'crossOut', 'forced at the deadline even while B is still seeking');
 });
 
+test('a near-1 blend rendered unstretched (server ratio 1, plan 1.0003): B is lined up by the clip\'s ratio, and the clip still matches the plan', () => {
+  // The server renders B at 1 when |tempoRatio − 1| ≤ 0.0005 and says so in `ratio`; the plan keeps its tempoRatio.
+  const plan = blend({ tempoRatio: 1.0003, crossfadeMs: 48000 });
+  assert.equal(clipMatches({ from: 'a', to: 'b', transition: plan }, 'a', 'b', plan), true);
+  const Tu = { aStartMs: 194000, leadMs: 6000, transitionMs: 48000, totalMs: 62000, ratio: 1, bStartMs: 500 };
+  assert.equal(clipToB(Tu, 55000), 49500, 'the clip\'s tail is B at rate 1');
+  const r = new ClipRunner(Tu);
+  r.step(read(0, { aMs: 194500 }));
+  r.step(read(500, { aMs: 195000, clipMs: 1000 }));
+  r.step(read(500 + CLIP_CROSS_MS, { aMs: 195120, clipMs: 1120 }));
+  assert.equal(r.phase, 'onClip');
+  // B's muted player ran the plan's 1.0003 since the mix-out: 14.7 ms ahead of the clip by the hand-out
+  const bMuted = (c) => 500 + (c - 6000) * 1.0003;
+  assert.deepEqual(r.step(read(50000, { clipMs: 55000, bMs: bMuted(55000) })), [{ kind: 'seekB', ms: 49500 }]);
+  assert.equal(r.phase, 'aligningOut');
+  assert.deepEqual(r.step(read(50500, { clipMs: 55500, bMs: clipToB(Tu, 55500) + 0.15 })), []);
+  assert.equal(r.phase, 'crossOut', 'lined up by the clip\'s ratio');
+});
+
 test('ClipRunner: with no reading of B the cross-out still comes at the deadline', () => {
   const r = onClipRunner();
   assert.deepEqual(r.step(read(1000, { clipMs: 20000, bMs: null })), []);

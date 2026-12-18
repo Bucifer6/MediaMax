@@ -10,7 +10,7 @@ import { accessClause, assertCanSee, itemsByIds } from '../services/items.js';
 import { analyseOnDemand, analysisOutdated, beatModelCounts, getAnalyses, analysisStatus, getAnalysis, upgradeLazily } from '../services/dj/analysis.js';
 import { beatModel, setBeatModel } from '../services/dj/beatModel.js';
 import { buildMix, orderTracks, planTransition, playerCapabilities, reducePlan, transitionOptions } from '../services/dj/mix.js';
-import { buildTransitionGraph, ffmpegHasFilter, renderTransition } from '../services/dj/render.js';
+import { buildTransitionGraph, ffmpegFilterHasOption, ffmpegHasFilter, renderTransition } from '../services/dj/render.js';
 import { clipLimits, getClip, renderClip, validateClipTransition, type ClipSource } from '../services/dj/clips.js';
 import { sendFileRange } from './playback.js';
 import { parseJson } from '../util/misc.js';
@@ -338,7 +338,7 @@ export default async function djRoutes(app: FastifyInstance) {
         genresA: parseJson<string[]>(fa.genres, []).map((g) => g.toLowerCase()), genresB: parseJson<string[]>(fb.genres, []).map((g) => g.toLowerCase()),
       });
       const glideMs = tr.beatMs ? tr.beatMs * 4 * 8 : 8000;
-      const plan = buildTransitionGraph(tr, { leadMs: 8000, tailMs: 10000, glideMs, rubberband: ffmpegHasFilter('rubberband') });
+      const plan = buildTransitionGraph(tr, { leadMs: 8000, tailMs: 10000, glideMs, rubberband: ffmpegHasFilter('rubberband'), limiterLatency: ffmpegFilterHasOption('alimiter', 'latency') });
       try {
         await renderTransition(fa.path, fb.path, plan, out, 'mp3', undefined, ctrl.signal);
       } catch (e) {

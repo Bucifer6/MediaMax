@@ -9,6 +9,9 @@
  * players at cos(share·π/2), clip player at sin(share·π/2)).
  *
  * Clip timing: clip ms `c` is A ms `aStartMs + c` for c ≤ leadMs, and B ms `bStartMs + (c − leadMs) × ratio` after.
+ * `ratio` is the rate B was rendered at, not the plan's tempoRatio: a blend within 0.0005 of 1 is rendered unstretched
+ * (ratio 1) while B's muted player keeps the plan's rate, as the fallback blend does; the hand-out lines B up by the
+ * clip's ratio (re-seeking it if it drifted more than CLIP_ALIGN_OK_MS), so the two agree where it matters.
  */
 import type { DjClipResponse, DjTransition, DjTransitionPreference, Item, TrackAnalysis } from '../api/types';
 import { AUTOMIX_LATE_MS, AUTOMIX_MAX_STRETCH, automixLabel, dropOutOnBeat, phonePlan, reducePlan, sanitizePlan } from './automix';
