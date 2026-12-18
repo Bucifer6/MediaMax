@@ -18,6 +18,7 @@ import { withoutChristmasGenres } from '../music/occasion.js';
 import { blendProfiles, ladderLevel, ladderMin, narrowByLadder, profileOf, styleSimilarity, type LadderLevel, type StyleProfile } from '../music/similarity.js';
 import { artistAffinity } from '../music/artistSimilarity.js';
 import { heardPenalty, isRecent, recentlyHeard } from './heard.js';
+import { seededRng } from '../decide/common.js';
 import { MIX_TEMPERATURE, MIX_TOP_K_SAMPLE, RADIO_TEMPERATURE, RADIO_TOP_K, sampleTop } from './sample.js';
 
 /** Mix mode beat-matches among this many of the most similar tracks. */
@@ -883,7 +884,9 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
   // An unanalysed track is assumed to mix like the typical analysed one of the group: no free pass, no penalty.
   const known = m.filter((v): v is number => v != null).sort((x, y) => x - y);
   const typical = known.length ? (known.length % 2 ? known[known.length >> 1] : (known[known.length / 2 - 1] + known[known.length / 2]) / 2) : 0.15;
-  const finalists = top.map((x, i) => ({ c: x.c, score: (m[i] ?? typical) + 0.1 * x.s + bonus(x.c) }))
+  // Similarity counts at a tenth here, but the heard penalty inside it counts in full (the other nine tenths), so a
+  // song heard lately loses as much as in radio mode and a heard carol's give-back (bonus) cancels it exactly.
+  const finalists = top.map((x, i) => ({ c: x.c, score: (m[i] ?? typical) + 0.1 * x.s - 0.9 * (ctx.heard?.(x.c.id) ?? 0) + bonus(x.c) }))
     .sort((a, b) => b.score - a.score).slice(0, 16);
   const evals = finalists.map((x) => ({ ...x, ev: overlapEval(ctx, prev, x.c) }));
   const clean = evals.filter((x) => !x.ev.hardCut);
@@ -900,6 +903,12 @@ export interface MixOptions {
    * top-ups). False when the history belongs to something else, e.g. an earlier request in a DJ session.
    */
   anchorOnHistory?: boolean;
+  /**
+   * Radio's variety (default true): songs heard this week kept out, older plays counted against a song, and each pick
+   * drawn among the best few. False ("More like this") lists the closest matches: no play history, the best pick
+   * each time (the greedy path /dj/order uses).
+   */
+  variety?: boolean;
 }
 
 /**
@@ -959,13 +968,18 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   };
   const analyzedShare = cands.length ? energies.length / cands.length : 0;
   // The listener's plays (one query): songs heard this week stay out while enough else fits, older plays count against a song.
-  const heard = recentlyHeard(user.id, now);
-  ctx.heard = (id) => heardPenalty(heard.get(id), now);
+  const variety = opts.variety !== false;
+  const heard = variety ? recentlyHeard(user.id, now) : new Map<string, number>();
+  if (variety) ctx.heard = (id) => heardPenalty(heard.get(id), now);
   const heardThisWeek = (c: Cand) => isRecent(heard.get(c.id), now);
   const leastRecentFirst = (list: Cand[]) => list.slice().sort((x, y) => (heard.get(x.id) ?? 0) - (heard.get(y.id) ?? 0));
   const minLevel = ladderMin(cands.length);
 
   const used = new Set(history);
+  // Where each song last sits in the history (0 = played longest ago), for when the whole pool was played.
+  const historyAt = new Map<string, number>();
+  history.forEach((id, i) => historyAt.set(id, i));
+  const picked = new Set<string>();
   const recentArtists: (string | null)[] = (artistGap ? history.slice(-artistGap) : []).map((id) => byId.get(id)?.artistId ?? null);
   const played = [...history];
   let prev: Cand | null = history.length ? byId.get(history[history.length - 1]) ?? null : null;
@@ -1009,6 +1023,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     clock.add(c.durationMs, out.length ? planTransition(full(out[out.length - 1]), out[out.length - 1].durationMs, full(c), planOpts(out[out.length - 1], c)) : null);
     out.push(c);
     used.add(c.id);
+    picked.add(c.id);
     played.push(c.id);
     recentArtists.push(c.artistId);
     prev = c;
@@ -1054,6 +1069,12 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     const desired = percentile(energies, curveTarget(curve, position(), seedPct));
     const target = stepTarget(prev, desired, curve);
     let left = playable.filter((c) => !used.has(c.id));
+    // Every song was played in this session (clients send up to 2,000): the ones played longest ago come back, the
+    // oldest minLevel at a time, never one already in this answer or the seed.
+    if (!left.length) {
+      left = playable.filter((c) => historyAt.has(c.id) && !picked.has(c.id) && c.id !== req.seedItemId)
+        .sort((x, y) => historyAt.get(x.id)! - historyAt.get(y.id)!).slice(0, minLevel);
+    }
     if (christmasOnly) {
       const xmas = left.filter((c) => c.christmas);
       if (xmas.length) left = xmas;
@@ -1073,7 +1094,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       if (carols.length) near = near.concat(carols);
     }
     if (mode === 'mix') near = tempoPool(near, prev, options.maxStretch);
-    const best = pickSimilar(ctx, p, near, blocked, prev, target, mode, allowChristmas, carolsHeard);
+    const best = pickSimilar(ctx, p, near, blocked, prev, target, mode, allowChristmas, carolsHeard, variety ? 'sample' : 'greedy');
     if (!best) break;
     add(best);
   }
@@ -1103,19 +1124,29 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
 }
 
 /**
- * "More like this": the radio picker's songs for a track, album or artist seed, without the seed itself (the track, or
- * the album's / artist's own songs). Throws what buildMix throws (not found, no playable tracks).
+ * "More like this" (and Subsonic getSimilarSongs): the radio picker's closest songs for a track, album or artist seed,
+ * without the seed itself (the track, or the album's / artist's own songs). No Radio variety: songs heard lately are
+ * listed too, and the list is the same between views. Throws what buildMix throws (not found, no playable tracks).
  */
 export function similarSongs(user: User, seedItemId: string, count: number): Item[] {
   const seed = db.get<{ id: string; type: string }>('SELECT id, type FROM items WHERE id = ?', seedItemId);
   const own = seed && seed.type !== 'track'; // an album's or artist's own songs are not "similar"
-  const mix = buildMix(user, { seedItemId, count: own ? Math.min(500, count * 2 + 1) : count + 1, mode: 'radio' });
+  // The closest matches, the same on every view: no Radio variety, and the tie-break seeded by the seed's id.
+  const mix = buildMix(user, { seedItemId, count: own ? Math.min(500, count * 2 + 1) : count + 1, mode: 'radio' }, undefined,
+    { variety: false, random: seededRng(hashId(seedItemId)) });
   const map = getFeatureMap();
   return mix.tracks.map((t) => t.item).filter((i) => {
     if (i.id === seedItemId) return false;
     const f = own ? map.byId(i.id) : null;
     return !f || !(seed!.type === 'album' ? f.albumId === seedItemId : f.artistId === seedItemId);
   }).slice(0, count);
+}
+
+/** A 32-bit FNV-1a hash of an id, to seed a reproducible random. */
+function hashId(id: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+  return h >>> 0;
 }
 
 /** Full analyses, loaded only for the tracks a mix actually uses (scoring needs just the lean features). */

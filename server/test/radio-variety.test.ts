@@ -406,3 +406,68 @@ test("/dj/mix: an old client's genre top-up (200 played, no anchorIds or energyP
   assert.ok(r.json().tracks.every((t: { item: { id: string } }) => !history.includes(t.item.id)), 'nothing played again');
   assert.deepEqual(r.json().request.anchorIds, history.slice(0, 3));
 });
+
+// Review fixes: the heard penalty counts in full in mix mode, "More like this" lists the closest matches every time,
+// and a session that played the whole pool keeps going with the songs it played longest ago.
+const { similarSongs } = await import('../src/services/dj/mix.ts');
+const { ladderMin } = await import('../src/services/music/similarity.ts');
+
+test('a mix-mode radio picks a song heard 8 days ago clearly less often than one not heard', async () => {
+  const u = await createUser({ username: 'rv-mix-heard', password: 'pass1234' });
+  const LIB8 = 'rv-lib8';
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB8, 'Music 8', 'music', '[]', iso);
+  // A seed and six songs that sound, mix and score alike, each its own album and artist; three were heard 8 days ago.
+  const ids = Array.from({ length: 7 }, (_, i) => album(`rv8-${i}`, `rv8-artist-${i}`, 'Rock', 1, LIB8)[0]);
+  analyse(ids, () => 0.5, 0);
+  refreshFeatureMap();
+  const [seed, ...rest] = ids;
+  const heard = rest.slice(3);
+  for (const id of heard) play(u.id, id, 8);
+  let heardPicks = 0;
+  const runs = 200;
+  for (let n = 1; n <= runs; n++) {
+    const mix = buildMix(u, { seedItemId: seed, count: 2, mode: 'mix', libraryId: LIB8 }, undefined, { random: seeded(n) });
+    assert.equal(mix.tracks.length, 2);
+    if (heard.includes(mix.tracks[1].item.id)) heardPicks++;
+  }
+  // Counted at a tenth of its weight, the penalty left a heard song about a third of the picks; in full, almost none.
+  assert.ok(heardPicks <= runs / 20, `a heard song picked ${heardPicks} times of ${runs}`);
+});
+
+test('"More like this" lists the closest matches, the same each time, including one heard yesterday', async () => {
+  const u = await createUser({ username: 'rv-similar', password: 'pass1234' });
+  const LIB7 = 'rv-lib7';
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB7, 'Music 7', 'music', '[]', iso);
+  // A seed, its sound twin (another artist), and 15 songs of the same genre that sound different.
+  const [seed, twin] = [0, 1].map((i) => album(`rv7-${i}`, `rv7-artist-${i}`, 'Soul', 1, LIB7)[0]);
+  analyse([seed, twin], () => 0.5, 3);
+  const others = Array.from({ length: 15 }, (_, i) => album(`rv7-o${i}`, `rv7-o-artist-${i}`, 'Soul', 1, LIB7)[0]);
+  analyse(others, () => 0.5, 30);
+  refreshFeatureMap();
+  play(u.id, twin, 1);
+  const a = similarSongs(u, seed, 6).map((i) => i.id);
+  const b = similarSongs(u, seed, 6).map((i) => i.id);
+  assert.equal(a.length, 6);
+  assert.deepEqual(b, a, 'the same list on every view');
+  assert.equal(a[0], twin, 'the closest match, though heard yesterday');
+  assert.ok(!a.includes(seed));
+});
+
+test('a session that played the whole pool goes on with the songs it played longest ago', async () => {
+  const u = await createUser({ username: 'rv-pool-done', password: 'pass1234' });
+  const LIB9 = 'rv-lib9';
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB9, 'Music 9', 'music', '[]', iso);
+  const pool = 'abcdef'.split('').flatMap((k) => album(`rv9-${k}`, `rv9-artist-${k}`, 'Rock', 5, LIB9));
+  refreshFeatureMap();
+  // Every song was played in this session, in an order unlike the library's.
+  const history = [...pool].reverse();
+  for (const mode of ['radio', 'mix'] as const) {
+    const mix = buildMix(u, { genres: ['Rock'], count: 5, mode, history, libraryId: LIB9 }, undefined, { random: seeded(3) });
+    const ids = mix.tracks.map((t) => t.item.id);
+    assert.equal(ids.length, 5, `${mode}: still plays`);
+    assert.equal(new Set(ids).size, 5, `${mode}: no song twice`);
+    // The oldest ladderMin songs come back, and each pick lets the next oldest in.
+    const oldest = history.slice(0, ladderMin(pool.length) + 4);
+    assert.deepEqual(ids.filter((id) => !oldest.includes(id)), [], `${mode}: from the start of the history`);
+  }
+});
