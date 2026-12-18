@@ -5376,7 +5376,7 @@ export const en = {
   'app.playback.automixBlendTracksLike': 'Automix (blend tracks like a DJ)',
   'app.playback.transitionStyle': 'Transition style',
   'app.playback.advancedDjDjScreen': 'Advanced DJ (DJ screen, AI DJ and its voice)',
-  'app.playback.automixPlaysAlbumsPlaylists': 'Automix plays albums, playlists and your library as one continuous mix: beat-matched blends when tempos are close, smooth crossfades otherwise. Albums that run straight on stay gapless. On the phone the DJ effects (bass swap, filter, echo) play as volume fades. Everything comes from your Vibe server.',
+  'app.playback.automixPlaysAlbumsPlaylists': 'Automix plays albums, playlists and your library as one continuous mix: beat-matched blends when tempos are close, smooth crossfades otherwise. Albums that run straight on stay gapless. When your Vibe server can be reached it mixes the DJ effects (bass swap, filter, echo) for the phone; offline they play as volume fades. Everything comes from your Vibe server.',
   'app.playback.likeListeningToThe': 'Like listening to the radio, without the commercials: a host who introduces songs and shares a fact, the time or the weather now and then, talking over song intros with the music turned down. Works with music streamed from your Vibe server (not downloads or offline playback); what the host says comes from the server.',
   'app.playback.presetSaved': { one: '{count} preset saved.', other: '{count} presets saved.' },
   'app.playback.audioLanguage': 'Audio language',
