@@ -65,7 +65,8 @@ Do each one a few times, during the lead (old song still plain), during the effe
 
 ## 6. Lock screen and car
 
-- [ ] Lock screen shows the old song with its right time, then the new song at about the point the mix passes its middle, with the right time and the right title and art.
+- [ ] Music player (Automix, Your DJ): the lock screen keeps showing the old song, with its right time, until the mix has finished, then shows the new song with the right time, title and art.
+- [ ] DJ screen: the lock screen shows the old song until the mix is about half way through, then the new song, with the right time, title and art.
 - [ ] CarPlay / Android Auto now playing shows the same: old song, then new song, no wrong titles.
 - [ ] After the clip hands back, the new song's time keeps counting correctly.
 - [ ] Android: with the screen off for a minute, the music keeps going through the changes (the system may stop the clip and use a fade; both are fine, silence is not).
