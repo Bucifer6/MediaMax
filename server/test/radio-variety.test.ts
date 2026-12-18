@@ -250,7 +250,8 @@ test('a genre radio top-up stays near its start', async () => {
   const req = { genres: ['Rock'], count: 10, libraryId: LIB4 };
   // A radio whose first song is in cluster A.
   let n = 1;
-  while (!clusterA.includes(buildMix(u, req, undefined, { random: seeded(n) }).tracks[0].item.id)) n++;
+  while (n < 50 && !clusterA.includes(buildMix(u, req, undefined, { random: seeded(n) }).tracks[0].item.id)) n++;
+  assert.ok(n < 50, 'no radio of the first 50 seeds starts in cluster A');
   const random = seeded(n);
   let mix = buildMix(u, req, undefined, { random });
   const picks = mix.tracks.map((t) => t.item.id);
@@ -287,6 +288,16 @@ test('a DJ session request for a genre anchors on its own first songs, not on th
   assert.deepEqual(mix.anchorIds, mix.tracks.slice(0, 3).map((t) => t.item.id));
   // /dj/mix keeps anchoring older apps' top-ups on the first songs of their history.
   assert.deepEqual(buildMix(u, req, undefined, { random: seeded(5) }).anchorIds, history.slice(0, 3));
+});
+
+test('a DJ session request whose last song cannot be an anchor anchors on its own first songs, not the session\'s oldest', async () => {
+  const u = await createUser({ username: 'rv-home-session-hidden', password: 'pass1234' });
+  // Your DJ sends the last song played as the anchor; here it is not one the listener may hear (or not in the library).
+  const history = [clusterB[0], clusterB[11], clusterB[22], clusterA[0], clusterA[11]];
+  const req = { history, anchorIds: ['rv-not-a-track'], count: 10, mode: 'mix' as const, libraryId: LIB4 };
+  const mix = buildMix(u, req, undefined, { random: seeded(6), anchorOnHistory: false });
+  assert.equal(mix.tracks.length, 10);
+  assert.deepEqual(mix.anchorIds, mix.tracks.slice(0, 3).map((t) => t.item.id));
 });
 
 test('a steady radio keeps its starting energy on top-ups', async () => {
@@ -328,6 +339,30 @@ test('an "Anything" mix keeps one style', async () => {
   assert.deepEqual(more.anchorIds, ids.slice(0, 3));
 });
 
+// Radio and DJ mixes draw among the best few; Play as mix (/dj/order) keeps taking the best, as it always has.
+const { orderTracks } = await import('../src/services/dj/mix.ts');
+
+test('a mix-mode radio draws among its best few joins, not always the best', async () => {
+  const u = await createUser({ username: 'rv-mix-sample', password: 'pass1234' });
+  // Cluster A's songs sound, mix and score alike: with a random of 0 the draw takes the best, with 0.999 one further down.
+  const run = (r: number) => buildMix(u, { seedItemId: clusterA[0], count: 8, mode: 'mix', libraryId: LIB4 }, undefined, { random: () => r })
+    .tracks.map((t) => t.item.id);
+  const best = run(0);
+  const drawn = run(0.999);
+  assert.equal(best.length, 8);
+  assert.equal(drawn.length, 8);
+  assert.notDeepEqual(drawn, best);
+});
+
+test('Play as mix (/dj/order) takes the best join every time, whatever the randomness', async () => {
+  const u = await createUser({ username: 'rv-order-greedy', password: 'pass1234' });
+  // The same constant added to every score as a tie-break leaves the best where it is; a draw would move with it.
+  const order = (r: number) => orderTracks(u, { itemIds: clusterA, startItemId: clusterA[0], limit: 20 }, undefined, { random: () => r }).ids;
+  const at0 = order(0);
+  assert.equal(at0.length, 20);
+  for (const r of [0.5, 0.999]) assert.deepEqual(order(r), at0, `random ${r}`);
+});
+
 const { buildApp } = await import('../src/app.ts');
 const app = await buildApp();
 after(() => app.close());
@@ -345,4 +380,29 @@ test('energyPct outside 0–1 is rejected', async () => {
   assert.equal(ok.statusCode, 200, ok.body);
   assert.equal(ok.json().request.energyPct, 0.3);
   assert.equal(ok.json().request.anchorIds.length, 3);
+});
+
+test('/dj/mix takes a history of up to 2,000 ids', async () => {
+  const u = await createUser({ username: 'rv-route-history', password: 'pass1234' });
+  const headers = { authorization: `Bearer ${issueToken(u.id, { deviceId: 'rv-route-h', deviceName: 'test', platform: 'web' }).token}` };
+  const post = (body: object) => app.inject({ method: 'POST', url: '/api/v1/dj/mix', headers, payload: body });
+  const history = (n: number) => [...clusterA.slice(0, 50), ...Array.from({ length: n - 50 }, (_, i) => `rv-gone-${i}`)];
+  const ok = await post({ genres: ['Rock'], count: 3, libraryId: LIB4, history: history(2000) });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal(ok.json().tracks.length, 3);
+  const tooLong = await post({ genres: ['Rock'], count: 3, libraryId: LIB4, history: history(2001) });
+  assert.equal(tooLong.statusCode, 400);
+  assert.match(tooLong.body, /history must be a list of up to 2000 item ids/);
+});
+
+test("/dj/mix: an old client's genre top-up (200 played, no anchorIds or energyPct) anchors on the first songs it played", async () => {
+  const u = await createUser({ username: 'rv-route-old', password: 'pass1234' });
+  const headers = { authorization: `Bearer ${issueToken(u.id, { deviceId: 'rv-route-o', deviceName: 'test', platform: 'web' }).token}` };
+  const history = [...clusterA.slice(0, 100), ...clusterB.slice(0, 50), ...Array.from({ length: 50 }, (_, i) => `rv-gone-${i}`)];
+  assert.equal(history.length, 200);
+  const r = await app.inject({ method: 'POST', url: '/api/v1/dj/mix', headers, payload: { genres: ['Rock'], count: 10, libraryId: LIB4, history } });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal(r.json().tracks.length, 10);
+  assert.ok(r.json().tracks.every((t: { item: { id: string } }) => !history.includes(t.item.id)), 'nothing played again');
+  assert.deepEqual(r.json().request.anchorIds, history.slice(0, 3));
 });

@@ -844,21 +844,36 @@ function ladderOf(map: FeatureMap, p: StyleProfile, affinity?: Map<string, numbe
 }
 
 /**
- * The next radio track among `near` (unused, already narrowed to the closest styles): the most similar one with a
- * loose energy/tempo flow, or in mix mode the best beat-match among the MIX_TOP_K most similar. Drawn by sampleTop from the best few, not always the best. Artists played in the
- * last `artistGap` tracks only when nothing else is left. Large lists are sampled. With `carolsHeard` (Christmas first
- * and every carol left was heard this week) a carol's heard penalty is given back, so the carols still come first.
+ * The next track among `near` (unused, already narrowed to the closest styles), scored by similarity with a loose
+ * energy/tempo flow, or in mix mode by beat-match among the MIX_TOP_K most similar (clean joins first). Artists played
+ * in the last `artistGap` tracks only when nothing else is left; large lists are sampled. With `carolsHeard` (Christmas
+ * first and every carol left was heard this week) a carol's heard penalty is given back, so the carols still come first.
+ * `choose`: 'sample' (Radio, buildMix) draws by sampleTop from the best few, so the same seed varies; 'greedy'
+ * (/dj/order, orderTracks) takes the best score after a small random tie-break, as Play as mix always has.
  */
 function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<string | null>, prev: Cand | null, target: number,
-  mode: 'radio' | 'mix', christmasFirst: boolean, carolsHeard = false): Cand | null {
+  mode: 'radio' | 'mix', christmasFirst: boolean, carolsHeard = false, choose: 'sample' | 'greedy' = 'sample'): Cand | null {
   const random = ctx.random ?? Math.random;
   const sample = near.length > SAMPLE_OVER ? Array.from({ length: SAMPLE_OVER }, () => near[Math.floor(random() * near.length)]) : near;
   const free = sample.filter((c) => !c.artistId || !blocked.has(c.artistId));
   const group = free.length ? free : sample;
   const bonus = (c: Cand) => (christmasFirst && c.christmas ? 0.5 + (carolsHeard ? ctx.heard?.(c.id) ?? 0 : 0) : 0);
+  const pick = (scored: { x: Cand; s: number }[], k: number, temperature: number): Cand | null => {
+    if (choose === 'sample') return sampleTop(scored, k, temperature, random);
+    let best: Cand | null = null;
+    let bestScore = -Infinity;
+    for (const { x, s } of scored) {
+      const score = s + random() * 0.04; // tie-break, so an order from the same source varies
+      if (score > bestScore) {
+        bestScore = score;
+        best = x;
+      }
+    }
+    return best;
+  };
   if (mode !== 'mix') {
-    return sampleTop(group.map((c) => ({ x: c, s: similarityScore(ctx, p, c, prev) + bonus(c) + 0.2 * flowScore(prev, c, target) })),
-      RADIO_TOP_K, RADIO_TEMPERATURE, random);
+    return pick(group.map((c) => ({ x: c, s: similarityScore(ctx, p, c, prev) + bonus(c) + 0.2 * flowScore(prev, c, target) })),
+      RADIO_TOP_K, RADIO_TEMPERATURE);
   }
   // The most similar tracks, kept to the closest tempo after the previous track (looking a little deeper into the
   // similarity ranking for them), so a set never jumps in tempo.
@@ -872,7 +887,7 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
     .sort((a, b) => b.score - a.score).slice(0, 16);
   const evals = finalists.map((x) => ({ ...x, ev: overlapEval(ctx, prev, x.c) }));
   const clean = evals.filter((x) => !x.ev.hardCut);
-  return sampleTop((clean.length ? clean : evals).map((x) => ({ x: x.c, s: x.score - x.ev.cost })), MIX_TOP_K_SAMPLE, MIX_TEMPERATURE, random);
+  return pick((clean.length ? clean : evals).map((x) => ({ x: x.c, s: x.score - x.ev.cost })), MIX_TOP_K_SAMPLE, MIX_TEMPERATURE);
 }
 
 export interface MixOptions {
@@ -1005,20 +1020,34 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
    * The songs of `left` at the closest ladder level that holds enough of them, keeping out songs heard this week: the
    * fresh songs when they reach the same level, else the fresh songs at that level topped up to minLevel with its
    * songs heard this week, least recently played first.
+   * One pass (this runs for every pick over the whole library): narrowByLadder's choice of level, made from counts
+   * per level for all songs and for the fresh ones. Fresh songs are a subset of all of them, so their level is never
+   * closer than the level of all; "fresh reaches the same level" is the two being equal.
    */
   const nearAndFresh = (left: Cand[], ladder: (c: Cand) => LadderLevel): Cand[] => {
-    const levels = new Map<Cand, LadderLevel>();
-    const levelOf = (c: Cand) => {
-      let l = levels.get(c);
-      if (l === undefined) levels.set(c, (l = ladder(c)));
-      return l;
+    const levels = new Uint8Array(left.length);
+    const isFresh = new Uint8Array(left.length);
+    const allAt = [0, 0, 0, 0], freshAtLevel = [0, 0, 0, 0];
+    for (let i = 0; i < left.length; i++) {
+      const l = (levels[i] = ladder(left[i]));
+      allAt[l]++;
+      if (!heardThisWeek(left[i])) {
+        isFresh[i] = 1;
+        freshAtLevel[l]++;
+      }
+    }
+    // The closest level whose songs (cumulative) reach minLevel, else 3 (everything), as narrowByLadder chooses.
+    const levelFor = (counts: number[]): LadderLevel => {
+      let n = 0;
+      for (const L of [0, 1, 2] as const) if ((n += counts[L]) >= minLevel) return L;
+      return 3;
     };
-    const all = narrowByLadder(left, levelOf, minLevel);
-    const fresh = narrowByLadder(left.filter((c) => !heardThisWeek(c)), levelOf, minLevel);
-    if (fresh.items.length && fresh.level <= all.level) return fresh.items;
-    const freshAt = all.items.filter((c) => !heardThisWeek(c));
-    const heardAt = leastRecentFirst(all.items.filter(heardThisWeek));
-    return freshAt.concat(heardAt.slice(0, Math.max(0, minLevel - freshAt.length)));
+    const level = levelFor(allAt);
+    const freshAt: Cand[] = [], heardAt: Cand[] = [];
+    for (let i = 0; i < left.length; i++) if (levels[i] <= level) (isFresh[i] ? freshAt : heardAt).push(left[i]);
+    if (freshAt.length && levelFor(freshAtLevel) === level) return freshAt;
+    const need = minLevel - freshAt.length;
+    return need > 0 ? freshAt.concat(leastRecentFirst(heardAt).slice(0, need)) : freshAt;
   };
 
   while (out.length < maxCount && (req.count != null || clock.totalMs < targetMs)) {
@@ -1248,7 +1277,7 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
     const p = profileOf(map, played.slice(-ORDER_RUN_TRACKS), (id) => z.get(id), (id) => sound.get(id));
     const remaining = cands.filter((c) => !used.has(c.id));
     const near = narrowByLadder(remaining, ladderOf(map, p, ctx.artistAffinity), ORDER_LADDER_MIN).items;
-    const next = pickSimilar(ctx, p, tempoPool(near, prev, 0.06, true), new Set(recentArtists.slice(-2).filter(Boolean)), prev, target, 'mix', false);
+    const next = pickSimilar(ctx, p, tempoPool(near, prev, 0.06, true), new Set(recentArtists.slice(-2).filter(Boolean)), prev, target, 'mix', false, false, 'greedy');
     if (!next) break;
     take(next);
   }
