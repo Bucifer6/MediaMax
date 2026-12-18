@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   crossfadePlan, effectiveFadeSec, equalPower, fadeApplies, fadeSecOf, FadeRunner, handoverAction, isGaplessJoin, joinPlan, nextQueueIndex, pausedFromOutside,
-  prepareFade, previousAction, seekExact, trackEndLoadsNext, DEFAULT_FADE_SEC, MAX_FADE_SEC,
+  prepareFade, previousAction, seekExact, standbyExpired, trackEndLoadsNext, DEFAULT_FADE_SEC, MAX_FADE_SEC, STANDBY_MAX_AGE_MS,
 } from '../src/player/crossfade.ts';
 
 const item = (id, extra = {}) => ({ id, type: 'track', title: id, durationMs: 240000, parentId: null, index: null, ...extra });
@@ -253,13 +253,35 @@ test('old Automix preferences are no longer read (automix, automixStyle, advance
   assert.deepEqual(hits, []);
 });
 
-test('joinPlan: an out-of-order pair from one album (track 5 then 3, not shuffled) is no gapless join and never fades', () => {
+test('joinPlan: an out-of-order pair from one album (track 5 then 3, not shuffled) fades like any other pair', () => {
   const t5 = item('t5', { parentId: 'alb', index: 5, durationMs: 200000 });
   const t3 = item('t3', { parentId: 'alb', index: 3, durationMs: 200000 });
   assert.equal(isGaplessJoin(t5, t3, null, null, false), false, 'not the next track');
-  assert.deepEqual(joinPlan(t5, null, t3, null, 5, false), { kind: 'end' }, 'same album, not shuffled: starts at the end');
-  assert.deepEqual(joinPlan(t5, null, t3, null, 0, false), { kind: 'end' });
+  const j = joinPlan(t5, null, t3, null, 5, false);
+  assert.equal(j.kind, 'fade', 'not the album in order: the Fade setting applies');
+  assert.equal(j.tr.crossfadeMs, 5000);
+  assert.ok(crossfadePlan(t5, null, t3, null, 5, false), 'crossfadePlan agrees');
+  assert.deepEqual(joinPlan(t5, null, t3, null, 0, false), { kind: 'end' }, 'Fade Off: starts at the end');
   assert.equal(joinPlan(t5, null, t3, null, 5, true).kind, 'fade', 'shuffled: like any other pair');
+  // The same album in order, and in order with unknown track numbers, keeps the album's own join.
+  const t6 = item('t6', { parentId: 'alb', index: 6, durationMs: 200000 });
+  assert.notEqual(joinPlan(t5, null, t6, null, 5, false).kind, 'fade');
+  assert.notEqual(joinPlan(item('x', { parentId: 'al' }), null, item('y', { parentId: 'al' }), null, 5, false).kind, 'fade');
+  const silent = ana('t5', { durationMs: 200000, cueOutMs: 195000 });
+  assert.deepEqual(joinPlan(t5, silent, t6, ana('t6', { cueInMs: 2000 }), 5, false), { kind: 'end' }, 'in order with real silence: end');
+});
+
+test('standbyExpired: a server-session standby is prepared again once older than STANDBY_MAX_AGE_MS; a file never', () => {
+  assert.ok(STANDBY_MAX_AGE_MS < 120000, 'under the server reaping a transcoded session after 2 min idle');
+  assert.equal(standbyExpired(true, 1000, 1000 + STANDBY_MAX_AGE_MS), false);
+  assert.equal(standbyExpired(true, 1000, 1001 + STANDBY_MAX_AGE_MS), true);
+  assert.equal(standbyExpired(false, 1000, 1000 + 10 * STANDBY_MAX_AGE_MS), false, 'a downloaded / kept file has no session');
+});
+
+test('music state: an expired standby is released, and a preload waits for playback', () => {
+  const src = readFileSync(new URL('../src/state/music.tsx', import.meta.url), 'utf8');
+  assert.match(src, /if \(sb\.itemId && standbyExpired\(sb\.session != null, sb\.replacedAt, now\)\) releaseStandby\(\);/);
+  assert.match(src, /if \(action\.kind === 'preload'\) \{\s*if \(playing\) preloadStandby\(nx, action\.startMs\);/);
 });
 
 test('handoverAction: a late start (timers paused in the background) still starts; with almost nothing left the song just ends', () => {

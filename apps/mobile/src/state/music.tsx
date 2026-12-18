@@ -42,7 +42,7 @@ import type { MediaMaxClient } from '@/api/client';
 import type { Chapter, DjMixRequest, DjTransition, Item, PlaybackInfo, TrackAnalysis, UserPreferences } from '@/api/types';
 import { useOnline } from '@/utils/connectivity';
 import {
-  effectiveFadeSec, fadeApplies, FadeRunner, handoverAction, joinPlan, nextQueueIndex, pausedFromOutside, prepareFade, previousAction, seekExact, trackEndLoadsNext,
+  effectiveFadeSec, fadeApplies, FadeRunner, handoverAction, joinPlan, nextQueueIndex, pausedFromOutside, prepareFade, previousAction, seekExact, standbyExpired, trackEndLoadsNext,
   type FadeDeck, type Join,
 } from '@/player/crossfade';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
@@ -844,6 +844,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const nx = n >= 0 ? st.queue[n] : undefined;
     // The queue / repeat changed, or casting started: a stale preload.
     if (sb.itemId && sb.itemId !== nx?.id) releaseStandby();
+    // Prepared before a long pause: the server has ended (or soon ends) its idle stream session. Prepare it again.
+    if (sb.itemId && standbyExpired(sb.session != null, sb.replacedAt, now)) releaseStandby();
     if (!cur || !nx || loadedId.current !== cur.id || nx.id === cur.id || !fadeApplies(cur, nx)) return;
     const join = planNow();
     const mine = sb.itemId === nx.id;
@@ -852,7 +854,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       posMs, durMs, rate: 1, playing, join,
       standby: !mine ? 'none' : sb.state === 'failed' ? 'loading' : sb.state, standbyStale: stale,
     });
-    if (action.kind === 'preload') preloadStandby(nx, action.startMs);
+    // Only while playing: a paused song would otherwise prepare a fresh standby every STANDBY_MAX_AGE_MS.
+    if (action.kind === 'preload') {
+      if (playing) preloadStandby(nx, action.startMs);
+    }
     else if (action.kind === 'start' && join?.kind === 'fade') startFade(join.tr);
     else if (action.kind === 'arm' && join?.kind === 'fade' && !armRef.current) {
       armRef.current = setTimeout(() => {

@@ -42,13 +42,21 @@ export function fadeApplies(a: Item | null | undefined, b: Item | null | undefin
 const CONTINUOUS_MS = 500;
 
 /**
+ * `b` is the next track of `a`'s album, played in order (shuffle off; track numbers unknown count as in order). Any
+ * other pair, an out-of-order pair from one album included, follows the Fade setting like songs from different albums.
+ */
+export function albumInOrder(a: Item, b: Item, shuffle: boolean): boolean {
+  if (shuffle || !a.parentId || a.parentId !== b.parentId) return false;
+  return a.index == null || b.index == null || b.index === a.index + 1;
+}
+
+/**
  * The next track of the same album, played in order, with the audio running straight on (or unknown): a gapless
  * join, never a crossfade. Same-album tracks with real silence between them (both analysed) are no gapless join:
  * joinPlan starts the next one when this one ends, keeping the album's own pause.
  */
 export function isGaplessJoin(a: Item, b: Item, aa: TrackAnalysis | null, ab: TrackAnalysis | null, shuffle: boolean): boolean {
-  if (shuffle || !a.parentId || a.parentId !== b.parentId) return false;
-  if (a.index != null && b.index != null && b.index !== a.index + 1) return false;
+  if (!albumInOrder(a, b, shuffle)) return false;
   if (!aa || !ab) return true;
   const durA = aa.durationMs || a.durationMs || 0;
   const tail = durA - aa.cueOutMs;
@@ -58,11 +66,12 @@ export function isGaplessJoin(a: Item, b: Item, aa: TrackAnalysis | null, ab: Tr
 /**
  * The Crossfade setting (musicCrossfadeSec): a plain equal-power fade of `sec` seconds between the audible ends
  * (leading / trailing silence skipped), at most a third of the shorter track.
- * Consecutive tracks of one album played in order never crossfade (null: a gapless join), nor anything at 0 s.
+ * Consecutive tracks of one album played in order never crossfade (null: a gapless join or the album's own pause),
+ * nor anything at 0 s.
  */
 export function crossfadePlan(a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAnalysis | null, sec: number, shuffle: boolean): DjTransition | null {
   if (!(sec > 0) || !fadeApplies(a, b)) return null;
-  if (!shuffle && a.parentId && a.parentId === b.parentId) return null;
+  if (albumInOrder(a, b, shuffle)) return null;
   const durA = aa?.durationMs || a.durationMs || 0;
   const durB = ab?.durationMs || b.durationMs || 0;
   const shortest = Math.min(durA || Infinity, durB || Infinity);
@@ -95,13 +104,14 @@ export type Join = { kind: 'gapless' } | { kind: 'end' } | { kind: 'fade'; tr: D
 
 /**
  * The join from `a` into `b` for a fade of `fadeSec` seconds (0 = Off). Not music → end; an album played in order
- * with the audio running straight on → gapless; the same album otherwise (in order) → end; else a fade, or end when
+ * with the audio running straight on → gapless; an album in order with real silence between → end; else (an
+ * out-of-order pair from one album included) a fade, or end when
  * Off, when `a` has no known duration (nowhere to place the fade), or when the fade would be empty.
  */
 export function joinPlan(a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAnalysis | null, fadeSec: number, shuffle: boolean): Join {
   if (!fadeApplies(a, b)) return { kind: 'end' };
   if (isGaplessJoin(a, b, aa, ab, shuffle)) return { kind: 'gapless' };
-  if (!shuffle && a.parentId && a.parentId === b.parentId) return { kind: 'end' };
+  if (albumInOrder(a, b, shuffle)) return { kind: 'end' };
   if (!(aa?.durationMs || a.durationMs)) return { kind: 'end' };
   const tr = crossfadePlan(a, aa, b, ab, fadeSec, shuffle);
   return tr ? { kind: 'fade', tr } : { kind: 'end' };
@@ -113,6 +123,17 @@ export function joinPlan(a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAn
 
 /** Prepare the next track on the standby player this long (wall clock) before the planned mix-out point. */
 export const PRELOAD_LEAD_MS = 15000;
+/**
+ * A standby holding a server stream session is prepared again once it is this old (wall clock): the server ends a
+ * session with no activity after 2 minutes (transcoded; 5 direct), so one prepared before a long pause would be dead.
+ */
+export const STANDBY_MAX_AGE_MS = 90000;
+
+/** The standby must be dropped and prepared again (a server session prepared over STANDBY_MAX_AGE_MS ago). */
+export function standbyExpired(hasSession: boolean, preparedAtMs: number, nowMs: number): boolean {
+  return hasSession && nowMs - preparedAtMs > STANDBY_MAX_AGE_MS;
+}
+
 /** Within this long of the mix-out point, a one-shot timer starts the fade exactly on time. */
 export const ARM_MS = 600;
 /** Further past the planned mix-out than this (a seek, a late load), a fade becomes a short one. */
