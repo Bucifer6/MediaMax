@@ -189,7 +189,7 @@ export default function LibraryScreen() {
             label={tr('app.radio.random')}
             icon="shuffle-outline"
             onPress={async () => {
-              // Random tracks of this library (or the chosen genre), as a normal player: no blends.
+              // Random tracks of this library (or the chosen genre), played like any other queue.
               if (await music.playRandom({ libraryId: lib.id, genre: genre ?? undefined, label: genre ? tr('app.radio.randomOf', { name: genre }) : tr('app.radio.randomOf', { name: lib.name }) })) openNowPlaying();
             }}
           />

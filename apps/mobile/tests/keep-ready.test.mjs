@@ -50,11 +50,11 @@ test('the file type comes from the name the server gives the download (checked b
 test('the player saves songs only for accounts that may download, plays a download before a kept file, and counts file plays', () => {
   const src = readFileSync(new URL('../src/state/music.tsx', import.meta.url), 'utf8');
   assert.match(src, /count: downloads\.supported && caps\.downloads \? keepReady \?\? 0 : 0/);
-  // Both play paths (the main load and the standby for mixes) try the download, then the kept file, then stream.
+  // Both play paths (the main load and the standby for the next song) try the download, then the kept file, then stream.
   const order = [...src.matchAll(/local\.fileUri\)\s*\{?\s*uri = local\.fileUri;\s*\}?\s*else if \(kept\)/g)];
   assert.equal(order.length, 2);
   // A song from a file has no server session: its stop goes to /items/:id/progress under its own id (the server adds
-  // the history row), and a standby that mixes in from a file carries that id over.
+  // the history row), and a standby that takes over (a fade or a gapless join) from a file carries that id over.
   assert.match(src, /const listenedMs = Math\.max\(0, positionMs - trackStartPos\.current\);\s*sendFilePlay\(api, reportOwnerRef\.current, fileId, \{ positionMs, durationMs, state, listenedMs, endedAt:/);
   assert.match(src, /filePlayRef\.current = !sb\.session && into\.type === 'track' \? into\.id : null;/);
   assert.match(src, /filePlayRef\.current = !mine && !altRef\.current && current\.type === 'track' \? current\.id : null;/);

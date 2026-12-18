@@ -27,7 +27,8 @@ const CONTINUOUS_MS = 500;
 
 /**
  * The next track of the same album, played in order, with the audio running straight on (or unknown): a gapless
- * join, never a crossfade. Same-album tracks with real silence between them (both analysed) may blend.
+ * join, never a crossfade. Same-album tracks with real silence between them (both analysed) are no gapless join:
+ * joinPlan starts the next one when this one ends, keeping the album's own pause.
  */
 export function isGaplessJoin(a: Item, b: Item, aa: TrackAnalysis | null, ab: TrackAnalysis | null, shuffle: boolean): boolean {
   if (shuffle || !a.parentId || a.parentId !== b.parentId) return false;
@@ -201,7 +202,9 @@ export function equalPower(p: number): { out: number; inc: number } {
 /**
  * Seek a music player exactly (both tolerances 0). expo-audio's iOS seekTo(s) lets AVPlayer land wherever is quickest,
  * often hundreds of ms away; Android ignores the tolerances and seeks exactly anyway. Every seek of a music player
- * goes through here (tests/crossfade.test.mjs checks no other seek was added).
+ * goes through here: the test "music.tsx seeks through seekExact; the only direct seekTo calls are listed here" in
+ * tests/crossfade.test.mjs scans src/state/music.tsx and lists the only direct seekTo calls left (the listener's own
+ * seek and a spoken item's resume position).
  */
 export function seekExact(p: { seekTo(seconds: number, toleranceMillisBefore?: number, toleranceMillisAfter?: number): Promise<void> }, ms: number): Promise<void> {
   return p.seekTo(Math.max(0, ms) / 1000, 0, 0);
@@ -219,7 +222,8 @@ export type FadeState = 'idle' | 'running' | 'done' | 'cut';
 /**
  * Runs one fade: both volumes follow `equalPower` over the plan's length, on whatever clock the host steps it with
  * (a 50 ms timer in the foreground, player status updates in the background). `levels()` is each player's full level
- * (volume × ReplayGain × sleep fade).
+ * (volume × ReplayGain × sleep fade). The host cues the incoming track before `start()`: loaded on its player, paused,
+ * and positioned at the plan's `startInMs` (with `seekExact`); start() only sets its volume to 0 and plays it.
  *  - complete(): the incoming track takes over (the fade ran its course, or the listener skipped);
  *  - cut(): pause / seek / track change: the outgoing track is back at full level, the incoming one dropped.
  */

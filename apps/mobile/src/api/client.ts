@@ -45,8 +45,6 @@ import type {
   DiscoverResponse,
   DjMix,
   DjMixRequest,
-  DjTransitionsRequest,
-  DjTransitionsResponse,
   DownloadQuality,
   DvrDefaults,
   GuideResponse,
@@ -921,10 +919,6 @@ export class MediaMaxClient {
    */
   djMix(body: DjMixRequest, signal?: AbortSignal) {
     return this.post<DjMix>('/dj/mix', body, { timeoutMs: 60000, signal });
-  }
-  /** Automix (lite DJ): plan transitions between track pairs from stored analyses (local planner, no AI). */
-  djTransitions(body: DjTransitionsRequest, signal?: AbortSignal) {
-    return this.post<DjTransitionsResponse>('/dj/transitions', body, { timeoutMs: 15000, signal });
   }
   /** BPM / key / energy / cue points of one track (analysed on demand). */
   trackAnalysis(itemId: string, signal?: AbortSignal) {

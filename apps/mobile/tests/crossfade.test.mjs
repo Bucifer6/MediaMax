@@ -1,5 +1,6 @@
 // The plain music player's fades and joins (src/player/crossfade.ts): join decision, fade plan, handover
 // scheduling and the fade-only runner used by src/state/music.tsx (run: npm test in apps/mobile).
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -200,4 +201,74 @@ test('seekExact lands exactly (both tolerances 0)', async () => {
   await seekExact({ seekTo: async (...x) => void calls.push(x) }, 12345);
   await seekExact({ seekTo: async (...x) => void calls.push(x) }, -5);
   assert.deepEqual(calls, [[12.345, 0, 0], [0, 0, 0]]);
+});
+
+// Every seek of a music player goes through seekExact (iOS lands hundreds of ms away otherwise). The only direct seeks
+// left in the provider are the listener's own (seekAny) and a spoken item's resume position; a new cue must use seekExact.
+test('music.tsx seeks through seekExact; the only direct seekTo calls are listed here', () => {
+  const music = readFileSync(new URL('../src/state/music.tsx', import.meta.url), 'utf8');
+  const direct = [...music.matchAll(/\.seekTo\(([^)]*)\)/g)].map((m) => m[1]);
+  assert.deepEqual(direct, ['ms / 1000', 'Math.max(0, ms / 1000'], 'music.tsx seeks other than seekExact');
+  assert.match(music, /import \{[^}]*\bseekExact\b[^}]*\} from '@\/player\/crossfade';/, 'seekExact comes from the crossfade module');
+  assert.ok((music.match(/\bseekExact\(/g) ?? []).length >= 2, 'the standby cue and the fade cue use seekExact');
+});
+
+/** Every .ts / .tsx file under the app's own folders (app/, src/). */
+function appFiles() {
+  const out = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = new URL(e.name + (e.isDirectory() ? '/' : ''), dir);
+      if (e.isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(e.name)) out.push(p);
+    }
+  };
+  walk(new URL('../app/', import.meta.url));
+  walk(new URL('../src/', import.meta.url));
+  return out;
+}
+
+test('no app file imports player/automix (the module is gone)', () => {
+  assert.equal(existsSync(new URL('../src/player/automix.ts', import.meta.url)), false);
+  const hits = appFiles().filter((f) => /player\/automix|from '\.\/automix'/.test(readFileSync(f, 'utf8'))).map((f) => f.pathname);
+  assert.deepEqual(hits, []);
+});
+
+test('old Automix preferences are no longer read (automix, automixStyle, advancedDj)', () => {
+  // The generated API types and locale catalogues keep their names; nothing else reads them.
+  const files = appFiles().filter((f) => !/\/src\/api\/types\.ts$|\/src\/i18n\/locales\//.test(f.pathname));
+  const hits = files.filter((f) => /\.(automix|automixStyle|advancedDj)\b/.test(readFileSync(f, 'utf8'))).map((f) => f.pathname);
+  assert.deepEqual(hits, []);
+});
+
+test('joinPlan: an out-of-order pair from one album (track 5 then 3, not shuffled) is no gapless join and never fades', () => {
+  const t5 = item('t5', { parentId: 'alb', index: 5, durationMs: 200000 });
+  const t3 = item('t3', { parentId: 'alb', index: 3, durationMs: 200000 });
+  assert.equal(isGaplessJoin(t5, t3, null, null, false), false, 'not the next track');
+  assert.deepEqual(joinPlan(t5, null, t3, null, 5, false), { kind: 'end' }, 'same album, not shuffled: starts at the end');
+  assert.deepEqual(joinPlan(t5, null, t3, null, 0, false), { kind: 'end' });
+  assert.equal(joinPlan(t5, null, t3, null, 5, true).kind, 'fade', 'shuffled: like any other pair');
+});
+
+test('handoverAction: a late start (timers paused in the background) still starts; with almost nothing left the song just ends', () => {
+  const tr = { mixOutMs: 195000, mixInMs: 120, crossfadeMs: 5000, tempoRatio: 1, style: 'fade', keyMatch: 'unknown', bpmDelta: null, fx: 'none' };
+  const tick = (posMs, extra = {}) => ({ posMs, durMs: 200000, rate: 1, playing: true, join: { kind: 'fade', tr }, standby: 'ready', ...extra });
+  assert.deepEqual(handoverAction(tick(197000)), { kind: 'start' }, '2 s late');
+  assert.deepEqual(handoverAction(tick(199700)), { kind: 'none' }, 'under 400 ms left: the player swaps at the end');
+  assert.deepEqual(handoverAction(tick(190000, { standbyStale: true })), { kind: 'preload', startMs: 120 }, 'a stale standby is cued again');
+});
+
+// The provider needs React Native, so how it uses the pure helpers above is read from its source.
+test('music.tsx plays every queue on the fade setting with joinPlan, locally only, and drops the fade and standby for Cast', () => {
+  const music = readFileSync(new URL('../src/state/music.tsx', import.meta.url), 'utf8');
+  assert.match(music, /const fadeSec = fadeSecOf\(user\?\.preferences\.musicCrossfadeSec\);/, 'unset reads as 5 s, a stored 0 stays Off');
+  assert.match(music, /const localJoins = !castOn;/, 'local playback, whatever the fade setting (preload always)');
+  assert.match(music, /joinPlan\(a, known\.get\(a\.id\) \?\? null, b, known\.get\(b\.id\) \?\? null, fadeSec, shuffle\)/, 'analysis only when it is already here');
+  assert.match(music, /!fadeApplies\(a, b\) \|\| repeat === 'one'\) \{\s*planRef\.current = null;/, 'music pairs only, never Repeat One');
+  assert.doesNotMatch(music, /radio\?\.random|\bplain\b/, 'Random play fades like any other queue');
+  assert.match(music, /const action = handoverAction\(\{/);
+  assert.match(music, /new FadeRunner\(plan, deckOf\(out\), deckOf\(inc\)/);
+  assert.match(music, /if \(castOn\) \{\s*cutFade\(\);\s*releaseStandby\(\);\s*\}/, 'Cast drops a running fade and the standby');
+  assert.match(music, /if \(completeFade\(\) \|\| \(!endOfPart && swapAtEnd\(\)\)\) return;/, 'a song that ends hands over to the standby');
+  assert.match(music, /if \(!st\.localJoins \|\| st\.repeat === 'one'\) return false;/, 'swapAtEnd: never while casting or on Repeat One');
 });
