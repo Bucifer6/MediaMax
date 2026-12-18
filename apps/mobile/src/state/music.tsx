@@ -15,9 +15,10 @@
  * expo-audio players. The "live" one is the current track (status, lock screen,
  * progress reports); the "standby" one loads the next song about 15 s before
  * the current one ends (or before the fade's mix-out), whatever the fade
- * setting (`musicCrossfadeSec`, 5 s unless the listener chose otherwise, 0 =
- * Off). A fade starts the standby player at the mix-out point and both volumes
- * follow an equal-power curve; when it ends the players swap roles and the lock
+ * setting (`musicCrossfadeSec`, 0 = Off; the server's 0 plays 5 s until a
+ * value is picked in this phone's Crossfade sheet, effectiveFadeSec). A fade
+ * starts the standby player at the mix-out point and both volumes follow an
+ * equal-power curve; when it ends the players swap roles and the lock
  * screen moves to the new live player. A gapless album join, or a join with the
  * fade Off, swaps to the standby when the current song ends. A pause, seek or
  * track change during a fade cuts it (the current track stays at full level);
@@ -41,7 +42,7 @@ import type { MediaMaxClient } from '@/api/client';
 import type { Chapter, DjMixRequest, DjTransition, Item, PlaybackInfo, TrackAnalysis, UserPreferences } from '@/api/types';
 import { useOnline } from '@/utils/connectivity';
 import {
-  fadeApplies, fadeSecOf, FadeRunner, handoverAction, joinPlan, nextQueueIndex, pausedFromOutside, prepareFade, previousAction, seekExact, trackEndLoadsNext,
+  effectiveFadeSec, fadeApplies, FadeRunner, handoverAction, joinPlan, nextQueueIndex, pausedFromOutside, prepareFade, previousAction, seekExact, trackEndLoadsNext,
   type FadeDeck, type Join,
 } from '@/player/crossfade';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
@@ -53,6 +54,7 @@ import { useDownloads } from './downloads';
 import { localLoadState, LOCAL_LOAD_TIMEOUT_MS } from './localAudio';
 import { useCapabilities, useSession } from './session';
 import { useKeepReadySetting, useSongCache } from './songCache';
+import { useFadeChosen } from '@/state/fadeChoice';
 import { flushFilePlays, sendFilePlay } from './filePlayReports';
 import { t as tx } from '@/i18n';
 import { explicitTitle } from '@/utils/explicit';
@@ -356,8 +358,12 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const altRef = useRef<{ itemId: string; path: string } | null>(null);
   const [altSource, setAltSourceState] = useState<string | null>(null);
 
-  /** The fade setting in seconds (0 = Off; unset reads as 5 s, crossfade.ts fadeSecOf). */
-  const fadeSec = fadeSecOf(user?.preferences.musicCrossfadeSec);
+  /**
+   * The fade in seconds (0 = Off): the server's 0 plays 5 s until a value is picked in this phone's Crossfade sheet,
+   * then the stored value, Off included (crossfade.ts effectiveFadeSec, state/fadeChoice.ts).
+   */
+  const fadeChosen = useFadeChosen();
+  const fadeSec = effectiveFadeSec(user?.preferences.musicCrossfadeSec, fadeChosen);
   /**
    * Songs hand over on the phone's own two players: local playback (not while casting). Which pairs join this way is
    * decided per pair: music tracks only (fadeApplies), never Repeat One.

@@ -15,8 +15,9 @@ import { languageName } from '@/utils/format';
 import { LIP_SYNC_OPTIONS, formatDelay } from '@/api/audio';
 import { deviceInfoSync } from '@/api/device';
 import { setTrickplayMode, useTrickplayMode, type TrickplayMode } from '@/player/Trickplay';
-import { fadeSecOf } from '@/player/crossfade';
-import { crossfadeLabel, crossfadeLabelOf } from '@/player/crossfadeLabel';
+import { effectiveFadeSec } from '@/player/crossfade';
+import { crossfadeLabel } from '@/player/crossfadeLabel';
+import { useFadeChosen, useMarkFadeChosen } from '@/state/fadeChoice';
 import { EXTERNAL_PLAYERS, externalPlayerLabel } from '@/player/external';
 import { externalPlayerSupported, frameRateMatchingSupported, playerEngineSupported, setExternalPlayer, setLiveDecode, setMatchFrameRate, setDisplayMode, setPlayerEngine, useDisplayMode, useExternalPlayer, useLiveDecode, useMatchFrameRate, usePlayerEngine } from '@/player/deviceSettings';
 import { mpvAvailable } from '../../modules/mediamax-player';
@@ -118,16 +119,29 @@ export default function PlaybackSettings() {
   const displayMode = useDisplayMode();
   const liveDecode = useLiveDecode();
   const caps = useCapabilities();
+  const fadeChosen = useFadeChosen();
+  const markFadeChosen = useMarkFadeChosen();
   const p = user?.preferences;
   if (!p) return null;
   // The change is undone when the save fails; say so where it can be seen, not at the top of a long page.
-  const set = async (patch: Partial<UserPreferences>) => {
+  const set = async (patch: Partial<UserPreferences>): Promise<boolean> => {
     setSheet(null);
     try {
       await updatePreferences(patch);
+      return true;
     } catch (e) {
       showError(e, tr('app.settings.couldNotSave'));
+      return false;
     }
+  };
+  // The fade the phone plays: the server's 0 reads as 5 s until a value is picked here (crossfade.ts effectiveFadeSec).
+  const fadeSec = effectiveFadeSec(p.musicCrossfadeSec, fadeChosen);
+  // Any value picked here, Off included, is followed from then on (state/fadeChoice.ts). Off is marked at once (the
+  // row would show 5 s while it saves, and a failed save leaves the server's value, which Off then reads as it is);
+  // another value only once saved (a failed save must not turn the server's 0 into Off).
+  const pickFade = async (n: number) => {
+    if (n === 0) void markFadeChosen();
+    if ((await set({ musicCrossfadeSec: n })) && n !== 0) await markFadeChosen();
   };
   const audio = p.audio ?? {};
   // "Auto" adapts to the connection (the player's own Auto); a fixed cap turns it off.
@@ -234,7 +248,7 @@ export default function PlaybackSettings() {
           ) : null}
           <SettingSection title={tr('settings.music')}>
             <SettingRow icon="volume-medium-outline" label={tr('settings.volumeLevellingReplaygain')} value={RG_MODES.find((m) => m.key === (p.replayGain ?? 'auto'))?.label} onPress={() => setSheet('rg')} />
-            <SettingRow icon="swap-horizontal-outline" label={tr('settings.crossfadeSeconds')} value={crossfadeLabelOf(p.musicCrossfadeSec)} onPress={() => setSheet('crossfade')} />
+            <SettingRow icon="swap-horizontal-outline" label={tr('settings.crossfadeSeconds')} value={crossfadeLabel(fadeSec)} onPress={() => setSheet('crossfade')} />
             <SettingRow icon="expand-outline" label={tr('settings.fullScreenPlayerOpens')} value={NP_VIEWS.find((v) => v.key === (p.nowPlayingView ?? 'cover'))?.label()} onPress={() => setSheet('npView')} />
             <SettingRow icon="pulse-outline" label={tr('settings.visualiserStyle')} value={VIS_STYLES.find((v) => v.key === (p.visualizerStyle ?? 'ring'))?.label()} onPress={() => setSheet('visualizer')} />
             <SettingRow icon="text-outline" label={tr('settings.lyricsTimingAllTracks')} value={lyricsOffsetLabel(p.lyricsOffsetMs ?? 0)} onPress={() => setSheet('lyricsOffset')} />
@@ -263,7 +277,7 @@ export default function PlaybackSettings() {
       />
       <OptionSheet visible={sheet === 'postPlay'} title={tr('settings.suggestionsNearTheEnd')} options={POST_PLAY.map((v) => ({ key: String(v), label: postPlayLabel(v), description: v === 96 ? tr('settings.youMightAlsoLike') : undefined, selected: v === (p.postPlayThreshold ?? 96) }))} onSelect={(k) => set({ postPlayThreshold: Number(k) })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'sourceAuto'} title={tr('settings.whenIPressMore')} options={SOURCE_AUTO.map((o) => ({ key: o.key, label: o.label(), selected: o.key === (p.sourceAutoplay ?? 'manual') }))} onSelect={(k) => set({ sourceAutoplay: k })} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'crossfade'} title={tr('settings.crossfadeSeconds')} options={Array.from({ length: 13 }, (_, n) => ({ key: String(n), label: crossfadeLabel(n), selected: n === fadeSecOf(p.musicCrossfadeSec) }))} onSelect={(k) => set({ musicCrossfadeSec: Number(k) })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'crossfade'} title={tr('settings.crossfadeSeconds')} options={Array.from({ length: 13 }, (_, n) => ({ key: String(n), label: crossfadeLabel(n), selected: n === fadeSec }))} onSelect={(k) => void pickFade(Number(k))} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'npView'} title={tr('settings.fullScreenPlayerOpens')} options={NP_VIEWS.map((v) => ({ key: v.key, label: v.label(), selected: v.key === (p.nowPlayingView ?? 'cover') }))} onSelect={(k) => set({ nowPlayingView: k })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'visualizer'} title={tr('settings.visualiserStyle')} options={VIS_STYLES.map((v) => ({ key: v.key, label: v.label(), selected: v.key === (p.visualizerStyle ?? 'ring') }))} onSelect={(k) => set({ visualizerStyle: k })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'lyricsOffset'} title={tr('settings.lyricsTimingAllTracks')} options={LYRICS_OFFSETS.map((v) => ({ key: String(v), label: lyricsOffsetLabel(v), description: v === 100 ? tr('settings.positiveShowsLyricsEarlier') : undefined, selected: v === (p.lyricsOffsetMs ?? 0) }))} onSelect={(k) => set({ lyricsOffsetMs: Number(k) })} onClose={() => setSheet(null)} />

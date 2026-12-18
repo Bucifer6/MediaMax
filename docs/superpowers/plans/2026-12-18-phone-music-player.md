@@ -17,7 +17,7 @@
 - No strings added or removed. App locale files are generated from `shared/src/locales` by `node scripts/sync-types.mjs`; never edit app copies.
 - Every seek of an expo-audio music player goes through `seekExact` (the test that enforces it moves with the code).
 - Pure logic has no React Native imports and is tested in Node; `cd apps/mobile && npm test` and `npm run typecheck` pass after every task.
-- Fade setting: `musicCrossfadeSec`, Off (0) or 1–12 s; unset reads as **5**; a stored 0 stays Off.
+- Fade setting: `musicCrossfadeSec`, Off (0) or 1–12 s; unset reads as **5**; a stored 0 stays Off. *Amended by the owner 2026-12-18 (after the final review; the server always sends a number, 0 when never chosen):* the phone plays the server's 0 as **5 s** until the listener picks a value in the phone's Crossfade sheet (a per-device flag kept per server and user, `vibe.music.fadeChosen.<serverId>.<userId>`); from then on it follows the stored value, Off included; a non-zero value is always played as it is (`effectiveFadeSec`).
 - Old preference keys `automix`, `automixStyle`, `advancedDj`, `djRules`, `radioHost`, `yourDj` and AsyncStorage `vibe.host.muted` are no longer read (and must not crash anything if present).
 - Radio's `/dj/mix` request always sends `mode: 'radio'` and no `presetId`.
 - Admin screens for server DJ settings (`app/admin/ai.tsx`, `app/admin/settings/aidj.tsx`, `src/admin/DjRestrictions.tsx`, `src/admin/playSample.ts`, `djAiTest` / `djRestrictions` in `src/api/admin.ts`) stay.

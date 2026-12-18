@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  crossfadePlan, equalPower, fadeApplies, fadeSecOf, FadeRunner, handoverAction, isGaplessJoin, joinPlan, nextQueueIndex, pausedFromOutside,
+  crossfadePlan, effectiveFadeSec, equalPower, fadeApplies, fadeSecOf, FadeRunner, handoverAction, isGaplessJoin, joinPlan, nextQueueIndex, pausedFromOutside,
   prepareFade, previousAction, seekExact, trackEndLoadsNext, DEFAULT_FADE_SEC, MAX_FADE_SEC,
 } from '../src/player/crossfade.ts';
 
@@ -34,6 +34,18 @@ test('fadeSecOf: unset is 5, a chosen Off stays 0, clamped to 12', () => {
   assert.equal(fadeSecOf(undefined), 5); assert.equal(fadeSecOf(null), 5);
   assert.equal(fadeSecOf(0), 0); assert.equal(fadeSecOf(7), 7); assert.equal(fadeSecOf(30), 12); assert.equal(fadeSecOf(-2), 0);
   assert.equal(fadeSecOf(6.6), 7, 'rounded');
+});
+
+// The server always sends a number: 0 for anyone who never chose (server/src/services/auth.ts DEFAULT_PREFS), so the
+// phone plays 5 s until the listener picks a value on this phone; a non-zero value (e.g. 8 set on the web) is kept.
+test('effectiveFadeSec: the server\'s 0 reads as 5 s until a value is picked on this phone', () => {
+  assert.equal(effectiveFadeSec(0, false), 5);
+  assert.equal(effectiveFadeSec(undefined, false), 5);
+  assert.equal(effectiveFadeSec(0, true), 0, 'Off picked on this phone stays Off');
+  assert.equal(effectiveFadeSec(8, false), 8, 'a value set on the web is honoured');
+  assert.equal(effectiveFadeSec(20, true), 12, 'clamped like fadeSecOf');
+  assert.equal(effectiveFadeSec(undefined, true), 5, 'chosen but unset: fadeSecOf');
+  assert.equal(effectiveFadeSec(3, true), 3);
 });
 
 test('fadeApplies: music tracks only', () => {
@@ -261,7 +273,8 @@ test('handoverAction: a late start (timers paused in the background) still start
 // The provider needs React Native, so how it uses the pure helpers above is read from its source.
 test('music.tsx plays every queue on the fade setting with joinPlan, locally only, and drops the fade and standby for Cast', () => {
   const music = readFileSync(new URL('../src/state/music.tsx', import.meta.url), 'utf8');
-  assert.match(music, /const fadeSec = fadeSecOf\(user\?\.preferences\.musicCrossfadeSec\);/, 'unset reads as 5 s, a stored 0 stays Off');
+  assert.match(music, /const fadeChosen = useFadeChosen\(\);/, 'reads whether a fade was picked on this phone');
+  assert.match(music, /const fadeSec = effectiveFadeSec\(user\?\.preferences\.musicCrossfadeSec, fadeChosen\);/, 'the server\'s 0 reads as 5 s until picked on this phone');
   assert.match(music, /const localJoins = !castOn;/, 'local playback, whatever the fade setting (preload always)');
   assert.match(music, /joinPlan\(a, known\.get\(a\.id\) \?\? null, b, known\.get\(b\.id\) \?\? null, fadeSec, shuffle\)/, 'analysis only when it is already here');
   assert.match(music, /!fadeApplies\(a, b\) \|\| repeat === 'one'\) \{\s*planRef\.current = null;/, 'music pairs only, never Repeat One');

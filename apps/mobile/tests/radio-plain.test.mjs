@@ -7,7 +7,8 @@ import { ApiError } from '../src/api/client.ts';
 import { syncLocale } from '../src/i18n/index.ts';
 import { radioRequest, radioStartRequest, radioTopUpRequest } from '../src/player/radioOptions.ts';
 import { isNothingMatched } from '../src/player/radioFailure.ts';
-import { crossfadeLabel, crossfadeLabelOf } from '../src/player/crossfadeLabel.ts';
+import { crossfadeLabel } from '../src/player/crossfadeLabel.ts';
+import { effectiveFadeSec } from '../src/player/crossfade.ts';
 import { lowOnQueue } from '../src/player/topUp.ts';
 
 test('a radio start request is always mode radio, with no preset, whatever the choice or old settings', () => {
@@ -49,16 +50,17 @@ test('radioFailure still tells "nothing matched" apart without the DJ presets', 
   assert.equal(isNothingMatched(new ApiError(400, 'bad_request', 'No music matches those filters')), true);
 });
 
-test('the playback settings crossfade row and sheet read an unset fade as 5 s, a stored Off as Off', () => {
+test('the playback settings crossfade row reads the server\'s 0 as 5 s until a value is picked on this phone', () => {
   syncLocale('en');
-  assert.equal(crossfadeLabelOf(undefined), crossfadeLabel(5));
-  assert.match(crossfadeLabelOf(undefined), /5/);
-  assert.equal(crossfadeLabelOf(0), crossfadeLabel(0));
-  assert.notEqual(crossfadeLabelOf(0), crossfadeLabelOf(undefined));
-  assert.equal(crossfadeLabelOf(99), crossfadeLabel(12), 'clamped like playback');
+  const label = (pref, chosen) => crossfadeLabel(effectiveFadeSec(pref, chosen));
+  assert.equal(label(undefined, false), crossfadeLabel(5));
+  assert.equal(label(0, false), 'Crossfade · 5 s');
+  assert.equal(label(0, true), 'Crossfade · off (gapless)');
+  assert.equal(label(0, true), crossfadeLabel(0));
+  assert.equal(label(99, true), crossfadeLabel(12), 'clamped like playback');
   const pb = readFileSync(new URL('../app/settings/playback.tsx', import.meta.url), 'utf8');
-  assert.match(pb, /crossfadeLabelOf\(p\.musicCrossfadeSec\)/);
-  assert.match(pb, /selected: n === fadeSecOf\(p\.musicCrossfadeSec\)/);
+  assert.match(pb, /value=\{crossfadeLabel\(fadeSec\)\}/);
+  assert.match(pb, /selected: n === fadeSec/);
 });
 
 test('the Mix and Automix settings are gone from the app', () => {

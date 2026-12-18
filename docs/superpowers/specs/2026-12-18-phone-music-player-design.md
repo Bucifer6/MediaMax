@@ -69,6 +69,16 @@ The owner approved the direction ("a plain player with one Fade setting; take Au
 - **Casting:** no fades (as today). The builder confirms whether the Cast path's song handover depends on the local standby / `automixLocal` gating and keeps it working either way. *(builder-check call)*
 - **Old preferences:** `automix`, `automixStyle`, `advancedDj`, `djRules`, `radioHost`, `yourDj` and the `vibe.host.muted` storage key are no longer read. **Default fade is 5 seconds** for anyone who never chose one (`musicCrossfadeSec` unset reads as 5 in the app; the settings sheet shows 5 selected). Anyone who chose a value, Off (0) included, keeps it. *(owner's decision)*
 
+## Owner decision, 2026-12-18: the 5 s default on the phone only
+
+The final review found that the "unset reads as 5" rule above can never apply: the server always sends `musicCrossfadeSec` as a number and fills in 0 for anyone who never chose one (`server/src/services/auth.ts` `DEFAULT_PREFS` and the preference clean-up), so "never chose" and "chose Off" look the same. The owner chose a phone-only default, with no server, web or `shared/` change:
+
+- The phone plays the server's 0 as 5 s until the listener picks a value in the phone's own Crossfade sheet (Settings → Playback). From then on the phone follows the stored preference, Off included.
+- Whether a value was picked is a per-device flag, kept per server and signed-in user or profile (AsyncStorage `vibe.music.fadeChosen.<serverId>.<userId>`), so two profiles on one phone don't share it. Until the flag has been read the phone plays 5 s.
+- A non-zero value (for example 8 s set on the website) is always played as it is.
+- The cost: Off chosen on the website, or in an older app version, plays and shows as 5 s on a phone until Off is picked again on that phone.
+- Code: `effectiveFadeSec` in `apps/mobile/src/player/crossfade.ts`, the flag in `src/player/fadeChoice.ts` and `src/state/fadeChoice.ts`.
+
 ## Verification
 
 Node tests for the pure parts (the gapless decision, the fade plan, the handover / blend runner, the preference fallback) plus `npm run typecheck`. Fades and gapless joins depend on real devices, so acceptance is the owner's own test on their phones (iPhone and Android, lock screen, CarPlay / Android Auto, Cast) from a short checklist; the pull request stays a draft until then.

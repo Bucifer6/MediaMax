@@ -1,20 +1,36 @@
 /**
  * The plain music player's fades and joins (pure: no React Native imports, tested in Node, tests/crossfade.test.mjs).
- * Playback keeps two things: an optional equal-power fade between songs (`musicCrossfadeSec`, 5 s unless the
- * listener chose otherwise) and gapless joins for albums played in order. src/state/music.tsx runs a plan on two
- * expo-audio players with the scheduler (`handoverAction`) and `FadeRunner` below.
+ * Playback keeps two things: an optional equal-power fade between songs (`musicCrossfadeSec`, read through
+ * `effectiveFadeSec`: 5 s on a phone until the listener picks a value there) and gapless joins for albums played in
+ * order. src/state/music.tsx runs a plan on two expo-audio players with the scheduler (`handoverAction`) and
+ * `FadeRunner` below.
  */
 import type { DjTransition, Item, TrackAnalysis } from '../api/types';
 
-/** The fade length (s) when the listener hasn't chosen: unset reads as this, a chosen 0 stays Off. */
+/** The phone's fade length (s) until the listener picks one on this phone (effectiveFadeSec). */
 export const DEFAULT_FADE_SEC = 5;
 /** Longest fade the setting offers (s). */
 export const MAX_FADE_SEC = 12;
 
-/** The fade setting as seconds: unset → DEFAULT_FADE_SEC, otherwise rounded and clamped to 0–MAX_FADE_SEC. */
+/**
+ * A stored fade setting as seconds: rounded and clamped to 0–MAX_FADE_SEC; a missing or junk value → DEFAULT_FADE_SEC.
+ * The server never sends it missing (it fills in 0), so playback and Settings read it through effectiveFadeSec.
+ */
 export function fadeSecOf(pref: number | null | undefined): number {
   if (pref == null || !Number.isFinite(pref)) return DEFAULT_FADE_SEC;
   return Math.max(0, Math.min(MAX_FADE_SEC, Math.round(pref)));
+}
+
+/**
+ * The fade the phone plays (owner's decision, 2026-12-18). The server sends `musicCrossfadeSec` 0 both for "never
+ * chose" and for "chose Off", so until the listener picks a value in this phone's Crossfade sheet (`chosenOnPhone`,
+ * player/fadeChoice.ts) a 0 (or nothing) plays DEFAULT_FADE_SEC. From then on the stored value is followed, Off
+ * included. A non-zero value (for example 8 s set on the web) is always played as it is.
+ */
+export function effectiveFadeSec(pref: number | undefined, chosenOnPhone: boolean): number {
+  if (chosenOnPhone) return fadeSecOf(pref);
+  if (pref == null || pref === 0) return DEFAULT_FADE_SEC;
+  return fadeSecOf(pref);
 }
 
 /** Does a fade apply to this pair at all? Music tracks only (never audiobooks, podcasts or videos). */
