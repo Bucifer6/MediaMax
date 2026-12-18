@@ -105,7 +105,7 @@ test('the app has no Your DJ or radio host', () => {
     return statSync(p).isDirectory() ? walk(p) : /\.(tsx?|mjs)$/.test(n) ? [p] : [];
   });
   for (const f of [...walk(join(root, 'app')), ...walk(join(root, 'src'))]) {
-    if (f.includes('/i18n/locales/') || f.endsWith('/api/types.ts') || f.includes('/admin/')) continue; // the admin screens for the server's DJ settings stay
+    if (f.includes('/i18n/locales/') || f.endsWith('/api/types.ts') || f.includes('/admin/') || f.endsWith('/settings/home.tsx')) continue; // admin DJ settings stay; settings/home.tsx names the web's shared Your DJ home row
     const text = readFileSync(f, 'utf8');
     assert.doesNotMatch(text, /your-dj|YourDj|player\/yourDj|player\/radioHost|HostCaption|PlayRulesSheet|TransitionPicker/, `${f} mentions Your DJ or the host`);
   }

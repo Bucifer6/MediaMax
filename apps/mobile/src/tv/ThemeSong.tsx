@@ -40,7 +40,7 @@ export function useThemeSong(item: Item | null | undefined) {
   const random = useMemo(() => Math.random(), [item?.id]);
   const n = themeSongIndex({
     isTV: t.isTV, themeSongs: user?.preferences.themeSongs, item, screenFocused,
-    musicPlaying: (!!music.current && music.playing), random,
+    musicPlaying: !!music.current && music.playing, random,
   });
   const id = item?.id;
   useEffect(() => {
