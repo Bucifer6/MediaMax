@@ -1,7 +1,8 @@
 /** Shared by the server planner and players, including offline re-planning.
  * Two-second windows in source time. Band densities and vocal likelihood are
- * percentages, swing is 0 (straight) to 100 (triplet), or -1 without evidence. */
-export type MixWindow = [low: number, mid: number, high: number, vocal: number, swing: number];
+ * percentages, swing is 0 (straight) to 100 (triplet), or -1 without evidence,
+ * and optional rms is 0-100 relative window loudness. */
+export type MixWindow = [low: number, mid: number, high: number, vocal: number, swing: number, rms?: number];
 export interface MixProfile {
   windows: MixWindow[];
   lufs: number | null;
@@ -45,6 +46,6 @@ export function protectJoin<T extends Join>(tr: T, a: Source | null, b: Source |
   if (tr.crossfadeMs <= SHORT_CUT_MS) return tr;
   const risk = overlap(a, b, tr.mixOutMs, tr.mixInMs, tr.crossfadeMs, tr.tempoRatio);
   if (!risk || (!risk.vocals && risk.groove < 0.7)) return tr;
-  return { ...tr, style: 'cut', fx: 'none', tempoRatio: 1, crossfadeMs: SHORT_CUT_MS, swapAtMs: undefined,
+  return { ...tr, style: 'cut', fx: 'none', tempoRatio: 1, pitchShiftSemitones: undefined, crossfadeMs: SHORT_CUT_MS, swapAtMs: undefined,
     reason: risk.vocals ? 'Quick cut to avoid overlapping vocals' : 'Quick cut between different grooves' };
 }

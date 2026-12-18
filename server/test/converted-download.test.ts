@@ -81,8 +81,14 @@ test('a song with an embedded cover converts to audio only (the cover made every
   db.insert('media', { id: 'cdl-ms', item_id: 'cdl-song', path: song, container: 'flac', duration_ms: 2000 });
   const res = await fetch(`http://127.0.0.1:${port}/api/v1/stream/download/cdl-song?quality=1080p`, { headers: { authorization: `Bearer ${token}` } });
   assert.equal(res.status, 200);
+  const cl = Number(res.headers.get('content-length'));
+  const buf = Buffer.from(await res.arrayBuffer());
+  assert.equal(cl, buf.length, 'converted audio download sends exact Content-Length');
+  assert.equal(buf.includes(Buffer.from('moof')), false, 'converted audio uses standard faststart M4A, not fragmented empty_moov');
   const out = path.join(work, 'song.m4a');
-  fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
+  fs.writeFileSync(out, buf);
   const streams = execFileSync(config.ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', out], { encoding: 'utf8' }).trim().split('\n');
   assert.deepEqual(streams, ['audio']);
+  const dur = Number(execFileSync(config.ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out], { encoding: 'utf8' }).trim());
+  assert.ok(dur > 1.5, `converted M4A container duration must be populated (${dur}s) for offline iOS AVPlayer`);
 });

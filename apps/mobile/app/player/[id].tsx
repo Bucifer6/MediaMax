@@ -7,7 +7,7 @@ import { VibeEngineScreen } from '@/player/VibeEngineScreen';
 import { EXTERNAL_DEFAULT, type ExternalPlayerSetting } from '@/player/external';
 import { Loading } from '@/components/States';
 import { useDownloads } from '@/state/downloads';
-import { useApi, useSession } from '@/state/session';
+import { useApi, useCapabilities, useSession } from '@/state/session';
 
 /** A crash here shows Close (iOS full-screen modals can't be swiped away), not only Try again. */
 export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorBoundary';
@@ -30,7 +30,10 @@ export default function PlayerRoute() {
   const tracks = { ...(audio ? { audio } : {}), ...(sub ? { sub } : {}) };
   const api = useApi();
   const { user } = useSession();
-  const downloaded = useDownloads().get(id)?.state === 'done';
+  const caps = useCapabilities();
+  const downloads = useDownloads();
+  const downloadsReady = !downloads.supported || downloads.ready;
+  const downloaded = downloads.get(id)?.state === 'done';
   const [ext, setExt] = useState<ExternalPlayerSetting | null>(externalPlayerSupported ? null : EXTERNAL_DEFAULT);
   const [playHere, setPlayHere] = useState(false);
   useEffect(() => {
@@ -42,11 +45,11 @@ export default function PlayerRoute() {
   const engine = usePlayerEngine();
   // engine=standard: the Vibe engine failed on this title and the viewer chose the standard player for this play.
   const vibeEngine = engine.player === 'vibe' && engineParam !== 'standard' && !external && !then && !downloaded && !marathon;
-  const wantsIntros = !!ext && !external && !playHere && !then && !nointro && start == null && user?.preferences.cinemaMode !== false;
-  const [checked, setChecked] = useState(() => !!ext && !wantsIntros);
+  const wantsIntros = !!ext && downloadsReady && !external && !playHere && !then && !nointro && !downloaded && !caps.offline && start == null && user?.preferences.cinemaMode !== false;
+  const [checked, setChecked] = useState(() => !!ext && downloadsReady && !wantsIntros);
 
   useEffect(() => {
-    if (!ext) return;
+    if (!ext || !downloadsReady) return;
     if (!wantsIntros) {
       setChecked(true);
       return;
@@ -74,7 +77,7 @@ export default function PlayerRoute() {
     return () => {
       alive = false;
     };
-  }, [id, wantsIntros, api, ext]);
+  }, [id, wantsIntros, api, ext, downloadsReady]);
 
   const parsedStart = start != null && start !== '' && Number.isFinite(Number(start)) ? Number(start) : undefined;
   // One object per title: this route re-renders every 500 ms while a download runs (useDownloads), and a fresh

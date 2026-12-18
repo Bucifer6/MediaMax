@@ -454,7 +454,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const a = apiRef.current;
     if (!a) return;
     const isSpoken = isSpokenAudio(item.type);
-    const artwork = a.image(downloadsRef.current.artwork(item), 600) ?? undefined;
+    const rawArt = downloadsRef.current.artwork(item);
+    const artwork = rawArt?.startsWith('file://') ? rawArt : (netRef.current.online && netRef.current.signedIn) ? (a.image(rawArt, 600) ?? undefined) : undefined;
     const meta = { title: explicitTitle(item.title, item), artist: item.grandparentTitle ?? item.parentTitle ?? undefined, albumTitle: item.parentTitle ?? undefined, artworkUrl: artwork };
     // Same ±15/30 s as the now-playing screen (also used by CarPlay / Android Auto). Long music
     // tracks add them on Android; see lockScreenOptions for why iOS keeps next/previous only.
@@ -653,11 +654,22 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     const m = analysesRef.current;
     let p = m.get(id);
     if (!p) {
+      if (!netRef.current.online || !netRef.current.signedIn) return Promise.resolve(null);
       const a = apiRef.current;
-      p = a ? a.trackAnalysis(id).catch(() => null) : Promise.resolve(null);
+      let failed = false;
+      p = a
+        ? a.trackAnalysis(id).catch(() => {
+            // Do not permanently poison the cache on transient network/airplane-mode errors.
+            failed = true;
+            if (m.get(id) === p) m.delete(id);
+            return null;
+          })
+        : Promise.resolve(null);
       m.set(id, p);
       if (m.size > 500) m.delete(m.keys().next().value!);
       void p.then((x) => {
+        // A failed request is not an answer: leave it unknown so a later call asks again.
+        if (failed) return;
         const known = knownAnalysesRef.current;
         known.set(id, x);
         if (known.size > 500) known.delete(known.keys().next().value!);
@@ -923,8 +935,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   }, [castOn, livePlayer, cutFade, releaseStandby]);
 
   // Load the current track.
+  const downloadsReady = !downloads.supported || downloads.ready;
   useEffect(() => {
-    if (!current || !api) return;
+    if (!current || !api || !downloadsReady) return;
     if (loadedId.current === current.id) return;
     loadedId.current = current.id;
     const streamOnly = retryStream.current === current.id;
@@ -963,7 +976,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       const dur = current.durationMs ?? 0;
       const saved = local?.state === 'done' && local.positionMs ? local.positionMs : current.userData?.positionMs ?? 0;
       let startMs = override ?? (isSpoken ? (dur && saved > dur * 0.95 ? 0 : saved) : 0);
-      setChapters([]);
+      setChapters(local?.item?.chapters ?? current.chapters ?? []);
       // Remembered speed for this book / show (read in parallel with the playback request).
       const savedSpeed = isSpoken ? getJSON<number | null>(speedKey(current), null) : Promise.resolve(null);
       const applySavedSpeed = async () => {
@@ -973,7 +986,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           setRateState(r);
         }
       };
-      if (isSpoken) {
+      if (isSpoken && netRef.current.online && netRef.current.signedIn) {
         api
           .item(current.id)
           .then((full) => alive && setChapters(full.chapters ?? []))
@@ -1102,7 +1115,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (!started && loadedId.current === current.id) loadedId.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, api, report, castOn, reloadTick]);
+  }, [current, api, report, castOn, reloadTick, downloadsReady]);
 
   // Apply the resume position once the new source is ready.
   useEffect(() => {

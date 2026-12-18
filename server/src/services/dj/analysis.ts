@@ -18,13 +18,14 @@ const log = logger('dj');
  * upgraded lazily (on demand when a mix uses them, plus a throttled batch per background run), never all at once.
  * v3: phrase structure + downbeat.
  * v5: local spectral, vocal and groove windows, gated mono loudness.
+ * v6: loudness-weighted band densities, per-window RMS contour, 16th-note swing and recurrence-checked section labels.
  * v4: beat-grid and key-detection fixes (DJ lite), cue points for automix and the radio host's talk-over window.
  *
  * beat_model records the optional Beat This! model's part (beatModel.ts): NULL = not run, 'applied' = the grid and
  * downbeat come from it, 'kept' = it ran but found no steady beat to improve on, 'failed' = it failed on this file.
  * With the model on, background runs refine tracks whose beat_model is NULL (a capped batch per run, as upgrades).
  */
-export const ANALYSIS_VERSION = 5;
+export const ANALYSIS_VERSION = 6;
 /** Background runs re-analyse at most this many outdated (but still usable) tracks; new/changed files are not capped. */
 const UPGRADE_PER_RUN = 150;
 

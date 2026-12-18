@@ -187,6 +187,12 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const [resuming, setResuming] = useState(false);
   /** Audiobooks: GET /items/:id/next picks the part to resume (music state resumes the position). */
   const playBook = async () => {
+    if (caps.offline) {
+      const idx = audio.findIndex((x) => !x.userData.played && progressFraction(x) > 0.01);
+      const nextIdx = idx >= 0 ? idx : Math.max(0, audio.findIndex((x) => !x.userData.played));
+      if (audio.length) music.playQueue(audio, nextIdx);
+      return;
+    }
     setResuming(true);
     try {
       const next = await api.next(item.id).catch(() => null);
@@ -450,6 +456,8 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
   const headerRow = useHeaderRow();
   const bottomSpace = useStackBottomSpace(t.space.xxl * 3);
   const api = useApi();
+  const caps = useCapabilities();
+  const downloads = useDownloads();
   const music = useMusic();
   const albums = useQuery(`children:${item.id}`, (a) => a.children(item.id, { sort: 'year', order: 'desc', limit: 200 }));
   const similar = useQuery(`similar:${item.id}`, (a) => a.similar(item.id, 12), { staleMs: 300000 });
@@ -457,11 +465,17 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
   const list = albums.data?.items ?? [];
 
   const playAll = async (shuffle: boolean) => {
-    // Every track of the artist in one call (album → disc → track order).
-    const tracks = await api
-      .items({ ancestorId: item.id, type: 'track', sort: 'index', order: 'asc', limit: 500 })
-      .then((r) => r.items)
-      .catch(() => [] as Item[]);
+    // Offline: play downloaded tracks by this artist without waiting on the server.
+    const localTracks = () =>
+      downloads.records
+        .filter((r) => r.state === 'done' && r.item.type === 'track' && r.item.grandparentId === item.id)
+        .map((r) => r.item);
+    const tracks = caps.offline
+      ? localTracks()
+      : await api
+          .items({ ancestorId: item.id, type: 'track', sort: 'index', order: 'asc', limit: 500 })
+          .then((r) => r.items)
+          .catch(() => localTracks());
     if (tracks.length) music.playQueue(tracks, shuffle ? Math.floor(Math.random() * tracks.length) : 0, { shuffle });
   };
 

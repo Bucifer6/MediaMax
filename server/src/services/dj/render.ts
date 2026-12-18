@@ -54,9 +54,14 @@ export interface RenderPlan {
 const f3 = (x: number) => (Math.round(x * 1000) / 1000).toString();
 
 /** atempo accepts 0.5–100 per instance (older builds: 0.5–2); DJ ratios are within ±16 %, so one is enough. */
-function tempoFilter(ratio: number, rubberband: boolean, label: string) {
+function tempoFilter(ratio: number, rubberband: boolean, label: string, semitones = 0, sr = 44100) {
   const r = (Math.round(ratio * 1e5) / 1e5).toString(); // 5 decimals: a 0.1 % error drifts 60 ms a minute
-  return rubberband ? `rubberband@${label}=tempo=${r}:pitch=1:transients=crisp` : `atempo@${label}=${r}`;
+  const s = Math.max(-2, Math.min(2, Math.round(semitones)));
+  if (s === 0) return rubberband ? `rubberband@${label}=tempo=${r}:pitch=1:transients=crisp` : `atempo@${label}=${r}`;
+  const pitch = Math.round(Math.pow(2, s / 12) * 1e5) / 1e5;
+  if (rubberband) return `rubberband@${label}=tempo=${r}:pitch=${pitch}:transients=crisp`;
+  const adjTempo = (Math.round((ratio / pitch) * 1e5) / 1e5).toString();
+  return `asetrate=${Math.round(sr * pitch)},aresample=${sr},atempo@${label}=${adjTempo}`;
 }
 
 /**
@@ -74,7 +79,8 @@ export function buildTransitionGraph(t: DjTransition, opts: { leadMs?: number; t
   const T1 = T0 + L;
   const total = T1 + tail;
   const ratio = t.style === 'blend' && t.tempoRatio > 0 ? t.tempoRatio : 1;
-  const stretching = Math.abs(ratio - 1) > 0.0005;
+  const semitones = t.style === 'blend' && t.pitchShiftSemitones ? Math.max(-2, Math.min(2, Math.round(t.pitchShiftSemitones))) : 0;
+  const stretching = Math.abs(ratio - 1) > 0.0005 || semitones !== 0;
   const stretch: RenderPlan['stretch'] = !stretching ? 'none' : opts.rubberband ? 'rubberband' : 'atempo';
   const fx = t.fx ?? 'none';
   const fmt = `aformat=sample_fmts=fltp:sample_rates=${sr}:channel_layouts=stereo`;
@@ -122,15 +128,17 @@ export function buildTransitionGraph(t: DjTransition, opts: { leadMs?: number; t
   // ---- B (incoming): tempo match with key lock, optional glide back to 1.0, delayed to T0 ----
   let bChain = `[1:a]${fmt},atrim=0:${f3(bTrack)},asetpts=PTS-STARTPTS`;
   if (stretching) {
-    bChain += `,${tempoFilter(ratio, !!opts.rubberband, 'tb')}`;
-    if (glideLen > 0) {
+    bChain += `,${tempoFilter(ratio, !!opts.rubberband, 'tb', semitones, sr)}`;
+    if (glideLen > 0 && Math.abs(ratio - 1) > 0.0005) {
       // Commands run on B's own (stretched-input) clock: the transition covers L×ratio of B's track time.
       const steps = 12;
       const startIn = L * ratio;
+      const pitch = semitones ? Math.pow(2, semitones / 12) : 1;
       const target = opts.rubberband ? 'rubberband@tb tempo' : 'atempo@tb tempo';
       const cmds = Array.from({ length: steps }, (_, i) => {
         const x = (i + 1) / steps;
-        return `${f3(startIn + glideLen * x * ((ratio + 1) / 2))} ${target} ${f3(ratio + (1 - ratio) * x)}`;
+        const nextR = ratio + (1 - ratio) * x;
+        return `${f3(startIn + glideLen * x * ((ratio + 1) / 2))} ${target} ${f3(opts.rubberband ? nextR : nextR / pitch)}`;
       });
       bChain = bChain.replace(`[1:a]${fmt},atrim=0:${f3(bTrack)},asetpts=PTS-STARTPTS`, `[1:a]${fmt},atrim=0:${f3(bTrack)},asetpts=PTS-STARTPTS,asendcmd=c='${cmds.join(';')}'`);
     }

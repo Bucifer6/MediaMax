@@ -1,6 +1,7 @@
 import { USER_AGENT } from '../util/userAgent.js';
 import { clientReport, type ClientReport } from '../services/clientLog.js';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -172,11 +173,50 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
   // A song's embedded cover is a picture stream (not a video_codec): mapped as video it made ffmpeg fail ("Could not
   // find tag for codec h264"), so every converted song with a cover failed to download. Songs keep only their sound.
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs, ...(isAudio ? ['-map', '0:a:0', '-vn'] : ['-map', '0:v:0?', '-map', '0:a:0?']), '-sn', '-map_metadata', '0'];
-  if (!isAudio) {
-    const copyVideo = m.video_codec === 'h264' && (m.height ?? 0) <= q.height && (m.bitrate ?? Infinity) <= q.bitrate * 1.5;
-    if (copyVideo) args.push('-c:v', 'copy');
-    else args.push('-vf', `scale=-2:'min(${q.height},ih)',format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', `${q.bitrate}k`, '-maxrate', `${q.bitrate}k`, '-bufsize', `${q.bitrate * 2}k`, '-profile:v', 'high');
+  if (isAudio) {
+    // Fragmented MP4 (empty_moov, duration=0) fails or stalls local file:// AVPlayer playback on iOS when offline.
+    // Songs encode quickly and are small, so write a standard faststart M4A with real duration and Content-Length.
+    const tmp = path.join(os.tmpdir(), `mediamax-dl-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.m4a`);
+    const cleanup = () => fs.rm(tmp, { force: true }, () => {});
+    args.push('-y', '-c:a', 'aac', '-ac', '2', '-b:a', '160k', '-movflags', '+faststart', '-f', 'ipod', tmp);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'ignore'] });
+        const abort = () => {
+          p.kill('SIGKILL');
+          reject(new HttpError(499, 'The listener went away', 'client_closed'));
+        };
+        req.raw.once('close', abort);
+        p.on('error', (err) => {
+          req.raw.off('close', abort);
+          reject(err);
+        });
+        p.on('close', (code, signal) => {
+          req.raw.off('close', abort);
+          if (code === 0) resolve();
+          else reject(new Error(`The conversion stopped (ffmpeg ${code ?? signal})`));
+        });
+      });
+    } catch (err) {
+      release();
+      cleanup();
+      throw err;
+    }
+    release();
+    const stat = fs.statSync(tmp);
+    const stream = fs.createReadStream(tmp);
+    stream.once('close', cleanup);
+    stream.once('error', cleanup);
+    reply.header('Content-Type', 'audio/mp4')
+      .header('Content-Length', String(stat.size))
+      .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${baseName} - ${quality}.m4a`)}`)
+      .header('Cache-Control', 'no-store');
+    if (m.duration_ms) reply.header('X-Kinora-Duration-Ms', String(m.duration_ms)).header('X-MediaMax-Duration-Ms', String(m.duration_ms));
+    return reply.send(stream);
   }
+  const copyVideo = m.video_codec === 'h264' && (m.height ?? 0) <= q.height && (m.bitrate ?? Infinity) <= q.bitrate * 1.5;
+  if (copyVideo) args.push('-c:v', 'copy');
+  else args.push('-vf', `scale=-2:'min(${q.height},ih)',format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', `${q.bitrate}k`, '-maxrate', `${q.bitrate}k`, '-bufsize', `${q.bitrate * 2}k`, '-profile:v', 'high');
   args.push('-c:a', 'aac', '-ac', '2', '-b:a', '160k', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1');
   const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'pipe', 'ignore'] });
   // No Content-Length, so the end of the response is the end of the file: it ends only when ffmpeg finished cleanly.
@@ -193,8 +233,8 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
     p.kill('SIGKILL');
     release();
   });
-  reply.header('Content-Type', isAudio ? 'audio/mp4' : 'video/mp4')
-    .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${baseName} - ${quality}.${isAudio ? 'm4a' : 'mp4'}`)}`)
+  reply.header('Content-Type', 'video/mp4')
+    .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${baseName} - ${quality}.mp4`)}`)
     .header('Cache-Control', 'no-store');
   if (m.duration_ms) reply.header('X-Kinora-Duration-Ms', String(m.duration_ms)).header('X-MediaMax-Duration-Ms', String(m.duration_ms));
   return reply.send(out);

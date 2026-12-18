@@ -16,6 +16,9 @@ export interface MixLevels {
   /** Low band (below ~200 Hz) gain of each deck (0–1), for the bass swap. */
   outLow: number;
   inLow: number;
+  /** Mid band (200 Hz–3 kHz) gain of each deck (0–1), gently carved across bass-swap blends. */
+  outMid: number;
+  inMid: number;
   /** Outgoing high-pass cutoff (Hz; 10 = open). */
   outHp: number;
   /** Incoming low-pass cutoff (Hz; 22000 = open). */
@@ -37,6 +40,7 @@ const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
  */
 export const SWAP_FRACTION = 0.125;
 export const SWAP_CUT_DB = -24;
+export const MID_CUT_DB = -6;
 const dbGain = (db: number) => Math.pow(10, db / 20);
 
 /** Width (0–1 of the transition) of the smooth bass swap for a transition of `crossfadeMs` with beats of `beatMs`. */
@@ -58,6 +62,15 @@ export function swapLows(k: number, centre: number, width: number): { outLow: nu
   return { outLow: dbGain(SWAP_CUT_DB * p), inLow: dbGain(SWAP_CUT_DB * (1 - p)) };
 }
 
+/** Mid-band gains (0–1) of both decks during a bass-swap blend: -3 dB each at centre so layered mids stay clean. */
+export function swapMids(k: number, centre: number, width: number): { outMid: number; inMid: number } {
+  const w = Math.max(0.25, Math.min(0.6, (width > 0 ? width : SWAP_FRACTION) * 2));
+  const c = Math.max(w / 2, Math.min(1 - w / 2, centre));
+  const x = (k - (c - w / 2)) / w;
+  const p = x <= 0 ? 0 : x >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * x);
+  return { outMid: dbGain(MID_CUT_DB * p), inMid: dbGain(MID_CUT_DB * (1 - p)) };
+}
+
 /** Where (0–1 of the transition) the echo-out cuts the outgoing track's dry signal. */
 export const ECHO_CUT = 0.75;
 /** Echo delay in beats (dotted eighth) and feedback. */
@@ -71,17 +84,18 @@ export const ECHO_FEEDBACK = 0.55;
  */
 export function levelsAt(fx: DjTransitionFx, k: number, kSwap = 0.5, kCut = ECHO_CUT, width = SWAP_FRACTION): MixLevels {
   k = clamp01(k);
-  const base: MixLevels = { outGain: Math.cos((k * Math.PI) / 2), inGain: Math.sin((k * Math.PI) / 2), outLow: 1, inLow: 1, outHp: OPEN_HP, inLp: OPEN_LP, echoSend: 0 };
+  const base: MixLevels = { outGain: Math.cos((k * Math.PI) / 2), inGain: Math.sin((k * Math.PI) / 2), outLow: 1, inLow: 1, outMid: 1, inMid: 1, outHp: OPEN_HP, inLp: OPEN_LP, echoSend: 0 };
   switch (fx) {
     case 'bassSwap': {
       const s = Math.max(0.05, Math.min(0.95, kSwap));
-      // Mids/highs of the new track come up to the swap point; the basslines change over on the phrase line;
-      // then the old track's mids/highs leave.
+      // Mids/highs of the new track come up to the swap point; the basslines change over on the phrase line
+      // while mids gently cross (-3 dB each at centre) so layered leads don't muddy; then the old track leaves.
       return {
         ...base,
         inGain: Math.sin((clamp01(k / s) * Math.PI) / 2),
         outGain: k < s ? 1 : Math.cos((clamp01((k - s) / (1 - s)) * Math.PI) / 2),
         ...swapLows(k, s, width),
+        ...swapMids(k, s, width),
       };
     }
     case 'filter': {
@@ -127,7 +141,7 @@ export function transitionPoints(tr: Pick<DjTransition, 'fx' | 'swapAtMs' | 'cro
 /** Sampled automation curves for every control (for AudioParam.setValueCurveAtTime). ~20 ms resolution. */
 export function automationCurves(fx: DjTransitionFx, durSec: number, kSwap: number, kCut: number, width = SWAP_FRACTION) {
   const n = Math.max(64, Math.min(4096, Math.ceil(durSec / 0.02) + 1));
-  const keys: (keyof MixLevels)[] = ['outGain', 'inGain', 'outLow', 'inLow', 'outHp', 'inLp', 'echoSend'];
+  const keys: (keyof MixLevels)[] = ['outGain', 'inGain', 'outLow', 'inLow', 'outMid', 'inMid', 'outHp', 'inLp', 'echoSend'];
   const out = Object.fromEntries(keys.map((k) => [k, new Float32Array(n)])) as Record<keyof MixLevels, Float32Array>;
   for (let i = 0; i < n; i++) {
     const l = levelsAt(fx, i / (n - 1), kSwap, kCut, width);
@@ -139,7 +153,7 @@ export function automationCurves(fx: DjTransitionFx, durSec: number, kSwap: numb
 /** Which controls a style actually moves (others stay at their resting values). */
 export function usedControls(fx: DjTransitionFx): (keyof MixLevels)[] {
   switch (fx) {
-    case 'bassSwap': return ['outGain', 'inGain', 'outLow', 'inLow'];
+    case 'bassSwap': return ['outGain', 'inGain', 'outLow', 'inLow', 'outMid', 'inMid'];
     case 'filter': return ['outGain', 'inGain', 'outHp', 'inLp'];
     case 'echo': return ['outGain', 'inGain', 'echoSend'];
     default: return ['outGain', 'inGain'];

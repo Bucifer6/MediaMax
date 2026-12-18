@@ -1,7 +1,12 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.44
+version: 1.0.45
 ---
+
+**Download offline e miglioramenti DJ · 1.0.45**
+
+- **I download si riproducono in modalità aereo (app mobile 1.0.42).** Film, episodi e musica scaricati non si bloccano più su intro cinematografiche, percorsi iOS spostati dopo un aggiornamento o richieste di rete in background offline. L’audio convertito usa ora file M4A standard con avvio rapido e l’attivazione della modalità aereo passa subito alla modalità offline.
+- **Transizioni DJ più curate.** Il DJ web supporta una trasposizione armonica di ±1–2 semitoni e un equalizzatore a 3 bande per alleggerire i medi durante il cambio dei bassi, ricontrolla le sovrapposizioni dopo modifiche manuali e allinea il limite mobile al 6%. L’analisi v6 aggiunge densità spettrali pesate sul volume, RMS per finestra, rilevamento dello swing in sedicesimi e sezioni verificate per ricorrenza.
 
 **Transizioni DJ · 1.0.44**
 

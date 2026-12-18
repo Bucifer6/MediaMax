@@ -19,6 +19,7 @@ import { ALL_FEATURES } from '@/theme/defaults';
 import { emit } from '@/utils/events';
 import { t as tr } from '@/i18n';
 import { newAiConsentGate } from '@/ai/consent';
+import { useOnline } from '@/utils/connectivity';
 import { recentSearchesPrefix, SHARED_RECENT_SEARCHES_KEY } from '@/utils/recentSearches';
 
 export interface SavedServer {
@@ -154,6 +155,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setServer(srv);
       setToken(storedToken);
       if (cachedBranding) setBranding((prev) => sameJSON(prev, cachedBranding));
+      // Airplane mode / no network at cold start: enter offline mode right away instead of stalling on 3 retries.
+      const net = await Network.getNetworkStateAsync().catch(() => null);
+      if (gen !== activateGenRef.current) return;
+      if (net && (net.isConnected === false || net.type === Network.NetworkStateType.NONE) && storedToken && cachedUser) {
+        setUser((prev) => sameJSON(prev, cachedUser));
+        setStatus('offline');
+        return;
+      }
       const anon = new MediaMaxClient({ baseUrl: srv.url, token: storedToken, device: dev });
       try {
         // Fire systemInfo, branding and (when a token exists) me() in parallel to save a full RTT on cold start.
@@ -598,6 +607,8 @@ export function useApi(): MediaMaxClient {
 /** Effective permissions: server features AND the user's own allowances. */
 export function useCapabilities() {
   const { features, user, status } = useSession();
+  const online = useOnline();
+  const offline = status === 'offline' || (!Platform.isTV && !online);
   return useMemo(
     () => ({
       liveTv: features.liveTv && (user?.allowLiveTv ?? true),
@@ -606,11 +617,11 @@ export function useCapabilities() {
       photos: features.photos,
       downloads: features.downloads && (user?.allowDownloads ?? false),
       linkCodes: features.linkCodes,
-      requests: !!features.requests && status === 'signed-in',
-      syncPlay: features.syncPlay && status === 'signed-in',
+      requests: !!features.requests && status === 'signed-in' && !offline,
+      syncPlay: features.syncPlay && status === 'signed-in' && !offline,
       profilePicker: features.profilePicker,
-      offline: status === 'offline',
+      offline,
     }),
-    [features, user, status],
+    [features, user, status, offline],
   );
 }

@@ -7,7 +7,7 @@ import { parseJson } from '../../util/misc.js';
 import { getAnalysis, type MixFeatures } from './analysis.js';
 import { overlap, protectJoin } from './djOverlap.js';
 import { SOUND_FEATURES } from './sound.js';
-import { keyCompatibility } from './dsp.js';
+import { bestKeyShift, keyCompatibility } from './dsp.js';
 import { bestMixPoints, firstDownbeat, firstQuarterEnd, lastQuarterStart, phraseAt, phraseMixPoints } from './phrases.js';
 import { skipStats } from './ai.js';
 import { effectiveRules, type EffectiveRules } from './rules.js';
@@ -134,6 +134,8 @@ export interface PlanOptions {
   preference?: DjTransitionPreference;
   /** Largest tempo change (fraction, default 0.06) used to beat-match. */
   maxStretch?: number;
+  /** Allow ±1–2 semitone pitch shifting on the incoming track to bring clashing keys into Camelot compatibility. */
+  allowKeyShift?: boolean;
   /** Genre tags of the two tracks (lower case), for the effect chooser. */
   genresA?: string[];
   genresB?: string[];
@@ -199,13 +201,13 @@ export function chooseFx(input: {
 
 const snapBars = (bars: number) => (bars >= 30 ? 32 : bars >= 14 ? 16 : bars >= 7 ? 8 : 4);
 
-/** What a client's player can render (DjTransitionsRequest.capabilities); unset fields = yes, junk = null (no reduction). */
+/** What a client's player can render (DjTransitionsRequest.capabilities); unset fields = yes (except pitch, opt-in), junk = null (no reduction). */
 export type PlayerCapabilities = NonNullable<DjTransitionsRequest['capabilities']>;
 export function playerCapabilities(v: unknown): PlayerCapabilities | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
   const caps: PlayerCapabilities = {};
-  for (const k of ['tempo', 'eq', 'filter', 'echo'] as const) if (typeof o[k] === 'boolean') caps[k] = o[k] as boolean;
+  for (const k of ['tempo', 'eq', 'filter', 'echo', 'pitch'] as const) if (typeof o[k] === 'boolean') caps[k] = o[k] as boolean;
   return Object.keys(caps).length ? caps : null;
 }
 
@@ -218,8 +220,16 @@ export function reducePlan<T extends DjTransition | null>(tr: T, caps: PlayerCap
   if (!tr || !caps) return tr;
   const reduced: string[] = [];
   let out: DjTransition = tr;
+  if (caps.pitch === false && out.pitchShiftSemitones) {
+    out = {
+      ...out,
+      pitchShiftSemitones: undefined,
+      ...(out.style === 'blend' ? { style: 'fade' as const, tempoRatio: 1, crossfadeMs: Math.min(out.crossfadeMs, 8000), swapAtMs: undefined } : {}),
+    };
+    reduced.push('pitch');
+  }
   if (caps.tempo === false && out.style === 'blend' && Math.abs((out.tempoRatio || 1) - 1) > 0.005) {
-    out = { ...out, style: 'fade', tempoRatio: 1, crossfadeMs: Math.min(out.crossfadeMs, 8000), swapAtMs: undefined };
+    out = { ...out, style: 'fade', tempoRatio: 1, pitchShiftSemitones: undefined, crossfadeMs: Math.min(out.crossfadeMs, 8000), swapAtMs: undefined };
     reduced.push('tempo');
   }
   const fx = out.fx ?? 'none';
@@ -235,13 +245,15 @@ export function reducePlan<T extends DjTransition | null>(tr: T, caps: PlayerCap
 export function planTransition(a: TrackAnalysis | null, aDur: number, b: TrackAnalysis | null, opts: PlanOptions = {}): DjTransition {
   const pref: DjTransitionPreference = opts.preference ?? 'auto';
   const maxStretch = Math.max(0.01, Math.min(0.16, opts.maxStretch ?? 0.06));
-  const keyMatch = keyCompatibility(a?.camelot ?? null, b?.camelot ?? null);
+  const rawKeyMatch = keyCompatibility(a?.camelot ?? null, b?.camelot ?? null);
+  const shift = opts.allowKeyShift ? bestKeyShift(a?.camelot ?? null, b?.camelot ?? null, 2) : { semitones: 0, match: rawKeyMatch, shifted: b?.camelot ?? null };
+  const keyMatch = shift.match;
   const tempo = tempoDistance(a?.bpm ?? null, b?.bpm ?? null);
   if (!a || !b) {
     // Unanalysed: a plain fade over the last few seconds.
     const len = pref === 'minimal' ? 4000 : 6000;
     const cueOut = a?.cueOutMs ?? aDur;
-    return { mixOutMs: Math.max(0, cueOut - len), mixInMs: b?.cueInMs ?? 0, crossfadeMs: len, tempoRatio: 1, style: 'fade', keyMatch, bpmDelta: null, fx: 'none', reason: 'Not analysed yet: plain fade' };
+    return { mixOutMs: Math.max(0, cueOut - len), mixInMs: b?.cueInMs ?? 0, crossfadeMs: len, tempoRatio: 1, style: 'fade', keyMatch: rawKeyMatch, bpmDelta: null, fx: 'none', reason: 'Not analysed yet: plain fade' };
   }
   const bpmDelta = tempo ? Math.round(tempo.d * 1000) / 10 : null;
   const hasBeat = !!a.bpm && (a.bpmConfidence ?? 0) >= 0.35;
@@ -256,6 +268,8 @@ export function planTransition(a: TrackAnalysis | null, aDur: number, b: TrackAn
   // A blend needs both beat grids.
   if (style === 'blend' && (!a.bpm || gridA == null || b.bpm == null || gridB == null)) style = 'fade';
   const tempoRatio = style === 'blend' && tempo ? Math.round(tempo.ratio * 1e5) / 1e5 : 1; // 5 decimals: 0.1 % off drifts 60 ms a minute
+  const pitchShiftSemitones = style === 'blend' && shift.semitones ? shift.semitones : undefined;
+  const effectiveKeyMatch = pitchShiftSemitones ? keyMatch : rawKeyMatch;
 
   // The tracks merge only in A's last quarter and B's first quarter (of their audible parts).
   const outFrom = lastQuarterStart(a);
@@ -301,10 +315,11 @@ export function planTransition(a: TrackAnalysis | null, aDur: number, b: TrackAn
   let outPhrase = best.outPhrase;
   const inPhrase = best.inPhrase;
 
-  const { fx, reason } = chooseFx({
-    style, preference: pref, energyDelta: (b.energy ?? 0.5) - (a.energy ?? 0.5), tempoGap: tempo?.d ?? null, maxStretch, keyMatch, outPhrase, inPhrase,
+  const { fx, reason: baseReason } = chooseFx({
+    style, preference: pref, energyDelta: (b.energy ?? 0.5) - (a.energy ?? 0.5), tempoGap: tempo?.d ?? null, maxStretch, keyMatch: effectiveKeyMatch, outPhrase, inPhrase,
     hasBeat, genres: [...(opts.genresA ?? []), ...(opts.genresB ?? [])],
   });
+  const reason = pitchShiftSemitones ? `${baseReason} (key shifted ${pitchShiftSemitones > 0 ? '+' : ''}${pitchShiftSemitones} st)` : baseReason;
 
   // Echo-out: short (2 bars, timed on A's beat); the new track drops in on the bar.
   if (fx === 'echo') {
@@ -325,7 +340,8 @@ export function planTransition(a: TrackAnalysis | null, aDur: number, b: TrackAn
   if (b.cueOutMs > mixIn) crossfade = Math.min(crossfade, Math.max(1, Math.floor((b.cueOutMs - mixIn) / tempoRatio)));
   const swapAtMs = fx === 'bassSwap' ? Math.round(bassSwapPoint(b, mixIn, crossfade, tempoRatio, barA)) : undefined;
   return protectJoin<DjTransition>({
-    mixOutMs: Math.round(Math.max(0, mixOut)), mixInMs: Math.round(Math.max(0, mixIn)), crossfadeMs: Math.round(crossfade), tempoRatio, style, keyMatch, bpmDelta,
+    mixOutMs: Math.round(Math.max(0, mixOut)), mixInMs: Math.round(Math.max(0, mixIn)), crossfadeMs: Math.round(crossfade), tempoRatio,
+    ...(pitchShiftSemitones ? { pitchShiftSemitones } : {}), style, keyMatch: effectiveKeyMatch, bpmDelta,
     fx, ...(swapAtMs != null ? { swapAtMs } : {}), phraseAligned: phraseAligned && !!a.phrases?.length, outPhrase, inPhrase,
     beatMs: a.bpm ? Math.round(beatMs * 100) / 100 : null, reason,
   }, a, b);
@@ -653,9 +669,15 @@ const keyCompat = (a: string | null, b: string | null) => {
 };
 
 // Follow the requested arc without asking for a sudden jump across the library.
-function stepTarget(prev: Cand | null, desired: number) {
+function stepTarget(prev: Cand | null, desired: number, curve?: DjEnergyCurve) {
   const energy = prev?.f?.energy;
-  return energy == null ? desired : Math.max(energy - 0.15, Math.min(energy + 0.15, desired));
+  if (energy == null) return desired;
+  const clamped = Math.max(energy - 0.15, Math.min(energy + 0.15, desired));
+  // On rising legs, favour a natural +5% to +15% energy step instead of plateauing.
+  if ((curve === 'build' || curve === 'peak' || curve === 'wave') && desired > energy + 0.01) {
+    return Math.min(1, Math.max(clamped, Math.min(desired + 0.03, energy + 0.05)));
+  }
+  return clamped;
 }
 
 const energyFit = (energy: number, target: number) => Math.max(0, 1 - Math.abs(energy - target) * 3);
@@ -673,7 +695,14 @@ export function compatibilityScore(key: number, rhythm: number, energy: number, 
 function mixability(ctx: ScoreCtx, prev: Cand | null, c: Cand, target: number): number | null {
   if (!prev?.f || !c.f) return null;
   const k = keyCompat(prev.f.camelot, c.f.camelot);
-  const key = k === 'perfect' || k === 'compatible' ? 1 : k === 'energy' ? 0.55 : k === 'unknown' ? 0.45 : 0;
+  let key = k === 'perfect' ? 1 : k === 'compatible' ? 0.95 : k === 'energy' ? 0.55 : k === 'unknown' ? 0.45 : 0;
+  if (key < 0.8 && ctx.options?.allowKeyShift) {
+    const shift = bestKeyShift(prev.f.camelot, c.f.camelot, 2);
+    if (shift && shift.semitones !== 0) {
+      const shiftedScore = Math.abs(shift.semitones) === 1 ? 0.8 : 0.65;
+      if (shiftedScore > key) key = shiftedScore;
+    }
+  }
   const t = tempoDistance(prev.f.bpm, c.f.bpm);
   const gap = t ? Math.max(t.d, Math.abs(t.ratio - 1)) : null;
   let rhythm = gap == null ? 0.35 : Math.exp(-Math.pow(gap / 0.045, 2));
@@ -681,29 +710,40 @@ function mixability(ctx: ScoreCtx, prev: Cand | null, c: Cand, target: number): 
   if (x && y && x[PULSE] > 0.2 && y[PULSE] > 0.2) rhythm *= 1 - 0.6 * Math.abs(x[SWING] - y[SWING]);
   const u = ctx.z.get(prev.id), v = ctx.z.get(c.id);
   let texture = 0.5;
-  if (u && v) texture = (1 + dot(u, v)) / 2;
+  if (u && v) texture = bounded((1 + dot(u, v)) / 2);
   else if (prev.f.timbre && c.f.timbre && prev.f.timbre.length === c.f.timbre.length) {
-    // The feature map stores unit vectors, also available in tiny pools.
-    texture = 0;
-    for (let i = 0; i < c.f.timbre.length; i++) texture += prev.f.timbre[i] * c.f.timbre[i];
+    // The feature map stores unit vectors, also available in tiny pools; map [-1, 1] -> [0, 1].
+    let rawDot = 0;
+    for (let i = 0; i < c.f.timbre.length; i++) rawDot += prev.f.timbre[i] * c.f.timbre[i];
+    texture = bounded((1 + rawDot) / 2);
   }
-  const genre = prev.styles.length && c.styles.length ? Number(c.styles.some((s) => prev.styles.includes(s)))
-    : prev.genres.length && c.genres.length ? Number(c.genres.some((g) => prev.genres.includes(g))) : 0.5;
+  const tagOverlap = (a: readonly (string | number)[], b: readonly (string | number)[]) => {
+    if (!a.length || !b.length) return null;
+    let shared = 0;
+    for (const s of b) if (a.includes(s)) shared++;
+    return shared / Math.min(a.length, b.length);
+  };
+  const tag = tagOverlap(prev.styles, c.styles) ?? tagOverlap(prev.genres, c.genres);
+  const su = ctx.sound.get(prev.id), sv = ctx.sound.get(c.id);
+  const emb = su && sv && su.length === sv.length ? bounded((1 + dot(su, sv)) / 2) : null;
+  const genre = tag != null && emb != null ? 0.6 * tag + 0.4 * emb : tag ?? emb ?? 0.5;
   return compatibilityScore(key, rhythm, energyFit(c.f.energy, target), texture, genre, ctx.harmonic) / 100;
 }
 
-/** Only load the finalists' full analyses. Penalise an unavoidable short cut
- * and competition in the exact windows the transition planner would use. */
-function overlapCost(ctx: ScoreCtx, prev: Cand | null, c: Cand): number {
-  if (!prev || !ctx.full) return 0;
+/** Only load the finalists' full analyses. Flag unavoidable short cuts (e.g. dual vocals)
+ * and penalise competition in the exact windows the transition planner would use. */
+function overlapEval(ctx: ScoreCtx, prev: Cand | null, c: Cand): { cost: number; hardCut: boolean } {
+  if (!prev || !ctx.full) return { cost: 0, hardCut: false };
   const a = ctx.full(prev);
-  if (!a?.mixProfile) return 0;
+  if (!a?.mixProfile) return { cost: 0, hardCut: false };
   const b = ctx.full(c);
-  if (!b?.mixProfile) return 0;
+  if (!b?.mixProfile) return { cost: 0, hardCut: false };
   const tr = planTransition(a, prev.durationMs, b, { ...ctx.options, genresA: prev.genres, genresB: c.genres });
   const risk = overlap(a, b, tr.mixOutMs, tr.mixInMs, tr.crossfadeMs, tr.tempoRatio);
-  if (tr.style === 'cut' && tr.crossfadeMs <= 400) return 0.4;
-  return risk ? 0.16 * risk.density + 0.12 * risk.groove : 0;
+  if (tr.style === 'cut' && tr.crossfadeMs <= 400) {
+    return { cost: 0.4, hardCut: ctx.options?.preference !== 'minimal' };
+  }
+  return { cost: risk ? 0.16 * risk.density + 0.12 * risk.groove : 0, hardCut: false };
 }
 
 function tasteScore(ctx: ScoreCtx, c: Cand): number {
@@ -830,8 +870,10 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
   const known = m.filter((v): v is number => v != null).sort((x, y) => x - y);
   const typical = known.length ? (known.length % 2 ? known[known.length >> 1] : (known[known.length / 2 - 1] + known[known.length / 2]) / 2) : 0.15;
   const finalists = top.map((x, i) => ({ c: x.c, score: (m[i] ?? typical) + 0.1 * x.s + bonus(x.c) }))
-    .sort((a, b) => b.score - a.score).slice(0, 8);
-  for (const x of finalists) offer(x.c, x.score - overlapCost(ctx, prev, x.c));
+    .sort((a, b) => b.score - a.score).slice(0, 16);
+  const evals = finalists.map((x) => ({ ...x, ev: overlapEval(ctx, prev, x.c) }));
+  const clean = evals.filter((x) => !x.ev.hardCut);
+  for (const x of clean.length ? clean : evals) offer(x.c, x.score - x.ev.cost);
   return best;
 }
 
@@ -910,7 +952,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   const seedEnergy = (start ?? prev)?.f?.energy;
   const seedPct = seedEnergy != null && energies.length ? Math.max(0, energies.findIndex((e) => e >= seedEnergy)) / energies.length : 0.55;
 
-  const options = transitionOptions(req.transitions, req.maxStretchPct);
+  const options: PlanOptions = { ...transitionOptions(req.transitions, req.maxStretchPct), allowKeyShift: !!req.allowKeyShift };
   const planOpts = (x: Cand, y: Cand): PlanOptions => ({ ...options, genresA: x.genres, genresB: y.genres });
   const full = analysisLoader();
   ctx.full = full;
@@ -935,7 +977,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
 
   while (out.length < maxCount && (req.count != null || clock.totalMs < targetMs)) {
     const desired = percentile(energies, curveTarget(curve, position(), seedPct));
-    const target = stepTarget(prev, desired);
+    const target = stepTarget(prev, desired, curve);
     let left = playable.filter((c) => !used.has(c.id));
     if (christmasOnly) {
       const xmas = left.filter((c) => c.christmas);
@@ -956,10 +998,13 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       const drawPool = pool.slice(0, size);
       // Draw a varied subset inside the eligible tempo pool.
       const sample = Math.random() < 0.85 ? closestTempo(drawPool, prev?.f?.bpm, (c) => c.f?.bpm) : drawPool;
+      const evals = sample.map((c) => ({ c, ev: overlapEval(ctx, prev, c) }));
+      const clean = evals.filter((x) => !x.ev.hardCut);
+      const chosen = clean.length ? clean : evals;
       // Random selection weighted for a good join, with a chance for unanalysed tracks too.
-      const weights = sample.map((c) => Math.exp(3 * ((mixability(ctx, prev, c, target) ?? 0.4) + tasteScore(ctx, c) - overlapCost(ctx, prev, c))));
+      const weights = chosen.map((x) => Math.exp(3 * ((mixability(ctx, prev, x.c, target) ?? 0.4) + tasteScore(ctx, x.c) - x.ev.cost)));
       let draw = Math.random() * weights.reduce((sum, w) => sum + w, 0);
-      const pick = sample.find((_, i) => (draw -= weights[i]) < 0) ?? sample[0];
+      const pick = chosen.find((_, i) => (draw -= weights[i]) < 0)?.c ?? chosen[0]?.c;
       if (!pick) break;
       add(pick);
       continue;
@@ -1171,7 +1216,7 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   while (out.length < limit) {
     const desired = percentile(energies, curveTarget(curve, Math.min(1, (history.length + out.length) / Math.max(1, total)), seedPct));
     // Style runs: the closest styles to the last few tracks that still have tracks left, then the family, then related.
-    const target = stepTarget(prev, desired);
+    const target = stepTarget(prev, desired, curve);
     const p = profileOf(map, played.slice(-ORDER_RUN_TRACKS), (id) => z.get(id), (id) => sound.get(id));
     const remaining = cands.filter((c) => !used.has(c.id));
     const near = narrowByLadder(remaining, ladderOf(map, p, ctx.artistAffinity), ORDER_LADDER_MIN).items;

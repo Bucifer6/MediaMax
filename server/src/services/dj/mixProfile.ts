@@ -52,7 +52,7 @@ function bucket() {
  * flag a melodic instrument, so the fallback is a short join, never a mute. */
 export function measureWindows() {
   const bins: ReturnType<typeof bucket>[] = [];
-  const lows: number[] = [], highs: number[] = [], times: number[] = [];
+  const lows: number[] = [], mids: number[] = [], highs: number[] = [], times: number[] = [];
   const observe = (seconds: number, mag: Float64Array, hz: number) => {
     const index = Math.floor(seconds * 1000 / WINDOW_MS);
     const b = bins[index] ??= bucket();
@@ -66,6 +66,7 @@ export function measureWindows() {
     }
     times.push(seconds * 1000);
     lows.push(Math.sqrt(lo));
+    mids.push(Math.sqrt(mid));
     highs.push(Math.sqrt(hi));
     b.frames++;
     const level = Math.sqrt(lo + mid + hi);
@@ -117,15 +118,48 @@ export function measureWindows() {
 
   function finish(pcm: Float32Array, sr: number, fps: number, bpm: number | null, offset: number | null): MixProfile {
     if (bpm && offset != null) {
-      for (const i of attacks(highs)) {
-        // The short high-frequency transient peaks earlier in a Hann frame than a kick.
-        const ms = times[i] + 10;
+      const recordOffbeats = (peaks: number[], leadMs: number) => {
+        for (const i of peaks) {
+          const ms = times[i] + leadMs;
+          const beat = (ms - offset) * bpm / 60000;
+          const phase = beat - Math.floor(beat);
+          const target = bins[Math.floor(ms / WINDOW_MS)];
+          if (!target) continue;
+          // 8th-note offbeats (0.50 straight -> 0.667 triplet) and 16th-note subdivisions
+          // (0.25 -> 0.333, 0.75 -> 0.833) capture both house/breakbeat 8th and hip-hop/garage 16th shuffle.
+          if (phase >= 0.42 && phase <= 0.71) target.offbeats.push(clamp((phase - 0.5) * 6));
+          else if (phase >= 0.21 && phase <= 0.37) target.offbeats.push(clamp((phase - 0.25) * 12));
+          else if (phase >= 0.72 && phase <= 0.87) target.offbeats.push(clamp((phase - 0.75) * 12));
+        }
+      };
+      // The short high-frequency transient peaks earlier in a Hann frame than a kick.
+      recordOffbeats(attacks(highs), 10);
+      // Fall back to mid-band (snare/percussion) transients for windows without hi-hat evidence.
+      const midPeaks = attacks(mids);
+      for (const i of midPeaks) {
+        const ms = times[i] + 5;
+        const target = bins[Math.floor(ms / WINDOW_MS)];
+        if (!target || target.offbeats.length >= 3) continue;
         const beat = (ms - offset) * bpm / 60000;
         const phase = beat - Math.floor(beat);
-        if (phase >= 0.42 && phase <= 0.74) bins[Math.floor(ms / WINDOW_MS)]?.offbeats.push(clamp((phase - 0.5) * 6));
+        if (phase >= 0.42 && phase <= 0.71) target.offbeats.push(clamp((phase - 0.5) * 6));
+        else if (phase >= 0.21 && phase <= 0.37) target.offbeats.push(clamp((phase - 0.25) * 12));
+        else if (phase >= 0.72 && phase <= 0.87) target.offbeats.push(clamp((phase - 0.75) * 12));
       }
     }
-    const windows = bins.map((b): MixWindow => {
+    const lufs = monoLufs(pcm, sr);
+    const winSamples = Math.max(1, Math.round(sr * WINDOW_MS / 1000));
+    const windowDb = bins.map((_, idx) => {
+      const start = idx * winSamples;
+      const end = Math.min(pcm.length, start + winSamples);
+      if (end <= start) return -120;
+      let sumSq = 0;
+      for (let i = start; i < end; i++) sumSq += pcm[i] * pcm[i];
+      return 10 * Math.log10(sumSq / (end - start) + 1e-12);
+    });
+    const maxDb = windowDb.reduce((m, d) => Math.max(m, d), -120);
+    const refDb = lufs != null ? Math.max(lufs, maxDb - 6) : maxDb;
+    const windows = bins.map((b, idx): MixWindow => {
       let sum = 0, diff = 0;
       const lag = Math.round(0.125 * fps);
       for (let i = lag; i < b.frames; i++) {
@@ -135,9 +169,21 @@ export function measureWindows() {
       const modulation = diff / (sum || 1);
       const vocal = clamp(b.voiced / (0.55 * b.frames)) * clamp((modulation - 0.035) / 0.16);
       const swing = b.offbeats.length < 3 ? -1 : percent(b.offbeats.reduce((s, x) => s + x, 0) / b.offbeats.length);
-      return [percent(b.low / b.frames), percent(b.mid / b.frames), percent(b.high / b.frames), percent(vocal), swing];
+      // Scale band shares by window loudness relative to the track's body so quiet intros/outros
+      // report low density instead of looking as busy as a full-level drop.
+      const rms = maxDb <= -90 ? 0 : clamp((windowDb[idx] - (refDb - 24)) / 24);
+      const weight = 0.2 + 0.8 * rms;
+      const scale = rms <= 0 ? 0 : weight;
+      return [
+        percent((b.low / b.frames) * scale),
+        percent((b.mid / b.frames) * scale),
+        percent((b.high / b.frames) * scale),
+        percent(vocal * (rms > 0.05 ? 1 : 0)),
+        swing,
+        percent(rms),
+      ];
     });
-    return { windows, lufs: monoLufs(pcm, sr) };
+    return { windows, lufs };
   }
   return { observe, finish, kickOffset };
 }
