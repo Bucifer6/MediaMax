@@ -11,7 +11,7 @@ Earlier today a different approach was built: the server renders each DJ transit
 ## Goals
 
 1. The phone app has no DJ features: no Automix blends, no Your DJ, no DJ screen, no "Play as mix" / Mix / Endless.
-2. **Fade between songs** stays as one optional setting: Off, or 1–12 seconds (the existing "Crossfade seconds" setting and its `musicCrossfadeSec` preference). An equal-power volume fade, as today's crossfade plan does.
+2. **Fade between songs** stays as one optional setting: Off, or 1–12 seconds (the existing "Crossfade seconds" setting and its `musicCrossfadeSec` preference), 5 seconds by default. An equal-power volume fade, as today's crossfade plan does.
 3. **Gapless album playback** works whenever the next song continues the same album, whether fades are on or off. (Today it only works while Automix is on.)
 4. Radio and Made for You keep working, unchanged in what they recommend.
 5. Everything else that works today keeps working: ReplayGain, sleep timer fade, lock screen / Control Center, CarPlay / Android Auto, Cast, offline downloads, the visualizer, lyrics.
@@ -47,7 +47,7 @@ The owner approved the direction ("a plain player with one Fade setting; take Au
 
 ## What the phone app looks like afterwards
 
-- **Settings → Playback, music section:** "Crossfade seconds" (Off, 1–12 s) and ReplayGain, as today. Removed: the Automix toggle, Transition style, Advanced DJ, the Radio Host section (voice, mute, level), the Your DJ section (commentary, Play rules).
+- **Settings → Playback, music section:** "Crossfade seconds" (Off, 1–12 s; 5 s by default) and ReplayGain, as today. Removed: the Automix toggle, Transition style, Advanced DJ, the Radio Host section (voice, mute, level), the Your DJ section (commentary, Play rules).
 - **Now Playing / mini player:** no "Mixing into…", "Mix · Endless" text, Normal / DJ mix chips, Your DJ strip or panel, host captions or DJ mini player.
 - **Library tab:** no Your DJ tile and no DJ button. Where the Your DJ tile was, a **Radio** tile opens the existing Radio screen (if the tab already links Radio, just remove the tile).
 - **Album / playlist / artist / library pages:** no "Mix", "Play as mix" or "Start DJ mix" buttons; Play and Shuffle remain.
@@ -67,7 +67,7 @@ The owner approved the direction ("a plain player with one Fade setting; take Au
 - **Radio requests** always use mode `'radio'`. Today phones with Automix on (the default) ask for `'mix'`, which narrows picks to songs whose tempo can be beat-matched (`server/src/services/dj/mix.ts`, `tempoPool`). Without blends that narrowing has no purpose, so Radio's picks widen to the plain similarity choice the server already makes for Automix-off users. No personal Play-rules preset is sent; the server still applies admin-enforced restrictions. *(builder-check call)*
 - Pause, seek, skip, Previous, a queue change or a track change during a fade behave as today's crossfade does (a cut keeps the current track at full level; skip completes it).
 - **Casting:** no fades (as today). The builder confirms whether the Cast path's song handover depends on the local standby / `automixLocal` gating and keeps it working either way. *(builder-check call)*
-- **Old preferences:** `automix`, `automixStyle`, `advancedDj`, `djRules`, `radioHost`, `yourDj` and the `vibe.host.muted` storage key are no longer read. DEFAULT_FADE_PLACEHOLDER
+- **Old preferences:** `automix`, `automixStyle`, `advancedDj`, `djRules`, `radioHost`, `yourDj` and the `vibe.host.muted` storage key are no longer read. **Default fade is 5 seconds** for anyone who never chose one (`musicCrossfadeSec` unset reads as 5 in the app; the settings sheet shows 5 selected). Anyone who chose a value, Off (0) included, keeps it. *(owner's decision)*
 
 ## Verification
 
