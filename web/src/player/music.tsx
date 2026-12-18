@@ -24,6 +24,7 @@ import { PlayRulesHost } from '../components/PlayRules';
 import { t as tx } from '../i18n';
 import { explicitTitle } from '../utils/explicit';
 import { isStation, stationChannelId } from './station';
+import { mixHistory } from './history';
 
 type Repeat = 'off' | 'all' | 'one';
 
@@ -1619,7 +1620,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     if (!radio || radioFetching.current || index < 0) return;
     if (queue.length - index - 1 >= RADIO_LOW_WATER) return;
     radioFetching.current = true;
-    const history = queue.map((q) => q.id).slice(-200);
+    const history = mixHistory(queue.map((q) => q.id));
     api.dj
       .mix({ ...radioReq.current, seedItemId: undefined, history, count: 10 })
       .then((mix) => {
@@ -1708,7 +1709,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       });
     } else if (endless) {
       // Seeded from the last played tracks; local scoring only (no prompt, so no AI).
-      more = api.dj.mix({ history: ids.slice(-200), count: 10, mode: 'mix', anchorIds: endlessAnchorRef.current ?? ids.slice(-10), harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, presetId: stateRef.current.activePresetId ?? undefined }).then((m) => {
+      more = api.dj.mix({ history: mixHistory(ids), count: 10, mode: 'mix', anchorIds: endlessAnchorRef.current ?? ids.slice(-10), harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, presetId: stateRef.current.activePresetId ?? undefined }).then((m) => {
         if (m.request?.anchorIds?.length && !endlessAnchorRef.current && stateRef.current.mixSession === session) endlessAnchorRef.current = m.request.anchorIds;
         seedAnalyses(m.tracks);
         return m.tracks.map((t) => t.item);

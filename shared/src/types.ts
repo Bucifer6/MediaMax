@@ -3310,9 +3310,11 @@ export interface DjMixRequest {
   mode?: 'radio' | 'mix';
   /**
    * Up to 50 track ids the mix should stay close to. Send back the `request.anchorIds` of the previous response on
-   * top-ups; without it the seed's tracks are used, else the first track of `history`.
+   * top-ups; without it the seed's tracks are used, else the first 3 tracks of `history`.
    */
   anchorIds?: string[];
+  /** The energy percentile (0–1) a radio started at; send back `request.energyPct` on top-ups so a steady radio keeps its level. */
+  energyPct?: number;
   /** Asked for Christmas music (a genre filter such as "Xmas" or "Christmas" means the same). */
   occasion?: 'christmas';
 }
@@ -3372,6 +3374,8 @@ export interface DjMix {
   continuous?: boolean;
   /** The tracks this mix stays close to (POST /dj/mix copies it into `request.anchorIds` for top-ups). */
   anchorIds?: string[];
+  /** The energy percentile (0–1) this mix started at (POST /dj/mix copies it into `request.energyPct` for top-ups). */
+  energyPct?: number;
 }
 
 /** POST /dj/transitions: plan many transitions at once from stored analyses (no AI, no on-demand analysis). */
@@ -3487,8 +3491,11 @@ export interface AiDjSettings {
 }
 
 export interface DjStatus {
+  /** Tracks done, failed ones included (so the "X of Y analysed" banner clears). */
   analyzed: number;
   total: number;
+  /** Of those, tracks whose analysis failed for the current file (newer servers). */
+  failed?: number;
   running: boolean;
   /** AI DJ availability for clients. */
   ai: {
@@ -5193,6 +5200,12 @@ export interface RecognitionStatus {
   soundAnalysed?: number;
   /** Tracks whose sound can be measured: every track with a media file, so the admin sees "X of Y" (newer servers). */
   soundTotal?: number;
+  /** Tracks analysed for Radio and DJ, failures excluded (newer servers). */
+  djAnalysed?: number;
+  /** Tracks that can be analysed: every track with a media file (newer servers). */
+  djAnalysisTotal?: number;
+  /** Tracks whose analysis failed for their current file (newer servers). */
+  djAnalysisFailed?: number;
   /** Tracks whose style learned from sound is in effect: songs whose genres give no family (newer servers). */
   learned?: number;
   /**

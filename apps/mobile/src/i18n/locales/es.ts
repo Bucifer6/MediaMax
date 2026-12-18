@@ -3068,6 +3068,8 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.musicIdentification.recognitionArtistsLinked': 'Artistas enlazados con artistas similares',
   'admin.musicIdentification.recognitionSoundAnalysed': 'Sonido medido',
   'admin.musicIdentification.recognitionCountOfTotal': '{count} de {total}',
+  'admin.musicIdentification.recognitionDjAnalysed': 'Analizado para Radio y DJ',
+  'admin.musicIdentification.recognitionFailedCount': '{count} con error',
   'admin.musicIdentification.recognitionLearned': 'Estilos aprendidos del sonido',
   'admin.musicIdentification.recognitionLearnerAccuracy': 'Precisión del aprendizaje',
   'admin.musicIdentification.recognitionLearnerAccuracyNone': 'todavía no',
