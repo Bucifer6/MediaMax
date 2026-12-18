@@ -496,7 +496,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 
 ### Music player extras (web `web/src/player/`, app `apps/mobile/src/state/music.tsx`)
 - EQ: `eq.ts` (bands, presets, per-device storage; test `web/test/eq.test.ts`) + `EqPanel.tsx`, wired in `musicOutput.ts`. Web/TV only.
-- Normal / DJ mix switch: `NowPlayingScreen.tsx` (web), `app/music.tsx` (app); the mix itself is `djEngine.ts` / `state/dj.tsx`.
+- Normal / DJ mix switch: `NowPlayingScreen.tsx` (web only; the mix itself is `djEngine.ts`). The app's Now Playing has no DJ mix.
 - Explicit badge: `utils/explicit.ts` + `components/ExplicitBadge.tsx` (web and app). Advisory comes from tags
   (`server/src/services/music/tags.ts parseAdvisory`, MP4 `rtng`) and Deezer (`metadata/providers/deezer.ts`,
   `builtin.ts applyTrackAdvisories`); `MUSIC_TAG_VERSION` in `scanner.ts` re-reads tags once. CarPlay/Android Auto get
@@ -527,10 +527,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   player goes through `seekExact` (`tests/crossfade.test.mjs` lists the only direct seeks).
   iOS: `apps/mobile/patches/expo-audio+*.patch` keeps `setPlaybackRate` from re-assigning the pitch algorithm (dropouts).
   Now Playing on phones scrolls as a whole; its panel is a full screen tall (`app/music.tsx panelH`).
-- Watch out: the server plans blends for a mixer with EQ, filters and echo (the web). On volume alone a 16-32 bar blend
-  is 15-30 s of two whole songs and a swap timed as a share of the transition hands over in 10-19 s: every style sounded
-  like one long crossfade (owner, 2026-12-13). Every phone plan goes through `phonePlan`; never play a server plan raw or
-  time a phone handover as a share of the transition. `sanitizePlan` stays only to keep step with the web copy.
+- Watch out: the server's DJ plans blends for a mixer with EQ, filters and echo (the web); the app never plays those plans. It
+  plays only the plain fade of `crossfade.ts` (a volume-only blend of 15-30 s sounded like one long crossfade, owner, 2026-12-13).
 - Radio on the app asks `POST /dj/mix` with `mode: 'radio'` and no preset (`radioOptions.ts`), and asks for more when 5 songs are
   left (`state/music.tsx RADIO_LOW_WATER`). A failed top-up is asked again after `TOP_UP_RETRY_MS` (20 s, `topUp.ts topUpDue`),
   checked on every player status update (Android background too) and the 10 s progress timer; a Radio that runs out of matches
@@ -674,13 +672,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   the parsed origin + path, and media headers / `?token=` go only to `sameOrigin` URLs. Tests: `tests/connect-https.test.mjs`.
   Recent searches are kept per server and user / profile (`src/utils/recentSearches.ts`); `session.tsx` clears a server's
   lists when this device's sign-in there ends.
-- DJ setup (`app/dj.tsx`): prebuilt sets, music types, eras, moods and tempo chips come from `src/player/djPresets.ts`
-  (pure; `tests/dj-presets.test.mjs`). Music types map the library's own tags (the server matches genres by exact name);
-  tempo chips are bounded windows because the server also accepts half and double tempo. `dj.start` (`src/state/dj.tsx`)
-  never rejects: pass `fallback` for the request to try when nothing matches, and read `{ ok, relaxed }` (also `dj.relaxed`, which
-  the booth shows). The setup state lives in `DjScreen` (`useSetupState`) above the Setup / Booth switch, so a failed start keeps
-  the choices. Top-ups wait for the start's mix (`mixPendingRef`) and belong to a start generation (`startGenRef`, bumped by every
-  start and `teardown('idle')`). A film or stream takes the sound with `src/player/TakeOverAudio.tsx` (music player and DJ mix).
+- A film or stream takes the sound from the music player with `src/player/TakeOverAudio.tsx`.
 - Foldables (iPhone Duo: inner ≈669×951 pt, outer 466×678 pt): size classes in `src/theme/sizeClass.ts`; the player's book and
   tabletop layouts in `src/player/playerLayout.ts foldLayout` (flat on iOS below 600 pt, the outer display in tent pose).
   On Android the fold's direction and crease come from Jetpack WindowManager: `modules/mediamax-media/.../FoldObserver.kt`
