@@ -17,6 +17,7 @@ import { isChristmasTag } from '../music/genres.js';
 import { withoutChristmasGenres } from '../music/occasion.js';
 import { blendProfiles, ladderLevel, ladderMin, narrowByLadder, profileOf, styleSimilarity, type LadderLevel, type StyleProfile } from '../music/similarity.js';
 import { artistAffinity } from '../music/artistSimilarity.js';
+import { heardPenalty, isRecent, recentlyHeard } from './heard.js';
 
 /** Mix mode beat-matches among this many of the most similar tracks. */
 const MIX_TOP_K = 40;
@@ -588,6 +589,8 @@ export interface ScoreCtx {
   random?: () => number;
   /** Library artist id -> similarity (0-1) to the request's seed artists (ListenBrainz similar artists). */
   artistAffinity?: Map<string, number>;
+  /** What the listener's last play of a song takes off its score (heardPenalty); none when absent. */
+  heard?: (id: string) => number;
 }
 
 /** Unit-length z-scored vectors by track id (cosine similarity = dot product). */
@@ -749,6 +752,7 @@ function overlapEval(ctx: ScoreCtx, prev: Cand | null, c: Cand): { cost: number;
 function tasteScore(ctx: ScoreCtx, c: Cand): number {
   let s = -(Math.min(0.5, 0.25 * (ctx.skips.tracks.get(c.id) ?? 0)) + Math.min(0.2, 0.04 * (c.artistId ? ctx.skips.artists.get(c.artistId) ?? 0 : 0)));
   if (ctx.preferFavorites) s += (c.favorite ? 0.06 : 0) + ((c.rating ?? 0) / 10) * 0.04;
+  if (ctx.heard) s -= ctx.heard(c.id);
   return s;
 }
 
@@ -877,13 +881,24 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
   return best;
 }
 
+export interface MixOptions {
+  /** Randomness for every choice buildMix makes (default Math.random); a seeded one makes a radio reproducible. */
+  random?: () => number;
+  /** The time the listener's recent plays are measured from (ms, default Date.now()). */
+  now?: number;
+}
+
 /**
  * Build an ordered DJ mix (or the next `count` tracks of a continuous mix): radio and Endless. Similarity first: each
  * next track comes from the closest styles to the anchor (blended with the last few tracks played) that hold enough
  * tracks, then by style, sound, artist and era; mix mode then beat-matches among the most similar.
- * Christmas music only when asked for or when the anchor is Christmas music.
+ * Christmas music only when asked for or when the anchor is Christmas music. Songs the listener played in the last
+ * HEARD_EXCLUDE_DAYS days stay out while enough else fits (then least recently played first); older plays count
+ * against a song.
  */
-export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRules = effectiveRules(user, request)): DjMix {
+export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRules = effectiveRules(user, request), opts: MixOptions = {}): DjMix {
+  const random = opts.random ?? Math.random;
+  const now = opts.now ?? Date.now();
   // "Christmas music" in a library with a genre called Christmas (or Holiday) comes as that genre plus the occasion; the
   // genre alone would be a hard filter (carols only), so the occasion's hand-over to other music once they run out
   // would never come. The occasion already says Christmas: drop such a list. With another genre listed it stays
@@ -927,8 +942,15 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     skips: skipStats(user.id), preferFavorites: req.preferFavorites !== false,
     // Songs by artists similar to the anchor's (ListenBrainz) come a little closer.
     artistAffinity: artistAffinity(anchorP?.artistIds ?? new Set()),
+    random,
   };
   const analyzedShare = cands.length ? energies.length / cands.length : 0;
+  // The listener's plays (one query): songs heard this week stay out while enough else fits, older plays count against a song.
+  const heard = recentlyHeard(user.id, now);
+  ctx.heard = (id) => heardPenalty(heard.get(id), now);
+  const heardThisWeek = (c: Cand) => isRecent(heard.get(c.id), now);
+  const leastRecentFirst = (list: Cand[]) => list.slice().sort((x, y) => (heard.get(x.id) ?? 0) - (heard.get(y.id) ?? 0));
+  const minLevel = ladderMin(cands.length);
 
   const used = new Set(history);
   const recentArtists: (string | null)[] = (artistGap ? history.slice(-artistGap) : []).map((id) => byId.get(id)?.artistId ?? null);
@@ -944,9 +966,12 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     else if (!seedTracks) {
       const xmas = allowChristmas ? playable.filter((c) => c.christmas) : [];
       const open = xmas.length ? xmas : playable;
-      const liked = open.filter((c) => c.favorite || (c.rating ?? 0) >= 8);
-      const from = req.preferFavorites !== false && liked.length ? liked : open;
-      start = from[Math.floor(Math.random() * from.length)] ?? null;
+      // A song not heard this week when there is one, else one of the least recently played.
+      const fresh = open.filter((c) => !heardThisWeek(c));
+      const pool = fresh.length ? fresh : leastRecentFirst(open).slice(0, minLevel);
+      const liked = pool.filter((c) => c.favorite || (c.rating ?? 0) >= 8);
+      const from = req.preferFavorites !== false && liked.length ? liked : pool;
+      start = from[Math.floor(random() * from.length)] ?? null;
     }
   }
   const seedEnergy = (start ?? prev)?.f?.energy;
@@ -973,7 +998,25 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   if (start && !used.has(start.id)) add(start);
   // Continuous mode keeps the curve moving with the history length (≈ 30-track arc).
   const position = () => (req.count != null ? ((history.length + out.length) % 30) / 30 : Math.min(1, clock.totalMs / targetMs));
-  const minLevel = ladderMin(cands.length);
+  /**
+   * The songs of `left` at the closest ladder level that holds enough of them, keeping out songs heard this week: the
+   * fresh songs when they reach the same level, else the fresh songs at that level topped up to minLevel with its
+   * songs heard this week, least recently played first.
+   */
+  const nearAndFresh = (left: Cand[], ladder: (c: Cand) => LadderLevel): Cand[] => {
+    const levels = new Map<Cand, LadderLevel>();
+    const levelOf = (c: Cand) => {
+      let l = levels.get(c);
+      if (l === undefined) levels.set(c, (l = ladder(c)));
+      return l;
+    };
+    const all = narrowByLadder(left, levelOf, minLevel);
+    const fresh = narrowByLadder(left.filter((c) => !heardThisWeek(c)), levelOf, minLevel);
+    if (fresh.items.length && fresh.level <= all.level) return fresh.items;
+    const freshAt = all.items.filter((c) => !heardThisWeek(c));
+    const heardAt = leastRecentFirst(all.items.filter(heardThisWeek));
+    return freshAt.concat(heardAt.slice(0, Math.max(0, minLevel - freshAt.length)));
+  };
 
   while (out.length < maxCount && (req.count != null || clock.totalMs < targetMs)) {
     const desired = percentile(energies, curveTarget(curve, position(), seedPct));
@@ -988,22 +1031,25 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     if (explore) {
       // Draw without replacement across the filtered library before scoring. Otherwise the
       // same small set of similar songs wins on every run, particularly for tied metadata.
-      const free = left.filter((c) => !c.artistId || !blocked.has(c.artistId));
-      const pool = free.length ? free : left;
+      // Songs heard this week only when nothing else is left.
+      const fresh = left.filter((c) => !heardThisWeek(c));
+      const open = fresh.length ? fresh : left;
+      const free = open.filter((c) => !c.artistId || !blocked.has(c.artistId));
+      const pool = free.length ? free : open;
       const size = Math.min(24, pool.length);
       for (let i = 0; i < size; i++) {
-        const j = i + Math.floor(Math.random() * (pool.length - i));
+        const j = i + Math.floor(random() * (pool.length - i));
         [pool[i], pool[j]] = [pool[j], pool[i]];
       }
       const drawPool = pool.slice(0, size);
       // Draw a varied subset inside the eligible tempo pool.
-      const sample = Math.random() < 0.85 ? closestTempo(drawPool, prev?.f?.bpm, (c) => c.f?.bpm) : drawPool;
+      const sample = random() < 0.85 ? closestTempo(drawPool, prev?.f?.bpm, (c) => c.f?.bpm) : drawPool;
       const evals = sample.map((c) => ({ c, ev: overlapEval(ctx, prev, c) }));
       const clean = evals.filter((x) => !x.ev.hardCut);
       const chosen = clean.length ? clean : evals;
       // Random selection weighted for a good join, with a chance for unanalysed tracks too.
       const weights = chosen.map((x) => Math.exp(3 * ((mixability(ctx, prev, x.c, target) ?? 0.4) + tasteScore(ctx, x.c) - x.ev.cost)));
-      let draw = Math.random() * weights.reduce((sum, w) => sum + w, 0);
+      let draw = random() * weights.reduce((sum, w) => sum + w, 0);
       const pick = chosen.find((_, i) => (draw -= weights[i]) < 0)?.c ?? chosen[0]?.c;
       if (!pick) break;
       add(pick);
@@ -1012,12 +1058,13 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     // Follow the anchor, blended with the last three tracks so the radio can move a little.
     const recent = profileOf(map, played.slice(-3), zOf, soundZ);
     const p = anchorP ? blendProfiles(anchorP, recent, ANCHOR_WEIGHT) : recent;
-    let near = narrowByLadder(left, ladderOf(map, p, ctx.artistAffinity), minLevel).items;
-    // Christmas music first, whatever its style.
-    if (allowChristmas && near !== left) {
+    let near = nearAndFresh(left, ladderOf(map, p, ctx.artistAffinity));
+    // Christmas music first, whatever its style (those not heard this week when there are any).
+    if (allowChristmas) {
       const inNear = new Set(near);
       const xmas = left.filter((c) => c.christmas && !inNear.has(c));
-      if (xmas.length) near = near.concat(xmas);
+      const carols = left.some((c) => c.christmas && !heardThisWeek(c)) ? xmas.filter((c) => !heardThisWeek(c)) : xmas;
+      if (carols.length) near = near.concat(carols);
     }
     if (mode === 'mix') near = tempoPool(near, prev, options.maxStretch);
     const best = pickSimilar(ctx, p, near, blocked, prev, target, mode, allowChristmas);
