@@ -161,7 +161,7 @@ async function doRender(a: ClipSource, b: ClipSource, tr: DjTransition, id: stri
   const finalClip = mustClipPath(dir, id, opts.format);
   const finalMeta = mustClipPath(dir, id, 'json');
   const tmp = `${finalMeta.slice(0, -'.json'.length)}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`; // built from the confined path
-  const tmpClip = `${tmp}.${opts.format}`;
+  const tmpClip = `${tmp}.${opts.format === 'wav' ? 'wav' : 'flac'}`; // a literal extension, so nothing from the request reaches the name
   const tmpMeta = `${tmp}.json`;
   try {
     const plan = buildTransitionGraph(tr, { leadMs: opts.leadMs, tailMs: opts.tailMs, glideMs: 0, rubberband });
