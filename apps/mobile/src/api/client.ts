@@ -340,7 +340,7 @@ export interface ClientOptions {
 
 /**
  * Requests whose handling can call the server's AI services: Ask, recaps, and the AI DJ with its voice (a DJ mix only
- * when it carries a spoken request). Automix planning, DJ rules, feedback and status never do.
+ * when it carries a spoken request). Transition planning, DJ rules, feedback and status never do.
  */
 export function isAiRequest(method: string, path: string, body?: unknown): boolean {
   const p = path.split('?')[0];

@@ -507,52 +507,40 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - App radio and random play: `app/radio.tsx` + `src/player/radioOptions.ts` (seed / genre / mood / beat / decade → `DjMixRequest`,
   moods use `energyMin`/`energyMax` percentiles: `dj/mix.ts energyBand`), `state/music.tsx startRadio` / `playRandom` (`radio` state;
   random play is plain, no blends). Entry points: Now Playing chip, `MusicDetail.tsx` album/artist buttons, `app/library/[id].tsx`.
-- App transitions (`src/player/automix.ts`): every plan (the server's or `planAutomix`'s) goes through ONE entry point,
-  `phonePlan` (Automix and Your DJ in `state/music.tsx`; the DJ screen through `state/dj.tsx shapeDjTracks` on the
-  first batch and every top-up, `DJ_MAX_STRETCH` 10 %, no music-player rules). Order: past the stretch limit →
-  `fixedFade`; `reducePlan(PHONE_CAPS)` (all effects on); `varyFx` (Auto only, per pair: swap ↔ blend ↔ drop-out, fade →
-  slow fade, an off-beat drop-out → a ≤ 4 s slow fade for about a third of pairs); `shortenForPhone` (blends capped per
-  style: `PHONE_BLEND_BARS` auto 8 / smooth 32 / energetic 4 / minimal 4 and `PHONE_BLEND_MAX_MS` 18 / 48 / 9 / 9 s,
-  halved down to 2 bars; a beat-matched drop-out `PHONE_ECHO_BARS` 2; the blend's END is kept: A starts whole bars
-  later, B still at its mix-in); `applyMusicRules`; `dropOutOnBeat` (a drop-out between unmatched beats: Auto/Energetic
-  → a `QUICK_CUT_MS` 200 ms cut, style 'cut', on A's bar line nearest the planned drop, B on its own bar line, only when
-  A's `bpmConfidence` ≥ `MIN_BEAT_CONFIDENCE` 0.35; otherwise, and for Smooth/Minimal, a ≤ `OFF_BEAT_FADE_MS` plain
-  fade); end fit. `fxGains(…, beatP, swapBeats, trailBeats)`: with `beatP` (one beat as a share of the transition,
-  `transitionPoints`, carried in `BlendPlan.beatP` and the DJ's `Fade.beatP`) a swap crosses in `PHONE_SWAP_BEATS` (1
-  beat, Smooth 4) and the old track is gone after the trail (4 beats, Smooth 16); a drop-out takes half a beat; beatP 0
-  = the old share-of-transition widths. `fxDoneP` → `BlendPlan.doneP`: `BlendRunner.step` completes once the old track
-  is silent (a pause can't bring it back). `prepareBlend(…, { coarseClock, style })` plays a quick cut that starts more
-  than `QUICK_CUT_LATE_MS` (40 ms) late, or on a coarse clock (`startBlend`: Android in the background, stepped only by
-  ~250 ms status updates), as a short plain fade. Labels: `automixLabel` (and web `djMixer.ts transitionLabel`) say
-  "Quick cut" only for a 'cut' ≤ `QUICK_CUT_LABEL_MS` (2 s), else "Crossfade"; the DJ screen's queue badges use
-  `automixLabel` too (the decks play volume-only shapes: no "Filter fade" or "Echo out"). The DJ screen mixes in
-  `djStyle()`: `setStyleRef`, fixed at start from the request's own transitions (the booth always sends its chip, which
-  starts at the setting; a set from `djPresets.ts` fills in its own style or keeps the setting, `choiceOfSet(…, base)`; Auto =
-  per pair), else the Transition style setting
-  (`automixStyle`, shown in Settings → Playback whether Automix is on or off), for the start request, the fallback,
-  every top-up, `shapeDjTracks` and `PHONE_SWAP_BEATS`. No top-up before the first batch is in (it would race start()'s
-  request, seedless); a top-up answer for an earlier mix (`startGenRef` changed) is dropped. Also `previousAction` (Previous measured
-  from where a mixed-in track started), `GLIDE_MIN_*` (few rate changes). On the beat: `state/music.tsx` checks the phase
-  `PHASE_CHECK_MS` after the blend's cue lands (`BlendRunner.checkPhase`): ≤ `PHASE_NUDGE_MAX_MS` nudge, else re-cue at `inPosFor`
-  aiming ahead by the last seek's time (`MAX_RECUES`), else `hurry` (a 2 s plain fade). Watch out: expo-audio's iOS `seekTo(s)` lands
-  anywhere near `s` (AVPlayer's default tolerance); every mix cue goes through `seekExact` (tests/automix.test.mjs lists the other seeks).
+- App fades and gapless joins (`src/player/crossfade.ts`, pure, tests `tests/crossfade.test.mjs`): the phone and TV app is a plain
+  music player (no Automix, Your DJ, DJ screen, radio host or Mix on the app; the web and the server keep the DJ). One
+  setting, Settings → Playback → Crossfade seconds (`musicCrossfadeSec`): Off (0) or 1-12 s; unset reads as 5 s
+  (`fadeSecOf`, `DEFAULT_FADE_SEC`), a stored 0 stays Off. `joinPlan` decides each pair of songs: an album played in order
+  with the audio running on is a gapless join (`isGaplessJoin`); the same album in order with real silence between, fades
+  Off, or no known length starts the next song when the current one ends; otherwise `crossfadePlan` gives an equal-power fade between the audible ends (silence
+  skipped), at most a third of the shorter song (no known length: the next song still starts at the end). Music tracks
+  only (`fadeApplies`); audiobooks, podcasts and video never fade. `state/music.tsx` plays on two expo-audio players: the
+  standby loads the next song `PRELOAD_LEAD_MS` (15 s) ahead, `handoverAction` decides when to start it, and `FadeRunner`
+  steps both volumes (a 50 ms timer plus every player status update, because Android pauses JS timers in the
+  background). A pause, seek or track change during a fade cuts it (the current song stays at full level); skip completes
+  it. `nextQueueIndex` / `trackEndLoadsNext`: Repeat One never fades into itself, Repeat All fades from the last song to
+  the first (a one-album queue joins as an album, not a fade), the end of the queue preloads nothing. `previousAction`:
+  Previous restarts a song that has played more than `PREVIOUS_RESTART_MS` (4 s), else goes back (the first song restarts). Casting plays without fades or
+  a standby. Old preference keys (`automix`, `automixStyle`, `advancedDj`, `djRules`, `radioHost`, `yourDj`,
+  AsyncStorage `vibe.host.muted`) are no longer read.
+  Watch out: expo-audio's iOS `seekTo(s)` lands anywhere near `s` (AVPlayer's default tolerance); every seek of a music
+  player goes through `seekExact` (`tests/crossfade.test.mjs` lists the only direct seeks).
   iOS: `apps/mobile/patches/expo-audio+*.patch` keeps `setPlaybackRate` from re-assigning the pitch algorithm (dropouts).
-  Now Playing on phones scrolls as a whole; its panel is a full screen tall (`app/music.tsx panelH`). Tests:
-  `tests/automix.test.mjs`, `tests/automix-phone.test.mjs`.
+  Now Playing on phones scrolls as a whole; its panel is a full screen tall (`app/music.tsx panelH`).
 - Watch out: the server plans blends for a mixer with EQ, filters and echo (the web). On volume alone a 16-32 bar blend
   is 15-30 s of two whole songs and a swap timed as a share of the transition hands over in 10-19 s: every style sounded
   like one long crossfade (owner, 2026-12-13). Every phone plan goes through `phonePlan`; never play a server plan raw or
   time a phone handover as a share of the transition. `sanitizePlan` stays only to keep step with the web copy.
-- Your DJ (phone) asks for more when 2 tracks are left (`state/music.tsx YOUR_DJ_LOW_WATER`; other Mix sources
-  `MIX_LOW_WATER` 5): at 5 it asked again the moment a 4-6 track start or switch arrived. A failed top-up
-  (`topUpFailedAtRef`) is asked again after `TOP_UP_RETRY_MS` (20 s, `yourDj.ts topUpDue`), checked on every player
-  status update (Android background too) and the 10 s progress timer, by bumping `topUpTick`. Test: `tests/your-dj.test.mjs`.
+- Radio on the app asks `POST /dj/mix` with `mode: 'radio'` and no preset (`radioOptions.ts`), and asks for more when 5 songs are
+  left (`state/music.tsx RADIO_LOW_WATER`). A failed top-up is asked again after `TOP_UP_RETRY_MS` (20 s, `topUp.ts topUpDue`),
+  checked on every player status update (Android background too) and the 10 s progress timer; a Radio that runs out of matches
+  plays out what it has and stops asking (`topUpFailedAt`); one that finds nothing at the start says "not enough music" (`radioFailure.ts`). Tests: `tests/top-up.test.mjs`, `tests/radio-plain.test.mjs`, `tests/radio-failure.test.mjs`.
 - App song menu: `src/components/SongMenu.tsx` (+ `SongMenuButton`, the ⋮ on a row) on album / playlist rows (`MusicDetail.tsx`, with
   Move up / down on reorderable playlists), search songs, an artist's Appears on, and Now Playing's More chip. Its actions are
   `src/player/songActions.ts` (tests `tests/song-menu.test.mjs`). Play next / Add to queue start the song when nothing would
   play it (`startsNow`: nothing loaded, a live station, a queue that ran out). Play next goes after the song fading in during a
   crossfade (`upNextAt`); Add to queue after earlier additions (`addToQueueAt`, `addedRef` in `music.tsx`, cleared by `playQueue`),
-  which a Your DJ switch keeps (`yourDj.ts switchQueue`). Watch out: iOS shows no second sheet while one is closing, so Add to
+  which stay in place when the queue changes. Watch out: iOS shows no second sheet while one is closing, so Add to
   playlist opens from the menu's `onDismiss` there (`OptionSheet onDismiss`, iOS only).
 - Damaged tracks: `server/src/services/damaged.ts` + `routes/damaged.ts` (`POST/GET /items/:id/damaged`, admin `GET /damaged`,
   `POST /damaged/scan|dismiss|delete`; table `damaged_reports`). Delete removes files only inside the item's library folders.
@@ -725,7 +713,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `modules/mediamax-car` (Swift `CarPlayController.swift`, Kotlin `MediaMaxCarService.kt`). Music tab: Shuffle all, Liked,
   Playlists, Artists, Albums, Songs, Song radio (recently played → `radio:<id>` → `PlayRequest` kind `radio`), Downloads
   (`downloadedSongs` from `useDownloads`; lists and plays with no request, also at root when the server can't be reached),
-  Radio stations. A song's Now Playing buttons (`track` on `CarNowPlaying`): Mix it up (Your DJ: `djSwitch`, else shuffle),
+  Radio stations. A song's Now Playing buttons (`track` on `CarNowPlaying`): Mix it up (turns shuffle on),
   Start radio, Report damaged (`reported`; read with `damagedState`, a tap toggles). Watch out: Swift/Kotlin only compile
   in CI (iPhone simulator / Android jobs); command names must match in all three (`tests/car-buttons.test.mjs`).
 - Auto quality (`src/player/bandwidth.ts`, `stallAbr.ts`, wired in `VideoPlayerScreen.tsx`): the bandwidth estimate is kept
@@ -874,10 +862,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `routes/library.ts` library folders (`folderClash`) | equal or nested folders of two libraries of the same kind are refused; renaming a library that already overlaps still works | `library-folders.test.ts`, `date-added.test.ts`, `qa-nas-routes.test.ts` |
 | `backup.ts createBackup` / `util/tar.ts writeTarGz` | `createBackup` is async and runs one at a time; the archive gets its name only when complete; a failed destination ends it with the error (no hang); a restore still reads it whole (8 GB cap) | `backup-stream.test.ts`, `restore-transaction.test.ts`, `rebranding.test.ts`, `security-review-1-0-14.test.ts` |
 | `services/import/` (Emby / Jellyfin / Plex / Vibe server import) | playlists and collections are made only when something in them matched (`common.ts upsertContainer` returns null), re-runs add no duplicates | `emby-import.test.ts`, `jellyfin-import.test.ts`, `plex-import.test.ts`, `self-import.test.ts` |
-| `dj/phrases.ts bestMixPoints` / `dj/mix.ts planTransition` / clients' `automix.ts planAutomix` | mixes start in A's last quarter and land in B's first quarter (`lastQuarterStart`/`firstQuarterEnd`), phrase-aligned when there is a grid; the two client copies stay identical | `dj-phrases.test.ts`, `dj.test.ts`, `web/test/djAutomix.test.ts`, `apps/mobile/tests/automix.test.mjs` |
+| `dj/phrases.ts bestMixPoints` / `dj/mix.ts planTransition` / the web's `automix.ts planAutomix` | mixes start in A's last quarter and land in B's first quarter (`lastQuarterStart`/`firstQuarterEnd`), phrase-aligned when there is a grid; the server and web copies stay identical | `dj-phrases.test.ts`, `dj.test.ts`, `web/test/djAutomix.test.ts` |
 | `dj/mix.ts planTransition` blend / cut lengths per style | Smooth 16-32 bars, Auto ≤ 16, Energetic 8, Minimal 4; Smooth's cut ≥ 7 s, Auto/Energetic cuts still 2-bar echoes | `dj-mix-styles.test.ts`, `dj-phrases.test.ts`, `dj.test.ts` |
-| phone `automix.ts phonePlan` / `shortenForPhone` / `dropOutOnBeat` / `fxGains` / `prepareBlend` / `BlendRunner` / `fxDoneP`, `state/dj.tsx shapeDjTracks` / `djStyle` | every style plans differently on volume alone (Smooth long, Auto 8 bars, Energetic 4 bars + quick cuts, Minimal short plain); swaps hand over within a beat (Smooth a bar), drop-outs within one; equal power; blends keep their end on A's bar grid; a quick cut that is late or on Android in the background is a fade; a blend completes when the old track is silent; Automix, Your DJ and the DJ screen (a DJ set's own style) all use phonePlan | `apps/mobile/tests/automix-phone.test.mjs`, `automix.test.mjs`, `web/test/djMix.test.ts` |
-| phone `yourDj.ts topUpDue` / `state/music.tsx` top-ups (`YOUR_DJ_LOW_WATER`) | Your DJ asks for more at 2 left; a failed top-up is asked again after 20 s, also in the Android background | `apps/mobile/tests/your-dj.test.mjs` |
+| phone `crossfade.ts` (`joinPlan`, `crossfadePlan`, `fadeSecOf`, `handoverAction`, `FadeRunner`, `previousAction`, `seekExact`) | Off or 1-12 s equal-power fades (5 s unset, a stored 0 stays Off), at most a third of the shorter song; an album in order joins gapless, with no fade; Repeat One never fades into itself; a pause, seek or track change cuts a fade, a skip completes it; every music seek is exact | `apps/mobile/tests/crossfade.test.mjs` |
+| phone `topUp.ts topUpDue` / `state/music.tsx` Radio top-ups (`RADIO_LOW_WATER`) | Radio asks for more at 5 left; a failed top-up is asked again after 20 s, also in the Android background; "nothing matched" is not asked again | `apps/mobile/tests/top-up.test.mjs`, `radio-plain.test.mjs` |
 | `dj/session.ts` builders (`baseWhere`, segment queries, `Ctx.setIds` / `SET_SQL_SHARE`, `once`) | Your DJ start and top-ups stay well under a second on a large library and inside a small set: they run on the main thread; id lists go as one JSON parameter | `mix-scale.test.ts`, `your-dj.test.ts`, `sql-json-joins.test.ts` |
 | `music/featureMap.ts` (`getFeatureMap`, `scheduleRebuild`, `rebuildAsync`, `PAGE_SQL`, `invalidate*`, `keepStylesOf`, `ADD_NOW_MAX`) | the old map serves during a background build and the event loop keeps turning; changes made during a build reach the new map; a failed build keeps the old one; background equals synchronous; the page query's plan has no TEMP B-TREE; the first radio and Your DJ after a first scan, and radio from a just-scanned album, work at once | `feature-map.test.ts`, `feature-map-hooks.test.ts`, `feature-map-background-adds.test.ts`, `mix-scale.test.ts` |
 | `metadata/index.ts` `refreshItem` / `retryMissingMusicArt` / `enrichLibrary`, `items.ts updateItem` (album or artist fields) | `parentFieldsKey` taken before the change, `invalidateChangedParents` after; never `refreshFeatureMap` for one album; a movie library's enrich leaves the music map alone | `feature-map-hooks.test.ts`, `feature-map.test.ts`, `metadata-retry.test.ts`, `music-art-retry.test.ts` |

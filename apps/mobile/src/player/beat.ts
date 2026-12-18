@@ -1,7 +1,7 @@
 /**
  * Beat timing for the music visualiser (src/player/Visualizer.tsx). Android only gives live audio samples with the
  * microphone permission, so the visualiser follows the server's beat analysis instead (GET /items/:id/analysis, the
- * same grid Automix uses), like the web visualiser does when it has no Web Audio data.
+ * same beat analysis the web's DJ uses), like the web visualiser does when it has no Web Audio data.
  */
 
 /** Tempo used for tracks without a steady beat (ambient, speech): a slow, calm breathing. */

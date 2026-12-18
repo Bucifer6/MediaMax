@@ -122,7 +122,7 @@
 ### L25: Read the native side of a media call before relying on its defaults
 - Do: for timing-critical player calls (seek, rate, play), read the library's iOS/Android code for what an omitted argument means.
 - Why: expo-audio's `seekTo(s)` lets iOS land anywhere near `s`, so iPhone mixes could start off the beat (code reading after the owner's report, 2026-12-11).
-- Areas: apps/mobile, audio | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `automix.test.mjs` (mix seeks)
+- Areas: apps/mobile, audio | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `crossfade.test.mjs` (every music seek goes through `seekExact`; was `automix.test.mjs`)
 
 ### L26: A new way to record a play must do everything a session's start and stop do
 - Do: before adding a play path without a session, list every `bus.on('playback.start' | 'playback.stop')` listener and decide for each.
@@ -212,7 +212,7 @@
 ### L43: Judge a volume-only transition in seconds and beats, not by its effect's name
 - Do: when a player can only change volume (phones, Fire TV), check a transition by how long both songs are audible and how fast the old one leaves (seconds, beats), for each style; a test that only checks the shapes are distinct and equal power can't hear it.
 - Why: the phone played the server's 16-32 bar plans as 30 s equal-power crossings with 10-19 s handovers, so swap, slow fade, blend and every style sounded like one smooth crossfade although the plans differed (owner, 2026-12-13).
-- Areas: apps/mobile/src/player/automix.ts, state/music.tsx, state/dj.tsx, server dj/mix.ts | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `apps/mobile/tests/automix-phone.test.mjs`
+- Areas: apps/mobile/src/player/automix.ts, state/music.tsx, state/dj.tsx, server dj/mix.ts | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `apps/mobile/tests/automix-phone.test.mjs` (removed 2026-12-18 with the phone app's Automix; the lesson stands for any player that can only change volume)
 
 ### L44: For stalls, find out where the viewer was before suspecting the encoder
 - Do: ask (or check) whether the player was on the LAN or mobile data, and whether sound stopped too, before testing ffmpeg, GPUs or tuners; check what bitrate the stream was sent at for that viewer.
