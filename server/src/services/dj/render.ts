@@ -3,8 +3,10 @@
  * (equal-power crossfade, EQ bass swap, filter fade, echo-out, tempo match with key lock) as one filter graph.
  *
  * Used by GET /dj/transition-preview (hear how two tracks will be mixed — handy for clients without Web Audio,
- * e.g. Cast receivers, and for checking a transition plan). Vibe does not otherwise render whole mixes on
- * the server: the web and mobile apps mix on the device.
+ * e.g. Cast receivers, and for checking a transition plan) and by POST /dj/clip (services/dj/clips.ts): the phone
+ * app plays each transition as a clip of lead + transition + tail rendered here (FLAC/WAV, sample-exact, no key
+ * shift, B's tail at the matched tempo; the stretcher's latency is compensated in B's adelay). The web and the
+ * phones otherwise mix on the device; the clip is only the phone's way to get the effects expo-audio can't play.
  *
  * Tempo/key lock: `rubberband` (pitch-preserving time-stretch, librubberband) when this ffmpeg build has it,
  * else `atempo` — which is also pitch-preserving (WSOLA-style overlap-add, no resampling), just a little less
