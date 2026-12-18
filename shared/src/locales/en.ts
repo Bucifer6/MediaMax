@@ -3200,6 +3200,8 @@ export const en = {
   'admin.musicIdentification.recognitionArtistsLinked': 'Artists linked to similar artists',
   'admin.musicIdentification.recognitionSoundAnalysed': 'Sound measured',
   'admin.musicIdentification.recognitionCountOfTotal': '{count} of {total}',
+  'admin.musicIdentification.recognitionDjAnalysed': 'Analysed for Radio and DJ',
+  'admin.musicIdentification.recognitionFailedCount': '{count} failed',
   'admin.musicIdentification.recognitionLearned': 'Styles learned from sound',
   'admin.musicIdentification.recognitionLearnerAccuracy': 'Learner accuracy',
   'admin.musicIdentification.recognitionLearnerAccuracyNone': 'not yet',

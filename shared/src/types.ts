@@ -3491,8 +3491,11 @@ export interface AiDjSettings {
 }
 
 export interface DjStatus {
+  /** Tracks done, failed ones included (so the "X of Y analysed" banner clears). */
   analyzed: number;
   total: number;
+  /** Of those, tracks whose analysis failed for the current file (newer servers). */
+  failed?: number;
   running: boolean;
   /** AI DJ availability for clients. */
   ai: {
@@ -5197,6 +5200,12 @@ export interface RecognitionStatus {
   soundAnalysed?: number;
   /** Tracks whose sound can be measured: every track with a media file, so the admin sees "X of Y" (newer servers). */
   soundTotal?: number;
+  /** Tracks analysed for Radio and DJ, failures excluded (newer servers). */
+  djAnalysed?: number;
+  /** Tracks that can be analysed: every track with a media file (newer servers). */
+  djAnalysisTotal?: number;
+  /** Tracks whose analysis failed for their current file (newer servers). */
+  djAnalysisFailed?: number;
   /** Tracks whose style learned from sound is in effect: songs whose genres give no family (newer servers). */
   learned?: number;
   /**

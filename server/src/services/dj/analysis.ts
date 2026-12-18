@@ -262,7 +262,14 @@ export function analysisStatus() {
   const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND +m.path IS NOT NULL)")?.n ?? 0;
   // Outdated-but-usable analyses count as analysed (they are upgraded lazily).
   const pending = db.get<{ n: number }>(`SELECT COUNT(DISTINCT i.id) n ${PENDING_SQL} AND ${NEEDS_FULL}`)?.n ?? 0;
-  return { analyzed: Math.max(0, total - pending), total, running };
+  // Failed for the file as it is now (a changed file is retried, so an older failure is not counted).
+  const failed = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i JOIN track_analysis a ON a.item_id = i.id WHERE i.type = 'track' AND a.error IS NOT NULL AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND +m.path IS NOT NULL AND a.media_mtime IS m.mtime)")?.n ?? 0;
+  return { analyzed: Math.max(0, total - pending), total, failed, running };
+}
+
+/** New or changed tracks waiting for their first analysis (not older-version upgrades, not failures already tried). */
+export function newTracksPending(): number {
+  return db.get<{ n: number }>(`SELECT COUNT(DISTINCT i.id) n ${PENDING_SQL} AND ${NEEDS_FULL}`)?.n ?? 0;
 }
 
 /** Analyse every new/changed track (two at a time). */

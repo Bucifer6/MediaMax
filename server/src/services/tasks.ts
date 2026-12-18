@@ -30,7 +30,8 @@ import { syncWatchers } from './watcher.js';
 import { generateMissing } from './trickplay.js';
 import { pluginTasks } from './plugins.js';
 import { createBackup } from './backup.js';
-import { analyseAll } from './dj/analysis.js';
+import { analyseAll, newTracksPending } from './dj/analysis.js';
+import { analyseAfterScan } from './dj/afterScan.js';
 import { learnStyles } from './music/learner.js';
 import { pruneVoices } from './dj/ai.js';
 import { pruneOrphanStems } from './stems.js';
@@ -129,6 +130,8 @@ const DEFS: TaskDef[] = [
         if (!r.complete) problems.push(`${libs[i].name} (${r.error ?? folders})`);
         progress(Math.round(((i + 1) / libs.length) * 100));
       }
+      // New music is analysed now, not up to 6 hours later (runTask is a no-op if the analysis task is already running).
+      void analyseAfterScan(newTracksPending, () => runTask('dj-analysis', filter)).catch((e) => log.warn(`Analysis after scan failed: ${(e as Error).message}`));
       if (problems.length) throw new Error(`Could not read: ${problems.join('; ')}`);
     },
   },
