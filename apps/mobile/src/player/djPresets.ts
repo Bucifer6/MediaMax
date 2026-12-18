@@ -1,7 +1,7 @@
 /**
- * DJ mode's ready-made starting points (app/dj.tsx): prebuilt sets, music types (families of the library's genre
- * tags), eras and moods, and the POST /dj/mix request a choice makes. Pure, so it is unit-tested in Node
- * (tests/dj-presets.test.mjs).
+ * DJ mode's ready-made starting points: prebuilt sets, music types (families of the library's genre tags), eras and
+ * moods, and the POST /dj/mix request a choice makes. The DJ screen that used them is gone; only `isNothingMatched`
+ * (radioFailure) is live. Pure, so it is unit-tested in Node (tests/dj-presets.test.mjs).
  *
  * The server filters genres by exact name (case-insensitive), so a music type is resolved here to the library's own
  * tags (GET /genres): "Electronic" becomes ["Deep House", "Techno", "Drum & Bass"…] for that library. Moods are energy

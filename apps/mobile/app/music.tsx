@@ -24,7 +24,6 @@ import { T } from '@/components/Text';
 import { BookmarksPanel } from '@/player/Bookmarks';
 import { LyricsView, useLyrics } from '@/player/Lyrics';
 import { Scrubber } from '@/player/Scrubber';
-import { HostCaption, YourDjPanel, YourDjStrip } from '@/player/YourDjPanel';
 import { SKIP_BACK_MS, SKIP_FORWARD_MS } from '@/car/policy';
 import { SPEEDS, useMusic, useMusicRef, type SleepOption } from '@/state/music';
 import { useRemote } from '@/state/remote';
@@ -37,7 +36,7 @@ import { t as tr } from '@/i18n';
 import { ExplicitBadge } from '@/components/ExplicitBadge';
 import { isStation } from '@/player/station';
 
-type Panel = 'queue' | 'lyrics' | 'chapters' | 'bookmarks' | 'yourdj' | 'visualizer';
+type Panel = 'queue' | 'lyrics' | 'chapters' | 'bookmarks' | 'visualizer';
 const speedLabel = (r: number) => `${r}x`;
 const SLEEP_MINUTES = [5, 15, 30, 45, 60];
 
@@ -119,11 +118,11 @@ function NowPlayingScreen() {
   const lyrics = useLyrics(isTrack && panel === 'lyrics' ? cur.id : null);
   // A panel that no longer applies (track ↔ episode) falls back to the queue.
   useEffect(() => {
-    if (((panel === 'lyrics' || panel === 'visualizer') && !isTrack) || (panel === 'chapters' && !m.chapters.length) || (panel === 'bookmarks' && !m.spoken) || (panel === 'yourdj' && !m.yourDj)) setPanel('queue');
-  }, [panel, isTrack, m.chapters.length, m.spoken, m.yourDj]);
+    if (((panel === 'lyrics' || panel === 'visualizer') && !isTrack) || (panel === 'chapters' && !m.chapters.length) || (panel === 'bookmarks' && !m.spoken)) setPanel('queue');
+  }, [panel, isTrack, m.chapters.length, m.spoken]);
   // Whether this listener already reported the track playing (the Report chip is lit, a tap cancels).
   const reported = useDamageReport(isTrack ? cur?.id : null);
-  // The TV remote handler is global: Now Playing stays mounted under a video or the DJ booth pushed on top of it,
+  // The TV remote handler is global: Now Playing stays mounted under a video pushed on top of it,
   // and must not also toggle the music there.
   const focused = useIsFocused();
   useTVRemote((e) => {
@@ -205,7 +204,6 @@ function NowPlayingScreen() {
           </T>
         ) : null}
       </View>
-      {m.yourDj ? <YourDjStrip /> : <HostCaption variant="np" />}
       {isStation(cur) ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 5, backgroundColor: t.colors.danger }}>
           <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#fff' }} />
@@ -250,7 +248,6 @@ function NowPlayingScreen() {
       </View>
       <ChipRow>
         <PanelChip icon="list" label={tr('item.upNext')} active={chipOn('queue')} onPress={() => choosePanel('queue')} />
-        {m.yourDj ? <PanelChip icon="disc-outline" label={tr('home.yourDj')} active={chipOn('yourdj')} onPress={() => choosePanel('yourdj')} /> : null}
         {isTrack ? <PanelChip icon="chatbubble-ellipses-outline" label={tr('settings.lyrics')} active={chipOn('lyrics')} onPress={() => choosePanel('lyrics')} /> : null}
         {isTrack ? <PanelChip icon="pulse-outline" label={tr('settings.visualiser')} active={chipOn('visualizer')} onPress={() => choosePanel('visualizer')} /> : null}
         {m.chapters.length ? <PanelChip icon="bookmarks-outline" label={tr('item.chapters')} active={chipOn('chapters')} onPress={() => choosePanel('chapters')} /> : null}
@@ -283,7 +280,7 @@ function NowPlayingScreen() {
     }).catch(showError);
   };
   /**
-   * The header's Stop also clears the queue. With more than this song in it (or a radio, mix or Your DJ that would carry
+   * The header's Stop also clears the queue. With more than this song in it (or a radio or mix that would carry
    * on) it asks first: a tap meant for Cast or Close lost a long queue for good.
    */
   const stopAndClose = () => {
@@ -291,7 +288,7 @@ function NowPlayingScreen() {
       musicRef.current.stop();
       router.back();
     };
-    if (upNext.length <= 1 && !m.radio && !m.mix && !m.yourDj) return stop();
+    if (upNext.length <= 1 && !m.radio && !m.mix) return stop();
     void confirmAction(tr('app.music.stopTitle'), tr('app.music.stopMessage'), tr('settings.downloadRules.stop')).then((ok) => ok && stop());
   };
   const chapterIdx = m.chapters.reduce((best, c, i) => (c.startMs <= m.positionMs + 500 ? i : best), -1);
@@ -313,12 +310,7 @@ function NowPlayingScreen() {
     />
   );
   const lyricsPanel = <LyricsView lyrics={lyrics} positionMs={m.positionMs} onSeek={m.seek} height={panelH} />;
-  const djPanel = (
-    <ScrollView style={panelBox} nestedScrollEnabled contentContainerStyle={{ paddingBottom: insets.bottom + t.space.lg }} keyboardShouldPersistTaps="handled">
-      <YourDjPanel />
-    </ScrollView>
-  );
-  const sidePanel = panel === 'visualizer' ? <View style={panelBox}><Visualizer art={art} /></View> : panel === 'lyrics' ? lyricsPanel : panel === 'chapters' ? chapterList : panel === 'bookmarks' ? <BookmarksPanel height={panelH} /> : panel === 'yourdj' && m.yourDj ? djPanel : null;
+  const sidePanel = panel === 'visualizer' ? <View style={panelBox}><Visualizer art={art} /></View> : panel === 'lyrics' ? lyricsPanel : panel === 'chapters' ? chapterList : panel === 'bookmarks' ? <BookmarksPanel height={panelH} /> : null;
 
   const queueHeading = <T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>{m.radio ? m.radio.label : tr('item.upNext')}</T>;
   const queueEmpty = <T variant="small" color="rgba(255,255,255,0.6)">{tr('app.music.nothingQueued')}</T>;
@@ -389,8 +381,7 @@ function NowPlayingScreen() {
         </View>
       ) : null}
       {t.isTV ? (
-        // TV: artwork, controls and the queue / lyrics panel side by side. Stacked, the artwork plus the controls (with
-        // the Your DJ card) were taller than the screen and the art and transport were cut off.
+        // TV: artwork, controls and the queue / lyrics panel side by side. Stacked, the artwork plus the controls were taller than the screen and the art and transport were cut off.
         // Children stretch to the full height (the side panel needs it: with alignSelf 'stretch' in a centred row it
         // collapsed to 2 px on Android TV, invisible but still taking the focus); art and controls centre themselves.
         <View style={{ flex: 1, flexDirection: 'row', padding: t.space.gutter, gap: t.space.xl, alignItems: 'stretch' }}>
@@ -401,7 +392,7 @@ function NowPlayingScreen() {
             </View>
           </View>
           ) : null}
-          {/* Centred when it fits; with the 10-foot type, a long title, the Your DJ card and three rows of chips can be
+          {/* Centred when it fits; with the 10-foot type, a long title and three rows of chips can be
               taller than a 540 dp Android TV screen, so it scrolls (to the focused control) instead of being cut off.
               Explicit height: under flex alone Fire TV measured scroll views 2 px tall (see tvPanelH). */}
           <ScrollView style={{ width: t.s(520), height: tvPanelH, flexGrow: 0 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} showsVerticalScrollIndicator={false}>

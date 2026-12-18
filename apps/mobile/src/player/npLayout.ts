@@ -1,5 +1,5 @@
 /**
- * Phone Now Playing (stacked layout): how big the artwork may be so the title, Your DJ card, scrubber, transport
+ * Phone Now Playing (stacked layout): how big the artwork may be so the title, scrubber, transport
  * buttons and panel chips always stay on screen. Small phones (or a phone app in a split / compact window) used to
  * push the transport controls below the screen edge, with no way to scroll to them.
  *

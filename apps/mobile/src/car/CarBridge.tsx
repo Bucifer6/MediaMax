@@ -192,9 +192,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
           else m.cycleRepeat();
           break;
         case 'mixItUp':
-          // Your DJ: a different style; otherwise what's coming is shuffled.
-          if (m.yourDj) void m.djSwitch();
-          else m.setShuffle(true);
+          m.setShuffle(true);
           break;
         case 'radio': {
           if (cur?.type === 'track' && !isStation(cur)) startRadioFrom(m, { id: cur.id, title: cur.title });

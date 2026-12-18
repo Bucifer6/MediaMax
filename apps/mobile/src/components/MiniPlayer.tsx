@@ -2,7 +2,6 @@ import { useDownloads } from '@/state/downloads';
 import { openNowPlaying } from '@/utils/nav';
 import { View } from 'react-native';
 import { useMusic } from '@/state/music';
-import { HostCaption } from '@/player/YourDjPanel';
 import { useTheme } from '@/theme';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
@@ -45,9 +44,7 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
               </T>
               <ExplicitBadge item={m.current} />
             </View>
-            {top ? null : m.host.caption ? (
-              <HostCaption variant="mini" />
-            ) : m.blend ? (
+            {top ? null : m.blend ? (
               <T variant="caption" tone="primary" numberOfLines={1}>
                 {tr('app.music.mixingIntoTitle', { title: m.blend.into.title })}
               </T>
@@ -59,11 +56,6 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
           </View>
         </Focusable>
         {m.current.type === 'track' && !top ? <LikeButton item={m.current} /> : null}
-        {m.host.speaking ? (
-          <Focusable onPress={m.host.skip} accessibilityLabel={tr('web.yourDjPanel.skipTalk')} ringRadius={999} style={{ padding: t.isTV ? t.space.xs : t.space.sm, borderRadius: 999 }}>
-            <Icon name="mic-off-outline" size={t.isTV ? t.s(24) : 20} color={t.ink.primary} />
-          </Focusable>
-        ) : null}
         <Focusable onPress={m.toggle} accessibilityLabel={m.playing ? tr('player.pause') : tr('common.play')} ringRadius={999} style={{ padding: t.isTV ? t.space.xs : t.space.sm, borderRadius: 999 }}>
           <Icon name={m.playing ? 'pause' : 'play'} size={t.isTV ? t.s(28) : 26} />
         </Focusable>

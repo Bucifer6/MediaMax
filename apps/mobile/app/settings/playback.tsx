@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { QUALITY_OPTIONS } from '@/api/profiles';
-import type { DjTransitionPreference, HostChattiness, RadioHostPrefs, UserPreferences, YourDjCommentary } from '@/api/types';
+import type { DjTransitionPreference, UserPreferences } from '@/api/types';
 import { OptionSheet } from '@/components/OptionSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow, SettingSection } from '@/components/SettingRow';
@@ -16,11 +16,6 @@ import { LIP_SYNC_OPTIONS, formatDelay } from '@/api/audio';
 import { deviceInfoSync } from '@/api/device';
 import { setTrickplayMode, useTrickplayMode, type TrickplayMode } from '@/player/Trickplay';
 import { AUTOMIX_DEFAULT } from '@/player/automix';
-import { EnforcedChips, PlayRulesSheet, useEnforcedRules, useRulePresets } from '@/components/PlayRulesSheet';
-import { rulesSummary } from '@/player/djRules';
-import { DEVICE_VOICE, radioHostPrefs, wantsDeviceVoice, withHostPatch } from '@/player/radioHost';
-import { yourDjCommentary } from '@/player/yourDj';
-import { useMusic } from '@/state/music';
 import { EXTERNAL_PLAYERS, externalPlayerLabel } from '@/player/external';
 import { externalPlayerSupported, frameRateMatchingSupported, playerEngineSupported, setExternalPlayer, setLiveDecode, setMatchFrameRate, setDisplayMode, setPlayerEngine, useDisplayMode, useExternalPlayer, useLiveDecode, useMatchFrameRate, usePlayerEngine } from '@/player/deviceSettings';
 import { mpvAvailable } from '../../modules/mediamax-player';
@@ -101,32 +96,11 @@ const MIX_STYLES: { key: DjTransitionPreference; label: string; description: str
   { key: 'minimal', get label() { return tr('settings.minimal'); }, get description() { return tr('web.dj.shortPlainCrossfades'); } },
 ];
 
-/** Radio Host levels (same choices as the web app). */
-const HOST_LEVELS: { key: HostChattiness; label: string; description: string }[] = [
-  { key: 'off', get label() { return tr('player.off'); }, get description() { return tr('settings.radioHost.noHost'); } },
-  { key: 'intros', get label() { return tr('settings.radioHost.justIntros'); }, get description() { return tr('settings.radioHost.aFewWordsAbout'); } },
-  { key: 'light', get label() { return tr('settings.light'); }, get description() { return tr('settings.radioHost.introsPlusTheOccasional'); } },
-  { key: 'chatty', get label() { return tr('settings.radioHost.chatty'); }, get description() { return tr('settings.radioHost.moreOftenWithA'); } },
-];
-const HOST_CATEGORIES: { key: keyof RadioHostPrefs['categories']; label: string; icon: React.ComponentProps<typeof SettingRow>['icon'] }[] = [
-  { key: 'announce', get label() { return tr('settings.radioHost.songAnnouncements'); }, icon: 'megaphone-outline' },
-  { key: 'facts', get label() { return tr('settings.radioHost.musicFacts'); }, icon: 'bulb-outline' },
-  { key: 'jokes', get label() { return tr('settings.radioHost.jokes'); }, icon: 'happy-outline' },
-  { key: 'weather', get label() { return tr('settings.radioHost.weather'); }, icon: 'partly-sunny-outline' },
-  { key: 'time', get label() { return tr('settings.radioHost.timeChecks'); }, icon: 'time-outline' },
-  { key: 'stats', get label() { return tr('settings.radioHost.yourListeningStats'); }, icon: 'stats-chart-outline' },
-];
-const COMMENTARY: { key: YourDjCommentary; label: string; description: string }[] = [
-  { key: 'off', get label() { return tr('player.off'); }, get description() { return tr('app.playback.noTalkingACaption'); } },
-  { key: 'intros', get label() { return tr('settings.skip.intro'); }, get description() { return tr('app.playback.aFewWordsWhen'); } },
-  { key: 'full', get label() { return tr('settings.full'); }, get description() { return tr('app.playback.introsPlusALittle'); } },
-];
-
 /** Ambient mode idle times (web: Settings › Playback › TV). */
 const AMBIENT_MINUTES = [0, 2, 5, 10, 20, 30];
 const ambientLabel = (n: number) => (n ? tr('settings.afterMinutes', { n }) : tr('settings.off'));
 
-type Sheet = 'crossfade' | 'npView' | 'visualizer' | 'lyricsOffset' | 'vocal' | 'screensaver' | 'postPlay' | 'sourceAuto' | 'quality' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'hostLevel' | 'hostVoice' | 'commentary' | 'externalPlayer' | 'ambient' | null;
+type Sheet = 'crossfade' | 'npView' | 'visualizer' | 'lyricsOffset' | 'vocal' | 'screensaver' | 'postPlay' | 'sourceAuto' | 'quality' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'externalPlayer' | 'ambient' | null;
 
 /** External players offered: "Ask every time" plus the ones installed (all of them on builds that can't tell). */
 function externalChoices(): typeof EXTERNAL_PLAYERS {
@@ -152,20 +126,8 @@ export default function PlaybackSettings() {
   const displayMode = useDisplayMode();
   const liveDecode = useLiveDecode();
   const caps = useCapabilities();
-  const m = useMusic();
-  const [rulesOpen, setRulesOpen] = useState(false);
-  const { active: activeRules, prefs: rulePrefs } = useRulePresets();
-  const enforced = useEnforcedRules(true);
   const p = user?.preferences;
   if (!p) return null;
-  const host = radioHostPrefs(p);
-  const setHost = (patch: Partial<RadioHostPrefs>) => set({ radioHost: withHostPatch(host, patch) });
-  const commentary = yourDjCommentary(p);
-  // Server only: offline, or with the AI DJ off on the server, these can't be used (settings still show what's saved).
-  const hostUsable = m.djAi.radioHost;
-  const hostNote = !m.djAi.on ? tr('app.playback.needsAiDj') : null;
-  const autoVoiceLabel = m.djAi.serverVoice ? (m.djAi.hostName ? tr('app.playback.automaticVoice', { value: m.djAi.hostName }) : tr('app.playback.automaticServerVoice')) : tr('settings.radioHost.automaticThisDevice');
-
   // The change is undone when the save fails; say so where it can be seen, not at the top of a long page.
   const set = async (patch: Partial<UserPreferences>) => {
     setSheet(null);
@@ -281,7 +243,7 @@ export default function PlaybackSettings() {
           <SettingSection title={tr('settings.music')}>
             <SettingRow icon="volume-medium-outline" label={tr('settings.volumeLevellingReplaygain')} value={RG_MODES.find((m) => m.key === (p.replayGain ?? 'auto'))?.label} onPress={() => setSheet('rg')} />
             <SettingRow icon="infinite-outline" label={tr('app.playback.automixBlendTracksLike')} toggle={p.automix ?? AUTOMIX_DEFAULT} onToggle={(v) => set({ automix: v })} />
-            {/* Always shown: Your DJ, Play as mix and the DJ screen use the style while Automix is off too. */}
+            {/* Always shown: Play as mix uses the style while Automix is off too. */}
             <SettingRow icon="git-merge-outline" label={tr('app.playback.transitionStyle')} value={MIX_STYLES.find((m) => m.key === (p.automixStyle ?? 'auto'))?.label} onPress={() => setSheet('mixStyle')} />
             <SettingRow icon="disc-outline" label={tr('app.playback.advancedDjDjScreen')} toggle={!!p.advancedDj} onToggle={(v) => set({ advancedDj: v })} />
             <SettingRow icon="swap-horizontal-outline" label={tr('settings.crossfadeSeconds')} value={crossfadeLabel(p.musicCrossfadeSec ?? 0)} onPress={() => setSheet('crossfade')} />
@@ -293,37 +255,6 @@ export default function PlaybackSettings() {
             <T tone="muted" style={{ marginTop: t.space.xs, marginHorizontal: t.space.sm }}>
               {tr('app.playback.automixPlaysAlbumsPlaylists')}
             </T>
-          </SettingSection>
-          <SettingSection title={tr('settings.radioHost.radioHost')}>
-            <SettingRow icon="radio-outline" label={tr('settings.radioHost.radioHost')} value={HOST_LEVELS.find((l) => l.key === host.chattiness)?.label} onPress={hostUsable || host.enabled ? () => setSheet('hostLevel') : undefined} />
-            {host.enabled
-              ? HOST_CATEGORIES.map((c) =>
-                  c.key === 'weather' && m.djAi.weather === false ? (
-                    <SettingRow key={c.key} icon={c.icon} label={tr('settings.radioHost.weather')} value={tr('app.playback.needsALocationFrom')} chevron={false} />
-                  ) : (
-                    <SettingRow key={c.key} icon={c.icon} label={c.label} toggle={host.categories[c.key]} onToggle={(v) => setHost({ categories: { ...host.categories, [c.key]: v } })} />
-                  ),
-                )
-              : null}
-            {host.enabled || m.yourDj ? (
-              <SettingRow icon="mic-outline" label={tr('settings.radioHost.voice')} value={wantsDeviceVoice(host.voice) ? tr('settings.thisDevice') : autoVoiceLabel} onPress={() => setSheet('hostVoice')} />
-            ) : null}
-            <SettingRow icon="volume-mute-outline" label={tr('settings.radioHost.muteTheHostOn')} toggle={m.host.muted} onToggle={m.host.setMuted} />
-            <T tone="muted" style={{ marginTop: t.space.xs, marginHorizontal: t.space.sm }}>
-              {tr('app.playback.likeListeningToThe')}
-              {hostNote ? ` ${hostNote}` : ''}
-            </T>
-          </SettingSection>
-          <SettingSection title={tr('home.yourDj')}>
-            <SettingRow icon="chatbubble-ellipses-outline" label={tr('settings.radioHost.djCommentary')} value={COMMENTARY.find((c) => c.key === commentary)?.label} onPress={() => setSheet('commentary')} />
-            <SettingRow icon="options-outline" label={tr('settings.radioHost.playRules')} value={activeRules ? activeRules.name : tr('web.playRules.everything')} onPress={() => setRulesOpen(true)} />
-            <View style={{ padding: t.space.md, gap: t.space.sm }}>
-              <T variant="small" tone="muted">
-                {activeRules ? `${activeRules.name}: ${rulesSummary(activeRules.rules, 3)}.` : tr('settings.radioHost.everythingInLibrary')}
-                {rulePrefs.presets.length ? ` ${tr('app.playback.presetSaved', { count: rulePrefs.presets.length })}` : ''} {tr('settings.radioHost.usedByYourDj')}
-              </T>
-              <EnforcedChips rules={enforced} />
-            </View>
           </SettingSection>
           <SettingSection title={tr('admin.subtitleSettings.languages')}>
             <SettingRow icon="musical-note-outline" label={tr('app.playback.audioLanguage')} value={langLabel(p.audioLanguage)} onPress={() => setSheet('audioLang')} />
@@ -371,19 +302,6 @@ export default function PlaybackSettings() {
         onClose={() => setSheet(null)}
       />
       <OptionSheet visible={sheet === 'mixStyle'} title={tr('app.playback.transitionStyle')} options={MIX_STYLES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === (p.automixStyle ?? 'auto') }))} onSelect={(k) => set({ automixStyle: k as DjTransitionPreference })} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'hostLevel'} title={tr('settings.radioHost.radioHost')} options={HOST_LEVELS.map((l) => ({ key: l.key, label: l.label, description: l.description, selected: l.key === host.chattiness }))} onSelect={(k) => setHost({ chattiness: k as HostChattiness })} onClose={() => setSheet(null)} />
-      <OptionSheet
-        visible={sheet === 'hostVoice'}
-        title={tr('app.playback.hostVoice')}
-        options={[
-          { key: 'auto', label: autoVoiceLabel, description: m.djAi.serverVoice ? tr('app.playback.yourServersVoiceOr') : tr('app.playback.yourServerHasNo'), selected: !wantsDeviceVoice(host.voice) },
-          { key: DEVICE_VOICE, label: tr('settings.radioHost.thisDevicesVoice'), description: tr('app.playback.alwaysSpeakWithThe'), selected: wantsDeviceVoice(host.voice) },
-        ]}
-        onSelect={(k) => setHost({ voice: k === DEVICE_VOICE ? DEVICE_VOICE : null })}
-        onClose={() => setSheet(null)}
-      />
-      <OptionSheet visible={sheet === 'commentary'} title={tr('settings.radioHost.djCommentary')} options={COMMENTARY.map((c) => ({ key: c.key, label: c.label, description: c.description, selected: c.key === commentary }))} onSelect={(k) => set({ yourDj: { commentary: k as YourDjCommentary } })} onClose={() => setSheet(null)} />
-      <PlayRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
       <OptionSheet visible={sheet === 'rg'} title={tr('app.playback.volumeLevelling')} options={RG_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === (p.replayGain ?? 'auto') }))} onSelect={(k) => set({ replayGain: k })} onClose={() => setSheet(null)} />
       <OptionSheet
         visible={sheet === 'engine'}

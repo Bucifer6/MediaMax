@@ -39,8 +39,13 @@ test('the buttons show only for a library song, and the bridge tells the car whi
   // Report damaged starts from what the server knows (it may have been reported from the phone) and a tap toggles.
   assert.match(bridge, /useDamageReport\(needsProfilePick \? null : trackId\)/);
   assert.match(bridge, /damageReport\(a, id\)\.toggle\(\)/);
-  // Mix it up: Your DJ switches style, otherwise what's coming is shuffled.
-  assert.match(bridge, /if \(m\.yourDj\) void m\.djSwitch\(\);\s*else m\.setShuffle\(true\);/);
+});
+
+test('Mix it up always shuffles', () => {
+  const bridge = read('src/car/CarBridge.tsx');
+  assert.match(bridge, /case 'mixItUp':\s*(\/\/[^\n]*\s*)?m\.setShuffle\(true\);\s*break;/);
+  assert.doesNotMatch(bridge, /yourDj|djSwitch/);
+  assert.match(bridge, /dj: false,/);
 });
 
 test('CarPlay sends the same command names and reads the same fields', () => {

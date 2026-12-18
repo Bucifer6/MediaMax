@@ -45,7 +45,6 @@ const TYPE_TITLES: Record<string, () => string> = {
 };
 
 function titleFor(id: string, configs: HomeRowConfig[], libName: (id: string) => string | undefined): string {
-  if (id === 'your-dj') return tr('home.yourDj');
   const [base, lib] = id.split(':');
   if (lib) return tr('web.customizeHome.recentlyAddedIn', { value: libName(lib) ?? tr('web.customizeHome.aLibrary') });
   const cfg = configs.find((c) => c.id === base);

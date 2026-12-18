@@ -18,7 +18,6 @@ import { LETTERS, browseTypes, libraryYears, showLetterJump } from '@/utils/libr
 import { railFits, railRowHeight } from '@/utils/letterRail';
 import { openNowPlaying } from '@/utils/nav';
 import { useMusic } from '@/state/music';
-import { YourDjCard } from '@/components/YourDjCard';
 import { MusicPlaylists } from '@/components/MusicPlaylists';
 import { MadeForYouSection } from '@/components/MadeForYou';
 import { t as tr, type MessageKey } from '@/i18n';
@@ -243,7 +242,7 @@ export default function LibraryScreen() {
           columnWrapperStyle={{ gap: t.card.gap }}
           contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.isTV ? t.space.lg : t.space.md, paddingTop: t.space.sm }}
           renderItem={({ item }) => <MediaCard item={item} width={cardW} />}
-          ListHeaderComponent={lib.type === 'music' ? <><YourDjCard hasMusic style={{ marginHorizontal: 0 }} /><MadeForYouSection inset={false} /></> : undefined}
+          ListHeaderComponent={lib.type === 'music' ? <MadeForYouSection inset={false} /> : undefined}
           onEndReached={() => void loadMore()}
           onEndReachedThreshold={1.5}
           initialNumToRender={cols * 4}
