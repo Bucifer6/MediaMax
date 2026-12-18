@@ -14,24 +14,25 @@ export async function analyseAfterScan(pending: () => number, run: () => Promise
 
 /**
  * A debounced analyseAfterScan: `poke()` on every scan that may have added music; once `delayMs` pass without another
- * poke, analysis is asked for if tracks are waiting. The timer never keeps the process alive; `stop()` drops it.
+ * poke, analysis is asked for if tracks are waiting. While `busy()` (the analysis task is running: tracks it has not
+ * reached yet still count as waiting) it waits another `delayMs` and checks again, so one run is not followed by a
+ * second for the same tracks. The timer never keeps the process alive; `stop()` drops it.
  */
 export function analyseAfterScans(pending: () => number, run: () => Promise<boolean>, delayMs = ANALYSE_AFTER_SCAN_DELAY_MS,
-  onError: (e: Error) => void = () => {}): { poke(): void; stop(): void } {
+  onError: (e: Error) => void = () => {}, busy: () => boolean = () => false): { poke(): void; stop(): void } {
   let timer: NodeJS.Timeout | null = null;
   const stop = () => {
     if (timer) clearTimeout(timer);
     timer = null;
   };
-  return {
-    poke() {
-      stop();
-      timer = setTimeout(() => {
-        timer = null;
-        analyseAfterScan(pending, run).catch(onError);
-      }, delayMs);
-      timer.unref?.();
-    },
-    stop,
+  const poke = () => {
+    stop();
+    timer = setTimeout(() => {
+      timer = null;
+      if (busy()) poke();
+      else analyseAfterScan(pending, run).catch(onError);
+    }, delayMs);
+    timer.unref?.();
   };
+  return { poke, stop };
 }

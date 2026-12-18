@@ -31,7 +31,7 @@ import { generateMissing } from './trickplay.js';
 import { pluginTasks } from './plugins.js';
 import { createBackup } from './backup.js';
 import { analyseAll, newTracksPending } from './dj/analysis.js';
-import { ANALYSE_AFTER_SCAN_DELAY_MS, analyseAfterScans } from './dj/afterScan.js';
+import { ANALYSE_AFTER_SCAN_DELAY_MS, analyseAfterScan, analyseAfterScans } from './dj/afterScan.js';
 import { learnStyles } from './music/learner.js';
 import { pruneVoices } from './dj/ai.js';
 import { pruneOrphanStems } from './stems.js';
@@ -131,8 +131,11 @@ const DEFS: TaskDef[] = [
         progress(Math.round(((i + 1) / libs.length) * 100));
       }
       // New or changed music is analysed soon, not up to 6 hours later (scans that add items also announce them with
-      // library.new; both land on the same debounced trigger, so one scan asks for one analysis run).
-      afterScan?.poke();
+      // library.new; both land on the same debounced trigger, so one scan asks for one analysis run). Without the
+      // scheduler (MEDIAMAX_NO_SCHEDULER) there is no trigger: analysis starts now, as it did before the trigger
+      // (runTask is a no-op while the analysis task is already running).
+      if (afterScan) afterScan.poke();
+      else void analyseAfterScan(newTracksPending, () => runTask('dj-analysis', filter)).catch((e) => log.warn(`Analysis after scan failed: ${(e as Error).message}`));
       if (problems.length) throw new Error(`Could not read: ${problems.join('; ')}`);
     },
   },
@@ -637,10 +640,12 @@ export function startScheduler() {
   timers.push(setInterval(check, 60000));
   checkNow = check;
   // New music from any scan is analysed for DJ mode a quiet minute later, as a scheduled run (see requestTaskRun).
+  // While the analysis task runs, the tracks it has not reached yet still count as waiting: the trigger checks again
+  // after the run instead of asking for a second one.
   const trigger = analyseAfterScans(newTracksPending, async () => {
     requestTaskRun('dj-analysis');
     return true;
-  }, schedulerTiming.analyseAfterScanMs, (e) => log.warn(`Analysis after scan failed: ${e.message}`));
+  }, schedulerTiming.analyseAfterScanMs, (e) => log.warn(`Analysis after scan failed: ${e.message}`), () => running.has('dj-analysis'));
   afterScan = trigger;
   const onNew = () => trigger.poke();
   bus.on('library.new', onNew);

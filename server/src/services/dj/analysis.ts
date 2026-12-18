@@ -267,9 +267,15 @@ export function analysisStatus() {
   return { analyzed: Math.max(0, total - pending), total, failed, running };
 }
 
-/** New or changed tracks waiting for their first analysis (not older-version upgrades, not failures already tried). */
+/**
+ * New or changed tracks waiting for their first analysis (not older-version upgrades, not failures already tried): no
+ * analysis, or none of the track's files has the mtime it stored. analyseTrack stores the mtime of one file, so a track
+ * with two files (different mtimes) would otherwise wait for ever and every scan would start an analysis run.
+ */
 export function newTracksPending(): number {
-  return db.get<{ n: number }>(`SELECT COUNT(DISTINCT i.id) n ${PENDING_SQL} AND ${NEEDS_FULL}`)?.n ?? 0;
+  return db.get<{ n: number }>(`SELECT COUNT(*) n FROM items i LEFT JOIN track_analysis a ON a.item_id = i.id
+    WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND +m.path IS NOT NULL)
+    AND (a.item_id IS NULL OR NOT EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND +m.path IS NOT NULL AND m.mtime IS a.media_mtime))`)?.n ?? 0;
 }
 
 /** Analyse every new/changed track (two at a time). */

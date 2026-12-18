@@ -163,3 +163,52 @@ test('analysis after a scan waits for a CPU-heavy task that is running', { skip:
     config.ffmpeg = real;
   }
 });
+
+test('a scan while DJ analysis runs asks for no second run for the tracks that run still has to reach', { skip: process.platform === 'win32' ? 'needs a shell script as ffmpeg' : false }, async () => {
+  const stop = path.join(work, 'stop-3');
+  const fake = path.join(work, 'ffmpeg-3');
+  fs.writeFileSync(fake, `#!/bin/sh\nwhile [ ! -e "${stop}" ]; do sleep 0.05; done\nexit 1\n`, { mode: 0o755 });
+  const real = config.ffmpeg;
+  config.ffmpeg = fake;
+  newTrack('sc-t3');
+  newTrack('sc-t4');
+  tasks.schedulerTiming.analyseAfterScanMs = 50;
+  tasks.schedulerTiming.firstCheckMs = 60_000;
+  let ran: string;
+  try {
+    // The analysis run has both new tracks in its list, and is still decoding.
+    const run = tasks.runTask('dj-analysis', undefined, { run: true });
+    assert.equal(tasks.isTaskRunning('dj-analysis'), true);
+    tasks.startScheduler();
+    try {
+      announce(['sc-t3', 'sc-t4']);
+      await new Promise((r) => setTimeout(r, 300)); // the trigger fires while the run is decoding
+      assert.ok(newTracksPending() > 0);
+      fs.writeFileSync(stop, '');
+      await run;
+      ran = analysisState()!.lastRunAt;
+      assert.equal(newTracksPending(), 0, 'the run reached them');
+      await new Promise((r) => setTimeout(r, 300)); // the re-armed trigger finds nothing waiting
+    } finally {
+      tasks.stopScheduler();
+    }
+  } finally {
+    fs.writeFileSync(stop, '');
+    await until(() => !tasks.isTaskRunning('dj-analysis'), 10_000);
+    config.ffmpeg = real;
+  }
+  // Nothing was left asked for: the scheduler's next check starts no second run.
+  await schedulerCheck(() => analysisState()!.lastRunAt !== ran, 1000);
+  assert.equal(analysisState()!.lastRunAt, ran, 'one run');
+  assert.equal(tasks.isTaskRunning('dj-analysis'), false);
+});
+
+test('without the scheduler (MEDIAMAX_NO_SCHEDULER), Scan all libraries still starts DJ analysis for new music', async () => {
+  newTrack('sc-t5');
+  assert.ok(newTracksPending() > 0);
+  const before = analysisState()!.lastRunAt;
+  await tasks.runTask('scan-libraries'); // fails naming the empty Music folder, after the analysis was started
+  await until(() => analysisState()!.lastRunAt !== before && !tasks.isTaskRunning('dj-analysis'), 10_000);
+  assert.notEqual(analysisState()!.lastRunAt, before, 'analysed');
+  assert.equal(newTracksPending(), 0);
+});
