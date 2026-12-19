@@ -38,6 +38,7 @@ import {
 import { freshTracks, isNewListener } from './fresh.js';
 import { hasMusicAccess } from './madeForYouView.js';
 import { rebuildLiked } from './liked.js';
+import { fillArtistCountries } from './artistCountry.js';
 import { refreshNewReleases } from './newReleases.js';
 import { MIX_COVER_DIR, coverArt, likedCover, playlistCover } from './covers.js';
 
@@ -243,6 +244,28 @@ export async function onFriday(userIds: string[], progress: (p: number) => void 
 
 const yieldNow = () => new Promise<void>((r) => setImmediate(r));
 
+/** The settings kv key holding the schedule day the weekly artist-country fill last ran. */
+const COUNTRY_FILL_KEY = 'mfy:artist-countries';
+const COUNTRY_FILL_LIMIT = 200;
+
+/**
+ * Once per Monday (caught up at the next run when missed), not per listener: ask MusicBrainz for the country of up to
+ * 200 artists (region mixes read it). Never throws; marked done even after a MusicBrainz failure, which it retries next week.
+ */
+async function weeklyArtistCountries(now: number): Promise<void> {
+  try {
+    const today = scheduleDay(now);
+    const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() - 1 + 7) % 7), 12);
+    const last = getKv<string | null>(COUNTRY_FILL_KEY, null);
+    if (last && last >= dayKey(monday.getTime())) return;
+    setKv(COUNTRY_FILL_KEY, dayKey(today.getTime()));
+    const n = await fillArtistCountries(COUNTRY_FILL_LIMIT);
+    if (n) log.info(`Made for you: stored the country of ${n} artist(s)`);
+  } catch (e) {
+    log.error('Made for you: the artist country fill failed', e);
+  }
+}
+
 /** What a pass computes once for all its listeners (nothing in it depends on the listener). */
 interface PassCache {
   /** recentReleases(now), for New releases. */
@@ -327,6 +350,7 @@ export async function refreshMadeForYou(progress: (p: number) => void = () => {}
   const friday: string[] = [];
   const pass: PassCache = {};
   let failed = 0;
+  await weeklyArtistCountries(now); // before the people's lists, so region mixes see this week's countries
   for (let i = 0; i < users.length; i++) {
     try {
       if (await refreshUser(users[i], now, pass)) friday.push(users[i]);
