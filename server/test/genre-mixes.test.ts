@@ -55,6 +55,8 @@ many('gm-hiphop', 10, 4, ['Hip Hop']);
 const roPlain = songs('gm-roplain', 5, [], 'ro');
 const hhro = songs('gm-hhro', 3, ['Hip Hop Romanesc']);
 const romantic = songs('gm-romantic', 2, ['Romantic']);
+const manea = songs('gm-manea', 2, ['Manea']); // the singular, by an artist of unknown country
+const hiphop = Array.from({ length: 40 }, (_, i) => `gm-hiphop${Math.floor(i / 4)}-t${i % 4}`);
 refreshFeatureMap();
 
 let n = 0;
@@ -87,11 +89,12 @@ test('candidates: Latino, Hip Hop, Manele, Romanian (country or tag), and famili
   assert.ok(has('romanian', roPlain[0]) && !has('manele', roPlain[0]), "a Romanian artist's untagged song is Romanian only");
   assert.ok(has('romanian', hhro[0]) && has('hip-hop', hhro[0]), 'Romanian hip hop by its tag');
   assert.ok(!has('romanian', romantic[0]), '"Romantic" is not Romanian');
+  assert.ok(has('manele', manea[0]) && has('romanian', manea[0]), '"Manea" is Manele, and Romanian');
   assert.equal(c.get('rock')?.length, 120);
   assert.ok(!c.has('jazz'), 'Jazz has 40 songs: no mix');
   assert.ok(!c.has('world'), 'Manele are World music, but 40 songs make no World mix');
-  assert.equal(c.get('manele')?.length, 40);
-  assert.equal(c.get('romanian')?.length, 48);
+  assert.equal(c.get('manele')?.length, 42);
+  assert.equal(c.get('romanian')?.length, 50);
 
   // Only songs the person may hear.
   const noRock = await newUser();
@@ -122,39 +125,58 @@ test('a mix: 50 songs, at most 3 per artist, at most a third favourites, nothing
   assert.deepEqual(genreMix(p, ctx, pool.slice(0, 25)), []);
 });
 
-test("the person's mixes: the top 8, their most played genre first", async () => {
+test("the person's mixes: 8 in their order, most played genre first; Manele and Romanian always among them", async () => {
   const u = await newUser();
   for (const id of country.slice(0, 20)) play(u.id, id, 10, 2);
+  for (const id of hiphop.slice(0, 10)) play(u.id, id, 10, 1);
   const mixes = genreMixes(listeningProfile(u.id, NOW), ctxFor(u));
   assert.equal(mixes.length, 8);
   assert.equal(mixes[0].kind, 'genre-country');
-  // Then by size: Rock (120), Classical (102), the 100s by key, Romanian (48), Hip Hop (43); Latino and Manele (40) don't fit.
-  assert.deepEqual(mixes.map((m) => m.kind), ['genre-country', 'genre-rock', 'genre-classical', 'genre-electronic', 'genre-metal', 'genre-pop', 'genre-romanian', 'genre-hip-hop']);
+  // Ranked: Country, Hip Hop (played), then by size: Rock (120), Classical (102), the 100s by key, Romanian (50),
+  // Manele (42), Latino (40). Manele and Romanian keep their places, so Pop (100) and Latino drop out.
+  assert.deepEqual(mixes.map((m) => m.kind), ['genre-country', 'genre-hip-hop', 'genre-rock', 'genre-classical', 'genre-electronic', 'genre-metal', 'genre-romanian', 'genre-manele']);
   for (const m of mixes) assert.ok(m.trackIds.length >= 30, `${m.kind}: ${m.trackIds.length}`);
   assert.equal(mixes[0].trackIds.length, 50);
 });
 
-test('titles (English stored, key and name for the apps, special names in the owner language) and order after Newly added', async () => {
+test('titles (English stored; a key of its own for a special mix, "{name} Mix" for a big genre) and the person\'s order after Newly added', async () => {
   const u = await newUser();
   const ids = rock.slice(0, 5);
-  for (const kind of ['new-releases-songs', 'genre-r-and-b-and-soul', 'on-repeat', 'genre-latin', 'new-on-server', 'genre-hip-hop'] as const) publishGenerated(u.id, kind, ids);
-  const made = listContainers(u, 'playlist', 'made');
-  assert.deepEqual(made.map((it) => it.generated), ['on-repeat', 'new-on-server', 'genre-hip-hop', 'genre-latin', 'genre-r-and-b-and-soul', 'new-releases-songs']);
-  const item = (kind: string) => getItem(u, playlistOf(u.id, kind)!, false);
-  assert.equal(item('genre-latin').title, 'Latino Mix');
-  assert.deepEqual([item('genre-latin').titleKey, item('genre-latin').titleVars], ['music.made.genreMix', { name: 'Latino' }]);
-  assert.equal(item('genre-hip-hop').title, 'Hip Hop & Rap Mix');
-  assert.equal(item('genre-r-and-b-and-soul').title, 'R&B & Soul Mix');
-  assert.deepEqual(item('genre-r-and-b-and-soul').titleVars, { name: 'R&B & Soul' });
+  publishGenerated(u.id, 'new-releases-songs', ids);
+  publishGenerated(u.id, 'genre-latin', ids, { order: 2 });
+  publishGenerated(u.id, 'on-repeat', ids);
+  publishGenerated(u.id, 'genre-r-and-b-and-soul', ids, { order: 1 });
+  publishGenerated(u.id, 'new-on-server', ids);
+  publishGenerated(u.id, 'genre-hip-hop', ids, { order: 3 });
+  const made = () => listContainers(u, 'playlist', 'made').map((it) => it.generated);
+  assert.deepEqual(made(), ['on-repeat', 'new-on-server', 'genre-r-and-b-and-soul', 'genre-latin', 'genre-hip-hop', 'new-releases-songs']);
+  // Next week's order replaces this week's.
+  publishGenerated(u.id, 'genre-hip-hop', ids, { order: 1 });
+  publishGenerated(u.id, 'genre-latin', ids, { order: 2 });
+  publishGenerated(u.id, 'genre-r-and-b-and-soul', ids, { order: 3 });
+  assert.deepEqual(made(), ['on-repeat', 'new-on-server', 'genre-hip-hop', 'genre-latin', 'genre-r-and-b-and-soul', 'new-releases-songs']);
 
+  const item = (kind: string) => getItem(u, playlistOf(u.id, kind)!, false);
+  assert.equal(item('genre-latin').title, 'Latino Mix', 'stored in English for older apps');
+  assert.equal(item('genre-latin').titleKey, 'music.made.genreMix.latin');
+  assert.equal(item('genre-latin').titleVars, undefined);
+  assert.equal(item('genre-hip-hop').title, 'Hip Hop & Rap Mix');
+  assert.equal(item('genre-hip-hop').titleKey, 'music.made.genreMix.hipHop');
+  assert.equal(item('genre-r-and-b-and-soul').title, 'R&B & Soul Mix');
+  assert.deepEqual([item('genre-r-and-b-and-soul').titleKey, item('genre-r-and-b-and-soul').titleVars], ['music.made.genreMix', { name: 'R&B & Soul' }]);
+
+  // The apps translate in the viewer's language, whatever the owner's setting.
   const ro = await newUser();
   db.run('UPDATE users SET preferences = ? WHERE id = ?', JSON.stringify({ uiLanguage: 'ro' }), ro.id);
   publishGenerated(ro.id, 'genre-romanian', ids);
   publishGenerated(ro.id, 'genre-rock', ids);
   const roItem = (kind: string) => getItem(ro, playlistOf(ro.id, kind)!, false);
-  assert.equal(roItem('genre-romanian').title, 'Romanian Mix', 'stored in English for older apps');
-  assert.deepEqual(roItem('genre-romanian').titleVars, { name: 'Românesc' });
+  assert.equal(roItem('genre-romanian').title, 'Romanian Mix');
+  assert.deepEqual([roItem('genre-romanian').titleKey, roItem('genre-romanian').titleVars], ['music.made.genreMix.romanian', undefined]);
   assert.deepEqual(roItem('genre-rock').titleVars, { name: 'Rock' }, 'genre names are not translated');
+  const { translator } = await import('../src/services/translate.ts');
+  assert.equal(translator('ro')('music.made.genreMix.romanian'), 'Mix românesc');
+  assert.equal(translator('es')('music.made.genreMix', { name: 'Rock' }), 'Mix de Rock');
 });
 
 test('covers: artist pictures and a colour of their own', () => {
@@ -175,6 +197,11 @@ test('published on Mondays; a mix that is gone next week is removed', async () =
   assert.ok(cls && rk);
   assert.equal(membersOf(cls!).length, 50);
   assert.equal(db.get<{ n: number }>("SELECT COUNT(*) n FROM items WHERE owner_id = ? AND generated LIKE 'genre-%'", u.id)!.n, 8);
+  const shown = () => listContainers(u, 'playlist', 'made').map((it) => it.generated).filter((k) => k?.startsWith('genre-'));
+  const order = genreMixes(listeningProfile(u.id, NOW), ctxFor(u)).map((m) => m.kind);
+  assert.deepEqual(shown(), order, "shown in the person's order");
+  assert.equal(order[0], 'genre-classical');
+  assert.ok(order.includes('genre-manele') && order.includes('genre-romanian'));
   assert.ok(!dueSteps(u.id, at(8, 12)).includes('genre-mixes'), 'weekly');
 
   // Next Monday they may no longer hear classical music: that mix goes, the others stay where they are.
@@ -183,4 +210,5 @@ test('published on Mondays; a mix that is gone next week is removed', async () =
   await refreshMadeForYou(() => {}, at(14, 12));
   assert.equal(playlistOf(u.id, 'genre-classical'), null);
   assert.equal(playlistOf(u.id, 'genre-rock'), rk, 'same id');
+  assert.deepEqual(shown(), genreMixes(listeningProfile(u.id, at(14, 12)), ctxFor(u, at(14, 12))).map((m) => m.kind));
 });

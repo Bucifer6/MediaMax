@@ -1,9 +1,10 @@
 /**
  * Made for you genre and region mixes (kinds `genre-<key>`), refreshed weekly on Mondays (publish.ts): **Latino**
- * (family Latin), **Hip Hop & Rap** (family Hip Hop), **Manele** (a genre tag with the word "manele"), **Romanian**
- * (an artist from Romania, or a Romanian-language tag), and one per other big family the library holds 100+ songs of.
- * A person gets the ones with 30+ songs they may hear, at most 8, those they play most first; each is 50 songs of
- * their favourites (at most a third) and the rest by taste and freshness, at most 3 per artist, in DJ flow order.
+ * (family Latin), **Hip Hop & Rap** (family Hip Hop), **Manele** (a genre tag with the word "manele" or "manea"),
+ * **Romanian** (an artist from Romania, or a Romanian-language tag), and one per other big family the library holds
+ * 100+ songs of. A person gets the ones with 30+ songs they may hear, at most 8 (Manele and Romanian always among them),
+ * those they play most first (publish.ts stores that order); each is 50 songs of their favourites (at most a third) and
+ * the rest by taste and freshness, at most 3 per artist, in DJ flow order.
  *
  * Which songs belong to which mix does not depend on the listener: genreMixPools works it out once for the library
  * (publish.ts keeps it for a whole pass, like New releases); genreMixCandidates keeps what the person may hear.
@@ -30,11 +31,14 @@ const MIN_MIX = 15;
 /** A family gets a mix of its own when the library has at least this many of its songs. */
 const MIN_FAMILY_SONGS = 100;
 const MAX_MIXES = 8;
+/** Mixes that always have a place among the 8 when the person may hear 30+ of their songs. */
+const ALWAYS_OFFERED = ['manele', 'romanian'];
 /** Songs played this recently come in only when the mix can't reach 50 without them. */
 const RECENT_DAYS = 7;
 
-const MANELE = /\bmanele\b/;
-const ROMANIAN = /\b(romanian|romanesc|romaneasca|romanesti|manele)\b/;
+/** Manele (and its singular, manea); Romanian-language or Romania tags. */
+const MANELE = /\bmane(le|a)\b/;
+const ROMANIAN = /\b(romania|romanian|romanesc|romaneasca|romanesti|manele|manea)\b/;
 /** Families with a special mix of their own (same key as mixKey gives them). */
 const SPECIAL_FAMILIES: Family[] = ['Latin', 'Hip Hop'];
 
@@ -43,25 +47,26 @@ export function mixKey(family: Family): string {
   return family.toLowerCase().replace(/&/g, ' and ').trim().split(/\s+/).join('-');
 }
 
-/** Translation keys of the special mixes' names; the other mixes are named by their family, untranslated. */
-const SPECIAL_NAME_KEYS: Record<(typeof SPECIAL_MIXES)[number], string> = {
-  latin: 'music.made.genre.latin',
-  'hip-hop': 'music.made.genre.hipHop',
-  manele: 'music.made.genre.manele',
-  romanian: 'music.made.genre.romanian',
+/** Full-title translation keys of the special mixes ("Latino Mix", "Mix românesc" …). */
+const SPECIAL_TITLE_KEYS: Record<(typeof SPECIAL_MIXES)[number], string> = {
+  latin: 'music.made.genreMix.latin',
+  'hip-hop': 'music.made.genreMix.hipHop',
+  manele: 'music.made.genreMix.manele',
+  romanian: 'music.made.genreMix.romanian',
 };
 
 /**
- * The name in a genre mix's title ("{name} Mix") through `t`: a special mix's translated name, else its family's
- * name; a key no family has any more reads as its words ("foo-bar" → "Foo Bar"). Null for a kind that is no genre mix.
+ * A genre mix's title as a translation key and its values: a special mix has a title of its own; a big genre's is
+ * "{name} Mix" with the family's name, untranslated (a key no family has any more reads as its words: "foo-bar" →
+ * "Foo Bar"). Null for a kind that is no genre mix.
  */
-export function genreMixName(kind: string, t: (key: string) => string): string | null {
+export function genreMixTitle(kind: string): { key: string; vars?: { name: string } } | null {
   if (!kind.startsWith('genre-')) return null;
   const key = kind.slice('genre-'.length);
-  const special = SPECIAL_NAME_KEYS[key as keyof typeof SPECIAL_NAME_KEYS];
-  if (special) return t(special);
-  const family = FAMILY_ORDER.find((f) => mixKey(f) === key);
-  return family ?? key.split('-').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+  const special = SPECIAL_TITLE_KEYS[key as keyof typeof SPECIAL_TITLE_KEYS];
+  if (special) return { key: special };
+  const name = FAMILY_ORDER.find((f) => mixKey(f) === key) ?? key.split('-').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+  return { key: 'music.made.genreMix', vars: { name } };
 }
 
 /**
@@ -127,11 +132,12 @@ export function genreMixCandidates(ctx: MadeForYouCtx): Map<string, string[]> {
  * One mix from `ids` (songs of the mix the person may hear): 50 songs, at most 17 of them the person's liked and
  * most-played (by how much, with a little weekly variety), the rest by taste (sound and genres) and then freshness, at
  * most 3 per artist; songs played in the last 7 days only when the mix can't reach 50 without them; ordered with
- * `flow`. None when `ids` has fewer than 30 songs (or the per-artist limit leaves fewer than 15).
+ * `flow`. None when `ids` has fewer than 30 songs (or the per-artist limit leaves fewer than 15). `key` (the mix's)
+ * seeds the day's variety.
  */
-export function genreMix(p: ListeningProfile, ctx: MadeForYouCtx, ids: string[]): string[] {
+export function genreMix(p: ListeningProfile, ctx: MadeForYouCtx, ids: string[], key = ''): string[] {
   if (ids.length < MIN_CANDIDATES) return [];
-  const rng = rngFor(ctx, `genre-mix|${ids.length}|${ids[0]}`);
+  const rng = rngFor(ctx, `genre-mix|${key}`);
   const fresh = ctx.fresh ?? freshTracks(ctx.now);
   const genreOf = genreScorer(p.genres);
   const recentSince = ctx.now - RECENT_DAYS * DAY;
@@ -175,9 +181,10 @@ export function genreMix(p: ListeningProfile, ctx: MadeForYouCtx, ids: string[])
 }
 
 /**
- * The person's genre mixes: every mix with 30+ songs they may hear, ordered by how much they play its songs (plays
- * weighted as in their profile, a liked song counting one), then by its size, then key; the first 8 that make a mix.
- * `artistIds`: the mix's artists, most songs first (cover and overview).
+ * The person's genre mixes, at most 8, in their order: every mix with 30+ songs they may hear, ranked by how much they
+ * play its songs (plays weighted as in their profile, a liked song counting one), then by its size, then key. Manele
+ * and Romanian are always among them when they make a mix; the other places go to the best ranked. `artistIds`: the
+ * mix's artists, most songs first (cover and overview).
  */
 export function genreMixes(p: ListeningProfile, ctx: MadeForYouCtx): { kind: `genre-${string}`; trackIds: string[]; artistIds: string[] }[] {
   const ranked = [...genreMixCandidates(ctx)]
@@ -189,11 +196,24 @@ export function genreMixes(p: ListeningProfile, ctx: MadeForYouCtx): { kind: `ge
     })
     .sort((a, b) => b.w - a.w || b.ids.length - a.ids.length || (a.key < b.key ? -1 : 1));
   const withFresh: MadeForYouCtx = { ...ctx, fresh: ctx.fresh ?? freshTracks(ctx.now) };
-  const out: { kind: `genre-${string}`; trackIds: string[]; artistIds: string[] }[] = [];
+  const made = new Map<string, string[]>();
+  const make = (key: string, ids: string[]) => {
+    const trackIds = genreMix(p, withFresh, ids, key);
+    if (trackIds.length) made.set(key, trackIds);
+  };
+  for (const { key, ids } of ranked) if (ALWAYS_OFFERED.includes(key)) make(key, ids);
+  const others = MAX_MIXES - made.size;
+  let filled = 0;
   for (const { key, ids } of ranked) {
-    if (out.length >= MAX_MIXES) break;
-    const trackIds = genreMix(p, withFresh, ids);
-    if (!trackIds.length) continue;
+    if (filled >= others) break;
+    if (ALWAYS_OFFERED.includes(key)) continue;
+    make(key, ids);
+    if (made.has(key)) filled++;
+  }
+  const out: { kind: `genre-${string}`; trackIds: string[]; artistIds: string[] }[] = [];
+  for (const { key } of ranked) {
+    const trackIds = made.get(key);
+    if (!trackIds) continue;
     const counts = new Map<string, number>();
     for (const id of trackIds) {
       const a = ctx.map.byId(id)?.artistId;

@@ -41,7 +41,7 @@ import { rebuildLiked } from './liked.js';
 import { fillArtistCountries } from './artistCountry.js';
 import { refreshNewReleases } from './newReleases.js';
 import { MIX_COVER_DIR, coverArt, likedCover, playlistCover } from './covers.js';
-import { genreMixes, genreMixName, genreMixPools } from './genreMixes.js';
+import { genreMixes, genreMixPools, genreMixTitle } from './genreMixes.js';
 
 const log = logger('made-for-you');
 
@@ -60,8 +60,8 @@ function titleWith(t: (key: any, vars?: Record<string, string>) => string, kind:
   if (kind === 'on-repeat') return t('music.made.onRepeat');
   if (kind === 'christmas-mix') return t('music.made.christmasMix');
   if (kind === 'new-releases-songs') return t('music.made.newReleasesSongs');
-  const genre = genreMixName(kind, t);
-  if (genre) return t('music.made.genreMix', { name: genre });
+  const genre = genreMixTitle(kind);
+  if (genre) return t(genre.key, genre.vars);
   return t('music.made.newOnServer');
 }
 
@@ -122,13 +122,16 @@ function fallbackPoster(kind: GeneratedKind, trackIds: string[], artistIds: stri
  * one transaction (a reader sees the old list or the new one, never an empty one), `generated_at`, title, overview
  * and poster refreshed. Tracks deleted since they were picked are skipped. An empty list (or one with nothing left)
  * removes the playlist. Returns the playlist id, or '' when there is none. `meta.cover`: a ready generated cover
- * (coverFor); without it the first artist's or track's art is used.
+ * (coverFor); without it the first artist's or track's art is used. `meta.order`: the playlist's place among the
+ * person's genre mixes (1 first), kept at the front of `sort_title` so Made for you shows them in that order
+ * (items.ts GENERATED_ORDER).
  */
-export function publishGenerated(userId: string, kind: GeneratedKind, trackIds: string[], meta: { artistIds?: string[]; cover?: string | null } = {}): string {
+export function publishGenerated(userId: string, kind: GeneratedKind, trackIds: string[], meta: { artistIds?: string[]; cover?: string | null; order?: number } = {}): string {
   if (kind === 'liked') throw new Error('Liked Songs is kept by liked.ts, not published here');
   const old = db.get<{ id: string; poster: string | null }>("SELECT id, poster FROM items WHERE type = 'playlist' AND owner_id = ? AND generated = ?", userId, kind);
   const ids = [...new Set(trackIds)];
   const title = englishTitle(kind);
+  const sortKey = meta.order != null ? `${String(meta.order).padStart(2, '0')} ${sortTitle(title)}` : sortTitle(title);
   const overview = ids.length ? overviewFor(userId, ids, meta.artistIds) : null;
   const poster = ids.length ? meta.cover || fallbackPoster(kind, ids, meta.artistIds) : null;
   const now = nowIso();
@@ -139,7 +142,7 @@ export function publishGenerated(userId: string, kind: GeneratedKind, trackIds: 
       return;
     }
     const id = old?.id ?? `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    if (!old) db.insert('items', { id, library_id: null, type: 'playlist', title, sort_title: sortTitle(title), added_at: now, updated_at: now, owner_id: userId, generated: kind, generated_at: now, playlist_kind: 'music' });
+    if (!old) db.insert('items', { id, library_id: null, type: 'playlist', title, sort_title: sortKey, added_at: now, updated_at: now, owner_id: userId, generated: kind, generated_at: now, playlist_kind: 'music' });
     db.run('DELETE FROM collection_items WHERE collection_id = ?', id);
     let sort = 0;
     for (const t of ids) {
@@ -151,7 +154,7 @@ export function publishGenerated(userId: string, kind: GeneratedKind, trackIds: 
     }
     // shared = 0: a generated playlist is never shared, whatever an old row says.
     db.run('UPDATE items SET title = ?, sort_title = ?, overview = ?, poster = ?, shared = 0, generated_at = ?, updated_at = ? WHERE id = ?',
-      title, sortTitle(title), overview, poster, now, now, id);
+      title, sortKey, overview, poster, now, now, id);
     kept = id;
   });
   if (old?.poster && old.poster !== (kept ? poster : null)) dropUnusedCover(old.poster);
@@ -320,8 +323,8 @@ async function refreshUser(userId: string, now: number, pass: PassCache = {}): P
       continue;
     }
     // Each list with its generated cover (coverFor), drawn before the list is stored.
-    const publish = async (kind: GeneratedKind, ids: string[], artistIds?: string[]) =>
-      publishGenerated(userId, kind, ids, { artistIds, cover: await coverFor(userId, kind, ids, artistIds) });
+    const publish = async (kind: GeneratedKind, ids: string[], artistIds?: string[], order?: number) =>
+      publishGenerated(userId, kind, ids, { artistIds, cover: await coverFor(userId, kind, ids, artistIds), order });
     if (step === 'liked') {
       rebuildLiked(userId);
       await setLikedCover(userId);
@@ -346,7 +349,7 @@ async function refreshUser(userId: string, now: number, pass: PassCache = {}): P
     } else if (step === 'genre-mixes') {
       const { p, ctx } = gen();
       const mixes = genreMixes(p, { ...ctx, genrePools: (pass.genrePools ??= genreMixPools(ctx.map)), fresh: (pass.fresh ??= freshTracks(now)) });
-      for (const m of mixes) await publish(m.kind, m.trackIds, m.artistIds);
+      for (const [i, m] of mixes.entries()) await publish(m.kind, m.trackIds, m.artistIds, i + 1); // shown in this order
       // A mix the person no longer gets (too few songs, not in their top 8 any more) goes.
       const keep = new Set<string>(mixes.map((m) => m.kind));
       for (const r of db.all<{ generated: GeneratedKind }>("SELECT generated FROM items WHERE type = 'playlist' AND owner_id = ? AND generated LIKE 'genre-%'", userId)) {

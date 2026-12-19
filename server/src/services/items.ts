@@ -17,8 +17,7 @@ import { syncLiked } from './music/liked.js';
 import { getEnforced, rulesEmpty, ruleSetWhere } from './dj/rules.js';
 import { mdblistRowIds } from './mdblist.js';
 import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
-import { userT } from './translate.js';
-import { genreMixName } from './music/genreMixes.js';
+import { genreMixTitle } from './music/genreMixes.js';
 
 /* ----------------------------- access ------------------------------ */
 
@@ -232,17 +231,14 @@ const GENERATED_TITLE_KEYS: Record<string, string> = {
 
 /**
  * The translation key (and its values) of a generated playlist's title. Newly added still sends the server name:
- * older apps translate the same key as "New on {server}". A genre mix ("{name} Mix") sends its name: a special mix's
- * (Latino, Romanian …) in the owner's language, a big genre's as it is; older apps show the English title instead.
+ * older apps translate the same key as "New on {server}". A genre mix: a special one (Latino, Romanian …) has a key of its
+ * own, a big genre's is "{name} Mix" with the genre's name; older apps show the English title instead.
  */
-function generatedTitle(kind: string, ownerId: string | null): Pick<Item, 'titleKey' | 'titleVars'> {
+function generatedTitle(kind: string): Pick<Item, 'titleKey' | 'titleVars'> {
   const mix = /^daily-mix-(\d)$/.exec(kind);
   if (mix) return { titleKey: 'music.made.dailyMix', titleVars: { n: mix[1] } };
-  if (kind.startsWith('genre-')) {
-    const prefs = ownerId ? parseJson<User['preferences'] | null>(db.get<{ p: string | null }>('SELECT preferences p FROM users WHERE id = ?', ownerId)?.p, null) : null;
-    const name = genreMixName(kind, userT(prefs ? { preferences: prefs } : null));
-    return name ? { titleKey: 'music.made.genreMix', titleVars: { name } } : {};
-  }
+  const genre = genreMixTitle(kind);
+  if (genre) return genre.vars ? { titleKey: genre.key, titleVars: genre.vars } : { titleKey: genre.key };
   if (kind === 'new-on-server') return { titleKey: GENERATED_TITLE_KEYS[kind], titleVars: { server: getBranding().serverName } };
   return GENERATED_TITLE_KEYS[kind] ? { titleKey: GENERATED_TITLE_KEYS[kind] } : {};
 }
@@ -331,7 +327,7 @@ export function rowToItem(r: Row): Item {
     userData: userData(r),
     trailerUrl: r.trailer_url ?? null,
     ...themeCounts(extra.themes),
-    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, playlistKind: (r.playlist_kind as PlaylistKind | null) ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated ? generatedTitle(r.generated, r.owner_id ?? null) : {}) } : {}),
+    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, playlistKind: (r.playlist_kind as PlaylistKind | null) ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated ? generatedTitle(r.generated) : {}) } : {}),
     ...(r.smart ? { smart: parseJson(r.smart, null) } : {}),
     ...((extra as any).series ? { series: (extra as any).series } : {}),
     ...((extra as any).extraType ? { extraType: (extra as any).extraType } : {}),
@@ -1064,12 +1060,12 @@ export function assertNotOthersPlaylist(itemId: string, user: User): void {
 
 /**
  * ORDER BY terms for generated playlists (alias `i`), in the order Made for you shows them: Liked Songs, Daily Mix 1–4,
- * Discover Weekly, On Repeat, Newly added, the genre mixes (by kind: genre-hip-hop, genre-latin, genre-rock …), New
- * releases, then the rest (the Christmas Mix).
+ * Discover Weekly, On Repeat, Newly added, the genre mixes (in the person's order, which publish.ts keeps at the front
+ * of their sort_title), New releases, then the rest (the Christmas Mix).
  */
 export const GENERATED_ORDER = `CASE WHEN i.generated = 'liked' THEN 0 WHEN i.generated LIKE 'daily-mix-%' THEN 1 WHEN i.generated = 'discover-weekly' THEN 2
   WHEN i.generated = 'on-repeat' THEN 3 WHEN i.generated = 'new-on-server' THEN 4 WHEN i.generated LIKE 'genre-%' THEN 5
-  WHEN i.generated = 'new-releases-songs' THEN 6 ELSE 7 END, i.generated, i.sort_title`;
+  WHEN i.generated = 'new-releases-songs' THEN 6 ELSE 7 END, CASE WHEN i.generated LIKE 'genre-%' THEN i.sort_title END, i.generated, i.sort_title`;
 
 /**
  * Collections, or playlists by scope: `mine` = the user's own (not generated) with Liked Songs first; `shared` =
