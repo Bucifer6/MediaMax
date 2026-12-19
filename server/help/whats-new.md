@@ -1,7 +1,14 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.46
+version: 1.0.47
 ---
+
+**Music Home and new Made for you lists · 1.0.47**
+
+- **Phone app 1.0.44: the music library opens on Home.** Your playlists come first, then Radio: tap Party, Workout, Chill or another mood and it plays straight away, or open Mix it for beat and decade. A few big genres sit below, with More genres and Find a genre for anything more specific. The separate Radio page is gone; the Radio button in Now Playing opens Mix it, and the car has a Mood & genre radio folder.
+- **Downloads sorted by library.** Downloads has a chip for each library (Music, Movies, Series …), series are grouped by show, and playlists and albums you downloaded earlier show as whole lists again instead of loose songs.
+- **New releases is new music again.** It now holds only songs released in the last 90 days, and Newly added is its own playlist of music added to the server this week. The albums card is now New releases to request.
+- **Genre mixes and charts in Made for you.** Every Monday: Latino, Hip Hop & Rap, Manele and Romanian mixes, plus one for each big genre you have plenty of. Every Friday: Top 100 USA, UK and Romania and Top Worldwide, made from the songs on your server, with a Missing from this chart list to request the rest. Admins choose the chart countries in the music settings.
 
 **Radio that stays fresh · 1.0.46**
 

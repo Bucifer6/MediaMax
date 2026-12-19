@@ -1,7 +1,14 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.46
+version: 1.0.47
 ---
+
+**Pagina principală a muzicii și liste noi Făcute pentru tine · 1.0.47**
+
+- **Aplicația mobilă 1.0.44: biblioteca de muzică se deschide pe pagina principală.** Mai întâi playlisturile tale, apoi radioul: atinge Petrecere, Antrenament, Relaxat sau altă stare și pornește imediat, sau deschide Combină pentru ritm și deceniu. Dedesubt sunt câteva genuri mari, cu Mai multe genuri și Caută un gen pentru cele mai specifice. Pagina separată Radio dispare; butonul Radio din redarea curentă deschide Combină, iar în mașină există un dosar de radio pe stări și genuri.
+- **Descărcări pe biblioteci.** Descărcări are un buton pentru fiecare bibliotecă (Muzică, Filme, Seriale…), serialele sunt grupate pe emisiuni, iar playlisturile și albumele descărcate mai demult apar din nou întregi, nu ca melodii separate.
+- **Lansări noi înseamnă din nou muzică nouă.** Lista conține acum doar melodii lansate în ultimele 90 de zile, iar Adăugate recent devine un playlist separat cu muzica adăugată pe server săptămâna aceasta. Cardul cu albume se numește acum Lansări noi de cerut.
+- **Mixuri pe genuri și topuri în Făcute pentru tine.** În fiecare luni: mixuri Latino, Hip hop și rap, Manele și Românesc, plus câte unul pentru fiecare gen mare din care ai multe melodii. În fiecare vineri: Top 100 SUA, Marea Britanie și România și Top mondial, din melodiile de pe serverul tău, cu o listă cu ce lipsește, ca să le poți cere. Administratorii aleg țările în setările de muzică.
 
 **Un radio mereu proaspăt · 1.0.46**
 
