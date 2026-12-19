@@ -3,7 +3,7 @@ title: Téléchargements et visionnage hors connexion
 summary: Téléchargez des films, des épisodes et de la musique pour en profiter sans connexion.
 section: watching
 audience: everyone
-keywords: télécharger, téléchargement, download, hors connexion, hors ligne, offline, avion, voyage, enregistrer, téléphone, qualité, stockage, espace
+keywords: télécharger, téléchargement, download, hors connexion, hors ligne, offline, avion, voyage, enregistrer, téléphone, qualité, stockage, espace, bibliothèque, autres, séries, playlist
 related: streaming-quality, apps-and-devices
 order: 8
 ---
@@ -28,6 +28,10 @@ Choisissez la taille dans **Paramètres → Qualité de téléchargement** :
 Les tailles converties (1080p, 720p, 480p) sont produites par le serveur pendant le téléchargement : leur progression n’indique donc que la quantité déjà téléchargée. Sur iPhone et iPad, les fichiers que le lecteur du système ne peut pas ouvrir (comme les MKV) sont automatiquement téléchargés en 1080p.
 
 **Paramètres → Téléchargements** indique l’espace utilisé par les téléchargements. Supprimez-les depuis l’onglet **Téléchargements**.
+
+## Téléchargements par bibliothèque {#by-library}
+
+En haut de l’onglet **Téléchargements**, des pastilles permettent de choisir **Tout**, une bibliothèque ou **Autres**. Les épisodes sont regroupés sous leur série. Les téléchargements sans bibliothèque connue, par exemple ceux faits hors connexion ou avant l’enregistrement des bibliothèques, apparaissent sous **Tout** et **Autres** et ne sont jamais perdus. Une playlist ou un album téléchargé en entier avec une ancienne version de l’application réapparaît comme playlist ou album, et non comme titres isolés : une fois en ligne, l’application demande au serveur quels titres en font partie. Les noms des bibliothèques sont mémorisés, donc les pastilles fonctionnent aussi hors connexion.
 
 ## Dans un navigateur {#in-a-browser}
 

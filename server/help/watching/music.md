@@ -1,9 +1,9 @@
 ---
 title: "Music: playback, lyrics, radio and crossfade"
-summary: Play albums and playlists, see synced lyrics, start a radio station and set crossfade and volume levelling.
+summary: Play albums and playlists, start a radio from the music Home, see synced lyrics, and set crossfade and volume levelling.
 section: watching
 audience: everyone
-keywords: music, album, artist, song, track, playlist, queue, shuffle, lyrics, radio, crossfade, gapless, replaygain, volume levelling, subsonic, symfonium, sleep timer
+keywords: music, album, artist, song, track, playlist, queue, shuffle, lyrics, radio, crossfade, gapless, replaygain, volume levelling, subsonic, symfonium, sleep timer, home, mood, genre, mix it, shuffle all, car, carplay
 related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---
@@ -16,11 +16,25 @@ Open a music library, pick an album, artist or playlist and press **Play** (or *
 - **Lyrics**: synced lyrics scroll with the song when they are available.
 - **More options**: **Start radio**, **Artist radio**, **Album radio** and **Go to artist**.
 
+## The music library's Home {#music-home}
+
+In the phone app, a music library opens on **Home**:
+
+- **Your playlists** come first, with **New playlist**.
+- **Radio** has a tile for each mood (Chill, Feel-good, Party, Club, Workout, Driving, Focus). Tap one and the radio starts at once and opens Now Playing. Moods need the music to be analysed; until it is, the app says there isn't enough music.
+- **Mix it** opens a sheet where you choose a mood, a beat, a decade and genres, then start.
+- **Genres** shows the 8 big genres with the most songs in this library; **More genres** shows the rest. Tap one to play that genre: a big genre includes every tag that belongs to it, so **Rock** also plays "indie rock". **Find a genre** searches the library's own genre names (up to 20 results).
+- **Shuffle all** and **Made for you** come last.
+
+A library with no genres yet simply doesn't show **Genres**. **Albums**, **Artists**, **Songs** and **Playlists** are still chips at the top. The separate Radio page is gone; Now Playing's **Radio** chip opens **Mix it**.
+
 ## Radio
 
 A radio station keeps playing songs of the same kind of music as the one you started from. It stays in that style (rock stays rock) and only widens to close styles when your library has too few songs of that kind. Radio and Endless remember where they started, so a long session doesn't drift away. In DJ mix mode the songs are also matched by tempo and key, but only among songs that already fit the style.
 
 The **Mix** button plays an album, playlist, folder, artist, genre or your whole library in runs of the same style, so a mixed source doesn't jump from rock to drum and bass and back.
+
+A radio can also start from a big genre: it plays songs whose tags belong to that genre, in the same style and energy as the first songs.
 
 To like songs, share playlists and get playlists made for you, see [Liked Songs, shared playlists and Made for you](help:made-for-you).
 
@@ -50,5 +64,7 @@ You can use Subsonic music apps such as Symfonium, Feishin, play:Sub, Amperfy or
 ## In the car
 
 If your version of the phone app includes CarPlay or Android Auto, music, audiobooks and podcasts are available in the car too.
+
+Under Music, the **Mood & genre radio** folder lists the moods and big genres; tap one to start a radio.
 
 Want {{product}} to choose and mix the songs? See [DJ mode and the AI DJ](help:dj-mode).

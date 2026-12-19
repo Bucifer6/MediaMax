@@ -1,9 +1,9 @@
 ---
 title: "Música: reproducción, letras, radio y fundido cruzado"
-summary: Reproduce álbumes y listas de reproducción, mira letras sincronizadas, inicia una emisora de radio y configura el fundido cruzado y la nivelación de volumen.
+summary: Reproduce álbumes y playlists, inicia una radio desde el Inicio de la música, mira letras sincronizadas y ajusta el fundido cruzado y la normalización de volumen.
 section: watching
 audience: everyone
-keywords: música, álbum, artista, canción, pista, lista de reproducción, playlist, cola, aleatorio, letras, radio, fundido cruzado, crossfade, sin pausas, gapless, replaygain, nivelación de volumen, subsonic, symfonium, temporizador de apagado
+keywords: música, álbum, artista, canción, pista, lista de reproducción, playlist, cola, aleatorio, letras, radio, fundido cruzado, crossfade, sin pausas, gapless, replaygain, nivelación de volumen, subsonic, symfonium, temporizador de apagado, inicio, ánimo, género, combinar, aleatorio, coche, carplay
 related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---
@@ -16,11 +16,25 @@ Abre una biblioteca de música, elige un álbum, un artista o una lista de repro
 - **Letras**: las letras sincronizadas se desplazan con la canción cuando están disponibles.
 - **Más opciones**: **Iniciar radio**, **Radio del artista**, **Radio del álbum** e **Ir al artista**.
 
+## El Inicio de la biblioteca de música {#music-home}
+
+En la app del teléfono, una biblioteca de música se abre en **Inicio**:
+
+- Primero van **Tus playlists**, con **Nueva playlist**.
+- **Radio** tiene una tarjeta por cada ánimo (Relax, Buen rollo, Fiesta, Club, Entrenamiento, Conducir, Concentración). Pulsa una y la radio empieza al instante y abre Reproduciendo. Los ánimos necesitan que la música esté analizada; hasta entonces, la app dice que no hay música suficiente.
+- **Combinar** abre una hoja donde eliges ánimo, ritmo, década y géneros, y luego empiezas.
+- **Géneros** muestra los 8 géneros grandes con más canciones en esta biblioteca; **Más géneros** muestra el resto. Pulsa uno para reproducir ese género: un género grande incluye todas las etiquetas que le pertenecen, así que **Rock** también reproduce «indie rock». **Buscar un género** busca entre los nombres de género de la propia biblioteca (hasta 20 resultados).
+- **Aleatorio: todo** y **Hecho para ti** van al final.
+
+Una biblioteca sin géneros todavía simplemente no muestra **Géneros**. **Álbumes**, **Artistas**, **Canciones** y **Playlists** siguen como pestañas arriba. La página de Radio independiente ya no existe; el botón **Radio** de Reproduciendo abre **Combinar**.
+
 ## Radio {#radio}
 
 Una radio sigue poniendo canciones del mismo tipo de música que aquella con la que empezaste. Se mantiene en ese estilo (el rock sigue siendo rock) y solo se amplía a estilos cercanos cuando tu biblioteca tiene muy pocas canciones de ese tipo. La radio y Endless recuerdan dónde empezaron, así que una sesión larga no se desvía. En el modo de mezcla DJ las canciones también se ajustan por tempo y tonalidad, pero solo entre las que ya encajan con el estilo.
 
 **Mix** reproduce un álbum, una playlist, una carpeta, un artista, un género o toda tu biblioteca en tandas del mismo estilo, para que una fuente variada no salte del rock al drum and bass y vuelva.
+
+Una radio también puede empezar desde un género grande: reproduce canciones cuyas etiquetas pertenecen a ese género, con el mismo estilo y energía que las primeras canciones.
 
 Para marcar canciones con Me gusta, compartir playlists y recibir playlists hechas para ti, consulta [Canciones que te gustan, playlists compartidas y Hecho para ti](help:made-for-you).
 
@@ -50,5 +64,7 @@ Puedes usar apps de música compatibles con Subsonic como Symfonium, Feishin, pl
 ## En el coche {#in-the-car}
 
 Si tu versión de la app del teléfono incluye CarPlay o Android Auto, también tienes la música, los audiolibros y los pódcasts en el coche.
+
+En Música, la carpeta **Radio por ánimo y género** muestra los ánimos y los géneros grandes; pulsa uno para iniciar una radio.
 
 ¿Quieres que {{product}} elija y mezcle las canciones? Consulta [El modo DJ y el DJ con IA](help:dj-mode).

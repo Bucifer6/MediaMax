@@ -1,9 +1,9 @@
 ---
 title: Brani che ti piacciono, playlist condivise e Fatte per te
-summary: Metti Mi piace ai brani con il cuore, condividi una playlist con tutti sul server e ricevi Mix giornalieri, Scoperte settimanali e Nuove uscite fatti per te.
+summary: Metti Mi piace ai brani con il cuore, condividi una playlist con tutti sul server e ricevi Mix giornalieri, Scopri della settimana, Nuove uscite, mix per genere e classifiche fatti per te.
 section: watching
 audience: everyone
-keywords: mi piace, cuore, brani che ti piacciono, preferiti, playlist, condividere, condivisa, pubblica, privata, rinominare, riordinare, copia, fatte per te, mix giornaliero, scoperte settimanali, in loop, novità, nuove uscite, richiedere, richiesta, consigli, like, liked songs, daily mix, discover weekly, spotify
+keywords: mi piace, cuore, brani che ti piacciono, preferiti, playlist, condividere, condivisa, pubblica, privata, rinominare, riordinare, copia, fatte per te, mix giornaliero, scoperte settimanali, in loop, novità, nuove uscite, richiedere, richiesta, consigli, like, liked songs, daily mix, discover weekly, spotify, aggiunti di recente, mix per genere, manele, latino, hip hop, classifiche, top 100, top mondiale, mancanti da questa classifica
 related: music, dj-mode, requesting
 order: 10
 ---
@@ -41,7 +41,10 @@ In una playlist condivisa vedi solo i brani che puoi ascoltare: l'accesso alle l
 | **Mix giornaliero 1–4** | Fino a quattro mix, ognuno attorno a un gruppo di artisti che ascolti, con brani che conosci e altri che non hai mai sentito | Ogni giorno |
 | **In loop** | I brani che hai ascoltato di più negli ultimi 30 giorni | Ogni giorno |
 | **Scoperte settimanali** | 30 brani della libreria che non hai mai ascoltato, scelti in base ai tuoi gusti | Il lunedì |
-| **Novità su {{product}}** | I brani aggiunti alla libreria questa settimana, prima quelli che probabilmente ti piaceranno di più | Il venerdì |
+| **Aggiunti di recente** | I brani aggiunti alla libreria negli ultimi 7 giorni, prima quelli che probabilmente ti piaceranno di più | Il venerdì |
+| **Nuove uscite** | I brani usciti negli ultimi 90 giorni che sono nella libreria | Il venerdì |
+| **Mix per genere** (come **Mix latino**, **Mix hip hop e rap**, **Mix manele**, **Mix rumeno**) | 50 brani di uno stesso tipo di musica o di una stessa regione | Il lunedì |
+| **Top 100 USA**, **Top 100 UK**, **Top 100 Romania**, **Top mondiale** | I brani di quella classifica presenti nella libreria, nell'ordine della classifica | Il venerdì |
 
 Vengono aggiornate poco dopo le 04:00 (ora del server) in quei giorni, e le prime compaiono al massimo un'ora dopo che hai iniziato ad ascoltare musica. Ogni aggiornamento cambia i brani ma mantiene la stessa playlist, quindi link e download continuano a funzionare. I brani che le restrizioni DJ di un amministratore non ti permettono non ci sono mai.
 
@@ -51,14 +54,30 @@ Un amministratore può nascondere la riga **Fatte per te** in **Amministrazione 
 
 I Daily Mix e Discover Weekly non includono mai brani natalizi. Dal 1° dicembre al 6 gennaio in **Fatto per te** compare anche un **Mix di Natale**, con brani natalizi che conosci e ami; viene rimosso dopo il 6 gennaio.
 
-## Nuove uscite {#new-releases}
+## Nuove uscite e Aggiunti di recente {#new-releases}
 
-Quando c'è qualcosa di nuovo, una scheda **Nuove uscite** in **Fatte per te** apre un elenco di album, EP e singoli usciti nelle ultime quattro settimane degli artisti che ascolti (almeno 3 ascolti o un Mi piace negli ultimi sei mesi) e che il server non ha ancora. L'elenco arriva da MusicBrainz e viene aggiornato il venerdì.
+**Nuove uscite** raccoglie i brani usciti negli ultimi 90 giorni. La data viene dai tag del brano: una data completa vale così com'è (una data futura vale come oggi) e un anno senza data vale solo se è l'anno in corso. Un brano di una ristampa di un album più vecchio, la cui traccia ha un anno precedente, viene escluso. **Aggiunti di recente** raccoglie i brani arrivati nella libreria negli ultimi 7 giorni; non si allarga mai a ritroso per riempirsi. Entrambe mettono per primi i brani che probabilmente ti piaceranno di più, e una lista con meno di 5 brani resta nascosta finché non ce ne sono abbastanza.
 
-Se puoi richiedere musica, ogni uscita ha un pulsante **Richiedi**. Poi il suo stato diventa **Richiesto**, **In Lidarr** e, quando l'album è arrivato, **Disponibile**. Un'uscita aggiunta alla libreria senza richiesta resta nell'elenco fino all'aggiornamento del venerdì successivo. Vedi [Richiedere film, serie, musica e libri](help:requesting).
+## Nuove uscite da richiedere {#new-releases-to-request}
+
+Quando c'è qualcosa di nuovo, una scheda **Nuove uscite da richiedere** in **Fatte per te** apre un elenco di album, EP e singoli usciti nelle ultime quattro settimane da artisti che ascolti (almeno 3 riproduzioni o un Mi piace negli ultimi sei mesi) e che il server non ha ancora. L'elenco viene da MusicBrainz e si aggiorna il venerdì.
+
+Se puoi richiedere musica, ogni uscita ha un pulsante **Richiedi**. Poi il suo stato diventa **Richiesto**, **In Lidarr** e infine **Disponibile** quando l'album è arrivato. Un'uscita aggiunta alla libreria senza richiesta resta nell'elenco fino all'aggiornamento del venerdì successivo. Vedi [Richiedere film, serie, musica e libri](help:requesting).
+
+## Mix per genere e per regione {#genre-mixes}
+
+Ogni lunedì ricevi mix da 50 brani, ciascuno di un solo tipo di musica: **Mix latino**, **Mix hip hop e rap**, **Mix manele**, **Mix rumeno** e un mix per ogni grande genere (rock, pop, elettronica e così via) che ha almeno 100 brani nella libreria. Ne vedi fino a 8, prima quelli che ascolti di più. **Mix manele** e **Mix rumeno** sono sempre proposti quando ci sono almeno 30 brani che puoi ascoltare; anche gli altri mix richiedono questo numero. I tuoi preferiti e i più ascoltati occupano al massimo un terzo di un mix e nessun artista ha più di 3 brani. I mix per regione usano il paese di ogni artista, che {{product}} cerca su MusicBrainz e completa durante la settimana.
+
+## Classifiche {#charts}
+
+Il venerdì {{product}} recupera le classifiche attuali, **Top 100 USA**, **Top 100 UK**, **Top 100 Romania** e **Top mondiale**, e crea una playlist con i brani di ogni classifica presenti nella libreria, nell'ordine della classifica. Le classifiche per paese vengono dalla Top 100 pubblica di Apple e **Top mondiale** dalla classifica di Deezer. Una classifica è nascosta quando meno di 10 dei suoi brani sono nella libreria o riproducibili per te e, se una classifica non si può recuperare, resta quella della settimana prima.
+
+Sotto una classifica, **Mancanti da questa classifica** elenca i brani che la libreria non ha. Se puoi richiedere musica, premi **Richiedi** accanto a uno (richiede l'album del brano) oppure **Richiedi tutto**; lo stato segue poi gli stessi passaggi di sopra. Funziona sul telefono e sul web. Un amministratore sceglie i paesi (fino a 6) in **Amministrazione → Impostazioni del server → Metadati → Identificazione musicale → Classifiche**.
 
 ## Nelle app {#apps}
 
 Le playlist condivise con te, Brani che ti piacciono e la radio su tutta la libreria funzionano già nell'app attuale per telefono e TV. Aggiorna l'app per avere anche lì i cuori, la riga **Fatte per te**, le Nuove uscite e i pulsanti per condividere, rinominare, riordinare e copiare le playlist. Nell'app si trovano nel menu delle azioni della playlist, e le playlist sono nella scheda **Libreria**.
 
 Le app musicali Subsonic vedono le playlist condivise come playlist pubbliche, con il loro proprietario; quelle private restano visibili solo al proprietario.
+
+I mix per genere, le classifiche e l'elenco **Mancanti da questa classifica** compaiono anche nell'app web.

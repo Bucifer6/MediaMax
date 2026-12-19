@@ -3,7 +3,7 @@ title: Descărcări și vizionare offline
 summary: Descarcă filme, episoade și muzică pentru a le viziona fără conexiune.
 section: watching
 audience: everyone
-keywords: descărcare, download, offline, avion, călătorie, salvare, telefon, calitate, spațiu, stocare
+keywords: descărcare, download, offline, avion, călătorie, salvare, telefon, calitate, spațiu, stocare, bibliotecă, altele, seriale, playlist
 related: streaming-quality, apps-and-devices
 order: 8
 ---
@@ -28,6 +28,10 @@ Alege mărimea în **Setări → Calitatea descărcărilor**:
 Variantele convertite (1080p, 720p, 480p) sunt create de server în timpul descărcării, așa că progresul lor arată doar cât s-a descărcat până acum. Pe iPhone și iPad, fișierele pe care playerul sistemului nu le poate deschide (de exemplu MKV) sunt descărcate automat ca 1080p.
 
 **Setări → Descărcări** arată cât spațiu ocupă descărcările. Șterge-le din fila **Descărcări**.
+
+## Descărcări pe biblioteci {#by-library}
+
+În partea de sus a filei **Descărcări**, niște butoane te lasă să alegi **Toate**, o bibliotecă sau **Altele**. Episoadele sunt grupate sub serialul lor. Descărcările fără o bibliotecă cunoscută, de exemplu cele făcute offline sau înainte să fie înregistrate bibliotecile, apar la **Toate** și **Altele** și nu se pierd niciodată. Un playlist sau un album descărcat integral cu o versiune mai veche a aplicației apare din nou ca playlist sau album, nu ca melodii separate: când ești online, aplicația întreabă serverul ce melodii îi aparțin. Numele bibliotecilor sunt reținute, deci butoanele funcționează și offline.
 
 ## În browser {#in-a-browser}
 

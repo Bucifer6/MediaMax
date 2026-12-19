@@ -1,9 +1,9 @@
 ---
 title: Melodii apreciate, playlisturi partajate și Făcute pentru tine
-summary: Apreciază melodii cu inima, partajează un playlist cu toți cei de pe server și primește Mixuri zilnice, Descoperiri săptămânale și Lansări noi făcute pentru tine.
+summary: Apreciază melodii cu inimioara, partajează un playlist cu toți de pe server și primește Mixuri zilnice, Descoperiri săptămânale, Lansări noi, mixuri pe genuri și topuri făcute pentru tine.
 section: watching
 audience: everyone
-keywords: apreciere, aprecieri, inimă, melodii apreciate, favorite, playlist, partajare, partajat, public, privat, redenumire, reordonare, copie, făcute pentru tine, mix zilnic, descoperiri săptămânale, pe repeat, nou pe, lansări noi, cerere, recomandări, like, liked songs, daily mix, discover weekly, spotify
+keywords: apreciere, aprecieri, inimă, melodii apreciate, favorite, playlist, partajare, partajat, public, privat, redenumire, reordonare, copie, făcute pentru tine, mix zilnic, descoperiri săptămânale, pe repeat, nou pe, lansări noi, cerere, recomandări, like, liked songs, daily mix, discover weekly, spotify, adăugate recent, mix pe genuri, manele, latino, hip hop, topuri, top 100, top mondial, lipsesc din acest top
 related: music, dj-mode, requesting
 order: 10
 ---
@@ -43,7 +43,10 @@ Playlisturile sunt ținute separat după ce conțin: **Muzică**, **Podcasturi**
 | **Mix zilnic 1–4** | Până la patru mixuri, fiecare în jurul unui grup de artiști pe care îi asculți, cu melodii pe care le știi și câteva pe care nu le-ai auzit | În fiecare zi |
 | **Pe repeat** | Melodiile pe care le-ai ascultat cel mai des în ultimele 30 de zile | În fiecare zi |
 | **Descoperiri săptămânale** | 30 de melodii din bibliotecă pe care nu le-ai ascultat niciodată, alese după gustul tău | Lunea |
-| **Nou pe {{product}}** | Melodiile adăugate în bibliotecă săptămâna aceasta, întâi cele care probabil îți vor plăcea | Vinerea |
+| **Adăugate recent** | Melodiile adăugate în bibliotecă în ultimele 7 zile, întâi cele care probabil îți vor plăcea | Vinerea |
+| **Lansări noi** | Melodiile apărute în ultimele 90 de zile care sunt în bibliotecă | Vinerea |
+| **Mixuri pe genuri** (precum **Mix latino**, **Mix hip hop și rap**, **Mix manele**, **Mix românesc**) | 50 de melodii dintr-un singur fel de muzică sau dintr-o singură regiune | Lunea |
+| **Top 100 USA**, **Top 100 UK**, **Top 100 Romania**, **Top mondial** | Melodiile din acel top care sunt în bibliotecă, în ordinea topului | Vinerea |
 
 Se reîmprospătează puțin după ora 04:00 (ora serverului) în zilele respective, iar primele apar în cel mult o oră după ce începi să asculți muzică. La fiecare reîmprospătare se schimbă melodiile, dar playlistul rămâne același, așa că linkurile și descărcările funcționează în continuare. Melodiile pe care restricțiile DJ ale unui administrator nu ți le permit nu apar niciodată.
 
@@ -55,14 +58,30 @@ Un administrator poate ascunde rândul **Făcute pentru tine** din **Administrar
 
 Daily Mix și Discover Weekly nu includ niciodată piese de Crăciun. Între 1 decembrie și 6 ianuarie, în **Făcute pentru tine** apare și un **Mix de Crăciun**, cu piese de Crăciun pe care le cunoști și le iubești; după 6 ianuarie este eliminat.
 
-## Lansări noi {#new-releases}
+## Lansări noi și Adăugate recent {#new-releases}
 
-Când apare ceva nou, cardul **Lansări noi** din **Făcute pentru tine** deschide o listă cu albume, EP-uri și single-uri apărute în ultimele patru săptămâni la artiștii pe care îi asculți (cel puțin 3 ascultări sau o apreciere în ultimele șase luni) și pe care serverul nu le are încă. Lista vine de la MusicBrainz și se reîmprospătează vinerea.
+**Lansări noi** conține melodiile apărute în ultimele 90 de zile. Data vine din etichetele melodiei: o dată completă contează ca atare (o dată din viitor contează ca azi), iar un an fără dată contează doar dacă e anul curent. O melodie dintr-o reeditare a unui album mai vechi, a cărei piesă are un an mai vechi, este lăsată deoparte. **Adăugate recent** conține melodiile ajunse în bibliotecă în ultimele 7 zile; lista nu se extinde niciodată mai în urmă ca să se umple. Ambele pun primele melodiile care probabil îți vor plăcea cel mai mult, iar o listă cu mai puțin de 5 melodii rămâne ascunsă până sunt destule.
+
+## Lansări noi de cerut {#new-releases-to-request}
+
+Când apare ceva nou, cardul **Lansări noi de cerut** din **Făcute pentru tine** deschide o listă cu albume, EP-uri și single-uri apărute în ultimele patru săptămâni la artiștii pe care îi asculți (cel puțin 3 ascultări sau o apreciere în ultimele șase luni) și pe care serverul nu le are încă. Lista vine de la MusicBrainz și se reîmprospătează vinerea.
 
 Dacă poți cere muzică, fiecare lansare are un buton **Cere**. Apoi starea ei apare ca **Cerut**, **În Lidarr** și, după ce albumul a ajuns, **Disponibil**. O lansare adăugată în bibliotecă fără cerere rămâne în listă până la următoarea reîmprospătare de vineri. Vezi [Cererea de filme, seriale, muzică și cărți](help:requesting).
+
+## Mixuri pe genuri și regiuni {#genre-mixes}
+
+În fiecare luni primești mixuri de 50 de melodii, fiecare dintr-un singur fel de muzică: **Mix latino**, **Mix hip hop și rap**, **Mix manele**, **Mix românesc** și câte un mix pentru fiecare gen mare (rock, pop, electronică etc.) care are cel puțin 100 de melodii în bibliotecă. Vezi până la 8, cele pe care le asculți cel mai des fiind primele. **Mix manele** și **Mix românesc** sunt oferite mereu când există cel puțin 30 de melodii pe care le poți asculta; și celelalte mixuri cer același număr. Favoritele și cele mai ascultate melodii ocupă cel mult o treime dintr-un mix, iar niciun artist nu are mai mult de 3 melodii în el. Mixurile pe regiuni folosesc țara fiecărui artist, pe care {{product}} o caută pe MusicBrainz și o completează pe parcursul săptămânii.
+
+## Topuri {#charts}
+
+Vinerea, {{product}} aduce topurile curente, **Top 100 USA**, **Top 100 UK**, **Top 100 Romania** și **Top mondial**, și face un playlist cu melodiile fiecărui top care sunt în bibliotecă, în ordinea topului. Topurile pe țări vin din Top 100 public al Apple, iar **Top mondial** din topul Deezer. Un top este ascuns când mai puțin de 10 dintre melodiile lui sunt în bibliotecă sau le poți reda, iar dacă un top nu poate fi adus, rămâne cel din săptămâna trecută.
+
+Sub un top, **Lipsesc din acest top** arată melodiile pe care biblioteca nu le are. Dacă poți cere muzică, apasă **Cere** lângă una (cere albumul melodiei) sau **Cere tot**; starea urmează apoi aceiași pași ca mai sus. Funcționează pe telefon și pe web. Un admin alege țările (până la 6) în **Administrare → Setări server → Metadate → Identificarea muzicii → Topuri**.
 
 ## În aplicații {#apps}
 
 Playlisturile partajate cu tine, Melodii apreciate și radioul din toată biblioteca funcționează deja în aplicația actuală pentru telefon și TV. Actualizează aplicația ca să ai acolo inimile, rândul **Făcute pentru tine**, Lansări noi și butoanele pentru partajarea, redenumirea, reordonarea și copierea playlisturilor. În aplicație le găsești în meniul de acțiuni al playlistului, iar playlisturile sunt în fila **Bibliotecă**.
 
 Aplicațiile de muzică Subsonic văd playlisturile partajate ca playlisturi publice, cu proprietarul lor; cele private rămân vizibile doar pentru proprietar.
+
+Mixurile pe genuri, topurile și lista **Lipsesc din acest top** apar și în aplicația web.
