@@ -39,6 +39,7 @@ export default function MoreScreen() {
             {caps.requests ? <SettingRow icon="paper-plane-outline" label={manager ? tr('admin.branding.requests') : tr('web.requests.myRequests')} onPress={go('/requests')} /> : null}
             {caps.requests && canReportIssues(user) ? <SettingRow icon="flag-outline" label={manager ? tr('web.requests.issues') : tr('web.issues.myIssues')} onPress={go('/issues')} /> : null}
             <SettingRow icon="mic-outline" label={tr('nav.podcasts')} onPress={go('/podcasts')} />
+            {!user?.isKids ? <SettingRow icon="cloud-download-outline" label={tr('web.playlistImport.title')} onPress={go('/playlist-import')} /> : null}
           </SettingSection>
           <SettingSection title={tr('nav.more')}>
             <SettingRow icon="calendar-outline" label={tr('nav.calendar')} onPress={go('/calendar')} />

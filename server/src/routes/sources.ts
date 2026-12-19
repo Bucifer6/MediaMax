@@ -1,17 +1,87 @@
 import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
-import type { SourceQuery } from '@mediamax/shared';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { SourceQuery, SourceSearchKind, SourceStartRequest, SourceStartResponse } from '@mediamax/shared';
+import type { AuthContext } from '../services/auth.js';
 import { remoteAddr, requireUser } from '../http.js';
-import { badRequest, HttpError } from '../util/errors.js';
+import { badRequest, HttpError, notFound } from '../util/errors.js';
 import { safeFetch } from '../util/net.js';
 import { assertCanStartSession, assertRemoteAllowed } from '../services/playback.js';
 import {
-  autoPick, catalogRows, findStreams, playFor, queryForItem, resolveToken, sourceSubtitle, takeBudget, type ResolvedStream,
+  autoPick, catalogRows, findStreams, hlsIndex, hlsUrl, isHlsToken, playFor, queryForItem, resolveToken, resultInfo, rewritePlaylist,
+  searchSources, sourceSubtitle, takeBudget, tokenForRef, type ResolvedStream,
 } from '../services/sources.js';
 import { liveSourceSession, sourceHeartbeat, startSourceSession } from '../services/sourceSessions.js';
 
 /** Only media types are served from the proxy (an add-on must never serve HTML or script from this origin). */
 const MEDIA_TYPE = /^(video\/[\w.+-]+|audio\/[\w.+-]+|application\/(octet-stream|x-matroska|mp4))(;.*)?$/i;
+
+/** HLS playlists are read whole to rewrite them: at most this much. */
+const PLAYLIST_MAX_BYTES = 4 * 1024 * 1024;
+const PLAYLIST_TYPE = /mpegurl/i;
+
+async function readText(res: Response, max: number): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    bytes += chunk.byteLength;
+    if (bytes > max) throw new HttpError(502, 'The playlist is too large', 'source_failed');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
+ * Sends a source's answer to the player: an HLS playlist rewritten so every URI in it comes back through
+ * /sources/hls/:token/:n (with the media token, for players that can't send headers), anything else streamed with
+ * Range support as a media type only.
+ */
+async function relay(req: FastifyRequest, reply: FastifyReply, ctx: AuthContext, token: string, r: ResolvedStream, url: string, playlist: boolean) {
+  const ctrl = new AbortController();
+  req.raw.on('close', () => ctrl.abort());
+  const headers: Record<string, string> = { 'User-Agent': 'Vibe', ...r.headers };
+  const range = !playlist && typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/.test(req.headers.range) ? req.headers.range : null;
+  if (range) headers.Range = range;
+  const res = await fetchSource({ ...r, url }, headers, ctrl.signal);
+  if (!res.ok && res.status !== 206) {
+    await res.body?.cancel().catch(() => undefined);
+    if (res.status === 416) return reply.status(416).header('Content-Range', res.headers.get('content-range') ?? 'bytes */*').send();
+    throw new HttpError(502, `The source answered HTTP ${res.status}`, 'source_failed');
+  }
+  const type = res.headers.get('content-type') ?? '';
+  reply.header('Content-Security-Policy', "sandbox; default-src 'none'");
+  reply.header('X-Content-Type-Options', 'nosniff');
+  reply.header('Cache-Control', 'no-store');
+  let finalUrl = url;
+  try {
+    finalUrl = res.url || url;
+  } catch {
+    /* keep the asked URL */
+  }
+  if (playlist || PLAYLIST_TYPE.test(type) || /\.m3u8$/i.test(new URL(finalUrl).pathname)) {
+    const text = await readText(res, PLAYLIST_MAX_BYTES);
+    if (!/^\uFEFF?#EXTM3U/.test(text.trimStart())) {
+      // Not a playlist after all (a provider guessed): nothing else is served from it.
+      throw new HttpError(502, 'The source did not answer with a playlist', 'source_failed');
+    }
+    const q = `?token=${encodeURIComponent(ctx.token)}`;
+    const out = rewritePlaylist(text, finalUrl, (a) => `/api/v1/sources/hls/${encodeURIComponent(token)}/${hlsIndex(ctx.user, token, a)}${q}`);
+    reply.status(200).header('Content-Type', 'application/vnd.apple.mpegurl');
+    return reply.send(out);
+  }
+  reply.status(res.status);
+  for (const h of ['content-length', 'content-range', 'accept-ranges']) {
+    const v = res.headers.get(h);
+    if (v) reply.header(h, v);
+  }
+  // HLS segments come as MPEG-TS (video/mp2t), fMP4 or AAC: all media types.
+  reply.header('Content-Type', MEDIA_TYPE.test(type) ? type : 'application/octet-stream');
+  if (req.method === 'HEAD') {
+    await res.body?.cancel().catch(() => undefined);
+    return reply.send();
+  }
+  return reply.send(res.body ? Readable.fromWeb(res.body as never) : '');
+}
 
 /**
  * Opens the source: through the SSRF guard unless the plugin declared home-network URLs. Gives up when no response
@@ -112,36 +182,72 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const addr = remoteAddr(req);
     // The server's upload bandwidth: refused outside the home network when the account may only stream at home.
     assertRemoteAllowed(user, addr);
-    const ctrl = new AbortController();
-    req.raw.on('close', () => ctrl.abort());
     const r = await resolveToken(user, req.params.token);
     // Bytes flowing (seeks, buffering) keep the stream's play session alive, besides the player's heartbeats, and bring
     // it back when it ended while the stream plays on (sourceSessions.ts: never beyond the stream limit).
     liveSourceSession(ctx, req.params.token, addr, 'proxy');
-    const headers: Record<string, string> = { 'User-Agent': 'Vibe', ...r.headers };
-    const range = typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/.test(req.headers.range) ? req.headers.range : null;
-    if (range) headers.Range = range;
-    const res = await fetchSource(r, headers, ctrl.signal);
-    if (!res.ok && res.status !== 206) {
-      await res.body?.cancel().catch(() => undefined);
-      if (res.status === 416) return reply.status(416).header('Content-Range', res.headers.get('content-range') ?? 'bytes */*').send();
-      throw new HttpError(502, `The source answered HTTP ${res.status}`, 'source_failed');
+    return relay(req, reply, ctx, req.params.token, r, r.url, isHlsToken(user, req.params.token));
+  });
+
+  /** A playlist, segment, key or init segment of a proxied HLS stream (numbers handed out by the rewritten playlist). */
+  app.get<{ Params: { token: string; n: string } }>('/sources/hls/:token/:n', async (req, reply) => {
+    const ctx = requireUser(req);
+    const { user } = ctx;
+    const addr = remoteAddr(req);
+    assertRemoteAllowed(user, addr);
+    if (!/^\d{1,9}$/.test(req.params.n)) throw badRequest('Invalid segment');
+    const r = await resolveToken(user, req.params.token);
+    const url = hlsUrl(user, req.params.token, Number(req.params.n));
+    if (!url) throw notFound('That part of the stream has expired');
+    liveSourceSession(ctx, req.params.token, addr, 'proxy');
+    return relay(req, reply, ctx, req.params.token, r, url, false);
+  });
+
+  /** Plugins' search results (songs, films, episodes, live channels) for ?q= (?kinds=track,movie,episode,channel). */
+  app.get<{ Querystring: { q?: string; kinds?: string; limit?: string } }>('/sources/search', async (req) => {
+    const { user } = requireUser(req);
+    const kinds = String(req.query.kinds ?? '').split(',').map((k) => k.trim()).filter(Boolean) as SourceSearchKind[];
+    const limit = /^\d{1,2}$/.test(req.query.limit ?? '') ? Number(req.query.limit) : 20;
+    return searchSources(user, String(req.query.q ?? ''), kinds, limit);
+  });
+
+  /**
+   * Play a search result like a library item: the same PlaybackInfo as POST /playback/:itemId, with a play session
+   * (stream limit, home-network switch, now playing). Progress and stop go to the usual /playback/sessions routes
+   * (send `sourceToken` with progress so an ended session comes back). An expired token is replaced through `ref`.
+   */
+  app.post<{ Body: SourceStartRequest }>('/sources/start', async (req): Promise<SourceStartResponse> => {
+    const ctx = requireUser(req);
+    const { user } = ctx;
+    const b = req.body ?? {};
+    const addr = remoteAddr(req);
+    assertCanStartSession(ctx, addr);
+    let token = typeof b.token === 'string' ? b.token : null;
+    if (token) {
+      try {
+        resultInfo(user, token);
+      } catch (e) {
+        if (!(e instanceof HttpError && e.statusCode === 404) || typeof b.ref !== 'string') throw e;
+        token = null;
+      }
     }
-    reply.status(res.status);
-    for (const h of ['content-length', 'content-range', 'accept-ranges']) {
-      const v = res.headers.get(h);
-      if (v) reply.header(h, v);
+    if (!token) {
+      if (typeof b.ref !== 'string') throw badRequest('token or ref is required');
+      token = await tokenForRef(user, b.ref);
     }
-    const type = res.headers.get('content-type') ?? '';
-    reply.header('Content-Type', MEDIA_TYPE.test(type) ? type : 'application/octet-stream');
-    reply.header('Content-Security-Policy', "sandbox; default-src 'none'");
-    reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Cache-Control', 'no-store');
-    if (req.method === 'HEAD') {
-      await res.body?.cancel().catch(() => undefined);
-      return reply.send();
-    }
-    return reply.send(res.body ? Readable.fromWeb(res.body as never) : '');
+    const info = resultInfo(user, token);
+    if (!info.search) throw badRequest('That stream is not a search result');
+    const play = await playFor(user, token);
+    const sessionId = startSourceSession(ctx, token, addr);
+    const live = info.search.live;
+    const startMs = !live && typeof b.startMs === 'number' && b.startMs > 0 ? Math.round(b.startMs) : 0;
+    return {
+      sessionId, itemId: null, channelId: null, method: 'direct',
+      url: `${play.url}?token=${encodeURIComponent(ctx.token)}`, mimeType: play.mimeType, isHls: /mpegurl/i.test(play.mimeType),
+      startMs, streamStartMs: 0, durationMs: live ? null : info.label.durationMs ?? null, audioStreams: [], subtitles: [], markers: [],
+      nextItemId: null, title: info.label.title, subtitle: info.label.subtitle, posterUrl: info.label.posterUrl ?? null, backdropUrl: null,
+      sourceToken: token,
+    };
   });
 
   /** A stream's subtitle, fetched by the server and served as WebVTT from this origin (the player's <track>). */

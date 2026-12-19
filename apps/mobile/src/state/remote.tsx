@@ -158,9 +158,9 @@ export function RemoteProvider({ children }: { children: React.ReactNode }) {
         if (item.type === 'bookpart' && item.parentId) {
           const parts = (await a.children(item.parentId, { sort: 'index', order: 'asc', limit: 1000 })).items.filter((x) => isAudioItem(x.type));
           const i = parts.findIndex((x) => x.id === item.id);
-          if (i >= 0) return m.playQueue(parts, i, start != null ? { startMs: start } : undefined);
+          if (i >= 0) return m.playQueue(parts, i, { startMs: start ?? undefined, open: false });
         }
-        return m.playQueue([item], 0, start != null ? { startMs: start } : undefined);
+        return m.playQueue([item], 0, { startMs: start ?? undefined, open: false });
       }
       const kids = (await a.children(item.id, { sort: item.type === 'album' || item.type === 'audiobook' ? 'index' : undefined, order: 'asc', limit: 1000 })).items.filter((x) => isAudioItem(x.type));
       if (!kids.length) return;
@@ -170,7 +170,7 @@ export function RemoteProvider({ children }: { children: React.ReactNode }) {
         const ni = next ? kids.findIndex((x) => x.id === next.id) : -1;
         if (ni >= 0) i = ni;
       }
-      return m.playQueue(kids, i);
+      return m.playQueue(kids, i, { open: false });
     }
     // Containers of videos (show, season, collection): the server picks what's next.
     let videoId = item.id;

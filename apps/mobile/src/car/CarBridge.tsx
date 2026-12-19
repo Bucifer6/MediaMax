@@ -146,7 +146,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
   useEffect(() => {
     const apply = (req: PlayRequest) => {
       const m = musicRef.current;
-      if (req.kind === 'queue' && req.items.length) m.playQueue(req.items, req.index, req.shuffle ? { shuffle: true } : undefined);
+      if (req.kind === 'queue' && req.items.length) m.playQueue(req.items, req.index, { shuffle: !!req.shuffle, open: false });
       else if (req.kind === 'jump') m.jumpTo(req.index);
       else if (req.kind === 'radio') startRadioFrom(m, { seed: req.seed, mood: req.mood, families: req.families });
     };

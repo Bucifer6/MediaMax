@@ -17,6 +17,15 @@ import type {
   EpisodeRatings,
   SourcePlay,
   SourceStreamsResponse,
+  PlaylistImportInfo,
+  PlaylistImportSignInStart,
+  PlaylistImportSignInState,
+  SourcePlaylistInfo,
+  PlaylistImportOpened,
+  PlaylistImportJob,
+  SourceSearchResponse,
+  SourceStartRequest,
+  SourceStartResponse,
   ParentalGuide,
   TraktComment,
   TrackingSyncResult,
@@ -621,6 +630,46 @@ export class MediaMaxClient {
     }
     return data as User;
   }
+  /* ----- Playlist import (Spotify, Tidal, YouTube, Plex, Deezer / YouTube links, export files) ----- */
+  playlistImportInfo() {
+    return this.get<PlaylistImportInfo>('/playlist-import');
+  }
+  /** A device code (Google), a plex.tv PIN, or a redirect (Spotify, Tidal: finished in a browser on the website). */
+  playlistImportSignIn(source: 'spotify' | 'tidal' | 'youtube' | 'plex') {
+    return this.post<PlaylistImportSignInStart>(`/playlist-import/signin/${encodeURIComponent(source)}`);
+  }
+  playlistImportSignInState(sessionId: string) {
+    return this.get<PlaylistImportSignInState>(`/playlist-import/signin/${encodeURIComponent(sessionId)}`);
+  }
+  playlistImportPlaylists(sessionId: string) {
+    return this.get<SourcePlaylistInfo[]>(`/playlist-import/sessions/${encodeURIComponent(sessionId)}/playlists`);
+  }
+  playlistImportLink(url: string) {
+    return this.post<PlaylistImportOpened>('/playlist-import/link', { url });
+  }
+  playlistImportRun(sessionId: string, playlistIds: string[]) {
+    return this.post<PlaylistImportJob>('/playlist-import/run', { sessionId, playlistIds });
+  }
+  playlistImportDismiss() {
+    return this.del<{ ok: boolean }>('/playlist-import/job');
+  }
+  /** An export file (multipart field `file`), from expo-document-picker. */
+  async playlistImportFile(file: { uri: string; name: string; type: string }): Promise<PlaylistImportOpened> {
+    const form = new FormData();
+    form.append('file', file as unknown as Blob);
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(`${this.baseUrl}${API_PREFIX}/playlist-import/file`, { method: 'POST', headers: this.headers(false), body: form }, 120000);
+    } catch {
+      throw new ApiError(0, 'network', tr('app.api.networkError'));
+    }
+    const data = (await res.json().catch(() => null)) as (PlaylistImportOpened & Partial<ApiErrorBody>) | null;
+    if (!res.ok) {
+      if (res.status === 401) this.onUnauthorized?.(this.token);
+      throw new ApiError(res.status, data?.error ?? 'http', data?.message ?? tr('app.api.uploadFailed', { status: res.status }));
+    }
+    return data as PlaylistImportOpened;
+  }
   removeAvatar() {
     return this.del<User>('/auth/me/avatar');
   }
@@ -989,6 +1038,14 @@ export class MediaMaxClient {
   /** Starts the stream's play session too (`session: true`; older servers start it anyway or not at all). */
   resolveSource(token: string) {
     return this.post<SourcePlay>('/sources/resolve', { token, session: true });
+  }
+  /** Plugins' search results (songs, films, episodes, live channels); the server checks the user may use them. */
+  sourceSearch(q: string, signal?: AbortSignal) {
+    return this.get<SourceSearchResponse>('/sources/search', { q }, signal);
+  }
+  /** A plugin search result as a normal play session (same PlaybackInfo as playback(); `ref` finds it again after its token expired). */
+  sourceStart(body: SourceStartRequest) {
+    return this.post<SourceStartResponse>('/sources/start', body);
   }
   /** Trakt community comments (spoilers flagged). */
   comments(itemId: string, signal?: AbortSignal) {

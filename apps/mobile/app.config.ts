@@ -329,6 +329,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       './plugins/withMediaMaxPlayer',
       // Foldables: MainActivity handles screen size changes itself, so folding doesn't recreate it (density is left to a recreate).
       './plugins/withFoldables',
+      // iOS / tvOS: no libdav1d in expo-image (the system decodes AVIF); see the plugin.
+      './plugins/withNoDav1d',
       [
         '@react-native-tvos/config-tv',
         {

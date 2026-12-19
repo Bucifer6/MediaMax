@@ -5,7 +5,7 @@
  */
 import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { NowPlayingView } from '@mediamax/shared';
-import { useMusic } from './music';
+import { MUSIC_STARTED_EVENT, useMusic } from './music';
 import { useKaraoke } from './karaoke';
 import { Icon } from '../components/Icon';
 import { Spinner } from '../components/ui';
@@ -59,6 +59,14 @@ export function NowPlayingProvider({ children }: { children: ReactNode }) {
     },
     setView,
   }), [open, view, screensaver, user?.preferences.nowPlayingView]);
+  // Playing music opens Now Playing full size (not the screensaver: that one is only for idle TVs).
+  const showRef = useRef(value.show);
+  showRef.current = value.show;
+  useEffect(() => {
+    const onStart = () => showRef.current();
+    window.addEventListener(MUSIC_STARTED_EVENT, onStart);
+    return () => window.removeEventListener(MUSIC_STARTED_EVENT, onStart);
+  }, []);
   return (
     <NpCtx.Provider value={value}>
       {children}

@@ -6,7 +6,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import '../styles/player.css';
-import type { Item, SourceCatalogRow, SourceStream, SourceStreamsResponse } from '@mediamax/shared';
+import type { Item, PlaybackInfo, SourceCatalogRow, SourceStream, SourceStreamsResponse } from '@mediamax/shared';
+import { attachStream, type Attached } from '../player/engine';
 import { api } from '../api/endpoints';
 import { withToken, errorMessage } from '../api/client';
 import { useApp } from '../state/app';
@@ -152,14 +153,58 @@ export function SourceCatalogs() {
   );
 }
 
-/** /watch/source: a picked stream in the browser's own player (the URL is the server's proxy). */
+/**
+ * /watch/source: a picked stream in the browser's own player (the URL is the server's proxy). Opened with `u` (a stream
+ * picked in the stream picker) or with `ref` + `tk` (a plugin's search result: film, episode or live channel, started
+ * with POST /sources/start; HLS through hls.js, so live channels play in every browser).
+ */
 export default function SourcePlayerPage() {
   const [sp] = useSearchParams();
   const navigate = useNavigate();
-  const url = sp.get('u') ?? '';
+  const ref = sp.get('ref');
+  const live = sp.get('live') === '1';
+  const [started, setStarted] = useState<{ url: string; token: string; info: PlaybackInfo } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const url = ref ? started?.url ?? '' : sp.get('u') ?? '';
   const ok = /^\/api\/v1\/sources\/play\/[\w-]+$/.test(url);
-  const src = ok ? withToken(url) : '';
   const videoRef = useRef<HTMLVideoElement>(null);
+  // A search result: start it (its token may have expired: the ref finds it again).
+  useEffect(() => {
+    if (!ref) return;
+    let cancelled = false;
+    setFailed(null);
+    api.sources.start({ token: sp.get('tk') ?? undefined, ref }).then((pi) => {
+      if (cancelled) {
+        api.playback.stop(pi.sessionId).catch(() => {});
+        return;
+      }
+      setStarted({ url: pi.url.replace(/\?.*$/, ''), token: pi.sourceToken, info: pi });
+    }).catch((e) => !cancelled && setFailed(errorMessage(e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps
+  // HLS (live channels) through hls.js; anything else straight into the element.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !ok) return;
+    if (!started?.info.isHls) {
+      v.src = withToken(url);
+      void v.play().catch(() => undefined);
+      return;
+    }
+    let att: Attached | null = null;
+    let gone = false;
+    void attachStream(v, started.info, { live: live || started.info.durationMs == null, onFatal: (_k, msg) => setFailed(msg) }).then((a) => {
+      if (gone) return a.destroy();
+      att = a;
+      void v.play().catch(() => undefined);
+    });
+    return () => {
+      gone = true;
+      att?.destroy();
+    };
+  }, [url, ok, started, live]);
   // The stream's play session (stream limit, now playing): kept by stream token while this page is open, ended when it
   // closes (utils/sourceSession.ts). A session id in the URL is never reused: it may be stale after a reload.
   useEffect(() => {
@@ -184,10 +229,11 @@ export default function SourcePlayerPage() {
       <div className="source-player-top">
         <button className="btn-icon btn-icon-lg" onClick={() => navigate(-1)} aria-label={tr('player.back')}><Icon name="arrowLeft" size={26} /></button>
         <strong>{sp.get('t')}</strong>
+        {(live || (started && started.info.durationMs == null && started.info.isHls)) && <span className="live-pill small"><span className="live-dot" /> {tr('web.livePlayer.live')}</span>}
       </div>
-      {ok ? (
+      {failed ? <p className="form-error">{failed}</p> : ref && !started ? <Spinner /> : ok ? (
         // eslint-disable-next-line jsx-a11y/media-has-caption
-        <video ref={videoRef} src={src} controls autoPlay playsInline>
+        <video ref={videoRef} controls autoPlay playsInline>
           {/* The server's subtitle route (same origin, WebVTT), like the stream itself. */}
           {sp.getAll('s').filter((s) => /^\/api\/v1\/sources\/subtitle\/[\w-]+\/\d+$/.test(s)).map((s, i) => (
             <track key={s} src={withToken(s)} kind="subtitles" default={i === 0} />

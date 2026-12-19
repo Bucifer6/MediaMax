@@ -7141,6 +7141,70 @@ export interface SourceCatalogItem {
   libraryItemId: string | null;
 }
 
+/** What a search-provider plugin finds: a song, a film, an episode or a live channel. */
+export type SourceSearchKind = 'track' | 'movie' | 'episode' | 'channel';
+
+/**
+ * A plugin's search result (GET /sources/search). Played like a library item: songs go into the music queue, films,
+ * episodes and channels open the video player. Clients carry it on an Item as `external` (`externalItem` builds one).
+ */
+export interface SourceSearchResult {
+  /** Stable reference (`<provider>:<result id>`): POST /sources/start { ref } plays it again after the token expired. */
+  ref: string;
+  /** Opaque token for this viewer (6 h, sliding). */
+  token: string;
+  provider: string;
+  providerName: string;
+  kind: SourceSearchKind;
+  title: string;
+  /** Song: the artist; episode: the show; channel: what is on now. */
+  subtitle: string | null;
+  /** Song: the album. */
+  album: string | null;
+  year: number | null;
+  durationMs: number | null;
+  /** https artwork (shown directly, like catalog posters). */
+  posterUrl: string | null;
+  overview: string | null;
+  /** A live stream (channels): no seeking, no duration. */
+  live: boolean;
+  season: number | null;
+  episode: number | null;
+}
+
+export interface SourceSearchResponse {
+  results: SourceSearchResult[];
+  /** Providers that failed or timed out (the rest still answer). */
+  errors: { provider: string; message: string }[];
+}
+
+/** POST /sources/start: a search result as a normal play session (same shape as POST /playback/:itemId). */
+export interface SourceStartRequest {
+  token?: string;
+  /** Used when the token has expired (a queue remembered from yesterday): the server finds the result again. */
+  ref?: string;
+  startMs?: number;
+}
+
+export interface SourceStartResponse extends PlaybackInfo {
+  /** The token in use (a new one when the request named only `ref`); send it as `sourceToken` with progress reports. */
+  sourceToken: string;
+}
+
+/** An Item that is really a plugin search result (ids start with "ext:"); never set on library items. */
+export interface ItemExternal {
+  ref: string;
+  token: string;
+  provider: string;
+  providerName: string;
+  kind: SourceSearchKind;
+  live: boolean;
+}
+
+export interface Item {
+  external?: ItemExternal;
+}
+
 /** POST /sources/resolve → where the player should load the stream (a server URL). */
 export interface SourcePlay {
   url: string;

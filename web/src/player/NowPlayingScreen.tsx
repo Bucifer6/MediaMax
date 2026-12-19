@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import '../styles/karaoke.css';
 import type { DjTransitionPreference, Item, NowPlayingView, VisualizerStyle } from '@mediamax/shared';
 import { useMusic } from './music';
+import { isExternal } from './external';
 import { isStation } from './station';
 import { useKaraoke } from './karaoke';
 import { SeekBar, VolumeControl } from './controls';
@@ -117,7 +118,7 @@ function NpQueue() {
               </span>
               <small className="np-q-dur">{q.type === 'track' ? formatClock(q.durationMs ?? 0) : formatDuration(q.durationMs)}</small>
             </button>
-            {q.type === 'track' && <LikeButton item={q} size="sm" className="np-q-like" />}
+            {q.type === 'track' && !isExternal(q) && <LikeButton item={q} size="sm" className="np-q-like" />}
             {i !== m.index && (
               <button className="btn-icon btn-icon-sm np-q-remove" onClick={() => m.removeAt(i)} aria-label={tr('web.nowPlayingScreen.removeTitleFromThe', { title: q.title })}>
                 <Icon name="x" size={14} />
@@ -141,7 +142,7 @@ export default function NowPlaying() {
   const navigate = useNavigate();
   const [prefs, patchPrefs] = usePrefs();
   const t = m.current;
-  const trackId = t?.type === 'track' ? t.id : null;
+  const trackId = t?.type === 'track' && !isExternal(t) ? t.id : null;
   const spoken = isSpoken(t);
   const { lyrics, setLyrics, reload } = useLyrics(trackId);
   const [style, setStyle] = useState<VisualizerStyle>(prefs?.visualizerStyle ?? 'ring');
@@ -422,7 +423,7 @@ export default function NowPlaying() {
         )}
         <div className="np-bar">
           <div className="np-meta">
-            <div className="np-title" title={t.title}>{t.title}<ExplicitBadge item={t} className="explicit-badge-lg" />{t.type === 'track' && <LikeButton item={t} className="np-like" />}{t.type === 'track' && <ReportDamagedButton itemId={t.id} className="np-report" />}</div>
+            <div className="np-title" title={t.title}>{t.title}<ExplicitBadge item={t} className="explicit-badge-lg" />{t.type === 'track' && !isExternal(t) && <LikeButton item={t} className="np-like" />}{t.type === 'track' && !isExternal(t) && <ReportDamagedButton itemId={t.id} className="np-report" />}</div>
             <div className="np-artist">
               {m.casting ? <><Icon name="cast" size={13} /> {tr('web.livePlayer.castingTo', { value: m.cast.deviceName ?? tr('web.livePlayer.yourCastDevice') })}</> : artist}
               {m.radio && !m.casting && <span className="np-radio"><Icon name="antenna" size={12} /> {m.radio.label}</span>}

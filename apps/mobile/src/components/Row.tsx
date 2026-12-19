@@ -43,9 +43,12 @@ export const ItemRow = memo(function ItemRow({
   firstPreferred,
   spoiler,
   ranked,
+  onItemPress,
 }: {
   title: string;
   items: Item[];
+  /** Instead of opening the title page (e.g. a plugin's search result, which has none, plays). */
+  onItemPress?: (i: Item) => void;
   variant?: CardVariant;
   onSeeAll?: () => void;
   onFocusItem?: (i: Item) => void;
@@ -66,9 +69,9 @@ export const ItemRow = memo(function ItemRow({
       ranked ? (
         <RankedCard item={item} rank={index + 1} onFocusItem={onFocusItem} hasTVPreferredFocus={firstPreferred && index === 0} />
       ) : (
-        <MediaCard item={item} variant={variant} onFocusItem={onFocusItem} hasTVPreferredFocus={firstPreferred && index === 0} spoiler={spoiler} />
+        <MediaCard item={item} variant={variant} onPress={onItemPress} onFocusItem={onFocusItem} hasTVPreferredFocus={firstPreferred && index === 0} spoiler={spoiler} />
       ),
-    [variant, onFocusItem, firstPreferred, spoiler, ranked],
+    [variant, onFocusItem, firstPreferred, spoiler, ranked, onItemPress],
   );
   if (!data.length) return null;
   return (

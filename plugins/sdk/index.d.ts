@@ -178,6 +178,52 @@ export interface Resolver {
   allowPrivateUrls?: boolean;
 }
 
+/** What a search provider finds. Songs join the music player's queue; films, episodes and channels open the video player. */
+export type SearchKind = 'track' | 'movie' | 'episode' | 'channel';
+
+export interface SearchResult {
+  /** Stable within your plugin: Vibe calls play(id) / item(id) with it, also days later for a remembered queue. */
+  id: string;
+  kind: SearchKind;
+  title: string;
+  /** Song: the artist; episode: the show; channel: what is on. */
+  subtitle?: string | null;
+  artist?: string | null;
+  album?: string | null;
+  year?: number | null;
+  durationMs?: number | null;
+  /** https only. */
+  posterUrl?: string | null;
+  overview?: string | null;
+  /** A live stream (channels are always live): no seeking. */
+  live?: boolean;
+  season?: number | null;
+  episode?: number | null;
+  /** A direct http(s) URL to play. Leave it out and implement play(id) when getting it is slow (it is then fetched only when played). */
+  url?: string;
+  headers?: Record<string, string>;
+  /** The URL is an HLS playlist (else guessed from a .m3u8 path). Vibe proxies playlists, segments and keys. */
+  hls?: boolean;
+}
+
+/**
+ * Results in the viewer's normal Search, played exactly like library items: a song plays in the music player
+ * (queue, Now Playing, lock screen, resume), a film or channel in the video player. Everything goes through the server.
+ */
+export interface SearchProvider {
+  /** Unique within your plugin. */
+  id: string;
+  name: string;
+  kinds: SearchKind[];
+  /** Called with a 10 s budget; `kinds` holds only kinds you declared. Return at most `limit` results. */
+  search(query: { text: string; kinds: SearchKind[]; limit: number; signal?: AbortSignal }): Promise<SearchResult[]>;
+  /** The URL to play (60 s budget). Required unless every result carries `url`. */
+  play?(id: string, signal?: AbortSignal): Promise<{ url: string; headers?: Record<string, string>; hls?: boolean } | null>;
+  /** One result again by id, for a queue remembered across a server restart. Optional but recommended. */
+  item?(id: string): Promise<SearchResult | null>;
+  allowPrivateUrls?: boolean;
+}
+
 /** Server events plugins can listen to. Payloads are the server's own event objects (e.g. playback events carry `ctx.user`); see plugins/examples. */
 export type PluginEvent =
   | 'playback.start' | 'playback.pause' | 'playback.resume' | 'playback.stop' | 'playback.scrobble'
@@ -212,6 +258,8 @@ export interface PluginContext {
     registerStreamProvider(provider: StreamProvider): void;
     registerCatalogProvider(provider: CatalogProvider): void;
     registerResolver(resolver: Resolver): void;
+    /** Results in Search (songs, films, episodes, live channels), played like library items. */
+    registerSearchProvider(provider: SearchProvider): void;
   };
   /** Fetch for URLs that come from remote content (add-on answers, feeds): private / LAN addresses are refused. */
   net: { safeFetch(url: string, init?: RequestInit): Promise<Response> };

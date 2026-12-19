@@ -22,7 +22,11 @@ import { aiFeatures } from '@/api/ai';
 import { AskResults } from '@/components/AskResults';
 import { t as tr } from '@/i18n';
 import type { ScrollViewInstance } from 'react-native';
+import { router } from 'expo-router';
+import { isPluginItem, pluginItem } from '@/player/pluginItem';
+import { STORE_BUILD } from '@/storeBuild';
 import { useTabScrollRef } from '@/components/useTabScrollRef';
+import { openItem } from '@/utils/nav';
 
 const GROUPS: { title: string; types: string[]; variant?: 'poster' | 'landscape' | 'square' }[] = [
   { get title() { return tr('admin.branding.movies'); }, types: ['movie'] },
@@ -38,7 +42,11 @@ const GROUPS: { title: string; types: string[]; variant?: 'poster' | 'landscape'
 export default function SearchScreen() {
   const t = useTheme();
   const api = useApi();
-  const { server, user } = useSession();
+  const { server, user, info } = useSession();
+  // Plugins' search results (songs, films, episodes, live channels), in the same rows as the library's: only when the
+  // admin allowed this user external sources (never Kids profiles, never store builds).
+  const pluginsOn = !STORE_BUILD && !!info?.externalSources && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
+  const [plugin, setPlugin] = useState<Item[]>([]);
   const caps = useCapabilities();
   // Actions only: the ref doesn't re-render this tab 4×/s while music plays.
   const musicRef = useMusicRef();
@@ -134,17 +142,40 @@ export default function SearchScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, api, asking, retryNonce]);
 
-  const groups = useMemo(() => {
-    if (!results) return [];
-    return GROUPS.map((g) => ({ ...g, items: results.items.filter((i) => g.types.includes(i.type)) })).filter((g) => g.items.length);
-  }, [results]);
+  useEffect(() => {
+    setPlugin([]);
+    const term = q.trim();
+    if (!pluginsOn || term.length < 2 || asking) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      api.sourceSearch(term, ctrl.signal).then((r) => !ctrl.signal.aborted && setPlugin(r.results.map(pluginItem))).catch(() => undefined);
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [q, api, asking, pluginsOn, retryNonce]);
 
+  const all = useMemo(() => [...(results?.items ?? []), ...plugin.filter((i) => i.type !== 'video')], [results, plugin]);
+  const pluginChannels = useMemo(() => plugin.filter((i) => i.type === 'video'), [plugin]);
+  const groups = useMemo(() => {
+    if (!results && !plugin.length) return [];
+    return GROUPS.map((g) => ({ ...g, items: all.filter((i) => g.types.includes(i.type)) })).filter((g) => g.items.length);
+  }, [results, plugin, all]);
+
+  /** A song plays with the other songs of the search queued after it (library and plugin songs alike). */
   const onTrack = (item: Item) => {
-    const tracks = results?.items.filter((i) => i.type === 'track') ?? [item];
-    musicRef.current.playQueue(tracks, Math.max(0, tracks.indexOf(item)));
+    const tracks = all.filter((i) => i.type === 'track');
+    musicRef.current.playQueue(tracks.length ? tracks : [item], Math.max(0, tracks.indexOf(item)));
+  };
+  /** A plugin's film, episode or channel: the source player (they have no title page). */
+  const onPluginVideo = (item: Item) => {
+    if (!isPluginItem(item)) return;
+    const e = item.external;
+    router.push(`/source-player?ref=${encodeURIComponent(e.ref)}&tk=${encodeURIComponent(e.token)}&t=${encodeURIComponent(item.title)}` as never);
   };
 
-  const empty = results && !groups.length && !results.channels.length && !results.programs.length;
+  const empty = results && !groups.length && !results.channels.length && !results.programs.length && !pluginChannels.length;
 
   return (
     <Screen padTop={!t.isTV}>
@@ -195,9 +226,10 @@ export default function SearchScreen() {
         {searchError && !loading && q.trim().length >= 2 ? <ErrorState error={searchError} onRetry={() => setRetryNonce((n) => n + 1)} /> : null}
         {empty ? <EmptyState icon="sad-outline" title={tr('app.search.noResults')} message={tr('app.search.nothingMatched', { value: q.trim() })} /> : null}
         {groups.map((g, gi) => (
-          <ItemRowWithPress key={g.title} title={g.title} items={g.items} variant={g.variant} onTrack={g.types.includes('track') ? onTrack : undefined} firstPreferred={focusResults && gi === 0} />
+          <ItemRowWithPress key={g.title} title={g.title} items={g.items} variant={g.variant} onTrack={g.types.includes('track') ? onTrack : undefined} onPluginVideo={onPluginVideo} firstPreferred={focusResults && gi === 0} />
         ))}
         {caps.liveTv && results?.channels.length ? <ChannelRow title={tr('admin.overview.channels')} channels={results.channels} /> : null}
+        {pluginChannels.length ? <ItemRow title={tr('admin.overview.channels')} items={pluginChannels} variant="landscape" onItemPress={onPluginVideo} /> : null}
         {caps.liveTv && results?.programs.length ? (
           <View style={{ marginBottom: t.space.lg }}>
             <RowHeader title={tr('web.search.onTv')} />
@@ -249,8 +281,10 @@ export default function SearchScreen() {
 }
 
 /** ItemRow where tracks start music playback instead of opening a page. */
-function ItemRowWithPress({ title, items, variant, onTrack, firstPreferred }: { title: string; items: Item[]; variant?: 'poster' | 'landscape' | 'square'; onTrack?: (i: Item) => void; firstPreferred?: boolean }) {
-  if (!onTrack) return <ItemRow title={title} items={items} variant={variant} firstPreferred={firstPreferred} />;
+function ItemRowWithPress({ title, items, variant, onTrack, onPluginVideo, firstPreferred }: { title: string; items: Item[]; variant?: 'poster' | 'landscape' | 'square'; onTrack?: (i: Item) => void; onPluginVideo?: (i: Item) => void; firstPreferred?: boolean }) {
+  // Library items open their page; a plugin's film or episode (no page) plays.
+  const hasPlugin = items.some(isPluginItem);
+  if (!onTrack) return <ItemRow title={title} items={items} variant={variant} firstPreferred={firstPreferred} onItemPress={hasPlugin ? (i) => (isPluginItem(i) ? onPluginVideo?.(i) : openItem(i)) : undefined} />;
   return <TrackRow title={title} items={items} onTrack={onTrack} firstPreferred={firstPreferred} />;
 }
 
@@ -261,17 +295,17 @@ function TrackRow({ title, items, onTrack, firstPreferred }: { title: string; it
     <View style={{ marginBottom: t.space.lg }}>
       <RowHeader title={title} />
       <View style={{ paddingHorizontal: t.space.gutter, gap: 2 }}>
-        {items.slice(0, 12).map((i, idx) => (
+        {items.slice(0, 20).map((i, idx) => (
           <View key={i.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Focusable onPress={() => onTrack(i)} hasTVPreferredFocus={firstPreferred && idx === 0} focusScale={t.isTV ? 1.02 : 1} containerStyle={{ flex: 1 }} style={{ paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius }}>
               <T weight="600" numberOfLines={1}>
                 {i.title}
               </T>
               <T variant="small" tone="muted" numberOfLines={1}>
-                {[i.grandparentTitle, i.parentTitle].filter(Boolean).join(' · ')}
+                {[i.grandparentTitle, i.parentTitle, i.external?.providerName].filter(Boolean).join(' · ')}
               </T>
             </Focusable>
-            {i.type === 'track' ? <SongMenuButton onPress={() => setMenu(i)} /> : null}
+            {i.type === 'track' && !isPluginItem(i) ? <SongMenuButton onPress={() => setMenu(i)} /> : null}
           </View>
         ))}
       </View>

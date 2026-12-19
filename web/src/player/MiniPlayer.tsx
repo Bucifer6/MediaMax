@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import '../styles/karaoke.css';
 import type { Chapter, Item, Renderer } from '@mediamax/shared';
 import { useMusic, type SleepTimer } from './music';
+import { isExternal } from './external';
 import { isStation } from './station';
 import { PlayerBookmarks } from '../components/Bookmarks';
 import { useNow } from '../hooks';
@@ -189,7 +190,7 @@ export function MiniPlayer() {
               {m.blend && !m.casting && <span className="mini-radio" role="status" title={`${m.blend.label} · ${Math.round(m.blend.progress * 100)} %`}><Icon name="layers" size={12} /> {tr('web.miniPlayer.mixingIntoTitle', { title: m.blend.into.title })}</span>}
             </div>
           </div>
-          {t.type === 'track' && <LikeButton item={t} className="mini-like" />}
+          {t.type === 'track' && !isExternal(t) && <LikeButton item={t} className="mini-like" />}
         </div>
         <div className="mini-center">
           <button className={`btn-icon ${m.shuffle ? 'active' : ''} hide-sm`} onClick={() => m.setShuffle(!m.shuffle)} aria-label={tr('item.shuffle')}>
