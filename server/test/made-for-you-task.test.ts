@@ -366,3 +366,27 @@ test('a new listener who uses the server gets a starter Daily Mix of new music; 
   const after = membersOf(mix!);
   assert.ok(after.some((id) => /^mft-a[012]-/.test(id)), 'built from what they play now');
 });
+
+test('the weekly artist country fill runs after the lists; a MusicBrainz failure does not hold them up or use up the week', async () => {
+  db.insert('items', { id: 'mft-mbart', library_id: LIB, type: 'artist', title: 'MB artist', sort_title: 'mb', external_ids: JSON.stringify({ musicbrainzArtist: 'abababab-abab-4bab-8bab-abababababab' }), added_at: OLD, updated_at: OLD });
+  const u = await newUser();
+  for (const a of [0, 1, 2]) for (const t of tracks(a)) play(u.id, t, 3, 2);
+  const realFetch = globalThis.fetch;
+  const { setProviderHttpOptions } = await import('../src/services/metadata/http.ts');
+  setProviderHttpOptions('musicbrainz', { base: 'http://mb.test/ws/2', minIntervalMs: 0 });
+  let publishedWhenAsked: boolean | null = null;
+  globalThis.fetch = (async () => {
+    publishedWhenAsked ??= !!playlistOf(u.id, 'on-repeat');
+    return new Response('down', { status: 500 });
+  }) as typeof fetch;
+  try {
+    await refreshMadeForYou(() => {}, at(7, 12)); // Monday
+  } finally {
+    globalThis.fetch = realFetch;
+    setProviderHttpOptions('musicbrainz', null);
+  }
+  assert.equal(publishedWhenAsked, true, 'MusicBrainz was asked after the lists were published');
+  assert.ok(playlistOf(u.id, 'on-repeat'));
+  assert.equal(getKv('mfy:artist-countries', null), null, 'nothing stored: the week is not used up');
+  assert.equal(getKv('mfy:artist-countries:tried', null), '2026-12-07', 'but not tried again the same day');
+});

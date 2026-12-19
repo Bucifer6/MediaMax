@@ -244,13 +244,16 @@ export async function onFriday(userIds: string[], progress: (p: number) => void 
 
 const yieldNow = () => new Promise<void>((r) => setImmediate(r));
 
-/** The settings kv key holding the schedule day the weekly artist-country fill last ran. */
+/** The settings kv keys: the schedule day the weekly artist-country fill last stored something, and last tried. */
 const COUNTRY_FILL_KEY = 'mfy:artist-countries';
+const COUNTRY_TRY_KEY = 'mfy:artist-countries:tried';
 const COUNTRY_FILL_LIMIT = 200;
 
 /**
- * Once per Monday (caught up at the next run when missed), not per listener: ask MusicBrainz for the country of up to
- * 200 artists (region mixes read it). Never throws; marked done even after a MusicBrainz failure, which it retries next week.
+ * Once per Monday (caught up at the next run when missed), not per listener, after everyone's lists (200 lookups at
+ * about a second each must not hold them up): ask MusicBrainz for the country of up to 200 artists (region mixes read
+ * it). Never throws. A run that stored nothing (MusicBrainz down) does not use up the week; it is tried again at most
+ * once a day.
  */
 async function weeklyArtistCountries(now: number): Promise<void> {
   try {
@@ -258,9 +261,13 @@ async function weeklyArtistCountries(now: number): Promise<void> {
     const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() - 1 + 7) % 7), 12);
     const last = getKv<string | null>(COUNTRY_FILL_KEY, null);
     if (last && last >= dayKey(monday.getTime())) return;
-    setKv(COUNTRY_FILL_KEY, dayKey(today.getTime()));
+    if (getKv<string | null>(COUNTRY_TRY_KEY, null) === dayKey(today.getTime())) return;
+    setKv(COUNTRY_TRY_KEY, dayKey(today.getTime()));
     const n = await fillArtistCountries(COUNTRY_FILL_LIMIT);
-    if (n) log.info(`Made for you: stored the country of ${n} artist(s)`);
+    if (n) {
+      setKv(COUNTRY_FILL_KEY, dayKey(today.getTime()));
+      log.info(`Made for you: stored the country of ${n} artist(s)`);
+    }
   } catch (e) {
     log.error('Made for you: the artist country fill failed', e);
   }
@@ -350,7 +357,6 @@ export async function refreshMadeForYou(progress: (p: number) => void = () => {}
   const friday: string[] = [];
   const pass: PassCache = {};
   let failed = 0;
-  await weeklyArtistCountries(now); // before the people's lists, so region mixes see this week's countries
   for (let i = 0; i < users.length; i++) {
     try {
       if (await refreshUser(users[i], now, pass)) friday.push(users[i]);
@@ -370,6 +376,7 @@ export async function refreshMadeForYou(progress: (p: number) => void = () => {}
       log.error('Made for you: the Friday step failed', e);
     }
   }
+  await weeklyArtistCountries(now); // after the lists: region mixes use the countries of earlier passes
   progress(100);
   if (failed) throw new Error(`Made for you failed for ${failed} step(s); see the server log`);
 }
