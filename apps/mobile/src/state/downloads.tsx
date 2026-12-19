@@ -37,7 +37,7 @@ import { localArtwork, rebaseDownloadRecord, resolveDownloadUri, saveCover, vali
 import { getConditions, onConditionsChange } from '@/utils/connectivity';
 import { useSession } from './session';
 import { on } from '@/utils/events';
-import { afterSync, belongsTo, claimerFor, claimUnowned, claimUnownedSync, legacyGone, ownedBy, ownerOf, queueSync, recordKey, sameOwner, serverUsage, syncBatch, toWire, type Owner, type QueuedSync } from './downloadScope';
+import { afterSync, belongsTo, claimerFor, claimUnowned, claimUnownedSync, legacyGone, ownedBy, ownerOf, queueSync, recordKey, sameOwner, serverUsage, syncBatch, toWire, withLibraryIds, type Owner, type QueuedSync } from './downloadScope';
 import {
   DEFAULT_SMART_SETTINGS,
   canTransfer,
@@ -415,16 +415,9 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const setLibraryIds = useCallback(
     (found: Record<string, string>) => {
       const own = ownerRef.current;
-      if (!own) return;
       setRecords((prev) => {
-        let changed = false;
-        const next = prev.map((r) => {
-          const libraryId = found[r.id];
-          if (!libraryId || r.item.libraryId || !belongsTo(r, own)) return r;
-          changed = true;
-          return { ...r, item: { ...r.item, libraryId } };
-        });
-        if (!changed) return prev;
+        const next = withLibraryIds(prev, found, own);
+        if (!next) return prev;
         persist(next);
         return next;
       });

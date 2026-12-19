@@ -63,6 +63,22 @@ export const sameOwner = (a: Owner | null | undefined, b: Owner | null | undefin
 
 export const belongsTo = (r: Owned, owner: Owner | null | undefined): boolean => !!owner && !!r.userId && r.serverId === owner.serverId && r.userId === owner.userId;
 
+/**
+ * `records` with looked-up libraries (item id → library id) stored on the owner's downloads that had none (older
+ * downloads); an existing libraryId is never replaced and other users' records are never touched. null: no change.
+ */
+export function withLibraryIds<T extends Owned & { id: string; item: { libraryId?: string | null } }>(records: T[], found: Record<string, string>, owner: Owner | null | undefined): T[] | null {
+  if (!owner) return null;
+  let changed = false;
+  const next = records.map((r) => {
+    const libraryId = found[r.id];
+    if (!libraryId || r.item.libraryId || !belongsTo(r, owner)) return r;
+    changed = true;
+    return { ...r, item: { ...r.item, libraryId } };
+  });
+  return changed ? next : null;
+}
+
 /** Identity of a record across users: the same item may be downloaded by two profiles. */
 export const recordKey = (r: Owned & { id: string }) => `${r.serverId}|${r.userId ?? ''}|${r.id}`;
 

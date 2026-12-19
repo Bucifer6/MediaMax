@@ -64,6 +64,15 @@ async function eachLimited<T>(items: T[], limit: number, fn: (item: T) => Promis
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
+type ListCandidate = { id: string; type: 'playlist' | 'album'; title: string; subtitle?: string | null; trackIds: string[] };
+
+/**
+ * Kept for the app session, per server + user (`server|user`), so a later visit does not ask again: the playlists'
+ * track ids, the tracks of albums already fetched, and the downloads whose library lookup found nothing.
+ */
+type SessionLookups = { playlists?: ListCandidate[]; albums: Map<string, ListCandidate>; noLibrary: Set<string> };
+const sessionLookups = new Map<string, SessionLookups>();
+
 /**
  * Once per visit while online, best-effort (a failed call leaves the screen as it is): the library names for the chips,
  * the library of older downloads that recorded none, and playlists and albums saved before lists were remembered
@@ -78,6 +87,9 @@ async function refreshDownloads(
   alive: () => boolean,
   on: { libraries: (libs: LibraryInfo[]) => void; libraryIds: (found: Record<string, string>) => void },
 ) {
+  const cacheKey = `${owner.serverId}|${owner.userId}`;
+  const cache: SessionLookups = sessionLookups.get(cacheKey) ?? { albums: new Map(), noLibrary: new Set() };
+  sessionLookups.set(cacheKey, cache);
   try {
     const libs = await api.libraries();
     if (!alive()) return;
@@ -86,32 +98,37 @@ async function refreshDownloads(
     /* keep the stored names */
   }
   const found: Record<string, string> = {};
-  await eachLimited(libraryLookups(records()), 4, async ({ fetchId, ids }) => {
+  await eachLimited(libraryLookups(records()).filter((l) => !cache.noLibrary.has(l.fetchId)), 4, async ({ fetchId, ids }) => {
     if (!alive()) return;
     try {
       const item = await api.item(fetchId);
       if (item.libraryId) for (const id of ids) found[id] = item.libraryId;
+      else cache.noLibrary.add(fetchId);
     } catch {
-      /* stays under Other */
+      cache.noLibrary.add(fetchId); // stays under Other; not asked again this session
     }
   });
   if (!alive()) return;
   if (Object.keys(found).length) on.libraryIds(found);
 
-  const candidates: { id: string; type: 'playlist' | 'album'; title: string; subtitle?: string | null; trackIds: string[] }[] = [];
+  const candidates: ListCandidate[] = [];
   try {
-    candidates.push(...(await api.playlistTrackIds()));
+    candidates.push(...(cache.playlists ??= await api.playlistTrackIds()));
   } catch {
     /* no playlists rebuilt this visit */
   }
   await eachLimited(albumsToCheck(records(), lists()), 4, async (album) => {
+    const known = cache.albums.get(album.id);
+    if (known) return void candidates.push(known);
     if (!alive()) return;
     try {
       const page = (offset: number) => api.children(album.id, { sort: 'index', order: 'asc', limit: 1000, offset });
       const tracks = await allTracks(await page(0), page);
-      candidates.push({ ...album, type: 'album', trackIds: tracks.filter((x) => isAudioItem(x.type)).map((x) => x.id) });
+      const c: ListCandidate = { ...album, type: 'album', trackIds: tracks.filter((x) => isAudioItem(x.type)).map((x) => x.id) };
+      cache.albums.set(album.id, c);
+      candidates.push(c);
     } catch {
-      /* this album stays as songs */
+      /* this album stays as songs; asked again next visit */
     }
   });
   for (const c of listsToRebuild(records(), candidates, lists())) {
@@ -416,6 +433,11 @@ export default function DownloadsScreen() {
   const mine = opened && sameOwner(opened.owner, owner) ? opened : null;
   const selected = mine?.kind === 'list' ? groups.lists.find((g) => g.list.id === mine.id) : undefined;
   const selectedShow = mine?.kind === 'show' ? showsOf(groups.videos).find((s) => s.showId === mine.id) : undefined;
+  // The open show or list is gone (its last download deleted, another user signed in): back to the list, so Back and
+  // a later download of it do not reopen a stale view.
+  useEffect(() => {
+    if (opened && !selected && !selectedShow) setOpened(null);
+  }, [opened, selected, selectedShow]);
   if (selected) {
     const tracks = ordered(selected.list);
     return (

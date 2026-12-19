@@ -198,3 +198,12 @@ test('the Downloads screen sorts by library and rebuilds old playlists and album
   const store = readFileSync(new URL('../src/state/downloads.tsx', import.meta.url), 'utf8');
   assert.match(store, /setLibraryIds: \(found: Record<string, string>\) => void/);
 });
+
+test('Downloads keeps list lookups for the app session and closes a show view whose episodes are gone', () => {
+  const src = readFileSync(new URL('../app/(tabs)/downloads.tsx', import.meta.url), 'utf8');
+  assert.match(src, /const sessionLookups = new Map</);
+  assert.match(src, /cache\.playlists \?\?= await api\.playlistTrackIds\(\)/);
+  assert.match(src, /if \(opened && !selected && !selectedShow\) setOpened\(null\)/);
+  const lib = readFileSync(new URL('../src/utils/savedLists.ts', import.meta.url), 'utf8');
+  assert.equal(lib.match(/=== 'done' \|\| \w+(\.state)? === 'queued'/g)?.length, 1);
+});

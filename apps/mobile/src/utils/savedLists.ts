@@ -102,6 +102,9 @@ export function songsToRemove(list: DownloadedList, lists: DownloadedList[]): st
   return [...new Set(list.trackIds)].filter((id) => !kept.has(id));
 }
 
+/** "Have it": downloaded, or queued / downloading (a list shows from its first queued song). */
+const onDevice = (state: string) => state === 'done' || state === 'queued' || state === 'downloading';
+
 /** Group id of downloads whose library is unknown (made offline or before libraries were recorded). */
 export const OTHER_LIBRARY = '__other';
 
@@ -131,7 +134,7 @@ export function listsToRebuild<C extends { id: string; type: 'playlist' | 'album
   candidates: C[],
   known: DownloadedList[],
 ): C[] {
-  const have = new Set(records.filter((r) => r.state === 'done' || r.state === 'queued' || r.state === 'downloading').map((r) => r.id));
+  const have = new Set(records.filter((r) => onDevice(r.state)).map((r) => r.id));
   const seen = new Set(known.map((l) => l.id));
   return candidates.filter((c) => !seen.has(c.id) && c.trackIds.length >= 2 && c.trackIds.every((id) => have.has(id)));
 }
@@ -150,11 +153,8 @@ export function showsOf<R extends { item: { type: string; grandparentId?: string
   return [...shows.values()];
 }
 
-/** "Have it": downloaded, or queued / downloading (a list shows from its first queued song). */
-const onDevice = (state: string) => state === 'done' || state === 'queued' || state === 'downloading';
-
 /**
- * Albums worth checking for a rebuild (their tracks fetched once per visit, then `listsToRebuild`): 2+ of their
+ * Albums worth checking for a rebuild (their tracks fetched once per app session, then `listsToRebuild`): 2+ of their
  * songs downloaded and not already a saved list. `subtitle` is the album artist (a track's grandparent).
  */
 export function albumsToCheck(
