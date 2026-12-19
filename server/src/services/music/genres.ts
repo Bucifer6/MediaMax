@@ -119,6 +119,52 @@ export function resolveStyle(raw: string): StyleInfo {
   return { style: raw.trim(), family: null };
 }
 
+/** Whole-word keywords for tags that are not an exact known style ("australian indie rock"). Checked in order, so
+ *  Punk and Metal win over Rock and genre words win over the generic "pop". Never substrings. */
+const FAMILY_KEYWORDS: [Family, string[]][] = [
+  ['Punk', ['punk', 'hardcore']],
+  ['Metal', ['metal', 'thrash', 'grindcore']],
+  ['Hip Hop', ['hip hop', 'hiphop', 'rap', 'trap', 'drill', 'grime']],
+  ['Electronic', ['house', 'techno', 'trance', 'dubstep', 'electro', 'edm', 'drum and bass', 'ambient', 'synthwave']],
+  ['R&B & Soul', ['soul', 'rnb', 'r and b', 'motown']],
+  ['Funk & Disco', ['funk', 'disco']],
+  ['Jazz', ['jazz', 'bebop']],
+  ['Blues', ['blues']],
+  ['Reggae', ['reggae', 'dancehall', 'ska']],
+  ['Latin', ['latin', 'latino', 'salsa', 'bachata', 'cumbia', 'reggaeton']],
+  ['Classical', ['classical', 'baroque', 'opera', 'orchestral']],
+  ['Country', ['country', 'bluegrass']],
+  ['Folk', ['folk']],
+  ['Rock', ['rock']],
+  ['Pop', ['pop']],
+];
+
+function keywordFamily(part: string): Family | null {
+  const padded = ` ${norm(part)} `;
+  for (const [family, words] of FAMILY_KEYWORDS) if (words.some((w) => padded.includes(` ${w} `))) return family;
+  return null;
+}
+
+/** Big genre of one tag: an exact style or alias first, else a whole-word keyword. Null when neither applies.
+ *  Combined tags ("Rock, Pop") give the first part that resolves. `resolveStyle` itself is unchanged. */
+export function familyOf(tag: string): Family | null {
+  for (const part of splitTag(tag)) {
+    const fam = resolveStyle(part).family ?? keywordFamily(part);
+    if (fam) return fam;
+  }
+  return null;
+}
+
+/** Every family of every part of a combined tag, deduplicated, in part order. */
+export function familiesOf(tag: string): Family[] {
+  const out: Family[] = [];
+  for (const part of splitTag(tag)) {
+    const fam = resolveStyle(part).family ?? keywordFamily(part);
+    if (fam && !out.includes(fam)) out.push(fam);
+  }
+  return out;
+}
+
 const PAIRS: [Family, Family][] = [
   ['Rock', 'Metal'], ['Rock', 'Punk'], ['Rock', 'Blues'], ['Rock', 'Folk'], ['Pop', 'Electronic'], ['Pop', 'R&B & Soul'],
   ['R&B & Soul', 'Hip Hop'], ['R&B & Soul', 'Funk & Disco'], ['Funk & Disco', 'Electronic'], ['Jazz', 'Blues'], ['Jazz', 'R&B & Soul'],
