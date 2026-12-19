@@ -18,7 +18,9 @@ let apple: Record<string, () => Response> = {};
 let deezer: () => Response = () => json({ data: [] });
 let mbMode: 'ok' | 'down' = 'ok';
 let fetches: string[] = [];
-const RECORDINGS: Record<string, string> = { 'song three': RG.three, 'lost song': RG.lost, 'far away': RG.far };
+const RECORDINGS: Record<string, string> = { 'song three': RG.three, 'lost song': RG.lost, 'far away': RG.far, 'unsure song': M('6') };
+/** Songs MusicBrainz finds only with a low score (another song). */
+const LOW_SCORE = new Set(['unsure song']);
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: unknown) => {
@@ -34,7 +36,7 @@ globalThis.fetch = (async (input: unknown) => {
     const q = u.searchParams.get('query') ?? '';
     const title = /recording:"([^"]+)"/.exec(q)?.[1]?.toLowerCase() ?? '';
     const rg = RECORDINGS[title];
-    return json({ recordings: rg ? [{ id: M('9'), score: 100, title, releases: [{ id: M('8'), 'release-group': { id: rg, 'primary-type': 'Album' } }] }] : [] });
+    return json({ recordings: rg ? [{ id: M('9'), score: LOW_SCORE.has(title) ? 80 : 100, title, releases: [{ id: M('8'), 'release-group': { id: rg, 'primary-type': 'Album' } }] }] : [] });
   }
   return new Response('{}', { status: 404 });
 }) as typeof fetch;
@@ -68,6 +70,9 @@ const mbAsked = () => fetches.filter((f) => f.startsWith('http://mb.test/')).len
 const countries = () => getMusicSettings().charts.countries;
 
 beforeEach(() => {
+  // Each test starts with no stored chart and the default countries.
+  db.run('DELETE FROM music_charts');
+  updateMusicSettings({ charts: { countries: ['us', 'gb', 'ro'] } });
   apple = { us: () => json(US_FEED) };
   deezer = () => json({ data: [] });
   mbMode = 'ok';
@@ -127,13 +132,17 @@ test('Deezer chart is stored under world', async () => {
 });
 
 test('a MusicBrainz failure stops the lookups for the run; the chart is still stored', async () => {
+  await refreshCharts(); // stores Song Three's release group
   apple = { us: () => json(US_FEED), gb: () => json({ feed: { results: [appleSong('Lost Song', 'Someone'), appleSong('Song Four', 'Someone Else')] } }) };
   mbMode = 'down';
+  fetches = [];
   await refreshCharts();
   const gb = storedChart('gb');
   assert.ok(gb);
   assert.deepEqual(gb.entries.map((e) => [e.title, e.itemId, e.releaseGroup]), [['Lost Song', null, null], ['Song Four', null, null]]);
-  assert.equal(fetches.filter((f) => f.includes('Song%20Four') || f.includes('Song+Four')).length, 0, 'not asked after the first failure');
+  const mb = fetches.filter((f) => f.startsWith('http://mb.test/'));
+  assert.ok(mb.length >= 1);
+  assert.ok(mb.every((f) => decodeURIComponent(f.replace(/\+/g, ' ')).includes('Lost Song')), 'only the first song was asked (with retries), not the next');
   assert.equal(storedChart('us')!.entries[2].releaseGroup, RG.three, 'a stored release group is still reused');
   // Next run with MusicBrainz back: the missing release group is looked up.
   mbMode = 'ok';
@@ -159,6 +168,41 @@ test('source failure keeps the previous chart', async () => {
   apple = { us: () => json({ feed: { results: [appleSong('Song Two', 'Artist Two')] } }) };
   await refreshCharts();
   assert.deepEqual(storedChart('us')!.entries.map((e) => e.itemId), ['ch-two']);
+});
+
+test('a MusicBrainz match scoring below 90 gives no release group', async () => {
+  apple = { us: () => json({ feed: { results: [appleSong('Unsure Song', 'Someone')] } }) };
+  await refreshCharts();
+  assert.equal(mbAsked(), 1);
+  assert.deepEqual(storedChart('us')!.entries.map((e) => [e.title, e.releaseGroup]), [['Unsure Song', null]]);
+});
+
+test('feed fields: only https covers of a sane length, long names cut, songs without title or artist dropped', async () => {
+  const long = `${'Very long title '.repeat(40)}end`;
+  apple = {
+    us: () => json({
+      feed: {
+        results: [
+          appleSong('Plain Cover', 'Artist P', 'http://img.test/plain.jpg'),
+          appleSong('Script Cover', 'Artist S', 'javascript:alert(1)'),
+          appleSong(long, 'Artist L', `https://img.test/${'x'.repeat(1001)}.jpg`),
+          appleSong('   ', 'Artist Blank'),
+          appleSong('No Artist', '  '),
+          appleSong('Good Cover', 'Artist G', ' https://img.test/good.jpg '),
+        ],
+      },
+    }),
+  };
+  await refreshCharts();
+  const entries = storedChart('us')!.entries;
+  assert.deepEqual(entries.map((e) => [e.rank, e.artist, e.coverUrl]), [
+    [1, 'Artist P', null],
+    [2, 'Artist S', null],
+    [3, 'Artist L', null],
+    [6, 'Artist G', 'https://img.test/good.jpg'],
+  ]);
+  assert.equal(entries[3].title, 'Good Cover');
+  assert.ok(entries[2].title.length <= 300 && entries[2].title.startsWith('Very long title'), 'a long title is cut to 300 characters');
 });
 
 test('settings: countries lower-cased, invalid dropped, at most 6', () => {

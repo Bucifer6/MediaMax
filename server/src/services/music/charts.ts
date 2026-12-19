@@ -60,7 +60,14 @@ export function storedChart(key: string): { title: string; fetchedAt: string; en
 
 type Song = Pick<ChartEntry, 'rank' | 'title' | 'artist' | 'album' | 'coverUrl'> & { durationMs: number | null };
 
-const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+/** Longest title, artist or album name kept from a feed. */
+const MAX_TEXT = 300;
+/** Longest cover URL kept from a feed. */
+const MAX_URL = 1000;
+
+const text = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, MAX_TEXT).trim() : '');
+/** A feed's cover URL, kept only when it is https and of a sane length (every client shows it). */
+const cover = (v: unknown) => (typeof v === 'string' && /^https:\/\//i.test(v.trim()) && v.trim().length <= MAX_URL ? v.trim() : null);
 
 /**
  * A chart's songs as the source lists them (rank = place in its list). Not cached: the chart changes every week, and
@@ -73,12 +80,12 @@ async function fetchChart(key: string): Promise<Song[]> {
     const list: any[] = Array.isArray(r.data?.data) ? r.data.data : [];
     songs = list.map((t, i) => ({
       rank: i + 1, title: text(t?.title), artist: text(t?.artist?.name), album: text(t?.album?.title) || null,
-      coverUrl: text(t?.album?.cover_medium) || null, durationMs: Number(t?.duration) > 0 ? Number(t.duration) * 1000 : null,
+      coverUrl: cover(t?.album?.cover_medium), durationMs: Number(t?.duration) > 0 ? Number(t.duration) * 1000 : null,
     }));
   } else {
     const r = await providerFetch('appleCharts', url(baseUrl('appleCharts'), `/api/v2/${encodeURIComponent(key)}/music/most-played/${SIZE}/songs.json`), { ttlHours: 0 });
     const list: any[] = Array.isArray(r.data?.feed?.results) ? r.data.feed.results : [];
-    songs = list.map((t, i) => ({ rank: i + 1, title: text(t?.name), artist: text(t?.artistName), album: null, coverUrl: text(t?.artworkUrl100) || null, durationMs: null }));
+    songs = list.map((t, i) => ({ rank: i + 1, title: text(t?.name), artist: text(t?.artistName), album: null, coverUrl: cover(t?.artworkUrl100), durationMs: null }));
   }
   return songs.filter((s) => s.title && s.artist).slice(0, SIZE);
 }
