@@ -101,3 +101,129 @@ export function songsToRemove(list: DownloadedList, lists: DownloadedList[]): st
   const kept = new Set(lists.filter((l) => l.id !== list.id).flatMap((l) => l.trackIds));
   return [...new Set(list.trackIds)].filter((id) => !kept.has(id));
 }
+
+/** "Have it": downloaded, or queued / downloading (a list shows from its first queued song). */
+const onDevice = (state: string) => state === 'done' || state === 'queued' || state === 'downloading';
+
+/** Group id of downloads whose library is unknown (made offline or before libraries were recorded). */
+export const OTHER_LIBRARY = '__other';
+
+/**
+ * The Downloads screen's library sections: one group per library that has downloads, in the order of `libraries`.
+ * A download with no `libraryId`, or one of a library this account no longer lists, goes to a last "other" group
+ * (the screen names it), so nothing vanishes.
+ */
+export function libraryGroups<R extends GroupableDownload & { item: { libraryId?: string | null } }>(
+  records: R[],
+  libraries: { id: string; name: string; type: string }[],
+): { id: string; name: string; type: string; records: R[] }[] {
+  const known = new Set(libraries.map((l) => l.id));
+  const groups = libraries
+    .map((l) => ({ ...l, records: records.filter((r) => r.item.libraryId === l.id) }))
+    .filter((g) => g.records.length > 0);
+  const other = records.filter((r) => !r.item.libraryId || !known.has(r.item.libraryId));
+  return other.length ? [...groups, { id: OTHER_LIBRARY, name: '', type: 'other', records: other }] : groups;
+}
+
+/**
+ * Playlists and albums (from the server's track ids) not yet remembered whose 2+ songs are all downloaded or on their
+ * way: older saves recorded no list, so they showed as loose songs.
+ */
+export function listsToRebuild<C extends { id: string; type: 'playlist' | 'album'; title: string; trackIds: string[] }>(
+  records: { id: string; state: string }[],
+  candidates: C[],
+  known: DownloadedList[],
+): C[] {
+  const have = new Set(records.filter((r) => onDevice(r.state)).map((r) => r.id));
+  const seen = new Set(known.map((l) => l.id));
+  return candidates.filter((c) => !seen.has(c.id) && c.trackIds.length >= 2 && c.trackIds.every((id) => have.has(id)));
+}
+
+/** Episodes grouped by show, shows in first-seen order. */
+export function showsOf<R extends { item: { type: string; grandparentId?: string | null; grandparentTitle?: string | null } }>(
+  records: R[],
+): { showId: string; title: string; episodes: R[] }[] {
+  const shows = new Map<string, { showId: string; title: string; episodes: R[] }>();
+  for (const r of records) {
+    const showId = r.item.grandparentId ?? '';
+    let show = shows.get(showId);
+    if (!show) shows.set(showId, (show = { showId, title: r.item.grandparentTitle ?? '', episodes: [] }));
+    show.episodes.push(r);
+  }
+  return [...shows.values()];
+}
+
+/**
+ * Albums worth checking for a rebuild (their tracks fetched once per app session, then `listsToRebuild`): 2+ of their
+ * songs downloaded and not already a saved list. `subtitle` is the album artist (a track's grandparent).
+ */
+export function albumsToCheck(
+  records: { state: string; item: { type: string; parentId?: string | null; parentTitle?: string | null; grandparentTitle?: string | null } }[],
+  known: DownloadedList[],
+): { id: string; title: string; subtitle: string | null }[] {
+  const seen = new Set(known.map((l) => l.id));
+  const albums = new Map<string, { id: string; title: string; subtitle: string | null; count: number }>();
+  for (const r of records) {
+    const id = r.item.parentId;
+    if (r.item.type !== 'track' || !id || seen.has(id) || !onDevice(r.state)) continue;
+    const a = albums.get(id) ?? { id, title: r.item.parentTitle ?? '', subtitle: r.item.grandparentTitle ?? null, count: 0 };
+    a.count++;
+    albums.set(id, a);
+  }
+  return [...albums.values()].filter((a) => a.count >= 2).map(({ id, title, subtitle }) => ({ id, title, subtitle }));
+}
+
+/**
+ * Downloads with no `libraryId` (made before libraries were recorded), to look up once online: one item fetch per
+ * album or season (`fetchId`), its library then written to every download of it (`ids`).
+ */
+export function libraryLookups(records: { id: string; item: { libraryId?: string | null; parentId?: string | null } }[]): { fetchId: string; ids: string[] }[] {
+  const out = new Map<string, { fetchId: string; ids: string[] }>();
+  for (const r of records) {
+    if (r.item.libraryId) continue;
+    const key = r.item.parentId || r.id;
+    const e = out.get(key);
+    if (e) e.ids.push(r.id);
+    else out.set(key, { fetchId: r.id, ids: [r.id] });
+  }
+  return [...out.values()];
+}
+
+type VideoDownload = GroupableDownload & { item: { grandparentId?: string | null; grandparentTitle?: string | null } };
+
+/**
+ * What one library chip of the Downloads screen lists (`chip` null: All). A playlist holds songs of any library, so it
+ * shows under every music chip (and under any chip holding one of its songs, Other included); an album or song only
+ * where its songs are. Films and episodes keep the list's order, a show as one row at its first episode; an episode
+ * with no show (`showsOf` puts it under show '') is a row of its own, like a film.
+ */
+export function downloadsView<R extends VideoDownload>(
+  grouped: { lists: ListGroup<R>[]; songs: R[]; videos: R[] },
+  chip: { type: string; records: R[] } | null,
+): {
+  playlists: ListGroup<R>[];
+  albums: ListGroup<R>[];
+  songs: R[];
+  videos: ({ kind: 'record'; r: R } | { kind: 'show'; show: { showId: string; title: string; episodes: R[] } })[];
+} {
+  const inChip = chip ? new Set(chip.records.map((r) => r.id)) : null;
+  const here = (r: R) => !inChip || inChip.has(r.id);
+  const lists = grouped.lists.filter((g) => !chip || (g.list.type === 'playlist' && chip.type === 'music') || g.records.some(here));
+  const videos = grouped.videos.filter(here);
+  const shows = new Map(showsOf(videos).map((s) => [s.showId, s] as const));
+  const rows: ({ kind: 'record'; r: R } | { kind: 'show'; show: { showId: string; title: string; episodes: R[] } })[] = [];
+  for (const r of videos) {
+    const showId = r.item.grandparentId ?? '';
+    if (!showId) rows.push({ kind: 'record', r });
+    else if (shows.has(showId)) {
+      rows.push({ kind: 'show', show: shows.get(showId)! });
+      shows.delete(showId);
+    }
+  }
+  return {
+    playlists: lists.filter((g) => g.list.type === 'playlist'),
+    albums: lists.filter((g) => g.list.type === 'album'),
+    songs: grouped.songs.filter(here),
+    videos: rows,
+  };
+}

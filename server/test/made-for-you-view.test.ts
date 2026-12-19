@@ -54,6 +54,7 @@ async function homeRow(userId: string) {
 }
 /** Every made-for-you kind for `u`, published out of order, plus Liked Songs. */
 function publishAll(u: string) {
+  publishGenerated(u, 'new-releases-songs', tracks(3), {});
   publishGenerated(u, 'new-on-server', tracks(4), {});
   publishGenerated(u, 'on-repeat', tracks(3), {});
   publishGenerated(u, 'daily-mix-2', tracks(1), {});
@@ -62,7 +63,7 @@ function publishAll(u: string) {
   db.run('INSERT INTO user_data (user_id, item_id, favorite, favorited_at) VALUES (?, ?, 1, ?)', u, 'mfv-a0-t0', OLD);
   rebuildLiked(u);
 }
-const ORDER = ['liked', 'daily-mix-1', 'daily-mix-2', 'discover-weekly', 'on-repeat', 'new-on-server'];
+const ORDER = ['liked', 'daily-mix-1', 'daily-mix-2', 'discover-weekly', 'on-repeat', 'new-on-server', 'new-releases-songs'];
 
 test('the built-in Made for you row is on by default, right after Continue Watching', () => {
   const rows = getBranding().homeRows;
@@ -117,7 +118,7 @@ test('locked follows the generators\' thresholds', async () => {
   assert.deepEqual((await madeForYou(e.id)).locked, ['discoverWeekly']);
 });
 
-test('playlists come in the spec order: Liked Songs, Daily Mixes, Discover Weekly, On Repeat, New on server', async () => {
+test('playlists come in the spec order: Liked Songs, Daily Mixes, Discover Weekly, On Repeat, Newly added, New releases', async () => {
   const u = await newUser();
   publishAll(u.id);
   const r = await madeForYou(u.id);
@@ -130,6 +131,38 @@ test('playlists come in the spec order: Liked Songs, Daily Mixes, Discover Weekl
   assert.deepEqual(row!.locked, []);
   // The Playlists page's Made for you section (Liked Songs lives in "Your playlists") uses the same order.
   assert.deepEqual(listContainers(u, 'playlist', 'made').map((p) => p.generated), ORDER.slice(1));
+});
+
+test('a full account: New releases and the Christmas Mix stay within the Home row\'s 20, before the genre mixes and charts', async () => {
+  const u = await newUser();
+  publishAll(u.id);
+  publishGenerated(u.id, 'daily-mix-3', tracks(2), {});
+  publishGenerated(u.id, 'daily-mix-4', tracks(4), {});
+  const genres = ['rock', 'pop', 'jazz', 'latin', 'hip-hop', 'electronic', 'country', 'classical'];
+  // Published before the Christmas Mix and in reverse, so only the order rule can put them where they are.
+  for (let g = genres.length - 1; g >= 0; g--) publishGenerated(u.id, `genre-${genres[g]}`, tracks(g % 5), { order: g + 1 });
+  const charts = ['us', 'gb', 'ro', 'world'];
+  for (let c = charts.length - 1; c >= 0; c--) publishGenerated(u.id, `chart-${charts[c]}`, tracks(c), { order: c + 1 });
+  publishGenerated(u.id, 'christmas-mix', tracks(1), {});
+  const expected = ['liked', 'daily-mix-1', 'daily-mix-2', 'daily-mix-3', 'daily-mix-4', 'discover-weekly', 'on-repeat', 'new-on-server',
+    'new-releases-songs', 'christmas-mix', ...genres.map((g) => `genre-${g}`), ...charts.map((c) => `chart-${c}`)];
+  assert.equal(expected.length, 22);
+  assert.deepEqual((await madeForYou(u.id)).playlists.map((p) => p.generated), expected, 'the full list, in order');
+  const row = await homeRow(u.id);
+  const shown = row!.items.map((p) => p.generated);
+  assert.equal(shown.length, 20, 'the Home row keeps its limit of 20');
+  assert.deepEqual(shown, expected.slice(0, 20));
+  assert.ok(shown.includes('new-releases-songs') && shown.includes('christmas-mix'), shown.join(','));
+});
+
+test('an empty New releases or Newly added list leaves no playlist to show', async () => {
+  const u = await newUser();
+  publishAll(u.id);
+  publishGenerated(u.id, 'new-releases-songs', [], {});
+  publishGenerated(u.id, 'new-on-server', [], {});
+  const r = await madeForYou(u.id);
+  assert.deepEqual(r.playlists.map((p) => p.generated), ['liked', 'daily-mix-1', 'daily-mix-2', 'discover-weekly', 'on-repeat']);
+  assert.deepEqual((await homeRow(u.id))!.items.map((p) => p.generated), ['liked', 'daily-mix-1', 'daily-mix-2', 'discover-weekly', 'on-repeat']);
 });
 
 test('only the listener\'s own generated playlists, never someone else\'s — admins included', async () => {
@@ -152,7 +185,7 @@ test('New releases: a summary of the listener\'s own stored list, null when ther
   const u = await newUser();
   const other = await newUser();
   const updatedAt = iso(Date.now() - DAY);
-  const list = [1, 2, 3].map((x) => ({ mbid: `mb-${x}`, title: `Release ${x}`, artist: 'A', artistId: 'mfv-a0', type: 'album', date: '2026-11-20', coverUrl: null }));
+  const list = [1, 2, 3].map((x) => ({ mbid: `mb-${x}`, title: `Release ${x}`, artist: 'A', artistId: 'mfv-a0', type: 'album', date: iso(Date.now() - 3 * DAY).slice(0, 10), coverUrl: null }));
   db.run('INSERT INTO music_new_releases (user_id, data, updated_at) VALUES (?, ?, ?)', u.id, JSON.stringify(list), updatedAt);
   assert.deepEqual((await madeForYou(u.id)).newReleases, { count: 3, updatedAt });
   assert.deepEqual((await homeRow(u.id))!.newReleases, { count: 3, updatedAt });

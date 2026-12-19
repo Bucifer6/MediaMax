@@ -28,6 +28,19 @@ export function releaseTime(date: string | null | undefined, year: number | null
   return y ? Date.UTC(+y, 6, 1) : null;
 }
 
+/**
+ * Released within the last `days` before `now` (New releases). A day or month date counts by releaseTime — a
+ * month-only date ("2026-10") as the 15th of that month, a date in the future (a pre-release tag) as today; a bare year
+ * only when it is `now`'s year, so a song dated just "2023" never qualifies in 2026; no date at all never does. `date`
+ * is the track's release date, else its album's; `year` likewise.
+ */
+export function releasedWithin(date: string | null | undefined, year: number | null | undefined, now: number, days: number): boolean {
+  const d = typeof date === 'string' ? date.trim() : '';
+  if (/^\d{4}-\d{2}(?:-\d{2}|$)/.test(d)) return releaseTime(d, null)! >= now - days * DAY;
+  const y = /^(\d{4})$/.exec(d)?.[1] ?? (year && year > 1800 ? String(year) : null);
+  return y != null && +y === new Date(now).getUTCFullYear();
+}
+
 const decay = (ageMs: number, halfLifeDays: number) => Math.pow(0.5, Math.max(0, ageMs) / DAY / halfLifeDays);
 
 /** How fresh a song is (0–1): recency of adding and of release, blended; a song with neither date scores by adding only. */

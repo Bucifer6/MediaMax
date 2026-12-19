@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Focusable } from '@/components/Focusable';
@@ -16,8 +16,7 @@ import { lineHeightOf, useTheme } from '@/theme';
 import { cardGrid } from '@/theme/grid';
 import { LETTERS, browseTypes, libraryYears, showLetterJump } from '@/utils/library';
 import { railFits, railRowHeight } from '@/utils/letterRail';
-import { openNowPlaying } from '@/utils/nav';
-import { useMusic } from '@/state/music';
+import { MusicHome } from '@/components/MusicHome';
 import { MusicPlaylists } from '@/components/MusicPlaylists';
 import { MadeForYouSection } from '@/components/MadeForYou';
 import { t as tr, type MessageKey } from '@/i18n';
@@ -56,12 +55,14 @@ export default function LibraryScreen() {
   const { fontScale } = useWindowDimensions();
   const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
-  const music = useMusic();
   const params = useLocalSearchParams<{ id: string; sort?: ItemSort; genre?: string }>();
   const libs = useQuery('libraries', (a) => a.libraries());
   const lib = libs.data?.find((l) => l.id === params.id);
   const tabs = lib ? browseTypes(lib) : [];
   const [tab, setTab] = useState(0);
+  // A music library opens on Home (its first chip), unless a link asked for a sorted or filtered grid.
+  const [homeChosen, setHomeChosen] = useState(!params.sort && !params.genre);
+  const home = lib?.type === 'music' && homeChosen;
   const [sort, setSort] = useState<ItemSort>(params.sort ?? 'title');
   const [order, setOrder] = useState<'asc' | 'desc'>(SORTS.find((s) => s.key === (params.sort ?? 'title'))?.order ?? 'asc');
   const [genre, setGenre] = useState<string | null>(params.genre ?? null);
@@ -84,8 +85,8 @@ export default function LibraryScreen() {
   const queryGen = useRef(0);
   const genres = useQuery(lib ? `genres:${lib.id}` : null, (a) => a.genres(lib!.id), { staleMs: 300000 });
 
-  const playlists = lib?.type === 'music' && tab === tabs.length;
-  const type = tabs[tab]?.type;
+  const playlists = lib?.type === 'music' && !home && tab === tabs.length;
+  const type = home ? undefined : tabs[tab]?.type;
   const query = useMemo<ItemQuery | null>(
     () =>
       lib && type
@@ -172,28 +173,18 @@ export default function LibraryScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={lib.name} subtitle={!playlists && total ? tr((type && COUNT_KEY[type]) || 'web.library.count.items', { count: total }) : undefined} />
+      <ScreenHeader title={lib.name} subtitle={!playlists && !home && total ? tr((type && COUNT_KEY[type]) || 'web.library.count.items', { count: total }) : undefined} />
       <FocusGuide style={{ flexGrow: 0, flexShrink: 0 }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }} style={{ flexGrow: 0, flexShrink: 0 }}>
-        {tabs.length > 1 ? tabs.map((tb, i) => <Chip key={tb.key} label={tb.label} selected={i === tab} onPress={() => setTab(i)} hasTVPreferredFocus={i === 0} />) : null}
-        {lib.type === 'music' ? <Chip label={tr('nav.playlists')} icon="list-outline" selected={playlists} onPress={() => setTab(tabs.length)} /> : null}
-        {!playlists ? <>
-        <Chip label={`${sortLabel} ${order === 'asc' ? '↑' : '↓'}`} icon="swap-vertical" onPress={() => setSheet('sort')} hasTVPreferredFocus={tabs.length <= 1} />
+        {lib.type === 'music' ? <Chip label={tr('app.musicHome.home')} icon="home-outline" selected={home} onPress={() => setHomeChosen(true)} hasTVPreferredFocus /> : null}
+        {tabs.length > 1 ? tabs.map((tb, i) => <Chip key={tb.key} label={tb.label} selected={!home && i === tab} onPress={() => { setHomeChosen(false); setTab(i); }} hasTVPreferredFocus={lib.type !== 'music' && i === 0} />) : null}
+        {lib.type === 'music' ? <Chip label={tr('nav.playlists')} icon="list-outline" selected={playlists} onPress={() => { setHomeChosen(false); setTab(tabs.length); }} /> : null}
+        {!playlists && !home ? <>
+        <Chip label={`${sortLabel} ${order === 'asc' ? '↑' : '↓'}`} icon="swap-vertical" onPress={() => setSheet('sort')} hasTVPreferredFocus={tabs.length <= 1 && lib.type !== 'music'} />
         <Chip label={genre ?? tr('app.libraryItem.allGenres')} icon="pricetags-outline" selected={!!genre} onPress={() => setSheet('genre')} />
         <Chip label={year ? String(year) : tr('web.library.year')} icon="calendar-outline" selected={!!year} onPress={() => setSheet('year')} />
         {jump && (letterSheet || letter) ? <Chip label={letter ? tr('web.library.startsWithLetter', { letter }) : tr('web.library.jumpToLetter')} icon="text-outline" selected={!!letter} onPress={() => (letterSheet ? setSheet('letter') : setLetter(null))} accessibilityLabel={letter && !letterSheet ? tr('web.library.showEveryLetter') : undefined} /> : null}
         <Chip label={{ all: tr('app.libraryItem.allItems'), unplayed: tr('web.library.unwatched'), played: tr('item.watched'), favorites: tr('home.row.favorites') }[filter]} icon="filter" selected={filter !== 'all'} onPress={() => setSheet('filter')} />
-        {lib.type === 'music' ? <Chip label={tr('app.radio.title')} icon="radio-outline" onPress={() => router.push(`/radio?libraryId=${encodeURIComponent(lib.id)}` as never)} /> : null}
-        {lib.type === 'music' ? (
-          <Chip
-            label={tr('app.radio.random')}
-            icon="shuffle-outline"
-            onPress={async () => {
-              // Random tracks of this library (or the chosen genre), played like any other queue.
-              if (await music.playRandom({ libraryId: lib.id, genre: genre ?? undefined, label: genre ? tr('app.radio.randomOf', { name: genre }) : tr('app.radio.randomOf', { name: lib.name }) })) openNowPlaying();
-            }}
-          />
-        ) : null}
         </> : null}
       </ScrollView>
       </FocusGuide>
@@ -205,7 +196,9 @@ export default function LibraryScreen() {
           setArea({ h, free: h - bottomSpace });
         }}
       >
-      {playlists ? (
+      {home ? (
+        <MusicHome libraryId={lib.id} bottom={bottomSpace} onSeeAllPlaylists={() => { setHomeChosen(false); setTab(tabs.length); }} />
+      ) : playlists ? (
         <MusicPlaylists bottom={bottomSpace} />
       ) : loading && !items.length ? (
         <Loading />

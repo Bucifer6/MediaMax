@@ -34,6 +34,7 @@ const DEFAULT_BASE: Record<string, string> = {
   mdblist: 'https://api.mdblist.com',
   deezer: 'https://api.deezer.com',
   deezerLink: 'https://link.deezer.com',
+  appleCharts: 'https://rss.applemarketingtools.com',
   youtubeWeb: 'https://www.youtube.com',
   youtube: 'https://www.googleapis.com/youtube/v3',
   trakt: 'https://api.trakt.tv',
@@ -67,6 +68,7 @@ const ENV: Record<string, string> = {
   mdblist: 'MEDIAMAX_MDBLIST_API_BASE',
   deezer: 'MEDIAMAX_DEEZER_API_BASE',
   deezerLink: 'MEDIAMAX_DEEZER_LINK_BASE',
+  appleCharts: 'MEDIAMAX_APPLECHARTS_API_BASE',
   youtubeWeb: 'MEDIAMAX_YOUTUBE_WEB_BASE',
   youtube: 'MEDIAMAX_YOUTUBE_API_BASE',
   trakt: 'MEDIAMAX_TRAKT_API_BASE',
@@ -96,6 +98,7 @@ const MIN_INTERVAL_MS: Record<string, number> = {
   acoustid: 334, // AcoustID: max 3 requests/second
   deezer: 110, // Deezer: 50 requests per 5 seconds
   deezerLink: 250, // Deezer short links (playlist import)
+  appleCharts: 250, // Apple's public chart feeds (weekly charts: a few requests a week)
   youtubeWeb: 250, // YouTube web pages and oEmbed (playlist import: keyless reads, Google Takeout video lookups)
 };
 

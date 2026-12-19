@@ -466,7 +466,9 @@ function candidatesFor(user: User, request: DjMixRequest, rules: EffectiveRules)
   const xmas = (req.genres ?? []).some(isChristmasTag);
   const wantNames = (req.genres ?? []).filter((g) => !isChristmasTag(g)).map(lc);
   const want = genreIds(wantNames);
-  if (wantNames.length && !want.size && !xmas) return []; // none of the asked genres exists
+  const wantFamilies = new Set(req.families ?? []);
+  // Big genres are OR-ed with genres: with only unknown genres and no family asked, nothing exists to play.
+  if (wantNames.length && !want.size && !xmas && !wantFamilies.size) return []; // none of the asked genres exists
   const ruleWant = ruleNames.map(genreIds);
   const maxMs = req.maxTrackMinutes != null ? req.maxTrackMinutes * 60000 : null;
   const band = energyBand(map, req.energyMin, req.energyMax);
@@ -475,7 +477,10 @@ function candidatesFor(user: User, request: DjMixRequest, rules: EffectiveRules)
     if (!allowed[i]) continue;
     const t = map.at(i);
     if (req.libraryId && t.libraryId !== req.libraryId) continue;
-    if ((wantNames.length || xmas) && !(xmas && t.christmas) && !t.genres.some((g) => want.has(g))) continue;
+    if (wantFamilies.size || wantNames.length || xmas) {
+      const ok = (xmas && t.christmas) || t.genres.some((g) => want.has(g)) || t.families.some((f) => wantFamilies.has(f));
+      if (!ok) continue;
+    }
     if (!t.christmas && ruleWant.some((w) => !t.genres.some((g) => w.has(g)))) continue;
     if (req.yearFrom != null && (t.year == null || t.year < req.yearFrom)) continue;
     if (req.yearTo != null && (t.year == null || t.year > req.yearTo)) continue;

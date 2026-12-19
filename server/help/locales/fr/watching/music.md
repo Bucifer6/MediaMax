@@ -1,9 +1,9 @@
 ---
 title: "Musique : lecture, paroles, radio et fondu enchaîné"
-summary: Écoutez albums et playlists, affichez les paroles synchronisées, lancez une radio et réglez le fondu enchaîné et la normalisation du volume.
+summary: Lisez des albums et des playlists, lancez une radio depuis l’accueil de la musique, voyez les paroles synchronisées et réglez le fondu enchaîné et le nivellement du volume.
 section: watching
 audience: everyone
-keywords: musique, album, artiste, chanson, morceau, piste, playlist, liste de lecture, file d’attente, aléatoire, paroles, radio, fondu enchaîné, crossfade, sans blanc, gapless, replaygain, normalisation du volume, subsonic, symfonium, minuterie de mise en veille
+keywords: musique, album, artiste, chanson, morceau, piste, playlist, liste de lecture, file d’attente, aléatoire, paroles, radio, fondu enchaîné, crossfade, sans blanc, gapless, replaygain, normalisation du volume, subsonic, symfonium, minuterie de mise en veille, accueil, ambiance, genre, mélanger, voiture, carplay
 related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---
@@ -16,11 +16,25 @@ Ouvrez une bibliothèque musicale, choisissez un album, un artiste ou une playli
 - **Paroles** : les paroles synchronisées défilent avec la chanson quand elles sont disponibles.
 - **Plus d’options** : **Lancer la radio**, **Radio de l’artiste**, **Radio de l’album** et **Aller à l’artiste**.
 
+## L’accueil de la bibliothèque musicale {#music-home}
+
+Dans l’application pour téléphone, une bibliothèque musicale s’ouvre sur **Accueil** :
+
+- **Vos playlists** viennent en premier, avec **Nouvelle playlist**.
+- **Radio** a une vignette par ambiance (Détente, Bonne humeur, Fête, Club, Sport, Au volant, Concentration). Appuyez sur l’une : la radio démarre aussitôt et ouvre Lecture en cours. Les ambiances demandent que la musique soit analysée ; sinon, l’application indique qu’il n’y a pas assez de musique.
+- **Mélanger** ouvre une feuille où vous choisissez ambiance, rythme, décennie et genres, puis vous lancez.
+- **Genres** montre les 8 grands genres qui ont le plus de titres dans cette bibliothèque ; **Plus de genres** montre les autres. Appuyez sur l’un pour le lire : un grand genre inclut toutes les étiquettes qui lui appartiennent, donc **Rock** lit aussi « indie rock ». **Chercher un genre** cherche parmi les noms de genre de la bibliothèque (jusqu’à 20 résultats).
+- **Tout en aléatoire** et **Fait pour vous** viennent en dernier.
+
+Une bibliothèque sans genres n’affiche simplement pas **Genres**. **Albums**, **Artistes**, **Titres** et **Playlists** restent des onglets en haut. La page Radio séparée a disparu ; la pastille **Radio** de Lecture en cours ouvre **Mélanger**.
+
 ## Radio {#radio}
 
 Une radio continue de jouer des morceaux du même type de musique que celui avec lequel vous avez commencé. Elle reste dans ce style (le rock reste du rock) et ne s’élargit à des styles proches que lorsque votre bibliothèque a trop peu de morceaux de ce type. La radio et Endless se souviennent de leur point de départ, si bien qu’une longue session ne dérive pas. En mode mix DJ, les morceaux sont aussi accordés par tempo et tonalité, mais uniquement parmi ceux qui correspondent déjà au style.
 
 **Mix** joue un album, une playlist, un dossier, un artiste, un genre ou toute votre bibliothèque par séries du même style, pour qu’une source variée ne saute pas du rock à la drum and bass et inversement.
+
+Une radio peut aussi partir d’un grand genre : elle lit des titres dont les étiquettes appartiennent à ce genre, avec le même style et la même énergie que les premiers titres.
 
 Pour aimer des titres, partager des playlists et recevoir des playlists faites pour vous, voir [Titres likés, playlists partagées et Fait pour vous](help:made-for-you).
 
@@ -50,5 +64,7 @@ Vous pouvez utiliser des applications de musique Subsonic comme Symfonium, Feish
 ## En voiture {#in-the-car}
 
 Si votre version de l’application pour téléphone inclut CarPlay ou Android Auto, la musique, les livres audio et les podcasts sont aussi disponibles dans la voiture.
+
+Dans Musique, le dossier **Radio par ambiance et genre** liste les ambiances et les grands genres ; touchez-en un pour lancer une radio.
 
 Vous voulez que {{product}} choisisse et mixe les chansons ? Voir [Le mode DJ et le DJ IA](help:dj-mode).

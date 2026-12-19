@@ -23,7 +23,7 @@ import type { PlaylistKind, PlaylistScope, UpdatePlaylistRequest } from '@mediam
 import type { ManualRendererRequest, Renderer, RendererAction, RendererAdminView, RendererCommandRequest, RendererPlayRequest, RendererSettings, RendererState } from '@mediamax/shared';
 import type { ApplyMatchRequest, MatchSearchResponse, MetadataProviderId, MetadataSettings, MetadataSettingsResponse, MetadataTestResult } from '@mediamax/shared';
 import type {
-  AcoustIdCandidate, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MadeForYouResponse, MusicSettings, NewReleasesResponse, MusicSettingsResponse, RelatedArtistsResponse,
+  AcoustIdCandidate, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MadeForYouResponse, MusicSettings, NewReleasesResponse, ChartMissingResponse, MusicSettingsResponse, RelatedArtistsResponse,
 } from '@mediamax/shared';
 import type { DjBreakRequest, DjBreakResponse, DjRulesResponse, DjSession, DjSessionStartRequest, DjSuggestions } from '@mediamax/shared';
 import type { DjRequestResult } from '../player/djTypes';
@@ -449,6 +449,8 @@ export const api = {
     madeForYou: () => http.get<MadeForYouResponse>('/music/made-for-you'),
     /** The listener's weekly New releases (Fridays), each with its album request, if any. */
     newReleases: () => http.get<NewReleasesResponse>('/music/new-releases'),
+    /** A chart playlist's songs the listener can't play (own chart playlists only; 404 otherwise), each with its album request. */
+    chartMissing: (playlistId: string) => http.get<ChartMissingResponse>(`/music/charts/${enc(playlistId)}/missing`),
   },
   listenbrainz: {
     status: () => http.get<ListenBrainzStatus>('/listenbrainz'),

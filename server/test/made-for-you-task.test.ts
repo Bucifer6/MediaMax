@@ -16,7 +16,9 @@ const { refreshFeatureMap, getFeatureMap } = await import('../src/services/music
 const { allowedTracks } = await import('../src/services/music/allowed.ts');
 const { listeningProfile } = await import('../src/services/music/profile.ts');
 const { newOnServer } = await import('../src/services/music/madeForYou.ts');
-const { publishGenerated, coverFor, setLikedCover, dueSteps, refreshMadeForYou } = await import('../src/services/music/publish.ts');
+const { publishGenerated, coverFor, setLikedCover, dueSteps, refreshMadeForYou, stepKvKey, CHARTS_FETCHED_KEY } = await import('../src/services/music/publish.ts');
+// The weekly charts count as fetched: these passes make chart playlists from what is stored, without the network.
+setKv(CHARTS_FETCHED_KEY, '9999-12-31');
 const { coverArt, coverFilter, likedCover } = await import('../src/services/music/covers.ts');
 const { registerImage, imageUrl } = await import('../src/services/images.ts');
 const { buildApp } = await import('../src/app.ts');
@@ -29,16 +31,18 @@ const LIB = 'mft-lib';
 db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB, 'Music', 'music', '[]', OLD);
 db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'mft-mov', 'Movies', 'movies', '[]', OLD);
 
-function track(id: string, artist: string, addedAt = OLD) {
+function track(id: string, artist: string, addedAt = OLD, releaseDate: string | null = null) {
   if (!db.get('SELECT 1 FROM items WHERE id = ?', artist)) {
     db.insert('items', { id: artist, library_id: LIB, type: 'artist', title: `Artist ${artist}`, sort_title: artist, poster: `art-${artist}`, added_at: OLD, updated_at: OLD });
     db.insert('items', { id: `${artist}-al`, library_id: LIB, type: 'album', title: `${artist} album`, sort_title: artist, parent_id: artist, poster: `cover-${artist}`, genres: '["Rock"]', added_at: OLD, updated_at: OLD });
   }
-  db.insert('items', { id, library_id: LIB, type: 'track', title: id, sort_title: id, parent_id: `${artist}-al`, grandparent_id: artist, genres: '["Rock"]', duration_ms: 180000, added_at: addedAt, updated_at: addedAt });
+  db.insert('items', { id, library_id: LIB, type: 'track', title: id, sort_title: id, parent_id: `${artist}-al`, grandparent_id: artist, genres: '["Rock"]', duration_ms: 180000, added_at: addedAt, updated_at: addedAt, release_date: releaseDate });
   db.insert('media', { id: `${id}-m`, item_id: id, path: `/music/${id}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
 }
 for (let a = 0; a < 5; a++) for (let t = 0; t < 6; t++) track(`mft-a${a}-t${t}`, `mft-a${a}`);
-for (let t = 0; t < 4; t++) track(`mft-new${t}`, 'mft-newart', iso(NOW - 2 * DAY - t * 1000));
+for (let t = 0; t < 5; t++) track(`mft-new${t}`, 'mft-newart', iso(NOW - 2 * DAY - t * 1000));
+// Released last month (New releases), in the library for a long time.
+for (let t = 0; t < 5; t++) track(`mft-rel${t}`, 'mft-relart', OLD, `2026-11-0${t + 1}`);
 db.insert('items', { id: 'mft-movie', library_id: 'mft-mov', type: 'movie', title: 'A movie', sort_title: 'a movie', added_at: OLD, updated_at: OLD });
 refreshFeatureMap();
 
@@ -107,10 +111,16 @@ test('titles, overview and artwork', async () => {
   assert.equal(it.shared, false);
 
   const nos = getItem(u, publishGenerated(u.id, 'new-on-server', ['mft-new0', 'mft-new1', 'mft-a4-t0'], {}), false);
+  assert.equal(nos.title, 'Newly added');
   assert.equal(nos.titleKey, 'music.made.newOnServer');
-  assert.ok(nos.titleVars?.server, 'server name filled in when read');
+  assert.ok(nos.titleVars?.server, 'server name still sent for older apps ("New on {server}")');
   assert.equal(nos.posterUrl, imageUrl('cover-mft-newart'), 'first track’s album art');
   assert.equal(nos.overview, 'Artist mft-newart, Artist mft-a4 and more');
+
+  const rel = getItem(u, publishGenerated(u.id, 'new-releases-songs', tracks(3), {}), false);
+  assert.equal(rel.title, 'New releases');
+  assert.equal(rel.titleKey, 'music.made.newReleasesSongs');
+  assert.equal(rel.titleVars, undefined);
 
   const dw = getItem(u, publishGenerated(u.id, 'discover-weekly', tracks(4), {}), false);
   assert.equal(dw.titleKey, 'music.made.discoverWeekly');
@@ -234,9 +244,9 @@ test('generated playlists are read-only and private', async () => {
 
 test('due rules by weekday', async () => {
   const u = await newUser();
-  const all = ['daily-mix', 'christmas-mix', 'on-repeat', 'liked', 'discover-weekly', 'new-on-server', 'new-releases'];
+  const all = ['daily-mix', 'christmas-mix', 'on-repeat', 'liked', 'discover-weekly', 'genre-mixes', 'new-on-server', 'new-releases-songs', 'new-releases', 'charts'];
   const mark = (now: number) => {
-    for (const s of dueSteps(u.id, now)) setKv(`mfy:${u.id}:${s}`, dueDay(now));
+    for (const s of dueSteps(u.id, now)) setKv(stepKvKey(u.id, s), dueDay(now));
   };
   const dueDay = (now: number) => {
     const d = new Date(now - (new Date(now).getHours() < 4 ? DAY : 0));
@@ -247,17 +257,17 @@ test('due rules by weekday', async () => {
   mark(at(3, 12)); // Thursday
   assert.deepEqual(dueSteps(u.id, at(3, 23)), [], 'same day: nothing');
   assert.deepEqual(dueSteps(u.id, at(4, 3, 59)), [], 'Friday before 04:00 still counts as Thursday');
-  assert.deepEqual(dueSteps(u.id, at(4, 4, 1)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'new-on-server', 'new-releases', 'on-repeat'], 'Friday after 04:00');
+  assert.deepEqual(dueSteps(u.id, at(4, 4, 1)).sort(), ['charts', 'christmas-mix', 'daily-mix', 'liked', 'new-on-server', 'new-releases', 'new-releases-songs', 'on-repeat'], 'Friday after 04:00');
   mark(at(4, 4, 1));
   assert.deepEqual(dueSteps(u.id, at(4, 18)), []);
   assert.deepEqual(dueSteps(u.id, at(5, 5)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'on-repeat'], 'Saturday: daily only');
   mark(at(5, 5));
   assert.deepEqual(dueSteps(u.id, at(7, 2)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'on-repeat'], 'Monday 02:00 is still Sunday');
-  assert.deepEqual(dueSteps(u.id, at(7, 4, 30)).sort(), ['christmas-mix', 'daily-mix', 'discover-weekly', 'liked', 'on-repeat'], 'Monday after 04:00');
+  assert.deepEqual(dueSteps(u.id, at(7, 4, 30)).sort(), ['christmas-mix', 'daily-mix', 'discover-weekly', 'genre-mixes', 'liked', 'on-repeat'], 'Monday after 04:00');
   mark(at(7, 4, 30));
   assert.deepEqual(dueSteps(u.id, at(8, 9)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'on-repeat'], 'Tuesday: daily only');
   // A missed Friday (server off) is caught up on the next run.
-  assert.deepEqual(dueSteps(u.id, at(12, 9)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'new-on-server', 'new-releases', 'on-repeat'], 'Saturday after a missed Friday');
+  assert.deepEqual(dueSteps(u.id, at(12, 9)).sort(), ['charts', 'christmas-mix', 'daily-mix', 'liked', 'new-on-server', 'new-releases', 'new-releases-songs', 'on-repeat'], 'Saturday after a missed Friday');
   assert.equal(getKv(`mfy:${u.id}:discover-weekly`, null), '2026-12-07');
 });
 
@@ -283,7 +293,10 @@ test('the task refreshes active users only, with enforced rules and the shared p
   assert.ok(or, 'On Repeat for the active listener');
   assert.equal(membersOf(or!).length, 18);
   assert.ok(membersOf(or!).some((id) => id.startsWith('mft-a1-')), 'the personal preset is ignored');
-  assert.ok(playlistOf(active.id, 'new-on-server'), 'New on server');
+  assert.ok(playlistOf(active.id, 'new-on-server'), 'Newly added');
+  const nr = playlistOf(active.id, 'new-releases-songs');
+  assert.ok(nr, 'New releases');
+  assert.deepEqual(membersOf(nr!), ['mft-rel4', 'mft-rel3', 'mft-rel2', 'mft-rel1', 'mft-rel0'], 'newest release first');
   assert.ok(db.get("SELECT 1 FROM items WHERE owner_id = ? AND generated = 'liked'", active.id), 'Liked Songs rebuilt');
   assert.equal(getKv(`mfy:${active.id}:on-repeat`, null), '2026-12-03');
   for (const u of [stale, videoOnly, disabled]) {
@@ -295,6 +308,8 @@ test('the task refreshes active users only, with enforced rules and the shared p
   const { setEnforced } = await import('../src/services/dj/rules.ts');
   setEnforced(active.id, { excludeArtists: ['Artist mft-a0'] });
   await refreshMadeForYou(() => {}, at(4, 5));
+  assert.equal(getKv(`mfy:${active.id}:new-releases-songs`, null), '2026-12-04', 'New releases refreshed on Friday');
+  assert.equal(playlistOf(active.id, 'new-releases-songs'), nr, 'same id');
   assert.equal(playlistOf(active.id, 'on-repeat'), or, 'same id');
   assert.ok(membersOf(or!).every((id) => !id.startsWith('mft-a0-')), membersOf(or!).join(','));
   assert.equal(membersOf(or!).length, 12);
@@ -312,6 +327,22 @@ test('the task refreshes active users only, with enforced rules and the shared p
   const p = listeningProfile(user.id, NOW);
   assert.ok(newOnServer(p, ctx).includes('mft-new0'));
   assert.ok(!newOnServer(p, { ...ctx, played: new Set(['mft-new0']) }).includes('mft-new0'));
+});
+
+test('after the upgrade, a New on <server> list made this week is rebuilt as Newly added at the next pass', async () => {
+  const u = await newUser();
+  for (const a of [0, 1, 2]) for (const t of tracks(a)) play(u.id, t, 3, 2);
+  // This week's run already happened under the old rules: a widened list of older songs, recorded under the old key.
+  const old = publishGenerated(u.id, 'new-on-server', tracks(4), {});
+  for (const s of dueSteps(u.id, at(3, 12))) setKv(s === 'new-on-server' ? `mfy:${u.id}:new-on-server` : stepKvKey(u.id, s), '2026-12-03');
+  assert.deepEqual(dueSteps(u.id, at(3, 13)), ['new-on-server'], 'only Newly added runs again');
+  const before = db.get<{ generated_at: string }>("SELECT generated_at FROM items WHERE owner_id = ? AND generated = 'on-repeat'", u.id);
+  await refreshMadeForYou(() => {}, at(3, 13));
+  assert.equal(playlistOf(u.id, 'new-on-server'), old, 'same playlist id');
+  assert.deepEqual(membersOf(old).sort(), ['mft-new0', 'mft-new1', 'mft-new2', 'mft-new3', 'mft-new4']);
+  assert.equal(getKv(stepKvKey(u.id, 'new-on-server'), null), '2026-12-03');
+  assert.equal(db.get<{ generated_at: string }>("SELECT generated_at FROM items WHERE owner_id = ? AND generated = 'on-repeat'", u.id), before, 'nothing else ran');
+  assert.deepEqual(dueSteps(u.id, at(3, 14)), [], 'and only once');
 });
 
 test('a new listener who uses the server gets a starter Daily Mix of new music; one never seen gets nothing', async () => {
@@ -336,4 +367,28 @@ test('a new listener who uses the server gets a starter Daily Mix of new music; 
   assert.equal(playlistOf(seen.id, 'daily-mix-1'), mix);
   const after = membersOf(mix!);
   assert.ok(after.some((id) => /^mft-a[012]-/.test(id)), 'built from what they play now');
+});
+
+test('the weekly artist country fill runs after the lists; a MusicBrainz failure does not hold them up or use up the week', async () => {
+  db.insert('items', { id: 'mft-mbart', library_id: LIB, type: 'artist', title: 'MB artist', sort_title: 'mb', external_ids: JSON.stringify({ musicbrainzArtist: 'abababab-abab-4bab-8bab-abababababab' }), added_at: OLD, updated_at: OLD });
+  const u = await newUser();
+  for (const a of [0, 1, 2]) for (const t of tracks(a)) play(u.id, t, 3, 2);
+  const realFetch = globalThis.fetch;
+  const { setProviderHttpOptions } = await import('../src/services/metadata/http.ts');
+  setProviderHttpOptions('musicbrainz', { base: 'http://mb.test/ws/2', minIntervalMs: 0 });
+  let publishedWhenAsked: boolean | null = null;
+  globalThis.fetch = (async () => {
+    publishedWhenAsked ??= !!playlistOf(u.id, 'on-repeat');
+    return new Response('down', { status: 500 });
+  }) as typeof fetch;
+  try {
+    await refreshMadeForYou(() => {}, at(7, 12)); // Monday
+  } finally {
+    globalThis.fetch = realFetch;
+    setProviderHttpOptions('musicbrainz', null);
+  }
+  assert.equal(publishedWhenAsked, true, 'MusicBrainz was asked after the lists were published');
+  assert.ok(playlistOf(u.id, 'on-repeat'));
+  assert.equal(getKv('mfy:artist-countries', null), null, 'nothing stored: the week is not used up');
+  assert.equal(getKv('mfy:artist-countries:tried', null), '2026-12-07', 'but not tried again the same day');
 });

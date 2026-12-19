@@ -25,7 +25,7 @@ export default function NewReleasesPage() {
   return (
     <div className="page new-releases-page">
       <PageHeader
-        title={tr('music.made.newReleases')}
+        title={tr('music.made.newReleasesToRequest')}
         icon="sparkles"
         subtitle={<>{tr('music.newReleases.subtitle')}{when ? <> · {tr('music.newReleases.updated', { when })}</> : null}</>}
       />

@@ -1,6 +1,6 @@
 import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
-import { resolveStyle, type Family, type StyleInfo } from './genres.js';
+import { familiesOf, resolveStyle, type Family, type StyleInfo } from './genres.js';
 import { christmasByText, type OccasionOverride } from './occasion.js';
 import { SOUND_DIM, SOUND_VERSION } from '../dj/sound.js';
 import { decodeVector } from '../dj/soundAnalysis.js';
@@ -29,6 +29,8 @@ export interface TrackFeatures {
   styleWeights: number[];
   /** Family of the heaviest style that has one. */
   family: Family | null;
+  /** Every big genre of the track: its `family` plus the families of each of its genre tags (for radio by big genre). */
+  families: Family[];
   /** Christmas music: final flag after the admin overrides, the album rule and a (trusted) learned Christmas prediction. */
   christmas: boolean;
   /**
@@ -332,6 +334,7 @@ export class FeatureMap {
     return {
       idx, id: r.id, artistId: r.artist_id, albumId: r.album_id, libraryId: r.library_id, durationMs: r.duration_ms ?? 0, year: r.year ?? null,
       genres: [...new Set(names.map((g) => this.intern(g)))], styles: final.styles, styleWeights: final.weights, family: resolved.family,
+      families: trackFamilies(resolved.family, names),
       // Without an album, nothing but the track's own override can block a learned Christmas.
       christmas: own || (learned && !r.album_id && ov === null), tagged: {
         styles: first.styles, weights: first.weights, family: tagged.family, source: tagged.familySource, christmas: own,
@@ -619,6 +622,21 @@ export function invalidate(itemIds: string[]): void {
   if (changedSinceBuild) for (const id of itemIds) changedSinceBuild.add(id); // the build may have read them already
   if (!map) return; // nothing built yet: the first build reads everything
   for (const id of itemIds) dirty.add(id);
+}
+
+const tagFamilies = new Map<string, Family[]>();
+/** The track's own family plus the families of each of its genre tags (a tag's families are looked up once). */
+function trackFamilies(family: Family | null, names: string[]): Family[] {
+  const out: Family[] = family ? [family] : [];
+  for (const n of names) {
+    let fams = tagFamilies.get(n);
+    if (!fams) {
+      if (tagFamilies.size > 20000) tagFamilies.clear();
+      tagFamilies.set(n, (fams = familiesOf(n)));
+    }
+    for (const f of fams) if (!out.includes(f)) out.push(f);
+  }
+  return out;
 }
 
 /** The album and artist columns the map reads for the tracks under them (SQL above: genres, year, title, occasion). */

@@ -1,4 +1,4 @@
-// Made-for-you generators: On Repeat, Daily Mix 1–4, Discover Weekly, New on <server>. Pure functions of the
+// Made-for-you generators: On Repeat, Daily Mix 1–4, Discover Weekly, Newly added (New on <server>) and New releases. Pure functions of the
 // listening profile and a context (user, allowed tracks, feature map, now) over a seeded library.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,8 @@ const { db } = await import('../src/db.ts');
 const { getFeatureMap, refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
 const { allowedTracks, invalidateAllowed } = await import('../src/services/music/allowed.ts');
 const { listeningProfile } = await import('../src/services/music/profile.ts');
-const { onRepeat, dailyMixes, discoverWeekly, newOnServer } = await import('../src/services/music/madeForYou.ts');
+const { onRepeat, dailyMixes, discoverWeekly, newOnServer, newReleaseSongs, recentReleases } = await import('../src/services/music/madeForYou.ts');
+const { releasedWithin } = await import('../src/services/music/fresh.ts');
 
 const DAY = 86400000;
 const NOW = new Date(2026, 11, 1, 12).getTime(); // local noon: an hour later is the same server-local day
@@ -21,10 +22,12 @@ db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, 
 const BASE: Record<string, number[]> = { Rock: [1, 0.1, 0, 0], Jazz: [0, 1, 0.1, 0], Pop: [0, 0, 1, 0.1], Polka: [0.1, 0, 0, 1], Folk: [0.5, 0.5, 0, 0] };
 const artistOf = new Map<string, string>();
 const albumOf = new Map<string, string>();
-function track(id: string, artist: string, album: string, genre: string, addedAt = OLD, k = 0) {
+/** Release dates: `rel` on the track, `album` on its album (set when the album is first made). */
+type Released = { rel?: { release_date?: string; year?: number }; album?: { release_date?: string; year?: number } };
+function track(id: string, artist: string, album: string, genre: string, addedAt = OLD, k = 0, released: Released = {}) {
   if (!db.get('SELECT 1 FROM items WHERE id = ?', artist)) db.insert('items', { id: artist, library_id: LIB, type: 'artist', title: artist, sort_title: artist, added_at: OLD, updated_at: OLD });
-  if (!db.get('SELECT 1 FROM items WHERE id = ?', album)) db.insert('items', { id: album, library_id: LIB, type: 'album', title: album, sort_title: album, parent_id: artist, genres: JSON.stringify([genre]), added_at: OLD, updated_at: OLD });
-  db.insert('items', { id, library_id: LIB, type: 'track', title: id, sort_title: id, parent_id: album, grandparent_id: artist, genres: JSON.stringify([genre]), duration_ms: 180000, added_at: addedAt, updated_at: addedAt });
+  if (!db.get('SELECT 1 FROM items WHERE id = ?', album)) db.insert('items', { id: album, library_id: LIB, type: 'album', title: album, sort_title: album, parent_id: artist, genres: JSON.stringify([genre]), added_at: OLD, updated_at: OLD, ...released.album });
+  db.insert('items', { id, library_id: LIB, type: 'track', title: id, sort_title: id, parent_id: album, grandparent_id: artist, genres: JSON.stringify([genre]), duration_ms: 180000, added_at: addedAt, updated_at: addedAt, ...released.rel });
   db.insert('media', { id: `${id}-m`, item_id: id, path: `/music/${id}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
   const t = BASE[genre].map((v, i) => v + 0.05 * Math.sin(k * 7 + i * 3));
   db.insert('track_analysis', { item_id: id, version: 1, analyzed_at: OLD, timbre: JSON.stringify(t), bpm: 100 + (k % 30), energy: 0.3 + (k % 10) / 20, camelot: `${(k % 12) + 1}A` });
@@ -53,6 +56,35 @@ for (let i = 0; i < 10; i++) track(`new-c${i}`, `newc${i % 5}`, `newc${i % 5}-al
 const NOW2 = NOW + 100 * DAY;
 for (let i = 0; i < 20; i++) track(`new2-a${i}`, `new2a${i % 10}`, `new2a${i % 10}-al`, 'Folk', iso(NOW2 - DAY - i * 1000), k++);
 for (let i = 0; i < 5; i++) track(`new2-b${i}`, `new2b${i}`, `new2b${i}-al`, 'Folk', iso(NOW2 - 10 * DAY - i * 1000), k++);
+// Newly added, a later week: 6 added 3 days before NOW3 (two by rock0, two jazz, two folk) and 30 added 20 days before.
+// (Artists named new… and folk, like the NOW2 songs, so they stay out of the way of the lists made at NOW.)
+const NOW3 = NOW2 + 60 * DAY;
+for (let i = 0; i < 6; i++) {
+  const [artist, genre] = i < 2 ? ['rock0', 'Rock'] : i < 4 ? ['newn3jazz', 'Jazz'] : [`newn3folk${i}`, 'Folk'];
+  track(`n3-a${i}`, artist, `${artist}-n3al`, genre, iso(NOW3 - 3 * DAY - i * 1000), k++);
+}
+for (let i = 0; i < 30; i++) track(`n3-b${i}`, `newn3b${i % 6}`, `newn3b${i % 6}-al`, 'Folk', iso(NOW3 - 20 * DAY - i * 1000), k++);
+// …and a week later only 3 new songs.
+const NOW4 = NOW3 + 30 * DAY;
+for (let i = 0; i < 3; i++) track(`n4-a${i}`, `newn4a${i}`, `newn4a${i}-al`, 'Folk', iso(NOW4 - 2 * DAY - i * 1000), k++);
+// New releases (at REL_NOW, 18 Dec 2026): 6 released in November 2026 (one dated by its album), newest first r0…r5;
+// 10 from 2023 in every form a date takes (full, month, bare year, year column, the album's), all added yesterday;
+// and a carol released in November.
+const REL_NOW = Date.UTC(2026, 11, 18, 12);
+const yesterday = iso(REL_NOW - DAY);
+for (let i = 0; i < 5; i++) track(`rel-r${i}`, `newrelr${i % 3}`, `newrelr${i % 3}-al`, 'Folk', yesterday, k++, { rel: { release_date: `2026-11-${25 - i}` } });
+track('rel-r5', 'newrelr5', 'newrelr5-al', 'Folk', yesterday, k++, { album: { release_date: '2026-11-19', year: 2026 } });
+const OLD_FORMS: Released[] = [
+  { rel: { release_date: '2023-11-20' } }, { rel: { release_date: '2023-12' } }, { rel: { release_date: '2023' } }, { rel: { year: 2023 } },
+  { rel: { release_date: '2023-06-01T00:00:00Z', year: 2023 } },
+];
+for (let i = 0; i < 5; i++) track(`rel-o${i}`, 'newrelo', 'newrelo-al', 'Folk', yesterday, k++, OLD_FORMS[i]);
+for (let i = 5; i < 10; i++) track(`rel-o${i}`, 'newrelo2', `newrelo2-al${i}`, 'Folk', yesterday, k++, { album: i % 2 ? { release_date: '2023-03-03' } : { year: 2023 } });
+track('rel-xmas', 'newrelxmas', 'newrelxmas-al', 'Folk', yesterday, k++, { rel: { release_date: '2026-11-26' } });
+// A reissue: an album dated November 2026 holding a 1975 recording and a new 2026 one.
+track('rel-reissue75', 'newrelre', 'newrelre-al', 'Folk', yesterday, k++, { rel: { year: 1975 }, album: { release_date: '2026-11-10', year: 2026 } });
+track('rel-reissue26', 'newrelre', 'newrelre-al', 'Folk', yesterday, k++, { rel: { year: 2026 } });
+db.run(`UPDATE items SET genres = '["Christmas"]' WHERE id IN ('rel-xmas', 'newrelxmas-al')`);
 refreshFeatureMap();
 
 let n = 0;
@@ -243,19 +275,24 @@ test('Discover Weekly overlaps last week by at most 30 %, is stable within a day
   assert.ok(days.some((d) => d !== JSON.stringify(a)));
 });
 
-/* ---------------------------- New on <server> ---------------------------- */
+/* ---------------------------- Newly added (New on <server>) ---------------------------- */
 
-test('New on <server> widens 7 → 14 → 30 days until 20 songs, newest-first within equal taste', async () => {
+test('Newly added: songs added in the last 7 days only, never widened', async () => {
   const u = await newUser();
-  const { p, ctx } = run(u);
-  const out = newOnServer(p, ctx);
-  // 5 in 7 days, 15 in 14 days, 25 in 30 days.
-  assert.equal(out.length, 25);
-  assert.ok(out.includes('new-c9'));
-  assert.ok(!out.some((id) => id.startsWith('new2-')), 'not added yet');
+  const { p, ctx } = run(u, NOW3);
+  assert.deepEqual(newOnServer(p, ctx).sort(), ['n3-a0', 'n3-a1', 'n3-a2', 'n3-a3', 'n3-a4', 'n3-a5']);
+  // At NOW: the 5 added 2 days before, not the 20 added 10 and 20 days before.
+  const r = run(u);
+  assert.deepEqual(newOnServer(r.p, r.ctx).sort(), ['new-a0', 'new-a1', 'new-a2', 'new-a3', 'new-a4']);
 });
 
-test('New on <server> stays at 7 days when that is enough', async () => {
+test('Newly added: fewer than 5 new songs is no list', async () => {
+  const u = await newUser();
+  const { p, ctx } = run(u, NOW4);
+  assert.deepEqual(newOnServer(p, ctx), []);
+});
+
+test('Newly added: 20 new songs this week, newest first', async () => {
   const u = await newUser();
   const { p, ctx } = run(u, NOW2);
   const out = newOnServer(p, ctx);
@@ -264,22 +301,88 @@ test('New on <server> stays at 7 days when that is enough', async () => {
   assert.deepEqual(out.slice(0, 3), ['new2-a0', 'new2-a1', 'new2-a2'], 'newest first');
 });
 
-test('New on <server>: played and liked left out, ordered by artist, then genre weight, then newest', async () => {
+test('Newly added: played and liked left out, ordered by artist, then genre weight, then newest', async () => {
   const u = await newUser();
-  for (let i = 0; i < 8; i++) play(u.id, tracksOf('rock0')[i], 3, 2); // rock0 is a favourite artist
-  for (let i = 0; i < 6; i++) play(u.id, tracksOf('jazz5')[i], 3, 2); // jazz, more than polka below
-  play(u.id, 'new-b0', 1); // artist newb0 (also new-b5), polka
-  like(u.id, 'new-b1'); // artist newb1 (also new-b6), polka
-  const { p, ctx } = run(u);
-  const out = newOnServer(p, ctx);
-  assert.ok(!out.includes('new-b0') && !out.includes('new-b1'), 'played and liked left out');
-  // Artist weight: rock0 (16 plays) > newb1 (a like) > newb0 (one play); then genre: jazz > polka; then newest.
-  assert.deepEqual(out.slice(0, 7), ['new-a0', 'new-a1', 'new-b6', 'new-b5', 'new-a2', 'new-a3', 'new-a4']);
+  for (let i = 0; i < 8; i++) play(u.id, tracksOf('rock0')[i], 3, 2, NOW3); // rock0 is a favourite artist
+  for (let i = 0; i < 6; i++) play(u.id, tracksOf('jazz5')[i], 3, 2, NOW3); // jazz, more than folk below
+  play(u.id, 'n3-a4', 1, 1, NOW3); // folk, played
+  const { p, ctx } = run(u, NOW3);
+  // Artist weight: rock0 first; then genre: jazz > folk; then newest. n3-a4 was played.
+  assert.deepEqual(newOnServer(p, ctx), ['n3-a0', 'n3-a1', 'n3-a2', 'n3-a3', 'n3-a5']);
+  const liker = await newUser();
+  like(liker.id, 'n3-a5');
+  const r = run(liker, NOW3);
+  assert.deepEqual(newOnServer(r.p, r.ctx).sort(), ['n3-a0', 'n3-a1', 'n3-a2', 'n3-a3', 'n3-a4'], 'liked left out');
+});
+
+/* ---------------------------- New releases ---------------------------- */
+
+test('releasedWithin: full and month dates by the window, a bare year only when it is this year, a future date as today', () => {
+  const now = Date.UTC(2026, 11, 18, 12);
+  assert.equal(releasedWithin('2026-11-01', null, now, 90), true);
+  assert.equal(releasedWithin('2026-08-01', null, now, 90), false);
+  assert.equal(releasedWithin('2027-01-10', null, now, 90), true, 'a future date counts as today');
+  assert.equal(releasedWithin(null, 2026, now, 90), true);
+  assert.equal(releasedWithin(null, 2023, now, 90), false);
+  assert.equal(releasedWithin('2023', null, now, 90), false);
+  assert.equal(releasedWithin('2026', null, now, 90), true, 'a bare-year date of this year');
+  assert.equal(releasedWithin(null, null, now, 90), false);
+  assert.equal(releasedWithin('', undefined, now, 90), false);
+  assert.equal(releasedWithin('2026-10', null, now, 90), true);
+  assert.equal(releasedWithin('2026-12-18T00:00:00Z', 2023, now, 90), true, 'the date wins over the year');
+  assert.equal(releasedWithin('2023-05-01', 2026, now, 90), false);
+});
+
+/** `ctx` with the carol (and any of `banned`) not allowed. */
+function without(ctx: ReturnType<typeof ctxFor>, banned: string[]) {
+  const allowed = Uint8Array.from(ctx.allowed);
+  for (const id of banned) allowed[getFeatureMap().byId(id)!.idx] = 0;
+  return { ...ctx, allowed };
+}
+
+test('New releases: only songs released in the last 90 days, newest first — a 2023 song added yesterday never', async () => {
+  const u = await newUser();
+  const { p, ctx } = run(u, REL_NOW);
+  assert.ok(getFeatureMap().byId('rel-xmas')!.christmas, 'the carol is a carol');
+  assert.deepEqual(newReleaseSongs(p, without(ctx, ['rel-xmas', 'rel-reissue26'])), ['rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5']);
+  // Fewer than 5: no list.
+  assert.deepEqual(newReleaseSongs(p, without(ctx, ['rel-xmas', 'rel-reissue26', 'rel-r1', 'rel-r3'])), []);
+  // The scan the task makes once per pass gives the same list.
+  assert.deepEqual(newReleaseSongs(p, { ...without(ctx, ['rel-xmas', 'rel-reissue26']), released: recentReleases(REL_NOW) }), ['rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5']);
+});
+
+test('New releases: a 1975 recording on an album out in November 2026 is a reissue, not new; a 2026 one on it is', async () => {
+  const u = await newUser();
+  const { p, ctx } = run(u, REL_NOW);
+  const out = newReleaseSongs(p, ctx);
+  assert.ok(!out.includes('rel-reissue75'), out.join());
+  assert.ok(out.includes('rel-reissue26'), out.join());
+  assert.ok(!recentReleases(REL_NOW).has('rel-reissue75'));
+});
+
+test('New releases: equal release days by artist weight; carols in season only', async () => {
+  const u = await newUser();
+  play(u.id, 'rel-r4', 1, 3, REL_NOW); // artist newrelr1 (rel-r1, rel-r4)
+  const { p, ctx } = run(u, REL_NOW);
+  assert.deepEqual(newReleaseSongs(p, ctx), ['rel-xmas', 'rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5', 'rel-reissue26'], 'December: the carol too');
+  // Out of season (February, the November releases still within 90 days): no carol.
+  const feb = Date.UTC(2027, 1, 10, 12);
+  const r = run(u, feb);
+  assert.deepEqual(newReleaseSongs(r.p, r.ctx), ['rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5'], 'no carol; 10 November is out of the window');
+  // Same release day: the artist they play comes first.
+  db.run("UPDATE items SET release_date = '2026-11-25' WHERE id IN ('rel-r1', 'rel-r4')");
+  try {
+    const s = run(u, feb);
+    assert.deepEqual(newReleaseSongs(s.p, s.ctx).slice(0, 3), ['rel-r1', 'rel-r4', 'rel-r0']);
+  } finally {
+    db.run("UPDATE items SET release_date = '2026-11-24' WHERE id = 'rel-r1'");
+    db.run("UPDATE items SET release_date = '2026-11-21' WHERE id = 'rel-r4'");
+  }
 });
 
 /* ------------------------------ Review Focus 1 ------------------------------ */
 
-test('a new user gets no taste-based lists, only New on <server> (publish.ts uses the starter lists instead)', async () => {
+test('a new user gets no taste-based lists, only Newly added (publish.ts uses the starter lists instead)', async () => {
   const u = await newUser();
   const { p, ctx } = run(u);
   assert.deepEqual(onRepeat(p, ctx), []);

@@ -152,3 +152,16 @@ test('a migrated download the server calls "gone" is hidden, never deleted', () 
   const remove = [{ id: 'old', reason: 'gone' }, { id: 'new', reason: 'gone' }, { id: 'old', reason: 'watched' }];
   assert.deepEqual(legacyGone(records, remove), { remove: ['new', 'old'], hide: ['old'] });
 });
+
+test('withLibraryIds stores a looked-up library only on the owner\'s downloads that had none', async () => {
+  const { withLibraryIds } = await import('../src/state/downloadScope.ts');
+  const me = { serverId: 's1', userId: 'u1' };
+  const r = (id, userId, libraryId, serverId = 's1') => ({ id, serverId, userId, item: { id, libraryId } });
+  const records = [r('a', 'u1', undefined), r('b', 'u1', 'kept'), r('a', 'u2', undefined), r('a', 'u1', null, 's2'), r('c', 'u1', null)];
+  const next = withLibraryIds(records, { a: 'm', b: 'new', c: 'v' }, me);
+  assert.deepEqual(next.map((x) => x.item.libraryId), ['m', 'kept', undefined, null, 'v']);
+  assert.equal(next[1], records[1]);
+  assert.equal(next[2], records[2]);
+  assert.equal(withLibraryIds(records, { b: 'new', z: 'm' }, me), null);
+  assert.equal(withLibraryIds(records, { a: 'm' }, null), null);
+});

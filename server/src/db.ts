@@ -903,6 +903,10 @@ const MIGRATIONS: string[] = [
      index stays for the channel list's merge and backup counts (DUP_KEY). */ `
   CREATE INDEX channels_name_key ON channels(lower(trim(name)));
   `,
+  /* Weekly charts, once per server (music/charts.ts): key 'us', 'gb'… or 'world', its English title and its songs
+     (ChartEntry[] as JSON) matched to the library. A failed fetch keeps the row of the week before. */ `
+  CREATE TABLE music_charts (key TEXT PRIMARY KEY, title TEXT NOT NULL, fetched_at TEXT NOT NULL, entries TEXT NOT NULL);
+  `,
 ];
 
 function migrate(db: Database) {

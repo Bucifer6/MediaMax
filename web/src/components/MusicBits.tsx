@@ -6,7 +6,7 @@ import { useToast } from '../state/toast';
 import { Badge, Spinner } from './ui';
 import { Icon } from './Icon';
 import { t as tr } from '../i18n';
-import { releaseAction } from '../utils/madeForYou';
+import { conflictStatus, releaseAction } from '../utils/madeForYou';
 export { ExplicitBadge } from './ExplicitBadge';
 import '../styles/music.css';
 
@@ -33,9 +33,19 @@ export function ReleaseTypeBadges({ types, all = false }: { types?: string[] | n
 
 /**
  * Request an album by its MusicBrainz release-group id (Lidarr), or its request's status: Requested, In Lidarr or
- * Available. Used by the discography's "Missing from your library" and by New releases.
+ * Available. Used by the discography's "Missing from your library", by New releases and by "Missing from this chart".
  */
-export function AlbumRequestButton({ mbid, title, status, isAdmin }: { mbid: string; title: string; status?: RequestStatus | null; isAdmin: boolean }) {
+export function AlbumRequestButton({ mbid, title, status, isAdmin, onStatus, disabled }: {
+  mbid: string;
+  title: string;
+  /** The request's status, or 'busy' while the page sends one (Request all). */
+  status?: RequestStatus | 'busy' | null;
+  isAdmin: boolean;
+  /** Told the new status after a request from this button (the page's other rows for the album follow it). */
+  onStatus?: (status: RequestStatus) => void;
+  /** Not pressable now (the page is sending Request all, which may include this album). */
+  disabled?: boolean;
+}) {
   const toast = useToast();
   const [local, setLocal] = useState<RequestStatus | 'busy' | null>(null);
   const st = local ?? status ?? null;
@@ -44,10 +54,14 @@ export function AlbumRequestButton({ mbid, title, status, isAdmin }: { mbid: str
     try {
       const r = await api.requests.create({ mediaType: 'album', externalId: mbid, title });
       setLocal(r.status);
+      onStatus?.(r.status);
       toast.success(r.status === 'pending' ? tr('web.artistMusic.requested', { title }) : tr('web.artistMusic.sentToLidarr', { title }));
     } catch (e) {
-      setLocal(null);
-      toast.error(e);
+      // Already requested, or already in the library (409): show that instead of an error.
+      const settled = conflictStatus(e);
+      setLocal(settled);
+      if (settled) onStatus?.(settled);
+      else toast.error(e);
     }
   };
   const action = st === 'busy' ? 'request' : releaseAction(st);
@@ -55,7 +69,7 @@ export function AlbumRequestButton({ mbid, title, status, isAdmin }: { mbid: str
     return <Badge tone={action === 'available' ? 'success' : 'accent'} className="missing-status">{action === 'requested' ? tr('settings.listenbrainz.requested') : action === 'available' ? tr('web.discoverCards.available') : tr('web.artistMusic.inLidarr')}</Badge>;
   }
   return (
-    <button className="btn btn-sm" onClick={() => void request()} disabled={st === 'busy'} data-nav>
+    <button className="btn btn-sm" onClick={() => void request()} disabled={st === 'busy' || disabled} data-nav>
       {st === 'busy' ? <Spinner size={14} /> : <Icon name={isAdmin ? 'download' : 'plus'} size={14} />} {isAdmin ? tr('web.artistMusic.monitorInLidarr') : tr('web.yourDjPanel.request')}
     </button>
   );

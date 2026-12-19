@@ -48,8 +48,8 @@ export function markNowPlayingOpen(): () => void {
 }
 
 /**
- * Open Now Playing. When it is already in the stack (Radio or an artist opened from it), go back to it instead of
- * stacking a second copy that Close then reveals. `replace`: from a screen that only leads to Now Playing (Radio).
+ * Open Now Playing. When it is already in the stack (Radio start or an artist opened from it), go back to it instead of
+ * stacking a second copy that Close then reveals. `replace`: from a screen that only leads to Now Playing (the seeded Radio start).
  */
 export function openNowPlaying(opts: { replace?: boolean } = {}) {
   if (nowPlayingOpen > 0) router.dismissTo('/music' as never);
@@ -57,9 +57,8 @@ export function openNowPlaying(opts: { replace?: boolean } = {}) {
   else router.push('/music' as never);
 }
 
-/** The Radio screen (app/radio.tsx), starting from `seed` (a song, album or artist) when given. */
-export function openRadio(seed?: Pick<Item, 'id' | 'title'>) {
-  if (!seed) return router.push('/radio' as never);
+/** The seeded Radio screen (app/radio.tsx): start a radio from `seed` (an album or artist). Radio itself lives in Music. */
+export function openRadio(seed: Pick<Item, 'id' | 'title'>) {
   const q = new URLSearchParams({ seed: seed.id, seedTitle: seed.title });
   router.push(`/radio?${q.toString()}` as never);
 }

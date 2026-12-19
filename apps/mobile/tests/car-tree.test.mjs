@@ -23,6 +23,7 @@ function fakeApi({ down = false } = {}) {
       if (q.sort === 'lastPlayed') return Promise.resolve({ items: [song('r1', { userData: { lastPlayedAt: '2026-12-10' } }), song('never')] });
       return Promise.resolve({ items: [song('s1'), song('s2')] });
     },
+    genreFamilies: () => (calls.push('genreFamilies'), down ? fail() : Promise.resolve([{ family: 'Rock', songs: 40 }])),
     item: (id) => (calls.push(`item:${id}`), down ? fail() : Promise.resolve(song(id))),
   };
   return api;
@@ -53,6 +54,24 @@ test('Song radio lists recently played songs; picking one starts a radio from it
   const rows = await t.children('music:songradio');
   assert.deepEqual(rows.map((n) => n.id), ['radio:r1'], 'only songs that were played');
   assert.deepEqual(await t.resolvePlay('radio:r1'), { kind: 'radio', seed: { id: 'r1', title: 'Song r1' } });
+});
+
+test('Mood radio: seven moods, then one item per big genre; each starts a radio by mood or family', async () => {
+  const t = tree(fakeApi());
+  assert.ok((await t.children('tab:music')).some((n) => n.id === 'music:moodradio'));
+  const rows = await t.children('music:moodradio');
+  assert.equal(rows.length, 8);
+  assert.ok(rows.slice(0, 7).every((n) => n.id.startsWith('moodradio:') && n.playable));
+  assert.deepEqual(rows[7].id, 'familyradio:Rock');
+  assert.deepEqual(await t.resolvePlay('moodradio:party'), { kind: 'radio', mood: 'party' });
+  assert.deepEqual(await t.resolvePlay('familyradio:Rock'), { kind: 'radio', families: ['Rock'] });
+  assert.deepEqual(await t.resolvePlay('moodradio:nope'), { kind: 'none' });
+});
+
+test('Mood radio still lists the moods when the genre list will not load', async () => {
+  const api = fakeApi();
+  api.genreFamilies = () => Promise.reject(new Error('down'));
+  assert.equal((await tree(api).children('music:moodradio')).length, 7);
 });
 
 test('downloads list and play with no connection (no request at all)', async () => {

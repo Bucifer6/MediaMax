@@ -99,6 +99,9 @@ export default async function djRoutes(app: FastifyInstance) {
     let body: DjMixRequest = req.body ?? {};
     checkHistory(body.history);
     if (body.genres && (!Array.isArray(body.genres) || body.genres.some((g) => typeof g !== 'string'))) throw badRequest('genres must be a list');
+    if (body.families != null && (!Array.isArray(body.families) || body.families.length > 50 || body.families.some((g) => typeof g !== 'string' || g.length > 60))) {
+      throw badRequest('families must be a list of up to 50 names');
+    }
     optionalId(body.seedItemId, 'seedItemId');
     if (body.anchorIds != null && (!Array.isArray(body.anchorIds) || body.anchorIds.length > 50 || body.anchorIds.some((x) => typeof x !== 'string'))) {
       throw badRequest('anchorIds must be a list of up to 50 item ids');

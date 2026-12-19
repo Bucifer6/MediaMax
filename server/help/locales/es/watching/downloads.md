@@ -3,7 +3,7 @@ title: Descargas y visualización sin conexión
 summary: Descarga películas, episodios y música para verlos sin conexión.
 section: watching
 audience: everyone
-keywords: descargar, descarga, download, sin conexión, offline, avión, viaje, guardar, teléfono, móvil, calidad, almacenamiento, espacio
+keywords: descargar, descarga, download, sin conexión, offline, avión, viaje, guardar, teléfono, móvil, calidad, almacenamiento, espacio, biblioteca, otros, series, playlist
 related: streaming-quality, apps-and-devices
 order: 8
 ---
@@ -28,6 +28,10 @@ Elige el tamaño en **Ajustes → Calidad de descarga**:
 Los tamaños convertidos (1080p, 720p, 480p) los crea el servidor mientras se descargan, así que su progreso solo muestra la cantidad descargada hasta el momento. En iPhone y iPad, los archivos que el reproductor del sistema no puede abrir (como MKV) se descargan en 1080p automáticamente.
 
 **Ajustes → Descargas** muestra cuánto espacio ocupan las descargas. Elimínalas desde la pestaña **Descargas**.
+
+## Descargas por biblioteca {#by-library}
+
+En la parte superior de la pestaña **Descargas**, unos botones te permiten elegir **Todo**, una biblioteca u **Otros**. Los episodios se agrupan bajo su serie. Las descargas sin biblioteca conocida, como las hechas sin conexión o antes de que se registraran las bibliotecas, aparecen en **Todo** y **Otros**, nunca se pierden. Una playlist o un álbum que descargaste completo con una versión anterior de la app vuelve a aparecer como playlist o álbum, no como canciones sueltas: cuando tienes conexión, la app pregunta al servidor qué canciones le pertenecen. Los nombres de las bibliotecas se recuerdan, así que los botones también funcionan sin conexión.
 
 ## En un navegador {#in-a-browser}
 

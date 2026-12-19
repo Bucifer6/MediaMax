@@ -40,6 +40,8 @@ import { RatingStars, useUserDataActions } from './common';
 import { t as tx, itemTitle } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 import { ExplicitBadge } from '@/components/ExplicitBadge';
+import { ChartMissing } from '@/components/ChartMissing';
+import { isChartPlaylist } from '@/utils/madeForYou';
 
 /**
  * Whether the header lays the art beside the title and buttons: on TV, and on short windows (a phone or the iPhone
@@ -407,7 +409,11 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
           ) : null}
         </View>
       )}
-      ListFooterComponent={similar.data?.length ? <View style={{ marginTop: t.space.xl }}><ItemRow title={tx('app.musicDetail.similarAlbums')} items={similar.data} variant="square" /></View> : undefined}
+      ListFooterComponent={
+        // A weekly chart: the songs it has that this listener can't play, to request.
+        isChartPlaylist(item) ? <ChartMissing key={item.id} playlistId={item.id} />
+        : similar.data?.length ? <View style={{ marginTop: t.space.xl }}><ItemRow title={tx('app.musicDetail.similarAlbums')} items={similar.data} variant="square" /></View> : undefined
+      }
     />
   );
 }

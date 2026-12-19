@@ -3263,6 +3263,20 @@ export type DjTransitionFx = 'none' | 'bassSwap' | 'filter' | 'echo';
 /** Shape of the mix over time. */
 export type DjEnergyCurve = 'steady' | 'build' | 'peak' | 'wave' | 'chill';
 
+/** One of the person's music playlists with the songs in it they may hear, in playlist order (GET /music/playlists/track-ids). */
+export interface PlaylistTrackIds {
+  id: string;
+  type: 'playlist';
+  title: string;
+  trackIds: string[];
+}
+
+/** A big genre of a music library with the number of songs the listener may hear in it (GET /music/genre-families). */
+export interface GenreFamily {
+  family: string;
+  songs: number;
+}
+
 export interface DjMixRequest {
   /** AI DJ: describe the mix in plain language ("chilled 90s house for a Sunday morning"). Parsed into the fields below. */
   prompt?: string;
@@ -3275,6 +3289,8 @@ export interface DjMixRequest {
   seedItemId?: string;
   /** Only use tracks from these genres (case-insensitive). */
   genres?: string[];
+  /** Big genres (families from /music/genre-families); a song matches any of them; OR-ed with `genres`. */
+  families?: string[];
   libraryId?: string;
   /** Target length; default 60. Ignored when `count` is given. */
   durationMin?: number;
@@ -5184,6 +5200,8 @@ export interface MusicSettings {
   missingHide: { singles: boolean; eps: boolean; compilations: boolean; live: boolean; other: boolean };
   /** "Recognise music": identify songs and look up each song's genres and similar artists online (default on). */
   recognition: { enabled: boolean };
+  /** Weekly chart playlists: a Top 100 for each of these countries (ISO codes, lower case, at most 6), plus Top Worldwide. */
+  charts: { countries: string[] };
 }
 
 /** How far song recognition has got. */
@@ -6746,8 +6764,15 @@ export interface Marker {
   source?: 'local' | 'chapters' | 'introdb' | 'aniskip' | 'user';
 }
 
-/** Playlists the server maintains for a listener (Liked Songs, Made for you, New on server). */
-export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server' | 'christmas-mix';
+/**
+ * Playlists the server maintains for a listener (Liked Songs, Made for you). `new-on-server` is Newly added (songs
+ * added this week); `new-releases-songs` is New releases (songs released in the last 90 days); `genre-<key>` is a weekly
+ * genre or region mix (genre-latin, genre-hip-hop, genre-manele, genre-romanian, or a big genre: genre-rock …);
+ * `chart-<key>` is a weekly chart (chart-us, chart-gb, chart-ro … by country code, chart-world for Top Worldwide) with the
+ * songs the listener may hear (GET /music/charts/:playlistId/missing lists the rest).
+ */
+export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server' | 'new-releases-songs' | 'christmas-mix'
+  | `genre-${string}` | `chart-${string}`;
 
 /** Made-for-you playlists a listener can't have yet because they haven't listened enough. */
 export type MadeForYouLock = 'dailyMix' | 'discoverWeekly' | 'onRepeat';
@@ -6783,6 +6808,35 @@ export interface NewReleasesResponse {
   canRequest: boolean;
   /** When the list was last refreshed; null when there is none yet. */
   updatedAt: string | null;
+}
+
+/**
+ * One song of a weekly chart (Top 100 per country from Apple's feed, Top Worldwide from Deezer), stored once per
+ * server. `itemId` is the library track it matched; a song the library lacks has none, and `releaseGroup` (the
+ * MusicBrainz release group of its album, what an album request is made by) when it could be found.
+ */
+export interface ChartEntry {
+  /** Position on the chart, from 1. */
+  rank: number;
+  title: string;
+  artist: string;
+  album: string | null;
+  coverUrl: string | null;
+  itemId: string | null;
+  releaseGroup: string | null;
+}
+
+/**
+ * GET /music/charts/:playlistId/missing (the listener's own chart playlist only): the chart's songs that playlist
+ * lacks, in chart order — the ones the library doesn't have and the ones the listener may not hear (`itemId` is always
+ * null here). `canRequest`: the listener may request music, the song's album (`releaseGroup`) is known and it is neither
+ * requested nor in the library (status `none`); a request is `POST /requests` with
+ * `{ mediaType: 'album', tmdbId: releaseGroup, externalId: releaseGroup, title, subtitle: artist }`.
+ * `status`: the album is in the library where the listener can see it (`available`), already requested (`requested`),
+ * or neither (`none`).
+ */
+export interface ChartMissingResponse {
+  entries: (ChartEntry & { request: { status: 'none' | 'requested' | 'available'; canRequest: boolean } })[];
 }
 
 /** GET /music/made-for-you: Liked Songs and the listener's own generated playlists, in the order to show them. */

@@ -118,3 +118,9 @@ html.tv .track-hit:focus { outline-offset: -4px; }
 .mfy-explainer-title { font-size: var(--t-base); }
 .mfy-explainer ul { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; font-size: var(--t-sm); color: var(--text-2); }
 .mfy-extras { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 20px; }
+/* Missing from this chart (under a chart playlist's songs): track rows that don't play, each with Request or a status. */
+.chart-missing { margin-top: var(--s-6); }
+.chart-missing .track-main { cursor: default; }
+.chart-missing .track-art { position: relative; display: grid; place-items: center; color: var(--text-3); }
+.chart-missing .track-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.chart-missing .track > .btn, .chart-missing .track > .missing-status { flex: none; margin-right: 12px; }

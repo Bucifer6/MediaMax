@@ -1,9 +1,9 @@
 ---
 title: Canciones que te gustan, playlists compartidas y Hecho para ti
-summary: Marca canciones con el corazón, comparte una playlist con todos en el servidor y recibe Mix diarios, Descubrimiento semanal y Nuevos lanzamientos hechos para ti.
+summary: Dale Me gusta a canciones con el corazón, comparte una playlist con todos en el servidor y recibe Mix diarios, Descubrimiento semanal, Novedades, mixes por género y listas de éxitos hechos para ti.
 section: watching
 audience: everyone
-keywords: me gusta, corazón, canciones que te gustan, favoritos, playlist, lista de reproducción, compartir, compartida, pública, privada, renombrar, reordenar, copia, hecho para ti, mix diario, descubrimiento semanal, en repetición, novedades, nuevos lanzamientos, pedir, solicitud, recomendaciones, like, liked songs, daily mix, discover weekly, spotify
+keywords: me gusta, corazón, canciones que te gustan, favoritos, playlist, lista de reproducción, compartir, compartida, pública, privada, renombrar, reordenar, copia, hecho para ti, mix diario, descubrimiento semanal, en repetición, novedades, nuevos lanzamientos, pedir, solicitud, recomendaciones, like, liked songs, daily mix, discover weekly, spotify, añadidas recientemente, mix por género, manele, latino, hip hop, listas de éxitos, top 100, top mundial, lo que falta de esta lista
 related: music, dj-mode, requesting
 order: 10
 ---
@@ -41,7 +41,10 @@ En una playlist compartida solo ves las canciones que puedes reproducir: el acce
 | **Mix diario 1–4** | Hasta cuatro mixes, cada uno en torno a un grupo de artistas que escuchas, con canciones que conoces y otras que no has oído | Cada día |
 | **En repetición** | Las canciones que más has escuchado en los últimos 30 días | Cada día |
 | **Descubrimiento semanal** | 30 canciones de la biblioteca que nunca has escuchado, elegidas según tus gustos | Los lunes |
-| **Novedades en {{product}}** | Las canciones añadidas a la biblioteca esta semana, primero las que probablemente te gusten más | Los viernes |
+| **Añadidas recientemente** | Las canciones añadidas a la biblioteca en los últimos 7 días, primero las que probablemente te gusten más | Los viernes |
+| **Novedades** | Canciones publicadas en los últimos 90 días que están en la biblioteca | Los viernes |
+| **Mixes por género** (como **Mix latino**, **Mix de hip hop y rap**, **Mix de manele**, **Mix rumano**) | 50 canciones de un mismo tipo de música o de una misma región | Los lunes |
+| **Top 100 USA**, **Top 100 UK**, **Top 100 Romania**, **Top mundial** | Las canciones de esa lista que están en la biblioteca, en el orden de la lista | Los viernes |
 
 Se actualizan poco después de las 04:00 (hora del servidor) esos días, y las primeras aparecen como mucho una hora después de que empieces a escuchar música. Cada actualización cambia las canciones pero mantiene la misma playlist, así que los enlaces y las descargas siguen funcionando. Nunca incluyen canciones que las restricciones del DJ de un administrador no te permitan.
 
@@ -51,14 +54,30 @@ Un administrador puede ocultar la fila **Hecho para ti** en **Administración �
 
 Los Daily Mix y Discover Weekly nunca incluyen canciones navideñas. Del 1 de diciembre al 6 de enero también aparece un **Mix navideño** en **Hecho para ti**, con canciones navideñas que conoces y te gustan; se quita después del 6 de enero.
 
-## Nuevos lanzamientos {#new-releases}
+## Novedades y Añadidas recientemente {#new-releases}
 
-Cuando hay algo nuevo, una tarjeta **Nuevos lanzamientos** en **Hecho para ti** abre una lista de álbumes, EP y sencillos publicados en las últimas cuatro semanas por artistas que escuchas (al menos 3 reproducciones o un Me gusta en los últimos seis meses) y que el servidor aún no tiene. La lista viene de MusicBrainz y se actualiza los viernes.
+**Novedades** reúne las canciones publicadas en los últimos 90 días. La fecha sale de las etiquetas de la canción: una fecha completa cuenta tal cual (una fecha futura cuenta como hoy) y un año sin fecha solo cuenta si es el año actual. Una canción de una reedición de un álbum antiguo, cuya pista lleva un año anterior, se deja fuera. **Añadidas recientemente** reúne las canciones que llegaron a la biblioteca en los últimos 7 días; nunca retrocede más para llenarse. Ambas ponen primero las canciones que probablemente te gusten más, y una lista con menos de 5 canciones se oculta hasta que haya suficientes.
+
+## Novedades para pedir {#new-releases-to-request}
+
+Cuando hay algo nuevo, una tarjeta **Novedades para pedir** en **Hecho para ti** abre una lista de álbumes, EP y sencillos publicados en las últimas cuatro semanas por artistas que escuchas (al menos 3 reproducciones o un Me gusta en los últimos seis meses) y que el servidor aún no tiene. La lista viene de MusicBrainz y se actualiza los viernes.
 
 Si puedes pedir música, cada lanzamiento tiene un botón **Pedir**. Después, su estado pasa a **Solicitado**, **En Lidarr** y, cuando llega el álbum, **Disponible**. Un lanzamiento que se añade a la biblioteca sin haberlo pedido sigue en la lista hasta la actualización del viernes siguiente. Consulta [Pedir películas, series, música y libros](help:requesting).
 
+## Mixes por género y región {#genre-mixes}
+
+Cada lunes recibes mixes de 50 canciones, cada uno de un mismo tipo de música: **Mix latino**, **Mix de hip hop y rap**, **Mix de manele**, **Mix rumano** y un mix por cada género grande (rock, pop, electrónica, etc.) con al menos 100 canciones en la biblioteca. Ves hasta 8, primero los que más escuchas. Cada mix necesita al menos 30 canciones que puedas escuchar, y **Mix de manele** y **Mix rumano** están entonces siempre entre tus 8. Tus favoritas y las más escuchadas ocupan como máximo un tercio de un mix, y ningún artista tiene más de 3 canciones. Los mixes por región usan el país de cada artista, que {{product}} consulta en MusicBrainz y completa durante la semana.
+
+## Listas de éxitos {#charts}
+
+Los viernes {{product}} obtiene las listas actuales, **Top 100 USA**, **Top 100 UK**, **Top 100 Romania** y **Top mundial**, y crea una playlist con las canciones de cada lista que están en la biblioteca, en el orden de la lista. Las listas por país vienen del Top 100 público de Apple y **Top mundial** de la lista de Deezer. Una lista se oculta cuando tiene menos de 10 canciones en la biblioteca o que puedas reproducir, y si no se puede obtener una lista, se mantiene la de la semana anterior.
+
+Debajo de una lista, **Lo que falta de esta lista** muestra las canciones que la biblioteca no tiene. Si puedes pedir música, pulsa **Pedir** junto a una (pide el álbum de la canción) o **Pedir todo**; el estado sigue después los mismos pasos que arriba. Funciona en el teléfono y en la web. Un administrador elige los países (hasta 6) en **Administración → Ajustes del servidor → Metadatos → Identificación de música → Listas de éxitos**.
+
 ## En las apps {#apps}
 
-Las playlists que otros comparten contigo, Canciones que te gustan y la radio con toda tu biblioteca ya funcionan en la app actual para móvil y TV. Actualiza la app para tener allí los corazones, la fila **Hecho para ti**, Nuevos lanzamientos y los botones para compartir, renombrar, reordenar y copiar playlists. En la app están en el menú de acciones de la playlist, y las playlists están en la pestaña **Biblioteca**.
+Las playlists que otros comparten contigo, Canciones que te gustan y la radio con toda tu biblioteca ya funcionan en la app actual para móvil y TV. Actualiza la app para tener allí los corazones, la fila **Hecho para ti**, Novedades y los botones para compartir, renombrar, reordenar y copiar playlists. En la app están en el menú de acciones de la playlist, y las playlists están en la pestaña **Biblioteca**.
 
 Las apps de música Subsonic ven las playlists compartidas como playlists públicas, con su propietario; las privadas solo las ve su propietario.
+
+Los mixes por género, las listas de éxitos y la lista **Lo que falta de esta lista** también aparecen en la app web.

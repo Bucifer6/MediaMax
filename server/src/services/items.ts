@@ -17,6 +17,8 @@ import { syncLiked } from './music/liked.js';
 import { getEnforced, rulesEmpty, ruleSetWhere } from './dj/rules.js';
 import { mdblistRowIds } from './mdblist.js';
 import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
+import { genreMixTitle } from './music/genreMixes.js';
+import { chartKeyOf, chartTitle } from './music/charts.js';
 
 /* ----------------------------- access ------------------------------ */
 
@@ -225,12 +227,22 @@ const GENERATED_TITLE_KEYS: Record<string, string> = {
   'on-repeat': 'music.made.onRepeat',
   'christmas-mix': 'music.made.christmasMix',
   'new-on-server': 'music.made.newOnServer',
+  'new-releases-songs': 'music.made.newReleasesSongs',
 };
 
-/** The translation key (and its values) of a generated playlist's title; the server name is the current one. */
+/**
+ * The translation key (and its values) of a generated playlist's title. Newly added still sends the server name:
+ * older apps translate the same key as "New on {server}". A genre mix: a special one (Latino, Romanian …) has a key of its
+ * own, a big genre's is "{name} Mix" with the genre's name; older apps show the English title instead. A chart: "Top 100
+ * {country}" with the country's English name, or "Top Worldwide" (charts.ts chartTitle).
+ */
 function generatedTitle(kind: string): Pick<Item, 'titleKey' | 'titleVars'> {
   const mix = /^daily-mix-(\d)$/.exec(kind);
   if (mix) return { titleKey: 'music.made.dailyMix', titleVars: { n: mix[1] } };
+  const genre = genreMixTitle(kind);
+  if (genre) return genre.vars ? { titleKey: genre.key, titleVars: genre.vars } : { titleKey: genre.key };
+  const chart = chartKeyOf(kind);
+  if (chart) return chartTitle(chart);
   if (kind === 'new-on-server') return { titleKey: GENERATED_TITLE_KEYS[kind], titleVars: { server: getBranding().serverName } };
   return GENERATED_TITLE_KEYS[kind] ? { titleKey: GENERATED_TITLE_KEYS[kind] } : {};
 }
@@ -1052,10 +1064,15 @@ export function assertNotOthersPlaylist(itemId: string, user: User): void {
 
 /**
  * ORDER BY terms for generated playlists (alias `i`), in the order Made for you shows them: Liked Songs, Daily Mix 1–4,
- * Discover Weekly, On Repeat, New on <server>.
+ * Discover Weekly, On Repeat, Newly added, New releases, the Christmas Mix, the genre mixes (in the person's order),
+ * the charts (countries as configured, then Top Worldwide), then anything else. New releases and the Christmas Mix come
+ * before the genre mixes and charts so a busy account's Home row (20 lists) still shows them. publish.ts keeps the order
+ * of the genre mixes and of the charts at the front of their sort_title.
  */
 export const GENERATED_ORDER = `CASE WHEN i.generated = 'liked' THEN 0 WHEN i.generated LIKE 'daily-mix-%' THEN 1 WHEN i.generated = 'discover-weekly' THEN 2
-  WHEN i.generated = 'on-repeat' THEN 3 WHEN i.generated = 'new-on-server' THEN 4 ELSE 5 END, i.generated, i.sort_title`;
+  WHEN i.generated = 'on-repeat' THEN 3 WHEN i.generated = 'new-on-server' THEN 4 WHEN i.generated = 'new-releases-songs' THEN 5
+  WHEN i.generated = 'christmas-mix' THEN 6 WHEN i.generated LIKE 'genre-%' THEN 7 WHEN i.generated LIKE 'chart-%' THEN 8 ELSE 9 END,
+  CASE WHEN i.generated LIKE 'genre-%' OR i.generated LIKE 'chart-%' THEN i.sort_title END, i.generated, i.sort_title`;
 
 /**
  * Collections, or playlists by scope: `mine` = the user's own (not generated) with Liked Songs first; `shared` =
@@ -1074,6 +1091,33 @@ export function listContainers(user: User, type: 'collection' | 'playlist', scop
   const kept = type === 'playlist' && kind ? items.filter((it) => !it.playlistKind || it.playlistKind === kind) : items;
   for (const it of kept) if (it.smart && smartHooks.evaluate) it.childCount = smartHooks.evaluate(user, it.smart, 1, 0).total;
   return kept;
+}
+
+/**
+ * Every music playlist of the user's own (Liked Songs and generated ones included; smart ones have no stored members)
+ * with the songs they may hear, in playlist order. Members follow memberWhere: access for plain playlists, access plus
+ * the enforced restrictions for generated ones. One query for all members.
+ */
+export function playlistTrackIds(user: User): { id: string; type: 'playlist'; title: string; trackIds: string[] }[] {
+  const plain = memberWhere(user, { type: 'playlist', owner_id: user.id, generated: null });
+  const made = memberWhere(user, { type: 'playlist', owner_id: user.id, generated: 'made' });
+  const same = plain.sql === made.sql;
+  const cond = same ? plain.sql : `((p.generated IS NULL AND ${plain.sql}) OR (p.generated IS NOT NULL AND ${made.sql}))`;
+  const params = same ? plain.params : [...plain.params, ...made.params];
+  const rows = db.all<{ pid: string; title: string; tid: string | null }>(
+    `SELECT p.id pid, p.title title, i.id tid FROM items p
+     LEFT JOIN collection_items ci ON ci.collection_id = p.id
+     LEFT JOIN items i ON i.id = ci.item_id AND i.type = 'track' AND ${cond}
+     WHERE p.type = 'playlist' AND p.owner_id = ? AND p.playlist_kind = 'music' AND p.smart IS NULL
+     ORDER BY CASE WHEN p.generated = 'liked' THEN 0 WHEN p.generated IS NULL THEN 1 ELSE 2 END, p.sort_title, p.id, ci.sort, i.sort_title`,
+    ...params, user.id);
+  const out = new Map<string, { id: string; type: 'playlist'; title: string; trackIds: string[] }>();
+  for (const r of rows) {
+    let e = out.get(r.pid);
+    if (!e) out.set(r.pid, e = { id: r.pid, type: 'playlist', title: r.title, trackIds: [] });
+    if (r.tid) e.trackIds.push(r.tid);
+  }
+  return [...out.values()];
 }
 
 /** Ids of the members a viewer gets (see memberWhere), in playlist order; a smart list's current matches. */

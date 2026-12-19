@@ -6,12 +6,13 @@ import { Badge, Field, Skeleton, Spinner, Switch } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { SecretInput } from './MetadataSettings';
 import { t as tr } from '../i18n';
+import { chartCountriesInput, MAX_CHART_COUNTRIES } from '../utils/madeForYou';
 import '../styles/music.css';
 
 /**
  * Server settings → Metadata → Music identification: AcoustID key (write-only) + automatic identification of untagged
- * tracks, song recognition (on/off, progress, run now), and which release types "Missing from your library" leaves out
- * on artist pages.
+ * tracks, song recognition (on/off, progress, run now), which release types "Missing from your library" leaves out
+ * on artist pages, and the countries of the weekly chart playlists.
  */
 export function MusicIdentificationSettings() {
   const toast = useToast();
@@ -20,10 +21,13 @@ export function MusicIdentificationSettings() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The Charts field as typed ("us, gb ro"); its valid codes go into the settings as they're typed. */
+  const [chartsText, setChartsText] = useState('');
 
   const apply = (r: MusicSettingsResponse) => {
     setResp(r);
     setS(r.settings);
+    setChartsText(r.settings.charts?.countries.join(', ') ?? '');
     setDirty(false);
   };
   useEffect(() => {
@@ -35,6 +39,11 @@ export function MusicIdentificationSettings() {
   const setA = (patch: Partial<MusicSettings['acoustid']>) => { setS({ ...s, acoustid: { ...s.acoustid, ...patch } }); setDirty(true); };
   const setH = (patch: Partial<MusicSettings['missingHide']>) => { setS({ ...s, missingHide: { ...s.missingHide, ...patch } }); setDirty(true); };
   const setR = (patch: Partial<MusicSettings['recognition']>) => { setS({ ...s, recognition: { ...s.recognition, ...patch } }); setDirty(true); };
+  const charts = chartCountriesInput(chartsText);
+  const chartsError = charts.invalid.length
+    ? tr('admin.musicIdentification.chartCountriesInvalid', { codes: charts.invalid.join(', ') })
+    : charts.tooMany ? tr('admin.musicIdentification.chartCountriesTooMany', { max: MAX_CHART_COUNTRIES }) : null;
+  const setCharts = (text: string) => { setChartsText(text); setS({ ...s, charts: { countries: chartCountriesInput(text).countries } }); setDirty(true); };
   const save = async () => {
     setSaving(true);
     try {
@@ -115,8 +124,18 @@ export function MusicIdentificationSettings() {
           <Switch checked={s.missingHide.other} onChange={(v) => setH({ other: v })} label={tr('admin.musicIdentification.soundtracksRemixesDemosAnd')} />
         </div>
       </div>
+      {/* Older servers have no chart playlists (no `charts` in their settings): no field. */}
+      {s.charts && (
+        <div className="md-card">
+          <div className="md-card-head"><strong>{tr('admin.musicIdentification.charts')}</strong></div>
+          <Field label={tr('admin.musicIdentification.chartCountries')} hint={tr('admin.musicIdentification.chartCountriesHint', { max: MAX_CHART_COUNTRIES })}>
+            <input className="input" value={chartsText} onChange={(e) => setCharts(e.target.value)} placeholder="us, gb, ro" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-invalid={chartsError ? true : undefined} />
+          </Field>
+          {chartsError && <p className="form-error" role="alert">{chartsError}</p>}
+        </div>
+      )}
       <div className="row-gap">
-        <button className="btn btn-primary" onClick={() => void save()} disabled={!dirty || saving}>{saving ? <Spinner size={16} /> : <Icon name="check" size={16} />} {tr('admin.musicIdentification.saveMusicSettings')}</button>
+        <button className="btn btn-primary" onClick={() => void save()} disabled={!dirty || saving || !!chartsError}>{saving ? <Spinner size={16} /> : <Icon name="check" size={16} />} {tr('admin.musicIdentification.saveMusicSettings')}</button>
       </div>
     </div>
   );

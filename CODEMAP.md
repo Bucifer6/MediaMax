@@ -506,7 +506,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   Car: `src/car/tree.ts` `music:radio` / `tab:radio`, `CarMediaType 'station'`.
 - App radio and random play: `app/radio.tsx` + `src/player/radioOptions.ts` (seed / genre / mood / beat / decade → `DjMixRequest`,
   moods use `energyMin`/`energyMax` percentiles: `dj/mix.ts energyBand`), `state/music.tsx startRadio` / `playRandom` (`radio` state;
-  random play fades like any other queue). Entry points: Now Playing chip, `MusicDetail.tsx` album/artist buttons, `app/library/[id].tsx`.
+  random play fades like any other queue). Entry points: Now Playing chip (opens the Mix it sheet), `MusicDetail.tsx` album/artist buttons, `app/library/[id].tsx`.
+  `app/radio.tsx` now only serves seeded radios (song / album / artist); the Library-tab Radio tile and the Radio / Random chips are gone.
+- Music Home (the music library's first chip, `src/components/MusicHome.tsx`; pure model `src/player/musicHome.ts`, test `tests/music-home.test.mjs`):
+  your playlists + New playlist (`NewPlaylistSheet.tsx`), Radio mood tiles (one tap: `startRadio(radioRequest({ mood, libraryId }))` then Now Playing,
+  a failure shows under the row), Mix it (`RadioMixSheet.tsx`: mood, beat, decade, genres; the only place beat and decade remain), Genres (top
+  `HOME_GENRES` 8 big genres from `GET /music/genre-families`, `genreTiles` expands to More genres, never raw tags), Find a genre (`searchGenres`, up to
+  `GENRE_RESULTS` 20, tags and families; typed text only), Shuffle all, Made for you. `homeSections` drops Genres when the library has no families.
+  Radio of a big genre sends `DjMixRequest.families`. Car: `src/car/tree.ts` Music has a "Mood & genre radio" folder (moods + big genres).
 - App fades and gapless joins (`src/player/crossfade.ts`, pure, tests `tests/crossfade.test.mjs`): the phone and TV app is a plain
   music player (no Automix, Your DJ, DJ screen, radio host or Mix on the app; the web and the server keep the DJ). One
   setting, Settings → Playback → Crossfade seconds (`musicCrossfadeSec`): Off (0) or 1-12 s. The server always sends a
@@ -649,6 +656,28 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   listeners with music seen in 60 days. Your DJ (`dj/session.ts`): `Sess.newListener` opens with and alternates a
   "New music" segment (kind `recent`, `freshMusic`), and `startingProfile` falls back to the freshest songs' style.
   Tests: `made-for-you.test.ts`, `made-for-you-task.test.ts`, `your-dj.test.ts`.
+- Big genres (`genres.ts familyOf` / `familiesOf`): any tag → one of the 21 families (tag parts via `splitTag`, `resolveStyle`, then keyword fallback; a tag
+  with neither, such as "Songs" or "_clean", is null, never a stray substring: "Rocksteady" is Reggae). `DjMixRequest.families` (`dj/mix.ts`, `routes/dj.ts`)
+  plays a family: a song matches when any of its tags' family is listed; OR-ed with `genres`; without `families` a radio is unchanged.
+  `GET /music/genre-families?libraryId=` (`routes/music.ts`) → `{ family, songs }[]`, families with fewer than 20 songs left out. Test: `genre-families.test.ts`, `radio-families.test.ts`.
+- Made for you kinds added (all built per person in `publish.ts` steps, published like the others; a kind a client doesn't know shows its English title,
+  `items.ts generatedTitle`): `new-releases-songs` = New releases, songs released in the last 90 days (`madeForYou.ts`, `fresh.ts releasedWithin`: a bare year counts only
+  when it is the current year, a future date counts as today, a reissue with an older track year is left out), Fridays; `new-on-server` = Newly added, last 7 days, never
+  widened (step version 2 rebuilds it once); both hidden under 5 songs. The MusicBrainz albums card is "New releases to request" (`new-releases`).
+  `genre-*` (`music/genreMixes.ts`, Mondays): Latino, Hip Hop & Rap, Manele, Romanian + one per family with 100+ library songs; 50 songs, a person sees at most 8
+  and only mixes of 30+ songs they may hear (Manele / Romanian always offered at 30+), favourites and most-played at most a third, at most 3 per artist, in the order
+  of what they play. Region mixes use the artist's country from MusicBrainz (`music/artistCountry.ts fillArtistCountries`, through `mbGet`, run weekly after the playlists).
+  `chart-*` (`music/charts.ts`, Fridays, once per server): Top 100 per country from Apple's public RSS and Top Worldwide from Deezer (`providerFetch`, `ENV` base
+  overrides); countries in admin Music identification → Charts (`chartKeys`, default `us gb ro`, at most 6); entries matched by `playlistImport/match.ts`; a source
+  that fails or returns nothing keeps last week's chart; hidden under `MIN_CHART_SONGS` 10 playable songs. Named by country ("Top 100 USA"), never by a trademarked chart brand.
+  `GET /music/charts/:playlistId/missing` (`chartMissing`: entries not in the library with their request status, no albums the person can't see) feeds "Missing from this
+  chart" with Request / Request all (an album request through Lidarr) on the phone (`components/ChartMissing.tsx`) and web (`components/ChartMissing.tsx`).
+  A loose library match (`check`) counts as in the library, as in the playlist importer. The fetch marks the week done (`mfy:charts`) only when it stored a
+  chart; otherwise it is tried again at most once a day (`mfy:charts:tried`) and a later success rebuilds everyone's chart playlists. A request refused as a
+  duplicate (409) shows as Requested / Available (`conflictStatus`), and row buttons are disabled during Request all.
+  Made for you order (`items.ts GENERATED_ORDER`): Liked Songs, Daily Mixes, Discover Weekly, On Repeat, Newly added, New releases, Christmas Mix, genre mixes
+  (the person's order), charts (`chartKeys` order); New releases and the Christmas Mix come before the mixes so the Home row (20 lists) keeps them.
+  Tests: `genre-mixes.test.ts`, `charts.test.ts`, `artist-country.test.ts`, `playlist-track-ids.test.ts`, `new-releases.test.ts`, `made-for-you*.test.ts`; app `tests/made-for-you.test.mjs`; web `web/test/madeForYou.test.ts`.
 - Watch out: never rewrite displayed genres or files; the style and family are derived. Clients send `anchorIds` and `mode` on top-ups.
 
 ### Playlist kinds (`server/src/services/items.ts`, `shared/src/types.ts PlaylistKind`)
@@ -735,6 +764,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `src/utils/savedLists.ts`). Downloads (`app/(tabs)/downloads.tsx`) shows "Albums and playlists" first: each plays its
   downloaded songs in the list's order with no connection; its bin removes those songs and forgets the list. A list shows
   while one of its songs is downloaded. Online, any downloaded song already plays from the phone (`music.tsx`).
+  Downloads by library (`utils/savedLists.ts`, pure, test `tests/downloaded-lists.test.mjs`): chips All / each library / Other
+  (`libraryGroups`, `OTHER_LIBRARY`; a record with no `item.libraryId` shows under All and Other, never vanishes), series grouped by show (`showsOf`),
+  playlists and albums downloaded before lists were remembered rebuilt as lists (`listsToRebuild`, track ids from `GET /music/playlists/track-ids`, one
+  call; `albumsToCheck`). List and library lookups are cached for the session (`libraryLookups`) and library names are kept for offline;
+  `state/downloadScope.ts withLibraryIds` fills `libraryId` on old records.
 - Car (CarPlay / Android Auto): `src/car/CarBridge.tsx` (commands, now playing) + `src/car/tree.ts` (lists) +
   `modules/mediamax-car` (Swift `CarPlayController.swift`, Kotlin `MediaMaxCarService.kt`). Music tab: Shuffle all, Liked,
   Playlists, Artists, Albums, Songs, Song radio (recently played → `radio:<id>` → `PlayRequest` kind `radio`), Downloads

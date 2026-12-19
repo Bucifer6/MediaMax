@@ -5,10 +5,13 @@
 import type {
   AutoSyncRequest,
   AutoSyncResponse,
+  GenreFamily,
   MadeForYouResponse,
   NewReleasesResponse,
+  ChartMissingResponse,
   PlaylistKind,
   PlaylistScope,
+  PlaylistTrackIds,
   UpdatePlaylistRequest,
   ApiError as ApiErrorBody,
   EpisodeRatings,
@@ -719,6 +722,14 @@ export class MediaMaxClient {
   genres(libraryId?: string) {
     return this.get<string[]>('/genres', { libraryId });
   }
+  /** The music library's big genres (families with 20+ songs), biggest first. */
+  genreFamilies(libraryId?: string) {
+    return this.get<GenreFamily[]>('/music/genre-families', { libraryId });
+  }
+  /** Every music playlist of the person (their own and Made for you) with its song ids, in order: the Downloads screen rebuilds old saves from it. */
+  playlistTrackIds() {
+    return this.get<PlaylistTrackIds[]>('/music/playlists/track-ids');
+  }
   /** `tv`: the lean TV Home (the slideshow, Continue watching / Next up, What's new, Live TV and recommendations). */
   home(view?: 'tv') {
     return this.get<HomeResponse>(view ? `/home?view=${view}` : '/home');
@@ -736,6 +747,10 @@ export class MediaMaxClient {
   /** The listener's weekly New releases (Fridays), each with its album request, if any. */
   newReleases() {
     return this.get<NewReleasesResponse>('/music/new-releases');
+  }
+  /** A chart playlist's songs the listener can't play (own chart playlists only; 404 otherwise), each with its album request. */
+  chartMissing(playlistId: string) {
+    return this.get<ChartMissingResponse>(`/music/charts/${encodeURIComponent(playlistId)}/missing`);
   }
   /** mine (default: own, Liked Songs first) | shared (shared by others, with ownerName) | made (made for you). */
   /** `kind`: only playlists of that kind (plus empty ones without a kind yet). */

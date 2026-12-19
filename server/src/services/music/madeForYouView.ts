@@ -43,7 +43,7 @@ export function newReleaseSummary(userId: string, t: Translate = translator('en'
     if (p && !art.includes(p)) art.push(p);
     if (art.length === 4) break;
   }
-  const cover = cachedCover('new-releases', t('music.made.newReleases'), art.length >= 4 ? art : art.slice(0, 1));
+  const cover = cachedCover('new-releases', t('music.made.newReleasesToRequest'), art.length >= 4 ? art : art.slice(0, 1));
   return { count: releases.length, updatedAt: r.updated_at, ...(cover ? { artUrl: imageUrl(cover)! } : {}) };
 }
 

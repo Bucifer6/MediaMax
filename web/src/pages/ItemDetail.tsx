@@ -31,6 +31,8 @@ import { AudioBadges, audioFormat, channelText } from '../components/AudioBadge'
 import { ArrItemActions } from '../components/ArrItemActions';
 import { AlbumFacts, ArtistCredits, ExplicitBadge, MusicBrainzLinks, ReleaseTypeBadges } from '../components/MusicBits';
 import { ArtistDiscography, RelatedArtists } from '../components/ArtistMusic';
+import { ChartMissing } from '../components/ChartMissing';
+import { isChartPlaylist } from '../utils/madeForYou';
 import { ReportIssueDialog, useCanReportIssue } from '../components/ReportIssue';
 import { canFixMatch } from '../components/FixMatch';
 import { canSearchSubtitles, SubtitleSearchModal } from '../components/SubtitleSearch';
@@ -1087,6 +1089,7 @@ export function ItemPage() {
         {(item.type === 'audiobook' || item.type === 'bookpart') && <BookmarksSection item={item} />}
         {item.type === 'audiobook' && item.series?.name && <SeriesRow item={item} />}
         {(item.type === 'album' || item.type === 'playlist') && <TrackList key={item.smart ? JSON.stringify(item.smart) : 'manual'} parent={item} removable={item.type === 'playlist' && !item.smart && !item.generated && playlistMine} onRemove={removeFromContainer} reorderable={playlistMine && playlistPlain} onReorder={(ids) => void reorderPlaylist(ids)} />}
+        {isChartPlaylist(item) && <ChartMissing key={item.id} playlistId={item.id} />}
         {item.type === 'artist' && <ArtistDiscography artist={item} />}
         {item.type === 'artist' && <RelatedArtists artist={item} />}
         {item.type === 'collection' && <ChildrenGrid key={item.smart ? JSON.stringify(item.smart) : 'manual'} parent={item} removable={isAdmin && !item.smart} onRemove={removeFromContainer} />}

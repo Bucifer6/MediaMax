@@ -30,7 +30,7 @@ import { useDownloads } from '@/state/downloads';
 import { MediaMaxCar, type CarCommand, type CarNowPlaying, type CarPlayFromSearch, type MediaMaxCarNativeModule } from '../../modules/mediamax-car';
 import { nextSpeed, normalizeSpeed, syncCarLanguage, type VoiceSearchHints } from './policy';
 import { CarTree, type PlayRequest } from './tree';
-import { radioLabel, radioRequest } from '@/player/radioOptions';
+import { radioLabel, radioRequest, type RadioChoice } from '@/player/radioOptions';
 import { isStation } from '@/player/station';
 import { t as tr, type LocaleCode } from '@/i18n';
 import { explicitTitle, isExplicit } from '@/utils/explicit';
@@ -41,11 +41,11 @@ export function CarBridge({ locale }: { locale: LocaleCode }) {
   return <CarBridgeInner car={MediaMaxCar} locale={locale} />;
 }
 
-/** A radio from one song (the Now Playing button, or a pick in Song radio), as Start radio on the phone. */
-function startRadioFrom(m: ReturnType<typeof useMusic>, seed: { id: string; title: string }) {
+/** A radio from one song (the Now Playing button, or a pick in Song radio) or by mood / big genre (the Home tiles). */
+function startRadioFrom(m: ReturnType<typeof useMusic>, choice: RadioChoice) {
   // A failure is logged here, not left in the player's error under the song that keeps playing.
-  m.startRadio(radioRequest({ seed }), radioLabel({ seed }), { onError: (e) => console.warn('[car] could not start radio:', e) }).then(
-    (ok) => ok || console.warn('[car] not enough music for a radio from', seed.id),
+  m.startRadio(radioRequest(choice), radioLabel(choice), { onError: (e) => console.warn('[car] could not start radio:', e) }).then(
+    (ok) => ok || console.warn('[car] not enough music for that radio'),
     (e: unknown) => console.warn('[car] could not start radio:', errorMessage(e)),
   );
 }
@@ -148,7 +148,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
       const m = musicRef.current;
       if (req.kind === 'queue' && req.items.length) m.playQueue(req.items, req.index, req.shuffle ? { shuffle: true } : undefined);
       else if (req.kind === 'jump') m.jumpTo(req.index);
-      else if (req.kind === 'radio') startRadioFrom(m, req.seed);
+      else if (req.kind === 'radio') startRadioFrom(m, { seed: req.seed, mood: req.mood, families: req.families });
     };
     const play = (resolve: () => Promise<PlayRequest>) => {
       const source = treeRef.current;
@@ -192,7 +192,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
           m.setShuffle(true);
           break;
         case 'radio': {
-          if (cur?.type === 'track' && !isStation(cur)) startRadioFrom(m, { id: cur.id, title: cur.title });
+          if (cur?.type === 'track' && !isStation(cur)) startRadioFrom(m, { seed: { id: cur.id, title: cur.title } });
           break;
         }
         case 'like': {

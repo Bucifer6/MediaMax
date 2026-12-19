@@ -2,9 +2,10 @@
  * Generated playlist artwork (Made for you and Liked Songs): a 600 px square JPEG made with ffmpeg, cached under
  * the image cache (`mixes/`) by a digest of everything drawn, so the same inputs reuse one file.
  *
- *  - Daily Mix, Discover Weekly, On Repeat, New on <server>, Christmas Mix: a 2×2 of the playlist's artist pictures
- *    (Daily Mix) or album covers (the others), one picture when fewer than four, a gradient when none; tinted in the
- *    kind's accent colour, darkened at the bottom, with the title in the owner's language and an accent bar.
+ *  - Daily Mix, Discover Weekly, On Repeat, Newly added, New releases, genre mixes, charts, Christmas Mix: a 2×2 of the
+ *    playlist's artist pictures (Daily Mix, genre mixes) or album covers (the others), one picture when fewer than
+ *    four, a gradient when none; tinted in the kind's accent colour, darkened at the bottom, with the title in the
+ *    owner's language and an accent bar.
  *  - Liked Songs: the same for everyone, a violet-to-pink gradient with a heart.
  *
  * The title needs the bundled font (config.fontsDir); without it the cover is drawn without text. Any failure
@@ -39,6 +40,7 @@ const ACCENTS: Record<string, string> = {
   'discover-weekly': '3DDC97',
   'on-repeat': 'C246F0',
   'new-on-server': 'FF7A3D',
+  'new-releases-songs': '0EA5E9',
   'christmas-mix': 'D7263D',
   'new-releases': 'F5B83D',
 };
@@ -46,17 +48,38 @@ const ACCENTS: Record<string, string> = {
 export type CoverKind = GeneratedKind | 'new-releases' | 'playlist';
 /** Accents for people's own playlists (autoCovers.ts), picked by the playlist's id so each keeps its colour. */
 export const PLAYLIST_ACCENTS = ['E8457A', '2EC4B6', 'F4A93B', '5B7CFA', '3DDC97', 'C246F0', 'FF7A3D'];
-const accentOf = (kind: CoverKind) => ACCENTS[kind] ?? 'E8457A';
+/** Genre mixes: the special ones have their own colour, a big genre's is picked from GENRE_PALETTE by its key. */
+const GENRE_ACCENTS: Record<string, string> = { 'genre-latin': 'FF5E5B', 'genre-hip-hop': 'FFC233', 'genre-manele': 'E040FB', 'genre-romanian': '2B6CD9' };
+const GENRE_PALETTE = ['14B8A6', '8B5CF6', 'F97316', '22C55E', 'EC4899', '6366F1', 'EAB308', '06B6D4'];
+/** Charts: Top Worldwide has its own colour, a country's is picked from CHART_PALETTE by its key. */
+const WORLD_CHART_ACCENT = '22D3EE';
+const CHART_PALETTE = ['EF4444', 'F59E0B', '10B981', '3B82F6', 'A855F7', 'F43F5E'];
+
+/** A stable pick from `palette` for `kind`. */
+function paletteOf(kind: string, palette: string[]): string {
+  let h = 0;
+  for (const ch of kind) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+  return palette[h % palette.length];
+}
+
+/** A kind's accent colour (RRGGBB). */
+export function accentOf(kind: CoverKind): string {
+  if (ACCENTS[kind]) return ACCENTS[kind];
+  if (kind.startsWith('genre-')) return GENRE_ACCENTS[kind] ?? paletteOf(kind, GENRE_PALETTE);
+  if (kind.startsWith('chart-')) return kind === 'chart-world' ? WORLD_CHART_ACCENT : paletteOf(kind, CHART_PALETTE);
+  return 'E8457A';
+}
 
 const hex = (c: string) => [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16));
 
-/** Up to four distinct pictures for a cover: the artists' (Daily Mix) or the tracks' album covers, in list order. */
+/** Up to four distinct pictures for a cover: the artists' (Daily Mix, genre mixes) or the tracks' album covers, in list
+ *  order. */
 export function coverArt(kind: GeneratedKind | 'playlist', trackIds: string[], artistIds: string[] = []): string[] {
   const out: string[] = [];
   const add = (p: string | null | undefined) => {
     if (p && !out.includes(p) && out.length < 4) out.push(p);
   };
-  if (kind.startsWith('daily-mix-')) {
+  if (kind.startsWith('daily-mix-') || kind.startsWith('genre-')) {
     for (const a of artistIds) add(db.get<{ poster: string | null }>('SELECT poster FROM items WHERE id = ?', a)?.poster);
   }
   if (out.length < 4) {

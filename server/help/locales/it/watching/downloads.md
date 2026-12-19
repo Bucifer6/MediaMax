@@ -3,7 +3,7 @@ title: Download e visione offline
 summary: Scarica film, episodi e musica per guardarli senza connessione.
 section: watching
 audience: everyone
-keywords: download, scaricare, offline, senza connessione, aereo, viaggio, salvare, telefono, qualità, spazio, archiviazione
+keywords: download, scaricare, offline, senza connessione, aereo, viaggio, salvare, telefono, qualità, spazio, archiviazione, libreria, altri, serie, playlist
 related: streaming-quality, apps-and-devices
 order: 8
 ---
@@ -28,6 +28,10 @@ Scegli la dimensione in **Impostazioni → Qualità di download**:
 Le versioni convertite (1080p, 720p, 480p) vengono create dal server durante il download, quindi il loro avanzamento mostra solo la quantità scaricata finora. Su iPhone e iPad, i file che il player di sistema non riesce ad aprire (come gli MKV) vengono scaricati automaticamente in 1080p.
 
 **Impostazioni → Download** mostra quanto spazio occupano i download. Eliminali dalla scheda **Download**.
+
+## Download per libreria {#by-library}
+
+In cima alla scheda **Download**, dei chip ti fanno scegliere **Tutto**, una libreria oppure **Altro**. Gli episodi sono raggruppati sotto la loro serie. I download senza una libreria nota, come quelli fatti offline o prima che le librerie venissero registrate, compaiono in **Tutto** e **Altro** e non si perdono mai. Una playlist o un album scaricato per intero con una versione precedente dell'app ricompare come playlist o album, non come brani sciolti: quando sei online l'app chiede al server quali brani ne fanno parte. I nomi delle librerie vengono ricordati, quindi i chip funzionano anche offline.
 
 ## In un browser {#in-a-browser}
 
