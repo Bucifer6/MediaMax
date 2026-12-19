@@ -3263,6 +3263,12 @@ export type DjTransitionFx = 'none' | 'bassSwap' | 'filter' | 'echo';
 /** Shape of the mix over time. */
 export type DjEnergyCurve = 'steady' | 'build' | 'peak' | 'wave' | 'chill';
 
+/** A big genre of a music library with the number of songs the listener may hear in it (GET /music/genre-families). */
+export interface GenreFamily {
+  family: string;
+  songs: number;
+}
+
 export interface DjMixRequest {
   /** AI DJ: describe the mix in plain language ("chilled 90s house for a Sunday morning"). Parsed into the fields below. */
   prompt?: string;
@@ -3275,6 +3281,8 @@ export interface DjMixRequest {
   seedItemId?: string;
   /** Only use tracks from these genres (case-insensitive). */
   genres?: string[];
+  /** Big genres (families from /music/genre-families); a song matches any of them; OR-ed with `genres`. */
+  families?: string[];
   libraryId?: string;
   /** Target length; default 60. Ignored when `count` is given. */
   durationMin?: number;
