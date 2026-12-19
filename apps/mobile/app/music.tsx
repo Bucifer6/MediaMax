@@ -18,6 +18,7 @@ import { OptionSheet } from '@/components/OptionSheet';
 import { Button } from '@/components/Button';
 import { confirmAction, notify, showError } from '@/admin/ui';
 import { PlayOnSheet } from '@/components/PlayOnSheet';
+import { RadioMixSheet } from '@/components/RadioMixSheet';
 import { SongMenu } from '@/components/SongMenu';
 import { EmptyState } from '@/components/States';
 import { T } from '@/components/Text';
@@ -60,6 +61,7 @@ function NowPlayingScreen() {
   const insets = useSafeAreaInsets();
   const [panel, setPanel] = useState<Panel>('queue');
   const [speedSheet, setSpeedSheet] = useState(false);
+  const [radioSheet, setRadioSheet] = useState(false);
   const [sleepSheet, setSleepSheet] = useState(false);
   /** The song the menu was opened for (kept: the song playing can change while it is open). */
   const [songMenu, setSongMenu] = useState<Item | null>(null);
@@ -244,7 +246,7 @@ function NowPlayingScreen() {
         {m.spoken ? <PanelChip icon="bookmark-outline" label={tr('web.nowPlayingScreen.bookmarks')} active={chipOn('bookmarks')} onPress={() => choosePanel('bookmarks')} /> : null}
         {m.spoken ? <PanelChip icon="speedometer-outline" label={speedLabel(m.rate)} active={m.rate !== 1} onPress={() => setSpeedSheet(true)} /> : null}
         <PanelChip icon={m.sleep ? 'moon' : 'moon-outline'} label={sleepLabel} active={!!m.sleep} onPress={() => setSleepSheet(true)} />
-        {isTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => router.push('/radio' as never)} /> : null}
+        {isTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => setRadioSheet(true)} /> : null}
         {isTrack ? <PanelChip icon="flag-outline" label={reported ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported} onPress={() => reportDamaged(cur.id)} /> : null}
         {isTrack ? <PanelChip icon="ellipsis-horizontal" label={tr('web.nowPlayingScreen.moreOptions')} active={false} onPress={() => setSongMenu(cur)} /> : null}
         {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
@@ -473,6 +475,7 @@ function NowPlayingScreen() {
           </ScrollView>
         </View>
       )}
+      {isTrack ? <RadioMixSheet visible={radioSheet} onClose={() => setRadioSheet(false)} seed={{ id: cur.id, title: cur.title }} /> : null}
       <OptionSheet
         visible={speedSheet}
         title={tr('player.speedLabel')}

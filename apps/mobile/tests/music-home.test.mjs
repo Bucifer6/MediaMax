@@ -102,3 +102,43 @@ test('the Home strings exist in every language', () => {
     for (const k of keys) assert.match(cat, new RegExp(`'app\\.musicHome\\.${k}':`), `${lang}: app.musicHome.${k}`);
   }
 });
+
+test('Find a genre does not depend on the Genres section: it shows with genre tags alone', () => {
+  const home = src('src/components/MusicHome.tsx');
+  assert.match(home, /findGenre: \(/, 'a search section of its own');
+  assert.match(home, /tags\.data\?\.length/);
+  // The one search block is shared by Genres and the stand-alone section.
+  assert.equal((home.match(/\{searchBlock\}/g) ?? []).length, 2);
+  assert.equal((home.match(/<Input/g) ?? []).length, 1);
+});
+
+test('+ New on Home makes a plain playlist, not a smart one', () => {
+  const home = src('src/components/MusicHome.tsx');
+  assert.match(home, /NewPlaylistSheet/);
+  assert.doesNotMatch(home, /SmartPlaylistSheet|newSmartPlaylist/);
+  const sheet = src('src/components/NewPlaylistSheet.tsx');
+  assert.match(sheet, /createPlaylist\(title, \[\], 'music'\)/);
+  assert.match(sheet, /invalidate\('playlists'\)/);
+});
+
+test('the separate Radio page is gone: no Library tile, no Now Playing push, no-seed radio leads to Music', () => {
+  assert.doesNotMatch(src('app/(tabs)/libraries.tsx'), /RadioTile/);
+  assert.doesNotMatch(src('app/music.tsx'), /router\.push\('\/radio'/);
+  assert.match(src('app/music.tsx'), /RadioMixSheet/);
+  const radio = src('app/radio.tsx');
+  assert.match(radio, /router\.replace\(/);
+  assert.doesNotMatch(radio, /dj:genres|RADIO_MOODS|RADIO_DECADES/);
+  assert.equal((src('src/components/RadioMixSheet.tsx').match(/'dj:genres'/g) ?? []).length, 1);
+});
+
+test('es, fr and it name every mood and beat in their own words', () => {
+  const keys = (cat) => [...cat.matchAll(/'(app\.radio\.(?:mood|beat)\.[A-Za-z]+)': '([^']*)'/g)].map((m) => [m[1], m[2]]);
+  const en = new Map(keys(src('../../shared/src/locales/en.ts')));
+  assert.ok(en.size >= 11);
+  for (const lang of ['es', 'fr', 'it']) {
+    const got = new Map(keys(src(`../../shared/src/locales/${lang}.ts`)));
+    for (const k of en.keys()) assert.ok(got.get(k), `${lang} has ${k}`);
+  }
+  const differs = (lang) => [...en].filter(([k, v]) => new Map(keys(src(`../../shared/src/locales/${lang}.ts`))).get(k) !== v).length;
+  for (const lang of ['es', 'fr', 'it']) assert.ok(differs(lang) >= 9, `${lang} mostly translated`);
+});

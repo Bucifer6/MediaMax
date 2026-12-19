@@ -6539,6 +6539,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.car.continueListening': 'Continuă ascultarea',
   'app.car.recentlyPlayed': 'Redate recent',
   'app.car.songRadio': 'Radio dintr-o melodie',
+  'app.car.moodRadio': 'Radio după dispoziție și gen',
   'app.car.songRadioHint': 'Alege o melodie ca să pornești un radio',
   'app.car.allBooks': 'Toate cărțile',
   'app.language.en': 'Engleză',

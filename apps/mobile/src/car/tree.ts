@@ -4,7 +4,7 @@
  *   root
  *   ├── tab:home       Playlists · Songs · Downloads · Continue listening · Recently played
  *   ├── tab:music      Shuffle all · Liked Songs › tracks · Playlists › tracks · Artists › albums › tracks ·
- *   │                  Albums › tracks · Songs · Song radio › songs (each starts a radio) · Downloads (no signal needed)
+ *   │                  Albums › tracks · Songs · Song radio › songs (each starts a radio) · Mood & genre radio · Downloads (no signal needed)
  *   │                  · Radio stations
  *   ├── tab:books      In progress · All books (each plays and resumes the book)
  *   └── tab:podcasts   Shows › newest episodes
@@ -13,15 +13,16 @@
  * `features.music` flag is on). Lists are capped (driving-safe, and CarPlay may cut lists to 12 rows
  * anyway). Ids are opaque strings for the native side:
  *
- *   browsable  tab:*, music:playlists, music:artists, music:albums, music:songs, music:songradio, music:downloads,
+ *   browsable  tab:*, music:playlists, music:artists, music:albums, music:songs, music:songradio, music:moodradio, music:downloads,
  *              artist:<id>, album:<id>, playlist:<id>, podcast:<id>, queue
  *   playable   music:shuffle, book:<id> (resume), episode:<id>, q:<index> (jump in the queue),
- *              play:<context>:<index>:<itemId> (a track within a list held in `contexts`), radio:<trackId>
+ *              play:<context>:<index>:<itemId> (a track within a list held in `contexts`), radio:<trackId>,
+ *              moodradio:<moodKey>, familyradio:<family> (a radio by mood / big genre)
  *
  * Downloads (and the songs of a list already shown) play with no connection: those ids need no request.
  */
 import type { MediaMaxClient } from '@/api/client';
-import type { Channel, Item, Library } from '@/api/types';
+import type { Channel, GenreFamily, Item, Library } from '@/api/types';
 import type { SessionStatus } from '@/state/session';
 import { formatDate, formatDuration, progressFraction } from '@/utils/format';
 import { isAudioItem } from '@/utils/library';
@@ -29,6 +30,7 @@ import type { CarNode } from '../../modules/mediamax-car';
 import { pickBestMatch, voiceQuery, type VoiceSearchHints } from './policy';
 import { t as tr, itemTitle } from '@/i18n';
 import { isExplicit } from '@/utils/explicit';
+import { RADIO_MOODS } from '@/player/radioOptions';
 import { STATION_PREFIX, stationItem } from '@/player/station';
 
 const ART = 300;
@@ -73,7 +75,8 @@ export interface CarTreeEnv {
 export type PlayRequest =
   | { kind: 'queue'; items: Item[]; index: number; shuffle?: boolean }
   | { kind: 'jump'; index: number }
-  | { kind: 'radio'; seed: { id: string; title: string } }
+  /** A radio from a song (`seed`), or by mood / big genres (`mood`, `families`; the phone's Home tiles). */
+  | { kind: 'radio'; seed?: { id: string; title: string }; mood?: string; families?: string[] }
   | { kind: 'none' };
 
 const message = (id: string, title: string, subtitle?: string): CarNode => ({ id: `msg:${id}`, title, subtitle: subtitle ?? null, browsable: false, playable: false });
@@ -125,6 +128,7 @@ export class CarTree {
           { id: 'music:artists', title: tr('web.playRules.artists'), browsable: true, playable: false, mediaType: 'folder' },
           { id: 'music:albums', title: tr('web.library.albums'), browsable: true, playable: false, mediaType: 'folder' },
           { id: 'music:songs', title: tr('web.search.songs'), browsable: true, playable: false, mediaType: 'folder' },
+          { id: 'music:moodradio', title: tr('app.car.moodRadio'), browsable: true, playable: false, mediaType: 'folder' },
           { id: 'music:songradio', title: tr('app.car.songRadio'), subtitle: tr('app.car.songRadioHint'), browsable: true, playable: false, mediaType: 'folder' },
           ...this.downloadsTab(),
           // Without a connection the list still opens (downloads play); the stations need the server.
@@ -158,6 +162,12 @@ export class CarTree {
       case 'music:songs': {
         const res = await api.items({ type: 'track', sort: 'title', order: 'asc', limit: LIMIT.tracks });
         return this.trackNodes(res.items);
+      }
+      case 'music:moodradio': {
+        // The phone Home's one-tap radios: a mood each, then each big genre of the library (when the list loads).
+        const moods = RADIO_MOODS.map((m): CarNode => ({ id: `moodradio:${m.key}`, title: m.label, browsable: false, playable: true, mediaType: 'playlist' }));
+        const families = await api.genreFamilies().catch(() => [] as GenreFamily[]);
+        return [...moods, ...families.map((f): CarNode => ({ id: `familyradio:${f.family}`, title: f.family, subtitle: tr('app.musicDetail.songs', { count: f.songs }), browsable: false, playable: true, mediaType: 'playlist' }))];
       }
       case 'music:songradio': {
         // Recently played songs: each starts a radio from itself (like Start radio on the phone).
@@ -451,6 +461,10 @@ export class CarTree {
         const t = await api.item(rest);
         return t.type === 'track' ? { kind: 'radio', seed: { id: t.id, title: t.title } } : { kind: 'none' };
       }
+      case 'moodradio':
+        return RADIO_MOODS.some((m) => m.key === rest) ? { kind: 'radio', mood: rest } : { kind: 'none' };
+      case 'familyradio':
+        return rest ? { kind: 'radio', families: [rest] } : { kind: 'none' };
       case 'music': {
         if (rest !== 'shuffle') return { kind: 'none' };
         return this.shuffleAll(api);

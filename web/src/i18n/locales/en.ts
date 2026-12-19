@@ -6686,6 +6686,7 @@ export const en = {
   'app.car.continueListening': 'Continue listening',
   'app.car.recentlyPlayed': 'Recently played',
   'app.car.songRadio': 'Song radio',
+  'app.car.moodRadio': 'Mood & genre radio',
   'app.car.songRadioHint': 'Pick a song to start a radio from it',
   'app.car.allBooks': 'All books',
   'app.language.en': 'English',

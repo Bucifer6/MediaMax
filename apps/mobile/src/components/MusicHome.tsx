@@ -9,7 +9,7 @@ import { ActivityIndicator, FlatList, RefreshControl, ScrollView, View } from 'r
 import type { Item } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { t as tx } from '@/i18n';
-import { genreTiles, homeSections, searchGenres } from '@/player/musicHome';
+import { genreTiles, homeSections, searchGenres, type HomeSection } from '@/player/musicHome';
 import { RADIO_MOODS, radioLabel, radioRequest, type RadioChoice } from '@/player/radioOptions';
 import { useMusic } from '@/state/music';
 import { useTheme } from '@/theme';
@@ -20,8 +20,8 @@ import { Icon, type IconName } from './Icon';
 import { Input } from './Input';
 import { MadeForYouSection } from './MadeForYou';
 import { MediaCard } from './MediaCard';
+import { NewPlaylistSheet } from './NewPlaylistSheet';
 import { RadioMixSheet } from './RadioMixSheet';
-import { SmartPlaylistSheet } from './SmartPlaylistSheet';
 import { T } from './Text';
 
 type Where = 'radio' | 'genres' | 'shuffle';
@@ -107,6 +107,8 @@ export function MusicHome({ libraryId, bottom, onSeeAllPlaylists }: { libraryId:
   const familyList = families.data ?? [];
   const sections = homeSections({ playlists: playlists.length, families: familyList });
   const { tiles, more } = genreTiles(familyList, expanded);
+  // Genre search also when there are no big genres (no tiles) but the library still has genre tags.
+  const shown: (HomeSection | 'findGenre')[] = sections.includes('genres') || !tags.data?.length ? sections : sections.flatMap((s) => (s === 'shuffle' ? ['findGenre' as const, s] : [s]));
   const matches = searchGenres(query, tags.data ?? [], familyList);
 
   // Tiles wrap into rows (phones, tablets and TV alike): 4 across on a phone, more on wider screens.
@@ -151,6 +153,49 @@ export function MusicHome({ libraryId, bottom, onSeeAllPlaylists }: { libraryId:
   const failure = (where: Where) => <Failure message={failed?.where === where ? failed.message : null} />;
   const size = t.card.squareSize;
 
+  // The genre search: shown under the Genres tiles, and on its own (findGenre) when the library has tags but no big genres.
+  const searchBlock = (
+    <View style={{ paddingHorizontal: t.space.gutter, marginTop: t.space.md, gap: t.space.xs }}>
+      <Input
+        icon="search"
+        placeholder={tx('app.musicHome.findGenre')}
+        accessibilityLabel={tx('app.musicHome.findGenre')}
+        value={query}
+        onChangeText={setQuery}
+        autoCorrect={false}
+        autoCapitalize="none"
+        returnKeyType="search"
+        clearButtonMode="while-editing"
+      />
+      {/* Nothing is listed until something is typed: raw tags only ever show as search results. */}
+      {matches.map((m) => {
+        const choice: RadioChoice = m.kind === 'family' ? { families: [m.name], libraryId } : { genres: [m.name], libraryId };
+        const key = `${m.kind}:${m.name}`;
+        return (
+          <Focusable
+            key={key}
+            onPress={() => void play(key, 'genres', choice)}
+            accessibilityRole="button"
+            accessibilityLabel={radioLabel(choice)}
+            accessibilityState={{ busy: busy === key }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.sm, paddingHorizontal: t.space.xs, borderRadius: t.radius }}
+          >
+            <Icon name={m.kind === 'family' ? 'albums-outline' : 'pricetag-outline'} size={18} color={t.colors.textMuted} />
+            <T weight={m.kind === 'family' ? '700' : '400'} numberOfLines={1} style={{ flex: 1 }}>
+              {m.name}
+            </T>
+            {busy === key ? <ActivityIndicator size="small" color={t.colors.primary} /> : <Icon name="play" size={16} color={t.colors.primary} />}
+          </Focusable>
+        );
+      })}
+      {query.trim() && !matches.length ? (
+        <T tone="muted" style={{ paddingVertical: t.space.sm }}>
+          {tx('app.musicHome.noGenreMatch', { query: query.trim() })}
+        </T>
+      ) : null}
+    </View>
+  );
+
   const render = {
     playlists: (
       <View key="playlists" style={section}>
@@ -165,13 +210,13 @@ export function MusicHome({ libraryId, bottom, onSeeAllPlaylists }: { libraryId:
             item ? (
               <MediaCard item={item} variant="square" />
             ) : (
-              // "+ New": the Playlists view's own way to make one (a smart playlist).
-              <Focusable onPress={() => setCreating(true)} accessibilityRole="button" accessibilityLabel={tx('app.libraries.newSmartPlaylist')} ringRadius={t.radius} style={{ width: size, gap: 6 }}>
+              // "+ New": a plain playlist (asks for a name); smart playlists are built from the Playlists view.
+              <Focusable onPress={() => setCreating(true)} accessibilityRole="button" accessibilityLabel={tx('app.addToPlaylistSheet.newPlaylist')} ringRadius={t.radius} style={{ width: size, gap: 6 }}>
                 <View style={{ width: size, height: size, borderRadius: t.radius, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: t.colors.border, backgroundColor: t.colors.surfaceAlt }}>
                   <Icon name="add" size={t.isTV ? t.s(36) : 32} color={t.colors.primary} />
                 </View>
                 <T variant="small" weight="700" numberOfLines={2}>
-                  {tx('app.libraries.newSmartPlaylist')}
+                  {tx('app.addToPlaylistSheet.newPlaylist')}
                 </T>
               </Focusable>
             )
@@ -203,45 +248,14 @@ export function MusicHome({ libraryId, bottom, onSeeAllPlaylists }: { libraryId:
           })}
           {more ? <Tile label={tx('app.musicHome.moreGenres')} icon="chevron-down" width={tileW} onPress={() => setExpanded(true)} /> : null}
         </View>
-        <View style={{ paddingHorizontal: t.space.gutter, marginTop: t.space.md, gap: t.space.xs }}>
-          <Input
-            icon="search"
-            placeholder={tx('app.musicHome.findGenre')}
-            accessibilityLabel={tx('app.musicHome.findGenre')}
-            value={query}
-            onChangeText={setQuery}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-            clearButtonMode="while-editing"
-          />
-          {/* Nothing is listed until something is typed: raw tags only ever show as search results. */}
-          {matches.map((m) => {
-            const choice: RadioChoice = m.kind === 'family' ? { families: [m.name], libraryId } : { genres: [m.name], libraryId };
-            const key = `${m.kind}:${m.name}`;
-            return (
-              <Focusable
-                key={key}
-                onPress={() => void play(key, 'genres', choice)}
-                accessibilityRole="button"
-                accessibilityLabel={radioLabel(choice)}
-                accessibilityState={{ busy: busy === key }}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.sm, paddingHorizontal: t.space.xs, borderRadius: t.radius }}
-              >
-                <Icon name={m.kind === 'family' ? 'albums-outline' : 'pricetag-outline'} size={18} color={t.colors.textMuted} />
-                <T weight={m.kind === 'family' ? '700' : '400'} numberOfLines={1} style={{ flex: 1 }}>
-                  {m.name}
-                </T>
-                {busy === key ? <ActivityIndicator size="small" color={t.colors.primary} /> : <Icon name="play" size={16} color={t.colors.primary} />}
-              </Focusable>
-            );
-          })}
-          {query.trim() && !matches.length ? (
-            <T tone="muted" style={{ paddingVertical: t.space.sm }}>
-              {tx('app.musicHome.noGenreMatch', { query: query.trim() })}
-            </T>
-          ) : null}
-        </View>
+        {searchBlock}
+        {failure('genres')}
+      </View>
+    ),
+    findGenre: (
+      <View key="findGenre" style={section}>
+        <SectionHeader title={tx('app.musicHome.genres')} />
+        {searchBlock}
         {failure('genres')}
       </View>
     ),
@@ -275,14 +289,13 @@ export function MusicHome({ libraryId, bottom, onSeeAllPlaylists }: { libraryId:
           )
         }
       >
-        {sections.map((s) => render[s])}
+        {shown.map((s) => render[s])}
       </ScrollView>
       <RadioMixSheet visible={mixing} onClose={() => setMixing(false)} libraryId={libraryId} />
-      <SmartPlaylistSheet
-        music
+      <NewPlaylistSheet
         visible={creating}
         onClose={() => setCreating(false)}
-        onSaved={(pl) => {
+        onCreated={(pl) => {
           void mine.refresh();
           openItem(pl);
         }}
