@@ -1076,6 +1076,33 @@ export function listContainers(user: User, type: 'collection' | 'playlist', scop
   return kept;
 }
 
+/**
+ * Every music playlist of the user's own (Liked Songs and generated ones included; smart ones have no stored members)
+ * with the songs they may hear, in playlist order. Members follow memberWhere: access for plain playlists, access plus
+ * the enforced restrictions for generated ones. One query for all members.
+ */
+export function playlistTrackIds(user: User): { id: string; type: 'playlist'; title: string; trackIds: string[] }[] {
+  const plain = memberWhere(user, { type: 'playlist', owner_id: user.id, generated: null });
+  const made = memberWhere(user, { type: 'playlist', owner_id: user.id, generated: 'made' });
+  const same = plain.sql === made.sql;
+  const cond = same ? plain.sql : `((p.generated IS NULL AND ${plain.sql}) OR (p.generated IS NOT NULL AND ${made.sql}))`;
+  const params = same ? plain.params : [...plain.params, ...made.params];
+  const rows = db.all<{ pid: string; title: string; tid: string | null }>(
+    `SELECT p.id pid, p.title title, i.id tid FROM items p
+     LEFT JOIN collection_items ci ON ci.collection_id = p.id
+     LEFT JOIN items i ON i.id = ci.item_id AND i.type = 'track' AND ${cond}
+     WHERE p.type = 'playlist' AND p.owner_id = ? AND p.playlist_kind = 'music' AND p.smart IS NULL
+     ORDER BY CASE WHEN p.generated = 'liked' THEN 0 WHEN p.generated IS NULL THEN 1 ELSE 2 END, p.sort_title, p.id, ci.sort, i.sort_title`,
+    ...params, user.id);
+  const out = new Map<string, { id: string; type: 'playlist'; title: string; trackIds: string[] }>();
+  for (const r of rows) {
+    let e = out.get(r.pid);
+    if (!e) out.set(r.pid, e = { id: r.pid, type: 'playlist', title: r.title, trackIds: [] });
+    if (r.tid) e.trackIds.push(r.tid);
+  }
+  return [...out.values()];
+}
+
 /** Ids of the members a viewer gets (see memberWhere), in playlist order; a smart list's current matches. */
 function visibleMemberIds(user: User, row: Row): string[] {
   if (row.smart && smartHooks.evaluate) return smartHooks.evaluate(user, parseJson(row.smart, null), 2000, 0).items.map((i) => i.id);

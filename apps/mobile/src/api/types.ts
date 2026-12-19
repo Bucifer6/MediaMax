@@ -3263,6 +3263,14 @@ export type DjTransitionFx = 'none' | 'bassSwap' | 'filter' | 'echo';
 /** Shape of the mix over time. */
 export type DjEnergyCurve = 'steady' | 'build' | 'peak' | 'wave' | 'chill';
 
+/** One of the person's music playlists with the songs in it they may hear, in playlist order (GET /music/playlists/track-ids). */
+export interface PlaylistTrackIds {
+  id: string;
+  type: 'playlist';
+  title: string;
+  trackIds: string[];
+}
+
 /** A big genre of a music library with the number of songs the listener may hear in it (GET /music/genre-families). */
 export interface GenreFamily {
   family: string;

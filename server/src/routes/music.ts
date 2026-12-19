@@ -1,11 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import type {
   AcoustIdCandidate, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MadeForYouResponse, MusicSettings,
-  GenreFamily, MusicSettingsResponse, NewReleasesResponse, RelatedArtistsResponse,
+  GenreFamily, MusicSettingsResponse, NewReleasesResponse, PlaylistTrackIds, RelatedArtistsResponse,
 } from '@mediamax/shared';
 import { requireAdmin, requireUser } from '../http.js';
 import { db } from '../db.js';
-import { assertCanSee, getItem } from '../services/items.js';
+import { assertCanSee, getItem, playlistTrackIds } from '../services/items.js';
 import { discography, relatedArtists } from '../services/music/musicbrainz.js';
 import { applyIdentification, identifyTrack, musicSettingsState, unavailableReason } from '../services/music/acoustid.js';
 import { updateMusicSettings } from '../services/music/settings.js';
@@ -38,6 +38,9 @@ export default async function musicRoutes(app: FastifyInstance) {
   app.get('/music/made-for-you', async (req): Promise<MadeForYouResponse> => madeForYou(requireUser(req).user));
   // Only ever the requesting person's own list.
   app.get('/music/new-releases', async (req): Promise<NewReleasesResponse> => newReleasesFor(requireUser(req).user));
+
+  // The person's own music playlists (Liked Songs and Made for you included) with the songs they may hear, for Downloads.
+  app.get('/music/playlists/track-ids', async (req): Promise<PlaylistTrackIds[]> => playlistTrackIds(requireUser(req).user));
 
   // The big genres of the music this person may hear (optionally one library), most songs first; small ones left out.
   app.get<{ Querystring: { libraryId?: string } }>('/music/genre-families', async (req): Promise<GenreFamily[]> => {
