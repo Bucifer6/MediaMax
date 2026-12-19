@@ -1,7 +1,14 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.46
+version: 1.0.47
 ---
+
+**Accueil musique et nouvelles listes Fait pour vous · 1.0.47**
+
+- **App mobile 1.0.44 : la bibliothèque musicale s’ouvre sur l’accueil.** Vos playlists d’abord, puis la radio : touchez Fête, Sport, Détente ou une autre ambiance et la musique démarre aussitôt, ou ouvrez Mélanger pour choisir le rythme et la décennie. Quelques grands genres suivent, avec Plus de genres et Chercher un genre pour aller plus loin. La page Radio séparée disparaît ; le bouton Radio de la lecture en cours ouvre Mélanger, et la voiture a un dossier radio par ambiance et genre.
+- **Téléchargements classés par bibliothèque.** Téléchargements a un bouton par bibliothèque (Musique, Films, Séries…), les séries sont regroupées par émission, et les playlists et albums téléchargés auparavant réapparaissent en entier au lieu de morceaux isolés.
+- **Nouveautés redevient de la musique récente.** La liste ne contient plus que des morceaux sortis ces 90 derniers jours, et Ajouts récents devient sa propre playlist de la musique ajoutée au serveur cette semaine. La carte d’albums s’appelle désormais Nouveautés à demander.
+- **Mixes par genre et classements dans Fait pour vous.** Chaque lundi : mixes Latino, Hip-hop et rap, Manele et Roumain, plus un pour chaque grand genre bien fourni. Chaque vendredi : Top 100 États-Unis, Royaume-Uni et Roumanie et Top mondial, faits des morceaux de votre serveur, avec une liste de ce qui manque à demander. Les administrateurs choisissent les pays dans les réglages musique.
 
 **Une radio toujours renouvelée · 1.0.46**
 

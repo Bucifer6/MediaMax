@@ -1,7 +1,14 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.46
+version: 1.0.47
 ---
+
+**Inicio de música y nuevas listas Hecho para ti · 1.0.47**
+
+- **App móvil 1.0.44: la biblioteca de música se abre en Inicio.** Primero aparecen tus listas y después la radio: toca Fiesta, Entrenamiento, Relax u otro ambiente y empieza a sonar al momento, o abre Combinar para elegir ritmo y década. Debajo hay algunos géneros grandes, con Más géneros y Buscar un género para lo más concreto. La página de Radio aparte desaparece; el botón Radio de Reproduciendo abre Combinar, y en el coche hay una carpeta de radio por ambiente y género.
+- **Descargas ordenadas por biblioteca.** Descargas tiene un botón por biblioteca (Música, Películas, Series…), las series se agrupan por programa y las listas y álbumes que descargaste antes vuelven a mostrarse completos en lugar de canciones sueltas.
+- **Novedades vuelve a ser música nueva.** Ahora solo incluye canciones publicadas en los últimos 90 días, y Añadidas recientemente es su propia lista con la música añadida al servidor esta semana. La tarjeta de álbumes ahora se llama Novedades para pedir.
+- **Mezclas por género y listas de éxitos en Hecho para ti.** Cada lunes: mezclas Latino, Hip Hop y Rap, Manele y Rumano, y una por cada género grande del que tengas muchas canciones. Cada viernes: Top 100 EE. UU., Reino Unido y Rumanía y Top mundial, con las canciones de tu servidor y una lista de lo que falta para pedirlo. Los administradores eligen los países en los ajustes de música.
 
 **Una radio siempre fresca · 1.0.46**
 
