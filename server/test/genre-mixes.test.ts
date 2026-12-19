@@ -10,7 +10,9 @@ const { getFeatureMap, refreshFeatureMap } = await import('../src/services/music
 const { allowedTracks } = await import('../src/services/music/allowed.ts');
 const { listeningProfile } = await import('../src/services/music/profile.ts');
 const { SPECIAL_MIXES, mixKey, genreMixCandidates, genreMix, genreMixes } = await import('../src/services/music/genreMixes.ts');
-const { publishGenerated, refreshMadeForYou, dueSteps } = await import('../src/services/music/publish.ts');
+const { publishGenerated, refreshMadeForYou, dueSteps, CHARTS_FETCHED_KEY } = await import('../src/services/music/publish.ts');
+// The weekly charts count as fetched: these passes make chart playlists from what is stored, without the network.
+(await import('../src/services/settings.ts')).setKv(CHARTS_FETCHED_KEY, '9999-12-31');
 const { accentOf, coverArt } = await import('../src/services/music/covers.ts');
 const { setEnforced } = await import('../src/services/dj/rules.ts');
 

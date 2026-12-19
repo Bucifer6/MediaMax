@@ -210,19 +210,22 @@ export function chartTrackIds(user: User, key: string, mayHear: (id: string) => 
   return unique.length >= MIN_CHART_SONGS ? unique : [];
 }
 
-/** An album request's state for the missing list: in the library (where the person can see it), requested, or neither. */
+/**
+ * An album request's state for the missing list: in the library, requested, or neither. An album counts as in the
+ * library only where the person can see it (one in a library they can't open, found directly or through a delivered
+ * request, is `none`: the list never tells them what such a library holds).
+ */
 function albumStatus(user: User, releaseGroup: string | null): 'none' | 'requested' | 'available' {
   if (!releaseGroup) return 'none';
-  const have = findAvailable(releaseGroup, 'album');
-  if (have) {
-    const acc = accessClause(user, 'i');
-    if (db.get(`SELECT 1 FROM items i WHERE i.id = ? AND ${acc.sql}`, have, ...acc.params)) return 'available';
-  }
+  const acc = accessClause(user, 'i');
+  const visible = (id: string | null | undefined) => !!id && !!db.get(`SELECT 1 FROM items i WHERE i.id = ? AND ${acc.sql}`, id, ...acc.params);
+  if (visible(findAvailable(releaseGroup, 'album'))) return 'available';
   // The latest request still live (declined or failed ones can be asked again), as New releases shows it.
-  const req = db.get<{ status: string }>(
-    "SELECT status FROM media_requests WHERE media_type = 'album' AND tmdb_id = ? AND status NOT IN ('declined','failed') ORDER BY requested_at DESC LIMIT 1", releaseGroup);
+  const req = db.get<{ status: string; item_id: string | null }>(
+    "SELECT status, item_id FROM media_requests WHERE media_type = 'album' AND tmdb_id = ? AND status NOT IN ('declined','failed') ORDER BY requested_at DESC LIMIT 1", releaseGroup);
   if (!req) return 'none';
-  return req.status === 'available' ? 'available' : 'requested';
+  if (req.status === 'available') return visible(req.item_id) ? 'available' : 'none';
+  return 'requested';
 }
 
 /**
@@ -238,6 +241,10 @@ export function chartMissing(user: User, playlistId: string): ChartMissingRespon
   const mayRequest = requestLevel(user, 'album') !== 'none' && !!instanceFor('lidarr');
   const entries = (storedChart(key)?.entries ?? [])
     .filter((e) => !e.itemId || !mayHear(e.itemId))
-    .map((e) => ({ ...e, itemId: null, request: { status: albumStatus(user, e.releaseGroup), canRequest: mayRequest && !!e.releaseGroup } }));
+    .map((e) => {
+      const status = albumStatus(user, e.releaseGroup);
+      // Nothing to ask for once it is requested or in the library.
+      return { ...e, itemId: null, request: { status, canRequest: mayRequest && !!e.releaseGroup && status === 'none' } };
+    });
   return { entries };
 }

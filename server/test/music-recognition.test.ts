@@ -547,7 +547,9 @@ test('Your DJ: a new session after heavy Christmas listening at this hour plays 
 const { allowedTracks } = await import('../src/services/music/allowed.ts');
 const { listeningProfile } = await import('../src/services/music/profile.ts');
 const { dailyMixes, discoverWeekly, christmasMix } = await import('../src/services/music/madeForYou.ts');
-const { publishGenerated, refreshMadeForYou } = await import('../src/services/music/publish.ts');
+const { publishGenerated, refreshMadeForYou, CHARTS_FETCHED_KEY } = await import('../src/services/music/publish.ts');
+// The weekly charts count as fetched: these passes make chart playlists from what is stored, without the network.
+(await import('../src/services/settings.ts')).setKv(CHARTS_FETCHED_KEY, '9999-12-31');
 
 const MFY_NOW = new Date(2026, 11, 10, 12).getTime();
 const mfy = await createUser({ username: 'mfy-x', password: 'pass1234' });

@@ -296,7 +296,7 @@ async function weeklyArtistCountries(now: number): Promise<void> {
 }
 
 /** The settings kv key: the schedule day the charts were last fetched for the server. */
-const CHARTS_FETCHED_KEY = 'mfy:charts';
+export const CHARTS_FETCHED_KEY = 'mfy:charts';
 
 /**
  * Fetch the charts (refreshCharts) unless they were already fetched since the latest Friday: once a week for the

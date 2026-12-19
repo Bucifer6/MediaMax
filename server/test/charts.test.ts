@@ -345,12 +345,23 @@ test('missing from a chart: unmatched songs and the ones the person may not hear
     // Requested by someone else: shown as requested.
     db.insert('media_requests', { id: 'ch-req', media_type: 'album', tmdb_id: RG.three, title: 'Three', status: 'pending', requested_by: all.id, requested_at: new Date().toISOString() });
     body = (await missing(mainOnly.id, mine)).json();
-    assert.deepEqual(body.entries[1].request, { status: 'requested', canRequest: true });
+    assert.deepEqual(body.entries[1].request, { status: 'requested', canRequest: false }, 'nothing more to ask for');
     // Once in the library: available.
     db.insert('items', { id: 'ch-three-al', library_id: LIB, type: 'album', title: 'Three', sort_title: 'three', external_ids: JSON.stringify({ musicbrainzReleaseGroup: RG.three }), added_at: OLD, updated_at: OLD });
     body = (await missing(mainOnly.id, mine)).json();
-    assert.equal(body.entries[1].request.status, 'available');
+    assert.deepEqual(body.entries[1].request, { status: 'available', canRequest: false });
     db.run("DELETE FROM items WHERE id = 'ch-three-al'");
+    // Delivered through the request into a library they can't open: not revealed (none), while someone who can open it
+    // sees it as available.
+    db.insert('items', { id: 'ch-three-al2', library_id: LIB2, type: 'album', title: 'Three', sort_title: 'three', added_at: OLD, updated_at: OLD });
+    db.run("UPDATE media_requests SET status = 'available', item_id = 'ch-three-al2' WHERE id = 'ch-req'");
+    res = await missing(mainOnly.id, mine);
+    body = res.json();
+    assert.deepEqual(body.entries[1].request, { status: 'none', canRequest: true });
+    assert.ok(!res.body.includes('ch-three-al2'));
+    const allBody: ChartMissingResponse = (await missing(all.id, playlistOf(all.id, 'chart-us')!)).json();
+    assert.equal(allBody.entries[0].request.status, 'available');
+    db.run("DELETE FROM items WHERE id = 'ch-three-al2'");
 
     // Without the right to request music: no button.
     db.run('UPDATE users SET request_perms = ? WHERE id = ?', JSON.stringify({ music: 'none' }), mainOnly.id);

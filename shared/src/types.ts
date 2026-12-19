@@ -6829,9 +6829,11 @@ export interface ChartEntry {
 /**
  * GET /music/charts/:playlistId/missing (the listener's own chart playlist only): the chart's songs that playlist
  * lacks, in chart order — the ones the library doesn't have and the ones the listener may not hear (`itemId` is always
- * null here). `canRequest`: the listener may request music and the song's album (`releaseGroup`) is known; a request
- * is `POST /requests` with `{ mediaType: 'album', tmdbId: releaseGroup, externalId: releaseGroup, title, subtitle: artist }`.
- * `status`: the album is in the library (`available`), already requested (`requested`), or neither (`none`).
+ * null here). `canRequest`: the listener may request music, the song's album (`releaseGroup`) is known and it is neither
+ * requested nor in the library (status `none`); a request is `POST /requests` with
+ * `{ mediaType: 'album', tmdbId: releaseGroup, externalId: releaseGroup, title, subtitle: artist }`.
+ * `status`: the album is in the library where the listener can see it (`available`), already requested (`requested`),
+ * or neither (`none`).
  */
 export interface ChartMissingResponse {
   entries: (ChartEntry & { request: { status: 'none' | 'requested' | 'available'; canRequest: boolean } })[];

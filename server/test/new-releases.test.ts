@@ -48,7 +48,9 @@ const { createUser, issueToken } = await import('../src/services/auth.ts');
 const settings = await import('../src/services/settings.ts');
 const { setProviderHttpOptions, clearCache, baseUrl } = await import('../src/services/metadata/http.ts');
 const { refreshNewReleases } = await import('../src/services/music/newReleases.ts');
-const { onFriday } = await import('../src/services/music/publish.ts');
+const { onFriday, CHARTS_FETCHED_KEY } = await import('../src/services/music/publish.ts');
+// The weekly charts count as fetched: these passes make chart playlists from what is stored, without the network.
+settings.setKv(CHARTS_FETCHED_KEY, '9999-12-31');
 const { buildApp } = await import('../src/app.ts');
 
 setProviderHttpOptions('musicbrainz', { base: 'http://mb.test/ws/2', minIntervalMs: 0 });
