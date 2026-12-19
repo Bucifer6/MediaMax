@@ -1,7 +1,14 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.46
+version: 1.0.47
 ---
+
+**Home della musica e nuove liste Fatte per te · 1.0.47**
+
+- **App mobile 1.0.44: la libreria musicale si apre sulla Home.** Prima le tue playlist, poi la radio: tocca Festa, Allenamento, Relax o un altro mood e parte subito, oppure apri Combina per scegliere ritmo e decennio. Sotto ci sono alcuni grandi generi, con Altri generi e Cerca un genere per quelli più specifici. La pagina Radio separata non c’è più; il pulsante Radio in riproduzione apre Combina, e in auto c’è una cartella di radio per mood e genere.
+- **Download divisi per libreria.** Download ha un pulsante per ogni libreria (Musica, Film, Serie…), le serie sono raggruppate per programma e le playlist e gli album scaricati in passato tornano interi invece che come brani sparsi.
+- **Nuove uscite torna a essere musica nuova.** Ora contiene solo brani usciti negli ultimi 90 giorni, e Aggiunti di recente diventa una playlist a sé con la musica aggiunta al server questa settimana. La scheda degli album ora si chiama Nuove uscite da richiedere.
+- **Mix per genere e classifiche in Fatte per te.** Ogni lunedì: mix Latino, Hip hop e rap, Manele e Rumeno, più uno per ogni grande genere ben fornito. Ogni venerdì: Top 100 USA, Regno Unito e Romania e Top mondiale, con i brani del tuo server e un elenco di quelli mancanti da richiedere. Gli amministratori scelgono i paesi nelle impostazioni musicali.
 
 **Una radio sempre fresca · 1.0.46**
 
