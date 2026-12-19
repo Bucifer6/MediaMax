@@ -1,8 +1,9 @@
 /**
- * Made-for-you generators: On Repeat, Daily Mix 1–4, Discover Weekly, New on <server> and (in season) the Christmas Mix. Each is a function of the
- * person's listening profile and a context (who, which tracks they may hear, the feature map, the time) returning
- * ordered track ids; an empty list means "don't publish". The few facts the profile does not carry (30-day play
- * counts, songs ever played, when songs were added) come from the small query helpers at the bottom.
+ * Made-for-you generators: On Repeat, Daily Mix 1–4, Discover Weekly, Newly added (kind new-on-server), New releases
+ * (kind new-releases-songs) and (in season) the Christmas Mix. Each is a function of the person's listening profile and
+ * a context (who, which tracks they may hear, the feature map, the time) returning ordered track ids; an empty list
+ * means "don't publish". The few facts the profile does not carry (30-day play counts, songs ever played, when songs
+ * were added or released) come from the small query helpers at the bottom.
  *
  * Variety: every random choice uses a generator seeded with the person and the day (server local time), so a list is
  * stable for a day and changes the next. Made for you only ever uses `ctx.allowed` (library access, rating cap,
@@ -13,7 +14,7 @@ import { db } from '../../db.js';
 import { orderTracks } from '../dj/mix.js';
 import { getEnforced } from '../dj/rules.js';
 import type { FeatureMap, TrackFeatures } from './featureMap.js';
-import { freshTracks } from './fresh.js';
+import { freshTracks, releasedWithin, releaseTime } from './fresh.js';
 import { inChristmasSeason } from './occasion.js';
 import type { ListeningProfile } from './profile.js';
 
@@ -55,9 +56,13 @@ const DW_NEW_DAYS = 7;
 
 const XMAS_SIZE = 50;
 
-const NEW_WINDOWS = [7, 14, 30];
-const NEW_ENOUGH = 20;
+const NEW_DAYS = 7;
 const NEW_MAX = 100;
+/** Newly added and New releases with fewer songs than this are not published that week. */
+const MIN_NEW = 5;
+
+const RELEASED_DAYS = 90;
+const RELEASED_MAX = 100;
 
 /** Lists shorter than this are not worth publishing (no one-song mixes). */
 const MIN_ON_REPEAT = 5;
@@ -443,7 +448,7 @@ function similarSongs(p: ListeningProfile, ctx: MadeForYouCtx, members: ArtistPr
 
 /**
  * 30 songs the person has never played (nor liked), scored by closeness to their taste centroid and genre weights,
- * at most 2 per artist and 1 per album, leaving out songs added in the last 7 days (New on <server> has those) and
+ * at most 2 per artist and 1 per album, leaving out songs added in the last 7 days (Newly added has those) and
  * repeating at most 30 % of last week's list. Needs ≥ 20 plays in 90 days.
  */
 export function discoverWeekly(p: ListeningProfile, ctx: MadeForYouCtx, lastWeek: string[]): string[] {
@@ -537,14 +542,14 @@ export function christmasMix(p: ListeningProfile, ctx: MadeForYouCtx): string[] 
   return [...lead, ...flow(ctx, picked.slice(lead.length), rngFor(ctx, 'christmas-mix'))];
 }
 
-/* ---------------------------- New on <server> ---------------------------- */
+/* ---------------------------- Newly added ---------------------------- */
 
 /**
- * Songs added in the last 7 days (widened to 14, then 30, until there are ≥ 20), leaving out songs already played or
- * liked; ordered by artist weight, then genre weight, then newest. At most 100.
+ * Newly added (kind new-on-server): songs added in the last 7 days, leaving out songs already played or liked; ordered
+ * by artist weight, then genre weight, then newest. At most 100; none when fewer than 5.
  */
 export function newOnServer(p: ListeningProfile, ctx: MadeForYouCtx): string[] {
-  const added = addedSince(ctx.now - NEW_WINDOWS[NEW_WINDOWS.length - 1] * DAY, ctx.now);
+  const added = addedSince(ctx.now - NEW_DAYS * DAY, ctx.now);
   if (!added.size) return [];
   const played = ctx.played ?? playedTrackIds(ctx.user.id);
   const genreOf = genreScorer(p.genres);
@@ -554,14 +559,32 @@ export function newOnServer(p: ListeningProfile, ctx: MadeForYouCtx): string[] {
     if (!t || played.has(id) || p.plays.has(id) || p.liked.has(id)) continue;
     cands.push({ id, at, aw: t.artistId ? p.artists.get(t.artistId) ?? 0 : 0, gw: genreOf(t) });
   }
-  let pick = cands;
-  for (const days of NEW_WINDOWS) {
-    pick = cands.filter((c) => c.at >= ctx.now - days * DAY);
-    if (pick.length >= NEW_ENOUGH) break;
-  }
-  return pick
+  if (cands.length < MIN_NEW) return [];
+  return cands
     .sort((a, b) => b.aw - a.aw || b.gw - a.gw || b.at - a.at || (a.id < b.id ? -1 : 1))
     .slice(0, NEW_MAX)
+    .map((c) => c.id);
+}
+
+/* ---------------------------- New releases ---------------------------- */
+
+/**
+ * New releases (kind new-releases-songs): the songs the person may hear released in the last 90 days (the track's
+ * release date, else its album's; fresh.ts releasedWithin — a bare year only in that year), carols only in season;
+ * newest release first, then artist weight, then id. At most 100; none when fewer than 5.
+ */
+export function newReleaseSongs(p: ListeningProfile, ctx: MadeForYouCtx): string[] {
+  const carols = inChristmasSeason(new Date(ctx.now));
+  const cands: { id: string; at: number; aw: number }[] = [];
+  for (const [id, at] of releasedSince(ctx.now, RELEASED_DAYS)) {
+    const t = allowedTrack(ctx, id);
+    if (!t || (t.christmas && !carols)) continue;
+    cands.push({ id, at, aw: t.artistId ? p.artists.get(t.artistId) ?? 0 : 0 });
+  }
+  if (cands.length < MIN_NEW) return [];
+  return cands
+    .sort((a, b) => b.at - a.at || b.aw - a.aw || (a.id < b.id ? -1 : 1))
+    .slice(0, RELEASED_MAX)
     .map((c) => c.id);
 }
 
@@ -686,6 +709,26 @@ function addedSince(from: number, to?: number): Map<string, number> {
     `SELECT id, added_at FROM items WHERE type = 'track' AND added_at >= ?${to != null ? ' AND added_at <= ?' : ''}`, ...params)) {
     const at = Date.parse(r.added_at);
     if (Number.isFinite(at)) out.set(r.id, at);
+  }
+  return out;
+}
+
+/**
+ * Tracks released within `days` before `now` (fresh.ts releasedWithin over the track's date and year, else its
+ * album's): id → release time, a future date counted as `now` and a bare year (this year) as 1 January, so songs
+ * with a real date come first.
+ */
+function releasedSince(now: number, days: number): Map<string, number> {
+  const out = new Map<string, number>();
+  // Anything dated before the window's year can't qualify; the rest is decided by releasedWithin.
+  const fromYear = new Date(now - days * DAY).getUTCFullYear();
+  for (const r of db.iterate<{ id: string; rel: string | null; yr: number | null }>(
+    `SELECT i.id, COALESCE(i.release_date, al.release_date) rel, COALESCE(i.year, al.year) yr
+     FROM items i LEFT JOIN items al ON al.id = i.parent_id
+     WHERE i.type = 'track' AND (COALESCE(i.release_date, al.release_date) >= ? OR COALESCE(i.year, al.year) >= ?)`, String(fromYear), fromYear)) {
+    if (!releasedWithin(r.rel, r.yr, now, days)) continue;
+    const dated = /^\d{4}-\d{2}/.test(r.rel?.trim() ?? '');
+    out.set(r.id, dated ? Math.min(now, releaseTime(r.rel, null)!) : Date.UTC(new Date(now).getUTCFullYear(), 0, 1));
   }
   return out;
 }

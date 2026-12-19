@@ -66,9 +66,9 @@ export default function NewReleasesScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={tr('music.made.newReleases')} subtitle={when ? tr('music.newReleases.updated', { when }) : tr('music.newReleases.subtitle')} />
+      <ScreenHeader title={tr('music.made.newReleasesToRequest')} subtitle={when ? tr('music.newReleases.updated', { when }) : tr('music.newReleases.subtitle')} />
       {!features.music ? (
-        <EmptyState icon="musical-notes-outline" title={tr('music.made.newReleases')} message={tr('music.newReleases.musicOff')} />
+        <EmptyState icon="musical-notes-outline" title={tr('music.made.newReleasesToRequest')} message={tr('music.newReleases.musicOff')} />
       ) : q.loading && !d ? (
         <Loading />
       ) : !d ? (

@@ -2,9 +2,9 @@
  * Generated playlist artwork (Made for you and Liked Songs): a 600 px square JPEG made with ffmpeg, cached under
  * the image cache (`mixes/`) by a digest of everything drawn, so the same inputs reuse one file.
  *
- *  - Daily Mix, Discover Weekly, On Repeat, New on <server>, Christmas Mix: a 2×2 of the playlist's artist pictures
- *    (Daily Mix) or album covers (the others), one picture when fewer than four, a gradient when none; tinted in the
- *    kind's accent colour, darkened at the bottom, with the title in the owner's language and an accent bar.
+ *  - Daily Mix, Discover Weekly, On Repeat, Newly added, New releases, Christmas Mix: a 2×2 of the playlist's artist
+ *    pictures (Daily Mix) or album covers (the others), one picture when fewer than four, a gradient when none; tinted
+ *    in the kind's accent colour, darkened at the bottom, with the title in the owner's language and an accent bar.
  *  - Liked Songs: the same for everyone, a violet-to-pink gradient with a heart.
  *
  * The title needs the bundled font (config.fontsDir); without it the cover is drawn without text. Any failure
@@ -39,6 +39,7 @@ const ACCENTS: Record<string, string> = {
   'discover-weekly': '3DDC97',
   'on-repeat': 'C246F0',
   'new-on-server': 'FF7A3D',
+  'new-releases-songs': '0EA5E9',
   'christmas-mix': 'D7263D',
   'new-releases': 'F5B83D',
 };

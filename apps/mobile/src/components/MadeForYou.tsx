@@ -26,7 +26,7 @@ function NewReleasesCard({ summary, onFocusItem }: { summary: NewReleaseSummary;
       onPress={() => router.push(NEW_RELEASES_ROUTE as never)}
       onFocus={() => onFocusItem?.(null)}
       accessibilityRole="button"
-      accessibilityLabel={`${tr('music.made.newReleases')}: ${label}`}
+      accessibilityLabel={`${tr('music.made.newReleasesToRequest')}: ${label}`}
       ringRadius={t.radius}
       style={{ width: size, gap: 6 }}
     >
@@ -43,7 +43,7 @@ function NewReleasesCard({ summary, onFocusItem }: { summary: NewReleaseSummary;
           <T variant="title">{summary.count}</T>
         </View>
       )}
-      <T variant="small" weight="700" numberOfLines={1}>{tr('music.made.newReleases')}</T>
+      <T variant="small" weight="700" numberOfLines={1}>{tr('music.made.newReleasesToRequest')}</T>
       <T variant="caption" tone="muted" numberOfLines={2}>{label}</T>
     </Focusable>
   );

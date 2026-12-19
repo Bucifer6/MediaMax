@@ -6762,8 +6762,11 @@ export interface Marker {
   source?: 'local' | 'chapters' | 'introdb' | 'aniskip' | 'user';
 }
 
-/** Playlists the server maintains for a listener (Liked Songs, Made for you, New on server). */
-export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server' | 'christmas-mix';
+/**
+ * Playlists the server maintains for a listener (Liked Songs, Made for you). `new-on-server` is Newly added (songs
+ * added this week); `new-releases-songs` is New releases (songs released in the last 90 days).
+ */
+export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server' | 'new-releases-songs' | 'christmas-mix';
 
 /** Made-for-you playlists a listener can't have yet because they haven't listened enough. */
 export type MadeForYouLock = 'dailyMix' | 'discoverWeekly' | 'onRepeat';

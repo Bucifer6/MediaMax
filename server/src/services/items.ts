@@ -225,9 +225,13 @@ const GENERATED_TITLE_KEYS: Record<string, string> = {
   'on-repeat': 'music.made.onRepeat',
   'christmas-mix': 'music.made.christmasMix',
   'new-on-server': 'music.made.newOnServer',
+  'new-releases-songs': 'music.made.newReleasesSongs',
 };
 
-/** The translation key (and its values) of a generated playlist's title; the server name is the current one. */
+/**
+ * The translation key (and its values) of a generated playlist's title. Newly added still sends the server name:
+ * older apps translate the same key as "New on {server}".
+ */
 function generatedTitle(kind: string): Pick<Item, 'titleKey' | 'titleVars'> {
   const mix = /^daily-mix-(\d)$/.exec(kind);
   if (mix) return { titleKey: 'music.made.dailyMix', titleVars: { n: mix[1] } };
@@ -1052,10 +1056,10 @@ export function assertNotOthersPlaylist(itemId: string, user: User): void {
 
 /**
  * ORDER BY terms for generated playlists (alias `i`), in the order Made for you shows them: Liked Songs, Daily Mix 1–4,
- * Discover Weekly, On Repeat, New on <server>.
+ * Discover Weekly, On Repeat, Newly added, New releases.
  */
 export const GENERATED_ORDER = `CASE WHEN i.generated = 'liked' THEN 0 WHEN i.generated LIKE 'daily-mix-%' THEN 1 WHEN i.generated = 'discover-weekly' THEN 2
-  WHEN i.generated = 'on-repeat' THEN 3 WHEN i.generated = 'new-on-server' THEN 4 ELSE 5 END, i.generated, i.sort_title`;
+  WHEN i.generated = 'on-repeat' THEN 3 WHEN i.generated = 'new-on-server' THEN 4 WHEN i.generated = 'new-releases-songs' THEN 5 ELSE 6 END, i.generated, i.sort_title`;
 
 /**
  * Collections, or playlists by scope: `mine` = the user's own (not generated) with Liked Songs first; `shared` =

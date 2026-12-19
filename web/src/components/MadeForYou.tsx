@@ -14,7 +14,7 @@ import '../styles/music.css';
 export function NewReleasesCard({ summary }: { summary: NewReleaseSummary }) {
   const label = t('music.made.newReleasesCount', { count: summary.count });
   return (
-    <Link to={NEW_RELEASES_PATH} className="card card-square mfy-card mfy-new" aria-label={`${t('music.made.newReleases')}: ${label}`} data-nav>
+    <Link to={NEW_RELEASES_PATH} className="card card-square mfy-card mfy-new" aria-label={`${t('music.made.newReleasesToRequest')}: ${label}`} data-nav>
       {summary.artUrl ? (
         <div className="card-art">
           <Img src={summary.artUrl} width={260} alt="" fallback={<Icon name="sparkles" size={30} />} />
@@ -27,7 +27,7 @@ export function NewReleasesCard({ summary }: { summary: NewReleaseSummary }) {
         </div>
       )}
       <div className="card-meta">
-        <div className="card-title">{t('music.made.newReleases')}</div>
+        <div className="card-title">{t('music.made.newReleasesToRequest')}</div>
         <div className="card-sub" title={label}><span>{label}</span></div>
       </div>
     </Link>
