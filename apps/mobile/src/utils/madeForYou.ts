@@ -1,4 +1,4 @@
-import type { HomeRow, MadeForYouLock, RequestStatus } from '@/api/types';
+import type { ChartMissingResponse, HomeRow, MadeForYouLock, RequestStatus } from '@/api/types';
 import type { MessageKey } from '@/i18n';
 
 /** The New releases screen (app/new-releases.tsx), opened from the Made for you card. */
@@ -50,4 +50,62 @@ export function releaseDay(date: string, now: Date, locale: string): string {
   if (!m) return date;
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
   return d.toLocaleDateString(locale, { timeZone: 'UTC', day: 'numeric', month: 'short', year: +m[1] === now.getFullYear() ? undefined : 'numeric' });
+}
+
+/** A weekly chart playlist (`chart-us`, `chart-world` …), which shows "Missing from this chart" under its songs. */
+export function isChartPlaylist(item: { type: string; generated?: string | null }): boolean {
+  return item.type === 'playlist' && !!item.generated?.startsWith('chart-');
+}
+
+type ChartMissingEntry = ChartMissingResponse['entries'][number];
+/** Album request status per release group, as requested from the missing list on this screen ('busy' while sending). */
+export type ChartLocalStatus = Record<string, RequestStatus | 'busy' | null | undefined>;
+/** One album request: the release group, titled by the song's album, or by the song when the chart has no album (Apple). */
+export interface ChartRequest { releaseGroup: string; title: string }
+
+/** The status a missing song's row shows: what was requested here first, else the server's (`requested` → pending). */
+export function chartRowStatus(e: ChartMissingEntry, local: ChartLocalStatus): RequestStatus | 'busy' | null {
+  if (!e.releaseGroup) return null;
+  const mine = local[e.releaseGroup];
+  if (mine) return mine;
+  return e.request.status === 'requested' ? 'pending' : e.request.status === 'available' ? 'available' : null;
+}
+
+/**
+ * What Request all asks for: each release group once, in chart order, from the songs the server says can be requested,
+ * leaving out albums already requested (or being requested) here; one declined or failed earlier can be asked again.
+ */
+export function chartRequests(entries: readonly ChartMissingEntry[], local: ChartLocalStatus = {}): ChartRequest[] {
+  const out: ChartRequest[] = [];
+  const seen = new Set<string>();
+  for (const e of entries) {
+    const rg = e.releaseGroup;
+    if (!rg || !e.request.canRequest || seen.has(rg)) continue;
+    seen.add(rg);
+    const mine = local[rg];
+    if (mine === 'busy' || releaseAction(mine) !== 'request') continue;
+    out.push({ releaseGroup: rg, title: e.album || e.title });
+  }
+  return out;
+}
+
+/**
+ * Send album requests one at a time, reporting each album's status as it goes ('busy', then the request's status, or
+ * null when it failed); a failure is reported and the rest still go.
+ */
+export async function requestEach(
+  list: readonly ChartRequest[],
+  send: (r: ChartRequest) => Promise<RequestStatus>,
+  onStatus: (releaseGroup: string, status: RequestStatus | 'busy' | null) => void,
+  onError: (e: unknown) => void,
+): Promise<void> {
+  for (const r of list) {
+    onStatus(r.releaseGroup, 'busy');
+    try {
+      onStatus(r.releaseGroup, await send(r));
+    } catch (e) {
+      onStatus(r.releaseGroup, null);
+      onError(e);
+    }
+  }
 }

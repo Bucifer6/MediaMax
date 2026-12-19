@@ -8,11 +8,10 @@ import { useRef, useState } from 'react';
 import { Alert, FlatList, View } from 'react-native';
 import type { NewReleasesResponse, RequestStatus } from '@/api/types';
 import { invalidate, useQuery } from '@/api/useQuery';
-import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
-import { describeRequestError, StatusPill } from '@/components/Requests';
+import { AlbumRequestAction, describeRequestError } from '@/components/Requests';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
@@ -21,7 +20,7 @@ import { useTheme } from '@/theme';
 import { cardGrid } from '@/theme/grid';
 import { useGridAnchor } from '@/components/useGridAnchor';
 import { openItem } from '@/utils/nav';
-import { releaseAction, releaseDay, updatedWhen } from '@/utils/madeForYou';
+import { releaseDay, updatedWhen } from '@/utils/madeForYou';
 import { getLocale, t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 
@@ -113,8 +112,6 @@ function ReleaseCard({ r, width, status, canRequest, isAdmin, onRequest, hasTVPr
   hasTVPreferredFocus?: boolean;
 }) {
   const t = useTheme();
-  const busy = status === 'busy';
-  const action = busy ? 'request' : releaseAction(status);
   const type = TYPE_LABEL[r.type]?.() ?? r.type;
   return (
     <View style={{ width, gap: 6 }}>
@@ -134,22 +131,7 @@ function ReleaseCard({ r, width, status, canRequest, isAdmin, onRequest, hasTVPr
         <T variant="caption" numberOfLines={1}>{r.artist}</T>
         <T variant="caption" tone="muted" numberOfLines={1}>{`${type} · ${releaseDay(r.date, new Date(), getLocale())}`}</T>
       </Focusable>
-      {!canRequest ? null : action === 'request' ? (
-        <Button
-          label={isAdmin ? tr('web.artistMusic.monitorInLidarr') : tr('web.yourDjPanel.request')}
-          icon={isAdmin ? 'download-outline' : 'add-circle-outline'}
-          size="sm"
-          onPress={onRequest}
-          loading={busy}
-          accessibilityLabel={`${isAdmin ? tr('web.artistMusic.monitorInLidarr') : tr('web.yourDjPanel.request')}: ${r.title}`}
-        />
-      ) : action === 'available' ? (
-        <StatusPill label={tr('web.discoverCards.available')} tone="success" icon="checkmark-done-circle-outline" />
-      ) : action === 'requested' ? (
-        <StatusPill label={tr('settings.listenbrainz.requested')} tone="warning" icon="time-outline" />
-      ) : (
-        <StatusPill label={tr('web.artistMusic.inLidarr')} tone="primary" icon="cloud-download-outline" />
-      )}
+      {canRequest ? <AlbumRequestAction status={status} isAdmin={isAdmin} title={r.title} onRequest={onRequest} /> : null}
     </View>
   );
 }

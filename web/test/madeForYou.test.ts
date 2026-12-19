@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lockedLines, madeForYouVisible, releaseAction, releaseDay, updatedWhen } from '../src/utils/madeForYou';
+import type { ChartMissingResponse } from '@mediamax/shared';
+import { chartCountriesInput, chartRequests, chartRowStatus, isChartPlaylist, lockedLines, madeForYouVisible, releaseAction, releaseDay, requestEach, updatedWhen } from '../src/utils/madeForYou';
 
 test('lockedLines: one explainer line per locked mix, in the spec order, unknown kinds ignored', () => {
   assert.deepEqual(lockedLines(['onRepeat', 'dailyMix']), ['music.made.locked.dailyMix', 'music.made.locked.onRepeat']);
@@ -46,4 +47,71 @@ test('releaseDay: a YYYY-MM-DD release date in the interface language, whatever 
   assert.equal(releaseDay('2025-12-31', now, 'en'), 'Dec 31, 2025');
   assert.equal(releaseDay('2026-11-27', now, 'fr'), '27 nov.');
   assert.equal(releaseDay('soon', now, 'en'), 'soon');
+});
+
+// Missing from this chart (src/components/ChartMissing.tsx) and the admin's chart countries.
+type Entry = ChartMissingResponse['entries'][number];
+const entry = (rank: number, releaseGroup: string | null, status: Entry['request']['status'] = 'none', canRequest = status === 'none' && !!releaseGroup, album: string | null = null): Entry => ({
+  rank, title: `Song ${rank}`, artist: `Artist ${rank}`, album, coverUrl: null, itemId: null, releaseGroup, request: { status, canRequest },
+});
+
+test('isChartPlaylist: only weekly chart playlists (chart-us, chart-world) get the missing list', () => {
+  assert.equal(isChartPlaylist({ type: 'playlist', generated: 'chart-us' }), true);
+  assert.equal(isChartPlaylist({ type: 'playlist', generated: 'chart-world' }), true);
+  assert.equal(isChartPlaylist({ type: 'playlist', generated: 'genre-rock' }), false);
+  assert.equal(isChartPlaylist({ type: 'playlist', generated: null }), false);
+  assert.equal(isChartPlaylist({ type: 'album', generated: 'chart-us' }), false);
+});
+
+test('chartRequests: each release group once, skipping requested, available, unrequestable and group-less songs', () => {
+  const entries = [
+    entry(1, 'rg-a', 'none', true, 'Album A'),
+    entry(2, 'rg-b', 'requested'),
+    entry(3, 'rg-c', 'available'),
+    entry(4, null),
+    entry(5, 'rg-a', 'none', true, 'Album A'),
+    entry(6, 'rg-d', 'none', false),
+    entry(7, 'rg-e'),
+  ];
+  assert.deepEqual(chartRequests(entries), [{ releaseGroup: 'rg-a', title: 'Album A' }, { releaseGroup: 'rg-e', title: 'Song 7' }]);
+  assert.deepEqual(chartRequests(entries, { 'rg-a': 'pending' }), [{ releaseGroup: 'rg-e', title: 'Song 7' }]);
+  assert.deepEqual(chartRequests(entries, { 'rg-e': 'busy' }), [{ releaseGroup: 'rg-a', title: 'Album A' }]);
+  assert.deepEqual(chartRequests(entries, { 'rg-e': 'failed' }).map((r) => r.releaseGroup), ['rg-a', 'rg-e']);
+});
+
+test('chartRowStatus: the status a row shows, from this page first, else the server', () => {
+  assert.equal(chartRowStatus(entry(1, 'rg-a'), {}), null);
+  assert.equal(chartRowStatus(entry(1, 'rg-a', 'requested'), {}), 'pending');
+  assert.equal(chartRowStatus(entry(1, 'rg-a', 'available'), {}), 'available');
+  assert.equal(chartRowStatus(entry(1, 'rg-a'), { 'rg-a': 'processing' }), 'processing');
+  assert.equal(chartRowStatus(entry(1, null), { 'rg-a': 'pending' }), null);
+});
+
+test('Request all: the request endpoint once per release group, rows updated as each finishes, failures reported', async () => {
+  const entries = [entry(1, 'rg-a', 'none', true, 'Album A'), entry(2, 'rg-a', 'none', true, 'Album A'), entry(3, 'rg-b'), entry(4, 'rg-c', 'requested'), entry(5, 'rg-d')];
+  const bodies: unknown[] = [];
+  const local: Record<string, string | null> = {};
+  const errors: unknown[] = [];
+  const boom = new Error('quota');
+  await requestEach(
+    chartRequests(entries),
+    async (r) => { bodies.push({ mediaType: 'album', externalId: r.releaseGroup, title: r.title }); if (r.releaseGroup === 'rg-b') throw boom; return 'pending'; },
+    (rg, s) => { local[rg] = s; },
+    (e) => errors.push(e),
+  );
+  assert.deepEqual(bodies, [
+    { mediaType: 'album', externalId: 'rg-a', title: 'Album A' },
+    { mediaType: 'album', externalId: 'rg-b', title: 'Song 3' },
+    { mediaType: 'album', externalId: 'rg-d', title: 'Song 5' },
+  ]);
+  assert.deepEqual(local, { 'rg-a': 'pending', 'rg-b': null, 'rg-d': 'pending' });
+  assert.deepEqual(errors, [boom]);
+});
+
+test('chartCountriesInput: comma or space separated two-letter codes, lower case, each once, at most 6', () => {
+  assert.deepEqual(chartCountriesInput('us, GB ro'), { countries: ['us', 'gb', 'ro'], invalid: [], tooMany: false });
+  assert.deepEqual(chartCountriesInput(' us,,us ;de '), { countries: ['us', 'de'], invalid: [], tooMany: false });
+  assert.deepEqual(chartCountriesInput('usa, g1, fr'), { countries: ['fr'], invalid: ['usa', 'g1'], tooMany: false });
+  assert.deepEqual(chartCountriesInput('us gb ro de fr it es'), { countries: ['us', 'gb', 'ro', 'de', 'fr', 'it', 'es'], invalid: [], tooMany: true });
+  assert.deepEqual(chartCountriesInput(''), { countries: [], invalid: [], tooMany: false });
 });

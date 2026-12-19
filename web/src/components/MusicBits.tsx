@@ -33,9 +33,17 @@ export function ReleaseTypeBadges({ types, all = false }: { types?: string[] | n
 
 /**
  * Request an album by its MusicBrainz release-group id (Lidarr), or its request's status: Requested, In Lidarr or
- * Available. Used by the discography's "Missing from your library" and by New releases.
+ * Available. Used by the discography's "Missing from your library", by New releases and by "Missing from this chart".
  */
-export function AlbumRequestButton({ mbid, title, status, isAdmin }: { mbid: string; title: string; status?: RequestStatus | null; isAdmin: boolean }) {
+export function AlbumRequestButton({ mbid, title, status, isAdmin, onStatus }: {
+  mbid: string;
+  title: string;
+  /** The request's status, or 'busy' while the page sends one (Request all). */
+  status?: RequestStatus | 'busy' | null;
+  isAdmin: boolean;
+  /** Told the new status after a request from this button (the page's other rows for the album follow it). */
+  onStatus?: (status: RequestStatus) => void;
+}) {
   const toast = useToast();
   const [local, setLocal] = useState<RequestStatus | 'busy' | null>(null);
   const st = local ?? status ?? null;
@@ -44,6 +52,7 @@ export function AlbumRequestButton({ mbid, title, status, isAdmin }: { mbid: str
     try {
       const r = await api.requests.create({ mediaType: 'album', externalId: mbid, title });
       setLocal(r.status);
+      onStatus?.(r.status);
       toast.success(r.status === 'pending' ? tr('web.artistMusic.requested', { title }) : tr('web.artistMusic.sentToLidarr', { title }));
     } catch (e) {
       setLocal(null);

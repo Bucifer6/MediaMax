@@ -1,7 +1,7 @@
 // Made for you rows on Home, the music library and the Library tab (src/utils/madeForYou.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lockedLines, madeForYouVisible, releaseAction, releaseDay, updatedWhen } from '../src/utils/madeForYou.ts';
+import { chartRequests, chartRowStatus, isChartPlaylist, lockedLines, madeForYouVisible, releaseAction, releaseDay, requestEach, updatedWhen } from '../src/utils/madeForYou.ts';
 
 test('lockedLines: one explainer line per locked mix, in the spec order, unknown kinds ignored', () => {
   assert.deepEqual(lockedLines(['onRepeat', 'dailyMix']), ['music.made.locked.dailyMix', 'music.made.locked.onRepeat']);
@@ -42,4 +42,62 @@ test('releaseDay: a YYYY-MM-DD release date in the interface language', () => {
   assert.equal(releaseDay('2026-11-27', now, 'en'), 'Nov 27');
   assert.equal(releaseDay('2025-12-31', now, 'en'), 'Dec 31, 2025');
   assert.equal(releaseDay('soon', now, 'en'), 'soon');
+});
+
+// Missing from this chart (src/components/ChartMissing.tsx).
+const entry = (rank, releaseGroup, status = 'none', canRequest = status === 'none' && !!releaseGroup, album = null) => ({
+  rank, title: `Song ${rank}`, artist: `Artist ${rank}`, album, coverUrl: null, itemId: null, releaseGroup, request: { status, canRequest },
+});
+
+test('isChartPlaylist: only weekly chart playlists (chart-us, chart-world) get the missing list', () => {
+  assert.equal(isChartPlaylist({ type: 'playlist', generated: 'chart-us' }), true);
+  assert.equal(isChartPlaylist({ type: 'playlist', generated: 'chart-world' }), true);
+  assert.equal(isChartPlaylist({ type: 'playlist', generated: 'genre-rock' }), false);
+  assert.equal(isChartPlaylist({ type: 'playlist', generated: null }), false);
+  assert.equal(isChartPlaylist({ type: 'album', generated: 'chart-us' }), false);
+});
+
+test('chartRequests: each release group once, skipping requested, available, unrequestable and group-less songs', () => {
+  const entries = [
+    entry(1, 'rg-a', 'none', true, 'Album A'),
+    entry(2, 'rg-b', 'requested'),
+    entry(3, 'rg-c', 'available'),
+    entry(4, null),
+    entry(5, 'rg-a', 'none', true, 'Album A'),
+    entry(6, 'rg-d', 'none', false),
+    entry(7, 'rg-e'),
+  ];
+  // Apple entries have no album: the request is titled by the song.
+  assert.deepEqual(chartRequests(entries), [{ releaseGroup: 'rg-a', title: 'Album A' }, { releaseGroup: 'rg-e', title: 'Song 7' }]);
+  // Already requested (or being requested) from this screen: not again.
+  assert.deepEqual(chartRequests(entries, { 'rg-a': 'pending' }), [{ releaseGroup: 'rg-e', title: 'Song 7' }]);
+  assert.deepEqual(chartRequests(entries, { 'rg-e': 'busy' }), [{ releaseGroup: 'rg-a', title: 'Album A' }]);
+  // A request declined or failed earlier can be made again.
+  assert.deepEqual(chartRequests(entries, { 'rg-e': 'declined' }).map((r) => r.releaseGroup), ['rg-a', 'rg-e']);
+  assert.deepEqual(chartRequests([]), []);
+});
+
+test('chartRowStatus: the status a row shows, from this screen first, else the server', () => {
+  assert.equal(chartRowStatus(entry(1, 'rg-a'), {}), null);
+  assert.equal(chartRowStatus(entry(1, 'rg-a', 'requested'), {}), 'pending');
+  assert.equal(chartRowStatus(entry(1, 'rg-a', 'available'), {}), 'available');
+  assert.equal(chartRowStatus(entry(1, 'rg-a'), { 'rg-a': 'approved' }), 'approved');
+  assert.equal(chartRowStatus(entry(1, 'rg-a'), { 'rg-a': 'busy' }), 'busy');
+  assert.equal(chartRowStatus(entry(1, null), { 'rg-a': 'pending' }), null);
+});
+
+test('requestEach: one request per album in turn, each status reported, a failure does not stop the rest', async () => {
+  const sent = [];
+  const seen = [];
+  const errors = [];
+  const boom = new Error('quota');
+  await requestEach(
+    [{ releaseGroup: 'rg-a', title: 'A' }, { releaseGroup: 'rg-b', title: 'B' }, { releaseGroup: 'rg-c', title: 'C' }],
+    async (r) => { sent.push(r.releaseGroup); if (r.releaseGroup === 'rg-b') throw boom; return 'pending'; },
+    (rg, s) => seen.push(`${rg}:${s}`),
+    (e) => errors.push(e),
+  );
+  assert.deepEqual(sent, ['rg-a', 'rg-b', 'rg-c']);
+  assert.deepEqual(seen, ['rg-a:busy', 'rg-a:pending', 'rg-b:busy', 'rg-b:null', 'rg-c:busy', 'rg-c:pending']);
+  assert.deepEqual(errors, [boom]);
 });

@@ -8,6 +8,7 @@ import type {
   GenreFamily,
   MadeForYouResponse,
   NewReleasesResponse,
+  ChartMissingResponse,
   PlaylistKind,
   PlaylistScope,
   PlaylistTrackIds,
@@ -746,6 +747,10 @@ export class MediaMaxClient {
   /** The listener's weekly New releases (Fridays), each with its album request, if any. */
   newReleases() {
     return this.get<NewReleasesResponse>('/music/new-releases');
+  }
+  /** A chart playlist's songs the listener can't play (own chart playlists only; 404 otherwise), each with its album request. */
+  chartMissing(playlistId: string) {
+    return this.get<ChartMissingResponse>(`/music/charts/${encodeURIComponent(playlistId)}/missing`);
   }
   /** mine (default: own, Liked Songs first) | shared (shared by others, with ownerName) | made (made for you). */
   /** `kind`: only playlists of that kind (plus empty ones without a kind yet). */
