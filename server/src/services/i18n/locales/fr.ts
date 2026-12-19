@@ -4743,6 +4743,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'app.downloads.albumsAndPlaylists': 'Albums et playlists',
   'app.downloads.music': 'Musique',
   'app.downloads.moviesAndTv': 'Films et séries',
+  'app.downloads.all': 'Tout',
+  'app.downloads.other': 'Autres',
   'app.downloads.songsProgress': '{done} sur {total} titres téléchargés',
   'app.downloads.songsFailed': '{count} en échec',
   'app.downloads.removeListSongs': 'Ses titres téléchargés sont retirés de cet appareil.',

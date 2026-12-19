@@ -113,6 +113,8 @@ interface DownloadsValue {
   cancel: (itemId: string) => void;
   remove: (itemId: string) => void;
   removeItems: (itemIds: string[]) => void;
+  /** Store looked-up libraries (item id → library id) on the active user's downloads that had none (older downloads). */
+  setLibraryIds: (found: Record<string, string>) => void;
   artwork: (item?: Item | null) => string | null;
   retry: (itemId: string) => void;
   updateLocalPosition: (itemId: string, positionMs: number) => void;
@@ -404,6 +406,26 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       setRecords((prev) => {
         const next = prev.map((r) => (recordKey(r) === key ? { ...r, ...(typeof patch === 'function' ? patch(r) : patch) } : r));
         persist(next, flush);
+        return next;
+      });
+    },
+    [persist],
+  );
+
+  const setLibraryIds = useCallback(
+    (found: Record<string, string>) => {
+      const own = ownerRef.current;
+      if (!own) return;
+      setRecords((prev) => {
+        let changed = false;
+        const next = prev.map((r) => {
+          const libraryId = found[r.id];
+          if (!libraryId || r.item.libraryId || !belongsTo(r, own)) return r;
+          changed = true;
+          return { ...r, item: { ...r.item, libraryId } };
+        });
+        if (!changed) return prev;
+        persist(next);
         return next;
       });
     },
@@ -911,6 +933,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         const selected = new Set(ids);
         removeMany(visible.filter((r) => selected.has(r.id)).map(recordKey));
       },
+      setLibraryIds,
       getAudio: verifyFile,
       getVideo: verifyFile,
       download,
@@ -936,7 +959,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       waitingFor: reason ?? smartWaiting,
       conditions,
     };
-  }, [supported, ready, records, owner, download, downloadShow, cancel, remove, removeMany, retry, updateLocalPosition, setWatched, defaultQuality, setDefaultQuality, smart, setSmart, pauseAll, resumeAll, rules, setRule, refreshSmart, smartWaiting, conditions]);
+  }, [supported, ready, records, owner, download, downloadShow, cancel, remove, removeMany, setLibraryIds, retry, updateLocalPosition, setWatched, defaultQuality, setDefaultQuality, smart, setSmart, pauseAll, resumeAll, rules, setRule, refreshSmart, smartWaiting, conditions]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -4891,6 +4891,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.downloads.albumsAndPlaylists': 'Albume și playlisturi',
   'app.downloads.music': 'Muzică',
   'app.downloads.moviesAndTv': 'Filme și seriale',
+  'app.downloads.all': 'Toate',
+  'app.downloads.other': 'Altele',
   'app.downloads.songsProgress': '{done} din {total} melodii descărcate',
   'app.downloads.songsFailed': '{count} eșuate',
   'app.downloads.removeListSongs': 'Melodiile descărcate ale acesteia sunt șterse de pe acest dispozitiv.',

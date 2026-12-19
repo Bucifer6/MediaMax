@@ -4785,6 +4785,8 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'app.downloads.albumsAndPlaylists': 'Álbumes y listas',
   'app.downloads.music': 'Música',
   'app.downloads.moviesAndTv': 'Películas y series',
+  'app.downloads.all': 'Todo',
+  'app.downloads.other': 'Otros',
   'app.downloads.songsProgress': '{done} de {total} canciones descargadas',
   'app.downloads.songsFailed': '{count} con error',
   'app.downloads.removeListSongs': 'Se quitan de este dispositivo sus canciones descargadas.',

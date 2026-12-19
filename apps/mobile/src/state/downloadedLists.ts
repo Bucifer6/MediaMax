@@ -17,7 +17,7 @@ const listeners = new Set<() => void>();
 const write = listWriter();
 
 /** Remember an album or playlist just saved with Download all. */
-export async function rememberList(owner: Owner, item: Item, tracks: Item[]): Promise<void> {
+export async function rememberList(owner: Owner, item: Pick<Item, 'id' | 'type' | 'title' | 'parentTitle'>, tracks: Pick<Item, 'id'>[]): Promise<void> {
   if (item.type !== 'album' && item.type !== 'playlist') return;
   const list: DownloadedList = {
     id: item.id,
@@ -33,7 +33,7 @@ export async function rememberList(owner: Owner, item: Item, tracks: Item[]): Pr
   });
 }
 
-/** This account's remembered lists on this device (newest first), and a way to forget one. */
+/** This account's remembered lists on this device (newest first; `ready` once read), and a way to forget one. */
 export function useDownloadedLists(owner: Owner | null) {
   const [snapshot, setSnapshot] = useState<{ key: string; lists: DownloadedList[] } | null>(null);
   const k = owner ? key(owner) : null;
@@ -68,5 +68,5 @@ export function useDownloadedLists(owner: Owner | null) {
     }),
     [k],
   );
-  return { lists: snapshot?.key === k ? snapshot.lists : [], forget };
+  return { lists: snapshot?.key === k ? snapshot.lists : [], ready: !!k && snapshot?.key === k, forget };
 }

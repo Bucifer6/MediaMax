@@ -5034,6 +5034,8 @@ export const en = {
   'app.downloads.albumsAndPlaylists': 'Albums and playlists',
   'app.downloads.music': 'Music',
   'app.downloads.moviesAndTv': 'Movies and TV',
+  'app.downloads.all': 'All',
+  'app.downloads.other': 'Other',
   'app.downloads.songsProgress': '{done} of {total} songs downloaded',
   'app.downloads.songsFailed': '{count} failed',
   'app.downloads.removeListSongs': 'Its downloaded songs are removed from this device.',
