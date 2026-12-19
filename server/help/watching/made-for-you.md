@@ -70,7 +70,7 @@ If you can request music, each release has a **Request** button. Its status then
 
 ## Genre and region mixes {#genre-mixes}
 
-Every Monday you get mixes of 50 songs, each in one kind of music: **Latino Mix**, **Hip Hop & Rap Mix**, **Manele Mix**, **Romanian Mix**, and a mix for each big genre (Rock, Pop, Electronic and so on) that has at least 100 songs in the library. You see up to 8, the ones you play most first. **Manele Mix** and **Romanian Mix** are always offered when there are at least 30 songs for you to hear; any other mix needs that many too. Your favourites and most-played songs fill at most a third of a mix, and no artist has more than 3 songs in it. The region mixes use each artist's country, which {{product}} looks up on MusicBrainz and fills in during the week.
+Every Monday you get mixes of 50 songs, each in one kind of music: **Latino Mix**, **Hip Hop & Rap Mix**, **Manele Mix**, **Romanian Mix**, and a mix for each big genre (Rock, Pop, Electronic and so on) that has at least 100 songs in the library. You see up to 8, the ones you play most first. Each mix needs at least 30 songs you may hear, and **Manele Mix** and **Romanian Mix** are then always among your 8. Your favourites and most-played songs fill at most a third of a mix, and no artist has more than 3 songs in it. The region mixes use each artist's country, which {{product}} looks up on MusicBrainz and fills in during the week.
 
 ## Charts {#charts}
 

@@ -3,7 +3,7 @@ title: "Musica: riproduzione, testi, radio e dissolvenza incrociata"
 summary: Riproduci album e playlist, avvia una radio dalla Home della musica, vedi i testi sincronizzati e imposta la dissolvenza incrociata e il livellamento del volume.
 section: watching
 audience: everyone
-keywords: musica, music, album, artista, brano, canzone, traccia, playlist, coda, casuale, shuffle, testi, lyrics, radio, dissolvenza incrociata, crossfade, gapless, senza pause, replaygain, livellamento del volume, subsonic, symfonium, timer di spegnimento, home, mood, genere, combina, casuale, auto, carplay
+keywords: musica, music, album, artista, brano, canzone, traccia, playlist, coda, casuale, shuffle, testi, lyrics, radio, dissolvenza incrociata, crossfade, gapless, senza pause, replaygain, livellamento del volume, subsonic, symfonium, timer di spegnimento, home, mood, genere, combina, auto, carplay
 related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---
@@ -23,7 +23,7 @@ Nell'app per telefono, una libreria musicale si apre su **Home**:
 - Prima vengono **Le tue playlist**, con **Nuova playlist**.
 - **Radio** ha un riquadro per ogni mood (Relax, Buonumore, Festa, Club, Allenamento, In auto, Concentrazione). Toccane uno e la radio parte subito e apre In riproduzione. I mood richiedono che la musica sia analizzata; finché non lo è, l'app dice che non c'è abbastanza musica.
 - **Combina** apre un foglio dove scegli mood, ritmo, decennio e generi, poi avvii.
-- **Generi** mostra i 8 grandi generi con più brani in questa libreria; **Altri generi** mostra gli altri. Toccane uno per riprodurlo: un grande genere include tutti i tag che gli appartengono, quindi **Rock** riproduce anche «indie rock». **Cerca un genere** cerca tra i nomi di genere della libreria (fino a 20 risultati).
+- **Generi** mostra gli 8 grandi generi con più brani in questa libreria; **Altri generi** mostra gli altri. Toccane uno per riprodurlo: un grande genere include tutti i tag che gli appartengono, quindi **Rock** riproduce anche «indie rock». **Cerca un genere** cerca tra i nomi di genere della libreria (fino a 20 risultati).
 - **Tutto in ordine casuale** e **Fatte per te** vengono per ultimi.
 
 Una libreria senza generi semplicemente non mostra **Generi**. **Album**, **Artisti**, **Brani** e **Playlist** restano come schede in alto. La pagina Radio separata non c'è più; il chip **Radio** di In riproduzione apre **Combina**.

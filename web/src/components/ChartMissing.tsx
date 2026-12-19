@@ -14,9 +14,10 @@ import '../styles/music.css';
 /**
  * "Missing from this chart", under a weekly chart playlist's songs (GET /music/charts/:id/missing): the chart's songs
  * the listener can't play, in chart order, each with Request for its album (release group, as on New releases) or the
- * album request's status; Request all asks for every requestable album once, one after another. Best effort: nothing
- * shows while it loads, when nothing is missing, or when the server refuses (404 on someone else's playlist, older
- * servers) or fails.
+ * album request's status; Request all asks for every requestable album once, one after another, with the row buttons
+ * disabled meanwhile. An album someone already requested (or the library already has) shows as Requested (or
+ * Available), not as an error. Best effort: nothing shows while it loads, when nothing is missing, or when the server
+ * refuses (404 on someone else's playlist, older servers) or fails.
  */
 export function ChartMissing({ playlistId }: { playlistId: string }) {
   const { user } = useApp();
@@ -71,7 +72,7 @@ export function ChartMissing({ playlistId }: { playlistId: string }) {
                 </span>
               </div>
               {rg && (status || e.request.canRequest) ? (
-                <AlbumRequestButton mbid={rg} title={e.album || e.title} status={status} isAdmin={isAdmin} onStatus={(s) => setStatus(rg, s)} />
+                <AlbumRequestButton mbid={rg} title={e.album || e.title} status={status} isAdmin={isAdmin} onStatus={(s) => setStatus(rg, s)} disabled={requestingAll} />
               ) : null}
             </li>
           );

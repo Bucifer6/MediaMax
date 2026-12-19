@@ -672,6 +672,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   that fails or returns nothing keeps last week's chart; hidden under `MIN_CHART_SONGS` 10 playable songs. Named by country ("Top 100 USA"), never by a trademarked chart brand.
   `GET /music/charts/:playlistId/missing` (`chartMissing`: entries not in the library with their request status, no albums the person can't see) feeds "Missing from this
   chart" with Request / Request all (an album request through Lidarr) on the phone (`components/ChartMissing.tsx`) and web (`components/ChartMissing.tsx`).
+  A loose library match (`check`) counts as in the library, as in the playlist importer. The fetch marks the week done (`mfy:charts`) only when it stored a
+  chart; otherwise it is tried again at most once a day (`mfy:charts:tried`) and a later success rebuilds everyone's chart playlists. A request refused as a
+  duplicate (409) shows as Requested / Available (`conflictStatus`), and row buttons are disabled during Request all.
+  Made for you order (`items.ts GENERATED_ORDER`): Liked Songs, Daily Mixes, Discover Weekly, On Repeat, Newly added, New releases, Christmas Mix, genre mixes
+  (the person's order), charts (`chartKeys` order); New releases and the Christmas Mix come before the mixes so the Home row (20 lists) keeps them.
   Tests: `genre-mixes.test.ts`, `charts.test.ts`, `artist-country.test.ts`, `playlist-track-ids.test.ts`, `new-releases.test.ts`, `made-for-you*.test.ts`; app `tests/made-for-you.test.mjs`; web `web/test/madeForYou.test.ts`.
 - Watch out: never rewrite displayed genres or files; the style and family are derived. Clients send `anchorIds` and `mode` on top-ups.
 

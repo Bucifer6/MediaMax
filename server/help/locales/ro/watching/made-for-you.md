@@ -70,7 +70,7 @@ Dacă poți cere muzică, fiecare lansare are un buton **Cere**. Apoi starea ei 
 
 ## Mixuri pe genuri și regiuni {#genre-mixes}
 
-În fiecare luni primești mixuri de 50 de melodii, fiecare dintr-un singur fel de muzică: **Mix latino**, **Mix hip hop și rap**, **Mix manele**, **Mix românesc** și câte un mix pentru fiecare gen mare (rock, pop, electronică etc.) care are cel puțin 100 de melodii în bibliotecă. Vezi până la 8, cele pe care le asculți cel mai des fiind primele. **Mix manele** și **Mix românesc** sunt oferite mereu când există cel puțin 30 de melodii pe care le poți asculta; și celelalte mixuri cer același număr. Favoritele și cele mai ascultate melodii ocupă cel mult o treime dintr-un mix, iar niciun artist nu are mai mult de 3 melodii în el. Mixurile pe regiuni folosesc țara fiecărui artist, pe care {{product}} o caută pe MusicBrainz și o completează pe parcursul săptămânii.
+În fiecare luni primești mixuri de 50 de melodii, fiecare dintr-un singur fel de muzică: **Mix latino**, **Mix hip hop și rap**, **Mix manele**, **Mix românesc** și câte un mix pentru fiecare gen mare (rock, pop, electronică etc.) care are cel puțin 100 de melodii în bibliotecă. Vezi până la 8, cele pe care le asculți cel mai des fiind primele. Fiecare mix are nevoie de cel puțin 30 de melodii pe care le poți asculta, iar **Mix manele** și **Mix românesc** sunt atunci mereu printre cele 8 ale tale. Favoritele și cele mai ascultate melodii ocupă cel mult o treime dintr-un mix, iar niciun artist nu are mai mult de 3 melodii în el. Mixurile pe regiuni folosesc țara fiecărui artist, pe care {{product}} o caută pe MusicBrainz și o completează pe parcursul săptămânii.
 
 ## Topuri {#charts}
 

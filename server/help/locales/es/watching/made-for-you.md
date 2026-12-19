@@ -66,7 +66,7 @@ Si puedes pedir música, cada lanzamiento tiene un botón **Pedir**. Después, s
 
 ## Mixes por género y región {#genre-mixes}
 
-Cada lunes recibes mixes de 50 canciones, cada uno de un mismo tipo de música: **Mix latino**, **Mix de hip hop y rap**, **Mix de manele**, **Mix rumano** y un mix por cada género grande (rock, pop, electrónica, etc.) con al menos 100 canciones en la biblioteca. Ves hasta 8, primero los que más escuchas. **Mix de manele** y **Mix rumano** se ofrecen siempre que haya al menos 30 canciones que puedas escuchar; los demás mixes necesitan esa misma cantidad. Tus favoritas y las más escuchadas ocupan como máximo un tercio de un mix, y ningún artista tiene más de 3 canciones. Los mixes por región usan el país de cada artista, que {{product}} consulta en MusicBrainz y completa durante la semana.
+Cada lunes recibes mixes de 50 canciones, cada uno de un mismo tipo de música: **Mix latino**, **Mix de hip hop y rap**, **Mix de manele**, **Mix rumano** y un mix por cada género grande (rock, pop, electrónica, etc.) con al menos 100 canciones en la biblioteca. Ves hasta 8, primero los que más escuchas. Cada mix necesita al menos 30 canciones que puedas escuchar, y **Mix de manele** y **Mix rumano** están entonces siempre entre tus 8. Tus favoritas y las más escuchadas ocupan como máximo un tercio de un mix, y ningún artista tiene más de 3 canciones. Los mixes por región usan el país de cada artista, que {{product}} consulta en MusicBrainz y completa durante la semana.
 
 ## Listas de éxitos {#charts}
 
@@ -76,7 +76,7 @@ Debajo de una lista, **Lo que falta de esta lista** muestra las canciones que la
 
 ## En las apps {#apps}
 
-Las playlists que otros comparten contigo, Canciones que te gustan y la radio con toda tu biblioteca ya funcionan en la app actual para móvil y TV. Actualiza la app para tener allí los corazones, la fila **Hecho para ti**, Nuevos lanzamientos y los botones para compartir, renombrar, reordenar y copiar playlists. En la app están en el menú de acciones de la playlist, y las playlists están en la pestaña **Biblioteca**.
+Las playlists que otros comparten contigo, Canciones que te gustan y la radio con toda tu biblioteca ya funcionan en la app actual para móvil y TV. Actualiza la app para tener allí los corazones, la fila **Hecho para ti**, Novedades y los botones para compartir, renombrar, reordenar y copiar playlists. En la app están en el menú de acciones de la playlist, y las playlists están en la pestaña **Biblioteca**.
 
 Las apps de música Subsonic ven las playlists compartidas como playlists públicas, con su propietario; las privadas solo las ve su propietario.
 

@@ -92,14 +92,15 @@ export function describeRequestError(e: unknown): { title: string; message: stri
 
 /**
  * An album request's button or status (New releases, Missing from this chart): Request (Monitor in Lidarr for admins)
- * while there is none, or the last was declined / failed; else Requested, In Lidarr or Available.
+ * while there is none, or the last was declined / failed; else Requested, In Lidarr or Available. `disabled` while the
+ * screen sends Request all (which may include this album).
  */
-export function AlbumRequestAction({ status, isAdmin, title, onRequest }: { status: RequestStatus | 'busy' | null; isAdmin: boolean; title: string; onRequest: () => void }) {
+export function AlbumRequestAction({ status, isAdmin, title, onRequest, disabled }: { status: RequestStatus | 'busy' | null; isAdmin: boolean; title: string; onRequest: () => void; disabled?: boolean }) {
   const busy = status === 'busy';
   const action = busy ? 'request' : releaseAction(status);
   if (action === 'request') {
     const label = isAdmin ? tr('web.artistMusic.monitorInLidarr') : tr('web.yourDjPanel.request');
-    return <Button label={label} icon={isAdmin ? 'download-outline' : 'add-circle-outline'} size="sm" onPress={onRequest} loading={busy} accessibilityLabel={`${label}: ${title}`} />;
+    return <Button label={label} icon={isAdmin ? 'download-outline' : 'add-circle-outline'} size="sm" onPress={onRequest} loading={busy} disabled={disabled} accessibilityLabel={`${label}: ${title}`} />;
   }
   if (action === 'available') return <StatusPill label={tr('web.discoverCards.available')} tone="success" icon="checkmark-done-circle-outline" />;
   if (action === 'requested') return <StatusPill label={tr('settings.listenbrainz.requested')} tone="warning" icon="time-outline" />;

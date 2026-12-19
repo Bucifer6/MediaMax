@@ -2,8 +2,9 @@
  * "Missing from this chart", under a weekly chart playlist's songs (GET /music/charts/:id/missing): the chart's songs
  * the listener can't play, in chart order (rank, cover, title, artist), each with Request for its album (release group,
  * as on New releases) or the album request's status; Request all asks for every requestable album once, one after
- * another. Best effort: nothing shows while it loads, when nothing is missing, or when the server refuses (404 on
- * someone else's playlist, older servers) or fails.
+ * another, with the row buttons disabled meanwhile. An album someone already requested (or the library already has)
+ * shows as Requested (or Available), not as an error. Best effort: nothing shows while it loads, when nothing is
+ * missing, or when the server refuses (404 on someone else's playlist, older servers) or fails.
  */
 import { useState } from 'react';
 import { Alert, View } from 'react-native';
@@ -84,7 +85,7 @@ export function ChartMissing({ playlistId }: { playlistId: string }) {
               <T variant="caption" tone="muted" weight="500" numberOfLines={1} style={{ letterSpacing: 0 }}>{e.album ? `${e.artist} · ${e.album}` : e.artist}</T>
             </View>
             {rg && (status || e.request.canRequest) ? (
-              <AlbumRequestAction status={status} isAdmin={isAdmin} title={title} onRequest={() => void requestOne({ releaseGroup: rg, title })} />
+              <AlbumRequestAction status={status} isAdmin={isAdmin} title={title} onRequest={() => void requestOne({ releaseGroup: rg, title })} disabled={requestingAll} />
             ) : null}
           </View>
         );

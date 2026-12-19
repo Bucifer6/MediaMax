@@ -1,6 +1,6 @@
 ---
 title: Brani che ti piacciono, playlist condivise e Fatte per te
-summary: Metti Mi piace ai brani con il cuore, condividi una playlist con tutti sul server e ricevi Mix giornalieri, Scopri della settimana, Nuove uscite, mix per genere e classifiche fatti per te.
+summary: Metti Mi piace ai brani con il cuore, condividi una playlist con tutti sul server e ricevi Mix giornalieri, Scoperte settimanali, Nuove uscite, mix per genere e classifiche fatti per te.
 section: watching
 audience: everyone
 keywords: mi piace, cuore, brani che ti piacciono, preferiti, playlist, condividere, condivisa, pubblica, privata, rinominare, riordinare, copia, fatte per te, mix giornaliero, scoperte settimanali, in loop, novità, nuove uscite, richiedere, richiesta, consigli, like, liked songs, daily mix, discover weekly, spotify, aggiunti di recente, mix per genere, manele, latino, hip hop, classifiche, top 100, top mondiale, mancanti da questa classifica
@@ -66,7 +66,7 @@ Se puoi richiedere musica, ogni uscita ha un pulsante **Richiedi**. Poi il suo s
 
 ## Mix per genere e per regione {#genre-mixes}
 
-Ogni lunedì ricevi mix da 50 brani, ciascuno di un solo tipo di musica: **Mix latino**, **Mix hip hop e rap**, **Mix manele**, **Mix rumeno** e un mix per ogni grande genere (rock, pop, elettronica e così via) che ha almeno 100 brani nella libreria. Ne vedi fino a 8, prima quelli che ascolti di più. **Mix manele** e **Mix rumeno** sono sempre proposti quando ci sono almeno 30 brani che puoi ascoltare; anche gli altri mix richiedono questo numero. I tuoi preferiti e i più ascoltati occupano al massimo un terzo di un mix e nessun artista ha più di 3 brani. I mix per regione usano il paese di ogni artista, che {{product}} cerca su MusicBrainz e completa durante la settimana.
+Ogni lunedì ricevi mix da 50 brani, ciascuno di un solo tipo di musica: **Mix latino**, **Mix hip hop e rap**, **Mix manele**, **Mix rumeno** e un mix per ogni grande genere (rock, pop, elettronica e così via) che ha almeno 100 brani nella libreria. Ne vedi fino a 8, prima quelli che ascolti di più. Ogni mix richiede almeno 30 brani che puoi ascoltare, e **Mix manele** e **Mix rumeno** sono allora sempre tra i tuoi 8. I tuoi preferiti e i più ascoltati occupano al massimo un terzo di un mix e nessun artista ha più di 3 brani. I mix per regione usano il paese di ogni artista, che {{product}} cerca su MusicBrainz e completa durante la settimana.
 
 ## Classifiche {#charts}
 

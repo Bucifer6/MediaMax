@@ -90,8 +90,19 @@ export function chartRequests(entries: readonly ChartMissingEntry[], local: Char
 }
 
 /**
+ * The status a failed album request leaves when the server refused it as a duplicate (409): "That title is already in
+ * the library" → available, "Someone has already requested this" → pending (shown as Requested). Null for any other
+ * failure, which is reported as one.
+ */
+export function conflictStatus(e: unknown): RequestStatus | null {
+  if (!e || typeof e !== 'object' || (e as { status?: unknown }).status !== 409) return null;
+  return /library/i.test(String((e as { message?: unknown }).message ?? '')) ? 'available' : 'pending';
+}
+
+/**
  * Send album requests one at a time, reporting each album's status as it goes ('busy', then the request's status, or
- * null when it failed); a failure is reported and the rest still go.
+ * null when it failed); a failure is reported and the rest still go. A duplicate (409, conflictStatus) is not a
+ * failure: the album is shown as requested, or available.
  */
 export async function requestEach(
   list: readonly ChartRequest[],
@@ -104,8 +115,9 @@ export async function requestEach(
     try {
       onStatus(r.releaseGroup, await send(r));
     } catch (e) {
-      onStatus(r.releaseGroup, null);
-      onError(e);
+      const settled = conflictStatus(e);
+      onStatus(r.releaseGroup, settled);
+      if (!settled) onError(e);
     }
   }
 }

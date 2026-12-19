@@ -3,7 +3,7 @@ title: "Música: reproducción, letras, radio y fundido cruzado"
 summary: Reproduce álbumes y playlists, inicia una radio desde el Inicio de la música, mira letras sincronizadas y ajusta el fundido cruzado y la normalización de volumen.
 section: watching
 audience: everyone
-keywords: música, álbum, artista, canción, pista, lista de reproducción, playlist, cola, aleatorio, letras, radio, fundido cruzado, crossfade, sin pausas, gapless, replaygain, nivelación de volumen, subsonic, symfonium, temporizador de apagado, inicio, ánimo, género, combinar, aleatorio, coche, carplay
+keywords: música, álbum, artista, canción, pista, lista de reproducción, playlist, cola, aleatorio, letras, radio, fundido cruzado, crossfade, sin pausas, gapless, replaygain, nivelación de volumen, subsonic, symfonium, temporizador de apagado, inicio, ánimo, género, combinar, coche, carplay
 related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---

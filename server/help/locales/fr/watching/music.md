@@ -3,7 +3,7 @@ title: "Musique : lecture, paroles, radio et fondu enchaîné"
 summary: Lisez des albums et des playlists, lancez une radio depuis l’accueil de la musique, voyez les paroles synchronisées et réglez le fondu enchaîné et le nivellement du volume.
 section: watching
 audience: everyone
-keywords: musique, album, artiste, chanson, morceau, piste, playlist, liste de lecture, file d’attente, aléatoire, paroles, radio, fondu enchaîné, crossfade, sans blanc, gapless, replaygain, normalisation du volume, subsonic, symfonium, minuterie de mise en veille, accueil, ambiance, genre, mélanger, aléatoire, voiture, carplay
+keywords: musique, album, artiste, chanson, morceau, piste, playlist, liste de lecture, file d’attente, aléatoire, paroles, radio, fondu enchaîné, crossfade, sans blanc, gapless, replaygain, normalisation du volume, subsonic, symfonium, minuterie de mise en veille, accueil, ambiance, genre, mélanger, voiture, carplay
 related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---

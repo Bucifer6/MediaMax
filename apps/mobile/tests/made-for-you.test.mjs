@@ -1,7 +1,7 @@
 // Made for you rows on Home, the music library and the Library tab (src/utils/madeForYou.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chartRequests, chartRowStatus, isChartPlaylist, lockedLines, madeForYouVisible, releaseAction, releaseDay, requestEach, updatedWhen } from '../src/utils/madeForYou.ts';
+import { chartRequests, chartRowStatus, conflictStatus, isChartPlaylist, lockedLines, madeForYouVisible, releaseAction, releaseDay, requestEach, updatedWhen } from '../src/utils/madeForYou.ts';
 
 test('lockedLines: one explainer line per locked mix, in the spec order, unknown kinds ignored', () => {
   assert.deepEqual(lockedLines(['onRepeat', 'dailyMix']), ['music.made.locked.dailyMix', 'music.made.locked.onRepeat']);
@@ -100,4 +100,34 @@ test('requestEach: one request per album in turn, each status reported, a failur
   assert.deepEqual(sent, ['rg-a', 'rg-b', 'rg-c']);
   assert.deepEqual(seen, ['rg-a:busy', 'rg-a:pending', 'rg-b:busy', 'rg-b:null', 'rg-c:busy', 'rg-c:pending']);
   assert.deepEqual(errors, [boom]);
+});
+
+test('conflictStatus: a 409 duplicate is shown as requested, or available when the album is in the library', () => {
+  const conflict = (m) => Object.assign(new Error(m), { status: 409 });
+  assert.equal(conflictStatus(conflict('Someone has already requested this')), 'pending');
+  assert.equal(conflictStatus(conflict('That title is already in the library')), 'available');
+  assert.equal(conflictStatus(Object.assign(new Error('quota'), { status: 429 })), null);
+  assert.equal(conflictStatus(new Error('offline')), null);
+  assert.equal(conflictStatus(null), null);
+});
+
+test('requestEach: a 409 (already requested, or in the library) settles the row without an error', async () => {
+  const sent = [];
+  const seen = [];
+  const errors = [];
+  const conflict = (m) => Object.assign(new Error(m), { status: 409 });
+  await requestEach(
+    [{ releaseGroup: 'rg-a', title: 'A' }, { releaseGroup: 'rg-b', title: 'B' }, { releaseGroup: 'rg-c', title: 'C' }],
+    async (r) => {
+      sent.push(r.releaseGroup);
+      if (r.releaseGroup === 'rg-a') throw conflict('Someone has already requested this');
+      if (r.releaseGroup === 'rg-b') throw conflict('That title is already in the library');
+      return 'approved';
+    },
+    (rg, s) => seen.push(`${rg}:${s}`),
+    (e) => errors.push(e),
+  );
+  assert.deepEqual(sent, ['rg-a', 'rg-b', 'rg-c']);
+  assert.deepEqual(seen, ['rg-a:busy', 'rg-a:pending', 'rg-b:busy', 'rg-b:available', 'rg-c:busy', 'rg-c:approved']);
+  assert.deepEqual(errors, []);
 });

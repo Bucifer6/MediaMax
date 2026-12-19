@@ -66,7 +66,7 @@ Si vous pouvez demander de la musique, chaque sortie a un bouton **Demander**. S
 
 ## Mix par genre et par région {#genre-mixes}
 
-Chaque lundi, vous recevez des mix de 50 titres, chacun dans un même genre de musique : **Mix latino**, **Mix hip-hop et rap**, **Mix manele**, **Mix roumain**, et un mix pour chaque grand genre (rock, pop, électro, etc.) qui compte au moins 100 titres dans la bibliothèque. Vous en voyez jusqu’à 8, ceux que vous écoutez le plus en premier. **Mix manele** et **Mix roumain** sont toujours proposés dès qu’il y a au moins 30 titres que vous pouvez écouter ; les autres mix demandent le même nombre. Vos favoris et vos titres les plus écoutés occupent au plus un tiers d’un mix, et aucun artiste n’y a plus de 3 titres. Les mix par région utilisent le pays de chaque artiste, que {{product}} cherche sur MusicBrainz et complète au fil de la semaine.
+Chaque lundi, vous recevez des mix de 50 titres, chacun dans un même genre de musique : **Mix latino**, **Mix hip-hop et rap**, **Mix manele**, **Mix roumain**, et un mix pour chaque grand genre (rock, pop, électro, etc.) qui compte au moins 100 titres dans la bibliothèque. Vous en voyez jusqu’à 8, ceux que vous écoutez le plus en premier. Chaque mix demande au moins 30 titres que vous pouvez écouter, et **Mix manele** et **Mix roumain** font alors toujours partie de vos 8. Vos favoris et vos titres les plus écoutés occupent au plus un tiers d’un mix, et aucun artiste n’y a plus de 3 titres. Les mix par région utilisent le pays de chaque artiste, que {{product}} cherche sur MusicBrainz et complète au fil de la semaine.
 
 ## Classements {#charts}
 
@@ -76,7 +76,7 @@ Sous un classement, **Absents de ce classement** liste les titres que la bibliot
 
 ## Dans les applications {#apps}
 
-Les playlists partagées avec vous, Titres likés et la radio sur toute votre bibliothèque fonctionnent déjà dans l’application actuelle pour téléphone et TV. Mettez l’application à jour pour y avoir les cœurs, la rangée **Fait pour vous**, les Nouvelles sorties et les boutons pour partager, renommer, réordonner et copier les playlists. Dans l’application, ils se trouvent dans le menu d’actions de la playlist, et les playlists sont dans l’onglet **Bibliothèque**.
+Les playlists partagées avec vous, Titres likés et la radio sur toute votre bibliothèque fonctionnent déjà dans l’application actuelle pour téléphone et TV. Mettez l’application à jour pour y avoir les cœurs, la rangée **Fait pour vous**, les Nouveautés et les boutons pour partager, renommer, réordonner et copier les playlists. Dans l’application, ils se trouvent dans le menu d’actions de la playlist, et les playlists sont dans l’onglet **Bibliothèque**.
 
 Les applications de musique Subsonic voient les playlists partagées comme des playlists publiques, avec leur propriétaire ; les playlists privées restent visibles par leur seul propriétaire.
 
