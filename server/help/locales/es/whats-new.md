@@ -1,7 +1,14 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.47
+version: 1.0.48
 ---
+
+**Plugins en la búsqueda y música que sigue donde la dejaste · 1.0.48**
+
+- **App móvil 1.0.45: Reproduciendo se abre a pantalla completa.** Pon una canción, un álbum, una lista o la radio y Reproduciendo aparece a pantalla completa, también en la web. La música iniciada desde el coche o un mando sigue sonando sin abrirlo.
+- **Sigue donde lo dejaste.** El reproductor de música recuerda en cada dispositivo tu cola, la canción y el punto en que ibas, durante 30 días. Vuelve a abrir la app y pulsa Reproducir para continuar.
+- **Importa listas en el móvil.** Más → Importar listas trae listas de YouTube, Plex, un enlace de Deezer o YouTube o un archivo exportado, directamente en el móvil. Spotify y Tidal abren la página de importación de la web.
+- **Resultados de plugins en la búsqueda.** Los plugins ya pueden añadir canciones, películas, episodios y canales en directo a la búsqueda. Se reproducen en los reproductores de música y vídeo de siempre, como tus propios archivos. Solo los ven quienes pueden usar fuentes externas, nunca los perfiles infantiles.
 
 **Inicio de música y nuevas listas Hecho para ti · 1.0.47**
 

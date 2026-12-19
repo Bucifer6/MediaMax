@@ -1,7 +1,14 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.47
+version: 1.0.48
 ---
+
+**Pluginuri în căutare și muzică ce continuă de unde ai rămas · 1.0.48**
+
+- **Aplicația mobilă 1.0.45: redarea curentă se deschide pe tot ecranul.** Pornește o melodie, un album, un playlist sau radioul și redarea curentă apare pe tot ecranul, și pe site. Muzica pornită din mașină sau de la o telecomandă se aude fără să o deschidă.
+- **Continuă de unde ai rămas.** Playerul de muzică ține minte pe fiecare dispozitiv coada, melodia și locul unde ai rămas, timp de 30 de zile. Deschide din nou aplicația și apasă Redă ca să continui.
+- **Importă playlisturi pe telefon.** Mai mult → Importă playlisturi aduce playlisturi din YouTube, Plex, un link Deezer sau YouTube ori un fișier exportat, direct pe telefon. Spotify și Tidal deschid pagina de import de pe site.
+- **Rezultate din pluginuri în căutare.** Pluginurile pot adăuga acum melodii, filme, episoade și canale live în căutare. Se redau în playerele obișnuite de muzică și video, ca fișierele tale. Le văd doar cei care au voie să folosească surse externe, niciodată profilurile pentru copii.
 
 **Pagina principală a muzicii și liste noi Făcute pentru tine · 1.0.47**
 

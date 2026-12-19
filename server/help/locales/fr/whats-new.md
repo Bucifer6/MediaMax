@@ -1,7 +1,14 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.47
+version: 1.0.48
 ---
+
+**Les plugins dans la recherche, une musique qui reprend où vous l’avez laissée · 1.0.48**
+
+- **App mobile 1.0.45 : la lecture en cours s’ouvre en plein écran.** Lancez un morceau, un album, une playlist ou la radio et la lecture en cours s’affiche en plein écran, sur le site aussi. La musique lancée depuis la voiture ou une télécommande joue sans l’ouvrir.
+- **Reprenez où vous en étiez.** Le lecteur de musique retient sur chaque appareil votre file d’attente, le morceau et l’endroit où vous étiez, pendant 30 jours. Rouvrez l’app et touchez Lecture pour continuer.
+- **Importez des playlists sur votre téléphone.** Plus → Importer des playlists récupère vos playlists YouTube, Plex, un lien Deezer ou YouTube ou un fichier d’export, directement sur le téléphone. Spotify et Tidal ouvrent la page d’import du site.
+- **Résultats des plugins dans la recherche.** Les plugins peuvent désormais ajouter des morceaux, des films, des épisodes et des chaînes en direct à la recherche. Ils se lisent dans les lecteurs musique et vidéo habituels, comme vos propres fichiers. Seules les personnes autorisées à utiliser des sources externes les voient, jamais les profils enfants.
 
 **Accueil musique et nouvelles listes Fait pour vous · 1.0.47**
 
