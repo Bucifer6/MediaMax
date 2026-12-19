@@ -250,6 +250,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'music.made.genreMix.hipHop': 'Mix hip hop și rap',
   'music.made.genreMix.manele': 'Mix manele',
   'music.made.genreMix.romanian': 'Mix românesc',
+  'music.made.topWorldwide': 'Top mondial',
+  'music.made.topCountry': 'Top 100 {country}',
   'music.made.artists': '{artists} și alții',
   'music.made.unlockTitle': 'Mai multe mixuri pe măsură ce asculți',
   'music.made.locked.dailyMix': 'Ascultă mai multă muzică pentru a primi Mixuri zilnice',

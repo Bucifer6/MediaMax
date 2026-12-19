@@ -248,6 +248,8 @@ export const en = {
   'music.made.genreMix.hipHop': 'Hip Hop & Rap Mix',
   'music.made.genreMix.manele': 'Manele Mix',
   'music.made.genreMix.romanian': 'Romanian Mix',
+  'music.made.topWorldwide': 'Top Worldwide',
+  'music.made.topCountry': 'Top 100 {country}',
   'music.made.artists': '{artists} and more',
   'music.made.unlockTitle': 'More mixes as you listen',
   'music.made.locked.dailyMix': 'Play more music to get Daily Mixes',

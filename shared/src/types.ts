@@ -5200,6 +5200,8 @@ export interface MusicSettings {
   missingHide: { singles: boolean; eps: boolean; compilations: boolean; live: boolean; other: boolean };
   /** "Recognise music": identify songs and look up each song's genres and similar artists online (default on). */
   recognition: { enabled: boolean };
+  /** Weekly chart playlists: a Top 100 for each of these countries (ISO codes, lower case, at most 6), plus Top Worldwide. */
+  charts: { countries: string[] };
 }
 
 /** How far song recognition has got. */
@@ -6804,6 +6806,22 @@ export interface NewReleasesResponse {
   canRequest: boolean;
   /** When the list was last refreshed; null when there is none yet. */
   updatedAt: string | null;
+}
+
+/**
+ * One song of a weekly chart (Top 100 per country from Apple's feed, Top Worldwide from Deezer), stored once per
+ * server. `itemId` is the library track it matched; a song the library lacks has none, and `releaseGroup` (the
+ * MusicBrainz release group of its album, what an album request is made by) when it could be found.
+ */
+export interface ChartEntry {
+  /** Position on the chart, from 1. */
+  rank: number;
+  title: string;
+  artist: string;
+  album: string | null;
+  coverUrl: string | null;
+  itemId: string | null;
+  releaseGroup: string | null;
 }
 
 /** GET /music/made-for-you: Liked Songs and the listener's own generated playlists, in the order to show them. */

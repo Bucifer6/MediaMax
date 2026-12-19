@@ -7,7 +7,7 @@
 // album, then duration. A hit that needed a loose step is kept but flagged `check`; no credited artist in common is
 // never a match.
 import type { PlaylistImportMatchNote, SourceTrack, User } from '@mediamax/shared';
-import { db } from '../../db.js';
+import { db, type Param } from '../../db.js';
 import { accessClause } from '../items.js';
 import { albumTags, analyseTitle, normAlbum, normArtist, splitArtists, type VersionTag } from './normalise.js';
 import { pacer } from './pace.js';
@@ -97,7 +97,19 @@ export class LibraryIndex {
    * (pace.ts; a 50,000-track library takes a few hundred milliseconds in all): for background jobs.
    */
   static async buildAsync(user: User): Promise<LibraryIndex> {
-    const a = accessClause(user, 'i');
+    return LibraryIndex.paced(accessClause(user, 'i'));
+  }
+
+  /**
+   * Every track of every music library, with no access check, built as buildAsync: for lists made once per server
+   * (the weekly charts), whose songs are narrowed to what each person may hear when they are shown.
+   */
+  static async buildAll(): Promise<LibraryIndex> {
+    return LibraryIndex.paced({ sql: "i.library_id IN (SELECT l.id FROM libraries l WHERE l.type = 'music')", params: [] });
+  }
+
+  /** The tracks `a` lets through, read and built in paced chunks (buildAsync). */
+  private static async paced(a: { sql: string; params: Param[] }): Promise<LibraryIndex> {
     const ids = db.all<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = 'track' AND ${a.sql}`, ...a.params).map((r) => r.id);
     const idx = new LibraryIndex();
     const p = pacer();

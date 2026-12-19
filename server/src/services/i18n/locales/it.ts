@@ -234,6 +234,8 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'music.made.genreMix.hipHop': 'Mix hip hop e rap',
   'music.made.genreMix.manele': 'Mix manele',
   'music.made.genreMix.romanian': 'Mix rumeno',
+  'music.made.topWorldwide': 'Top mondiale',
+  'music.made.topCountry': 'Top 100 {country}',
   'music.made.artists': '{artists} e altri',
   'music.made.unlockTitle': 'Altri mix man mano che ascolti',
   'music.made.locked.dailyMix': 'Ascolta più musica per avere i Mix giornalieri',
