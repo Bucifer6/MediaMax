@@ -51,6 +51,8 @@ export const decadeLabel = (d: number) => (d >= 2000 ? `${d}s` : `'${String(d).s
 export interface RadioChoice {
   seed?: { id: string; title: string } | null;
   genres?: string[];
+  /** Big genres (server families, sent exactly as listed). */
+  families?: string[];
   mood?: string | null;
   beat?: string | null;
   decade?: number | null;
@@ -62,6 +64,7 @@ export function radioRequest(c: RadioChoice): DjMixRequest {
   const req: DjMixRequest = { harmonic: true, curve: 'steady' };
   if (c.seed) req.seedItemId = c.seed.id;
   if (c.genres?.length) req.genres = [...c.genres];
+  if (c.families?.length) req.families = [...c.families];
   if (c.libraryId) req.libraryId = c.libraryId;
   const mood = RADIO_MOODS.find((m) => m.key === c.mood);
   if (mood) {
@@ -94,7 +97,7 @@ export function radioRequest(c: RadioChoice): DjMixRequest {
 export function radioLabel(c: RadioChoice): string {
   if (c.seed) return tx('web.miniPlayer.radioBasedOnTitle', { title: c.seed.title });
   const parts = [
-    ...(c.genres ?? []).slice(0, 2),
+    ...[...(c.families ?? []), ...(c.genres ?? [])].slice(0, 2),
     RADIO_MOODS.find((m) => m.key === c.mood)?.label,
     RADIO_BEATS.find((b) => b.key === c.beat)?.label,
     c.decade ? decadeLabel(c.decade) : undefined,

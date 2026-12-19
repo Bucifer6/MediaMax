@@ -5,6 +5,7 @@
 import type {
   AutoSyncRequest,
   AutoSyncResponse,
+  GenreFamily,
   MadeForYouResponse,
   NewReleasesResponse,
   PlaylistKind,
@@ -718,6 +719,10 @@ export class MediaMaxClient {
   }
   genres(libraryId?: string) {
     return this.get<string[]>('/genres', { libraryId });
+  }
+  /** The music library's big genres (families with 20+ songs), biggest first. */
+  genreFamilies(libraryId?: string) {
+    return this.get<GenreFamily[]>('/music/genre-families', { libraryId });
   }
   /** `tv`: the lean TV Home (the slideshow, Continue watching / Next up, What's new, Live TV and recommendations). */
   home(view?: 'tv') {
