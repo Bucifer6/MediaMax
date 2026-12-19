@@ -1,9 +1,10 @@
 /**
  * Made-for-you generators: On Repeat, Daily Mix 1–4, Discover Weekly, Newly added (kind new-on-server), New releases
- * (kind new-releases-songs) and (in season) the Christmas Mix. Each is a function of the person's listening profile and
- * a context (who, which tracks they may hear, the feature map, the time) returning ordered track ids; an empty list
- * means "don't publish". The few facts the profile does not carry (30-day play counts, songs ever played, when songs
- * were added or released) come from the small query helpers at the bottom.
+ * (kind new-releases-songs) and (in season) the Christmas Mix; the genre and region mixes are in genreMixes.ts. Each
+ * is a function of the person's listening profile and a context (who, which tracks they may hear, the feature map, the
+ * time) returning ordered track ids; an empty list means "don't publish". The few facts the profile does not carry
+ * (30-day play counts, songs ever played, when songs were added or released) come from the small query helpers at the
+ * bottom.
  *
  * Variety: every random choice uses a generator seeded with the person and the day (server local time), so a list is
  * stable for a day and changes the next. Made for you only ever uses `ctx.allowed` (library access, rating cap,
@@ -30,6 +31,8 @@ export interface MadeForYouCtx {
   fresh?: Map<string, number>;
   /** recentReleases(now), when the caller computed it once for every listener of a pass. */
   released?: Map<string, number>;
+  /** genreMixPools(map), when the caller computed it once for every listener of a pass. */
+  genrePools?: Map<string, string[]>;
 }
 
 const DAY = 86400000;
@@ -95,7 +98,7 @@ function seededRandom(...parts: string[]): () => number {
   };
 }
 
-const rngFor = (ctx: MadeForYouCtx, kind: string) => seededRandom(ctx.user.id, dayKey(ctx.now), kind);
+export const rngFor = (ctx: MadeForYouCtx, kind: string) => seededRandom(ctx.user.id, dayKey(ctx.now), kind);
 
 /** Shuffled copy (Fisher–Yates). */
 function shuffle<T>(arr: T[], rng: () => number): T[] {
@@ -129,12 +132,12 @@ function weightedSample<T extends { w: number; key: string }>(items: T[], n: num
 
 /* ------------------------------ shared bits ------------------------------ */
 
-function allowedTrack(ctx: MadeForYouCtx, id: string): TrackFeatures | undefined {
+export function allowedTrack(ctx: MadeForYouCtx, id: string): TrackFeatures | undefined {
   const t = ctx.map.byId(id);
   return t && ctx.allowed[t.idx] ? t : undefined;
 }
 
-function dot(a: ArrayLike<number>, b: ArrayLike<number>): number {
+export function dot(a: ArrayLike<number>, b: ArrayLike<number>): number {
   let s = 0;
   for (let i = 0; i < a.length; i++) s += a[i] * b[i];
   return s;
@@ -148,7 +151,7 @@ function normalise(v: Float32Array): Float32Array | null {
 }
 
 /** Genre weight of a track for the person: its best genre, relative to their top genre (0–1). */
-function genreScorer(weights: Map<number, number>): (t: TrackFeatures) => number {
+export function genreScorer(weights: Map<number, number>): (t: TrackFeatures) => number {
   let max = 0;
   for (const w of weights.values()) max = Math.max(max, w);
   return (t) => {
@@ -160,7 +163,7 @@ function genreScorer(weights: Map<number, number>): (t: TrackFeatures) => number
 }
 
 /** The DJ ordering (key, tempo, energy flow) with a seeded tie-break, under the admin-enforced rules only. */
-function flow(ctx: MadeForYouCtx, ids: string[], rng: () => number): string[] {
+export function flow(ctx: MadeForYouCtx, ids: string[], rng: () => number): string[] {
   if (ids.length < 2) return ids;
   const enforced = getEnforced(ctx.user.id);
   const ordered = orderTracks(ctx.user, { itemIds: ids, limit: ids.length }, { effective: enforced, enforced, sets: [enforced] }, { random: rng }).ids;

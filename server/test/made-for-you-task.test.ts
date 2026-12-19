@@ -242,7 +242,7 @@ test('generated playlists are read-only and private', async () => {
 
 test('due rules by weekday', async () => {
   const u = await newUser();
-  const all = ['daily-mix', 'christmas-mix', 'on-repeat', 'liked', 'discover-weekly', 'new-on-server', 'new-releases-songs', 'new-releases'];
+  const all = ['daily-mix', 'christmas-mix', 'on-repeat', 'liked', 'discover-weekly', 'genre-mixes', 'new-on-server', 'new-releases-songs', 'new-releases'];
   const mark = (now: number) => {
     for (const s of dueSteps(u.id, now)) setKv(stepKvKey(u.id, s), dueDay(now));
   };
@@ -261,7 +261,7 @@ test('due rules by weekday', async () => {
   assert.deepEqual(dueSteps(u.id, at(5, 5)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'on-repeat'], 'Saturday: daily only');
   mark(at(5, 5));
   assert.deepEqual(dueSteps(u.id, at(7, 2)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'on-repeat'], 'Monday 02:00 is still Sunday');
-  assert.deepEqual(dueSteps(u.id, at(7, 4, 30)).sort(), ['christmas-mix', 'daily-mix', 'discover-weekly', 'liked', 'on-repeat'], 'Monday after 04:00');
+  assert.deepEqual(dueSteps(u.id, at(7, 4, 30)).sort(), ['christmas-mix', 'daily-mix', 'discover-weekly', 'genre-mixes', 'liked', 'on-repeat'], 'Monday after 04:00');
   mark(at(7, 4, 30));
   assert.deepEqual(dueSteps(u.id, at(8, 9)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'on-repeat'], 'Tuesday: daily only');
   // A missed Friday (server off) is caught up on the next run.

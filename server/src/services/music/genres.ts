@@ -8,7 +8,7 @@ export type Family = 'Rock' | 'Metal' | 'Punk' | 'Pop' | 'Electronic' | 'Hip Hop
 export interface StyleInfo { style: string; family: Family | null } // style is the canonical display name
 
 /** Lower-case, strip diacritics, fold `&` / `'n'` / ` n ` to "and" and `-` / `_` to a space, collapse whitespace. */
-function norm(raw: string): string {
+export function norm(raw: string): string {
   return raw.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/&/g, ' and ')
     .replace(/['’`]n['’`]/g, ' and ')
@@ -97,7 +97,8 @@ const ALIASES: Record<string, string> = {
   'audio book': 'Audiobook', 'audio books': 'Audiobook', 'audiobooks': 'Audiobook',
 };
 
-const FAMILY_ORDER = Object.keys(STYLES) as Family[];
+/** Every family, in vocabulary order. */
+export const FAMILY_ORDER = Object.keys(STYLES) as Family[];
 const STYLE_FAMILY = new Map<string, StyleInfo>(); // normalised key -> canonical info
 for (const family of FAMILY_ORDER) for (const style of STYLES[family]) {
   const key = norm(style);

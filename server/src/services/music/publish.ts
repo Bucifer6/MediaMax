@@ -1,19 +1,19 @@
 /**
  * Made for you, stored and refreshed. Each person's generated playlists (Daily Mix 1–4, Discover Weekly, On Repeat,
- * Newly added, New releases, and the Christmas Mix in season) are ordinary playlist rows owned by them with
- * `items.generated = <kind>`: private, read-only (assertWritablePlaylist / assertNotGenerated) and replaced in place,
- * so links, downloads and smart-download rules keep pointing at the same id. Titles are stored in English and shown
- * through translation keys (items.ts generatedTitle); the overview ("A, B, C and more") is written in the owner's
- * language.
+ * Newly added, New releases, the genre and region mixes, and the Christmas Mix in season) are ordinary playlist rows
+ * owned by them with `items.generated = <kind>`: private, read-only (assertWritablePlaylist / assertNotGenerated) and
+ * replaced in place, so links, downloads and smart-download rules keep pointing at the same id. Titles are stored in
+ * English and shown through translation keys (items.ts generatedTitle); the overview ("A, B, C and more") is written in
+ * the owner's language.
  *
- * The hourly task (tasks.ts `made-for-you`) refreshes what is due for each active listener (a music play in the last
- * 60 days, or a new listener with music who used the server in that time — see fresh.ts isNewListener): Daily Mixes,
- * On Repeat and Liked Songs every day, Discover Weekly on Mondays, Newly added, New releases (songs) and New releases
- * to request (through `onFriday`) on Fridays — at the first run after 04:00 server time. A person's last run per step
- * is kept in the settings kv (stepKvKey, `mfy:<userId>:<step>` = the schedule day, YYYY-MM-DD); New releases to
- * request counts as done only once the person's list was written, so a MusicBrainz failure is retried at the next
- * hourly run. Lists use the admin-enforced restrictions only (allowedTracks without the listener's own play-rules
- * preset).
+ * The hourly task (tasks.ts `made-for-you`) refreshes what is due for each active listener (a music play in the last 60
+ * days, or a new listener with music who used the server in that time — see fresh.ts isNewListener): Daily Mixes, On
+ * Repeat and Liked Songs every day, Discover Weekly and the genre mixes on Mondays, Newly added, New releases (songs)
+ * and New releases to request (through `onFriday`) on Fridays — at the first run after 04:00 server time. A person's
+ * last run per step is kept in the settings kv (stepKvKey, `mfy:<userId>:<step>` = the schedule day, YYYY-MM-DD); New
+ * releases to request counts as done only once the person's list was written, so a MusicBrainz failure is retried at
+ * the next hourly run. Lists use the admin-enforced restrictions only (allowedTracks without the listener's own
+ * play-rules preset).
  *
  * Someone without enough listening for Daily Mix or Discover Weekly (no liked songs to draw on, too few plays) gets the
  * starter versions instead: new music, newly added and newly released songs first (madeForYou.ts starterMixes /
@@ -41,6 +41,7 @@ import { rebuildLiked } from './liked.js';
 import { fillArtistCountries } from './artistCountry.js';
 import { refreshNewReleases } from './newReleases.js';
 import { MIX_COVER_DIR, coverArt, likedCover, playlistCover } from './covers.js';
+import { genreMixes, genreMixName, genreMixPools } from './genreMixes.js';
 
 const log = logger('made-for-you');
 
@@ -59,6 +60,8 @@ function titleWith(t: (key: any, vars?: Record<string, string>) => string, kind:
   if (kind === 'on-repeat') return t('music.made.onRepeat');
   if (kind === 'christmas-mix') return t('music.made.christmasMix');
   if (kind === 'new-releases-songs') return t('music.made.newReleasesSongs');
+  const genre = genreMixName(kind, t);
+  if (genre) return t('music.made.genreMix', { name: genre });
   return t('music.made.newOnServer');
 }
 
@@ -99,9 +102,10 @@ function overviewFor(userId: string, trackIds: string[], artistIds: string[] | u
   return ownerT(userId)('music.made.artists', { artists: names.join(', ') });
 }
 
-/** Daily Mix without a collage: the first of its artists with a picture; anything else: the first track's art. */
+/** Daily Mix or a genre mix without a collage: the first of its artists with a picture; anything else: the first track's
+ *  art. */
 function fallbackPoster(kind: GeneratedKind, trackIds: string[], artistIds: string[] | undefined): string | null {
-  if (kind.startsWith('daily-mix-')) {
+  if (kind.startsWith('daily-mix-') || kind.startsWith('genre-')) {
     for (const a of artistIds ?? []) {
       const p = db.get<{ poster: string | null }>('SELECT poster FROM items WHERE id = ?', a)?.poster;
       if (p) return p;
@@ -176,7 +180,8 @@ export function dropUnusedCover(imageId: string): void {
 
 /* ------------------------------ schedule ------------------------------ */
 
-export type MadeForYouStep = 'daily-mix' | 'on-repeat' | 'liked' | 'discover-weekly' | 'new-on-server' | 'new-releases-songs' | 'new-releases' | 'christmas-mix';
+export type MadeForYouStep = 'daily-mix' | 'on-repeat' | 'liked' | 'discover-weekly' | 'genre-mixes' | 'new-on-server' | 'new-releases-songs' | 'new-releases'
+  | 'christmas-mix';
 
 /** weekday: null = every day, else 0 (Sunday) … 6; a missed day is caught up at the next run. */
 const STEPS: { step: MadeForYouStep; weekday: number | null }[] = [
@@ -185,6 +190,7 @@ const STEPS: { step: MadeForYouStep; weekday: number | null }[] = [
   { step: 'daily-mix', weekday: null },
   { step: 'christmas-mix', weekday: null }, // published in season only; out of season the empty list removes it
   { step: 'discover-weekly', weekday: 1 },
+  { step: 'genre-mixes', weekday: 1 },
   { step: 'new-on-server', weekday: 5 },
   { step: 'new-releases-songs', weekday: 5 },
   { step: 'new-releases', weekday: 5 }, // run for everyone at once after the pass (onFriday), marked done per person
@@ -277,6 +283,9 @@ async function weeklyArtistCountries(now: number): Promise<void> {
 interface PassCache {
   /** recentReleases(now), for New releases. */
   released?: Map<string, number>;
+  /** genreMixPools(map) and freshTracks(now), for the genre mixes. */
+  genrePools?: Map<string, string[]>;
+  fresh?: Map<string, number>;
 }
 
 /**
@@ -334,6 +343,15 @@ async function refreshUser(userId: string, now: number, pass: PassCache = {}): P
       const current = db.get<{ id: string }>("SELECT id FROM items WHERE type = 'playlist' AND owner_id = ? AND generated = 'discover-weekly'", userId)?.id;
       const lastWeek = current ? db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ?', current).map((r) => r.item_id) : [];
       await publish('discover-weekly', discoverNeedsHistory(p) ? starterDiscover(p, withFresh(ctx), lastWeek) : discoverWeekly(p, ctx, lastWeek));
+    } else if (step === 'genre-mixes') {
+      const { p, ctx } = gen();
+      const mixes = genreMixes(p, { ...ctx, genrePools: (pass.genrePools ??= genreMixPools(ctx.map)), fresh: (pass.fresh ??= freshTracks(now)) });
+      for (const m of mixes) await publish(m.kind, m.trackIds, m.artistIds);
+      // A mix the person no longer gets (too few songs, not in their top 8 any more) goes.
+      const keep = new Set<string>(mixes.map((m) => m.kind));
+      for (const r of db.all<{ generated: GeneratedKind }>("SELECT generated FROM items WHERE type = 'playlist' AND owner_id = ? AND generated LIKE 'genre-%'", userId)) {
+        if (!keep.has(r.generated)) await publish(r.generated, []);
+      }
     } else if (step === 'new-releases-songs') {
       const { p, ctx } = gen();
       await publish('new-releases-songs', newReleaseSongs(p, { ...ctx, released: (pass.released ??= recentReleases(now)) }));
