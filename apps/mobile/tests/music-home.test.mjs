@@ -1,4 +1,5 @@
 // The music Home model (src/player/musicHome.ts) and the big-genre radio request (src/player/radioOptions.ts).
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { syncLocale } from '../src/i18n/index.ts';
@@ -59,4 +60,45 @@ test('radioRequest and radioLabel carry big-genre families', () => {
   assert.equal('families' in radioRequest({}), false);
   syncLocale('en');
   assert.match(radioLabel({ families: ['Rock'] }), /Rock/);
+});
+
+// The Home view (src/components/MusicHome.tsx) and the Mix it sheet (src/components/RadioMixSheet.tsx): source checks.
+const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+
+test('the music library opens on Home, with no Radio page chip', () => {
+  const lib = src('app/library/[id].tsx');
+  assert.match(lib, /import \{ MusicHome \} from '@\/components\/MusicHome'/);
+  assert.match(lib, /<MusicHome /);
+  assert.doesNotMatch(lib, /\/radio\?libraryId/);
+  assert.match(lib, /app\.musicHome\.home/);
+});
+
+test('Home plays tiles with one tap and lists genres only from the model', () => {
+  const home = src('src/components/MusicHome.tsx');
+  assert.match(home, /genreTiles\(/);
+  assert.match(home, /searchGenres\(/);
+  assert.match(home, /homeSections\(/);
+  assert.match(home, /\.startRadio\(/);
+  assert.match(home, /\.playRandom\(/);
+  assert.match(home, /openNowPlaying\(/);
+  assert.match(home, /RadioMixSheet/);
+  assert.match(home, /MadeForYouSection/);
+});
+
+test('the Mix it sheet keeps Start radio outside its scrolling list', () => {
+  const sheet = src('src/components/RadioMixSheet.tsx');
+  assert.match(sheet, /scroll=\{false\}/);
+  const scrollEnd = sheet.lastIndexOf('</ScrollView>');
+  const start = sheet.indexOf("tx('web.miniPlayer.startRadio')");
+  assert.ok(scrollEnd > 0, 'the sheet has its own ScrollView');
+  assert.ok(start > scrollEnd, 'Start radio comes after the ScrollView closes');
+  assert.match(sheet, /searchGenres\(/);
+});
+
+test('the Home strings exist in every language', () => {
+  const keys = ['home', 'yourPlaylists', 'seeAll', 'radio', 'mixIt', 'genres', 'moreGenres', 'findGenre', 'noGenreMatch', 'shuffleAll'];
+  for (const lang of ['en', 'es', 'fr', 'it', 'ro']) {
+    const cat = readFileSync(new URL(`../../../shared/src/locales/${lang}.ts`, import.meta.url), 'utf8');
+    for (const k of keys) assert.match(cat, new RegExp(`'app\\.musicHome\\.${k}':`), `${lang}: app.musicHome.${k}`);
+  }
 });
