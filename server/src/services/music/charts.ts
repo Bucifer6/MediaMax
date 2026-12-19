@@ -123,7 +123,9 @@ function knownReleaseGroups(): Map<string, string> {
   return out;
 }
 
-async function refresh(): Promise<void> {
+/** One run over every chart; returns how many charts were stored. */
+async function refresh(): Promise<number> {
+  let stored = 0;
   const known = knownReleaseGroups();
   const en = translator('en');
   let index: LibraryIndex | null = null;
@@ -144,7 +146,8 @@ async function refresh(): Promise<void> {
     const entries: ChartEntry[] = [];
     for (const s of songs) {
       const m = matchTrack(index, { key: String(s.rank), title: s.title, artists: [s.artist], album: s.album, durationMs: s.durationMs });
-      const itemId = m.status === 'matched' ? m.itemId : null;
+      // A loose match (`check`) is kept, as the playlist importer keeps it: the library has the song.
+      const itemId = m.status !== 'missing' ? m.itemId : null;
       let releaseGroup: string | null = null;
       if (!itemId) {
         const k = songKey(s.artist, s.title);
@@ -163,18 +166,24 @@ async function refresh(): Promise<void> {
     }
     const { titleKey, titleVars } = chartTitle(key);
     db.run('INSERT OR REPLACE INTO music_charts (key, title, fetched_at, entries) VALUES (?, ?, ?, ?)', key, en(titleKey, titleVars), nowIso(), JSON.stringify(entries));
+    stored++;
   }
+  return stored;
 }
 
-let running: Promise<void> | null = null;
+let running: Promise<number> | null = null;
 
 /**
  * Fetch every chart, match it to the library and store it (see the header). Takes minutes when many songs need a
  * MusicBrainz lookup: start it without waiting where nobody waits for it. A call while a run is going joins that run.
+ * Resolves to how many charts were stored (0 when every source failed or the run failed).
  */
-export function refreshCharts(): Promise<void> {
+export function refreshCharts(): Promise<number> {
   running ??= inBackground(refresh)
-    .catch((e) => log.warn(`charts: refresh failed (${(e as Error).message})`))
+    .catch((e) => {
+      log.warn(`charts: refresh failed (${(e as Error).message})`);
+      return 0;
+    })
     .finally(() => {
       running = null;
     });

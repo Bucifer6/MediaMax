@@ -11,7 +11,7 @@
  * Repeat and Liked Songs every day, Discover Weekly and the genre mixes on Mondays, Newly added, New releases (songs),
  * New releases to request (through `onFriday`) and the charts on Fridays — at the first run after 04:00 server time.
  * The charts are fetched once for the server (charts.ts refreshCharts, at most once per Friday; a server that never
- * fetched them does so at its first pass) after everyone's other lists, then each person's chart playlists are made
+ * fetched them does so at its first pass; a run that stored none is tried again the next day) after everyone's other lists, then each person's chart playlists are made
  * from the stored charts. A person's last run per step is kept in the settings kv (stepKvKey, `mfy:<userId>:<step>` =
  * the schedule day, YYYY-MM-DD); New releases to request counts as done only once the person's list was written, so a
  * MusicBrainz failure is retried at the next hourly run. Lists use the admin-enforced restrictions only (allowedTracks
@@ -295,23 +295,35 @@ async function weeklyArtistCountries(now: number): Promise<void> {
   }
 }
 
-/** The settings kv key: the schedule day the charts were last fetched for the server. */
+/** The settings kv keys: the schedule day the charts were last fetched (at least one stored), and last tried. */
 export const CHARTS_FETCHED_KEY = 'mfy:charts';
+export const CHARTS_TRY_KEY = 'mfy:charts:tried';
 
 /**
  * Fetch the charts (refreshCharts) unless they were already fetched since the latest Friday: once a week for the
- * server, however many passes and listeners. Never throws: a chart that can't be fetched keeps last week's, and the
- * playlists are made from what is stored.
+ * server, however many passes and listeners. A run that stored no chart (offline, every source down) does not use up
+ * the week; it is tried again at most once a day. Never throws: a chart that can't be fetched keeps last week's, and
+ * the playlists are made from what is stored. Returns true when this call stored at least one chart.
  */
-async function weeklyCharts(now: number): Promise<void> {
+async function weeklyCharts(now: number): Promise<boolean> {
   try {
-    const last = getKv<string | null>(CHARTS_FETCHED_KEY, null);
-    if (last && last >= dayKey(latestWeekday(now, 5).getTime())) return;
-    await refreshCharts();
-    setKv(CHARTS_FETCHED_KEY, dayKey(scheduleDay(now).getTime()));
+    if (chartsFetchedThisWeek(now)) return false;
+    const today = dayKey(scheduleDay(now).getTime());
+    if (getKv<string | null>(CHARTS_TRY_KEY, null) === today) return false;
+    setKv(CHARTS_TRY_KEY, today);
+    if (!(await refreshCharts())) return false;
+    setKv(CHARTS_FETCHED_KEY, today);
+    return true;
   } catch (e) {
     log.error('Made for you: the chart refresh failed; the stored charts are used', e);
+    return false;
   }
+}
+
+/** Whether at least one chart was stored since the latest Friday. */
+function chartsFetchedThisWeek(now: number): boolean {
+  const last = getKv<string | null>(CHARTS_FETCHED_KEY, null);
+  return !!last && last >= dayKey(latestWeekday(now, 5).getTime());
 }
 
 /**
@@ -458,10 +470,13 @@ export async function refreshMadeForYou(progress: (p: number) => void = () => {}
       log.error('Made for you: the Friday step failed', e);
     }
   }
-  if (charts.length) {
-    await weeklyCharts(now);
+  // The charts are fetched when someone's chart step is due, or again (at most once a day) while this week's fetch
+  // has stored nothing. A later retry that stores them rebuilds the chart playlists of everyone in the pass, whose
+  // chart step was already done from what was stored before.
+  if (charts.length || !chartsFetchedThisWeek(now)) {
+    const fetched = await weeklyCharts(now);
     const day = dayKey(scheduleDay(now).getTime());
-    for (const u of charts) {
+    for (const u of fetched ? users : charts) {
       try {
         if (await refreshUserCharts(u)) setKv(stepKvKey(u, 'charts'), day);
       } catch (e) {

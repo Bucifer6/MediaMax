@@ -54,6 +54,7 @@ const { refreshFeatureMap } = await import('../src/services/music/featureMap.ts'
 const { setEnforced } = await import('../src/services/dj/rules.ts');
 const { publishGenerated, refreshMadeForYou } = await import('../src/services/music/publish.ts');
 const { getItem, listContainers } = await import('../src/services/items.ts');
+const { LibraryIndex, matchTrack } = await import('../src/services/playlistImport/match.ts');
 const { buildApp } = await import('../src/app.ts');
 
 for (const id of ['musicbrainz', 'appleCharts', 'deezer']) setProviderHttpOptions(id, { minIntervalMs: 0, holdMs: 1 });
@@ -276,13 +277,14 @@ test('chart playlists: each person gets the songs they may hear in chart order, 
   assert.equal(getItem(all, playlistOf(all.id, 'chart-gb')!, false).title, 'Top 100 UK');
   assert.equal(playlistOf(all.id, 'chart-world'), null, 'no worldwide chart stored: no playlist');
   assert.doesNotMatch(JSON.stringify(listContainers(all, 'playlist', 'made').map((p) => [p.title, p.titleKey, p.titleVars])), /billboard/i);
-  // Made for you order: after the genre mixes, the charts in the configured order (countries, then worldwide).
+  // Made for you order: New releases, then the genre mixes, then the charts in the configured order (countries, then
+  // worldwide).
   publishGenerated(all.id, 'genre-rock', hitIds(), { order: 1 });
   publishGenerated(all.id, 'new-releases-songs', hitIds(), {});
   const made = listContainers(all, 'playlist', 'made').map((p) => p.generated);
   const at = (k: string) => made.indexOf(k as never);
   assert.ok(at('genre-rock') < at('chart-gb') && at('chart-gb') < at('chart-us'), made.join(','));
-  assert.ok(at('chart-us') < at('new-releases-songs'), made.join(','));
+  assert.ok(at('new-releases-songs') < at('genre-rock'), made.join(','));
 
   // Without the second library: the song held there is left out.
   assert.deepEqual(membersOf(playlistOf(mainOnly.id, 'chart-us')!), hitIds(['ch-hit2']));
@@ -377,4 +379,45 @@ test('missing from a chart: unmatched songs and the ones the person may not hear
     settings.updateSettings({ arr: before.arr, requests: before.requests });
     db.run("DELETE FROM media_requests WHERE id = 'ch-req'");
   }
+});
+
+test('a chart song the library has but matched loosely (check) is in the chart playlist, not in the missing list', async () => {
+  updateMusicSettings({ charts: { countries: ['us'] } });
+  // Rank 1 is listed as a live version the library lacks; the studio track is the library's match, with status check.
+  const feed = { feed: { results: [appleSong('Hit Song 1 (Live)', 'Hit Artist 1'), ...HITS.slice(1).map((h) => appleSong(h.title, h.artist)), appleSong('Song Three', 'Artist Three')] } };
+  const index = await LibraryIndex.buildAll();
+  const m = matchTrack(index, { key: '1', title: 'Hit Song 1 (Live)', artists: ['Hit Artist 1'], album: null, durationMs: null });
+  assert.deepEqual([m.status, m.itemId], ['check', 'ch-hit1'], 'the case under test');
+  apple = { us: () => json(feed) };
+  const u = await listener();
+  await refreshMadeForYou(() => {}, FRI + 35 * DAY);
+  assert.equal(storedChart('us')!.entries[0].itemId, 'ch-hit1');
+  const pl = playlistOf(u.id, 'chart-us');
+  assert.ok(pl);
+  assert.deepEqual(membersOf(pl), hitIds(), 'the loosely matched song is in the playlist, in chart order');
+  const res = await missing(u.id, pl);
+  assert.equal(res.statusCode, 200, res.body);
+  assert.deepEqual((res.json() as ChartMissingResponse).entries.map((e) => e.rank), [12], 'only the song the library lacks');
+});
+
+test('a chart fetch that stores nothing does not use up the week: tried again the next day, at most once a day', async () => {
+  updateMusicSettings({ charts: { countries: ['us'] } });
+  apple = {}; // every source down (Deezer lists no songs either)
+  const u = await listener();
+  const FRI6 = FRI + 42 * DAY;
+  const asked = () => fetches.filter((f) => f.startsWith('http://apple.test/')).length;
+  await refreshMadeForYou(() => {}, FRI6);
+  assert.equal(asked(), 1);
+  assert.equal(storedChart('us'), null);
+  assert.equal(playlistOf(u.id, 'chart-us'), null);
+  await refreshMadeForYou(() => {}, FRI6 + 3600000);
+  assert.equal(asked(), 1, 'not tried again the same day');
+  // Saturday, the source is back: fetched, and the person's chart playlist is made though their chart step was done.
+  apple = { us: () => json(HIT_FEED) };
+  await refreshMadeForYou(() => {}, FRI6 + DAY);
+  assert.equal(asked(), 2, 'tried again the next day');
+  assert.ok(storedChart('us'));
+  assert.deepEqual(membersOf(playlistOf(u.id, 'chart-us')!), hitIds());
+  await refreshMadeForYou(() => {}, FRI6 + 2 * DAY);
+  assert.equal(asked(), 2, 'the week is done once a chart was stored');
 });
