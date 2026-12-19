@@ -1064,13 +1064,14 @@ export function assertNotOthersPlaylist(itemId: string, user: User): void {
 
 /**
  * ORDER BY terms for generated playlists (alias `i`), in the order Made for you shows them: Liked Songs, Daily Mix 1–4,
- * Discover Weekly, On Repeat, Newly added, the genre mixes (in the person's order), the charts (countries as configured,
- * then Top Worldwide), New releases, then the rest (the Christmas Mix). publish.ts keeps the order of the genre mixes
- * and of the charts at the front of their sort_title.
+ * Discover Weekly, On Repeat, Newly added, New releases, the Christmas Mix, the genre mixes (in the person's order),
+ * the charts (countries as configured, then Top Worldwide), then anything else. New releases and the Christmas Mix come
+ * before the genre mixes and charts so a busy account's Home row (20 lists) still shows them. publish.ts keeps the order
+ * of the genre mixes and of the charts at the front of their sort_title.
  */
 export const GENERATED_ORDER = `CASE WHEN i.generated = 'liked' THEN 0 WHEN i.generated LIKE 'daily-mix-%' THEN 1 WHEN i.generated = 'discover-weekly' THEN 2
-  WHEN i.generated = 'on-repeat' THEN 3 WHEN i.generated = 'new-on-server' THEN 4 WHEN i.generated LIKE 'genre-%' THEN 5
-  WHEN i.generated LIKE 'chart-%' THEN 6 WHEN i.generated = 'new-releases-songs' THEN 7 ELSE 8 END,
+  WHEN i.generated = 'on-repeat' THEN 3 WHEN i.generated = 'new-on-server' THEN 4 WHEN i.generated = 'new-releases-songs' THEN 5
+  WHEN i.generated = 'christmas-mix' THEN 6 WHEN i.generated LIKE 'genre-%' THEN 7 WHEN i.generated LIKE 'chart-%' THEN 8 ELSE 9 END,
   CASE WHEN i.generated LIKE 'genre-%' OR i.generated LIKE 'chart-%' THEN i.sort_title END, i.generated, i.sort_title`;
 
 /**

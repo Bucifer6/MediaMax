@@ -133,6 +133,28 @@ test('playlists come in the spec order: Liked Songs, Daily Mixes, Discover Weekl
   assert.deepEqual(listContainers(u, 'playlist', 'made').map((p) => p.generated), ORDER.slice(1));
 });
 
+test('a full account: New releases and the Christmas Mix stay within the Home row\'s 20, before the genre mixes and charts', async () => {
+  const u = await newUser();
+  publishAll(u.id);
+  publishGenerated(u.id, 'daily-mix-3', tracks(2), {});
+  publishGenerated(u.id, 'daily-mix-4', tracks(4), {});
+  const genres = ['rock', 'pop', 'jazz', 'latin', 'hip-hop', 'electronic', 'country', 'classical'];
+  // Published before the Christmas Mix and in reverse, so only the order rule can put them where they are.
+  for (let g = genres.length - 1; g >= 0; g--) publishGenerated(u.id, `genre-${genres[g]}`, tracks(g % 5), { order: g + 1 });
+  const charts = ['us', 'gb', 'ro', 'world'];
+  for (let c = charts.length - 1; c >= 0; c--) publishGenerated(u.id, `chart-${charts[c]}`, tracks(c), { order: c + 1 });
+  publishGenerated(u.id, 'christmas-mix', tracks(1), {});
+  const expected = ['liked', 'daily-mix-1', 'daily-mix-2', 'daily-mix-3', 'daily-mix-4', 'discover-weekly', 'on-repeat', 'new-on-server',
+    'new-releases-songs', 'christmas-mix', ...genres.map((g) => `genre-${g}`), ...charts.map((c) => `chart-${c}`)];
+  assert.equal(expected.length, 22);
+  assert.deepEqual((await madeForYou(u.id)).playlists.map((p) => p.generated), expected, 'the full list, in order');
+  const row = await homeRow(u.id);
+  const shown = row!.items.map((p) => p.generated);
+  assert.equal(shown.length, 20, 'the Home row keeps its limit of 20');
+  assert.deepEqual(shown, expected.slice(0, 20));
+  assert.ok(shown.includes('new-releases-songs') && shown.includes('christmas-mix'), shown.join(','));
+});
+
 test('an empty New releases or Newly added list leaves no playlist to show', async () => {
   const u = await newUser();
   publishAll(u.id);

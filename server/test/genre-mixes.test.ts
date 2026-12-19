@@ -141,7 +141,7 @@ test("the person's mixes: 8 in their order, most played genre first; Manele and 
   assert.equal(mixes[0].trackIds.length, 50);
 });
 
-test('titles (English stored; a key of its own for a special mix, "{name} Mix" for a big genre) and the person\'s order after Newly added', async () => {
+test('titles (English stored; a key of its own for a special mix, "{name} Mix" for a big genre) and the person\'s order after Newly added and New releases', async () => {
   const u = await newUser();
   const ids = rock.slice(0, 5);
   publishGenerated(u.id, 'new-releases-songs', ids);
@@ -151,12 +151,12 @@ test('titles (English stored; a key of its own for a special mix, "{name} Mix" f
   publishGenerated(u.id, 'new-on-server', ids);
   publishGenerated(u.id, 'genre-hip-hop', ids, { order: 3 });
   const made = () => listContainers(u, 'playlist', 'made').map((it) => it.generated);
-  assert.deepEqual(made(), ['on-repeat', 'new-on-server', 'genre-r-and-b-and-soul', 'genre-latin', 'genre-hip-hop', 'new-releases-songs']);
+  assert.deepEqual(made(), ['on-repeat', 'new-on-server', 'new-releases-songs', 'genre-r-and-b-and-soul', 'genre-latin', 'genre-hip-hop']);
   // Next week's order replaces this week's.
   publishGenerated(u.id, 'genre-hip-hop', ids, { order: 1 });
   publishGenerated(u.id, 'genre-latin', ids, { order: 2 });
   publishGenerated(u.id, 'genre-r-and-b-and-soul', ids, { order: 3 });
-  assert.deepEqual(made(), ['on-repeat', 'new-on-server', 'genre-hip-hop', 'genre-latin', 'genre-r-and-b-and-soul', 'new-releases-songs']);
+  assert.deepEqual(made(), ['on-repeat', 'new-on-server', 'new-releases-songs', 'genre-hip-hop', 'genre-latin', 'genre-r-and-b-and-soul']);
 
   const item = (kind: string) => getItem(u, playlistOf(u.id, kind)!, false);
   assert.equal(item('genre-latin').title, 'Latino Mix', 'stored in English for older apps');
