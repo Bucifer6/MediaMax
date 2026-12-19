@@ -89,3 +89,45 @@ test('removing a partial list deletes queued, failed and completed songs once, p
   assert.equal(grouped.lists[0].failed, 1);
   assert.deepEqual(songsToRemove(playlist, [playlist, other]), ['1','2','4']);
 });
+
+import { OTHER_LIBRARY, libraryGroups, listsToRebuild, showsOf } from '../src/utils/savedLists.ts';
+
+const dlRec = (id, libraryId, extra = {}) => ({ id, state: 'done', bytes: 1, item: { id, type: 'track', libraryId, ...extra } });
+
+test('libraryGroups follows the libraries order and skips empty libraries', () => {
+  const libs = [{ id: 'm', name: 'Music', type: 'music' }, { id: 'f', name: 'Movies', type: 'movies' }, { id: 's', name: 'Series', type: 'shows' }];
+  const out = libraryGroups([dlRec('1', 's'), dlRec('2', 'm'), dlRec('3', 's')], libs);
+  assert.deepEqual(out.map((g) => [g.id, g.records.map((r) => r.id)]), [['m', ['2']], ['s', ['1', '3']]]);
+  assert.equal(out[0].name, 'Music');
+  assert.equal(out[0].type, 'music');
+});
+
+test('records without libraryId go to other', () => {
+  const libs = [{ id: 'm', name: 'Music', type: 'music' }];
+  const out = libraryGroups([dlRec('1', 'm'), dlRec('2', undefined), dlRec('3', null), dlRec('4', 'gone')], libs);
+  assert.deepEqual(out.map((g) => g.id), ['m', OTHER_LIBRARY]);
+  assert.deepEqual(out[1].records.map((r) => r.id), ['2', '3', '4']);
+  assert.deepEqual([out[1].name, out[1].type], ['', 'other']);
+  assert.deepEqual(libraryGroups([], libs), []);
+});
+
+test('listsToRebuild keeps only fully downloaded, unknown lists of 2+ songs', () => {
+  const records = [
+    { id: 'a', state: 'done' }, { id: 'b', state: 'done' }, { id: 'c', state: 'queued' },
+    { id: 'd', state: 'downloading' }, { id: 'e', state: 'error' },
+  ];
+  const cand = (id, trackIds, type = 'playlist') => ({ id, type, title: id, trackIds });
+  const out = listsToRebuild(
+    records,
+    [cand('ok', ['a', 'b', 'c']), cand('queued', ['c', 'd']), cand('err', ['a', 'e']), cand('missing', ['a', 'zz']),
+      cand('known', ['a', 'b']), cand('one', ['a']), cand('album', ['a', 'b'], 'album')],
+    [list('known', ['a', 'b'])],
+  );
+  assert.deepEqual(out.map((c) => c.id), ['ok', 'queued', 'album']);
+});
+
+test('showsOf groups episodes by show in first-seen order', () => {
+  const ep = (id, gp, title) => ({ id, item: { type: 'episode', grandparentId: gp, grandparentTitle: title } });
+  const out = showsOf([ep('1', 'A', 'Show A'), ep('2', 'B', 'Show B'), ep('3', 'A', 'Show A')]);
+  assert.deepEqual(out.map((s) => [s.showId, s.title, s.episodes.map((e) => e.id)]), [['A', 'Show A', ['1', '3']], ['B', 'Show B', ['2']]]);
+});

@@ -101,3 +101,51 @@ export function songsToRemove(list: DownloadedList, lists: DownloadedList[]): st
   const kept = new Set(lists.filter((l) => l.id !== list.id).flatMap((l) => l.trackIds));
   return [...new Set(list.trackIds)].filter((id) => !kept.has(id));
 }
+
+/** Group id of downloads whose library is unknown (made offline or before libraries were recorded). */
+export const OTHER_LIBRARY = '__other';
+
+/**
+ * The Downloads screen's library sections: one group per library that has downloads, in the order of `libraries`.
+ * A download with no `libraryId`, or one of a library this account no longer lists, goes to a last "other" group
+ * (the screen names it), so nothing vanishes.
+ */
+export function libraryGroups<R extends GroupableDownload & { item: { libraryId?: string | null } }>(
+  records: R[],
+  libraries: { id: string; name: string; type: string }[],
+): { id: string; name: string; type: string; records: R[] }[] {
+  const known = new Set(libraries.map((l) => l.id));
+  const groups = libraries
+    .map((l) => ({ ...l, records: records.filter((r) => r.item.libraryId === l.id) }))
+    .filter((g) => g.records.length > 0);
+  const other = records.filter((r) => !r.item.libraryId || !known.has(r.item.libraryId));
+  return other.length ? [...groups, { id: OTHER_LIBRARY, name: '', type: 'other', records: other }] : groups;
+}
+
+/**
+ * Playlists and albums (from the server's track ids) not yet remembered whose 2+ songs are all downloaded or on their
+ * way: older saves recorded no list, so they showed as loose songs.
+ */
+export function listsToRebuild<C extends { id: string; type: 'playlist' | 'album'; title: string; trackIds: string[] }>(
+  records: { id: string; state: string }[],
+  candidates: C[],
+  known: DownloadedList[],
+): C[] {
+  const have = new Set(records.filter((r) => r.state === 'done' || r.state === 'queued' || r.state === 'downloading').map((r) => r.id));
+  const seen = new Set(known.map((l) => l.id));
+  return candidates.filter((c) => !seen.has(c.id) && c.trackIds.length >= 2 && c.trackIds.every((id) => have.has(id)));
+}
+
+/** Episodes grouped by show, shows in first-seen order. */
+export function showsOf<R extends { item: { type: string; grandparentId?: string | null; grandparentTitle?: string | null } }>(
+  records: R[],
+): { showId: string; title: string; episodes: R[] }[] {
+  const shows = new Map<string, { showId: string; title: string; episodes: R[] }>();
+  for (const r of records) {
+    const showId = r.item.grandparentId ?? '';
+    let show = shows.get(showId);
+    if (!show) shows.set(showId, (show = { showId, title: r.item.grandparentTitle ?? '', episodes: [] }));
+    show.episodes.push(r);
+  }
+  return [...shows.values()];
+}
