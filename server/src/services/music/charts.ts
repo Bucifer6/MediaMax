@@ -9,14 +9,24 @@
  * second each, up to a few hundred a week) stop at the first failure of a run, leaving the rest without a release
  * group until the next run; one already found for the same artist and title (in any stored chart) is reused instead
  * of asked again. The run never throws.
+ *
+ * Each person's chart playlists (`chart-<key>`, publish.ts) hold the matched songs they may hear, in chart order
+ * (chartTrackIds); what a chart has that their playlist lacks is listed by chartMissing, with what can be requested.
  */
-import type { ChartEntry, MusicSettings } from '@mediamax/shared';
+import type { ChartEntry, ChartMissingResponse, MusicSettings, User } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { nowIso, parseJson } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
+import { notFound } from '../../util/errors.js';
+import { accessClause } from '../items.js';
 import { baseUrl, inBackground, norm, providerFetch, url } from '../metadata/http.js';
 import { LibraryIndex, matchTrack } from '../playlistImport/match.js';
+import { instanceFor } from '../arr/client.js';
+import { findAvailable } from '../requests.js';
+import { requestLevel } from '../requestPerms.js';
 import { translator } from '../translate.js';
+import { allowedTracks } from './allowed.js';
+import { getFeatureMap } from './featureMap.js';
 import { mbGet } from './musicbrainz.js';
 import { getMusicSettings } from './settings.js';
 import { isMbid } from './tags.js';
@@ -169,4 +179,65 @@ export function refreshCharts(): Promise<void> {
       running = null;
     });
   return running;
+}
+
+/* ------------------------- per person ------------------------- */
+
+/** A chart playlist with fewer songs the person may hear is not made (or is removed). */
+export const MIN_CHART_SONGS = 10;
+const CHART_PREFIX = 'chart-';
+
+/** The chart key of a generated kind (`chart-us` → `us`), null for other kinds. */
+export const chartKeyOf = (kind: string): string | null => (kind.startsWith(CHART_PREFIX) ? kind.slice(CHART_PREFIX.length) || null : null);
+
+/** Whether a track may be heard by the person: allowedTracks (library access, rating limit, enforced restrictions). */
+function hearable(user: User): (id: string) => boolean {
+  const allowed = allowedTracks(user);
+  const map = getFeatureMap(); // after allowedTracks, which may reload it
+  return (id) => {
+    const t = map.byId(id);
+    return !!t && !!allowed[t.idx];
+  };
+}
+
+/**
+ * The person's playlist of a stored chart: the matched songs they may hear, in chart order; [] (no playlist) when
+ * there are fewer than 10 or the chart was never fetched.
+ */
+export function chartTrackIds(user: User, key: string, mayHear: (id: string) => boolean = hearable(user)): string[] {
+  const ids = (storedChart(key)?.entries ?? []).map((e) => e.itemId).filter((id): id is string => !!id && mayHear(id));
+  const unique = [...new Set(ids)];
+  return unique.length >= MIN_CHART_SONGS ? unique : [];
+}
+
+/** An album request's state for the missing list: in the library (where the person can see it), requested, or neither. */
+function albumStatus(user: User, releaseGroup: string | null): 'none' | 'requested' | 'available' {
+  if (!releaseGroup) return 'none';
+  const have = findAvailable(releaseGroup, 'album');
+  if (have) {
+    const acc = accessClause(user, 'i');
+    if (db.get(`SELECT 1 FROM items i WHERE i.id = ? AND ${acc.sql}`, have, ...acc.params)) return 'available';
+  }
+  // The latest request still live (declined or failed ones can be asked again), as New releases shows it.
+  const req = db.get<{ status: string }>(
+    "SELECT status FROM media_requests WHERE media_type = 'album' AND tmdb_id = ? AND status NOT IN ('declined','failed') ORDER BY requested_at DESC LIMIT 1", releaseGroup);
+  if (!req) return 'none';
+  return req.status === 'available' ? 'available' : 'requested';
+}
+
+/**
+ * GET /music/charts/:playlistId/missing: the chart songs the person's own chart playlist lacks (see
+ * ChartMissingResponse). Not found unless the playlist is the person's own chart playlist. A song in the library that
+ * the person may not hear is listed without its id.
+ */
+export function chartMissing(user: User, playlistId: string): ChartMissingResponse {
+  const row = db.get<{ owner_id: string | null; generated: string | null }>("SELECT owner_id, generated FROM items WHERE id = ? AND type = 'playlist'", playlistId);
+  const key = row?.owner_id === user.id && row.generated ? chartKeyOf(row.generated) : null;
+  if (!key) throw notFound('Playlist not found');
+  const mayHear = hearable(user);
+  const mayRequest = requestLevel(user, 'album') !== 'none' && !!instanceFor('lidarr');
+  const entries = (storedChart(key)?.entries ?? [])
+    .filter((e) => !e.itemId || !mayHear(e.itemId))
+    .map((e) => ({ ...e, itemId: null, request: { status: albumStatus(user, e.releaseGroup), canRequest: mayRequest && !!e.releaseGroup } }));
+  return { entries };
 }

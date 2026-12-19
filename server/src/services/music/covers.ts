@@ -2,7 +2,7 @@
  * Generated playlist artwork (Made for you and Liked Songs): a 600 px square JPEG made with ffmpeg, cached under
  * the image cache (`mixes/`) by a digest of everything drawn, so the same inputs reuse one file.
  *
- *  - Daily Mix, Discover Weekly, On Repeat, Newly added, New releases, genre mixes, Christmas Mix: a 2×2 of the
+ *  - Daily Mix, Discover Weekly, On Repeat, Newly added, New releases, genre mixes, charts, Christmas Mix: a 2×2 of the
  *    playlist's artist pictures (Daily Mix, genre mixes) or album covers (the others), one picture when fewer than
  *    four, a gradient when none; tinted in the kind's accent colour, darkened at the bottom, with the title in the
  *    owner's language and an accent bar.
@@ -51,16 +51,22 @@ export const PLAYLIST_ACCENTS = ['E8457A', '2EC4B6', 'F4A93B', '5B7CFA', '3DDC97
 /** Genre mixes: the special ones have their own colour, a big genre's is picked from GENRE_PALETTE by its key. */
 const GENRE_ACCENTS: Record<string, string> = { 'genre-latin': 'FF5E5B', 'genre-hip-hop': 'FFC233', 'genre-manele': 'E040FB', 'genre-romanian': '2B6CD9' };
 const GENRE_PALETTE = ['14B8A6', '8B5CF6', 'F97316', '22C55E', 'EC4899', '6366F1', 'EAB308', '06B6D4'];
+/** Charts: Top Worldwide has its own colour, a country's is picked from CHART_PALETTE by its key. */
+const WORLD_CHART_ACCENT = '22D3EE';
+const CHART_PALETTE = ['EF4444', 'F59E0B', '10B981', '3B82F6', 'A855F7', 'F43F5E'];
+
+/** A stable pick from `palette` for `kind`. */
+function paletteOf(kind: string, palette: string[]): string {
+  let h = 0;
+  for (const ch of kind) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+  return palette[h % palette.length];
+}
 
 /** A kind's accent colour (RRGGBB). */
 export function accentOf(kind: CoverKind): string {
   if (ACCENTS[kind]) return ACCENTS[kind];
-  if (kind.startsWith('genre-')) {
-    if (GENRE_ACCENTS[kind]) return GENRE_ACCENTS[kind];
-    let h = 0;
-    for (const ch of kind) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
-    return GENRE_PALETTE[h % GENRE_PALETTE.length];
-  }
+  if (kind.startsWith('genre-')) return GENRE_ACCENTS[kind] ?? paletteOf(kind, GENRE_PALETTE);
+  if (kind.startsWith('chart-')) return kind === 'chart-world' ? WORLD_CHART_ACCENT : paletteOf(kind, CHART_PALETTE);
   return 'E8457A';
 }
 

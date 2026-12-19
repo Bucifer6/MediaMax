@@ -6767,10 +6767,12 @@ export interface Marker {
 /**
  * Playlists the server maintains for a listener (Liked Songs, Made for you). `new-on-server` is Newly added (songs
  * added this week); `new-releases-songs` is New releases (songs released in the last 90 days); `genre-<key>` is a weekly
- * genre or region mix (genre-latin, genre-hip-hop, genre-manele, genre-romanian, or a big genre: genre-rock …).
+ * genre or region mix (genre-latin, genre-hip-hop, genre-manele, genre-romanian, or a big genre: genre-rock …);
+ * `chart-<key>` is a weekly chart (chart-us, chart-gb, chart-ro … by country code, chart-world for Top Worldwide) with the
+ * songs the listener may hear (GET /music/charts/:playlistId/missing lists the rest).
  */
 export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server' | 'new-releases-songs' | 'christmas-mix'
-  | `genre-${string}`;
+  | `genre-${string}` | `chart-${string}`;
 
 /** Made-for-you playlists a listener can't have yet because they haven't listened enough. */
 export type MadeForYouLock = 'dailyMix' | 'discoverWeekly' | 'onRepeat';
@@ -6822,6 +6824,17 @@ export interface ChartEntry {
   coverUrl: string | null;
   itemId: string | null;
   releaseGroup: string | null;
+}
+
+/**
+ * GET /music/charts/:playlistId/missing (the listener's own chart playlist only): the chart's songs that playlist
+ * lacks, in chart order — the ones the library doesn't have and the ones the listener may not hear (`itemId` is always
+ * null here). `canRequest`: the listener may request music and the song's album (`releaseGroup`) is known; a request
+ * is `POST /requests` with `{ mediaType: 'album', tmdbId: releaseGroup, externalId: releaseGroup, title, subtitle: artist }`.
+ * `status`: the album is in the library (`available`), already requested (`requested`), or neither (`none`).
+ */
+export interface ChartMissingResponse {
+  entries: (ChartEntry & { request: { status: 'none' | 'requested' | 'available'; canRequest: boolean } })[];
 }
 
 /** GET /music/made-for-you: Liked Songs and the listener's own generated playlists, in the order to show them. */

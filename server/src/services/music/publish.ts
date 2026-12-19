@@ -1,19 +1,21 @@
 /**
  * Made for you, stored and refreshed. Each person's generated playlists (Daily Mix 1–4, Discover Weekly, On Repeat,
- * Newly added, New releases, the genre and region mixes, and the Christmas Mix in season) are ordinary playlist rows
- * owned by them with `items.generated = <kind>`: private, read-only (assertWritablePlaylist / assertNotGenerated) and
- * replaced in place, so links, downloads and smart-download rules keep pointing at the same id. Titles are stored in
- * English and shown through translation keys (items.ts generatedTitle); the overview ("A, B, C and more") is written in
- * the owner's language.
+ * Newly added, New releases, the genre and region mixes, the charts, and the Christmas Mix in season) are ordinary
+ * playlist rows owned by them with `items.generated = <kind>`: private, read-only (assertWritablePlaylist /
+ * assertNotGenerated) and replaced in place, so links, downloads and smart-download rules keep pointing at the same id.
+ * Titles are stored in English and shown through translation keys (items.ts generatedTitle); the overview ("A, B, C
+ * and more") is written in the owner's language.
  *
  * The hourly task (tasks.ts `made-for-you`) refreshes what is due for each active listener (a music play in the last 60
  * days, or a new listener with music who used the server in that time — see fresh.ts isNewListener): Daily Mixes, On
- * Repeat and Liked Songs every day, Discover Weekly and the genre mixes on Mondays, Newly added, New releases (songs)
- * and New releases to request (through `onFriday`) on Fridays — at the first run after 04:00 server time. A person's
- * last run per step is kept in the settings kv (stepKvKey, `mfy:<userId>:<step>` = the schedule day, YYYY-MM-DD); New
- * releases to request counts as done only once the person's list was written, so a MusicBrainz failure is retried at
- * the next hourly run. Lists use the admin-enforced restrictions only (allowedTracks without the listener's own
- * play-rules preset).
+ * Repeat and Liked Songs every day, Discover Weekly and the genre mixes on Mondays, Newly added, New releases (songs),
+ * New releases to request (through `onFriday`) and the charts on Fridays — at the first run after 04:00 server time.
+ * The charts are fetched once for the server (charts.ts refreshCharts, at most once per Friday; a server that never
+ * fetched them does so at its first pass) after everyone's other lists, then each person's chart playlists are made
+ * from the stored charts. A person's last run per step is kept in the settings kv (stepKvKey, `mfy:<userId>:<step>` =
+ * the schedule day, YYYY-MM-DD); New releases to request counts as done only once the person's list was written, so a
+ * MusicBrainz failure is retried at the next hourly run. Lists use the admin-enforced restrictions only (allowedTracks
+ * without the listener's own play-rules preset).
  *
  * Someone without enough listening for Daily Mix or Discover Weekly (no liked songs to draw on, too few plays) gets the
  * starter versions instead: new music, newly added and newly released songs first (madeForYou.ts starterMixes /
@@ -42,6 +44,7 @@ import { fillArtistCountries } from './artistCountry.js';
 import { refreshNewReleases } from './newReleases.js';
 import { MIX_COVER_DIR, coverArt, likedCover, playlistCover } from './covers.js';
 import { genreMixes, genreMixPools, genreMixTitle } from './genreMixes.js';
+import { chartKeyOf, chartKeys, chartTitle, chartTrackIds, refreshCharts } from './charts.js';
 
 const log = logger('made-for-you');
 
@@ -62,6 +65,11 @@ function titleWith(t: (key: any, vars?: Record<string, string>) => string, kind:
   if (kind === 'new-releases-songs') return t('music.made.newReleasesSongs');
   const genre = genreMixTitle(kind);
   if (genre) return t(genre.key, genre.vars);
+  const chart = chartKeyOf(kind);
+  if (chart) {
+    const { titleKey, titleVars } = chartTitle(chart);
+    return t(titleKey, titleVars);
+  }
   return t('music.made.newOnServer');
 }
 
@@ -123,8 +131,8 @@ function fallbackPoster(kind: GeneratedKind, trackIds: string[], artistIds: stri
  * and poster refreshed. Tracks deleted since they were picked are skipped. An empty list (or one with nothing left)
  * removes the playlist. Returns the playlist id, or '' when there is none. `meta.cover`: a ready generated cover
  * (coverFor); without it the first artist's or track's art is used. `meta.order`: the playlist's place among the
- * person's genre mixes (1 first), kept at the front of `sort_title` so Made for you shows them in that order
- * (items.ts GENERATED_ORDER).
+ * person's genre mixes or among the charts (1 first), kept at the front of `sort_title` so Made for you shows them in
+ * that order (items.ts GENERATED_ORDER).
  */
 export function publishGenerated(userId: string, kind: GeneratedKind, trackIds: string[], meta: { artistIds?: string[]; cover?: string | null; order?: number } = {}): string {
   if (kind === 'liked') throw new Error('Liked Songs is kept by liked.ts, not published here');
@@ -184,7 +192,7 @@ export function dropUnusedCover(imageId: string): void {
 /* ------------------------------ schedule ------------------------------ */
 
 export type MadeForYouStep = 'daily-mix' | 'on-repeat' | 'liked' | 'discover-weekly' | 'genre-mixes' | 'new-on-server' | 'new-releases-songs' | 'new-releases'
-  | 'christmas-mix';
+  | 'christmas-mix' | 'charts';
 
 /** weekday: null = every day, else 0 (Sunday) … 6; a missed day is caught up at the next run. */
 const STEPS: { step: MadeForYouStep; weekday: number | null }[] = [
@@ -197,6 +205,7 @@ const STEPS: { step: MadeForYouStep; weekday: number | null }[] = [
   { step: 'new-on-server', weekday: 5 },
   { step: 'new-releases-songs', weekday: 5 },
   { step: 'new-releases', weekday: 5 }, // run for everyone at once after the pass (onFriday), marked done per person
+  { step: 'charts', weekday: 5 }, // after the pass: the charts fetched once (refreshCharts), then each person's playlists
 ];
 const DAY_STARTS_AT_HOUR = 4;
 const ACTIVE_DAYS = 60;
@@ -217,11 +226,16 @@ function scheduleDay(now: number): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getHours() < DAY_STARTS_AT_HOUR ? 1 : 0), 12);
 }
 
+/** The latest schedule day on `weekday` (0 = Sunday … 6), today included. */
+function latestWeekday(now: number, weekday: number): Date {
+  const today = scheduleDay(now);
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() - weekday + 7) % 7), 12);
+}
+
 /** Steps due for this person: never done, or not done since the latest scheduled day (today, last Monday/Friday). */
 export function dueSteps(userId: string, now: number = Date.now()): MadeForYouStep[] {
-  const today = scheduleDay(now);
   return STEPS.filter(({ step, weekday }) => {
-    const since = weekday === null ? today : new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() - weekday + 7) % 7), 12);
+    const since = weekday === null ? scheduleDay(now) : latestWeekday(now, weekday);
     const last = getKv<string | null>(stepKvKey(userId, step), null);
     return !last || last < dayKey(since.getTime());
   }).map((s) => s.step);
@@ -267,9 +281,8 @@ const COUNTRY_FILL_LIMIT = 200;
 async function weeklyArtistCountries(now: number): Promise<void> {
   try {
     const today = scheduleDay(now);
-    const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() - 1 + 7) % 7), 12);
     const last = getKv<string | null>(COUNTRY_FILL_KEY, null);
-    if (last && last >= dayKey(monday.getTime())) return;
+    if (last && last >= dayKey(latestWeekday(now, 1).getTime())) return;
     if (getKv<string | null>(COUNTRY_TRY_KEY, null) === dayKey(today.getTime())) return;
     setKv(COUNTRY_TRY_KEY, dayKey(today.getTime()));
     const n = await fillArtistCountries(COUNTRY_FILL_LIMIT);
@@ -282,6 +295,48 @@ async function weeklyArtistCountries(now: number): Promise<void> {
   }
 }
 
+/** The settings kv key: the schedule day the charts were last fetched for the server. */
+const CHARTS_FETCHED_KEY = 'mfy:charts';
+
+/**
+ * Fetch the charts (refreshCharts) unless they were already fetched since the latest Friday: once a week for the
+ * server, however many passes and listeners. Never throws: a chart that can't be fetched keeps last week's, and the
+ * playlists are made from what is stored.
+ */
+async function weeklyCharts(now: number): Promise<void> {
+  try {
+    const last = getKv<string | null>(CHARTS_FETCHED_KEY, null);
+    if (last && last >= dayKey(latestWeekday(now, 5).getTime())) return;
+    await refreshCharts();
+    setKv(CHARTS_FETCHED_KEY, dayKey(scheduleDay(now).getTime()));
+  } catch (e) {
+    log.error('Made for you: the chart refresh failed; the stored charts are used', e);
+  }
+}
+
+/**
+ * One person's chart playlists from the stored charts, in chartKeys order (countries as configured, then Top
+ * Worldwide): the matched songs they may hear, none with fewer than 10. A chart taken out of the settings loses its
+ * playlist. Returns false when the person was deleted meanwhile (nothing more is written for them).
+ */
+async function refreshUserCharts(userId: string): Promise<boolean> {
+  const exists = () => !!db.get('SELECT 1 FROM users WHERE id = ?', userId);
+  if (!exists()) return false;
+  const user = getUser(userId);
+  const keys = chartKeys();
+  for (const [i, key] of keys.entries()) {
+    const kind: GeneratedKind = `chart-${key}`;
+    const ids = chartTrackIds(user, key);
+    publishGenerated(userId, kind, ids, { cover: await coverFor(userId, kind, ids), order: i + 1 }); // shown in this order
+    if (!exists()) return false;
+  }
+  const keep = new Set<string>(keys.map((k) => `chart-${k}`));
+  for (const r of db.all<{ generated: GeneratedKind }>("SELECT generated FROM items WHERE type = 'playlist' AND owner_id = ? AND generated LIKE 'chart-%'", userId)) {
+    if (!keep.has(r.generated)) publishGenerated(userId, r.generated, []);
+  }
+  return exists();
+}
+
 /** What a pass computes once for all its listeners (nothing in it depends on the listener). */
 interface PassCache {
   /** recentReleases(now), for New releases. */
@@ -291,15 +346,18 @@ interface PassCache {
   fresh?: Map<string, number>;
 }
 
+/** The steps run by the caller after everyone's other lists. */
+type DeferredStep = 'new-releases' | 'charts';
+
 /**
- * Refresh whatever is due for one person. Returns whether their New releases to request step is due (run by the
- * caller).
+ * Refresh whatever is due for one person. Returns their due steps the caller runs after the pass (New releases to
+ * request, the charts).
  */
-async function refreshUser(userId: string, now: number, pass: PassCache = {}): Promise<boolean> {
+async function refreshUser(userId: string, now: number, pass: PassCache = {}): Promise<DeferredStep[]> {
   const steps = dueSteps(userId, now);
-  if (!steps.length) return false;
+  if (!steps.length) return [];
   const exists = () => !!db.get('SELECT 1 FROM users WHERE id = ?', userId);
-  if (!exists()) return false; // deleted since the pass started: nothing to do, and not a failure
+  if (!exists()) return []; // deleted since the pass started: nothing to do, and not a failure
   const user = getUser(userId);
   const day = dayKey(scheduleDay(now).getTime());
   let profile: ListeningProfile | null = null;
@@ -315,11 +373,11 @@ async function refreshUser(userId: string, now: number, pass: PassCache = {}): P
   };
   /** The context with every track's freshness, for the starter lists (computed once per person). */
   const withFresh = (ctx: MadeForYouCtx): MadeForYouCtx => ({ ...ctx, fresh: (fresh ??= freshTracks(now)) });
-  let friday = false;
+  const deferred: DeferredStep[] = [];
   for (const step of steps) {
-    if (!exists()) return false; // deleted while we yielded: write nothing more for them
-    if (step === 'new-releases') {
-      friday = true; // marked done by refreshMadeForYou once the list is written
+    if (!exists()) return []; // deleted while we yielded: write nothing more for them
+    if (step === 'new-releases' || step === 'charts') {
+      deferred.push(step); // marked done by refreshMadeForYou once it has run
       continue;
     }
     // Each list with its generated cover (coverFor), drawn before the list is stored.
@@ -362,11 +420,11 @@ async function refreshUser(userId: string, now: number, pass: PassCache = {}): P
       const { p, ctx } = gen();
       await publish('new-on-server', newOnServer(p, ctx));
     }
-    if (!exists()) return false; // deleted during the step: leave no schedule key behind
+    if (!exists()) return []; // deleted during the step: leave no schedule key behind
     setKv(stepKvKey(userId, step), day);
     await yieldNow();
   }
-  return friday;
+  return deferred;
 }
 
 /**
@@ -376,11 +434,14 @@ async function refreshUser(userId: string, now: number, pass: PassCache = {}): P
 export async function refreshMadeForYou(progress: (p: number) => void = () => {}, now: number = Date.now()): Promise<void> {
   const users = activeUserIds(now);
   const friday: string[] = [];
+  const charts: string[] = [];
   const pass: PassCache = {};
   let failed = 0;
   for (let i = 0; i < users.length; i++) {
     try {
-      if (await refreshUser(users[i], now, pass)) friday.push(users[i]);
+      const deferred = await refreshUser(users[i], now, pass);
+      if (deferred.includes('new-releases')) friday.push(users[i]);
+      if (deferred.includes('charts')) charts.push(users[i]);
     } catch (e) {
       failed++;
       log.error(`Made for you failed for user ${users[i]}`, e);
@@ -395,6 +456,19 @@ export async function refreshMadeForYou(progress: (p: number) => void = () => {}
     } catch (e) {
       failed++;
       log.error('Made for you: the Friday step failed', e);
+    }
+  }
+  if (charts.length) {
+    await weeklyCharts(now);
+    const day = dayKey(scheduleDay(now).getTime());
+    for (const u of charts) {
+      try {
+        if (await refreshUserCharts(u)) setKv(stepKvKey(u, 'charts'), day);
+      } catch (e) {
+        failed++;
+        log.error(`Made for you: the charts failed for user ${u}`, e);
+      }
+      await yieldNow();
     }
   }
   await weeklyArtistCountries(now); // after the lists: region mixes use the countries of earlier passes

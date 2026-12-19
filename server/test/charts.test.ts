@@ -3,7 +3,7 @@
 // globalThis.fetch reached through the MEDIAMAX_*_API_BASE overrides; no real network calls.
 import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ChartEntry } from '@mediamax/shared';
+import type { ArrInstance, ChartEntry, ChartMissingResponse } from '@mediamax/shared';
 
 process.env.MEDIAMAX_APPLECHARTS_API_BASE = 'http://apple.test';
 process.env.MEDIAMAX_DEEZER_API_BASE = 'http://deezer.test';
@@ -48,18 +48,29 @@ const { db } = await import('../src/db.ts');
 const { setProviderHttpOptions, clearCache } = await import('../src/services/metadata/http.ts');
 const { getMusicSettings, updateMusicSettings } = await import('../src/services/music/settings.ts');
 const { chartKeys, chartTitle, refreshCharts, storedChart } = await import('../src/services/music/charts.ts');
+const { createUser, issueToken } = await import('../src/services/auth.ts');
+const settings = await import('../src/services/settings.ts');
+const { refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
+const { setEnforced } = await import('../src/services/dj/rules.ts');
+const { publishGenerated, refreshMadeForYou } = await import('../src/services/music/publish.ts');
+const { getItem, listContainers } = await import('../src/services/items.ts');
+const { buildApp } = await import('../src/app.ts');
 
 for (const id of ['musicbrainz', 'appleCharts', 'deezer']) setProviderHttpOptions(id, { minIntervalMs: 0, holdMs: 1 });
 
 const OLD = new Date(Date.now() - 400 * 86400000).toISOString();
 const LIB = 'ch-lib';
+/** A second music library, which some people may not open. */
+const LIB2 = 'ch-lib2';
 db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB, 'Music', 'music', '[]', OLD);
-function song(id: string, artist: string, title: string) {
+db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB2, 'More music', 'music', '[]', OLD);
+function song(id: string, artist: string, title: string, lib = LIB) {
   if (!db.get('SELECT 1 FROM items WHERE id = ?', `${id}-ar`)) {
-    db.insert('items', { id: `${id}-ar`, library_id: LIB, type: 'artist', title: artist, sort_title: artist, added_at: OLD, updated_at: OLD });
-    db.insert('items', { id: `${id}-al`, library_id: LIB, type: 'album', title: `${artist} album`, sort_title: artist, parent_id: `${id}-ar`, added_at: OLD, updated_at: OLD });
+    db.insert('items', { id: `${id}-ar`, library_id: lib, type: 'artist', title: artist, sort_title: artist, added_at: OLD, updated_at: OLD });
+    db.insert('items', { id: `${id}-al`, library_id: lib, type: 'album', title: `${artist} album`, sort_title: artist, parent_id: `${id}-ar`, added_at: OLD, updated_at: OLD });
   }
-  db.insert('items', { id, library_id: LIB, type: 'track', title, sort_title: title, parent_id: `${id}-al`, grandparent_id: `${id}-ar`, duration_ms: 200000, added_at: OLD, updated_at: OLD });
+  db.insert('items', { id, library_id: lib, type: 'track', title, sort_title: title, parent_id: `${id}-al`, grandparent_id: `${id}-ar`, duration_ms: 200000, added_at: OLD, updated_at: OLD });
+  db.insert('media', { id: `${id}-m`, item_id: id, path: `/music/${id}.mp3`, container: 'mp3', duration_ms: 200000, size: 1, mtime: 1 });
 }
 song('ch-one', 'Artist One', 'Song One');
 song('ch-two', 'Artist Two', 'Song Two');
@@ -213,4 +224,146 @@ test('settings: countries lower-cased, invalid dropped, at most 6', () => {
   // Other music settings leave the countries as they are.
   updateMusicSettings({ recognition: { enabled: true } });
   assert.deepEqual(countries(), ['us', 'de', 'fr', 'es', 'it', 'nl']);
+});
+
+/* ------------------------- chart playlists per person ------------------------- */
+
+// A chart of 12: ranks 1 and 3–11 in the main library, rank 2 in the second library, rank 12 missing from both.
+const HITS = Array.from({ length: 11 }, (_, i) => ({ id: `ch-hit${i + 1}`, artist: `Hit Artist ${i + 1}`, title: `Hit Song ${i + 1}` }));
+for (const h of HITS) song(h.id, h.artist, h.title, h.id === 'ch-hit2' ? LIB2 : LIB);
+const HIT_FEED = { feed: { results: [...HITS.map((h) => appleSong(h.title, h.artist)), appleSong('Song Three', 'Artist Three')] } };
+const hitIds = (skip: string[] = []) => HITS.map((h) => h.id).filter((id) => !skip.includes(id));
+refreshFeatureMap();
+
+const app = await buildApp();
+const auth = (id: string) => ({ authorization: `Bearer ${issueToken(id, { deviceId: `ch-${id}`, deviceName: 'test', platform: 'web' }).token}` });
+let users = 0;
+const DAY = 86400000;
+/** Friday 18 December 2026 at noon, local time, and the Friday after. */
+const FRI = new Date(2026, 11, 18, 12).getTime();
+const NEXT_FRI = FRI + 7 * DAY;
+/** A listener (a music play in the last days, so the Made for you pass includes them). */
+async function listener(extra: Record<string, unknown> = {}) {
+  const u = await createUser({ username: `ch-u${users++}`, password: 'pass1234', ...extra });
+  db.insert('play_history', { user_id: u.id, item_id: 'ch-hit1', started_at: new Date(FRI - DAY).toISOString(), duration_ms: 200000, source: null });
+  return u;
+}
+const playlistOf = (u: string, kind: string) => db.get<{ id: string }>("SELECT id FROM items WHERE type = 'playlist' AND owner_id = ? AND generated = ?", u, kind)?.id ?? null;
+const membersOf = (id: string) => db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ? ORDER BY sort', id).map((r) => r.item_id);
+async function missing(userId: string, playlistId: string) {
+  return app.inject({ method: 'GET', url: `/api/v1/music/charts/${playlistId}/missing`, headers: auth(userId) });
+}
+const LIDARR = { id: 'lidarr', kind: 'lidarr', name: 'Lidarr', url: 'http://lidarr.test', apiKey: 'k', enabled: true } as ArrInstance;
+
+test('chart playlists: each person gets the songs they may hear in chart order, none with fewer than 10', async () => {
+  updateMusicSettings({ charts: { countries: ['gb', 'us'] } });
+  apple = { us: () => json(HIT_FEED), gb: () => json(HIT_FEED) };
+  const all = await listener();
+  const mainOnly = await listener({ libraryIds: [LIB] });
+  const nine = await listener({ libraryIds: [LIB] });
+  setEnforced(nine.id, { excludeArtists: ['Hit Artist 5'] }); // an admin restriction: 9 left
+
+  await refreshMadeForYou(() => {}, FRI);
+
+  assert.ok(storedChart('us'), 'the charts were fetched in the pass');
+  const us = playlistOf(all.id, 'chart-us');
+  assert.ok(us);
+  assert.deepEqual(membersOf(us), hitIds(), 'every matched song, in chart order');
+  const it = getItem(all, us, false);
+  assert.equal(it.title, 'Top 100 USA');
+  assert.equal(it.titleKey, 'music.made.topCountry');
+  assert.deepEqual(it.titleVars, { country: 'USA' });
+  assert.equal(getItem(all, playlistOf(all.id, 'chart-gb')!, false).title, 'Top 100 UK');
+  assert.equal(playlistOf(all.id, 'chart-world'), null, 'no worldwide chart stored: no playlist');
+  assert.doesNotMatch(JSON.stringify(listContainers(all, 'playlist', 'made').map((p) => [p.title, p.titleKey, p.titleVars])), /billboard/i);
+  // Made for you order: after the genre mixes, the charts in the configured order (countries, then worldwide).
+  publishGenerated(all.id, 'genre-rock', hitIds(), { order: 1 });
+  publishGenerated(all.id, 'new-releases-songs', hitIds(), {});
+  const made = listContainers(all, 'playlist', 'made').map((p) => p.generated);
+  const at = (k: string) => made.indexOf(k as never);
+  assert.ok(at('genre-rock') < at('chart-gb') && at('chart-gb') < at('chart-us'), made.join(','));
+  assert.ok(at('chart-us') < at('new-releases-songs'), made.join(','));
+
+  // Without the second library: the song held there is left out.
+  assert.deepEqual(membersOf(playlistOf(mainOnly.id, 'chart-us')!), hitIds(['ch-hit2']));
+  // Nine songs they may hear: no playlist.
+  assert.equal(playlistOf(nine.id, 'chart-us'), null);
+  assert.equal(playlistOf(nine.id, 'chart-gb'), null);
+
+  // Next Friday every source is down: the stored charts are kept, and so are the playlists.
+  apple = {};
+  await refreshMadeForYou(() => {}, NEXT_FRI);
+  assert.equal(playlistOf(all.id, 'chart-us'), us, 'same playlist');
+  assert.deepEqual(membersOf(us), hitIds());
+
+  // A country taken out of the settings: its playlist goes for everyone at the next Friday run.
+  updateMusicSettings({ charts: { countries: ['gb'] } });
+  await refreshMadeForYou(() => {}, NEXT_FRI + 7 * DAY);
+  assert.equal(playlistOf(all.id, 'chart-us'), null);
+  assert.equal(playlistOf(mainOnly.id, 'chart-us'), null);
+  assert.ok(playlistOf(all.id, 'chart-gb'));
+});
+
+test('the charts are fetched once per Friday, not for each pass', async () => {
+  updateMusicSettings({ charts: { countries: ['us'] } });
+  apple = { us: () => json(HIT_FEED) };
+  const FRI3 = FRI + 21 * DAY;
+  await listener();
+  await refreshMadeForYou(() => {}, FRI3);
+  const asked = () => fetches.filter((f) => f.startsWith('http://apple.test/')).length;
+  assert.equal(asked(), 1);
+  // A new listener later that Friday gets their chart playlists from the stored charts.
+  const late = await listener();
+  await refreshMadeForYou(() => {}, FRI3 + 3600000);
+  assert.equal(asked(), 1, 'not fetched again');
+  assert.deepEqual(membersOf(playlistOf(late.id, 'chart-us')!), hitIds());
+});
+
+test('missing from a chart: unmatched songs and the ones the person may not hear, with request status', async () => {
+  updateMusicSettings({ charts: { countries: ['us'] } });
+  apple = { us: () => json(HIT_FEED) };
+  const all = await listener();
+  const mainOnly = await listener({ libraryIds: [LIB] });
+  await refreshMadeForYou(() => {}, FRI + 28 * DAY);
+  const before = settings.getSettings();
+  settings.updateSettings({ arr: [LIDARR], requests: { ...before.requests, enabled: true } });
+  try {
+    const mine = playlistOf(mainOnly.id, 'chart-us')!;
+    let res = await missing(mainOnly.id, mine);
+    assert.equal(res.statusCode, 200, res.body);
+    let body: ChartMissingResponse = res.json();
+    assert.deepEqual(body.entries.map((e) => [e.rank, e.title, e.itemId, e.releaseGroup, e.request]), [
+      [2, 'Hit Song 2', null, null, { status: 'none', canRequest: false }], // in the library, but not for them: no id leaked
+      [12, 'Song Three', null, RG.three, { status: 'none', canRequest: true }],
+    ]);
+    assert.ok(!res.body.includes('ch-hit2'), 'the id of a song they may not open is never sent');
+
+    // Someone who may open everything misses only the song the library lacks.
+    res = await missing(all.id, playlistOf(all.id, 'chart-us')!);
+    assert.deepEqual((res.json() as ChartMissingResponse).entries.map((e) => e.rank), [12]);
+
+    // Requested by someone else: shown as requested.
+    db.insert('media_requests', { id: 'ch-req', media_type: 'album', tmdb_id: RG.three, title: 'Three', status: 'pending', requested_by: all.id, requested_at: new Date().toISOString() });
+    body = (await missing(mainOnly.id, mine)).json();
+    assert.deepEqual(body.entries[1].request, { status: 'requested', canRequest: true });
+    // Once in the library: available.
+    db.insert('items', { id: 'ch-three-al', library_id: LIB, type: 'album', title: 'Three', sort_title: 'three', external_ids: JSON.stringify({ musicbrainzReleaseGroup: RG.three }), added_at: OLD, updated_at: OLD });
+    body = (await missing(mainOnly.id, mine)).json();
+    assert.equal(body.entries[1].request.status, 'available');
+    db.run("DELETE FROM items WHERE id = 'ch-three-al'");
+
+    // Without the right to request music: no button.
+    db.run('UPDATE users SET request_perms = ? WHERE id = ?', JSON.stringify({ music: 'none' }), mainOnly.id);
+    body = (await missing(mainOnly.id, mine)).json();
+    assert.deepEqual(body.entries.map((e) => e.request.canRequest), [false, false]);
+
+    // Only for the person's own chart playlist.
+    assert.equal((await missing(all.id, mine)).statusCode, 404, "someone else's chart");
+    const own = publishGenerated(mainOnly.id, 'on-repeat', hitIds(), {});
+    assert.equal((await missing(mainOnly.id, own)).statusCode, 404, 'not a chart');
+    assert.equal((await missing(mainOnly.id, 'nope')).statusCode, 404, 'no such playlist');
+  } finally {
+    settings.updateSettings({ arr: before.arr, requests: before.requests });
+    db.run("DELETE FROM media_requests WHERE id = 'ch-req'");
+  }
 });

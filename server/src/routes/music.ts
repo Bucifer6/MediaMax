@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type {
-  AcoustIdCandidate, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MadeForYouResponse, MusicSettings,
+  AcoustIdCandidate, ChartMissingResponse, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MadeForYouResponse, MusicSettings,
   GenreFamily, MusicSettingsResponse, NewReleasesResponse, PlaylistTrackIds, RelatedArtistsResponse,
 } from '@mediamax/shared';
 import { requireAdmin, requireUser } from '../http.js';
@@ -11,6 +11,7 @@ import { applyIdentification, identifyTrack, musicSettingsState, unavailableReas
 import { updateMusicSettings } from '../services/music/settings.js';
 import { madeForYou } from '../services/music/madeForYouView.js';
 import { newReleasesFor } from '../services/music/newReleases.js';
+import { chartMissing } from '../services/music/charts.js';
 import { allowedTracks } from '../services/music/allowed.js';
 import { getFeatureMap } from '../services/music/featureMap.js';
 import { flushQueue, lbConnect, lbDisconnect, lbRecommendations, lbSaveAsPlaylist, lbStatus } from '../services/listenbrainz.js';
@@ -38,6 +39,9 @@ export default async function musicRoutes(app: FastifyInstance) {
   app.get('/music/made-for-you', async (req): Promise<MadeForYouResponse> => madeForYou(requireUser(req).user));
   // Only ever the requesting person's own list.
   app.get('/music/new-releases', async (req): Promise<NewReleasesResponse> => newReleasesFor(requireUser(req).user));
+  // What a chart has that the person's own chart playlist lacks, with what can be requested (404 for any other playlist).
+  app.get<{ Params: { playlistId: string } }>('/music/charts/:playlistId/missing', async (req): Promise<ChartMissingResponse> =>
+    chartMissing(requireUser(req).user, req.params.playlistId));
 
   // The person's own music playlists (Liked Songs and Made for you included) with the songs they may hear, for Downloads.
   app.get('/music/playlists/track-ids', async (req): Promise<PlaylistTrackIds[]> => playlistTrackIds(requireUser(req).user));
