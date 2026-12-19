@@ -33,7 +33,8 @@ export function keepReadyIds(
   const steps = repeat === 'all' ? n - 1 : n - 1 - index;
   for (let k = 1; k <= steps && out.length < count; k++) {
     const it = queue[(index + k) % n];
-    if (it.type !== 'track' || skip(it.id) || out.includes(it.id)) continue;
+    // Plugin songs (`ext:` ids) have no download route: they always stream.
+    if (it.type !== 'track' || it.id.startsWith('ext:') || skip(it.id) || out.includes(it.id)) continue;
     out.push(it.id);
   }
   return out;

@@ -273,6 +273,30 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
 });
 
 /**
+ * A plugin's search result (songs, films, episodes, live channels) drawn like any other card. It has no detail page,
+ * so a click plays it: `onPlay` (a song with the songs around it), else the usual play (source player for video).
+ */
+export const ExternalCard = memo(function ExternalCard({ item, shape, width, onPlay }: { item: Item; shape?: 'poster' | 'square' | 'landscape'; width?: string; onPlay?: (item: Item) => void }) {
+  const play = usePlayItem();
+  const s = shape ?? (item.type === 'track' ? 'square' : item.type === 'episode' || item.type === 'video' ? 'landscape' : 'poster');
+  const sub = [item.grandparentTitle, item.year, item.external?.providerName].filter(Boolean).join(' · ');
+  return (
+    <button type="button" className={`card card-${s} card-external`} style={width ? { width } : undefined} data-nav title={item.title}
+      aria-label={tr('item.playTitle', { title: item.title })} onClick={() => (onPlay ? onPlay(item) : void play(item))}>
+      <div className="card-art">
+        <Img src={item.posterUrl} width={s === 'landscape' ? 400 : 260} alt={item.title} fallback={<Fallback title={item.title} icon={item.type === 'track' ? 'music' : item.type === 'video' ? 'tv' : 'film'} />} />
+        {item.external?.live && <span className="card-badge card-live"><span className="live-dot" /> {tr('web.livePlayer.live')}</span>}
+        <span className="card-play-hint" aria-hidden><Icon name="play" size={18} /></span>
+      </div>
+      <div className="card-meta">
+        <div className="card-title">{item.title}</div>
+        <div className="card-sub"><span>{sub}</span></div>
+      </div>
+    </button>
+  );
+});
+
+/**
  * Continue Watching / Next Up: a 16:9 still with progress along the bottom edge; title, episode and time left
  * below. One click resumes (when started); quick actions: My List and watched.
  */

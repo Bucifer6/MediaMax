@@ -12,7 +12,7 @@ import type {
   BackupInfo, UpdateStatus, RemoteAccessStatus, Bookmark, PluginCatalogEntry, PluginInfo, CreateSmartListRequest, DiscoverResponse, MediaRequest, RequestStatus, SmartFilter,
 } from '@mediamax/shared';
 import type { BeatModelStatus } from '@mediamax/shared';
-import type { SourceCatalogRow, SourcePlay, SourceStreamsResponse } from '@mediamax/shared';
+import type { SourceCatalogRow, SourcePlay, SourceSearchKind, SourceSearchResponse, SourceStartRequest, SourceStartResponse, SourceStreamsResponse } from '@mediamax/shared';
 import type { LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
@@ -252,6 +252,11 @@ export const api = {
     heartbeat: (token: string, body: { positionMs: number; durationMs?: number; state: 'playing' | 'paused' | 'stopped' }, keepalive = false) =>
       request<{ ok: boolean; sessionId: string | null }>('POST', '/sources/heartbeat', { body: { token, ...body }, keepalive, silent401: true }),
     catalogs: () => http.get<SourceCatalogRow[]>('/sources/catalogs'),
+    /** Plugins' search results (songs, films, episodes, live channels). */
+    search: (q: string, kinds?: SourceSearchKind[], signal?: AbortSignal) =>
+      http.get<SourceSearchResponse>('/sources/search', { q, ...(kinds?.length ? { kinds: kinds.join(',') } : {}) }, signal),
+    /** A search result as a normal play session (same shape as POST /playback/:itemId). */
+    start: (body: SourceStartRequest) => http.post<SourceStartResponse>('/sources/start', body),
     speedtest: (token: string) => http.post<{ bytes: number; seconds: number; mbps: number }>('/sources/speedtest', { token }),
   },
 

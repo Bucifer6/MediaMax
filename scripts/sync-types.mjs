@@ -30,6 +30,11 @@ for (const dir of ['server/src/services/i18n', 'web/src/i18n', 'apps/mobile/src/
 for (const dest of ['server/src/services/dj/djOverlap.ts', 'web/src/player/djOverlap.ts', 'apps/mobile/src/player/djOverlap.ts']) {
   copyFileSync('shared/src/djOverlap.ts', dest);
 }
+// The music player's remembered queue and position (pick up where you left off), web and phone.
+for (const dest of ['web/src/player/musicResume.ts', 'apps/mobile/src/player/musicResume.ts']) {
+  copyFileSync('shared/src/musicResume.ts', dest);
+  console.log(`Synced shared/src/musicResume.ts -> ${dest}`);
+}
 // Watch-together clock offset, expected room position and drift correction.
 for (const dest of ['server/src/services/syncClock.ts', 'web/src/player/syncClock.ts', 'apps/mobile/src/player/syncClock.ts']) {
   copyFileSync('shared/src/syncClock.ts', dest);

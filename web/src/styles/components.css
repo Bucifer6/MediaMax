@@ -675,3 +675,13 @@
 .rb-meta.rb-good { background: #54A72A; }
 .rb-meta.rb-mixed { background: #FFBD3F; color: #222; }
 .rb-meta.rb-bad { background: #FF6874; }
+
+/* A plugin's search result (Cards.tsx ExternalCard): a button that looks like any card and plays on click. */
+.card-external { appearance: none; background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; }
+.card-external .card-play-hint {
+  position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--accent, #fff); color: var(--on-accent, #000); opacity: 0; transition: opacity var(--dur-enter) var(--ease);
+}
+.card-external:hover .card-play-hint, .card-external:focus-visible .card-play-hint { opacity: 1; }
+.card-external:focus-visible .card-art { box-shadow: 0 0 0 3px var(--focus-ring, var(--accent)); }
+.card-badge.card-live { left: 8px; right: auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; font-size: 11px; font-weight: 700; }

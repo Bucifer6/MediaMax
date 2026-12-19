@@ -1,4 +1,8 @@
-/** A stream from a source plugin, played through the server's proxy (/api/v1/sources/play/<token>). */
+/**
+ * A stream from a source plugin, played through the server's proxy (/api/v1/sources/play/<token>). Opened with `u`
+ * (a stream picked in the stream picker) or `ref` + `tk` (a plugin's search result: a film, an episode or a live
+ * channel, started with POST /sources/start; HLS plays natively).
+ */
 import { useEffect, useRef, useState } from 'react';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useEventListener } from 'expo';
@@ -26,7 +30,11 @@ export default function SourcePlayer() {
 
 function SourcePlayerScreen() {
   const api = useApi();
-  const { u, t, sid } = useLocalSearchParams<{ u?: string; t?: string; sid?: string }>();
+  const params = useLocalSearchParams<{ u?: string; t?: string; sid?: string; ref?: string; tk?: string }>();
+  const { t, ref } = params;
+  const [started, setStarted] = useState<{ u: string; sid: string } | null>(null);
+  const u = typeof ref === 'string' ? started?.u : params.u;
+  const sid = typeof ref === 'string' ? started?.sid : params.sid;
   const ok = typeof u === 'string' && /^\/api\/v1\/sources\/play\/[\w-]+$/.test(u);
   // The sign-in header too: the address's media token can be one the server stopped accepting (a restart).
   const player = useVideoPlayer(ok ? { uri: api.withAuthQuery(u!), headers: api.headersFor(u!), metadata: { title: t ?? '' } } : null, (p) => {
@@ -35,11 +43,35 @@ function SourcePlayerScreen() {
   const insets = useSafeAreaInsets();
   // A dead upstream or an expired stream token: say so, with Retry and Back, instead of a black screen.
   const [failed, setFailed] = useState<string | null>(null);
+  // A search result: start it (an expired token is found again by its ref), then play what the server answers.
+  useEffect(() => {
+    if (typeof ref !== 'string') return;
+    let alive = true;
+    api.sourceStart({ token: typeof params.tk === 'string' ? params.tk : undefined, ref }).then((pi) => {
+      if (!alive) {
+        api.stopSession(pi.sessionId).catch(() => undefined);
+        return;
+      }
+      const path = pi.url.replace(/\?.*$/, '');
+      setStarted({ u: path, sid: pi.sessionId });
+      try {
+        player.replace({ uri: api.withAuthQuery(path), headers: api.headersFor(path), metadata: { title: t ?? '' } });
+        player.play();
+      } catch {
+        /* player released */
+      }
+    }).catch((e) => alive && setFailed(e instanceof Error ? e.message : tr('app.externalPlayerScreen.playbackFailed')));
+    return () => {
+      alive = false;
+    };
+  }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps
   useEventListener(player, 'statusChange', ({ status, error }) => {
     if (status === 'error') setFailed(error?.message || tr('app.externalPlayerScreen.playbackFailed'));
     else if (status === 'readyToPlay') setFailed(null);
   });
   const retry = () => {
+    // A search result that could not start: nothing to retry here (the search finds it again).
+    if (!ok) return leave();
     setFailed(null);
     try {
       player.replace({ uri: api.withAuthQuery(u!), headers: api.headersFor(u!), metadata: { title: t ?? '' } });
@@ -81,13 +113,13 @@ function SourcePlayerScreen() {
       <StatusBar hidden />
       {/* The stream takes over from the music (as the other players do): no two soundtracks at once. */}
       <TakeOverAudio />
-      {ok ? <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls contentFit="contain" /> : (
+      {typeof ref === 'string' && !started && !failed ? <View style={{ flex: 1 }} /> : ok || started ? <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls contentFit="contain" /> : failed ? null : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
           <T color="#fff">{tr('web.sources.thatStreamLinkIs')}</T>
           <Button label={tr('player.back')} onPress={() => leave()} />
         </View>
       )}
-      {ok && failed ? (
+      {failed ? (
         <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 32, backgroundColor: 'rgba(0,0,0,0.85)' }]} accessibilityLiveRegion="polite">
           <T color="#fff" center>{failed}</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>

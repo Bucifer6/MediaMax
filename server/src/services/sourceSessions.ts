@@ -44,8 +44,8 @@ function register(ctx: AuthContext, token: string, addr: string | null, st: Sour
 export function startSourceSession(ctx: AuthContext, token: string, addr: string | null): string {
   const state = sourceSessionState(ctx.user, token);
   const label = sourceLabel(ctx.user, token);
-  let posterUrl: string | null = null;
-  if (label.itemId) {
+  let posterUrl: string | null = label.posterUrl ?? null;
+  if (!posterUrl && label.itemId) {
     try {
       posterUrl = getItem(ctx.user, label.itemId, false).posterUrl ?? null;
     } catch {
@@ -53,7 +53,7 @@ export function startSourceSession(ctx: AuthContext, token: string, addr: string
     }
   }
   const prev = state.get();
-  const st: SourceSessionState = { id: null, posterUrl, durationMs: prev?.durationMs ?? null, stopped: false, revoked: false };
+  const st: SourceSessionState = { id: null, posterUrl, durationMs: prev?.durationMs ?? label.durationMs ?? null, stopped: false, revoked: false };
   // Resolving the same token again (the player reopened): end its earlier session first if it is still there.
   if (prev?.id && getSession(prev.id)?.ctx.user.id === ctx.user.id) stopSession(prev.id, 'replaced', false);
   const id = register(ctx, token, addr, st);

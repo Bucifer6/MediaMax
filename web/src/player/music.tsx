@@ -24,6 +24,8 @@ import { PlayRulesHost } from '../components/PlayRules';
 import { t as tx } from '../i18n';
 import { explicitTitle } from '../utils/explicit';
 import { isStation, stationChannelId } from './station';
+import { externalWatchLink, isExternal, startExternal } from './external';
+import { fromSaved, resumeKey, resumeStartMs, toSaved } from './musicResume';
 import { mixHistory } from './history';
 
 type Repeat = 'off' | 'all' | 'one';
@@ -177,6 +179,10 @@ export interface MusicOutputApi {
   setAltSource: (url: string | null) => Promise<void>;
 }
 
+/** Fired when the listener starts music (Play on a song, album, playlist, radio): Now Playing opens full screen. */
+export const MUSIC_STARTED_EVENT = 'vibe:music-started';
+const announceMusicStart = () => window.dispatchEvent(new Event(MUSIC_STARTED_EVENT));
+
 const Ctx = createContext<MusicApi | null>(null);
 /**
  * Stable actions for components that start playback but don't show player state (every poster card via
@@ -249,6 +255,13 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const startAtRef = useRef<{ id: string; ms: number } | null>(null);
   /** Load the next track paused (sleep timer "end of part"). */
   const holdRef = useRef(false);
+  /**
+   * A queue restored from the last visit (musicResume.ts): shown in the players, but nothing loads and no play session
+   * starts until Play, which starts this song at `ms`. Cleared by Play, or when another song is chosen.
+   */
+  const parkedRef = useRef<{ id: string; ms: number } | null>(null);
+  /** Bumped by Play on a restored queue: the load effect runs again for the same entry. */
+  const [reloadTick, setReloadTick] = useState(0);
   /** The live deck already plays this queue entry (gapless / crossfade handover): the load effect adopts it. */
   const adoptRef = useRef<{ itemId: string; index: number } | null>(null);
   /** The queue's order before it was shuffled: turning shuffle off goes back to it. */
@@ -386,6 +399,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     endCastSession();
     const pi = isStation(item)
       ? await api.livetv.play(stationChannelId(item), { forceHls: true })
+      : isExternal(item) ? await startExternal(item, startMs)
       : await api.playback.start(item.id, { startMs: startMs || undefined, deviceProfile: castDeviceProfile(null, true) });
     if (!castingRef.current) {
       api.playback.stop(pi.sessionId).catch(() => {});
@@ -543,9 +557,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     d.itemId = item.id;
     d.queueIndex = queueIndex;
     // A radio station (Live TV) is live audio-only HLS; everything else is a library stream.
-    const live = isStation(item);
-    const pi = live
+    // A plugin's song (external) goes through POST /sources/start: the same PlaybackInfo, served by the server's proxy.
+    const live = isStation(item) || (isExternal(item) && item.external.live);
+    const pi = isStation(item)
       ? await api.livetv.play(stationChannelId(item), { forceHls: true })
+      : isExternal(item) ? await startExternal(item, startMs)
       : await api.playback.start(item.id, { startMs: startMs || undefined, deviceProfile: profileWithBitrate(null) });
     if (token !== d.token || castingRef.current) {
       api.playback.stop(pi.sessionId).catch(() => {});
@@ -592,6 +608,18 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       return;
     }
     setChapters(current.chapters ?? []);
+    // Restored from the last visit: show it where it was, paused, without starting anything.
+    const parked = parkedRef.current;
+    if (parked && parked.id === current.id) {
+      setInfo(null);
+      setPlaying(false);
+      setLoading(false);
+      setDuration(current.durationMs ?? 0);
+      setPosition(parked.ms);
+      setMediaSession(current, null);
+      return;
+    }
+    parkedRef.current = null;
     // Gapless / crossfade handover: the live deck already plays this entry.
     const adopt = adoptRef.current;
     if (adopt && adopt.itemId === current.id && adopt.index === index && d.itemId === current.id) {
@@ -677,13 +705,18 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id, index]);
+  }, [current?.id, index, reloadTick]);
 
   /** Seek in media time; restarts the stream when the target is before a mid-file transcode start. */
   const seekRef = useRef<(ms: number) => void>(() => {});
   seekRef.current = (ms: number) => {
     const cur = stateRef.current.queue[stateRef.current.index];
     if (!out || !cur || isStation(cur)) return;
+    if (parkedRef.current?.id === cur.id) {
+      parkedRef.current.ms = Math.max(0, ms);
+      setPosition(Math.max(0, ms));
+      return;
+    }
     if (castingRef.current) {
       castRef.current.seek(Math.max(0, (ms - castOffsetRef.current) / 1000));
       setPosition(ms);
@@ -876,7 +909,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     const m = analysesRef.current;
     let p = m.get(id);
     if (!p) {
-      p = api.dj.analysis(id).catch(() => null);
+      // Plugin songs have no analysis on the server.
+      p = id.startsWith('ext:') ? Promise.resolve(null) : api.dj.analysis(id).catch(() => null);
       p.then((a) => {
         if (a) resolvedAnalysesRef.current.set(id, a);
       });
@@ -1454,6 +1488,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
 
   const togglePlayback = useCallback(() => {
     if (!out || stateRef.current.index < 0) return;
+    const parked = parkedRef.current;
+    const cur = stateRef.current.queue[stateRef.current.index];
+    if (parked && cur?.id === parked.id) {
+      // Play on a restored queue: load the song now, at the saved place (audiobooks and podcasts use their own resume).
+      parkedRef.current = null;
+      out.prime(wantGraph());
+      if (!isStation(cur) && !hasAudioResume(cur)) startAtRef.current = { id: cur.id, ms: resumeStartMs(parked.ms, cur.durationMs) };
+      setReloadTick((n) => n + 1);
+      return;
+    }
     if (castingRef.current) {
       castRef.current.playOrPause();
       return;
@@ -1597,6 +1641,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       setRepeat('off');
       dispatchDj({ type: 'end' });
       setRadio({ seedId, label });
+      announceMusicStart();
       if (cur && cur.id === seedId && (playingRef.current || castingRef.current)) {
         // Keep the seed playing; the mix becomes what comes next.
         setQueue([cur, ...tracks.filter((t) => t.id !== cur.id)]);
@@ -1673,6 +1718,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       setQueue(tracks);
       setIndex(-1);
       window.setTimeout(() => setIndex(Math.max(0, Math.min(start, tracks.length - 1))), 0);
+      announceMusicStart();
     } catch (e) {
       toast.error(e);
     }
@@ -1934,6 +1980,60 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     };
   }, [out, host]);
 
+  /* ---------------- pick up where you left off ---------------- */
+  // The queue, song and position are kept on this device per profile (musicResume.ts) and restored paused.
+  const resumeStore = user ? resumeKey('web', user.id) : null;
+  const restoredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!resumeStore || restoredFor.current === resumeStore) return;
+    restoredFor.current = resumeStore;
+    if (stateRef.current.queue.length) return;
+    let saved: ReturnType<typeof fromSaved<Item>> = null;
+    try {
+      saved = fromSaved<Item>(JSON.parse(localStorage.getItem(resumeStore) ?? 'null'));
+    } catch {
+      saved = null;
+    }
+    if (!saved) return;
+    parkedRef.current = { id: saved.queue[saved.index]!.id, ms: saved.positionMs };
+    setShuffleState(saved.shuffle);
+    setQueue(saved.queue);
+    setIndex(saved.index);
+  }, [resumeStore]);
+  const saveResume = useCallback(() => {
+    if (!resumeStore || restoredFor.current !== resumeStore) return;
+    const st = stateRef.current;
+    // Nothing to keep (not restored yet, or emptied): leave what is stored; clear() removes it.
+    const data = toSaved(st.queue, st.index, parkedRef.current ? parkedRef.current.ms : st.positionMs, st.shuffle);
+    if (!data) return;
+    try {
+      localStorage.setItem(resumeStore, JSON.stringify(data));
+    } catch {
+      /* storage full or private mode */
+    }
+  }, [resumeStore]);
+  const forgetResume = useCallback(() => {
+    try {
+      if (resumeStore) localStorage.removeItem(resumeStore);
+    } catch {
+      /* private mode */
+    }
+  }, [resumeStore]);
+  useEffect(() => saveResume(), [queue, index, shuffle, saveResume]);
+  useEffect(() => {
+    if (!playing) {
+      saveResume();
+      return;
+    }
+    const iv = window.setInterval(saveResume, 5000);
+    window.addEventListener('pagehide', saveResume);
+    return () => {
+      window.clearInterval(iv);
+      window.removeEventListener('pagehide', saveResume);
+      saveResume();
+    };
+  }, [playing, saveResume]);
+
   // Release the audio graph on unmount.
   useEffect(() => () => out?.close(), [out]);
 
@@ -1958,6 +2058,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         setQueue(list);
         setIndex(-1);
         window.setTimeout(() => setIndex(mix ? 0 : start), 0);
+        // Music started by the listener: Now Playing opens full screen (NowPlaying.tsx). Audiobooks and podcasts don't.
+        if (list.some((it) => it.type === 'track' || isStation(it))) announceMusicStart();
       },
       enqueue: (items, playNext) => {
         setQueue((q) => {
@@ -2007,6 +2109,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         setQueue((q) => q.slice(0, index + 1));
       },
       clear: () => {
+        parkedRef.current = null;
+        forgetResume();
         abortGap(false);
         host?.cancel();
         dispatchDj({ type: 'end' });
@@ -2107,7 +2211,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [queue, index, current, info, playing, loading, positionMs, durationMs, volume, muted, shuffle, repeat, chapters, next, prev, goto, togglePlayback, pausePlayback, cast, casting, sleep, setSleep, radio, startRadio, cancelHandover, outputApi, altSource, rate,
+    [queue, index, current, forgetResume, info, playing, loading, positionMs, durationMs, volume, muted, shuffle, repeat, chapters, next, prev, goto, togglePlayback, pausePlayback, cast, casting, sleep, setSleep, radio, startRadio, cancelHandover, outputApi, altSource, rate,
       automixOn, automixPref, eq, setEq, mixStyle, mixSession, playAsMix, endless, blend, savePref, completeBlend, user?.preferences.automix,
       yourDj, yourDjStarting, startYourDj, djSwitch, djRequest, djLove, hostState, hostMuted, hostMode, host, abortGap, dispatchDj],
   );
@@ -2140,6 +2244,11 @@ export function usePlayItem() {
   return useCallback(
     async (item: Item, opts: { shuffle?: boolean; fromStart?: boolean } & TrackChoice = {}) => {
       try {
+        // A plugin's film, episode or channel: the source player; its song plays below like a library track.
+        if (isExternal(item) && item.external.kind !== 'track') {
+          navigate(externalWatchLink(item));
+          return;
+        }
         if (isVideo(item)) {
           navigate(playLink(item, opts));
           return;

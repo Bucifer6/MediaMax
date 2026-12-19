@@ -34,7 +34,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { audioDeviceProfile, castDeviceProfile } from '@/api/profiles';
-import { getJSON, setJSON } from '@/api/storage';
+import { getJSON, removeJSON, setJSON } from '@/api/storage';
 import { lockScreenOptions, transportMode, type LockScreenOptions } from '@/car/policy';
 import { syncCarRemoteCommands } from '@/car/remote';
 import { castMediaInfo, isOurMedia, useCast } from '@/cast';
@@ -60,10 +60,16 @@ import { flushFilePlays, sendFilePlay } from './filePlayReports';
 import { t as tx } from '@/i18n';
 import { explicitTitle } from '@/utils/explicit';
 import { isStation, setStationPlayer, stationChannelId, stationItem } from '@/player/station';
+import { openNowPlaying } from '@/utils/nav';
+import { isPluginItem, startPluginItem } from '@/player/pluginItem';
+import { fromSaved, resumeKey, resumeStartMs, toSaved } from '@/player/musicResume';
 
 /** A library stream, or a radio station's live stream (Live TV, audio-only HLS). */
 function startStream(api: MediaMaxClient, item: Item, body: Parameters<MediaMaxClient['playback']>[1]): Promise<PlaybackInfo> {
-  return isStation(item) ? api.playChannel(stationChannelId(item), { forceHls: true }) : api.playback(item.id, body);
+  if (isStation(item)) return api.playChannel(stationChannelId(item), { forceHls: true });
+  // A plugin's song: the same PlaybackInfo through POST /sources/start, played from the server's proxy.
+  if (isPluginItem(item)) return startPluginItem(api, item, body?.startMs);
+  return api.playback(item.id, body);
 }
 
 export type RepeatMode = 'off' | 'all' | 'one';
@@ -111,7 +117,8 @@ interface MusicValue {
   /** Relative seek, e.g. -15 s / +30 s for spoken audio. */
   skip: (deltaMs: number) => void;
   /** `startMs` overrides the resume position of the first item. */
-  playQueue: (items: Item[], startIndex?: number, opts?: { shuffle?: boolean; startMs?: number }) => void;
+  /** `open: false` keeps the screen where it is (car, remote control); otherwise starting music opens Now Playing. */
+  playQueue: (items: Item[], startIndex?: number, opts?: { shuffle?: boolean; startMs?: number; open?: boolean }) => void;
   enqueue: (items: Item[]) => void;
   playNextInQueue: (item: Item) => void;
   toggle: () => void;
@@ -355,6 +362,12 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** Connected while a video owned the receiver: our item was not loaded there (position kept for Play / disconnect). */
   const castHeldRef = useRef<{ id: string; ms: number } | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  /**
+   * A queue restored from the last time (src/player/musicResume.ts): shown in the mini player and Now Playing, but
+   * nothing loads and no play session starts until Play, which starts this song at `ms`. `parkedMs` shows its position.
+   */
+  const parkedRef = useRef<{ id: string; ms: number } | null>(null);
+  const [parkedMs, setParkedMs] = useState<number | null>(null);
   /** Karaoke mix for the current track (kept only while that track plays). */
   const altRef = useRef<{ itemId: string; path: string } | null>(null);
   const [altSource, setAltSourceState] = useState<string | null>(null);
@@ -944,6 +957,12 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const downloadsReady = !downloads.supported || downloads.ready;
   useEffect(() => {
     if (!current || !api || !downloadsReady) return;
+    // Restored from last time: wait for Play (toggle), then load at the saved place.
+    if (parkedRef.current) {
+      if (parkedRef.current.id === current.id) return;
+      parkedRef.current = null;
+      setParkedMs(null);
+    }
     if (loadedId.current === current.id) return;
     loadedId.current = current.id;
     const streamOnly = retryStream.current === current.id;
@@ -1382,12 +1401,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   }, [sleep, livePlayer, pauseAny]);
 
   const playQueue = useCallback(
-    (items: Item[], startIndex = 0, opts: { shuffle?: boolean; startMs?: number } = {}) => {
+    (items: Item[], startIndex = 0, opts: { shuffle?: boolean; startMs?: number; open?: boolean } = {}) => {
       const wanted = items[startIndex];
       const tracks = items.filter((i) => isAudioItem(i.type));
       if (!tracks.length) return;
       addedRef.current.clear();
       cutFade();
+      parkedRef.current = null;
+      setParkedMs(null);
       // A normal Play ends a radio.
       setRadio(null);
       topUpFailedAtRef.current = null;
@@ -1410,6 +1431,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       // Replaying the same track at the same index (e.g. after the queue ended) leaves `current` unchanged, so the load
       // effect would not run: force it.
       setReloadTick((n) => n + 1);
+      // Music started on this phone opens Now Playing full screen (audiobooks and podcasts keep the mini player).
+      if (opts.open !== false && list.some((i) => i.type === 'track' || i.type === 'station')) openNowPlaying();
     },
     [cutFade],
   );
@@ -1553,6 +1576,59 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [radio, queue, index, api, seedAnalyses, topUpTick]);
 
+  /* ---------------- pick up where you left off ---------------- */
+  // The queue, song and position are kept on this phone per server and profile, and restored paused at start.
+  const resumeStore = server && user ? resumeKey(server.id, user.id) : null;
+  const resumeStoreRef = useRef<string | null>(null);
+  const restoredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!resumeStore || restoredFor.current === resumeStore) return;
+    let alive = true;
+    void getJSON<unknown>(resumeStore, null).then((raw) => {
+      if (!alive) return;
+      restoredFor.current = resumeStore;
+      resumeStoreRef.current = resumeStore;
+      const saved = fromSaved<Item>(raw);
+      // Something started playing meanwhile (a link, the car): that wins.
+      if (!saved || stRef.current.queue.length) return;
+      parkedRef.current = { id: saved.queue[saved.index].id, ms: saved.positionMs };
+      setParkedMs(saved.positionMs);
+      setShuffleState(saved.shuffle);
+      setQueue(saved.queue);
+      setIndex(saved.index);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [resumeStore]);
+  const saveResume = useCallback(() => {
+    const key = resumeStoreRef.current;
+    if (!key || restoredFor.current !== key) return;
+    const st = stRef.current;
+    let pos = parkedRef.current?.ms ?? 0;
+    if (!parkedRef.current) {
+      try {
+        pos = castModeRef.current ? castPosRef.current : livePlayer().currentTime * 1000;
+      } catch {
+        pos = 0;
+      }
+    }
+    const data = toSaved(st.queue, st.index, pos, st.shuffle);
+    if (data) void setJSON(key, data).catch(() => undefined);
+  }, [livePlayer]);
+  useEffect(() => saveResume(), [queue, index, shuffle, saveResume]);
+  useEffect(() => {
+    if (!playing) {
+      saveResume();
+      return;
+    }
+    const iv = setInterval(saveResume, 10000);
+    return () => {
+      clearInterval(iv);
+      saveResume();
+    };
+  }, [playing, saveResume]);
+
   const value = useMemo<MusicValue>(
     () => ({
       queue,
@@ -1560,8 +1636,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       current,
       playing,
       buffering: castOn ? castState === 'buffering' || castState === 'loading' : status.isBuffering,
-      positionMs: castOn ? (ours ? cast.positionMs : 0) : Math.round((status.currentTime ?? 0) * 1000),
-      durationMs,
+      positionMs: parkedMs ?? (castOn ? (ours ? cast.positionMs : 0) : Math.round((status.currentTime ?? 0) * 1000)),
+      durationMs: parkedMs != null ? current?.durationMs ?? 0 : durationMs,
       shuffle,
       repeat,
       error,
@@ -1604,6 +1680,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         addedRef.current.add(item.id);
       },
       toggle: () => {
+        const parked = parkedRef.current;
+        if (parked && currentRef.current?.id === parked.id) {
+          // Play on a restored queue: load the song now, at the saved place (books and podcasts use their own resume).
+          const cur = currentRef.current;
+          parkedRef.current = null;
+          setParkedMs(null);
+          if (!isStation(cur) && !isSpokenAudio(cur.type)) startOverride.current = { id: cur.id, ms: resumeStartMs(parked.ms, cur.durationMs) };
+          loadedId.current = null;
+          setReloadTick((n) => n + 1);
+          return;
+        }
         const client = castClientRef.current;
         if (castModeRef.current && client) {
           if (!oursRef.current) {
@@ -1650,6 +1737,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         } else advance(-1);
       },
       seek: (ms) => {
+        if (parkedRef.current) {
+          parkedRef.current.ms = Math.max(0, ms);
+          setParkedMs(Math.max(0, ms));
+          return;
+        }
         seekAny(ms);
       },
       jumpTo: (i, startMs) => {
@@ -1684,6 +1776,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         setRadio(null);
         topUpFailedAtRef.current = null;
         loadedId.current = null;
+        parkedRef.current = null;
+        setParkedMs(null);
+        if (resumeStoreRef.current) void removeJSON(resumeStoreRef.current).catch(() => undefined);
         setQueue([]);
         setIndex(0);
       },
@@ -1731,7 +1826,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       radio,
       analysisFor,
     }),
-    [queue, index, current, status, durationMs, mode.longTrack, shuffle, repeat, error, spoken, rate, chapters, playQueue, livePlayer, report, advance, playing, castOn, castState, ours, cast.positionMs, cast.mediaStatus, cast.deviceName, seekAny, pauseAny, volume, sleep, sleepRemainingMs, setSleep, altSource,
+    [queue, index, current, status, durationMs, parkedMs, mode.longTrack, shuffle, repeat, error, spoken, rate, chapters, playQueue, livePlayer, report, advance, playing, castOn, castState, ours, cast.positionMs, cast.mediaStatus, cast.deviceName, seekAny, pauseAny, volume, sleep, sleepRemainingMs, setSleep, altSource,
       startRadio, playRandom, radio, cutFade, completeFade, releaseStandby,
       analysisFor],
   );

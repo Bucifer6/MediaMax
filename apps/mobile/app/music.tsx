@@ -36,6 +36,7 @@ import { markNowPlayingOpen } from '@/utils/nav';
 import { t as tr } from '@/i18n';
 import { ExplicitBadge } from '@/components/ExplicitBadge';
 import { isStation } from '@/player/station';
+import { isPluginItem } from '@/player/pluginItem';
 
 type Panel = 'queue' | 'lyrics' | 'chapters' | 'bookmarks' | 'visualizer';
 const speedLabel = (r: number) => `${r}x`;
@@ -115,6 +116,8 @@ function NowPlayingScreen() {
   const cur = m.current;
   const art = useDownloads().artwork(cur);
   const isTrack = cur?.type === 'track';
+  // A plugin's song plays like any other, but it has no lyrics, likes, radio or damage reports on this server.
+  const libraryTrack = isTrack && !isPluginItem(cur);
   /** ±15/30 s buttons: spoken audio, and music longer than LONG_TRACK_MS (mixes, live sets…). */
   const intervalSkip = m.spoken || m.longTrack;
   const lyrics = useLyrics(isTrack && panel === 'lyrics' ? cur.id : null);
@@ -187,7 +190,7 @@ function NowPlayingScreen() {
             <T variant={t.isTV ? 'title' : 'heading'} color="#fff" numberOfLines={2} style={{ flexShrink: 1 }}>{cur.title}</T>
             <ExplicitBadge item={cur} color="#ffffff" size="lg" />
           </View>
-          {isTrack ? <LikeButton item={cur} size={t.isTV ? t.s(30) : 28} mutedColor="rgba(255,255,255,0.7)" /> : null}
+          {libraryTrack ? <LikeButton item={cur} size={t.isTV ? t.s(30) : 28} mutedColor="rgba(255,255,255,0.7)" /> : null}
         </View>
         <Focusable onPress={() => cur.grandparentId && router.push(`/item/${cur.grandparentId}` as never)} focusScale={1}>
           <T color="rgba(255,255,255,0.75)" numberOfLines={1}>{[cur.grandparentTitle, cur.parentTitle].filter(Boolean).join(' — ')}</T>
@@ -237,7 +240,7 @@ function NowPlayingScreen() {
       </View>
       <ChipRow>
         <PanelChip icon="list" label={tr('item.upNext')} active={chipOn('queue')} onPress={() => choosePanel('queue')} />
-        {isTrack ? <PanelChip icon="chatbubble-ellipses-outline" label={tr('settings.lyrics')} active={chipOn('lyrics')} onPress={() => choosePanel('lyrics')} /> : null}
+        {libraryTrack ? <PanelChip icon="chatbubble-ellipses-outline" label={tr('settings.lyrics')} active={chipOn('lyrics')} onPress={() => choosePanel('lyrics')} /> : null}
         {isTrack ? <PanelChip icon="pulse-outline" label={tr('settings.visualiser')} active={chipOn('visualizer')} onPress={() => choosePanel('visualizer')} /> : null}
         {m.chapters.length ? <PanelChip icon="bookmarks-outline" label={tr('item.chapters')} active={chipOn('chapters')} onPress={() => choosePanel('chapters')} /> : null}
         {/* Long music: the ±15/30 s buttons took the shuffle / repeat places on the transport row. */}
@@ -246,9 +249,9 @@ function NowPlayingScreen() {
         {m.spoken ? <PanelChip icon="bookmark-outline" label={tr('web.nowPlayingScreen.bookmarks')} active={chipOn('bookmarks')} onPress={() => choosePanel('bookmarks')} /> : null}
         {m.spoken ? <PanelChip icon="speedometer-outline" label={speedLabel(m.rate)} active={m.rate !== 1} onPress={() => setSpeedSheet(true)} /> : null}
         <PanelChip icon={m.sleep ? 'moon' : 'moon-outline'} label={sleepLabel} active={!!m.sleep} onPress={() => setSleepSheet(true)} />
-        {isTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => setRadioSheet(true)} /> : null}
-        {isTrack ? <PanelChip icon="flag-outline" label={reported ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported} onPress={() => reportDamaged(cur.id)} /> : null}
-        {isTrack ? <PanelChip icon="ellipsis-horizontal" label={tr('web.nowPlayingScreen.moreOptions')} active={false} onPress={() => setSongMenu(cur)} /> : null}
+        {libraryTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => setRadioSheet(true)} /> : null}
+        {libraryTrack ? <PanelChip icon="flag-outline" label={reported ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported} onPress={() => reportDamaged(cur.id)} /> : null}
+        {libraryTrack ? <PanelChip icon="ellipsis-horizontal" label={tr('web.nowPlayingScreen.moreOptions')} active={false} onPress={() => setSongMenu(cur)} /> : null}
         {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
         {/* Phones stop from the header (hidden on TV, where Back only leaves the screen and the music keeps going). */}
         {t.isTV ? <PanelChip icon="stop-circle-outline" label={tr('settings.downloadRules.stop')} active={false} onPress={() => { m.stop(); router.back(); }} /> : null}

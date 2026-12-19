@@ -6,7 +6,10 @@ import { api } from '../api/endpoints';
 import { arrApi } from '../api/arr';
 import { useApp } from '../state/app';
 import { useDebounced } from '../hooks';
-import { CardSkeleton, ChannelCard, PosterCard } from '../components/Cards';
+import { CardSkeleton, ChannelCard, ExternalCard, PosterCard } from '../components/Cards';
+import { useSourcesAvailable } from '../components/Sources';
+import { externalItem, isExternal } from '../player/external';
+import { useMusicActions } from '../player/music';
 import { Chip, EmptyState, Img } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { formatTime } from '../utils/format';
@@ -106,6 +109,10 @@ export function SearchPage() {
   const [reqOpts, setReqOpts] = useState<RequestOptions | null>(null);
   const [outside, setOutside] = useState<DiscoverResult[]>([]);
   const [target, setTarget] = useState<DiscoverResult | null>(null);
+  // Plugins' results (songs, films, episodes, live channels): shown in the same groups and played like library items.
+  const sourcesOn = useSourcesAvailable();
+  const [plugin, setPlugin] = useState<Item[]>([]);
+  const music = useMusicActions();
 
   const setMode = (m: 'search' | 'ask') => {
     setModeState(m);
@@ -156,6 +163,19 @@ export function SearchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debounced, asking]);
 
+  useEffect(() => {
+    setPlugin([]);
+    if (!sourcesOn || !debounced || asking || debounced.length < 2) return;
+    const ctrl = new AbortController();
+    api.sources.search(debounced, undefined, ctrl.signal).then((r) => setPlugin(r.results.map(externalItem))).catch(() => setPlugin([]));
+    return () => ctrl.abort();
+  }, [debounced, asking, sourcesOn]);
+  /** A plugin song plays with the other plugin songs of this search queued after it, like an album's tracks. */
+  const playSong = (it: Item) => {
+    const songs = plugin.filter((x) => x.type === 'track');
+    music.playQueue(songs, Math.max(0, songs.findIndex((x) => x.id === it.id)));
+  };
+
   // Requestable titles that aren't in the library (only when requests are on and TMDB is set up).
   const tmdbOn = !!reqOpts && reqOpts.tmdb !== false;
   useEffect(() => {
@@ -171,17 +191,18 @@ export function SearchPage() {
   const updateOutside = (r: DiscoverResult, patch: Partial<DiscoverResult>) => setOutside((list) => list.map((x) => (keyOf(x) === keyOf(r) ? { ...x, ...patch } : x)));
   const actions = useCardActions(updateOutside, setTarget);
 
-  const items = res?.items ?? [];
+  const items = [...(res?.items ?? []), ...plugin.filter((i) => i.type !== 'video')];
+  const pluginChannels = plugin.filter((i) => i.type === 'video');
   const grouped = [
     ...GROUPS.map((g) => ({ ...g, items: items.filter((i) => g.types.includes(i.type)) })),
     { key: 'more', get label() { return tr('nav.more'); }, types: [] as string[], items: items.filter((i) => !KNOWN.has(i.type)) },
   ].filter((g) => g.items.length);
   const channels = res?.channels ?? [];
   const programs = res?.programs ?? [];
-  const total = items.length + channels.length + programs.length;
+  const total = items.length + channels.length + pluginChannels.length + programs.length;
   const facets = [
     ...grouped.map((g) => ({ key: g.key, label: g.label, n: g.items.length })),
-    ...(channels.length ? [{ key: 'channels', get label() { return tr('admin.overview.channels'); }, n: channels.length }] : []),
+    ...(channels.length + pluginChannels.length ? [{ key: 'channels', get label() { return tr('admin.overview.channels'); }, n: channels.length + pluginChannels.length }] : []),
     ...(programs.length ? [{ key: 'tv', get label() { return tr('web.search.onTv'); }, n: programs.length }] : []),
     ...(outside.length ? [{ key: 'request', get label() { return tr('web.search.notInYourLibrary'); }, n: outside.length }] : []),
   ];
@@ -300,15 +321,18 @@ export function SearchPage() {
               <section key={g.key} className="search-group" aria-labelledby={`sg-${g.key}`}>
                 <h2 className="search-section-title" id={`sg-${g.key}`}>{g.label} <span className="search-count">{g.items.length}</span></h2>
                 <div className={`grid grid-${g.key === 'more' ? 'poster' : gridFor(g.types)}`}>
-                  {g.items.map((it: Item) => <PosterCard key={it.id} item={it} width="100%" ratingPoster={!!system?.ratingPosterScreens?.search} />)}
+                  {g.items.map((it: Item) => (isExternal(it)
+                    ? <ExternalCard key={it.id} item={it} width="100%" shape={gridFor(g.types) === 'landscape' ? 'landscape' : undefined} onPlay={it.type === 'track' ? playSong : undefined} />
+                    : <PosterCard key={it.id} item={it} width="100%" ratingPoster={!!system?.ratingPosterScreens?.search} />))}
                 </div>
               </section>
             ))}
-            {channels.length > 0 && show('channels') && (
+            {channels.length + pluginChannels.length > 0 && show('channels') && (
               <section className="search-group" aria-labelledby="sg-channels">
-                <h2 className="search-section-title" id="sg-channels">{tr('admin.overview.channels')} <span className="search-count">{channels.length}</span></h2>
+                <h2 className="search-section-title" id="sg-channels">{tr('admin.overview.channels')} <span className="search-count">{channels.length + pluginChannels.length}</span></h2>
                 <div className="grid grid-landscape">
                   {channels.map((c) => <ChannelCard key={c.id} channel={c} />)}
+                  {pluginChannels.map((c) => <ExternalCard key={c.id} item={c} width="100%" shape="landscape" />)}
                 </div>
               </section>
             )}
