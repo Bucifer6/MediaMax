@@ -166,7 +166,7 @@ test('familiesOf splits a combined tag', () => assert.deepEqual(familiesOf('Rock
 - [ ] **Step 1: Write the failing tests** in `music-home.test.mjs`:
   - `genreTiles` with 10 families → 8 tiles, `more: true`; expanded → 10, `more: false`; 3 families → 3, `more: false`.
   - `searchGenres('')` → `[]`; `searchGenres('chi', ['chicago house','Chill','chill pop','zouk'], [{family:'Hip Hop',songs:30}])`
-    → `[{tag 'Chill'}, {tag 'chicago house'}, {tag 'chill pop'}]` in that order (all start with "chi"; alphabetical,
+    → `[{tag 'chicago house'}, {tag 'Chill'}, {tag 'chill pop'}]` in that order (all start with "chi"; alphabetical,
     case-insensitive); `searchGenres('rock', ['Rock','australian rock'], [{family:'Rock',songs:40}])` →
     `[{family 'Rock'}, {tag 'australian rock'}]`; 30 matching tags → 20 results; `searchGenres('cafe', ['Café Jazz'], [])`
     → one result.
