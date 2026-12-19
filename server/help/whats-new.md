@@ -1,7 +1,14 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.47
+version: 1.0.48
 ---
+
+**Plugins in Search, music that picks up where you left off · 1.0.48**
+
+- **Phone app 1.0.45: Now Playing opens full screen.** Start a song, album, playlist or radio and Now Playing comes up at full size, on the website too. Music started from the car or a remote control still plays without opening it.
+- **Pick up where you left off.** The music player remembers your queue, the song and where you were in it on each device, for 30 days. Open the app again and press Play to carry on.
+- **Import playlists on your phone.** More → Import playlists brings in playlists from YouTube, Plex, a Deezer or YouTube link or an export file, right on the phone. Spotify and Tidal open the website's import page.
+- **Plugin results in Search.** Plugins can now add songs, films, episodes and live channels to Search. They play in the usual music and video players, just like your own files. Only people allowed to use external sources see them, never Kids profiles.
 
 **Music Home and new Made for you lists · 1.0.47**
 
