@@ -216,7 +216,7 @@ test('a failed Friday lookup is retried at the next hourly run', async () => {
   mode = 'down';
   await refreshMadeForYou(() => {}, NOW).catch(() => {});
   assert.equal(stored(u.id), null, 'nothing written');
-  assert.ok(settings.getKv(`mfy:${u.id}:new-on-server`, null), 'the other Friday step ran');
+  assert.ok(settings.getKv(`mfy:${u.id}:new-on-server.v2`, null), 'the other Friday step ran');
   assert.equal(settings.getKv(`mfy:${u.id}:new-releases`, null), null, 'New releases not marked done');
   assert.ok(dueSteps(u.id, NOW).includes('new-releases'), 'still due');
   mode = 'ok';

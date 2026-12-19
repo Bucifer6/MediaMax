@@ -8,7 +8,7 @@ const { db } = await import('../src/db.ts');
 const { getFeatureMap, refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
 const { allowedTracks, invalidateAllowed } = await import('../src/services/music/allowed.ts');
 const { listeningProfile } = await import('../src/services/music/profile.ts');
-const { onRepeat, dailyMixes, discoverWeekly, newOnServer, newReleaseSongs } = await import('../src/services/music/madeForYou.ts');
+const { onRepeat, dailyMixes, discoverWeekly, newOnServer, newReleaseSongs, recentReleases } = await import('../src/services/music/madeForYou.ts');
 const { releasedWithin } = await import('../src/services/music/fresh.ts');
 
 const DAY = 86400000;
@@ -81,6 +81,9 @@ const OLD_FORMS: Released[] = [
 for (let i = 0; i < 5; i++) track(`rel-o${i}`, 'newrelo', 'newrelo-al', 'Folk', yesterday, k++, OLD_FORMS[i]);
 for (let i = 5; i < 10; i++) track(`rel-o${i}`, 'newrelo2', `newrelo2-al${i}`, 'Folk', yesterday, k++, { album: i % 2 ? { release_date: '2023-03-03' } : { year: 2023 } });
 track('rel-xmas', 'newrelxmas', 'newrelxmas-al', 'Folk', yesterday, k++, { rel: { release_date: '2026-11-26' } });
+// A reissue: an album dated November 2026 holding a 1975 recording and a new 2026 one.
+track('rel-reissue75', 'newrelre', 'newrelre-al', 'Folk', yesterday, k++, { rel: { year: 1975 }, album: { release_date: '2026-11-10', year: 2026 } });
+track('rel-reissue26', 'newrelre', 'newrelre-al', 'Folk', yesterday, k++, { rel: { year: 2026 } });
 db.run(`UPDATE items SET genres = '["Christmas"]' WHERE id IN ('rel-xmas', 'newrelxmas-al')`);
 refreshFeatureMap();
 
@@ -341,20 +344,31 @@ test('New releases: only songs released in the last 90 days, newest first — a 
   const u = await newUser();
   const { p, ctx } = run(u, REL_NOW);
   assert.ok(getFeatureMap().byId('rel-xmas')!.christmas, 'the carol is a carol');
-  assert.deepEqual(newReleaseSongs(p, without(ctx, ['rel-xmas'])), ['rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5']);
+  assert.deepEqual(newReleaseSongs(p, without(ctx, ['rel-xmas', 'rel-reissue26'])), ['rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5']);
   // Fewer than 5: no list.
-  assert.deepEqual(newReleaseSongs(p, without(ctx, ['rel-xmas', 'rel-r1', 'rel-r3'])), []);
+  assert.deepEqual(newReleaseSongs(p, without(ctx, ['rel-xmas', 'rel-reissue26', 'rel-r1', 'rel-r3'])), []);
+  // The scan the task makes once per pass gives the same list.
+  assert.deepEqual(newReleaseSongs(p, { ...without(ctx, ['rel-xmas', 'rel-reissue26']), released: recentReleases(REL_NOW) }), ['rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5']);
+});
+
+test('New releases: a 1975 recording on an album out in November 2026 is a reissue, not new; a 2026 one on it is', async () => {
+  const u = await newUser();
+  const { p, ctx } = run(u, REL_NOW);
+  const out = newReleaseSongs(p, ctx);
+  assert.ok(!out.includes('rel-reissue75'), out.join());
+  assert.ok(out.includes('rel-reissue26'), out.join());
+  assert.ok(!recentReleases(REL_NOW).has('rel-reissue75'));
 });
 
 test('New releases: equal release days by artist weight; carols in season only', async () => {
   const u = await newUser();
   play(u.id, 'rel-r4', 1, 3, REL_NOW); // artist newrelr1 (rel-r1, rel-r4)
   const { p, ctx } = run(u, REL_NOW);
-  assert.deepEqual(newReleaseSongs(p, ctx), ['rel-xmas', 'rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5'], 'December: the carol too');
+  assert.deepEqual(newReleaseSongs(p, ctx), ['rel-xmas', 'rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5', 'rel-reissue26'], 'December: the carol too');
   // Out of season (February, the November releases still within 90 days): no carol.
   const feb = Date.UTC(2027, 1, 10, 12);
   const r = run(u, feb);
-  assert.deepEqual(newReleaseSongs(r.p, r.ctx), ['rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5']);
+  assert.deepEqual(newReleaseSongs(r.p, r.ctx), ['rel-r0', 'rel-r1', 'rel-r2', 'rel-r3', 'rel-r4', 'rel-r5'], 'no carol; 10 November is out of the window');
   // Same release day: the artist they play comes first.
   db.run("UPDATE items SET release_date = '2026-11-25' WHERE id IN ('rel-r1', 'rel-r4')");
   try {

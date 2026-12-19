@@ -10,9 +10,10 @@
  * 60 days, or a new listener with music who used the server in that time — see fresh.ts isNewListener): Daily Mixes,
  * On Repeat and Liked Songs every day, Discover Weekly on Mondays, Newly added, New releases (songs) and New releases
  * to request (through `onFriday`) on Fridays — at the first run after 04:00 server time. A person's last run per step
- * is kept in the settings kv (`mfy:<userId>:<step>` = the schedule day, YYYY-MM-DD); New releases to request counts as
- * done only once the person's list was written, so a MusicBrainz failure is retried at the next hourly run. Lists use
- * the admin-enforced restrictions only (allowedTracks without the listener's own play-rules preset).
+ * is kept in the settings kv (stepKvKey, `mfy:<userId>:<step>` = the schedule day, YYYY-MM-DD); New releases to
+ * request counts as done only once the person's list was written, so a MusicBrainz failure is retried at the next
+ * hourly run. Lists use the admin-enforced restrictions only (allowedTracks without the listener's own play-rules
+ * preset).
  *
  * Someone without enough listening for Daily Mix or Discover Weekly (no liked songs to draw on, too few plays) gets the
  * starter versions instead: new music, newly added and newly released songs first (madeForYou.ts starterMixes /
@@ -32,7 +33,7 @@ import { getFeatureMap } from './featureMap.js';
 import { listeningProfile, type ListeningProfile } from './profile.js';
 import {
   dailyMixes, dayKey, christmasMix, discoverNeedsHistory, discoverWeekly, mixNeedsHistory, newOnServer, newReleaseSongs, onRepeat, playedTrackIds,
-  starterDiscover, starterMixes, type MadeForYouCtx,
+  recentReleases, starterDiscover, starterMixes, type MadeForYouCtx,
 } from './madeForYou.js';
 import { freshTracks, isNewListener } from './fresh.js';
 import { hasMusicAccess } from './madeForYouView.js';
@@ -190,7 +191,15 @@ const STEPS: { step: MadeForYouStep; weekday: number | null }[] = [
 const DAY_STARTS_AT_HOUR = 4;
 const ACTIVE_DAYS = 60;
 
-const kvKey = (userId: string, step: MadeForYouStep) => `mfy:${userId}:${step}`;
+/**
+ * A step's version, bumped when its list changes meaning so it runs again at the next pass instead of waiting for its
+ * weekday: v2 of new-on-server is Newly added (7 days), replacing New on <server>, whose list could reach 30 days back.
+ */
+const STEP_VERSION: Partial<Record<MadeForYouStep, number>> = { 'new-on-server': 2 };
+
+/** The settings kv key holding the schedule day a person's step last ran (`mfy:<userId>:<step>[.v<n>]`). */
+export const stepKvKey = (userId: string, step: MadeForYouStep) =>
+  `mfy:${userId}:${step}${STEP_VERSION[step] ? `.v${STEP_VERSION[step]}` : ''}`;
 
 /** The schedule day (server local time): a day starts at 04:00, so 02:00 on Friday still counts as Thursday. */
 function scheduleDay(now: number): Date {
@@ -203,7 +212,7 @@ export function dueSteps(userId: string, now: number = Date.now()): MadeForYouSt
   const today = scheduleDay(now);
   return STEPS.filter(({ step, weekday }) => {
     const since = weekday === null ? today : new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() - weekday + 7) % 7), 12);
-    const last = getKv<string | null>(kvKey(userId, step), null);
+    const last = getKv<string | null>(stepKvKey(userId, step), null);
     return !last || last < dayKey(since.getTime());
   }).map((s) => s.step);
 }
@@ -234,11 +243,17 @@ export async function onFriday(userIds: string[], progress: (p: number) => void 
 
 const yieldNow = () => new Promise<void>((r) => setImmediate(r));
 
+/** What a pass computes once for all its listeners (nothing in it depends on the listener). */
+interface PassCache {
+  /** recentReleases(now), for New releases. */
+  released?: Map<string, number>;
+}
+
 /**
  * Refresh whatever is due for one person. Returns whether their New releases to request step is due (run by the
  * caller).
  */
-async function refreshUser(userId: string, now: number): Promise<boolean> {
+async function refreshUser(userId: string, now: number, pass: PassCache = {}): Promise<boolean> {
   const steps = dueSteps(userId, now);
   if (!steps.length) return false;
   const exists = () => !!db.get('SELECT 1 FROM users WHERE id = ?', userId);
@@ -291,13 +306,13 @@ async function refreshUser(userId: string, now: number): Promise<boolean> {
       await publish('discover-weekly', discoverNeedsHistory(p) ? starterDiscover(p, withFresh(ctx), lastWeek) : discoverWeekly(p, ctx, lastWeek));
     } else if (step === 'new-releases-songs') {
       const { p, ctx } = gen();
-      await publish('new-releases-songs', newReleaseSongs(p, ctx));
+      await publish('new-releases-songs', newReleaseSongs(p, { ...ctx, released: (pass.released ??= recentReleases(now)) }));
     } else {
       const { p, ctx } = gen();
       await publish('new-on-server', newOnServer(p, ctx));
     }
     if (!exists()) return false; // deleted during the step: leave no schedule key behind
-    setKv(kvKey(userId, step), day);
+    setKv(stepKvKey(userId, step), day);
     await yieldNow();
   }
   return friday;
@@ -310,10 +325,11 @@ async function refreshUser(userId: string, now: number): Promise<boolean> {
 export async function refreshMadeForYou(progress: (p: number) => void = () => {}, now: number = Date.now()): Promise<void> {
   const users = activeUserIds(now);
   const friday: string[] = [];
+  const pass: PassCache = {};
   let failed = 0;
   for (let i = 0; i < users.length; i++) {
     try {
-      if (await refreshUser(users[i], now)) friday.push(users[i]);
+      if (await refreshUser(users[i], now, pass)) friday.push(users[i]);
     } catch (e) {
       failed++;
       log.error(`Made for you failed for user ${users[i]}`, e);
@@ -324,7 +340,7 @@ export async function refreshMadeForYou(progress: (p: number) => void = () => {}
   if (friday.length) {
     try {
       const day = dayKey(scheduleDay(now).getTime());
-      for (const u of await onFriday(friday, (p) => progress(90 + Math.round(Math.min(100, Math.max(0, p)) / 10)))) setKv(kvKey(u, 'new-releases'), day);
+      for (const u of await onFriday(friday, (p) => progress(90 + Math.round(Math.min(100, Math.max(0, p)) / 10)))) setKv(stepKvKey(u, 'new-releases'), day);
     } catch (e) {
       failed++;
       log.error('Made for you: the Friday step failed', e);

@@ -16,7 +16,7 @@ const { refreshFeatureMap, getFeatureMap } = await import('../src/services/music
 const { allowedTracks } = await import('../src/services/music/allowed.ts');
 const { listeningProfile } = await import('../src/services/music/profile.ts');
 const { newOnServer } = await import('../src/services/music/madeForYou.ts');
-const { publishGenerated, coverFor, setLikedCover, dueSteps, refreshMadeForYou } = await import('../src/services/music/publish.ts');
+const { publishGenerated, coverFor, setLikedCover, dueSteps, refreshMadeForYou, stepKvKey } = await import('../src/services/music/publish.ts');
 const { coverArt, coverFilter, likedCover } = await import('../src/services/music/covers.ts');
 const { registerImage, imageUrl } = await import('../src/services/images.ts');
 const { buildApp } = await import('../src/app.ts');
@@ -244,7 +244,7 @@ test('due rules by weekday', async () => {
   const u = await newUser();
   const all = ['daily-mix', 'christmas-mix', 'on-repeat', 'liked', 'discover-weekly', 'new-on-server', 'new-releases-songs', 'new-releases'];
   const mark = (now: number) => {
-    for (const s of dueSteps(u.id, now)) setKv(`mfy:${u.id}:${s}`, dueDay(now));
+    for (const s of dueSteps(u.id, now)) setKv(stepKvKey(u.id, s), dueDay(now));
   };
   const dueDay = (now: number) => {
     const d = new Date(now - (new Date(now).getHours() < 4 ? DAY : 0));
@@ -325,6 +325,22 @@ test('the task refreshes active users only, with enforced rules and the shared p
   const p = listeningProfile(user.id, NOW);
   assert.ok(newOnServer(p, ctx).includes('mft-new0'));
   assert.ok(!newOnServer(p, { ...ctx, played: new Set(['mft-new0']) }).includes('mft-new0'));
+});
+
+test('after the upgrade, a New on <server> list made this week is rebuilt as Newly added at the next pass', async () => {
+  const u = await newUser();
+  for (const a of [0, 1, 2]) for (const t of tracks(a)) play(u.id, t, 3, 2);
+  // This week's run already happened under the old rules: a widened list of older songs, recorded under the old key.
+  const old = publishGenerated(u.id, 'new-on-server', tracks(4), {});
+  for (const s of dueSteps(u.id, at(3, 12))) setKv(s === 'new-on-server' ? `mfy:${u.id}:new-on-server` : stepKvKey(u.id, s), '2026-12-03');
+  assert.deepEqual(dueSteps(u.id, at(3, 13)), ['new-on-server'], 'only Newly added runs again');
+  const before = db.get<{ generated_at: string }>("SELECT generated_at FROM items WHERE owner_id = ? AND generated = 'on-repeat'", u.id);
+  await refreshMadeForYou(() => {}, at(3, 13));
+  assert.equal(playlistOf(u.id, 'new-on-server'), old, 'same playlist id');
+  assert.deepEqual(membersOf(old).sort(), ['mft-new0', 'mft-new1', 'mft-new2', 'mft-new3', 'mft-new4']);
+  assert.equal(getKv(stepKvKey(u.id, 'new-on-server'), null), '2026-12-03');
+  assert.equal(db.get<{ generated_at: string }>("SELECT generated_at FROM items WHERE owner_id = ? AND generated = 'on-repeat'", u.id), before, 'nothing else ran');
+  assert.deepEqual(dueSteps(u.id, at(3, 14)), [], 'and only once');
 });
 
 test('a new listener who uses the server gets a starter Daily Mix of new music; one never seen gets nothing', async () => {

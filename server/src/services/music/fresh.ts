@@ -29,10 +29,10 @@ export function releaseTime(date: string | null | undefined, year: number | null
 }
 
 /**
- * Released within the last `days` before `now` (New releases). A day or month date counts by releaseTime (a date in
- * the future, a pre-release tag, counts as today); a bare year only when it is `now`'s year, so a song dated just
- * "2023" never qualifies in 2026; no date at all never does. `date` is the track's release date, else its album's;
- * `year` likewise.
+ * Released within the last `days` before `now` (New releases). A day or month date counts by releaseTime — a
+ * month-only date ("2026-10") as the 15th of that month, a date in the future (a pre-release tag) as today; a bare year
+ * only when it is `now`'s year, so a song dated just "2023" never qualifies in 2026; no date at all never does. `date`
+ * is the track's release date, else its album's; `year` likewise.
  */
 export function releasedWithin(date: string | null | undefined, year: number | null | undefined, now: number, days: number): boolean {
   const d = typeof date === 'string' ? date.trim() : '';

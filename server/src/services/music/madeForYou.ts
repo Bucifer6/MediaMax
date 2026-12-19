@@ -28,6 +28,8 @@ export interface MadeForYouCtx {
   played?: Set<string>;
   /** freshTracks(now), when the caller computed it once for the starter lists. */
   fresh?: Map<string, number>;
+  /** recentReleases(now), when the caller computed it once for every listener of a pass. */
+  released?: Map<string, number>;
 }
 
 const DAY = 86400000;
@@ -576,7 +578,7 @@ export function newOnServer(p: ListeningProfile, ctx: MadeForYouCtx): string[] {
 export function newReleaseSongs(p: ListeningProfile, ctx: MadeForYouCtx): string[] {
   const carols = inChristmasSeason(new Date(ctx.now));
   const cands: { id: string; at: number; aw: number }[] = [];
-  for (const [id, at] of releasedSince(ctx.now, RELEASED_DAYS)) {
+  for (const [id, at] of ctx.released ?? recentReleases(ctx.now)) {
     const t = allowedTrack(ctx, id);
     if (!t || (t.christmas && !carols)) continue;
     cands.push({ id, at, aw: t.artistId ? p.artists.get(t.artistId) ?? 0 : 0 });
@@ -714,19 +716,23 @@ function addedSince(from: number, to?: number): Map<string, number> {
 }
 
 /**
- * Tracks released within `days` before `now` (fresh.ts releasedWithin over the track's date and year, else its
- * album's): id → release time, a future date counted as `now` and a bare year (this year) as 1 January, so songs
- * with a real date come first.
+ * Every track released in the New releases window (90 days) before `now`, whoever listens: fresh.ts releasedWithin over
+ * the track's date and year, else its album's. A reissue is not new: a track whose own year is earlier than the year
+ * of that date (a 1975 recording on an album out in 2026) is left out. id → release time, a future date counted as
+ * `now` and a bare year (this year) as 1 January, so songs with a real date come first. Library access is not applied
+ * here: newReleaseSongs keeps what the person may hear.
  */
-function releasedSince(now: number, days: number): Map<string, number> {
+export function recentReleases(now: number): Map<string, number> {
   const out = new Map<string, number>();
   // Anything dated before the window's year can't qualify; the rest is decided by releasedWithin.
-  const fromYear = new Date(now - days * DAY).getUTCFullYear();
-  for (const r of db.iterate<{ id: string; rel: string | null; yr: number | null }>(
-    `SELECT i.id, COALESCE(i.release_date, al.release_date) rel, COALESCE(i.year, al.year) yr
+  const fromYear = new Date(now - RELEASED_DAYS * DAY).getUTCFullYear();
+  for (const r of db.iterate<{ id: string; rel: string | null; yr: number | null; own_yr: number | null }>(
+    `SELECT i.id, COALESCE(i.release_date, al.release_date) rel, COALESCE(i.year, al.year) yr, i.year own_yr
      FROM items i LEFT JOIN items al ON al.id = i.parent_id
      WHERE i.type = 'track' AND (COALESCE(i.release_date, al.release_date) >= ? OR COALESCE(i.year, al.year) >= ?)`, String(fromYear), fromYear)) {
-    if (!releasedWithin(r.rel, r.yr, now, days)) continue;
+    if (!releasedWithin(r.rel, r.yr, now, RELEASED_DAYS)) continue;
+    const relYear = /^(\d{4})/.exec(r.rel?.trim() ?? '')?.[1];
+    if (r.own_yr && r.own_yr > 1800 && relYear && r.own_yr < +relYear) continue; // a reissue or compilation
     const dated = /^\d{4}-\d{2}/.test(r.rel?.trim() ?? '');
     out.set(r.id, dated ? Math.min(now, releaseTime(r.rel, null)!) : Date.UTC(new Date(now).getUTCFullYear(), 0, 1));
   }
