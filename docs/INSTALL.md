@@ -11,6 +11,7 @@ setup wizard creates the first administrator.
 | Any Linux server with Docker | the Docker image | [Docker](#docker) |
 | A Windows PC or server | the Windows installer | [Windows](#windows) |
 | Linux without Docker (x64, or arm64 such as a Raspberry Pi 4/5 with a 64-bit OS) | the Linux archive | [Linux](#linux) |
+| A Mac (macOS 13+, Apple Silicon or Intel) | the macOS archive | [macOS](#macos) |
 
 Downloads are on the [Releases page](https://github.com/Bucifer6/MediaMax/releases/latest). The Windows and
 Linux archives and the Docker image all include [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg)
@@ -20,7 +21,7 @@ Intel/AMD GPU drivers. The image is
 `ghcr.io/bucifer6/vibe` for both `linux/amd64` and `linux/arm64`, tagged `latest` and with each version
 (for example `0.2.0`).
 
-Contents: [Docker](#docker) · [Windows](#windows) · [Linux](#linux) · [Synology](#synology) · [QNAP](#qnap) ·
+Contents: [Docker](#docker) · [Windows](#windows) · [Linux](#linux) · [macOS](#macos) · [Synology](#synology) · [QNAP](#qnap) ·
 [Unraid](#unraid) · [TrueNAS SCALE](#truenas-scale) · [OpenMediaVault](#openmediavault) ·
 [Hardware transcoding](#hardware-transcoding) · [Where your data lives and backups](#where-your-data-lives-and-backups) ·
 [Settings](#settings)
@@ -235,6 +236,30 @@ sudo systemctl start vibe
 Data then goes to `./data`.
 
 ---
+
+## macOS
+
+For macOS 13 or newer: `vibe-<version>-macos-arm64.tar.gz` for Apple Silicon (M1 and later), `…-macos-x64.tar.gz`
+for Intel Macs. The macOS archive doesn't include FFmpeg; Homebrew's has VideoToolbox, the Mac's hardware encoder.
+
+1. Install [Homebrew](https://brew.sh), then `brew install ffmpeg`.
+2. Extract the archive and, in Terminal in that folder, run `./install.sh`. It copies Vibe to `~/Applications/Vibe`
+   and starts it with launchd, now and every time you sign in. `VIBE_PORT=9000 ./install.sh` picks another port.
+3. Open `http://localhost:8484`; other devices use `http://<Mac name>.local:8484`.
+
+Data lives in `~/Library/Application Support/Vibe`, logs in `~/Library/Logs/Vibe/vibe.log`.
+
+- **Media on external drives, network volumes or in Documents / Desktop:** macOS asks before an app reads them. If a
+  library stays empty, add `~/Applications/Vibe/vibe` under System Settings → Privacy & Security → Full Disk Access
+  and restart Vibe.
+- **Keep the Mac awake:** System Settings → Energy → *Prevent automatic sleeping when the display is off*. Vibe runs
+  while your account is signed in, so turn on automatic sign-in for a Mac that should come back after a power cut.
+- **Stop / start:** `launchctl bootout gui/$(id -u)/uk.vibems.server`, then
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/uk.vibems.server.plist`.
+- **Upgrade:** extract the new archive and run its `./install.sh`. **Remove:** `./install.sh --uninstall` (your data
+  stays).
+- The build is signed ad hoc, not yet notarised: `install.sh` clears the download quarantine. To run `./vibe`
+  directly from a browser download, first run `xattr -dr com.apple.quarantine .` in its folder.
 
 ## NAS units
 

@@ -7,7 +7,7 @@
  *   node scripts/package.mjs           # archive for this machine (windows-x64, linux-x64 or linux-arm64)
  *
  * Options:
- *   --target <windows-x64|linux-x64|linux-arm64>  default: this machine
+ *   --target <windows-x64|linux-x64|linux-arm64|macos-arm64|macos-x64>  default: this machine
  *   --version <x.y.z | vX.Y.Z>        default: root package.json version (or $KINORA_VERSION / $MEDIAMAX_VERSION)
  *   --node <path>                     Node 22 binary to turn into the executable (default: the one running
  *                                     this script). Pass an official node(.exe) of the target platform to
@@ -33,7 +33,7 @@ import zlib from 'node:zlib';
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SEA_FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
-const TARGETS = { 'windows-x64': ['win32', 'x64'], 'linux-x64': ['linux', 'x64'], 'linux-arm64': ['linux', 'arm64'] };
+const TARGETS = { 'windows-x64': ['win32', 'x64'], 'linux-x64': ['linux', 'x64'], 'linux-arm64': ['linux', 'arm64'], 'macos-arm64': ['darwin', 'arm64'], 'macos-x64': ['darwin', 'x64'] };
 
 function parseArgs(argv) {
   const out = {};
@@ -48,7 +48,7 @@ function parseArgs(argv) {
 }
 
 function hostTarget() {
-  const os = process.platform === 'win32' ? 'windows' : process.platform;
+  const os = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : process.platform;
   return `${os}-${process.arch}`;
 }
 
@@ -197,6 +197,8 @@ async function main() {
   if (!TARGETS[target]) throw new Error(`Unsupported target ${target}; use one of ${Object.keys(TARGETS).join(', ')}`);
   const [platform] = TARGETS[target];
   const isWin = platform === 'win32';
+  const isMac = platform === 'darwin';
+  if (isMac && process.platform !== 'darwin') throw new Error('macOS builds are made on a Mac (codesign is needed)');
   const version = String(args.version ?? process.env.KINORA_VERSION ?? process.env.MEDIAMAX_VERSION ?? JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version).replace(/^v/, '');
   if (!/^[0-9A-Za-z.+-]+$/.test(version)) throw new Error(`Bad version "${version}"`);
   const nodeBin = path.resolve(args.node ?? process.execPath);
@@ -233,8 +235,12 @@ async function main() {
   fs.copyFileSync(nodeBin, exePath);
   fs.chmodSync(exePath, 0o755);
   if (isWin && stripAuthenticode(exePath)) log('removed the Node.js signature from the copy (the result is unsigned)');
+  // macOS: Node's own signature must go before the blob is injected, and the result needs a signature again (an
+  // ad-hoc one here) or Apple Silicon refuses to run it. Notarised Developer ID signing can replace this later.
+  if (isMac) run('codesign', ['--remove-signature', exePath]);
   const { inject } = require('postject');
-  await inject(exePath, 'NODE_SEA_BLOB', fs.readFileSync(blob), { sentinelFuse: SEA_FUSE });
+  await inject(exePath, 'NODE_SEA_BLOB', fs.readFileSync(blob), { sentinelFuse: SEA_FUSE, ...(isMac ? { machoSegmentName: 'NODE_SEA' } : {}) });
+  if (isMac) run('codesign', ['--sign', '-', '--force', exePath]);
   log(`built ${exeName} (${Math.round(fs.statSync(exePath).size / 1048576)} MB, from Node ${process.version})`);
 
   // 4. Web app, ffmpeg, helpers, docs.
@@ -258,12 +264,13 @@ async function main() {
   } else {
     log('no --ffmpeg-dir: the archive will use ffmpeg from the PATH');
   }
-  const pkgDir = path.join(root, 'packaging', isWin ? 'windows' : 'linux');
+  const pkgDir = path.join(root, 'packaging', isWin ? 'windows' : isMac ? 'macos' : 'linux');
   for (const f of fs.readdirSync(pkgDir)) {
     let text = fs.readFileSync(path.join(pkgDir, f), 'utf8').replaceAll('@VERSION@', version);
     // Windows tools (cmd.exe in particular) expect CRLF line endings.
     if (isWin) text = text.replace(/\r?\n/g, '\r\n');
     fs.writeFileSync(path.join(stage, f), text);
+    if (f.endsWith('.sh')) fs.chmodSync(path.join(stage, f), 0o755);
   }
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(stage, isWin ? 'LICENSE.txt' : 'LICENSE'));
 
@@ -272,6 +279,8 @@ async function main() {
   const archive = path.join(outDir, isWin ? `${stageName}.zip` : `${stageName}.tar.gz`);
   fs.rmSync(archive, { force: true });
   if (isWin) writeZip(archive, stage); // files at the zip root: "Extract All" already makes a folder
+  // macOS's bsdtar: numeric owner options, and no AppleDouble (._*) files.
+  else if (isMac) run('tar', ['-czf', archive, '--uid', '0', '--gid', '0', '--no-mac-metadata', '-C', work, stageName]);
   else run('tar', ['-czf', archive, '--owner=0', '--group=0', '-C', work, stageName]);
   fs.writeFileSync(`${archive}.sha256`, `${sha256(archive)}  ${path.basename(archive)}\n`);
   fs.rmSync(work, { recursive: true, force: true });
