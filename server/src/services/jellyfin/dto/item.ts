@@ -7,6 +7,7 @@ import { toLibrary } from '../../scanner.js';
 import { HttpError } from '../../../util/errors.js';
 import { fromGuid, serverGuid, toGuid } from '../ids.js';
 import { msToTicks } from '../ticks.js';
+import { mediaSourceDto, mediaStreamsDto } from './media.js';
 
 export type JfItem = Record<string, unknown>;
 export type JfUserData = Record<string, unknown>;
@@ -111,8 +112,9 @@ export function itemDto(it: Item, opts: { full?: boolean; token?: string } = {})
       const tag = imageTag(imageUrl(registerRemoteImage(p.imageUrl)));
       return { Name: p.name, Id: toGuid('person', p.name), Role: p.role ?? undefined, Type: ucfirst(p.kind), PrimaryImageTag: tag ?? undefined };
     });
-    dto.MediaSources = [];
-    dto.MediaStreams = [];
+    const media = it.media ?? [];
+    dto.MediaSources = media.map((m) => mediaSourceDto(it, m, null));
+    dto.MediaStreams = media.length ? mediaStreamsDto(media[0], { itemGuid: dto.Id as string, mediaGuid: toGuid('media', media[0].id) }) : [];
     dto.Chapters = (it.chapters ?? []).map((c) => ({ StartPositionTicks: msToTicks(c.startMs) ?? 0, Name: c.title, ImageDateModified: '0001-01-01T00:00:00.000Z' }));
   }
   return dto;
@@ -149,12 +151,12 @@ type Resolved =
   | { kind: 'person' | 'genre' | 'studio'; name: string };
 
 /** What a Jellyfin GUID names for this user: null when it names nothing, or nothing the user may see. */
-export function resolveItemGuid(user: User, guid: string): Resolved | null {
+export function resolveItemGuid(user: User, guid: string, withMedia = false): Resolved | null {
   const m = fromGuid(guid);
   if (!m) return null;
   if (m.kind === 'item') {
     try {
-      return { kind: 'item', item: getItem(user, m.vibeId, false) };
+      return { kind: 'item', item: getItem(user, m.vibeId, withMedia) };
     } catch (e) {
       if (e instanceof HttpError && e.statusCode === 404) return null;
       throw e;

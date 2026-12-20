@@ -1,0 +1,209 @@
+/** Jellyfin apps: PlaybackInfo, direct streams, HLS, subtitles, ActiveEncodings and the bitrate test. */
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const { createUser, issueToken } = await import('../src/services/auth.ts');
+const { buildApp } = await import('../src/app.ts');
+const { db } = await import('../src/db.ts');
+const { config } = await import('../src/config.ts');
+const { scanLibrary } = await import('../src/services/scanner.ts');
+const { getSession, stopAllSessions } = await import('../src/services/playback.ts');
+const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
+const { toGuid } = await import('../src/services/jellyfin/ids.ts');
+
+const app = await buildApp();
+after(async () => {
+  stopAllSessions();
+  await app.close();
+});
+
+/* A tiny real film: H.264/AAC in MP4 with an English SRT beside it, and the same film in a library others can't see. */
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-jfplay-'));
+const secret = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-jfplay-x-'));
+after(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(secret, { recursive: true, force: true });
+});
+const mk = (file: string) => assert.equal(spawnSync(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=24:d=6', '-f', 'lavfi', '-i', 'sine=d=6', '-shortest', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', file]).status, 0);
+mk(path.join(root, 'Play One (2021).mp4'));
+fs.writeFileSync(path.join(root, 'Play One (2021).en.srt'), '1\n00:00:00,500 --> 00:00:02,000\nHello from SRT\n');
+mk(path.join(secret, 'Secret One (2021).mp4'));
+const now = new Date().toISOString();
+db.run("INSERT INTO libraries (id, name, type, paths, fetch_metadata, created_at) VALUES ('jfp-movies', 'Movies', 'movies', ?, 0, ?)", JSON.stringify([root]), now);
+db.run("INSERT INTO libraries (id, name, type, paths, fetch_metadata, created_at) VALUES ('jfp-secret', 'Secret', 'movies', ?, 0, ?)", JSON.stringify([secret]), now);
+await scanLibrary('jfp-movies');
+await scanLibrary('jfp-secret');
+const itemIn = (lib: string) => db.get<{ id: string }>('SELECT id FROM items WHERE library_id = ?', lib)!.id;
+const film = itemIn('jfp-movies');
+const hidden = itemIn('jfp-secret');
+const g = toGuid('item', film);
+const hg = toGuid('item', hidden);
+
+const admin = await createUser({ username: 'jfp-admin', password: 'pass1234', isAdmin: true });
+setJellyfinEnabled(true, admin);
+const viewer = await createUser({ username: 'jfp-viewer', password: 'pass1234', libraryIds: ['jfp-movies'] } as any);
+const other = await createUser({ username: 'jfp-other', password: 'pass1234', libraryIds: ['jfp-movies'] } as any);
+const homeOnly = await createUser({ username: 'jfp-home', password: 'pass1234', allowRemote: false } as any);
+const tok = issueToken(viewer.id, { deviceId: 'jfp-1', deviceName: 'TV', platform: 'androidtv' }).token;
+const otherTok = issueToken(other.id, { deviceId: 'jfp-2', deviceName: 'Phone', platform: 'ios' }).token;
+const homeTok = issueToken(homeOnly.id, { deviceId: 'jfp-3', deviceName: 'TV', platform: 'androidtv' }).token;
+
+const hdr = (t = tok) => ({ 'x-emby-token': t });
+const get = (url: string, t = tok) => app.inject({ url: `/jellyfin${url}`, headers: hdr(t) });
+const post = (url: string, body: object, t = tok, extra: Record<string, unknown> = {}) =>
+  app.inject({ method: 'POST', url: `/jellyfin${url}`, headers: { ...hdr(t), 'content-type': 'application/json' }, payload: JSON.stringify(body), ...extra });
+
+const directProfile = {
+  DirectPlayProfiles: [{ Type: 'Video', Container: 'mp4,m4v', VideoCodec: 'h264', AudioCodec: 'aac' }],
+  TranscodingProfiles: [{ Container: 'ts', Type: 'Video', Protocol: 'hls', VideoCodec: 'h264', AudioCodec: 'aac' }],
+  SubtitleProfiles: [{ Format: 'srt', Method: 'External' }, { Format: 'subrip', Method: 'External' }],
+};
+const hlsProfile = { DirectPlayProfiles: [], TranscodingProfiles: [{ Container: 'ts', Type: 'Video', Protocol: 'hls', VideoCodec: 'h264', AudioCodec: 'aac' }] };
+
+test('direct play: PlaybackInfo → stream via tag, no auth header', async () => {
+  const res = await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile });
+  assert.equal(res.statusCode, 200, res.body);
+  const pi = res.json();
+  const ms = pi.MediaSources[0];
+  assert.equal(ms.SupportsDirectPlay, true);
+  assert.equal(ms.TranscodingUrl, null);
+  assert.ok(pi.PlaySessionId);
+  assert.match(ms.Id, /^[0-9a-f]{32}$/);
+  assert.equal(ms.ETag.split('~')[1], pi.PlaySessionId);
+  assert.match(ms.ETag.split('~')[2], /^mmd_/, 'the media token, never the session token');
+  const r = await app.inject({ url: `/jellyfin/Videos/${g}/stream?static=true&mediaSourceId=${ms.Id}&tag=${encodeURIComponent(ms.ETag)}`, headers: { range: 'bytes=0-99' } });
+  assert.equal(r.statusCode, 206, r.body);
+  assert.equal(r.headers['content-type'], 'video/mp4');
+  assert.equal(r.rawPayload.length, 100);
+  // stream.{container} and an ApiKey in the address work the same.
+  const k = await app.inject({ url: `/jellyfin/videos/${g}/stream.mp4?static=true&ApiKey=${encodeURIComponent(ms.ETag.split('~')[2])}`, headers: { range: 'bytes=0-9' } });
+  assert.equal(k.statusCode, 206, k.body);
+});
+
+test('transcode: TranscodingUrl is relative, under /videos, and plays', async () => {
+  const res = await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: hlsProfile });
+  assert.equal(res.statusCode, 200, res.body);
+  const ms = res.json().MediaSources[0];
+  assert.equal(ms.SupportsDirectPlay, false);
+  assert.equal(ms.SupportsTranscoding, true);
+  assert.equal(ms.TranscodingSubProtocol, 'hls');
+  assert.equal(ms.TranscodingContainer, 'ts');
+  assert.match(ms.TranscodingUrl, /^\/videos\/[0-9a-f]{32}\/hls\/[^/]+\/master\.m3u8\?ApiKey=/);
+  const master = await app.inject('/jellyfin' + ms.TranscodingUrl);
+  assert.equal(master.statusCode, 200, master.body);
+  assert.match(String(master.headers['content-type']), /mpegurl/);
+  // Child URIs are relative and resolve back to the same route.
+  const child = master.body.split('\n').find((l) => l && !l.startsWith('#'))!;
+  assert.ok(child && !child.startsWith('/'), child);
+  const base = ms.TranscodingUrl.slice(0, ms.TranscodingUrl.indexOf('master.m3u8'));
+  const seg = await app.inject('/jellyfin' + base + child);
+  assert.equal(seg.statusCode, 200, seg.body.slice(0, 200));
+});
+
+test('hidden item: PlaybackInfo and stream 404 (Review Focus 3)', async () => {
+  assert.equal((await post(`/Items/${hg}/PlaybackInfo`, { DeviceProfile: directProfile })).statusCode, 404);
+  assert.equal((await post(`/Items/${'0'.repeat(32)}/PlaybackInfo`, {})).statusCode, 404);
+  assert.equal((await get(`/Videos/${hg}/stream?static=true`)).statusCode, 404);
+  const hiddenMedia = db.get<{ id: string }>('SELECT id FROM media WHERE item_id = ?', hidden)!.id;
+  assert.equal((await get(`/Videos/${g}/stream?static=true&mediaSourceId=${toGuid('media', hiddenMedia)}`)).statusCode, 404);
+});
+
+test('required MediaSourceInfo and MediaStream keys are present', async () => {
+  const pi = (await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile })).json();
+  const item = (await get(`/Items/${g}`)).json();
+  assert.equal(item.MediaSources.length, 1);
+  for (const ms of [pi.MediaSources[0], item.MediaSources[0]]) {
+    for (const k of ['ReadAtNativeFramerate', 'IgnoreDts', 'IgnoreIndex', 'GenPtsInput', 'IsInfiniteStream', 'RequiresOpening', 'RequiresClosing', 'RequiresLooping', 'SupportsProbing', 'Protocol', 'Type', 'IsRemote', 'SupportsDirectPlay', 'SupportsDirectStream', 'SupportsTranscoding', 'TranscodingSubProtocol', 'HasSegments']) assert.ok(k in ms, k);
+    assert.deepEqual(ms.MediaStreams.map((s: any) => s.Type).sort(), ['Audio', 'Subtitle', 'Video']);
+    for (const s of ms.MediaStreams) for (const k of ['Type', 'Index', 'IsInterlaced', 'IsDefault', 'IsForced', 'IsHearingImpaired', 'IsExternal', 'IsTextSubtitleStream', 'SupportsExternalStream']) assert.ok(k in s, `${s.Type}.${k}`);
+    const indexes = ms.MediaStreams.map((s: any) => s.Index);
+    assert.equal(new Set(indexes).size, indexes.length, 'stream indexes are unique');
+    assert.equal(ms.Protocol, 'File');
+    assert.equal(ms.Container, 'mp4');
+  }
+  assert.equal(item.MediaSources[0].ETag, item.MediaSources[0].Id);
+  assert.equal(item.MediaSources[0].SupportsDirectPlay, true);
+  assert.ok(item.MediaStreams.length >= 3);
+});
+
+test('EnableDirectPlay:false alone gives a TranscodingUrl (Android TV retry)', async () => {
+  const ms = (await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile, EnableDirectPlay: false })).json().MediaSources[0];
+  assert.equal(ms.SupportsDirectPlay, false);
+  assert.ok(ms.TranscodingUrl);
+});
+
+test('stream without tag or token is 401; restart-stale token is 401 not 500 (Review Focus 4)', async () => {
+  assert.equal((await app.inject(`/jellyfin/Videos/${g}/stream?static=true`)).statusCode, 401);
+  const stale = 'mmd_nodevice.zzzzzz.' + 'A'.repeat(43);
+  assert.equal((await app.inject(`/jellyfin/Videos/${g}/stream?static=true&tag=${encodeURIComponent(`${'0'.repeat(32)}~gone~${stale}`)}`)).statusCode, 401);
+  assert.equal((await app.inject(`/jellyfin/Videos/${g}/stream?static=true&ApiKey=${encodeURIComponent(stale)}`)).statusCode, 401);
+  assert.equal((await app.inject(`/jellyfin/videos/${g}/hls/gone/master.m3u8?ApiKey=${encodeURIComponent(stale)}`)).statusCode, 401);
+  const media = toGuid('media', db.get<{ id: string }>('SELECT id FROM media WHERE item_id = ?', film)!.id);
+  assert.equal((await app.inject(`/jellyfin/Videos/${g}/${media}/Subtitles/1/Stream.srt?ApiKey=${encodeURIComponent(stale)}`)).statusCode, 401);
+});
+
+test('outside viewing hours → ErrorCode NotAllowed', async () => {
+  db.run('UPDATE users SET viewing_schedule = ? WHERE id = ?', JSON.stringify([{ days: [], start: '00:00', end: '00:01' }]), viewer.id);
+  try {
+    const r = await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(r.json(), { MediaSources: [], ErrorCode: 'NotAllowed' });
+  } finally {
+    db.run('UPDATE users SET viewing_schedule = NULL WHERE id = ?', viewer.id);
+  }
+});
+
+test('external subtitle DeliveryUrl serves text', async () => {
+  const ms = (await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile })).json().MediaSources[0];
+  const sub = ms.MediaStreams.find((s: any) => s.Type === 'Subtitle');
+  assert.equal(sub.IsTextSubtitleStream, true);
+  assert.equal(sub.SupportsExternalStream, true);
+  assert.equal(sub.DeliveryMethod, 'External');
+  assert.match(sub.DeliveryUrl, /^\/videos\/[0-9a-f]{32}\/[0-9a-f]{32}\/subtitles\/\d+\/stream\.srt\?ApiKey=/);
+  const r = await app.inject('/jellyfin' + sub.DeliveryUrl);
+  assert.equal(r.statusCode, 200, r.body);
+  assert.match(r.body, /Hello from SRT/);
+  // The path with start ticks, and WebVTT, work too.
+  const vtt = await app.inject('/jellyfin' + sub.DeliveryUrl.replace(/\/stream\.srt/, '/0/Stream.vtt'));
+  assert.equal(vtt.statusCode, 200, vtt.body);
+  assert.match(vtt.body, /^WEBVTT/);
+});
+
+test('ActiveEncodings stops only the caller’s session', async () => {
+  const pi = (await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile })).json();
+  const sid = pi.PlaySessionId;
+  assert.ok(getSession(sid));
+  const del = (t: string) => app.inject({ method: 'DELETE', url: `/jellyfin/Videos/ActiveEncodings?deviceId=x&playSessionId=${sid}`, headers: hdr(t) });
+  assert.equal((await del(otherTok)).statusCode, 204);
+  assert.ok(getSession(sid), 'another user cannot stop it');
+  assert.equal((await del(tok)).statusCode, 204);
+  assert.equal(getSession(sid), undefined);
+});
+
+test('remote user without remote access → NotAllowed (internet remoteAddress)', async () => {
+  const r = await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile }, homeTok, { remoteAddress: '8.8.8.8' });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal(r.json().ErrorCode, 'NotAllowed');
+  assert.deepEqual(r.json().MediaSources, []);
+});
+
+test('PlaybackInfo by GET with query values; StartTimeTicks and stream indexes pass through', async () => {
+  const r = await app.inject({ url: `/jellyfin/Items/${g}/PlaybackInfo?StartTimeTicks=20000000&SubtitleStreamIndex=-1`, headers: hdr() });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.ok(r.json().PlaySessionId);
+  assert.equal(getSession(r.json().PlaySessionId)?.positionMs, 2000);
+});
+
+test('BitrateTest sends zero bytes, capped at 10 MB', async () => {
+  const r = await get('/Playback/BitrateTest?size=5000');
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.headers['content-type'], 'application/octet-stream');
+  assert.equal(r.rawPayload.length, 5000);
+  assert.ok(r.rawPayload.every((b) => b === 0));
+  const big = await get('/Playback/BitrateTest?size=50000000');
+  assert.equal(big.rawPayload.length, 10 * 1024 * 1024);
+});

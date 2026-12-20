@@ -19,7 +19,7 @@ route('GET', '/Users/{userId}/Views', views);
 route('GET', '/Items/Root', () => ({ Id: serverGuid(), Type: 'UserRootFolder', Name: 'Media Folders', IsFolder: true }));
 
 function single(c: JfCall) {
-  const r = resolveItemGuid(c.auth!.user, c.params.itemId);
+  const r = resolveItemGuid(c.auth!.user, c.params.itemId, true);
   if (!r) throw notFound('Item not found');
   if (r.kind === 'item') return itemDto(r.item, { full: true });
   if (r.kind === 'library') return libraryDto(r.lib);
