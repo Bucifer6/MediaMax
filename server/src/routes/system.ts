@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BandwidthReport, DashboardStats, DirectoryEntry, ServerSettings, SetupRequest, SystemInfo } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
-import { requireAdmin, requireAdminDevice, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
+import { requireAdmin, requireAdminDevice, requireUser, deviceFromRequest, remoteAddr, noCache, isStoreRequest } from '../http.js';
 import { getSettings, updateSettings, serverId, publicSettings } from '../services/settings.js';
 import { getBranding, updateBranding } from '../services/branding.js';
 import { consumeDeviceTicket, issueDeviceTicket, createUserHashed, hashUserSecrets, issueToken, userCount } from '../services/auth.js';
@@ -42,8 +42,9 @@ export default async function systemRoutes(app: FastifyInstance) {
         const rp = getSettings().ratingPosters;
         return rp?.urlTemplate ? { ratingPosterScreens: { home: !!rp.home, search: !!rp.search, detail: !!rp.detail } } : {};
       })(),
-      ...(hasSourcePlugins() ? { externalSources: true } : {}),
-      ...(searchKinds().length ? { sourceSearchKinds: searchKinds() } : {}) };
+      // Store apps never use external sources (services/storeClient.ts): they aren't told about them either.
+      ...(hasSourcePlugins() && !isStoreRequest(req) ? { externalSources: true } : {}),
+      ...(searchKinds().length && !isStoreRequest(req) ? { sourceSearchKinds: searchKinds() } : {}) };
   });
 
   app.post<{ Body: SetupRequest }>('/setup', async (req) => {

@@ -115,6 +115,7 @@ import type {
   UserItemData,
   UserStats, TrackStems, StemsStatus } from './types';
 import { getLocale, t as tr, type MessageKey } from '../i18n';
+import { STORE_BUILD } from '../storeBuild';
 
 export const API_PREFIX = '/api/v1';
 
@@ -409,6 +410,9 @@ export class MediaMaxClient {
       'X-Kinora-Device-Name': this.device.deviceName,
       'X-Kinora-Platform': this.device.platform,
       'X-Kinora-Version': this.device.appVersion ?? '0',
+      // Store builds (App Store, Google Play, Amazon) say so: the server then leaves out plugins, external sources and
+      // IPTV provider accounts for them too (server/src/services/storeClient.ts). Sideloaded builds send 0.
+      'X-Kinora-Store': STORE_BUILD ? '1' : '0',
       // The interface language, so text the server writes (notifications, Wrapped, AI status) comes back in it.
       'Accept-Language': getLocale(),
     };
