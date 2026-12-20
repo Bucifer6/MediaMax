@@ -1,4 +1,4 @@
-import type { ActivitySummary, ActivitySummaryUser, ServerStats, StatsTopEntry, UserStats } from '@mediamax/shared';
+import type { ActivitySummary, ActivitySummaryUser, ServerStats, StatsBreakdown, StatsKind, StatsTopEntry, StatsTopGroupEntry, UserStats } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { imageUrl } from './images.js';
 import { parseJson } from '../util/misc.js';
@@ -304,4 +304,69 @@ export function weeklyMessage(s: ActivitySummary): string | null {
   const parts = s.users.slice(0, 8).map((u) => `${u.userName} ${minutesText(u.watchMinutes + u.listenMinutes)}${u.top ? ` (most: ${u.top})` : ''}`);
   const more = s.users.length > 8 ? ` and ${s.users.length - 8} more` : '';
   return `This week: ${parts.join(', ')}${more}`;
+}
+
+/** What a play counts as on the Statistics page: films, TV episodes, music, live TV, or anything else (videos, books…). */
+export const STATS_KINDS = ['movies', 'tv', 'music', 'live', 'other'] as const;
+
+const KIND_SQL = `CASE WHEN h.item_id IS NULL AND h.channel_id IS NOT NULL THEN 'live' WHEN i.type = 'movie' THEN 'movies'
+  WHEN i.type = 'episode' THEN 'tv' WHEN i.type = 'track' THEN 'music' ELSE 'other' END`;
+const RAW_MS = `CASE WHEN COALESCE(h.duration_ms, 0) > 0 THEN h.duration_ms WHEN h.ended_at IS NULL THEN MAX(0, CAST((julianday('now') - julianday(h.started_at)) * 86400000 AS REAL)) ELSE 0 END`;
+const MINS = `MAX(0.0, CASE WHEN i.duration_ms > 0 THEN MIN(${RAW_MS}, i.duration_ms * 1.1) ELSE ${RAW_MS} END / 60000.0)`;
+
+const emptyKinds = (): Record<StatsKind, number> => ({ movies: 0, tv: 0, music: 0, live: 0, other: 0 });
+
+/** Bucket length for the play history chart: days for a week or two, weeks up to a quarter, else 30-day months. Pure. */
+export function historyBucketDays(days: number): number {
+  return days <= 14 ? 1 : days <= 120 ? 7 : 30;
+}
+
+/**
+ * The Statistics page's breakdowns over the last `days`: each person's minutes by kind, the play history in buckets
+ * (minutes by kind, oldest first, the last bucket ending now) and the most played films, shows and artists with how
+ * many people played them. `userId` narrows the history and the top lists to one person (not the per-person minutes).
+ */
+export function statsBreakdown(days: number, userId: string | null = null, nowMs = Date.now()): StatsBreakdown {
+  const since = new Date(nowMs - days * 86400000).toISOString();
+  const kindRows = db.all<{ userId: string; kind: StatsKind; minutes: number }>(
+    `SELECT h.user_id AS userId, ${KIND_SQL} AS kind, COALESCE(SUM(${MINS}), 0) AS minutes
+     FROM play_history h LEFT JOIN items i ON i.id = h.item_id WHERE h.started_at >= ? GROUP BY h.user_id, kind`, since);
+  const byUserKind: Record<string, Record<StatsKind, number>> = {};
+  for (const r of kindRows) (byUserKind[r.userId] ??= emptyKinds())[r.kind] += Math.round(r.minutes);
+
+  const who = userId ? ' AND h.user_id = ?' : '';
+  const whoParams = userId ? [userId] : [];
+  const step = historyBucketDays(days);
+  const buckets = Math.max(1, Math.ceil(days / step));
+  const history: StatsBreakdown['history'] = [];
+  for (let b = buckets - 1; b >= 0; b--) {
+    const end = nowMs - b * step * 86400000;
+    history.push({ start: new Date(end - step * 86400000).toISOString(), end: new Date(end).toISOString(), minutes: emptyKinds() });
+  }
+  const histRows = db.all<{ bucket: number; kind: StatsKind; minutes: number }>(
+    `SELECT CAST((julianday(?) - julianday(h.started_at)) / ? AS INTEGER) AS bucket, ${KIND_SQL} AS kind, COALESCE(SUM(${MINS}), 0) AS minutes
+     FROM play_history h LEFT JOIN items i ON i.id = h.item_id WHERE h.started_at >= ?${who} GROUP BY bucket, kind`,
+    new Date(nowMs).toISOString(), step, history[0].start, ...whoParams);
+  for (const r of histRows) {
+    const slot = history[buckets - 1 - r.bucket];
+    if (slot) slot.minutes[r.kind] += Math.round(r.minutes);
+  }
+
+  const top = (group: string, title: string, poster: string, where: string): StatsTopGroupEntry[] =>
+    db.all<{ itemId: string; title: string; poster: string | null; plays: number; users: number }>(
+      `SELECT ${group} AS itemId, ${title} AS title, ${poster} AS poster, COUNT(*) AS plays, COUNT(DISTINCT h.user_id) AS users
+       FROM play_history h JOIN items i ON i.id = h.item_id LEFT JOIN items g ON g.id = i.grandparent_id
+       WHERE h.started_at >= ? AND ${where}${who}
+       GROUP BY ${group} HAVING ${title} IS NOT NULL ORDER BY plays DESC, SUM(${MINS}) DESC LIMIT 6`,
+      since, ...whoParams,
+    ).map((r) => ({ itemId: r.itemId, title: r.title, posterUrl: imageUrl(r.poster), plays: r.plays, users: r.users }));
+
+  return {
+    byUserKind,
+    history,
+    bucketDays: step,
+    topMovies: top('i.id', 'i.title', 'i.poster', "i.type = 'movie'"),
+    topShows: top('i.grandparent_id', 'g.title', 'g.poster', "i.type = 'episode' AND i.grandparent_id IS NOT NULL"),
+    topArtists: top('i.grandparent_id', 'g.title', 'COALESCE(g.poster, g.thumb)', "i.type = 'track' AND i.grandparent_id IS NOT NULL"),
+  };
 }

@@ -4,7 +4,7 @@ import { db } from '../db.js';
 import { requireAdmin, requireUser, requireActingUser } from '../http.js';
 import { assertCanSee, getItem, queryItems } from '../services/items.js';
 import { sheetPath, trickplayInfo } from '../services/trickplay.js';
-import { serverStats, userStats } from '../services/stats.js';
+import { serverStats, statsBreakdown, userStats } from '../services/stats.js';
 import { deleteDownloadedSubtitle, downloadSubtitle, providerInfos, searchSubtitles } from '../services/subtitleProviders/index.js';
 import { subtitleTools } from '../services/subtitleProviders/tools.js';
 import { disconnect, itemComments, pullFromTrakt, setPull, setPush, setScrobble, startDeviceAuth, traktStatus } from '../services/trakt.js';
@@ -276,6 +276,12 @@ export default async function extraRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { days?: string } }>('/stats/server', async (req) => {
     requireAdmin(req);
     return serverStats(toInt(req.query.days, 30, 1, 366));
+  });
+  // The Statistics page's breakdowns: per-person minutes by kind, play history by kind, top films / shows / artists.
+  app.get<{ Querystring: { days?: string; userId?: string } }>('/stats/breakdown', async (req) => {
+    requireAdmin(req);
+    const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : null;
+    return statsBreakdown(toInt(req.query.days, 30, 1, 366), userId);
   });
 
   /* ------------------------------ subtitles ------------------------- */

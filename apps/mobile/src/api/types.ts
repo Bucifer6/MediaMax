@@ -2468,6 +2468,31 @@ export interface ServerStats {
   playsByDay: { date: string; plays: number; minutes: number }[];
 }
 
+/** What a play counts as on the Statistics page. */
+export type StatsKind = 'movies' | 'tv' | 'music' | 'live' | 'other';
+
+/** A film, show or artist in the Statistics page's top lists. */
+export interface StatsTopGroupEntry {
+  itemId: string;
+  title: string;
+  posterUrl: string | null;
+  plays: number;
+  /** How many people played it. */
+  users: number;
+}
+
+/** `GET /stats/breakdown?days=30&userId=`: minutes by kind per person, play history by kind, top films / shows / artists. */
+export interface StatsBreakdown {
+  /** Minutes per kind, by user id (every person, whatever `userId` was asked). */
+  byUserKind: Record<string, Record<StatsKind, number>>;
+  /** Oldest first; each bucket is `bucketDays` long and the last one ends now. */
+  history: { start: string; end: string; minutes: Record<StatsKind, number> }[];
+  bucketDays: number;
+  topMovies: StatsTopGroupEntry[];
+  topShows: StatsTopGroupEntry[];
+  topArtists: StatsTopGroupEntry[];
+}
+
 /** One person in the activity summary: what they played over the window. */
 export interface ActivitySummaryUser {
   userId: string;
