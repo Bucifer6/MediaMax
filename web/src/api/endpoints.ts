@@ -13,7 +13,7 @@ import type { ActivitySummary, StatsBreakdown,
 } from '@mediamax/shared';
 import type { BeatModelStatus, MusicVideosResponse, TrackMusicVideoResponse } from '@mediamax/shared';
 import type { SourceBrowseRow, SourceCatalogRow, SourcePlay, SourceSearchKind, SourceSearchResponse, SourceStartRequest, SourceStartResponse, SourceStreamsResponse } from '@mediamax/shared';
-import type { LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
+import type { JfQuickConnectPreview, LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
 import type { PlaylistImportInfo, PlaylistImportJob, PlaylistImportOpened, PlaylistImportSignInStart, PlaylistImportSignInState, SourcePlaylistInfo } from '@mediamax/shared';
@@ -64,6 +64,9 @@ export const api = {
       request<AuthResponse>('POST', '/auth/profile-login', { body: { ...deviceInfo(), userId, pin, totpCode } satisfies PinLoginRequest, silent401: true }),
     previewLink: (code: string) => http.get<LinkPreview>(`/auth/link/preview?code=${encodeURIComponent(code)}`),
     approveLink: (code: string) => http.post<{ ok: true; deviceName: string }>('/auth/link/approve', { code }),
+    /** Quick Connect for Jellyfin apps (a 6-digit code): any signed-in profile can approve. */
+    previewJellyfin: (code: string) => http.get<JfQuickConnectPreview>(`/jellyfin/quick-connect/preview?code=${encodeURIComponent(code)}`),
+    approveJellyfin: (code: string) => http.post<{ ok: true; deviceName: string }>('/jellyfin/quick-connect', { code }),
     /** TV sign-in with a code: ask for one (this device's details go with it), then poll until a signed-in device approves it. */
     linkRequest: () => request<LinkCodeResponse>('POST', '/auth/link/request', { body: deviceInfo(), silent401: true }),
     linkPoll: (pollToken: string) => request<LinkPollResponse>('GET', `/auth/link/poll?pollToken=${enc(pollToken)}`, { silent401: true }),

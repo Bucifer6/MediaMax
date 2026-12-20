@@ -982,6 +982,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'settings.linkDevice.confirmLink': 'Da, conectează-l',
   'settings.linkDevice.openVibeOnYour': 'Deschide Vibe pe televizor, telefon sau media player și alege',
   'settings.linkDevice.typeCodeBelow': 'Scrie mai jos codul afișat.',
+  'settings.linkDevice.jellyfinCode': 'O aplicație Jellyfin afișează un cod Quick Connect de 6 cifre: scrie-l tot aici.',
+  'settings.linkDevice.jellyfinApp': 'Aplicație Jellyfin: {app}',
   'settings.profiles.switchToOwner': 'Treci pe profilul lui {name} ca să adaugi sau să modifici profiluri.',
   'settings.profiles.switchToTheOwner': 'Treci pe profilul titularului ca să adaugi sau să modifici profiluri.',
   'settings.profiles.editNamed': 'Editează {name}',

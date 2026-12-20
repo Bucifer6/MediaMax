@@ -1044,6 +1044,8 @@ export const en = {
   'settings.security.mostAppsAddRest': 'most apps add /rest themselves',
   'settings.listenbrainz.storedNeverShown': 'It is stored on this server and never shown again.',
   'settings.linkDevice.typeCodeBelow': 'Type the code it shows below.',
+  'settings.linkDevice.jellyfinCode': 'A Jellyfin app shows a 6-digit Quick Connect code: type it here too.',
+  'settings.linkDevice.jellyfinApp': 'Jellyfin app: {app}',
   'admin.branding.themeName': 'Theme name',
   'admin.branding.mode': 'Mode',
   'admin.branding.text': 'Text',

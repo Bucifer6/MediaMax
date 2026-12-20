@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { LinkPreview } from '@mediamax/shared';
+import type { JfQuickConnectPreview, LinkPreview } from '@mediamax/shared';
 import { useApp } from '../state/app';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
@@ -10,6 +10,10 @@ import { t as tr } from '../i18n';
 import '../styles/screens-account.css';
 
 const cleanCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+/** A Jellyfin app's Quick Connect code: 6 digits (Vibe's link codes have 4 characters). */
+const isJellyfinCode = (v: string) => /^\d{6}$/.test(v);
+
+type Preview = ({ kind: 'link' } & LinkPreview) | ({ kind: 'jellyfin' } & JfQuickConnectPreview);
 
 export function LinkDeviceForm() {
   // The TV's QR code opens /link?code=K7PQ: the code is filled in; approving still shows which device it signs in.
@@ -19,15 +23,17 @@ export function LinkDeviceForm() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // The device the code would sign in, confirmed before approving: a code can come in a link someone else sent.
-  const [preview, setPreview] = useState<LinkPreview | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
   const { user } = useApp();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    const c = code.trim().toUpperCase();
     try {
-      setPreview(await api.auth.previewLink(code.trim().toUpperCase()));
+      // A Jellyfin code never goes to the link-code preview (it would count as a wrong link-code guess).
+      setPreview(isJellyfinCode(c) ? { kind: 'jellyfin', ...(await api.auth.previewJellyfin(c)) } : { kind: 'link', ...(await api.auth.previewLink(c)) });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -35,11 +41,14 @@ export function LinkDeviceForm() {
     }
   };
 
+  // Only the confirm button approves: a code can arrive in a link someone else sent.
   const approve = async () => {
+    if (!preview) return;
     setBusy(true);
     setError(null);
     try {
-      const r = await api.auth.approveLink(code.trim().toUpperCase());
+      const c = code.trim().toUpperCase();
+      const r = preview.kind === 'jellyfin' ? await api.auth.approveJellyfin(c) : await api.auth.approveLink(c);
       setDone(r.deviceName || tr('settings.linkDevice.yourDevice'));
       setCode('');
       setPreview(null);
@@ -55,6 +64,7 @@ export function LinkDeviceForm() {
     return (
       <div className="link-form link-confirm fade-in">
         <h2>{tr('settings.linkDevice.confirmTitle', { device: preview.deviceName || tr('settings.linkDevice.yourDevice'), name: user?.displayName ?? '' })}</h2>
+        {preview.kind === 'jellyfin' && <p className="muted">{tr('settings.linkDevice.jellyfinApp', { app: preview.appName })}</p>}
         <p className={preview.homeNetwork || preview.sameNetwork ? 'muted' : 'form-error'}>
           {preview.homeNetwork || preview.sameNetwork ? tr('settings.linkDevice.fromHomeNetwork') : tr('settings.linkDevice.fromOutside')}
         </p>
@@ -85,6 +95,7 @@ export function LinkDeviceForm() {
   return (
     <form onSubmit={submit} className="link-form">
       <p className="muted">{tr('settings.linkDevice.openVibeOnYour')} <strong>{tr('settings.linkDevice.linkWithCode')}</strong>. {tr('settings.linkDevice.typeCodeBelow')}</p>
+      <p className="muted">{tr('settings.linkDevice.jellyfinCode')}</p>
       <input
         className="input code-input"
         value={code}

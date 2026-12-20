@@ -372,6 +372,15 @@ export interface LinkPreview {
   sameNetwork: boolean;
   requestedAt: string;
 }
+/** GET /jellyfin/quick-connect/preview?code=: the Jellyfin app a Quick Connect code would sign in, shown before approving. */
+export interface JfQuickConnectPreview {
+  /** "TV (Jellyfin for Android TV)": the device and the app. */
+  deviceName: string;
+  appName: string;
+  homeNetwork: boolean;
+  sameNetwork: boolean;
+  requestedAt: string;
+}
 
 export interface LinkCodeResponse {
   /** Short code shown on the TV, e.g. "K7PQ". */

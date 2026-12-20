@@ -988,6 +988,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'settings.security.mostAppsAddRest': 'la plupart des applications ajoutent /rest elles-mêmes',
   'settings.listenbrainz.storedNeverShown': 'Il est stocké sur ce serveur et ne sera plus jamais affiché.',
   'settings.linkDevice.typeCodeBelow': 'Saisissez ci-dessous le code qu’il affiche.',
+  'settings.linkDevice.jellyfinCode': 'Une app Jellyfin affiche un code Quick Connect à 6 chiffres : saisissez-le ici aussi.',
+  'settings.linkDevice.jellyfinApp': 'App Jellyfin : {app}',
   'admin.branding.themeName': 'Nom du thème',
   'admin.branding.text': 'Texte',
   'admin.branding.button': 'Bouton',
