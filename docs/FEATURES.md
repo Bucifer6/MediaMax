@@ -225,7 +225,7 @@ Vibe has the request app built in — no separate Overseerr/Jellyseerr container
 | Samsung Tizen, LG webOS, Hisense VIDAA (wrapper apps + web TV mode with D-pad navigation; Back on Home asks "Press Back again to exit"; VIDAA untested on a set) | ✅ | ✅ | ✅ | ✅ |
 | Web app offline page: a reload while the server is down shows a branded "Server offline — retrying…" page that reconnects by itself (small service worker caching only the app shell; never API responses or media) | 🟡 | 🟡 | 🟡 | ✅ |
 | Amazon Fire TV | ✅ | ✅ | ✅ | ✅ (Android TV build) |
-| Roku, Xbox | ✅ | 🟡 | ✅ | 🧪 Roku channel built, not yet tested on a device · Xbox 🗺️ |
+| Roku | ✅ | 🟡 | ✅ | 🧪 channel built, not yet tested on a device (Xbox and PlayStation are not planned) |
 | Desktop/HTPC app (mpv-class player) | ✅ | ✅ | ✅ | 🗺️ |
 
 ## Customisation (Vibe's headline feature)

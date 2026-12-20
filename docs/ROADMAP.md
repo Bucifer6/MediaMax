@@ -39,13 +39,29 @@ person/studio pages · fix-match UI and merge/split versions · ✅ theme songs 
 
 **Users & sharing:** invite links · TOTP and passkeys · LDAP (plugin) · ✅ per-user concurrent stream limits · watchlist.
 
-**Clients:** Fire TV, Tizen, webOS, Roku, Xbox · desktop app with mpv · home-screen widgets, Siri/Shortcuts, dynamic Top Shelf ·
+**Clients:** see [Client apps](#client-apps) below · home-screen widgets, Siri/Shortcuts, dynamic Top Shelf ·
 Sonos/Alexa · Vision Pro.
 
 **Admin:** ✅ backup/restore · Prometheus metrics · storage maintenance (auto-delete watched recordings and podcasts) ·
 database optimise · notification agents (Discord ✅ via plugin; Telegram, email and push next).
 
 **Integrations:** API keys · \*arr "Connect" rescans and Bazarr · Simkl/AniList scrobbling · Discord rich presence.
+
+## Client apps
+
+The apps Vibe ships, one per platform. Each takes its branding, theme, home layout and features from the server.
+**Not planned:** Xbox and PlayStation apps. On computers, Vibe is the web app in any browser (TV mode with `?tv=1`).
+
+| App | Built from | Today | Still to do before it's in the store | Size |
+|---|---|---|---|---|
+| **iPhone & iPad** | `apps/mobile` (Expo / React Native) | ✅ Built; in TestFlight (1.0.47). CarPlay and Siri ("Play … in Vibe") included. Store builds leave out plugins, IPTV provider accounts and the playlist import | App Store review: screenshots, privacy labels, a demo server and account for Apple's reviewers, the CarPlay audio entitlement approved for the store build. Then submit | S |
+| **Apple TV** | `apps/mobile` (tvOS target) | ✅ Built; CI builds it for the simulator. Top Shelf image, Siri Remote seeking, display matching (tvOS 17+) | A TestFlight build from the Mac (the release script builds iPhone / iPad only today), tvOS screenshots, the same review as the iPhone app | S–M |
+| **Android phone & tablet** | `apps/mobile` | ✅ Built; sideloaded APKs on every GitHub release. Android Auto included | Google Play: a signed AAB with the Play upload key, store listing, data-safety form, closed testing with 12 testers for 14 days (new personal accounts), then production | S–M |
+| **Android TV** | `apps/mobile` (TV build) | ✅ Built; sideloaded TV APK on every release. Leanback launcher, D-pad, Live TV guide | Google Play for TV: TV screenshots and banner, TV quality review (D-pad everywhere, no touch-only screens) | S |
+| **Fire TV Stick** | `apps/mobile` (TV build, Fire TV profile) | ✅ Built; the TV APK installs on Fire TV, with Fire TV remote keys | Amazon Appstore: an Amazon developer account, the TV APK submitted with Fire TV screenshots, Amazon's app testing | S |
+| **Samsung TV (Tizen)** | `tv/tizen` wrapper around the server's web app in TV mode | 🧪 Package builds (`node tv/build.mjs`); runs in developer mode on a TV | A Samsung certificate profile, testing on a 2020+ Tizen TV (remote keys, Back to exit, playback of HEVC / HDR via the TV's player), Samsung Seller Office submission with the app id Samsung assigns | M |
+| **LG TV (webOS)** | `tv/webos` wrapper around the server's web app in TV mode | 🧪 `.ipk` and a Homebrew Channel manifest on every release; Dolby Vision through Vibe's own player | Testing on webOS 5+ TVs (Magic Remote pointer and D-pad, Back to exit), LG Seller Lounge submission with LG's own app id | M |
+| **Roku** | `apps/roku` (native BrightScript / SceneGraph channel) | 🧪 Built: sign-in with a link code, profiles, home rows, libraries, detail pages, music player with lyrics, photos, Live TV with guide, recordings, Discover and requests, device-specific direct play | First run on a real Roku (developer mode sideload), fix what that finds, trick-play thumbnails (BIF), then Roku channel store certification | M |
 
 ## Where Vibe is weaker today (honest list, December 2026)
 Checked against the code and against Emby's own Premiere feature matrix, since Vibe is pitched as an Emby alternative
@@ -54,7 +70,7 @@ without a licence.
   a store yet (iOS is in TestFlight). This is the biggest gap for someone moving from Emby.
 - **Third-party clients.** There is no Emby/Jellyfin-compatible API, so Infuse, Swiftfin and Emby for Kodi can't
   connect (music apps can, over Subsonic).
-- **Desktop / HTPC player** (mpv-class) and an **Xbox** app don't exist. The Roku channel has not run on a real Roku.
+- **The Roku channel** has not run on a real Roku yet. Xbox and PlayStation apps are not planned.
 - **Remote access without port forwarding**: UPnP and TV link codes only, no relay like Emby Connect.
 - **Photos** are a flat scan: no photo dates (EXIF), albums, timeline or slideshow.
 - **Missing Emby Premiere extras**: camera upload, Folder Sync, scheduled pre-converted copies, Alexa / Google Home
