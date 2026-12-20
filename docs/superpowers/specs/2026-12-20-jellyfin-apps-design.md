@@ -139,9 +139,12 @@ A new route module, registered like `routes/subsonic.ts` (a sibling at the top l
   `issueToken`. The token it returns is a normal Vibe device token, so the device appears in Vibe's device list and
   signing it out there signs out the Jellyfin app. The device platform is recorded as the closest Vibe platform, with
   the app name kept in the device name, for example "Jellyfin Android TV · Living room".
-- **Profiles:** Vibe profiles (sub-users with an optional PIN) appear as users on the Jellyfin sign-in screen
-  (`/Users/Public`) only when the admin's existing setting for showing users on sign-in screens allows it. Otherwise
-  people type a username. A profile with a PIN signs in with the PIN as its password.
+- **Profiles inside an account** (for example a child's profile under a parent) sign in to Jellyfin apps by **Quick
+  Connect only** (owner's decision). The parent opens that profile on any signed-in Vibe device and approves the code
+  the Jellyfin app shows; the app then stays in that profile, with its rating limits and viewing schedules. Profiles
+  are never listed on Jellyfin's sign-in screen and can't sign in with a password or PIN there, so Vibe's existing rule
+  (profiles are entered through their owner's account, `services/auth.ts publicProfiles` / `profileLogin`) is
+  unchanged. `/Users/Public` lists only the main accounts Vibe already shows on its own sign-in screen.
 - **Quick Connect:** supported from phase 1. The app shows a code, and the user approves it on a device that's already
   signed in to Vibe, in the profile they want to use. It's built on Vibe's existing "sign in with a code" flow
   (`/auth/link/*`, `requestLinkCode` / `approveLinkCode`); Jellyfin's 6-character code is shown in the same approve
@@ -270,6 +273,7 @@ This is a big piece of work, delivered as stacked phase branches with one PR per
 - Jellyfin's website is downloaded when the feature is switched on, never shipped with Vibe.
 - Live TV is included.
 - Purpose: use the Jellyfin apps alongside the Vibe apps until the Vibe apps are certified in the stores.
+- Profiles inside an account sign in to Jellyfin apps by Quick Connect only.
 
 ## Calls made by Claude (owner can change)
 
@@ -278,8 +282,7 @@ This is a big piece of work, delivered as stacked phase branches with one PR per
 - Accounts with two-step codes or single sign-on use Quick Connect; Quick Connect is in phase 1.
 - Off by default; turning it on is logged.
 - The full Live TV set (watching, guide, recordings, scheduling) rather than watching only.
-- Quick Connect included, approved from Vibe's web Settings.
-- Profiles appear on Jellyfin's sign-in screen only when Vibe's existing setting for showing users allows it.
+- Quick Connect included, approved from a signed-in Vibe device.
 - Jellyfin's website shows Vibe's branding.
 - Admin and dashboard pages are stand-ins, not working Jellyfin admin.
 - SyncPlay, remote control and Jellyfin's offline sync are out.
