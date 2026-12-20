@@ -1,4 +1,3 @@
-import { isStoreClient, storeLiveSourceSql } from '../storeClient.js';
 import { USER_AGENT } from '../../util/userAgent.js';
 import { clientLabel } from '../../util/clientLabel.js';
 import type {
@@ -889,7 +888,7 @@ export function listCategories(user: User, sourceId?: string): ChannelCategory[]
   assertLive(user);
   const rows = db.all(
     `SELECT cat.*, (SELECT COUNT(*) FROM channels c WHERE c.category_id = cat.id AND c.hidden = 0) n FROM channel_categories cat JOIN live_sources s ON s.id = cat.source_id
-     WHERE s.enabled = 1 AND cat.kind = 'live' ${isStoreClient(user) ? `AND ${storeLiveSourceSql('s')}` : ''} ${sourceId ? 'AND cat.source_id = ?' : ''} ${user.isAdmin ? '' : 'AND cat.hidden = 0'} ORDER BY s.name, cat.sort_order, cat.name`,
+     WHERE s.enabled = 1 AND cat.kind = 'live' ${sourceId ? 'AND cat.source_id = ?' : ''} ${user.isAdmin ? '' : 'AND cat.hidden = 0'} ORDER BY s.name, cat.sort_order, cat.name`,
     ...(sourceId ? [sourceId] : []));
   const list = rows.map((r) => ({ id: r.id, sourceId: r.source_id, name: r.name, channelCount: r.n, hidden: !!r.hidden, sortOrder: r.sort_order }));
   if (sourceId || !failoverMode()) return list;
@@ -921,8 +920,6 @@ export function updateCategory(id: string, patch: { hidden?: boolean; sortOrder?
 export function channelWhere(user: User, q: ChannelQuery & { favorite?: boolean | string; dedupe?: boolean }): { sql: string; params: any[] } {
   const where = ['s.enabled = 1'];
   const params: any[] = [];
-  // Channels from IPTV provider accounts are not for store apps (services/storeClient.ts).
-  if (isStoreClient(user)) where.push(storeLiveSourceSql('s'));
   if (!user.isAdmin) where.push('c.hidden = 0', 'COALESCE((SELECT hidden FROM channel_categories x WHERE x.id = c.category_id), 0) = 0');
   if (q.sourceId) where.push('c.source_id = ?'), params.push(q.sourceId);
   if (q.categoryId && !q.sourceId && failoverMode()) {
@@ -1129,7 +1126,7 @@ export function searchLive(user: User, q: string, limit = 20): { channels: Chann
   const now = nowIso();
   const rows = db.all(
     `SELECT p.*, MIN(c.id) cid FROM programs p JOIN channels c ON (${epg.EFF_EPG_SQL}) = p.epg_channel_id JOIN live_sources s ON s.id = c.source_id
-     WHERE s.enabled = 1 ${isStoreClient(user) ? `AND ${storeLiveSourceSql('s')}` : ''} AND c.hidden = 0 AND COALESCE((SELECT hidden FROM channel_categories x WHERE x.id = c.category_id), 0) = 0 AND p.title LIKE ? AND p.end > ? GROUP BY p.id ORDER BY p.start, p.id LIMIT ?`, `%${q}%`, now, limit);
+     WHERE s.enabled = 1 AND c.hidden = 0 AND COALESCE((SELECT hidden FROM channel_categories x WHERE x.id = c.category_id), 0) = 0 AND p.title LIKE ? AND p.end > ? GROUP BY p.id ORDER BY p.start, p.id LIMIT ?`, `%${q}%`, now, limit);
   return { channels, programs: rows.map((r) => toProgram(r, r.cid)) };
 }
 

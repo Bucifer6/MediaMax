@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { ChannelQuery, CreateLiveSourceRequest, CreateRecordingRequest, CreateRecordingRuleRequest, LivePlayRequest, UpdateLiveSourceRequest } from '@mediamax/shared';
 import { clientHints, requireAdmin, requireUser, remoteAddr } from '../http.js';
 import * as live from '../services/livetv/livetv.js';
@@ -8,28 +8,17 @@ import { assertRemoteAllowed, touchSession, getSession } from '../services/playb
 import { forbidden, HttpError, notFound } from '../util/errors.js';
 import { toInt } from '../util/misc.js';
 import { getSettings } from '../services/settings.js';
-import { isStoreClient, storeHidesLiveSource } from '../services/storeClient.js';
 import epgRoutes from './epg.js';
 
 export default async function liveRoutes(app: FastifyInstance) {
   await app.register(epgRoutes);
   /* ------------------------------ sources --------------------------- */
-  // Store apps (services/storeClient.ts) neither see nor manage IPTV provider accounts: the web app does.
-  const storeApp = (req: FastifyRequest) => isStoreClient(req.auth?.user);
-  const refuseInStoreApp = (req: FastifyRequest, type: unknown) => {
-    if (storeApp(req) && typeof type === 'string' && storeHidesLiveSource(type)) throw forbidden('Not available in this app');
-  };
-  const refuseSourceInStoreApp = (req: FastifyRequest, id: string) => {
-    if (storeApp(req)) refuseInStoreApp(req, live.getSourceRow(id).type);
-  };
   app.get('/livetv/sources', async (req) => {
     requireAdmin(req);
-    const list = live.listSources();
-    return storeApp(req) ? list.filter((s) => !storeHidesLiveSource(s.type)) : list;
+    return live.listSources();
   });
   app.post<{ Body: CreateLiveSourceRequest }>('/livetv/sources', async (req) => {
     requireAdmin(req);
-    refuseInStoreApp(req, req.body?.type);
     return live.createSource(req.body);
   });
   /** LAN discovery of SAT>IP servers (SSDP) and HDHomeRun tuners (UDP 65001). */
@@ -57,23 +46,19 @@ export default async function liveRoutes(app: FastifyInstance) {
   });
   app.post<{ Body: CreateLiveSourceRequest }>('/livetv/sources/test', async (req) => {
     requireAdmin(req);
-    refuseInStoreApp(req, req.body?.type);
     return live.testSource(req.body);
   });
   app.patch<{ Params: { id: string }; Body: UpdateLiveSourceRequest }>('/livetv/sources/:id', async (req) => {
     requireAdmin(req);
-    refuseSourceInStoreApp(req, req.params.id);
     return live.updateSource(req.params.id, req.body ?? {});
   });
   app.delete<{ Params: { id: string } }>('/livetv/sources/:id', async (req) => {
     requireAdmin(req);
-    refuseSourceInStoreApp(req, req.params.id);
     live.deleteSource(req.params.id);
     return { ok: true };
   });
   app.post<{ Params: { id: string } }>('/livetv/sources/:id/refresh', async (req) => {
     requireAdmin(req);
-    refuseSourceInStoreApp(req, req.params.id);
     live.getSourceRow(req.params.id);
     void live.refreshSource(req.params.id);
     return { ok: true };

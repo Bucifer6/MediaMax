@@ -25,7 +25,7 @@ server/help/locales/<lang>/
 
 The server answers in the reader's language (their profile's interface language, else the app's `Accept-Language`) and
 falls back to English per article. A translation replaces `title`, `summary`, `keywords` and the body; `section`,
-`audience`, `store-apps`, `order` and `related` always come from the English file. Search runs in the reader's language first and
+`audience`, `order` and `related` always come from the English file. Search runs in the reader's language first and
 then in English. Every heading carries an explicit `{#anchor}` equal to the English one, so `help:slug#anchor` links,
 the player's "Why" links and bookmarks work in every language. When you edit an English article, update its
 translations too: `server/test/help.test.ts` fails when a translation's anchors, links or front-matter drift from
@@ -40,7 +40,6 @@ title: Subtitles: choosing, styling and timing
 summary: One sentence shown in lists, search results and related links.
 section: watching            # an id from sections.json (defaults to the folder name)
 audience: everyone           # or admin: invisible (404) to everyone else, including search
-store-apps: no               # optional: hidden in App Store / Google Play builds (plugins, IPTV accounts…)
 keywords: captions, cc, sync # extra search terms, comma separated
 related: subtitle-problems, audio
 order: 3                     # position within the section

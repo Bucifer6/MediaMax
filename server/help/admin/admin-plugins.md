@@ -2,7 +2,6 @@
 title: Plugins
 summary: Install plugins from repositories to add notifications, metadata providers, scheduled jobs and more.
 section: admin
-store-apps: no
 audience: admin
 keywords: plugins, extensions, repository, catalog, install, update, settings, developer
 related: admin-metadata, admin-home-assistant

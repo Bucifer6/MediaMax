@@ -1,4 +1,3 @@
-import { isStoreClient } from './storeClient.js';
 import crypto from 'node:crypto';
 import type { SourceBrowseRow, SourceCatalogRow, SourcePlay, SourceQuery, SourceSearchKind, SourceSearchResponse, SourceSearchResult, SourceStream, SourceStreamsResponse, User } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
@@ -157,8 +156,6 @@ export const searchKinds = (): SourceSearchKind[] => {
 /* -------------------------------- permission -------------------------------- */
 
 function assertExternalSources(user: User) {
-  // Store apps never get external sources (services/storeClient.ts); their routes are refused before this too.
-  if (isStoreClient(user)) throw forbidden('Not available in this app');
   if (user.isKids) throw forbidden('External sources are not available on Kids profiles');
   if (!user.allowExternalSources && !user.isAdmin) throw forbidden('Your admin has not turned on external sources for you');
 }
