@@ -53,5 +53,5 @@ export function syncJellyfinDiscovery(): void {
     const res = discoveryReply(msg.toString(), rinfo.address);
     if (res) s.send(res, rinfo.port, rinfo.address);
   });
-  s.bind(PORT);
+  s.bind(PORT, () => s.unref()); // the HTTP server keeps the process alive; this socket must not (tests that switch Jellyfin on would never exit)
 }
