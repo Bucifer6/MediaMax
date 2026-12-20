@@ -1,0 +1,161 @@
+/**
+ * Jellyfin apps: PlaybackInfo (Vibe's own playback decision, through startPlayback), the direct stream, HLS, external
+ * subtitles, stopping a transcode and the bitrate test. The media routes hand over to Vibe's own stream handlers.
+ */
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { Item, PlaybackRequest } from '@mediamax/shared';
+import { authenticate, type AuthContext } from '../../services/auth.js';
+import { getItem } from '../../services/items.js';
+import { getSession, startPlayback, stopSession } from '../../services/playback.js';
+import { toVibeProfile, type JfDeviceProfile } from '../../services/jellyfin/deviceProfile.js';
+import { mediaSourceDto } from '../../services/jellyfin/dto/media.js';
+import { vibeIdOf } from '../../services/jellyfin/ids.js';
+import { ticksToMs } from '../../services/jellyfin/ticks.js';
+import { clientHints, remoteAddr } from '../../http.js';
+import { HttpError, notFound } from '../../util/errors.js';
+import { serveDirect, serveHls } from '../playback.js';
+import { chargeBandwidthTest, serveSubtitle } from '../streaming.js';
+import { route, type JfCall } from './router.js';
+
+const unauthorized = () => new HttpError(401, 'Authentication required', 'unauthorized');
+const NOT_ALLOWED = new Set(['remote_not_allowed', 'outside_viewing_hours', 'forbidden']);
+const RATE_LIMITED = new Set(['stream_limit', 'transcoder_busy']);
+const BITRATE_TEST_MAX = 10 * 1024 * 1024;
+
+/** The item for a GUID, with its media; 404 when it isn't one the user may see. */
+function itemFor(c: JfCall, guid: string): Item {
+  const id = vibeIdOf(guid, 'item');
+  if (!id) throw notFound('Item not found');
+  return getItem(c.auth!.user, id, true);
+}
+
+/** PlaybackInfo values: the body's (names matched without regard to case), else the query's. */
+function reader(c: JfCall) {
+  const body = new Map<string, unknown>();
+  if (c.body && typeof c.body === 'object') for (const [k, v] of Object.entries(c.body)) body.set(k.toLowerCase(), v);
+  const raw = (name: string): unknown => {
+    const v = body.get(name.toLowerCase());
+    return v !== undefined && v !== null ? v : c.q.get(name);
+  };
+  return {
+    raw,
+    int: (name: string): number | undefined => {
+      const v = raw(name);
+      const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*-?\d+\s*$/.test(v) ? parseInt(v, 10) : NaN;
+      return Number.isFinite(n) ? Math.trunc(n) : undefined;
+    },
+    bool: (name: string): boolean | undefined => {
+      const v = raw(name);
+      if (typeof v === 'boolean') return v;
+      const s = typeof v === 'string' ? v.toLowerCase() : '';
+      return s === 'true' ? true : s === 'false' ? false : undefined;
+    },
+  };
+}
+
+async function playbackInfo(c: JfCall) {
+  const auth = c.auth!;
+  const item = itemFor(c, c.params.itemId);
+  const r = reader(c);
+  const wanted = vibeIdOf(String(r.raw('MediaSourceId') ?? ''), 'media');
+  const media = item.media?.find((m) => m.id === wanted) ?? item.media?.[0];
+  const dp = r.raw('DeviceProfile');
+  const { profile, subtitleFormats } = toVibeProfile(dp && typeof dp === 'object' ? (dp as JfDeviceProfile) : undefined, {
+    maxStreamingBitrate: r.int('MaxStreamingBitrate'), maxAudioChannels: r.int('MaxAudioChannels'), client: c.client.client, media,
+  });
+  const sub = r.int('SubtitleStreamIndex');
+  const subtitleStreamIndex = sub === undefined || sub < 0 ? null : sub;
+  const directPlay = r.bool('EnableDirectPlay');
+  const directStream = r.bool('EnableDirectStream');
+  const req: PlaybackRequest = {
+    mediaId: media?.id,
+    // Always explicit: without it startPlayback starts from the stored resume point, not media time 0.
+    startMs: ticksToMs(r.raw('StartTimeTicks')) ?? 0,
+    audioStreamIndex: r.int('AudioStreamIndex'),
+    subtitleStreamIndex,
+    deviceProfile: profile,
+    subtitleFormats,
+    fullTimeline: true,
+    ...(directPlay === false && directStream === false ? { forceTranscode: true } : directPlay === false ? { noDirectPlay: true } : {}),
+    ...(r.bool('AlwaysBurnInSubtitleWhenTranscoding') && subtitleStreamIndex !== null ? { burnSubtitles: true } : {}),
+  };
+  try {
+    const info = await startPlayback(auth, item.id, req, remoteAddr(c.req), clientHints(c.req));
+    const played = item.media?.find((m) => m.id === info.mediaId) ?? media;
+    if (!played) throw notFound('Nothing to play');
+    return { MediaSources: [mediaSourceDto(item, played, { info, token: auth.token })], PlaySessionId: info.sessionId };
+  } catch (e) {
+    if (e instanceof HttpError && e.code && NOT_ALLOWED.has(e.code)) return { MediaSources: [], ErrorCode: 'NotAllowed' };
+    if (e instanceof HttpError && e.code && RATE_LIMITED.has(e.code)) return { MediaSources: [], ErrorCode: 'RateLimitExceeded' };
+    throw e;
+  }
+}
+
+route('POST', '/Items/{itemId}/PlaybackInfo', playbackInfo);
+route('GET', '/Items/{itemId}/PlaybackInfo', playbackInfo);
+
+/** Point a Jellyfin request at one of Vibe's own stream handlers. */
+function handOver<P, Q>(c: JfCall, auth: AuthContext, params: P, query?: Q) {
+  const req = c.req as FastifyRequest & { params: P; query: Q };
+  req.auth = auth;
+  req.params = params;
+  if (query) req.query = query;
+  return req as unknown as FastifyRequest<{ Params: P; Querystring: Q }>;
+}
+
+/** `/Videos/{id}/stream`: the PlaybackInfo ETag (`guid~session~token`) in `tag` is the permission, else the client's auth. */
+async function stream(c: JfCall) {
+  const [tagGuid, tagSession, tagToken] = (c.q.get('tag') ?? '').split('~');
+  const fromTag = tagToken ? authenticate(tagToken) : null;
+  const auth: AuthContext | null = fromTag ? { ...fromTag, viaUrlToken: true, inAddress: true } : c.auth;
+  if (!auth) throw unauthorized();
+  const itemId = vibeIdOf(c.params.itemId, 'item');
+  if (!itemId) throw notFound('Item not found');
+  const mediaId = vibeIdOf(c.q.get('mediaSourceId'), 'media') ?? vibeIdOf(tagGuid, 'media') ?? getItem(auth.user, itemId, true).media?.[0]?.id;
+  if (!mediaId) throw notFound('Media not found');
+  const req = handOver(c, auth, { mediaId }, { session: tagSession || undefined });
+  return serveDirect(req, c.reply as FastifyReply);
+}
+
+route('GET', '/Videos/{itemId}/stream', stream, { public: true, media: true });
+route('GET', '/Videos/{itemId}/stream.{container}', stream, { public: true, media: true });
+
+/** The HLS playlists and segments of a session; Vibe's relative child URIs come back to this same route. */
+async function hls(c: JfCall) {
+  if (!c.auth) throw unauthorized();
+  const s = getSession(c.params.sessionId);
+  if (s && s.itemId !== vibeIdOf(c.params.itemId, 'item')) throw notFound();
+  const req = handOver(c, c.auth, { sessionId: c.params.sessionId, file: c.params.file });
+  return serveHls(req, c.reply);
+}
+
+route('GET', '/Videos/{itemId}/hls/{sessionId}/{file}', hls, { public: true, media: true });
+
+const SUBTITLE_EXT: Record<string, string> = { srt: 'srt', subrip: 'srt', vtt: 'vtt', webvtt: 'vtt', ass: 'ass', ssa: 'ass' };
+
+async function subtitle(c: JfCall) {
+  if (!c.auth) throw unauthorized();
+  const mediaId = vibeIdOf(c.params.mediaSourceId, 'media');
+  const ext = SUBTITLE_EXT[c.params.format.toLowerCase()];
+  if (!mediaId || !ext || !/^\d+$/.test(c.params.index)) throw notFound();
+  const req = handOver(c, c.auth, { mediaId, index: `${c.params.index}.${ext}` }, {});
+  return serveSubtitle(req, c.reply);
+}
+
+route('GET', '/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/Stream.{format}', subtitle, { public: true, media: true });
+route('GET', '/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/{startTicks}/Stream.{format}', subtitle, { public: true, media: true });
+
+route('DELETE', '/Videos/ActiveEncodings', (c) => {
+  const sid = c.q.get('playSessionId');
+  const s = sid ? getSession(sid) : undefined;
+  if (sid && s && s.ctx.user.id === c.auth!.user.id) stopSession(sid, 'stopped');
+  return undefined;
+});
+
+// One shared block of zeros: each request sends a slice of it, and its bytes count against the user's bandwidth-test budget.
+let zeros: Buffer | null = null;
+route('GET', '/Playback/BitrateTest', (c) => {
+  const size = chargeBandwidthTest(c.auth!.user.id, Math.max(0, Math.min(c.q.int('size') ?? 102_400, BITRATE_TEST_MAX)));
+  zeros ??= Buffer.alloc(BITRATE_TEST_MAX);
+  return c.reply.type('application/octet-stream').header('Cache-Control', 'no-store').send(zeros.subarray(0, size));
+});

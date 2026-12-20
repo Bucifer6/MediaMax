@@ -439,7 +439,8 @@ const SORTS: Record<ItemSort, string[]> = {
   artist: ["lower(COALESCE(json_extract(i.extra, '$.musicVideo.artist'), i.sort_title))", 'COALESCE(i.year, 0)'],
 };
 
-export function queryItems(user: User, q: ItemQuery): Paged<Item> {
+/** `extra`: one more caller-built condition (bound params only) ANDed with every rule below, e.g. for filters ItemQuery lacks. */
+export function queryItems(user: User, q: ItemQuery, extra?: { where: string; params: Param[] }): Paged<Item> {
   const a = accessClause(user, 'i', { libraryId: q.libraryId });
   const where: string[] = [a.sql];
   const params: Param[] = [...userParams(user), ...a.params];
@@ -504,6 +505,10 @@ export function queryItems(user: User, q: ItemQuery): Paged<Item> {
     params.push(user.id);
   }
   if (q.favorite !== undefined && String(q.favorite) === 'true') where.push('ud.favorite = 1');
+  if (extra) {
+    where.push(`(${extra.where})`);
+    params.push(...extra.params);
+  }
   // Own keys only: `sort=constructor` must not pick up Object.prototype members.
   let sort = (q.sort && Object.hasOwn(SORTS, q.sort) ? SORTS[q.sort as ItemSort] : null) ?? (q.parentId || q.ancestorId ? SORTS.index : SORTS.title);
   if (q.series && !q.sort) sort = ["COALESCE(json_extract(i.extra, '$.series.index'), 9999)", 'i.year'];
@@ -1257,7 +1262,7 @@ export function nextUp(user: User, limit = 20): Item[] {
   return rowsByIds(user, ids).map(rowToItem);
 }
 
-function recentlyAdded(user: User, libraryId: string | null, limit: number, libraryType?: string): Item[] {
+export function recentlyAdded(user: User, libraryId: string | null, limit: number, libraryType?: string): Item[] {
   const t = libraryType ?? (libraryId ? db.get<{ type: string }>('SELECT type FROM libraries WHERE id = ?', libraryId)?.type : undefined);
   if (t === 'podcasts') return selectItems(user, `i.type = 'podcastepisode' AND i.library_id = ?`, [libraryId], `ORDER BY COALESCE(i.release_date, i.added_at) DESC LIMIT ${limit}`);
   const types = t === 'shows' || t === 'iptv-shows' ? "('show')" : t === 'music' ? "('album')" : t === 'audiobooks' ? "('audiobook')" : t === 'photos' ? "('photo')" : t === 'videos' || t === 'musicvideos' ? "('video')" : t ? "('movie')" : "('movie','show','album')";

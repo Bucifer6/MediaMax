@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type { RateLimitPluginOptions } from '@fastify/rate-limit';
 import { extractToken } from '../http.js';
+import { parseJellyfinAuth } from '../services/jellyfin/clientAuth.js';
 import { HttpError } from './errors.js';
 import { limitAddress } from './lockout.js';
 
@@ -26,6 +27,8 @@ export function rateLimitPerMinute(env: string | undefined = process.env.MEDIAMA
 
 const LOOPBACK = /^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/;
 export const isLoopback = (ip: string | undefined | null) => !!ip && LOOPBACK.test(ip);
+
+const JELLYFIN_PATH = /^\/jellyfin(?:[/?]|$)/i;
 
 const tokenHash = (token: string) => crypto.createHash('sha256').update(token).digest('base64url').slice(0, 22);
 
@@ -43,7 +46,8 @@ export function rememberValidToken(token: string | null | undefined) {
  * therefore can't buy a fresh bucket each time, nor can a new address from the same /64.
  */
 export function clientKey(req: FastifyRequest): string {
-  const token = extractToken(req) ?? (typeof req.headers['x-worker-key'] === 'string' ? req.headers['x-worker-key'] : null);
+  // Jellyfin apps send their token their own way (MediaBrowser header, X-Emby-Token, api_key).
+  const token = (JELLYFIN_PATH.test(req.url) ? parseJellyfinAuth(req).token : extractToken(req)) ?? (typeof req.headers['x-worker-key'] === 'string' ? req.headers['x-worker-key'] : null);
   const h = token ? tokenHash(token) : null;
   return h && knownTokens.has(h) ? `t:${h}` : `ip:${limitAddress(req.ip)}`;
 }

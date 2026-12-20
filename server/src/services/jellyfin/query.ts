@@ -1,0 +1,92 @@
+/** Jellyfin apps: `GET /Items` query parameters → Vibe's item queries. */
+import type { Item, ItemSort, ItemType, User } from '@mediamax/shared';
+import type { Paged } from '@mediamax/shared';
+import { db, type Param } from '../../db.js';
+import { itemsByIds, queryItems } from '../items.js';
+import { toInt } from '../../util/misc.js';
+import type { JfQuery } from '../../routes/jellyfin/router.js';
+import { KIND, resolveItemGuid } from './dto/item.js';
+import { vibeIdOf } from './ids.js';
+
+/** Jellyfin type name (lower case) → Vibe types. `Series` is `show`, `BoxSet` is `collection`. */
+const TYPES = new Map<string, ItemType[]>();
+for (const [vibe, jf] of Object.entries(KIND)) TYPES.set(jf.toLowerCase(), [...(TYPES.get(jf.toLowerCase()) ?? []), vibe as ItemType]);
+
+const SORT: Record<string, ItemSort> = {
+  sortname: 'title', name: 'title', datecreated: 'addedAt', premieredate: 'releaseDate', productionyear: 'year',
+  communityrating: 'rating', dateplayed: 'lastPlayed', random: 'random', indexnumber: 'index', parentindexnumber: 'index',
+};
+
+const sortOf = (v: string | undefined): ItemSort | undefined => (v ? SORT[v.toLowerCase()] : undefined);
+const guids = (q: JfQuery, name: string, kind: 'item' | 'person' | 'genre'): string[] =>
+  q.list(name).map((g) => vibeIdOf(g, kind)).filter((x): x is string => !!x);
+
+export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
+  const limit = toInt(q.int('limit'), 100, 1, 500);
+  const offset = toInt(q.int('startIndex'), 0, 0);
+  const empty: Paged<Item> = { items: [], total: 0, limit, offset };
+
+  if (q.get('ids') !== undefined) {
+    const ids = guids(q, 'ids', 'item');
+    const all = itemsByIds(user, ids);
+    return { items: all.slice(offset, offset + limit), total: all.length, limit, offset };
+  }
+
+  let libraryId: string | undefined;
+  let parentId: string | undefined;
+  let ancestorId: string | undefined;
+  const recursive = q.bool('recursive') === true;
+  const parent = q.get('parentId');
+  if (parent) {
+    const m = vibeIdOf(parent, 'library');
+    if (m) libraryId = m;
+    else {
+      // Resolved through the access rules: a parent the user can't see gives an empty list.
+      const r = resolveItemGuid(user, parent);
+      if (r?.kind !== 'item') return empty;
+      if (recursive && r.item.type === 'show') ancestorId = r.item.id;
+      else parentId = r.item.id;
+    }
+  }
+
+  let types: string[] | undefined;
+  const asked = q.list('includeItemTypes');
+  if (asked.length) {
+    types = [...new Set(asked.flatMap((t) => TYPES.get(t.toLowerCase()) ?? []))];
+    if (!types.length) return empty;
+  } else if (recursive && libraryId) {
+    const lib = db.get<{ type: string }>('SELECT type FROM libraries WHERE id = ?', libraryId);
+    if (lib?.type === 'movies' || lib?.type === 'iptv-movies') types = ['movie'];
+    else if (lib?.type === 'shows' || lib?.type === 'iptv-shows') types = ['show'];
+  }
+
+  const filters = q.list('filters').map((f) => f.toLowerCase());
+  let favorite = q.bool('isFavorite') === true || filters.includes('isfavorite') ? true : undefined;
+  let played: boolean | undefined = q.bool('isPlayed');
+  if (played === undefined) played = filters.includes('isplayed') ? true : filters.includes('isunplayed') ? false : undefined;
+  const resumable = filters.includes('isresumable');
+  const people = guids(q, 'personIds', 'person');
+  const genre = q.list('genres')[0] ?? guids(q, 'genreIds', 'genre')[0];
+  const year = q.list('years')[0];
+  const search = q.get('searchTerm');
+  const letter = q.get('nameStartsWith');
+  const sort = sortOf(q.list('sortBy')[0]);
+  const order = q.get('sortOrder')?.toLowerCase() === 'descending' ? 'desc' : q.get('sortOrder') ? 'asc' : undefined;
+  const exclude = new Set(guids(q, 'excludeItemIds', 'item'));
+  const done = (r: Paged<Item>): Paged<Item> => (exclude.size ? { ...r, items: r.items.filter((i) => !exclude.has(i.id)) } : r);
+
+  // queryItems has no resumable or person filters: pass them as one extra condition, so every other rule stays shared.
+  const conds: string[] = [];
+  const extraParams: Param[] = [];
+  if (resumable) conds.push('ud.position_ms > 0');
+  for (const name of people) {
+    conds.push("EXISTS (SELECT 1 FROM json_each(i.people) j WHERE json_extract(j.value,'$.name') = ?)");
+    extraParams.push(name);
+  }
+  const extra = conds.length ? { where: conds.join(' AND '), params: extraParams } : undefined;
+
+  return done(queryItems(user, {
+    libraryId, parentId, ancestorId, type: types?.join(','), genre, year: year ? Number(year) : undefined,
+    search, letter, played, favorite, sort, order, limit, offset,
+  }, extra));
+}

@@ -151,7 +151,14 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Only honour X-Forwarded-* from trusted proxies (default: loopback/private networks), so internet clients can't
   // spoof their address. Admin → Network changes the list live; MEDIAMAX_TRUSTED_PROXIES overrides it.
   initNetwork();
-  const app = Fastify({ logger: false, trustProxy, bodyLimit: 50 * 1024 * 1024, routerOptions: { maxParamLength: 500 } });
+  const app = Fastify({
+    logger: false,
+    trustProxy,
+    bodyLimit: 50 * 1024 * 1024,
+    routerOptions: { maxParamLength: 500 },
+    // Jellyfin apps keep the address as typed (phone keyboards capitalise it): /Jellyfin/... reaches the same routes.
+    rewriteUrl: (req) => (req.url ?? '/').replace(/^\/jellyfin(?=[/?]|$)/i, '/jellyfin'),
+  });
   app.addHook('onRoute', (r) => {
     for (const m of [r.method].flat()) routeTable.push({ method: m, url: r.url });
   });
@@ -244,10 +251,12 @@ export async function buildApp(): Promise<FastifyInstance> {
     await api.register((await import('./routes/ai.js')).default);
     await api.register((await import('./routes/subtitleOcr.js')).default);
     await api.register((await import('./routes/downloads.js')).default);
+    await api.register((await import('./routes/jellyfinAdmin.js')).default);
   }, { prefix: '/api/v1' });
 
   await app.register(dlnaRoutes);
   await app.register(subsonicRoutes);
+  await app.register((await import('./routes/jellyfin/index.js')).default);
   app.get('/health', async () => ({ ok: true }));
   app.get('/manifest.webmanifest', async (_req, reply) => reply.type('application/manifest+json').header('Cache-Control', 'no-cache').send(JSON.stringify((await import('./services/branding.js')).webManifest())));
 

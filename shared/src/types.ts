@@ -372,6 +372,15 @@ export interface LinkPreview {
   sameNetwork: boolean;
   requestedAt: string;
 }
+/** GET /jellyfin/quick-connect/preview?code=: the Jellyfin app a Quick Connect code would sign in, shown before approving. */
+export interface JfQuickConnectPreview {
+  /** "TV (Jellyfin for Android TV)": the device and the app. */
+  deviceName: string;
+  appName: string;
+  homeNetwork: boolean;
+  sameNetwork: boolean;
+  requestedAt: string;
+}
 
 export interface LinkCodeResponse {
   /** Short code shown on the TV, e.g. "K7PQ". */
@@ -5058,6 +5067,16 @@ export interface PlaybackRequest {
   audioProcessing?: AudioComforts;
   /** Re-encode the audio (cheap: the video is still copied) so `audioProcessing` is applied even when the audio could be copied. */
   forceAudioProcessing?: boolean;
+}
+
+export interface PlaybackRequest {
+  /**
+   * The client plays a stream from media time 0 and seeks inside it itself (Jellyfin apps). Vibe's remux is a
+   * growing playlist that can't be seeked ahead, so it is transcoded instead.
+   */
+  fullTimeline?: boolean;
+  /** Direct play is not allowed; remux and transcode still are (Jellyfin's retry after a failed direct play). */
+  noDirectPlay?: boolean;
 }
 
 /** How the chosen audio track reaches the client. */

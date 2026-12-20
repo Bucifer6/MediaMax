@@ -1,0 +1,152 @@
+/** Jellyfin apps: lists (items, resume, next up, latest, seasons, episodes, genres, people) and small stubs. */
+import type { Item, User } from '@mediamax/shared';
+import { db } from '../../db.js';
+import {
+  assertCanSee, continueWatching, genres, getChildren, nextItem, nextUp, queryItems, queryWhere, recentlyAdded,
+  selectItems, similarItems,
+} from '../../services/items.js';
+import { itemDto, nameItemDto, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
+import { vibeIdOf } from '../../services/jellyfin/ids.js';
+import { itemsQuery } from '../../services/jellyfin/query.js';
+import { notFound } from '../../util/errors.js';
+import { toInt } from '../../util/misc.js';
+import { route, type JfCall } from './router.js';
+
+const list = (Items: unknown[], total = Items.length, start = 0) => ({ Items, TotalRecordCount: total, StartIndex: start });
+const dtos = (items: Item[]) => items.map((i) => itemDto(i));
+const noItems = () => list([]);
+
+/** The Vibe id behind an item GUID the user may see; 404 otherwise. */
+function itemId(c: JfCall, guid: string | undefined): string {
+  const id = vibeIdOf(guid, 'item');
+  if (!id) throw notFound('Item not found');
+  assertCanSee(c.auth!.user as User, id);
+  return id;
+}
+const user = (c: JfCall) => c.auth!.user as User;
+
+function items(c: JfCall) {
+  const r = itemsQuery(user(c), c.q);
+  return list(dtos(r.items), r.total, r.offset);
+}
+route('GET', '/Items', items);
+route('GET', '/Users/{userId}/Items', items);
+
+function resume(c: JfCall) {
+  const types = c.q.list('mediaTypes').map((t) => t.toLowerCase());
+  if (types.length && types.every((t) => t === 'audio')) return noItems();
+  const found = continueWatching(user(c), toInt(c.q.int('limit'), 20, 1, 100));
+  const start = toInt(c.q.int('startIndex'), 0, 0);
+  return list(dtos(found.slice(start)), found.length, start);
+}
+route('GET', '/UserItems/Resume', resume);
+route('GET', '/Users/{userId}/Items/Resume', resume);
+
+route('GET', '/Shows/NextUp', (c) => {
+  const series = c.q.get('seriesId');
+  if (series) {
+    const id = vibeIdOf(series, 'item');
+    if (!id) return noItems();
+    try {
+      const n = nextItem(user(c), id);
+      return list(n ? dtos([n]) : []);
+    } catch {
+      return noItems();
+    }
+  }
+  const found = nextUp(user(c), toInt(c.q.int('limit'), 20, 1, 100));
+  const start = toInt(c.q.int('startIndex'), 0, 0);
+  return list(dtos(found.slice(start)), found.length, start);
+});
+route('GET', '/Shows/Upcoming', noItems);
+
+function latest(c: JfCall) {
+  const parent = c.q.get('parentId');
+  let libraryId: string | null = null;
+  if (parent) {
+    const r = resolveItemGuid(user(c), parent);
+    if (!r || r.kind !== 'library') return [];
+    libraryId = r.lib.id;
+  }
+  return dtos(recentlyAdded(user(c), libraryId, toInt(c.q.get('limit'), 16, 1, 100)));
+}
+route('GET', '/Items/Latest', latest);
+route('GET', '/Users/{userId}/Items/Latest', latest);
+
+route('GET', '/Shows/{seriesId}/Seasons', (c) => {
+  const r = getChildren(user(c), itemId(c, c.params.seriesId), { limit: 2000 });
+  return list(dtos(r.items.filter((i) => i.type === 'season')));
+});
+
+route('GET', '/Shows/{seriesId}/Episodes', (c) => {
+  const u = user(c);
+  const showId = itemId(c, c.params.seriesId);
+  let eps: Item[];
+  const seasonGuid = c.q.get('seasonId');
+  const seasonNo = c.q.int('season');
+  if (seasonGuid) eps = getChildren(u, itemId(c, seasonGuid), { limit: 2000 }).items;
+  else if (seasonNo !== undefined) {
+    eps = selectItems(u, "i.grandparent_id = ? AND i.type = 'episode' AND COALESCE(i.parent_idx, 0) = ?", [showId, seasonNo], 'ORDER BY COALESCE(i.idx, 0)');
+  } else {
+    eps = selectItems(u, "i.grandparent_id = ? AND i.type = 'episode'", [showId], 'ORDER BY COALESCE(i.parent_idx, 0), COALESCE(i.idx, 0)');
+  }
+  const startItem = vibeIdOf(c.q.get('startItemId'), 'item');
+  if (startItem) {
+    const at = eps.findIndex((e) => e.id === startItem);
+    if (at > 0) eps = eps.slice(at);
+  }
+  const start = toInt(c.q.int('startIndex'), 0, 0);
+  const lim = c.q.int('limit');
+  const page = eps.slice(start, lim !== undefined && lim > 0 ? start + lim : undefined);
+  return list(dtos(page), eps.length, start);
+});
+
+route('GET', '/Genres', (c) => {
+  let libraryId: string | undefined;
+  const parent = c.q.get('parentId');
+  if (parent) {
+    const r = resolveItemGuid(user(c), parent);
+    if (!r || r.kind !== 'library') return noItems();
+    libraryId = r.lib.id;
+  }
+  const term = c.q.get('searchTerm')?.toLowerCase();
+  const all = genres(user(c), libraryId).filter((g) => !term || g.toLowerCase().includes(term));
+  const start = toInt(c.q.int('startIndex'), 0, 0);
+  const lim = c.q.int('limit');
+  return list(all.slice(start, lim !== undefined && lim > 0 ? start + lim : undefined).map((g) => nameItemDto('genre', g)), all.length, start);
+});
+
+route('GET', '/Persons', (c) => {
+  const term = c.q.get('searchTerm');
+  if (!term) return noItems();
+  const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+  // Titles the user can see that have a matching person, then those titles' people.
+  const seen = queryWhere(user(c), "EXISTS (SELECT 1 FROM item_people p WHERE p.item_id = i.id AND p.name LIKE ? ESCAPE '\\')", [like], 'title', 'asc', 500, 0);
+  if (!seen.items.length) return noItems();
+  const limit = toInt(c.q.int('limit'), 100, 1, 500);
+  const rows = db.all<{ name: string }>(
+    "SELECT DISTINCT name FROM item_people WHERE item_id IN (SELECT value FROM json_each(?)) AND name LIKE ? ESCAPE '\\' ORDER BY name LIMIT ?",
+    JSON.stringify(seen.items.map((i) => i.id)), like, limit);
+  return list(rows.map((r) => nameItemDto('person', r.name)));
+});
+
+route('GET', '/Studios', noItems);
+
+route('GET', '/Items/Filters', (c) => ({ Genres: genres(user(c)), Years: [], OfficialRatings: [], Tags: [] }));
+route('GET', '/Items/Filters2', (c) => ({ Genres: genres(user(c)).map((g) => ({ Name: g, Id: nameItemDto('genre', g).Id })), Tags: [] }));
+
+route('GET', '/Items/{itemId}/Similar', (c) => {
+  const items = similarItems(user(c), itemId(c, c.params.itemId), toInt(c.q.int('limit'), 12, 1, 50));
+  return list(dtos(items));
+});
+route('GET', '/Items/{itemId}/SpecialFeatures', (c) => dtos(queryItems(user(c), { parentId: itemId(c, c.params.itemId), type: 'video' }).items));
+route('GET', '/Items/{itemId}/LocalTrailers', () => []);
+route('GET', '/Items/{itemId}/Intros', noItems);
+
+route('GET', '/DisplayPreferences/{id}', (c) => ({
+  Id: c.params.id, SortBy: 'SortName', RememberIndexing: false, PrimaryImageHeight: 250, PrimaryImageWidth: 250, CustomPrefs: {},
+  ScrollDirection: 'Horizontal', ShowBackdrop: true, RememberSorting: false, SortOrder: 'Ascending', ShowSidebar: false, Client: c.q.get('client') ?? 'emby',
+}));
+route('POST', '/DisplayPreferences/{id}', () => undefined);
+route('GET', '/MediaSegments/{itemId}', noItems);
+

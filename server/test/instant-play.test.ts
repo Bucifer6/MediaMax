@@ -223,6 +223,53 @@ test('Start Over discards a remux prepared a few seconds into the film', async (
   await stopSessionReq(tokA, s.json().sessionId);
 });
 
+// Jellyfin apps play from media time 0 and seek themselves: a remux (a growing playlist) can't be seeked ahead.
+const setPosition = (itemId: string, ms: number) => db.run(
+  'INSERT INTO user_data (user_id, item_id, position_ms) VALUES (?, ?, ?) ON CONFLICT(user_id, item_id) DO UPDATE SET position_ms = excluded.position_ms',
+  user.id, itemId, ms,
+);
+
+test('fullTimeline: a resumed remux-able item with no startMs is transcoded', async () => {
+  const id = idOf('Remux One');
+  setPosition(id, 5000);
+  const s = await start(tokA, id, { fullTimeline: true });
+  assert.equal(s.statusCode, 200, s.body);
+  assert.equal(s.json().method, 'transcode');
+  assert.equal(s.json().streamStartMs, 0);
+  await stopSessionReq(tokA, s.json().sessionId);
+  setPosition(id, 0);
+});
+
+test('fullTimeline: the same item from position 0 is transcoded too', async () => {
+  const id = idOf('Remux One');
+  setPosition(id, 0);
+  const s = await start(tokA, id, { fullTimeline: true });
+  assert.equal(s.statusCode, 200, s.body);
+  assert.equal(s.json().method, 'transcode');
+  await stopSessionReq(tokA, s.json().sessionId);
+});
+
+test('without fullTimeline the same resumed request still remuxes', async () => {
+  const id = idOf('Remux One');
+  setPosition(id, 5000);
+  const s = await start(tokA, id, {});
+  assert.equal(s.statusCode, 200, s.body);
+  assert.equal(s.json().method, 'remux');
+  await stopSessionReq(tokA, s.json().sessionId);
+  setPosition(id, 0);
+});
+
+test('noDirectPlay: a direct-playable item is remuxed', async () => {
+  const id = idOf('Direct One');
+  const d = await start(tokA, id, {});
+  assert.equal(d.json().method, 'direct', 'control: direct without the flag');
+  await stopSessionReq(tokA, d.json().sessionId);
+  const s = await start(tokA, id, { noDirectPlay: true });
+  assert.equal(s.statusCode, 200, s.body);
+  assert.equal(s.json().method, 'remux');
+  await stopSessionReq(tokA, s.json().sessionId);
+});
+
 test('a start with a different request does not adopt the warm job (and stops it)', async () => {
   const id = idOf('Remux One');
   await prepare(tokA, id, {});

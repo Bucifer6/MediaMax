@@ -42,6 +42,7 @@ export const ADMIN_NAV: AdminNavEntry[] = [
   { to: '/admin/settings', get label() { return tr('admin.serverSettings.serverSettings'); }, icon: 'server', group: 'System', keywords: 'general metadata tmdb cinema dvr requests notifications arr sonarr radarr sso trickplay subtitles trakt lastfm playlist import spotify tidal youtube google dlna webhooks karaoke' },
   { to: '/admin/network', get label() { return tr('admin.nav.networkHttps'); }, icon: 'link', group: 'System', keywords: 'ports certificate tls proxy' },
   { to: '/admin/remote', get label() { return tr('admin.remoteAccess.remoteAccess'); }, icon: 'globe', group: 'System', keywords: 'upnp port forwarding outside' },
+  { to: '/admin/jellyfin', get label() { return tr('admin.jellyfin.title'); }, icon: 'tv', group: 'Server', keywords: 'jellyfin swiftfin android tv apps' },
   { to: '/admin/security', get label() { return tr('settings.security'); }, icon: 'shield', group: 'System', keywords: 'ban ip failed logins fail2ban' },
   { to: '/admin/updates', get label() { return tr('admin.updates.updates'); }, icon: 'download', group: 'System', keywords: 'upgrade new version release github install' },
   { to: '/admin/backups', get label() { return tr('admin.backups.backups'); }, icon: 'layers', group: 'System', keywords: 'restore export' },

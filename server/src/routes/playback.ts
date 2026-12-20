@@ -241,6 +241,138 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
   return reply.send(out);
 }
 
+/** Direct play of one media file (or a provider's remote file), with Range support. */
+export async function serveDirect(req: FastifyRequest<{ Params: { mediaId: string }; Querystring: { session?: string } }>, reply: FastifyReply) {
+  const { user } = requireUser(req);
+  assertRemoteAllowed(user, remoteAddr(req));
+  const m = db.get('SELECT * FROM media WHERE id = ?', req.params.mediaId);
+  if (!m) throw notFound('Media not found');
+  assertCanSee(user, m.item_id);
+  // Direct play outside the viewing schedule (downloads for offline use are not playback and stay allowed).
+  assertWatchingAllowed(user);
+  if (req.query.session) {
+    const s = getSession(req.query.session);
+    if (s?.ctx.user.id === user.id && s.mediaId === m.id) {
+      touchSession(s.id);
+      if (req.method === 'GET') meterResponse(s.id, reply.raw);
+    }
+  }
+  const mime = MIME[(m.container ?? path.extname(m.path ?? '').slice(1)).toLowerCase()] ?? 'application/octet-stream';
+  if (m.path) {
+    return sendFileRange(req, reply, m.path, mime);
+  }
+  const ua = db.get<{ user_agent: string | null }>('SELECT s.user_agent FROM live_sources s JOIN libraries l ON l.source_id = s.id JOIN items i ON i.library_id = l.id WHERE i.id = ?', m.item_id)?.user_agent;
+  return proxyRemote(req, reply, m.remote_url, ua || USER_AGENT, mime, isUntrustedMedia(m.item_id));
+}
+
+/** Send a segment file, noting when it starts going out and its size (Admin → Overview's rate and connection speed). */
+function metered(sessionId: string, file: string) {
+  let bytes = 0;
+  try {
+    bytes = fs.statSync(file).size;
+  } catch {
+    /* createReadStream reports it */
+  }
+  segmentSending(sessionId, bytes);
+  return fs.createReadStream(file);
+}
+
+/** HLS playlists and segments of a playback session (Vibe's own players, Live TV, and the Jellyfin apps). */
+export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string; file: string } }>, reply: FastifyReply) {
+  const a = requireUser(req);
+  const s = getSession(req.params.sessionId);
+  // A distinct code: players start a new session at the same position rather than give up.
+  if (!s) throw new HttpError(404, 'Playback session has ended', 'session_ended');
+  if (s.ctx.user.id !== a.user.id) throw forbidden();
+  // Permissions can change after playback starts, or the client can move off the home network.
+  assertRemoteAllowed(a.user, remoteAddr(req));
+  if (s.itemId) assertCanSee(a.user, s.itemId);
+  if (s.channelId) liveChannelStillAllowed(a.user, s.channelId);
+  // A viewing window ended: no more segments (the reaper stops the session itself within 30 s).
+  assertWatchingAllowed(a.user);
+  touchSession(s.id);
+  const file = req.params.file;
+  // The next segment asked for: the previous one has downloaded (its connection-speed sample).
+  if (/(^|_)seg\d+\.(ts|m4s)$/.test(file)) segmentRequested(s.id);
+  // A bearer header produces a newly timed media token on each request. HLS requires the URI
+  // of an already-listed segment to stay fixed across playlist reloads (RFC 8216 §6.3.4).
+  // Keep the original signed media token only for its own device. A different device on the
+  // same account, or a media-only link, must keep its own credentials and expiry.
+  const mediaToken = !a.viaUrlToken && a.deviceRowId === s.ctx.deviceRowId ? s.ctx.token : a.token;
+  const q = `?token=${encodeURIComponent(mediaToken)}`;
+  // Adaptive transcode: master playlist of renditions + per-rendition playlists/segments (abr.ts).
+  if (s.abr) {
+    if (s.state === 'buffering' && file.endsWith('.m3u8')) s.state = 'playing';
+    if (file === 'master.m3u8') {
+      reply.header('Cache-Control', 'no-cache').type('application/vnd.apple.mpegurl');
+      return s.abr.master(q);
+    }
+    const r = await renditionRequest(s.abr, file, q);
+    if (!r) throw notFound();
+    if (r.kind === 'playlist') {
+      reply.header('Cache-Control', 'no-cache').type('application/vnd.apple.mpegurl');
+      return r.body;
+    }
+    reply.type(r.type).header('Cache-Control', 'private, max-age=600');
+    return metered(s.id, r.path);
+  }
+  const job = s.job ?? liveJobBySession.get(s.id);
+  if (!job) throw notFound('No stream for this session');
+  // A live channel that could not be reconnected: say so, so the player starts the channel afresh instead of
+  // reloading a playlist that will never move again.
+  if (job.opts.mode === 'live' && job.opts.liveResume && job.ended) throw new HttpError(410, 'The live stream has ended', 'stream_ended');
+  reply.header('Cache-Control', 'no-cache');
+  // Dolby Vision remux: a real master playlist (DV CODECS / SUPPLEMENTAL-CODECS / VIDEO-RANGE) over ffmpeg's media playlist.
+  if (file === 'master.m3u8' && job.opts.mode === 'remux' && job.opts.dolbyVision) {
+    reply.type('application/vnd.apple.mpegurl');
+    if (s.state === 'buffering') s.state = 'playing';
+    return doviMasterForJob(job.opts.dolbyVision, () => job.initSegment(), `stream.m3u8${q}`);
+  }
+  if (file.endsWith('.m3u8')) {
+    // The same header reply.type() sets, spelled so code scanning sees a playlist, not a page, is sent (CodeQL's
+    // Fastify model reads reply.header but not reply.type). The body is numbers, fixed text and the signed token.
+    reply.header('Content-Type', 'application/vnd.apple.mpegurl');
+    if (s.state === 'buffering') s.state = 'playing';
+    // Unknown duration (a provider film that could not be probed): ffmpeg's growing playlist, not a one-segment VOD.
+    if (job.opts.mode === 'transcode' && !job.opts.durationSec) {
+      await job.waitForPlaylist();
+      return job.rewrittenPlaylist(q);
+    }
+    if (job.opts.mode === 'transcode') return job.vodPlaylist(q);
+    if (job.opts.mode === 'live') {
+      // Two segments in hand before a player gets the first playlist (TranscodeJob.waitForPlaylist).
+      await job.waitForPlaylist(30000, 2 * job.segmentSeconds);
+      return job.rewrittenPlaylist(q);
+    }
+    // Remux: serve ffmpeg's event playlist.
+    await job.waitForPlaylist();
+    return job.rewrittenPlaylist(q);
+  }
+  if (file === 'init.mp4' && job.segmentType === 'fmp4') {
+    const initPath = await job.initSegment();
+    reply.type('video/mp4').header('Cache-Control', 'private, max-age=600');
+    return metered(s.id, initPath);
+  }
+  const m = file.match(/^seg(\d+)\.(ts|m4s)$/);
+  if (!m || m[2] !== job.segmentExt) throw notFound();
+  const n = parseInt(m[1], 10);
+  let segPath: string;
+  if (job.opts.mode === 'transcode') segPath = await job.waitForSegment(n);
+  else {
+    // Remux: without this the throttle measured "ahead" from segment 0 and could pause ffmpeg for good.
+    if (job.opts.mode === 'remux') job.requested(n);
+    segPath = job.segmentPath(n);
+    // Live: a segment older than the playlist will not come back; a 404 now lets the player reload and carry on.
+    if (job.opts.mode === 'live' && job.liveSegmentGone(n)) throw notFound('Segment not available');
+    const t0 = Date.now();
+    const deadline = t0 + 20000;
+    while (!fs.existsSync(segPath) && Date.now() < deadline && !job.killed) await new Promise((r) => setTimeout(r, pollDelay(Date.now() - t0)));
+    if (!fs.existsSync(segPath)) throw notFound('Segment not available');
+  }
+  reply.type(job.segmentType === 'fmp4' ? 'video/mp4' : 'video/mp2t').header('Cache-Control', 'private, max-age=600');
+  return metered(s.id, segPath);
+}
+
 export default async function playbackRoutes(app: FastifyInstance) {
   // The apps' own problem reports, into the server log (services/clientLog.ts).
   app.post<{ Body: ClientReport }>('/client-log', async (req, reply) => {
@@ -342,137 +474,10 @@ export default async function playbackRoutes(app: FastifyInstance) {
     return sendFileRange(req, reply, file, MIME[path.extname(file).slice(1).toLowerCase()] ?? 'application/octet-stream');
   });
 
-  app.get<{ Params: { mediaId: string }; Querystring: { session?: string } }>('/stream/direct/:mediaId', async (req, reply) => {
-    const { user } = requireUser(req);
-    assertRemoteAllowed(user, remoteAddr(req));
-    const m = db.get('SELECT * FROM media WHERE id = ?', req.params.mediaId);
-    if (!m) throw notFound('Media not found');
-    assertCanSee(user, m.item_id);
-    // Direct play outside the viewing schedule (downloads for offline use are not playback and stay allowed).
-    assertWatchingAllowed(user);
-    if (req.query.session) {
-      const s = getSession(req.query.session);
-      if (s?.ctx.user.id === user.id && s.mediaId === m.id) {
-        touchSession(s.id);
-        if (req.method === 'GET') meterResponse(s.id, reply.raw);
-      }
-    }
-    const mime = MIME[(m.container ?? path.extname(m.path ?? '').slice(1)).toLowerCase()] ?? 'application/octet-stream';
-    if (m.path) {
-      return sendFileRange(req, reply, m.path, mime);
-    }
-    const ua = db.get<{ user_agent: string | null }>('SELECT s.user_agent FROM live_sources s JOIN libraries l ON l.source_id = s.id JOIN items i ON i.library_id = l.id WHERE i.id = ?', m.item_id)?.user_agent;
-    return proxyRemote(req, reply, m.remote_url, ua || USER_AGENT, mime, isUntrustedMedia(m.item_id));
-  });
+  app.get<{ Params: { mediaId: string }; Querystring: { session?: string } }>('/stream/direct/:mediaId', serveDirect);
 
-  /** Send a segment file, noting when it starts going out and its size (Admin → Overview's rate and connection speed). */
-  const metered = (sessionId: string, file: string) => {
-    let bytes = 0;
-    try {
-      bytes = fs.statSync(file).size;
-    } catch {
-      /* createReadStream reports it */
-    }
-    segmentSending(sessionId, bytes);
-    return fs.createReadStream(file);
-  };
-
-  const hlsHandler = async (req: FastifyRequest<{ Params: { sessionId: string; file: string } }>, reply: FastifyReply) => {
-    const a = requireUser(req);
-    const s = getSession(req.params.sessionId);
-    // A distinct code: players start a new session at the same position rather than give up.
-    if (!s) throw new HttpError(404, 'Playback session has ended', 'session_ended');
-    if (s.ctx.user.id !== a.user.id) throw forbidden();
-    // Permissions can change after playback starts, or the client can move off the home network.
-    assertRemoteAllowed(a.user, remoteAddr(req));
-    if (s.itemId) assertCanSee(a.user, s.itemId);
-    if (s.channelId) liveChannelStillAllowed(a.user, s.channelId);
-    // A viewing window ended: no more segments (the reaper stops the session itself within 30 s).
-    assertWatchingAllowed(a.user);
-    touchSession(s.id);
-    const file = req.params.file;
-    // The next segment asked for: the previous one has downloaded (its connection-speed sample).
-    if (/(^|_)seg\d+\.(ts|m4s)$/.test(file)) segmentRequested(s.id);
-    // A bearer header produces a newly timed media token on each request. HLS requires the URI
-    // of an already-listed segment to stay fixed across playlist reloads (RFC 8216 §6.3.4).
-    // Keep the original signed media token only for its own device. A different device on the
-    // same account, or a media-only link, must keep its own credentials and expiry.
-    const mediaToken = !a.viaUrlToken && a.deviceRowId === s.ctx.deviceRowId ? s.ctx.token : a.token;
-    const q = `?token=${encodeURIComponent(mediaToken)}`;
-    // Adaptive transcode: master playlist of renditions + per-rendition playlists/segments (abr.ts).
-    if (s.abr) {
-      if (s.state === 'buffering' && file.endsWith('.m3u8')) s.state = 'playing';
-      if (file === 'master.m3u8') {
-        reply.header('Cache-Control', 'no-cache').type('application/vnd.apple.mpegurl');
-        return s.abr.master(q);
-      }
-      const r = await renditionRequest(s.abr, file, q);
-      if (!r) throw notFound();
-      if (r.kind === 'playlist') {
-        reply.header('Cache-Control', 'no-cache').type('application/vnd.apple.mpegurl');
-        return r.body;
-      }
-      reply.type(r.type).header('Cache-Control', 'private, max-age=600');
-      return metered(s.id, r.path);
-    }
-    const job = s.job ?? liveJobBySession.get(s.id);
-    if (!job) throw notFound('No stream for this session');
-    // A live channel that could not be reconnected: say so, so the player starts the channel afresh instead of
-    // reloading a playlist that will never move again.
-    if (job.opts.mode === 'live' && job.opts.liveResume && job.ended) throw new HttpError(410, 'The live stream has ended', 'stream_ended');
-    reply.header('Cache-Control', 'no-cache');
-    // Dolby Vision remux: a real master playlist (DV CODECS / SUPPLEMENTAL-CODECS / VIDEO-RANGE) over ffmpeg's media playlist.
-    if (file === 'master.m3u8' && job.opts.mode === 'remux' && job.opts.dolbyVision) {
-      reply.type('application/vnd.apple.mpegurl');
-      if (s.state === 'buffering') s.state = 'playing';
-      return doviMasterForJob(job.opts.dolbyVision, () => job.initSegment(), `stream.m3u8${q}`);
-    }
-    if (file.endsWith('.m3u8')) {
-      // The same header reply.type() sets, spelled so code scanning sees a playlist, not a page, is sent (CodeQL's
-      // Fastify model reads reply.header but not reply.type). The body is numbers, fixed text and the signed token.
-      reply.header('Content-Type', 'application/vnd.apple.mpegurl');
-      if (s.state === 'buffering') s.state = 'playing';
-      // Unknown duration (a provider film that could not be probed): ffmpeg's growing playlist, not a one-segment VOD.
-      if (job.opts.mode === 'transcode' && !job.opts.durationSec) {
-        await job.waitForPlaylist();
-        return job.rewrittenPlaylist(q);
-      }
-      if (job.opts.mode === 'transcode') return job.vodPlaylist(q);
-      if (job.opts.mode === 'live') {
-        // Two segments in hand before a player gets the first playlist (TranscodeJob.waitForPlaylist).
-        await job.waitForPlaylist(30000, 2 * job.segmentSeconds);
-        return job.rewrittenPlaylist(q);
-      }
-      // Remux: serve ffmpeg's event playlist.
-      await job.waitForPlaylist();
-      return job.rewrittenPlaylist(q);
-    }
-    if (file === 'init.mp4' && job.segmentType === 'fmp4') {
-      const initPath = await job.initSegment();
-      reply.type('video/mp4').header('Cache-Control', 'private, max-age=600');
-      return metered(s.id, initPath);
-    }
-    const m = file.match(/^seg(\d+)\.(ts|m4s)$/);
-    if (!m || m[2] !== job.segmentExt) throw notFound();
-    const n = parseInt(m[1], 10);
-    let segPath: string;
-    if (job.opts.mode === 'transcode') segPath = await job.waitForSegment(n);
-    else {
-      // Remux: without this the throttle measured "ahead" from segment 0 and could pause ffmpeg for good.
-      if (job.opts.mode === 'remux') job.requested(n);
-      segPath = job.segmentPath(n);
-      // Live: a segment older than the playlist will not come back; a 404 now lets the player reload and carry on.
-      if (job.opts.mode === 'live' && job.liveSegmentGone(n)) throw notFound('Segment not available');
-      const t0 = Date.now();
-      const deadline = t0 + 20000;
-      while (!fs.existsSync(segPath) && Date.now() < deadline && !job.killed) await new Promise((r) => setTimeout(r, pollDelay(Date.now() - t0)));
-      if (!fs.existsSync(segPath)) throw notFound('Segment not available');
-    }
-    reply.type(job.segmentType === 'fmp4' ? 'video/mp4' : 'video/mp2t').header('Cache-Control', 'private, max-age=600');
-    return metered(s.id, segPath);
-  };
-  app.get<{ Params: { sessionId: string; file: string } }>('/stream/hls/:sessionId/:file', hlsHandler);
-  app.get<{ Params: { sessionId: string; file: string } }>('/livetv/hls/:sessionId/:file', hlsHandler);
+  app.get<{ Params: { sessionId: string; file: string } }>('/stream/hls/:sessionId/:file', serveHls);
+  app.get<{ Params: { sessionId: string; file: string } }>('/livetv/hls/:sessionId/:file', serveHls);
 
   // WebVTT (default, legacy) or the original format for the clients' own renderers: .srt / .ass / .ssa / .sup (streaming.ts).
   app.get<{ Params: { mediaId: string; index: string }; Querystring: { partial?: string } }>('/stream/subtitles/:mediaId/:index', serveSubtitle);
