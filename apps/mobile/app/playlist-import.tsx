@@ -5,7 +5,8 @@
  * Helpers: src/utils/playlistImport.ts.
  */
 import * as DocumentPicker from 'expo-document-picker';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
+import { STORE_BUILD } from '@/storeBuild';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, View } from 'react-native';
 import type { PlaylistImportJob, PlaylistImportSignInStart, PlaylistImportSource, SourcePlaylistInfo } from '@/api/types';
@@ -37,7 +38,13 @@ type Step =
 
 const TILE_ICON = { spotify: 'musical-notes-outline', tidal: 'water-outline', youtube: 'logo-youtube', plex: 'play-circle-outline', link: 'link-outline', file: 'document-outline' } as const;
 
-export default function PlaylistImportScreen() {
+/** Store builds leave the playlist import out (it reads YouTube and other services): the web app has it. */
+export default function PlaylistImport() {
+  if (STORE_BUILD) return <Redirect href="/" />;
+  return <PlaylistImportScreen />;
+}
+
+function PlaylistImportScreen() {
   const t = useTheme();
   const api = useApi();
   const { user } = useSession();

@@ -189,7 +189,7 @@ test('a running source stream holds a play session: counts towards the stream li
   const acct = getUser((await createUser({ username: 'so-limit', password: 'pass1234', libraryIds: ['so-lib'], allowExternalSources: true })).id);
   db.run('UPDATE users SET max_streams = 1 WHERE id = ?', acct.id);
   const tv = issueToken(acct.id, { deviceId: 'so-l-tv', deviceName: 'TV', platform: 'android' }).token;
-  const phone = issueToken(acct.id, { deviceId: 'so-l-phone', deviceName: 'Phone', platform: 'ios' }).token;
+  const phone = issueToken(acct.id, { deviceId: 'so-l-phone', deviceName: 'Phone', platform: 'android' }).token;
   const r = await src.findStreams(getUser(acct.id), q, 'so-m1');
   const nas = r.streams.find((s) => s.name === 'NAS 1080p')!;
   const home = { remoteAddress: '192.168.1.5' };

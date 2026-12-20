@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { HelpArticle, HelpIndex, HelpSearchResponse, HelpWhatsNew } from '@mediamax/shared';
 import { config } from '../config.js';
-import { requireAdmin } from '../http.js';
+import { isStoreRequest, requireAdmin } from '../http.js';
 import { getBranding } from '../services/branding.js';
 import { helpArticle, helpIndex, helpSearch, helpWhatsNew } from '../services/help.js';
 import { diagnosticsZip } from '../services/diagnostics.js';
@@ -19,27 +19,27 @@ import { LOCALES } from '../services/i18n/core.js';
  * Articles come in the reader's language (their profile's choice, else the app's Accept-Language), English otherwise.
  */
 export default async function helpRoutes(app: FastifyInstance) {
-  const ctx = (req: FastifyRequest) => ({ isAdmin: !!req.auth?.user.isAdmin, product: getBranding().serverName || 'Vibe', locale: requestLocale(req) });
+  const ctx = (req: FastifyRequest) => ({ isAdmin: !!req.auth?.user.isAdmin, product: getBranding().serverName || 'Vibe', locale: requestLocale(req), storeApp: isStoreRequest(req) });
 
   /** Articles only change with the server version and the product name: cache per audience with an ETag. */
   function cached<T>(req: FastifyRequest, reply: FastifyReply, key: string, body: () => T): T | FastifyReply {
-    const { isAdmin, product, locale } = ctx(req);
+    const { isAdmin, product, locale, storeApp } = ctx(req);
     // The language goes next to the hash, not into it: only fixed values (version, branding, the article key) are hashed.
     const lang = LOCALES.findIndex((l) => l.code === locale);
-    const etag = `"${crypto.createHash('sha256').update(`${config.version}|${product}|${key}`).digest('base64url').slice(0, 20)}-${isAdmin ? 'a' : 'u'}${lang}"`;
-    reply.header('ETag', etag).header('Cache-Control', 'private, max-age=300').header('Vary', 'Authorization, Accept-Language');
+    const etag = `"${crypto.createHash('sha256').update(`${config.version}|${product}|${key}`).digest('base64url').slice(0, 20)}-${isAdmin ? 'a' : 'u'}${storeApp ? 's' : ''}${lang}"`;
+    reply.header('ETag', etag).header('Cache-Control', 'private, max-age=300').header('Vary', 'Authorization, Accept-Language, X-Kinora-Store, X-Kinora-Platform');
     if (req.headers['if-none-match'] === etag) return reply.status(304).send();
     return body();
   }
 
   app.get('/help', async (req, reply) => {
-    const { isAdmin, product, locale } = ctx(req);
-    return cached<HelpIndex>(req, reply, 'index', () => helpIndex(isAdmin, product, config.version, locale));
+    const { isAdmin, product, locale, storeApp } = ctx(req);
+    return cached<HelpIndex>(req, reply, 'index', () => helpIndex(isAdmin, product, config.version, locale, storeApp));
   });
 
   app.get<{ Querystring: { q?: string } }>('/help/search', async (req): Promise<HelpSearchResponse> => {
-    const { isAdmin, product, locale } = ctx(req);
-    return helpSearch(String(req.query.q ?? ''), isAdmin, product, config.version, locale);
+    const { isAdmin, product, locale, storeApp } = ctx(req);
+    return helpSearch(String(req.query.q ?? ''), isAdmin, product, config.version, locale, storeApp);
   });
 
   app.get('/help/whats-new', async (req, reply) => {
@@ -50,8 +50,8 @@ export default async function helpRoutes(app: FastifyInstance) {
   });
 
   app.get<{ Params: { slug: string } }>('/help/:slug', async (req, reply) => {
-    const { isAdmin, product, locale } = ctx(req);
-    const a = helpArticle(req.params.slug, isAdmin, product, config.version, locale);
+    const { isAdmin, product, locale, storeApp } = ctx(req);
+    const a = helpArticle(req.params.slug, isAdmin, product, config.version, locale, storeApp);
     if (!a) throw notFound('Article not found');
     return cached<HelpArticle>(req, reply, `a:${a.slug}`, () => a);
   });

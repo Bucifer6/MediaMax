@@ -2,6 +2,7 @@
 title: Live TV sources and tuners
 summary: Add Xtream Codes, M3U, HDHomeRun, TVHeadend, SAT>IP and Enigma2 sources, and set up recordings.
 section: admin
+store-apps: no
 audience: admin
 keywords: live tv, iptv, xtream codes, m3u, playlist, hdhomerun, tvheadend, sat>ip, enigma2, tuner, connections, catch-up, vod, series, restream, dvr, recordings, padding, comskip, channels
 related: admin-tv-guide, live-tv-problems, recordings

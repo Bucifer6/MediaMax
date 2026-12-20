@@ -15,12 +15,18 @@ import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 import { ItemRow } from './Row';
 import { EmptyState } from './States';
+import { STORE_BUILD } from '@/storeBuild';
 import { T } from './Text';
 
 type Row = { id: string; title: string; providerName: string; items: Item[] };
 
 /** `standalone`: nothing else is in the tab (no requests), so an empty start page says how to fill it. */
-export function PluginDiscoverSection({ term, kinds, standalone = true }: { term: string; kinds: ('track' | 'movie' | 'episode')[]; standalone?: boolean }) {
+export function PluginDiscoverSection(props: { term: string; kinds: ('track' | 'movie' | 'episode')[]; standalone?: boolean }) {
+  // Store builds leave out plugins (src/storeBuild.ts): their callers don't show this, and it doesn't show itself either.
+  return STORE_BUILD ? null : <PluginDiscoverContent {...props} />;
+}
+
+function PluginDiscoverContent({ term, kinds, standalone = true }: { term: string; kinds: ('track' | 'movie' | 'episode')[]; standalone?: boolean }) {
   const t = useTheme();
   const api = useApi();
   const musicRef = useMusicRef();
