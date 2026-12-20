@@ -1,4 +1,4 @@
-import type { ActivitySummary,
+import type { ActivitySummary, StatsBreakdown,
   ArtworkKind, ArtworkOptionsResponse, ActiveSession, ActivityEntry, AuthResponse, Branding, BrandingAssetKind, Channel, ChannelCategory,
   ChannelQuery, CreateCollectionRequest, CreateLibraryRequest, CreateLiveSourceRequest, CreatePlaylistRequest,
   CreateRecordingRequest, CreateRecordingRuleRequest, CreateUserRequest, BandwidthReport, DashboardStats, Device, DirectoryEntry, DownloadQuality, DvrDefaults,
@@ -192,6 +192,7 @@ export const api = {
     user: (userId: string, year?: number | null, signal?: AbortSignal) =>
       http.get<UserStats>(`/stats/users/${enc(userId)}`, { year: year ?? undefined }, signal),
     server: (days: number, signal?: AbortSignal) => http.get<ServerStats>('/stats/server', { days }, signal),
+    breakdown: (days: number, userId: string | null, signal?: AbortSignal) => http.get<StatsBreakdown>('/stats/breakdown', userId ? { days, userId } : { days }, signal),
   },
 
   lastfm: {
