@@ -5,6 +5,7 @@
 import type { FastifyInstance } from 'fastify';
 import { dispatch } from './router.js';
 import './system.js';
+import './users.js';
 
 export default async function jellyfinRoutes(app: FastifyInstance) {
   // Apps send empty POSTs and bodies with odd content types: JSON when it parses, otherwise nothing.

@@ -64,7 +64,7 @@ function recordFail(ip: string | null) {
  * Rate-limited sign-in style attempt: a rejection counts as a failure for the IP. "Now enter your two-step code" is
  * not one: the right password was given, and counting it locked out a household after ten ordinary sign-ins.
  */
-async function limited<T>(ip: string | null, fn: () => Promise<T>): Promise<T> {
+export async function signInLimited<T>(ip: string | null, fn: () => Promise<T>): Promise<T> {
   rateLimit(ip);
   // The same key rateLimit counts: an IPv6 client by its /64, an IPv4-mapped one as its IPv4 address.
   return pending.run(limitAddress(ip), async () => {
@@ -82,7 +82,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const ip = remoteAddr(req);
     // Passwordless profiles trust the home network: never on behalf of another website a LAN visitor has open.
     const lanTrusted = isLanTrustedRequest(req);
-    return limited(ip, () => auth.login(req.body?.username, req.body?.password, deviceFromRequest(req, req.body), ip ?? undefined, req.body?.totpCode, lanTrusted));
+    return signInLimited(ip, () => auth.login(req.body?.username, req.body?.password, deviceFromRequest(req, req.body), ip ?? undefined, req.body?.totpCode, lanTrusted));
   });
 
   app.get('/auth/profiles', async (req, reply) => {
@@ -96,7 +96,7 @@ export default async function authRoutes(app: FastifyInstance) {
     rateLimit(ip);
     if (!isLanTrustedRequest(req)) throw forbidden('Not available to other websites');
     if (!req.body?.userId || typeof req.body.userId !== 'string') throw badRequest('userId required');
-    return limited(ip, () => auth.profileLogin(req.body.userId, req.body.pin, deviceFromRequest(req, req.body), ip ?? undefined, req.body.totpCode));
+    return signInLimited(ip, () => auth.profileLogin(req.body.userId, req.body.pin, deviceFromRequest(req, req.body), ip ?? undefined, req.body.totpCode));
   });
 
   /* Single sign-on (OpenID Connect). Clients open /auth/oidc/start in a browser;
@@ -135,7 +135,7 @@ export default async function authRoutes(app: FastifyInstance) {
   // Apps finish single sign-on here: the one-time code from `#code=` plus the PKCE verifier give the session token.
   app.post<{ Body: { code?: string; codeVerifier?: string } }>('/auth/oidc/exchange', async (req) => {
     const ip = remoteAddr(req);
-    return limited(ip, async () => oidc.exchangeAppCode(req.body?.code, req.body?.codeVerifier));
+    return signInLimited(ip, async () => oidc.exchangeAppCode(req.body?.code, req.body?.codeVerifier));
   });
 
   app.post('/auth/link/request', async (req) => auth.requestLinkCode(deviceFromRequest(req, (req.body ?? {}) as any), remoteAddr(req)));
@@ -245,7 +245,7 @@ export default async function authRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { code: string }; Body: AcceptInviteRequest }>('/invites/:code/accept', async (req) => {
     const ip = remoteAddr(req);
-    return limited(ip, () => invites.acceptInvite(req.params.code, { ...(req.body ?? ({} as AcceptInviteRequest)), ...deviceFromRequest(req, req.body) } as AcceptInviteRequest, ip ?? undefined));
+    return signInLimited(ip, () => invites.acceptInvite(req.params.code, { ...(req.body ?? ({} as AcceptInviteRequest)), ...deviceFromRequest(req, req.body) } as AcceptInviteRequest, ip ?? undefined));
   });
 
   /* One-time set-password links (accounts imported from Emby). Public: the random token is the secret. */
@@ -255,7 +255,7 @@ export default async function authRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { token: string }; Body: UsePasswordLinkRequest }>('/auth/password-link/:token', async (req) => {
     const ip = remoteAddr(req);
-    return limited(ip, () => passwordLinks.usePasswordLink(req.params.token, { ...(req.body ?? ({} as UsePasswordLinkRequest)), ...deviceFromRequest(req, req.body) }, ip ?? undefined));
+    return signInLimited(ip, () => passwordLinks.usePasswordLink(req.params.token, { ...(req.body ?? ({} as UsePasswordLinkRequest)), ...deviceFromRequest(req, req.body) }, ip ?? undefined));
   });
 
   app.get<{ Querystring: { all?: string } }>('/auth/devices', async (req) => auth.listDevices(requireActingUser(req), req.query.all === 'true'));
