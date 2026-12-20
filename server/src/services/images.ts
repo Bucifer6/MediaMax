@@ -15,6 +15,7 @@ import { imageDemuxer } from '../util/sniff.js';
 import { fileExists } from '../util/fileAsync.js';
 import { confinedPath } from '../util/servablePaths.js';
 import { getKv, setKv } from './settings.js';
+import type { FastifyReply } from 'fastify';
 
 const log = logger('images');
 
@@ -45,6 +46,17 @@ export function registerImage(source: string | null | undefined): string | null 
 /** Copy checks still running (resolveImage waits for one so it never serves a copy that is about to be dropped). */
 const refreshing = new Map<string, Promise<void>>();
 
+/**
+ * A file in the image cache named after a stored image id. The id is already a plain base64url id; the containment
+ * check says so in the form code scanning recognises (CodeQL js/path-injection does not take a regex as a sanitiser).
+ */
+function cachePath(sub: string, name: string): string {
+  const dir = path.join(config.imageCacheDir, sub);
+  const p = path.join(dir, name);
+  if (!p.startsWith(dir + path.sep)) throw notFound('Image not found');
+  return p;
+}
+
 /** Media-folder artwork is copied into the data dir on first use (see resolveImage). */
 const isInDataDir = (p: string) => path.resolve(p).startsWith(config.dataDir + path.sep);
 
@@ -60,7 +72,7 @@ async function cacheLocalCopy(id: string, source: string): Promise<string | null
   if (isInDataDir(file)) return file;
   try {
     // The copy's name comes from the image id and a fixed extension list, never from the original's path.
-    const dest = path.join(config.imageCacheDir, 'local', id.slice(0, 2), id + (CACHE_EXT[path.extname(file).toLowerCase()] ?? '.jpg'));
+    const dest = cachePath(path.join('local', id.slice(0, 2)), id + (CACHE_EXT[path.extname(file).toLowerCase()] ?? '.jpg'));
     await fs.promises.mkdir(path.dirname(dest), { recursive: true });
     await fs.promises.copyFile(file, dest);
     db.run('UPDATE images SET cached = ? WHERE id = ?', dest, id);
@@ -171,11 +183,10 @@ export async function resolvePublicImage(ref: string, width?: number): Promise<{
   if (!id || rest.length || !/^[\w-]{1,64}$/.test(id)) throw notFound('Image not found');
   const expected = Buffer.from(signatureOf(id));
   const signed = !!sig && sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), expected);
-  if (!signed) {
-    const row = db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', id);
-    if (!row || !/^https?:\/\//i.test(row.source)) throw notFound('Image not found');
-  }
-  return resolveImage(id, width);
+  const row = db.get<{ id: string; source: string }>('SELECT id, source FROM images WHERE id = ?', id);
+  if (!row || (!signed && !/^https?:\/\//i.test(row.source))) throw notFound('Image not found');
+  // From here on the stored id is used, never the requested string.
+  return resolveImage(String(row.id), width);
 }
 
 const inflight = new Map<string, Promise<string>>();
@@ -191,7 +202,7 @@ async function fetchWithUserInfo(url: string): Promise<Response> {
 
 async function fetchRemote(id: string, url: string, untrusted: boolean): Promise<string> {
   const ext = (path.extname(new URL(url).pathname).toLowerCase().match(/^\.(jpe?g|png|webp|gif|avif)$/)?.[0]) ?? '.jpg';
-  const dest = path.join(config.imageCacheDir, id.slice(0, 2), id + ext);
+  const dest = cachePath(id.slice(0, 2), id + ext);
   if (fs.existsSync(dest)) return dest;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const init = { signal: AbortSignal.timeout(20000), headers: { 'User-Agent': USER_AGENT } };
@@ -245,17 +256,19 @@ function runResize(src: string, dest: string, width: number): Promise<void> {
 }
 
 export async function resolveImage(id: string, width?: number): Promise<{ path: string; mime: string }> {
-  await refreshing.get(id);
+  await refreshing.get(id); // a map key only; the row is read after any copy check so `cached` is current
   const row = db.get('SELECT * FROM images WHERE id = ?', id);
   if (!row) throw notFound('Image not found');
+  // Every path below is built from the stored id, never from the string the caller passed in.
+  const rid = String(row.id);
   let file: string;
   if (/^https?:\/\//.test(row.source)) {
     if (row.cached && (await exists(row.cached))) file = row.cached;
     else {
-      let p = inflight.get(id);
+      let p = inflight.get(rid);
       if (!p) {
-        p = fetchRemote(id, row.source, !!row.untrusted).finally(() => inflight.delete(id));
-        inflight.set(id, p);
+        p = fetchRemote(rid, row.source, !!row.untrusted).finally(() => inflight.delete(rid));
+        inflight.set(rid, p);
       }
       try {
         file = await p;
@@ -271,7 +284,7 @@ export async function resolveImage(id: string, width?: number): Promise<{ path: 
     file = row.cached;
   } else {
     if (!isLocalImagePath(row.source)) throw notFound('Image file missing');
-    file = await localArtwork(String(row.id), row.source); // the stored id names the cache copy, not the URL's
+    file = await localArtwork(rid, row.source); // the stored id names the cache copy, not the URL's
   }
   const ext = path.extname(file).toLowerCase();
   if (ext === '.svg') throw notFound('Image unavailable');
@@ -280,7 +293,7 @@ export async function resolveImage(id: string, width?: number): Promise<{ path: 
     // Keep transparency: PNG/WebP sources (clear logos, channel logos) are resized to PNG, everything else to JPEG.
     const alpha = ext === '.png' || ext === '.webp';
     // Named after the stored id (never the requested string), which is always a plain base64url id.
-    const dest = path.join(config.imageCacheDir, 'w', `${String(row.id).replace(/[^\w-]/g, '_')}_${w}.${alpha ? 'png' : 'jpg'}`);
+    const dest = cachePath('w', `${rid.replace(/[^\w-]/g, '_')}_${w}.${alpha ? 'png' : 'jpg'}`);
     if (!(await exists(dest))) {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       const key = dest;
@@ -311,4 +324,19 @@ export function pruneImageCache(maxAgeDays = 60) {
     }
   };
   walk(path.join(config.imageCacheDir, 'w'));
+}
+
+/**
+ * Send a resolved image file: weak ETag from size and mtime (artwork can be refreshed behind a stable id, so clients
+ * revalidate), Last-Modified, a sandboxing CSP, 304 when If-None-Match matches. Shared by /images/:id and the Jellyfin
+ * image route; each passes its own Cache-Control.
+ */
+export async function sendImageFile(reply: FastifyReply, ifNoneMatch: string | undefined, img: { path: string; mime: string }, cacheControl: string) {
+  const st = await fs.promises.stat(img.path);
+  const etag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+  reply.header('Cache-Control', cacheControl).header('ETag', etag).header('Last-Modified', st.mtime.toUTCString())
+    .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox").type(img.mime);
+  if (ifNoneMatch && ifNoneMatch.split(',').some((t) => t.trim() === etag)) return reply.code(304).send();
+  reply.header('Content-Length', String(st.size));
+  return fs.createReadStream(img.path);
 }

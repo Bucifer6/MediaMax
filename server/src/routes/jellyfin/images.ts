@@ -1,6 +1,5 @@
 /** Jellyfin apps: artwork. A valid signed tag is the permission; without one the item must be visible to the caller. */
-import fs from 'node:fs';
-import { resolvePublicImage } from '../../services/images.js';
+import { resolvePublicImage, sendImageFile } from '../../services/images.js';
 import { imageTag, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
 import { HttpError, notFound } from '../../util/errors.js';
 import { route, type JfCall } from './router.js';
@@ -40,14 +39,7 @@ async function image(c: JfCall) {
   }
   if (!img) throw notFound('Image not found');
   // Same headers as Vibe's own /images/:id: artwork can be refreshed behind a stable id, so revalidate by ETag.
-  const st = await fs.promises.stat(img.path);
-  const etag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
-  c.reply.header('Cache-Control', 'public, max-age=604800').header('ETag', etag).header('Last-Modified', st.mtime.toUTCString())
-    .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox").type(img.mime);
-  const inm = c.req.headers['if-none-match'];
-  if (inm && inm.split(',').some((t) => t.trim() === etag)) return c.reply.code(304).send();
-  c.reply.header('Content-Length', String(st.size));
-  return fs.createReadStream(img.path);
+  return sendImageFile(c.reply, c.req.headers['if-none-match'], img, 'public, max-age=604800');
 }
 
 route('GET', '/Items/{itemId}/Images/{imageType}', image, { public: true, media: true });
