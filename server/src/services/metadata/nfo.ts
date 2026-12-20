@@ -22,9 +22,14 @@ export interface NfoData {
   /** mal: MyAnimeList id (`<uniqueid type="mal">`), used for AniSkip segments. */
   ids: { tmdb?: string; imdb?: string; tvdb?: string; mal?: string };
   trailer?: string;
+  /** `<musicvideo>` NFOs: the performing artist(s) (several `<artist>` tags are joined with " & ") and album. */
+  artist?: string;
+  album?: string;
+  /** `<musicvideo>` NFOs: MusicBrainz artist id (`<musicbrainzartistid>`), to link the video to a library artist. */
+  musicbrainzArtist?: string;
 }
 
-const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', isArray: (name) => ['genre', 'studio', 'actor', 'director', 'credits', 'uniqueid', 'country', 'tag'].includes(name) });
+const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', isArray: (name) => ['genre', 'studio', 'actor', 'director', 'credits', 'uniqueid', 'country', 'tag', 'artist'].includes(name) });
 
 const text = (v: any): string | undefined => {
   if (v == null) return undefined;
@@ -87,6 +92,9 @@ function parseNfo(xml: string): NfoData | null {
     const n = parseFloat(text(v) ?? '');
     return Number.isFinite(n) ? n : undefined;
   };
+  // Only music video NFOs name artists: elsewhere `<artist>` is not a Kodi field.
+  const artists = doc.musicvideo ? (root.artist ?? []).map(text).filter(Boolean) as string[] : [];
+  const mbArtist = doc.musicvideo ? text(root.musicbrainzartistid)?.split(/[\s/;,]+/)[0] : undefined;
   const mpaa = text(root.mpaa)?.replace(/^Rated\s+/i, '').replace(/^(US|UK|GB):/i, '');
   return {
     title: text(root.title),
@@ -106,5 +114,8 @@ function parseNfo(xml: string): NfoData | null {
     episode: num(root.episode),
     ids,
     trailer: text(root.trailer),
+    ...(artists.length ? { artist: artists.join(' & ') } : {}),
+    ...(doc.musicvideo && text(root.album) ? { album: text(root.album) } : {}),
+    ...(mbArtist && /^[0-9a-f-]{36}$/i.test(mbArtist) ? { musicbrainzArtist: mbArtist.toLowerCase() } : {}),
   };
 }

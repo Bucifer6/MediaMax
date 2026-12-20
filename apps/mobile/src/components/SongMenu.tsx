@@ -18,7 +18,8 @@ import { isStation } from '@/player/station';
 import { useDownloads } from '@/state/downloads';
 import { useMusic } from '@/state/music';
 import { useApi, useCapabilities } from '@/state/session';
-import { openItem } from '@/utils/nav';
+import { useQuery } from '@/api/useQuery';
+import { openItem, playItem } from '@/utils/nav';
 import { t as tx } from '@/i18n';
 
 export function SongMenu({ song, onClose, playing = false, hereId, extra = [], onExtra }: {
@@ -50,9 +51,12 @@ export function SongMenu({ song, onClose, playing = false, hereId, extra = [], o
     undownload: { label: tx('a11y.removeDownload'), icon: 'trash-outline' },
     damaged: { label: tx('app.damaged.report'), icon: 'flag-outline' },
   };
+  // "Watch the music video" when a music video library has one with this song's artist and title.
+  const video = useQuery(song?.type === 'track' ? `musicvideo:${song.id}` : null, (a) => a.musicVideo(song!.id), { staleMs: 300000 }).data?.item ?? null;
   const options: SheetOption[] = song
     ? [
         ...extra,
+        ...(video ? [{ key: 'musicvideo', label: tx('musicVideos.watch'), icon: 'videocam-outline' as const }] : []),
         ...songActions(song, {
           // The row of the song playing: Play next / Add to queue would only add it twice.
           playing: playing || song.id === music.current?.id,
@@ -115,6 +119,7 @@ export function SongMenu({ song, onClose, playing = false, hereId, extra = [], o
       case 'damaged':
         return void api.reportDamaged(s.id).then(() => notify(tx('app.damaged.thanks'))).catch(showError);
       default:
+        if (key === 'musicvideo' && video) return playItem(video.id);
         onExtra?.(key, s);
     }
   };

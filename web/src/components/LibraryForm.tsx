@@ -15,6 +15,7 @@ const TYPES: { value: CreateLibraryRequest['type']; label: string; hint?: string
   { value: 'audiobooks', get label() { return tr('web.search.audiobooks'); }, get hint() { return tr('web.libraryForm.authorBookFoldersOr'); } },
   { value: 'photos', get label() { return tr('admin.branding.photos'); } },
   { value: 'videos', get label() { return tr('web.libraryForm.homeVideos'); } },
+  { value: 'musicvideos', get label() { return tr('musicVideos.libraryType'); }, get hint() { return tr('musicVideos.libraryHint'); } },
 ];
 
 export const DATE_ADDED_OPTIONS: { value: DateAddedSource; label: string }[] = [

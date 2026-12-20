@@ -11,7 +11,7 @@ import { t as tr } from '../i18n';
 const TYPE_TITLES: Record<string, string> = {
   get hero() { return tr('home.row.hero'); }, get continue() { return tr('home.row.continue'); }, get nextup() { return tr('home.row.nextup'); }, get recent() { return tr('home.row.recent'); }, get favorites() { return tr('home.row.favorites'); }, get 'live-now'() { return tr('home.row.liveNow'); },
   get 'favorite-channels'() { return tr('home.row.favoriteChannels'); }, get recordings() { return tr('nav.recordings'); }, get collection() { return tr('admin.branding.collection'); }, get genre() { return tr('admin.branding.genre'); }, get playlist() { return tr('admin.branding.playlist'); },
-  get 'library-recent'() { return tr('home.row.recent'); }, get recommended() { return tr('home.row.recommended'); }, get because() { return tr('admin.branding.becauseYouWatched'); }, get top10() { return tr('web.customizeHome.top10'); },
+  get 'library-recent'() { return tr('home.row.recent'); }, get musicvideos() { return tr('home.row.musicVideos'); }, get recommended() { return tr('home.row.recommended'); }, get because() { return tr('admin.branding.becauseYouWatched'); }, get top10() { return tr('web.customizeHome.top10'); },
   get trending() { return tr('home.row.trending'); }, get watchlist() { return tr('nav.myList'); }, get upcoming() { return tr('home.row.upcoming'); }, get spotlight() { return tr('home.row.spotlight'); },
 };
 

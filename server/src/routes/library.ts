@@ -3,7 +3,7 @@ import { invalidateAllowed } from '../services/music/allowed.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { User, CopyPlaylistRequest, CreateCollectionRequest, CreateLibraryRequest, CreatePlaylistRequest, ItemQuery, ItemSort, SearchResponse, UpdateItemRequest, UpdateLibraryRequest, UpdatePlaylistRequest, PlaylistScope } from '@mediamax/shared';
+import type { User, CopyPlaylistRequest, MusicVideosResponse, TrackMusicVideoResponse, CreateCollectionRequest, CreateLibraryRequest, CreatePlaylistRequest, ItemQuery, ItemSort, SearchResponse, UpdateItemRequest, UpdateLibraryRequest, UpdatePlaylistRequest, PlaylistScope } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { requireAdmin, requireUser } from '../http.js';
@@ -26,8 +26,9 @@ import { similarSongs } from '../services/dj/mix.js';
 import { fileExists } from '../util/fileAsync.js';
 import { imageExtension } from '../util/sniff.js';
 import { syncWatchers } from '../services/watcher.js';
+import { musicVideoForTrack, musicVideosForArtist } from '../services/musicVideos.js';
 
-const LIB_TYPES = ['movies', 'shows', 'music', 'photos', 'videos', 'audiobooks'];
+const LIB_TYPES = ['movies', 'shows', 'music', 'photos', 'videos', 'musicvideos', 'audiobooks'];
 
 /**
  * Lazily fetch an IPTV item's details (provider request + DB write) only for a user whose libraries include it. The
@@ -43,7 +44,7 @@ async function iptvDetailsFor(user: User, id: string) {
 const isPathList = (v: unknown): v is string[] => Array.isArray(v) && v.every((p) => typeof p === 'string');
 
 /** Library types whose scans take the same files: video, audio or pictures. */
-const FILE_KIND: Record<string, string> = { movies: 'video', shows: 'video', videos: 'video', music: 'audio', audiobooks: 'audio', photos: 'image' };
+const FILE_KIND: Record<string, string> = { movies: 'video', shows: 'video', videos: 'video', musicvideos: 'video', music: 'audio', audiobooks: 'audio', photos: 'image' };
 
 /** Folder a is folder b or inside it. */
 const within = (a: string, b: string) => {
@@ -211,6 +212,9 @@ export default async function libraryRoutes(app: FastifyInstance) {
     // Movies and shows use the recommendation engine's similarity (genres, cast, crew, studio, era, co-watching).
     return similarTo(user, req.params.id, limit) ?? similarItems(user, req.params.id, limit);
   });
+  // A music library artist's music videos (artist page row), and the music video of a song ("Watch the music video").
+  app.get<{ Params: { id: string } }>('/items/:id/music-videos', async (req): Promise<MusicVideosResponse> => ({ items: musicVideosForArtist(requireUser(req).user, req.params.id) }));
+  app.get<{ Params: { id: string } }>('/items/:id/music-video', async (req): Promise<TrackMusicVideoResponse> => ({ item: musicVideoForTrack(requireUser(req).user, req.params.id) }));
   app.get<{ Params: { id: string } }>('/items/:id/next', async (req) => nextItem(requireUser(req).user, req.params.id));
 
   app.post<{ Params: { id: string } }>('/items/:id/played', async (req) => setPlayed(requireUser(req).user, req.params.id, true));

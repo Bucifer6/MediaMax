@@ -9,6 +9,7 @@ is free, with no licence, no per-device unlocks and no playback time limits.
 | Feature | Plex | Jellyfin | Emby | Vibe |
 |---|:-:|:-:|:-:|:-:|
 | Movies, TV, music, photos, home videos | ✅ | ✅ | ✅ | ✅ |
+| Music video libraries (Kodi `<musicvideo>` NFO, embedded tags, `Artist - Title (Year)` names; sort by artist; shown on the music artist's page; "Watch the music video" on a song; Recently added music videos Home row) | ✅ | ✅ | ✅ | ✅ |
 | Scene-style filename parsing (`Show.S01E02`, `1x02`, daily shows, multi-episode) | ✅ | ✅ | ✅ | ✅ |
 | Multiple versions of one movie (4K + 1080p) | ✅ | ✅ | ✅ | ✅ |
 | Movie editions (Director's Cut, Extended…) chosen before playing | ✅ (Pass) | 🟡 | 🟡 | ✅ |
@@ -481,4 +482,4 @@ or marked *Not interested* are never suggested.
 See the [ROADMAP](ROADMAP.md) for the client apps, servers and the remaining gaps.
 
 <!-- legacy ideas -->
-Plugin API · music videos · LDAP login · remote access relay.
+Plugin API · LDAP login · remote access relay.

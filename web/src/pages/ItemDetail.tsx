@@ -542,6 +542,29 @@ function ExtrasRow({ extras }: { extras: Item[] }) {
   );
 }
 
+/* ---------------- Music videos ---------------- */
+/** An artist's music videos (from music video libraries), as a row of playable thumbnails. */
+function MusicVideosRow({ artist }: { artist: Item }) {
+  const vids = useAsync(() => api.items.musicVideos(artist.id).then((r) => r.items).catch(() => [] as Item[]), [artist.id]);
+  const list = vids.data ?? [];
+  if (!list.length) return null;
+  return (
+    <Row title={tr('musicVideos.row')} className="tp-extras">
+      {list.map((e) => (
+        <Link key={e.id} to={playLink(e)} className="tp-extra" data-nav>
+          <span className="tp-extra-art">
+            <Img src={e.thumbUrl ?? e.backdropUrl ?? e.posterUrl} width={400} alt="" fallback={<Icon name="video" size={24} />} />
+            <span className="tp-ep-play" aria-hidden="true"><Icon name="play" size={20} /></span>
+            {e.durationMs ? <span className="tp-ep-dur tabular">{formatClock(e.durationMs)}</span> : null}
+          </span>
+          <span className="tp-extra-title">{e.title}</span>
+          {e.year ? <span className="tp-extra-kind">{e.year}</span> : null}
+        </Link>
+      ))}
+    </Row>
+  );
+}
+
 /* ---------------- Rating popover ---------------- */
 function RateButton({ item, onRate, onNotInterested }: { item: Item; onRate: (r: number | null) => void; onNotInterested: () => void }) {
   const r = item.userData.rating;
@@ -655,6 +678,9 @@ export function ItemPage() {
   // Local extras (trailers, featurettes…): an Extras row, and a Trailer button when there's no online trailer.
   const hasExtras = item?.id === itemId && (item.type === 'movie' || item.type === 'show');
   const extras = useAsync(async () => (hasExtras ? api.items.extras(itemId).catch(() => [] as Item[]) : [] as Item[]), [itemId, hasExtras]);
+  // Songs: "Watch the music video" when a music video library has one with the same artist and title.
+  const isSong = item?.id === itemId && item.type === 'track';
+  const songVideo = useAsync(async () => (isSong ? api.items.musicVideo(itemId).then((r) => r.item).catch(() => null) : null), [itemId, isSong]);
   const canReport = useCanReportIssue(item ?? { type: 'photo' });
   // Theme song (theme.mp3 / theme-music/ in the title's folder), quiet while the trailer plays.
   useThemeSong(item?.id === itemId ? item : null, modal !== 'trailer');
@@ -870,6 +896,7 @@ export function ItemPage() {
     if (item.parentId) crumbs.push({ label: item.parentTitle ?? tr('web.itemDetail.season2', { parentIndex: item.parentIndex }), to: `/item/${item.parentId}` });
   } else if (item.type === 'season' && item.parentId) crumbs.push({ label: item.parentTitle ?? tr('hero.show'), to: `/item/${item.parentId}` });
   else if ((item.type === 'album' || item.type === 'track') && item.parentId) crumbs.push({ label: item.parentTitle ?? tr('item.artist'), to: `/item/${item.parentId}` });
+  else if (item.musicVideo?.artistId) crumbs.push({ label: item.musicVideo.artist, to: `/item/${item.musicVideo.artistId}` });
   else if ((item.type === 'bookpart' || item.type === 'podcastepisode') && item.parentId) crumbs.push({ label: item.parentTitle ?? (item.type === 'bookpart' ? tr('item.audiobook') : tr('item.podcast')), to: `/item/${item.parentId}` });
 
   const people = item.people ?? [];
@@ -978,7 +1005,7 @@ export function ItemPage() {
                 <Icon name="play" size={20} /> {playLabel}
               </button>
             )}
-            {(resumable && isVideo(item)) || item.trailerUrl || localTrailer || ['album', 'artist', 'playlist'].includes(item.type) || (item.smart && containerOwned) ? (
+            {(resumable && isVideo(item)) || item.trailerUrl || localTrailer || songVideo.data || ['album', 'artist', 'playlist'].includes(item.type) || (item.smart && containerOwned) ? (
               <div className="tp-pills">
                 {resumable && isVideo(item) && (
                   <button className="btn btn-glass on-media btn-lg" onClick={() => navigate(playLink(item, { fromStart: true, ...tracks }))} data-nav>
@@ -988,6 +1015,11 @@ export function ItemPage() {
                 {(item.trailerUrl || localTrailer) && (
                   <button className="btn btn-glass on-media btn-lg" onClick={() => (localTrailer ? navigate(playLink(localTrailer)) : setModal('trailer'))} data-nav>
                     <Icon name="video" size={18} /> {tr('common.trailer')}
+                  </button>
+                )}
+                {songVideo.data && (
+                  <button className="btn btn-glass on-media btn-lg" onClick={() => navigate(playLink(songVideo.data!))} data-nav>
+                    <Icon name="video" size={18} /> {tr('musicVideos.watch')}
                   </button>
                 )}
                 {(item.type === 'album' || item.type === 'artist' || item.type === 'playlist') && (
@@ -1091,6 +1123,7 @@ export function ItemPage() {
         {(item.type === 'album' || item.type === 'playlist') && <TrackList key={item.smart ? JSON.stringify(item.smart) : 'manual'} parent={item} removable={item.type === 'playlist' && !item.smart && !item.generated && playlistMine} onRemove={removeFromContainer} reorderable={playlistMine && playlistPlain} onReorder={(ids) => void reorderPlaylist(ids)} />}
         {isChartPlaylist(item) && <ChartMissing key={item.id} playlistId={item.id} />}
         {item.type === 'artist' && <ArtistDiscography artist={item} />}
+        {item.type === 'artist' && <MusicVideosRow artist={item} />}
         {item.type === 'artist' && <RelatedArtists artist={item} />}
         {item.type === 'collection' && <ChildrenGrid key={item.smart ? JSON.stringify(item.smart) : 'manual'} parent={item} removable={isAdmin && !item.smart} onRemove={removeFromContainer} />}
         <CastRow item={item} />
