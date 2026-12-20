@@ -6065,7 +6065,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'server.task.made-for-you.name': 'Créer les playlists « Fait pour vous »',
   'server.task.made-for-you.description': 'Actualiser pour chaque auditeur actif les mix quotidiens, En boucle et Titres likés chaque jour, Découvertes de la semaine le lundi et Nouveautés sur le serveur le vendredi, à la première exécution après 04:00 (heure du serveur).',
   'server.task.cleanup.name': 'Nettoyage',
-  'server.task.cleanup.description': 'Purger l’ancienne activité, les données du guide, les images en cache et les fichiers de transcodage obsolètes.',
+  'server.task.cleanup.description': "Purger l’ancienne activité, les données du guide, les images en cache, les anciens rapports de plantage et les fichiers de transcodage obsolètes ; ajouter le résumé hebdomadaire de qui a regardé ou écouté quoi.",
   'admin.updates.steps.docker': 'Récupérez la nouvelle image et recréez le conteneur : `docker compose pull && docker compose up -d` (Docker Compose), mettez à jour le conteneur dans le gestionnaire de conteneurs de votre NAS, ou exécutez `sudo /opt/vibe/install.sh --upgrade` pour le kit de déploiement.',
   'admin.updates.steps.linux': 'Téléchargez le nouveau `vibe-<version>-linux-<arch>.tar.gz` depuis la page de la version, exécutez `sudo systemctl stop vibe`, supprimez l’ancien dossier `web`, copiez les nouveaux fichiers par-dessus les anciens, puis exécutez `sudo systemctl start vibe`.',
   'admin.updates.steps.windows-portable': 'Cette copie a été installée depuis le zip. Téléchargez et exécutez le nouveau `vibe-<version>-windows-x64-setup.exe` depuis la page de la version (il reprend cette installation), ou extrayez le nouveau zip et exécutez à nouveau `install-service.ps1`.',
