@@ -63,6 +63,31 @@ The apps Vibe ships, one per platform. Each takes its branding, theme, home layo
 | **LG TV (webOS)** | `tv/webos` wrapper around the server's web app in TV mode | 🧪 `.ipk` and a Homebrew Channel manifest on every release; Dolby Vision through Vibe's own player | Testing on webOS 5+ TVs (Magic Remote pointer and D-pad, Back to exit), LG Seller Lounge submission with LG's own app id | M |
 | **Roku** | `apps/roku` (native BrightScript / SceneGraph channel) | 🧪 Built: sign-in with a link code, profiles, home rows, libraries, detail pages, music player with lyrics, photos, Live TV with guide, recordings, Discover and requests, device-specific direct play | First run on a real Roku (developer mode sideload), fix what that finds, trick-play thumbnails (BIF), then Roku channel store certification | M |
 
+## Servers
+
+| Platform | Package | Today | Still to do | Size |
+|---|---|---|---|---|
+| **Windows** | Setup program (`vibe-setup-<v>.exe`), portable zip | ✅ Service, tray app, one-click updates | — | — |
+| **Linux** | `vibe-<v>-linux-x64` / `linux-arm64` tarball with a systemd unit; Docker image; `deploy/` kit | ✅ Smoke-tested in CI (binary and systemd unit) | — | — |
+| **macOS** | `vibe-<v>-macos-arm64` / `macos-x64` with a launchd agent | 🗺️ Runs only in Docker today | A single-executable build per Mac architecture with a bundled FFmpeg (VideoToolbox), a launchd agent, data in `~/Library/Application Support/Vibe`, a CI smoke test; later signed and notarised with the Developer ID | M |
+| **NAS** | Docker image (Synology, QNAP, Unraid, TrueNAS) | ✅ | — | — |
+
+## Closing the gaps (order of work)
+
+1. **macOS server** (above). (M)
+2. **Parental controls:** block and allow by tag, and viewing schedules per user. (S)
+3. **Music videos** as a library type, linked to the artist and song. (S–M)
+4. **Photos:** dates from EXIF, folder albums, a timeline and a slideshow on every app. (M)
+5. **Camera upload** from the phone app to a chosen photo library. (M)
+6. **LDAP sign-in**, alongside OIDC. (S–M)
+7. **Ready-made streaming copies:** scheduled conversions of chosen titles for weak devices and remote viewing. (M)
+8. **Folder Sync:** copy chosen titles, converted or not, to a folder or drive. (M)
+9. **Books and comics:** EPUB, PDF, CBZ / CBR libraries with a reader on web and phone. (L)
+10. **Remote access without port forwarding:** a built-in tunnel option (Tailscale / Cloudflare Tunnel guidance, then a relay). (M–L)
+11. **Emby/Jellyfin-compatible API** so Infuse, Swiftfin and Emby for Kodi can connect. (L)
+12. **Apple Watch** remote and music controls. (M)
+13. **Alexa / Google Home:** needs a hosted skill and account linking; Home Assistant covers voice control until then. (M)
+
 ## Where Vibe is weaker today (honest list, December 2026)
 Checked against the code and against Emby's own Premiere feature matrix, since Vibe is pitched as an Emby alternative
 without a licence.
