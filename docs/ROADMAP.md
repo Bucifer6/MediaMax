@@ -26,12 +26,12 @@ The apps Vibe ships, one per platform. Each takes its branding, theme, home layo
 |---|---|---|---|---|
 | **Windows** | Setup program (`vibe-setup-<v>.exe`), portable zip | ✅ Service, tray app, one-click updates | — | — |
 | **Linux** | `vibe-<v>-linux-x64` / `linux-arm64` tarball with a systemd unit; Docker image; `deploy/` kit | ✅ Smoke-tested in CI (binary and systemd unit) | — | — |
-| **macOS** | `vibe-<v>-macos-arm64` / `macos-x64` with a launchd agent | 🗺️ Runs only in Docker today | A single-executable build per Mac architecture with a bundled FFmpeg (VideoToolbox), a launchd agent, data in `~/Library/Application Support/Vibe`, a CI smoke test; later signed and notarised with the Developer ID | M |
+| **macOS** | `vibe-<v>-macos-arm64` / `macos-x64` with a launchd agent | 🧪 Built; CI runs the binary and the launchd install on a Mac. Uses Homebrew's FFmpeg | Signing and notarising with the Developer ID, a bundled FFmpeg | S |
 | **NAS** | Docker image (Synology, QNAP, Unraid, TrueNAS) | ✅ | — | — |
 
 ## Closing the gaps (order of work)
 
-1. **macOS server** (above). (M)
+1. **macOS server**: built (above); signing and notarising still to do. (S)
 2. **Parental controls:** block and allow by tag, and viewing schedules per user. (S)
 3. **Music videos** as a library type, linked to the artist and song. (S–M)
 4. **Photos:** dates from EXIF, folder albums, a timeline and a slideshow on every app. (M)
