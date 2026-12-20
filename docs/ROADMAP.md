@@ -20,39 +20,44 @@ Channels DVR, TiviMate, Audiobookshelf, Navidrome, Infuse and Kodi. It was resea
 10. ✅ **Security & sharing**: TOTP two-factor, invite links, per-user stream/remote/transcode limits, API keys for integrations. (S)
 
 ## By area
-**Playback & video:** HEVC/AV1 transcode output and multichannel passthrough · per-user and remote bandwidth caps ·
-✅ remote control of other clients ("play on TV") · cinema mode (pre-rolls, trailers) · ✅ local extras (trailers, featurettes) ·
+**Playback & video:** ✅ HEVC/AV1 transcode output and multichannel passthrough · per-user and remote bandwidth caps ·
+✅ remote control of other clients ("play on TV") · ✅ cinema mode (pre-rolls, trailers) · ✅ local extras (trailers, featurettes) ·
 ✅ user-visible movie editions · subtitle/audio sync offset · ✅ commercial/preview segment types · client-side ASS/PGS rendering.
 
 **Music:** gapless · ReplayGain/loudness · crossfade · artist/album/track radio and mixes, later sonic similarity · music videos ·
 public share links · bulk offline sync of albums and playlists · headless player.
 
 **Live TV / DVR / IPTV:** ✅ multiview (web) · ✅ comskip markers · ✅ multiple EPG sources per playlist and a fuzzy EPG mapping UI · virtual
-channels built from the library · post-processing (convert) · Schedules Direct · last-channel recall, number entry, mini guide,
+channels built from the library · post-processing (convert) · ✅ Schedules Direct · last-channel recall, number entry, mini guide,
 reminders, channel PIN lock.
 
 **Audiobooks & podcasts:** sleep timer, bookmarks with notes · series and order · Audnexus · chapter editor, merge to .m4b ·
 smart rewind · podcast retention rules · Podcasting 2.0 chapters and transcripts · ebooks/comics (L).
 
 **Library & metadata:** labels and richer filters/sorts (codec, HDR, audio language) · photo timeline, map, memories ·
-person/studio pages · fix-match UI and merge/split versions · theme songs and backdrop videos.
+person/studio pages · fix-match UI and merge/split versions · ✅ theme songs and backdrop videos.
 
-**Users & sharing:** invite links · TOTP and passkeys · LDAP (plugin) · per-user concurrent stream limits · watchlist.
+**Users & sharing:** invite links · TOTP and passkeys · LDAP (plugin) · ✅ per-user concurrent stream limits · watchlist.
 
 **Clients:** Fire TV, Tizen, webOS, Roku, Xbox · desktop app with mpv · home-screen widgets, Siri/Shortcuts, dynamic Top Shelf ·
 Sonos/Alexa · Vision Pro.
 
-**Admin:** backup/restore · Prometheus metrics · storage maintenance (auto-delete watched recordings and podcasts) ·
+**Admin:** ✅ backup/restore · Prometheus metrics · storage maintenance (auto-delete watched recordings and podcasts) ·
 database optimise · notification agents (Discord ✅ via plugin; Telegram, email and push next).
 
 **Integrations:** API keys · \*arr "Connect" rescans and Bazarr · Simkl/AniList scrobbling · Discord rich presence.
 
-## Where Vibe is weaker today (honest list)
-- **DVR rules** are title-substring only. There are no priorities, conflicts or comskip.
-- **Transcode output** is H.264/AAC only. Dolby Vision is folded into a single HDR flag.
-- **PGS subtitles** can only be burned in, and ASS is flattened to WebVTT.
-- **Downloads** are one item at a time, on phones only.
-- **SyncPlay** has no buffering wait or drift correction.
-- **Audiobooks** lack a sleep timer, bookmarks and series.
-- **Metadata** comes from TMDB only (plugins can now add more).
-- **DLNA** is serve-only.
+## Where Vibe is weaker today (honest list, December 2026)
+Checked against the code and against Emby's own Premiere feature matrix, since Vibe is pitched as an Emby alternative
+without a licence.
+- **Apps in the stores.** The iOS, Android, Apple TV, Android TV, Fire TV, Samsung and LG apps are built, but none is in
+  a store yet (iOS is in TestFlight). This is the biggest gap for someone moving from Emby.
+- **Third-party clients.** There is no Emby/Jellyfin-compatible API, so Infuse, Swiftfin and Emby for Kodi can't
+  connect (music apps can, over Subsonic).
+- **Desktop / HTPC player** (mpv-class) and an **Xbox** app don't exist. The Roku channel has not run on a real Roku.
+- **Remote access without port forwarding**: UPnP and TV link codes only, no relay like Emby Connect.
+- **Photos** are a flat scan: no photo dates (EXIF), albums, timeline or slideshow.
+- **Missing Emby Premiere extras**: camera upload, Folder Sync, scheduled pre-converted copies, Alexa / Google Home
+  skills, LDAP (OIDC single sign-on instead) and an Apple Watch app.
+- **No music-video library type**, and no ebook / comics reader.
+- **Parental controls** are a rating limit and hide-unrated only: no tag blocking or viewing schedules.
