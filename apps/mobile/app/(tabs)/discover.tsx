@@ -17,6 +17,7 @@ import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { Input } from '@/components/Input';
 import { DiscoverCard, ErrorBanner, QuotaPills, RequestSheet, describeRequestError } from '@/components/Requests';
+import { PluginMusicSection } from '@/components/PluginMusic';
 import { RowHeader } from '@/components/Row';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow } from '@/components/SettingRow';
@@ -121,7 +122,10 @@ export default function DiscoverScreen() {
     if (!caps.requests) return;
     api.requestOptions().then(setOpts).catch(() => setOpts(null));
   }, [api, caps.requests, retry]);
-  const tabs = useMemo(() => discoverTabs(opts), [opts]);
+  const tabs = useMemo(() => discoverTabs(opts, caps.pluginMusic, caps.requests), [opts, caps.pluginMusic, caps.requests]);
+  /** Music from a plugin (played here); Lidarr requests join it in the same tab when both are there. */
+  const pluginMusicTab = tab === 'music' && caps.pluginMusic;
+  const lidarrMusic = caps.requests && !!opts?.music;
   const tmdbOn = opts?.tmdb !== false;
   useEffect(() => {
     if (!tabs.includes(tab)) setTab(tabs[0] ?? 'all');
@@ -134,7 +138,7 @@ export default function DiscoverScreen() {
   }, [q]);
 
   const home = caps.requests && tab === 'all' && !term && !listKey && tmdbOn;
-  const gridMode = caps.requests && !home && tab !== 'people' && (!isArr(tab) || !!term);
+  const gridMode = caps.requests && !home && tab !== 'people' && (!isArr(tab) || !!term) && (!pluginMusicTab || lidarrMusic);
 
   // Start page: sliders + genres.
   useEffect(() => {
@@ -255,7 +259,7 @@ export default function DiscoverScreen() {
   const cardW = gridCardWidth(avail, cols, gap);
   const anchor = useGridAnchor(gridRef, cols, error ? 0 : results.length, fetchPage);
 
-  if (!caps.requests) {
+  if (!caps.discover) {
     return (
       <Screen padTop={!t.isTV}>
         <EmptyState icon="compass-outline" title={tr('app.discover.discoverIsOff')} message={tr('app.discover.yourServerDoesntTake')} />
@@ -265,18 +269,18 @@ export default function DiscoverScreen() {
 
   const rowCardW = t.isTV ? t.card.posterWidth : Math.min(t.card.posterWidth, 128);
   const errInfo = error ? describeRequestError(error) : null;
-  const blocked = opts?.permissions && !opts.movies && !opts.shows && !opts.music && !opts.books;
+  const blocked = !caps.pluginMusic && opts?.permissions && !opts.movies && !opts.shows && !opts.music && !opts.books;
 
   const controls = (
     <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.sm, paddingBottom: t.space.sm }}>
-      {!manager ? <QuotaPills quotas={opts?.quotas} /> : null}
+      {!manager && caps.requests ? <QuotaPills quotas={opts?.quotas} /> : null}
       <Input
         value={q}
         onChangeText={(v) => {
           setQ(v);
           if (listKey) setListKey(null);
         }}
-        placeholder={PLACEHOLDER[tab]()}
+        placeholder={pluginMusicTab ? tr('web.discover.searchSongs') : PLACEHOLDER[tab]()}
         icon="search"
         autoCorrect={false}
         returnKeyType="search"
@@ -416,6 +420,29 @@ export default function DiscoverScreen() {
           ) : (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, paddingHorizontal: t.space.gutter, rowGap: t.space.lg }}>{people.map(personCard)}</View>
           )}
+        </ScrollView>
+      );
+    if (pluginMusicTab)
+      return (
+        <ScrollView contentContainerStyle={{ paddingBottom: bottom }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          {controls}
+          <PluginMusicSection term={term} />
+          {lidarrMusic && term ? (
+            <View style={{ gap: t.space.sm }}>
+              <T variant="heading" style={{ paddingHorizontal: t.space.gutter }}>{tr('web.discover.toRequest')}</T>
+              {errInfo ? (
+                <EmptyState icon={errInfo.icon} title={errInfo.title} message={errInfo.message} action={tr('web.discover.tryAgain')} onAction={() => setRetry((n) => n + 1)} />
+              ) : loading ? (
+                <ActivityIndicator color={t.colors.primary} style={{ marginTop: t.space.md }} />
+              ) : results.length ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, paddingHorizontal: t.space.gutter, rowGap: t.space.lg }}>
+                  {results.map((r) => <DiscoverCard key={keyOf(r)} result={r} width={cardW} onPress={onPress} />)}
+                </View>
+              ) : (
+                <T tone="muted" style={{ paddingHorizontal: t.space.gutter }}>{tr('web.discover.nothingFoundFor', { debounced: term })}</T>
+              )}
+            </View>
+          ) : null}
         </ScrollView>
       );
     if (isArr(tab) && !term)

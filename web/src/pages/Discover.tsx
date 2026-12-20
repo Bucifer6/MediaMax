@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SourceCatalogs } from '../components/Sources';
+import { PluginMusic, usePluginMusic } from '../components/PluginMusic';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { DiscoverResult, DiscoverSlider, MediaRequest } from '@mediamax/shared';
 import { api } from '../api/endpoints';
@@ -65,6 +66,8 @@ export default function DiscoverPage() {
   const reqId = useRef(0);
   const input = useRef<HTMLInputElement>(null);
   const manager = canManageRequests(user);
+  // A plugin that finds songs gives Discover a Music tab to play from, even where requests are off.
+  const pluginMusic = usePluginMusic();
 
   // What this server can request (TMDB, Lidarr, Readarr, 4K) and what this user may request; admins also see whether requests are on.
   const setup = useAsync(async () => {
@@ -77,8 +80,14 @@ export default function DiscoverPage() {
   }, [user?.isAdmin]);
   const opts = setup.data?.opts ?? null;
   const tmdbOn = opts?.tmdb !== false;
-  const tabs: MediaFilter[] = [...(tmdbOn ? (['all', 'movie', 'show'] as const) : []), ...(opts?.music ? (['music'] as const) : []), ...(opts?.books ? (['books'] as const) : []), ...(tmdbOn ? (['people'] as const) : [])];
-  const ready = features.requests && !!setup.data?.ok && tabs.includes(type);
+  /** Requests can't be used here (off, not set up, not allowed): with a music plugin, Discover is just its Music tab. */
+  const requestsBlocked = !features.requests || setup.data?.reason === 'off' || setup.data?.reason === 'tmdb' || !!setup.error
+    || (!!opts?.permissions && !opts.movies && !opts.shows && !opts.music && !opts.books);
+  const musicOnly = pluginMusic && requestsBlocked;
+  /** Lidarr requests in the Music tab (beside plugin songs, when both are there). */
+  const lidarrMusic = !!opts?.music && !musicOnly;
+  const tabs: MediaFilter[] = musicOnly ? ['music'] : [...(tmdbOn ? (['all', 'movie', 'show'] as const) : []), ...(opts?.music || pluginMusic ? (['music'] as const) : []), ...(opts?.books ? (['books'] as const) : []), ...(tmdbOn ? (['people'] as const) : [])];
+  const ready = musicOnly ? type === 'music' : features.requests && !!setup.data?.ok && tabs.includes(type);
   const home = ready && type === 'all' && !debounced && !listKey;
 
   useEffect(() => {
@@ -122,7 +131,8 @@ export default function DiscoverPage() {
     }
   }, []);
 
-  const gridMode = ready && !home && type !== 'people';
+  // The request grid: not for People, nor for Music without Lidarr (plugin songs are their own section).
+  const gridMode = ready && !home && type !== 'people' && (type !== 'music' || lidarrMusic);
   useEffect(() => {
     if (!gridMode) return;
     setResults([]);
@@ -148,7 +158,8 @@ export default function DiscoverPage() {
   const card = (r: DiscoverResult) => <DiscoverCard r={r} opts={opts} actions={actions} />;
 
   let blocked: ReactNode = null;
-  if (!features.requests || setup.data?.reason === 'off') {
+  if (musicOnly) blocked = null;
+  else if (!features.requests || setup.data?.reason === 'off') {
     blocked = <EmptyState icon="compass" title={tr('web.discover.requestsAreTurnedOff')} message={user?.isAdmin ? <>{tr('web.discover.turnThemOnIn')} <Link className="link-strong" to="/admin/settings?tab=requests">{tr('web.discover.adminServerSettingsRequests')}</Link>.</> : tr('web.discover.askYourServerAdmin2')} />;
   } else if (setup.data?.reason === 'tmdb') {
     blocked = <EmptyState icon="alert" title={tr('web.discover.tmdbIsntConfigured')} message={<>{tr('web.discover.discoverUsesTmdbTo')} <Link className="link-strong" to="/admin/settings">{tr('web.discover.adminServerSettingsGeneral')}</Link>{tr('web.discover.orConnectLidarrReadarr')}</>} />;
@@ -158,7 +169,8 @@ export default function DiscoverPage() {
     blocked = <EmptyState icon="lock" title={tr('web.discover.youCantRequestTitles')} message={tr('web.discover.askYourServerAdmin')} />;
   }
 
-  const heading = listKey ? listTitle || tr('nav.discover') : debounced ? <>{tr('web.discover.resultsForDebounced', { debounced })}</> : isArrTab(type) || type === 'people' ? null : tr('web.discover.trendingThisWeek');
+  const heading = listKey ? listTitle || tr('nav.discover') : type === 'music' && pluginMusic ? (debounced && lidarrMusic ? tr('web.discover.toRequest') : null)
+    : debounced ? <>{tr('web.discover.resultsForDebounced', { debounced })}</> : isArrTab(type) || type === 'people' ? null : tr('web.discover.trendingThisWeek');
   const setTypeTab = (t: MediaFilter) => {
     setType(t);
     if (listKey) setParams({}, { replace: true });
@@ -175,7 +187,7 @@ export default function DiscoverPage() {
 
       {blocked ?? (
         <>
-          {!manager && <QuotaPills quotas={opts?.quotas} />}
+          {!manager && !musicOnly && <QuotaPills quotas={opts?.quotas} />}
           <div className="discover-controls">
             <div className="search-field discover-search" role="search">
               <Icon name="search" size={20} />
@@ -188,7 +200,7 @@ export default function DiscoverPage() {
                   setQ(e.target.value);
                   if (listKey) setParams({}, { replace: true });
                 }}
-                placeholder={PLACEHOLDER[type]}
+                placeholder={type === 'music' && pluginMusic ? tr('web.discover.searchSongs') : PLACEHOLDER[type]}
                 aria-label={tr('web.discover.searchTitlesToRequest')}
                 onKeyDown={(e) => e.key === 'Escape' && setQ('')}
               />
@@ -210,6 +222,7 @@ export default function DiscoverPage() {
             )}
           </div>
 
+          {ready && type === 'music' && pluginMusic && !listKey && <PluginMusic query={debounced} />}
           {listKey && <p style={{ marginTop: -12 }}><button className="btn btn-sm btn-ghost" onClick={() => setParams({})}><Icon name="arrowLeft" size={14} /> {tr('web.discover.backToDiscover')}</button></p>}
           {heading && !home && <h2 className="section-title">{heading}</h2>}
 
@@ -247,7 +260,7 @@ export default function DiscoverPage() {
                       ))}
                     </div>
                   )
-          ) : isArrTab(type) && !debounced ? (
+          ) : type === 'music' && pluginMusic && (!lidarrMusic || !debounced) ? null : isArrTab(type) && !debounced ? (
             <EmptyState icon={type === 'music' ? 'music' : 'book'} title={type === 'music' ? tr('web.discover.findMusicToRequest') : tr('web.discover.findBooksToRequest')} message={type === 'music' ? tr('web.discover.searchForAnArtist') : tr('web.discover.searchForABook')} />
           ) : error && !results.length ? (
             <EmptyState icon="alert" title={tr('web.discover.discoverIsntAvailable')} message={error} action={<button className="btn" onClick={() => void load(1, debounced, type, listKey, hideAvailable)}><Icon name="refresh" size={16} /> {tr('web.discover.tryAgain')}</button>} />

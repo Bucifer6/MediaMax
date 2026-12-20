@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { hasSourcePlugins } from '../services/sources.js';
+import { hasSourcePlugins, searchKinds } from '../services/sources.js';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { BandwidthReport, DashboardStats, DirectoryEntry, ServerSettings, SetupRequest, SystemInfo } from '@mediamax/shared';
@@ -42,7 +42,8 @@ export default async function systemRoutes(app: FastifyInstance) {
         const rp = getSettings().ratingPosters;
         return rp?.urlTemplate ? { ratingPosterScreens: { home: !!rp.home, search: !!rp.search, detail: !!rp.detail } } : {};
       })(),
-      ...(hasSourcePlugins() ? { externalSources: true } : {}) };
+      ...(hasSourcePlugins() ? { externalSources: true } : {}),
+      ...(searchKinds().length ? { sourceSearchKinds: searchKinds() } : {}) };
   });
 
   app.post<{ Body: SetupRequest }>('/setup', async (req) => {

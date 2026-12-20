@@ -7200,6 +7200,16 @@ export interface SourceSearchResponse {
   errors: { provider: string; message: string }[];
 }
 
+/** A row of a plugin's browse page (GET /sources/browse?kind=track), e.g. "Trending" for a music plugin. */
+export interface SourceBrowseRow {
+  /** `<provider>:<row id>`. */
+  id: string;
+  provider: string;
+  providerName: string;
+  title: string;
+  results: SourceSearchResult[];
+}
+
 /** POST /sources/start: a search result as a normal play session (same shape as POST /playback/:itemId). */
 export interface SourceStartRequest {
   token?: string;
@@ -7254,6 +7264,8 @@ export interface CreateUserRequest {
 export interface SystemInfo {
   /** Source plugins (catalogs / streams) are installed: clients show the stream picker to users allowed to use them. */
   externalSources?: boolean;
+  /** What plugins' search can find (e.g. ['track'] for a music plugin): Discover shows a Music tab when it holds 'track'. */
+  sourceSearchKinds?: SourceSearchKind[];
 }
 
 export interface UserPreferences {

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { SourceCatalogRow, SourcePlay, SourceQuery, SourceSearchKind, SourceSearchResponse, SourceSearchResult, SourceStream, SourceStreamsResponse, User } from '@mediamax/shared';
+import type { SourceBrowseRow, SourceCatalogRow, SourcePlay, SourceQuery, SourceSearchKind, SourceSearchResponse, SourceSearchResult, SourceStream, SourceStreamsResponse, User } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { badRequest, forbidden, HttpError, notFound } from '../util/errors.js';
 import { parseJson } from '../util/misc.js';
@@ -99,6 +99,8 @@ export interface SearchProvider {
   play?(id: string, signal?: AbortSignal): Promise<{ url: string; headers?: Record<string, string>; hls?: boolean } | null>;
   /** One result again by id (a remembered queue after a server restart). Optional. */
   item?(id: string): Promise<ProviderSearchResult | null>;
+  /** Rows to show before anything is searched (Discover → Music), e.g. "Trending". Optional. */
+  browse?(q: { kinds: SourceSearchKind[]; limit: number; signal?: AbortSignal }): Promise<{ id: string; title: string; results: ProviderSearchResult[] }[]>;
   allowPrivateUrls?: boolean;
 }
 
@@ -142,6 +144,11 @@ export function sourcesContext(pluginId: string) {
 
 export const hasSourcePlugins = () => streamProviders.size > 0 || catalogProviders.size > 0 || searchProviders.size > 0;
 export const hasSearchProviders = () => searchProviders.size > 0;
+/** Every kind some search provider can find, in a fixed order. */
+export const searchKinds = (): SourceSearchKind[] => {
+  const all = new Set([...searchProviders.values()].flatMap((p) => p.kinds));
+  return (['track', 'movie', 'episode', 'channel'] as const).filter((k) => all.has(k));
+};
 
 /* -------------------------------- permission -------------------------------- */
 
@@ -679,6 +686,34 @@ export async function searchSources(user: User, q: string, kinds: SourceSearchKi
     }
   }));
   return { results: all.flat(), errors };
+}
+
+/**
+ * Browse rows of every search provider that offers `browse` for this kind (Discover → Music before a search): up to
+ * 8 rows each, `limit` results per row, cleaned and playable like search results. One failing never fails the others.
+ */
+export async function browseSources(user: User, kind: SourceSearchKind, limit = 20): Promise<SourceBrowseRow[]> {
+  assertExternalSources(user);
+  if (!KINDS.includes(kind)) return [];
+  const n = Math.max(1, Math.min(50, limit));
+  const per = await Promise.all([...searchProviders.values()].filter((p) => typeof p.browse === 'function' && p.kinds.includes(kind)).map(async (p) => {
+    try {
+      const rows = await withTimeout((signal) => Promise.resolve(p.browse!({ kinds: [kind], limit: n, signal })), PROVIDER_TIMEOUT_MS, p.name);
+      const out: SourceBrowseRow[] = [];
+      for (const r of (Array.isArray(rows) ? rows : []).slice(0, 8)) {
+        const title = text(r?.title, 120);
+        if (!title || !ID.test(String(r?.id ?? ''))) continue;
+        const results = (Array.isArray(r.results) ? r.results : []).slice(0, n * 2).map(cleanResult)
+          .filter((x): x is ProviderSearchResult => !!x && x.kind === kind).slice(0, n).map((x) => toResult(user, p, x));
+        if (results.length) out.push({ id: `${p.id}:${r.id}`, provider: p.id, providerName: p.name, title, results });
+      }
+      return out;
+    } catch (e) {
+      log.debug(`${p.id} browse: ${(e as Error).message}`);
+      return [];
+    }
+  }));
+  return per.flat();
 }
 
 /** A token for a remembered result (`ref`): from memory, else the provider's `item(id)`. 404 when it is gone. */

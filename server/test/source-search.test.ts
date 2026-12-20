@@ -50,6 +50,18 @@ before(async () => {
       return id === 'song-1' ? { url: `${base}/song-1.mp3` } : null;
     },
     item: async (id) => (id === 'song-1' ? { id, kind: 'track', title: 'Reopened song', durationMs: 200000 } : null),
+    browse: async (q) => [
+      {
+        id: 'trending', title: 'Trending',
+        results: [
+          { id: 'song-1', kind: 'track', title: 'Hit', artist: 'Band', posterUrl: 'https://art/1.jpg' },
+          { id: 'tv-1', kind: 'channel', title: 'News', url: `${base}/live/index.m3u8` },
+          { id: '', kind: 'track', title: 'No id' },
+        ].filter((r) => q.kinds.includes(r.kind as never)).slice(0, q.limit),
+      },
+      { id: 'bad id!', title: 'Bad id', results: [{ id: 's', kind: 'track', title: 'x' }] },
+      { id: 'empty', title: 'Nothing playable', results: [] },
+    ],
   });
   const broken = src.sourcesContext('test.broken-search');
   broken.api.registerSearchProvider({ id: 'b', name: 'Broken', kinds: ['movie'], search: async () => { throw new Error('down'); } });
@@ -138,4 +150,30 @@ test('HLS: playlists are rewritten to the proxy (segments, keys), absolute and r
 test('rewritePlaylist keeps tags and drops non-http URIs', () => {
   const out = src.rewritePlaylist('#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\nchunk.m4s\nfile:///etc/passwd\n', 'https://cdn/a/b.m3u8', (u) => `P(${u})`);
   assert.equal(out, '#EXTM3U\n#EXT-X-MAP:URI="P(https://cdn/a/init.mp4)"\nP(https://cdn/a/chunk.m4s)\n#\n');
+});
+
+test('browse rows (Discover → Music): cleaned, playable, per kind; search kinds in system info', async () => {
+  await assert.rejects(() => src.browseSources(viewer, 'track'), /not turned on external sources/);
+  const rows = await src.browseSources(allowed, 'track');
+  // The bad row id and the empty row are dropped; only songs stay in a track row.
+  assert.deepEqual(rows.map((r) => [r.id, r.title, r.providerName]), [['test.music:tunes:trending', 'Trending', 'Tunes']]);
+  assert.deepEqual(rows[0].results.map((x) => [x.ref, x.kind, x.subtitle]), [['test.music:tunes:song-1', 'track', 'Band']]);
+  assert.ok(rows[0].results[0].token, 'playable like a search result');
+  assert.deepEqual((await src.browseSources(allowed, 'channel'))[0].results.map((x) => x.title), ['News']);
+  assert.deepEqual(await src.browseSources(allowed, 'movie'), [], 'the movie provider has no browse');
+  assert.deepEqual(await src.browseSources(allowed, 'podcast' as never), []);
+  assert.deepEqual(src.searchKinds(), ['track', 'movie', 'channel']);
+
+  const app = await buildApp();
+  try {
+    const info = (await app.inject({ method: 'GET', url: '/api/v1/system/info' })).json();
+    assert.deepEqual(info.sourceSearchKinds, ['track', 'movie', 'channel']);
+    const { token } = issueToken(allowed.id, { name: 't' });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/sources/browse?kind=track&limit=5', headers: { authorization: `Bearer ${token}` } });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json()[0].results[0].title, 'Hit');
+    assert.ok(!res.body.includes(base), 'no stream URLs leak');
+  } finally {
+    await app.close();
+  }
 });

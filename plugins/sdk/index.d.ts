@@ -221,6 +221,12 @@ export interface SearchProvider {
   play?(id: string, signal?: AbortSignal): Promise<{ url: string; headers?: Record<string, string>; hls?: boolean } | null>;
   /** One result again by id, for a queue remembered across a server restart. Optional but recommended. */
   item?(id: string): Promise<SearchResult | null>;
+  /**
+   * Rows to show before anything is searched, e.g. "Trending" or "New releases" (10 s budget). A provider that finds
+   * songs ('track') gets a Music tab in Discover either way; these rows fill its start page. Up to 8 rows, `limit`
+   * results each, of the kinds asked for. Optional.
+   */
+  browse?(query: { kinds: SearchKind[]; limit: number; signal?: AbortSignal }): Promise<{ id: string; title: string; results: SearchResult[] }[]>;
   allowPrivateUrls?: boolean;
 }
 

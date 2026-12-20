@@ -10,6 +10,8 @@ export interface TabCaps {
   offline: boolean;
   liveTv: boolean;
   requests: boolean;
+  /** Discover has something to show (requests, or a music plugin's Music tab); defaults to `requests`. */
+  discover?: boolean;
 }
 
 /** Every tab route, in bar order. */
@@ -19,7 +21,7 @@ export function tabVisible(name: string, caps: TabCaps, isTV: boolean): boolean 
   if (caps.offline) return name === 'downloads' || name === 'settings';
   if (isTV) {
     if (name === 'live') return caps.liveTv;
-    if (name === 'discover') return caps.requests;
+    if (name === 'discover') return caps.discover ?? caps.requests;
     return name === 'index' || name === 'libraries' || name === 'search' || name === 'settings';
   }
   switch (name) {

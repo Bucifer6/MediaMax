@@ -2,6 +2,7 @@
  * Session: saved servers, the active server + its branding, the signed-in
  * user, the typed API client and the realtime socket.
  */
+import { STORE_BUILD } from '@/storeBuild';
 import { setProblemReporter } from '@/utils/problemReports';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
@@ -606,22 +607,31 @@ export function useApi(): MediaMaxClient {
 
 /** Effective permissions: server features AND the user's own allowances. */
 export function useCapabilities() {
-  const { features, user, status } = useSession();
+  const { features, user, status, info } = useSession();
   const online = useOnline();
   const offline = status === 'offline' || (!Platform.isTV && !online);
   return useMemo(
-    () => ({
+    () => {
+      const requests = !!features.requests && status === 'signed-in' && !offline;
+      // A plugin finds songs and this user may use plugins (never Kids profiles, never store builds): Discover's Music tab.
+      const pluginMusic = !STORE_BUILD && status === 'signed-in' && !offline && !!info?.sourceSearchKinds?.includes('track') && !!user && !user.isKids
+        && (!!user.allowExternalSources || user.isAdmin);
+      return {
       liveTv: features.liveTv && (user?.allowLiveTv ?? true),
       dvr: features.dvr && features.liveTv && (user?.allowDvr ?? false),
       music: features.music,
       photos: features.photos,
       downloads: features.downloads && (user?.allowDownloads ?? false),
       linkCodes: features.linkCodes,
-      requests: !!features.requests && status === 'signed-in' && !offline,
+      requests,
+      pluginMusic,
+      /** Discover has something to show: requests, or a music plugin's Music tab. */
+      discover: requests || pluginMusic,
       syncPlay: features.syncPlay && status === 'signed-in' && !offline,
       profilePicker: features.profilePicker,
       offline,
-    }),
-    [features, user, status, offline],
+      };
+    },
+    [features, user, status, offline, info],
   );
 }

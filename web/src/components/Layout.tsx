@@ -26,6 +26,7 @@ import { TopBar } from './shell/TopBar';
 import { useLibraryOrder, useSidebarCollapsed, useSidebarGroups } from './shell/shellPrefs';
 import type { PaletteContext } from './CommandPalette';
 import { t as tr } from '../i18n';
+import { usePluginMusic } from './PluginMusic';
 
 // The command palette and music mini-player are only downloaded when first needed.
 const CommandPalette = lazy(() => import('./CommandPalette'));
@@ -85,6 +86,7 @@ function useOpenIssues(enabled: boolean): number {
 
 export function Layout() {
   const { user, libraries, features, branding, wsOpen } = useApp();
+  const pluginMusic = usePluginMusic();
   // Live dot on the DJ nav item while a mix plays in the background.
   const [djPlaying, setDjPlaying] = useState(false);
   useEffect(() => djLive.subscribe(setDjPlaying), []);
@@ -150,14 +152,16 @@ export function Layout() {
   const showRequests = (features.requests && !kidsNoRequests) || pending > 0;
   const showIssues = manager ? openIssues > 0 || features.requests : openIssues > 0;
   const hasProfiles = !!user?.parentUserId || !!user?.profileCount;
+  // Discover: requests, or a music plugin's Music tab (plugins are never offered to Kids profiles).
+  const showDiscover = (features.requests && !kidsNoRequests) || pluginMusic;
   const serverLabel = isStockName(branding.serverName) ? PRODUCT_NAME : branding.serverName;
 
   // What the sidebar shows, so the command palette ("Go to") offers exactly the same destinations.
-  const paletteCtx: PaletteContext = { local: orderedLocal, iptv, liveTv, dvr, manager, showRequests, showIssues, discover: features.requests && !kidsNoRequests, hasProfiles };
+  const paletteCtx: PaletteContext = { local: orderedLocal, iptv, liveTv, dvr, manager, showRequests, showIssues, discover: showDiscover, hasProfiles };
   const model: SidebarModel = {
     libraries: orderedLocal, iptv, liveTv, dvr, music: features.music, djPlaying,
     showRequests, requestsLabel: manager ? tr('admin.branding.requests') : tr('web.requests.myRequests'), pending,
-    discover: features.requests && !kidsNoRequests,
+    discover: showDiscover,
     showIssues, issuesLabel: manager ? tr('web.requests.issues') : tr('web.issues.myIssues'), openIssues: manager ? openIssues : 0,
     isAdmin: !!user?.isAdmin, serverLabel, footerText: branding.footerText, supportUrl: branding.supportUrl, wsOpen,
   };
