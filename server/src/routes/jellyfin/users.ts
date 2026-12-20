@@ -28,7 +28,7 @@ route('GET', '/Users/Public', (c) => {
   return publicProfiles(remoteAddr(c.req))
     .filter((p) => p.requiresPassword)
     .map((p) => ({
-      Name: p.displayName,
+      Name: p.username,
       ServerId: serverGuid(),
       Id: toGuid('user', p.id),
       PrimaryImageTag: null,

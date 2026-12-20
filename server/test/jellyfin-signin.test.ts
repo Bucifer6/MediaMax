@@ -33,6 +33,9 @@ test('password sign-in returns a working Vibe device token', async () => {
   assert.match(b.ServerId, /^[0-9a-f]{32}$/);
   assert.equal(b.SessionInfo.DeviceId, 'tv-1');
   assert.deepEqual(b.SessionInfo.PlayableMediaTypes, ['Video']);
+  // SessionInfo.Id is a non-secret id: it must not contain any part of the token.
+  assert.match(b.SessionInfo.Id, /^[0-9a-f]{32}$/);
+  assert.ok(!b.AccessToken.includes(b.SessionInfo.Id) && !b.SessionInfo.Id.includes(b.AccessToken.slice(0, 8)));
   for (const k of ['IsAdministrator', 'EnableRemoteAccess', 'EnableMediaPlayback', 'AuthenticationProviderId', 'PasswordResetProviderId', 'SyncPlayAccess']) assert.ok(k in b.User.Policy, k);
   assert.equal(b.User.HasPassword, true);
   assert.deepEqual(b.User.Configuration.GroupedFolders, []);
@@ -106,4 +109,13 @@ test('R1: Users/Public needs no token; Logout with a token in the address is ref
   assert.equal(r.statusCode, 403);
   assert.ok(authenticate(t.AccessToken));
   assert.equal((await app.inject({ url: '/jellyfin/Users/Me', headers: emby(t.AccessToken) })).statusCode, 200);
+});
+
+test('Users/Public emits the username so the tile name signs in, even when the display name differs', async () => {
+  await createUser({ username: 'jf-login', displayName: 'Friendly Name', password: 'pass1234', showOnSignIn: true });
+  const list = (await app.inject({ url: '/jellyfin/Users/Public', remoteAddress: '192.168.1.20' })).json();
+  assert.ok(!list.some((u: any) => u.Name === 'Friendly Name'));
+  const tile = list.find((u: any) => u.Name === 'jf-login');
+  assert.ok(tile, JSON.stringify(list));
+  assert.equal((await signIn(tile.Name, 'pass1234')).statusCode, 200);
 });

@@ -1,4 +1,5 @@
 /** Jellyfin apps: UserDto and AuthenticationResult, with every field the apps' decoders require. */
+import crypto from 'node:crypto';
 import type { AuthResponse, User } from '@mediamax/shared';
 import { qualifiedName } from '../../auth.js';
 import { allowedLibraryIds } from '../../items.js';
@@ -79,6 +80,9 @@ export function userDto(u: User) {
 
 export type JfUserDto = ReturnType<typeof userDto>;
 
+/** A non-secret session id: a salted hash of the token, so no part of the token itself is exposed. */
+const sessionId = (token: string) => crypto.createHash('sha256').update('jf-session:' + token).digest('hex').slice(0, 32);
+
 export function authResult(r: AuthResponse, c: JfClient) {
   const now = new Date().toISOString();
   const user = userDto(r.user);
@@ -92,7 +96,7 @@ export function authResult(r: AuthResponse, c: JfClient) {
       Capabilities: { PlayableMediaTypes: ['Video'], SupportedCommands: [] as string[], SupportsMediaControl: false, SupportsPersistentIdentifier: true },
       RemoteEndPoint: '',
       PlayableMediaTypes: ['Video'],
-      Id: r.token.slice(0, 32),
+      Id: sessionId(r.token),
       UserId: user.Id,
       UserName: user.Name,
       Client: c.client,
