@@ -252,10 +252,10 @@ export const api = {
     heartbeat: (token: string, body: { positionMs: number; durationMs?: number; state: 'playing' | 'paused' | 'stopped' }, keepalive = false) =>
       request<{ ok: boolean; sessionId: string | null }>('POST', '/sources/heartbeat', { body: { token, ...body }, keepalive, silent401: true }),
     catalogs: () => http.get<SourceCatalogRow[]>('/sources/catalogs'),
-    /** Plugins' search results (songs, films, episodes, live channels). */
-    search: (q: string, kinds?: SourceSearchKind[], signal?: AbortSignal) =>
-      http.get<SourceSearchResponse>('/sources/search', { q, ...(kinds?.length ? { kinds: kinds.join(',') } : {}) }, signal),
-    /** Plugins' browse rows for one kind (Discover → Music before a search). */
+    /** Plugins' search results (songs, films, episodes, live channels). `discover`: searched inside Discover. */
+    search: (q: string, kinds?: SourceSearchKind[], signal?: AbortSignal, scope?: 'discover') =>
+      http.get<SourceSearchResponse>('/sources/search', { q, ...(kinds?.length ? { kinds: kinds.join(',') } : {}), ...(scope ? { scope } : {}) }, signal),
+    /** Plugins' browse rows for one kind (a Discover tab before a search). */
     browse: (kind: SourceSearchKind, signal?: AbortSignal) => http.get<SourceBrowseRow[]>('/sources/browse', { kind }, signal),
     /** A search result as a normal play session (same shape as POST /playback/:itemId). */
     start: (body: SourceStartRequest) => http.post<SourceStartResponse>('/sources/start', body),

@@ -215,16 +215,20 @@ export interface SearchProvider {
   id: string;
   name: string;
   kinds: SearchKind[];
-  /** Called with a 10 s budget; `kinds` holds only kinds you declared. Return at most `limit` results. */
-  search(query: { text: string; kinds: SearchKind[]; limit: number; signal?: AbortSignal }): Promise<SearchResult[]>;
+  /**
+   * Called with a 10 s budget; `kinds` holds only kinds you declared. Return at most `limit` results. `scope` is
+   * 'discover' when the viewer searched inside Discover (they asked for your results, so answer even if you keep out
+   * of ordinary searches), else 'search' (the main Search page, mixed with the library).
+   */
+  search(query: { text: string; kinds: SearchKind[]; limit: number; signal?: AbortSignal; scope?: 'search' | 'discover' }): Promise<SearchResult[]>;
   /** The URL to play (60 s budget). Required unless every result carries `url`. */
   play?(id: string, signal?: AbortSignal): Promise<{ url: string; headers?: Record<string, string>; hls?: boolean } | null>;
   /** One result again by id, for a queue remembered across a server restart. Optional but recommended. */
   item?(id: string): Promise<SearchResult | null>;
   /**
    * Rows to show before anything is searched, e.g. "Trending" or "New releases" (10 s budget). A provider that finds
-   * songs ('track') gets a Music tab in Discover either way; these rows fill its start page. Up to 8 rows, `limit`
-   * results each, of the kinds asked for. Optional.
+   * songs ('track') gets a Music tab in Discover, one that finds films or episodes fills the Movies and TV tabs; these
+   * rows fill the tab's start page. Up to 8 rows, `limit` results each, of the kinds asked for. Optional.
    */
   browse?(query: { kinds: SearchKind[]; limit: number; signal?: AbortSignal }): Promise<{ id: string; title: string; results: SearchResult[] }[]>;
   allowPrivateUrls?: boolean;

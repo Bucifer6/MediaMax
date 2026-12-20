@@ -613,9 +613,11 @@ export function useCapabilities() {
   return useMemo(
     () => {
       const requests = !!features.requests && status === 'signed-in' && !offline;
-      // A plugin finds songs and this user may use plugins (never Kids profiles, never store builds): Discover's Music tab.
-      const pluginMusic = !STORE_BUILD && status === 'signed-in' && !offline && !!info?.sourceSearchKinds?.includes('track') && !!user && !user.isKids
-        && (!!user.allowExternalSources || user.isAdmin);
+      // What plugins find, when this user may use them (never Kids profiles, never store builds): Discover's Music
+      // (songs), Movies (films) and TV (episodes) tabs.
+      const pluginsOn = !STORE_BUILD && status === 'signed-in' && !offline && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
+      const pluginKinds = pluginsOn ? (info?.sourceSearchKinds ?? []).filter((k) => k === 'track' || k === 'movie' || k === 'episode') : [];
+      const pluginMusic = pluginKinds.includes('track');
       return {
       liveTv: features.liveTv && (user?.allowLiveTv ?? true),
       dvr: features.dvr && features.liveTv && (user?.allowDvr ?? false),
@@ -625,8 +627,9 @@ export function useCapabilities() {
       linkCodes: features.linkCodes,
       requests,
       pluginMusic,
-      /** Discover has something to show: requests, or a music plugin's Music tab. */
-      discover: requests || pluginMusic,
+      pluginKinds,
+      /** Discover has something to show: requests, or plugins' tabs. */
+      discover: requests || pluginKinds.length > 0,
       syncPlay: features.syncPlay && status === 'signed-in' && !offline,
       profilePicker: features.profilePicker,
       offline,

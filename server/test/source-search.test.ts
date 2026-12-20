@@ -38,13 +38,13 @@ before(async () => {
   const music = src.sourcesContext('test.music');
   music.api.registerSearchProvider({
     id: 'tunes', name: 'Tunes', kinds: ['track', 'channel'], allowPrivateUrls: true,
-    search: async (q) => [
+    search: async (q) => (q.text.startsWith('discover-only') && q.scope !== 'discover' ? [] : [
       { id: 'song-1', kind: 'track', title: `${q.text} song`, artist: 'Band', album: 'LP', durationMs: 200000, posterUrl: 'https://art/1.jpg' },
       { id: 'song-2', kind: 'track', title: 'Direct', url: `${base}/direct.mp3`, posterUrl: 'http://insecure/2.jpg' },
       { id: 'tv-1', kind: 'channel', title: 'News', url: `${base}/live/index.m3u8` },
       { id: 'bad', kind: 'podcast', title: 'Wrong kind' } as never,
       { id: '', kind: 'track', title: 'No id' },
-    ].filter((r) => q.kinds.includes(r.kind as never) || r.kind === 'podcast'),
+    ].filter((r) => q.kinds.includes(r.kind as never) || r.kind === 'podcast')),
     play: async (id) => {
       playCalls++;
       return id === 'song-1' ? { url: `${base}/song-1.mp3` } : null;
@@ -173,6 +173,11 @@ test('browse rows (Discover → Music): cleaned, playable, per kind; search kind
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(res.json()[0].results[0].title, 'Hit');
     assert.ok(!res.body.includes(base), 'no stream URLs leak');
+    // A plugin that keeps out of ordinary searches still answers a search made inside Discover.
+    const plain = await app.inject({ method: 'GET', url: '/api/v1/sources/search?q=discover-only&kinds=track', headers: { authorization: `Bearer ${token}` } });
+    assert.deepEqual(plain.json().results, []);
+    const inDiscover = await app.inject({ method: 'GET', url: '/api/v1/sources/search?q=discover-only&kinds=track&scope=discover', headers: { authorization: `Bearer ${token}` } });
+    assert.equal(inDiscover.json().results[0].title, 'discover-only song');
   } finally {
     await app.close();
   }

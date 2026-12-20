@@ -38,10 +38,14 @@ test('Discover tabs follow what the server can request', () => {
   assert.deepEqual(discoverTabs({ tmdb: true, music: true, books: true }), ['all', 'movie', 'show', 'music', 'books', 'people']);
   assert.deepEqual(discoverTabs({ tmdb: false, music: true, books: false }), ['music']);
   // A music plugin adds the Music tab (once, beside Lidarr), and is all of Discover when requests are off.
-  assert.deepEqual(discoverTabs(null, true), ['all', 'movie', 'show', 'music', 'people']);
-  assert.deepEqual(discoverTabs({ tmdb: true, music: true }, true), ['all', 'movie', 'show', 'music', 'people']);
-  assert.deepEqual(discoverTabs({ tmdb: true, music: true }, true, false), ['music']);
-  assert.deepEqual(discoverTabs({ tmdb: true }, false, false), []);
+  assert.deepEqual(discoverTabs(null, ['track']), ['all', 'movie', 'show', 'music', 'people']);
+  assert.deepEqual(discoverTabs({ tmdb: true, music: true }, ['track']), ['all', 'movie', 'show', 'music', 'people']);
+  assert.deepEqual(discoverTabs({ tmdb: true, music: true }, ['track'], false), ['music']);
+  // A debrid-style plugin (films, episodes) fills Movies and TV, with or without requests.
+  assert.deepEqual(discoverTabs(null, ['movie', 'episode', 'track'], false), ['movie', 'show', 'music']);
+  assert.deepEqual(discoverTabs({ tmdb: false, music: true }, ['movie', 'episode']), ['movie', 'show', 'music']);
+  assert.deepEqual(discoverTabs(null, ['movie', 'episode']), ['all', 'movie', 'show', 'people']);
+  assert.deepEqual(discoverTabs({ tmdb: true }, [], false), []);
 });
 
 test('TV: the Discover tab shows for a music plugin even with requests off', () => {

@@ -1042,8 +1042,9 @@ export class MediaMaxClient {
     return this.post<SourcePlay>('/sources/resolve', { token, session: true });
   }
   /** Plugins' search results (songs, films, episodes, live channels); the server checks the user may use them. */
-  sourceSearch(q: string, signal?: AbortSignal, kinds?: SourceSearchKind[]) {
-    return this.get<SourceSearchResponse>('/sources/search', { q, ...(kinds?.length ? { kinds: kinds.join(',') } : {}) }, signal);
+  /** `discover`: searched inside Discover (plugins that keep out of ordinary searches answer too). */
+  sourceSearch(q: string, signal?: AbortSignal, kinds?: SourceSearchKind[], scope?: 'discover') {
+    return this.get<SourceSearchResponse>('/sources/search', { q, ...(kinds?.length ? { kinds: kinds.join(',') } : {}), ...(scope ? { scope } : {}) }, signal);
   }
   /** Plugins' browse rows for one kind (Discover → Music before a search). */
   sourceBrowse(kind: SourceSearchKind, signal?: AbortSignal) {
