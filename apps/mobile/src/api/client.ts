@@ -113,7 +113,7 @@ import type {
   UpdateMeRequest,
   User,
   UserItemData,
-  UserStats, TrackStems, StemsStatus } from './types';
+  UserStats, TrackStems, StemsStatus, MusicVideosResponse, TrackMusicVideoResponse } from './types';
 import { getLocale, t as tr, type MessageKey } from '../i18n';
 import { STORE_BUILD } from '../storeBuild';
 
@@ -699,6 +699,14 @@ export class MediaMaxClient {
   /** Local trailers, featurettes, deleted scenes… attached to a movie. */
   extras(id: string) {
     return this.get<Item[]>(`/items/${encodeURIComponent(id)}/extras`);
+  }
+  /** A music library artist's music videos (from music video libraries). */
+  musicVideos(id: string) {
+    return this.get<MusicVideosResponse>(`/items/${encodeURIComponent(id)}/music-videos`);
+  }
+  /** The music video of a song (same artist and title), or null. */
+  musicVideo(id: string) {
+    return this.get<TrackMusicVideoResponse>(`/items/${encodeURIComponent(id)}/music-video`);
   }
   /** Cinema mode: trailers / pre-roll to play before a movie ([] when off). */
   intros(id: string) {

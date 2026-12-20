@@ -83,7 +83,7 @@ export interface SystemInfo {
  *  docker            a container (Docker, Compose, NAS, deploy kit);
  *  source            run from a checkout (npm).
  */
-export type UpdateInstallKind = 'windows-setup' | 'windows-portable' | 'linux' | 'docker' | 'source';
+export type UpdateInstallKind = 'windows-setup' | 'windows-portable' | 'linux' | 'macos' | 'docker' | 'source';
 
 export interface UpdateRelease {
   version: string;
@@ -206,7 +206,9 @@ export type HomeRowType =
   /** A public MDBList list: the titles from it that are in the viewer's libraries (needs an MDBList key). */
   | 'mdblist'
   /** "Made for you": the viewer's Liked Songs and generated playlists, the New releases card, what's still locked. */
-  | 'madeforyou';
+  | 'madeforyou'
+  /** "Recently added music videos": the newest music videos across every music video library the viewer can see. */
+  | 'musicvideos';
 
 export interface HomeRowConfig {
   id: string;
@@ -542,6 +544,11 @@ export type LibraryType =
   | 'music'
   | 'photos'
   | 'videos'
+  /**
+   * Music videos: video files with an artist (Kodi `<musicvideo>` NFO, embedded tags or "Artist - Title (Year)" file
+   * names). Items are `video` items carrying `musicVideo`; they show on the artist's page in music libraries.
+   */
+  | 'musicvideos'
   /** Audiobooks: one folder (or one .m4b) per book, grouped under the author. */
   | 'audiobooks'
   /** Podcast subscriptions (RSS); managed via /podcasts, has no folders. */
@@ -811,6 +818,29 @@ export interface Item {
   artistInfo?: { formedYear?: number | null; country?: string | null; mood?: string | null; style?: string | null };
   /** Albums and tracks: release facts from tags / MusicBrainz (see MusicInfo). */
   music?: MusicInfo;
+  /** Videos in a music video library: who it is by (see MusicVideoInfo). */
+  musicVideo?: MusicVideoInfo;
+}
+
+/** GET /items/:id/music-videos (a music library artist): their music videos, oldest first. */
+export interface MusicVideosResponse {
+  items: Item[];
+}
+
+/** GET /items/:id/music-video (a song): the music video with the same artist and title, if any. */
+export interface TrackMusicVideoResponse {
+  item: Item | null;
+}
+
+/** A music video's artist and album (from its NFO, embedded tags or file name). */
+export interface MusicVideoInfo {
+  artist: string;
+  album: string | null;
+  /**
+   * GET /items/:id only: the music library artist with the same name (or MusicBrainz artist id) that the viewer can
+   * see, so clients can link to the artist page. Null when there is none.
+   */
+  artistId?: string | null;
 }
 
 export type ExtraType = 'trailer' | 'featurette' | 'behindthescenes' | 'deleted' | 'interview' | 'scene' | 'short' | 'other';
@@ -829,7 +859,9 @@ export type ItemSort =
   | 'rating'
   | 'lastPlayed'
   | 'random'
-  | 'index';
+  | 'index'
+  /** Music videos: by artist, then title. Other items sort by title. */
+  | 'artist';
 
 export interface ItemQuery {
   libraryId?: string;

@@ -167,6 +167,8 @@ export function itemSubtitle(item: Item): string {
     case 'show':
       return [item.year, item.childCount ? tr('common.seasons', { count: item.childCount }) : null].filter(Boolean).join(' · ');
     default:
+      // Music videos: "Artist · 2009".
+      if (item.musicVideo) return [item.musicVideo.artist, item.year].filter(Boolean).join(' · ');
       return item.year ? String(item.year) : '';
   }
 }

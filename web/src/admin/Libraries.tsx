@@ -21,6 +21,7 @@ function libraryTypeLabel(type: Library['type']): string {
     case 'audiobooks': return tr('web.search.audiobooks');
     case 'photos': return tr('admin.branding.photos');
     case 'videos': return tr('web.libraryForm.homeVideos');
+    case 'musicvideos': return tr('musicVideos.libraryType');
     case 'podcasts': return tr('nav.podcasts');
     default: return type;
   }

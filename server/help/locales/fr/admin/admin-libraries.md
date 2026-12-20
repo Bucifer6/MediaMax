@@ -3,7 +3,7 @@ title: Bibliothèques, analyse et nommage des dossiers
 summary: Ajoutez des bibliothèques, nommez les dossiers pour que les titres soient bien reconnus et contrôlez l’analyse.
 section: admin
 audience: admin
-keywords: bibliothèque, ajouter une bibliothèque, dossier, partage réseau, nas, smb, unc, lecteur réseau, lecteur mappé, analyse, scan, nouvelle analyse, rescan, nommage, noms de fichiers, films, séries tv, musique, livres audio, photos, vidéos personnelles, nfo, illustrations, bonus, extras, bandes-annonces, éditions, actualiser les métadonnées
+keywords: bibliothèque, ajouter une bibliothèque, dossier, partage réseau, nas, smb, unc, lecteur réseau, lecteur mappé, analyse, scan, nouvelle analyse, rescan, nommage, noms de fichiers, films, séries tv, musique, livres audio, photos, vidéos personnelles, clips musicaux, nfo, illustrations, bonus, extras, bandes-annonces, éditions, actualiser les métadonnées
 related: admin-metadata, missing-items, admin-storage
 order: 2
 ---
@@ -11,7 +11,7 @@ order: 2
 ## Ajouter une bibliothèque {#adding-a-library}
 
 1. **Administration → Bibliothèques → Ajouter une bibliothèque**.
-2. Choisissez le type : **Films**, **Séries TV**, **Musique**, **Livres audio**, **Photos** ou **Vidéos personnelles**.
+2. Choisissez le type : **Films**, **Séries TV**, **Musique**, **Livres audio**, **Photos**, **Vidéos personnelles** ou **Clips musicaux**.
 3. Donnez-lui un nom et ajoutez un ou plusieurs **Dossiers**. Le serveur doit pouvoir les lire (avec Docker, les dossiers doivent être montés dans le conteneur).
 4. Laissez **Récupérer les métadonnées en ligne** activé pour obtenir les affiches, les résumés et la distribution.
 
@@ -53,6 +53,8 @@ TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
 ```
 
 **Musique** — `Artist/Album/01 - Track.flac`. Les tags contenus dans les fichiers (artiste, album, numéro de piste) sont prioritaires.
+
+**Clips musicaux** — `Artist - Title (Year).mp4` ou `Artist/Title.mp4`. Un `.nfo` de style Kodi (`<musicvideo>`) portant le même nom que la vidéo (titre, artiste, album, année, genre, résumé) passe en premier, puis les tags du fichier, puis son nom. `Name-thumb.jpg` ou `Name.jpg` à côté de la vidéo sert d'image. Un clip dont l'artiste (ou l'identifiant d'artiste MusicBrainz du `.nfo`) correspond à un artiste d'une bibliothèque musicale apparaît sur la page de cet artiste, et un morceau du même artiste et du même titre propose **Regarder le clip**. La bibliothèque peut être triée par artiste, et l'accueil peut afficher **Clips ajoutés récemment** (**Administration → Studio de personnalisation → Rangées de l’accueil**).
 
 **Bonus** — les dossiers nommés `Trailers`, `Featurettes`, `Behind The Scenes`, `Deleted Scenes`, `Interviews` ou `Extras` placés à côté de la vidéo sont affichés comme bonus, et non comme des titres distincts.
 

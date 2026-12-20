@@ -40,6 +40,8 @@ export function libraryTypeLabel(type: Library['type']): string {
       return tr('admin.branding.photos');
     case 'videos':
       return tr('web.libraryForm.homeVideos');
+    case 'musicvideos':
+      return tr('musicVideos.libraryType');
     case 'podcasts':
       return tr('nav.podcasts');
     default:
@@ -56,6 +58,7 @@ export const LIBRARY_ICONS: Record<Library['type'], 'film-outline' | 'tv-outline
   audiobooks: 'book-outline',
   photos: 'images-outline',
   videos: 'videocam-outline',
+  musicvideos: 'videocam-outline',
   podcasts: 'mic-outline',
 };
 

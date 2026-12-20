@@ -11,7 +11,7 @@ import type { ActivitySummary, StatsBreakdown,
   CalendarResponse, NotificationsResponse,
   BackupInfo, UpdateStatus, RemoteAccessStatus, Bookmark, PluginCatalogEntry, PluginInfo, CreateSmartListRequest, DiscoverResponse, MediaRequest, RequestStatus, SmartFilter,
 } from '@mediamax/shared';
-import type { BeatModelStatus } from '@mediamax/shared';
+import type { BeatModelStatus, MusicVideosResponse, TrackMusicVideoResponse } from '@mediamax/shared';
 import type { SourceBrowseRow, SourceCatalogRow, SourcePlay, SourceSearchKind, SourceSearchResponse, SourceStartRequest, SourceStartResponse, SourceStreamsResponse } from '@mediamax/shared';
 import type { LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
@@ -142,6 +142,10 @@ export const api = {
     trickplay: (id: string, mediaId?: string, signal?: AbortSignal) => http.get<TrickplayInfo>(`/items/${enc(id)}/trickplay`, { mediaId }, signal),
     intros: (id: string) => http.get<Item[]>(`/items/${enc(id)}/intros`),
     extras: (id: string) => http.get<Item[]>(`/items/${enc(id)}/extras`),
+    /** A music library artist's music videos. */
+    musicVideos: (id: string) => http.get<MusicVideosResponse>(`/items/${enc(id)}/music-videos`),
+    /** The music video of a song (same artist and title), or null. */
+    musicVideo: (id: string) => http.get<TrackMusicVideoResponse>(`/items/${enc(id)}/music-video`),
     bookmarks: (id: string, signal?: AbortSignal) => http.get<Bookmark[]>(`/items/${enc(id)}/bookmarks`, undefined, signal),
     addBookmark: (id: string, body: { positionMs: number; note?: string }) => http.post<Bookmark>(`/items/${enc(id)}/bookmarks`, body),
     removeBookmark: (id: string, bookmarkId: string) => http.del<Ok>(`/items/${enc(id)}/bookmarks/${enc(bookmarkId)}`),

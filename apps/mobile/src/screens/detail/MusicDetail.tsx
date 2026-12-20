@@ -34,7 +34,7 @@ import { useTheme } from '@/theme';
 import { formatClock, formatDuration, itemTypeLabel, progressFraction } from '@/utils/format';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { openItem, openRadio, playItem } from '@/utils/nav';
-import { ArtistDiscography, RelatedArtists } from './ArtistMusic';
+import { ArtistDiscography, ArtistMusicVideos, RelatedArtists } from './ArtistMusic';
 import { createReorderGuard, playlistPerms, reorderGuarded } from '@/utils/playlist';
 import { RatingStars, useUserDataActions } from './common';
 import { t as tx, itemTitle } from '@/i18n';
@@ -519,6 +519,7 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
           </>
         }
       />
+      <ArtistMusicVideos artist={item} />
       <RelatedArtists artist={item} />
       {similar.data?.length ? <ItemRow title={tx('app.musicDetail.similarArtists')} items={similar.data} variant="square" /> : null}
     </ScrollView>

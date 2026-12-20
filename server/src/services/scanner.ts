@@ -30,6 +30,7 @@ import { mbTagSubset, parseMbTags, tagsWithId3, type MbTags } from './music/tags
 import { rebuildCredits } from './music/credits.js';
 import { invalidate as invalidateFeatures, refreshFeatureMap } from './music/featureMap.js';
 import { autoIdentifyAfterScan } from './music/acoustid.js';
+import { musicVideoExtra, parseMusicVideoName } from './musicVideos.js';
 
 const log = logger('scanner');
 
@@ -1090,6 +1091,73 @@ async function scanFlat(ctx: ScanCtx, files: FileEntry[], type: 'photo' | 'video
   });
 }
 
+/** Embedded tags a music video keeps between scans (an unchanged file is not probed again). */
+interface MusicVideoTags {
+  artist?: string;
+  title?: string;
+  album?: string;
+  date?: string;
+}
+
+/**
+ * Music video libraries: one `video` item per file, with its artist and album (see services/musicVideos.ts). Local
+ * metadata comes first, as for movies: the `<musicvideo>` NFO beside the file, then the file's own tags, then its
+ * name ("Artist - Title (Year)", or "Artist/Title.mkv"). Artwork: "<name>-poster", "<name>-thumb", "<name>-fanart"
+ * or an image with the file's own name.
+ */
+async function scanMusicVideos(ctx: ScanCtx, files: FileEntry[]) {
+  let done = 0;
+  await pool(files, 4, async (f) => {
+    await prefetchListings(f);
+    const id = stableId(ctx.lib.id, 'video', f.path);
+    const existing = db.get<{ extra: string | null }>('SELECT extra FROM items WHERE id = ?', id);
+    const dir = path.dirname(f.path);
+    const base = stripExt(path.basename(f.path));
+    const nfo = await nfoIn(dir, [`${base}.nfo`]);
+    const nfoRow = nfoFields(nfo);
+    const folder = dir === f.root ? null : path.basename(dir);
+    const named = parseMusicVideoName(base, folder);
+    const thumb = findFile(dir, imgNames([`${base}-thumb`, `${base}-poster`, base]));
+    const poster = findFile(dir, imgNames([`${base}-poster`, `${base}-thumb`, base]));
+    const backdrop = findFile(dir, imgNames([`${base}-fanart`, `${base}-backdrop`]));
+    const local = { poster: registerImage(poster), thumb: registerImage(thumb), backdrop: registerImage(backdrop) };
+    // Created first (with what the name says) so the media row has its item; filled in once the tags are known.
+    if (!existing) {
+      ensureItem({ id, library_id: ctx.lib.id, type: 'video', title: named.title || base, year: named.year, path: f.path, ...local });
+      ctx.newItems.push(id);
+    }
+    const m = await upsertMedia(id, f, ctx.force);
+    ctx.seenMedia.add(m.mediaId);
+    // A probe only runs for a new or changed file: otherwise the tags it found last time are used again.
+    let tags: MusicVideoTags = parseJson<{ mvTags?: MusicVideoTags }>(existing?.extra, {}).mvTags ?? {};
+    if (m.probe) {
+      const t = m.probe.tags;
+      const pick = (v: string | undefined) => v?.trim() || undefined;
+      // Through JSON: the tags the file hasn't got are left out, not kept as undefined.
+      tags = JSON.parse(JSON.stringify({ artist: pick(t.artist) ?? pick(t.album_artist), title: pick(t.title), album: pick(t.album), date: pick(t.date) }));
+    }
+    const artist = nfo?.artist || tags.artist || named.artist || null;
+    const title = nfo?.title || tags.title || named.title || base;
+    const tagYear = Number(tags.date?.slice(0, 4));
+    const year = nfo?.year ?? (tagYear >= 1900 && tagYear <= 2100 ? tagYear : null) ?? named.year;
+    const album = nfo?.album || tags.album || null;
+    ensureItem({
+      // title and year already prefer the NFO's; nfoRow adds its plot, genres, ids… and marks them as local.
+      id, library_id: ctx.lib.id, type: 'video', title, year, path: f.path, ...nfoRow, ...local,
+    }, {
+      nfo: nfoColumns(nfoRow),
+      extra: {
+        parentTitle: artist,
+        mvTags: Object.keys(tags).length ? tags : undefined,
+        musicVideo: artist ? musicVideoExtra(artist, title, album, nfo?.musicbrainzArtist ?? null) : undefined,
+      },
+    });
+    ctx.seenItems.add(id);
+    itemDuration(id);
+    ctx.progress(++done, files.length);
+  });
+}
+
 /* ---------------------------- date added --------------------------- */
 
 const DATE_ADDED: DateAddedSource[] = ['scan', 'created', 'modified'];
@@ -1185,6 +1253,7 @@ const ACCEPT: Record<string, (e: string) => boolean> = {
   movies: (e) => VIDEO_EXT.has(e),
   shows: (e) => VIDEO_EXT.has(e),
   videos: (e) => VIDEO_EXT.has(e),
+  musicvideos: (e) => VIDEO_EXT.has(e),
   music: (e) => AUDIO_EXT.has(e),
   audiobooks: (e) => AUDIO_EXT.has(e),
   photos: (e) => IMAGE_EXT.has(e),
@@ -1483,6 +1552,7 @@ async function doScan(libId: string, opts: ScanOptions): Promise<ScanResult> {
     }
     else if (type === 'audiobooks') await scanAudiobooks(ctx, files);
     else if (type === 'photos') await scanFlat(ctx, files, 'photo');
+    else if (type === 'musicvideos') await scanMusicVideos(ctx, files);
     else await scanFlat(ctx, files, 'video');
     scanFiles.getStore()?.listings.clear(); // done with artwork lookups: free the folder listings
 

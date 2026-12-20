@@ -50,6 +50,7 @@ const INSTALL_LABEL: Record<UpdateStatus['install'], string> = {
   get 'windows-setup'() { return tr('admin.updates.windowsSetupProgram'); },
   get 'windows-portable'() { return tr('admin.updates.windowsPortableZip'); },
   get linux() { return tr('admin.updates.linuxBinary'); },
+  get macos() { return tr('admin.updates.macosApp'); },
   get docker() { return tr('admin.updates.dockerContainer'); },
   get source() { return tr('admin.updates.sourceCheckout'); },
 };

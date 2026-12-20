@@ -29,6 +29,7 @@ const exe = process.platform === 'win32' ? '.exe' : '';
  *   Windows  %ProgramData%\Vibe                (then %ProgramData%\Kinora, %ProgramData%\MediaMax)
  *   systemd  STATE_DIRECTORY (/var/lib/vibe)    (then /var/lib/kinora, /var/lib/mediamax holding a database)
  *   Linux    ~/.local/share/vibe                (then ~/.local/share/kinora, ~/.local/share/mediamax)
+ *   macOS    ~/Library/Application Support/Vibe
  */
 export function pickDataDir(candidates: string[], exists: (p: string) => boolean = fs.existsSync): string {
   return candidates.find((p) => exists(p)) ?? candidates[0];
@@ -46,6 +47,8 @@ function defaultDataDir(): string {
     const base = process.env.ProgramData ?? 'C:\\ProgramData';
     return pickDataDir(['Vibe', 'Kinora', 'MediaMax'].map((n) => path.join(base, n)));
   }
+  // macOS: the per-user Application Support folder (the launchd agent runs as the signed-in user).
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'Vibe');
   // systemd's StateDirectory= sets STATE_DIRECTORY (normally /var/lib/vibe).
   if (process.env.STATE_DIRECTORY) {
     const state = process.env.STATE_DIRECTORY.split(':')[0];
@@ -96,7 +99,16 @@ export function migrateDbFile(dataDir: string): string {
 /** Prefer the ffmpeg/ffprobe shipped beside a standalone binary, else whatever is on the PATH. */
 function bundledTool(name: string): string {
   const local = path.join(exeDir, name + exe);
-  return standalone && fs.existsSync(local) ? local : name;
+  if (standalone && fs.existsSync(local)) return local;
+  // The macOS build has no FFmpeg of its own: it uses Homebrew's (with VideoToolbox), which a launchd agent's short
+  // PATH (/usr/bin:/bin:/usr/sbin:/sbin) doesn't reach.
+  if (standalone && process.platform === 'darwin') return macTool(name, fs.existsSync) ?? name;
+  return name;
+}
+
+/** Homebrew's copy of a tool on a Mac: Apple Silicon first, then Intel. */
+export function macTool(name: string, exists: (p: string) => boolean): string | null {
+  return ['/opt/homebrew/bin', '/usr/local/bin'].map((d) => path.join(d, name)).find(exists) ?? null;
 }
 
 const dataDir = path.resolve(process.env.MEDIAMAX_DATA ?? defaultDataDir());
