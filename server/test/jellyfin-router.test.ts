@@ -65,6 +65,23 @@ test('every non-public route is 401 without a token', async () => {
   }
 });
 
+test('the /jellyfin prefix matches in any case; paths after it keep their case', async () => {
+  for (const url of ['/Jellyfin/System/Info/Public', '/JELLYFIN/system/info/public', '/jellyFin/System/Info/Public?x=1']) {
+    const res = await app.inject(url);
+    assert.equal(res.statusCode, 200, url);
+    assert.match(String(res.headers['content-type']), /json/, url);
+    assert.equal(res.json().ProductName, 'Jellyfin Server', url);
+  }
+  const ping = await app.inject({ method: 'POST', url: '/JELLYFIN/System/Ping' });
+  assert.equal(ping.json(), 'Jellyfin Server');
+  assert.equal((await app.inject({ url: '/Jellyfin/System/Info', headers: emby(tok) })).statusCode, 200);
+  assert.equal((await app.inject('/Jellyfin/System/Info')).statusCode, 401);
+  assert.equal((await app.inject('/JELLYFIN')).statusCode, 404);
+  assert.match(String((await app.inject('/JELLYFIN')).headers['content-type']), /json/);
+  // Only the prefix: a path that merely starts with the letters is not rewritten.
+  assert.notEqual((await app.inject('/JELLYFINX/System/Ping')).body, '"Jellyfin Server"');
+});
+
 test('an unknown route is 404', async () => {
   assert.equal((await app.inject({ url: '/jellyfin/No/Such/Route', headers: emby(tok) })).statusCode, 404);
 });

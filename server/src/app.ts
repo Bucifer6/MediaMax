@@ -151,7 +151,14 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Only honour X-Forwarded-* from trusted proxies (default: loopback/private networks), so internet clients can't
   // spoof their address. Admin → Network changes the list live; MEDIAMAX_TRUSTED_PROXIES overrides it.
   initNetwork();
-  const app = Fastify({ logger: false, trustProxy, bodyLimit: 50 * 1024 * 1024, routerOptions: { maxParamLength: 500 } });
+  const app = Fastify({
+    logger: false,
+    trustProxy,
+    bodyLimit: 50 * 1024 * 1024,
+    routerOptions: { maxParamLength: 500 },
+    // Jellyfin apps keep the address as typed (phone keyboards capitalise it): /Jellyfin/... reaches the same routes.
+    rewriteUrl: (req) => (req.url ?? '/').replace(/^\/jellyfin(?=[/?]|$)/i, '/jellyfin'),
+  });
   app.addHook('onRoute', (r) => {
     for (const m of [r.method].flat()) routeTable.push({ method: m, url: r.url });
   });
