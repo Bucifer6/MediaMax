@@ -62,13 +62,15 @@ import { explicitTitle } from '@/utils/explicit';
 import { isStation, setStationPlayer, stationChannelId, stationItem } from '@/player/station';
 import { openNowPlaying } from '@/utils/nav';
 import { isPluginItem, startPluginItem } from '@/player/pluginItem';
+import { STORE_BUILD } from '@/storeBuild';
 import { fromSaved, resumeKey, resumeStartMs, toSaved } from '@/player/musicResume';
 
 /** A library stream, or a radio station's live stream (Live TV, audio-only HLS). */
 function startStream(api: MediaMaxClient, item: Item, body: Parameters<MediaMaxClient['playback']>[1]): Promise<PlaybackInfo> {
   if (isStation(item)) return api.playChannel(stationChannelId(item), { forceHls: true });
   // A plugin's song: the same PlaybackInfo through POST /sources/start, played from the server's proxy.
-  if (isPluginItem(item)) return startPluginItem(api, item, body?.startMs);
+  // Never in a store build (a queue remembered from a sideloaded build, say): the server refuses it there too.
+  if (isPluginItem(item)) return STORE_BUILD ? Promise.reject(new Error('Not available in this app')) : startPluginItem(api, item, body?.startMs);
   return api.playback(item.id, body);
 }
 

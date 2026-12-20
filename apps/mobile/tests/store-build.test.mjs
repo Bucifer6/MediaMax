@@ -29,3 +29,13 @@ test('the workflows that build sideloaded APKs say so for the whole job', () => 
     assert.match(yml, /\n {6}EXPO_PUBLIC_VIBE_SIDELOAD: '1'\n/, `${wf}: the Android job sets EXPO_PUBLIC_VIBE_SIDELOAD`);
   }
 });
+
+test('store builds tell the server, and leave out plugin playback and the playlist import themselves', () => {
+  const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  // The server leaves plugins, external sources and IPTV provider accounts out for store apps (storeClient.ts).
+  assert.match(src('src/api/client.ts'), /'X-Kinora-Store': STORE_BUILD \? '1' : '0'/);
+  assert.match(src('src/state/music.tsx'), /isPluginItem\(item\)\) return STORE_BUILD \?/);
+  assert.match(src('src/components/PluginDiscover.tsx'), /return STORE_BUILD \? null :/);
+  assert.match(src('app/playlist-import.tsx'), /if \(STORE_BUILD\) return <Redirect/);
+  assert.match(src('app/(tabs)/more.tsx'), /!user\?\.isKids && !STORE_BUILD \? <SettingRow icon="cloud-download-outline"/);
+});

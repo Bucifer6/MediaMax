@@ -2,6 +2,7 @@
 title: Bringing your playlists from Spotify, Tidal, YouTube and more
 summary: Import your playlists from Spotify, Tidal, YouTube / YouTube Music, Deezer, Plex or an export file, see what was found in your library and top them up later.
 section: watching
+store-apps: no
 audience: everyone
 keywords: playlist, import, transfer, move, spotify, tidal, youtube, youtube music, deezer, plex, liked songs, csv, m3u, xspf, exportify, tunemymusic, soundiiz, takeout, missing songs, check these
 related: music, my-list, admin-import
