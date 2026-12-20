@@ -34,6 +34,8 @@ const SORTS: { key: ItemSort; label: string; order: 'asc' | 'desc' }[] = [
   { key: 'lastPlayed', get label() { return tr('item.lastPlayed'); }, order: 'desc' },
   { key: 'random', get label() { return tr('web.library.random'); }, order: 'asc' },
 ];
+/** Music video libraries also sort by artist (server sort `artist`). */
+const MUSIC_VIDEO_SORTS: typeof SORTS = [{ key: 'artist', get label() { return tr('musicVideos.sortArtist'); }, order: 'asc' }, ...SORTS];
 
 const PAGE = 60;
 type Filter = 'all' | 'unplayed' | 'played' | 'favorites';
@@ -171,7 +173,8 @@ export function LibraryView({ id, sort: sortParam, genre: genreParam, asTab = fa
   if (libs.error && !libs.data) return <ErrorState error={libs.error} onRetry={libs.refresh} />;
   if (!lib) return <ErrorState error={tr('web.library.libraryNotFound')} />;
 
-  const sortLabel = SORTS.find((s) => s.key === sort)?.label ?? tr('web.requests.sort');
+  const sorts = lib.type === 'musicvideos' ? MUSIC_VIDEO_SORTS : SORTS;
+  const sortLabel = sorts.find((s) => s.key === sort)?.label ?? tr('web.requests.sort');
   const clearAll = () => {
     setGenre(null);
     setFilter('all');
@@ -259,12 +262,12 @@ export function LibraryView({ id, sort: sortParam, genre: genreParam, asTab = fa
       <OptionSheet
         visible={sheet === 'sort'}
         title={tr('web.library.sortBy')}
-        options={SORTS.map((s) => ({ key: s.key, label: s.label, selected: s.key === sort, description: s.key === sort ? (order === 'asc' ? tr('app.libraryItem.ascendingTapToReverse') : tr('app.libraryItem.descendingTapToReverse')) : undefined }))}
+        options={sorts.map((s) => ({ key: s.key, label: s.label, selected: s.key === sort, description: s.key === sort ? (order === 'asc' ? tr('app.libraryItem.ascendingTapToReverse') : tr('app.libraryItem.descendingTapToReverse')) : undefined }))}
         onSelect={(k) => {
           if (k === sort) setOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
           else {
             setSort(k);
-            setOrder(SORTS.find((s) => s.key === k)?.order ?? 'asc');
+            setOrder(sorts.find((s) => s.key === k)?.order ?? 'asc');
           }
           setSheet(null);
         }}

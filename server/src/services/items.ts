@@ -20,6 +20,7 @@ import { mdblistRowIds } from './mdblist.js';
 import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 import { genreMixTitle } from './music/genreMixes.js';
 import { chartKeyOf, chartTitle } from './music/charts.js';
+import { artistIdFor, recentMusicVideos, type MusicVideoExtra } from './musicVideos.js';
 
 /* ----------------------------- access ------------------------------ */
 
@@ -348,6 +349,7 @@ export function rowToItem(r: Row): Item {
     ...ratingPoster(r),
     ...(r.type === 'album' || r.type === 'track' ? { occasion: (r.occasion ?? null) as Item['occasion'] } : {}),
     ...(r.type === 'album' || r.type === 'track' ? musicInfo(r, extra) : {}),
+    ...(r.type === 'video' && (extra as any).musicVideo?.artist ? { musicVideo: { artist: String((extra as any).musicVideo.artist), album: (extra as any).musicVideo.album ?? null } } : {}),
     ...(r.type === 'show' ? { episodeOrder: (extra as any).episodeOrder === 'dvd' || (extra as any).episodeOrder === 'absolute' ? (extra as any).episodeOrder : 'aired' } : {}),
   };
 }
@@ -417,6 +419,8 @@ const SORTS: Record<ItemSort, string[]> = {
   lastPlayed: ["COALESCE(CASE WHEN i.type = 'show' THEN (SELECT MAX(eu.last_played_at) FROM items e JOIN user_data eu ON eu.item_id = e.id AND eu.user_id = ? WHERE e.grandparent_id = i.id) ELSE ud.last_played_at END, '')"],
   random: ['RANDOM()'],
   index: ['COALESCE(i.parent_idx, 0)', 'COALESCE(i.idx, 0)'],
+  // Music videos by artist (then title); anything without one sorts by its title among them.
+  artist: ["lower(COALESCE(json_extract(i.extra, '$.musicVideo.artist'), i.sort_title))", 'COALESCE(i.year, 0)'],
 };
 
 export function queryItems(user: User, q: ItemQuery): Paged<Item> {
@@ -598,6 +602,10 @@ export function getItem(user: User, id: string, withMedia = true): Item {
     if (!item.chapters?.length && pm.chapters?.length && item.type === 'audiobook') item.chapters = pm.chapters;
     if (pm.art && Object.keys(pm.art).length) item.extraArt = { clearArtUrl: imageUrl(pm.art.clearart), discArtUrl: imageUrl(pm.art.discart), bannerUrl: imageUrl(pm.art.banner) };
     if (pm.artistInfo && item.type === 'artist') item.artistInfo = pm.artistInfo;
+    if (item.musicVideo) {
+      const mv = parseJson<{ musicVideo?: MusicVideoExtra }>(row.extra, {}).musicVideo;
+      item.musicVideo.artistId = mv ? artistIdFor(user, mv) : null;
+    }
     if (item.type === 'show' || item.type === 'season') {
       // Aggregate duration hint for containers.
       item.media = [];
@@ -1236,7 +1244,7 @@ export function nextUp(user: User, limit = 20): Item[] {
 function recentlyAdded(user: User, libraryId: string | null, limit: number, libraryType?: string): Item[] {
   const t = libraryType ?? (libraryId ? db.get<{ type: string }>('SELECT type FROM libraries WHERE id = ?', libraryId)?.type : undefined);
   if (t === 'podcasts') return selectItems(user, `i.type = 'podcastepisode' AND i.library_id = ?`, [libraryId], `ORDER BY COALESCE(i.release_date, i.added_at) DESC LIMIT ${limit}`);
-  const types = t === 'shows' || t === 'iptv-shows' ? "('show')" : t === 'music' ? "('album')" : t === 'audiobooks' ? "('audiobook')" : t === 'photos' ? "('photo')" : t === 'videos' ? "('video')" : t ? "('movie')" : "('movie','show','album')";
+  const types = t === 'shows' || t === 'iptv-shows' ? "('show')" : t === 'music' ? "('album')" : t === 'audiobooks' ? "('audiobook')" : t === 'photos' ? "('photo')" : t === 'videos' || t === 'musicvideos' ? "('video')" : t ? "('movie')" : "('movie','show','album')";
   if (t === 'shows') {
     // Order shows by most recently added episode.
     return selectItems(user, `i.type = 'show' AND i.library_id = ?`, [libraryId],
@@ -1250,7 +1258,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   'favorite-channels': 'Favourite Channels', recordings: 'Recordings', collection: 'Collection', genre: 'Genre', playlist: 'Playlist', 'library-recent': 'Recently Added',
   // {title} = the title a "because" row is based on; {server} = the server name.
   recommended: 'Recommended for you', because: 'Because you watched {title}', top10: 'Top 10 on {server} this week', trending: 'Popular right now',
-  watchlist: 'My List', upcoming: 'Coming soon', spotlight: 'Spotlight', madeforyou: 'Made for you',
+  watchlist: 'My List', upcoming: 'Coming soon', spotlight: 'Spotlight', madeforyou: 'Made for you', musicvideos: 'Recently added music videos',
 };
 
 /** A built-in row title (the defaults above or branding.ts DEFAULT_HOME_ROWS) → its interface-translation key. */
@@ -1360,7 +1368,7 @@ export function cardItem(item: Item): Item {
 /** Row types the TV Home keeps, in the order it shows them (unless the profile arranged its own order). */
 const TV_ROW_ORDER: HomeRowType[] = ['hero', 'continue', 'nextup', 'recent', 'library-recent', 'live-now', 'favorite-channels', 'recommended', 'because'];
 /** Libraries whose "Recently added" rows the TV Home shows (no music, audiobook, podcast or photo rows). */
-const TV_LIBRARY_TYPES = new Set(['movies', 'shows', 'videos', 'iptv-movies', 'iptv-shows']);
+const TV_LIBRARY_TYPES = new Set(['movies', 'shows', 'videos', 'musicvideos', 'iptv-movies', 'iptv-shows']);
 /** The slideshow shows at most 6 titles (web Hero carousel); the other rows end after this many cards. */
 const TV_HERO_LIMIT = 6;
 const TV_ROW_LIMIT = 15;
@@ -1434,6 +1442,14 @@ function buildHomeRows(user: User, view: HomeView = 'full'): HomeRow[] {
               ...(own ? {} : { titleKey: 'home.row.libraryRecent', titleVars: { name: l.name } }),
             });
           }
+          break;
+        }
+        case 'musicvideos': {
+          const items = recentMusicVideos(user, limit);
+          if (!items.length) break;
+          // One music video library: "See all" opens it sorted by date added.
+          const libs = [...new Set(items.map((i) => i.libraryId))];
+          rows.push({ id: cfg.id, type: cfg.type, title, items, ...(libs.length === 1 && libs[0] ? { link: { libraryId: libs[0], sort: 'addedAt' as const } } : {}) });
           break;
         }
         case 'favorites': {

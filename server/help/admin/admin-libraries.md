@@ -3,7 +3,7 @@ title: Libraries, scanning and folder naming
 summary: Add libraries, name folders so titles match correctly, and control scanning.
 section: admin
 audience: admin
-keywords: library, add library, folder, network share, nas, smb, unc, mapped drive, scan, rescan, naming, file names, movies, tv shows, music, audiobooks, photos, home videos, nfo, artwork, extras, trailers, editions, refresh metadata
+keywords: library, add library, folder, network share, nas, smb, unc, mapped drive, scan, rescan, naming, file names, movies, tv shows, music, audiobooks, photos, home videos, music videos, nfo, artwork, extras, trailers, editions, refresh metadata
 related: admin-metadata, missing-items, admin-storage
 order: 2
 ---
@@ -11,7 +11,7 @@ order: 2
 ## Adding a library
 
 1. **Admin → Libraries → Add library**.
-2. Choose the type: **Movies**, **TV Shows**, **Music**, **Audiobooks**, **Photos** or **Home videos**.
+2. Choose the type: **Movies**, **TV Shows**, **Music**, **Audiobooks**, **Photos**, **Home videos** or **Music videos**.
 3. Give it a name and add one or more **Folders**. The server must be able to read them (in Docker, the folders must be mounted into the container).
 4. Leave **Fetch online metadata** on to get posters, plots and cast.
 
@@ -53,6 +53,8 @@ TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
 ```
 
 **Music** — `Artist/Album/01 - Track.flac`. Tags inside the files (artist, album, track number) take priority.
+
+**Music videos** — `Artist - Title (Year).mp4`, or `Artist/Title.mp4`. A Kodi-style `<musicvideo>` `.nfo` with the same name as the video (title, artist, album, year, genre, plot) comes first, then the tags inside the file, then the file name. `Name-thumb.jpg` or `Name.jpg` beside the video is its picture. A video whose artist (or MusicBrainz artist id in the `.nfo`) matches an artist in a music library shows on that artist's page, and a song with the same artist and title offers **Watch the music video**. The library can be sorted by artist, and Home can show **Recently added music videos** (**Admin → Branding studio → Home rows**).
 
 **Extras** — folders named `Trailers`, `Featurettes`, `Behind The Scenes`, `Deleted Scenes`, `Interviews` or `Extras` next to the video are shown as extras, not as separate titles.
 

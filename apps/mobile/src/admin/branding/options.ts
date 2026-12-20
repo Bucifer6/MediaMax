@@ -61,6 +61,7 @@ export const ROW_TYPES = (): { value: HomeRowType; label: string; hint: string }
   { value: 'nextup', label: tr('admin.branding.nextUp'), hint: tr('admin.branding.nextEpisodeOfShows') },
   { value: 'recent', label: tr('admin.branding.recentlyAdded'), hint: tr('admin.branding.acrossAllLibraries') },
   { value: 'library-recent', label: tr('admin.branding.recentlyAddedInLibrary'), hint: tr('admin.branding.pickALibrary') },
+  { value: 'musicvideos', label: tr('home.row.musicVideos'), hint: tr('musicVideos.homeRowHint') },
   { value: 'favorites', label: tr('home.row.favorites'), hint: tr('admin.branding.theViewersFavourites') },
   { value: 'genre', label: tr('admin.branding.genre'), hint: tr('admin.branding.pickAGenre') },
   { value: 'collection', label: tr('admin.branding.collection'), hint: tr('admin.branding.pickACollection') },

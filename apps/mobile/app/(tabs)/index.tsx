@@ -40,6 +40,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   get 'live-now'() { return tr('home.row.liveNow'); },
   get 'favorite-channels'() { return tr('home.row.favoriteChannels'); },
   get recordings() { return tr('nav.recordings'); },
+  get musicvideos() { return tr('home.row.musicVideos'); },
 };
 
 /** Continue watching / Next up stills are blurred when the viewer asked (spoiler protection). */
