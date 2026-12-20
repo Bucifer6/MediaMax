@@ -32,8 +32,8 @@ The apps Vibe ships, one per platform. Each takes its branding, theme, home layo
 ## Closing the gaps (order of work)
 
 1. **macOS server**: built (above); signing and notarising still to do. (S)
-2. **Parental controls:** block and allow by tag, and viewing schedules per user. (S)
-3. **Music videos** as a library type, linked to the artist and song. (S–M)
+2. ✅ **Parental controls:** block and allow by tag, and viewing schedules per user and profile.
+3. ✅ **Music videos** as a library type, linked to the artist and song.
 4. **Photos:** dates from EXIF, folder albums, a timeline and a slideshow on every app. (M)
 5. **Camera upload** from the phone app to a chosen photo library. (M)
 6. **LDAP sign-in**, alongside OIDC. (S–M)
