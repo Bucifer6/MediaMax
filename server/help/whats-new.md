@@ -3,23 +3,21 @@ title: What's new in {{product}} {{version}}
 version: 1.0.49
 ---
 
-**Statistics, Discover from plugins, and who played what · 1.0.49**
+**Statistics and who played what · 1.0.49**
 
 - **See each other's Liked Songs.** Everyone keeps their own Liked Songs, and can now open other people's under Playlists → Shared, named like Ana's Liked Songs. Only the owner's likes change it.
 - **Who played what in Recent activity.** Admins see who started watching or listening to what, and on which device, for example Ana started watching The Bear · S1E1 on iPad. Music shows once per person per half hour so it doesn't bury everything else.
 - **This week.** Admin → Overview and Activity have a This week summary per person: time watched and listened, plays and what they played most. Once a week the summary is also added to Recent activity.
 - **Statistics like Plex.** Admin → Statistics shows plays per day split into music, films, TV and live TV, each person's top titles, and the most played films, shows and artists.
-- **Discover from your plugins.** A music plugin gets its own Music tab in Discover, and a plugin with films or episodes (such as a debrid account) fills the Movies and TV tabs. Everything there plays straight away, even with requests turned off. Discover searches always reach these plugins.
 - **Radarr and Sonarr set up in one click.** Admin → Radarr / Sonarr has Set up webhook. New downloads then rescan just that title's folder, so they show up in seconds.
 - **Log size limits.** vibe.log rotates at 10 MB, keeping 3 old copies. Old crash reports are cleared by the cleanup task, and Docker logs are capped too.
 - **Phone app 1.0.46** shows other people's Liked Songs read-only.
 
-**Plugins in Search, music that picks up where you left off · 1.0.48**
+**Music that picks up where you left off · 1.0.48**
 
 - **Phone app 1.0.45: Now Playing opens full screen.** Start a song, album, playlist or radio and Now Playing comes up at full size, on the website too. Music started from the car or a remote control still plays without opening it.
 - **Pick up where you left off.** The music player remembers your queue, the song and where you were in it on each device, for 30 days. Open the app again and press Play to carry on.
 - **Import playlists on your phone.** More → Import playlists brings in playlists from YouTube, Plex, a Deezer or YouTube link or an export file, right on the phone. Spotify and Tidal open the website's import page.
-- **Plugin results in Search.** Plugins can now add songs, films, episodes and live channels to Search. They play in the usual music and video players, just like your own files. Only people allowed to use external sources see them, never Kids profiles.
 
 **Music Home and new Made for you lists · 1.0.47**
 
@@ -157,7 +155,7 @@ version: 1.0.49
 
 - **Setting up a new server needs a setup code unless you open it from your home network.** Opened by the server's address on your home network, setup works as before. Opened any other way (your domain, or from the internet), the admin account step asks for a one-time setup code. The installer shows it when it finishes, and Vibe writes it in its log and in `setup-code.txt` in its data folder. Five wrong codes block that address for 15 minutes. Nobody who reaches a new server first can claim it, not even through a web page that points its own name at your server.
 - **A stolen session can no longer add a password, PIN or two-step sign-in to an account that has none.** Accounts that use single sign-on, and home profiles without a password, must have signed in on that device in the last 10 minutes to add one (with single sign-on, for a single sign-on account). Otherwise Vibe asks you to sign out and sign in again.
-- **Saved keys and passwords stay with the address they were saved for.** When you change the address of Radarr, Sonarr, Bazarr, an AI service, a notification service, Home Assistant, single sign-on, a Live TV source, the Security dashboard or an Emby, Jellyfin or Plex import, Vibe asks for the key or password again instead of sending the saved one to the new address. A new path on the same server keeps it. Plugin settings aren't covered yet.
+- **Saved keys and passwords stay with the address they were saved for.** When you change the address of Radarr, Sonarr, Bazarr, an AI service, a notification service, Home Assistant, single sign-on, a Live TV source, the Security dashboard or an Emby, Jellyfin or Plex import, Vibe asks for the key or password again instead of sending the saved one to the new address. A new path on the same server keeps it.
 - **Installer: visitors over IPv6 can be banned.** With Caddy, Nginx or no proxy, the installer gives Vibe's network IPv6 when the server has it and Docker is 27 or later. Vibe then sees each visitor's own IPv6 address, so fail2ban and CrowdSec can ban one; before, they all arrived from the same Docker address and couldn't be. Turning it on restarts the containers once. `--no-ipv6` keeps IPv4 only, and the installer falls back to IPv4 by itself if Docker can't create the network.
 - The changes are in the server and the installer; the phone and TV apps stay the same. On a server already installed, the first `install.sh --upgrade` (or weekly automatic upgrade) updates the installer and the next one turns on IPv6.
 
@@ -260,7 +258,6 @@ version: 1.0.49
 
 **Security fixes in 1.0.14**
 
-- **Plugin pages and media links**: plugin admin pages use short-lived credentials that only work for that plugin. Media links (the ones players and Cast devices open) can no longer edit profiles or avatars, or do anything only an administrator may do.
 - **Pictures**: picture addresses can no longer be worked out from file names, so photos and other artwork from your folders can't be opened by guessing. Apps pick up the new addresses by themselves.
 - **Subtitles**: a downloaded or sidecar subtitle file that is not really a subtitle is refused instead of being opened.
 - **Signing in on the home network**: profiles without a password are only offered on the server's own page, reached by its IP address, a home-network name (such as nas.local) or the public address set in Settings. Other names ask for the password. A new server can only be set up from its own page.
@@ -442,7 +439,6 @@ version: 1.0.49
 - **Android**: the keyboard no longer covers sign-in and pairing fields, folding a phone keeps your place, and the back gesture shows its preview.
 - **CarPlay and Android Auto in your language**: the car screens (Up Next, loading and error messages, skip and speed buttons) now follow the app's language in English, Romanian, Spanish, French and Italian.
 - **Android Auto privacy**: only Android Auto, the car's media centre, Google Assistant, Bluetooth, the lock screen and other trusted system controllers can browse your library from the car service; other apps can still pause and play but see nothing.
-- **Stream limit for external sources**: a stream from an external source now counts towards the account's stream limit for as long as it plays, and shows in Now playing and Activity.
 - **Sign-in messages translated**: "Too many attempts" and "Account locked" messages now appear in your language on the web and in the phone and TV app, with how many minutes to wait.
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.

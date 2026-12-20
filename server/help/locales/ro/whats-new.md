@@ -3,23 +3,21 @@ title: Ce e nou în {{product}} {{version}}
 version: 1.0.49
 ---
 
-**Statistici, Descoperă din pluginuri, și cine ce a redat · 1.0.49**
+**Statistici și cine ce a redat · 1.0.49**
 
 - **Vezi melodiile apreciate ale celorlalți.** Fiecare își păstrează propria listă și acum le poate deschide pe ale celorlalți în Playlisturi → Partajate, cu nume ca Melodii apreciate de Ana. Doar aprecierile proprietarului o schimbă.
 - **Cine ce a redat în Activitate recentă.** Administratorii văd cine a început să vizioneze sau să asculte ce și pe ce dispozitiv, de exemplu Ana started watching The Bear · S1E1 on iPad. Muzica apare o dată pe persoană la jumătate de oră, ca să nu acopere restul.
 - **Săptămâna aceasta.** Administrare → Prezentare generală și Activitate au un rezumat Săptămâna aceasta pe persoană: timp vizionat și ascultat, redări și ce a redat cel mai mult. O dată pe săptămână rezumatul se adaugă și în Activitate recentă.
 - **Statistici ca în Plex.** Administrare → Statistici arată redările pe zi, împărțite pe muzică, filme, seriale și TV live, titlurile preferate ale fiecăruia și cele mai redate filme, seriale și artiști.
-- **Descoperă din pluginuri.** Un plugin de muzică are propria filă Muzică în Descoperă, iar un plugin cu filme sau episoade (de exemplu un cont debrid) umple filele Filme și Seriale. Totul se redă imediat, chiar și cu cererile oprite.
 - **Radarr și Sonarr configurate dintr-un clic.** Administrare → Radarr / Sonarr are Configurează webhook. Descărcările noi rescanează doar dosarul titlului, așa că apar în câteva secunde.
 - **Limite pentru jurnale.** vibe.log se rotește la 10 MB, cu 3 copii vechi. Rapoartele vechi de erori sunt șterse de sarcina de curățare, iar jurnalele Docker sunt limitate.
 - **Aplicația mobilă 1.0.46:** arată în mod doar citire melodiile apreciate ale celorlalți.
 
-**Pluginuri în căutare și muzică ce continuă de unde ai rămas · 1.0.48**
+**Muzică ce continuă de unde ai rămas · 1.0.48**
 
 - **Aplicația mobilă 1.0.45: redarea curentă se deschide pe tot ecranul.** Pornește o melodie, un album, un playlist sau radioul și redarea curentă apare pe tot ecranul, și pe site. Muzica pornită din mașină sau de la o telecomandă se aude fără să o deschidă.
 - **Continuă de unde ai rămas.** Playerul de muzică ține minte pe fiecare dispozitiv coada, melodia și locul unde ai rămas, timp de 30 de zile. Deschide din nou aplicația și apasă Redă ca să continui.
 - **Importă playlisturi pe telefon.** Mai mult → Importă playlisturi aduce playlisturi din YouTube, Plex, un link Deezer sau YouTube ori un fișier exportat, direct pe telefon. Spotify și Tidal deschid pagina de import de pe site.
-- **Rezultate din pluginuri în căutare.** Pluginurile pot adăuga acum melodii, filme, episoade și canale live în căutare. Se redau în playerele obișnuite de muzică și video, ca fișierele tale. Le văd doar cei care au voie să folosească surse externe, niciodată profilurile pentru copii.
 
 **Pagina principală a muzicii și liste noi Făcute pentru tine · 1.0.47**
 
@@ -157,7 +155,7 @@ version: 1.0.49
 
 - **Configurarea unui server nou cere un cod de configurare, dacă nu îl deschizi din rețeaua de acasă.** Deschisă după adresa serverului din rețeaua de acasă, configurarea merge ca înainte. Deschisă altfel (domeniul tău sau de pe internet), pasul contului de administrator cere un cod de configurare de unică folosință. Instalatorul îl afișează la final, iar Vibe îl scrie în jurnal și în `setup-code.txt` din folderul de date. Cinci coduri greșite blochează adresa respectivă 15 minute. Nimeni care ajunge primul la un server nou nu îl mai poate revendica, nici printr-o pagină web care își îndreaptă propriul nume spre serverul tău.
 - **O sesiune furată nu mai poate adăuga o parolă, un PIN sau autentificarea în doi pași unui cont care nu are.** Conturile cu autentificare unică (single sign-on) și profilurile de acasă fără parolă trebuie să se fi autentificat pe acel dispozitiv în ultimele 10 minute ca să adauge una (prin single sign-on, pentru un cont single sign-on). Altfel Vibe îți cere să te deconectezi și să te autentifici din nou.
-- **Cheile și parolele salvate rămân la adresa pentru care au fost salvate.** Când schimbi adresa pentru Radarr, Sonarr, Bazarr, un serviciu AI, un serviciu de notificări, Home Assistant, single sign-on, o sursă Live TV, panoul de securitate sau un import din Emby, Jellyfin ori Plex, Vibe cere din nou cheia sau parola în loc să o trimită pe cea salvată la noua adresă. O cale nouă pe același server o păstrează. Setările pluginurilor nu sunt încă acoperite.
+- **Cheile și parolele salvate rămân la adresa pentru care au fost salvate.** Când schimbi adresa pentru Radarr, Sonarr, Bazarr, un serviciu AI, un serviciu de notificări, Home Assistant, single sign-on, o sursă Live TV, panoul de securitate sau un import din Emby, Jellyfin ori Plex, Vibe cere din nou cheia sau parola în loc să o trimită pe cea salvată la noua adresă. O cale nouă pe același server o păstrează.
 - **Instalator: vizitatorii prin IPv6 pot fi blocați.** Cu Caddy, Nginx sau fără proxy, instalatorul dă rețelei Vibe IPv6 când serverul îl are și Docker e 27 sau mai nou. Vibe vede atunci adresa IPv6 proprie a fiecărui vizitator, așa că fail2ban și CrowdSec pot bloca unul anume; înainte toți veneau de la aceeași adresă Docker și nu puteau fi blocați. Activarea repornește containerele o dată. `--no-ipv6` păstrează doar IPv4, iar instalatorul revine singur la IPv4 dacă Docker nu poate crea rețeaua.
 - Schimbările sunt în server și în instalator; aplicațiile de telefon și TV rămân la fel. Pe un server deja instalat, primul `install.sh --upgrade` (sau prima actualizare automată săptămânală) actualizează instalatorul, iar următorul activează IPv6.
 
@@ -260,7 +258,6 @@ version: 1.0.49
 
 **Remedieri de securitate în versiunea 1.0.14**
 
-- **Paginile extensiilor și linkurile media**: paginile de administrare ale extensiilor folosesc credențiale temporare, valabile doar pentru extensia respectivă. Linkurile media (cele deschise de playere și de dispozitivele Cast) nu mai permit modificarea profilurilor sau a avatarurilor și nici acțiuni rezervate administratorilor.
 - **Imagini**: adresele imaginilor nu mai pot fi deduse din numele fișierelor, așa că fotografiile și celelalte imagini din directoarele tale nu mai pot fi deschise prin ghicire. Aplicațiile folosesc singure noile adrese.
 - **Subtitrări**: un fișier de subtitrare descărcat sau aflat lângă videoclip care nu este de fapt o subtitrare este refuzat în loc să fie deschis.
 - **Conectarea din rețeaua de acasă**: profilurile fără parolă sunt oferite doar pe pagina serverului însuși, deschisă prin adresa IP, un nume din rețeaua de acasă (de exemplu nas.local) sau adresa publică setată în Setări. Cu alte nume se cere parola. Un server nou poate fi configurat doar de pe propria pagină.
@@ -442,7 +439,6 @@ version: 1.0.49
 - **Android**: tastatura nu mai acoperă câmpurile de autentificare și asociere, plierea telefonului îți păstrează locul, iar gestul înapoi își arată previzualizarea.
 - **CarPlay și Android Auto în limba ta**: ecranele din mașină (Urmează, mesajele de încărcare și de eroare, butoanele de salt și de viteză) urmează acum limba aplicației, în engleză, română, spaniolă, franceză și italiană.
 - **Confidențialitate în Android Auto**: doar Android Auto, centrul media al mașinii, Asistentul Google, Bluetooth, ecranul de blocare și alte controlere de sistem de încredere pot răsfoi biblioteca prin serviciul pentru mașină; celelalte aplicații pot doar porni și opri redarea, fără să vadă nimic.
-- **Limita de fluxuri pentru surse externe**: un flux dintr-o sursă externă se numără acum în limita de fluxuri a contului cât timp rulează și apare în Se redă acum și în Activitate.
 - **Mesajele de autentificare traduse**: mesajele „Prea multe încercări” și „Cont blocat” apar acum în limba ta pe web și în aplicația de telefon și TV, cu numărul de minute de așteptat.
 - Fiecare client e limitat la 1.200 de cereri pe minut (mult peste utilizarea normală); vezi `MEDIAMAX_RATE_LIMIT`.
 - Notele de versiune s-au mutat aici din fereastra care apărea după o actualizare.
