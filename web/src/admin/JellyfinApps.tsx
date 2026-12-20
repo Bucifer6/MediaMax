@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { api } from '../api/endpoints';
+import { copyText } from '../pages/SecuritySettings';
 import { useToast } from '../state/toast';
 import { useAsync } from '../hooks';
 import { ErrorState, Skeleton, Switch } from '../components/ui';
@@ -19,10 +20,10 @@ export function JellyfinApps() {
       toast.error(e);
     }
   };
+  // copyText falls back to a hidden textarea where the clipboard API is missing (plain http on the LAN).
   const copy = () => {
     if (!st) return;
-    void navigator.clipboard?.writeText(st.address);
-    toast.success(tr('admin.jellyfin.addressCopied'));
+    void copyText(st.address).then((ok) => (ok ? toast.success(tr('admin.jellyfin.addressCopied')) : toast.show(tr('settings.security.copyFailedSelectThe'), 'error')));
   };
 
   return (
