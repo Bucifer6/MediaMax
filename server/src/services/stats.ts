@@ -1,4 +1,4 @@
-import type { ServerStats, StatsTopEntry, UserStats } from '@mediamax/shared';
+import type { ActivitySummary, ActivitySummaryUser, ServerStats, StatsTopEntry, UserStats } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { imageUrl } from './images.js';
 import { parseJson } from '../util/misc.js';
@@ -240,4 +240,68 @@ export function serverStats(days: number): ServerStats {
     topItems,
     playsByDay,
   };
+}
+
+/**
+ * Who watched and listened to what over the last `days` (Admin → Overview and Activity, and the weekly line in Recent
+ * activity): per person, plays, minutes watched and listened, and the title they spent longest on (a show for
+ * episodes, an artist for songs). Busiest first.
+ */
+export function activitySummary(days = 7, nowMs = Date.now()): ActivitySummary {
+  const since = new Date(nowMs - days * 86400000).toISOString();
+  const rawMs = `CASE WHEN COALESCE(h.duration_ms, 0) > 0 THEN h.duration_ms WHEN h.ended_at IS NULL THEN MAX(0, CAST((julianday('now') - julianday(h.started_at)) * 86400000 AS REAL)) ELSE 0 END`;
+  const minsExpr = `MAX(0.0, CASE WHEN i.duration_ms > 0 THEN MIN(${rawMs}, i.duration_ms * 1.1) ELSE ${rawMs} END / 60000.0)`;
+  const rows = db.all<{ userId: string; userName: string; kind: 'listen' | 'watch'; top_title: string | null; plays: number; minutes: number }>(
+    `SELECT h.user_id AS userId,
+            COALESCE(CASE WHEN o.id IS NOT NULL THEN o.display_name || ' › ' || u.display_name ELSE u.display_name END, 'Deleted user') AS userName,
+            CASE WHEN i.type IN ('track', 'bookpart', 'podcastepisode') THEN 'listen' ELSE 'watch' END AS kind,
+            CASE WHEN i.type = 'episode' THEN COALESCE(g.title, i.title)
+                 WHEN i.type = 'track' THEN COALESCE(g.title, i.title)
+                 WHEN i.type IN ('bookpart', 'podcastepisode') THEN COALESCE(p.title, i.title)
+                 WHEN i.title IS NOT NULL THEN i.title
+                 WHEN h.channel_id IS NOT NULL THEN COALESCE(c.name, 'Live TV')
+                 ELSE NULL END AS top_title,
+            COUNT(*) AS plays, COALESCE(SUM(${minsExpr}), 0) AS minutes
+     FROM play_history h
+     LEFT JOIN items i ON i.id = h.item_id
+     LEFT JOIN items p ON p.id = i.parent_id
+     LEFT JOIN items g ON g.id = i.grandparent_id
+     LEFT JOIN channels c ON c.id = h.channel_id
+     LEFT JOIN users u ON u.id = h.user_id
+     LEFT JOIN users o ON o.id = u.parent_user_id
+     WHERE h.started_at >= ?
+     GROUP BY h.user_id, kind, top_title`,
+    since,
+  );
+  const people = new Map<string, ActivitySummaryUser & { best: number }>();
+  for (const r of rows) {
+    let p = people.get(r.userId);
+    if (!p) people.set(r.userId, p = { userId: r.userId, userName: r.userName, plays: 0, watchMinutes: 0, listenMinutes: 0, top: null, best: -1 });
+    p.plays += r.plays;
+    if (r.kind === 'listen') p.listenMinutes += r.minutes;
+    else p.watchMinutes += r.minutes;
+    if (r.top_title && r.minutes > p.best) {
+      p.best = r.minutes;
+      p.top = r.top_title;
+    }
+  }
+  const users = [...people.values()]
+    .map(({ best: _best, ...p }) => ({ ...p, watchMinutes: Math.round(p.watchMinutes), listenMinutes: Math.round(p.listenMinutes) }))
+    .sort((a, b) => b.watchMinutes + b.listenMinutes - (a.watchMinutes + a.listenMinutes) || b.plays - a.plays);
+  return { days, from: since, to: new Date(nowMs).toISOString(), users };
+}
+
+/** "Hours" for the weekly activity line: "45 min", "3 h 10 min". Pure. */
+export function minutesText(min: number): string {
+  const m = Math.round(min);
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+}
+
+/** The weekly Recent activity line: "This week: Ana 5 h 10 min (most: The Bear), Petrica 40 min (most: Adele)". Pure. */
+export function weeklyMessage(s: ActivitySummary): string | null {
+  if (!s.users.length) return null;
+  const parts = s.users.slice(0, 8).map((u) => `${u.userName} ${minutesText(u.watchMinutes + u.listenMinutes)}${u.top ? ` (most: ${u.top})` : ''}`);
+  const more = s.users.length > 8 ? ` and ${s.users.length - 8} more` : '';
+  return `This week: ${parts.join(', ')}${more}`;
 }

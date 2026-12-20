@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { clientLabel } from '../util/clientLabel.js';
+import { notePlay } from './activity.js';
 import path from 'node:path';
 import type {
   ActiveSession, SessionDetails, AudioComforts, AudioStream, DeviceProfile, HlsRendition, MediaSource, PlayMethod, PlaybackInfo, PlaybackPrepareRequest, PlaybackPrepareResult, PlaybackRequest,
@@ -197,6 +198,13 @@ export function registerSession(s: Omit<PlaySession, 'id' | 'startedAt' | 'lastA
     s.ctx.user.id, s.itemId, s.channelId, nowIso(), s.method, s.ctx.device.platform);
   const session: PlaySession = { ...s, id, positionMs: s.positionMs ?? 0, state: 'buffering', startedAt: Date.now(), lastActivity: Date.now(), historyId: Number(hist.lastInsertRowid) };
   sessions.set(id, session);
+  try {
+    // Recent activity: who is playing what (music at most once per person per half hour).
+    const itemType = s.itemId ? db.get<{ type: string }>('SELECT type FROM items WHERE id = ?', s.itemId)?.type ?? null : null;
+    notePlay({ userId: s.ctx.user.id, userName: s.ctx.user.displayName, itemType, itemId: s.itemId, channelId: s.channelId, title: s.title, subtitle: s.subtitle, device: s.ctx.device.deviceName || s.ctx.device.platform || null });
+  } catch (e) {
+    log.warn(`Could not note the play in activity: ${(e as Error).message}`);
+  }
   bus.emit('playback.start', session);
   broadcastSessions();
   return session;

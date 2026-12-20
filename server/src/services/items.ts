@@ -47,10 +47,10 @@ export function accessClause(user: User, alias = 'i', opts: { libraryId?: string
   // is true for every such row, and leaving it out lets SQLite answer from the (library_id, type, …) indexes.
   if (!(opts.libraryId && libs.includes(opts.libraryId))) {
     const libSql = libs.length ? `${alias}.library_id IN (${libs.map(() => '?').join(',')})` : '0';
-    // Playlists: the owner's, and plain playlists their owner shared with everyone (never generated or smart ones, and
-    // no admin exception: a private playlist is its owner's alone).
-    // A shared playlist whose owner is disabled (or gone) is hidden until the account is back.
-    parts.push(`(${libSql} OR ${alias}.type = 'collection' OR (${alias}.type = 'playlist' AND (${alias}.owner_id = ? OR (${alias}.shared = 1 AND ${alias}.generated IS NULL AND ${alias}.smart IS NULL
+    // Playlists: the owner's, plain playlists their owner shared with everyone, and everyone's Liked Songs (shown to
+    // others as "<name>'s Liked Songs"). Never other generated or smart ones, and no admin exception: a private
+    // playlist is its owner's alone. A shared playlist whose owner is disabled (or gone) is hidden until the account is back.
+    parts.push(`(${libSql} OR ${alias}.type = 'collection' OR (${alias}.type = 'playlist' AND (${alias}.owner_id = ? OR (((${alias}.shared = 1 AND ${alias}.generated IS NULL AND ${alias}.smart IS NULL) OR ${alias}.generated = 'liked')
       AND EXISTS (SELECT 1 FROM users ou WHERE ou.id = ${alias}.owner_id AND ou.disabled = 0)))))`);
     params.push(...libs, user.id);
   }
@@ -236,7 +236,9 @@ const GENERATED_TITLE_KEYS: Record<string, string> = {
  * own, a big genre's is "{name} Mix" with the genre's name; older apps show the English title instead. A chart: "Top 100
  * {country}" with the country's English name, or "Top Worldwide" (charts.ts chartTitle).
  */
-function generatedTitle(kind: string): Pick<Item, 'titleKey' | 'titleVars'> {
+/** `otherOwner`: the owner's name when the viewer is someone else (their Liked Songs reads "<name>'s Liked Songs"). */
+function generatedTitle(kind: string, otherOwner?: string | null): Pick<Item, 'titleKey' | 'titleVars'> {
+  if (kind === 'liked' && otherOwner) return { titleKey: 'music.liked.ofUser', titleVars: { name: otherOwner } };
   const mix = /^daily-mix-(\d)$/.exec(kind);
   if (mix) return { titleKey: 'music.made.dailyMix', titleVars: { n: mix[1] } };
   const genre = genreMixTitle(kind);
@@ -301,7 +303,7 @@ export function rowToItem(r: Row): Item {
     id: r.id,
     libraryId: r.library_id,
     type: r.type,
-    title: r.title,
+    title: r.type === 'playlist' && r.generated === 'liked' && !r.owner_mine && r.owner_name ? `${r.owner_name}'s ${r.title}` : r.title,
     sortTitle: r.sort_title,
     originalTitle: r.original_title ?? null,
     year: r.year ?? null,
@@ -331,7 +333,7 @@ export function rowToItem(r: Row): Item {
     userData: userData(r),
     trailerUrl: r.trailer_url ?? null,
     ...themeCounts(extra.themes),
-    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, playlistKind: (r.playlist_kind as PlaylistKind | null) ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated ? generatedTitle(r.generated) : {}) } : {}),
+    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, playlistKind: (r.playlist_kind as PlaylistKind | null) ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated ? generatedTitle(r.generated, r.owner_mine ? null : r.owner_name) : {}) } : {}),
     ...(r.smart ? { smart: parseJson(r.smart, null) } : {}),
     ...((extra as any).series ? { series: (extra as any).series } : {}),
     ...((extra as any).extraType ? { extraType: (extra as any).extraType } : {}),
@@ -1038,10 +1040,14 @@ export function assertNotGenerated(itemId: string): void {
   if (db.get('SELECT 1 FROM items WHERE id = ? AND generated IS NOT NULL', itemId)) throw forbidden('This playlist is made for you and can’t be changed');
 }
 
-/** May this user see the playlist row? Their own, or a plain playlist shared with everyone (no admin exception). */
+/**
+ * May this user see the playlist row? Their own, a plain playlist shared with everyone, or someone's Liked Songs
+ * (no admin exception).
+ */
 function playlistVisible(row: Row, user: User): boolean {
   if (row.owner_id === user.id) return true;
-  return !!row.shared && !row.generated && !row.smart && !!db.get('SELECT 1 FROM users WHERE id = ? AND disabled = 0', row.owner_id);
+  const open = (!!row.shared && !row.generated && !row.smart) || row.generated === 'liked';
+  return open && !!db.get('SELECT 1 FROM users WHERE id = ? AND disabled = 0', row.owner_id);
 }
 
 /** A collection or playlist row for reading (shared playlists included); writes add assertWritablePlaylist. */
@@ -1076,14 +1082,15 @@ export const GENERATED_ORDER = `CASE WHEN i.generated = 'liked' THEN 0 WHEN i.ge
 
 /**
  * Collections, or playlists by scope: `mine` = the user's own (not generated) with Liked Songs first; `shared` =
- * plain playlists other people shared; `made` = the user's generated playlists other than Liked Songs. With `kind`,
+ * other people's Liked Songs (by name), then plain playlists other people shared; `made` = the user's generated playlists other than Liked Songs. With `kind`,
  * only playlists of that kind (and empty ones without a kind yet, which take anything).
  */
 export function listContainers(user: User, type: 'collection' | 'playlist', scope: PlaylistScope = 'mine', kind?: PlaylistKind): Item[] {
   const items = type === 'collection'
     ? selectItems(user, "i.type = 'collection'", [], 'ORDER BY i.sort_title')
     : scope === 'shared'
-      ? selectItems(user, "i.type = 'playlist' AND i.owner_id IS NOT ? AND i.shared = 1 AND i.generated IS NULL AND i.smart IS NULL AND EXISTS (SELECT 1 FROM users ou WHERE ou.id = i.owner_id AND ou.disabled = 0)", [user.id], 'ORDER BY i.sort_title')
+      ? selectItems(user, "i.type = 'playlist' AND i.owner_id IS NOT ? AND ((i.shared = 1 AND i.generated IS NULL AND i.smart IS NULL) OR i.generated = 'liked') AND EXISTS (SELECT 1 FROM users ou WHERE ou.id = i.owner_id AND ou.disabled = 0)", [user.id],
+        "ORDER BY CASE WHEN i.generated = 'liked' THEN 0 ELSE 1 END, (SELECT ou.display_name FROM users ou WHERE ou.id = i.owner_id) COLLATE NOCASE, i.sort_title")
       : scope === 'made'
         ? selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND i.generated IS NOT NULL AND i.generated <> 'liked'", [user.id], `ORDER BY ${GENERATED_ORDER}`)
         : selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND (i.generated IS NULL OR i.generated = 'liked')", [user.id], "ORDER BY CASE WHEN i.generated = 'liked' THEN 0 ELSE 1 END, i.sort_title");

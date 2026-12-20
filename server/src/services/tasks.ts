@@ -19,7 +19,8 @@ import { sidecarStamp } from './subtitles.js';
 import { checkThemeSchedule } from './branding.js';
 import { recalculateDateAdded, scanLibrary } from './scanner.js';
 import { refreshDueSources, refreshSource, pruneOldPrograms, liveJobIds } from './livetv/livetv.js';
-import { pruneActivity } from './activity.js';
+import { maybeLogWeekly, pruneActivity } from './activity.js';
+import { activitySummary, weeklyMessage } from './stats.js';
 import { pruneImageCache, registerImage } from './images.js';
 import { listSessions, reapSessions, tickSessions, transcodeDirInUse } from './playback.js';
 import { tick as dvrTick, applyRules, recordingInProgress } from './dvr.js';
@@ -390,10 +391,11 @@ const DEFS: TaskDef[] = [
     },
   },
   {
-    id: 'cleanup', name: 'Clean up', description: 'Prune old activity, guide data, cached images and stale transcode files.',
+    id: 'cleanup', name: 'Clean up', description: 'Prune old activity, guide data, cached images and stale transcode files; add the weekly summary of who played what.',
     interval: () => 24 * 60,
     run: async () => {
       pruneActivity();
+      maybeLogWeekly(() => weeklyMessage(activitySummary(7)));
       pruneOldPrograms();
       pruneImageCache();
       pruneVoices();

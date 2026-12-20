@@ -112,7 +112,9 @@ test('GET /playlists scopes: mine, shared (with owner name), made', async () => 
   r = await app.inject({ method: 'GET', url: '/api/v1/playlists?scope=bogus', headers: h });
   assert.equal(r.statusCode, 400);
   // The owner's made-for-you list is never anyone else's.
-  assert.ok(!listContainers(other, 'playlist', 'shared').some((p) => p.id === made || p.id === liked));
+  const othersShared = listContainers(other, 'playlist', 'shared');
+  assert.ok(!othersShared.some((p) => p.id === made), 'Made for you stays private');
+  assert.ok(othersShared.some((p) => p.id === liked), "everyone's Liked Songs shows under Shared");
   // Generated and smart playlists stay out of "shared" even with shared = 1.
   const l = lists('scope');
   const sharedIds = listContainers(other, 'playlist', 'shared').map((p) => p.id);
