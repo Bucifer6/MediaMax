@@ -1,7 +1,9 @@
 # Vibe feature matrix
 
 How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
-✅ = implemented in this repository · 🟡 = partial · 🗺️ = roadmap
+✅ = implemented in this repository · 🟡 = partial · 🧪 = built, not released yet · 🗺️ = roadmap ·
+**Premiere** = Emby only with a paid Emby Premiere licence (see Emby's own Premiere feature matrix). Everything in Vibe
+is free, with no licence, no per-device unlocks and no playback time limits.
 
 ## Libraries & metadata
 | Feature | Plex | Jellyfin | Emby | Vibe |
@@ -26,7 +28,7 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | `.mediamaxignore` / `.plexignore` folders | ✅ | ✅ | ❌ | ✅ |
 | Safe removal (no wipe when a drive is unmounted) | ✅ | 🟡 | 🟡 | ✅ |
 | Real-time filesystem watching | ✅ | ✅ | ✅ | ✅ |
-| Synced lyrics (LRC sidecars, embedded tags incl. ID3 SYLT, LRCLIB fallback) | ✅ | ✅ | ✅ | ✅ |
+| Synced lyrics (LRC sidecars, embedded tags incl. ID3 SYLT, LRCLIB fallback) | ✅ | ✅ | Premiere | ✅ |
 | Word-by-word karaoke lyrics (enhanced LRC / SYLT word timing, wipe on line-timed lyrics) | ❌ | 🟡 | ❌ | ✅ |
 | Lyrics editor (tap-to-sync, import/export .lrc) and per-user lyrics timing offsets | ❌ | 🟡 | ❌ | ✅ |
 | Karaoke mode: instant vocal reduction + AI vocal separation (HT-Demucs stems, playable on every device) | ❌ | ❌ | ❌ | ✅ |
@@ -49,7 +51,7 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | AcoustID "Identify by sound" for untagged tracks (DB only, files untouched; optional auto-apply) | ❌ | ❌ | Plugin | ✅ |
 | Song recognition: each song's own genres from MusicBrainz, ListenBrainz and Last.fm, songs without a MusicBrainz id identified by sound (ids only for tagged songs), similar artists from ListenBrainz, a 58-number measurement of how each song sounds (on your server only) that radio, mixes and More like this match on, and styles learned from it for songs without useful genre tags, all guiding radio, mixes, Your DJ and Made for you; displayed genres and files untouched, only song identities sent | ❌ | ❌ | ❌ | ✅ |
 | Audiobooks (multi-file & .m4b, chapters, author/narrator, resume) | 🟡 | ✅ | ✅ | ✅ |
-| Podcasts (RSS, iTunes directory search, OPML import, auto-download) | ✅ | Plugin? | Plugin? | ✅ |
+| Podcasts (RSS, iTunes directory search, OPML import, auto-download) | ✅ | Plugin? | Premiere | ✅ |
 
 ## Playback
 | Feature | Plex | Jellyfin | Emby | Vibe |
@@ -115,7 +117,7 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | New-episode alerts on phones (local, from the server's calendar; no push service) | 🟡 | ❌ | ✅ | ✅ |
 | Season × episode ratings grid, studio / network logos linking to Discover, rating-badge posters (RPDB / Top Posters) | ❌ | ❌ | ❌ | ✅ |
 | Skip recaps, previews and ad breaks (comskip / `.edl` markers) | 🟡 | 🟡 (plugins) | 🟡 | ✅ |
-| Cinema mode (trailers + pre-roll before a movie) | ✅ (Pass) | ✅ (plugin) | ✅ | ✅ |
+| Cinema mode (trailers + pre-roll before a movie) | ✅ (Pass) | ✅ (plugin) | Premiere | ✅ |
 | Remote control: "Play on…" another device | ✅ | ✅ | ✅ | ✅ |
 | Phone as TV remote via QR pairing (touch-pad, keyboard into TV search; guests from another account after on-screen approval) | ✅ (app) | 🟡 | 🟡 | ✅ web + app, no install needed |
 | Second screen (scrubber with trickplay, chapters, skip intro, audio/subtitle switching, cast, episodes) | 🟡 | ❌ | ❌ | ✅ |
@@ -131,7 +133,7 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | Seek-bar preview thumbnails (trickplay) | ✅ | ✅ | ✅ | ✅ |
 | Trickplay in the native apps (phone drag, Android TV / Apple TV D-pad and Siri Remote seek) with chapter names, offline with downloads, data-saver mode | ✅ | 🟡 | ✅ | ✅ |
 | Trickplay on Samsung/LG TV (web TV mode) while seeking with the remote | ✅ | 🟡 | 🟡 | ✅ |
-| Online subtitle search & auto-download (OpenSubtitles + Subs.ro + plugin providers, release scoring, hash matching, archive unpacking, encoding/diacritics fixes, alass sync) | ✅ | Plugin | ✅ | ✅ |
+| Online subtitle search & auto-download (OpenSubtitles + Subs.ro + plugin providers, release scoring, hash matching, archive unpacking, encoding/diacritics fixes, alass sync) | ✅ | Plugin | ✅ (in-player search: Premiere) | ✅ |
 | Automatic subtitles as a last resort: speech-to-text (whisper.cpp or an OpenAI-compatible API) at night, low priority, resumable; LLM translation cue by cue (Romanian diacritics), labelled "Auto-generated (AI)" | ❌ | ❌ | ❌ | ✅ |
 | Converted downloads (device-friendly MP4 at 1080p/720p/480p) | Pass | ✅ | Premiere | ✅ |
 
@@ -141,13 +143,13 @@ Live TV comes from your own tuners and receivers, or from M3U / Xtream-compatibl
 
 | Feature | Plex | Jellyfin | Emby | Vibe |
 |---|:-:|:-:|:-:|:-:|
-| HDHomeRun tuners | ✅ | ✅ | ✅ | ✅ |
+| HDHomeRun tuners | ✅ | ✅ | Premiere | ✅ |
 | HDHomeRun / SAT>IP network discovery (UDP 65001, SSDP) | ✅ | 🟡 | 🟡 | ✅ |
 | TVHeadend backend (Digest/Basic login, channel tags, stream profiles, tuner count, its EPG, recordings list) | ❌ | Plugin | Plugin | ✅ |
 | SAT>IP servers (DVB-S/S2/T/T2/C over RTSP; M3U of SAT>IP URLs; FRITZ!Box Cable lists; X_SATIPCAP tuner count) | ❌ | 🟡 | ❌ | ✅ |
 | Enigma2 / OpenWebif receivers (bouquet picker, picons, streamauth, transcoding port, receiver EPG) | ❌ | Plugin | Plugin | ✅ |
 | Concurrent streams limited to the device's tuner count | ✅ | ✅ | ✅ | ✅ |
-| M3U playlists with XMLTV guide | 🟡 | ✅ | ✅ | ✅ |
+| M3U playlists with XMLTV guide | 🟡 | ✅ | Premiere | ✅ |
 | Several merged EPG sources per playlist, provider guide as fallback | 🟡 | ✅ | ✅ | ✅ |
 | Guide sources as their own entity: XMLTV URL/file (gzip, xz), per-guide priority and time-zone override | 🟡 | ✅ | ✅ | ✅ |
 | Schedules Direct (lineups by country + postcode, md5-cached downloads) | ✅ | ✅ | ✅ | ✅ |
@@ -178,13 +180,13 @@ Live TV comes from your own tuners and receivers, or from M3U / Xtream-compatibl
 | Kids profiles: rating limit, hide unrated, kids theme, no requests, Live TV off by default, PIN to leave | ✅ | ❌ | 🟡 | ✅ |
 | Profiles share the account's stream limit and request quota; never more access than the owner | 🟡 | ❌ | ❌ | ✅ |
 | Per-user library access, rating limits, permissions | ✅ | ✅ | ✅ | ✅ |
-| TV sign-in with a short link code | ✅ | ✅ (Quick Connect) | ❌ | ✅ |
+| TV sign-in with a short link code | ✅ | ✅ (Quick Connect) | 🟡 (PIN via Emby Connect) | ✅ |
 | Device list and remote sign-out | ✅ | ✅ | ✅ | ✅ |
 | No cloud account required, fully self-hosted | ❌ | ✅ | 🟡 | ✅ |
 | Single sign-on (OpenID Connect) with group → admin mapping | ❌ | Plugin | ❌ | ✅ |
 | Two-factor sign-in (TOTP) with recovery codes | ✅ | ❌ | ❌ | ✅ |
 | Invite links with permission templates | ✅ | Add-on | ❌ | ✅ |
-| Per-user stream limits & home-network-only accounts | ✅ | ✅ | ✅ | ✅ |
+| Per-user stream limits & home-network-only accounts | ✅ | ✅ | Premiere | ✅ |
 | API keys for integrations | ✅ | ✅ | ✅ | ✅ |
 | Media requests (Overseerr-style): movies, shows (all/first/latest/specific seasons), music (Lidarr), books (Readarr), "also in 4K", live download progress | Add-on | Add-on | Add-on | ✅ built in |
 
@@ -217,13 +219,13 @@ Vibe has the request app built in — no separate Overseerr/Jellyseerr container
 ## Clients & devices
 | Feature | Plex | Jellyfin | Emby | Vibe |
 |---|:-:|:-:|:-:|:-:|
-| Web, iOS, Android, Apple TV, Android TV apps | ✅ | ✅ | ✅ | ✅ |
+| Web, iOS, Android, Apple TV, Android TV apps | ✅ | ✅ | ✅ | 🧪 built; store release pending (web ✅) |
 | Apple CarPlay (music, audiobooks, podcasts) | Plexamp | Third-party | Premiere | ✅ (±15/30 s for audiobooks, podcasts and long mixes alongside next/previous, speed button; Siri "Play … in Vibe" opt-in) |
 | Android Auto (music, audiobooks, podcasts) | Plexamp | ✅ (no audiobooks) | Premiere | ✅ (±15/30 s for audiobooks, podcasts and long mixes alongside next/previous, speed button; Google Assistant "play …", seek and speed by voice) |
 | Samsung Tizen, LG webOS, Hisense VIDAA (wrapper apps + web TV mode with D-pad navigation; Back on Home asks "Press Back again to exit"; VIDAA untested on a set) | ✅ | ✅ | ✅ | ✅ |
 | Web app offline page: a reload while the server is down shows a branded "Server offline — retrying…" page that reconnects by itself (small service worker caching only the app shell; never API responses or media) | 🟡 | 🟡 | 🟡 | ✅ |
 | Amazon Fire TV | ✅ | ✅ | ✅ | ✅ (Android TV build) |
-| Roku, Xbox | ✅ | 🟡 | ✅ | 🗺️ |
+| Roku | ✅ | 🟡 | ✅ | 🧪 channel built, not yet tested on a device (Xbox and PlayStation are not planned) |
 | Desktop/HTPC app (mpv-class player) | ✅ | ✅ | ✅ | 🗺️ |
 
 ## Customisation (Vibe's headline feature)
@@ -251,7 +253,7 @@ Vibe has the request app built in — no separate Overseerr/Jellyseerr container
 | Dashboard with live sessions, kill stream | ✅ | ✅ | ✅ | ✅ |
 | Scheduled tasks with progress | ✅ | ✅ | ✅ | ✅ |
 | Activity log | ✅ | ✅ | ✅ | ✅ |
-| Webhooks (playback, library, login, DVR events) | Pass | Plugin | ✅ | ✅ |
+| Webhooks (playback, library, login, DVR events) | Pass | Plugin | Premiere | ✅ |
 | Backup & restore | ❌ | ✅ | Premiere | ✅ |
 | Automatic port forwarding (UPnP) + remote access status | ✅ | ❌ | ✅ | ✅ |
 | Prometheus metrics | ❌ | Plugin | ❌ | ✅ |
@@ -474,7 +476,7 @@ are never suggested.
   30 s, then playback stops (position saved).
 
 ## Roadmap
-See the ranked [ROADMAP](ROADMAP.md) (gap analysis against Plex, Jellyfin, Emby, Channels DVR, TiviMate, Audiobookshelf, Navidrome/Plexamp, Infuse and Kodi).
+See the [ROADMAP](ROADMAP.md) for the client apps, servers and the remaining gaps.
 
 <!-- legacy ideas -->
 Plugin API · music videos · LDAP login · remote access relay.
