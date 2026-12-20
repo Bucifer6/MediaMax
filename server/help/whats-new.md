@@ -11,7 +11,7 @@ version: 1.0.49
 - **Statistics like Plex.** Admin → Statistics shows plays per day split into music, films, TV and live TV, each person's top titles, and the most played films, shows and artists.
 - **Radarr and Sonarr set up in one click.** Admin → Radarr / Sonarr has Set up webhook. New downloads then rescan just that title's folder, so they show up in seconds.
 - **Log size limits.** vibe.log rotates at 10 MB, keeping 3 old copies. Old crash reports are cleared by the cleanup task, and Docker logs are capped too.
-- **Phone app 1.0.46** shows other people's Liked Songs read-only.
+- **Phone app 1.0.46** has a Music tab in the bottom bar in place of My List, which moves to More. It also shows other people's Liked Songs read-only, opens a film, show or episode when you tap its picture in the Home carousel, and fixes the bottom bar disappearing after a film, show or live TV ended.
 
 **Music that picks up where you left off · 1.0.48**
 

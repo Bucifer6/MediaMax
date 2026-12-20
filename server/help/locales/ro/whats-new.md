@@ -11,7 +11,7 @@ version: 1.0.49
 - **Statistici ca în Plex.** Administrare → Statistici arată redările pe zi, împărțite pe muzică, filme, seriale și TV live, titlurile preferate ale fiecăruia și cele mai redate filme, seriale și artiști.
 - **Radarr și Sonarr configurate dintr-un clic.** Administrare → Radarr / Sonarr are Configurează webhook. Descărcările noi rescanează doar dosarul titlului, așa că apar în câteva secunde.
 - **Limite pentru jurnale.** vibe.log se rotește la 10 MB, cu 3 copii vechi. Rapoartele vechi de erori sunt șterse de sarcina de curățare, iar jurnalele Docker sunt limitate.
-- **Aplicația mobilă 1.0.46:** arată în mod doar citire melodiile apreciate ale celorlalți.
+- **Aplicația mobilă 1.0.46:** are o filă Muzică în bara de jos în locul Listei mele, care trece în Mai multe. Arată și în mod doar citire melodiile apreciate ale celorlalți, deschide filmul, serialul sau episodul când îi atingi imaginea în caruselul de pe Acasă și repară bara de jos care dispărea după un film, un serial sau TV live.
 
 **Muzică ce continuă de unde ai rămas · 1.0.48**
 

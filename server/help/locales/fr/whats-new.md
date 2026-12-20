@@ -11,7 +11,7 @@ version: 1.0.49
 - **Des statistiques comme Plex.** Administration → Statistiques affiche les lectures par jour réparties entre musique, films, séries et TV en direct, les titres préférés de chacun et les films, séries et artistes les plus lus.
 - **Radarr et Sonarr en un clic.** Administration → Radarr / Sonarr propose Configurer le webhook. Les nouveaux téléchargements relancent l’analyse du seul dossier du titre, ils apparaissent en quelques secondes.
 - **Taille des journaux limitée.** vibe.log tourne à 10 Mo et garde 3 anciennes copies. La tâche de nettoyage supprime les vieux rapports de plantage, et les journaux Docker sont plafonnés.
-- **App mobile 1.0.46 :** affiche en lecture seule les titres likés des autres.
+- **App mobile 1.0.46 :** un onglet Musique dans la barre du bas remplace Ma liste, qui passe dans Plus. Elle affiche aussi en lecture seule les titres likés des autres, ouvre le film, la série ou l’épisode quand vous touchez son image dans le carrousel d’Accueil et corrige la barre du bas qui disparaissait après un film, une série ou la TV en direct.
 
 **Une musique qui reprend où vous l’avez laissée · 1.0.48**
 
