@@ -23,6 +23,8 @@ import type {
   SourcePlaylistInfo,
   PlaylistImportOpened,
   PlaylistImportJob,
+  SourceBrowseRow,
+  SourceSearchKind,
   SourceSearchResponse,
   SourceStartRequest,
   SourceStartResponse,
@@ -1040,8 +1042,13 @@ export class MediaMaxClient {
     return this.post<SourcePlay>('/sources/resolve', { token, session: true });
   }
   /** Plugins' search results (songs, films, episodes, live channels); the server checks the user may use them. */
-  sourceSearch(q: string, signal?: AbortSignal) {
-    return this.get<SourceSearchResponse>('/sources/search', { q }, signal);
+  /** `discover`: searched inside Discover (plugins that keep out of ordinary searches answer too). */
+  sourceSearch(q: string, signal?: AbortSignal, kinds?: SourceSearchKind[], scope?: 'discover') {
+    return this.get<SourceSearchResponse>('/sources/search', { q, ...(kinds?.length ? { kinds: kinds.join(',') } : {}), ...(scope ? { scope } : {}) }, signal);
+  }
+  /** Plugins' browse rows for one kind (Discover → Music before a search). */
+  sourceBrowse(kind: SourceSearchKind, signal?: AbortSignal) {
+    return this.get<SourceBrowseRow[]>('/sources/browse', { kind }, signal);
   }
   /** A plugin search result as a normal play session (same PlaybackInfo as playback(); `ref` finds it again after its token expired). */
   sourceStart(body: SourceStartRequest) {

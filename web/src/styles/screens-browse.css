@@ -137,3 +137,5 @@
   .search-mode button { padding: 0 10px; }
   .program-results { grid-template-columns: 1fr; }
 }
+.plugin-music-source { font-size: 0.8rem; font-weight: 500; margin-left: 6px; }
+.plugin-music-results { margin-bottom: 24px; }

@@ -2,6 +2,7 @@
  * Session: saved servers, the active server + its branding, the signed-in
  * user, the typed API client and the realtime socket.
  */
+import { STORE_BUILD } from '@/storeBuild';
 import { setProblemReporter } from '@/utils/problemReports';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
@@ -606,22 +607,34 @@ export function useApi(): MediaMaxClient {
 
 /** Effective permissions: server features AND the user's own allowances. */
 export function useCapabilities() {
-  const { features, user, status } = useSession();
+  const { features, user, status, info } = useSession();
   const online = useOnline();
   const offline = status === 'offline' || (!Platform.isTV && !online);
   return useMemo(
-    () => ({
+    () => {
+      const requests = !!features.requests && status === 'signed-in' && !offline;
+      // What plugins find, when this user may use them (never Kids profiles, never store builds): Discover's Music
+      // (songs), Movies (films) and TV (episodes) tabs.
+      const pluginsOn = !STORE_BUILD && status === 'signed-in' && !offline && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
+      const pluginKinds = pluginsOn ? (info?.sourceSearchKinds ?? []).filter((k) => k === 'track' || k === 'movie' || k === 'episode') : [];
+      const pluginMusic = pluginKinds.includes('track');
+      return {
       liveTv: features.liveTv && (user?.allowLiveTv ?? true),
       dvr: features.dvr && features.liveTv && (user?.allowDvr ?? false),
       music: features.music,
       photos: features.photos,
       downloads: features.downloads && (user?.allowDownloads ?? false),
       linkCodes: features.linkCodes,
-      requests: !!features.requests && status === 'signed-in' && !offline,
+      requests,
+      pluginMusic,
+      pluginKinds,
+      /** Discover has something to show: requests, or plugins' tabs. */
+      discover: requests || pluginKinds.length > 0,
       syncPlay: features.syncPlay && status === 'signed-in' && !offline,
       profilePicker: features.profilePicker,
       offline,
-    }),
-    [features, user, status, offline],
+      };
+    },
+    [features, user, status, offline, info],
   );
 }
