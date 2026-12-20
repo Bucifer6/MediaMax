@@ -1,0 +1,170 @@
+/** Jellyfin apps: BaseItemDto, UserItemDataDto and the library, person, genre and studio stand-ins. */
+import type { Item, ItemType, Library, LibraryType, User } from '@mediamax/shared';
+import { allowedLibraryIds, getItem } from '../../items.js';
+import { imageUrl, registerRemoteImage } from '../../images.js';
+import { db } from '../../../db.js';
+import { toLibrary } from '../../scanner.js';
+import { HttpError } from '../../../util/errors.js';
+import { fromGuid, serverGuid, toGuid } from '../ids.js';
+import { msToTicks } from '../ticks.js';
+
+export type JfItem = Record<string, unknown>;
+export type JfUserData = Record<string, unknown>;
+
+export const KIND: Record<ItemType, string> = {
+  movie: 'Movie', show: 'Series', season: 'Season', episode: 'Episode', video: 'Video', collection: 'BoxSet',
+  artist: 'MusicArtist', album: 'MusicAlbum', track: 'Audio', playlist: 'Playlist',
+  audiobook: 'AudioBook', bookpart: 'Audio', photo: 'Photo',
+  podcast: 'Folder', podcastepisode: 'Audio', station: 'Folder',
+};
+
+export const COLLECTION_TYPE: Record<LibraryType, string> = {
+  movies: 'movies', 'iptv-movies': 'movies', shows: 'tvshows', 'iptv-shows': 'tvshows',
+  music: 'music', musicvideos: 'musicvideos', videos: 'homevideos', photos: 'photos',
+  audiobooks: 'books', podcasts: 'folders',
+};
+
+const FOLDERS = new Set<ItemType>(['show', 'season', 'collection', 'artist', 'album', 'playlist', 'audiobook', 'podcast', 'station']);
+
+/** The `id.sig` tail of a signed /api/v1/images url; anything else gives null. */
+export function imageTag(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const m = /^\/api\/v1\/images\/([^/?#]+)$/.exec(url);
+  return m ? m[1] : null;
+}
+
+const iso = (s: string | null | undefined): string | undefined => {
+  if (!s) return undefined;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+};
+
+export function userDataDto(it: Item): JfUserData {
+  const u = it.userData;
+  const guid = toGuid('item', it.id);
+  return {
+    PlaybackPositionTicks: msToTicks(u.positionMs) ?? 0,
+    PlayCount: u.playCount,
+    IsFavorite: u.favorite,
+    Played: u.played,
+    Key: guid,
+    ItemId: guid,
+    LastPlayedDate: iso(u.lastPlayedAt),
+    UnplayedItemCount: u.unplayedCount,
+    PlayedPercentage: u.positionMs > 0 && it.durationMs ? Math.min(100, (u.positionMs / it.durationMs) * 100) : undefined,
+  };
+}
+
+const ucfirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const present = (tags: Record<string, string | null>) => Object.fromEntries(Object.entries(tags).filter((e): e is [string, string] => e[1] != null));
+
+export function itemDto(it: Item, opts: { full?: boolean; token?: string } = {}): JfItem {
+  const isEpisode = it.type === 'episode';
+  const isSeason = it.type === 'season';
+  const thumb = imageTag(it.thumbUrl);
+  const primary = (isEpisode ? thumb : null) ?? imageTag(it.posterUrl);
+  const primaryFromThumb = isEpisode && thumb != null && primary === thumb;
+  const backdrop = imageTag(it.backdropUrl);
+  const seriesVibeId = isEpisode ? it.grandparentId : isSeason ? it.parentId : null;
+  // Episodes and seasons inherit their backdrop from the series; the apps look for it on the series.
+  const parentBackdrop = (isEpisode || isSeason) && backdrop && seriesVibeId;
+  const dto: JfItem = {
+    Id: toGuid('item', it.id),
+    ServerId: serverGuid(),
+    Name: it.title,
+    OriginalTitle: it.originalTitle ?? undefined,
+    SortName: it.sortTitle,
+    Type: KIND[it.type],
+    IsFolder: FOLDERS.has(it.type),
+    ParentId: it.parentId ? toGuid('item', it.parentId) : it.libraryId ? toGuid('library', it.libraryId) : undefined,
+    MediaType: it.type === 'movie' || isEpisode || it.type === 'video' ? 'Video' : it.type === 'track' ? 'Audio' : 'Unknown',
+    Overview: it.overview ?? undefined,
+    Taglines: it.tagline ? [it.tagline] : [],
+    Genres: it.genres,
+    GenreItems: it.genres.map((g) => ({ Name: g, Id: toGuid('genre', g) })),
+    Studios: it.studios.map((s) => ({ Name: s, Id: toGuid('studio', s) })),
+    ProductionYear: it.year ?? undefined,
+    PremiereDate: iso(it.releaseDate),
+    DateCreated: iso(it.addedAt),
+    OfficialRating: it.contentRating ?? undefined,
+    CommunityRating: it.communityRating ?? undefined,
+    RunTimeTicks: msToTicks(it.durationMs),
+    IndexNumber: it.index ?? undefined,
+    ParentIndexNumber: it.parentIndex ?? undefined,
+    ...(isEpisode && it.grandparentId ? { SeriesId: toGuid('item', it.grandparentId), SeriesName: it.grandparentTitle ?? undefined } : {}),
+    ...(isEpisode && it.parentId ? { SeasonId: toGuid('item', it.parentId), SeasonName: it.parentTitle ?? undefined } : {}),
+    ...(isSeason && it.parentId ? { SeriesId: toGuid('item', it.parentId), SeriesName: it.parentTitle ?? undefined } : {}),
+    ChildCount: it.childCount,
+    ProviderIds: present({ Tmdb: it.externalIds.tmdb ?? null, Imdb: it.externalIds.imdb ?? null, Tvdb: it.externalIds.tvdb ?? null }),
+    LocationType: 'FileSystem',
+    PlayAccess: 'Full',
+    CanDelete: false,
+    CanDownload: false,
+    UserData: userDataDto(it),
+    ImageTags: present({ Primary: primary, Logo: imageTag(it.logoUrl), Thumb: thumb }),
+    BackdropImageTags: !parentBackdrop && backdrop ? [backdrop] : [],
+    PrimaryImageAspectRatio: primary ? (primaryFromThumb ? 1.7778 : 0.6667) : undefined,
+    ...(parentBackdrop ? { ParentBackdropItemId: toGuid('item', seriesVibeId as string), ParentBackdropImageTags: [backdrop] } : {}),
+  };
+  if (opts.full) {
+    dto.People = (it.people ?? []).map((p) => {
+      const tag = imageTag(imageUrl(registerRemoteImage(p.imageUrl)));
+      return { Name: p.name, Id: toGuid('person', p.name), Role: p.role ?? undefined, Type: ucfirst(p.kind), PrimaryImageTag: tag ?? undefined };
+    });
+    dto.MediaSources = [];
+    dto.MediaStreams = [];
+    dto.Chapters = (it.chapters ?? []).map((c) => ({ StartPositionTicks: msToTicks(c.startMs) ?? 0, Name: c.title, ImageDateModified: '0001-01-01T00:00:00.000Z' }));
+  }
+  return dto;
+}
+
+export function libraryDto(lib: Library): JfItem {
+  return {
+    Id: toGuid('library', lib.id),
+    Name: lib.name,
+    ServerId: serverGuid(),
+    Type: 'CollectionFolder',
+    CollectionType: COLLECTION_TYPE[lib.type],
+    IsFolder: true,
+    ImageTags: {},
+    BackdropImageTags: [],
+  };
+}
+
+export function nameItemDto(kind: 'person' | 'genre' | 'studio', name: string): JfItem {
+  return {
+    Id: toGuid(kind, name),
+    ServerId: serverGuid(),
+    Name: name,
+    Type: ucfirst(kind),
+    IsFolder: false,
+    ImageTags: {},
+    BackdropImageTags: [],
+  };
+}
+
+type Resolved =
+  | { kind: 'item'; item: Item }
+  | { kind: 'library'; lib: Library }
+  | { kind: 'person' | 'genre' | 'studio'; name: string };
+
+/** What a Jellyfin GUID names for this user: null when it names nothing, or nothing the user may see. */
+export function resolveItemGuid(user: User, guid: string): Resolved | null {
+  const m = fromGuid(guid);
+  if (!m) return null;
+  if (m.kind === 'item') {
+    try {
+      return { kind: 'item', item: getItem(user, m.vibeId, false) };
+    } catch (e) {
+      if (e instanceof HttpError && e.statusCode === 404) return null;
+      throw e;
+    }
+  }
+  if (m.kind === 'library') {
+    if (!allowedLibraryIds(user).includes(m.vibeId)) return null;
+    const row = db.get('SELECT * FROM libraries WHERE id = ?', m.vibeId);
+    return row ? { kind: 'library', lib: toLibrary(row) } : null;
+  }
+  if (m.kind === 'person' || m.kind === 'genre' || m.kind === 'studio') return { kind: m.kind, name: m.vibeId };
+  return null;
+}
