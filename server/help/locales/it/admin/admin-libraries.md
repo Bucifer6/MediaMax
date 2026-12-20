@@ -3,7 +3,7 @@ title: Librerie, scansione e nomi delle cartelle
 summary: Aggiungi librerie, dai alle cartelle nomi che permettano abbinamenti corretti e controlla la scansione.
 section: admin
 audience: admin
-keywords: libreria, librerie, aggiungi libreria, cartella, condivisione di rete, network share, nas, smb, unc, unità di rete, mapped drive, scansione, scan, nuova scansione, rescan, nomi, nomi dei file, film, serie tv, musica, audiolibri, foto, video personali, nfo, artwork, immagini, extra, trailer, edizioni, aggiorna metadati
+keywords: libreria, librerie, aggiungi libreria, cartella, condivisione di rete, network share, nas, smb, unc, unità di rete, mapped drive, scansione, scan, nuova scansione, rescan, nomi, nomi dei file, film, serie tv, musica, audiolibri, foto, video personali, video musicali, nfo, artwork, immagini, extra, trailer, edizioni, aggiorna metadati
 related: admin-metadata, missing-items, admin-storage
 order: 2
 ---
@@ -11,7 +11,7 @@ order: 2
 ## Aggiungere una libreria {#adding-a-library}
 
 1. **Amministrazione → Librerie → Aggiungi libreria**.
-2. Scegli il tipo: **Film**, **Serie TV**, **Musica**, **Audiolibri**, **Foto** o **Video personali**.
+2. Scegli il tipo: **Film**, **Serie TV**, **Musica**, **Audiolibri**, **Foto**, **Video personali** o **Video musicali**.
 3. Dalle un nome e aggiungi una o più **Cartelle**. Il server deve poterle leggere (in Docker, le cartelle devono essere montate nel container).
 4. Lascia attivo **Recupera metadati online** per ottenere locandine, trame e cast.
 
@@ -53,6 +53,8 @@ TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
 ```
 
 **Musica** — `Artist/Album/01 - Track.flac`. I tag all'interno dei file (artista, album, numero di traccia) hanno la precedenza.
+
+**Video musicali** — `Artist - Title (Year).mp4` oppure `Artist/Title.mp4`. Viene usato prima un `.nfo` in stile Kodi (`<musicvideo>`) con lo stesso nome del video (titolo, artista, album, anno, genere, trama), poi i tag del file, infine il nome del file. `Name-thumb.jpg` o `Name.jpg` accanto al video ne è l'immagine. Un video il cui artista (o id artista MusicBrainz nel `.nfo`) corrisponde a un artista di una libreria musicale compare nella pagina di quell'artista, e un brano con lo stesso artista e titolo offre **Guarda il video musicale**. La libreria si può ordinare per artista, e la Home può mostrare **Video musicali aggiunti di recente** (**Amministrazione → Studio di branding → Righe della Home**).
 
 **Extra** — le cartelle chiamate `Trailers`, `Featurettes`, `Behind The Scenes`, `Deleted Scenes`, `Interviews` o `Extras` accanto al video vengono mostrate come extra, non come titoli separati.
 

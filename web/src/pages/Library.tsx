@@ -31,6 +31,8 @@ const SORTS: { value: ItemSort; label: string }[] = [
   { value: 'lastPlayed', get label() { return tr('item.lastPlayed'); } },
   { value: 'random', get label() { return tr('web.library.random'); } },
 ];
+/** Music video libraries also sort (and group) by artist. */
+const MUSIC_VIDEO_SORTS: { value: ItemSort; label: string }[] = [{ value: 'artist', get label() { return tr('musicVideos.sortArtist'); } }, ...SORTS];
 type View = 'grid' | 'list' | 'az';
 /** Parameters remembered per library (per device): the view, sort and filters. `letter` and `series` are not. */
 const REMEMBERED = ['view', 'sort', 'order', 'genre', 'year', 'played', 'fav', 'layout'] as const;
@@ -65,7 +67,7 @@ function letterOf(item: Item): string {
   return c >= 'A' && c <= 'Z' ? c : '#';
 }
 
-type CountNoun = 'movies' | 'shows' | 'artists' | 'albums' | 'books' | 'photos' | 'podcasts' | 'items';
+type CountNoun = 'movies' | 'shows' | 'artists' | 'albums' | 'books' | 'photos' | 'podcasts' | 'musicVideos' | 'items';
 function nounFor(library: Library | undefined, artists: boolean): CountNoun {
   switch (library?.type) {
     case 'movies': return 'movies';
@@ -74,6 +76,7 @@ function nounFor(library: Library | undefined, artists: boolean): CountNoun {
     case 'audiobooks': return 'books';
     case 'photos': return 'photos';
     case 'podcasts': return 'podcasts';
+    case 'musicvideos': return 'musicVideos';
     default: return 'items';
   }
 }
@@ -139,13 +142,15 @@ export function LibraryPage() {
 
   const isPhotos = library?.type === 'photos';
   const isMusic = library?.type === 'music';
+  const isMusicVideos = library?.type === 'musicvideos';
   const djAvailable = useYourDjAvailable();
   const music = useMusicActions();
   const rawView = params.get('layout') as View | null;
   const view: View = isPhotos ? 'grid' : rawView === 'list' || rawView === 'az' ? rawView : 'grid';
   const az = view === 'az';
-  const sort = az ? 'title' : (params.get('sort') as ItemSort) || 'title';
-  const order = az ? 'asc' : (params.get('order') as 'asc' | 'desc') || (sort === 'title' ? 'asc' : 'desc');
+  // Music videos open grouped by artist (Emby's default for the library type).
+  const sort = az ? 'title' : (params.get('sort') as ItemSort) || (isMusicVideos ? 'artist' : 'title');
+  const order = az ? 'asc' : (params.get('order') as 'asc' | 'desc') || (sort === 'title' || sort === 'artist' ? 'asc' : 'desc');
   const genre = params.get('genre') || '';
   const year = params.get('year') || '';
   const played = params.get('played') || '';
@@ -245,7 +250,7 @@ export function LibraryPage() {
 
   const years: number[] = [];
   for (let y = new Date().getFullYear() + 1; y >= 1920; y--) years.push(y);
-  const shape = isMusic || isPhotos || library?.type === 'audiobooks' || library?.type === 'podcasts' ? 'square' : library?.type === 'videos' ? 'landscape' : 'poster';
+  const shape = isMusic || isPhotos || library?.type === 'audiobooks' || library?.type === 'podcasts' ? 'square' : library?.type === 'videos' || isMusicVideos ? 'landscape' : 'poster';
 
   const scan = async () => {
     try {
@@ -293,6 +298,26 @@ export function LibraryPage() {
           {items.map((it) => <ListRow key={it.id} item={it} />)}
         </ul>
         {loading && <div className="lib-list-loading">{Array.from({ length: items.length ? 3 : 10 }).map((_, i) => <div key={i} className="skeleton lib-list-skeleton" />)}</div>}
+      </>
+    );
+  } else if (sort === 'artist') {
+    // One section per artist over the loaded pages (the server sorts by artist; paging continues across artists).
+    const groups: { artist: string; items: Item[] }[] = [];
+    for (const it of items) {
+      const artist = it.musicVideo?.artist ?? tr('musicVideos.unknownArtist');
+      const last = groups[groups.length - 1];
+      if (last && last.artist.toLowerCase() === artist.toLowerCase()) last.items.push(it);
+      else groups.push({ artist, items: [it] });
+    }
+    body = (
+      <>
+        {groups.map((g, i) => (
+          <Fragment key={`${g.artist}-${i}`}>
+            <h2 className="lib-letter">{g.artist}</h2>
+            {grid(g.items, `${g.artist}-${i}`)}
+          </Fragment>
+        ))}
+        {loading && <div className={`grid grid-${shape}`}>{skeletons}</div>}
       </>
     );
   } else if (az) {
@@ -406,7 +431,7 @@ export function LibraryPage() {
                 <span className="sr-only">{tr('web.library.sortBy')}</span>
                 <select value={seriesOrder ? '' : sort} onChange={(e) => set('sort', e.target.value || null)}>
                   {series && <option value="">{tr('web.library.seriesOrder')}</option>}
-                  {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  {(isMusicVideos ? MUSIC_VIDEO_SORTS : SORTS).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
                 <Icon name="chevronDown" size={14} />
               </label>

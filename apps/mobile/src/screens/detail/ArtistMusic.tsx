@@ -16,6 +16,7 @@ import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { MediaCard } from '@/components/MediaCard';
+import { ItemRow } from '@/components/Row';
 import { SongMenu, SongMenuButton } from '@/components/SongMenu';
 import { Badge } from '@/components/Panel';
 import { T } from '@/components/Text';
@@ -96,6 +97,13 @@ export function ArtistDiscography({ artist, fallback }: { artist: Item; fallback
       <Missing d={d} isAdmin={!!user?.isAdmin} />
     </View>
   );
+}
+
+/** The artist's music videos (music video libraries, matched by name or MusicBrainz id); nothing when there are none. */
+export function ArtistMusicVideos({ artist }: { artist: Item }) {
+  const q = useQuery(`musicvideos:${artist.id}`, (a) => a.musicVideos(artist.id), { staleMs: 300000 });
+  const list = q.data?.items ?? [];
+  return list.length ? <ItemRow title={tr('musicVideos.row')} items={list} variant="landscape" /> : null;
 }
 
 function AppearsOn({ tracks }: { tracks: Item[] }) {

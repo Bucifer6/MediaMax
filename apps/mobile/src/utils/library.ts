@@ -8,6 +8,7 @@ export const LIBRARY_ICON: Record<LibraryType, IconName> = {
   music: 'musical-notes',
   photos: 'images',
   videos: 'videocam',
+  musicvideos: 'musical-notes-outline',
   'iptv-movies': 'film-outline',
   'iptv-shows': 'tv-outline',
   audiobooks: 'book',
@@ -41,6 +42,7 @@ export function browseTypes(lib: Library): { key: string; label: string; type: I
     case 'podcasts':
       return [{ key: 'podcast', label: tr('nav.podcasts'), type: 'podcast' }];
     case 'videos':
+    case 'musicvideos':
     default:
       return [{ key: 'video', label: tr('app.search.videos'), type: 'video' }];
   }

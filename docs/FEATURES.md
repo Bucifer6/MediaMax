@@ -7,6 +7,7 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | Feature | Plex | Jellyfin | Emby | Vibe |
 |---|:-:|:-:|:-:|:-:|
 | Movies, TV, music, photos, home videos | ✅ | ✅ | ✅ | ✅ |
+| Music video libraries (Kodi `<musicvideo>` NFO, embedded tags, `Artist - Title (Year)` names; sort by artist; shown on the music artist's page; "Watch the music video" on a song; Recently added music videos Home row) | ✅ | ✅ | ✅ | ✅ |
 | Scene-style filename parsing (`Show.S01E02`, `1x02`, daily shows, multi-episode) | ✅ | ✅ | ✅ | ✅ |
 | Multiple versions of one movie (4K + 1080p) | ✅ | ✅ | ✅ | ✅ |
 | Movie editions (Director's Cut, Extended…) chosen before playing | ✅ (Pass) | 🟡 | 🟡 | ✅ |
@@ -477,4 +478,4 @@ are never suggested.
 See the ranked [ROADMAP](ROADMAP.md) (gap analysis against Plex, Jellyfin, Emby, Channels DVR, TiviMate, Audiobookshelf, Navidrome/Plexamp, Infuse and Kodi).
 
 <!-- legacy ideas -->
-Plugin API · music videos · LDAP login · remote access relay.
+Plugin API · LDAP login · remote access relay.

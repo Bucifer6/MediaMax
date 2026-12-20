@@ -23,6 +23,7 @@ const TYPES: { value: NewType; label: () => string; hint?: () => string }[] = [
   { value: 'audiobooks', label: () => tr('web.search.audiobooks'), hint: () => tr('web.libraryForm.authorBookFoldersOr') },
   { value: 'photos', label: () => tr('admin.branding.photos') },
   { value: 'videos', label: () => tr('web.libraryForm.homeVideos') },
+  { value: 'musicvideos', label: () => tr('musicVideos.libraryType'), hint: () => tr('musicVideos.libraryHint') },
 ];
 
 /** Add a library (`new`) or edit one: name, type, folders (typed or browsed on the server), metadata, date added. */

@@ -42,6 +42,7 @@ const TYPE_TITLES: Record<string, () => string> = {
   upcoming: () => tr('home.row.upcoming'),
   spotlight: () => tr('home.row.spotlight'),
   madeforyou: () => tr('home.row.madeForYou'),
+  musicvideos: () => tr('home.row.musicVideos'),
 };
 
 function titleFor(id: string, configs: HomeRowConfig[], libName: (id: string) => string | undefined): string {

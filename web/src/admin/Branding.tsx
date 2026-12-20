@@ -43,6 +43,7 @@ const ROW_TYPES: { value: HomeRowType; label: string; hint: string }[] = [
   { value: 'nextup', get label() { return tr('admin.branding.nextUp'); }, get hint() { return tr('admin.branding.nextEpisodeOfShows'); } },
   { value: 'recent', get label() { return tr('admin.branding.recentlyAdded'); }, get hint() { return tr('admin.branding.acrossAllLibraries'); } },
   { value: 'library-recent', get label() { return tr('admin.branding.recentlyAddedInLibrary'); }, get hint() { return tr('admin.branding.pickALibrary'); } },
+  { value: 'musicvideos', get label() { return tr('home.row.musicVideos'); }, get hint() { return tr('musicVideos.homeRowHint'); } },
   { value: 'favorites', get label() { return tr('home.row.favorites'); }, get hint() { return tr('admin.branding.theViewersFavourites'); } },
   { value: 'genre', get label() { return tr('admin.branding.genre'); }, get hint() { return tr('admin.branding.pickAGenre'); } },
   { value: 'collection', get label() { return tr('admin.branding.collection'); }, get hint() { return tr('admin.branding.pickACollection'); } },

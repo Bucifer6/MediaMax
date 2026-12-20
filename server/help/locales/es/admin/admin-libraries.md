@@ -3,7 +3,7 @@ title: Bibliotecas, escaneo y nombres de carpetas
 summary: Añade bibliotecas, nombra las carpetas para que los títulos coincidan correctamente y controla el escaneo.
 section: admin
 audience: admin
-keywords: biblioteca, library, agregar biblioteca, carpeta, recurso compartido de red, nas, smb, unc, unidad asignada, unidad de red, escanear, volver a escanear, nombres, nombres de archivo, películas, series, música, audiolibros, fotos, vídeos caseros, nfo, ilustraciones, extras, tráileres, ediciones, actualizar metadatos
+keywords: biblioteca, library, agregar biblioteca, carpeta, recurso compartido de red, nas, smb, unc, unidad asignada, unidad de red, escanear, volver a escanear, nombres, nombres de archivo, películas, series, música, audiolibros, fotos, vídeos caseros, vídeos musicales, nfo, ilustraciones, extras, tráileres, ediciones, actualizar metadatos
 related: admin-metadata, missing-items, admin-storage
 order: 2
 ---
@@ -11,7 +11,7 @@ order: 2
 ## Añadir una biblioteca {#adding-a-library}
 
 1. **Administración → Bibliotecas → Agregar biblioteca**.
-2. Elige el tipo: **Películas**, **Series de TV**, **Música**, **Audiolibros**, **Fotos** o **Vídeos caseros**.
+2. Elige el tipo: **Películas**, **Series de TV**, **Música**, **Audiolibros**, **Fotos**, **Vídeos caseros** o **Vídeos musicales**.
 3. Ponle un nombre y añade una o varias **Carpetas**. El servidor tiene que poder leerlas (en Docker, las carpetas deben estar montadas en el contenedor).
 4. Deja activado **Obtener metadatos en línea** para conseguir pósteres, sinopsis y reparto.
 
@@ -53,6 +53,8 @@ TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
 ```
 
 **Música**: `Artist/Album/01 - Track.flac`. Las etiquetas de los archivos (artista, álbum, número de pista) tienen prioridad.
+
+**Vídeos musicales**: `Artist - Title (Year).mp4` o `Artist/Title.mp4`. Primero se usa un `.nfo` de estilo Kodi (`<musicvideo>`) con el mismo nombre que el vídeo (título, artista, álbum, año, género, sinopsis), luego las etiquetas del archivo y por último el nombre del archivo. `Name-thumb.jpg` o `Name.jpg` junto al vídeo es su imagen. Un vídeo cuyo artista (o id de artista de MusicBrainz en el `.nfo`) coincide con un artista de una biblioteca de música aparece en la página de ese artista, y una canción con el mismo artista y título ofrece **Ver el vídeo musical**. La biblioteca se puede ordenar por artista, y el Inicio puede mostrar **Vídeos musicales añadidos recientemente** (**Administración → Estudio de marca → Filas de inicio**).
 
 **Extras**: las carpetas llamadas `Trailers`, `Featurettes`, `Behind The Scenes`, `Deleted Scenes`, `Interviews` o `Extras` junto al vídeo se muestran como extras, no como títulos independientes.
 

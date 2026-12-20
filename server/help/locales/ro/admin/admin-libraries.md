@@ -3,7 +3,7 @@ title: Biblioteci, scanare și denumirea folderelor
 summary: Adaugă biblioteci, denumește folderele astfel încât titlurile să fie potrivite corect și controlează scanarea.
 section: admin
 audience: admin
-keywords: bibliotecă, library, adaugă bibliotecă, folder, partajare în rețea, network share, nas, smb, unc, unitate mapată, scanare, rescanare, scan, denumire, nume fișiere, filme, seriale tv, muzică, cărți audio, fotografii, videoclipuri de familie, nfo, imagini, artwork, extra, trailere, ediții, reîmprospătare metadate
+keywords: bibliotecă, library, adaugă bibliotecă, folder, partajare în rețea, network share, nas, smb, unc, unitate mapată, scanare, rescanare, scan, denumire, nume fișiere, filme, seriale tv, muzică, cărți audio, fotografii, videoclipuri de familie, videoclipuri muzicale, nfo, imagini, artwork, extra, trailere, ediții, reîmprospătare metadate
 related: admin-metadata, missing-items, admin-storage
 order: 2
 ---
@@ -11,7 +11,7 @@ order: 2
 ## Adăugarea unei biblioteci {#adding-a-library}
 
 1. **Administrare → Biblioteci → Adaugă bibliotecă**.
-2. Alege tipul: **Filme**, **Seriale TV**, **Muzică**, **Cărți audio**, **Fotografii** sau **Videoclipuri de familie**.
+2. Alege tipul: **Filme**, **Seriale TV**, **Muzică**, **Cărți audio**, **Fotografii**, **Videoclipuri de familie** sau **Videoclipuri muzicale**.
 3. Dă-i un nume și adaugă unul sau mai multe **Foldere**. Serverul trebuie să le poată citi (în Docker, folderele trebuie montate în container).
 4. Lasă activat **Preia metadate online** ca să primești postere, descrieri și distribuție.
 
@@ -53,6 +53,8 @@ TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
 ```
 
 **Muzică** — `Artist/Album/01 - Track.flac`. Etichetele din fișiere (artist, album, numărul piesei) au prioritate.
+
+**Videoclipuri muzicale** — `Artist - Title (Year).mp4` sau `Artist/Title.mp4`. Mai întâi se folosește un `.nfo` în stil Kodi (`<musicvideo>`) cu același nume ca videoclipul (titlu, artist, album, an, gen, descriere), apoi etichetele din fișier, apoi numele fișierului. `Name-thumb.jpg` sau `Name.jpg` de lângă videoclip este imaginea lui. Un videoclip al cărui artist (sau id de artist MusicBrainz din `.nfo`) se potrivește cu un artist dintr-o bibliotecă de muzică apare pe pagina acelui artist, iar o piesă cu același artist și titlu oferă **Vezi videoclipul**. Biblioteca se poate sorta după artist, iar ecranul principal poate afișa **Videoclipuri muzicale adăugate recent** (**Administrare → Studio de branding → Rânduri pe ecranul principal**).
 
 **Extra** — folderele numite `Trailers`, `Featurettes`, `Behind The Scenes`, `Deleted Scenes`, `Interviews` sau `Extras` de lângă videoclip sunt afișate ca materiale extra, nu ca titluri separate.
 
