@@ -7,7 +7,7 @@ import { toInt } from '../util/misc.js';
 import { logActivity } from '../services/activity.js';
 import { arrOptions, testConn } from '../services/arr/client.js';
 import { bazarrSearch, getCalendar, getHealth, getQueue, getWanted, itemInfo, search } from '../services/arr/dashboard.js';
-import { handleWebhook, regenerateWebhookToken, tokenMatches, webhookInfo } from '../services/arr/webhook.js';
+import { connectWebhook, handleWebhook, regenerateWebhookToken, tokenMatches, webhookInfo, webhookStatus } from '../services/arr/webhook.js';
 import { discoverArr, requestOptions } from '../services/requests.js';
 
 /** *arr suite: instance tests, downloads dashboard, webhooks, music/book discovery. */
@@ -26,6 +26,15 @@ export default async function arrRoutes(app: FastifyInstance) {
     regenerateWebhookToken();
     logActivity('settings', '*arr webhook token regenerated', { userId: a.user.id, userName: a.user.displayName });
     return webhookInfo();
+  });
+
+  app.get('/arr/webhook/status', async (req) => {
+    requireAdmin(req);
+    return webhookStatus();
+  });
+  app.post<{ Params: { instanceId: string }; Body: { url?: string } }>('/arr/:instanceId/webhook', async (req) => {
+    requireAdmin(req);
+    return connectWebhook(req.params.instanceId, String(req.body?.url ?? ''));
   });
 
   /* -------------------------- webhook receiver ------------------------ */

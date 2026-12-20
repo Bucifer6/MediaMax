@@ -99,3 +99,4 @@
 /* `.howto strong` is a flex heading elsewhere; keep inline emphasis inline here. */
 .howto .arr-steps strong, .howto p strong { display: inline; }
 .arr-test-ok, .arr-test-bad { display: inline-flex; align-items: center; gap: 4px; }
+.arr-hook-state { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }

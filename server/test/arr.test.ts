@@ -15,7 +15,27 @@ const APP: Record<string, string> = { radarr: 'Radarr', sonarr: 'Sonarr', lidarr
 interface Mock { url: string; calls: { method: string; path: string; body: any }[]; close: () => Promise<void> }
 
 function routes(kind: ArrKind): Record<string, (body: any, q: URLSearchParams) => unknown> {
+  // Settings → Connect: the stored connections and the Webhook template (Lidarr/Readarr call imports "release import").
+  const notes: any[] = [];
+  const imp = kind === 'radarr' || kind === 'sonarr' ? 'Download' : 'ReleaseImport';
+  const webhookTemplate = () => ({
+    id: 0, name: '', implementation: 'Webhook', configContract: 'WebhookSettings', presets: [], tags: [],
+    [`on${imp}`]: false, onGrab: false, onRename: false, [`supportsOn${imp}`]: true, supportsOnGrab: true, supportsOnRename: true, supportsOnHealthRestored: false,
+    fields: [{ name: 'url', value: null }, { name: 'method', value: 1 }, { name: 'username', value: null }, { name: 'password', value: null }, { name: 'headers', value: [] }],
+  });
   const common = {
+    'GET /notification': () => notes,
+    'GET /notification/schema': () => [{ id: 0, implementation: 'Discord', fields: [] }, webhookTemplate()],
+    'POST /notification': (b: any) => {
+      const n = { ...b, id: notes.length + 1 };
+      notes.push(n);
+      return n;
+    },
+    'PUT /notification/:id': (b: any) => {
+      const i = notes.findIndex((n) => n.id === b.id);
+      notes[i] = b;
+      return b;
+    },
     'GET /system/status': () => ({ appName: APP[kind], version: kind === 'lidarr' || kind === 'readarr' ? '2.5.0' : '5.14.0' }),
     'GET /qualityprofile': () => [{ id: 1, name: 'HD-1080p' }, { id: 4, name: 'Ultra-HD' }],
     'GET /rootfolder': () => [{ path: `/${kind}-root`, freeSpace: 5e11 }],
@@ -79,7 +99,8 @@ async function mockArr(kind: ArrKind): Promise<Mock> {
       const body = data ? JSON.parse(data) : null;
       calls.push({ method: req.method ?? 'GET', path: u.pathname + u.search, body });
       if (req.headers['x-api-key'] !== KEY) return void res.writeHead(401).end('{"error":"Unauthorized"}');
-      const h = table[`${req.method} ${u.pathname.slice(prefix.length)}`];
+      const rel = u.pathname.slice(prefix.length);
+      const h = table[`${req.method} ${rel}`] ?? table[`${req.method} ${rel.replace(/\/\d+$/, '/:id')}`];
       if (!u.pathname.startsWith(prefix) || !h) return void res.writeHead(404).end('{"message":"NotFound"}');
       const out = h(body, u.searchParams);
       res.writeHead(req.method === 'POST' ? 201 : 200, { 'content-type': 'application/json' }).end(out === null ? '' : JSON.stringify(out));
@@ -365,7 +386,11 @@ test('requests become available once the album shows up in the library', () => {
 /* ------------------------------------------------------------------ */
 
 const scans: string[] = [];
-hook._configure({ debounceMs: 60, scan: async (id) => void scans.push(id) });
+const scanPaths = new Map<string, string[] | undefined>();
+hook._configure({ debounceMs: 60, scan: async (id, opts) => {
+  scans.push(id);
+  scanPaths.set(id, opts.paths);
+} });
 
 test('webhook token: random, constant-time compare, regenerable', () => {
   const info = hook.webhookInfo();
@@ -419,6 +444,8 @@ test('Radarr import → one targeted rescan of the movie library, then the avail
   assert.deepEqual(r.libraries, ['lib-movies']);
   await hook._flush();
   assert.deepEqual(scans, ['lib-movies']);
+  // Only the movie's folder is walked, not the whole library.
+  assert.deepEqual(scanPaths.get('lib-movies'), ['/data/movies/Dune (2021)']);
   const log = db.get<{ message: string }>("SELECT message FROM activity WHERE type = 'arr.webhook' ORDER BY id DESC LIMIT 1")!;
   assert.match(log.message, /imported Dune; rescanning lib-movies/);
 });
@@ -430,6 +457,7 @@ test('a Sonarr season pack burst collapses into a single scan', async () => {
   hook.handleWebhook({ eventType: 'EpisodeFileDelete', series: { id: 3, title: 'The Show', path: '/tv/The Show' }, episodeFile: { relativePath: 'Season 02/old.mkv' } });
   await hook._flush();
   assert.deepEqual(scans, ['lib-tv']);
+  assert.deepEqual(scanPaths.get('lib-tv'), ['/data/tv/The Show', '/data/tv/The Show/Season 02']);
 });
 
 test('Lidarr, Readarr (Windows paths) and deletes trigger scans; Test/Grab/unknown folders do not', async () => {
@@ -458,6 +486,56 @@ test('webhook route: bad token is rejected, good token is accepted', async () =>
     assert.equal(ok.json().event, 'Test');
     const unauth = await app.inject({ method: 'GET', url: '/api/v1/arr/queue' });
     assert.equal(unauth.statusCode, 401);
+  } finally {
+    await app.close();
+  }
+});
+
+test('webhook setup: status per *arr, one-click connect, repair after a new URL', async () => {
+  const { buildApp } = await import('../src/app.ts');
+  const app = await buildApp();
+  const { token } = (await import('../src/services/auth.ts')).issueToken(admin.id, { name: 'test' });
+  const H = { authorization: `Bearer ${token}` };
+  try {
+    const status = async () => (await app.inject({ method: 'GET', url: '/api/v1/arr/webhook/status', headers: H })).json() as { id: string; state: string; message: string | null }[];
+    const byId = (list: { id: string; state: string }[]) => Object.fromEntries(list.map((x) => [x.id, x.state]));
+    // Bazarr has no webhooks; the unreachable Sonarr reports an error.
+    assert.deepEqual(byId(await status()), { radarr: 'missing', radarr4k: 'missing', sonarr: 'missing', lidarr: 'missing', readarr: 'missing', down: 'error' });
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/arr/webhook/status' })).statusCode, 401);
+
+    const url = `http://vibe.lan:4646${hook.webhookInfo().path}`;
+    // Only this server's webhook URL is accepted.
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/arr/radarr/webhook', headers: H, payload: { url: 'http://evil.example/x' } })).statusCode, 400);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/arr/bazarr/webhook', headers: H, payload: { url } })).statusCode, 400);
+
+    for (const id of ['radarr', 'sonarr', 'lidarr']) {
+      const r = await app.inject({ method: 'POST', url: `/api/v1/arr/${id}/webhook`, headers: H, payload: { url } });
+      assert.equal(r.statusCode, 200, r.body);
+      assert.equal(r.json().state, 'connected');
+    }
+    const post = mocks.radarr.calls.filter((c) => c.method === 'POST' && c.path === '/api/v3/notification').at(-1)!.body;
+    assert.equal(post.name, 'Vibe');
+    assert.equal(post.implementation, 'Webhook');
+    assert.equal(post.presets, undefined);
+    assert.deepEqual([post.onDownload, post.onGrab, post.onRename, post.onHealthRestored], [true, true, true, undefined]);
+    assert.equal(post.fields.find((f: any) => f.name === 'url').value, url);
+    assert.equal(post.fields.find((f: any) => f.name === 'method').value, 1);
+    assert.equal(mocks.lidarr.calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/notification').at(-1)!.body.onReleaseImport, true);
+    assert.deepEqual(byId(await status()), { radarr: 'connected', radarr4k: 'missing', sonarr: 'connected', lidarr: 'connected', readarr: 'missing', down: 'error' });
+
+    // A new webhook URL leaves the old one in the *arr: it shows as outdated, and connecting again updates it in place.
+    hook.regenerateWebhookToken();
+    const now2 = await status();
+    assert.equal(now2.find((x) => x.id === 'radarr')!.state, 'outdated');
+    const url2 = `http://vibe.lan:4646${hook.webhookInfo().path}`;
+    const again = await app.inject({ method: 'POST', url: '/api/v1/arr/radarr/webhook', headers: H, payload: { url: url2 } });
+    assert.equal(again.statusCode, 200, again.body);
+    const put = mocks.radarr.calls.filter((c) => c.method === 'PUT').at(-1)!;
+    assert.equal(put.path, '/api/v3/notification/1');
+    assert.equal(put.body.fields.find((f: any) => f.name === 'url').value, url2);
+    assert.equal(mocks.radarr.calls.filter((c) => c.method === 'POST' && c.path === '/api/v3/notification').length, 1);
+    assert.equal(byId(await status()).radarr, 'connected');
+    assert.ok(db.get("SELECT 1 FROM activity WHERE type = 'arr.webhook' AND message LIKE 'Updated the Vibe webhook in Radarr%'"));
   } finally {
     await app.close();
   }

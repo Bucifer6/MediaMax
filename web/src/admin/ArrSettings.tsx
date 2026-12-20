@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ArrInstance, ArrKind, ArrOptions, ArrPathMapping } from '@mediamax/shared';
+import type { ArrInstance, ArrKind, ArrOptions, ArrPathMapping, ArrWebhookStatus } from '@mediamax/shared';
 import { arrApi } from '../api/arr';
 import { useAsync } from '../hooks';
 import { useToast } from '../state/toast';
@@ -30,6 +30,16 @@ const blank = (kind: ArrKind): ArrInstance => ({
   metadataProfileId: null, languageProfileId: null, tags: [], seasonFolders: true, searchOnAdd: true, pathMappings: [],
 });
 
+/** Whether imports in this *arr reach Vibe (its webhook), as a line under the instance. Nothing for unsaved instances or Bazarr. */
+function HookState({ status }: { status: ArrWebhookStatus | null }) {
+  if (!status) return null;
+  const [tone, label] = status.state === 'connected' ? ['success', tr('admin.arrSettings.hookConnected')] as const
+    : status.state === 'outdated' ? ['warning', tr('admin.arrSettings.hookOutdated')] as const
+      : status.state === 'missing' ? ['muted', tr('admin.arrSettings.hookMissing')] as const
+        : ['danger', tr('admin.arrSettings.hookError')] as const;
+  return <div className="arr-hook-state"><Badge tone={tone} title={status.message ?? undefined}>{label}</Badge>{status.message && <small className="muted">{status.message}</small>}</div>;
+}
+
 /** The *arr instances editor, plus the webhook URL and setup steps. Saved with the rest of the server settings. */
 export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrInstance[]; onChange: (v: ArrInstance[]) => void; publicUrl: string | null }) {
   const toast = useToast();
@@ -37,6 +47,8 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
   const [editing, setEditing] = useState<{ inst: ArrInstance; isNew: boolean } | null>(null);
   const [tests, setTests] = useState<Record<string, ArrOptions | 'busy'>>({});
   const hook = useAsync(() => arrApi.webhook(), []);
+  const hookStatus = useAsync(() => arrApi.webhookStatus(), []);
+  const [connecting, setConnecting] = useState<Record<string, boolean>>({});
 
   const test = async (i: ArrInstance) => {
     setTests((t) => ({ ...t, [i.id]: 'busy' }));
@@ -64,11 +76,28 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
 
   const base = (publicUrl || window.location.origin).replace(/\/+$/, '');
   const hookUrl = hook.data ? hook.data.url ?? base + hook.data.path : '';
+  const statusOf = (id: string) => hookStatus.data?.find((h) => h.id === id) ?? null;
+  const connect = async (ids: string[]) => {
+    setConnecting((c) => ({ ...c, ...Object.fromEntries(ids.map((id) => [id, true])) }));
+    for (const id of ids) {
+      const name = value.find((i) => i.id === id)?.name ?? id;
+      try {
+        await arrApi.connectWebhook(id, hookUrl);
+        toast.success(tr('admin.arrSettings.hookDone', { name }));
+      } catch (e) {
+        toast.show(`${name}: ${(e as Error).message}`, 'error');
+      }
+    }
+    setConnecting((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !ids.includes(k))));
+    hookStatus.reload();
+  };
+  const unhooked = (hookStatus.data ?? []).filter((h) => h.state === 'missing' || h.state === 'outdated').map((h) => h.id);
   const regenerate = async () => {
     if (!(await confirm({ get title() { return tr('admin.arrSettings.makeANewWebhook'); }, get message() { return tr('admin.arrSettings.theOldUrlStops'); }, get confirmLabel() { return tr('admin.arrSettings.regenerate'); }, danger: true }))) return;
     try {
       hook.setData(await arrApi.regenerateWebhook());
       toast.success(tr('admin.arrSettings.newWebhookUrlCreated'));
+      hookStatus.reload();
     } catch (e) {
       toast.error(e);
     }
@@ -92,8 +121,18 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
                 <div className="arr-instance-main">
                   <div><strong>{i.name}</strong> <Badge tone="muted">{ARR_NAME[i.kind]}</Badge> {i.is4k && <Badge tone="accent">4K</Badge>} {!i.enabled && <Badge tone="muted">{tr('player.off')}</Badge>}</div>
                   <div className="mono">{i.url || tr('admin.arrSettings.noUrl')}{(i.pathMappings?.length ?? 0) > 0 && ` ${tr('admin.arrSettings.pathMapping2', { count: i.pathMappings!.length })}`}</div>
+                  <HookState status={statusOf(i.id)} />
                 </div>
                 <div className="arr-instance-actions">
+                  {(() => {
+                    const h = statusOf(i.id);
+                    if (!h || !hookUrl || (h.state !== 'missing' && h.state !== 'outdated')) return null;
+                    return (
+                      <button className="btn btn-sm" onClick={() => void connect([i.id])} disabled={!!connecting[i.id]}>
+                        {connecting[i.id] ? <Spinner size={14} /> : <Icon name="link" size={14} />} {h.state === 'outdated' ? tr('admin.arrSettings.fixHook') : tr('admin.arrSettings.setUpHook')}
+                      </button>
+                    );
+                  })()}
                   {t && t !== 'busy' && (t.ok ? <span className="arr-test-ok"><Icon name="check" size={13} /> {t.message}</span> : <span className="arr-test-bad" title={t.message}><Icon name="alert" size={13} /> {tr('admin.serverImport.failed')}</span>)}
                   <button className="btn btn-sm" onClick={() => void test(i)} disabled={t === 'busy' || !i.url}>{t === 'busy' ? <Spinner size={14} /> : <Icon name="zap" size={14} />} {tr('admin.serverSettings.test')}</button>
                   <button className="btn btn-sm" onClick={() => setEditing({ inst: i, isNew: false })}><Icon name="edit" size={14} /> {tr('common.edit')}</button>
@@ -119,6 +158,14 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
           </div>
         )}
         {!publicUrl && <p className="muted" style={{ marginTop: 8 }}>{tr('admin.arrSettings.theArrAppsMust')}</p>}
+        <p className="muted" style={{ marginTop: 8 }}>{tr('admin.arrSettings.autoSetup')}</p>
+        {unhooked.length > 0 && hookUrl && (
+          <div>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void connect(unhooked)} disabled={unhooked.some((id) => connecting[id])}>
+              {unhooked.some((id) => connecting[id]) ? <Spinner size={14} /> : <Icon name="link" size={14} />} {tr('admin.arrSettings.setUpAll')}
+            </button>
+          </div>
+        )}
         <ol className="arr-steps">
           <li>{tr('admin.arrSettings.inEachAppOpen')} <strong>{tr('admin.arrSettings.settingsConnect')}</strong>{tr('admin.arrSettings.click')} <strong>+</strong> {tr('admin.arrSettings.andChoose')} <strong>{tr('admin.arrSettings.webhook')}</strong>.</li>
           <li>{tr('admin.arrSettings.nameItVibePaste')} <strong>{tr('admin.arrSettings.post')}</strong>{tr('admin.arrSettings.noUsernameOrPassword')}</li>
