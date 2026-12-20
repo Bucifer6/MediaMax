@@ -1,7 +1,15 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.49
+version: 1.0.50
 ---
+
+**Apps de Jellyfin, etiquetas y horarios del control parental · 1.0.50**
+
+- **Usa las apps de Jellyfin con Vibe.** Activa Administración → Apps de Jellyfin (viene desactivado) y Jellyfin para Android TV y Swiftfin pueden iniciar sesión, explorar y reproducir tus películas y series. Las cuentas inician sesión con su contraseña. Los perfiles, y las cuentas con inicio de sesión en dos pasos o inicio de sesión único, usan Quick Connect: aprueba el código en la página /link de la web. Los límites del control parental se aplican igual que en Vibe. Es una solución provisional para que puedas usar las apps de Jellyfin junto a las apps de Vibe; las apps oficiales de Jellyfin para móvil, y la música y la TV en directo en las apps de Jellyfin, llegarán en próximas actualizaciones.
+- **Control parental por etiquetas y horario.** En Administración → Usuarios, cada usuario y perfil puede tener Etiquetas bloqueadas y Etiquetas permitidas, que se comparan con los géneros: los títulos bloqueados se ocultan y nunca se reproducen. Un Horario de visualización fija los días y las horas en que puede empezar la reproducción. Fuera de ellos se puede seguir explorando, pero no se reproduce nada.
+- **Bibliotecas de vídeos musicales.** Un nuevo tipo de biblioteca, Vídeos musicales, agrupa los vídeos por artista. Las páginas de artista tienen una fila Vídeos musicales, una canción puede abrir su vídeo con Ver el vídeo musical e Inicio tiene Vídeos musicales añadidos recientemente.
+- **Servidor Vibe para Mac.** Una descarga para macOS ejecuta ahora el servidor en Macs con Apple Silicon e Intel, además de Windows y Linux. Usa FFmpeg de Homebrew.
+- **App móvil 1.0.47:** muestra las bibliotecas de vídeos musicales, los vídeos musicales de un artista y el vídeo de una canción. Sus pantallas de administración permiten poner etiquetas bloqueadas y permitidas y horarios de visualización a usuarios y perfiles.
 
 **Estadísticas y quién reprodujo qué · 1.0.49**
 

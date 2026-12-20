@@ -1,7 +1,15 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.49
+version: 1.0.50
 ---
+
+**Applications Jellyfin, tags et horaires du contrôle parental · 1.0.50**
+
+- **Utilisez les applications Jellyfin avec Vibe.** Activez Administration → Applications Jellyfin (désactivé par défaut) et Jellyfin pour Android TV et Swiftfin peuvent se connecter, parcourir et lire vos films et séries. Les comptes se connectent avec leur mot de passe. Les profils, et les comptes avec connexion en deux étapes ou authentification unique, utilisent Quick Connect : approuvez le code sur la page /link du site. Les limites du contrôle parental s’appliquent comme dans Vibe. C’est une solution d’attente pour utiliser les applications Jellyfin à côté des applications Vibe ; les applications mobiles officielles de Jellyfin, ainsi que la musique et la TV en direct dans les applications Jellyfin, viendront dans de prochaines mises à jour.
+- **Contrôle parental par tags et par horaires.** Dans Administration → Utilisateurs, chaque utilisateur et profil peut avoir des Tags bloqués et des Tags autorisés, comparés aux genres : les titres bloqués sont masqués et ne se lisent jamais. Des Horaires de visionnage fixent les jours et heures où la lecture peut commencer. En dehors, on peut toujours parcourir, mais rien ne se lit.
+- **Bibliothèques de clips musicaux.** Un nouveau type de bibliothèque, Clips musicaux, regroupe les vidéos par artiste. Les pages d’artiste ont une rangée Clips musicaux, un titre peut ouvrir son clip avec Regarder le clip, et l’Accueil a Clips ajoutés récemment.
+- **Serveur Vibe pour Mac.** Un téléchargement macOS fait maintenant tourner le serveur sur les Mac Apple Silicon et Intel, en plus de Windows et Linux. Il utilise FFmpeg de Homebrew.
+- **App mobile 1.0.47 :** elle affiche les bibliothèques de clips musicaux, les clips d’un artiste et le clip d’un titre. Ses écrans d’administration permettent de définir les tags bloqués et autorisés et les horaires de visionnage des utilisateurs et des profils.
 
 **Statistiques et qui a lu quoi · 1.0.49**
 
