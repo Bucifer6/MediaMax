@@ -3,7 +3,7 @@ title: Users, permissions, invites and profiles
 summary: Add users, invite people with a link, set what each account can do, and manage profiles and kids profiles.
 section: admin
 audience: admin
-keywords: users, add user, invite, invite link, permissions, library access, rating limit, parental controls, kids, profiles, streams, transcoding, home only, downloads, live tv, dvr, request manager, disable, two-factor reset, sso, oidc
+keywords: users, add user, invite, invite link, permissions, library access, rating limit, blocked tags, allowed tags, viewing schedule, access schedule, parental controls, kids, profiles, streams, transcoding, home only, downloads, live tv, dvr, request manager, disable, two-factor reset, sso, oidc
 related: profiles, admin-requests, admin-setup
 order: 3
 ---
@@ -33,6 +33,16 @@ Open a user in **Admin → Users** to set:
 
 Select several users to **Bulk edit** them, and use **Default permissions** for new accounts. The **More** menu has **Reset two-factor** for someone who lost their authenticator.
 
+## Parental controls
+
+Besides the rating limit, a user's **Parental controls** (open them in **Admin → Users**; a profile has its own, set by the admin or by the account owner in **Settings → Profiles**) are:
+
+- **Blocked tags**: titles with any of these tags are hidden everywhere (browsing, search, Home, their own page) and never play. A show's or album's tags count for its seasons, episodes and songs.
+- **Allowed tags**: once you add any, the user only sees titles with at least one of them (or whose show or album has one). Collections and playlists stay, showing only what is allowed.
+- **Viewing schedule**: the days and times when playback may start, in the server's time. Outside every time window the user can still sign in and browse, but anything they try to play is refused with *Watching is not allowed at this time*, and a stream that is already playing stops within a minute of the window ending. No time windows means any time. A window past midnight is two windows (for example 18:00 to 24:00, then 00:00 to 01:00 the next day).
+
+Tags are the genres shown on titles (Horror, Animation, Family…), matched whatever their case. Blocked tags win over allowed ones. Administrators are never limited by these settings.
+
 ## Profiles
 
 Account owners add profiles themselves (**Settings → Profiles**). In **Admin → Users**, profiles are shown under their owner. **Profile settings** sets:
@@ -41,7 +51,7 @@ Account owners add profiles themselves (**Settings → Profiles**). In **Admin �
 - **Default rating limit for kids profiles** whether new kids profiles hide unrated titles, and whether they **skip explicit music** (on by default: songs marked explicit are hidden and never play; each profile has its own **Skip explicit music** switch);
 - **Kids profiles can watch Live TV** (channels have no age ratings, so it's off by default).
 
-A profile never gets more than its owner: the stricter rating limit wins and library access is the owner's subset.
+A profile never gets more than its owner: the stricter rating limit wins, library access is the owner's subset, and the owner's blocked tags, allowed tags and viewing schedule apply to the profile as well as its own.
 
 ## Passwordless profiles
 

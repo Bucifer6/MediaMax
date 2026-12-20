@@ -4917,6 +4917,44 @@ export interface CreateProfileRequest {
 }
 export type UpdateProfileRequest = Partial<CreateProfileRequest>;
 
+/**
+ * Parental controls beyond the rating limit (Emby's "block items with tags", "allow only items with tags" and access
+ * schedule). Tags are matched against an item's genres and those of its show/season or album/artist, ignoring case.
+ * Administrators are never restricted by them. A profile also keeps to its owner's (see applyAccountLimits).
+ */
+export interface ViewingWindow {
+  /** Days of the week the window is on: 0 = Sunday … 6 = Saturday. */
+  days: number[];
+  /** "HH:MM", the server's local time. */
+  start: string;
+  /** "HH:MM" after `start`; "24:00" for the end of the day. A window past midnight is two windows. */
+  end: string;
+}
+export interface User {
+  /** Titles with any of these tags (or whose show/album has one) are hidden and never play. */
+  blockedTags?: string[];
+  /** Non-empty: only titles with at least one of these tags (or whose show/album has one) are shown. */
+  allowedTags?: string[];
+  /** When playback may start; empty = any time. Outside every window the user can browse but not play. */
+  viewingSchedule?: ViewingWindow[];
+}
+export interface CreateUserRequest {
+  blockedTags?: string[];
+  allowedTags?: string[];
+  viewingSchedule?: ViewingWindow[];
+}
+export interface Profile {
+  /** The profile's own lists; the owner's apply as well. */
+  blockedTags?: string[];
+  allowedTags?: string[];
+  viewingSchedule?: ViewingWindow[];
+}
+export interface CreateProfileRequest {
+  blockedTags?: string[];
+  allowedTags?: string[];
+  viewingSchedule?: ViewingWindow[];
+}
+
 /** POST /auth/profiles/:id/switch */
 export interface SwitchProfileRequest {
   /** The target profile's PIN (the owner's PIN when switching back to the owner). */

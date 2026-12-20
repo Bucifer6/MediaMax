@@ -181,6 +181,8 @@ Live TV comes from your own tuners and receivers, or from M3U / Xtream-compatibl
 | Kids profiles: rating limit, hide unrated, kids theme, no requests, Live TV off by default, PIN to leave | ✅ | ❌ | 🟡 | ✅ |
 | Profiles share the account's stream limit and request quota; never more access than the owner | 🟡 | ❌ | ❌ | ✅ |
 | Per-user library access, rating limits, permissions | ✅ | ✅ | ✅ | ✅ |
+| Parental tags per user and profile: block titles with tags, or allow only titles with tags (genres; a show's or album's count for its episodes and songs), applied to browsing, search, Home, detail pages and playback | ✅ (labels) | ✅ | ✅ | ✅ |
+| Viewing schedule per user and profile (days and hours, server time): browsing stays, playback is refused outside it and a playing stream stops when the window ends | ❌ | ✅ | ✅ | ✅ |
 | TV sign-in with a short link code | ✅ | ✅ (Quick Connect) | 🟡 (PIN via Emby Connect) | ✅ |
 | Device list and remote sign-out | ✅ | ✅ | ✅ | ✅ |
 | No cloud account required, fully self-hosted | ❌ | ✅ | 🟡 | ✅ |
@@ -424,8 +426,8 @@ Web/TV: `web/src/pages/Match.tsx`, `web/src/pages/Roulette.tsx`, `web/src/player
 *Movie Match*, *Roulette*, *Random marathon and the sleep timer*.
 
 All three use the same access rules as the rest of the app (`items.accessClause`): library access, the parental
-rating cap, "hide unrated" and kids profiles. Titles a viewer gave a thumbs down (≤ 4/10) or marked *Not interested*
-are never suggested.
+rating cap, "hide unrated", blocked and allowed tags, and kids profiles. Titles a viewer gave a thumbs down (≤ 4/10)
+or marked *Not interested* are never suggested.
 
 ### Movie Match (group swipe)
 * One person starts a session from the web, TV or phone app: movies / shows / both, libraries, genres, max runtime,

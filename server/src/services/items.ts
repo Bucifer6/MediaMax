@@ -19,6 +19,7 @@ import { mdblistRowIds } from './mdblist.js';
 import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 import { genreMixTitle } from './music/genreMixes.js';
 import { chartKeyOf, chartTitle } from './music/charts.js';
+import { tagKey } from './parental.js';
 import { artistIdFor, recentMusicVideos, type MusicVideoExtra } from './musicVideos.js';
 
 /* ----------------------------- access ------------------------------ */
@@ -74,6 +75,23 @@ export function accessClause(user: User, alias = 'i', opts: { libraryId?: string
     parts.push(`NOT (${alias}.type = 'track' AND ${alias}.explicit = 1)`);
     parts.push(`NOT (${alias}.type = 'album' AND EXISTS (SELECT 1 FROM items xt WHERE xt.parent_id = ${alias}.id AND xt.type = 'track')
       AND NOT EXISTS (SELECT 1 FROM items xt WHERE xt.parent_id = ${alias}.id AND xt.type = 'track' AND xt.explicit = 0))`);
+  }
+  // Blocked / allowed tags (parental.ts): an item's genres or those of its parent and grandparent (season and show,
+  // album and artist), one EXISTS over primary-key lookups. Administrators are never restricted.
+  if (!user.isAdmin) {
+    const tagged = (n: number) => `EXISTS (SELECT 1 FROM items xg, json_each(xg.genres) jg WHERE xg.id IN (${alias}.id, ${alias}.parent_id, ${alias}.grandparent_id)
+      AND lower(jg.value) IN (${Array(n).fill('?').join(',')}))`;
+    const blocked = user.blockedTags ?? [];
+    if (blocked.length) {
+      parts.push(`NOT ${tagged(blocked.length)}`);
+      params.push(...blocked.map(tagKey));
+    }
+    const allowed = user.allowedTags ?? [];
+    if (allowed.length) {
+      // Collections and playlists have no genres of their own: they stay, showing only the members allowed.
+      parts.push(`(${alias}.type IN ('collection','playlist') OR ${tagged(allowed.length)})`);
+      params.push(...allowed.map(tagKey));
+    }
   }
   return { sql: parts.length ? parts.join(' AND ') : '1', params };
 }

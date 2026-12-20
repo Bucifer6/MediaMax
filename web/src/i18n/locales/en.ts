@@ -6804,6 +6804,7 @@ export const en = {
   'app.playback.automaticServerVoice': 'Automatic (server voice)',
   'app.podcasts.subscribedToPodcast': 'Subscribed to the podcast',
   'server.playback.stoppedByAdmin': 'Stopped by the server administrator',
+  'server.playback.outsideViewingHours': 'Watching is not allowed at this time',
 
   // Transcode reasons (shown in the player's Why line) and the offline page
   'web.offline.title': '{name}: server offline',
@@ -7319,6 +7320,23 @@ export const en = {
   'app.admin.discardChangesTitle': 'Discard changes?',
   'app.admin.discardChangesMessage': 'You haven\'t saved what you changed on this page.',
   'app.admin.discardChangesConfirm': 'Discard',
+  'parental.title': 'Parental controls',
+  'parental.hint': 'Tags are the genres shown on titles, matched whatever their case. A show\'s or album\'s tags count for its episodes and songs. Administrators are never limited.',
+  'parental.blockedTags': 'Blocked tags',
+  'parental.blockedTagsHint': 'Titles with any of these tags are hidden and never play.',
+  'parental.allowedTags': 'Allowed tags',
+  'parental.allowedTagsHint': 'When set, only titles with at least one of these tags are shown. Blocked tags still win.',
+  'parental.addTag': 'Add a tag',
+  'parental.removeTag': 'Remove {tag}',
+  'parental.tagsCommaSeparated': 'Comma separated, e.g. Horror, Thriller',
+  'parental.schedule': 'Viewing schedule',
+  'parental.scheduleHint': 'When playback may start, in the server\'s time. Outside these times the user can still browse but nothing plays. No time windows means any time.',
+  'parental.addWindow': 'Add a time window',
+  'parental.removeWindow': 'Remove this time window',
+  'parental.anyTime': 'Any time',
+  'parental.endOfDay': '{time} (end of day)',
+  'parental.windowNeedsDay': 'Pick at least one day for every time window.',
+  'parental.windowEndAfterStart': 'Each time window must end after it starts. For a window past midnight, add a second one.',
 } as const;
 
 export type MessageKey = keyof typeof en;

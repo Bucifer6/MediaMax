@@ -907,6 +907,12 @@ const MIGRATIONS: string[] = [
      (ChartEntry[] as JSON) matched to the library. A failed fetch keeps the row of the week before. */ `
   CREATE TABLE music_charts (key TEXT PRIMARY KEY, title TEXT NOT NULL, fetched_at TEXT NOT NULL, entries TEXT NOT NULL);
   `,
+  /* Parental controls (parental.ts): blocked and allowed tags (JSON string arrays, matched against genres) and the
+     viewing schedule (JSON ViewingWindow[]). Null = none. */ `
+  ALTER TABLE users ADD COLUMN blocked_tags TEXT;
+  ALTER TABLE users ADD COLUMN allowed_tags TEXT;
+  ALTER TABLE users ADD COLUMN viewing_schedule TEXT;
+  `,
 ];
 
 function migrate(db: Database) {

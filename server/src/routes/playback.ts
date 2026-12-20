@@ -12,6 +12,7 @@ import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTrans
 import { revokeSourceSession, sourceHeartbeat } from '../services/sourceSessions.js';
 import { assertCanSee } from '../services/items.js';
 import { liveChannelStillAllowed, liveJobBySession } from '../services/livetv/livetv.js';
+import { assertWatchingAllowed } from '../services/parental.js';
 import { badRequest, forbidden, notFound, HttpError } from '../util/errors.js';
 import { getSettings } from '../services/settings.js';
 import { spawn } from 'node:child_process';
@@ -347,6 +348,8 @@ export default async function playbackRoutes(app: FastifyInstance) {
     const m = db.get('SELECT * FROM media WHERE id = ?', req.params.mediaId);
     if (!m) throw notFound('Media not found');
     assertCanSee(user, m.item_id);
+    // Direct play outside the viewing schedule (downloads for offline use are not playback and stay allowed).
+    assertWatchingAllowed(user);
     if (req.query.session) {
       const s = getSession(req.query.session);
       if (s?.ctx.user.id === user.id && s.mediaId === m.id) {
@@ -384,6 +387,8 @@ export default async function playbackRoutes(app: FastifyInstance) {
     assertRemoteAllowed(a.user, remoteAddr(req));
     if (s.itemId) assertCanSee(a.user, s.itemId);
     if (s.channelId) liveChannelStillAllowed(a.user, s.channelId);
+    // A viewing window ended: no more segments (the reaper stops the session itself within 30 s).
+    assertWatchingAllowed(a.user);
     touchSession(s.id);
     const file = req.params.file;
     // The next segment asked for: the previous one has downloaded (its connection-speed sample).

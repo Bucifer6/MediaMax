@@ -12,8 +12,9 @@ import { ActionRow, AdminPage, confirmAction, MultiSelectField, Note, notify, Se
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 import { KIDS_RATINGS } from '../defaults';
+import { ParentalControls, scheduleProblem } from '@/admin/ParentalControls';
 
-type Form = Required<Pick<CreateProfileRequest, 'displayName' | 'isKids' | 'hideUnrated' | 'hideExplicit' | 'allowLiveTv' | 'allowDownloads'>> & Pick<CreateProfileRequest, 'pin' | 'maxContentRating' | 'libraryIds' | 'requestPermissions' | 'requestQuotas'>;
+type Form = Required<Pick<CreateProfileRequest, 'displayName' | 'isKids' | 'hideUnrated' | 'hideExplicit' | 'allowLiveTv' | 'allowDownloads' | 'blockedTags' | 'allowedTags' | 'viewingSchedule'>> & Pick<CreateProfileRequest, 'pin' | 'maxContentRating' | 'libraryIds' | 'requestPermissions' | 'requestQuotas'>;
 
 const fromProfile = (p?: Profile): Form => ({
   displayName: p?.displayName ?? '',
@@ -27,6 +28,9 @@ const fromProfile = (p?: Profile): Form => ({
   allowDownloads: p?.allowDownloads ?? true,
   requestPermissions: p?.requestPermissions ?? null,
   requestQuotas: p?.requestQuotas ?? null,
+  blockedTags: p?.blockedTags ?? [],
+  allowedTags: p?.allowedTags ?? [],
+  viewingSchedule: p?.viewingSchedule ?? [],
 });
 
 /** An account profile, edited by an administrator (or added to an account: `new?owner=`). */
@@ -54,6 +58,8 @@ export default function AdminProfileEdit() {
 
   const save = async () => {
     if (!f) return;
+    const badSchedule = scheduleProblem(f.viewingSchedule);
+    if (badSchedule) return showError(tr(badSchedule));
     setBusy(true);
     try {
       const body: CreateProfileRequest = { ...f, displayName: f.displayName.trim() };
@@ -110,6 +116,7 @@ export default function AdminProfileEdit() {
             <SwitchField label={tr('nav.liveTv')} value={f.allowLiveTv} onChange={(v) => set('allowLiveTv', v)} />
             <SwitchField label={tr('settings.downloads')} value={f.allowDownloads} onChange={(v) => set('allowDownloads', v)} />
           </SettingSection>
+          <ParentalControls value={f} onChange={(v) => setF((x) => (x ? { ...x, ...v } : x))} />
           <SettingSection title={tr('admin.branding.requests')}>
             <SwitchField label={tr('app.admin.ownRequestPermissions')} hint={f.requestPermissions ? undefined : tr('app.admin.inheritsOwnerPermissions')} value={f.requestPermissions !== null} onChange={(v) => set('requestPermissions', v ? DEFAULT_REQUEST_PERMISSIONS : null)} />
             <SwitchField label={tr('admin.users.ownQuota')} value={f.requestQuotas !== null} onChange={(v) => set('requestQuotas', v ? DEFAULT_QUOTAS : null)} />

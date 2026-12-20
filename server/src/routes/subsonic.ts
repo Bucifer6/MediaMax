@@ -15,6 +15,7 @@ import { similarSongs } from '../services/dj/mix.js';
 import { creditsFor } from '../services/music/credits.js';
 import { dispatchNowPlaying } from '../services/scrobble.js';
 import { recordSubsonicPlay } from '../services/playback.js';
+import { outsideScheduleMessage, watchingAllowed } from '../services/parental.js';
 import { parseJson, toInt } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { sha256 } from '../util/ids.js';
@@ -630,6 +631,8 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       const u = await authenticate(req);
       // download = keeping the file for offline use: the same "Allow downloads" switch as the web download.
       if (method === 'download' && !u.allowDownloads && !u.isAdmin) throw new SubsonicError(50, 'Downloads are not enabled for your account');
+      // Playing outside the viewing schedule (parental.ts); keeping a file for offline use is not playing.
+      if (method === 'stream' && !watchingAllowed(u)) throw new SubsonicError(50, outsideScheduleMessage(u));
       if (method === 'stream' || method === 'download') return await stream(req, reply, u);
       if (method === 'getCoverArt') return await coverArt(req, reply, u);
       // Own keys only: `constructor.view` must not call Object with the request.
