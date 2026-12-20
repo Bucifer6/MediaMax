@@ -1,4 +1,3 @@
-import { isStoreClient } from './storeClient.js';
 import type {
   DjRules, HomeLayout, HomeRow, HomeRowConfig, HomeRowType, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, PlaylistKind, PlaylistScope, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
 } from '@mediamax/shared';
@@ -33,8 +32,7 @@ export function allowedLibraryIds(user: User): string[] {
   if (!user.isAdmin && !user.allowDvr && !(user.isKids && user.parentUserId && db.get('SELECT 1 FROM users WHERE id = ? AND (is_admin = 1 OR allow_dvr = 1)', user.parentUserId))) {
     rows = rows.filter((r) => !r.dvr);
   }
-  // IPTV films and series come from a provider account: never in a store app (services/storeClient.ts).
-  if (!feats.iptvVod || isStoreClient(user)) rows = rows.filter((r) => !r.type.startsWith('iptv-'));
+  if (!feats.iptvVod) rows = rows.filter((r) => !r.type.startsWith('iptv-'));
   if (!feats.music) rows = rows.filter((r) => r.type !== 'music');
   if (!feats.photos) rows = rows.filter((r) => r.type !== 'photos');
   const ids = rows.map((r) => r.id);

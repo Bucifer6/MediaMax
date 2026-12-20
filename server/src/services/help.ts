@@ -29,8 +29,6 @@ interface LoadedArticle {
   audience: HelpAudience;
   /** Server features (Branding › Features) the article is about: non-admins don't see it while any is turned off. */
   features: string[];
-  /** False for `store-apps: no`: about something store apps leave out (services/storeClient.ts), so not shown there. */
-  storeApps: boolean;
   keywords: string[];
   related: string[];
   order: number;
@@ -305,7 +303,6 @@ export function loadHelp(dir = config.helpDir): Loaded {
       section: meta.section ?? (rel || 'getting-started'),
       audience: meta.audience === 'admin' ? 'admin' : 'everyone',
       features: list(meta.features),
-      storeApps: !/^(no|false|hidden)$/i.test(String(meta['store-apps'] ?? '').trim()),
       keywords: list(meta.keywords),
       related: list(meta.related),
       order: Number.isFinite(Number(meta.order)) ? Number(meta.order) : 100,
@@ -361,9 +358,7 @@ const loaded = () => (cache ??= loadHelp());
  * Admins read everything. Everyone else skips admin articles and articles about a feature this server has turned
  * off (a `features: liveTv, dvr` front-matter line), so Help never describes screens the reader can't open.
  */
-const visible = (a: LoadedArticle, isAdmin: boolean, storeApp = false) => {
-  // Store apps (App Store, Google Play) leave some things out: their Help does too, for admins as well.
-  if (storeApp && !a.storeApps) return false;
+const visible = (a: LoadedArticle, isAdmin: boolean) => {
   if (isAdmin) return true;
   if (a.audience === 'admin') return false;
   if (!a.features.length) return true;
@@ -386,12 +381,12 @@ function summaryOf(a: LoadedArticle, product: string, version: string): HelpArti
   return { slug: a.slug, title: fill(a.title, product, version), summary: fill(a.summary, product, version), section: a.section, audience: a.audience };
 }
 
-export function helpIndex(isAdmin: boolean, product: string, version = config.version, locale = 'en', storeApp = false): HelpIndex {
+export function helpIndex(isAdmin: boolean, product: string, version = config.version, locale = 'en'): HelpIndex {
   const { sections } = loaded();
   const { articles, section } = view(locale);
   const bySection = new Map<string, LoadedArticle[]>();
   for (const a of articles.values()) {
-    if (!visible(a, isAdmin, storeApp)) continue;
+    if (!visible(a, isAdmin)) continue;
     bySection.set(a.section, [...(bySection.get(a.section) ?? []), a]);
   }
   const out: HelpSection[] = [];
@@ -410,13 +405,13 @@ const sectionTitle = (id: string, locale = 'en') => {
 };
 
 /** One article, or null when it doesn't exist or the caller may not read it (the route answers 404 either way). */
-export function helpArticle(slug: string, isAdmin: boolean, product: string, version = config.version, locale = 'en', storeApp = false): HelpArticle | null {
+export function helpArticle(slug: string, isAdmin: boolean, product: string, version = config.version, locale = 'en'): HelpArticle | null {
   const { articles } = view(locale);
   const a = articles.get(String(slug).toLowerCase());
-  if (!a || !visible(a, isAdmin, storeApp)) return null;
-  const related = a.related.map((r) => articles.get(r)).filter((r): r is LoadedArticle => !!r && visible(r, isAdmin, storeApp) && r.slug !== a.slug);
+  if (!a || !visible(a, isAdmin)) return null;
+  const related = a.related.map((r) => articles.get(r)).filter((r): r is LoadedArticle => !!r && visible(r, isAdmin) && r.slug !== a.slug);
   // Fill up to three related articles from the same section.
-  for (const r of [...articles.values()].filter((x) => x.section === a.section && x.slug !== a.slug && visible(x, isAdmin, storeApp)).sort((x, y) => x.order - y.order)) {
+  for (const r of [...articles.values()].filter((x) => x.section === a.section && x.slug !== a.slug && visible(x, isAdmin)).sort((x, y) => x.order - y.order)) {
     if (related.length >= 3) break;
     if (!related.includes(r)) related.push(r);
   }
@@ -430,12 +425,12 @@ export function helpArticle(slug: string, isAdmin: boolean, product: string, ver
   };
 }
 
-export function helpSearch(query: string, isAdmin: boolean, product: string, version = config.version, locale = 'en', storeApp = false): HelpSearchResponse {
+export function helpSearch(query: string, isAdmin: boolean, product: string, version = config.version, locale = 'en'): HelpSearchResponse {
   const q = String(query ?? '').slice(0, 200);
   const { articles, index } = view(locale);
   const allowed = (slug: string) => {
     const a = articles.get(slug);
-    return !!a && visible(a, isAdmin, storeApp);
+    return !!a && visible(a, isAdmin);
   };
   // In the reader's language first; English terms ("transcoding", "buffering") still find articles when that misses.
   let hits = searchIndex(index, fill(q, product, version), allowed);

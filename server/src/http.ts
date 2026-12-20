@@ -4,7 +4,6 @@ import type { DeviceInfo } from '@mediamax/shared';
 import { authenticate, authenticateApiKey, noteAppVersion, type AuthContext } from './services/auth.js';
 import { forbidden, HttpError, unauthorized } from './util/errors.js';
 import { rememberValidToken } from './util/rateLimit.js';
-import { asStoreClient, isStoreApp, isStoreClient, storeBlockedPath } from './services/storeClient.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -23,12 +22,6 @@ export function clientHeader(req: Pick<FastifyRequest, 'headers'>, name: string)
     if (typeof s === 'string' && s) return s;
   }
   return undefined;
-}
-
-/** True when the request comes from a store app (services/storeClient.ts), signed in or not (Help, /system/info). */
-export function isStoreRequest(req: FastifyRequest): boolean {
-  if (req.auth) return isStoreClient(req.auth.user);
-  return isStoreApp(clientHeader(req, 'store'), clientHeader(req, 'platform'));
 }
 
 function headerToken(req: FastifyRequest): string | null {
@@ -60,19 +53,10 @@ export async function authHook(req: FastifyRequest) {
     else if (req.method === 'OPTIONS') req.auth = null; // a CORS preflight carries no credential of its own
     else throw new HttpError(403, MEDIA_ONLY, 'url_token_media_only');
   }
-  // A store app (App Store, Google Play, Amazon): its user is marked for this request, so plugins, external sources,
-  // IPTV provider accounts and the playlist import stay out of what it gets (services/storeClient.ts).
-  if (req.auth && isStoreApp(clientHeader(req, 'store'), clientHeader(req, 'platform') ?? req.auth.device.platform)) {
-    req.auth = { ...req.auth, user: asStoreClient(req.auth.user) };
-  }
-  if (storeBlockedPath(req.url) && isStoreApp(clientHeader(req, 'store'), clientHeader(req, 'platform') ?? req.auth?.device.platform)) {
-    throw forbidden(NOT_IN_STORE_APP);
-  }
   // A wrong API key is a guessing attempt worth banning for; expired session tokens are normal and are not logged.
   if (apiKey && !req.auth) securityEvent('AUTH_FAIL', req.ip, { reason: 'api_key' });
 }
 
-const NOT_IN_STORE_APP = 'Not available in this app';
 const MEDIA_ONLY = 'A media token or a token in the address only opens media; send a session in the Authorization header';
 
 /** onSend: an API answer (JSON) to a media-only token is refused, so a leaked media link can't read the account. */
