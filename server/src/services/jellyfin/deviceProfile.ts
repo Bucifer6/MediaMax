@@ -1,0 +1,194 @@
+/**
+ * Jellyfin apps: the app's DeviceProfile (sent with PlaybackInfo) turned into Vibe's DeviceProfile, so Vibe's own
+ * decision (playback.ts decide) chooses direct play, remux or transcode.
+ *
+ * Vibe's profile has one set of limits, Jellyfin's has one per codec. The codec profiles are therefore read for the
+ * media's own video codec (`opts.media`): only its entries (and those naming no codec) count.
+ */
+import type { DeviceProfile, MediaSource, SubtitleFormat, VideoRangeCapabilities } from '@mediamax/shared';
+
+export interface JfProfileCondition {
+  Condition?: string;
+  Property?: string;
+  Value?: string | null;
+  IsRequired?: boolean;
+}
+
+export interface JfDeviceProfile {
+  Name?: string | null;
+  MaxStreamingBitrate?: number | null;
+  MaxStaticBitrate?: number | null;
+  DirectPlayProfiles?: { Container?: string | null; AudioCodec?: string | null; VideoCodec?: string | null; Type?: string }[] | null;
+  TranscodingProfiles?: { Container?: string | null; Type?: string; VideoCodec?: string | null; AudioCodec?: string | null; Protocol?: string; MaxAudioChannels?: string | null }[] | null;
+  CodecProfiles?: { Type?: string; Codec?: string | null; Conditions?: JfProfileCondition[] | null; ApplyConditions?: JfProfileCondition[] | null }[] | null;
+  SubtitleProfiles?: { Format?: string | null; Method?: string }[] | null;
+}
+
+const list = (s: string | null | undefined, sep = ',') => (s ?? '').split(sep).map((x) => x.trim().toLowerCase()).filter(Boolean);
+const same = (a: string | undefined, b: string) => (a ?? '').toLowerCase() === b.toLowerCase();
+/** Vibe's codec names (decide() normalises the same way). */
+const codecName = (c: string) => (c === 'h265' ? 'hevc' : c === 'avc' ? 'h264' : c);
+
+/** Jellyfin's VideoRangeType of the media. */
+function rangeTypeOf(m: MediaSource): string {
+  const vr = m.videoRange;
+  if (vr?.dolbyVision || vr?.hdrFormat === 'dolbyvision') {
+    if (vr.dolbyVision?.el) return 'doviwithel';
+    const dv: Record<string, string> = { hdr10: 'doviwithhdr10', hlg: 'doviwithhlg', sdr: 'doviwithsdr' };
+    return dv[vr.fallback ?? ''] ?? 'dovi';
+  }
+  if (!vr) return m.hdr ? 'hdr10' : 'sdr';
+  const plain: Record<string, string> = { hdr10: 'hdr10', hdr10plus: 'hdr10plus', hlg: 'hlg' };
+  return plain[vr.hdrFormat] ?? 'sdr';
+}
+
+const RANGE_TYPES = ['sdr', 'hdr10', 'hlg', 'dovi', 'doviwithhdr10', 'doviwithhlg', 'doviwithsdr', 'doviwithel', 'doviwithhdr10plus', 'doviwithelhdr10plus', 'hdr10plus'];
+
+/** The media's value of a condition property, lower-cased (undefined: unknown or not modelled). */
+function mediaValue(m: MediaSource, property: string): string | number | undefined {
+  switch (property.toLowerCase()) {
+    case 'width': return m.width ?? undefined;
+    case 'height': return m.height ?? undefined;
+    case 'videobitdepth': return m.videoRange?.bitDepth ?? undefined;
+    case 'videorangetype': return rangeTypeOf(m);
+    case 'videoprofile': return m.videoRange?.codecProfile?.toLowerCase() ?? undefined;
+    default: return undefined;
+  }
+}
+
+/** An ApplyCondition holds for the media. Unknown values and other properties count as met. */
+function applies(c: JfProfileCondition, m: MediaSource | undefined): boolean {
+  const v = m && c.Property ? mediaValue(m, c.Property) : undefined;
+  if (v === undefined) return true;
+  const values = list(c.Value, '|');
+  const num = Number(c.Value);
+  switch ((c.Condition ?? '').toLowerCase()) {
+    case 'equals': case 'equalsany': return values.includes(String(v).toLowerCase());
+    case 'notequals': case 'notequalsany': return !values.includes(String(v).toLowerCase());
+    case 'lessthanequal': return !Number.isFinite(num) || Number(v) <= num;
+    case 'greaterthanequal': return !Number.isFinite(num) || Number(v) >= num;
+    default: return true;
+  }
+}
+
+const isPositive = (c: string | undefined) => (c ?? '').toLowerCase().startsWith('equals');
+const isNegative = (c: string | undefined) => (c ?? '').toLowerCase().startsWith('notequals');
+
+export function toVibeProfile(
+  dp: JfDeviceProfile | undefined,
+  opts: { maxStreamingBitrate?: number; maxAudioChannels?: number; client: string; media?: MediaSource },
+): { profile: DeviceProfile; subtitleFormats: SubtitleFormat[] } {
+  const media = opts.media;
+  const mediaCodec = media?.videoCodec ? codecName(media.videoCodec.toLowerCase()) : null;
+  const profile: DeviceProfile = { canSelectAudioTrack: true };
+  if (/android/i.test(opts.client)) profile.player = 'exoplayer';
+
+  const bitrate = opts.maxStreamingBitrate ?? dp?.MaxStreamingBitrate ?? null;
+  if (bitrate) profile.maxBitrate = Math.round(bitrate / 1000);
+
+  if (dp) {
+    const direct = dp.DirectPlayProfiles ?? [];
+    const containers = new Set<string>();
+    const videoCodecs = new Set<string>();
+    const audioCodecs = new Set<string>();
+    for (const d of direct) {
+      const type = (d.Type ?? '').toLowerCase();
+      if (type === 'video') {
+        for (const c of list(d.Container)) containers.add(c);
+        for (const c of list(d.VideoCodec)) videoCodecs.add(codecName(c));
+      }
+      if (type === 'video' || type === 'audio') for (const c of list(d.AudioCodec)) audioCodecs.add(codecName(c));
+    }
+    profile.supportsHls = (dp.TranscodingProfiles ?? []).some((t) => same(t.Protocol, 'hls'));
+
+    // The codec profiles that speak for this media: Video entries for its codec (or for every codec) whose
+    // ApplyConditions hold. Without media, none: no width/height/range limits.
+    const counted = !media ? [] : (dp.CodecProfiles ?? []).filter((cp) => same(cp.Type, 'video')
+      && (!cp.Codec || (mediaCodec != null && list(cp.Codec).map(codecName).includes(mediaCodec)))
+      && (cp.ApplyConditions ?? []).every((c) => applies(c, media)));
+    const conditions = counted.flatMap((cp) => (cp.Conditions ?? []).map((c) => ({ c, apply: cp.ApplyConditions ?? [] })));
+    const prop = (name: string) => conditions.filter(({ c }) => same(c.Property, name));
+
+    const lte = (name: string) => prop(name).filter(({ c }) => same(c.Condition, 'lessthanequal'))
+      .map(({ c }) => Number(c.Value)).filter((n) => Number.isFinite(n) && n > 0);
+    const widths = lte('Width');
+    const heights = lte('Height');
+    if (widths.length) profile.maxWidth = Math.min(...widths);
+    if (heights.length) profile.maxHeight = Math.min(...heights);
+
+    if (media && mediaCodec) {
+      const profileConds = prop('VideoProfile');
+      // `VideoProfile Equals none`: the app has no decoder for this codec (Android TV lists it for direct play anyway).
+      if (profileConds.some(({ c }) => isPositive(c.Condition) && list(c.Value, '|').every((v) => v === 'none'))) videoCodecs.delete(mediaCodec);
+      const has10 = (vals: string[]) => vals.some((v) => v.includes('10'));
+      const no10bit = lte('VideoBitDepth').some((n) => n < 10)
+        || profileConds.some(({ c }) => (isPositive(c.Condition) && !has10(list(c.Value, '|'))) || (isNegative(c.Condition) && has10(list(c.Value, '|'))));
+      profile.tenBitCodecs = no10bit ? [] : [mediaCodec];
+
+      // Codec tags (Swiftfin/AVPlayer: hvc1|dvh1 only). Vibe doesn't store a file's tag, so HEVC in mp4/mov isn't
+      // direct-played; Vibe's HEVC remux writes hvc1 (transcoder.ts), so it is remuxed instead.
+      if (mediaCodec === 'hevc' && prop('VideoCodecTag').some(({ c }) => c.IsRequired)) {
+        for (const c of ['mp4', 'm4v', 'mov']) containers.delete(c);
+      }
+
+      const rangeConds = prop('VideoRangeType');
+      if (rangeConds.length) profile.videoRange = videoRangeOf(rangeConds);
+    }
+
+    profile.containers = [...containers];
+    profile.videoCodecs = [...videoCodecs];
+    profile.audioCodecs = [...audioCodecs];
+  }
+
+  const hlsChannels = Number(dp?.TranscodingProfiles?.find((t) => same(t.Protocol, 'hls'))?.MaxAudioChannels);
+  const channelLimits = (dp?.CodecProfiles ?? [])
+    .filter((cp) => (cp.ApplyConditions ?? []).every((c) => applies(c, media)))
+    .flatMap((cp) => cp.Conditions ?? [])
+    .filter((c) => same(c.Property, 'AudioChannels') && same(c.Condition, 'lessthanequal'))
+    .map((c) => Number(c.Value)).filter((n) => Number.isFinite(n) && n > 0);
+  const channels = opts.maxAudioChannels ?? (Number.isFinite(hlsChannels) && hlsChannels > 0 ? hlsChannels : channelLimits.length ? Math.min(...channelLimits) : undefined);
+  if (channels) profile.maxAudioChannels = channels;
+
+  return { profile, subtitleFormats: subtitleFormatsOf(dp) };
+}
+
+/**
+ * Supported VideoRangeTypes from the counted conditions (each one narrows the set). Equals/EqualsAny list the
+ * supported values; NotEquals/NotEqualsAny the unsupported ones, within the range types the condition applies to:
+ * its own VideoRangeType ApplyConditions if it has them (Android TV only applies its exclude list to the excluded
+ * types), else all of them.
+ */
+function videoRangeOf(conds: { c: JfProfileCondition; apply: JfProfileCondition[] }[]): VideoRangeCapabilities {
+  let supported = new Set(RANGE_TYPES);
+  for (const { c, apply } of conds) {
+    const values = list(c.Value, '|').filter((v) => v !== 'doviinvalid');
+    const scope = apply.filter((a) => same(a.Property, 'VideoRangeType') && isPositive(a.Condition)).flatMap((a) => list(a.Value, '|'));
+    const domain = scope.length ? RANGE_TYPES.filter((t) => scope.includes(t)) : RANGE_TYPES;
+    const ok = isPositive(c.Condition) ? domain.filter((t) => values.includes(t))
+      : isNegative(c.Condition) ? domain.filter((t) => !values.includes(t))
+      : domain;
+    supported = new Set([...supported].filter((t) => ok.includes(t)));
+  }
+  return {
+    hdr10: supported.has('hdr10'),
+    hlg: supported.has('hlg'),
+    hdr10Plus: supported.has('hdr10plus'),
+    dolbyVision: [...supported].some((t) => t.startsWith('dovi')),
+  };
+}
+
+const SUBTITLE_FORMATS: Record<string, SubtitleFormat> = {
+  srt: 'srt', subrip: 'srt', vtt: 'vtt', webvtt: 'vtt', ass: 'ass', ssa: 'ass',
+  pgs: 'pgs', pgssub: 'pgs', dvdsub: 'vobsub', vobsub: 'vobsub', dvbsub: 'dvb',
+};
+
+/** Formats the app renders itself (External or Embed delivery), in Vibe's names. */
+function subtitleFormatsOf(dp: JfDeviceProfile | undefined): SubtitleFormat[] {
+  const out = new Set<SubtitleFormat>();
+  for (const s of dp?.SubtitleProfiles ?? []) {
+    if (!same(s.Method, 'external') && !same(s.Method, 'embed')) continue;
+    const f = SUBTITLE_FORMATS[(s.Format ?? '').toLowerCase()];
+    if (f) out.add(f);
+  }
+  return [...out];
+}

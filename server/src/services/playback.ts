@@ -926,11 +926,24 @@ async function crowdMarkers(itemId: string, local: Marker[]): Promise<Marker[]> 
 export async function startPlayback(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, hints?: ClientHints): Promise<PlaybackInfo> {
   assertCanSee(ctx.user, itemId);
   assertCanStartSession(ctx, remoteAddr);
-  const { plan } = await resolvePlan(ctx, itemId, req, remoteAddr);
+  let { plan } = await resolvePlan(ctx, itemId, req, remoteAddr);
   // Fresh item (resume position, next up) even when the decision came from the cache.
   const item = getItem(ctx.user, itemId, true);
-  const { media, decision, rawSubs, effectiveBurn, isAudioOnly, isLocal, caps, preview } = plan;
   const startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
+  // Direct play not allowed (Jellyfin's retry after a failed direct play): decide again without the file's
+  // container, so the result is a remux, or a transcode when a remux isn't possible.
+  if (req.noDirectPlay && plan.decision.method === 'direct') {
+    const p = { ...DEFAULT_PROFILE, ...(req.deviceProfile ?? {}) };
+    const container = (plan.media.container ?? '').toLowerCase();
+    const containers = p.containers.filter((c) => c.toLowerCase() !== container);
+    plan = (await resolvePlan(ctx, itemId, { ...req, deviceProfile: { ...(req.deviceProfile ?? {}), containers } }, remoteAddr)).plan;
+  }
+  // Full-timeline clients (Jellyfin apps) start at media time 0 and seek themselves, whatever startMs is: a remux
+  // playlist can't be seeked ahead (resume or mid-play seek past its end), so transcode.
+  if (req.fullTimeline && plan.decision.method === 'remux') {
+    plan = (await resolvePlan(ctx, itemId, { ...req, forceTranscode: true }, remoteAddr)).plan;
+  }
+  const { media, decision, rawSubs, effectiveBurn, isAudioOnly, isLocal, caps, preview } = plan;
   // A warm job prepared for exactly this request and start position is adopted; any mismatched warm job is discarded.
   // (Muted trailer previews run beside playback and leave the device's warm job alone.)
   let warm = preview ? null : decision.method === 'direct' ? (warmSlots.drop(ctx.deviceRowId), null) : warmSlots.take(ctx.deviceRowId, plan.key);
