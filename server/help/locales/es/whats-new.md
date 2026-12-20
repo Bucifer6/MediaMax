@@ -1,7 +1,14 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.48
+version: 1.0.49
 ---
+
+**Las canciones que le gustan a cada uno, y quién reprodujo qué · 1.0.49**
+
+- **Mira las canciones que les gustan a los demás.** Cada persona conserva su propia lista y ahora puede abrir las de los demás en Listas → Compartidas, con nombres como Canciones que le gustan a Ana. Solo los me gusta de su dueño la cambian.
+- **Quién reprodujo qué en Actividad reciente.** Los administradores ven quién empezó a ver o escuchar qué y en qué dispositivo, por ejemplo Ana started watching The Bear · S1E1 on iPad. La música aparece una vez por persona cada media hora para no tapar lo demás.
+- **Esta semana.** Administración → Resumen y Actividad tienen un resumen de Esta semana por persona: tiempo visto y escuchado, reproducciones y lo más reproducido. Una vez por semana el resumen también se añade a Actividad reciente.
+- **App móvil 1.0.46:** muestra en solo lectura las listas de canciones que les gustan a los demás.
 
 **Plugins en la búsqueda y música que sigue donde la dejaste · 1.0.48**
 

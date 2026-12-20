@@ -1,7 +1,14 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.48
+version: 1.0.49
 ---
+
+**I brani che piacciono a ognuno, e chi ha riprodotto cosa · 1.0.49**
+
+- **Guarda i brani che piacciono agli altri.** Ognuno ha la propria lista e ora può aprire quelle degli altri in Playlist → Condivise, con nomi come Brani che piacciono a Ana. Solo i mi piace del proprietario la modificano.
+- **Chi ha riprodotto cosa in Attività recente.** Gli amministratori vedono chi ha iniziato a guardare o ascoltare cosa e su quale dispositivo, per esempio Ana started watching The Bear · S1E1 on iPad. La musica compare una volta per persona ogni mezz’ora per non coprire il resto.
+- **Questa settimana.** Amministrazione → Panoramica e Attività hanno un riepilogo Questa settimana per persona: tempo guardato e ascoltato, riproduzioni e il più riprodotto. Una volta a settimana il riepilogo viene aggiunto anche ad Attività recente.
+- **App mobile 1.0.46:** mostra in sola lettura i brani che piacciono agli altri.
 
 **Plugin nella ricerca e musica che riprende da dove l’avevi lasciata · 1.0.48**
 

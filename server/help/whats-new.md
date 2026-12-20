@@ -1,7 +1,14 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.48
+version: 1.0.49
 ---
+
+**Everyone's Liked Songs, and who played what · 1.0.49**
+
+- **See each other's Liked Songs.** Everyone keeps their own Liked Songs, and can now open other people's under Playlists → Shared, named like Ana's Liked Songs. Only the owner's likes change it.
+- **Who played what in Recent activity.** Admins see who started watching or listening to what, and on which device, for example Ana started watching The Bear · S1E1 on iPad. Music shows once per person per half hour so it doesn't bury everything else.
+- **This week.** Admin → Overview and Activity have a This week summary per person: time watched and listened, plays and what they played most. Once a week the summary is also added to Recent activity.
+- **Phone app 1.0.46** shows other people's Liked Songs read-only.
 
 **Plugins in Search, music that picks up where you left off · 1.0.48**
 
