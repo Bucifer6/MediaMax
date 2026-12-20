@@ -913,6 +913,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN allowed_tags TEXT;
   ALTER TABLE users ADD COLUMN viewing_schedule TEXT;
   `,
+  /* Jellyfin apps: Vibe id <-> Jellyfin GUID */ `
+  CREATE TABLE jellyfin_ids (guid TEXT PRIMARY KEY, kind TEXT NOT NULL, vibe_id TEXT NOT NULL);
+  CREATE UNIQUE INDEX jellyfin_ids_kind ON jellyfin_ids(kind, vibe_id);
+  `,
 ];
 
 function migrate(db: Database) {

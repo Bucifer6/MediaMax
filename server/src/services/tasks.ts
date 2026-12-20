@@ -22,6 +22,7 @@ import { refreshDueSources, refreshSource, pruneOldPrograms, liveJobIds } from '
 import { maybeLogWeekly, pruneActivity } from './activity.js';
 import { activitySummary, weeklyMessage } from './stats.js';
 import { pruneImageCache, registerImage } from './images.js';
+import { pruneJellyfinIds } from './jellyfin/ids.js';
 import { listSessions, reapSessions, tickSessions, transcodeDirInUse } from './playback.js';
 import { tick as dvrTick, applyRules, recordingInProgress } from './dvr.js';
 import { detectAll } from './introdetect.js';
@@ -398,6 +399,7 @@ const DEFS: TaskDef[] = [
       maybeLogWeekly(() => weeklyMessage(activitySummary(7)));
       pruneOldPrograms();
       pruneImageCache();
+      pruneJellyfinIds();
       pruneVoices();
       pruneOrphanStems((id) => !!db.get('SELECT 1 FROM items WHERE id = ?', id));
       pruneSubtitleCache();
