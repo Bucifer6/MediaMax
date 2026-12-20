@@ -439,6 +439,8 @@ export const api = {
     },
     remoteAccess: () => http.get<RemoteAccessStatus>('/admin/remote-access'),
     refreshRemoteAccess: () => http.post<RemoteAccessStatus>('/admin/remote-access/refresh'),
+    jellyfin: () => http.get<{ enabled: boolean; address: string }>('/admin/jellyfin'),
+    setJellyfin: (enabled: boolean) => http.put<{ enabled: boolean; address: string }>('/admin/jellyfin', { enabled }),
   },
 
   /** Built-in metadata providers (Server settings → Metadata) and Fix match. */

@@ -25,6 +25,7 @@ import { ServerImportAdmin } from './ServerImport';
 import { BackupsAdmin } from './Backups';
 import { UpdatesAdmin } from './Updates';
 import { RemoteAccessAdmin } from './RemoteAccess';
+import { JellyfinApps } from './JellyfinApps';
 import { DownloadsAdmin } from './Downloads';
 import { RenderersAdmin } from './Renderers';
 import { SmartHomeAdmin } from './SmartHome';
@@ -78,6 +79,7 @@ export default function AdminRoutes() {
             <Route path="smarthome" element={<SmartHomeAdmin />} />
             <Route path="renderers" element={<RenderersAdmin />} />
             <Route path="remote" element={<RemoteAccessAdmin />} />
+            <Route path="jellyfin" element={<JellyfinApps />} />
             <Route path="backups" element={<BackupsAdmin />} />
             <Route path="updates" element={<UpdatesAdmin />} />
             <Route path="plugins" element={<PluginsAdmin />} />

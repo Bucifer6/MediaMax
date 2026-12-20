@@ -888,6 +888,24 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: app version comes from `VIBE_APP_VERSION` in release builds (`app.config.ts versionCodeOf`); deep links are
   `<scheme>://player/<id>`; artwork in Play Next uses public image URLs (no token leaves the app).
 
+### Jellyfin apps (`server/src/routes/jellyfin/`, `server/src/services/jellyfin/`)
+- Does: lets Jellyfin for Android TV and Swiftfin sign in (password or Quick Connect), browse movies and TV, play video
+  (direct, remux, transcode) and keep resume points, watched and favourites in step. One wildcard `/jellyfin/*` route
+  (`routes/jellyfin/index.ts`) dispatches through a case-insensitive router (`router.ts`); handlers call `items.ts`,
+  `playback.ts` and `auth.ts` and translate to Jellyfin DTOs (`services/jellyfin/dto/`). Admin switch and address:
+  `routes/jellyfinAdmin.ts`, web `admin/JellyfinApps.tsx`. Discovery: UDP 7359 (`discovery.ts`), open only while on.
+- Key files: `router.ts` (auth per route, `media` routes, query-token rule), `ids.ts` (GUID map), `deviceProfile.ts`
+  (their profile -> Vibe's), `dto/media.ts` (`PlaybackInfo` sources, ETag), `quickConnect.ts`, `settings.ts` (on/off),
+  `ticks.ts`. Manual check: `scripts/jellyfin-smoke.mjs <baseUrl> <user> <password>`.
+- Owns data: `jellyfin_ids` (Vibe id <-> GUID) and the `jellyfin` setting; apps are signed in as ordinary Vibe sessions.
+- Watch out: GUIDs go out as 32-character lowercase hex, come in dashed or not in any case, and an unknown one is a 404,
+  never a 500. IDs come only from `ids.ts`; never send a Vibe id raw.
+- Watch out: `authHook` (`http.ts`) skips `/jellyfin`: the router authenticates each route itself, so a new route must say
+  whether it is `public` or `media`. Media-only tokens (`mmd_`, `mmu_`) work only on `media` routes (401 elsewhere); a
+  session token in the query string opens media only (403 `url_token_media_only` elsewhere).
+- Watch out: every item list goes through `items.ts` (it applies `accessClause`); playback goes through `startPlayback`;
+  `fullTimeline` turns every remux into a transcode for these apps. Off means 404 on every route.
+
 ### Other areas (not yet mapped in detail)
 `server/src/services/`: livetv/, dvr.ts, music/, dj/, ai/, arr/, metadata/, plugins.ts, syncplay.ts, smarthome/ …
 `web/src/`: admin/, pages/, components/, tv/ · `plugins/` (SDK + examples) · `tv/` (Tizen/webOS packaging) · `docker/`, `packaging/`.
@@ -981,6 +999,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `network.ts` Caddy start / stop | a Caddy killed by `stopCaddy` is never taken for a crash (its exit is ignored once `child` moved on); `caddy validate` runs async | `network-caddy.test.ts`, `network.test.ts` |
 | `deploy/install.sh`, `docker/entrypoint.sh` | `--upgrade` keeps every .env setting (it reads them in `load_settings_quietly`, not `configure`); PUID/PGID after a start as root | `sudo bash scripts/test-install.sh`, CI "Docker image build" PUID smoke tests |
 | `notify/smtp.ts sendMail` | the password goes only over TLS (465 or STARTTLS), except to a server on this computer or the home network | `smtp.test.ts`, `requests-seerr.test.ts` |
+| `server/src/routes/jellyfin/*`, `server/src/services/jellyfin/*`, `routes/jellyfinAdmin.ts` | Jellyfin for Android TV and Swiftfin on real devices (sign-in, Quick Connect, a direct play, an HEVC transcode, resume, subtitles, watched); `node scripts/jellyfin-smoke.mjs`; `/jellyfin` answers 404 while off | `server/test/jellyfin-browse.test.ts`, `jellyfin-discovery.test.ts`, `jellyfin-ids.test.ts`, `jellyfin-images.test.ts`, `jellyfin-import.test.ts`, `jellyfin-items.test.ts`, `jellyfin-playback.test.ts`, `jellyfin-profile.test.ts`, `jellyfin-progress.test.ts`, `jellyfin-quick-connect.test.ts`, `jellyfin-router.test.ts`, `jellyfin-signin.test.ts`, `security-audit.test.ts`, `instant-play.test.ts`, `streaming.test.ts` |
 
 ## Shared things
 - Env overrides for outside services: `MEDIAMAX_<SERVICE>_API_BASE` (e.g. `MEDIAMAX_INTRODB_API_BASE`, `MEDIAMAX_ANISKIP_API_BASE`,

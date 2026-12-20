@@ -41,6 +41,6 @@ The apps Vibe ships, one per platform. Each takes its branding, theme, home layo
 8. **Folder Sync:** copy chosen titles, converted or not, to a folder or drive. (M)
 9. **Books and comics:** EPUB, PDF, CBZ / CBR libraries with a reader on web and phone. (L)
 10. **Remote access without port forwarding:** a built-in tunnel option (Tailscale / Cloudflare Tunnel guidance, then a relay). (M–L)
-11. **Emby/Jellyfin-compatible API** so Infuse, Swiftfin and Emby for Kodi can connect. (L)
+11. 🧪 Jellyfin apps, stage 1 of 5 (Android TV, Swiftfin). Stages 2–5: the official phone apps and Jellyfin's website, music, Live TV, polish (media segments, trickplay, the Help Centre article and translations, and an audio-passthrough path: no remux, keep the audio copy, so TrueHD / E-AC-3 files stop being re-encoded for Jellyfin apps). Infuse and Emby for Kodi are not covered. (L)
 12. **Apple Watch** remote and music controls. (M)
 13. **Alexa / Google Home:** needs a hosted skill and account linking; Home Assistant covers voice control until then. (M)
