@@ -70,7 +70,8 @@ export function route(method: Method, pattern: string, handler: Handler, opts: {
 /** Literal segments first, compared from the left; otherwise registration order (Array.prototype.sort is stable). */
 function byPrecedence(a: JfRoute, b: JfRoute): number {
   for (let i = 0; i < Math.min(a.rank.length, b.rank.length); i++) if (a.rank[i] !== b.rank[i]) return a.rank[i] - b.rank[i];
-  return 0;
+  // Routes of different lengths never match the same path; ordering them keeps the comparison transitive (a prefix tie would not be).
+  return a.rank.length - b.rank.length;
 }
 
 function decode(v: string): string {
