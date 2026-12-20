@@ -2,10 +2,10 @@
 import type { Item, ItemSort, ItemType, User } from '@mediamax/shared';
 import type { Paged } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
-import { itemsByIds, queryItems, queryWhere } from '../items.js';
+import { itemsByIds, queryItems } from '../items.js';
 import { toInt } from '../../util/misc.js';
 import type { JfQuery } from '../../routes/jellyfin/router.js';
-import { KIND } from './dto/item.js';
+import { KIND, resolveItemGuid } from './dto/item.js';
 import { vibeIdOf } from './ids.js';
 
 /** Jellyfin type name (lower case) → Vibe types. `Series` is `show`, `BoxSet` is `collection`. */
@@ -41,11 +41,11 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
     const m = vibeIdOf(parent, 'library');
     if (m) libraryId = m;
     else {
-      const item = vibeIdOf(parent, 'item');
-      if (!item) return empty;
-      const row = db.get<{ type: string }>('SELECT type FROM items WHERE id = ?', item);
-      if (recursive && row?.type === 'show') ancestorId = item;
-      else parentId = item;
+      // Resolved through the access rules: a parent the user can't see gives an empty list.
+      const r = resolveItemGuid(user, parent);
+      if (r?.kind !== 'item') return empty;
+      if (recursive && r.item.type === 'show') ancestorId = r.item.id;
+      else parentId = r.item.id;
     }
   }
 
@@ -75,30 +75,18 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
   const exclude = new Set(guids(q, 'excludeItemIds', 'item'));
   const done = (r: Paged<Item>): Paged<Item> => (exclude.size ? { ...r, items: r.items.filter((i) => !exclude.has(i.id)) } : r);
 
-  if (people.length || resumable) {
-    // queryItems has no such filters: build the same conditions here, behind queryWhere's access rules.
-    const where: string[] = ['1 = 1'];
-    const params: Param[] = [];
-    if (libraryId) { where.push('i.library_id = ?'); params.push(libraryId); }
-    if (parentId) { where.push('i.parent_id = ?'); params.push(parentId); }
-    if (ancestorId) { where.push('(i.parent_id = ? OR i.grandparent_id = ?)'); params.push(ancestorId, ancestorId); }
-    if (types) { where.push(`i.type IN (${types.map(() => '?').join(',')})`); params.push(...types); }
-    if (genre) { where.push('EXISTS (SELECT 1 FROM json_each(i.genres) WHERE json_each.value = ?)'); params.push(genre); }
-    if (year && Number.isFinite(Number(year))) { where.push('i.year = ?'); params.push(Number(year)); }
-    if (search) { where.push("i.title LIKE ? ESCAPE '\\'"); params.push(`%${search.replace(/[\\%_]/g, '\\$&')}%`); }
-    if (letter) { where.push('substr(i.sort_title,1,1) = ?'); params.push(letter.toLowerCase().slice(0, 1)); }
-    if (favorite) where.push('ud.favorite = 1');
-    if (played !== undefined) where.push(played ? 'ud.played = 1' : 'COALESCE(ud.played,0) = 0');
-    if (resumable) where.push('ud.position_ms > 0');
-    for (const name of people) {
-      where.push("EXISTS (SELECT 1 FROM json_each(i.people) j WHERE json_extract(j.value,'$.name') = ?)");
-      params.push(name);
-    }
-    return done(queryWhere(user, where.join(' AND '), params, sort ?? 'title', order ?? 'asc', limit, offset));
+  // queryItems has no resumable or person filters: pass them as one extra condition, so every other rule stays shared.
+  const conds: string[] = [];
+  const extraParams: Param[] = [];
+  if (resumable) conds.push('ud.position_ms > 0');
+  for (const name of people) {
+    conds.push("EXISTS (SELECT 1 FROM json_each(i.people) j WHERE json_extract(j.value,'$.name') = ?)");
+    extraParams.push(name);
   }
+  const extra = conds.length ? { where: conds.join(' AND '), params: extraParams } : undefined;
 
   return done(queryItems(user, {
     libraryId, parentId, ancestorId, type: types?.join(','), genre, year: year ? Number(year) : undefined,
     search, letter, played, favorite, sort, order, limit, offset,
-  }));
+  }, extra));
 }

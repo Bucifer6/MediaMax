@@ -69,7 +69,7 @@ test('resume and next up reflect Vibe user_data', async () => {
   const filt = (await get('/Items?Recursive=true&Filters=IsPlayed&IncludeItemTypes=Episode')).json();
   assert.deepEqual(names(filt), ['Pilot']);
   db.run("INSERT OR REPLACE INTO user_data (user_id, item_id, position_ms, played, play_count) VALUES (?, 'ep3', 5000, 0, 0)", limited.id);
-  assert.deepEqual(names((await get('/Items?Recursive=true&Filters=IsResumable')).json()), ['Three']);
+  assert.deepEqual(names((await get('/Items?Recursive=true&IncludeItemTypes=Episode&Filters=IsResumable')).json()), ['Three']);
 });
 
 test('Latest is a plain array (Review: R1)', async () => {
@@ -142,4 +142,23 @@ test('small stubs', async () => {
   assert.equal((await app.inject({ method: 'POST', url: '/jellyfin/DisplayPreferences/home', headers: { 'x-emby-token': tok }, payload: {} })).statusCode, 204);
   assert.ok(Array.isArray((await get('/Items/Filters')).json().Genres));
   assert.equal((await get('/Items/Filters2')).json().Genres[0].Name, 'Comedy');
+});
+
+test('PersonIds and IsResumable follow the same filter rules as plain lists', async () => {
+  const hanks = JSON.stringify([{ name: 'Tom Hanks', role: 'Hero', kind: 'actor', imageUrl: null }]);
+  item('m9', { library_id: 'lm', type: 'movie', title: '1917', original_title: 'Zeitgeist', content_rating: 'PG', people: hanks });
+  const pid = toGuid('person', 'Tom Hanks');
+  assert.deepEqual(names((await get(`/Items?Recursive=true&PersonIds=${pid}&NameStartsWith=%23`)).json()), ['1917']);
+  assert.deepEqual(names((await get(`/Items?Recursive=true&PersonIds=${pid}&SearchTerm=zeitgeist`)).json()), ['1917']);
+  // A show counts as played when all its episodes are; resumable and person filters must not change that.
+  db.run("DELETE FROM user_data WHERE user_id = ?", limited.id);
+  for (const e of ['ep1', 'ep2', 'ep3']) db.run("INSERT INTO user_data (user_id, item_id, position_ms, played, play_count) VALUES (?, ?, 0, 1, 1)", limited.id, e);
+  db.run("UPDATE user_data SET position_ms = 5000, played = 1 WHERE user_id = ? AND item_id = 'ep3'", limited.id);
+  assert.deepEqual(names((await get('/Items?Recursive=true&IncludeItemTypes=Series&Filters=IsPlayed')).json()), ['The Show']);
+  assert.deepEqual(names((await get('/Items?Recursive=true&IncludeItemTypes=Series&Filters=IsPlayed,IsResumable')).json()), []);
+  // No types: the default top-level set and the extras exclusion apply to PersonIds too.
+  item('xv', { library_id: 'lm', type: 'video', title: 'Extra', parent_id: 'm1', content_rating: 'PG', people: hanks });
+  assert.deepEqual(names((await get(`/Items?Recursive=true&PersonIds=${pid}`)).json()), ['1917', 'Alpha']);
+  db.run("DELETE FROM user_data WHERE user_id = ?", limited.id);
+  db.run("DELETE FROM items WHERE id IN ('m9','xv')");
 });
