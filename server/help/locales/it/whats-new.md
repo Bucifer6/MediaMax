@@ -3,11 +3,15 @@ title: Novità di {{product}} {{version}}
 version: 1.0.49
 ---
 
-**I brani che piacciono a ognuno, e chi ha riprodotto cosa · 1.0.49**
+**Statistiche, Scopri dai plugin, e chi ha riprodotto cosa · 1.0.49**
 
 - **Guarda i brani che piacciono agli altri.** Ognuno ha la propria lista e ora può aprire quelle degli altri in Playlist → Condivise, con nomi come Brani che piacciono a Ana. Solo i mi piace del proprietario la modificano.
 - **Chi ha riprodotto cosa in Attività recente.** Gli amministratori vedono chi ha iniziato a guardare o ascoltare cosa e su quale dispositivo, per esempio Ana started watching The Bear · S1E1 on iPad. La musica compare una volta per persona ogni mezz’ora per non coprire il resto.
 - **Questa settimana.** Amministrazione → Panoramica e Attività hanno un riepilogo Questa settimana per persona: tempo guardato e ascoltato, riproduzioni e il più riprodotto. Una volta a settimana il riepilogo viene aggiunto anche ad Attività recente.
+- **Statistiche come Plex.** Amministrazione → Statistiche mostra le riproduzioni al giorno divise tra musica, film, serie e TV in diretta, i titoli preferiti di ognuno e i film, le serie e gli artisti più riprodotti.
+- **Scopri dai tuoi plugin.** Un plugin musicale ha la sua scheda Musica in Scopri, e un plugin con film o episodi (come un account debrid) riempie le schede Film e Serie. Tutto si riproduce subito, anche con le richieste disattivate.
+- **Radarr e Sonarr in un clic.** Amministrazione → Radarr / Sonarr ha Configura webhook. I nuovi download rianalizzano solo la cartella del titolo, così compaiono in pochi secondi.
+- **Limiti per i log.** vibe.log ruota a 10 MB e tiene 3 copie vecchie. L’attività di pulizia elimina i vecchi rapporti di crash, e anche i log di Docker sono limitati.
 - **App mobile 1.0.46:** mostra in sola lettura i brani che piacciono agli altri.
 
 **Plugin nella ricerca e musica che riprende da dove l’avevi lasciata · 1.0.48**

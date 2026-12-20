@@ -3,11 +3,15 @@ title: Nouveautés de {{product}} {{version}}
 version: 1.0.49
 ---
 
-**Les titres likés de chacun, et qui a lu quoi · 1.0.49**
+**Statistiques, Découvrir depuis les plugins, et qui a lu quoi · 1.0.49**
 
 - **Voyez les titres likés des autres.** Chacun garde sa propre liste et peut désormais ouvrir celle des autres dans Playlists → Partagées, sous un nom comme Titres likés par Ana. Seuls les likes de son propriétaire la modifient.
 - **Qui a lu quoi dans l’activité récente.** Les administrateurs voient qui a commencé à regarder ou écouter quoi, et sur quel appareil, par exemple Ana started watching The Bear · S1E1 on iPad. La musique apparaît une fois par personne et par demi-heure pour ne pas masquer le reste.
 - **Cette semaine.** Administration → Vue d’ensemble et Activité ont un résumé Cette semaine par personne : temps regardé et écouté, lectures et le plus lu. Une fois par semaine, le résumé est aussi ajouté à l’activité récente.
+- **Des statistiques comme Plex.** Administration → Statistiques affiche les lectures par jour réparties entre musique, films, séries et TV en direct, les titres préférés de chacun et les films, séries et artistes les plus lus.
+- **Découvrir depuis vos plugins.** Un plugin de musique a son propre onglet Musique dans Découvrir, et un plugin avec des films ou épisodes (comme un compte debrid) remplit les onglets Films et Séries. Tout se lit tout de suite, même avec les demandes désactivées.
+- **Radarr et Sonarr en un clic.** Administration → Radarr / Sonarr propose Configurer le webhook. Les nouveaux téléchargements relancent l’analyse du seul dossier du titre, ils apparaissent en quelques secondes.
+- **Taille des journaux limitée.** vibe.log tourne à 10 Mo et garde 3 anciennes copies. La tâche de nettoyage supprime les vieux rapports de plantage, et les journaux Docker sont plafonnés.
 - **App mobile 1.0.46 :** affiche en lecture seule les titres likés des autres.
 
 **Les plugins dans la recherche, une musique qui reprend où vous l’avez laissée · 1.0.48**

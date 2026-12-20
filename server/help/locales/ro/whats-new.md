@@ -3,11 +3,15 @@ title: Ce e nou în {{product}} {{version}}
 version: 1.0.49
 ---
 
-**Melodiile apreciate ale fiecăruia, și cine ce a redat · 1.0.49**
+**Statistici, Descoperă din pluginuri, și cine ce a redat · 1.0.49**
 
 - **Vezi melodiile apreciate ale celorlalți.** Fiecare își păstrează propria listă și acum le poate deschide pe ale celorlalți în Playlisturi → Partajate, cu nume ca Melodii apreciate de Ana. Doar aprecierile proprietarului o schimbă.
 - **Cine ce a redat în Activitate recentă.** Administratorii văd cine a început să vizioneze sau să asculte ce și pe ce dispozitiv, de exemplu Ana started watching The Bear · S1E1 on iPad. Muzica apare o dată pe persoană la jumătate de oră, ca să nu acopere restul.
 - **Săptămâna aceasta.** Administrare → Prezentare generală și Activitate au un rezumat Săptămâna aceasta pe persoană: timp vizionat și ascultat, redări și ce a redat cel mai mult. O dată pe săptămână rezumatul se adaugă și în Activitate recentă.
+- **Statistici ca în Plex.** Administrare → Statistici arată redările pe zi, împărțite pe muzică, filme, seriale și TV live, titlurile preferate ale fiecăruia și cele mai redate filme, seriale și artiști.
+- **Descoperă din pluginuri.** Un plugin de muzică are propria filă Muzică în Descoperă, iar un plugin cu filme sau episoade (de exemplu un cont debrid) umple filele Filme și Seriale. Totul se redă imediat, chiar și cu cererile oprite.
+- **Radarr și Sonarr configurate dintr-un clic.** Administrare → Radarr / Sonarr are Configurează webhook. Descărcările noi rescanează doar dosarul titlului, așa că apar în câteva secunde.
+- **Limite pentru jurnale.** vibe.log se rotește la 10 MB, cu 3 copii vechi. Rapoartele vechi de erori sunt șterse de sarcina de curățare, iar jurnalele Docker sunt limitate.
 - **Aplicația mobilă 1.0.46:** arată în mod doar citire melodiile apreciate ale celorlalți.
 
 **Pluginuri în căutare și muzică ce continuă de unde ai rămas · 1.0.48**
