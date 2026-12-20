@@ -343,6 +343,14 @@ Phone remote: `remote.key` (`up`/`down`/`left`/`right`/`ok`/`back`/`home`/`playP
 * `PublicProfile.pinLength` / `User.pinLength` — PIN pads auto-submit at this length (fallback 4).
 * `POST /auth/me/avatar` (multipart `file`) → `User` · `DELETE /auth/me/avatar` · admin: `POST|DELETE /users/:id/avatar`.
 * `ServerSettings.blockUnratedForRestricted` hides unrated titles from users with a `maxContentRating`.
+* `blockedTags`, `allowedTags` and `viewingSchedule` (`ViewingWindow[]`: `days` 0–6 with 0 = Sunday, `start`/`end` "HH:MM"
+  in server time, end after start, "24:00" allowed) on `User`, `CreateUserRequest` / `UpdateUserRequest` (`POST /users`,
+  `PATCH /users/:id`), `Profile` and `CreateProfileRequest`. At most 50 tags per list and 28 windows; `null` clears a list;
+  400 for anything else. Tags match an item's genres or its parent's/grandparent's, ignoring ASCII case, everywhere the
+  access rules apply (404 for a hidden item). Outside every window, starting playback (`POST /playback/:id`, Live TV,
+  source streams, `/stream/direct`, HLS segments, Subsonic `stream`) answers 403 `outside_viewing_hours` ("Watching is not
+  allowed at this time"), and the session reaper stops running sessions with that reason (`session.terminated`).
+  Administrators are exempt; a profile also keeps to its owner's lists and schedule (`User` shows the effective tags).
 
 ## Account profiles ("Who's watching?")
 A profile is a managed user owned by an account (`User.parentUserId` = the owner's id). It has no password or username sign-in:

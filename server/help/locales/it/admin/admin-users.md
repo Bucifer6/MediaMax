@@ -3,7 +3,7 @@ title: Utenti, permessi, inviti e profili
 summary: Aggiungi utenti, invita persone con un link, imposta cosa può fare ogni account e gestisci i profili e i profili Bambini.
 section: admin
 audience: admin
-keywords: utenti, aggiungi utente, invito, invitare, link di invito, permessi, accesso alle librerie, limite di classificazione, controllo parentale, parental control, bambini, kids, profili, stream, transcodifica, solo casa, download, tv in diretta, live tv, dvr, gestore richieste, disattivare, reimposta due fattori, 2fa, sso, oidc
+keywords: utenti, aggiungi utente, invito, invitare, link di invito, permessi, accesso alle librerie, limite di classificazione, tag bloccati, tag consentiti, orari di visione, controllo parentale, parental control, bambini, kids, profili, stream, transcodifica, solo casa, download, tv in diretta, live tv, dvr, gestore richieste, disattivare, reimposta due fattori, 2fa, sso, oidc
 related: profiles, admin-requests, admin-setup
 order: 3
 ---
@@ -33,6 +33,16 @@ Apri un utente in **Amministrazione → Utenti** per impostare:
 
 Seleziona più utenti per usare **Modifica in blocco** e usa **Permessi predefiniti** per i nuovi account. Il menu **Altro** contiene **Reimposta due fattori** per chi ha perso la propria app di autenticazione.
 
+## Controllo parentale {#parental-controls}
+
+Oltre al limite di classificazione, il **Controllo parentale** di un utente (aprilo in **Amministrazione → Utenti**; ogni profilo ha il suo, impostato dall'amministratore o dal titolare dell'account in **Impostazioni → Profili**) comprende:
+
+- **Tag bloccati**: i titoli con uno qualsiasi di questi tag vengono nascosti ovunque (navigazione, ricerca, Home, la loro pagina) e non si riproducono mai. I tag di una serie o di un album valgono per le sue stagioni, i suoi episodi e i suoi brani.
+- **Tag consentiti**: appena ne aggiungi uno, l'utente vede solo i titoli con almeno uno di questi tag (o la cui serie o album ne ha uno). Raccolte e playlist restano, mostrando solo ciò che è consentito.
+- **Orari di visione**: i giorni e gli orari in cui può iniziare la riproduzione, secondo l'ora del server. Fuori da ogni fascia oraria l'utente può comunque accedere e sfogliare, ma tutto ciò che prova a riprodurre viene rifiutato con *La visione non è consentita in questo orario*, e uno stream già in corso si ferma entro un minuto dalla fine della fascia. Senza fasce orarie, a qualsiasi ora. Una fascia che supera la mezzanotte sono due fasce (ad esempio dalle 18:00 alle 24:00, poi dalle 00:00 alle 01:00 del giorno dopo).
+
+I tag sono i generi mostrati sui titoli (Horror, Animazione, Famiglia…), senza distinzione tra maiuscole e minuscole. I tag bloccati prevalgono su quelli consentiti. Gli amministratori non hanno mai questi limiti.
+
 ## Profili {#profiles}
 
 I titolari degli account aggiungono i profili da soli (**Impostazioni → Profili**). In **Amministrazione → Utenti**, i profili sono mostrati sotto il loro titolare. **Impostazioni del profilo** imposta:
@@ -41,7 +51,7 @@ I titolari degli account aggiungono i profili da soli (**Impostazioni → Profil
 - **Limite di classificazione predefinito per i profili Bambini** se i nuovi profili Bambini nascondono i titoli senza classificazione e se **saltano la musica esplicita** (attivo di default: i brani segnati come espliciti sono nascosti e non vengono mai riprodotti; ogni profilo ha il proprio interruttore **Salta la musica esplicita**);
 - **I profili Bambini possono guardare la TV in diretta** (i canali non hanno classificazioni per età, quindi è disattivato per impostazione predefinita).
 
-Un profilo non ottiene mai più del suo titolare: vince il limite di classificazione più restrittivo e l'accesso alle librerie è un sottoinsieme di quello del titolare.
+Un profilo non ottiene mai più del suo titolare: vince il limite di classificazione più restrittivo, l'accesso alle librerie è un sottoinsieme di quello del titolare, e i tag bloccati, i tag consentiti e gli orari di visione del titolare valgono per il profilo oltre ai suoi.
 
 ## Profili senza password {#passwordless-profiles}
 

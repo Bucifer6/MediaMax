@@ -8,6 +8,7 @@ import { Field, Modal, Spinner, Switch, useConfirm } from './ui';
 import { Icon } from './Icon';
 import { DEFAULT_QUOTAS, DEFAULT_REQUEST_PERMISSIONS, QuotaEditor, RequestPermissionsEditor } from '../admin/RequestPermissionsEditor';
 import { ProfileAvatar } from './ProfileAvatar';
+import { ParentalControlsEditor, scheduleProblem, type ParentalValue } from './ParentalControlsEditor';
 import { t as tr } from '../i18n';
 import '../styles/profiles.css';
 
@@ -34,7 +35,7 @@ export function useBuiltinAvatars(): BuiltinAvatar[] {
 type Draft = Required<Pick<CreateProfileRequest, 'displayName' | 'isKids' | 'hideUnrated' | 'hideExplicit' | 'allowLiveTv' | 'allowDownloads'>> & {
   avatarId: string | null; color: string | null; language: string; maxContentRating: string | null; libraryIds: string[] | null;
   kidsTheme: boolean; requestPermissions: RequestPermissions | null; requestQuotas: RequestQuotas | null;
-};
+} & ParentalValue;
 
 const fromProfile = (p?: Profile): Draft => ({
   displayName: p?.displayName ?? '',
@@ -51,6 +52,9 @@ const fromProfile = (p?: Profile): Draft => ({
   kidsTheme: p ? p.themeId === 'kids' : false,
   requestPermissions: p?.requestPermissions ?? null,
   requestQuotas: p?.requestQuotas ?? null,
+  blockedTags: p?.blockedTags ?? [],
+  allowedTags: p?.allowedTags ?? [],
+  viewingSchedule: p?.viewingSchedule ?? [],
 });
 
 /**
@@ -100,12 +104,15 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, onClos
   const save = async () => {
     if (!d.displayName.trim()) return toast.show(tr('web.profileEditor.giveTheProfileA'), 'error');
     if (pinBad) return toast.show(tr('admin.users.pinMustBe4'), 'error');
+    const badSchedule = scheduleProblem(d.viewingSchedule);
+    if (badSchedule) return toast.show(tr(badSchedule), 'error');
     setBusy(true);
     try {
       const body: CreateProfileRequest = {
         displayName: d.displayName.trim(), color: d.color, isKids: d.isKids, hideUnrated: d.hideUnrated, hideExplicit: d.hideExplicit, allowLiveTv: d.allowLiveTv,
         allowDownloads: d.allowDownloads, language: d.language || null, maxContentRating: d.maxContentRating, libraryIds: d.libraryIds,
         kidsTheme: d.kidsTheme, requestPermissions: d.requestPermissions,
+        blockedTags: d.blockedTags, allowedTags: d.allowedTags, viewingSchedule: d.viewingSchedule,
         ...(file ? {} : { avatarId: d.avatarId }),
         ...(admin ? { requestQuotas: d.requestQuotas } : {}),
         ...(pin ? { pin } : clearPin ? { pin: '' } : {}),
@@ -228,6 +235,8 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, onClos
             </div>
           </section>
         )}
+
+        <ParentalControlsEditor value={d} onChange={(v) => setD((x) => ({ ...x, ...v }))} />
 
         <section className="pe-section">
           <header className="pe-section-head">

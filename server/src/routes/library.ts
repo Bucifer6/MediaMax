@@ -31,10 +31,11 @@ const LIB_TYPES = ['movies', 'shows', 'music', 'photos', 'videos', 'audiobooks']
 
 /**
  * Lazily fetch an IPTV item's details (provider request + DB write) only for a user whose libraries include it. The
- * rating limits are left to getItem/getChildren afterwards: an IPTV title's rating is only known once fetched.
+ * rating and tag limits are left to getItem/getChildren afterwards: an IPTV title's rating and genres are only known
+ * once fetched.
  */
 async function iptvDetailsFor(user: User, id: string) {
-  assertCanSee({ ...user, maxContentRating: null, hideUnrated: false }, id);
+  assertCanSee({ ...user, maxContentRating: null, hideUnrated: false, blockedTags: [], allowedTags: [] }, id);
   await ensureIptvDetails(id);
 }
 
