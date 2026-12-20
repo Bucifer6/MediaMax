@@ -16,6 +16,7 @@ export const en = {
   'nav.home': 'Home',
   'nav.search': 'Search',
   'nav.myList': 'My List',
+  'nav.music': 'Music',
   'nav.libraries': 'Libraries',
   'nav.reorderLibraries': 'Reorder your libraries',
   'nav.reorderList': 'Reorder libraries',

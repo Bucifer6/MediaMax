@@ -66,7 +66,7 @@ test('radioRequest and radioLabel carry big-genre families', () => {
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('the music library opens on Home, with no Radio page chip', () => {
-  const lib = src('app/library/[id].tsx');
+  const lib = src('src/screens/Library.tsx');
   assert.match(lib, /import \{ MusicHome \} from '@\/components\/MusicHome'/);
   assert.match(lib, /<MusicHome /);
   assert.doesNotMatch(lib, /\/radio\?libraryId/);

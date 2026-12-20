@@ -25,7 +25,7 @@ test('a mini player that comes after the rail closes its rows up, keeping every 
 });
 
 test('wiring: the rail is decided against the room left when the area was laid out', () => {
-  const screen = readFileSync(new URL('../app/library/[id].tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../src/screens/Library.tsx', import.meta.url), 'utf8');
   assert.match(screen, /const rail = railWanted && railFits\(area\.free, railEntry, t\.space\.sm\);/);
   assert.match(screen, /setArea\(\{ h, free: h - bottomSpace \}\)/);
   assert.match(screen, /cardGrid\(t\.width - t\.space\.gutter \* 2 - \(rail \? railW : 0\)/);

@@ -19,6 +19,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'nav.home': 'Acasă',
   'nav.search': 'Căutare',
   'nav.myList': 'Lista mea',
+  'nav.music': 'Muzică',
   'nav.libraries': 'Biblioteci',
   'nav.reorderLibraries': 'Reordonează bibliotecile',
   'nav.reorderList': 'Reordonează bibliotecile',

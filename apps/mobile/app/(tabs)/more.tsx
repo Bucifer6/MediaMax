@@ -35,6 +35,7 @@ export default function MoreScreen() {
           </View>
           <SettingSection title={tr('nav.listenDiscover')}>
             {!visible('search') ? <SettingRow icon="search-outline" label={tr('nav.search')} onPress={tab('/(tabs)/search')} /> : null}
+            {!visible('mylist') ? <SettingRow icon="bookmark-outline" label={tr('nav.myList')} onPress={tab('/(tabs)/mylist')} /> : null}
             {caps.discover ? <SettingRow icon="compass-outline" label={tr('nav.discover')} onPress={tab('/(tabs)/discover')} /> : null}
             {caps.requests ? <SettingRow icon="paper-plane-outline" label={manager ? tr('admin.branding.requests') : tr('web.requests.myRequests')} onPress={go('/requests')} /> : null}
             {caps.requests && canReportIssues(user) ? <SettingRow icon="flag-outline" label={manager ? tr('web.requests.issues') : tr('web.issues.myIssues')} onPress={go('/issues')} /> : null}

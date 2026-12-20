@@ -18,6 +18,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'nav.home': 'Accueil',
   'nav.search': 'Rechercher',
   'nav.myList': 'Ma liste',
+  'nav.music': 'Musique',
   'nav.libraries': 'Bibliothèques',
   'nav.reorderLibraries': 'Réorganiser vos bibliothèques',
   'nav.reorderList': 'Réorganiser les bibliothèques',
