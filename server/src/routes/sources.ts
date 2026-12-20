@@ -9,7 +9,7 @@ import { safeFetch } from '../util/net.js';
 import { assertCanStartSession, assertRemoteAllowed } from '../services/playback.js';
 import {
   autoPick, catalogRows, findStreams, hlsIndex, hlsUrl, isHlsToken, playFor, queryForItem, resolveToken, resultInfo, rewritePlaylist,
-  searchSources, sourceSubtitle, takeBudget, tokenForRef, type ResolvedStream,
+  browseSources, searchSources, sourceSubtitle, takeBudget, tokenForRef, type ResolvedStream,
 } from '../services/sources.js';
 import { liveSourceSession, sourceHeartbeat, startSourceSession } from '../services/sourceSessions.js';
 
@@ -204,11 +204,19 @@ export default async function sourceRoutes(app: FastifyInstance) {
   });
 
   /** Plugins' search results (songs, films, episodes, live channels) for ?q= (?kinds=track,movie,episode,channel). */
-  app.get<{ Querystring: { q?: string; kinds?: string; limit?: string } }>('/sources/search', async (req) => {
+  app.get<{ Querystring: { q?: string; kinds?: string; limit?: string; scope?: string } }>('/sources/search', async (req) => {
     const { user } = requireUser(req);
     const kinds = String(req.query.kinds ?? '').split(',').map((k) => k.trim()).filter(Boolean) as SourceSearchKind[];
     const limit = /^\d{1,2}$/.test(req.query.limit ?? '') ? Number(req.query.limit) : 20;
-    return searchSources(user, String(req.query.q ?? ''), kinds, limit);
+    // ?scope=discover: the viewer searched inside Discover, so a plugin that keeps out of ordinary searches may answer.
+    return searchSources(user, String(req.query.q ?? ''), kinds, limit, req.query.scope === 'discover' ? 'discover' : 'search');
+  });
+
+  /** Plugins' browse rows for one kind (?kind=track|movie|episode): a Discover tab before anything is searched. */
+  app.get<{ Querystring: { kind?: string; limit?: string } }>('/sources/browse', async (req) => {
+    const { user } = requireUser(req);
+    const limit = /^\d{1,2}$/.test(req.query.limit ?? '') ? Number(req.query.limit) : 20;
+    return browseSources(user, String(req.query.kind ?? 'track') as SourceSearchKind, limit);
   });
 
   /**

@@ -1,14 +1,15 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
-import type { ArrInstance, ArrKind, ArrPathMapping, ArrWebhookInfo } from '@mediamax/shared';
+import type { ArrInstance, ArrKind, ArrPathMapping, ArrWebhookInfo, ArrWebhookStatus } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { getKv, getSettings, setKv } from '../settings.js';
-import { isScanning, scanLibrary } from '../scanner.js';
+import { isScanning, scanLibrary, type ScanOptions } from '../scanner.js';
 import { checkAvailability } from '../requests.js';
 import { logActivity } from '../activity.js';
 import { parseJson, trimTrailing, trimTrailingSlashes } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
-import { ARR_LABEL, allInstances, invalidate } from './client.js';
+import { badRequest, notFound } from '../../util/errors.js';
+import { ARR_LABEL, allInstances, arrFetch, invalidate } from './client.js';
 
 const log = logger('arr-webhook');
 
@@ -141,12 +142,13 @@ function sendersOf(kind: ArrKind | null, p: any): ArrInstance[] {
 /* ----------------------------- debounce ----------------------------- */
 
 let debounceMs = 10_000;
-let scanFn: (libId: string) => Promise<unknown> = (id) => scanLibrary(id);
-const pending = new Map<string, { timer: NodeJS.Timeout; reasons: Set<string> }>();
+let scanFn: (libId: string, opts: ScanOptions) => Promise<unknown> = (id, opts) => scanLibrary(id, opts);
+/** Per library: why it is to be scanned, and the folders to look at (null: the whole library). */
+const pending = new Map<string, { timer: NodeJS.Timeout; reasons: Set<string>; paths: Set<string> | null }>();
 let lastRun: Promise<void> = Promise.resolve();
 
 /** Tests: shorten the debounce window and observe scans. */
-export function _configure(opts: { debounceMs?: number; scan?: (libId: string) => Promise<void> }) {
+export function _configure(opts: { debounceMs?: number; scan?: (libId: string, opts: ScanOptions) => Promise<void> }) {
   if (opts.debounceMs !== undefined) debounceMs = opts.debounceMs;
   if (opts.scan) scanFn = opts.scan;
 }
@@ -156,14 +158,19 @@ export async function _flush() {
   await lastRun;
 }
 
-/** Queue a rescan of one library; bursts within the window collapse into a single scan. */
-function scheduleScan(libId: string, reason: string) {
+/**
+ * Queue a rescan of one library; bursts within the window collapse into a single scan. Like Emby's "media updated"
+ * hook, only the folders the event touched are walked (`paths`, see ScanOptions.paths); no paths means the whole library.
+ */
+function scheduleScan(libId: string, reason: string, paths: string[] = []) {
   const cur = pending.get(libId);
   if (cur) {
     cur.reasons.add(reason);
+    if (!paths.length) cur.paths = null;
+    else if (cur.paths) for (const p of paths) cur.paths.add(p);
     return;
   }
-  const entry = { reasons: new Set([reason]), timer: setTimeout(() => void run(libId), debounceMs) };
+  const entry = { reasons: new Set([reason]), paths: paths.length ? new Set(paths) : null, timer: setTimeout(() => void run(libId), debounceMs) };
   entry.timer.unref?.();
   pending.set(libId, entry);
 }
@@ -177,8 +184,9 @@ async function run(libId: string) {
     try {
       // scanLibrary() joins a scan that's already running, which may have walked the folder before the
       // import landed; scan again afterwards so the new files are seen.
-      if (isScanning(libId)) await scanFn(libId).catch(() => undefined);
-      await scanFn(libId);
+      const opts: ScanOptions = entry?.paths ? { paths: [...entry.paths] } : {};
+      if (isScanning(libId)) await scanFn(libId, opts).catch(() => undefined);
+      await scanFn(libId, opts);
       const reasons = [...(entry?.reasons ?? [])];
       log.info(`Rescanned "${lib.name}" after ${reasons.join(', ')}`);
       const n = checkAvailability();
@@ -236,14 +244,104 @@ export function handleWebhook(p: any): WebhookResult {
   const local = [...new Set(affectedPaths(p).map((x) => mapPath(x, mappings)))];
   result.paths = local;
   const libs = new Map<string, string>();
-  for (const lp of local) for (const l of librariesForPath(lp)) libs.set(l.id, l.name);
+  const libPaths = new Map<string, string[]>();
+  for (const lp of local) for (const l of librariesForPath(lp)) {
+    libs.set(l.id, l.name);
+    libPaths.set(l.id, [...(libPaths.get(l.id) ?? []), lp]);
+  }
   const verb = event === 'Download' ? (p?.isUpgrade ? 'upgraded' : 'imported') : event === 'Rename' ? 'renamed' : /Delete/.test(event) ? 'deleted' : event.toLowerCase();
   if (!libs.size) {
     logActivity('arr.webhook', `${from} ${verb} ${title ?? 'something'}, but no library contains ${local[0] ?? 'its folder'}${local.length ? ' (add a path mapping if the *arr sees a different path)' : ''}`, { severity: 'warning' });
     return result;
   }
-  for (const [id] of libs) scheduleScan(id, `${event} of ${title ?? 'a title'}`);
+  for (const [id] of libs) scheduleScan(id, `${event} of ${title ?? 'a title'}`, libPaths.get(id));
   result.libraries = [...libs.values()];
   logActivity('arr.webhook', `${from} ${verb} ${title ?? 'a title'}; rescanning ${[...libs.values()].join(', ')}`);
   return result;
+}
+
+/* ------------------- connect: set the webhook up in the *arr ------------------- */
+
+/** The *arr apps that can call the webhook (Bazarr has no Connect settings). */
+export const WEBHOOK_KINDS: readonly ArrKind[] = ['radarr', 'sonarr', 'lidarr', 'readarr'];
+const VIBE_HOOK = /\/arr\/webhook\/[^/?#]+\/?$/;
+
+const urlField = (n: any): string | null => {
+  const v = (Array.isArray(n?.fields) ? n.fields : []).find((f: any) => f?.name === 'url')?.value;
+  return typeof v === 'string' ? v : null;
+};
+/** Webhook connections in an *arr that point at a Vibe server (any token). */
+const vibeHooks = (list: unknown): any[] =>
+  (Array.isArray(list) ? list : []).filter((n) => n?.implementation === 'Webhook' && VIBE_HOOK.test(urlField(n) ?? ''));
+const isCurrent = (n: any, token: string) => trimTrailingSlashes(urlField(n) ?? '').endsWith(`/arr/webhook/${token}`);
+/** The import trigger: "On File Import" (Radarr/Sonarr) or "On Release Import" (Lidarr/Readarr). */
+const importsOn = (n: any) => (n?.onDownload ?? n?.onReleaseImport) !== false;
+
+function hookState(list: unknown, token: string): Pick<ArrWebhookStatus, 'state' | 'message'> {
+  const ours = vibeHooks(list);
+  const current = ours.find((n) => isCurrent(n, token));
+  if (current && importsOn(current)) return { state: 'connected', message: null };
+  if (current) return { state: 'outdated', message: 'The import trigger is turned off' };
+  if (ours.length) return { state: 'outdated', message: 'It still uses an old webhook URL' };
+  return { state: 'missing', message: null };
+}
+
+const canConnect = (i: ArrInstance) => WEBHOOK_KINDS.includes(i.kind) && !!i.url && !!i.apiKey;
+
+/** For each Radarr/Sonarr/Lidarr/Readarr instance: is Vibe's webhook set up in it? */
+export async function webhookStatus(): Promise<ArrWebhookStatus[]> {
+  const token = webhookToken();
+  return Promise.all(allInstances().filter(canConnect).map(async (i): Promise<ArrWebhookStatus> => {
+    const base = { id: i.id, name: i.name || ARR_LABEL[i.kind], kind: i.kind };
+    try {
+      return { ...base, ...hookState(await arrFetch(i, '/notification', { timeoutMs: 10000 }), token) };
+    } catch (e) {
+      return { ...base, state: 'error', message: (e as Error).message };
+    }
+  }));
+}
+
+/**
+ * Add Vibe's webhook to an *arr's Settings → Connect (or fix the one there), with every trigger it offers turned on, so
+ * imports, upgrades, renames and deletes rescan the matching library folders at once. `url` is the webhook URL as the
+ * *arr must call it (the browser's address or the public URL); the *arr tests it before saving, so a URL it cannot
+ * reach is reported rather than saved.
+ */
+export async function connectWebhook(instanceId: string, url: string): Promise<ArrWebhookStatus> {
+  const inst = allInstances().find((i) => i.id === instanceId);
+  if (!inst) throw notFound('*arr instance not found (save the settings first)');
+  if (!WEBHOOK_KINDS.includes(inst.kind)) throw badRequest(`${ARR_LABEL[inst.kind]} has no webhook connections`);
+  if (!inst.url || !inst.apiKey) throw badRequest('Set the address and API key first');
+  const target = String(url ?? '').trim();
+  const { path: hookPath, token } = webhookInfo();
+  if (!/^https?:\/\/[^/]/i.test(target) || !trimTrailingSlashes(target).endsWith(hookPath)) throw badRequest('url must be this server\'s webhook URL');
+
+  const list = await arrFetch<any[]>(inst, '/notification');
+  const ours = vibeHooks(list);
+  const existing = ours.find((n) => isCurrent(n, token)) ?? ours[0] ?? null;
+  const template = existing ?? (await arrFetch<any[]>(inst, '/notification/schema')).find?.((n: any) => n?.implementation === 'Webhook');
+  if (!template) throw badRequest(`This ${ARR_LABEL[inst.kind]} has no Webhook connection type`);
+
+  const { presets: _presets, ...body } = template;
+  body.name = existing?.name || 'Vibe';
+  // Every trigger the app offers: imports and upgrades scan, deletes and renames clean up, the rest feed the dashboard.
+  for (const k of Object.keys(template)) {
+    const m = /^supportsOn(.+)$/.exec(k);
+    if (m && template[k] === true) body[`on${m[1]}`] = true;
+  }
+  const fields: any[] = Array.isArray(template.fields) ? template.fields.map((f: any) => ({ ...f })) : [];
+  const set = (name: string, value: unknown) => {
+    const f = fields.find((x) => x?.name === name);
+    if (f) f.value = value;
+    else fields.push({ name, value });
+  };
+  set('url', target);
+  set('method', 1); // POST
+  body.fields = fields;
+
+  if (existing) await arrFetch(inst, `/notification/${existing.id}`, { method: 'PUT', body: JSON.stringify({ ...body, id: existing.id }) });
+  else await arrFetch(inst, '/notification', { method: 'POST', body: JSON.stringify({ ...body, id: 0 }) });
+  const app = ARR_LABEL[inst.kind];
+  logActivity('arr.webhook', `${existing ? 'Updated' : 'Added'} the Vibe webhook in ${app}${inst.name && inst.name !== app ? ` (${inst.name})` : ''}`);
+  return { id: inst.id, name: inst.name || app, kind: inst.kind, state: 'connected', message: null };
 }

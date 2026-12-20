@@ -17,6 +17,7 @@ import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { Input } from '@/components/Input';
 import { DiscoverCard, ErrorBanner, QuotaPills, RequestSheet, describeRequestError } from '@/components/Requests';
+import { PluginDiscoverSection } from '@/components/PluginDiscover';
 import { RowHeader } from '@/components/Row';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow } from '@/components/SettingRow';
@@ -29,7 +30,7 @@ import { useTheme } from '@/theme';
 import { gridCardWidth, gridColumns } from '@/theme/grid';
 import { tabHref } from '@/utils/chrome';
 import { canManageRequests } from '@/utils/requests';
-import { discoverTabs, type DiscoverTab } from '@/utils/discover';
+import { discoverTabs, pluginKindsFor, type DiscoverTab } from '@/utils/discover';
 import { t as tr } from '@/i18n';
 import { useTabScrollRef } from '@/components/useTabScrollRef';
 import { useGridAnchor } from '@/components/useGridAnchor';
@@ -121,8 +122,14 @@ export default function DiscoverScreen() {
     if (!caps.requests) return;
     api.requestOptions().then(setOpts).catch(() => setOpts(null));
   }, [api, caps.requests, retry]);
-  const tabs = useMemo(() => discoverTabs(opts), [opts]);
+  const tabs = useMemo(() => discoverTabs(opts, caps.pluginKinds, caps.requests), [opts, caps.pluginKinds, caps.requests]);
   const tmdbOn = opts?.tmdb !== false;
+  /** Whether a tab has its request grid (TMDB, Lidarr, Readarr) under what plugins add. */
+  const requestGrid = (x: DiscoverTab) => caps.requests && (x === 'music' ? !!opts?.music : x === 'books' ? !!opts?.books : tmdbOn);
+  /** What plugins add to this tab (played here): songs, films, episodes. */
+  const tabKinds = listKey ? [] : pluginKindsFor(tab, caps.pluginKinds);
+  /** A tab that is plugins only: no request grid below. */
+  const pluginTab = tabKinds.length > 0 && !requestGrid(tab);
   useEffect(() => {
     if (!tabs.includes(tab)) setTab(tabs[0] ?? 'all');
   }, [tabs, tab]);
@@ -134,7 +141,7 @@ export default function DiscoverScreen() {
   }, [q]);
 
   const home = caps.requests && tab === 'all' && !term && !listKey && tmdbOn;
-  const gridMode = caps.requests && !home && tab !== 'people' && (!isArr(tab) || !!term);
+  const gridMode = caps.requests && !home && tab !== 'people' && (!isArr(tab) || !!term) && requestGrid(tab);
 
   // Start page: sliders + genres.
   useEffect(() => {
@@ -255,7 +262,7 @@ export default function DiscoverScreen() {
   const cardW = gridCardWidth(avail, cols, gap);
   const anchor = useGridAnchor(gridRef, cols, error ? 0 : results.length, fetchPage);
 
-  if (!caps.requests) {
+  if (!caps.discover) {
     return (
       <Screen padTop={!t.isTV}>
         <EmptyState icon="compass-outline" title={tr('app.discover.discoverIsOff')} message={tr('app.discover.yourServerDoesntTake')} />
@@ -265,18 +272,18 @@ export default function DiscoverScreen() {
 
   const rowCardW = t.isTV ? t.card.posterWidth : Math.min(t.card.posterWidth, 128);
   const errInfo = error ? describeRequestError(error) : null;
-  const blocked = opts?.permissions && !opts.movies && !opts.shows && !opts.music && !opts.books;
+  const blocked = !caps.pluginKinds.length && opts?.permissions && !opts.movies && !opts.shows && !opts.music && !opts.books;
 
   const controls = (
     <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.sm, paddingBottom: t.space.sm }}>
-      {!manager ? <QuotaPills quotas={opts?.quotas} /> : null}
+      {!manager && caps.requests ? <QuotaPills quotas={opts?.quotas} /> : null}
       <Input
         value={q}
         onChangeText={(v) => {
           setQ(v);
           if (listKey) setListKey(null);
         }}
-        placeholder={PLACEHOLDER[tab]()}
+        placeholder={pluginTab ? tr(tab === 'music' ? 'web.discover.searchSongs' : 'web.discover.searchToPlay') : PLACEHOLDER[tab]()}
         icon="search"
         autoCorrect={false}
         returnKeyType="search"
@@ -359,6 +366,7 @@ export default function DiscoverScreen() {
           }
         >
           {controls}
+          {tabKinds.length ? <PluginDiscoverSection term="" kinds={tabKinds} standalone={false} /> : null}
           {slidersError && !sliders ? (
             <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.sm }}>
               <ErrorBanner error={slidersError} />
@@ -418,6 +426,29 @@ export default function DiscoverScreen() {
           )}
         </ScrollView>
       );
+    if (pluginTab || (tabKinds.length && isArr(tab)))
+      return (
+        <ScrollView contentContainerStyle={{ paddingBottom: bottom }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          {controls}
+          <PluginDiscoverSection term={term} kinds={tabKinds} standalone={pluginTab} />
+          {!pluginTab && term ? (
+            <View style={{ gap: t.space.sm }}>
+              <T variant="heading" style={{ paddingHorizontal: t.space.gutter }}>{tr('web.discover.toRequest')}</T>
+              {errInfo ? (
+                <EmptyState icon={errInfo.icon} title={errInfo.title} message={errInfo.message} action={tr('web.discover.tryAgain')} onAction={() => setRetry((n) => n + 1)} />
+              ) : loading ? (
+                <ActivityIndicator color={t.colors.primary} style={{ marginTop: t.space.md }} />
+              ) : results.length ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, paddingHorizontal: t.space.gutter, rowGap: t.space.lg }}>
+                  {results.map((r) => <DiscoverCard key={keyOf(r)} result={r} width={cardW} onPress={onPress} />)}
+                </View>
+              ) : (
+                <T tone="muted" style={{ paddingHorizontal: t.space.gutter }}>{tr('web.discover.nothingFoundFor', { debounced: term })}</T>
+              )}
+            </View>
+          ) : null}
+        </ScrollView>
+      );
     if (isArr(tab) && !term)
       return (
         <ScrollView contentContainerStyle={{ paddingBottom: bottom }} keyboardShouldPersistTaps="handled">
@@ -448,6 +479,7 @@ export default function DiscoverScreen() {
         ListHeaderComponent={
           <>
             {controls}
+            {tabKinds.length ? <PluginDiscoverSection key={tab} term={term} kinds={tabKinds} standalone={false} /> : null}
             {!loading && results.length && !listKey ? (
               <T variant="heading" style={{ paddingHorizontal: t.space.gutter, marginBottom: t.space.xs }}>
                 {term ? tr('web.discover.resultsForDebounced', { debounced: term }) : tr('web.discover.trendingThisWeek')}

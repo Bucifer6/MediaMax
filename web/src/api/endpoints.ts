@@ -1,4 +1,4 @@
-import type { ActivitySummary,
+import type { ActivitySummary, StatsBreakdown,
   ArtworkKind, ArtworkOptionsResponse, ActiveSession, ActivityEntry, AuthResponse, Branding, BrandingAssetKind, Channel, ChannelCategory,
   ChannelQuery, CreateCollectionRequest, CreateLibraryRequest, CreateLiveSourceRequest, CreatePlaylistRequest,
   CreateRecordingRequest, CreateRecordingRuleRequest, CreateUserRequest, BandwidthReport, DashboardStats, Device, DirectoryEntry, DownloadQuality, DvrDefaults,
@@ -12,7 +12,7 @@ import type { ActivitySummary,
   BackupInfo, UpdateStatus, RemoteAccessStatus, Bookmark, PluginCatalogEntry, PluginInfo, CreateSmartListRequest, DiscoverResponse, MediaRequest, RequestStatus, SmartFilter,
 } from '@mediamax/shared';
 import type { BeatModelStatus } from '@mediamax/shared';
-import type { SourceCatalogRow, SourcePlay, SourceSearchKind, SourceSearchResponse, SourceStartRequest, SourceStartResponse, SourceStreamsResponse } from '@mediamax/shared';
+import type { SourceBrowseRow, SourceCatalogRow, SourcePlay, SourceSearchKind, SourceSearchResponse, SourceStartRequest, SourceStartResponse, SourceStreamsResponse } from '@mediamax/shared';
 import type { LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
@@ -192,6 +192,7 @@ export const api = {
     user: (userId: string, year?: number | null, signal?: AbortSignal) =>
       http.get<UserStats>(`/stats/users/${enc(userId)}`, { year: year ?? undefined }, signal),
     server: (days: number, signal?: AbortSignal) => http.get<ServerStats>('/stats/server', { days }, signal),
+    breakdown: (days: number, userId: string | null, signal?: AbortSignal) => http.get<StatsBreakdown>('/stats/breakdown', userId ? { days, userId } : { days }, signal),
   },
 
   lastfm: {
@@ -252,9 +253,11 @@ export const api = {
     heartbeat: (token: string, body: { positionMs: number; durationMs?: number; state: 'playing' | 'paused' | 'stopped' }, keepalive = false) =>
       request<{ ok: boolean; sessionId: string | null }>('POST', '/sources/heartbeat', { body: { token, ...body }, keepalive, silent401: true }),
     catalogs: () => http.get<SourceCatalogRow[]>('/sources/catalogs'),
-    /** Plugins' search results (songs, films, episodes, live channels). */
-    search: (q: string, kinds?: SourceSearchKind[], signal?: AbortSignal) =>
-      http.get<SourceSearchResponse>('/sources/search', { q, ...(kinds?.length ? { kinds: kinds.join(',') } : {}) }, signal),
+    /** Plugins' search results (songs, films, episodes, live channels). `discover`: searched inside Discover. */
+    search: (q: string, kinds?: SourceSearchKind[], signal?: AbortSignal, scope?: 'discover') =>
+      http.get<SourceSearchResponse>('/sources/search', { q, ...(kinds?.length ? { kinds: kinds.join(',') } : {}), ...(scope ? { scope } : {}) }, signal),
+    /** Plugins' browse rows for one kind (a Discover tab before a search). */
+    browse: (kind: SourceSearchKind, signal?: AbortSignal) => http.get<SourceBrowseRow[]>('/sources/browse', { kind }, signal),
     /** A search result as a normal play session (same shape as POST /playback/:itemId). */
     start: (body: SourceStartRequest) => http.post<SourceStartResponse>('/sources/start', body),
     speedtest: (token: string) => http.post<{ bytes: number; seconds: number; mbps: number }>('/sources/speedtest', { token }),

@@ -1,6 +1,6 @@
 import type {
   ArrCalendarEntry, ArrHealthResponse, ArrItemInfo, ArrListResponse, ArrOptions, ArrQueueItem, ArrSearchRequest, ArrTestRequest, ArrWantedEntry,
-  ArrWebhookInfo, DiscoverResponse, RequestOptions,
+  ArrWebhookInfo, ArrWebhookStatus, DiscoverResponse, RequestOptions,
 } from '@mediamax/shared';
 import { http } from './client';
 
@@ -11,6 +11,9 @@ export const arrApi = {
   test: (body: ArrTestRequest) => http.post<ArrOptions>('/arr/test', body),
   webhook: () => http.get<ArrWebhookInfo>('/arr/webhook'),
   regenerateWebhook: () => http.post<ArrWebhookInfo>('/arr/webhook/regenerate'),
+  webhookStatus: () => http.get<ArrWebhookStatus[]>('/arr/webhook/status'),
+  /** Add (or fix) Vibe's webhook in that *arr's Settings → Connect; `url` is the webhook URL the app is to call. */
+  connectWebhook: (instanceId: string, url: string) => http.post<ArrWebhookStatus>(`/arr/${enc(instanceId)}/webhook`, { url }),
   queue: () => http.get<ArrListResponse<ArrQueueItem>>('/arr/queue'),
   calendar: (days = 14) => http.get<ArrListResponse<ArrCalendarEntry>>('/arr/calendar', { days }),
   wanted: () => http.get<ArrListResponse<ArrWantedEntry>>('/arr/wanted'),

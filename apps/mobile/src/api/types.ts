@@ -1717,6 +1717,17 @@ export interface ArrWebhookInfo {
   token: string;
 }
 
+/** Whether Vibe's webhook is set up in one *arr (GET /arr/webhook/status, admin). */
+export interface ArrWebhookStatus {
+  /** The instance id in the server settings. */
+  id: string;
+  name: string;
+  kind: ArrKind;
+  /** connected: imports reach Vibe; outdated: an old URL or the import trigger off; missing: not set up; error: unreachable. */
+  state: 'connected' | 'outdated' | 'missing' | 'error';
+  message: string | null;
+}
+
 /** A library title as found in the *arr instances (GET /arr/item/:itemId, admin). */
 export interface ArrItemMatch {
   instance: ArrInstanceRef;
@@ -2466,6 +2477,31 @@ export interface ServerStats {
   topItems: StatsTopEntry[];
   /** Plays per day for the window (oldest first). */
   playsByDay: { date: string; plays: number; minutes: number }[];
+}
+
+/** What a play counts as on the Statistics page. */
+export type StatsKind = 'movies' | 'tv' | 'music' | 'live' | 'other';
+
+/** A film, show or artist in the Statistics page's top lists. */
+export interface StatsTopGroupEntry {
+  itemId: string;
+  title: string;
+  posterUrl: string | null;
+  plays: number;
+  /** How many people played it. */
+  users: number;
+}
+
+/** `GET /stats/breakdown?days=30&userId=`: minutes by kind per person, play history by kind, top films / shows / artists. */
+export interface StatsBreakdown {
+  /** Minutes per kind, by user id (every person, whatever `userId` was asked). */
+  byUserKind: Record<string, Record<StatsKind, number>>;
+  /** Oldest first; each bucket is `bucketDays` long and the last one ends now. */
+  history: { start: string; end: string; minutes: Record<StatsKind, number> }[];
+  bucketDays: number;
+  topMovies: StatsTopGroupEntry[];
+  topShows: StatsTopGroupEntry[];
+  topArtists: StatsTopGroupEntry[];
 }
 
 /** One person in the activity summary: what they played over the window. */
@@ -7200,6 +7236,16 @@ export interface SourceSearchResponse {
   errors: { provider: string; message: string }[];
 }
 
+/** A row of a plugin's browse page (GET /sources/browse?kind=track), e.g. "Trending" for a music plugin. */
+export interface SourceBrowseRow {
+  /** `<provider>:<row id>`. */
+  id: string;
+  provider: string;
+  providerName: string;
+  title: string;
+  results: SourceSearchResult[];
+}
+
 /** POST /sources/start: a search result as a normal play session (same shape as POST /playback/:itemId). */
 export interface SourceStartRequest {
   token?: string;
@@ -7254,6 +7300,8 @@ export interface CreateUserRequest {
 export interface SystemInfo {
   /** Source plugins (catalogs / streams) are installed: clients show the stream picker to users allowed to use them. */
   externalSources?: boolean;
+  /** What plugins' search can find (e.g. ['track'] for a music plugin): Discover shows a Music tab when it holds 'track'. */
+  sourceSearchKinds?: SourceSearchKind[];
 }
 
 export interface UserPreferences {

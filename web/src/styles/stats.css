@@ -26,7 +26,7 @@
 @keyframes barGrowX { from { transform: scaleX(0); } to { transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .barchart-bar, .hbars-fill, .wr-highlight, .wr-big { animation: none !important; }
+  .barchart-bar, .stacked-bar, .hbars-fill, .wr-highlight, .wr-big { animation: none !important; }
 }
 
 /* ------------------------------ wrapped ------------------------------ */
@@ -132,3 +132,34 @@ a.wr-top-hero:hover, a.wr-top-row:hover { background: var(--hover); }
 .stats-top li > a:hover { background: var(--hover); }
 .td-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wr-story-cta { align-self: flex-start; min-width: 220px; }
+
+/* Stacked history bars (Statistics → Play history). */
+.stacked-bar { width: 100%; display: flex; flex-direction: column-reverse; border-radius: inherit; overflow: hidden; transform-origin: bottom; animation: barGrow 0.7s var(--ease) both; }
+.stacked-bar span { display: block; min-height: 2px; }
+.barchart-col:hover .stacked-bar, .barchart-col:focus-visible .stacked-bar { filter: brightness(1.15); }
+
+/* Statistics → People: one card per person, minutes by kind. */
+.stats-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.stats-person { display: flex; flex-direction: column; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; }
+.stats-person-head { display: flex; align-items: center; gap: 12px; padding: 14px; }
+.stats-person-avatar { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #fff; flex: none; }
+.stats-person-head strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats-person-head .muted { font-size: 0.82rem; }
+.stats-person ul { list-style: none; margin: 0; padding: 0 14px 12px; display: grid; gap: 6px; }
+.stats-person li { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; }
+.stats-person li i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.stats-person li span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.stats-person li.zero { opacity: 0.5; }
+.stats-person-foot { margin-top: auto; padding: 0 10px 10px; }
+
+/* Statistics → Top played: films, TV, artists side by side. */
+.stats-top-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+.stats-top-col h3 { font-size: 0.9rem; margin: 0 0 8px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.06em; }
+.stats-top-col ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.stats-top-col li > * { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: var(--r); }
+.stats-top-col li > a:hover { background: var(--hover); }
+.stats-top-col .wr-top-thumb.round { aspect-ratio: 1; border-radius: 50%; }
+.stats-top-col strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats-top-col .muted { font-size: 0.8rem; }
+.stats-history-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.stats-history-tools select { max-width: 220px; }

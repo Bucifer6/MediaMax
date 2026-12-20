@@ -20,6 +20,11 @@ services:
       - /path/to/music:/media/music:ro
     tmpfs:
       - /transcode:size=8G                  # fast RAM disk for HLS segments
+    logging:                                # cap Docker's copy of the server output at 30 MB
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # Intel Quick Sync / AMD hardware transcoding: uncomment these two lines. Without /dev/dri the container
     # cannot see the GPU and everything is encoded on the CPU. Vibe tests the GPU on start-up and switches
     # hardware transcoding on by itself (Admin → Transcoding shows the result).

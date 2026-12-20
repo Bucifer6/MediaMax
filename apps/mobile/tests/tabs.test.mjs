@@ -8,6 +8,10 @@ const online = { offline: false, liveTv: true, requests: true };
 
 test('phones: five tabs, My List and More always', () => {
   assert.deepEqual(shown(online, false), ['index', 'libraries', 'live', 'mylist', 'more']);
+  // With music on the server, Music takes My List's place (My List is in More).
+  assert.deepEqual(shown({ ...online, music: true }, false), ['index', 'libraries', 'live', 'listen', 'more']);
+  assert.deepEqual(shown({ ...online, music: true, liveTv: false }, false), ['index', 'libraries', 'search', 'listen', 'more']);
+  assert.equal(highlightedTab('mylist', { ...online, music: true }, false), 'more');
   assert.deepEqual(shown({ ...online, liveTv: false }, false), ['index', 'libraries', 'search', 'mylist', 'more']);
   assert.deepEqual(shown({ ...online, requests: false }, false), ['index', 'libraries', 'live', 'mylist', 'more']);
   for (const liveTv of [true, false]) for (const requests of [true, false]) assert.ok(shown({ offline: false, liveTv, requests }, false).length <= 5);
@@ -37,6 +41,22 @@ test('Discover tabs follow what the server can request', () => {
   assert.deepEqual(discoverTabs(null), ['all', 'movie', 'show', 'people']);
   assert.deepEqual(discoverTabs({ tmdb: true, music: true, books: true }), ['all', 'movie', 'show', 'music', 'books', 'people']);
   assert.deepEqual(discoverTabs({ tmdb: false, music: true, books: false }), ['music']);
+  // A music plugin adds the Music tab (once, beside Lidarr), and is all of Discover when requests are off.
+  assert.deepEqual(discoverTabs(null, ['track']), ['all', 'movie', 'show', 'music', 'people']);
+  assert.deepEqual(discoverTabs({ tmdb: true, music: true }, ['track']), ['all', 'movie', 'show', 'music', 'people']);
+  assert.deepEqual(discoverTabs({ tmdb: true, music: true }, ['track'], false), ['music']);
+  // A debrid-style plugin (films, episodes) fills Movies and TV, with or without requests.
+  assert.deepEqual(discoverTabs(null, ['movie', 'episode', 'track'], false), ['movie', 'show', 'music']);
+  assert.deepEqual(discoverTabs({ tmdb: false, music: true }, ['movie', 'episode']), ['movie', 'show', 'music']);
+  assert.deepEqual(discoverTabs(null, ['movie', 'episode']), ['all', 'movie', 'show', 'people']);
+  assert.deepEqual(discoverTabs({ tmdb: true }, [], false), []);
+});
+
+test('TV: the Discover tab shows for a music plugin even with requests off', () => {
+  const caps = { offline: false, liveTv: false, requests: false };
+  assert.equal(tabVisible('discover', caps, true), false);
+  assert.equal(tabVisible('discover', { ...caps, discover: true }, true), true);
+  assert.equal(tabVisible('discover', { ...caps, requests: true }, true), true);
 });
 
 import { requestActions, toggleSeason, seasonsBody, canRemoveFromArr } from '../src/utils/requests.ts';

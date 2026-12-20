@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { SourceCatalogRow, SourcePlay, SourceQuery, SourceSearchKind, SourceSearchResponse, SourceSearchResult, SourceStream, SourceStreamsResponse, User } from '@mediamax/shared';
+import type { SourceBrowseRow, SourceCatalogRow, SourcePlay, SourceQuery, SourceSearchKind, SourceSearchResponse, SourceSearchResult, SourceStream, SourceStreamsResponse, User } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { badRequest, forbidden, HttpError, notFound } from '../util/errors.js';
 import { parseJson } from '../util/misc.js';
@@ -89,16 +89,21 @@ export interface ProviderSearchResult {
   hls?: boolean;
 }
 
+export type SourceSearchScope = 'search' | 'discover';
+
 export interface SearchProvider {
   id: string;
   name: string;
   /** What it can find; searches for other kinds skip it. */
   kinds: SourceSearchKind[];
-  search(q: { text: string; kinds: SourceSearchKind[]; limit: number; signal?: AbortSignal }): Promise<ProviderSearchResult[]>;
+  /** `scope` is 'discover' when the viewer searches inside Discover (asked for plugin results), else 'search'. */
+  search(q: { text: string; kinds: SourceSearchKind[]; limit: number; signal?: AbortSignal; scope: SourceSearchScope }): Promise<ProviderSearchResult[]>;
   /** The playable URL of a result (60 s budget). Needed when results carry no `url`. */
   play?(id: string, signal?: AbortSignal): Promise<{ url: string; headers?: Record<string, string>; hls?: boolean } | null>;
   /** One result again by id (a remembered queue after a server restart). Optional. */
   item?(id: string): Promise<ProviderSearchResult | null>;
+  /** Rows to show before anything is searched (Discover's Music, Movies and TV tabs), e.g. "Trending". Optional. */
+  browse?(q: { kinds: SourceSearchKind[]; limit: number; signal?: AbortSignal }): Promise<{ id: string; title: string; results: ProviderSearchResult[] }[]>;
   allowPrivateUrls?: boolean;
 }
 
@@ -142,6 +147,11 @@ export function sourcesContext(pluginId: string) {
 
 export const hasSourcePlugins = () => streamProviders.size > 0 || catalogProviders.size > 0 || searchProviders.size > 0;
 export const hasSearchProviders = () => searchProviders.size > 0;
+/** Every kind some search provider can find, in a fixed order. */
+export const searchKinds = (): SourceSearchKind[] => {
+  const all = new Set([...searchProviders.values()].flatMap((p) => p.kinds));
+  return (['track', 'movie', 'episode', 'channel'] as const).filter((k) => all.has(k));
+};
 
 /* -------------------------------- permission -------------------------------- */
 
@@ -658,7 +668,7 @@ function toResult(user: User, p: SearchProvider, r: ProviderSearchResult, token 
 }
 
 /** Every search provider asked at once (10 s each); one failing never fails the others. */
-export async function searchSources(user: User, q: string, kinds: SourceSearchKind[], limit = 20): Promise<SourceSearchResponse> {
+export async function searchSources(user: User, q: string, kinds: SourceSearchKind[], limit = 20, scope: SourceSearchScope = 'search'): Promise<SourceSearchResponse> {
   assertExternalSources(user);
   const textQ = q.trim().slice(0, 200);
   const want = kinds.filter((k) => KINDS.includes(k));
@@ -669,7 +679,7 @@ export async function searchSources(user: User, q: string, kinds: SourceSearchKi
   const all = await Promise.all([...searchProviders.values()].filter((p) => p.kinds.some((k) => ask.includes(k))).map(async (p) => {
     try {
       const kindsFor = ask.filter((k) => p.kinds.includes(k));
-      const list = await withTimeout((signal) => Promise.resolve(p.search({ text: textQ, kinds: kindsFor, limit: n, signal })), PROVIDER_TIMEOUT_MS, p.name);
+      const list = await withTimeout((signal) => Promise.resolve(p.search({ text: textQ, kinds: kindsFor, limit: n, signal, scope })), PROVIDER_TIMEOUT_MS, p.name);
       return (Array.isArray(list) ? list : []).slice(0, n * 2).map(cleanResult)
         .filter((r): r is ProviderSearchResult => !!r && kindsFor.includes(r.kind)).slice(0, n).map((r) => toResult(user, p, r));
     } catch (e) {
@@ -679,6 +689,34 @@ export async function searchSources(user: User, q: string, kinds: SourceSearchKi
     }
   }));
   return { results: all.flat(), errors };
+}
+
+/**
+ * Browse rows of every search provider that offers `browse` for this kind (a Discover tab before a search): up to
+ * 8 rows each, `limit` results per row, cleaned and playable like search results. One failing never fails the others.
+ */
+export async function browseSources(user: User, kind: SourceSearchKind, limit = 20): Promise<SourceBrowseRow[]> {
+  assertExternalSources(user);
+  if (!KINDS.includes(kind)) return [];
+  const n = Math.max(1, Math.min(50, limit));
+  const per = await Promise.all([...searchProviders.values()].filter((p) => typeof p.browse === 'function' && p.kinds.includes(kind)).map(async (p) => {
+    try {
+      const rows = await withTimeout((signal) => Promise.resolve(p.browse!({ kinds: [kind], limit: n, signal })), PROVIDER_TIMEOUT_MS, p.name);
+      const out: SourceBrowseRow[] = [];
+      for (const r of (Array.isArray(rows) ? rows : []).slice(0, 8)) {
+        const title = text(r?.title, 120);
+        if (!title || !ID.test(String(r?.id ?? ''))) continue;
+        const results = (Array.isArray(r.results) ? r.results : []).slice(0, n * 2).map(cleanResult)
+          .filter((x): x is ProviderSearchResult => !!x && x.kind === kind).slice(0, n).map((x) => toResult(user, p, x));
+        if (results.length) out.push({ id: `${p.id}:${r.id}`, provider: p.id, providerName: p.name, title, results });
+      }
+      return out;
+    } catch (e) {
+      log.debug(`${p.id} browse: ${(e as Error).message}`);
+      return [];
+    }
+  }));
+  return per.flat();
 }
 
 /** A token for a remembered result (`ref`): from memory, else the provider's `item(id)`. 404 when it is gone. */

@@ -105,3 +105,40 @@ export function HBars({ rows, format = (v) => v.toLocaleString(), tone }: { rows
     </ul>
   );
 }
+
+/**
+ * Vertical bars stacked by series (e.g. minutes of films, TV and music per week), drawn with CSS. Each column has a
+ * full text label for screen readers and the tooltip.
+ */
+export function StackedBars({
+  columns, series, height = 200, format = (v) => v.toLocaleString(), title,
+}: {
+  columns: { label: string; axis?: string | null; values: Record<string, number> }[];
+  series: { key: string; label: string; color: string }[];
+  height?: number;
+  format?: (v: number) => string;
+  title?: string;
+}) {
+  const totals = columns.map((c) => series.reduce((a, s) => a + (c.values[s.key] ?? 0), 0));
+  const max = Math.max(0, ...totals);
+  return (
+    <figure className="barchart stacked" aria-label={title}>
+      <div className="barchart-bars" style={{ height }} role="list">
+        {columns.map((c, i) => {
+          const parts = series.filter((s) => (c.values[s.key] ?? 0) > 0);
+          const text = `${c.label}: ${parts.length ? parts.map((s) => `${s.label} ${format(c.values[s.key]!)}`).join(', ') : format(0)}`;
+          return (
+            <div key={i} className="barchart-col" role="listitem" aria-label={text} title={text} tabIndex={columns.length <= 31 ? 0 : undefined}>
+              <div className="stacked-bar" style={{ height: max > 0 ? `${(totals[i]! / max) * 100}%` : 0, animationDelay: `${Math.min(i * 18, 600)}ms` }}>
+                {parts.map((s) => <span key={s.key} style={{ flexGrow: c.values[s.key], background: s.color }} />)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="barchart-axis" aria-hidden="true">
+        {columns.map((c, i) => <span key={i}>{c.axis ?? ''}</span>)}
+      </div>
+    </figure>
+  );
+}
