@@ -1717,6 +1717,17 @@ export interface ArrWebhookInfo {
   token: string;
 }
 
+/** Whether Vibe's webhook is set up in one *arr (GET /arr/webhook/status, admin). */
+export interface ArrWebhookStatus {
+  /** The instance id in the server settings. */
+  id: string;
+  name: string;
+  kind: ArrKind;
+  /** connected: imports reach Vibe; outdated: an old URL or the import trigger off; missing: not set up; error: unreachable. */
+  state: 'connected' | 'outdated' | 'missing' | 'error';
+  message: string | null;
+}
+
 /** A library title as found in the *arr instances (GET /arr/item/:itemId, admin). */
 export interface ArrItemMatch {
   instance: ArrInstanceRef;
