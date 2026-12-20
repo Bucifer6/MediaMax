@@ -25,6 +25,7 @@ import { normalizeComforts } from './audio.js';
 import { limitAddress, Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { invalidateAllowed } from './music/allowed.js';
 import { clearLastJob } from './playlistImport/store.js';
+import { combineTags, parentalPatch, storedParental } from './parental.js';
 
 /* ----------------------------- hashing ----------------------------- */
 
@@ -336,6 +337,8 @@ export function toUser(r: Row, all?: Row[]): User {
     avatarId: r.avatar ? null : r.avatar_builtin ?? null,
     hideUnrated: !!r.hide_unrated,
     hideExplicit: !!r.hide_explicit,
+    // Administrators are never restricted, also when acting as an ordinary user behind a media URL (requireActingUser).
+    ...(r.is_admin ? { blockedTags: [], allowedTags: [], viewingSchedule: [] } : storedParental(r)),
   };
   if (!r.avatar && isBuiltinAvatar(r.avatar_builtin)) u.avatarUrl = builtinAvatarUrl(r.avatar_builtin);
   if (r.parent_user_id) {
@@ -380,6 +383,8 @@ function applyAccountLimits(u: User, r: Row, owner: Row) {
   u.maxStreams = owner.max_streams ?? null;
   u.disabled = u.disabled || !!owner.disabled;
   u.ownerName = owner.display_name;
+  // Tags: blocked by either list, allowed only by both. The owner's schedule is checked at playback (parental.ts).
+  Object.assign(u, combineTags({ blockedTags: u.blockedTags ?? [], allowedTags: u.allowedTags ?? [] }, owner));
 }
 
 const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true, kidsHideExplicit: true };
@@ -427,6 +432,7 @@ export function createUserHashed(req: CreateUserRequest, hashes: UserSecretHashe
   if (db.get('SELECT 1 FROM users WHERE username = ?', username)) throw conflict('Username already exists');
   if (req.password && req.password.length < 8) throw badRequest('Password must be at least 8 characters');
   if (req.pin) validatePin(req.pin);
+  const parental = parentalPatch(req);
   const id = newId();
   // New users start from the server's default request permissions; the legacy `allowRequest4k` flag still grants 4K.
   const base = defaultPermissions();
@@ -455,6 +461,7 @@ export function createUserHashed(req: CreateUserRequest, hashes: UserSecretHashe
     show_on_signin: !!req.showOnSignIn,
     preferences: NEW_USER_PREFS,
     created_at: nowIso(),
+    ...parental,
   });
   return getUser(id);
 }
@@ -464,6 +471,7 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
   if (req.password != null && typeof req.password !== 'string') throw badRequest('Password must be a string');
   if (req.password && req.password.length < 8) throw badRequest('Password must be at least 8 characters');
   if (req.pin) validatePin(req.pin);
+  const parental = parentalPatch(req);
   const hashes = await hashUserSecrets(req);
   const cur = getUserRow(id);
   if (cur.parent_user_id && (req.isAdmin || req.password || req.username !== undefined)) throw badRequest('Profiles cannot be administrators, have a password or a username; edit them under the owner\'s profiles');
@@ -493,6 +501,7 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
   }
   if (req.maxStreams !== undefined) patch.max_streams = req.maxStreams && req.maxStreams > 0 ? Math.min(100, Math.trunc(req.maxStreams)) : null;
   Object.assign(patch, requestPermsPatch(cur, req));
+  Object.assign(patch, parental);
   if (patch.disabled && id === actorId) throw badRequest('You cannot disable yourself');
   // An empty password removes it (passwordless sign-in, see passwordlessAllowed), which administrators never get.
   const adminAfter = patch.is_admin !== undefined ? !!patch.is_admin : !!cur.is_admin;
@@ -503,7 +512,7 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
   db.update('users', id, patch);
   if (permsBefore) capProfilesToOwner(id, permsBefore);
   // Library access and rating caps bound what music a person (and, through the owner, their profiles) may hear.
-  if (patch.library_ids !== undefined || patch.max_rating !== undefined || patch.is_admin !== undefined) invalidateAllowed();
+  if (patch.library_ids !== undefined || patch.max_rating !== undefined || patch.is_admin !== undefined || patch.blocked_tags !== undefined || patch.allowed_tags !== undefined) invalidateAllowed();
   if (patch.pin_hash !== undefined) clearFailures(`p:${id}`);
   if (patch.disabled || patch.password_hash !== undefined) {
     // Signs the account out everywhere, including its profiles' sessions.

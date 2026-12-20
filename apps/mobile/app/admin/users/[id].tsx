@@ -11,6 +11,7 @@ import { SettingSection } from '@/components/SettingRow';
 import { EmptyState } from '@/components/States';
 import { T } from '@/components/Text';
 import { DjRestrictionsEditor } from '@/admin/DjRestrictions';
+import { ParentalControls, scheduleProblem } from '@/admin/ParentalControls';
 import { isDirty } from '@/admin/form';
 import { CONTENT_RATINGS, isIptvLibrary } from '@/admin/format';
 import { DEFAULT_QUOTAS, DEFAULT_REQUEST_PERMISSIONS, PermissionsEditor, QuotaFields } from '@/admin/RequestAccess';
@@ -53,6 +54,9 @@ function initialForm(u: User | undefined, defaults: RequestPermissions): Form {
     maxStreams: u?.maxStreams ?? null,
     disabled: u?.disabled ?? false,
     showOnSignIn: u?.showOnSignIn ?? false,
+    blockedTags: u?.blockedTags ?? [],
+    allowedTags: u?.allowedTags ?? [],
+    viewingSchedule: u?.viewingSchedule ?? [],
   };
 }
 
@@ -116,6 +120,8 @@ export default function AdminUserEdit() {
   const save = async () => {
     if (!f) return;
     if (pinInvalid) return showError(tr('admin.users.pinMustBe4'));
+    const badSchedule = scheduleProblem(f.viewingSchedule ?? []);
+    if (badSchedule) return showError(tr(badSchedule));
     setBusy(true);
     try {
       const body: Form = { ...f, displayName: f.displayName || f.username };
@@ -272,6 +278,12 @@ export default function AdminUserEdit() {
             <SwitchField label={tr('admin.users.showOnSignIn')} hint={tr('admin.users.listThisUserOn')} value={!!f.showOnSignIn} onChange={(v) => set('showOnSignIn', v)} />
             {initial ? <SwitchField label={tr('admin.users.disabled')} hint={tr('admin.users.blocksSignInAnd')} value={!!f.disabled} disabled={isSelf} onChange={(v) => set('disabled', v)} /> : null}
           </SettingSection>
+          {!f.isAdmin ? (
+            <ParentalControls
+              value={{ blockedTags: f.blockedTags ?? [], allowedTags: f.allowedTags ?? [], viewingSchedule: f.viewingSchedule ?? [] }}
+              onChange={(v) => setF((x) => (x ? { ...x, ...v } : x))}
+            />
+          ) : null}
           {initial && djr ? (
             <DjRestrictionsEditor
               value={djr}

@@ -3,7 +3,7 @@ title: Utilizatori, permisiuni, invitații și profiluri
 summary: Adaugă utilizatori, invită oameni printr-un link, setează ce poate face fiecare cont și gestionează profilurile, inclusiv pe cele pentru copii.
 section: admin
 audience: admin
-keywords: utilizatori, users, adaugă utilizator, add user, invitație, invite, link de invitație, permisiuni, permissions, acces la biblioteci, limită de vârstă, clasificare, control parental, parental controls, copii, kids, profiluri, profiles, fluxuri, streams, transcodare, transcoding, doar acasă, home only, descărcări, downloads, tv live, live tv, dvr, manager de cereri, dezactivare, resetare autentificare în doi pași, 2fa, sso, oidc
+keywords: utilizatori, users, adaugă utilizator, add user, invitație, invite, link de invitație, permisiuni, permissions, acces la biblioteci, limită de vârstă, clasificare, etichete blocate, etichete permise, program de vizionare, control parental, parental controls, copii, kids, profiluri, profiles, fluxuri, streams, transcodare, transcoding, doar acasă, home only, descărcări, downloads, tv live, live tv, dvr, manager de cereri, dezactivare, resetare autentificare în doi pași, 2fa, sso, oidc
 related: profiles, admin-requests, admin-setup
 order: 3
 ---
@@ -33,6 +33,16 @@ Deschide un utilizator în **Administrare → Utilizatori** ca să setezi:
 
 Selectează mai mulți utilizatori ca să folosești **Editare în masă** și folosește **Permisiuni implicite** pentru conturile noi. Meniul **Mai multe** conține **Resetează autentificarea în doi pași** pentru cineva care și-a pierdut aplicația de autentificare.
 
+## Control parental {#parental-controls}
+
+Pe lângă limita de vârstă, **Controlul parental** al unui utilizator (îl deschizi din **Administrare → Utilizatori**; fiecare profil îl are pe al său, setat de administrator sau de proprietarul contului din **Setări → Profiluri**) cuprinde:
+
+- **Etichete blocate**: titlurile cu oricare dintre aceste etichete sunt ascunse peste tot (navigare, căutare, Acasă, pagina lor) și nu pornesc niciodată. Etichetele unui serial sau album se aplică și sezoanelor, episoadelor și melodiilor sale.
+- **Etichete permise**: imediat ce adaugi una, utilizatorul vede doar titlurile care au cel puțin una dintre ele (sau al căror serial sau album are una). Colecțiile și playlisturile rămân, arătând doar ce este permis.
+- **Program de vizionare**: zilele și orele în care poate porni redarea, după ora serverului. În afara oricărui interval orar, utilizatorul se poate conecta și poate naviga, dar orice încearcă să redea este refuzat cu *Vizionarea nu este permisă la această oră*, iar un flux care rulează deja se oprește în cel mult un minut după ce se termină intervalul. Fără intervale orare, oricând. Un interval care trece de miezul nopții înseamnă două intervale (de exemplu de la 18:00 la 24:00, apoi de la 00:00 la 01:00 a doua zi).
+
+Etichetele sunt genurile afișate pe titluri (Horror, Animație, Familie…), indiferent de majuscule. Etichetele blocate au prioritate față de cele permise. Administratorii nu sunt niciodată limitați de aceste setări.
+
 ## Profiluri {#profiles}
 
 Proprietarii conturilor își adaugă singuri profilurile (**Setări → Profiluri**). În **Administrare → Utilizatori**, profilurile sunt afișate sub proprietarul lor. **Setări profil** stabilește:
@@ -41,7 +51,7 @@ Proprietarii conturilor își adaugă singuri profilurile (**Setări → Profilu
 - **Limită de vârstă implicită pentru profilurile copiilor** dacă profilurile noi pentru copii ascund titlurile neclasificate și dacă **omit muzica explicită** (pornit implicit: melodiile marcate explicit sunt ascunse și nu se redau niciodată; fiecare profil are propriul comutator **Omite muzica explicită**);
 - **Profilurile pentru copii pot viziona TV live** (canalele nu au clasificări de vârstă, așa că setarea e dezactivată implicit).
 
-Un profil nu primește niciodată mai mult decât proprietarul său: câștigă limita de vârstă mai strictă, iar accesul la biblioteci este un subset al celui al proprietarului.
+Un profil nu primește niciodată mai mult decât proprietarul său: câștigă limita de vârstă mai strictă, accesul la biblioteci este un subset al celui al proprietarului, iar etichetele blocate, etichetele permise și programul de vizionare ale proprietarului se aplică profilului pe lângă ale sale.
 
 ## Profiluri fără parolă {#passwordless-profiles}
 

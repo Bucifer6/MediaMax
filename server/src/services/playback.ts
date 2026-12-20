@@ -36,6 +36,7 @@ import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, s
 import { forgetThroughput, throughputOf } from './throughput.js';
 import { PlanCache, WarmSlots, bandwidthBucket, canWarm, stableJson, type WarmJobHandle } from './warmup.js';
 import { ffmpegInput, remoteInputArgs } from './untrustedMedia.js';
+import { assertWatchingAllowed, outsideScheduleMessage, watchingAllowed } from './parental.js';
 /** Input options for remote (IPTV) files (kept here for the routes that import it from playback). */
 export { remoteInputArgs };
 
@@ -168,6 +169,8 @@ export function assertRemoteAllowed(u: Pick<User, 'allowRemote' | 'isAdmin'>, re
 export function assertCanStartSession(ctx: AuthContext, remoteAddr: string | null, multiview = false) {
   const u = ctx.user;
   assertRemoteAllowed(u, remoteAddr);
+  // Outside the user's viewing schedule nothing starts: films, episodes, music, Live TV, source-plugin streams.
+  assertWatchingAllowed(u);
   if (u.maxStreams && !u.isAdmin) {
     // Other devices count; on this device only multiview tiles that will keep running alongside the new one count.
     // The limit is per account: the owner and all of its profiles share it.
@@ -349,6 +352,25 @@ export function reapSessions() {
     if (now - s.lastActivity > idleLimit) {
       log.info(`Reaping idle session ${s.id} (${s.title})`);
       stopSession(s.id, 'idle', false);
+    }
+  }
+  stopSessionsOutsideSchedule();
+}
+
+/**
+ * A viewing window has ended (or an admin has just set a schedule): stop the user's streams, telling the player why.
+ * Run with the reaper (every 30 s); stream requests are refused in between (routes/playback.ts).
+ */
+export function stopSessionsOutsideSchedule(now?: Date) {
+  const allowed = new Map<string, boolean>();
+  for (const s of [...sessions.values()]) {
+    if (s.preview) continue;
+    const u = s.ctx.user;
+    let ok = allowed.get(u.id);
+    if (ok === undefined) allowed.set(u.id, (ok = watchingAllowed(u, now)));
+    if (!ok) {
+      log.info(`Stopping ${u.displayName}'s stream of ${s.title}: outside their viewing schedule`);
+      stopSession(s.id, outsideScheduleMessage(u));
     }
   }
 }

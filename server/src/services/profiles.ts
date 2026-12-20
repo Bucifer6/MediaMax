@@ -22,6 +22,7 @@ import { confirmSecret, deleteOwnedPlaylists, getUser, getUserRow, hashUserSecre
 import { capPermissions, NO_REQUEST_PERMISSIONS, normalizePermissions, normalizeQuotas, defaultQuotas, ownerPermissions } from './requestPerms.js';
 import { allowedLibraryIds } from './items.js';
 import { invalidateAllowed } from './music/allowed.js';
+import { parentalPatch, storedParental } from './parental.js';
 
 const COLORS = ['#e50914', '#f5b700', '#2a9d8f', '#4361ee', '#7b2cbf', '#ef476f', '#06d6a0', '#ff7a59'];
 
@@ -58,6 +59,7 @@ export function toProfile(r: Row, owner?: Row): Profile {
     requestPermissions: r.request_perms ? { ...normalizePermissions(parseJson(r.request_perms, {})), manageRequests: false } : null,
     requestQuotas: quotas ? normalizeQuotas(quotas, defaultQuotas()) : null,
     themeId: prefs.themeId ?? null,
+    ...storedParental(r),
     createdAt: r.created_at,
     lastSeenAt: r.last_seen_at ?? null,
   };
@@ -146,6 +148,8 @@ function profilePatch(owner: Row, cur: Row | null, req: UpdateProfileRequest, ac
   }
   if (req.allowLiveTv !== undefined) patch.allow_live_tv = !!req.allowLiveTv;
   if (req.allowDownloads !== undefined) patch.allow_downloads = !!req.allowDownloads;
+  // Tags and viewing schedule: owners may set them freely, as the owner's own always apply to the profile as well.
+  Object.assign(patch, parentalPatch(req));
   if (req.requestPermissions !== undefined) {
     if (req.requestPermissions === null) patch.request_perms = null;
     else {

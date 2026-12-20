@@ -17,6 +17,7 @@ import { DjRestrictionsEditor } from './AiDjRestrictions';
 import type { Profile, ProfileSettings } from '@mediamax/shared';
 import { profilesApi, RATING_CHOICES } from '../api/profiles';
 import { ProfileAvatar, ProfileEditor } from '../components/ProfileEditor';
+import { ParentalControlsEditor, scheduleProblem } from '../components/ParentalControlsEditor';
 import { t as tr } from '../i18n';
 
 type Form = CreateUserRequest & { disabled?: boolean; requestPermissions: RequestPermissions; requestQuotas: RequestQuotas | null };
@@ -78,6 +79,9 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
     maxStreams: initial?.maxStreams ?? null,
     disabled: initial?.disabled ?? false,
     showOnSignIn: initial?.showOnSignIn ?? false,
+    blockedTags: initial?.blockedTags ?? [],
+    allowedTags: initial?.allowedTags ?? [],
+    viewingSchedule: initial?.viewingSchedule ?? [],
   });
   const [busy, setBusy] = useState(false);
   // Admin-enforced DJ restrictions (own endpoint; saved with the form).
@@ -106,6 +110,8 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
 
   const submit = async () => {
     if (pinInvalid) return toast.show(tr('admin.users.pinMustBe4'), 'error');
+    const badSchedule = scheduleProblem(f.viewingSchedule ?? []);
+    if (badSchedule) return toast.show(tr(badSchedule), 'error');
     setBusy(true);
     try {
       const body: Form = { ...f, displayName: f.displayName || f.username };
@@ -198,6 +204,11 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
           <Switch checked={!!f.showOnSignIn} onChange={(v) => set('showOnSignIn', v)} label={tr('admin.users.showOnSignIn')} hint={tr('admin.users.listThisUserOn')} />
           {initial && <Switch checked={!!f.disabled} onChange={(v) => set('disabled', v)} label={tr('admin.users.disabled')} hint={tr('admin.users.blocksSignInAnd')} disabled={isSelf} />}
         </div>
+        {!f.isAdmin && (
+          <ParentalControlsEditor
+            value={{ blockedTags: f.blockedTags ?? [], allowedTags: f.allowedTags ?? [], viewingSchedule: f.viewingSchedule ?? [] }}
+            onChange={(v) => setF((x) => ({ ...x, ...v }))} />
+        )}
         {initial && djr && <DjRestrictionsEditor value={djr} onChange={(r) => { setDjr(r); setDjrDirty(true); }} />}
         <RequestAccessSection perms={f.requestPermissions} onPerms={(p) => set('requestPermissions', p)} quotas={f.requestQuotas} onQuotas={(q) => set('requestQuotas', q)} defaults={defaults?.quotas ?? null} isAdmin={!!f.isAdmin} />
       </div>
