@@ -36,6 +36,9 @@ export function extractToken(req: FastifyRequest): string | null {
 }
 
 export async function authHook(req: FastifyRequest) {
+  // Jellyfin apps authenticate per route in their own router (routes/jellyfin/router.ts): their `api_key` is not a Vibe
+  // API key, so it is never checked (or logged as a failure) here.
+  if (JELLYFIN_PATH.test(req.url)) return;
   // Repeated headers/params arrive as arrays: only a single string is a key (anything else falls back to token auth).
   const h = req.headers['x-api-key'];
   const q = (req.query as Record<string, unknown> | undefined)?.api_key;
@@ -56,6 +59,8 @@ export async function authHook(req: FastifyRequest) {
   // A wrong API key is a guessing attempt worth banning for; expired session tokens are normal and are not logged.
   if (apiKey && !req.auth) securityEvent('AUTH_FAIL', req.ip, { reason: 'api_key' });
 }
+
+const JELLYFIN_PATH = /^\/jellyfin(?:[/?]|$)/i;
 
 const MEDIA_ONLY = 'A media token or a token in the address only opens media; send a session in the Authorization header';
 

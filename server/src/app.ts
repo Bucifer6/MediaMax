@@ -244,10 +244,12 @@ export async function buildApp(): Promise<FastifyInstance> {
     await api.register((await import('./routes/ai.js')).default);
     await api.register((await import('./routes/subtitleOcr.js')).default);
     await api.register((await import('./routes/downloads.js')).default);
+    await api.register((await import('./routes/jellyfinAdmin.js')).default);
   }, { prefix: '/api/v1' });
 
   await app.register(dlnaRoutes);
   await app.register(subsonicRoutes);
+  await app.register((await import('./routes/jellyfin/index.js')).default);
   app.get('/health', async () => ({ ok: true }));
   app.get('/manifest.webmanifest', async (_req, reply) => reply.type('application/manifest+json').header('Cache-Control', 'no-cache').send(JSON.stringify((await import('./services/branding.js')).webManifest())));
 
