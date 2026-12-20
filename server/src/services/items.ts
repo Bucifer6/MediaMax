@@ -1257,7 +1257,7 @@ export function nextUp(user: User, limit = 20): Item[] {
   return rowsByIds(user, ids).map(rowToItem);
 }
 
-function recentlyAdded(user: User, libraryId: string | null, limit: number, libraryType?: string): Item[] {
+export function recentlyAdded(user: User, libraryId: string | null, limit: number, libraryType?: string): Item[] {
   const t = libraryType ?? (libraryId ? db.get<{ type: string }>('SELECT type FROM libraries WHERE id = ?', libraryId)?.type : undefined);
   if (t === 'podcasts') return selectItems(user, `i.type = 'podcastepisode' AND i.library_id = ?`, [libraryId], `ORDER BY COALESCE(i.release_date, i.added_at) DESC LIMIT ${limit}`);
   const types = t === 'shows' || t === 'iptv-shows' ? "('show')" : t === 'music' ? "('album')" : t === 'audiobooks' ? "('audiobook')" : t === 'photos' ? "('photo')" : t === 'videos' || t === 'musicvideos' ? "('video')" : t ? "('movie')" : "('movie','show','album')";
