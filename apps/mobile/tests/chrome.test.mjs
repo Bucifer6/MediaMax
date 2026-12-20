@@ -110,3 +110,12 @@ test('the app has no Your DJ or radio host', () => {
     assert.doesNotMatch(text, /your-dj|YourDj|player\/yourDj|player\/radioHost|HostCaption|PlayRulesSheet|TransitionPicker/, `${f} mentions Your DJ or the host`);
   }
 });
+
+test('the bar knows when a full-screen player or Now Playing is open (it is drawn afresh after one closes)', async () => {
+  const { nativeModalOpen } = await import('../src/utils/chrome.ts');
+  assert.equal(nativeModalOpen(['(tabs)', 'player/[id]']), true);
+  assert.equal(nativeModalOpen(['(tabs)', 'item/[id]', 'live/[id]']), true);
+  assert.equal(nativeModalOpen(['(tabs)', 'music']), true);
+  assert.equal(nativeModalOpen(['(tabs)', 'item/[id]']), false);
+  assert.equal(nativeModalOpen(['(tabs)']), false);
+});

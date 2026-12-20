@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, FlatList, Platform, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Animated, FlatList, Platform, Pressable, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
 import { bleedMargins, bleedWidth } from '@/utils/bleed';
@@ -150,6 +150,9 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
             <Img path={t.wide ? item.backdropUrl ?? item.posterUrl : item.posterUrl ?? item.backdropUrl} width={width} style={{ position: 'absolute', width: '100%', height: '100%' }} priority="high" />
             <LinearGradient colors={['transparent', t.alpha(t.colors.overlay, 0.55), t.colors.background]} locations={[0.35, 0.7, 1]} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '75%' }} />
             <LinearGradient colors={[t.alpha(t.colors.background, 0.7), 'transparent']} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 120 }} />
+            {/* Tapping the picture opens the title (film, show or episode), as Info does; a swipe still pages. Hidden from
+                screen readers, which reach the same page through the Info button. */}
+            <Pressable onPress={() => openItem(item)} accessible={false} importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} />
             <View style={{ position: 'absolute', left: t.space.gutter + bleed.left, right: t.space.gutter + bleed.right, bottom: t.space.xl, alignItems: t.wide ? 'flex-start' : 'center', gap: t.space.sm }}>
               <TitleOrLogo item={item} maxWidth={Math.min(t.width * 0.7, 420)} maxHeight={short ? 56 : 90} center={!t.wide} />
               <MetaLine item={item} center={!t.wide} />

@@ -13,14 +13,14 @@
  */
 import { BlurView } from 'expo-blur';
 import { router, useRootNavigationState } from 'expo-router';
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Keyboard, Platform, ScrollView, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t as tr } from '@/i18n';
 import { useCapabilities } from '@/state/session';
 import { getTabsBridge, subscribeTabsBridge } from '@/state/tabsBridge';
 import { DENSE_CHROME_MAX_FONT_SCALE, useTheme } from '@/theme';
-import { activeTab, appStack, bottomChrome, stackNames, tabHref } from '@/utils/chrome';
+import { activeTab, appStack, bottomChrome, nativeModalOpen, stackNames, tabHref } from '@/utils/chrome';
 import { setBottomBarShown, setMiniPlayerCover, setTabBarCover } from '@/utils/stackSpace';
 import { TAB_ORDER, highlightedTab } from '@/utils/tabs';
 import { Focusable } from './Focusable';
@@ -46,8 +46,24 @@ function useKeyboardShown(): boolean {
   return shown;
 }
 
-/** Rendered by the root layout on phones and tablets (never on TV). */
+/**
+ * Rendered by the root layout on phones and tablets (never on TV). Drawn afresh each time a full-screen player, Now
+ * Playing or a viewer closes: on iOS those are native modals, and after one is dismissed (often after rotating) the
+ * bar's native view could stay hidden behind the screens until the app went to the background and back.
+ */
 export function NavBar() {
+  const names = stackNames(appStack(useRootNavigationState()));
+  const modal = nativeModalOpen(names);
+  const [round, setRound] = useState(0);
+  const was = useRef(modal);
+  useEffect(() => {
+    if (was.current && !modal) setRound((n) => n + 1);
+    was.current = modal;
+  }, [modal]);
+  return <NavBarContent key={round} />;
+}
+
+function NavBarContent() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   // The container's state wraps the app's root Stack in expo-router's '__root' route (src/utils/chrome.ts appStack).

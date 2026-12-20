@@ -16,6 +16,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'nav.serverHome': 'Home di {name}',
   'nav.search': 'Cerca',
   'nav.myList': 'La mia lista',
+  'nav.music': 'Musica',
   'nav.libraries': 'Librerie',
   'nav.reorderLibraries': 'Riordina le tue librerie',
   'nav.reorderList': 'Riordina librerie',

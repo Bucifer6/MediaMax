@@ -45,6 +45,11 @@ const MINI = new Set<string>([]);
  */
 const NATIVE_MODALS = new Set(['player/[id]', 'live/[id]', 'live/multiview', 'music', 'photo/[id]', 'settings/wrapped']);
 
+/** Whether a full-screen player, Now Playing or a viewer (presented as a native modal on iOS) is in the stack. */
+export function nativeModalOpen(routeNames: readonly string[]): boolean {
+  return routeNames.some((n) => NATIVE_MODALS.has(n));
+}
+
 /** The chrome one root-stack route asks for (its name as the root stack knows it: 'item/[id]', 'admin'…). */
 export function routeChrome(name: string | undefined): BottomChrome {
   if (!name) return 'none';

@@ -28,13 +28,14 @@ export const TAB_META: Record<string, { label: string; icon: IconName; iconActiv
   discover: { get label() { return tr('nav.discover'); }, icon: 'compass-outline', iconActive: 'compass' },
   downloads: { get label() { return tr('settings.downloads'); }, icon: 'download-outline', iconActive: 'download' },
   settings: { get label() { return tr('nav.settings'); }, icon: 'settings-outline', iconActive: 'settings' },
+  listen: { get label() { return tr('nav.music'); }, icon: 'musical-notes-outline', iconActive: 'musical-notes' },
   mylist: { get label() { return tr('nav.myList'); }, icon: 'bookmark-outline', iconActive: 'bookmark' },
   more: { get label() { return tr('nav.more'); }, icon: 'grid-outline', iconActive: 'grid' },
 };
 
 export function useVisibleTabs() {
   const caps = useCapabilities();
-  // Rules in src/utils/tabs.ts: five tabs at most on phones (My List and More always), TVs keep their own bar.
+  // Rules in src/utils/tabs.ts: five tabs at most on phones (Music or My List, and More always), TVs keep their own bar.
   return (name: string) => name in TAB_META && tabVisible(name, caps, Platform.isTV);
 }
 
