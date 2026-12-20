@@ -90,6 +90,11 @@ const usage = new Map<string, { at: number; bytes: number }[]>();
 function takeBandwidthBudget(userId: string, wanted: number, now = Date.now()): number {
   const max = streamingSettings().bandwidthTestMaxBytes;
   const bytes = Math.max(BANDWIDTH_MIN_BYTES, Math.min(max, Math.floor(Number.isFinite(wanted) ? wanted : 1024 * 1024)));
+  return chargeBandwidthTest(userId, bytes, now);
+}
+
+/** Counts `bytes` of a bandwidth test against the user's per-minute budget (shared with Jellyfin's BitrateTest); 429 when over. */
+export function chargeBandwidthTest(userId: string, bytes: number, now = Date.now()): number {
   const list = (usage.get(userId) ?? []).filter((u) => now - u.at < BANDWIDTH_RATE.windowMs);
   const used = list.reduce((a, u) => a + u.bytes, 0);
   if (list.length >= BANDWIDTH_RATE.maxRequests || used + bytes > BANDWIDTH_RATE.maxBytes) {

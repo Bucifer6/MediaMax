@@ -14,7 +14,7 @@ import { ticksToMs } from '../../services/jellyfin/ticks.js';
 import { clientHints, remoteAddr } from '../../http.js';
 import { HttpError, notFound } from '../../util/errors.js';
 import { serveDirect, serveHls } from '../playback.js';
-import { serveSubtitle } from '../streaming.js';
+import { chargeBandwidthTest, serveSubtitle } from '../streaming.js';
 import { route, type JfCall } from './router.js';
 
 const unauthorized = () => new HttpError(401, 'Authentication required', 'unauthorized');
@@ -152,7 +152,10 @@ route('DELETE', '/Videos/ActiveEncodings', (c) => {
   return undefined;
 });
 
+// One shared block of zeros: each request sends a slice of it, and its bytes count against the user's bandwidth-test budget.
+let zeros: Buffer | null = null;
 route('GET', '/Playback/BitrateTest', (c) => {
-  const size = Math.max(0, Math.min(c.q.int('size') ?? 102_400, BITRATE_TEST_MAX));
-  return c.reply.type('application/octet-stream').header('Cache-Control', 'no-store').send(Buffer.alloc(size));
+  const size = chargeBandwidthTest(c.auth!.user.id, Math.max(0, Math.min(c.q.int('size') ?? 102_400, BITRATE_TEST_MAX)));
+  zeros ??= Buffer.alloc(BITRATE_TEST_MAX);
+  return c.reply.type('application/octet-stream').header('Cache-Control', 'no-store').send(zeros.subarray(0, size));
 });

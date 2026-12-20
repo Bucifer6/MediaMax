@@ -198,6 +198,30 @@ test('PlaybackInfo by GET with query values; StartTimeTicks and stream indexes p
   assert.equal(getSession(r.json().PlaySessionId)?.positionMs, 2000);
 });
 
+test('BitrateTest allocates no new buffer per request and counts against the bandwidth-test budget', async () => {
+  const { resetBandwidthUsage, BANDWIDTH_RATE } = await import('../src/routes/streaming.ts');
+  resetBandwidthUsage();
+  await get('/Playback/BitrateTest?size=1000'); // the shared block is made once, on first use
+  const alloc = Buffer.alloc;
+  let big = 0;
+  (Buffer as any).alloc = (n: number, ...rest: any[]) => {
+    if (n >= 100_000) big++;
+    return (alloc as any).call(Buffer, n, ...rest);
+  };
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await get('/Playback/BitrateTest?size=1000000')).rawPayload.length, 1_000_000);
+  } finally {
+    Buffer.alloc = alloc;
+  }
+  assert.equal(big, 0);
+  // 10 MiB a time: the per-user byte budget runs out, then 429.
+  let codes: number[] = [];
+  for (let i = 0; i < Math.ceil(BANDWIDTH_RATE.maxBytes / (10 * 1024 * 1024)) + 1; i++) codes.push((await get('/Playback/BitrateTest?size=50000000')).statusCode);
+  assert.equal(codes.at(-1), 429);
+  assert.ok(codes.slice(0, -2).every((c) => c === 200));
+  resetBandwidthUsage();
+});
+
 test('BitrateTest sends zero bytes, capped at 10 MB', async () => {
   const r = await get('/Playback/BitrateTest?size=5000');
   assert.equal(r.statusCode, 200);
