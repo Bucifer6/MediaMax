@@ -6416,7 +6416,7 @@ export const en = {
   'server.task.made-for-you.name': 'Make “Made for you” playlists',
   'server.task.made-for-you.description': 'Refresh each active listener’s Daily Mixes, On Repeat and Liked Songs every day, Discover Weekly on Mondays and New on the server on Fridays, at the first run after 04:00 server time.',
   'server.task.cleanup.name': 'Clean up',
-  'server.task.cleanup.description': 'Prune old activity, guide data, cached images and stale transcode files.',
+  'server.task.cleanup.description': "Prune old activity, guide data, cached images, old crash reports and stale transcode files; add the weekly summary of who played what.",
   'admin.updates.steps.docker': 'Pull the new image and re-create the container: `docker compose pull && docker compose up -d` (Docker Compose), update the container in your NAS’s container manager, or run `sudo /opt/vibe/install.sh --upgrade` for the deploy kit.',
   'admin.updates.steps.linux': 'Download the new `vibe-<version>-linux-<arch>.tar.gz` from the release page, `sudo systemctl stop vibe`, remove the old `web` folder, copy the new files over the old ones, then `sudo systemctl start vibe`.',
   'admin.updates.steps.windows-portable': 'This copy was installed from the zip. Download and run the new `vibe-<version>-windows-x64-setup.exe` from the release page (it takes over this install), or extract the new zip and run `install-service.ps1` again.',

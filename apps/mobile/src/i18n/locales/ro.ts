@@ -6269,7 +6269,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'server.task.made-for-you.name': 'Creează playlisturile „Făcute pentru tine”',
   'server.task.made-for-you.description': 'Reface pentru fiecare ascultător activ mixurile zilnice, Pe repeat și Melodii apreciate în fiecare zi, Descoperiri săptămânale lunea și Nou pe server vinerea, la prima rulare după ora 04:00 a serverului.',
   'server.task.cleanup.name': 'Curățenie',
-  'server.task.cleanup.description': 'Șterge activitatea veche, datele de ghid, imaginile din cache și fișierele de transcodare rămase.',
+  'server.task.cleanup.description': "Șterge activitatea veche, datele de ghid, imaginile din cache, rapoartele vechi de erori fatale și fișierele de transcodare rămase; adaugă rezumatul săptămânal cu cine ce a redat.",
   'admin.updates.steps.docker': 'Descarcă imaginea nouă și recreează containerul: `docker compose pull && docker compose up -d` (Docker Compose), actualizează containerul din managerul de containere al NAS-ului sau rulează `sudo /opt/vibe/install.sh --upgrade` pentru kitul de instalare.',
   'admin.updates.steps.linux': 'Descarcă noul `vibe-<version>-linux-<arch>.tar.gz` de pe pagina versiunii, `sudo systemctl stop vibe`, șterge vechiul folder `web`, copiază fișierele noi peste cele vechi, apoi `sudo systemctl start vibe`.',
   'admin.updates.steps.windows-portable': 'Această copie a fost instalată din arhiva zip. Descarcă și rulează noul `vibe-<version>-windows-x64-setup.exe` de pe pagina versiunii (preia această instalare) sau dezarhivează noul zip și rulează din nou `install-service.ps1`.',

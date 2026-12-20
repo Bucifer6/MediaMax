@@ -12,7 +12,7 @@ import { db } from '../db.js';
 import { config } from '../config.js';
 import { getKv, setKv, getSettings } from './settings.js';
 import { bus, events } from './events.js';
-import { logger } from '../util/log.js';
+import { logger, pruneCrashReports } from '../util/log.js';
 import { notFound } from '../util/errors.js';
 import { parseJson } from '../util/misc.js';
 import { sidecarStamp } from './subtitles.js';
@@ -391,7 +391,7 @@ const DEFS: TaskDef[] = [
     },
   },
   {
-    id: 'cleanup', name: 'Clean up', description: 'Prune old activity, guide data, cached images and stale transcode files; add the weekly summary of who played what.',
+    id: 'cleanup', name: 'Clean up', description: 'Prune old activity, guide data, cached images, old crash reports and stale transcode files; add the weekly summary of who played what.',
     interval: () => 24 * 60,
     run: async () => {
       pruneActivity();
@@ -403,6 +403,7 @@ const DEFS: TaskDef[] = [
       pruneSubtitleCache();
       pruneRecaps();
       sweepTranscodeDir();
+      pruneCrashReports();
       db.exec('PRAGMA optimize');
     },
   },
