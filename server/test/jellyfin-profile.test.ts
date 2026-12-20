@@ -84,6 +84,17 @@ test('Swiftfin (AVPlayer): HDR10 and Dolby Vision through its VideoRangeType lis
   assert.equal(h.videoRange?.hlg, false);
 });
 
+test('Dolby Vision only when the app lists plain DOVI (DOVIWith… means the base layer is shown)', () => {
+  const dp = (value: string) => ({
+    DirectPlayProfiles: [{ Type: 'Video', Container: 'mp4', VideoCodec: 'hevc', AudioCodec: 'aac' }],
+    CodecProfiles: [{ Type: 'Video', Codec: 'hevc', Conditions: [{ Condition: 'EqualsAny', Property: 'VideoRangeType', Value: value, IsRequired: false }] }],
+  });
+  const base = toVibeProfile(dp('SDR|HDR10|HLG|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR|DOVIWithHDR10Plus'), { client: 'Swiftfin iOS', media: hevcHdr }).profile;
+  assert.deepEqual(base.videoRange, { hdr10: true, hlg: true, hdr10Plus: false, dolbyVision: false });
+  const dovi = toVibeProfile(dp('SDR|HDR10|DOVIWithHDR10|DOVI'), { client: 'Swiftfin iOS', media: hevcHdr }).profile;
+  assert.equal(dovi.videoRange?.dolbyVision, true);
+});
+
 test('no profile: defaults only, no range or size limits', () => {
   const r = toVibeProfile(undefined, { client: 'x' });
   assert.equal(r.profile.videoRange, undefined);
@@ -106,6 +117,6 @@ test('condition types: NotEquals lists unsupported values; VideoBitDepth caps 10
   const p = toVibeProfile(dp, { client: 'x', media: hevcHdr }).profile;
   assert.deepEqual(p.videoCodecs, ['hevc']);
   assert.equal(p.supportsHls, false);
-  assert.deepEqual(p.videoRange, { hdr10: true, hlg: true, hdr10Plus: true, dolbyVision: true }, 'DOVIWith… values are still allowed');
+  assert.deepEqual(p.videoRange, { hdr10: true, hlg: true, hdr10Plus: true, dolbyVision: false }, 'DOVIWith… values are base-layer only: not Dolby Vision');
   assert.ok(!(p.tenBitCodecs ?? []).includes('hevc'));
 });

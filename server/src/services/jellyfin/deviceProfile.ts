@@ -173,7 +173,7 @@ function videoRangeOf(conds: { c: JfProfileCondition; apply: JfProfileCondition[
     hdr10: supported.has('hdr10'),
     hlg: supported.has('hlg'),
     hdr10Plus: supported.has('hdr10plus'),
-    dolbyVision: [...supported].some((t) => t.startsWith('dovi')),
+    dolbyVision: supported.has('dovi'),
   };
 }
 
