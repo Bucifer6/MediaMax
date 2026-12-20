@@ -1,14 +1,23 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.48
+version: 1.0.49
 ---
 
-**Plugin nella ricerca e musica che riprende da dove l’avevi lasciata · 1.0.48**
+**Statistiche e chi ha riprodotto cosa · 1.0.49**
+
+- **Guarda i brani che piacciono agli altri.** Ognuno ha la propria lista e ora può aprire quelle degli altri in Playlist → Condivise, con nomi come Brani che piacciono a Ana. Solo i mi piace del proprietario la modificano.
+- **Chi ha riprodotto cosa in Attività recente.** Gli amministratori vedono chi ha iniziato a guardare o ascoltare cosa e su quale dispositivo, per esempio Ana started watching The Bear · S1E1 on iPad. La musica compare una volta per persona ogni mezz’ora per non coprire il resto.
+- **Questa settimana.** Amministrazione → Panoramica e Attività hanno un riepilogo Questa settimana per persona: tempo guardato e ascoltato, riproduzioni e il più riprodotto. Una volta a settimana il riepilogo viene aggiunto anche ad Attività recente.
+- **Statistiche come Plex.** Amministrazione → Statistiche mostra le riproduzioni al giorno divise tra musica, film, serie e TV in diretta, i titoli preferiti di ognuno e i film, le serie e gli artisti più riprodotti.
+- **Radarr e Sonarr in un clic.** Amministrazione → Radarr / Sonarr ha Configura webhook. I nuovi download rianalizzano solo la cartella del titolo, così compaiono in pochi secondi.
+- **Limiti per i log.** vibe.log ruota a 10 MB e tiene 3 copie vecchie. L’attività di pulizia elimina i vecchi rapporti di crash, e anche i log di Docker sono limitati.
+- **App mobile 1.0.46:** una scheda Musica nella barra in basso al posto di La mia lista, che passa in Altro. Mostra anche in sola lettura i brani che piacciono agli altri, apre il film, la serie o l’episodio quando tocchi la sua immagine nel carosello della Home e corregge la barra in basso che spariva dopo un film, una serie o la TV in diretta.
+
+**Musica che riprende da dove l’avevi lasciata · 1.0.48**
 
 - **App mobile 1.0.45: In riproduzione si apre a schermo intero.** Avvia un brano, un album, una playlist o la radio e In riproduzione compare a schermo intero, anche sul sito. La musica avviata dall’auto o da un telecomando suona senza aprirlo.
 - **Riprendi da dove eri rimasto.** Il lettore musicale ricorda su ogni dispositivo la coda, il brano e il punto in cui eri, per 30 giorni. Riapri l’app e tocca Riproduci per continuare.
 - **Importa playlist sul telefono.** Altro → Importa playlist porta le playlist da YouTube, Plex, un link Deezer o YouTube o un file esportato, direttamente sul telefono. Spotify e Tidal aprono la pagina di importazione del sito.
-- **Risultati dei plugin nella ricerca.** I plugin ora possono aggiungere brani, film, episodi e canali in diretta alla ricerca. Si riproducono nei soliti lettori musicali e video, come i tuoi file. Li vede solo chi può usare fonti esterne, mai i profili per bambini.
 
 **Home della musica e nuove liste Fatte per te · 1.0.47**
 
@@ -146,7 +155,7 @@ version: 1.0.48
 
 - **Configurare un nuovo server richiede un codice di configurazione, a meno che non lo apri dalla rete di casa.** Aperta con l’indirizzo del server sulla rete di casa, la configurazione funziona come prima. Aperta in altro modo (il tuo dominio, o da internet), il passaggio dell’account amministratore chiede un codice di configurazione monouso. L’installer lo mostra alla fine, e Vibe lo scrive nel suo log e in `setup-code.txt` nella sua cartella dati. Cinque codici sbagliati bloccano quell’indirizzo per 15 minuti. Nessuno che arrivi per primo su un nuovo server può prenderlo, nemmeno con una pagina web che punta il proprio nome al tuo server.
 - **Una sessione rubata non può più aggiungere una password, un PIN o la verifica in due passaggi a un account che non li ha.** Gli account con accesso unico (single sign-on) e i profili di casa senza password devono aver effettuato l’accesso su quel dispositivo negli ultimi 10 minuti per aggiungerne uno (con single sign-on, per un account single sign-on). Altrimenti Vibe chiede di uscire e accedere di nuovo.
-- **Chiavi e password salvate restano legate all’indirizzo per cui sono state salvate.** Quando cambi l’indirizzo di Radarr, Sonarr, Bazarr, un servizio di IA, un servizio di notifiche, Home Assistant, il single sign-on, una sorgente Live TV, il pannello di sicurezza o un’importazione da Emby, Jellyfin o Plex, Vibe chiede di nuovo la chiave o la password invece di inviare quella salvata al nuovo indirizzo. Un nuovo percorso sullo stesso server la mantiene. Le impostazioni dei plugin non sono ancora coperte.
+- **Chiavi e password salvate restano legate all’indirizzo per cui sono state salvate.** Quando cambi l’indirizzo di Radarr, Sonarr, Bazarr, un servizio di IA, un servizio di notifiche, Home Assistant, il single sign-on, una sorgente Live TV, il pannello di sicurezza o un’importazione da Emby, Jellyfin o Plex, Vibe chiede di nuovo la chiave o la password invece di inviare quella salvata al nuovo indirizzo. Un nuovo percorso sullo stesso server la mantiene.
 - **Installer: i visitatori via IPv6 possono essere bloccati.** Con Caddy, Nginx o senza proxy, l’installer dà l’IPv6 alla rete di Vibe quando il server lo ha e Docker è la 27 o successiva. Vibe vede allora l’indirizzo IPv6 di ciascun visitatore, così fail2ban e CrowdSec possono bloccarne uno; prima arrivavano tutti dallo stesso indirizzo Docker e non si poteva. Attivarlo riavvia i container una volta. `--no-ipv6` mantiene solo IPv4, e l’installer torna da solo a IPv4 se Docker non riesce a creare la rete.
 - Le modifiche sono nel server e nell’installer; le app per telefono e TV restano uguali. Su un server già installato, il primo `install.sh --upgrade` (o il primo aggiornamento automatico settimanale) aggiorna l’installer e il successivo attiva l’IPv6.
 
@@ -249,7 +258,6 @@ version: 1.0.48
 
 **Correzioni di sicurezza nella versione 1.0.14**
 
-- **Pagine dei plugin e collegamenti multimediali**: le pagine di amministrazione dei plugin usano credenziali temporanee valide solo per quel plugin. I collegamenti multimediali (quelli aperti dai lettori e dai dispositivi Cast) non consentono più di modificare profili o avatar, né di fare ciò che può fare solo un amministratore.
 - **Immagini**: gli indirizzi delle immagini non si possono più ricavare dai nomi dei file, quindi foto e altre immagini delle tue cartelle non si possono aprire tirando a indovinare. Le app usano i nuovi indirizzi da sole.
 - **Sottotitoli**: un file di sottotitoli scaricato o accanto al video che in realtà non è un sottotitolo viene rifiutato invece di essere aperto.
 - **Accesso dalla rete domestica**: i profili senza password vengono proposti solo nella pagina del server stesso, aperta con il suo indirizzo IP, un nome della rete domestica (come nas.local) o l’indirizzo pubblico impostato nelle Impostazioni. Con altri nomi viene chiesta la password. Un nuovo server si può configurare solo dalla sua pagina.
@@ -431,7 +439,6 @@ version: 1.0.48
 - **Android**: la tastiera non copre più i campi di accesso e abbinamento, piegare il telefono mantiene la posizione e il gesto indietro mostra l'anteprima.
 - **CarPlay e Android Auto nella tua lingua**: le schermate dell'auto (A seguire, messaggi di caricamento e di errore, pulsanti di salto e di velocità) seguono ora la lingua dell'app in inglese, rumeno, spagnolo, francese e italiano.
 - **Privacy in Android Auto**: solo Android Auto, il centro multimediale dell'auto, l'Assistente Google, il Bluetooth, la schermata di blocco e gli altri controller di sistema attendibili possono sfogliare la libreria dal servizio per l'auto; le altre app possono mettere in pausa e riprodurre, ma non vedono nulla.
-- **Limite di stream per le sorgenti esterne**: uno stream da una sorgente esterna ora conta nel limite di stream dell'account finché è in riproduzione e compare in In riproduzione e in Attività.
 - **Messaggi di accesso tradotti**: gli avvisi «Troppi tentativi» e «Account bloccato» compaiono ora nella tua lingua sul web e nell'app per telefono e TV, con i minuti da attendere.
 - Ogni client è limitato a 1.200 richieste al minuto (molto sopra l'uso normale); vedi `MEDIAMAX_RATE_LIMIT`.
 - Le note di rilascio sono state spostate qui dal pop-up che compariva dopo un aggiornamento.

@@ -1,14 +1,23 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.48
+version: 1.0.49
 ---
 
-**Plugins en la búsqueda y música que sigue donde la dejaste · 1.0.48**
+**Estadísticas y quién reprodujo qué · 1.0.49**
+
+- **Mira las canciones que les gustan a los demás.** Cada persona conserva su propia lista y ahora puede abrir las de los demás en Listas → Compartidas, con nombres como Canciones que le gustan a Ana. Solo los me gusta de su dueño la cambian.
+- **Quién reprodujo qué en Actividad reciente.** Los administradores ven quién empezó a ver o escuchar qué y en qué dispositivo, por ejemplo Ana started watching The Bear · S1E1 on iPad. La música aparece una vez por persona cada media hora para no tapar lo demás.
+- **Esta semana.** Administración → Resumen y Actividad tienen un resumen de Esta semana por persona: tiempo visto y escuchado, reproducciones y lo más reproducido. Una vez por semana el resumen también se añade a Actividad reciente.
+- **Estadísticas como en Plex.** Administración → Estadísticas muestra las reproducciones por día separadas en música, películas, series y TV en directo, lo más visto por cada persona y las películas, series y artistas más reproducidos.
+- **Radarr y Sonarr en un clic.** Administración → Radarr / Sonarr tiene Configurar webhook. Las nuevas descargas vuelven a escanear solo la carpeta de ese título, así que aparecen en segundos.
+- **Límites de registros.** vibe.log rota a los 10 MB y guarda 3 copias antiguas. La tarea de limpieza borra los informes de fallos antiguos, y los registros de Docker también tienen límite.
+- **App móvil 1.0.46:** tiene una pestaña Música en la barra inferior en lugar de Mi lista, que pasa a Más. También muestra en solo lectura las canciones que les gustan a los demás, abre la película, serie o episodio al tocar su imagen en el carrusel de Inicio y corrige la barra inferior que desaparecía al terminar una película, serie o TV en directo.
+
+**Música que sigue donde la dejaste · 1.0.48**
 
 - **App móvil 1.0.45: Reproduciendo se abre a pantalla completa.** Pon una canción, un álbum, una lista o la radio y Reproduciendo aparece a pantalla completa, también en la web. La música iniciada desde el coche o un mando sigue sonando sin abrirlo.
 - **Sigue donde lo dejaste.** El reproductor de música recuerda en cada dispositivo tu cola, la canción y el punto en que ibas, durante 30 días. Vuelve a abrir la app y pulsa Reproducir para continuar.
 - **Importa listas en el móvil.** Más → Importar listas trae listas de YouTube, Plex, un enlace de Deezer o YouTube o un archivo exportado, directamente en el móvil. Spotify y Tidal abren la página de importación de la web.
-- **Resultados de plugins en la búsqueda.** Los plugins ya pueden añadir canciones, películas, episodios y canales en directo a la búsqueda. Se reproducen en los reproductores de música y vídeo de siempre, como tus propios archivos. Solo los ven quienes pueden usar fuentes externas, nunca los perfiles infantiles.
 
 **Inicio de música y nuevas listas Hecho para ti · 1.0.47**
 
@@ -146,7 +155,7 @@ version: 1.0.48
 
 - **Configurar un servidor nuevo pide un código de configuración, salvo que lo abras desde tu red doméstica.** Abierta con la dirección del servidor en tu red doméstica, la configuración funciona como antes. Abierta de otra forma (tu dominio o desde internet), el paso de la cuenta de administrador pide un código de configuración de un solo uso. El instalador lo muestra al terminar, y Vibe lo escribe en su registro y en `setup-code.txt` en su carpeta de datos. Cinco códigos incorrectos bloquean esa dirección 15 minutos. Nadie que llegue primero a un servidor nuevo puede quedárselo, ni siquiera con una página web que apunte su propio nombre a tu servidor.
 - **Una sesión robada ya no puede añadir una contraseña, un PIN ni la verificación en dos pasos a una cuenta que no los tiene.** Las cuentas con inicio de sesión único (single sign-on) y los perfiles de casa sin contraseña deben haber iniciado sesión en ese dispositivo en los últimos 10 minutos para añadir uno (con single sign-on, en una cuenta de single sign-on). Si no, Vibe te pide cerrar sesión y volver a iniciarla.
-- **Las claves y contraseñas guardadas se quedan con la dirección para la que se guardaron.** Al cambiar la dirección de Radarr, Sonarr, Bazarr, un servicio de IA, un servicio de notificaciones, Home Assistant, el single sign-on, una fuente de Live TV, el panel de seguridad o una importación de Emby, Jellyfin o Plex, Vibe vuelve a pedir la clave o contraseña en lugar de enviar la guardada a la nueva dirección. Una ruta nueva en el mismo servidor la conserva. Los ajustes de los plugins aún no están cubiertos.
+- **Las claves y contraseñas guardadas se quedan con la dirección para la que se guardaron.** Al cambiar la dirección de Radarr, Sonarr, Bazarr, un servicio de IA, un servicio de notificaciones, Home Assistant, el single sign-on, una fuente de Live TV, el panel de seguridad o una importación de Emby, Jellyfin o Plex, Vibe vuelve a pedir la clave o contraseña en lugar de enviar la guardada a la nueva dirección. Una ruta nueva en el mismo servidor la conserva.
 - **Instalador: se puede bloquear a los visitantes por IPv6.** Con Caddy, Nginx o sin proxy, el instalador da IPv6 a la red de Vibe cuando el servidor lo tiene y Docker es 27 o posterior. Vibe ve entonces la dirección IPv6 propia de cada visitante, así que fail2ban y CrowdSec pueden bloquear a uno; antes todos llegaban desde la misma dirección de Docker y no se podía. Activarlo reinicia los contenedores una vez. `--no-ipv6` mantiene solo IPv4, y el instalador vuelve a IPv4 por sí solo si Docker no puede crear la red.
 - Los cambios están en el servidor y el instalador; las apps de teléfono y TV no cambian. En un servidor ya instalado, el primer `install.sh --upgrade` (o la primera actualización automática semanal) actualiza el instalador y el siguiente activa IPv6.
 
@@ -249,7 +258,6 @@ version: 1.0.48
 
 **Correcciones de seguridad en 1.0.14**
 
-- **Páginas de complementos y enlaces multimedia**: las páginas de administración de los complementos usan credenciales temporales que solo sirven para ese complemento. Los enlaces multimedia (los que abren los reproductores y los dispositivos Cast) ya no permiten modificar perfiles ni avatares, ni hacer nada que solo pueda hacer un administrador.
 - **Imágenes**: las direcciones de las imágenes ya no se pueden deducir de los nombres de archivo, así que las fotos y demás imágenes de tus carpetas no se pueden abrir adivinando. Las aplicaciones usan las nuevas direcciones por sí solas.
 - **Subtítulos**: un archivo de subtítulos descargado o junto al vídeo que en realidad no es un subtítulo se rechaza en lugar de abrirse.
 - **Inicio de sesión en la red doméstica**: los perfiles sin contraseña solo se ofrecen en la página del propio servidor, abierta con su dirección IP, un nombre de la red doméstica (como nas.local) o la dirección pública configurada en Ajustes. Con otros nombres se pide la contraseña. Un servidor nuevo solo se puede configurar desde su propia página.
@@ -431,7 +439,6 @@ version: 1.0.48
 - **Android**: el teclado ya no tapa los campos de inicio de sesión y emparejamiento, plegar el teléfono conserva tu sitio y el gesto de volver muestra su vista previa.
 - **CarPlay y Android Auto en tu idioma**: las pantallas del coche (A continuación, mensajes de carga y de error, botones de salto y de velocidad) siguen ahora el idioma de la app en inglés, rumano, español, francés e italiano.
 - **Privacidad en Android Auto**: solo Android Auto, el centro multimedia del coche, el Asistente de Google, Bluetooth, la pantalla de bloqueo y otros controladores de confianza del sistema pueden explorar tu biblioteca desde el servicio del coche; las demás apps pueden pausar y reproducir, pero no ven nada.
-- **Límite de reproducciones para fuentes externas**: una reproducción desde una fuente externa cuenta ahora en el límite de la cuenta mientras dura y aparece en Reproduciendo ahora y en Actividad.
 - **Mensajes de inicio de sesión traducidos**: los avisos «Demasiados intentos» y «Cuenta bloqueada» aparecen ahora en tu idioma en la web y en la app del teléfono y la TV, con los minutos que hay que esperar.
 - Cada cliente está limitado a 1200 solicitudes por minuto (muy por encima del uso normal); consulta `MEDIAMAX_RATE_LIMIT`.
 - Las notas de la versión se han trasladado aquí desde la ventana emergente que aparecía tras una actualización.

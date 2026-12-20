@@ -1,14 +1,23 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.48
+version: 1.0.49
 ---
 
-**Les plugins dans la recherche, une musique qui reprend où vous l’avez laissée · 1.0.48**
+**Statistiques et qui a lu quoi · 1.0.49**
+
+- **Voyez les titres likés des autres.** Chacun garde sa propre liste et peut désormais ouvrir celle des autres dans Playlists → Partagées, sous un nom comme Titres likés par Ana. Seuls les likes de son propriétaire la modifient.
+- **Qui a lu quoi dans l’activité récente.** Les administrateurs voient qui a commencé à regarder ou écouter quoi, et sur quel appareil, par exemple Ana started watching The Bear · S1E1 on iPad. La musique apparaît une fois par personne et par demi-heure pour ne pas masquer le reste.
+- **Cette semaine.** Administration → Vue d’ensemble et Activité ont un résumé Cette semaine par personne : temps regardé et écouté, lectures et le plus lu. Une fois par semaine, le résumé est aussi ajouté à l’activité récente.
+- **Des statistiques comme Plex.** Administration → Statistiques affiche les lectures par jour réparties entre musique, films, séries et TV en direct, les titres préférés de chacun et les films, séries et artistes les plus lus.
+- **Radarr et Sonarr en un clic.** Administration → Radarr / Sonarr propose Configurer le webhook. Les nouveaux téléchargements relancent l’analyse du seul dossier du titre, ils apparaissent en quelques secondes.
+- **Taille des journaux limitée.** vibe.log tourne à 10 Mo et garde 3 anciennes copies. La tâche de nettoyage supprime les vieux rapports de plantage, et les journaux Docker sont plafonnés.
+- **App mobile 1.0.46 :** un onglet Musique dans la barre du bas remplace Ma liste, qui passe dans Plus. Elle affiche aussi en lecture seule les titres likés des autres, ouvre le film, la série ou l’épisode quand vous touchez son image dans le carrousel d’Accueil et corrige la barre du bas qui disparaissait après un film, une série ou la TV en direct.
+
+**Une musique qui reprend où vous l’avez laissée · 1.0.48**
 
 - **App mobile 1.0.45 : la lecture en cours s’ouvre en plein écran.** Lancez un morceau, un album, une playlist ou la radio et la lecture en cours s’affiche en plein écran, sur le site aussi. La musique lancée depuis la voiture ou une télécommande joue sans l’ouvrir.
 - **Reprenez où vous en étiez.** Le lecteur de musique retient sur chaque appareil votre file d’attente, le morceau et l’endroit où vous étiez, pendant 30 jours. Rouvrez l’app et touchez Lecture pour continuer.
 - **Importez des playlists sur votre téléphone.** Plus → Importer des playlists récupère vos playlists YouTube, Plex, un lien Deezer ou YouTube ou un fichier d’export, directement sur le téléphone. Spotify et Tidal ouvrent la page d’import du site.
-- **Résultats des plugins dans la recherche.** Les plugins peuvent désormais ajouter des morceaux, des films, des épisodes et des chaînes en direct à la recherche. Ils se lisent dans les lecteurs musique et vidéo habituels, comme vos propres fichiers. Seules les personnes autorisées à utiliser des sources externes les voient, jamais les profils enfants.
 
 **Accueil musique et nouvelles listes Fait pour vous · 1.0.47**
 
@@ -146,7 +155,7 @@ version: 1.0.48
 
 - **Configurer un nouveau serveur demande un code de configuration, sauf si vous l’ouvrez depuis votre réseau domestique.** Ouverte avec l’adresse du serveur sur votre réseau domestique, la configuration fonctionne comme avant. Ouverte autrement (votre domaine, ou depuis internet), l’étape du compte administrateur demande un code de configuration à usage unique. L’installateur l’affiche à la fin, et Vibe l’écrit dans son journal et dans `setup-code.txt` dans son dossier de données. Cinq codes faux bloquent cette adresse pendant 15 minutes. Personne n’arrivant le premier sur un nouveau serveur ne peut se l’approprier, pas même avec une page web qui fait pointer son propre nom vers votre serveur.
 - **Une session volée ne peut plus ajouter de mot de passe, de PIN ni de validation en deux étapes à un compte qui n’en a pas.** Les comptes en authentification unique (single sign-on) et les profils de la maison sans mot de passe doivent s’être connectés sur cet appareil dans les 10 dernières minutes pour en ajouter un (par single sign-on, pour un compte single sign-on). Sinon Vibe vous demande de vous déconnecter et de vous reconnecter.
-- **Les clés et mots de passe enregistrés restent liés à l’adresse pour laquelle ils ont été enregistrés.** Quand vous changez l’adresse de Radarr, Sonarr, Bazarr, d’un service d’IA, d’un service de notifications, de Home Assistant, du single sign-on, d’une source Live TV, du tableau de bord de sécurité ou d’un import Emby, Jellyfin ou Plex, Vibe redemande la clé ou le mot de passe au lieu d’envoyer celui enregistré à la nouvelle adresse. Un nouveau chemin sur le même serveur le conserve. Les réglages des plugins ne sont pas encore couverts.
+- **Les clés et mots de passe enregistrés restent liés à l’adresse pour laquelle ils ont été enregistrés.** Quand vous changez l’adresse de Radarr, Sonarr, Bazarr, d’un service d’IA, d’un service de notifications, de Home Assistant, du single sign-on, d’une source Live TV, du tableau de bord de sécurité ou d’un import Emby, Jellyfin ou Plex, Vibe redemande la clé ou le mot de passe au lieu d’envoyer celui enregistré à la nouvelle adresse. Un nouveau chemin sur le même serveur le conserve.
 - **Installateur : les visiteurs en IPv6 peuvent être bannis.** Avec Caddy, Nginx ou sans proxy, l’installateur donne l’IPv6 au réseau de Vibe quand le serveur l’a et que Docker est en version 27 ou plus. Vibe voit alors l’adresse IPv6 propre à chaque visiteur, et fail2ban et CrowdSec peuvent en bannir un ; avant, ils arrivaient tous de la même adresse Docker et ne pouvaient pas l’être. L’activer redémarre les conteneurs une fois. `--no-ipv6` garde seulement l’IPv4, et l’installateur revient de lui-même à l’IPv4 si Docker ne peut pas créer le réseau.
 - Les changements sont dans le serveur et l’installateur ; les applis téléphone et TV ne changent pas. Sur un serveur déjà installé, le premier `install.sh --upgrade` (ou la première mise à jour automatique hebdomadaire) met à jour l’installateur et le suivant active l’IPv6.
 
@@ -249,7 +258,6 @@ version: 1.0.48
 
 **Correctifs de sécurité de la version 1.0.14**
 
-- **Pages des extensions et liens multimédias** : les pages d’administration des extensions utilisent des autorisations temporaires valables uniquement pour cette extension. Les liens multimédias (ceux qu’ouvrent les lecteurs et les appareils Cast) ne permettent plus de modifier les profils ni les avatars, ni de faire ce que seul un administrateur peut faire.
 - **Images** : les adresses des images ne peuvent plus être déduites des noms de fichiers, donc les photos et autres images de vos dossiers ne peuvent plus être ouvertes en devinant. Les applications utilisent les nouvelles adresses d’elles-mêmes.
 - **Sous-titres** : un fichier de sous-titres téléchargé ou placé à côté de la vidéo qui n’est pas vraiment un sous-titre est refusé au lieu d’être ouvert.
 - **Connexion sur le réseau domestique** : les profils sans mot de passe ne sont proposés que sur la page du serveur lui-même, ouverte par son adresse IP, un nom du réseau domestique (comme nas.local) ou l’adresse publique définie dans les Réglages. Avec d’autres noms, le mot de passe est demandé. Un nouveau serveur ne peut être configuré que depuis sa propre page.
@@ -431,7 +439,6 @@ version: 1.0.48
 - **Android** : le clavier ne cache plus les champs de connexion et d’association, plier le téléphone conserve votre position et le geste retour affiche son aperçu.
 - **CarPlay et Android Auto dans votre langue** : les écrans de la voiture (À suivre, messages de chargement et d’erreur, boutons de saut et de vitesse) suivent désormais la langue de l’app, en anglais, roumain, espagnol, français et italien.
 - **Confidentialité dans Android Auto** : seuls Android Auto, le centre multimédia de la voiture, l’Assistant Google, le Bluetooth, l’écran de verrouillage et les autres contrôleurs système de confiance peuvent parcourir votre bibliothèque via le service voiture ; les autres apps peuvent mettre en pause et lire, sans rien voir.
-- **Limite de flux pour les sources externes** : un flux d’une source externe compte désormais dans la limite de flux du compte tant qu’il est lu, et apparaît dans En cours de lecture et Activité.
 - **Messages de connexion traduits** : les messages « Trop de tentatives » et « Compte bloqué » s’affichent désormais dans votre langue sur le web et dans l’app téléphone et TV, avec le nombre de minutes à attendre.
 - Chaque client est limité à 1 200 requêtes par minute (bien au-delà d’un usage normal) ; voir `MEDIAMAX_RATE_LIMIT`.
 - Les notes de version sont désormais ici, et non plus dans la fenêtre qui s’affichait après une mise à jour.
