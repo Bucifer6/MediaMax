@@ -1,7 +1,15 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.49
+version: 1.0.50
 ---
+
+**Jellyfin apps, parental tags and schedules · 1.0.50**
+
+- **Use the Jellyfin apps with Vibe.** Turn on Admin → Jellyfin apps (it's off by default) and Jellyfin for Android TV and Swiftfin can sign in, browse and play your films and series. Accounts sign in with their password. Profiles, and accounts with two-step sign-in or single sign-on, use Quick Connect: approve the code on the /link page of the Vibe web app. Parental limits apply just as in Vibe. It's a stopgap so you can use the Jellyfin apps alongside the Vibe apps; the official Jellyfin phone apps, and music and live TV in the Jellyfin apps, come in later updates.
+- **Parental controls by tag and time.** In Admin → Users, each user and profile can have Blocked tags and Allowed tags, matched against genres: blocked titles are hidden and never play. A Viewing schedule sets the days and times playback may start. Outside them people can still browse, but nothing plays.
+- **Music video libraries.** A new library type, Music videos, groups videos by artist. Artist pages get a Music videos row, a song can open its video with Watch the music video, and Home has Recently added music videos.
+- **Vibe server for Mac.** A macOS download now runs the server on Apple Silicon and Intel Macs, alongside Windows and Linux. It uses FFmpeg from Homebrew.
+- **Phone app 1.0.47** shows music video libraries, an artist's music videos and the video for a song. Its admin screens can set blocked and allowed tags and viewing schedules for users and profiles.
 
 **Statistics and who played what · 1.0.49**
 
