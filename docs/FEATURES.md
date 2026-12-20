@@ -476,7 +476,7 @@ are never suggested.
   30 s, then playback stops (position saved).
 
 ## Roadmap
-See the ranked [ROADMAP](ROADMAP.md) (gap analysis against Plex, Jellyfin, Emby, Channels DVR, TiviMate, Audiobookshelf, Navidrome/Plexamp, Infuse and Kodi).
+See the [ROADMAP](ROADMAP.md) for the client apps, servers and the remaining gaps.
 
 <!-- legacy ideas -->
 Plugin API · music videos · LDAP login · remote access relay.

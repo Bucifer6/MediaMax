@@ -46,7 +46,7 @@ time limits: hardware transcoding and HDR tone mapping, Live TV and DVR, offline
 credits skip, cinema intros, theme songs, lyrics, webhooks, backup and restore, per-user stream limits and CarPlay /
 Android Auto. Moving over is one import: users, watch history, resume points, favourites and playlists come across from
 Emby (or Jellyfin and Plex). The [feature matrix](docs/FEATURES.md) marks every Premiere-only Emby feature, and the
-[roadmap](docs/ROADMAP.md#where-vibe-is-weaker-today-honest-list-december-2026) lists honestly what Vibe doesn't do
+[roadmap](docs/ROADMAP.md#closing-the-gaps-order-of-work) lists honestly what Vibe doesn't do
 yet. Vibe is an independent project, not affiliated with or endorsed by Emby.
 
 > [!NOTE]
