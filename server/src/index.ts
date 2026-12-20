@@ -14,6 +14,7 @@ import { initLastfm } from './services/lastfm.js';
 import { initListenBrainz } from './services/listenbrainz.js';
 import { serverId } from './services/settings.js';
 import { syncDlna, stopDlna } from './services/dlna.js';
+import { syncJellyfinDiscovery, stopJellyfinDiscovery } from './services/jellyfin/discovery.js';
 import { startRemoteAccess, stopRemoteAccess } from './services/remote.js';
 import { deactivateAll as deactivatePlugins, loadAll as loadPlugins } from './services/plugins.js';
 import { initHomeAssistant, stopHomeAssistant } from './services/smarthome/homeassistant.js';
@@ -66,6 +67,7 @@ async function main() {
     stopAllLive(); // channels kept warm after their last viewer left hold a tuner each
     stopActiveRecordings();
     stopDlna();
+    stopJellyfinDiscovery();
     await stopHomeAssistant().catch(() => {});
     await deactivatePlugins().catch(() => {});
     await stopRenderers();
@@ -90,6 +92,7 @@ async function main() {
   startBandwidthSampler(); // Admin → Overview's 24-hour bandwidth chart
   void warmFeatureMap(); // whole-library features for radio and recommendations, built in the background
   syncDlna();
+  syncJellyfinDiscovery();
   startRemoteAccess();
   initHomeAssistant();
   startRenderers();
