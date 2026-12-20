@@ -97,7 +97,7 @@ test('compareSemver orders releases and pre-releases', () => {
   assert.ok(c('1.2.0-beta.1', '1.1.9') > 0);
 });
 
-test('detectInstall tells Windows setup, portable, Linux, Docker and source installs apart', () => {
+test('detectInstall tells Windows setup, portable, Linux, macOS, Docker and source installs apart', () => {
   const none = () => false;
   const d = updates.detectInstall;
   assert.equal(d({ platform: 'win32', sea: true, exeDir: 'C:\\Program Files\\Vibe', exists: (p) => p.endsWith('unins000.exe') }), 'windows-setup');
@@ -105,6 +105,15 @@ test('detectInstall tells Windows setup, portable, Linux, Docker and source inst
   assert.equal(d({ platform: 'linux', sea: true, exists: none }), 'linux');
   assert.equal(d({ platform: 'linux', sea: true, exists: (p) => p === '/.dockerenv' }), 'docker');
   assert.equal(d({ platform: 'linux', sea: false, exists: none }), 'source');
+  assert.equal(d({ platform: 'darwin', sea: true, exists: none }), 'macos');
+  assert.equal(d({ platform: 'darwin', sea: false, exists: none }), 'source');
+});
+
+test('the macOS build finds Homebrew\'s FFmpeg: Apple Silicon first, then Intel', async () => {
+  const { macTool } = await import('../src/config.ts');
+  assert.equal(macTool('ffmpeg', (p) => p === '/opt/homebrew/bin/ffmpeg' || p === '/usr/local/bin/ffmpeg'), '/opt/homebrew/bin/ffmpeg');
+  assert.equal(macTool('ffprobe', (p) => p === '/usr/local/bin/ffprobe'), '/usr/local/bin/ffprobe');
+  assert.equal(macTool('ffmpeg', () => false), null);
 });
 
 test('checksumFor reads sha256sum lines', () => {

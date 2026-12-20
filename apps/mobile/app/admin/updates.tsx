@@ -23,6 +23,7 @@ const INSTALL_LABEL = (k: UpdateStatus['install']): string =>
     'windows-setup': tr('admin.updates.windowsSetupProgram'),
     'windows-portable': tr('admin.updates.windowsPortableZip'),
     linux: tr('admin.updates.linuxBinary'),
+    macos: tr('admin.updates.macosApp'),
     docker: tr('admin.updates.dockerContainer'),
     source: tr('admin.updates.sourceCheckout'),
   })[k] ?? k;
@@ -33,6 +34,8 @@ function manualSteps(s: UpdateStatus): string | null {
       return tr('admin.updates.steps.docker');
     case 'linux':
       return tr('admin.updates.steps.linux');
+    case 'macos':
+      return tr('admin.updates.steps.macos');
     case 'windows-portable':
       return tr('admin.updates.steps.windows-portable');
     case 'source':

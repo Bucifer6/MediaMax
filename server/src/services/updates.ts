@@ -18,7 +18,7 @@
  *   - tray app without that task: with Start-Process -Verb RunAs, so Windows asks that user for permission, as
  *     setup needs administrator rights. Such installs are never updated automatically; installing this way once
  *     registers the task, and later updates need no prompt.
- * Docker, the Linux binary and the portable zip cannot replace themselves (the image, or root-owned files),
+ * Docker, the Linux and macOS binaries and the portable zip cannot replace themselves (the image, or root-owned files),
  * so they get the steps to update instead.
  */
 import fs from 'node:fs';
@@ -77,6 +77,7 @@ export function detectInstall(opts: { platform?: NodeJS.Platform; sea?: boolean;
   if (exists('/.dockerenv') || exists('/run/.containerenv')) return 'docker';
   if (!sea) return 'source';
   if (platform === 'win32') return exists(path.join(exeDir, 'unins000.exe')) ? 'windows-setup' : 'windows-portable';
+  if (platform === 'darwin') return 'macos';
   return 'linux';
 }
 
@@ -85,6 +86,8 @@ const MANUAL_STEPS: Record<Exclude<UpdateInstallKind, 'windows-setup'>, string> 
     'update the container in your NAS’s container manager, or run `sudo /opt/vibe/install.sh --upgrade` for the deploy kit.',
   linux: 'Download the new `vibe-<version>-linux-<arch>.tar.gz` from the release page, `sudo systemctl stop vibe`, ' +
     'remove the old `web` folder, copy the new files over the old ones, then `sudo systemctl start vibe`.',
+  macos: 'Download the new `vibe-<version>-macos-<arch>.tar.gz` from the release page, extract it and run `./install.sh` from the new folder: ' +
+    'it stops Vibe, replaces the app in `~/Applications/Vibe` and starts it again. Your data stays where it is.',
   'windows-portable': 'This copy was installed from the zip. Download and run the new `vibe-<version>-windows-x64-setup.exe` ' +
     'from the release page (it takes over this install), or extract the new zip and run `install-service.ps1` again.',
   source: 'Pull the new release tag, then `npm ci && npm run build` and restart the server.',
