@@ -201,7 +201,7 @@ All screenshots come from a fictional demo library and are regenerated with `npm
 
 ## Install
 
-FFmpeg is included in every option. Then open `http://<server>:8484` and follow the setup wizard.
+FFmpeg is included in every option except macOS (one `brew install ffmpeg`). Then open `http://<server>:8484` and follow the setup wizard.
 
 | Platform | How |
 |---|---|
@@ -209,7 +209,8 @@ FFmpeg is included in every option. Then open `http://<server>:8484` and follow 
 | **Docker** (amd64, arm64) | `docker run -d -p 8484:8484 -v "$PWD/config:/config" -v "$PWD/recordings:/recordings" -v /path/to/media:/media:ro ghcr.io/bucifer6/vibe` |
 | **NAS**: Synology, QNAP, Unraid, TrueNAS SCALE, OpenMediaVault | ready-made templates in [`nas/`](nas) |
 | **Windows** x64 | `vibe-<version>-windows-x64-setup.exe` from [Releases](https://github.com/Bucifer6/MediaMax/releases/latest): a setup wizard that runs Vibe as a tray app or as a background service (a portable zip is there too) |
-| **Linux** x64 / arm64 | `vibe-<version>-linux-<arch>.tar.gz`: run `./kinora`, or install the included systemd unit |
+| **Linux** x64 / arm64 | `vibe-<version>-linux-<arch>.tar.gz`: run `./vibe`, or install the included systemd unit |
+| **macOS** 13+ (Apple Silicon or Intel) | `vibe-<version>-macos-<arch>.tar.gz`: `brew install ffmpeg`, then `./install.sh` runs Vibe in the background whenever you're signed in |
 
 Step-by-step guides, hardware transcoding, upgrades and backups are in **[docs/INSTALL.md](docs/INSTALL.md)**. Optional free add-ons for the AI DJ (Ollama, Kokoro, Piper) are covered there too.
 

@@ -83,7 +83,7 @@ export interface SystemInfo {
  *  docker            a container (Docker, Compose, NAS, deploy kit);
  *  source            run from a checkout (npm).
  */
-export type UpdateInstallKind = 'windows-setup' | 'windows-portable' | 'linux' | 'docker' | 'source';
+export type UpdateInstallKind = 'windows-setup' | 'windows-portable' | 'linux' | 'macos' | 'docker' | 'source';
 
 export interface UpdateRelease {
   version: string;
