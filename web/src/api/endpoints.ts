@@ -1,4 +1,4 @@
-import type {
+import type { ActivitySummary,
   ArtworkKind, ArtworkOptionsResponse, ActiveSession, ActivityEntry, AuthResponse, Branding, BrandingAssetKind, Channel, ChannelCategory,
   ChannelQuery, CreateCollectionRequest, CreateLibraryRequest, CreateLiveSourceRequest, CreatePlaylistRequest,
   CreateRecordingRequest, CreateRecordingRuleRequest, CreateUserRequest, BandwidthReport, DashboardStats, Device, DirectoryEntry, DownloadQuality, DvrDefaults,
@@ -411,6 +411,7 @@ export const api = {
     tasks: () => http.get<ScheduledTask[]>('/tasks'),
     runTask: (id: string) => http.post<Ok>(`/tasks/${enc(id)}/run`),
     activity: (limit = 50, offset = 0) => http.get<Paged<ActivityEntry>>('/activity', { limit, offset }),
+    activitySummary: (days = 7) => http.get<ActivitySummary>('/activity/summary', { days }),
     saveRepositories: (repositories: string[]) => http.put<ServerSettings>('/settings', { plugins: { repositories } }),
     saveSettingsPatch: (patch: Partial<ServerSettings>) => http.put<ServerSettings>('/settings', patch),
     restart: () => http.post<Ok>('/admin/restart'),

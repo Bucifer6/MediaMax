@@ -1,4 +1,4 @@
-// Liked Songs: a stored, private, read-only playlist per person that follows their likes on songs (newest first).
+// Liked Songs: a stored, read-only playlist per person (others see it as "<name>'s Liked Songs") that follows their likes on songs (newest first).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -89,7 +89,7 @@ test('liking an album or movie does not touch Liked Songs', async () => {
   assert.deepEqual(members(u, id), ['ls-t1']);
 });
 
-test('Liked Songs is private and read-only for its owner too', async () => {
+test("Liked Songs is read-only for everyone and shows to others as <name>'s Liked Songs", async () => {
   const owner = await createUser({ username: 'ls-owner', password: 'pass1234' });
   const other = await createUser({ username: 'ls-stranger', password: 'pass1234' });
   const admin = await createUser({ username: 'ls-admin', password: 'pass1234', isAdmin: true } as any);
@@ -114,14 +114,32 @@ test('Liked Songs is private and read-only for its owner too', async () => {
   assert.equal(db.get<{ title: string }>('SELECT title FROM items WHERE id = ?', id)!.title, 'Liked Songs');
   assert.deepEqual(members(owner, id), ['ls-t1']);
 
-  // Nobody else sees it; an admin cannot change it either.
+  // Everyone else sees it as "<name>'s Liked Songs", under Shared (not among their own); nobody can change it, admins included.
   for (const u of [other, admin]) {
     r = await app.inject({ method: 'GET', url: `/api/v1/items/${id}`, headers: tokenFor(u.id) });
-    assert.equal(r.statusCode, 404, u.username);
-    assert.ok(!listContainers(u, 'playlist').some((p) => p.id === id));
+    assert.equal(r.statusCode, 200, u.username);
+    const seen = r.json();
+    assert.equal(seen.titleKey, 'music.liked.ofUser');
+    assert.deepEqual(seen.titleVars, { name: owner.displayName });
+    assert.equal(seen.title, `${owner.displayName}'s Liked Songs`);
+    assert.equal(seen.mine, false);
+    assert.ok(!listContainers(u, 'playlist').some((p) => p.id === id), 'not among their own playlists');
+    assert.ok(listContainers(u, 'playlist', 'shared').some((p) => p.id === id), 'under Shared');
+    assert.deepEqual(members(u, id), ['ls-t1']);
     r = await app.inject({ method: 'POST', url: `/api/v1/playlists/${id}/items`, headers: tokenFor(u.id), payload: { itemIds: ['ls-t2'] } });
-    assert.equal(r.statusCode, 404, `${u.username}: answers as if it did not exist`);
+    assert.ok(r.statusCode === 403 || r.statusCode === 404, `${u.username}: no writes (${r.statusCode})`);
+    r = await app.inject({ method: 'DELETE', url: `/api/v1/playlists/${id}`, headers: tokenFor(u.id) });
+    assert.ok(r.statusCode === 403 || r.statusCode === 404, `${u.username}: no delete (${r.statusCode})`);
   }
+  assert.deepEqual(members(owner, id), ['ls-t1']);
+  // Its owner sees plain "Liked Songs".
+  assert.equal(getItem(owner, id, false).titleKey, 'music.liked.title');
+  // A disabled owner's list is hidden until the account is back.
+  db.run('UPDATE users SET disabled = 1 WHERE id = ?', owner.id);
+  r = await app.inject({ method: 'GET', url: `/api/v1/items/${id}`, headers: tokenFor(other.id) });
+  assert.equal(r.statusCode, 404);
+  assert.ok(!listContainers(other, 'playlist', 'shared').some((p) => p.id === id));
+  db.run('UPDATE users SET disabled = 0 WHERE id = ?', owner.id);
   // Writes to someone else's ordinary playlist are owner-only (no admin exception).
   const mine = createContainer('playlist', 'Owner mix', owner.id, ['ls-t1']);
   for (const [method, url] of [['POST', `/api/v1/playlists/${mine}/items`], ['DELETE', `/api/v1/playlists/${mine}/items/ls-t1`], ['DELETE', `/api/v1/playlists/${mine}`]] as const) {

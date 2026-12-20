@@ -5,6 +5,7 @@ import type { ActiveSession, BandwidthReport, SessionDetails, StreamAction } fro
 import { api } from '../api/endpoints';
 import { useToast } from '../state/toast';
 import { useAsync, useServerEvent } from '../hooks';
+import { WeeklySummary } from './WeeklySummary';
 import { Badge, EmptyState, Field, Img, Modal, ProgressBar, Skeleton, useConfirm } from '../components/ui';
 import { Icon, type IconName } from '../components/Icon';
 import { deviceNameLabel, formatBitrate, formatBytes, formatClock, formatUptime, relativeTime } from '../utils/format';
@@ -369,6 +370,11 @@ export function Overview() {
             ))}
           </ul>
         ) : <p className="muted">{activity.loading ? tr('admin.overview.loading') : tr('admin.overview.noActivityYet')}</p>}
+      </section>
+
+      <section className="admin-section">
+        <h2 className="section-title">{tr('admin.weekly.title')} <Link to="/admin/activity?tab=week" className="see-all">{tr('row.seeAll')}</Link></h2>
+        <WeeklySummary limit={6} />
       </section>
     </div>
   );

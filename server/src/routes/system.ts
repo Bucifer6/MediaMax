@@ -14,6 +14,7 @@ import { bandwidthReport } from '../services/bandwidth.js';
 import { listTasks, runTask } from '../services/tasks.js';
 import { reqT } from '../services/translate.js';
 import { listActivity, logActivity } from '../services/activity.js';
+import { activitySummary } from '../services/stats.js';
 import { sendWebhook } from '../services/webhooks.js';
 import { syncDlna } from '../services/dlna.js';
 import { oidcEnabled } from '../services/oidc.js';
@@ -265,6 +266,12 @@ export default async function systemRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { limit?: string; offset?: string } }>('/activity', async (req) => {
     requireAdmin(req);
     return listActivity(toInt(req.query.limit, 50, 1, 500), toInt(req.query.offset, 0, 0));
+  });
+
+  // Who watched and listened to what (Overview's "This week" card and the Activity page).
+  app.get<{ Querystring: { days?: string } }>('/activity/summary', async (req) => {
+    requireAdmin(req);
+    return activitySummary(toInt(req.query.days, 7, 1, 90));
   });
 }
 

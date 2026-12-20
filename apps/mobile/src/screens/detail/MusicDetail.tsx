@@ -141,7 +141,8 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const isSmart = !!item.smart;
   /** Server-made playlists (Liked Songs, daily mixes) are read-only: no remove, delete or add. */
   const isGenerated = !!item.generated;
-  const isLiked = item.generated === 'liked';
+  /** The viewer's own Liked Songs (someone else's is read-only to them: liking there doesn't change it). */
+  const isLiked = item.generated === 'liked' && !!item.mine;
   /** Owner / generated / smart rules (the server-computed `mine`, never a name comparison). */
   const perms = playlistPerms(item);
   const [editRules, setEditRules] = useState(false);

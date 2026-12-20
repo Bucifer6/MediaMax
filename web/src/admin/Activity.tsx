@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon';
 import { formatDateTime } from '../utils/format';
 import { logLineLevel, type LogLineLevel } from '../utils/logLevel';
 import { AdminHeader } from './AdminRoutes';
+import { WeeklySummary } from './WeeklySummary';
 import { downloadDiagnostics } from '../api/help';
 import { useToast } from '../state/toast';
 import { t as tr } from '../i18n';
@@ -65,7 +66,7 @@ function Logs() {
 }
 
 export function ActivityAdmin() {
-  const [tab, setTab] = useState<'activity' | 'logs'>('activity');
+  const [tab, setTab] = useState<'activity' | 'week' | 'logs'>(() => (new URLSearchParams(window.location.search).get('tab') === 'week' ? 'week' : 'activity'));
   const [items, setItems] = useState<ActivityEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -93,8 +94,8 @@ export function ActivityAdmin() {
   return (
     <div>
       <AdminHeader help="admin-updates" title={tr('admin.activity.activityLogs')} actions={<DiagnosticsButton />} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'activity', get label() { return tr('admin.activity.activity'); } }, { value: 'logs', get label() { return tr('admin.activity.serverLog'); } }]} />
-      {tab === 'logs' ? <Logs /> : (
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'activity', get label() { return tr('admin.activity.activity'); } }, { value: 'week', get label() { return tr('admin.weekly.title'); } }, { value: 'logs', get label() { return tr('admin.activity.serverLog'); } }]} />
+      {tab === 'logs' ? <Logs /> : tab === 'week' ? <WeeklySummary /> : (
         <>
           <div className="toolbar">
             <div className="segmented">

@@ -2468,6 +2468,28 @@ export interface ServerStats {
   playsByDay: { date: string; plays: number; minutes: number }[];
 }
 
+/** One person in the activity summary: what they played over the window. */
+export interface ActivitySummaryUser {
+  userId: string;
+  /** "Account › Profile" for a profile. */
+  userName: string;
+  plays: number;
+  /** Films, episodes, videos and live TV. */
+  watchMinutes: number;
+  /** Songs, audiobooks and podcasts. */
+  listenMinutes: number;
+  /** What they spent longest on: a show for episodes, an artist for songs, else the title (null: nothing named). */
+  top: string | null;
+}
+
+/** `GET /admin/activity/summary?days=7`: who watched and listened to what, busiest first. */
+export interface ActivitySummary {
+  days: number;
+  from: string;
+  to: string;
+  users: ActivitySummaryUser[];
+}
+
 /* ------------------------------------------------------------------ */
 /* Online subtitles (OpenSubtitles)                                    */
 /* ------------------------------------------------------------------ */
