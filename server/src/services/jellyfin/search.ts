@@ -34,14 +34,19 @@ export function channelItems(user: User, q: JfQuery): Page {
   return { Items: items.map((c) => channelDto(c)), TotalRecordCount: all.length, StartIndex: page.startIndex };
 }
 
-/** The Programmes row: programmes not yet ended, on channels the user may watch, whose title contains the term. */
+/**
+ * The Programmes rows: programmes not yet ended, on channels the user may watch, whose title contains the term. The
+ * website splits them into Movies, Episodes, Sports, Kids, News and Programs rows by IsMovie, IsSeries, IsNews, IsKids
+ * and IsSports, so those flags filter as on the guide.
+ */
 export function programItems(user: User, q: JfQuery): Page {
   const page = paging(q);
   const t = term(q);
   if (!t || !liveTvAllowed(user)) return { Items: [], TotalRecordCount: 0, StartIndex: page.startIndex };
   const r = queryPrograms(user, {
-    search: t, minEndDate: new Date().toISOString(), flags: {}, startIndex: page.startIndex, limit: page.limit,
+    search: t, minEndDate: new Date().toISOString(), startIndex: page.startIndex, limit: page.limit,
     sortByName: false, descending: false, withTotal: true,
+    flags: { IsMovie: q.bool('isMovie'), IsSeries: q.bool('isSeries'), IsNews: q.bool('isNews'), IsKids: q.bool('isKids'), IsSports: q.bool('isSports') },
   });
   const timers = activeTimersForPrograms(user, r.rows.map((x) => x.program.id));
   return {

@@ -61,6 +61,20 @@ test('Live TV rows: channels and programmes, only with Live TV', async () => {
   assert.deepEqual((await get('/Items?searchTerm=secret&includeItemTypes=TvChannel')).json().Items, []); // hidden category
   assert.deepEqual((await get('/Items?searchTerm=one&includeItemTypes=TvChannel', noLiveTok)).json().Items, []);
 });
+test('Live TV programme rows honour IsMovie, IsSeries, IsNews, IsKids and IsSports, as the website search page asks', async () => {
+  const names = async (flags: string) =>
+    (await get(`/Items?searchTerm=i&includeItemTypes=LiveTvProgram${flags}`)).json().Items.map((i: any) => i.Name).sort();
+  const all = await names('');
+  for (const n of ['Big Film', 'Cartoon Time', 'Detective', 'Evening News']) assert.ok(all.includes(n), n);
+  assert.deepEqual(await names('&isMovie=true'), ['Big Film']);
+  assert.ok(!(await names('&isMovie=false')).includes('Big Film'));
+  assert.deepEqual(await names('&isNews=true'), ['Evening News']);
+  assert.deepEqual(await names('&isKids=true'), ['Cartoon Time']);
+  assert.deepEqual([...new Set(await names('&isSeries=true&isMovie=false&isNews=false&isKids=false&isSports=false'))], ['Detective']);
+  // The website's Programs row: every flag false.
+  const plain = await names('&isMovie=false&isSeries=false&isNews=false&isKids=false&isSports=false');
+  for (const n of ['Big Film', 'Cartoon Time', 'Detective', 'Evening News']) assert.ok(!plain.includes(n), n);
+});
 test('/Search/Hints: shape, people, types, paging', async () => {
   const r = (await get('/Search/Hints?searchTerm=alpha')).json();
   for (const k of ['SearchHints', 'TotalRecordCount']) assert.ok(k in r, k);
