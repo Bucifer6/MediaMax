@@ -923,6 +923,9 @@ const MIGRATIONS: string[] = [
   /* Jellyfin apps: display preferences and user configuration saved by the website. */ `
   CREATE TABLE jellyfin_prefs (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, pref_id TEXT NOT NULL, client TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (user_id, pref_id, client));
   `,
+  /* Jellyfin apps: which songs are known to have lyrics (HasLyrics is never guessed). source: local or lrclib. */ `
+  CREATE TABLE jellyfin_lyrics (item_id TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, has INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'local', checked_at TEXT NOT NULL);
+  `,
 ];
 
 function migrate(db: Database) {

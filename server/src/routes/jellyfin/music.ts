@@ -1,14 +1,16 @@
-/** Jellyfin apps: artists, instant mix (Vibe's radio) and, in later tasks, lyrics. */
+/** Jellyfin apps: artists, instant mix (Vibe's radio) and lyrics. */
 import type { Item, User } from '@mediamax/shared';
 import { buildMix } from '../../services/dj/mix.js';
-import { assertCanSee, queryItems, selectItems } from '../../services/items.js';
+import { assertCanSee, getItem, queryItems, selectItems } from '../../services/items.js';
+import { getLyrics } from '../../services/lyrics.js';
+import { lyricDto, noteLyrics } from '../../services/jellyfin/lyrics.js';
 import { itemDto, itemDtos, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
 import { vibeIdOf } from '../../services/jellyfin/ids.js';
 import { sortOf, visibleGenre } from '../../services/jellyfin/query.js';
 import { HttpError, notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
 import { serveItemImage } from './images.js';
-import { route, type JfCall } from './router.js';
+import { manageInVibe, route, type JfCall } from './router.js';
 
 const user = (c: JfCall) => c.auth!.user as User;
 const page = (Items: unknown[], total = Items.length, start = 0) => ({ Items, TotalRecordCount: total, StartIndex: start });
@@ -96,3 +98,21 @@ route('GET', '/MusicGenres/InstantMix', (c) => {
   const r = resolveItemGuid(user(c), c.q.get('id') ?? '');
   return genreMix(c, r?.kind === 'genre' ? r.name : undefined);
 });
+
+/** Lyrics of a visible song: always 200 (Android TV cannot handle an error), with an empty list when there are none. */
+route('GET', '/Audio/{itemId}/Lyrics', async (c) => {
+  const id = vibeIdOf(c.params.itemId, 'item');
+  if (!id) throw notFound('Item not found');
+  const it = getItem(user(c), id, false);
+  if (it.type !== 'track') throw notFound('Item not found');
+  const l = await getLyrics(id, user(c).id);
+  noteLyrics(id, (l?.lines.length ?? 0) > 0, l?.source === 'lrclib' ? 'lrclib' : 'local');
+  return lyricDto(l, it);
+});
+
+const noEdit = () => { throw manageInVibe('/music'); };
+route('POST', '/Audio/{itemId}/Lyrics', noEdit);
+route('DELETE', '/Audio/{itemId}/Lyrics', noEdit);
+route('GET', '/Audio/{itemId}/RemoteSearch/Lyrics', noEdit);
+route('POST', '/Audio/{itemId}/RemoteSearch/Lyrics/{lyricId}', noEdit);
+route('GET', '/Providers/Lyrics/{lyricId}', noEdit);

@@ -281,3 +281,13 @@ export async function fetchLrclib(itemId: string): Promise<Lyrics | null> {
     return null;
   }
 }
+
+/** True when Vibe has lyrics for a song without going online: an admin edit, a sidecar or embedded lyrics with a line. Never calls LRCLIB. */
+export async function hasLocalLyrics(itemId: string): Promise<boolean> {
+  const edit = getEdit(itemId);
+  if (edit && fromText(edit.lrc, 'user')) return true;
+  const m = db.get<{ path: string }>('SELECT path FROM media WHERE item_id = ? AND path IS NOT NULL LIMIT 1', itemId);
+  if (!m?.path) return false;
+  const local = await localLyrics(m.path);
+  return !!(local.synced ?? local.plain)?.lines.length;
+}

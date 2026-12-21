@@ -7,6 +7,7 @@ import { toLibrary } from '../../scanner.js';
 import { HttpError } from '../../../util/errors.js';
 import { fromGuid, serverGuid, toGuid } from '../ids.js';
 import { msToTicks } from '../ticks.js';
+import { lyricsKnown } from '../lyrics.js';
 import { mediaSourceDto, mediaStreamsDto } from './media.js';
 
 export type JfItem = Record<string, unknown>;
@@ -167,12 +168,13 @@ export function itemDtos(user: User, items: Item[], opts: { full?: boolean } = {
   const credited = new Set<string>();
   for (const it of items) for (const c of it.music?.credits ?? []) if (c.artistId) credited.add(c.artistId);
   const visibleArtists = new Set(itemsByIds(user, [...credited]).map((a) => a.id));
+  const lyrics = lyricsKnown(items.filter((it) => it.type === 'track').map((it) => it.id));
   return items.map((it) => {
     let visibleCount: number | undefined;
     if (opts.full && (it.type === 'album' || it.type === 'artist')) {
       visibleCount = queryItems(user, { parentId: it.id, type: it.type === 'album' ? 'track' : 'album', limit: 1 }).total;
     }
-    return itemDto(it, { ...opts, visibleArtists, visibleCount });
+    return itemDto(it, { ...opts, visibleArtists, visibleCount, hasLyrics: lyrics.get(it.id) });
   });
 }
 
