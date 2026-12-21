@@ -1528,10 +1528,11 @@ async function playChannelOn(
   if (tuners.isTunerType(src.type)) src.proxy_streams = 1;
   // A stream Vibe serves itself goes out at what this viewer's connection carries (liveQuality): a restreamed one, and
   // an MPEG-TS one it remuxes to HLS for this player even when the source isn't restreamed. One the player gets straight
-  // from a provider (HLS, not restreamed) never crosses this server's link, so it is never re-encoded only to lower it.
+  // from a provider (HLS, not restreamed) never crosses this server's link, so it is never re-encoded only to lower it,
+  // unless the request is restream-only (Jellyfin apps): then that HLS goes through Vibe too and is lowered like the rest.
   const isUpstreamHls = /\.m3u8(\?|$)/i.test(upstream);
   const quality = liveQuality({ isLocal: local, userMax: ctx.user.preferences.maxBitrate, remoteMax: streamingSettings().remoteMaxBitrate, measuredKbps: req.measuredBandwidth });
-  const lowered = !radio && (!!src.proxy_streams || !isUpstreamHls) && quality.kbps < LIVE_QUALITIES[0].kbps;
+  const lowered = !radio && (!!src.proxy_streams || !isUpstreamHls || !!req.restreamOnly) && quality.kbps < LIVE_QUALITIES[0].kbps;
   // Re-encode (deinterlaced, H.264) instead of copying the video when this player can't decode the channel itself
   // (liveNeedsReencode): by what it says it decodes, or (older apps) TV browsers and Apple's player for tuner channels;
   // for a player whose copied stream would not start; and when the viewer's connection needs less than the channel.
