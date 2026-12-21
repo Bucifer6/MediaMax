@@ -16,6 +16,7 @@ import './music.js';
 import './playlists.js';
 import './playback.js';
 import './segments.js';
+import './trickplay.js';
 import './livetv.js';
 import './livetvPlayback.js';
 import './userData.js';

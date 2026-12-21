@@ -12,6 +12,7 @@ import { deletableRecordingItems, liveTvAllowed, liveTvManagement, programById }
 import { listRules } from '../../dvr.js';
 import { getChannel } from '../../livetv/livetv.js';
 import { mediaSourceDto, mediaStreamsDto } from './media.js';
+import { mediaIdsByItem, trickplayDto } from './trickplay.js';
 
 export type JfItem = Record<string, unknown>;
 export type JfUserData = Record<string, unknown>;
@@ -167,7 +168,8 @@ export function itemDto(it: Item, opts: { full?: boolean; token?: string; hasLyr
 }
 
 /** DTOs for a page of items: credits loaded once, performers and counts limited to what this user may see. */
-export function itemDtos(user: User, items: Item[], opts: { full?: boolean } = {}): JfItem[] {
+export function itemDtos(user: User, items: Item[], opts: { full?: boolean; trickplay?: boolean } = {}): JfItem[] {
+  const { trickplay, ...dtoOpts } = opts;
   withCredits(items);
   const credited = new Set<string>();
   for (const it of items) for (const c of it.music?.credits ?? []) if (c.artistId) credited.add(c.artistId);
@@ -175,13 +177,19 @@ export function itemDtos(user: User, items: Item[], opts: { full?: boolean } = {
   const lyrics = lyricsKnown(items.filter((it) => it.type === 'track').map((it) => it.id));
   // Recordings the user may delete (their own; an admin's any): the apps offer Delete on these.
   const deletable = deletableRecordingItems(user, items.map((it) => it.id));
+  // Scrub previews: a full item already has its media (in the order asked for); a list page looks its ids up at once.
+  const mediaIds = trickplay && !opts.full ? mediaIdsByItem(items.map((it) => it.id)) : null;
   return items.map((it) => {
     let visibleCount: number | undefined;
     if (opts.full && (it.type === 'album' || it.type === 'artist')) {
       visibleCount = queryItems(user, { parentId: it.id, type: it.type === 'album' ? 'track' : 'album', limit: 1 }).total;
     }
-    const dto = itemDto(it, { ...opts, visibleArtists, visibleCount, hasLyrics: lyrics.get(it.id) });
+    const dto = itemDto(it, { ...dtoOpts, visibleArtists, visibleCount, hasLyrics: lyrics.get(it.id) });
     if (deletable.has(it.id)) dto.CanDelete = true;
+    if (trickplay) {
+      const tp = trickplayDto(mediaIds ? mediaIds.get(it.id) ?? [] : (it.media ?? []).map((m) => m.id));
+      if (tp) dto.Trickplay = tp;
+    }
     return dto;
   });
 }

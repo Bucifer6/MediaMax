@@ -8,6 +8,7 @@ import {
 import { itemDto, itemDtos, nameItemDto, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
 import { toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
 import { jfRecordings } from '../../services/jellyfin/livetv.js';
+import { wantsTrickplay } from '../../services/jellyfin/dto/trickplay.js';
 import { similarSongs } from '../../services/dj/mix.js';
 import { itemsQuery, visibleCollections, visibleGenre } from '../../services/jellyfin/query.js';
 import { HttpError, notFound } from '../../util/errors.js';
@@ -25,7 +26,6 @@ function itemId(c: JfCall, guid: string | undefined): string {
   return id;
 }
 const user = (c: JfCall) => c.auth!.user as User;
-const dtos = (u: User, items: Item[]) => itemDtos(u, items);
 
 function items(c: JfCall) {
   const parent = c.q.get('parentId');
@@ -39,7 +39,7 @@ function items(c: JfCall) {
     }
   }
   const r = itemsQuery(user(c), c.q);
-  return list(dtos(user(c), r.items), r.total, r.offset);
+  return list(itemDtos(user(c), r.items, { trickplay: wantsTrickplay(c.q) }), r.total, r.offset);
 }
 route('GET', '/Items', items);
 route('GET', '/Users/{userId}/Items', items);
@@ -49,7 +49,7 @@ function resume(c: JfCall) {
   if (types.length && types.every((t) => t === 'audio')) return noItems();
   const found = continueWatching(user(c), toInt(c.q.int('limit'), 20, 1, 100));
   const start = toInt(c.q.int('startIndex'), 0, 0);
-  return list(dtos(user(c), found.slice(start)), found.length, start);
+  return list(itemDtos(user(c), found.slice(start), { trickplay: wantsTrickplay(c.q) }), found.length, start);
 }
 route('GET', '/UserItems/Resume', resume);
 route('GET', '/Users/{userId}/Items/Resume', resume);
@@ -61,14 +61,14 @@ route('GET', '/Shows/NextUp', (c) => {
     if (!id) return noItems();
     try {
       const n = nextItem(user(c), id);
-      return list(n ? dtos(user(c), [n]) : []);
+      return list(n ? itemDtos(user(c), [n], { trickplay: wantsTrickplay(c.q) }) : []);
     } catch {
       return noItems();
     }
   }
   const found = nextUp(user(c), toInt(c.q.int('limit'), 20, 1, 100));
   const start = toInt(c.q.int('startIndex'), 0, 0);
-  return list(dtos(user(c), found.slice(start)), found.length, start);
+  return list(itemDtos(user(c), found.slice(start), { trickplay: wantsTrickplay(c.q) }), found.length, start);
 });
 route('GET', '/Shows/Upcoming', noItems);
 
@@ -80,14 +80,14 @@ function latest(c: JfCall) {
     if (!r || r.kind !== 'library') return [];
     libraryId = r.lib.id;
   }
-  return dtos(user(c), recentlyAdded(user(c), libraryId, toInt(c.q.get('limit'), 16, 1, 100)));
+  return itemDtos(user(c), recentlyAdded(user(c), libraryId, toInt(c.q.get('limit'), 16, 1, 100)), { trickplay: wantsTrickplay(c.q) });
 }
 route('GET', '/Items/Latest', latest);
 route('GET', '/Users/{userId}/Items/Latest', latest);
 
 route('GET', '/Shows/{seriesId}/Seasons', (c) => {
   const r = getChildren(user(c), itemId(c, c.params.seriesId), { limit: 2000 });
-  return list(dtos(user(c), r.items.filter((i) => i.type === 'season')));
+  return list(itemDtos(user(c), r.items.filter((i) => i.type === 'season')));
 });
 
 route('GET', '/Shows/{seriesId}/Episodes', (c) => {
@@ -110,7 +110,7 @@ route('GET', '/Shows/{seriesId}/Episodes', (c) => {
   const start = toInt(c.q.int('startIndex'), 0, 0);
   const lim = c.q.int('limit');
   const page = eps.slice(start, lim !== undefined && lim > 0 ? start + lim : undefined);
-  return list(dtos(user(c), page), eps.length, start);
+  return list(itemDtos(user(c), page, { trickplay: wantsTrickplay(c.q) }), eps.length, start);
 });
 
 route('GET', '/Genres', (c) => {
@@ -156,18 +156,18 @@ function similar(c: JfCall) {
   const limit = toInt(c.q.int('limit'), 12, 1, 50);
   if (row.type === 'track') {
     try {
-      return list(dtos(user(c), similarSongs(user(c), id, limit)));
+      return list(itemDtos(user(c), similarSongs(user(c), id, limit), { trickplay: wantsTrickplay(c.q) }));
     } catch (e) {
       if (e instanceof HttpError && e.statusCode === 400) return noItems();
       throw e;
     }
   }
-  return list(dtos(user(c), similarItems(user(c), id, limit)));
+  return list(itemDtos(user(c), similarItems(user(c), id, limit), { trickplay: wantsTrickplay(c.q) }));
 }
 route('GET', '/Items/{itemId}/Similar', similar);
 route('GET', '/Albums/{itemId}/Similar', similar);
 route('GET', '/Artists/{itemId}/Similar', similar);
-route('GET', '/Items/{itemId}/SpecialFeatures', (c) => dtos(user(c), queryItems(user(c), { parentId: itemId(c, c.params.itemId), type: 'video' }).items));
+route('GET', '/Items/{itemId}/SpecialFeatures', (c) => itemDtos(user(c), queryItems(user(c), { parentId: itemId(c, c.params.itemId), type: 'video' }).items, { trickplay: wantsTrickplay(c.q) }));
 route('GET', '/Items/{itemId}/LocalTrailers', () => []);
 route('GET', '/Items/{itemId}/Intros', noItems);
 route('GET', '/Users/{userId}/Items/{itemId}/Intros', noItems);
@@ -200,7 +200,7 @@ route('GET', '/Movies/Recommendations', (c) => {
     BaselineItemName: baseline.title,
     CategoryId: itemDto(baseline).Id,
     RecommendationType: 'SimilarToRecentlyPlayed',
-    Items: dtos(user(c), similar),
+    Items: itemDtos(user(c), similar, { trickplay: wantsTrickplay(c.q) }),
   }];
 });
 
@@ -231,5 +231,5 @@ route('GET', '/Studios/{name}', (c) => {
 route('GET', '/Items/{itemId}/Collections', (c) => {
   const id = itemId(c, c.params.itemId);
   const members = new Set(db.all<{ collection_id: string }>('SELECT collection_id FROM collection_items WHERE item_id = ?', id).map((r) => r.collection_id));
-  return list(dtos(user(c), visibleCollections(user(c)).filter((col) => members.has(col.id))));
+  return list(itemDtos(user(c), visibleCollections(user(c)).filter((col) => members.has(col.id)), { trickplay: wantsTrickplay(c.q) }));
 });
