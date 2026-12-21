@@ -139,6 +139,8 @@ async function stream(c: JfCall) {
 
 route('GET', '/Videos/{itemId}/stream', stream, { public: true, media: true });
 route('GET', '/Videos/{itemId}/stream.{container}', stream, { public: true, media: true });
+route('GET', '/Audio/{itemId}/stream', stream, { public: true, media: true });
+route('GET', '/Audio/{itemId}/stream.{container}', stream, { public: true, media: true });
 
 /** The HLS playlists and segments of a session; Vibe's relative child URIs come back to this same route. */
 async function hls(c: JfCall) {

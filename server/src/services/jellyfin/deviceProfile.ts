@@ -90,6 +90,26 @@ function assertShape(dp: JfDeviceProfile): void {
   }
 }
 
+/** One Audio direct-play entry of the client's profile (lower case; an empty list means any). */
+export interface AudioEntry { containers: string[]; codecs: string[] }
+
+const CONTAINER_ALIASES = [['m4a', 'mp4', 'm4b', 'mov'], ['ogg', 'oga'], ['webm', 'webma'], ['mkv', 'mka']];
+const containerKey = (c: string) => CONTAINER_ALIASES.find((g) => g.includes(c))?.[0] ?? c;
+
+/**
+ * What the client direct-plays of this song: the song's own container and codec when one entry names both (or leaves
+ * them open), else nothing (empty lists override Vibe's defaults, so the song is transcoded). Never a union of entries.
+ */
+export function audioDirectProfile(entries: AudioEntry[], media: MediaSource): { containers: string[]; audioCodecs: string[] } {
+  const none = { containers: [], audioCodecs: [] };
+  const container = (media.container ?? '').toLowerCase();
+  if (!container) return none;
+  const codec = (media.audioStreams[0]?.codec ?? '').toLowerCase();
+  const ok = entries.some((e) => (!e.containers.length || e.containers.some((c) => containerKey(c) === containerKey(container)))
+    && (!e.codecs.length || e.codecs.includes(codec)));
+  return ok ? { containers: [container], audioCodecs: [codec] } : none;
+}
+
 export function toVibeProfile(
   dp: JfDeviceProfile | undefined,
   opts: { maxStreamingBitrate?: number; maxAudioChannels?: number; client: string; media?: MediaSource },
@@ -155,6 +175,13 @@ export function toVibeProfile(
     profile.containers = [...containers];
     profile.videoCodecs = [...videoCodecs];
     profile.audioCodecs = [...audioCodecs];
+    if (media && !media.videoCodec) {
+      const entries = direct.filter((d) => (d.Type ?? '').toLowerCase() === 'audio')
+        .map((d) => ({ containers: list(d.Container), codecs: list(d.AudioCodec).map(codecName) }));
+      const a = audioDirectProfile(entries, media);
+      profile.containers = a.containers;
+      profile.audioCodecs = a.audioCodecs;
+    }
   }
 
   const hlsChannels = Number(dp?.TranscodingProfiles?.find((t) => same(t.Protocol, 'hls'))?.MaxAudioChannels);
