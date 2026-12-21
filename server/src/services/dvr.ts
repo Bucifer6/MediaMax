@@ -164,6 +164,27 @@ function visibleRecordingSql(user: User): { sql: string; params: any[] } {
   };
 }
 
+/**
+ * The scheduled or running recording of each of these programmes that the user may see (programme id → recording);
+ * the user's own first. Empty unless the user may use the DVR.
+ */
+export function activeTimersForPrograms(user: User, programIds: string[]): Map<string, { id: string; ruleId: string | null }> {
+  const out = new Map<string, { id: string; ruleId: string | null }>();
+  if (!dvrAllowed(user)) return out;
+  const v = visibleRecordingSql(user);
+  const unique = [...new Set(programIds)];
+  for (let i = 0; i < unique.length; i += 500) {
+    const chunk = unique.slice(i, i + 500);
+    const rows = db.all<{ id: string; program_id: string; rule_id: string | null }>(
+      `SELECT r.id, r.program_id, r.rule_id FROM recordings r WHERE r.status IN ('scheduled','recording')
+       AND r.program_id IN (${chunk.map(() => '?').join(',')}) AND ${v.sql} ORDER BY r.created_by = ? DESC, r.created_at, r.id`,
+      ...chunk, ...v.params, user.id,
+    );
+    for (const r of rows) if (!out.has(r.program_id)) out.set(r.program_id, { id: r.id, ruleId: r.rule_id ?? null });
+  }
+  return out;
+}
+
 export function listRecordings(user: User, status?: string): Recording[] {
   assertDvr(user);
   const v = visibleRecordingSql(user);

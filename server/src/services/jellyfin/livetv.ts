@@ -1,10 +1,11 @@
 /** Jellyfin apps: Live TV through Vibe's own Live TV and DVR rules. */
-import type { Channel, User } from '@mediamax/shared';
-import { db } from '../../db.js';
-import { dvrAllowed } from '../dvr.js';
+import type { Channel, Program, User } from '@mediamax/shared';
+import { db, type Param } from '../../db.js';
+import { dvrAllowed, listRules } from '../dvr.js';
 import { EFF_EPG_SQL } from '../livetv/epg/epg.js';
-import { assertLive, channelWhere, listChannels } from '../livetv/livetv.js';
-import { matchesFlags, programFlags, type FlagFilter } from './dto/livetv.js';
+import { assertLive, channelsByIds, channelWhere, listChannels, toProgram } from '../livetv/livetv.js';
+import { toInt } from '../../util/misc.js';
+import { FLAG_WORDS, matchesFlags, programFlags, type FlagFilter } from './dto/livetv.js';
 
 /** May this user watch Live TV: the server switch and the account's permission (Vibe's assertLive), and not disabled. */
 export function liveTvAllowed(user: User): boolean {
@@ -76,4 +77,125 @@ export function guideRange(user: User): { StartDate: string; EndDate: string } {
   );
   const end = row?.e ? new Date(row.e) : null;
   return { StartDate, EndDate: end && !Number.isNaN(end.getTime()) ? end.toISOString() : StartDate };
+}
+
+export interface ProgramQuery {
+  channelIds?: string[];
+  minStartDate?: string; maxStartDate?: string; minEndDate?: string; maxEndDate?: string;
+  hasAired?: boolean; isAiring?: boolean;
+  flags: FlagFilter;
+  genres?: string[];
+  seriesTimerId?: string;
+  startIndex: number; limit: number;
+  sortByName: boolean; descending: boolean; withTotal: boolean;
+}
+
+/** The largest guide page one request may ask for. */
+const PROGRAM_PAGE_MAX = 5000;
+
+/** Does this programme's category contain one of these words (SQL; the words are fixed, lower-case, LIKE-safe). */
+const categoryHas = (words: readonly string[]) => `(${words.map((w) => `lower(COALESCE(p.category,'')) LIKE '%${w}%'`).join(' OR ')})`;
+
+/**
+ * The SQL form of programFlags, flag by flag. Built on first use: dto/livetv.ts (FLAG_WORDS) and dto/item.ts import
+ * each other through this module, so FLAG_WORDS may not be initialised yet while this module loads.
+ */
+let flagSql: Record<keyof FlagFilter, string> | null = null;
+function flagSqlOf(): Record<keyof FlagFilter, string> {
+  if (flagSql) return flagSql;
+  const movie = categoryHas(FLAG_WORDS.movie);
+  return (flagSql = {
+    IsMovie: movie,
+    IsNews: categoryHas(FLAG_WORDS.news),
+    IsSports: categoryHas(FLAG_WORDS.sports),
+    IsKids: categoryHas(FLAG_WORDS.kids),
+    IsSeries: `((trim(COALESCE(p.episode_num,'')) <> '' OR trim(COALESCE(p.subtitle,'')) <> '') AND NOT ${movie})`,
+  });
+}
+
+/**
+ * Programmes on channels the user may watch (Vibe's channelWhere: hidden channels and categories, disabled sources),
+ * filtered and paged the way Jellyfin's guide asks. With channel ids each (channel, programme) pair is a row, so
+ * channels sharing a guide key each get their programmes; without, each programme is listed once.
+ */
+export function queryPrograms(user: User, q: ProgramQuery): { rows: { program: Program; channel: Channel }[]; total: number } {
+  assertLive(user);
+  const startIndex = toInt(q.startIndex, 0, 0);
+  const limit = toInt(q.limit, PROGRAM_PAGE_MAX, 0, PROGRAM_PAGE_MAX);
+  const empty = { rows: [], total: 0 };
+  const w = channelWhere(user, { dedupe: true });
+  const where = [w.sql];
+  const params: Param[] = [...w.params];
+
+  if (q.channelIds) {
+    if (!q.channelIds.length) return empty;
+    // One JSON parameter: the website may send every channel on a guide page.
+    where.push('c.id IN (SELECT value FROM json_each(?))');
+    params.push(JSON.stringify(q.channelIds));
+  }
+  for (const [cond, v] of [['p.start >= ?', q.minStartDate], ['p.start <= ?', q.maxStartDate], ['p.end >= ?', q.minEndDate], ['p.end <= ?', q.maxEndDate]] as const) {
+    if (v !== undefined) where.push(cond), params.push(v);
+  }
+  const now = new Date().toISOString();
+  if (q.hasAired !== undefined) where.push(q.hasAired ? 'p.end <= ?' : 'p.end > ?'), params.push(now);
+  if (q.isAiring !== undefined) where.push(q.isAiring ? '(p.start <= ? AND p.end > ?)' : 'NOT (p.start <= ? AND p.end > ?)'), params.push(now, now);
+
+  // Flags asked true are OR-ed (one must hold); every flag asked false must not hold (matchesFlags).
+  const wanted: string[] = [];
+  const flagSqls = flagSqlOf();
+  for (const k of Object.keys(flagSqls) as (keyof FlagFilter)[]) {
+    if (q.flags[k] === true) wanted.push(flagSqls[k]);
+    else if (q.flags[k] === false) where.push(`NOT ${flagSqls[k]}`);
+  }
+  if (wanted.length) where.push(`(${wanted.join(' OR ')})`);
+
+  if (q.genres?.length) {
+    where.push(`lower(p.category) IN (${q.genres.map(() => '?').join(',')})`);
+    params.push(...q.genres.map((g) => g.toLowerCase()));
+  }
+  if (q.seriesTimerId !== undefined) {
+    // Only a rule the user may see (their own; an admin's every one): another person's rule id leaks nothing.
+    if (!dvrAllowed(user) || !listRules(user).some((r) => r.id === q.seriesTimerId)) return empty;
+    where.push('EXISTS (SELECT 1 FROM recordings r WHERE r.program_id = p.id AND r.rule_id = ?)');
+    params.push(q.seriesTimerId);
+  }
+
+  const grouped = !q.channelIds;
+  const from = `FROM programs p JOIN channels c ON (${EFF_EPG_SQL}) = p.epg_channel_id JOIN live_sources s ON s.id = c.source_id
+    WHERE ${where.join(' AND ')}${grouped ? ' GROUP BY p.id' : ''}`;
+  const select = `SELECT p.*, ${grouped ? 'MIN(c.id)' : 'c.id'} cid ${from}`;
+  const dir = q.descending ? 'DESC' : 'ASC';
+  const rows = db.all(`${select} ORDER BY ${q.sortByName ? 'p.title' : 'p.start'} ${dir}, cid ${dir} LIMIT ? OFFSET ?`, ...params, limit, startIndex);
+  const total = q.withTotal
+    ? db.get<{ n: number }>(`SELECT COUNT(*) n FROM (${select})`, ...params)!.n
+    : startIndex + rows.length;
+  const channels = channelsByIds(user, rows.map((r) => r.cid as string));
+  const out: { program: Program; channel: Channel }[] = [];
+  for (const r of rows) {
+    const channel = channels.get(r.cid);
+    if (channel) out.push({ program: toProgram(r, channel.id), channel });
+  }
+  return { rows: out, total };
+}
+
+/** Same as listChannels' "no position" value: channels the profile never ordered come after every ordered one. */
+const UNORDERED = 1_000_000_000;
+
+/**
+ * A programme by its Vibe id, with the first channel carrying its guide key that the user may watch (in the profile's
+ * own channel order, then by number, as listChannels orders them); null when none does or the programme is gone. The
+ * caller checks that the user may watch Live TV.
+ */
+export function programById(user: User, programId: string): { program: Program; channel: Channel } | null {
+  const w = channelWhere(user, {});
+  const r = db.get(
+    `SELECT p.*, c.id cid FROM programs p JOIN channels c ON (${EFF_EPG_SQL}) = p.epg_channel_id JOIN live_sources s ON s.id = c.source_id
+     WHERE p.id = ? AND ${w.sql}
+     ORDER BY COALESCE((SELECT o.position FROM user_channel_order o WHERE o.user_id = ? AND o.channel_id = c.id), ${UNORDERED}),
+       COALESCE(json_extract(c.custom,'$.number'), c.number), c.sort_order LIMIT 1`,
+    programId, ...w.params, user.id,
+  );
+  if (!r) return null;
+  const channel = channelsByIds(user, [r.cid]).get(r.cid);
+  return channel ? { program: toProgram(r, channel.id), channel } : null;
 }

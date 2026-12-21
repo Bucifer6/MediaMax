@@ -1,5 +1,5 @@
 /** Jellyfin apps: BaseItemDto, UserItemDataDto and the library, person, genre and studio stand-ins. */
-import type { Channel, Item, ItemType, Library, LibraryType, User } from '@mediamax/shared';
+import type { Channel, Item, ItemType, Library, LibraryType, Program, User } from '@mediamax/shared';
 import { allowedLibraryIds, getItem, itemsByIds, queryItems, withCredits } from '../../items.js';
 import { imageUrl, registerRemoteImage } from '../../images.js';
 import { db } from '../../../db.js';
@@ -8,7 +8,7 @@ import { HttpError } from '../../../util/errors.js';
 import { fromGuid, serverGuid, toGuid } from '../ids.js';
 import { msToTicks } from '../ticks.js';
 import { lyricsKnown } from '../lyrics.js';
-import { liveTvAllowed } from '../livetv.js';
+import { liveTvAllowed, programById } from '../livetv.js';
 import { getChannel } from '../../livetv/livetv.js';
 import { mediaSourceDto, mediaStreamsDto } from './media.js';
 
@@ -237,6 +237,7 @@ type Resolved =
   | { kind: 'library'; lib: Library }
   | { kind: 'view'; view: 'collections' | 'playlists' | 'livetv' }
   | { kind: 'channel'; channel: Channel }
+  | { kind: 'program'; program: Program; channel: Channel }
   | { kind: 'person' | 'genre' | 'studio'; name: string };
 
 /** What a Jellyfin GUID names for this user: null when it names nothing, or nothing the user may see. */
@@ -278,6 +279,12 @@ export function resolveItemGuid(user: User, guid: string, withMedia = false): Re
       if (e instanceof HttpError && (e.statusCode === 403 || e.statusCode === 404)) return null;
       throw e;
     }
+  }
+  if (m.kind === 'program') {
+    // programById applies the channel rules but not the Live TV permission: without it a programme names nothing.
+    if (!liveTvAllowed(user)) return null;
+    const found = programById(user, m.vibeId);
+    return found ? { kind: 'program', ...found } : null;
   }
   if (m.kind === 'person' || m.kind === 'genre' || m.kind === 'studio') return { kind: m.kind, name: m.vibeId };
   return null;

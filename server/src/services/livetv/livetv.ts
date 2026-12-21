@@ -73,7 +73,7 @@ const sourceImage = (src: Row | null | undefined) => {
 
 const creds = (r: Row): xt.XtreamCreds => ({ url: r.url, username: r.username ?? '', password: r.password ?? '', userAgent: r.user_agent });
 
-function toProgram(r: Row, channelId: string): Program {
+export function toProgram(r: Row, channelId: string): Program {
   return {
     id: r.id, channelId, title: r.title, subtitle: r.subtitle ?? null, description: r.description ?? null, start: r.start, end: r.end,
     category: r.category ?? null, iconUrl: r.icon ?? null, episodeNum: r.episode_num ?? null, isNew: !!r.is_new, recordingId: r.recording_id ?? null,
@@ -93,6 +93,20 @@ function toChannel(r: Row): Channel {
     epgSourceId: r.guide_key ? r.guide_source_id ?? null : null, guideStatus: r.guide_status ?? null, epgOffsetHours: (r.guide_offset ?? 0) / 60,
     radio: isRadioRow(r),
   };
+}
+
+/**
+ * Channels by id (no now/next), in chunks of 500. Callers pass only ids that came out of an access-filtered query
+ * (channelWhere, or recordings that passed the DVR's visibility rule): this applies no access rule itself.
+ */
+export function channelsByIds(user: User, ids: string[]): Map<string, Channel> {
+  const out = new Map<string, Channel>();
+  const unique = [...new Set(ids)];
+  for (let i = 0; i < unique.length; i += 500) {
+    const chunk = unique.slice(i, i + 500);
+    for (const r of db.all(`${CHANNEL_SELECT} WHERE c.id IN (${chunk.map(() => '?').join(',')})`, user.id, ...chunk)) out.set(r.id, toChannel(r));
+  }
+  return out;
 }
 
 /** Radio station: the admin's override (custom.radio) or what the source reported. */
