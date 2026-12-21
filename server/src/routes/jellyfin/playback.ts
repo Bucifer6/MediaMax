@@ -90,6 +90,7 @@ async function playbackInfo(c: JfCall) {
   // Audio the app plays inside HLS stays a copy when the full-timeline upgrade encodes the video (surround
   // passthrough). Not on the app's retry with both off: that may be because of the audio, so it is re-encoded.
   const keepAudioCodecs = forceTranscode ? [] : hlsAudioCodecs(jfProfile);
+  const burn = r.bool('AlwaysBurnInSubtitleWhenTranscoding') === true && subtitleStreamIndex !== null;
   const req: PlaybackRequest = {
     mediaId: media?.id,
     // Always explicit: without it startPlayback starts from the stored resume point, not media time 0.
@@ -101,7 +102,7 @@ async function playbackInfo(c: JfCall) {
     fullTimeline: true,
     ...(forceTranscode ? { forceTranscode: true } : directPlay === false ? { noDirectPlay: true } : {}),
     ...(keepAudioCodecs.length ? { keepAudioCodecs } : {}),
-    ...(r.bool('AlwaysBurnInSubtitleWhenTranscoding') && subtitleStreamIndex !== null ? { burnSubtitles: true } : {}),
+    ...(burn ? { burnSubtitles: true } : {}),
   };
   try {
     const info = await startPlayback(auth, item.id, req, remoteAddr(c.req), clientHints(c.req));
@@ -113,6 +114,8 @@ async function playbackInfo(c: JfCall) {
       // Only a track that exists in this media is echoed back.
       audioIndex: asked && audioStreamIndex !== undefined ? jfAudio : undefined,
       subtitleIndex: asked && jfSub !== undefined ? (subtitleStreamIndex === null ? -1 : jfSub) : undefined,
+      // A burned subtitle is in the picture, so the app must not also fetch it.
+      burnedIndex: asked && burn && info.method !== 'direct' ? jfSub : undefined,
     };
     return { MediaSources: [mediaSourceDto(item, played, play)], PlaySessionId: info.sessionId };
   } catch (e) {

@@ -5,7 +5,7 @@ import dgram from 'node:dgram';
 
 const { createUser } = await import('../src/services/auth.ts');
 const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
-const { discoveryReply, syncJellyfinDiscovery, stopJellyfinDiscovery } = await import('../src/services/jellyfin/discovery.ts');
+const { discoveryReply, syncJellyfinDiscovery, stopJellyfinDiscovery, _discoverySocket } = await import('../src/services/jellyfin/discovery.ts');
 const { serverGuid } = await import('../src/services/jellyfin/ids.ts');
 
 after(() => stopJellyfinDiscovery());
@@ -54,4 +54,24 @@ test('the socket follows the switch', async (t) => {
   setJellyfinEnabled(false, admin);
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(await ask(), null);
+});
+
+// Node names the resource 'UDPWrap'; referencing the socket once proves the count sees it.
+test('the discovery socket never keeps the process alive', async (t) => {
+  const admin = await createUser({ username: 'jf-disc-unref', password: 'pass1234', isAdmin: true });
+  const udp = () => process.getActiveResourcesInfo().filter((r) => r === 'UDPWrap').length;
+  const before = udp();
+  setJellyfinEnabled(true, admin);
+  await new Promise((r) => setTimeout(r, 100));
+  const sock = _discoverySocket();
+  if (!sock) return t.skip('UDP 7359 is in use on this machine');
+  try {
+    assert.equal(udp(), before);
+    sock.ref();
+    assert.equal(udp(), before + 1); // the counter sees a referenced socket
+    sock.unref();
+    assert.equal(udp(), before);
+  } finally {
+    setJellyfinEnabled(false, admin);
+  }
 });

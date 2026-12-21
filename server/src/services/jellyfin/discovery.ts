@@ -13,6 +13,11 @@ const PORT = 7359;
 
 let socket: dgram.Socket | null = null;
 
+/** Tests only: the bound discovery socket, if any. */
+export function _discoverySocket(): dgram.Socket | null {
+  return socket;
+}
+
 /** The answer to a discovery datagram from `from`, or null. Only home-network senders get one. */
 export function discoveryReply(text: string, from: string): string | null {
   if (!text.toLowerCase().includes('who is jellyfinserver?') || !isLocalAddress(from)) return null;

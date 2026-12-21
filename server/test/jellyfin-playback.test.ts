@@ -336,3 +336,26 @@ test('audio is re-encoded for TrueHD, when the HLS profile does not list it, or 
   // Same device, profile changed back: a fresh plan, not the cached re-encode.
   assert.deepEqual(acts((await post(`/Items/${pg}/PlaybackInfo`, { DeviceProfile: atvMp4 }, passTok)).json().PlaySessionId), ['transcode', 'copy']);
 });
+
+const limited = await createUser({ username: 'jfp-limit', password: 'pass1234', libraryIds: ['jfp-movies'], maxStreams: 1 } as any);
+const limTok1 = issueToken(limited.id, { deviceId: 'jfp-l1', deviceName: 'TV', platform: 'androidtv' }).token;
+const limTok2 = issueToken(limited.id, { deviceId: 'jfp-l2', deviceName: 'Phone', platform: 'ios' }).token;
+
+test('a stream limit gives RateLimitExceeded, not an error', async () => {
+  assert.ok((await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile }, limTok1)).json().PlaySessionId);
+  const res = await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile }, limTok2);
+  assert.equal(res.statusCode, 200, res.body);
+  const r = res.json();
+  assert.deepEqual([r.MediaSources, r.ErrorCode], [[], 'RateLimitExceeded']);
+});
+
+test('burn-in: AlwaysBurnInSubtitleWhenTranscoding with a subtitle transcodes and encodes it; without one it does not', async () => {
+  const pos = (await get(`/Items/${g}`)).json().MediaSources[0].MediaStreams.findIndex((s: any) => s.Type === 'Subtitle');
+  assert.ok(pos >= 0);
+  const b = (await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile, AlwaysBurnInSubtitleWhenTranscoding: true, SubtitleStreamIndex: pos })).json().MediaSources[0];
+  assert.ok(b.TranscodingUrl);
+  assert.equal(b.MediaStreams[pos].DeliveryMethod, 'Encode');
+  assert.equal(b.MediaStreams[pos].DeliveryUrl ?? null, null);
+  const n = (await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile, AlwaysBurnInSubtitleWhenTranscoding: true })).json().MediaSources[0];
+  assert.equal(n.TranscodingUrl, null);
+});

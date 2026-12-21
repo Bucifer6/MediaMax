@@ -161,6 +161,22 @@ test('literal segments beat parameters, whatever the registration order', async 
   assert.deepEqual((await app.inject('/jellyfin/JfTest/Other/sub/Q%20R')).json(), { which: 'param-sub', id: 'Other', sub: 'Q R' });
 });
 
+// Registered parameter-first, so only precedence can make the partly literal one win.
+route('GET', '/JfTest/Rank/{id}', (c) => ({ which: 'param', id: c.params.id }), { public: true });
+route('GET', '/JfTest/Rank/file.{ext}', (c) => ({ which: 'segment', ext: c.params.ext }), { public: true });
+route('GET', '/JfTest/Same/{a}', () => ({ which: 'first' }), { public: true });
+route('GET', '/JfTest/Same/{b}', () => ({ which: 'second' }), { public: true });
+route('GET', '/JfTest/Len/{a}', () => ({ which: 'one' }), { public: true });
+route('GET', '/JfTest/Len/{a}/{b}', () => ({ which: 'two' }), { public: true });
+
+test('router tie-breaks: a partly literal segment beats a parameter; equal ranks keep registration order; lengths never collide', async () => {
+  assert.deepEqual((await app.inject('/jellyfin/jftest/rank/FILE.mp4')).json(), { which: 'segment', ext: 'mp4' });
+  assert.deepEqual((await app.inject('/jellyfin/JfTest/Rank/other')).json(), { which: 'param', id: 'other' });
+  assert.deepEqual((await app.inject('/jellyfin/JfTest/Same/x')).json(), { which: 'first' });
+  assert.deepEqual((await app.inject('/jellyfin/JfTest/Len/x')).json(), { which: 'one' });
+  assert.deepEqual((await app.inject('/jellyfin/JfTest/Len/x/y')).json(), { which: 'two' });
+});
+
 test('a session token in the query opens media only', async () => {
   assert.equal((await app.inject(`/jellyfin/System/Info?ApiKey=${tok}`)).statusCode, 403);
   const post = await app.inject({ method: 'POST', url: `/jellyfin/JfTest/Post?api_key=${tok}` });

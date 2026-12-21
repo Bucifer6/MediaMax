@@ -63,7 +63,8 @@ function languageName(language: string | null | undefined): string {
   }
 }
 
-export function mediaStreamsDto(m: MediaSource, opts: { itemGuid: string; mediaGuid: string; token?: string; externalSubs?: string[] }): JfMediaStream[] {
+/** `burnedIndex`: the Jellyfin position of a subtitle burned into a transcode; it is sent as `Encode`, with no `DeliveryUrl`. */
+export function mediaStreamsDto(m: MediaSource, opts: { itemGuid: string; mediaGuid: string; token?: string; externalSubs?: string[]; burnedIndex?: number }): JfMediaStream[] {
   const out: JfMediaStream[] = [];
   if (m.videoCodec) {
     out.push({
@@ -92,7 +93,7 @@ export function mediaStreamsDto(m: MediaSource, opts: { itemGuid: string; mediaG
       ...base('Subtitle', position), Codec: s.codec, Language: s.language ?? undefined, Title: s.title ?? undefined,
       DisplayTitle: `${languageName(s.language)} - ${s.codec.toUpperCase()}${s.forced ? ' - Forced' : ''}${s.external ? ' - External' : ''}`,
       IsDefault: s.default, IsForced: s.forced, IsExternal: s.external, IsTextSubtitleStream: text, SupportsExternalStream: text,
-      ...(!text ? { DeliveryMethod: 'Encode' }
+      ...(!text || position === opts.burnedIndex ? { DeliveryMethod: 'Encode' }
         : opts.token ? { DeliveryMethod: 'External', DeliveryUrl: `/videos/${opts.itemGuid}/${opts.mediaGuid}/subtitles/${position}/stream.${fmt}?ApiKey=${encodeURIComponent(opts.token)}` }
         : {}),
     });
@@ -100,10 +101,10 @@ export function mediaStreamsDto(m: MediaSource, opts: { itemGuid: string; mediaG
   return out;
 }
 
-export function mediaSourceDto(it: Item, m: MediaSource, play: { info: PlaybackInfo; token: string; audioIndex?: number | null; subtitleIndex?: number | null; externalSubs?: string[] } | null): JfMediaSource {
+export function mediaSourceDto(it: Item, m: MediaSource, play: { info: PlaybackInfo; token: string; audioIndex?: number | null; subtitleIndex?: number | null; externalSubs?: string[]; burnedIndex?: number } | null): JfMediaSource {
   const Id = toGuid('media', m.id);
   const itemGuid = toGuid('item', it.id);
-  const streams = mediaStreamsDto(m, { itemGuid, mediaGuid: Id, token: play?.token, externalSubs: play?.externalSubs });
+  const streams = mediaStreamsDto(m, { itemGuid, mediaGuid: Id, token: play?.token, externalSubs: play?.externalSubs, burnedIndex: play?.burnedIndex });
   const map = jfStreamIndex(m);
   const audio = m.audioStreams.find((a) => a.default) ?? m.audioStreams[0];
   const sub = m.subtitleStreams.find((s) => s.default || s.forced);
