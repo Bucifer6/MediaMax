@@ -39,11 +39,11 @@ test('imageTag takes the id.sig tail of a signed image url', () => {
   assert.equal(imageTag(null), null);
 });
 
-test('views list only allowed libraries, with collection types', async () => {
+test('views list only allowed libraries, with collection types (and Live TV last)', async () => {
   for (const url of ['/UserViews', `/Users/${toGuid('user', limited.id)}/Views`]) {
     const b = (await get(url)).json();
-    assert.equal(b.TotalRecordCount, 2);
-    assert.deepEqual(b.Items.map((i: any) => i.CollectionType).sort(), ['movies', 'tvshows']);
+    assert.equal(b.TotalRecordCount, 3);
+    assert.deepEqual(b.Items.map((i: any) => i.CollectionType), ['movies', 'tvshows', 'livetv']);
     assert.equal(b.Items[0].Type, 'CollectionFolder');
   }
 });

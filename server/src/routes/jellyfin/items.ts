@@ -5,6 +5,7 @@ import { allowedLibraryIds, getItem } from '../../services/items.js';
 import { toLibrary } from '../../services/scanner.js';
 import { itemDtos, libraryDto, nameItemDto, resolveItemGuid, viewDto } from '../../services/jellyfin/dto/item.js';
 import { serverGuid } from '../../services/jellyfin/ids.js';
+import { liveTvAllowed } from '../../services/jellyfin/livetv.js';
 import { hasVisibleCollection, hasVisiblePlaylist } from '../../services/jellyfin/query.js';
 import { HttpError, notFound } from '../../util/errors.js';
 import { route, type JfCall } from './router.js';
@@ -14,6 +15,7 @@ function views(c: JfCall) {
   const Items = db.all('SELECT * FROM libraries ORDER BY sort_order, name').filter((l) => allowed.has(l.id)).map((l) => libraryDto(toLibrary(l)));
   if (hasVisibleCollection(c.auth!.user)) Items.push(viewDto('collections'));
   if (hasVisiblePlaylist(c.auth!.user)) Items.push(viewDto('playlists'));
+  if (liveTvAllowed(c.auth!.user)) Items.push(viewDto('livetv'));
   return { Items, TotalRecordCount: Items.length, StartIndex: 0 };
 }
 

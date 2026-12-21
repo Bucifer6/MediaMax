@@ -3,7 +3,9 @@ import crypto from 'node:crypto';
 import { db } from '../../db.js';
 import { getKv, setKv } from '../settings.js';
 
-export type JfKind = 'item' | 'library' | 'user' | 'media' | 'person' | 'genre' | 'studio' | 'view';
+export type JfKind =
+  | 'item' | 'library' | 'user' | 'media' | 'person' | 'genre' | 'studio' | 'view'
+  | 'channel' | 'program' | 'timer' | 'seriestimer';
 type Mapping = { kind: JfKind; vibeId: string };
 
 const MAX_CACHE = 50_000;
@@ -34,6 +36,40 @@ export function toGuid(kind: JfKind, vibeId: string): string {
   db.run('INSERT INTO jellyfin_ids (guid, kind, vibe_id) VALUES (?, ?, ?)', guid, kind, vibeId);
   remember(guid, kind, vibeId);
   return guid;
+}
+
+/** toGuid for many ids at once (vibe id → GUID): one look-up per 500 ids and one transaction for the new rows. */
+export function toGuids(kind: JfKind, vibeIds: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const missing: string[] = [];
+  for (const id of new Set(vibeIds)) {
+    const cached = byVibe.get(cacheKey(kind, id));
+    if (cached) out.set(id, cached);
+    else missing.push(id);
+  }
+  for (let i = 0; i < missing.length; i += 500) {
+    const chunk = missing.slice(i, i + 500);
+    const rows = db.all<{ guid: string; vibe_id: string }>(
+      `SELECT guid, vibe_id FROM jellyfin_ids WHERE kind = ? AND vibe_id IN (${chunk.map(() => '?').join(',')})`,
+      kind, ...chunk,
+    );
+    for (const r of rows) {
+      remember(r.guid, kind, r.vibe_id);
+      out.set(r.vibe_id, r.guid);
+    }
+  }
+  const fresh = missing.filter((id) => !out.has(id));
+  if (fresh.length) {
+    db.tx(() => {
+      for (const id of fresh) {
+        const guid = crypto.randomUUID().replace(/-/g, '');
+        db.run('INSERT INTO jellyfin_ids (guid, kind, vibe_id) VALUES (?, ?, ?)', guid, kind, id);
+        out.set(id, guid);
+      }
+    });
+    for (const id of fresh) remember(out.get(id)!, kind, id);
+  }
+  return out;
 }
 
 /** Dashed or undashed, any case, to 32-character lowercase hex; null when malformed. */
@@ -69,22 +105,27 @@ export function serverGuid(): string {
   return guid;
 }
 
-const TABLE_OF: Partial<Record<JfKind, string>> = { item: 'items', media: 'media', library: 'libraries', user: 'users' };
+const TABLE_OF: Partial<Record<JfKind, string>> = {
+  item: 'items', media: 'media', library: 'libraries', user: 'users',
+  channel: 'channels', program: 'programs', timer: 'recordings', seriestimer: 'recording_rules',
+};
 
-/** Delete mappings whose Vibe row is gone (items, media, libraries, users); returns how many. */
+/** Delete mappings whose Vibe row is gone (items, media, libraries, users, Live TV rows); returns how many. */
 export function pruneJellyfinIds(): number {
-  let removed = 0;
-  for (const [kind, table] of Object.entries(TABLE_OF) as [JfKind, string][]) {
-    const gone = db.all<{ guid: string; vibe_id: string }>(
-      `SELECT guid, vibe_id FROM jellyfin_ids WHERE kind = ? AND NOT EXISTS (SELECT 1 FROM ${table} t WHERE t.id = jellyfin_ids.vibe_id)`,
-      kind,
-    );
-    for (const g of gone) {
-      db.run('DELETE FROM jellyfin_ids WHERE guid = ?', g.guid);
-      byGuid.delete(g.guid);
-      byVibe.delete(cacheKey(kind, g.vibe_id));
-      removed++;
+  return db.tx(() => {
+    let removed = 0;
+    for (const [kind, table] of Object.entries(TABLE_OF) as [JfKind, string][]) {
+      const gone = db.all<{ guid: string; vibe_id: string }>(
+        `SELECT guid, vibe_id FROM jellyfin_ids WHERE kind = ? AND NOT EXISTS (SELECT 1 FROM ${table} t WHERE t.id = jellyfin_ids.vibe_id)`,
+        kind,
+      );
+      for (const g of gone) {
+        db.run('DELETE FROM jellyfin_ids WHERE guid = ?', g.guid);
+        byGuid.delete(g.guid);
+        byVibe.delete(cacheKey(kind, g.vibe_id));
+        removed++;
+      }
     }
-  }
-  return removed;
+    return removed;
+  });
 }

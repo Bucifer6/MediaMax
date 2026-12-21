@@ -8,6 +8,7 @@ import { HttpError } from '../../../util/errors.js';
 import { fromGuid, serverGuid, toGuid } from '../ids.js';
 import { msToTicks } from '../ticks.js';
 import { lyricsKnown } from '../lyrics.js';
+import { liveTvAllowed } from '../livetv.js';
 import { mediaSourceDto, mediaStreamsDto } from './media.js';
 
 export type JfItem = Record<string, unknown>;
@@ -192,8 +193,20 @@ export function libraryDto(lib: Library): JfItem {
   };
 }
 
-/** The virtual Collections (`boxsets`) and Playlists views. */
-export function viewDto(view: 'collections' | 'playlists'): JfItem {
+/** The virtual Collections (`boxsets`) and Playlists views, and the Live TV section. */
+export function viewDto(view: 'collections' | 'playlists' | 'livetv'): JfItem {
+  if (view === 'livetv') {
+    return {
+      Id: toGuid('view', 'livetv'),
+      ServerId: serverGuid(),
+      Name: 'Live TV',
+      Type: 'UserView',
+      CollectionType: 'livetv',
+      IsFolder: true,
+      ImageTags: {},
+      BackdropImageTags: [],
+    };
+  }
   return {
     Id: toGuid('view', view),
     ServerId: serverGuid(),
@@ -221,7 +234,7 @@ export function nameItemDto(kind: 'person' | 'genre' | 'studio', name: string, t
 type Resolved =
   | { kind: 'item'; item: Item }
   | { kind: 'library'; lib: Library }
-  | { kind: 'view'; view: 'collections' | 'playlists' }
+  | { kind: 'view'; view: 'collections' | 'playlists' | 'livetv' }
   | { kind: 'person' | 'genre' | 'studio'; name: string };
 
 /** What a Jellyfin GUID names for this user: null when it names nothing, or nothing the user may see. */
@@ -251,7 +264,10 @@ export function resolveItemGuid(user: User, guid: string, withMedia = false): Re
     const row = db.get('SELECT * FROM libraries WHERE id = ?', m.vibeId);
     return row ? { kind: 'library', lib: toLibrary(row) } : null;
   }
-  if (m.kind === 'view') return m.vibeId === 'collections' || m.vibeId === 'playlists' ? { kind: 'view', view: m.vibeId } : null;
+  if (m.kind === 'view') {
+    if (m.vibeId === 'collections' || m.vibeId === 'playlists') return { kind: 'view', view: m.vibeId };
+    return m.vibeId === 'livetv' && liveTvAllowed(user) ? { kind: 'view', view: 'livetv' } : null;
+  }
   if (m.kind === 'person' || m.kind === 'genre' || m.kind === 'studio') return { kind: m.kind, name: m.vibeId };
   return null;
 }

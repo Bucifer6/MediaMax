@@ -5,6 +5,7 @@ import { qualifiedName } from '../../auth.js';
 import { allowedLibraryIds } from '../../items.js';
 import type { JfClient } from '../clientAuth.js';
 import { serverGuid, toGuid } from '../ids.js';
+import { liveTvAllowed, liveTvManagement } from '../livetv.js';
 import { getUserConfiguration } from '../prefs.js';
 
 export function userDto(u: User) {
@@ -33,8 +34,8 @@ export function userDto(u: User) {
       EnableRemoteControlOfOtherUsers: false,
       EnableSharedDeviceControl: false,
       EnableRemoteAccess: u.allowRemote || u.isAdmin,
-      EnableLiveTvManagement: false,
-      EnableLiveTvAccess: false,
+      EnableLiveTvManagement: liveTvManagement(u),
+      EnableLiveTvAccess: liveTvAllowed(u),
       EnableMediaPlayback: true,
       EnableAudioPlaybackTranscoding: u.allowTranscode,
       EnableVideoPlaybackTranscoding: u.allowTranscode,

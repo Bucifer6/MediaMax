@@ -136,7 +136,7 @@ function assertDvr(user: User) {
 }
 
 /** May this user use the DVR right now (false instead of throwing)? */
-function dvrAllowed(user: User): boolean {
+export function dvrAllowed(user: User): boolean {
   try {
     assertDvr(user);
     return !user.disabled;
