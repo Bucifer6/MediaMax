@@ -1,6 +1,6 @@
 /** Jellyfin apps: BaseItemDto, UserItemDataDto and the library, person, genre and studio stand-ins. */
 import type { Item, ItemType, Library, LibraryType, User } from '@mediamax/shared';
-import { allowedLibraryIds, getItem } from '../../items.js';
+import { allowedLibraryIds, getItem, itemsByIds, queryItems, withCredits } from '../../items.js';
 import { imageUrl, registerRemoteImage } from '../../images.js';
 import { db } from '../../../db.js';
 import { toLibrary } from '../../scanner.js';
@@ -59,7 +59,47 @@ export function userDataDto(it: Item): JfUserData {
 const ucfirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const present = (tags: Record<string, string | null>) => Object.fromEntries(Object.entries(tags).filter((e): e is [string, string] => e[1] != null));
 
-export function itemDto(it: Item, opts: { full?: boolean; token?: string } = {}): JfItem {
+const pad4 = (n: number | null | undefined) => String(n ?? 0).padStart(4, '0');
+
+/** Music fields: tracks (album, performers, sort name, gain), albums and artists. */
+function musicFields(it: Item, opts: { hasLyrics?: boolean; visibleArtists?: Set<string>; visibleCount?: number }): JfItem {
+  const pair = (name: string | null, vibeId: string | null) => (name && vibeId ? [{ Name: name, Id: toGuid('item', vibeId) }] : []);
+  if (it.type === 'track') {
+    const albumArtists = pair(it.grandparentTitle, it.grandparentId);
+    const credits = it.music?.credits ?? [];
+    const items = credits
+      .filter((c) => c.artistId && opts.visibleArtists?.has(c.artistId))
+      .map((c) => ({ Name: c.name, Id: toGuid('item', c.artistId as string) }));
+    return {
+      Album: it.parentTitle ?? undefined,
+      AlbumId: it.parentId ? toGuid('item', it.parentId) : undefined,
+      AlbumPrimaryImageTag: imageTag(it.posterUrl) ?? undefined,
+      AlbumArtist: it.grandparentTitle ?? undefined,
+      AlbumArtists: albumArtists,
+      ArtistItems: items.length ? items : albumArtists,
+      Artists: credits.length ? credits.map((c) => c.name) : it.grandparentTitle ? [it.grandparentTitle] : [],
+      SortName: `${pad4(it.parentIndex)}-${pad4(it.index)} - ${it.sortTitle}`,
+      NormalizationGain: it.replayGain?.trackGainDb ?? undefined,
+      HasLyrics: opts.hasLyrics === true,
+    };
+  }
+  if (it.type === 'album') {
+    const artist = pair(it.parentTitle, it.parentId);
+    return {
+      AlbumArtist: it.parentTitle ?? undefined,
+      AlbumArtists: artist,
+      ArtistItems: artist,
+      Artists: it.parentTitle ? [it.parentTitle] : [],
+      ...(opts.visibleCount !== undefined ? { SongCount: opts.visibleCount, ChildCount: opts.visibleCount } : {}),
+      CumulativeRunTimeTicks: msToTicks(it.durationMs),
+      NormalizationGain: it.replayGain?.albumGainDb ?? undefined,
+    };
+  }
+  if (it.type === 'artist' && opts.visibleCount !== undefined) return { AlbumCount: opts.visibleCount };
+  return {};
+}
+
+export function itemDto(it: Item, opts: { full?: boolean; token?: string; hasLyrics?: boolean; visibleArtists?: Set<string>; visibleCount?: number } = {}): JfItem {
   const isEpisode = it.type === 'episode';
   const isSeason = it.type === 'season';
   const thumb = imageTag(it.thumbUrl);
@@ -78,7 +118,7 @@ export function itemDto(it: Item, opts: { full?: boolean; token?: string } = {})
     Type: KIND[it.type],
     IsFolder: FOLDERS.has(it.type),
     ParentId: it.parentId ? toGuid('item', it.parentId) : it.libraryId ? toGuid('library', it.libraryId) : undefined,
-    MediaType: it.type === 'movie' || isEpisode || it.type === 'video' ? 'Video' : it.type === 'track' ? 'Audio' : 'Unknown',
+    MediaType: it.type === 'movie' || isEpisode || it.type === 'video' ? 'Video' : ['track', 'bookpart', 'podcastepisode'].includes(it.type) ? 'Audio' : 'Unknown',
     Overview: it.overview ?? undefined,
     Taglines: it.tagline ? [it.tagline] : [],
     Genres: it.genres,
@@ -105,6 +145,7 @@ export function itemDto(it: Item, opts: { full?: boolean; token?: string } = {})
     ImageTags: present({ Primary: primary, Logo: imageTag(it.logoUrl), Thumb: thumb }),
     BackdropImageTags: !parentBackdrop && backdrop ? [backdrop] : [],
     PrimaryImageAspectRatio: primary ? (primaryFromThumb ? 1.7778 : 0.6667) : undefined,
+    ...musicFields(it, opts),
     ...(parentBackdrop ? { ParentBackdropItemId: toGuid('item', seriesVibeId as string), ParentBackdropImageTags: [backdrop] } : {}),
   };
   if (opts.full) {
@@ -118,6 +159,21 @@ export function itemDto(it: Item, opts: { full?: boolean; token?: string } = {})
     dto.Chapters = (it.chapters ?? []).map((c) => ({ StartPositionTicks: msToTicks(c.startMs) ?? 0, Name: c.title, ImageDateModified: '0001-01-01T00:00:00.000Z' }));
   }
   return dto;
+}
+
+/** DTOs for a page of items: credits loaded once, performers and counts limited to what this user may see. */
+export function itemDtos(user: User, items: Item[], opts: { full?: boolean } = {}): JfItem[] {
+  withCredits(items);
+  const credited = new Set<string>();
+  for (const it of items) for (const c of it.music?.credits ?? []) if (c.artistId) credited.add(c.artistId);
+  const visibleArtists = new Set(itemsByIds(user, [...credited]).map((a) => a.id));
+  return items.map((it) => {
+    let visibleCount: number | undefined;
+    if (opts.full && (it.type === 'album' || it.type === 'artist')) {
+      visibleCount = queryItems(user, { parentId: it.id, type: it.type === 'album' ? 'track' : 'album', limit: 1 }).total;
+    }
+    return itemDto(it, { ...opts, visibleArtists, visibleCount });
+  });
 }
 
 export function libraryDto(lib: Library): JfItem {
@@ -147,12 +203,12 @@ export function viewDto(_view: 'collections'): JfItem {
   };
 }
 
-export function nameItemDto(kind: 'person' | 'genre' | 'studio', name: string): JfItem {
+export function nameItemDto(kind: 'person' | 'genre' | 'studio', name: string, type?: 'MusicGenre'): JfItem {
   return {
     Id: toGuid(kind, name),
     ServerId: serverGuid(),
     Name: name,
-    Type: ucfirst(kind),
+    Type: type ?? ucfirst(kind),
     IsFolder: false,
     ImageTags: {},
     BackdropImageTags: [],

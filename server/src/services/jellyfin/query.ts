@@ -2,7 +2,7 @@
 import type { Item, ItemSort, ItemType, User } from '@mediamax/shared';
 import type { Paged } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
-import { accessClause, getChildren, itemsByIds, queryItems, selectItems } from '../items.js';
+import { accessClause, genres, getChildren, itemsByIds, queryItems, selectItems } from '../items.js';
 import { toInt } from '../../util/misc.js';
 import type { JfQuery } from '../../routes/jellyfin/router.js';
 import { KIND, resolveItemGuid } from './dto/item.js';
@@ -124,4 +124,10 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
     libraryId: boxSetsOnly ? undefined : libraryId, parentId, ancestorId, type: types?.join(','), genre, year: year ? Number(year) : undefined,
     search, letter, played, favorite, sort, order, limit, offset,
   }, extra));
+}
+
+/** The canonical spelling of a genre this user can see (compared without regard to case), else null. */
+export function visibleGenre(user: User, name: string, libraryId?: string): string | null {
+  const want = name.toLowerCase();
+  return genres(user, libraryId).find((g) => g.toLowerCase() === want) ?? null;
 }

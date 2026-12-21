@@ -5,15 +5,14 @@ import {
   assertCanSee, continueWatching, genres, getChildren, nextItem, nextUp, queryItems, queryWhere, recentlyAdded,
   selectItems, similarItems,
 } from '../../services/items.js';
-import { itemDto, nameItemDto, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
+import { itemDto, itemDtos, nameItemDto, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
 import { toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
-import { itemsQuery, visibleCollections } from '../../services/jellyfin/query.js';
+import { itemsQuery, visibleCollections, visibleGenre } from '../../services/jellyfin/query.js';
 import { notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
 import { route, type JfCall } from './router.js';
 
 const list = (Items: unknown[], total = Items.length, start = 0) => ({ Items, TotalRecordCount: total, StartIndex: start });
-const dtos = (items: Item[]) => items.map((i) => itemDto(i));
 const noItems = () => list([]);
 
 /** The Vibe id behind an item GUID the user may see; 404 otherwise. */
@@ -24,10 +23,11 @@ function itemId(c: JfCall, guid: string | undefined): string {
   return id;
 }
 const user = (c: JfCall) => c.auth!.user as User;
+const dtos = (u: User, items: Item[]) => itemDtos(u, items);
 
 function items(c: JfCall) {
   const r = itemsQuery(user(c), c.q);
-  return list(dtos(r.items), r.total, r.offset);
+  return list(dtos(user(c), r.items), r.total, r.offset);
 }
 route('GET', '/Items', items);
 route('GET', '/Users/{userId}/Items', items);
@@ -37,7 +37,7 @@ function resume(c: JfCall) {
   if (types.length && types.every((t) => t === 'audio')) return noItems();
   const found = continueWatching(user(c), toInt(c.q.int('limit'), 20, 1, 100));
   const start = toInt(c.q.int('startIndex'), 0, 0);
-  return list(dtos(found.slice(start)), found.length, start);
+  return list(dtos(user(c), found.slice(start)), found.length, start);
 }
 route('GET', '/UserItems/Resume', resume);
 route('GET', '/Users/{userId}/Items/Resume', resume);
@@ -49,14 +49,14 @@ route('GET', '/Shows/NextUp', (c) => {
     if (!id) return noItems();
     try {
       const n = nextItem(user(c), id);
-      return list(n ? dtos([n]) : []);
+      return list(n ? dtos(user(c), [n]) : []);
     } catch {
       return noItems();
     }
   }
   const found = nextUp(user(c), toInt(c.q.int('limit'), 20, 1, 100));
   const start = toInt(c.q.int('startIndex'), 0, 0);
-  return list(dtos(found.slice(start)), found.length, start);
+  return list(dtos(user(c), found.slice(start)), found.length, start);
 });
 route('GET', '/Shows/Upcoming', noItems);
 
@@ -68,14 +68,14 @@ function latest(c: JfCall) {
     if (!r || r.kind !== 'library') return [];
     libraryId = r.lib.id;
   }
-  return dtos(recentlyAdded(user(c), libraryId, toInt(c.q.get('limit'), 16, 1, 100)));
+  return dtos(user(c), recentlyAdded(user(c), libraryId, toInt(c.q.get('limit'), 16, 1, 100)));
 }
 route('GET', '/Items/Latest', latest);
 route('GET', '/Users/{userId}/Items/Latest', latest);
 
 route('GET', '/Shows/{seriesId}/Seasons', (c) => {
   const r = getChildren(user(c), itemId(c, c.params.seriesId), { limit: 2000 });
-  return list(dtos(r.items.filter((i) => i.type === 'season')));
+  return list(dtos(user(c), r.items.filter((i) => i.type === 'season')));
 });
 
 route('GET', '/Shows/{seriesId}/Episodes', (c) => {
@@ -98,22 +98,24 @@ route('GET', '/Shows/{seriesId}/Episodes', (c) => {
   const start = toInt(c.q.int('startIndex'), 0, 0);
   const lim = c.q.int('limit');
   const page = eps.slice(start, lim !== undefined && lim > 0 ? start + lim : undefined);
-  return list(dtos(page), eps.length, start);
+  return list(dtos(user(c), page), eps.length, start);
 });
 
 route('GET', '/Genres', (c) => {
   let libraryId: string | undefined;
+  let musicLib = false;
   const parent = c.q.get('parentId');
   if (parent) {
     const r = resolveItemGuid(user(c), parent);
     if (!r || r.kind !== 'library') return noItems();
     libraryId = r.lib.id;
+    if (r.lib.type === 'music') musicLib = true;
   }
   const term = c.q.get('searchTerm')?.toLowerCase();
   const all = genres(user(c), libraryId).filter((g) => !term || g.toLowerCase().includes(term));
   const start = toInt(c.q.int('startIndex'), 0, 0);
   const lim = c.q.int('limit');
-  return list(all.slice(start, lim !== undefined && lim > 0 ? start + lim : undefined).map((g) => nameItemDto('genre', g)), all.length, start);
+  return list(all.slice(start, lim !== undefined && lim > 0 ? start + lim : undefined).map((g) => nameItemDto('genre', g, musicLib ? 'MusicGenre' : undefined)), all.length, start);
 });
 
 route('GET', '/Persons', (c) => {
@@ -137,9 +139,9 @@ route('GET', '/Items/Filters2', (c) => ({ Genres: genres(user(c)).map((g) => ({ 
 
 route('GET', '/Items/{itemId}/Similar', (c) => {
   const items = similarItems(user(c), itemId(c, c.params.itemId), toInt(c.q.int('limit'), 12, 1, 50));
-  return list(dtos(items));
+  return list(dtos(user(c), items));
 });
-route('GET', '/Items/{itemId}/SpecialFeatures', (c) => dtos(queryItems(user(c), { parentId: itemId(c, c.params.itemId), type: 'video' }).items));
+route('GET', '/Items/{itemId}/SpecialFeatures', (c) => dtos(user(c), queryItems(user(c), { parentId: itemId(c, c.params.itemId), type: 'video' }).items));
 route('GET', '/Items/{itemId}/LocalTrailers', () => []);
 route('GET', '/Items/{itemId}/Intros', noItems);
 route('GET', '/Users/{userId}/Items/{itemId}/Intros', noItems);
@@ -172,15 +174,19 @@ route('GET', '/Movies/Recommendations', (c) => {
     BaselineItemName: baseline.title,
     CategoryId: itemDto(baseline).Id,
     RecommendationType: 'SimilarToRecentlyPlayed',
-    Items: dtos(similar),
+    Items: dtos(user(c), similar),
   }];
 });
 
 route('GET', '/Genres/{genreName}', (c) => {
-  const want = c.params.genreName!.toLowerCase();
-  const g = genres(user(c)).find((x) => x.toLowerCase() === want);
+  const g = visibleGenre(user(c), c.params.genreName!);
   if (!g) throw notFound('Genre not found');
   return nameItemDto('genre', g);
+});
+route('GET', '/MusicGenres/{genreName}', (c) => {
+  const g = visibleGenre(user(c), c.params.genreName!);
+  if (!g) throw notFound('Genre not found');
+  return nameItemDto('genre', g, 'MusicGenre');
 });
 route('GET', '/Persons/{name}', (c) => {
   const name = c.params.name!;
@@ -201,5 +207,5 @@ route('GET', '/MediaSegments/{itemId}', noItems);
 route('GET', '/Items/{itemId}/Collections', (c) => {
   const id = itemId(c, c.params.itemId);
   const members = new Set(db.all<{ collection_id: string }>('SELECT collection_id FROM collection_items WHERE item_id = ?', id).map((r) => r.collection_id));
-  return list(dtos(visibleCollections(user(c)).filter((col) => members.has(col.id))));
+  return list(dtos(user(c), visibleCollections(user(c)).filter((col) => members.has(col.id))));
 });
