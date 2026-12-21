@@ -889,7 +889,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `<scheme>://player/<id>`; artwork in Play Next uses public image URLs (no token leaves the app).
 
 ### Jellyfin apps (`server/src/routes/jellyfin/`, `server/src/services/jellyfin/`)
-- Does: lets Jellyfin for Android TV and Swiftfin sign in (password or Quick Connect), browse movies and TV, play video
+- Does: lets Jellyfin for Android TV and Swiftfin sign in (password or Quick Connect), browse movies, TV and music (albums,
+  artists, songs, playlists, instant mix, lyrics, `/Audio/*`), play video
   (direct, remux, transcode) and keep resume points, watched and favourites in step. One wildcard `/jellyfin/*` route
   (`routes/jellyfin/index.ts`) dispatches through a case-insensitive router (`router.ts`); handlers call `items.ts`,
   `playback.ts` and `auth.ts` and translate to Jellyfin DTOs (`services/jellyfin/dto/`). Admin switch and address:
@@ -903,7 +904,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `services/jellyfin/prefs.ts` keeps display preferences and user configuration; `routes/jellyfin/dashboard.ts` holds the
   read-only dashboard stand-ins; `services/jellyfin/devices.ts` records signed-in devices. Headless check:
   `node scripts/jellyfin-web-check.cjs <baseUrl> <user> <password> [--admin]`.
-- Owns data: `jellyfin_ids` (Vibe id <-> GUID), `jellyfin_prefs`, `jellyfin_devices`, the `jellyfin` setting and the downloaded
+- Music (stage 3): `routes/jellyfin/music.ts` (artists, instant mix, similar, lyrics), `routes/jellyfin/playlists.ts` (playlists, owner-only
+  writes), `services/jellyfin/lyrics.ts` (`jellyfin_lyrics`, `HasLyrics` only when Vibe knows) and `services/jellyfin/audio.ts`
+  (`/Audio/{id}/stream` and `/universal`, one Vibe session per client play). Music steps `7a`-`7h` are in `scripts/jellyfin-smoke.mjs`.
+- Owns data: `jellyfin_ids` (Vibe id <-> GUID), `jellyfin_prefs`, `jellyfin_devices`, `jellyfin_lyrics`, the `jellyfin` setting and the downloaded
   website under `<data>/jellyfin-web/`; apps are signed in as ordinary Vibe sessions.
 - Watch out: GUIDs go out as 32-character lowercase hex, come in dashed or not in any case, and an unknown one is a 404,
   never a 500. IDs come only from `ids.ts`; never send a Vibe id raw.
@@ -916,6 +920,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   stream index: translate with `jfStreamIndex`.
 - Watch out: every item list goes through `items.ts` (it applies `accessClause`); playback goes through `startPlayback`;
   `fullTimeline` turns every remux into a transcode for these apps. Off means 404 on every route.
+- Watch out: a `HEAD` must never start a session (route option `head`); universal sessions are reused by client `PlaySessionId`;
+  never send `HasLyrics: true` on a guess; `PlaylistItemId` is the item GUID.
 
 ### Other areas (not yet mapped in detail)
 `server/src/services/`: livetv/, dvr.ts, music/, dj/, ai/, arr/, metadata/, plugins.ts, syncplay.ts, smarthome/ …
@@ -1010,7 +1016,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `network.ts` Caddy start / stop | a Caddy killed by `stopCaddy` is never taken for a crash (its exit is ignored once `child` moved on); `caddy validate` runs async | `network-caddy.test.ts`, `network.test.ts` |
 | `deploy/install.sh`, `docker/entrypoint.sh` | `--upgrade` keeps every .env setting (it reads them in `load_settings_quietly`, not `configure`); PUID/PGID after a start as root | `sudo bash scripts/test-install.sh`, CI "Docker image build" PUID smoke tests |
 | `notify/smtp.ts sendMail` | the password goes only over TLS (465 or STARTTLS), except to a server on this computer or the home network | `smtp.test.ts`, `requests-seerr.test.ts` |
-| `server/src/routes/jellyfin/*`, `server/src/services/jellyfin/*`, `routes/jellyfinAdmin.ts` | Jellyfin for Android TV and Swiftfin on real devices (sign-in, Quick Connect, a direct play, an HEVC transcode, resume, subtitles, watched); `node scripts/jellyfin-smoke.mjs`; `node scripts/jellyfin-web-check.cjs`; `/jellyfin` and `/jellyfin/web` answer 404 while off | `server/test/jellyfin-browse.test.ts`, `jellyfin-web-archive.test.ts`, `jellyfin-admin.test.ts`, `jellyfin-web-serve.test.ts`, `jellyfin-socket.test.ts`, `jellyfin-system.test.ts`, `jellyfin-prefs.test.ts`, `jellyfin-collections.test.ts`, `jellyfin-itempage.test.ts`, `jellyfin-dashboard.test.ts`, `jellyfin-streams.test.ts`, `web/test/sw.test.ts`, `web/test/jellyfin-admin.test.ts`, `jellyfin-discovery.test.ts`, `jellyfin-ids.test.ts`, `jellyfin-images.test.ts`, `jellyfin-import.test.ts`, `jellyfin-items.test.ts`, `jellyfin-playback.test.ts`, `jellyfin-profile.test.ts`, `jellyfin-progress.test.ts`, `jellyfin-quick-connect.test.ts`, `jellyfin-router.test.ts`, `jellyfin-signin.test.ts`, `security-audit.test.ts`, `instant-play.test.ts`, `streaming.test.ts` |
+| `server/src/routes/jellyfin/*`, `server/src/services/jellyfin/*`, `routes/jellyfinAdmin.ts` | Jellyfin for Android TV and Swiftfin on real devices (sign-in, Quick Connect, a direct play, an HEVC transcode, resume, subtitles, watched, a music album in Android TV and in the website); `node scripts/jellyfin-smoke.mjs`; `node scripts/jellyfin-web-check.cjs`; `/jellyfin` and `/jellyfin/web` answer 404 while off | `server/test/jellyfin-browse.test.ts`, `jellyfin-web-archive.test.ts`, `jellyfin-admin.test.ts`, `jellyfin-web-serve.test.ts`, `jellyfin-socket.test.ts`, `jellyfin-system.test.ts`, `jellyfin-prefs.test.ts`, `jellyfin-collections.test.ts`, `jellyfin-itempage.test.ts`, `jellyfin-dashboard.test.ts`, `jellyfin-streams.test.ts`, `jellyfin-music-dto.test.ts`, `jellyfin-music-query.test.ts`, `jellyfin-artists.test.ts`, `jellyfin-lyrics.test.ts`, `jellyfin-playlists.test.ts`, `jellyfin-audio.test.ts`, `jellyfin-universal.test.ts`, `web/test/sw.test.ts`, `web/test/jellyfin-admin.test.ts`, `jellyfin-discovery.test.ts`, `jellyfin-ids.test.ts`, `jellyfin-images.test.ts`, `jellyfin-import.test.ts`, `jellyfin-items.test.ts`, `jellyfin-playback.test.ts`, `jellyfin-profile.test.ts`, `jellyfin-progress.test.ts`, `jellyfin-quick-connect.test.ts`, `jellyfin-router.test.ts`, `jellyfin-signin.test.ts`, `security-audit.test.ts`, `instant-play.test.ts`, `streaming.test.ts` |
 
 ## Shared things
 - Env overrides for outside services: `MEDIAMAX_<SERVICE>_API_BASE` (e.g. `MEDIAMAX_INTRODB_API_BASE`, `MEDIAMAX_ANISKIP_API_BASE`,

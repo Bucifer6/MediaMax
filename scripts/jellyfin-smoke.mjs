@@ -221,5 +221,89 @@ if (movie) {
   });
 }
 
+// ---- Stage 3: music ----
+const musicView = views.find((v) => v.CollectionType === 'music');
+if (!musicView) {
+  console.log('SKIP 7a-7h (no music library)');
+} else {
+  let song = null;
+  const sessionId = String(Date.now());
+  const universal = () =>
+    `/Audio/${song.Id}/universal?UserId=${userId}&DeviceId=${DEVICE}&MaxStreamingBitrate=140000000&Container=${encodeURIComponent('opus,webm|opus,mp3,aac,m4a|aac,m4b|aac,flac,webma,webm|webma,wav,ogg')}&TranscodingContainer=mp4&TranscodingProtocol=hls&AudioCodec=aac&ApiKey=${encodeURIComponent(token)}&PlaySessionId=${sessionId}&StartTimeTicks=0&EnableRedirection=true&EnableRemoteMedia=false`;
+  await step('7a GET /Artists/AlbumArtists', async () => {
+    const r = await call('GET', `/Artists/AlbumArtists?userId=${userId}&ParentId=${musicView.Id}&Limit=5`);
+    ok(r);
+    need(r.json.Items?.length > 0 && r.json.Items.every((a) => a.Type === 'MusicArtist'), 'no MusicArtist items');
+    return `${r.json.Items.length} artists`;
+  });
+  await step('7b album songs in disc/track order', async () => {
+    const a = await call('GET', `/Items?userId=${userId}&ParentId=${musicView.Id}&IncludeItemTypes=MusicAlbum&Recursive=true&Limit=1`);
+    ok(a);
+    const album = a.json.Items?.[0];
+    need(album, 'the music library has no album');
+    const r = await call('GET', `/Items?userId=${userId}&ParentId=${album.Id}&IncludeItemTypes=Audio&Recursive=true&SortBy=SortName`);
+    ok(r);
+    const songs = r.json.Items ?? [];
+    need(songs.length > 0, 'the album has no songs');
+    song = songs[0];
+    let prev = [-1, -1];
+    for (const s of songs) {
+      const cur = [s.ParentIndexNumber ?? 0, s.IndexNumber ?? 0];
+      need(cur[0] > prev[0] || (cur[0] === prev[0] && cur[1] >= prev[1]), `"${s.Name}" is out of order`);
+      prev = cur;
+    }
+    return `${songs.length} songs`;
+  });
+  if (song) {
+    await step('7c GET InstantMix', async () => {
+      const r = await call('GET', `/Items/${song.Id}/InstantMix?userId=${userId}&Limit=20`);
+      ok(r);
+      need(r.json.Items?.[0]?.Id === song.Id, 'the mix does not start with the song');
+      return `${r.json.Items.length} songs`;
+    });
+    await step('7d GET /Audio/{id}/Lyrics', async () => {
+      const r = await call('GET', `/Audio/${song.Id}/Lyrics`);
+      ok(r);
+      need(Array.isArray(r.json?.Lyrics), 'no Lyrics array');
+    });
+    await step('7e HEAD then GET /Audio/{id}/universal', async () => {
+      const h = await call('HEAD', universal(), undefined, { raw: true });
+      need(h.status === 200, `HEAD answered ${h.status}`);
+      const type = h.headers.get('content-type') ?? '';
+      need(/^audio\//i.test(type) || /mpegurl/i.test(type), `HEAD content-type is "${type}"`);
+      const g = await call('GET', universal(), undefined, { raw: true });
+      need(g.status === 200 || g.status === 302, `GET answered ${g.status}`);
+      await g.body?.cancel();
+      return `${type}, GET ${g.status}`;
+    });
+    const rep = { ItemId: song.Id, PlaySessionId: sessionId, PositionTicks: 0, CanSeek: true, IsPaused: false };
+    await step('7f report playing and stopped', async () => {
+      for (const p2 of ['/Sessions/Playing', '/Sessions/Playing/Stopped']) {
+        const r = await call('POST', p2, rep);
+        need(r.status === 204, `${p2} answered ${r.status}`);
+      }
+    });
+    let playlistId = '';
+    await step('7g create a playlist', async () => {
+      const c = await call('POST', '/Playlists', { Name: 'Vibe smoke', Ids: [song.Id], MediaType: 'Audio' });
+      ok(c);
+      playlistId = c.json.Id;
+      need(playlistId, 'no Id');
+      const items = await call('GET', `/Playlists/${playlistId}/Items?userId=${userId}`);
+      ok(items);
+      need(items.json.Items?.[0]?.Id === song.Id && items.json.Items[0].PlaylistItemId, 'the song or its PlaylistItemId is missing');
+      const u = await call('GET', `/Playlists/${playlistId}/Users/${userId}`);
+      ok(u);
+      need(u.json.CanEdit === true, 'CanEdit is not true');
+    });
+    if (playlistId) {
+      await step('7h DELETE /Items/{playlist}', async () => {
+        const r = await call('DELETE', `/Items/${playlistId}`);
+        need(r.status === 204, `answered ${r.status}`);
+      });
+    }
+  }
+}
+
 console.log(failed ? `\n${failed} step(s) FAILED` : '\nAll steps PASSED');
 process.exit(failed ? 1 : 0);
