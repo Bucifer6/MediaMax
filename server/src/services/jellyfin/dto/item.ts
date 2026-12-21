@@ -119,7 +119,8 @@ export function itemDto(it: Item, opts: { full?: boolean; token?: string; hasLyr
     Type: KIND[it.type],
     IsFolder: FOLDERS.has(it.type),
     ParentId: it.parentId ? toGuid('item', it.parentId) : it.libraryId ? toGuid('library', it.libraryId) : undefined,
-    MediaType: it.type === 'movie' || isEpisode || it.type === 'video' ? 'Video' : ['track', 'bookpart', 'podcastepisode'].includes(it.type) ? 'Audio' : 'Unknown',
+    MediaType: it.type === 'movie' || isEpisode || it.type === 'video' || (it.type === 'playlist' && it.playlistKind === 'video') ? 'Video'
+      : ['track', 'bookpart', 'podcastepisode'].includes(it.type) || (it.type === 'playlist' && it.playlistKind === 'music') ? 'Audio' : 'Unknown',
     Overview: it.overview ?? undefined,
     Taglines: it.tagline ? [it.tagline] : [],
     Genres: it.genres,
@@ -140,7 +141,7 @@ export function itemDto(it: Item, opts: { full?: boolean; token?: string; hasLyr
     ProviderIds: present({ Tmdb: it.externalIds.tmdb ?? null, Imdb: it.externalIds.imdb ?? null, Tvdb: it.externalIds.tvdb ?? null }),
     LocationType: 'FileSystem',
     PlayAccess: 'Full',
-    CanDelete: false,
+    CanDelete: it.type === 'playlist' && !!it.mine && !it.generated,
     CanDownload: false,
     UserData: userDataDto(it),
     ImageTags: present({ Primary: primary, Logo: imageTag(it.logoUrl), Thumb: thumb }),
@@ -191,14 +192,14 @@ export function libraryDto(lib: Library): JfItem {
   };
 }
 
-/** The virtual Collections view (the website's Collections tab, `CollectionType: boxsets`). */
-export function viewDto(_view: 'collections'): JfItem {
+/** The virtual Collections (`boxsets`) and Playlists views. */
+export function viewDto(view: 'collections' | 'playlists'): JfItem {
   return {
-    Id: toGuid('view', 'collections'),
+    Id: toGuid('view', view),
     ServerId: serverGuid(),
-    Name: 'Collections',
+    Name: view === 'playlists' ? 'Playlists' : 'Collections',
     Type: 'CollectionFolder',
-    CollectionType: 'boxsets',
+    CollectionType: view === 'playlists' ? 'playlists' : 'boxsets',
     IsFolder: true,
     ImageTags: {},
     BackdropImageTags: [],
@@ -220,7 +221,7 @@ export function nameItemDto(kind: 'person' | 'genre' | 'studio', name: string, t
 type Resolved =
   | { kind: 'item'; item: Item }
   | { kind: 'library'; lib: Library }
-  | { kind: 'view'; view: 'collections' }
+  | { kind: 'view'; view: 'collections' | 'playlists' }
   | { kind: 'person' | 'genre' | 'studio'; name: string };
 
 /** What a Jellyfin GUID names for this user: null when it names nothing, or nothing the user may see. */
@@ -250,7 +251,7 @@ export function resolveItemGuid(user: User, guid: string, withMedia = false): Re
     const row = db.get('SELECT * FROM libraries WHERE id = ?', m.vibeId);
     return row ? { kind: 'library', lib: toLibrary(row) } : null;
   }
-  if (m.kind === 'view') return m.vibeId === 'collections' ? { kind: 'view', view: 'collections' } : null;
+  if (m.kind === 'view') return m.vibeId === 'collections' || m.vibeId === 'playlists' ? { kind: 'view', view: m.vibeId } : null;
   if (m.kind === 'person' || m.kind === 'genre' || m.kind === 'studio') return { kind: m.kind, name: m.vibeId };
   return null;
 }

@@ -1,8 +1,8 @@
 /** Jellyfin apps: `GET /Items` query parameters → Vibe's item queries. */
-import type { Item, ItemSort, ItemType, User } from '@mediamax/shared';
+import type { Item, ItemSort, ItemType, PlaylistKind, User } from '@mediamax/shared';
 import type { Paged } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
-import { accessClause, genres, getChildren, itemsByIds, queryItems, selectItems } from '../items.js';
+import { accessClause, genres, getChildren, itemsByIds, listContainers, queryItems, selectItems } from '../items.js';
 import { toInt } from '../../util/misc.js';
 import type { JfQuery } from '../../routes/jellyfin/router.js';
 import { FOLDERS, KIND, resolveItemGuid } from './dto/item.js';
@@ -70,6 +70,58 @@ export function hasVisibleCollection(user: User): boolean {
   return selectItems(user, where, a.params, 'LIMIT 1').length > 0;
 }
 
+/** The ids among `ids` (playlists) that hold at least one member this user can see. */
+function withVisibleMember(user: User, ids: string[]): Set<string> {
+  if (!ids.length) return new Set();
+  const a = accessClause(user, 'm');
+  const rows = db.all<{ collection_id: string }>(
+    `SELECT DISTINCT ci.collection_id FROM collection_items ci JOIN items m ON m.id = ci.item_id WHERE ci.collection_id IN (SELECT value FROM json_each(?)) AND ${a.sql}`,
+    JSON.stringify(ids), ...a.params);
+  return new Set(rows.map((r) => r.collection_id));
+}
+
+/**
+ * Playlists this user may list: their own (even empty), their made-for-you ones, and other people's Liked Songs and shared
+ * playlists only when one member is visible to them (access rules let everyone see those rows, but not every song).
+ */
+export function visiblePlaylists(user: User, kind?: PlaylistKind): Item[] {
+  const seen = new Set<string>();
+  const all: Item[] = [];
+  for (const scope of ['mine', 'made', 'shared'] as const) {
+    for (const it of listContainers(user, 'playlist', scope, kind)) {
+      if (!seen.has(it.id)) { seen.add(it.id); all.push(it); }
+    }
+  }
+  const others = withVisibleMember(user, all.filter((it) => !it.mine).map((it) => it.id));
+  return all.filter((it) => it.mine || others.has(it.id));
+}
+
+/** True when `visiblePlaylists(user)` would list something. */
+export function hasVisiblePlaylist(user: User): boolean {
+  const a = accessClause(user, 'm');
+  const where = `i.type = 'playlist' AND (i.owner_id = ? OR EXISTS (SELECT 1 FROM collection_items ci JOIN items m ON m.id = ci.item_id WHERE ci.collection_id = i.id AND ${a.sql}))`;
+  return selectItems(user, where, [user.id, ...a.params], 'LIMIT 1').length > 0;
+}
+
+/** The playlist kind a library's Playlists tab shows; a library type missing here has none. */
+const LIBRARY_PLAYLIST_KIND: Record<string, PlaylistKind> = {
+  music: 'music', movies: 'video', shows: 'video', videos: 'video', musicvideos: 'video',
+  'iptv-movies': 'video', 'iptv-shows': 'video', 'iptv-videos': 'video', 'iptv-musicvideos': 'video',
+  audiobooks: 'audiobooks', podcasts: 'podcasts',
+};
+
+/** A playlist list, filtered, sorted and paged in memory. */
+function playlistPage(user: User, q: JfQuery, kind: PlaylistKind | undefined, limit: number, offset: number): Paged<Item> {
+  let list = visiblePlaylists(user, kind);
+  const search = q.get('searchTerm')?.toLowerCase();
+  if (search) list = list.filter((it) => it.title.toLowerCase().includes(search));
+  const by = q.list('sortBy')[0]?.toLowerCase();
+  if (by === 'sortname' || by === 'name') list = [...list].sort((a, b) => (a.sortTitle < b.sortTitle ? -1 : a.sortTitle > b.sortTitle ? 1 : 0));
+  else if (by === 'datecreated') list = [...list].sort((a, b) => (a.addedAt < b.addedAt ? -1 : a.addedAt > b.addedAt ? 1 : 0));
+  if (q.get('sortOrder')?.toLowerCase() === 'descending') list = [...list].reverse();
+  return { items: list.slice(offset, offset + limit), total: list.length, limit, offset };
+}
+
 export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
   const limit = toInt(q.int('limit'), 100, 1, 500);
   const offset = toInt(q.int('startIndex'), 0, 0);
@@ -87,6 +139,8 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
   })();
   /** Browsing the Collections view: collections only, through the same filters as any other list. */
   let collectionsView = false;
+  /** Browsing the Playlists view: playlists only, listed by `playlistPage`. */
+  let playlistsView = false;
 
   let libraryId: string | undefined;
   let parentId: string | undefined;
@@ -100,8 +154,10 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
     else {
       // Resolved through the access rules: a parent the user can't see gives an empty list.
       const r = resolveItemGuid(user, parent);
-      if (r?.kind === 'view') collectionsView = true;
-      else if (r?.kind !== 'item') return empty;
+      if (r?.kind === 'view') {
+        if (r.view === 'playlists') playlistsView = true;
+        else collectionsView = true;
+      } else if (r?.kind !== 'item') return empty;
       else if (r.item.type === 'collection' || r.item.type === 'playlist') return getChildren(user, r.item.id, { limit, offset });
       else if (recursive && (r.item.type === 'show' || r.item.type === 'artist')) ancestorId = r.item.id;
       else {
@@ -113,6 +169,14 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
 
   let types: string[] | undefined;
   const asked = q.list('includeItemTypes');
+  const onlyPlaylists = asked.length > 0 && asked.every((t) => t.toLowerCase() === 'playlist');
+  if (playlistsView) return asked.length && !onlyPlaylists ? empty : playlistPage(user, q, undefined, limit, offset);
+  if (onlyPlaylists && !parentId && !ancestorId) {
+    if (!libraryId) return playlistPage(user, q, undefined, limit, offset);
+    const lib = db.get<{ type: string }>('SELECT type FROM libraries WHERE id = ?', libraryId);
+    const kind = lib ? LIBRARY_PLAYLIST_KIND[lib.type] : undefined;
+    return kind ? playlistPage(user, q, kind, limit, offset) : empty;
+  }
   const filters = q.list('filters').map((f) => f.toLowerCase());
   const mediaTypes = [...new Set(q.list('mediaTypes').flatMap((t) => (t.toLowerCase() === 'audio' ? [...AUDIO_TYPES] : t.toLowerCase() === 'video' ? VIDEO_TYPES : [])))];
   if (q.list('mediaTypes').length && !mediaTypes.length) return empty;
@@ -210,6 +274,12 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
     conds.push(`(i.type <> 'collection' OR EXISTS (SELECT 1 FROM collection_items ci JOIN items m ON m.id = ci.item_id WHERE ci.collection_id = i.id${libraryId && boxSetsOnly ? ' AND m.library_id = ?' : ''} AND ${a.sql}))`);
     if (libraryId && boxSetsOnly) extraParams.push(libraryId);
     extraParams.push(...a.params);
+  }
+  // Playlists have no library and pass accessClause too: someone else's is listed only with a member this viewer can see.
+  if (!types || types.includes('playlist')) {
+    const a = accessClause(user, 'm');
+    conds.push(`(i.type <> 'playlist' OR i.owner_id = ? OR EXISTS (SELECT 1 FROM collection_items ci JOIN items m ON m.id = ci.item_id WHERE ci.collection_id = i.id AND ${a.sql}))`);
+    extraParams.push(user.id, ...a.params);
   }
   const extra = conds.length || orderBody ? { where: conds.join(' AND ') || '1', params: extraParams, ...(orderBody ? { orderBy: orderBody } : {}) } : undefined;
 

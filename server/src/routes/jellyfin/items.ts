@@ -4,7 +4,7 @@ import { allowedLibraryIds } from '../../services/items.js';
 import { toLibrary } from '../../services/scanner.js';
 import { itemDtos, libraryDto, nameItemDto, resolveItemGuid, viewDto } from '../../services/jellyfin/dto/item.js';
 import { serverGuid } from '../../services/jellyfin/ids.js';
-import { hasVisibleCollection } from '../../services/jellyfin/query.js';
+import { hasVisibleCollection, hasVisiblePlaylist } from '../../services/jellyfin/query.js';
 import { notFound } from '../../util/errors.js';
 import { route, type JfCall } from './router.js';
 
@@ -12,6 +12,7 @@ function views(c: JfCall) {
   const allowed = new Set(allowedLibraryIds(c.auth!.user));
   const Items = db.all('SELECT * FROM libraries ORDER BY sort_order, name').filter((l) => allowed.has(l.id)).map((l) => libraryDto(toLibrary(l)));
   if (hasVisibleCollection(c.auth!.user)) Items.push(viewDto('collections'));
+  if (hasVisiblePlaylist(c.auth!.user)) Items.push(viewDto('playlists'));
   return { Items, TotalRecordCount: Items.length, StartIndex: 0 };
 }
 
