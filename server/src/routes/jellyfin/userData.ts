@@ -11,17 +11,9 @@ import { userDataDto } from '../../services/jellyfin/dto/item.js';
 import { vibeIdOf } from '../../services/jellyfin/ids.js';
 import { ticksToMs } from '../../services/jellyfin/ticks.js';
 import { HttpError, notFound } from '../../util/errors.js';
-import { route, type JfCall } from './router.js';
+import { bodyField as field, route, type JfCall } from './router.js';
 
 const unauthorized = () => new HttpError(401, 'Authentication required', 'unauthorized');
-
-/** A body field by name, matched without regard to case. */
-function field(body: unknown, name: string): unknown {
-  if (!body || typeof body !== 'object') return undefined;
-  const want = name.toLowerCase();
-  for (const [k, v] of Object.entries(body)) if (k.toLowerCase() === want) return v;
-  return undefined;
-}
 
 function report(c: JfCall, stopped: boolean) {
   if (!c.auth) throw unauthorized();

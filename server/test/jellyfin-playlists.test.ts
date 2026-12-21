@@ -93,3 +93,99 @@ test('prune never removes the Playlists view GUID', () => {
   pruneJellyfinIds();
   assert.deepEqual(fromGuid(g), { kind: 'view', vibeId: 'playlists' });
 });
+
+const hdr = () => ({ 'x-emby-token': tok });
+const members = (id: string) => db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ? ORDER BY sort', id).map((r) => r.item_id);
+const { vibeIdOf } = await import('../src/services/jellyfin/ids.ts');
+
+test('create from the website and from the query form; hidden songs skipped; kind checked', async () => {
+  const r = await post('/Playlists', { Name: 'New One', Ids: [G(m.t1), G(m.t2)], UserId: me, MediaType: 'Audio', IsPublic: true });
+  assert.equal(r.statusCode, 200);
+  const id = vibeIdOf(r.json().Id, 'item')!;
+  assert.deepEqual(members(id), [m.t1, m.t2]);
+  assert.equal(db.get<{ shared: number; playlist_kind: string }>('SELECT shared, playlist_kind FROM items WHERE id = ?', id)!.playlist_kind, 'music');
+  assert.equal(db.get<{ shared: number }>('SELECT shared FROM items WHERE id = ?', id)!.shared, 1);
+  for (const k of ['Id']) assert.ok(k in r.json(), k); // PlaylistCreationResult
+  const q = vibeIdOf((await post(`/Playlists?name=Q&ids=${G(m.t1)},${G(m.t3)}&userId=${me}`, {})).json().Id, 'item')!;
+  assert.deepEqual(members(q), [m.t1, m.t3]);
+  const h = vibeIdOf((await post('/Playlists', { Name: 'H', Ids: [G(m.tS), G(m.tX), G(m.t1)] })).json().Id, 'item')!;
+  assert.deepEqual(members(h), [m.t1]);
+  assert.equal((await post('/Playlists', { Name: 'V', Ids: [G(m.t1)], MediaType: 'Video' })).statusCode, 400);
+  const x = await post('/Playlists', { Name: 'X', UserId: toGuid('user', other.id) });
+  assert.equal(x.statusCode, 403); assert.equal(x.json().Message, 'Manage this in Vibe: /playlists');
+});
+test('add, position, move and remove; odd entries ignored (Review Focus 5)', async () => {
+  const p = G(road);
+  assert.equal((await post(`/Playlists/${p}/Items?ids=${G(m.t3)},${G(m.t3)},${'f'.repeat(32)},${toGuid('library', m.lib)}&userId=${me}`, {})).statusCode, 204);
+  assert.equal(members(road).filter((x) => x === m.t3).length, 1);
+  assert.deepEqual(names((await get(`/Playlists/${p}/Items`)).json()), ['First', 'Second', 'Third']);
+  await post(`/Playlists/${p}/Items?ids=${G(m.t5)}&position=0`, {});
+  assert.deepEqual(names((await get(`/Playlists/${p}/Items`)).json()), ['Pop Song', 'First', 'Second', 'Third']);
+  assert.equal((await post(`/Playlists/${p}/Items/${G(m.t3)}/Move/1`, {})).statusCode, 204);
+  assert.deepEqual(names((await get(`/Playlists/${p}/Items`)).json()), ['Pop Song', 'Third', 'First', 'Second']);
+  await post(`/Playlists/${p}/Items/${G(m.t5)}/Move/99`, {});
+  assert.deepEqual(names((await get(`/Playlists/${p}/Items`)).json()).at(-1), 'Pop Song');
+  assert.equal((await post(`/Playlists/${p}/Items/${G(m.tS)}/Move/0`, {})).statusCode, 404);
+  assert.equal((await app.inject({ method: 'DELETE', url: `/jellyfin/Playlists/${p}/Items?EntryIds=${G(m.t1)}&EntryIds=${G(m.t2)}`, headers: hdr() })).statusCode, 204);
+  assert.deepEqual(names((await get(`/Playlists/${p}/Items`)).json()), ['Third', 'Pop Song']);
+  assert.ok(members(road).includes(m.tX)); // a member the owner can't see now stays
+});
+test('nobody else changes it: shared, Liked Songs, made for you, private (Review Focus 3)', async () => {
+  const before = (x: string) => JSON.stringify(members(x));
+  for (const x of [party, otherLiked, likedPlaylistId(owner.id)!, daily]) {
+    const snap = before(x);
+    const codes = [
+      (await post(`/Playlists/${G(x)}/Items?ids=${G(m.t1)}`, {})).statusCode,
+      (await app.inject({ method: 'DELETE', url: `/jellyfin/Playlists/${G(x)}/Items?entryIds=${G(m.t3)}`, headers: hdr() })).statusCode,
+      (await post(`/Playlists/${G(x)}`, { Name: 'Mine now' })).statusCode,
+      (await app.inject({ method: 'DELETE', url: `/jellyfin/Items/${G(x)}`, headers: hdr() })).statusCode,
+    ];
+    assert.ok(codes.every((s) => s === 403), `${x} ${codes}`);
+    assert.equal(before(x), snap, x);
+  }
+  assert.equal((await post(`/Playlists/${G(secretMix)}/Items?ids=${G(m.t1)}`, {})).statusCode, 404);
+});
+test('rename, share and replace members', async () => {
+  assert.equal((await post(`/Playlists/${G(road)}`, { Name: 'Renamed', IsPublic: true, Users: [{ UserId: 'x', CanEdit: true }] })).statusCode, 204);
+  assert.deepEqual({ ...db.get('SELECT title, shared FROM items WHERE id = ?', road) }, { title: 'Renamed', shared: 1 });
+  await post(`/Playlists/${G(road)}`, { Ids: [G(m.t3)] });
+  assert.deepEqual(names((await get(`/Playlists/${G(road)}/Items`)).json()), ['Third']);
+  assert.ok(members(road).includes(m.tX)); // replacing keeps the member the owner can't see now
+  const r = await post(`/Playlists/${G(road)}/Users/${toGuid('user', other.id)}`, { CanEdit: true });
+  assert.equal(r.statusCode, 403); assert.equal(r.json().Message, 'Manage this in Vibe: /playlists');
+});
+test('odd bodies and indexes are 4xx, never a 500; a smart playlist is filled by its rules', async () => {
+  const p = G(road);
+  for (const i of ['abc', '-1', '1.5']) assert.equal((await post(`/Playlists/${p}/Items/${G(m.t3)}/Move/${i}`, {})).statusCode, 400, i);
+  for (const body of [{ Name: 5 }, { Ids: {} }, { Ids: [5, null] }]) {
+    const code = (await post(`/Playlists/${p}`, body)).statusCode;
+    assert.ok(code >= 400 && code < 500, JSON.stringify(body));
+    const c2 = (await post('/Playlists', { Name: 'Odd', ...body })).statusCode;
+    assert.ok(c2 >= 400 && c2 < 500, JSON.stringify(body));
+  }
+  const smart = createContainer('playlist', 'Smart', owner.id, []);
+  db.run('UPDATE items SET smart = ? WHERE id = ?', JSON.stringify({ rules: [] }), smart);
+  for (const r of [
+    await post(`/Playlists/${G(smart)}/Items?ids=${G(m.t1)}`, {}),
+    await post(`/Playlists/${G(smart)}`, { Ids: [G(m.t1)] }),
+    await app.inject({ method: 'DELETE', url: `/jellyfin/Playlists/${G(smart)}/Items?entryIds=${G(m.t1)}`, headers: hdr() }),
+  ]) assert.equal(r.statusCode, 400);
+  assert.deepEqual(members(smart), []);
+});
+test('MediaType Audio with podcast episodes makes a podcasts playlist', async () => {
+  const pe = 'pl-pe1';
+  const t = new Date().toISOString();
+  db.insert('items', { id: pe, library_id: m.lib, type: 'podcastepisode', title: 'Episode', sort_title: 'episode', added_at: t, updated_at: t });
+  const r = await post('/Playlists', { Name: 'Pods', Ids: [toGuid('item', pe)], MediaType: 'Audio' });
+  assert.equal(r.statusCode, 200);
+  assert.equal(db.get<{ playlist_kind: string }>('SELECT playlist_kind FROM items WHERE id = ?', vibeIdOf(r.json().Id, 'item')!)!.playlist_kind, 'podcasts');
+});
+test('DELETE /Items: own playlists only', async () => {
+  const id = vibeIdOf((await post('/Playlists', { Name: 'Bin me' })).json().Id, 'item')!;
+  const del = (g: string) => app.inject({ method: 'DELETE', url: `/jellyfin/Items/${g}`, headers: hdr() });
+  assert.equal((await del(G(id))).statusCode, 204);
+  assert.equal(db.get('SELECT 1 FROM items WHERE id = ?', id), undefined);
+  const t = await del(G(m.t1));
+  assert.equal(t.statusCode, 403); assert.equal(t.json().Message, 'Manage this in Vibe: /');
+  for (const g of [G(m.tS), G(secretMix), 'f'.repeat(32)]) assert.equal((await del(g)).statusCode, 404, g);
+});

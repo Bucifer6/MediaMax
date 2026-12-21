@@ -1056,8 +1056,10 @@ export function addToContainer(id: string, itemIds: string[], viewer?: User) {
   playlistHooks.changed?.(id);
 }
 
-export function removeFromContainer(id: string, itemId: string) {
-  db.run('DELETE FROM collection_items WHERE collection_id = ? AND item_id = ?', id, itemId);
+/** One id or a list; a list goes in one transaction and redraws the cover once. */
+export function removeFromContainer(id: string, itemIds: string | string[]) {
+  const list = Array.isArray(itemIds) ? itemIds : [itemIds];
+  db.tx(() => db.run('DELETE FROM collection_items WHERE collection_id = ? AND item_id IN (SELECT value FROM json_each(?))', id, JSON.stringify(list)));
   playlistHooks.changed?.(id);
 }
 
