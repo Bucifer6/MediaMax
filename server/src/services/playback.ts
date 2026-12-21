@@ -925,7 +925,7 @@ const CROWD_SLOW_WAIT_MS = 150;
 const CROWD_SLOW_FOR_MS = 60_000;
 let crowdSlowUntil = 0;
 
-async function crowdMarkers(itemId: string, local: Marker[]): Promise<Marker[]> {
+export async function crowdMarkers(itemId: string, local: Marker[]): Promise<Marker[]> {
   const wait = Date.now() < crowdSlowUntil ? CROWD_SLOW_WAIT_MS : CROWD_WAIT_MS;
   const started = Date.now();
   const out = await markersForPlayback(itemId, local, wait).catch(() => local);

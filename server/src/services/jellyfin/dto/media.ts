@@ -3,6 +3,7 @@ import type { Item, MediaSource, PlaybackInfo } from '@mediamax/shared';
 import { toGuid } from '../ids.js';
 import { msToTicks } from '../ticks.js';
 import { lang2 } from '../../playerPrefs.js';
+import { hasSegments } from './segments.js';
 
 type JfMediaStream = Record<string, unknown>;
 type JfMediaSource = Record<string, unknown>;
@@ -137,7 +138,7 @@ export function mediaSourceDto(it: Item, m: MediaSource, play: { info: PlaybackI
       ...(method === 'direct' ? {} : { TranscodingContainer: 'ts' }),
     } : {}),
     TranscodingSubProtocol: play && method !== 'direct' ? 'hls' : 'http',
-    HasSegments: false,
+    HasSegments: hasSegments(play ? play.info.markers : it.markers ?? []),
     MediaStreams: streams,
     DefaultAudioStreamIndex: defaultAudio,
     DefaultSubtitleStreamIndex: defaultSub,

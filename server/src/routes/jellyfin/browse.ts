@@ -227,8 +227,6 @@ route('GET', '/Studios/{name}', (c) => {
   return nameItemDto('studio', name);
 });
 
-route('GET', '/MediaSegments/{itemId}', noItems);
-
 
 route('GET', '/Items/{itemId}/Collections', (c) => {
   const id = itemId(c, c.params.itemId);
