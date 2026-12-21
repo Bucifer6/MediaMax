@@ -309,6 +309,32 @@ export function updateRecording(user: User, id: string, req: { priority?: number
   return toRecording(db.get('SELECT * FROM recordings WHERE id = ?', id)!);
 }
 
+/**
+ * Set a recording's padding around its programme, in minutes (Jellyfin apps; Vibe's own routes don't use it). A
+ * non-finite value keeps that side as it is; when neither side changes nothing happens, whatever the status. Otherwise
+ * only a scheduled recording of a programme still in the guide can be changed.
+ */
+export function setRecordingPadding(user: User, id: string, beforeMin: number, afterMin: number): Recording {
+  assertDvr(user);
+  const r = db.get('SELECT * FROM recordings WHERE id = ?', id);
+  if (!r) throw notFound('Recording not found');
+  if (r.created_by !== user.id && !user.isAdmin) throw forbidden();
+  const p = r.program_id ? db.get('SELECT start, end FROM programs WHERE id = ?', r.program_id) : undefined;
+  const curBefore = p ? Math.max(0, (Date.parse(p.start) - Date.parse(r.start)) / 60000) : 0;
+  const curAfter = p ? Math.max(0, (Date.parse(r.end) - Date.parse(p.end)) / 60000) : 0;
+  const clamp = (v: number) => Math.max(0, Math.min(120, v));
+  const before = Number.isFinite(beforeMin) ? clamp(beforeMin) : curBefore;
+  const after = Number.isFinite(afterMin) ? clamp(afterMin) : curAfter;
+  if (before === curBefore && after === curAfter) return toRecording(r);
+  if (r.status !== 'scheduled' || !p) throw badRequest('Padding can only be changed before a recording starts');
+  const start = new Date(Date.parse(p.start) - before * 60000).toISOString();
+  const end = new Date(Date.parse(p.end) + after * 60000).toISOString();
+  db.run('UPDATE recordings SET start = ?, end = ? WHERE id = ?', start, end, id);
+  recomputeConflicts();
+  emit(id);
+  return toRecording(db.get('SELECT * FROM recordings WHERE id = ?', id)!);
+}
+
 export function cancelRecording(user: User, id: string) {
   assertDvr(user);
   const r = db.get('SELECT * FROM recordings WHERE id = ?', id);

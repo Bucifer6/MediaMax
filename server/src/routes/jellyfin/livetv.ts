@@ -4,12 +4,13 @@
  */
 import type { User } from '@mediamax/shared';
 import { db } from '../../db.js';
-import { activeTimersForPrograms } from '../../services/dvr.js';
+import { activeTimersForPrograms, cancelRecording, scheduleRecording, setRecordingPadding, updateRecording } from '../../services/dvr.js';
 import { assertLive, getChannel } from '../../services/livetv/livetv.js';
-import { channelDto, programDto } from '../../services/jellyfin/dto/livetv.js';
+import { channelDto, programDto, timerDefaultsDto, timerDto } from '../../services/jellyfin/dto/livetv.js';
 import { toGuid, toGuids, vibeIdOf } from '../../services/jellyfin/ids.js';
-import { guideRange, jfChannels, programById, queryPrograms } from '../../services/jellyfin/livetv.js';
-import { badRequest, notFound } from '../../util/errors.js';
+import { guideRange, jfChannels, jfTimer, jfTimers, liveTvManagement, programById, queryPrograms, type TimerRow } from '../../services/jellyfin/livetv.js';
+import { getSettings } from '../../services/settings.js';
+import { badRequest, forbidden, notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
 import { bodyQuery } from './params.js';
 import { route, type JfCall, type JfQuery } from './router.js';
@@ -128,6 +129,107 @@ route('GET', '/LiveTv/Programs/{programId}', (c) => {
   const found = id ? programById(user, id) : null;
   if (!found) throw notFound('Programme not found');
   return programDto(found.program, found.channel, { timer: activeTimersForPrograms(user, [found.program.id]).get(found.program.id) ?? null });
+});
+
+/* --------------------------- timers (Vibe's one-off recordings) --------------------------- */
+
+/** The caller, once they may both watch Live TV and record (403 otherwise). */
+function recordingUser(c: JfCall): User {
+  const user = liveUser(c);
+  if (!liveTvManagement(user)) throw forbidden('Recording is not enabled for your account');
+  return user;
+}
+
+/** Timer DTOs for these rows, their GUIDs made in one go and the DTOs built in one transaction. */
+function timerDtos(rows: TimerRow[]) {
+  return db.tx(() => {
+    toGuids('timer', rows.map((t) => t.recording.id));
+    toGuids('channel', rows.map((t) => t.recording.channelId));
+    toGuids('program', rows.flatMap((t) => (t.program ? [t.program.id] : [])));
+    return rows.map((t) => timerDto(t.recording, t));
+  });
+}
+
+/** A number the app sent (a JSON number or numeric text); NaN when it isn't a finite one (counts as absent). */
+function numberField(v: unknown): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : NaN;
+}
+
+/** Padding seconds as Vibe's whole minutes, rounding up; undefined when absent. */
+const minutesOf = (seconds: number): number | undefined => (Number.isNaN(seconds) ? undefined : Math.ceil(seconds / 60));
+
+/** A GUID filter: undefined when absent, the Vibe id when it is one of this kind, '' (matches nothing) otherwise. */
+function guidFilter(v: string | undefined, kind: 'channel' | 'seriestimer'): string | undefined {
+  if (v === undefined || v.trim() === '') return undefined;
+  return vibeIdOf(v, kind) ?? '';
+}
+
+route('GET', '/LiveTv/Timers', (c) => {
+  const user = liveUser(c);
+  const rows = jfTimers(user, {
+    channelId: guidFilter(c.q.get('channelId'), 'channel'),
+    ruleId: guidFilter(c.q.get('seriesTimerId'), 'seriestimer'),
+    isActive: c.q.bool('isActive'),
+    isScheduled: c.q.bool('isScheduled'),
+  });
+  return { Items: timerDtos(rows), TotalRecordCount: rows.length, StartIndex: 0 };
+});
+
+route('GET', '/LiveTv/Timers/Defaults', (c) => {
+  const user = liveUser(c);
+  const id = vibeIdOf(c.q.get('programId'), 'program');
+  const found = id ? programById(user, id) : null;
+  if (!found) throw notFound('Programme not found');
+  return timerDefaultsDto(found.program, found.channel, getSettings().dvr);
+});
+
+route('POST', '/LiveTv/Timers', (c) => {
+  const user = recordingUser(c);
+  const q = bodyQuery(c);
+  const channelId = vibeIdOf(q.get('ChannelId'), 'channel');
+  if (!channelId) throw notFound('Channel not found');
+  const paddingBeforeMin = minutesOf(numberField(q.raw('PrePaddingSeconds')));
+  const paddingAfterMin = minutesOf(numberField(q.raw('PostPaddingSeconds')));
+  const programGuid = q.get('ProgramId');
+  if (programGuid !== undefined && programGuid !== '') {
+    const programId = vibeIdOf(programGuid, 'program');
+    // A stale programme GUID (the guide moved or pruned it) is a 404, and nothing is scheduled.
+    if (!programId || !programById(user, programId)) throw notFound('Programme not found');
+    scheduleRecording(user, { channelId, programId, paddingBeforeMin, paddingAfterMin });
+  } else {
+    scheduleRecording(user, { channelId, title: q.get('Name'), start: q.get('StartDate'), end: q.get('EndDate'), paddingBeforeMin, paddingAfterMin });
+  }
+  return undefined;
+});
+
+route('GET', '/LiveTv/Timers/{timerId}', (c) => {
+  const user = liveUser(c);
+  const id = vibeIdOf(c.params.timerId, 'timer');
+  const t = id ? jfTimer(user, id) : null;
+  if (!t) throw notFound('Timer not found');
+  return timerDtos([t])[0];
+});
+
+route('POST', '/LiveTv/Timers/{timerId}', (c) => {
+  const id = vibeIdOf(c.params.timerId, 'timer');
+  if (!id) throw notFound('Timer not found');
+  const user = recordingUser(c);
+  const q = bodyQuery(c);
+  const pre = numberField(q.raw('PrePaddingSeconds'));
+  const post = numberField(q.raw('PostPaddingSeconds'));
+  // Padding first: a refused padding change leaves the priority untouched too.
+  if (!Number.isNaN(pre) || !Number.isNaN(post)) setRecordingPadding(user, id, Math.ceil(pre / 60), Math.ceil(post / 60));
+  const priority = numberField(q.raw('Priority'));
+  if (!Number.isNaN(priority)) updateRecording(user, id, { priority });
+  return undefined;
+});
+
+route('DELETE', '/LiveTv/Timers/{timerId}', (c) => {
+  const id = vibeIdOf(c.params.timerId, 'timer');
+  if (!id) throw notFound('Timer not found');
+  cancelRecording(recordingUser(c), id);
+  return undefined;
 });
 
 /* Tuner and guide administration is Vibe's (Admin → Live TV): read-only stand-ins; the writes are in dashboard.ts. */

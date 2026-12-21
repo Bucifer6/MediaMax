@@ -1,5 +1,5 @@
 /** Jellyfin apps: Live TV shapes (TvChannel and Program items, and a channel's live MediaSourceInfo). */
-import type { Channel, Program } from '@mediamax/shared';
+import type { Channel, Program, Recording, ServerSettings } from '@mediamax/shared';
 import { imageUrl, registerRemoteImage } from '../../images.js';
 import { serverGuid, toGuid } from '../ids.js';
 import { msToTicks } from '../ticks.js';
@@ -189,4 +189,92 @@ export function liveMediaSourceDto(ch: Channel, play: { sessionId: string; token
       + '&PlaySessionId=' + sid + '&LiveStreamId=' + sid;
   }
   return d;
+}
+
+export function recordingStatus(r: Recording): 'New' | 'InProgress' | 'Completed' | 'Cancelled' | 'ConflictedNotOk' | 'Error' {
+  switch (r.status) {
+    case 'scheduled': return r.conflict ? 'ConflictedNotOk' : 'New';
+    case 'recording': return 'InProgress';
+    case 'completed': return 'Completed';
+    case 'cancelled': return 'Cancelled';
+    default: return 'Error';
+  }
+}
+
+/**
+ * A Vibe recording as a Jellyfin timer. With its programme, the times are the programme's and the padding is how far
+ * the recording reaches beyond them; without, the recording's own times and no padding.
+ */
+export function timerDto(r: Recording, ctx: { program: Program | null; channel: Channel | null }): JfItem {
+  const p = ctx.program;
+  const start = p ? p.start : r.start;
+  const end = p ? p.end : r.end;
+  const StartDate = isoDate(start);
+  const EndDate = isoDate(end);
+  const pre = p ? Math.max(0, Math.round((Date.parse(p.start) - Date.parse(r.start)) / 1000)) : 0;
+  const post = p ? Math.max(0, Math.round((Date.parse(r.end) - Date.parse(p.end)) / 1000)) : 0;
+  const d: JfItem = {
+    Id: toGuid('timer', r.id),
+    Type: 'Timer',
+    ServerId: serverGuid(),
+    ChannelId: toGuid('channel', r.channelId),
+    ChannelName: ctx.channel?.name ?? r.channelName,
+    ProgramId: p ? toGuid('program', p.id) : null,
+    Name: r.title,
+    Overview: r.description,
+    StartDate,
+    EndDate,
+    PrePaddingSeconds: pre,
+    PostPaddingSeconds: post,
+    IsPrePaddingRequired: false,
+    IsPostPaddingRequired: false,
+    ServiceName: 'Vibe',
+    Priority: r.priority,
+    KeepUntil: 'UntilDeleted',
+    Status: recordingStatus(r),
+    SeriesTimerId: r.ruleId ? toGuid('seriestimer', r.ruleId) : null,
+    RunTimeTicks: msToTicks(Date.parse(EndDate) - Date.parse(StartDate)),
+  };
+  const chTag = ctx.channel ? imageTag(ctx.channel.logoUrl) : null;
+  if (chTag) d.ChannelPrimaryImageTag = chTag;
+  if (p && ctx.channel) d.ProgramInfo = programDto(p, ctx.channel, { timer: { id: r.id, ruleId: r.ruleId } });
+  return d;
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+/**
+ * What a new recording of this programme would look like (Jellyfin's SeriesTimerInfoDto, used for one-off and series
+ * recordings alike): Vibe's default padding, a series rule's default priority, and the programme's weekday in the
+ * server's local time (as series rules match days).
+ */
+export function timerDefaultsDto(p: Program, ch: Channel, pad: Pick<ServerSettings['dvr'], 'paddingBeforeMin' | 'paddingAfterMin'>): JfItem {
+  const day = WEEKDAYS[new Date(p.start).getDay()];
+  return {
+    Id: null,
+    Type: 'SeriesTimer',
+    ServerId: serverGuid(),
+    ChannelId: toGuid('channel', ch.id),
+    ChannelName: ch.name,
+    ProgramId: toGuid('program', p.id),
+    Name: p.title,
+    Overview: p.description,
+    StartDate: isoDate(p.start),
+    EndDate: isoDate(p.end),
+    PrePaddingSeconds: pad.paddingBeforeMin * 60,
+    PostPaddingSeconds: pad.paddingAfterMin * 60,
+    IsPrePaddingRequired: false,
+    IsPostPaddingRequired: false,
+    Priority: 50,
+    KeepUntil: 'UntilDeleted',
+    ServiceName: 'Vibe',
+    RecordAnyTime: false,
+    RecordAnyChannel: false,
+    RecordNewOnly: false,
+    SkipEpisodesInLibrary: true,
+    KeepUpTo: 0,
+    Days: day === undefined ? [] : [day],
+    DayPattern: null,
+    ImageTags: {},
+  };
 }

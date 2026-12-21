@@ -1,7 +1,7 @@
 /** Jellyfin apps: Live TV through Vibe's own Live TV and DVR rules. */
-import type { Channel, Program, User } from '@mediamax/shared';
-import { db, type Param } from '../../db.js';
-import { dvrAllowed, listRules } from '../dvr.js';
+import type { Channel, Program, Recording, User } from '@mediamax/shared';
+import { db, type Param, type Row } from '../../db.js';
+import { dvrAllowed, listRecordings, listRules } from '../dvr.js';
 import { EFF_EPG_SQL } from '../livetv/epg/epg.js';
 import { assertLive, channelsByIds, channelWhere, listChannels, toProgram } from '../livetv/livetv.js';
 import { toInt } from '../../util/misc.js';
@@ -198,4 +198,47 @@ export function programById(user: User, programId: string): { program: Program; 
   if (!r) return null;
   const channel = channelsByIds(user, [r.cid]).get(r.cid);
   return channel ? { program: toProgram(r, channel.id), channel } : null;
+}
+
+export interface TimerRow { recording: Recording; program: Program | null; channel: Channel | null }
+
+/**
+ * The user's timers: the scheduled and running recordings Vibe lists for them (their own, and others' on channels they
+ * may watch), by start time, with each one's programme (when still in the guide) and channel (when they may watch it).
+ * Empty unless the user may record.
+ */
+export function jfTimers(user: User, f: { channelId?: string; ruleId?: string; isActive?: boolean; isScheduled?: boolean } = {}): TimerRow[] {
+  if (!liveTvManagement(user)) return [];
+  let recs = [...listRecordings(user, 'scheduled'), ...listRecordings(user, 'recording')];
+  if (f.channelId !== undefined) recs = recs.filter((r) => r.channelId === f.channelId);
+  if (f.ruleId !== undefined) recs = recs.filter((r) => r.ruleId === f.ruleId);
+  if (f.isActive !== undefined) recs = recs.filter((r) => (r.status === 'recording') === f.isActive);
+  if (f.isScheduled !== undefined) recs = recs.filter((r) => (r.status === 'scheduled') === f.isScheduled);
+  recs.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+  return withTimerContext(user, recs);
+}
+
+/** One of the user's timers (scheduled or running) by its Vibe id, or null. */
+export function jfTimer(user: User, id: string): TimerRow | null {
+  if (!liveTvManagement(user)) return null;
+  const r = [...listRecordings(user, 'scheduled'), ...listRecordings(user, 'recording')].find((x) => x.id === id);
+  return r ? withTimerContext(user, [r])[0]! : null;
+}
+
+/**
+ * Programmes and channels for a page of recordings, in two batched look-ups. Every id came out of listRecordings
+ * (Vibe's visibleRecordingSql), and channelsByIds answers only channels that still exist.
+ */
+function withTimerContext(user: User, recs: Recording[]): TimerRow[] {
+  const programIds = [...new Set(recs.flatMap((r) => (r.programId ? [r.programId] : [])))];
+  const progRows = new Map<string, Row>();
+  for (let i = 0; i < programIds.length; i += 500) {
+    const chunk = programIds.slice(i, i + 500);
+    for (const r of db.all(`SELECT * FROM programs WHERE id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) progRows.set(r.id, r);
+  }
+  const channels = channelsByIds(user, recs.map((r) => r.channelId));
+  return recs.map((recording) => {
+    const row = recording.programId ? progRows.get(recording.programId) : undefined;
+    return { recording, program: row ? toProgram(row, recording.channelId) : null, channel: channels.get(recording.channelId) ?? null };
+  });
 }
