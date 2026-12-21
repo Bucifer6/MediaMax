@@ -17,7 +17,7 @@ const SORT: Record<string, ItemSort> = {
   communityrating: 'rating', dateplayed: 'lastPlayed', random: 'random', indexnumber: 'index', parentindexnumber: 'index',
 };
 
-const sortOf = (v: string | undefined): ItemSort | undefined => (v ? SORT[v.toLowerCase()] : undefined);
+export const sortOf = (v: string | undefined): ItemSort | undefined => (v ? SORT[v.toLowerCase()] : undefined);
 const guids = (q: JfQuery, name: string, kind: 'item' | 'person' | 'genre'): string[] =>
   q.list(name).map((g) => vibeIdOf(g, kind)).filter((x): x is string => !!x);
 

@@ -7,8 +7,9 @@ import {
 } from '../../services/items.js';
 import { itemDto, itemDtos, nameItemDto, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
 import { toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
+import { similarSongs } from '../../services/dj/mix.js';
 import { itemsQuery, visibleCollections, visibleGenre } from '../../services/jellyfin/query.js';
-import { notFound } from '../../util/errors.js';
+import { HttpError, notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
 import { route, type JfCall } from './router.js';
 
@@ -137,10 +138,22 @@ route('GET', '/Studios', noItems);
 route('GET', '/Items/Filters', (c) => ({ Genres: genres(user(c)), Years: [], OfficialRatings: [], Tags: [] }));
 route('GET', '/Items/Filters2', (c) => ({ Genres: genres(user(c)).map((g) => ({ Name: g, Id: nameItemDto('genre', g).Id })), Tags: [] }));
 
-route('GET', '/Items/{itemId}/Similar', (c) => {
-  const items = similarItems(user(c), itemId(c, c.params.itemId), toInt(c.q.int('limit'), 12, 1, 50));
-  return list(dtos(user(c), items));
-});
+function similar(c: JfCall) {
+  const id = itemId(c, c.params.itemId);
+  const limit = toInt(c.q.int('limit'), 12, 1, 50);
+  if (db.get<{ type: string }>('SELECT type FROM items WHERE id = ?', id)?.type === 'track') {
+    try {
+      return list(dtos(user(c), similarSongs(user(c), id, limit)));
+    } catch (e) {
+      if (e instanceof HttpError && e.statusCode === 400) return noItems();
+      throw e;
+    }
+  }
+  return list(dtos(user(c), similarItems(user(c), id, limit)));
+}
+route('GET', '/Items/{itemId}/Similar', similar);
+route('GET', '/Albums/{itemId}/Similar', similar);
+route('GET', '/Artists/{itemId}/Similar', similar);
 route('GET', '/Items/{itemId}/SpecialFeatures', (c) => dtos(user(c), queryItems(user(c), { parentId: itemId(c, c.params.itemId), type: 'video' }).items));
 route('GET', '/Items/{itemId}/LocalTrailers', () => []);
 route('GET', '/Items/{itemId}/Intros', noItems);

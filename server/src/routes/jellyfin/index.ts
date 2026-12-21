@@ -12,6 +12,7 @@ import './quickConnect.js';
 import './items.js';
 import './browse.js';
 import './images.js';
+import './music.js';
 import './playback.js';
 import './userData.js';
 import './dashboard.js';
