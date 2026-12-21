@@ -6,7 +6,7 @@ import {
   selectItems, similarItems,
 } from '../../services/items.js';
 import { itemDto, nameItemDto, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
-import { vibeIdOf } from '../../services/jellyfin/ids.js';
+import { toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
 import { itemsQuery, visibleCollections } from '../../services/jellyfin/query.js';
 import { notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
@@ -142,6 +142,58 @@ route('GET', '/Items/{itemId}/Similar', (c) => {
 route('GET', '/Items/{itemId}/SpecialFeatures', (c) => dtos(queryItems(user(c), { parentId: itemId(c, c.params.itemId), type: 'video' }).items));
 route('GET', '/Items/{itemId}/LocalTrailers', () => []);
 route('GET', '/Items/{itemId}/Intros', noItems);
+route('GET', '/Users/{userId}/Items/{itemId}/Intros', noItems);
+
+/** Theme songs and videos: Vibe has none, so every owner gets empty results. */
+const themeResult = (ownerId: string) => ({ ...list([]), OwnerId: ownerId });
+route('GET', '/Items/{itemId}/ThemeMedia', (c) => {
+  const e = themeResult(toGuid('item', itemId(c, c.params.itemId)));
+  return { ThemeVideosResult: e, ThemeSongsResult: { ...e }, SoundtrackSongsResult: { ...e } };
+});
+for (const p of ['ThemeSongs', 'ThemeVideos']) {
+  route('GET', `/Items/{itemId}/${p}`, (c) => {
+    return themeResult(toGuid('item', itemId(c, c.params.itemId)));
+  });
+}
+
+route('GET', '/Movies/Recommendations', (c) => {
+  let libraryId: string | undefined;
+  const parent = c.q.get('parentId');
+  if (parent) {
+    const r = resolveItemGuid(user(c), parent);
+    if (!r || r.kind !== 'library') return [];
+    libraryId = r.lib.id;
+  }
+  const [baseline] = queryItems(user(c), { type: 'movie', played: true, sort: 'lastPlayed', order: 'desc', limit: 1, libraryId }).items;
+  if (!baseline) return [];
+  const similar = similarItems(user(c), baseline.id, toInt(c.q.int('itemLimit'), 8, 1, 20));
+  if (!similar.length) return [];
+  return [{
+    BaselineItemName: baseline.title,
+    CategoryId: itemDto(baseline).Id,
+    RecommendationType: 'SimilarToRecentlyPlayed',
+    Items: dtos(similar),
+  }];
+});
+
+route('GET', '/Genres/{genreName}', (c) => {
+  const want = c.params.genreName!.toLowerCase();
+  const g = genres(user(c)).find((x) => x.toLowerCase() === want);
+  if (!g) throw notFound('Genre not found');
+  return nameItemDto('genre', g);
+});
+route('GET', '/Persons/{name}', (c) => {
+  const name = c.params.name!;
+  const seen = queryWhere(user(c), 'EXISTS (SELECT 1 FROM item_people p WHERE p.item_id = i.id AND p.name = ?)', [name], 'title', 'asc', 1, 0);
+  if (!seen.total) throw notFound('Person not found');
+  return nameItemDto('person', name);
+});
+route('GET', '/Studios/{name}', (c) => {
+  const name = c.params.name!;
+  const seen = queryWhere(user(c), 'EXISTS (SELECT 1 FROM json_each(i.studios) j WHERE j.value = ?)', [name], 'title', 'asc', 1, 0);
+  if (!seen.total) throw notFound('Studio not found');
+  return nameItemDto('studio', name);
+});
 
 route('GET', '/MediaSegments/{itemId}', noItems);
 
