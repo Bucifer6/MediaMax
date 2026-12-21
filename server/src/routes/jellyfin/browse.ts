@@ -7,7 +7,7 @@ import {
 } from '../../services/items.js';
 import { itemDto, nameItemDto, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
 import { vibeIdOf } from '../../services/jellyfin/ids.js';
-import { itemsQuery } from '../../services/jellyfin/query.js';
+import { itemsQuery, visibleCollections } from '../../services/jellyfin/query.js';
 import { notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
 import { route, type JfCall } from './router.js';
@@ -145,3 +145,9 @@ route('GET', '/Items/{itemId}/Intros', noItems);
 
 route('GET', '/MediaSegments/{itemId}', noItems);
 
+
+route('GET', '/Items/{itemId}/Collections', (c) => {
+  const id = itemId(c, c.params.itemId);
+  const members = new Set(db.all<{ collection_id: string }>('SELECT collection_id FROM collection_items WHERE item_id = ?', id).map((r) => r.collection_id));
+  return list(dtos(visibleCollections(user(c)).filter((col) => members.has(col.id))));
+});
