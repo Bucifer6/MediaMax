@@ -25,7 +25,7 @@ export const COLLECTION_TYPE: Record<LibraryType, string> = {
   audiobooks: 'books', podcasts: 'folders',
 };
 
-const FOLDERS = new Set<ItemType>(['show', 'season', 'collection', 'artist', 'album', 'playlist', 'audiobook', 'podcast', 'station']);
+export const FOLDERS = new Set<ItemType>(['show', 'season', 'collection', 'artist', 'album', 'playlist', 'audiobook', 'podcast', 'station']);
 
 /** The `id.sig` tail of a signed /api/v1/images url; anything else gives null. */
 export function imageTag(url: string | null | undefined): string | null {

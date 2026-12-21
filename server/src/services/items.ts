@@ -439,8 +439,8 @@ const SORTS: Record<ItemSort, string[]> = {
   artist: ["lower(COALESCE(json_extract(i.extra, '$.musicVideo.artist'), i.sort_title))", 'COALESCE(i.year, 0)'],
 };
 
-/** `extra`: one more caller-built condition (bound params only) ANDed with every rule below, e.g. for filters ItemQuery lacks. */
-export function queryItems(user: User, q: ItemQuery, extra?: { where: string; params: Param[] }): Paged<Item> {
+/** `extra`: one more caller-built condition (bound params only) ANDed with every rule below, e.g. for filters ItemQuery lacks. `extra.orderBy` is a full ORDER BY body (column terms only, no parameters) that replaces the computed order. */
+export function queryItems(user: User, q: ItemQuery, extra?: { where: string; params: Param[]; orderBy?: string }): Paged<Item> {
   const a = accessClause(user, 'i', { libraryId: q.libraryId });
   const where: string[] = [a.sql];
   const params: Param[] = [...userParams(user), ...a.params];
@@ -521,9 +521,10 @@ export function queryItems(user: User, q: ItemQuery, extra?: { where: string; pa
   const total = countWhere(user, where.join(' AND '), whereParams);
   // A seeded shuffle: pages of one "Random" list agree (RANDOM() reshuffled every page: repeats and gaps).
   const seed = Number(q.seed);
-  if (sort === SORTS.random && q.seed !== undefined && Number.isFinite(seed)) sort = ['mm_shuffle(i.id, ?)'];
-  const sortParams: Param[] = sort === SORTS.lastPlayed ? [user.id] : sort[0] === 'mm_shuffle(i.id, ?)' ? [Math.trunc(seed)] : [];
-  const rows = offset >= total ? [] : pagedRows(user, where.join(' AND '), whereParams, `ORDER BY ${orderBy(sort, dir)} LIMIT ? OFFSET ?`, [...sortParams, limit, offset]);
+  if (!extra?.orderBy && sort === SORTS.random && q.seed !== undefined && Number.isFinite(seed)) sort = ['mm_shuffle(i.id, ?)'];
+  const sortParams: Param[] = extra?.orderBy ? [] : sort === SORTS.lastPlayed ? [user.id] : sort[0] === 'mm_shuffle(i.id, ?)' ? [Math.trunc(seed)] : [];
+  const order = extra?.orderBy ?? orderBy(sort, dir);
+  const rows = offset >= total ? [] : pagedRows(user, where.join(' AND '), whereParams, `ORDER BY ${order} LIMIT ? OFFSET ?`, [...sortParams, limit, offset]);
   return { items: rows.map(rowToItem), total, limit, offset };
 }
 
