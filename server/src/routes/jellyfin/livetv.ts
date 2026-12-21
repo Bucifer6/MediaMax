@@ -8,7 +8,10 @@ import { activeTimersForPrograms, cancelRecording, createRule, deleteRule, listR
 import { assertLive, getChannel } from '../../services/livetv/livetv.js';
 import { channelDto, programDto, seriesTimerDto, seriesTimerToRule, timerDefaultsDto, timerDto } from '../../services/jellyfin/dto/livetv.js';
 import { toGuid, toGuids, vibeIdOf } from '../../services/jellyfin/ids.js';
-import { guideRange, jfChannels, jfSeriesTimers, jfTimer, jfTimers, liveTvManagement, programById, queryPrograms, type SeriesTimerRow, type TimerRow } from '../../services/jellyfin/livetv.js';
+import {
+  deletableRecordingItems, deleteRecording, guideRange, jfChannels, jfRecording, jfRecordings, jfSeriesTimers, jfTimer, jfTimers, liveTvManagement,
+  programById, queryPrograms, recordingFolders, recordingItemDto, type SeriesTimerRow, type TimerRow,
+} from '../../services/jellyfin/livetv.js';
 import { getSettings } from '../../services/settings.js';
 import { badRequest, forbidden, notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
@@ -288,6 +291,40 @@ route('POST', '/LiveTv/SeriesTimers/{timerId}', (c) => {
 route('DELETE', '/LiveTv/SeriesTimers/{timerId}', (c) => {
   const { user, rule } = ownRule(c);
   deleteRule(user, rule.id);
+  return undefined;
+});
+
+/* ------------------------- recordings (completed, as library items) ------------------------- */
+
+route('GET', '/LiveTv/Recordings', (c) => {
+  const user = liveUser(c);
+  const q = bodyQuery(c);
+  const startIndex = toInt(q.int('startIndex'), 0, 0);
+  const r = jfRecordings(user, {
+    channelId: guidFilter(q.get('channelId'), 'channel'),
+    seriesTimerId: guidFilter(q.get('seriesTimerId'), 'seriestimer'),
+    inProgress: q.bool('isInProgress'),
+    flags: { IsMovie: q.bool('isMovie'), IsSeries: q.bool('isSeries'), IsNews: q.bool('isNews'), IsKids: q.bool('isKids'), IsSports: q.bool('isSports') },
+    startIndex,
+    limit: toInt(q.int('limit'), 100, 0, 500),
+  });
+  return { Items: r.items, TotalRecordCount: r.total, StartIndex: startIndex };
+});
+
+route('GET', '/LiveTv/Recordings/Folders', (c) => {
+  const Items = recordingFolders(liveUser(c));
+  return { Items, TotalRecordCount: Items.length, StartIndex: 0 };
+});
+
+route('GET', '/LiveTv/Recordings/{recordingId}', (c) => {
+  const user = liveUser(c);
+  const found = jfRecording(user, c.params.recordingId);
+  if (!found) throw notFound('Recording not found');
+  return recordingItemDto(user, found.item, found.recording, deletableRecordingItems(user, [found.item.id]).has(found.item.id));
+});
+
+route('DELETE', '/LiveTv/Recordings/{recordingId}', (c) => {
+  deleteRecording(recordingUser(c), c.params.recordingId);
   return undefined;
 });
 

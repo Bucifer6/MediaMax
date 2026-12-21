@@ -1,11 +1,16 @@
 /** Jellyfin apps: Live TV through Vibe's own Live TV and DVR rules. */
-import type { Channel, Program, Recording, RecordingRule, User } from '@mediamax/shared';
+import type { Channel, Item, Program, Recording, RecordingRule, User } from '@mediamax/shared';
 import { db, type Param, type Row } from '../../db.js';
-import { dvrAllowed, listRecordings, listRules } from '../dvr.js';
+import { cancelRecording, dvrAllowed, listRecordings, listRules } from '../dvr.js';
+import { allowedLibraryIds, itemsByIds } from '../items.js';
 import { EFF_EPG_SQL } from '../livetv/epg/epg.js';
 import { assertLive, channelsByIds, channelWhere, listChannels, toProgram } from '../livetv/livetv.js';
+import { toLibrary } from '../scanner.js';
+import { notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
-import { FLAG_WORDS, matchesFlags, programFlags, type FlagFilter } from './dto/livetv.js';
+import { FLAG_WORDS, isoDate, matchesFlags, programDto, programFlags, type FlagFilter } from './dto/livetv.js';
+import { itemDtos, libraryDto, type JfItem } from './dto/item.js';
+import { fromGuid, serverGuid, toGuid, toGuids } from './ids.js';
 
 /** May this user watch Live TV: the server switch and the account's permission (Vibe's assertLive), and not disabled. */
 export function liveTvAllowed(user: User): boolean {
@@ -265,4 +270,181 @@ export function jfSeriesTimers(user: User): SeriesTimerRow[] {
     const n = next.get(rule.id) ?? null;
     return { rule, channel: rule.channelId ? channels.get(rule.channelId) ?? null : null, next: n, nextProgram: n ? ctx.get(n.id) ?? null : null };
   });
+}
+
+/* ------------------------------- completed recordings ------------------------------- */
+
+/**
+ * Of these item ids, those that are a recording's library item the user may delete: their own recording (an admin's
+ * any), when they may use the DVR. One query per 500 ids.
+ */
+export function deletableRecordingItems(user: User, itemIds: string[]): Set<string> {
+  const out = new Set<string>();
+  if (!itemIds.length || !dvrAllowed(user)) return out;
+  const unique = [...new Set(itemIds)];
+  for (let i = 0; i < unique.length; i += 500) {
+    const chunk = unique.slice(i, i + 500);
+    const rows = db.all<{ item_id: string }>(
+      `SELECT item_id FROM recordings WHERE item_id IN (${chunk.map(() => '?').join(',')})${user.isAdmin ? '' : ' AND created_by = ?'}`,
+      ...chunk, ...(user.isAdmin ? [] : [user.id]),
+    );
+    for (const r of rows) out.add(r.item_id);
+  }
+  return out;
+}
+
+/** The Live TV fields a completed recording's item carries on top of its library item fields. */
+function recordingFields(r: Recording, canDelete: boolean): JfItem {
+  return {
+    ChannelId: toGuid('channel', r.channelId),
+    ChannelName: r.channelName,
+    StartDate: isoDate(r.start),
+    EndDate: isoDate(r.end),
+    TimerId: toGuid('timer', r.id),
+    SeriesTimerId: r.ruleId ? toGuid('seriestimer', r.ruleId) : null,
+    Status: 'Completed',
+    CanDelete: canDelete,
+    IsSeries: r.ruleId != null,
+  };
+}
+
+/** A completed recording as its library item, with the Live TV fields. */
+export function recordingItemDto(user: User, it: Item, r: Recording, canDelete: boolean): JfItem {
+  return { ...itemDtos(user, [it])[0], ...recordingFields(r, canDelete) };
+}
+
+interface CompletedRow { recording: Recording; item: Item; program: Program | null }
+
+/**
+ * The completed recordings the user may see (Vibe's listRecordings), each with its library item when the user may
+ * see that item too (itemsByIds: library access, rating, tags, kidsHideUnrated), newest end first.
+ */
+function visibleCompleted(user: User): CompletedRow[] {
+  const recs = listRecordings(user, 'completed').filter((r) => r.itemId);
+  const items = new Map(itemsByIds(user, recs.map((r) => r.itemId as string)).map((it) => [it.id, it]));
+  const ctx = withTimerContext(user, recs);
+  const out: CompletedRow[] = [];
+  for (const t of ctx) {
+    const item = items.get(t.recording.itemId as string);
+    if (item) out.push({ recording: t.recording, item, program: t.program });
+  }
+  return out.sort((a, b) => byEndDesc(a.recording, b.recording));
+}
+
+const byEndDesc = (a: Recording, b: Recording) => (a.end < b.end ? 1 : a.end > b.end ? -1 : 0);
+
+/** A recording's flags: IsSeries from its rule, the rest from its programme (all false when the guide dropped it). */
+function recordingMatches(r: Recording, program: Program | null, flags: FlagFilter): boolean {
+  const f = program ? programFlags(program) : { IsMovie: false, IsNews: false, IsSports: false, IsKids: false, IsSeries: false, IsPremiere: false, IsRepeat: false, IsLive: false as const };
+  return matchesFlags({ ...f, IsSeries: r.ruleId != null }, flags);
+}
+
+/**
+ * Jellyfin's recordings list: the completed recordings the user may see as library items (or, asked for those in
+ * progress, the programmes being recorded), filtered by channel, series timer and type, newest first, then paged.
+ * Empty unless the user may record.
+ */
+export function jfRecordings(user: User, q: {
+  channelId?: string; seriesTimerId?: string; inProgress?: boolean; flags: FlagFilter; startIndex: number; limit: number;
+}): { items: JfItem[]; total: number } {
+  if (!liveTvManagement(user)) return { items: [], total: 0 };
+  const start = toInt(q.startIndex, 0, 0);
+  const limit = toInt(q.limit, 100, 0, 500);
+  const keep = (r: Recording) =>
+    (q.channelId === undefined || r.channelId === q.channelId) && (q.seriesTimerId === undefined || r.ruleId === q.seriesTimerId);
+
+  if (q.inProgress) {
+    const rows = withTimerContext(user, listRecordings(user, 'recording').filter(keep))
+      .filter((t): t is TimerRow & { program: Program; channel: Channel } => !!t.program && !!t.channel)
+      .filter((t) => recordingMatches(t.recording, t.program, q.flags))
+      .sort((a, b) => byEndDesc(a.recording, b.recording));
+    const page = rows.slice(start, start + limit);
+    const items = db.tx(() => {
+      toGuids('program', page.map((t) => t.program.id));
+      toGuids('channel', page.map((t) => t.channel.id));
+      toGuids('timer', page.map((t) => t.recording.id));
+      return page.map((t) => ({
+        ...programDto(t.program, t.channel, { timer: { id: t.recording.id, ruleId: t.recording.ruleId } }),
+        Status: 'InProgress',
+      }));
+    });
+    return { items, total: rows.length };
+  }
+
+  const rows = visibleCompleted(user).filter((x) => keep(x.recording) && recordingMatches(x.recording, x.program, q.flags));
+  const page = rows.slice(start, start + limit);
+  const items = db.tx(() => {
+    toGuids('item', page.map((x) => x.item.id));
+    toGuids('channel', page.map((x) => x.recording.channelId));
+    toGuids('timer', page.map((x) => x.recording.id));
+    // itemDtos sets CanDelete from deletableRecordingItems (one look-up for the page).
+    const dtos = itemDtos(user, page.map((x) => x.item));
+    return page.map((x, i) => ({ ...dtos[i], ...recordingFields(x.recording, dtos[i]!.CanDelete === true) }));
+  });
+  return { items, total: rows.length };
+}
+
+/** A series timer's recordings folder. */
+function folderDto(rule: RecordingRule, n: number): JfItem {
+  return {
+    Id: toGuid('seriestimer', rule.id),
+    ServerId: serverGuid(),
+    Name: rule.titleMatch,
+    Type: 'Folder',
+    CollectionType: 'tvshows',
+    IsFolder: true,
+    ChildCount: n,
+    ImageTags: {},
+    BackdropImageTags: [],
+  };
+}
+
+/** The recordings folder of one of the user's rules (the caller found it in listRules), counting what they may see. */
+export function recordingFolderDto(user: User, rule: RecordingRule): JfItem {
+  return folderDto(rule, visibleCompleted(user).filter((x) => x.recording.ruleId === rule.id).length);
+}
+
+/**
+ * The recordings folders: one per rule of the user's with a completed recording they may see (by name), then every
+ * DVR library they may see (it holds every recording, one-off ones included). Empty unless the user may record.
+ */
+export function recordingFolders(user: User): JfItem[] {
+  if (!liveTvManagement(user)) return [];
+  const counts = new Map<string, number>();
+  for (const x of visibleCompleted(user)) if (x.recording.ruleId) counts.set(x.recording.ruleId, (counts.get(x.recording.ruleId) ?? 0) + 1);
+  const folders = listRules(user)
+    .filter((r) => counts.has(r.id))
+    .sort((a, b) => a.titleMatch.localeCompare(b.titleMatch))
+    .map((r) => folderDto(r, counts.get(r.id)!));
+  const allowed = new Set(allowedLibraryIds(user));
+  const libs = db.all('SELECT * FROM libraries WHERE dvr = 1 ORDER BY sort_order, name').filter((l) => allowed.has(l.id)).map((l) => libraryDto(toLibrary(l)));
+  return [...folders, ...libs];
+}
+
+/** The completed recording an item or timer GUID names, when the user may see both it and its item; else null. */
+export function jfRecording(user: User, guid: string): CompletedRow | null {
+  if (!liveTvManagement(user)) return null;
+  const m = fromGuid(guid);
+  if (!m || (m.kind !== 'item' && m.kind !== 'timer')) return null;
+  return visibleCompleted(user).find((x) => (m.kind === 'item' ? x.item.id : x.recording.id) === m.vibeId) ?? null;
+}
+
+/** Is this item a completed recording the user may see (so DELETE /Items deletes the recording)? */
+export function isRecordingItem(user: User, itemId: string): boolean {
+  return dvrAllowed(user) && listRecordings(user, 'completed').some((r) => r.itemId === itemId);
+}
+
+/**
+ * Delete a completed recording (its files, item and row) by its item or timer GUID, through Vibe's cancelRecording:
+ * the owner or an admin only (403 passes through). 404 when the GUID names no completed recording the user may see
+ * (with an item they may see).
+ */
+export function deleteRecording(user: User, guid: string): void {
+  const m = fromGuid(guid);
+  // visibleCompleted: a recording whose item the user may not see (library, rating, tags) is not revealed.
+  const found = m && (m.kind === 'item' || m.kind === 'timer') && dvrAllowed(user)
+    ? visibleCompleted(user).find((x) => (m.kind === 'item' ? x.item.id : x.recording.id) === m.vibeId)
+    : undefined;
+  if (!found) throw notFound('Recording not found');
+  cancelRecording(user, found.recording.id);
 }

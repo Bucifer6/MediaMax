@@ -6,6 +6,7 @@ import {
 } from '../../services/items.js';
 import { db, type Row } from '../../db.js';
 import { itemDtos, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
+import { deleteRecording, isRecordingItem } from '../../services/jellyfin/livetv.js';
 import { fromGuid, toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
 import { badRequest, notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
@@ -188,6 +189,13 @@ route('DELETE', '/Items/{itemId}', (c) => {
   const u = user(c);
   const r = resolveItemGuid(u, c.params.itemId);
   if (!r) throw notFound('Item not found');
+  // Channels, programmes and recordings folders are never deleted here, and are not library titles either.
+  if (r.kind === 'channel' || r.kind === 'program' || r.kind === 'recordingFolder') throw notFound('Item not found');
+  // A recording's item: Vibe's cancelRecording deletes its files, item and row (the owner or an admin; 403 otherwise).
+  if (r.kind === 'item' && isRecordingItem(u, r.item.id)) {
+    deleteRecording(u, toGuid('item', r.item.id));
+    return undefined;
+  }
   if (r.kind === 'item' && r.item.type === 'playlist') {
     assertWritablePlaylist(playlistOf(c, c.params.itemId), u);
     deletePlaylistRow(r.item.id, u.id);

@@ -7,7 +7,7 @@ import { itemDtos, libraryDto, nameItemDto, resolveItemGuid, viewDto } from '../
 import { activeTimersForPrograms } from '../../services/dvr.js';
 import { channelDto, programDto } from '../../services/jellyfin/dto/livetv.js';
 import { serverGuid } from '../../services/jellyfin/ids.js';
-import { liveTvAllowed } from '../../services/jellyfin/livetv.js';
+import { liveTvAllowed, recordingFolderDto } from '../../services/jellyfin/livetv.js';
 import { hasVisibleCollection, hasVisiblePlaylist } from '../../services/jellyfin/query.js';
 import { HttpError, notFound } from '../../util/errors.js';
 import { route, type JfCall } from './router.js';
@@ -37,6 +37,7 @@ function single(c: JfCall) {
     const timer = activeTimersForPrograms(c.auth!.user, [r.program.id]).get(r.program.id) ?? null;
     return programDto(r.program, r.channel, { timer });
   }
+  if (r.kind === 'recordingFolder') return recordingFolderDto(c.auth!.user, r.rule);
   return nameItemDto(r.kind, r.name);
 }
 

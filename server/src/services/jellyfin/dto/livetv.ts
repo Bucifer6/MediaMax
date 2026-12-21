@@ -77,7 +77,7 @@ export function episodeNumbers(raw: string | null): { season?: number; episode?:
 }
 
 /** ISO 8601 UTC with Z; a value Date can't read is passed through rather than dropped (never null). */
-const isoDate = (s: string): string => {
+export const isoDate = (s: string): string => {
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? s : d.toISOString();
 };
