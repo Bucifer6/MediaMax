@@ -15,6 +15,8 @@ import './images.js';
 import './music.js';
 import './playlists.js';
 import './playback.js';
+import './livetv.js';
+import './livetvPlayback.js';
 import './userData.js';
 import './dashboard.js';
 

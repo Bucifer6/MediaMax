@@ -305,5 +305,136 @@ if (!musicView) {
   }
 }
 
+// ---- Stage 4: Live TV ----
+const liveView = views.find((v) => v.CollectionType === 'livetv');
+if (!liveView) {
+  console.log('SKIP 8a-8j (Live TV not enabled for this user)');
+} else {
+  const isoNow = () => new Date().toISOString();
+  let manage = false;
+  let channel = null;
+  let program = null;
+  await step('8a the Live TV view', async () => {
+    need(liveView.Type === 'UserView', `Type is "${liveView.Type}"`);
+    need(/^[0-9a-f]{32}$/.test(liveView.Id), 'Id is not 32 lowercase hex characters');
+    const me = await call('GET', '/Users/Me');
+    ok(me);
+    need(me.json.Policy?.EnableLiveTvAccess === true, 'Policy.EnableLiveTvAccess is not true');
+    manage = me.json.Policy?.EnableLiveTvManagement === true;
+    return manage ? 'may record' : 'watch only';
+  });
+  await step('8b GET /LiveTv/Info', async () => {
+    const r = await call('GET', '/LiveTv/Info');
+    ok(r);
+    need(r.json.IsEnabled === true, 'IsEnabled is not true (no enabled Live TV source)');
+  });
+  await step('8c GET /LiveTv/Channels', async () => {
+    const r = await call('GET', `/LiveTv/Channels?userId=${userId}&addCurrentProgram=true&StartIndex=0&Limit=100`);
+    ok(r);
+    channel = r.json.Items?.[0] ?? null;
+    need(channel, 'no channels');
+    need(channel.Type === 'TvChannel' && /^[0-9a-f]{32}$/.test(channel.Id), `first channel is ${channel.Type} ${channel.Id}`);
+    return `${r.json.TotalRecordCount} channels, first "${channel.Name}"`;
+  });
+  await step('8d GET /LiveTv/GuideInfo', async () => {
+    const r = await call('GET', '/LiveTv/GuideInfo');
+    ok(r);
+    need(r.json.StartDate && r.json.EndDate, 'no StartDate or EndDate');
+    need(Date.parse(r.json.EndDate) >= Date.parse(r.json.StartDate), `EndDate ${r.json.EndDate} is before StartDate ${r.json.StartDate}`);
+  });
+  if (channel) {
+    await step('8e GET /LiveTv/Programs for the first channel', async () => {
+      const max = new Date(Date.now() + 6 * 3600_000).toISOString();
+      const r = await call('GET', `/LiveTv/Programs?userId=${userId}&channelIds=${channel.Id}&MinEndDate=${isoNow()}&MaxStartDate=${max}&SortBy=StartDate&Fields=Overview`);
+      ok(r);
+      const items = r.json.Items ?? [];
+      need(Array.isArray(items), 'no Items');
+      program = items.find((p) => Date.parse(p.StartDate) > Date.now() + 10 * 60_000) ?? null;
+      return `${items.length} programmes${program ? `, will record "${program.Name}"` : ', none starting in more than 10 minutes'}`;
+    });
+    await step('8f PlaybackInfo with AutoOpenLiveStream false starts nothing', async () => {
+      const r = await call('POST', `/Items/${channel.Id}/PlaybackInfo?UserId=${userId}&AutoOpenLiveStream=false&IsPlayback=false`, { DeviceProfile: profile, AutoOpenLiveStream: false });
+      ok(r);
+      const s = r.json.MediaSources?.[0];
+      need(s, `ErrorCode ${r.json.ErrorCode ?? 'none'}, no media source`);
+      need(!s.LiveStreamId, `LiveStreamId is "${s.LiveStreamId}"`);
+      need(!r.json.PlaySessionId, `PlaySessionId is "${r.json.PlaySessionId}"`);
+    });
+    await step('8g watch the channel, then stop', async () => {
+      const r = await call('POST', `/Items/${channel.Id}/PlaybackInfo?UserId=${userId}&StartTimeTicks=0&IsPlayback=true&AutoOpenLiveStream=true&MaxStreamingBitrate=100000000`, { DeviceProfile: profile, AutoOpenLiveStream: true });
+      ok(r);
+      const s = r.json.MediaSources?.[0];
+      need(s, `ErrorCode ${r.json.ErrorCode ?? 'none'}, no media source`);
+      const sid = r.json.PlaySessionId;
+      need(sid && s.LiveStreamId === sid, `LiveStreamId "${s.LiveStreamId}" is not PlaySessionId "${sid}"`);
+      need(s.TranscodingUrl && !s.TranscodingUrl.toLowerCase().startsWith('/jellyfin'), `TranscodingUrl is "${s.TranscodingUrl}"`);
+      const p = '/' + s.TranscodingUrl.replace(/^\/+/, '');
+      const until = Date.now() + 20_000;
+      let res;
+      for (;;) {
+        res = await call('GET', p);
+        if (res.status !== 503 || Date.now() > until) break;
+        await new Promise((done) => setTimeout(done, 1000));
+      }
+      ok(res, 'the live playlist');
+      need(res.text.startsWith('#EXTM3U'), 'not an HLS playlist');
+      const rep = { ItemId: channel.Id, MediaSourceId: s.Id, PlaySessionId: sid, LiveStreamId: sid, PositionTicks: 0, CanSeek: false, IsPaused: false };
+      for (const p2 of ['/Sessions/Playing', '/Sessions/Playing/Stopped']) {
+        const x = await call('POST', p2, rep);
+        need(x.status === 204, `${p2} answered ${x.status}`);
+      }
+    });
+  }
+  if (!manage || !program) {
+    console.log(`SKIP 8h-8i (${!manage ? 'this user may not record' : 'no programme starting in more than 10 minutes'})`);
+  } else {
+    let defaults = null;
+    await step('8h record the programme, then cancel', async () => {
+      const d = await call('GET', `/LiveTv/Timers/Defaults?programId=${program.Id}`);
+      ok(d, 'Timers/Defaults');
+      defaults = d.json;
+      need(defaults.ChannelId && defaults.ProgramId === program.Id, 'the defaults are for another programme');
+      const c = await call('POST', '/LiveTv/Timers', defaults);
+      ok(c, 'POST /LiveTv/Timers');
+      const list = await call('GET', '/LiveTv/Timers');
+      ok(list, 'GET /LiveTv/Timers');
+      const t = (list.json.Items ?? []).find((x) => x.ProgramId === program.Id);
+      need(t, 'the new timer is not listed');
+      const del = await call('DELETE', `/LiveTv/Timers/${t.Id}`);
+      need(del.status === 204, `DELETE answered ${del.status}`);
+      const after = await call('GET', '/LiveTv/Timers');
+      ok(after);
+      need(!(after.json.Items ?? []).some((x) => x.Id === t.Id), 'the timer is still listed');
+    });
+    if (defaults) {
+      await step('8i record the series, then delete the series timer', async () => {
+        const before = await call('GET', '/LiveTv/SeriesTimers');
+        ok(before, 'GET /LiveTv/SeriesTimers');
+        const known = new Set((before.json.Items ?? []).map((x) => x.Id));
+        const c = await call('POST', '/LiveTv/SeriesTimers', defaults);
+        ok(c, 'POST /LiveTv/SeriesTimers');
+        const list = await call('GET', '/LiveTv/SeriesTimers');
+        ok(list);
+        const st = (list.json.Items ?? []).find((x) => !known.has(x.Id) && x.Name === defaults.Name);
+        need(st, 'the new series timer is not listed');
+        const del = await call('DELETE', `/LiveTv/SeriesTimers/${st.Id}`);
+        need(del.status === 204, `DELETE answered ${del.status}`);
+        const after = await call('GET', '/LiveTv/SeriesTimers');
+        ok(after);
+        need(!(after.json.Items ?? []).some((x) => x.Id === st.Id), 'the series timer is still listed');
+      });
+    }
+  }
+  await step('8j GET /LiveTv/Recordings and /LiveTv/Recordings/Folders', async () => {
+    const r = await call('GET', `/LiveTv/Recordings?userId=${userId}&Limit=20`);
+    ok(r, 'Recordings');
+    need(Array.isArray(r.json.Items), 'Recordings has no Items');
+    const f = await call('GET', `/LiveTv/Recordings/Folders?userId=${userId}`);
+    ok(f, 'Recordings/Folders');
+    need(Array.isArray(f.json.Items), 'Recordings/Folders has no Items');
+    return `${r.json.Items.length} recordings, ${f.json.Items.length} folders`;
+  });
+}
+
 console.log(failed ? `\n${failed} step(s) FAILED` : '\nAll steps PASSED');
 process.exit(failed ? 1 : 0);

@@ -168,7 +168,8 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
       const r = resolveItemGuid(user, parent);
       if (r?.kind === 'view') {
         if (r.view === 'playlists') playlistsView = true;
-        else collectionsView = true;
+        else if (r.view === 'collections') collectionsView = true;
+        else return empty;
       } else if (r?.kind !== 'item') return empty;
       else if (r.item.type === 'collection' || r.item.type === 'playlist') return getChildren(user, r.item.id, { limit, offset });
       else if (recursive && (r.item.type === 'show' || r.item.type === 'artist')) ancestorId = r.item.id;

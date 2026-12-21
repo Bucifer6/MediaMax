@@ -1,5 +1,5 @@
 /** Jellyfin apps: BaseItemDto, UserItemDataDto and the library, person, genre and studio stand-ins. */
-import type { Item, ItemType, Library, LibraryType, User } from '@mediamax/shared';
+import type { Channel, Item, ItemType, Library, LibraryType, Program, RecordingRule, User } from '@mediamax/shared';
 import { allowedLibraryIds, getItem, itemsByIds, queryItems, withCredits } from '../../items.js';
 import { imageUrl, registerRemoteImage } from '../../images.js';
 import { db } from '../../../db.js';
@@ -8,6 +8,9 @@ import { HttpError } from '../../../util/errors.js';
 import { fromGuid, serverGuid, toGuid } from '../ids.js';
 import { msToTicks } from '../ticks.js';
 import { lyricsKnown } from '../lyrics.js';
+import { deletableRecordingItems, liveTvAllowed, liveTvManagement, programById } from '../livetv.js';
+import { listRules } from '../../dvr.js';
+import { getChannel } from '../../livetv/livetv.js';
 import { mediaSourceDto, mediaStreamsDto } from './media.js';
 
 export type JfItem = Record<string, unknown>;
@@ -170,12 +173,16 @@ export function itemDtos(user: User, items: Item[], opts: { full?: boolean } = {
   for (const it of items) for (const c of it.music?.credits ?? []) if (c.artistId) credited.add(c.artistId);
   const visibleArtists = new Set(itemsByIds(user, [...credited]).map((a) => a.id));
   const lyrics = lyricsKnown(items.filter((it) => it.type === 'track').map((it) => it.id));
+  // Recordings the user may delete (their own; an admin's any): the apps offer Delete on these.
+  const deletable = deletableRecordingItems(user, items.map((it) => it.id));
   return items.map((it) => {
     let visibleCount: number | undefined;
     if (opts.full && (it.type === 'album' || it.type === 'artist')) {
       visibleCount = queryItems(user, { parentId: it.id, type: it.type === 'album' ? 'track' : 'album', limit: 1 }).total;
     }
-    return itemDto(it, { ...opts, visibleArtists, visibleCount, hasLyrics: lyrics.get(it.id) });
+    const dto = itemDto(it, { ...opts, visibleArtists, visibleCount, hasLyrics: lyrics.get(it.id) });
+    if (deletable.has(it.id)) dto.CanDelete = true;
+    return dto;
   });
 }
 
@@ -192,8 +199,20 @@ export function libraryDto(lib: Library): JfItem {
   };
 }
 
-/** The virtual Collections (`boxsets`) and Playlists views. */
-export function viewDto(view: 'collections' | 'playlists'): JfItem {
+/** The virtual Collections (`boxsets`) and Playlists views, and the Live TV section. */
+export function viewDto(view: 'collections' | 'playlists' | 'livetv'): JfItem {
+  if (view === 'livetv') {
+    return {
+      Id: toGuid('view', 'livetv'),
+      ServerId: serverGuid(),
+      Name: 'Live TV',
+      Type: 'UserView',
+      CollectionType: 'livetv',
+      IsFolder: true,
+      ImageTags: {},
+      BackdropImageTags: [],
+    };
+  }
   return {
     Id: toGuid('view', view),
     ServerId: serverGuid(),
@@ -221,7 +240,10 @@ export function nameItemDto(kind: 'person' | 'genre' | 'studio', name: string, t
 type Resolved =
   | { kind: 'item'; item: Item }
   | { kind: 'library'; lib: Library }
-  | { kind: 'view'; view: 'collections' | 'playlists' }
+  | { kind: 'view'; view: 'collections' | 'playlists' | 'livetv' }
+  | { kind: 'channel'; channel: Channel }
+  | { kind: 'program'; program: Program; channel: Channel }
+  | { kind: 'recordingFolder'; rule: RecordingRule }
   | { kind: 'person' | 'genre' | 'studio'; name: string };
 
 /** What a Jellyfin GUID names for this user: null when it names nothing, or nothing the user may see. */
@@ -251,7 +273,31 @@ export function resolveItemGuid(user: User, guid: string, withMedia = false): Re
     const row = db.get('SELECT * FROM libraries WHERE id = ?', m.vibeId);
     return row ? { kind: 'library', lib: toLibrary(row) } : null;
   }
-  if (m.kind === 'view') return m.vibeId === 'collections' || m.vibeId === 'playlists' ? { kind: 'view', view: m.vibeId } : null;
+  if (m.kind === 'view') {
+    if (m.vibeId === 'collections' || m.vibeId === 'playlists') return { kind: 'view', view: m.vibeId };
+    return m.vibeId === 'livetv' && liveTvAllowed(user) ? { kind: 'view', view: 'livetv' } : null;
+  }
+  if (m.kind === 'channel') {
+    try {
+      return { kind: 'channel', channel: getChannel(user, m.vibeId) };
+    } catch (e) {
+      // No Live TV (403), or a hidden, disabled or gone channel (404): it names nothing for this user.
+      if (e instanceof HttpError && (e.statusCode === 403 || e.statusCode === 404)) return null;
+      throw e;
+    }
+  }
+  if (m.kind === 'program') {
+    // programById applies the channel rules but not the Live TV permission: without it a programme names nothing.
+    if (!liveTvAllowed(user)) return null;
+    const found = programById(user, m.vibeId);
+    return found ? { kind: 'program', ...found } : null;
+  }
+  if (m.kind === 'seriestimer') {
+    // A series timer's recordings folder: only the user's own rule (an admin's any), when they may record.
+    if (!liveTvManagement(user)) return null;
+    const rule = listRules(user).find((r) => r.id === m.vibeId);
+    return rule ? { kind: 'recordingFolder', rule } : null;
+  }
   if (m.kind === 'person' || m.kind === 'genre' || m.kind === 'studio') return { kind: m.kind, name: m.vibeId };
   return null;
 }

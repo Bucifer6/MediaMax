@@ -19,6 +19,7 @@ import { clientHints, remoteAddr } from '../../http.js';
 import { HttpError, badRequest, notFound } from '../../util/errors.js';
 import { serveDirect, serveHls } from '../playback.js';
 import { chargeBandwidthTest, serveSubtitle } from '../streaming.js';
+import { livePlaybackInfo } from './livetvPlayback.js';
 import { route, type JfCall } from './router.js';
 
 const unauthorized = () => new HttpError(401, 'Authentication required', 'unauthorized');
@@ -58,6 +59,9 @@ function reader(c: JfCall) {
 }
 
 async function playbackInfo(c: JfCall) {
+  // A channel plays through Vibe's Live TV (livetvPlayback.ts).
+  const ch = vibeIdOf(c.params.itemId, 'channel');
+  if (ch) return livePlaybackInfo(c, ch);
   const auth = c.auth!;
   const item = itemFor(c, c.params.itemId);
   const r = reader(c);
@@ -182,7 +186,12 @@ route('GET', '/Audio/{itemId}/universal', universal, { media: true, startsSessio
 async function hls(c: JfCall) {
   if (!c.auth) throw unauthorized();
   const s = getSession(c.params.sessionId);
-  if (s && s.itemId !== vibeIdOf(c.params.itemId, 'item')) throw notFound();
+  // The GUID in the address must be what the session plays: an item's, or a channel's for a live session.
+  if (s) {
+    const item = vibeIdOf(c.params.itemId, 'item');
+    const channel = item ? null : vibeIdOf(c.params.itemId, 'channel');
+    if (item ? s.itemId !== item : !channel || s.channelId !== channel) throw notFound();
+  }
   const req = handOver(c, c.auth, { sessionId: c.params.sessionId, file: c.params.file });
   return serveHls(req, c.reply);
 }

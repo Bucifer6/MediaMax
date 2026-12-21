@@ -236,4 +236,21 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-21 — `PlaylistItemId` is the member's item GUID, because Vibe keeps a song at most once per playlist. — Claude.
 - 2026-12-21 — Sharing a playlist from a Jellyfin app is only `IsPublic` (Vibe's "shared with everyone"). Per-user shares answer "Manage this in Vibe". — Claude.
 - 2026-12-21 — `DELETE /Items/{id}` deletes only the caller's own playlists (stage 4 adds recordings). Everything else answers "Manage this in Vibe". — Claude.
+- 2026-12-21 — Recordings are deleted through `DELETE /Items/{id}` (recon-gaps G4), in the handler stage 3 added for playlists. Every other item, except the caller's own playlists, answers "Manage this in Vibe"; Live TV GUIDs answer 404. — Claude.
 - 2026-12-21 — Swiftfin and Findroid are video-only. Their music libraries only have to open and list. — Claude.
+- 2026-12-21 — Live TV is a `UserView` with the `view` GUID `livetv`. — Claude.
+- 2026-12-21 — The `channel`, `program`, `timer` and `seriestimer` GUID kinds are pruned with their rows. A stale programme GUID answers 404, never 500. — Claude.
+- 2026-12-21 — Programme flags (`IsMovie`, `IsNews`, `IsSports`, `IsKids`) come from the first guide category (`FLAG_WORDS`): the flags asked for as true are OR-ed, and false means "not that", not "any". — Claude.
+- 2026-12-21 — Radio channels are video-typed (`ChannelType: 'Radio'`, `MediaType: 'Video'`) and play through the same HLS path (recon-gaps G8). — Claude.
+- 2026-12-21 — Jellyfin apps never get a provider's own stream address: `playChannel` runs with `restreamOnly`, so the stream is always Vibe's HLS (recon-gaps owner decision 3, taken as Claude's call; the owner can change it). — Claude.
+- 2026-12-21 — `LiveStreamId = PlaySessionId =` the Vibe session id, and every close path (`/LiveStreams/Close`, `Sessions/Playing/Stopped`, `DELETE /Videos/ActiveEncodings`, a new PlaybackInfo on the device, the reaper) ends the session. — Claude.
+- 2026-12-21 — `AutoOpenLiveStream: false` starts no tuner: PlaybackInfo answers the channel's source with an `OpenToken` and no session. — Claude.
+- 2026-12-21 — Vibe's tuner and stream refusals map to PlaybackInfo's `RateLimitExceeded` (tuner, source, stream or transcoder busy) or `NoCompatibleStream` (no signal, stream failed); permission and viewing-hours refusals are `NotAllowed`. — Claude.
+- 2026-12-21 — The `/LiveTv/*` reads answer 403 without Live TV, as Jellyfin does. The DVR lists (timers, series timers, recordings, recording folders) are empty without DVR permission, and the writes answer 403. — Claude.
+- 2026-12-21 — Padding seconds round up to whole minutes. Editing a timer's padding uses the new `dvr.ts setRecordingPadding`; Vibe's own API is unchanged. — Claude.
+- 2026-12-21 — A series timer for any channel carries the empty GUID. `RecordAnyTime: true` ignores `Days`. `RecordAnyTime: false` becomes a ±30-minute window around the airing's start, set once: posting the series timer back never moves an existing window, and a body without `ChannelId` keeps the rule's channel. Series timers made from the defaults get Vibe's rule priority 50. — Claude.
+- 2026-12-21 — The Live TV admin pages get read-only stand-ins; their writes answer "Manage this in Vibe". — Claude.
+- 2026-12-21 — A playback report for a channel never uses the device fallback beyond that channel's own session, so a late stop for the old channel after a flip doesn't stop the new one. — Claude.
+- 2026-12-21 — Recordings are grouped into one folder per recording rule, plus the Recordings library for everything (spec "with series grouping"; recon-gaps owner decision 5). — Claude.
+- 2026-12-21 — A live `MediaSource` has no `MediaStreams`. — Claude.
+- 2026-12-21 — Recordings still in progress can't be played. — Claude.

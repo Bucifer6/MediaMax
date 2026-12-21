@@ -73,7 +73,7 @@ const sourceImage = (src: Row | null | undefined) => {
 
 const creds = (r: Row): xt.XtreamCreds => ({ url: r.url, username: r.username ?? '', password: r.password ?? '', userAgent: r.user_agent });
 
-function toProgram(r: Row, channelId: string): Program {
+export function toProgram(r: Row, channelId: string): Program {
   return {
     id: r.id, channelId, title: r.title, subtitle: r.subtitle ?? null, description: r.description ?? null, start: r.start, end: r.end,
     category: r.category ?? null, iconUrl: r.icon ?? null, episodeNum: r.episode_num ?? null, isNew: !!r.is_new, recordingId: r.recording_id ?? null,
@@ -93,6 +93,20 @@ function toChannel(r: Row): Channel {
     epgSourceId: r.guide_key ? r.guide_source_id ?? null : null, guideStatus: r.guide_status ?? null, epgOffsetHours: (r.guide_offset ?? 0) / 60,
     radio: isRadioRow(r),
   };
+}
+
+/**
+ * Channels by id (no now/next), in chunks of 500. Callers pass only ids that came out of an access-filtered query
+ * (channelWhere, or recordings that passed the DVR's visibility rule): this applies no access rule itself.
+ */
+export function channelsByIds(user: User, ids: string[]): Map<string, Channel> {
+  const out = new Map<string, Channel>();
+  const unique = [...new Set(ids)];
+  for (let i = 0; i < unique.length; i += 500) {
+    const chunk = unique.slice(i, i + 500);
+    for (const r of db.all(`${CHANNEL_SELECT} WHERE c.id IN (${chunk.map(() => '?').join(',')})`, user.id, ...chunk)) out.set(r.id, toChannel(r));
+  }
+  return out;
 }
 
 /** Radio station: the admin's override (custom.radio) or what the source reported. */
@@ -1300,7 +1314,13 @@ function channelUserAgent(r: Row): string {
   return custom.userAgent || src?.user_agent || USER_AGENT;
 }
 
-export async function playChannel(ctx: AuthContext, channelId: string, req: LivePlayRequest & { deviceProfile?: { containers?: string[] } }, remoteAddr: string | null, hints?: ClientHints): Promise<PlaybackInfo> {
+/**
+ * A play request as playChannel takes it. `restreamOnly` (the Jellyfin apps; Vibe's own routes never set it): never
+ * hand the provider's address to the player (deliveries 1 and the direct branch of 2), so the stream is always Vibe's.
+ */
+type LiveChannelRequest = LivePlayRequest & { deviceProfile?: { containers?: string[] }; restreamOnly?: boolean };
+
+export async function playChannel(ctx: AuthContext, channelId: string, req: LiveChannelRequest, remoteAddr: string | null, hints?: ClientHints): Promise<PlaybackInfo> {
   const asked = accessibleChannelRow(ctx.user, channelId);
   assertCanStartSession(ctx, remoteAddr, !!req.multiview && !req.catchupStart);
   const channel = getChannel(ctx.user, channelId);
@@ -1390,7 +1410,7 @@ const channelJobsOn = (r: Row, catchup = false) => [...sharedLive.keys()]
  * exceeded here: any picture beats an error. undefined: nothing to join or start.
  */
 async function joinOtherQuality(
-  ctx: AuthContext, channelId: string, channel: Channel, rows: Row[], req: LivePlayRequest & { deviceProfile?: { containers?: string[] } },
+  ctx: AuthContext, channelId: string, channel: Channel, rows: Row[], req: LiveChannelRequest,
   catchup: { start: Date; durationMin: number } | undefined, remoteAddr: string | null, hints?: ClientHints,
 ): Promise<PlaybackInfo | undefined> {
   // Rank by rank across every copy: rank n is the same quality on each (playChannelOn's candidates), so the nearest
@@ -1494,7 +1514,7 @@ function logLiveStart(ctx: AuthContext, channelName: string, sessionId: string, 
 }
 
 async function playChannelOn(
-  ctx: AuthContext, channelId: string, channel: Channel, r: Row, req: LivePlayRequest & { deviceProfile?: { containers?: string[] } },
+  ctx: AuthContext, channelId: string, channel: Channel, r: Row, req: LiveChannelRequest,
   catchup: { start: Date; durationMin: number } | undefined, remoteAddr: string | null, hints?: ClientHints,
   /** Once no copy had room for this viewer's quality (joinOtherQuality): a job to join, or the copy to start. */
   fallback?: LiveFallback,
@@ -1508,10 +1528,11 @@ async function playChannelOn(
   if (tuners.isTunerType(src.type)) src.proxy_streams = 1;
   // A stream Vibe serves itself goes out at what this viewer's connection carries (liveQuality): a restreamed one, and
   // an MPEG-TS one it remuxes to HLS for this player even when the source isn't restreamed. One the player gets straight
-  // from a provider (HLS, not restreamed) never crosses this server's link, so it is never re-encoded only to lower it.
+  // from a provider (HLS, not restreamed) never crosses this server's link, so it is never re-encoded only to lower it,
+  // unless the request is restream-only (Jellyfin apps): then that HLS goes through Vibe too and is lowered like the rest.
   const isUpstreamHls = /\.m3u8(\?|$)/i.test(upstream);
   const quality = liveQuality({ isLocal: local, userMax: ctx.user.preferences.maxBitrate, remoteMax: streamingSettings().remoteMaxBitrate, measuredKbps: req.measuredBandwidth });
-  const lowered = !radio && (!!src.proxy_streams || !isUpstreamHls) && quality.kbps < LIVE_QUALITIES[0].kbps;
+  const lowered = !radio && (!!src.proxy_streams || !isUpstreamHls || !!req.restreamOnly) && quality.kbps < LIVE_QUALITIES[0].kbps;
   // Re-encode (deinterlaced, H.264) instead of copying the video when this player can't decode the channel itself
   // (liveNeedsReencode): by what it says it decodes, or (older apps) TV browsers and Apple's player for tuner channels;
   // for a player whose copied stream would not start; and when the viewer's connection needs less than the channel.
@@ -1535,13 +1556,13 @@ async function playChannelOn(
   });
 
   // 1) Provider HLS, not proxied: hand the URL straight to the client.
-  if (!src.proxy_streams && isUpstreamHls && !reencode) {
+  if (!src.proxy_streams && isUpstreamHls && !reencode && !req.restreamOnly) {
     const s = registerSession({ ...base, method: 'live', job: null, details: det('Direct from provider') });
     return info(s, upstream, 'application/x-mpegURL', true);
   }
   // 2) MPEG-TS for clients that can play it (VLC/ExoPlayer/mpegts.js): proxy or direct.
   if (wantsTs && !isUpstreamHls) {
-    if (!src.proxy_streams) {
+    if (!src.proxy_streams && !req.restreamOnly) {
       const s = registerSession({ ...base, method: 'live', job: null, details: det('Direct from provider') });
       return info(s, upstream, 'video/mp2t', false);
     }

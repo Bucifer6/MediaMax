@@ -1,6 +1,7 @@
 /** Jellyfin apps: artwork. A valid signed tag is the permission; without one the item must be visible to the caller. */
 import { resolvePublicImage, sendImageFile } from '../../services/images.js';
 import { imageTag, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
+import { programDto } from '../../services/jellyfin/dto/livetv.js';
 import { HttpError, notFound } from '../../util/errors.js';
 import { route, type JfCall } from './router.js';
 
@@ -9,6 +10,12 @@ type Resolved = { path: string; mime: string };
 /** The tag for the requested image of an item, picked the way itemDto names them. */
 function tagFor(c: JfCall, type: string, index: number): string | null {
   const r = resolveItemGuid(c.auth!.user, c.params.itemId);
+  if (r?.kind === 'channel') return type.toLowerCase() === 'primary' ? imageTag(r.channel.logoUrl) : null;
+  if (r?.kind === 'program') {
+    if (type.toLowerCase() !== 'primary') return null;
+    const tags = programDto(r.program, r.channel, {}).ImageTags as Record<string, string>;
+    return tags.Primary ?? null;
+  }
   if (!r || r.kind !== 'item') return null;
   const it = r.item;
   switch (type.toLowerCase()) {

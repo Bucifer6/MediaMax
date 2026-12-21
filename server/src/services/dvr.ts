@@ -136,7 +136,7 @@ function assertDvr(user: User) {
 }
 
 /** May this user use the DVR right now (false instead of throwing)? */
-function dvrAllowed(user: User): boolean {
+export function dvrAllowed(user: User): boolean {
   try {
     assertDvr(user);
     return !user.disabled;
@@ -162,6 +162,27 @@ function visibleRecordingSql(user: User): { sql: string; params: any[] } {
       OR EXISTS (SELECT 1 FROM channels c JOIN live_sources s ON s.id = c.source_id WHERE c.id = r.channel_id AND ${w.sql}))`,
     params: [user.id, ...w.params],
   };
+}
+
+/**
+ * The scheduled or running recording of each of these programmes that the user may see (programme id → recording);
+ * the user's own first. Empty unless the user may use the DVR.
+ */
+export function activeTimersForPrograms(user: User, programIds: string[]): Map<string, { id: string; ruleId: string | null }> {
+  const out = new Map<string, { id: string; ruleId: string | null }>();
+  if (!dvrAllowed(user)) return out;
+  const v = visibleRecordingSql(user);
+  const unique = [...new Set(programIds)];
+  for (let i = 0; i < unique.length; i += 500) {
+    const chunk = unique.slice(i, i + 500);
+    const rows = db.all<{ id: string; program_id: string; rule_id: string | null }>(
+      `SELECT r.id, r.program_id, r.rule_id FROM recordings r WHERE r.status IN ('scheduled','recording')
+       AND r.program_id IN (${chunk.map(() => '?').join(',')}) AND ${v.sql} ORDER BY r.created_by = ? DESC, r.created_at, r.id`,
+      ...chunk, ...v.params, user.id,
+    );
+    for (const r of rows) if (!out.has(r.program_id)) out.set(r.program_id, { id: r.id, ruleId: r.rule_id ?? null });
+  }
+  return out;
 }
 
 export function listRecordings(user: User, status?: string): Recording[] {
@@ -285,6 +306,32 @@ export function updateRecording(user: User, id: string, req: { priority?: number
     recomputeConflicts();
     emit(id);
   }
+  return toRecording(db.get('SELECT * FROM recordings WHERE id = ?', id)!);
+}
+
+/**
+ * Set a recording's padding around its programme, in minutes (Jellyfin apps; Vibe's own routes don't use it). A
+ * non-finite value keeps that side as it is; when neither side changes nothing happens, whatever the status. Otherwise
+ * only a scheduled recording of a programme still in the guide can be changed.
+ */
+export function setRecordingPadding(user: User, id: string, beforeMin: number, afterMin: number): Recording {
+  assertDvr(user);
+  const r = db.get('SELECT * FROM recordings WHERE id = ?', id);
+  if (!r) throw notFound('Recording not found');
+  if (r.created_by !== user.id && !user.isAdmin) throw forbidden();
+  const p = r.program_id ? db.get('SELECT start, end FROM programs WHERE id = ?', r.program_id) : undefined;
+  const curBefore = p ? Math.max(0, (Date.parse(p.start) - Date.parse(r.start)) / 60000) : 0;
+  const curAfter = p ? Math.max(0, (Date.parse(r.end) - Date.parse(p.end)) / 60000) : 0;
+  const clamp = (v: number) => Math.max(0, Math.min(120, v));
+  const before = Number.isFinite(beforeMin) ? clamp(beforeMin) : curBefore;
+  const after = Number.isFinite(afterMin) ? clamp(afterMin) : curAfter;
+  if (before === curBefore && after === curAfter) return toRecording(r);
+  if (r.status !== 'scheduled' || !p) throw badRequest('Padding can only be changed before a recording starts');
+  const start = new Date(Date.parse(p.start) - before * 60000).toISOString();
+  const end = new Date(Date.parse(p.end) + after * 60000).toISOString();
+  db.run('UPDATE recordings SET start = ?, end = ? WHERE id = ?', start, end, id);
+  recomputeConflicts();
+  emit(id);
   return toRecording(db.get('SELECT * FROM recordings WHERE id = ?', id)!);
 }
 

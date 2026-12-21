@@ -7,6 +7,7 @@ import {
 } from '../../services/items.js';
 import { itemDto, itemDtos, nameItemDto, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
 import { toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
+import { jfRecordings } from '../../services/jellyfin/livetv.js';
 import { similarSongs } from '../../services/dj/mix.js';
 import { itemsQuery, visibleCollections, visibleGenre } from '../../services/jellyfin/query.js';
 import { HttpError, notFound } from '../../util/errors.js';
@@ -27,6 +28,16 @@ const user = (c: JfCall) => c.auth!.user as User;
 const dtos = (u: User, items: Item[]) => itemDtos(u, items);
 
 function items(c: JfCall) {
+  const parent = c.q.get('parentId');
+  if (vibeIdOf(parent, 'seriestimer')) {
+    // A series timer's recordings folder (one of the user's rules, when they may record): its completed recordings.
+    const f = resolveItemGuid(user(c), parent!);
+    if (f?.kind === 'recordingFolder') {
+      const startIndex = toInt(c.q.int('startIndex'), 0, 0);
+      const rec = jfRecordings(user(c), { seriesTimerId: f.rule.id, flags: {}, startIndex, limit: toInt(c.q.int('limit'), 100, 1, 500) });
+      return list(rec.items, rec.total, startIndex);
+    }
+  }
   const r = itemsQuery(user(c), c.q);
   return list(dtos(user(c), r.items), r.total, r.offset);
 }

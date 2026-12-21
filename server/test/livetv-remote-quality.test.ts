@@ -53,7 +53,14 @@ if (hasFfmpeg) {
   execFileSync(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10', '-f', 'lavfi', '-i', 'sine', '-t', '6',
     '-c:v', 'libx264', '-g', '10', '-c:a', 'aac', '-f', 'mpegts', '-y', ts]);
   const body = fs.readFileSync(ts);
-  const srv = http.createServer((_req, res) => {
+  // A playlist for any .m3u8 path (one segment, then the end), the MPEG-TS file for anything else.
+  const playlist = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:6.0,\nseg.ts\n#EXT-X-ENDLIST\n';
+  const srv = http.createServer((req, res) => {
+    if (/\.m3u8(\?|$)/.test(req.url ?? '')) {
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' });
+      res.end(playlist);
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'video/mp2t' });
     res.end(body);
   });
@@ -158,6 +165,27 @@ test('a provider channel the player fetches itself is never re-encoded to lower 
     assert.equal(live.liveJobBySession.get(pi.sessionId), undefined);
   } finally {
     stopSession(pi.sessionId, 'stopped');
+  }
+});
+
+test('a provider HLS channel restreamed through Vibe (restreamOnly, as Jellyfin apps play) is lowered for a capped remote viewer', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const prevT = getSettings().transcoding;
+  const prevS = getSettings().streaming;
+  updateSettings({ transcoding: { ...prevT, maxConcurrent: 8 }, streaming: { ...(prevS ?? {}), remoteMaxBitrate: 3000 } as any });
+  db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, created_at) VALUES ('q-hls-np', 'HLS not restreamed', 'm3u', 'http://127.0.0.1:9/hls.m3u', 1, 0, ?)", now);
+  addChannel('q-hls-np-ch', 'q-hls-np', `http://127.0.0.1:${port}/q-hls-np-ch/index.m3u8`, 'h264');
+  const started: string[] = [];
+  try {
+    const caps = { videoCodecs: ['h264'], interlaced: true };
+    const pi = await live.playChannel(device('q-hls-jf', 'android'), 'q-hls-np-ch', { forceHls: true, restreamOnly: true, capabilities: caps } as any, PHONE);
+    started.push(pi.sessionId);
+    assert.ok(!pi.url.includes('127.0.0.1:'), 'the provider address never reaches the player');
+    const job = live.liveJobBySession.get(pi.sessionId)!;
+    assert.equal(job.opts.videoCopy, false, 're-encoded, not the full-rate copy');
+    assert.equal(job.opts.bitrate, 1500);
+  } finally {
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prevT.maxConcurrent }, streaming: prevS as any });
+    for (const id of started) stopSession(id, 'stopped');
   }
 });
 
