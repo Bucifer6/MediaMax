@@ -61,3 +61,8 @@ test('response shapes (OpenAPI field names)', async () => {
   has((await app.inject({ method: 'POST', url: '/jellyfin/Users/ForgotPassword', payload: { EnteredUsername: 'x' } })).json(), ['Action', 'PinFile', 'PinExpirationDate']);
   has((await app.inject({ method: 'POST', url: '/jellyfin/Users/ForgotPassword/Pin', payload: { Pin: '1' } })).json(), ['Success', 'UsersReset']);
 });
+test('System/Info has the list the playback settings page loops over', async () => {
+  const info = (await get('/System/Info')).json();
+  assert.ok(Array.isArray(info.CastReceiverApplications), 'CastReceiverApplications is a list');
+  for (const k of ['Version', 'Id', 'ServerName', 'HasPendingRestart']) assert.ok(k in info, k);
+});

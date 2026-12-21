@@ -53,6 +53,8 @@ route('GET', '/System/Info', () => ({
   WebSocketPortNumber: config.port,
   CanSelfRestart: false,
   CanLaunchWebBrowser: false,
+  // The website's playback settings page loops over this list; Chromecast is switched off, so it is empty.
+  CastReceiverApplications: [],
 }));
 
 // The website asks for plugin configuration pages: there are none.

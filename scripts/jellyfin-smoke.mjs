@@ -160,5 +160,66 @@ if (movie) {
   }
 }
 
+// ---- Stage 2: Jellyfin's website and the official apps ----
+await step('6a GET /jellyfin/ redirects to web/', async () => {
+  const r = await call('GET', '/', undefined, { raw: true, noAuth: true });
+  need(r.status === 302, `answered ${r.status}`);
+  need(r.headers.get('location') === 'web/', `Location is "${r.headers.get('location')}"`);
+});
+await step('6b GET /jellyfin/web/ serves the website', async () => {
+  const r = await call('GET', '/web/', undefined, { raw: true, noAuth: true });
+  const text = await r.text();
+  need(r.status === 200, `answered ${r.status}`);
+  need(text.includes('main.jellyfin.bundle.js'), 'website not ready (the page is not Jellyfin\'s website: download or give it in Admin > Jellyfin apps)');
+  need(r.headers.get('content-security-policy'), 'no content-security-policy header');
+});
+await step('6c GET /jellyfin/web/config.json has no servers', async () => {
+  const r = await call('GET', '/web/config.json', undefined, { noAuth: true });
+  ok(r);
+  need(Array.isArray(r.json?.servers) && r.json.servers.length === 0, `servers is ${JSON.stringify(r.json?.servers)}`);
+});
+await step('6d GET /System/Endpoint', async () => {
+  const r = await call('GET', '/System/Endpoint');
+  ok(r);
+  need('IsInNetwork' in r.json, 'no IsInNetwork');
+});
+await step('6e GET /Localization/Cultures', async () => {
+  const r = await call('GET', '/Localization/Cultures');
+  ok(r);
+  need(Array.isArray(r.json) && r.json.length > 0, 'empty list');
+  return `${r.json.length} cultures`;
+});
+await step('6f display preferences keep CustomPrefs', async () => {
+  const w = await call('POST', '/DisplayPreferences/smoke?client=emby', { CustomPrefs: { smoke: 'yes' } });
+  need(w.status === 204 || w.status === 200, `POST answered ${w.status}`);
+  const r = await call('GET', '/DisplayPreferences/smoke?client=emby');
+  ok(r);
+  need(r.json.CustomPrefs?.smoke === 'yes', `CustomPrefs is ${JSON.stringify(r.json.CustomPrefs)}`);
+});
+await step('6g WebSocket /jellyfin/socket sends ForceKeepAlive', async () => {
+  need(typeof WebSocket === 'function', 'this Node has no global WebSocket');
+  const url = base.replace(/^http/, 'ws') + '/socket?ApiKey=' + encodeURIComponent(token);
+  const msg = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    const timer = setTimeout(() => { ws.close(); reject(new Error('no message in 5 s')); }, 5000);
+    ws.onmessage = (e) => { clearTimeout(timer); ws.close(); resolve(String(e.data)); };
+    ws.onerror = () => { clearTimeout(timer); reject(new Error('socket error')); };
+  });
+  need(JSON.parse(msg).MessageType === 'ForceKeepAlive', `first message was ${msg.slice(0, 80)}`);
+});
+if (movie) {
+  await step('6h reports with an empty PlaySessionId', async () => {
+    const pi = await call('POST', `/Items/${movie.Id}/PlaybackInfo?UserId=${userId}&StartTimeTicks=0&IsPlayback=true`, { DeviceProfile: profile });
+    ok(pi);
+    const src = pi.json.MediaSources?.[0];
+    need(src, 'no media source');
+    const rep = { ItemId: movie.Id, MediaSourceId: src.Id, PlaySessionId: '', PositionTicks: 0, CanSeek: true, IsPaused: false };
+    for (const [p2, body] of [['/Sessions/Playing', rep], ['/Sessions/Playing/Stopped', { ...rep, PositionTicks: 10_000_000 }]]) {
+      const r = await call('POST', p2, body);
+      need(r.status === 204, `${p2} answered ${r.status}`);
+    }
+  });
+}
+
 console.log(failed ? `\n${failed} step(s) FAILED` : '\nAll steps PASSED');
 process.exit(failed ? 1 : 0);
