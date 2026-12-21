@@ -10,7 +10,9 @@ import { toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
 import { jfRecordings } from '../../services/jellyfin/livetv.js';
 import { wantsTrickplay } from '../../services/jellyfin/dto/trickplay.js';
 import { similarSongs } from '../../services/dj/mix.js';
-import { itemsQuery, searchPersons, soleType, visibleCollections, visibleGenre } from '../../services/jellyfin/query.js';
+import {
+  filterValues, itemsQuery, libraryScope, searchPersons, soleType, visibleCollections, visibleGenre, visibleStudios,
+} from '../../services/jellyfin/query.js';
 import { channelItems, personItems, programItems, searchHints } from '../../services/jellyfin/search.js';
 import { HttpError, notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
@@ -50,12 +52,21 @@ function items(c: JfCall) {
 route('GET', '/Items', items);
 route('GET', '/Users/{userId}/Items', items);
 
+/**
+ * One page of a list Vibe builds from the top (Resume, Next Up; at most 100): enough is asked for to fill the page and
+ * to know whether more follow, so `TotalRecordCount` is one past the page when there is more.
+ */
+function topPage(c: JfCall, fn: (u: User, limit: number) => Item[]) {
+  const start = toInt(c.q.int('startIndex'), 0, 0);
+  const lim = toInt(c.q.int('limit'), 20, 0, 100);
+  const found = fn(user(c), Math.min(start + lim + 1, 100));
+  return list(itemDtos(user(c), found.slice(start, start + lim), { trickplay: wantsTrickplay(c.q) }), found.length, start);
+}
+
 function resume(c: JfCall) {
   const types = c.q.list('mediaTypes').map((t) => t.toLowerCase());
   if (types.length && types.every((t) => t === 'audio')) return noItems();
-  const found = continueWatching(user(c), toInt(c.q.int('limit'), 20, 1, 100));
-  const start = toInt(c.q.int('startIndex'), 0, 0);
-  return list(itemDtos(user(c), found.slice(start), { trickplay: wantsTrickplay(c.q) }), found.length, start);
+  return topPage(c, continueWatching);
 }
 route('GET', '/UserItems/Resume', resume);
 route('GET', '/Users/{userId}/Items/Resume', resume);
@@ -72,9 +83,7 @@ route('GET', '/Shows/NextUp', (c) => {
       return noItems();
     }
   }
-  const found = nextUp(user(c), toInt(c.q.int('limit'), 20, 1, 100));
-  const start = toInt(c.q.int('startIndex'), 0, 0);
-  return list(itemDtos(user(c), found.slice(start), { trickplay: wantsTrickplay(c.q) }), found.length, start);
+  return topPage(c, nextUp);
 });
 route('GET', '/Shows/Upcoming', noItems);
 
@@ -144,10 +153,26 @@ route('GET', '/Persons', (c) => {
 
 route('GET', '/Search/Hints', (c) => searchHints(user(c), c.q));
 
-route('GET', '/Studios', noItems);
+route('GET', '/Studios', (c) => {
+  const s = libraryScope(user(c), c.q);
+  const all = s.none ? [] : visibleStudios(user(c), { ...s, search: c.q.get('searchTerm') });
+  const start = toInt(c.q.int('startIndex'), 0, 0);
+  const lim = c.q.int('limit');
+  const page = all.slice(start, lim === undefined ? undefined : start + toInt(lim, 0, 0, 500));
+  return list(page.map((n) => nameItemDto('studio', n)), all.length, start);
+});
 
-route('GET', '/Items/Filters', (c) => ({ Genres: genres(user(c)), Years: [], OfficialRatings: [], Tags: [] }));
-route('GET', '/Items/Filters2', (c) => ({ Genres: genres(user(c)).map((g) => ({ Name: g, Id: nameItemDto('genre', g).Id })), Tags: [] }));
+route('GET', '/Items/Filters', (c) => {
+  const s = libraryScope(user(c), c.q);
+  if (s.none) return { Genres: [], Years: [], OfficialRatings: [], Tags: [] };
+  const v = filterValues(user(c), s);
+  return { Genres: v.genres, Years: v.years, OfficialRatings: v.ratings, Tags: [] };
+});
+route('GET', '/Items/Filters2', (c) => {
+  const s = libraryScope(user(c), c.q);
+  const g = s.none ? [] : genres(user(c), s.libraryId);
+  return { Genres: g.map((n) => ({ Name: n, Id: toGuid('genre', n) })), Tags: [], AudioLanguages: [], SubtitleLanguages: [] };
+});
 
 function similar(c: JfCall) {
   const id = vibeIdOf(c.params.itemId, 'item');
