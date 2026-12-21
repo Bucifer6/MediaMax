@@ -6,10 +6,12 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Item, PlaybackRequest } from '@mediamax/shared';
 import { authenticate, type AuthContext } from '../../services/auth.js';
 import { getItem } from '../../services/items.js';
-import { getSession, startPlayback, stopSession } from '../../services/playback.js';
+import { assertWatchingAllowed } from '../../services/parental.js';
+import { getSession, preparePlayback, startPlayback, stopSession } from '../../services/playback.js';
+import { parseUniversal, universalKey, universalRequest, universalSession } from '../../services/jellyfin/audio.js';
 import { externalSubtitleFormats, toVibeProfile, type JfDeviceProfile } from '../../services/jellyfin/deviceProfile.js';
 import { jfStreamIndex, mediaSourceDto } from '../../services/jellyfin/dto/media.js';
-import { vibeIdOf } from '../../services/jellyfin/ids.js';
+import { toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
 import { subtitleTrackEvents } from '../../services/jellyfin/subtitles.js';
 import { ticksToMs } from '../../services/jellyfin/ticks.js';
 import { db } from '../../db.js';
@@ -141,6 +143,40 @@ route('GET', '/Videos/{itemId}/stream', stream, { public: true, media: true });
 route('GET', '/Videos/{itemId}/stream.{container}', stream, { public: true, media: true });
 route('GET', '/Audio/{itemId}/stream', stream, { public: true, media: true });
 route('GET', '/Audio/{itemId}/stream.{container}', stream, { public: true, media: true });
+
+/** What both `/Audio/{id}/universal` handlers start from: the song, its file and the client's request for it. */
+function universalCall(c: JfCall) {
+  if (!c.auth) throw unauthorized();
+  if (/^mm[du]_/.test(c.client.token ?? '')) throw new HttpError(401, 'This token only opens media', 'unauthorized');
+  const id = vibeIdOf(c.params.itemId, 'item');
+  if (!id) throw notFound('Item not found');
+  const item = getItem(c.auth.user, id, true);
+  const media = item.media?.[0];
+  if (!['track', 'bookpart', 'podcastepisode'].includes(item.type) || !media) throw notFound('Item not found');
+  const u = parseUniversal(c.q);
+  return { auth: c.auth, item, media, u, req: universalRequest(u, media) };
+}
+
+/** `/Audio/{id}/universal`: one Vibe session per client play, however many requests the player makes of it. */
+async function universal(c: JfCall) {
+  const { auth, item, media, u, req } = universalCall(c);
+  const key = universalKey(auth.user.id, auth.deviceRowId, item.id, u.clientSession);
+  const sid = await universalSession(key, auth.user.id, item.id, async () => (await startPlayback(auth, item.id, req, remoteAddr(c.req), clientHints(c.req))).sessionId);
+  if (getSession(sid)?.method === 'direct') return serveDirect(handOver(c, auth, { mediaId: media.id }, { session: sid }), c.reply);
+  return c.reply.code(302).header('Cache-Control', 'no-store')
+    .header('Location', `../../videos/${toGuid('item', item.id)}/hls/${sid}/master.m3u8?ApiKey=${encodeURIComponent(auth.token)}&PlaySessionId=${encodeURIComponent(sid)}`).send();
+}
+
+/** A HEAD makes Vibe's decision (cached for the GET, a transcode may warm up) and starts no session and no history row. */
+async function universalHead(c: JfCall) {
+  const { auth, item, media, req } = universalCall(c);
+  assertWatchingAllowed(auth.user);
+  const prepared = await preparePlayback(auth, item.id, req, remoteAddr(c.req));
+  if (prepared.method === 'direct') return serveDirect(handOver(c, auth, { mediaId: media.id }, {}), c.reply);
+  return c.reply.code(200).type('application/x-mpegURL').send();
+}
+
+route('GET', '/Audio/{itemId}/universal', universal, { media: true, startsSession: true, head: universalHead });
 
 /** The HLS playlists and segments of a session; Vibe's relative child URIs come back to this same route. */
 async function hls(c: JfCall) {
