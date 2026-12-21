@@ -4,6 +4,7 @@ import { db } from '../../db.js';
 import { allowedLibraryIds, getItem } from '../../services/items.js';
 import { toLibrary } from '../../services/scanner.js';
 import { itemDtos, libraryDto, nameItemDto, resolveItemGuid, viewDto } from '../../services/jellyfin/dto/item.js';
+import { channelDto } from '../../services/jellyfin/dto/livetv.js';
 import { serverGuid } from '../../services/jellyfin/ids.js';
 import { liveTvAllowed } from '../../services/jellyfin/livetv.js';
 import { hasVisibleCollection, hasVisiblePlaylist } from '../../services/jellyfin/query.js';
@@ -30,6 +31,7 @@ function single(c: JfCall) {
   if (r.kind === 'item') return itemDtos(c.auth!.user, [r.item], { full: true })[0];
   if (r.kind === 'library') return libraryDto(r.lib);
   if (r.kind === 'view') return viewDto(r.view);
+  if (r.kind === 'channel') return channelDto(r.channel, { currentProgram: true });
   return nameItemDto(r.kind, r.name);
 }
 

@@ -9,6 +9,7 @@ type Resolved = { path: string; mime: string };
 /** The tag for the requested image of an item, picked the way itemDto names them. */
 function tagFor(c: JfCall, type: string, index: number): string | null {
   const r = resolveItemGuid(c.auth!.user, c.params.itemId);
+  if (r?.kind === 'channel') return type.toLowerCase() === 'primary' ? imageTag(r.channel.logoUrl) : null;
   if (!r || r.kind !== 'item') return null;
   const it = r.item;
   switch (type.toLowerCase()) {

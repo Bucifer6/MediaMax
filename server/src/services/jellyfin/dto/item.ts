@@ -1,5 +1,5 @@
 /** Jellyfin apps: BaseItemDto, UserItemDataDto and the library, person, genre and studio stand-ins. */
-import type { Item, ItemType, Library, LibraryType, User } from '@mediamax/shared';
+import type { Channel, Item, ItemType, Library, LibraryType, User } from '@mediamax/shared';
 import { allowedLibraryIds, getItem, itemsByIds, queryItems, withCredits } from '../../items.js';
 import { imageUrl, registerRemoteImage } from '../../images.js';
 import { db } from '../../../db.js';
@@ -9,6 +9,7 @@ import { fromGuid, serverGuid, toGuid } from '../ids.js';
 import { msToTicks } from '../ticks.js';
 import { lyricsKnown } from '../lyrics.js';
 import { liveTvAllowed } from '../livetv.js';
+import { getChannel } from '../../livetv/livetv.js';
 import { mediaSourceDto, mediaStreamsDto } from './media.js';
 
 export type JfItem = Record<string, unknown>;
@@ -235,6 +236,7 @@ type Resolved =
   | { kind: 'item'; item: Item }
   | { kind: 'library'; lib: Library }
   | { kind: 'view'; view: 'collections' | 'playlists' | 'livetv' }
+  | { kind: 'channel'; channel: Channel }
   | { kind: 'person' | 'genre' | 'studio'; name: string };
 
 /** What a Jellyfin GUID names for this user: null when it names nothing, or nothing the user may see. */
@@ -267,6 +269,15 @@ export function resolveItemGuid(user: User, guid: string, withMedia = false): Re
   if (m.kind === 'view') {
     if (m.vibeId === 'collections' || m.vibeId === 'playlists') return { kind: 'view', view: m.vibeId };
     return m.vibeId === 'livetv' && liveTvAllowed(user) ? { kind: 'view', view: 'livetv' } : null;
+  }
+  if (m.kind === 'channel') {
+    try {
+      return { kind: 'channel', channel: getChannel(user, m.vibeId) };
+    } catch (e) {
+      // No Live TV (403), or a hidden, disabled or gone channel (404): it names nothing for this user.
+      if (e instanceof HttpError && (e.statusCode === 403 || e.statusCode === 404)) return null;
+      throw e;
+    }
   }
   if (m.kind === 'person' || m.kind === 'genre' || m.kind === 'studio') return { kind: m.kind, name: m.vibeId };
   return null;

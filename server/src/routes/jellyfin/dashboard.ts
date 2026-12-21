@@ -45,7 +45,8 @@ route('GET', '/System/Configuration', () => ({
   ServerName: getBranding().serverName, UICulture: 'en-US', PreferredMetadataLanguage: 'en', MetadataCountryCode: 'US',
   IsStartupWizardCompleted: true, EnableMetrics: false, MinResumePct: 5, MaxResumePct: 90, MinResumeDurationSeconds: 300, LibraryMonitorDelay: 60,
 }));
-route('GET', '/System/Configuration/{key}', () => ({}));
+// The Live TV settings page reads `livetv`: no tuners or guide providers to show (they are Vibe's, Admin → Live TV).
+route('GET', '/System/Configuration/{key}', (c) => (c.params.key.toLowerCase() === 'livetv' ? { TunerHosts: [], ListingProviders: [] } : {}));
 
 route('GET', '/Sessions', (c) => {
   if (!c.auth!.user.isAdmin) return [];
@@ -105,5 +106,8 @@ const writes: Array<[Parameters<typeof route>[0], string, string]> = [
   ['POST', '/System/Restart', '/admin'], ['POST', '/System/Shutdown', '/admin'],
   ['POST', '/Devices/Options', '/admin/devices'], ['DELETE', '/Devices', '/admin/devices'],
   ['POST', '/Branding/Splashscreen', '/admin/branding'], ['DELETE', '/Branding/Splashscreen', '/admin/branding'],
+  ['POST', '/LiveTv/TunerHosts', '/admin/livetv'], ['DELETE', '/LiveTv/TunerHosts', '/admin/livetv'],
+  ['POST', '/LiveTv/ListingProviders', '/admin/livetv'], ['DELETE', '/LiveTv/ListingProviders', '/admin/livetv'],
+  ['POST', '/LiveTv/ChannelMappings', '/admin/livetv'],
 ];
 for (const [method, pattern, where] of writes) route(method, pattern, () => { throw manageInVibe(where); });
