@@ -382,6 +382,20 @@ export interface JfQuickConnectPreview {
   requestedAt: string;
 }
 
+/** Jellyfin's website (served at /jellyfin/web/): download or offline-copy state, as the admin page shows it. */
+export interface JellyfinWebState {
+  state: 'idle' | 'downloading' | 'ready' | 'error';
+  received: number;
+  total: number;
+  error: string | null;
+  /** The pinned version this Vibe installs. */
+  version: string;
+  /** The version being served (null when none is installed). `state` is `ready` only when it equals `version`. */
+  installedVersion: string | null;
+  /** Where the install came from; while `downloading`, the install that is running. */
+  source: 'download' | 'upload' | 'file' | null;
+}
+
 export interface LinkCodeResponse {
   /** Short code shown on the TV, e.g. "K7PQ". */
   code: string;

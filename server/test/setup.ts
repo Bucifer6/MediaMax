@@ -8,6 +8,8 @@ import path from 'node:path';
 process.env.MEDIAMAX_DEEZER_API_BASE ??= 'http://127.0.0.1:9';
 // Nor Apple's chart feeds (weekly charts).
 process.env.MEDIAMAX_APPLECHARTS_API_BASE ??= 'http://127.0.0.1:9';
+// Nor Jellyfin's website archive (downloaded when an admin turns Jellyfin apps on).
+process.env.MEDIAMAX_JELLYFIN_WEB_URL ??= 'http://127.0.0.1:9/jellyfin_12.4.tar.gz';
 if (!process.env.KINORA_DATA && !process.env.MEDIAMAX_DATA) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `kinora-test-${process.pid}-`));
   process.env.MEDIAMAX_DATA = dir;
