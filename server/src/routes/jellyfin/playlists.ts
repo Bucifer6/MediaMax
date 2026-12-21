@@ -1,11 +1,11 @@
 /** Jellyfin apps: playlists, reading (the Playlists view is in query.ts). */
 import type { User } from '@mediamax/shared';
 import {
-  addToContainer, assertCanSee, assertPlaylistTakes, assertWritablePlaylist, createContainer, deletePlaylistRow, getChildren, getContainer,
+  addToContainer, assertPlaylistTakes, assertWritablePlaylist, createContainer, deletePlaylistRow, getChildren, getContainer,
   playlistKindForItems, removeFromContainer, reorderPlaylist, updatePlaylist,
 } from '../../services/items.js';
 import { db, type Row } from '../../db.js';
-import { itemDtos } from '../../services/jellyfin/dto/item.js';
+import { itemDtos, resolveItemGuid } from '../../services/jellyfin/dto/item.js';
 import { fromGuid, toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
 import { badRequest, notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
@@ -185,15 +185,13 @@ for (const method of ['POST', 'DELETE'] as const) {
 }
 
 route('DELETE', '/Items/{itemId}', (c) => {
-  const id = vibeIdOf(c.params.itemId, 'item');
-  if (!id) throw notFound('Item not found');
   const u = user(c);
-  const row = db.get<{ type: string }>('SELECT type FROM items WHERE id = ?', id);
-  if (row?.type === 'playlist') {
+  const r = resolveItemGuid(u, c.params.itemId);
+  if (!r) throw notFound('Item not found');
+  if (r.kind === 'item' && r.item.type === 'playlist') {
     assertWritablePlaylist(playlistOf(c, c.params.itemId), u);
-    deletePlaylistRow(id, u.id);
+    deletePlaylistRow(r.item.id, u.id);
     return undefined;
   }
-  assertCanSee(u, id);
   throw manageInVibe('/');
 });

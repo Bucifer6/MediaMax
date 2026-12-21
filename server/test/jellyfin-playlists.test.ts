@@ -188,4 +188,7 @@ test('DELETE /Items: own playlists only', async () => {
   const t = await del(G(m.t1));
   assert.equal(t.statusCode, 403); assert.equal(t.json().Message, 'Manage this in Vibe: /');
   for (const g of [G(m.tS), G(secretMix), 'f'.repeat(32)]) assert.equal((await del(g)).statusCode, 404, g);
+  // a library the viewer can see resolves, so it is a manage-in-Vibe answer; an unknown GUID stays 404
+  const lib = await del(toGuid('library', m.lib));
+  assert.equal(lib.statusCode, 403); assert.equal(lib.json().Message, 'Manage this in Vibe: /');
 });
