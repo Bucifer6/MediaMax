@@ -319,7 +319,8 @@ export function seriesTimerDto(rule: RecordingRule, ctx: { channel: Channel | nu
     IsPrePaddingRequired: false,
     IsPostPaddingRequired: false,
     KeepUntil: 'UntilDeleted',
-    RecordAnyTime: rule.timeFrom == null,
+    // Days narrow a rule as much as a time window does: a days-only rule is not "any time", or posting it back would make it daily.
+    RecordAnyTime: rule.timeFrom == null && rule.daysOfWeek == null,
     RecordAnyChannel: rule.channelId == null,
     RecordNewOnly: rule.newOnly,
     SkipEpisodesInLibrary: rule.skipRepeats,
@@ -346,7 +347,8 @@ const hhmm = (ms: number): string => {
  * What a posted series timer changes in a Vibe recording rule. Only the names present in the body are read, and an
  * absent name leaves its field out (so updateRule keeps it). `RecordAnyTime` true clears days and time window; days and
  * a start time narrow a rule only when it is false. A time window (30 minutes either side of `StartDate`) is set only
- * for a rule that has none yet, because the posted `StartDate` is the next airing shown, not the rule's own window.
+ * for a rule that was "any time" (no window and no days), because the posted `StartDate` is the next airing shown, not
+ * the rule's own window; a days-only rule posted back keeps its days and gets no window.
  */
 export function seriesTimerToRule(b: JfQuery, channelOf: (guid: string) => string | null, existing: RecordingRule | null): Partial<CreateRecordingRuleRequest> {
   const out: Partial<CreateRecordingRuleRequest> = {};
@@ -392,9 +394,11 @@ export function seriesTimerToRule(b: JfQuery, channelOf: (guid: string) => strin
     // Names only: anything else in the list (numbers, nulls, unknown names) is skipped.
     const names = WEEKDAYS.map((d) => d.toLowerCase());
     const days = [...new Set(b.list('Days').map((d) => names.indexOf(d.toLowerCase())).filter((i) => i >= 0))].sort((x, y) => x - y);
-    out.daysOfWeek = days.length && days.length < 7 ? days : null;
+    // A list with no day names in it leaves the days alone; all seven is daily.
+    if (days.length) out.daysOfWeek = days.length < 7 ? days : null;
   }
-  if (anyTime === false && (existing === null || existing.timeFrom == null)) {
+  // Only a rule shown as "any time" (no window, no days) gets a window from the posted StartDate when that is turned off.
+  if (anyTime === false && (existing === null || (existing.timeFrom == null && existing.daysOfWeek == null))) {
     const raw = b.get('StartDate');
     if (raw !== undefined && raw.trim() !== '') {
       const t = new Date(raw).getTime();

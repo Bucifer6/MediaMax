@@ -28,6 +28,7 @@ test('mapping: days, patterns, time window, any channel', () => {
   assert.equal(m({ DayPattern: 'Daily' }).daysOfWeek, null);
   assert.deepEqual(m({ Days: 'Sunday,Wednesday' }).daysOfWeek, [0, 3]);
   assert.equal(m({ RecordAnyTime: 'true', Days: 'Monday' }).daysOfWeek, null, 'any time ignores Days');
+  assert.ok(!('daysOfWeek' in m({ Days: 'Funday' })), 'a Days list with no day names leaves the days alone');
   assert.equal(m({ RecordAnyChannel: 'true', ChannelId: 'a'.repeat(32) }, () => 'x').channelId, null);
   assert.ok(!('channelId' in m({ Name: 'Detective' })), 'no ChannelId and no RecordAnyChannel: channel left alone');
   assert.throws(() => m({ ChannelId: 'b'.repeat(32) }), /Channel not found/);
@@ -70,6 +71,20 @@ test('posting a series timer back keeps its time window and channel', async () =
   assert.equal((await fx.post(`/LiveTv/SeriesTimers/${st.Id}`, { Name: 'Nothing Airs', KeepUpTo: 2 })).statusCode, 204);
   const after = listRules(fx.user.viewer).find((r) => r.id === rule.id)!;
   assert.deepEqual([after.timeFrom, after.timeTo, after.channelId, after.newOnly, after.keepLatest], ['20:00', '21:00', fx.ch.two, true, 2]);
+  deleteRule(fx.user.viewer, rule.id);
+});
+test('a days-only rule (no time window) round-trips unchanged: GET, then POST the same DTO back', async () => {
+  const rule = createRule(fx.user.viewer, { titleMatch: 'Weekday Show', channelId: fx.ch.two, newOnly: false, keepLatest: null, paddingBeforeMin: 1, paddingAfterMin: 5, daysOfWeek: [1, 3] });
+  const st = (await fx.get(`/LiveTv/SeriesTimers/${toGuid('seriestimer', rule.id)}`)).json();
+  assert.equal(st.RecordAnyTime, false, 'days narrow the rule, so it is not "any time"');
+  assert.deepEqual(st.Days, ['Monday', 'Wednesday']);
+  assert.equal((await fx.post(`/LiveTv/SeriesTimers/${st.Id}`, st)).statusCode, 204);
+  assert.equal((await fx.post(`/LiveTv/SeriesTimers/${st.Id}`, { ...st, RecordNewOnly: true })).statusCode, 204);
+  const after = listRules(fx.user.viewer).find((r) => r.id === rule.id)!;
+  assert.deepEqual([after.daysOfWeek, after.timeFrom, after.timeTo, after.newOnly], [[1, 3], null, null, true]);
+  // A Days list with no day names in it leaves the days alone rather than making the rule daily.
+  assert.equal((await fx.post(`/LiveTv/SeriesTimers/${st.Id}`, { ...st, Days: [5, null, 'Funday'], DayPattern: null })).statusCode, 204);
+  assert.deepEqual(listRules(fx.user.viewer).find((r) => r.id === rule.id)!.daysOfWeek, [1, 3]);
   deleteRule(fx.user.viewer, rule.id);
 });
 test('Priority from the defaults is Vibe’s 50', async () => {
