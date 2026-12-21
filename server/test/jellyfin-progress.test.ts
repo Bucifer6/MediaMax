@@ -131,3 +131,25 @@ test('progress translates the reported SubtitleStreamIndex from a Jellyfin posit
   assert.equal((await report({ SubtitleStreamIndex: -1 })).statusCode, 204);
   assert.equal(getSession(sid)!.details!.subtitle ?? null, null);
 });
+
+test('the website reports with an empty PlaySessionId: the session stops and history has one row (G1, R2-8)', async () => {
+  const before = db.get<{ n: number }>('SELECT COUNT(*) n FROM play_history WHERE user_id = ? AND item_id = ?', viewer.id, film)!.n;
+  const pi = (await send('POST', `/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile })).json();
+  for (const [u, extra] of [['/Sessions/Playing', {}], ['/Sessions/Playing/Progress', { PositionTicks: 30_000_000 }], ['/Sessions/Playing/Stopped', { PositionTicks: 40_000_000 }]] as const)
+    assert.equal((await send('POST', u, { ItemId: g, PlaySessionId: '', ...extra })).statusCode, 204);
+  assert.equal(getSession(pi.PlaySessionId), undefined);
+  assert.equal(db.get<{ n: number }>('SELECT COUNT(*) n FROM play_history WHERE user_id = ? AND item_id = ?', viewer.id, film)!.n, before + 1);
+});
+
+test('an empty PlaySessionId with a subtitle position: the device session gets the translated index', async () => {
+  const pi = (await send('POST', `/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile })).json();
+  const p = pi.MediaSources[0].MediaStreams.findIndex((x: any) => x.Type === 'Subtitle');
+  assert.equal((await send('POST', '/Sessions/Playing/Progress', { ItemId: g, PlaySessionId: '', PositionTicks: 10_000_000, SubtitleStreamIndex: p })).statusCode, 204);
+  assert.equal(getSession(pi.PlaySessionId)!.details!.subtitle?.action, 'external');
+});
+
+test("a report for another item never touches this device's session", async () => {
+  const pi = (await send('POST', `/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile })).json();
+  await send('POST', '/Sessions/Playing/Stopped', { ItemId: toGuid('item', otherFilm), PlaySessionId: '' });
+  assert.ok(getSession(pi.PlaySessionId));
+});

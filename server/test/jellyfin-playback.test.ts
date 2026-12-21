@@ -271,3 +271,35 @@ test('a malformed DeviceProfile is a 400, never a 500', async () => {
   for (const dp of [{ DirectPlayProfiles: 'x', SubtitleProfiles: 'x' }, { SubtitleProfiles: [null, 5, { Format: 7, Method: 'External' }] }])
     assert.ok((await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: dp })).statusCode < 500, JSON.stringify(dp));
 });
+
+test('TranscodingUrl carries PlaySessionId', async () => {
+  const pi = (await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: hlsProfile })).json();
+  assert.match(pi.MediaSources[0].TranscodingUrl, new RegExp(`[?&]PlaySessionId=${pi.PlaySessionId}(&|$)`));
+});
+
+test('HEAD never starts a session or a history row', async () => {
+  const count = () => db.get<{ n: number }>('SELECT COUNT(*) n FROM play_history')!.n;
+  const n = count();
+  const h = await app.inject({ method: 'HEAD', url: `/jellyfin/Items/${g}/PlaybackInfo`, headers: hdr() });
+  assert.equal(h.statusCode, 200);
+  assert.equal(count(), n);
+  const pi = (await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile })).json();
+  const ms = pi.MediaSources[0];
+  const m = count();
+  for (const u of [`/Videos/${g}/stream?static=true&mediaSourceId=${ms.Id}&tag=${encodeURIComponent(ms.ETag)}`, ms.MediaStreams.find((s: any) => s.DeliveryUrl)?.DeliveryUrl])
+    assert.ok((await app.inject({ method: 'HEAD', url: '/jellyfin' + u })).statusCode < 400, u);
+  assert.equal(count(), m);
+});
+
+test('remux still goes through the TranscodingUrl (SupportsDirectStream false)', async () => {
+  const mkvOnly = { DirectPlayProfiles: [{ Type: 'Video', Container: 'mkv', VideoCodec: 'h264', AudioCodec: 'aac' }], TranscodingProfiles: hlsProfile.TranscodingProfiles };
+  const ms = (await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: mkvOnly })).json().MediaSources[0];
+  assert.equal(ms.SupportsDirectStream, false);
+  assert.ok(ms.TranscodingUrl);
+});
+
+test('external players without a token stay 401; session ids are 96 bits (R2-4: revisit if this changes)', async () => {
+  const pi = (await post(`/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile })).json();
+  assert.equal(Buffer.from(pi.PlaySessionId, 'base64url').length, 12);
+  assert.equal((await app.inject({ url: `/jellyfin/Videos/${g}/stream?static=true&playSessionId=${pi.PlaySessionId}` })).statusCode, 401);
+});

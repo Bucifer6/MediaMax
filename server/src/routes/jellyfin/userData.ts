@@ -5,7 +5,7 @@
  */
 import type { MediaSource } from '@mediamax/shared';
 import { getItem, setFavorite, setPlayed } from '../../services/items.js';
-import { getSession, sessionProgress } from '../../services/playback.js';
+import { deviceSession, getSession, sessionProgress } from '../../services/playback.js';
 import { jfStreamIndex } from '../../services/jellyfin/dto/media.js';
 import { userDataDto } from '../../services/jellyfin/dto/item.js';
 import { vibeIdOf } from '../../services/jellyfin/ids.js';
@@ -25,13 +25,15 @@ function field(body: unknown, name: string): unknown {
 
 function report(c: JfCall, stopped: boolean) {
   if (!c.auth) throw unauthorized();
-  const sid = field(c.body, 'PlaySessionId');
   const itemGuid = field(c.body, 'ItemId');
+  const itemId = typeof itemGuid === 'string' ? vibeIdOf(itemGuid, 'item') ?? undefined : undefined;
+  let sid = field(c.body, 'PlaySessionId');
+  // The website sends none (or a stale one): this device's newest session for the item stands in (R2-8).
+  if (typeof sid !== 'string' || !sid || !getSession(sid)) sid = deviceSession(c.auth.deviceRowId, itemId) ?? sid;
   const rawSub = field(c.body, 'SubtitleStreamIndex');
   // null, '' or missing: unchanged.
   const sub = rawSub === null || rawSub === undefined || rawSub === '' ? NaN : Number(rawSub);
   const state = stopped ? 'stopped' : field(c.body, 'IsPaused') === true ? 'paused' : 'playing';
-  const itemId = typeof itemGuid === 'string' ? vibeIdOf(itemGuid, 'item') ?? undefined : undefined;
   let subtitle: number | null | undefined;
   if (Number.isFinite(sub)) {
     if (sub < 0) subtitle = null;

@@ -112,7 +112,7 @@ async function playbackInfo(c: JfCall) {
 }
 
 route('POST', '/Items/{itemId}/PlaybackInfo', playbackInfo);
-route('GET', '/Items/{itemId}/PlaybackInfo', playbackInfo);
+route('GET', '/Items/{itemId}/PlaybackInfo', playbackInfo, { startsSession: true });
 
 /** Point a Jellyfin request at one of Vibe's own stream handlers. */
 function handOver<P, Q>(c: JfCall, auth: AuthContext, params: P, query?: Q) {
@@ -133,7 +133,7 @@ async function stream(c: JfCall) {
   if (!itemId) throw notFound('Item not found');
   const mediaId = vibeIdOf(c.q.get('mediaSourceId'), 'media') ?? vibeIdOf(tagGuid, 'media') ?? getItem(auth.user, itemId, true).media?.[0]?.id;
   if (!mediaId) throw notFound('Media not found');
-  const req = handOver(c, auth, { mediaId }, { session: tagSession || undefined });
+  const req = handOver(c, auth, { mediaId }, { session: tagSession || c.q.get('playSessionId') || undefined });
   return serveDirect(req, c.reply as FastifyReply);
 }
 

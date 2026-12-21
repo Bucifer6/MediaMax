@@ -133,7 +133,7 @@ export function mediaSourceDto(it: Item, m: MediaSource, play: { info: PlaybackI
     SupportsDirectStream: play ? method === 'remux' : true,
     SupportsTranscoding: play ? method !== 'direct' : true,
     ...(play ? {
-      TranscodingUrl: method === 'direct' ? null : `/videos/${itemGuid}/hls/${play.info.sessionId}/master.m3u8?ApiKey=${encodeURIComponent(play.token)}`,
+      TranscodingUrl: method === 'direct' ? null : `/videos/${itemGuid}/hls/${play.info.sessionId}/master.m3u8?ApiKey=${encodeURIComponent(play.token)}&PlaySessionId=${encodeURIComponent(play.info.sessionId)}`,
       ...(method === 'direct' ? {} : { TranscodingContainer: 'ts' }),
     } : {}),
     TranscodingSubProtocol: play && method !== 'direct' ? 'hls' : 'http',
