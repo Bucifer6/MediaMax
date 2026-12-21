@@ -2755,6 +2755,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.jellyfin.web.error': 'Le téléchargement a échoué : {error}',
   'admin.jellyfin.web.retry': 'Réessayer',
   'admin.jellyfin.web.offline': 'Pas d\'internet sur ce serveur ? Téléchargez jellyfin_12.4.tar.gz depuis repo.jellyfin.org sur un autre ordinateur, puis donnez-le au serveur ici.',
+  'admin.jellyfin.web.file': 'Le fichier jellyfin_12.4.tar.gz',
   'admin.jellyfin.web.upload': 'Envoyer le fichier',
   'admin.jellyfin.web.uploading': 'Envoi et vérification…',
   'admin.jellyfin.web.path': 'Ou le chemin complet du fichier sur le serveur',

@@ -124,7 +124,7 @@ export function JellyfinApps() {
                 <details>
                   <summary>{tr('admin.jellyfin.web.offline')}</summary>
                   <div>
-                    <input ref={fileRef} type="file" accept=".gz,.tgz,application/gzip" disabled={uploading} />{' '}
+                    <input ref={fileRef} type="file" accept=".gz,.tgz,application/gzip" disabled={uploading} aria-label={tr('admin.jellyfin.web.file')} />{' '}
                     <button className="btn" onClick={() => void upload()} disabled={uploading}>{uploading ? tr('admin.jellyfin.web.uploading') : tr('admin.jellyfin.web.upload')}</button>
                   </div>
                   <div>

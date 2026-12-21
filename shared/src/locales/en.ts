@@ -2920,6 +2920,7 @@ export const en = {
   'admin.jellyfin.web.error': 'The download failed: {error}',
   'admin.jellyfin.web.retry': 'Try again',
   'admin.jellyfin.web.offline': 'No internet on this server? Download jellyfin_12.4.tar.gz from repo.jellyfin.org on another computer, then give it to the server here.',
+  'admin.jellyfin.web.file': 'The jellyfin_12.4.tar.gz file',
   'admin.jellyfin.web.upload': 'Upload the file',
   'admin.jellyfin.web.uploading': 'Uploading and checking…',
   'admin.jellyfin.web.path': 'Or the file\'s full path on the server',

@@ -2866,6 +2866,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.jellyfin.web.error': 'Descărcarea a eșuat: {error}',
   'admin.jellyfin.web.retry': 'Încearcă din nou',
   'admin.jellyfin.web.offline': 'Nu are acest server internet? Descarcă jellyfin_12.4.tar.gz de pe repo.jellyfin.org pe alt calculator, apoi dă-l serverului aici.',
+  'admin.jellyfin.web.file': 'Fișierul jellyfin_12.4.tar.gz',
   'admin.jellyfin.web.upload': 'Încarcă fișierul',
   'admin.jellyfin.web.uploading': 'Se încarcă și se verifică…',
   'admin.jellyfin.web.path': 'Sau calea completă a fișierului pe server',

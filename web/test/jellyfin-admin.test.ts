@@ -20,3 +20,10 @@ test('webLine: offline copies say checking; an older installed version says upda
   assert.equal(webLine(w({ state: 'error', error: 'x', installedVersion: '12.3.0' })), 'update');
   assert.equal(webLine(w({ state: 'error', error: 'x' })), 'error');
 });
+test('the offline copy file input has an accessible name', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../src/admin/JellyfinApps.tsx', import.meta.url), 'utf8');
+  const input = /<input\b[^>]*type="file"[^>]*>/.exec(src)?.[0];
+  assert.ok(input, 'file input not found');
+  assert.match(input, /aria-label=\{tr\('admin\.jellyfin\.web\.file'\)\}/);
+});

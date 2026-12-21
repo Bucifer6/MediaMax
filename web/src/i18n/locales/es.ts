@@ -2794,6 +2794,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.jellyfin.web.error': 'La descarga falló: {error}',
   'admin.jellyfin.web.retry': 'Reintentar',
   'admin.jellyfin.web.offline': '¿Este servidor no tiene internet? Descarga jellyfin_12.4.tar.gz de repo.jellyfin.org en otro ordenador y entrégalo aquí al servidor.',
+  'admin.jellyfin.web.file': 'El archivo jellyfin_12.4.tar.gz',
   'admin.jellyfin.web.upload': 'Subir el archivo',
   'admin.jellyfin.web.uploading': 'Subiendo y comprobando…',
   'admin.jellyfin.web.path': 'O la ruta completa del archivo en el servidor',
