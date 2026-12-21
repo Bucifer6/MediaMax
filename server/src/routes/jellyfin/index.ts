@@ -5,6 +5,7 @@
 import type { FastifyInstance } from 'fastify';
 import { dispatch } from './router.js';
 import { registerJellyfinWeb } from './web.js';
+import { registerJellyfinSocket } from './socket.js';
 import './system.js';
 import './users.js';
 import './quickConnect.js';
@@ -26,6 +27,8 @@ export default async function jellyfinRoutes(app: FastifyInstance) {
       done(null, {});
     }
   });
+  // The website's keep-alive WebSocket; registered before the wildcard (Fastify prefers the exact path anyway).
+  registerJellyfinSocket(app);
   app.route({ method: ['GET', 'POST', 'DELETE'], url: '/jellyfin/*', handler: dispatch });
   // Jellyfin's website (downloaded by the admin page) at /jellyfin/web/, and the redirects to it.
   await registerJellyfinWeb(app);

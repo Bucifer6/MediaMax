@@ -47,7 +47,7 @@ const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
 
 /** Routes that answer without a Kinora session, on purpose (each has its own protection where it needs one). */
 const PUBLIC = new Set([
-  'GET /health', 'GET /manifest.webmanifest', 'GET /*', 'HEAD /*',
+  'GET /health', 'GET /jellyfin/socket', 'GET /manifest.webmanifest', 'GET /*', 'HEAD /*',
   'GET /api/v1/system/info', 'POST /api/v1/setup', // setup refuses once a user exists
   'GET /api/v1/branding', 'GET /api/v1/branding/assets/:file', 'GET /api/v1/branding/custom.css',
   'POST /api/v1/auth/login', 'GET /api/v1/auth/profiles', 'POST /api/v1/auth/profile-login',
