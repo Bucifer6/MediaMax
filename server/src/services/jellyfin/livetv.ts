@@ -91,6 +91,8 @@ export interface ProgramQuery {
   flags: FlagFilter;
   genres?: string[];
   seriesTimerId?: string;
+  /** Title contains this text (any case). */
+  search?: string;
   startIndex: number; limit: number;
   sortByName: boolean; descending: boolean; withTotal: boolean;
 }
@@ -157,6 +159,10 @@ export function queryPrograms(user: User, q: ProgramQuery): { rows: { program: P
   if (q.genres?.length) {
     where.push(`lower(p.category) IN (${q.genres.map(() => '?').join(',')})`);
     params.push(...q.genres.map((g) => g.toLowerCase()));
+  }
+  if (q.search) {
+    where.push("p.title LIKE ? ESCAPE '\\'");
+    params.push(`%${q.search.replace(/[\\%_]/g, '\\$&')}%`);
   }
   if (q.seriesTimerId !== undefined) {
     // Only a rule the user may see (their own; an admin's every one): another person's rule id leaks nothing.

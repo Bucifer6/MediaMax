@@ -10,7 +10,8 @@ import { toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
 import { jfRecordings } from '../../services/jellyfin/livetv.js';
 import { wantsTrickplay } from '../../services/jellyfin/dto/trickplay.js';
 import { similarSongs } from '../../services/dj/mix.js';
-import { itemsQuery, visibleCollections, visibleGenre } from '../../services/jellyfin/query.js';
+import { itemsQuery, searchPersons, soleType, visibleCollections, visibleGenre } from '../../services/jellyfin/query.js';
+import { channelItems, personItems, programItems, searchHints } from '../../services/jellyfin/search.js';
 import { HttpError, notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
 import { route, type JfCall } from './router.js';
@@ -38,6 +39,11 @@ function items(c: JfCall) {
       return list(rec.items, rec.total, startIndex);
     }
   }
+  // Search rows for things that are not library items: people, Live TV channels and programmes.
+  const sole = soleType(c.q);
+  if (sole === 'person') return personItems(user(c), c.q);
+  if (sole === 'tvchannel') return channelItems(user(c), c.q);
+  if (sole === 'livetvprogram') return programItems(user(c), c.q);
   const r = itemsQuery(user(c), c.q);
   return list(itemDtos(user(c), r.items, { trickplay: wantsTrickplay(c.q) }), r.total, r.offset);
 }
@@ -131,18 +137,12 @@ route('GET', '/Genres', (c) => {
 });
 
 route('GET', '/Persons', (c) => {
-  const term = c.q.get('searchTerm');
-  if (!term) return noItems();
-  const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
-  // Titles the user can see that have a matching person, then those titles' people.
-  const seen = queryWhere(user(c), "EXISTS (SELECT 1 FROM item_people p WHERE p.item_id = i.id AND p.name LIKE ? ESCAPE '\\')", [like], 'title', 'asc', 500, 0);
-  if (!seen.items.length) return noItems();
-  const limit = toInt(c.q.int('limit'), 100, 1, 500);
-  const rows = db.all<{ name: string }>(
-    "SELECT DISTINCT name FROM item_people WHERE item_id IN (SELECT value FROM json_each(?)) AND name LIKE ? ESCAPE '\\' ORDER BY name LIMIT ?",
-    JSON.stringify(seen.items.map((i) => i.id)), like, limit);
-  return list(rows.map((r) => nameItemDto('person', r.name)));
+  const startIndex = toInt(c.q.int('startIndex'), 0, 0);
+  const r = searchPersons(user(c), c.q.get('searchTerm') ?? '', { startIndex, limit: toInt(c.q.int('limit'), 100, 1, 500) });
+  return list(r.names.map((n) => nameItemDto('person', n)), r.total, startIndex);
 });
+
+route('GET', '/Search/Hints', (c) => searchHints(user(c), c.q));
 
 route('GET', '/Studios', noItems);
 

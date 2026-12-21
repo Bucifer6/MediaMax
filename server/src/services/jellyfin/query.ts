@@ -2,7 +2,7 @@
 import type { Item, ItemSort, ItemType, PlaylistKind, User } from '@mediamax/shared';
 import type { Paged } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
-import { accessClause, genres, getChildren, itemsByIds, listContainers, queryItems, selectItems } from '../items.js';
+import { accessClause, genres, getChildren, itemsByIds, listContainers, queryItems, queryWhere, selectItems } from '../items.js';
 import { toInt } from '../../util/misc.js';
 import type { JfQuery } from '../../routes/jellyfin/router.js';
 import { FOLDERS, KIND, resolveItemGuid } from './dto/item.js';
@@ -134,6 +134,48 @@ function playlistPage(user: User, q: JfQuery, kind: PlaylistKind | undefined, li
   return { items: list.slice(offset, offset + limit), total: list.length, limit, offset };
 }
 
+/** The lower-cased single entry of `IncludeItemTypes` when exactly one is given, else null. */
+export function soleType(q: JfQuery): string | null {
+  const asked = q.list('includeItemTypes');
+  return asked.length === 1 ? asked[0].toLowerCase() : null;
+}
+
+/**
+ * `IncludeItemTypes`, `ExcludeItemTypes` and `MediaTypes` as Vibe types: `include` absent means any type; null means the
+ * filters leave nothing. Names with no Vibe type (Person, TvChannel, LiveTvProgram, Book, ...) are ignored, except that
+ * an include list naming only such types leaves nothing.
+ */
+export function jfTypeFilter(q: JfQuery): { include?: ItemType[]; exclude: ItemType[] } | null {
+  const asked = q.list('includeItemTypes');
+  const exclude = [...new Set(q.list('excludeItemTypes').flatMap((t) => TYPES.get(t.toLowerCase()) ?? []))];
+  const media = [...new Set(q.list('mediaTypes').flatMap((t) => MEDIA_TYPES[t.toLowerCase()] ?? []))] as ItemType[];
+  let include: ItemType[] | undefined;
+  if (asked.length) {
+    include = [...new Set(asked.flatMap((t) => TYPES.get(t.toLowerCase()) ?? []))];
+    if (media.length) include = include.filter((t) => media.includes(t));
+  } else if (media.length) include = media;
+  if (!include) return { exclude };
+  include = include.filter((t) => !exclude.includes(t));
+  return include.length ? { include, exclude } : null;
+}
+
+/**
+ * People whose name contains `term`, credited on a title the user can see (at most 500 such titles), by name, paged.
+ * `total` counts every distinct name.
+ */
+export function searchPersons(user: User, term: string, page: { startIndex: number; limit: number }): { names: string[]; total: number } {
+  if (!term) return { names: [], total: 0 };
+  const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+  // Titles the user can see that have a matching person, then those titles' people.
+  const seen = queryWhere(user, "EXISTS (SELECT 1 FROM item_people p WHERE p.item_id = i.id AND p.name LIKE ? ESCAPE '\\')", [like], 'title', 'asc', 500, 0);
+  if (!seen.items.length) return { names: [], total: 0 };
+  const ids = JSON.stringify(seen.items.map((i) => i.id));
+  const from = "FROM item_people WHERE item_id IN (SELECT value FROM json_each(?)) AND name LIKE ? ESCAPE '\\'";
+  const total = db.get<{ n: number }>(`SELECT COUNT(DISTINCT name) n ${from}`, ids, like)!.n;
+  const rows = db.all<{ name: string }>(`SELECT DISTINCT name ${from} ORDER BY name LIMIT ? OFFSET ?`, ids, like, Math.max(0, page.limit), Math.max(0, page.startIndex));
+  return { names: rows.map((r) => r.name), total };
+}
+
 export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
   const limit = toInt(q.int('limit'), 100, 1, 500);
   const offset = toInt(q.int('startIndex'), 0, 0);
@@ -213,6 +255,14 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
     types = types.filter((t) => mediaTypes.includes(t));
     if (!types.length) return empty;
   }
+  // ExcludeItemTypes: removed from a typed list (nothing left → empty page), else one NOT IN condition below.
+  const typeFilter = jfTypeFilter(q);
+  if (!typeFilter) return empty;
+  const excluded = typeFilter.exclude;
+  if (excluded.length && types) {
+    types = types.filter((t) => !(excluded as string[]).includes(t));
+    if (!types.length) return empty;
+  }
   const favorite = q.bool('isFavorite') === true || ['isfavorite', 'isfavoriteorlikes', 'likes'].some((f) => filters.includes(f)) ? true : undefined;
   let played: boolean | undefined = q.bool('isPlayed');
   if (played === undefined) played = filters.includes('isplayed') ? true : filters.includes('isunplayed') ? false : undefined;
@@ -232,6 +282,10 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
   const conds: string[] = [];
   const extraParams: Param[] = [];
   if (resumable) conds.push('ud.position_ms > 0');
+  if (excluded.length && !types) {
+    conds.push('i.type NOT IN (SELECT value FROM json_each(?))');
+    extraParams.push(JSON.stringify(excluded));
+  }
   for (const name of people) {
     conds.push("EXISTS (SELECT 1 FROM json_each(i.people) j WHERE json_extract(j.value,'$.name') = ?)");
     extraParams.push(name);
