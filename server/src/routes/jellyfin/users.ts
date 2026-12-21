@@ -23,6 +23,10 @@ route('POST', '/Users/AuthenticateByName', async (c) => {
   }
 }, { public: true });
 
+// Passwords are reset in Vibe, not through the website.
+route('POST', '/Users/ForgotPassword', () => ({ Action: 'ContactAdmin', PinFile: null, PinExpirationDate: null }), { public: true });
+route('POST', '/Users/ForgotPassword/Pin', () => ({ Success: false, UsersReset: [] }), { public: true });
+
 route('GET', '/Users/Public', (c) => {
   if (!isLanTrustedRequest(c.req)) return [];
   return publicProfiles(remoteAddr(c.req))
