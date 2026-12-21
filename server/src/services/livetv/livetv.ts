@@ -1314,7 +1314,13 @@ function channelUserAgent(r: Row): string {
   return custom.userAgent || src?.user_agent || USER_AGENT;
 }
 
-export async function playChannel(ctx: AuthContext, channelId: string, req: LivePlayRequest & { deviceProfile?: { containers?: string[] } }, remoteAddr: string | null, hints?: ClientHints): Promise<PlaybackInfo> {
+/**
+ * A play request as playChannel takes it. `restreamOnly` (the Jellyfin apps; Vibe's own routes never set it): never
+ * hand the provider's address to the player (deliveries 1 and the direct branch of 2), so the stream is always Vibe's.
+ */
+type LiveChannelRequest = LivePlayRequest & { deviceProfile?: { containers?: string[] }; restreamOnly?: boolean };
+
+export async function playChannel(ctx: AuthContext, channelId: string, req: LiveChannelRequest, remoteAddr: string | null, hints?: ClientHints): Promise<PlaybackInfo> {
   const asked = accessibleChannelRow(ctx.user, channelId);
   assertCanStartSession(ctx, remoteAddr, !!req.multiview && !req.catchupStart);
   const channel = getChannel(ctx.user, channelId);
@@ -1404,7 +1410,7 @@ const channelJobsOn = (r: Row, catchup = false) => [...sharedLive.keys()]
  * exceeded here: any picture beats an error. undefined: nothing to join or start.
  */
 async function joinOtherQuality(
-  ctx: AuthContext, channelId: string, channel: Channel, rows: Row[], req: LivePlayRequest & { deviceProfile?: { containers?: string[] } },
+  ctx: AuthContext, channelId: string, channel: Channel, rows: Row[], req: LiveChannelRequest,
   catchup: { start: Date; durationMin: number } | undefined, remoteAddr: string | null, hints?: ClientHints,
 ): Promise<PlaybackInfo | undefined> {
   // Rank by rank across every copy: rank n is the same quality on each (playChannelOn's candidates), so the nearest
@@ -1508,7 +1514,7 @@ function logLiveStart(ctx: AuthContext, channelName: string, sessionId: string, 
 }
 
 async function playChannelOn(
-  ctx: AuthContext, channelId: string, channel: Channel, r: Row, req: LivePlayRequest & { deviceProfile?: { containers?: string[] } },
+  ctx: AuthContext, channelId: string, channel: Channel, r: Row, req: LiveChannelRequest,
   catchup: { start: Date; durationMin: number } | undefined, remoteAddr: string | null, hints?: ClientHints,
   /** Once no copy had room for this viewer's quality (joinOtherQuality): a job to join, or the copy to start. */
   fallback?: LiveFallback,
@@ -1549,13 +1555,13 @@ async function playChannelOn(
   });
 
   // 1) Provider HLS, not proxied: hand the URL straight to the client.
-  if (!src.proxy_streams && isUpstreamHls && !reencode) {
+  if (!src.proxy_streams && isUpstreamHls && !reencode && !req.restreamOnly) {
     const s = registerSession({ ...base, method: 'live', job: null, details: det('Direct from provider') });
     return info(s, upstream, 'application/x-mpegURL', true);
   }
   // 2) MPEG-TS for clients that can play it (VLC/ExoPlayer/mpegts.js): proxy or direct.
   if (wantsTs && !isUpstreamHls) {
-    if (!src.proxy_streams) {
+    if (!src.proxy_streams && !req.restreamOnly) {
       const s = registerSession({ ...base, method: 'live', job: null, details: det('Direct from provider') });
       return info(s, upstream, 'video/mp2t', false);
     }

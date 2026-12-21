@@ -22,9 +22,26 @@ function report(c: JfCall, stopped: boolean) {
   if (!c.auth) throw unauthorized();
   const itemGuid = field(c.body, 'ItemId');
   const itemId = typeof itemGuid === 'string' ? vibeIdOf(itemGuid, 'item') ?? undefined : undefined;
-  let sid = field(c.body, 'PlaySessionId');
-  // The website sends none (or a stale one): this device's newest session for the item stands in (R2-8).
-  if (typeof sid !== 'string' || !sid || !getSession(sid)) sid = deviceSession(c.auth.deviceRowId, itemId) ?? sid;
+  const channelId = typeof itemGuid === 'string' ? vibeIdOf(itemGuid, 'channel') : null;
+  const userId = c.auth.user.id;
+  const mine = (v: unknown): v is string => typeof v === 'string' && !!v && getSession(v)?.ctx.user.id === userId;
+  const playSession = field(c.body, 'PlaySessionId');
+  const liveStream = field(c.body, 'LiveStreamId');
+  let sid: unknown;
+  if (mine(playSession)) sid = playSession;
+  // A live stream's id is its Vibe session too (an app that sends only that).
+  else if (mine(liveStream)) sid = liveStream;
+  else if (channelId) {
+    // This device's session only when it plays that channel: after a flip, a late report for the old channel must
+    // not reach the new one. Nothing else stands in for a channel.
+    const d = deviceSession(c.auth.deviceRowId);
+    if (!d || getSession(d)?.channelId !== channelId) return undefined;
+    sid = d;
+  } else {
+    sid = playSession;
+    // The website sends none (or a stale one): this device's newest session for the item stands in (R2-8).
+    if (typeof sid !== 'string' || !sid || !getSession(sid)) sid = deviceSession(c.auth.deviceRowId, itemId) ?? sid;
+  }
   const rawSub = field(c.body, 'SubtitleStreamIndex');
   // null, '' or missing: unchanged.
   const sub = rawSub === null || rawSub === undefined || rawSub === '' ? NaN : Number(rawSub);

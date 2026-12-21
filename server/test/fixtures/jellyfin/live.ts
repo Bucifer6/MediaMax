@@ -2,8 +2,15 @@
  * Jellyfin apps: a small Live TV setup shared by the Live TV tests (call after the app is built). Every id and guide
  * key carries the prefix, so two fixtures in one database are never copies of each other's channels.
  */
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import type { AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import type { User } from '@mediamax/shared';
+import { config } from '../../../src/config.ts';
 import { db } from '../../../src/db.ts';
 import { createUser, getUser, issueToken } from '../../../src/services/auth.ts';
 import { createProfile } from '../../../src/services/profiles.ts';
@@ -107,5 +114,48 @@ export async function liveFixture(app: FastifyInstance, prefix: string, opts: { 
     post: (url, body, t = tok.viewer) =>
       app.inject({ method: 'POST', url: `/jellyfin${url}`, headers: headers(t, body !== undefined), ...(body !== undefined ? { payload: JSON.stringify(body) } : {}) }),
     del: (url, t = tok.viewer) => app.inject({ method: 'DELETE', url: `/jellyfin${url}`, headers: headers(t, false) }),
+  };
+}
+
+const ff = (...args: string[]) => {
+  const r = spawnSync(config.ffmpeg, ['-v', 'error', '-y', ...args], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`ffmpeg failed: ${r.stderr}`);
+};
+
+/**
+ * A stand-in provider on 127.0.0.1 (only when ffmpeg runs): a 6-second test picture and tone as H.264/AAC MPEG-TS at
+ * `/<key>.ts`, and an HLS copy of it at `/<key>/index.m3u8`. Every key serves the same files.
+ */
+export async function streamServer(): Promise<{ ts(key: string): string; hls(key: string): string; close(): void }> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-live-stream-'));
+  const ts = path.join(dir, 'stream.ts');
+  const hlsDir = path.join(dir, 'hls');
+  fs.mkdirSync(hlsDir);
+  ff('-f', 'lavfi', '-i', 'testsrc=duration=6:size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=6',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-f', 'mpegts', ts);
+  ff('-i', ts, '-c', 'copy', '-f', 'hls', '-hls_time', '1', '-hls_list_size', '0', '-hls_segment_filename', path.join(hlsDir, 'seg%d.ts'), path.join(hlsDir, 'index.m3u8'));
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const parts = url.pathname.split('/').filter(Boolean);
+    let file: string | null = null;
+    if (parts.length === 1 && parts[0]!.endsWith('.ts')) file = ts;
+    else if (parts.length === 2 && /^[\w.-]+$/.test(parts[1]!)) file = path.join(hlsDir, parts[1]!);
+    if (!file || !fs.existsSync(file)) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, { 'content-type': file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t' });
+    fs.createReadStream(file).pipe(res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return {
+    ts: (key) => `${base}/${key}.ts`,
+    hls: (key) => `${base}/${key}/index.m3u8`,
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
   };
 }

@@ -5,7 +5,7 @@
  * Vibe's profile has one set of limits, Jellyfin's has one per codec. The codec profiles are therefore read for the
  * media's own video codec (`opts.media`): only its entries (and those naming no codec) count.
  */
-import type { DeviceProfile, MediaSource, SubtitleFormat, VideoRangeCapabilities } from '@mediamax/shared';
+import type { DeviceProfile, LiveDecodeCapabilities, MediaSource, SubtitleFormat, VideoRangeCapabilities } from '@mediamax/shared';
 
 export interface JfProfileCondition {
   Condition?: string;
@@ -248,4 +248,33 @@ export function externalSubtitleFormats(dp: JfDeviceProfile | undefined): string
     if (typeof Format === 'string' && typeof Method === 'string' && Method.toLowerCase() === 'external') out.push(Format.toLowerCase());
   }
   return out;
+}
+
+/** The entries of one of the profile's lists that are objects (the profile is the client's JSON). */
+const records = (v: unknown): Record<string, unknown>[] =>
+  Array.isArray(v) ? v.filter((e): e is Record<string, unknown> => !!e && typeof e === 'object' && !Array.isArray(e)) : [];
+const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/**
+ * What the player decodes of a live channel, in Vibe's terms (livetv.ts liveNeedsReencode): the video codecs of its
+ * Video direct-play entries and of its MPEG-TS or HLS transcoding entries, and whether it takes interlaced video (not
+ * when a codec condition says IsInterlaced must be false). undefined when it names no codec; never throws.
+ */
+export function liveCapabilitiesOf(dp: JfDeviceProfile | undefined): LiveDecodeCapabilities | undefined {
+  if (!dp || typeof dp !== 'object') return undefined;
+  const p = dp as Record<string, unknown>;
+  const codecs = new Set<string>();
+  const add = (v: unknown) => {
+    for (const c of list(text(v))) codecs.add(c === 'mpeg2' ? 'mpeg2video' : codecName(c));
+  };
+  for (const e of records(p.DirectPlayProfiles)) if (same(text(e.Type), 'video')) add(e.VideoCodec);
+  for (const e of records(p.TranscodingProfiles)) if (same(text(e.Container), 'ts') || same(text(e.Protocol), 'hls')) add(e.VideoCodec);
+  if (!codecs.size) return undefined;
+  const progressiveOnly = records(p.CodecProfiles).some((cp) => records(cp.Conditions).some((c) => {
+    if (!same(text(c.Property), 'isinterlaced')) return false;
+    const cond = text(c.Condition).toLowerCase();
+    const value = text(c.Value).toLowerCase();
+    return (cond === 'equals' && value === 'false') || (cond === 'notequals' && value === 'true');
+  }));
+  return { videoCodecs: [...codecs], interlaced: !progressiveOnly };
 }
