@@ -37,6 +37,11 @@ test('classify: API, streams, HLS, images from /api, Subsonic, DLNA and anything
   assert.equal(kind('https://other.example.com/assets/index-abc.js'), 'network');
 });
 
+test('classify: the Jellyfin website is never handled', () => {
+  assert.equal(classify({ method: 'GET', mode: 'navigate', url: 'https://h/jellyfin/web/' }, 'https://h/'), 'network');
+  assert.equal(kind(SCOPE + 'jellyfin/web/main.jellyfin.bundle.js'), 'network');
+});
+
 test('classify: navigations network-first, hashed assets cache-first, shell files from the precache', () => {
   assert.equal(kind(SCOPE, { mode: 'navigate' }), 'navigate');
   assert.equal(kind(SCOPE + 'item/123?x=1', { mode: 'navigate' }), 'navigate');

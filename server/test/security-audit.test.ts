@@ -72,7 +72,7 @@ const PUBLIC = new Set([
   'GET /dlna/description.xml', 'GET /dlna/ContentDirectory.xml', 'GET /dlna/ConnectionManager.xml', 'POST /dlna/control/ContentDirectory',
   'POST /dlna/control/ConnectionManager', 'SUBSCRIBE /dlna/event/:service', 'UNSUBSCRIBE /dlna/event/:service', 'GET /dlna/stream/:file', 'GET /dlna/subtitle/:mediaId/:file',
   'GET /rest/:method', 'POST /rest/:method', // Subsonic: its own u/p or apiKey auth
-  'GET /jellyfin/*', 'POST /jellyfin/*', 'DELETE /jellyfin/*', 'GET /jellyfin', // Jellyfin apps: own auth per route (jellyfin-router.test.ts)
+  'GET /jellyfin/*', 'POST /jellyfin/*', 'DELETE /jellyfin/*', 'GET /jellyfin', 'GET /jellyfin/', 'GET /jellyfin/web', 'GET /jellyfin/web/*', // Jellyfin apps: own auth per route (jellyfin-router.test.ts)
 ]);
 
 const routes = () => {

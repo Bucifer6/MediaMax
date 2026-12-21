@@ -42,8 +42,10 @@ test('on: public info has the exact strings the apps check', async () => {
   assert.equal(b.StartupWizardCompleted, true);
   assert.equal(typeof b.ServerName, 'string');
   assert.match(b.LocalAddress, /^http:\/\/.+:\d+\/jellyfin$/);
-  // GET /jellyfin itself is not served in stage 1.
-  assert.equal((await app.inject('/jellyfin')).statusCode, 404);
+  // GET /jellyfin goes to Jellyfin's website.
+  const bare = await app.inject('/jellyfin');
+  assert.equal(bare.statusCode, 302);
+  assert.equal(bare.headers.location, 'jellyfin/web/');
 });
 
 test('ping and branding are public', async () => {
@@ -76,8 +78,9 @@ test('the /jellyfin prefix matches in any case; paths after it keep their case',
   assert.equal(ping.json(), 'Jellyfin Server');
   assert.equal((await app.inject({ url: '/Jellyfin/System/Info', headers: emby(tok) })).statusCode, 200);
   assert.equal((await app.inject('/Jellyfin/System/Info')).statusCode, 401);
-  assert.equal((await app.inject('/JELLYFIN')).statusCode, 404);
-  assert.match(String((await app.inject('/JELLYFIN')).headers['content-type']), /json/);
+  const upper = await app.inject('/JELLYFIN');
+  assert.equal(upper.statusCode, 302);
+  assert.equal(upper.headers.location, 'jellyfin/web/');
   // Only the prefix: a path that merely starts with the letters is not rewritten.
   assert.notEqual((await app.inject('/JELLYFINX/System/Ping')).body, '"Jellyfin Server"');
 });

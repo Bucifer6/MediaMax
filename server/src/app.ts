@@ -156,8 +156,9 @@ export async function buildApp(): Promise<FastifyInstance> {
     trustProxy,
     bodyLimit: 50 * 1024 * 1024,
     routerOptions: { maxParamLength: 500 },
-    // Jellyfin apps keep the address as typed (phone keyboards capitalise it): /Jellyfin/... reaches the same routes.
-    rewriteUrl: (req) => (req.url ?? '/').replace(/^\/jellyfin(?=[/?]|$)/i, '/jellyfin'),
+    // Jellyfin apps keep the address as typed (phone keyboards capitalise it): /Jellyfin/... reaches the same routes,
+    // and so do /Web and /Socket right after it (the rest of the path keeps its case).
+    rewriteUrl: (req) => (req.url ?? '/').replace(/^\/jellyfin(?=[/?]|$)/i, '/jellyfin').replace(/^\/jellyfin\/(web|socket)(?=[/?]|$)/i, (_m, seg: string) => `/jellyfin/${seg.toLowerCase()}`),
   });
   app.addHook('onRoute', (r) => {
     for (const m of [r.method].flat()) routeTable.push({ method: m, url: r.url });

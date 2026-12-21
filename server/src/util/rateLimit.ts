@@ -28,6 +28,8 @@ export function rateLimitPerMinute(env: string | undefined = process.env.MEDIAMA
 const LOOPBACK = /^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/;
 export const isLoopback = (ip: string | undefined | null) => !!ip && LOOPBACK.test(ip);
 
+/** Jellyfin's website files: a cold load fetches hundreds of them. */
+const JELLYFIN_WEB_PATH = /^\/jellyfin\/web\//i;
 const JELLYFIN_PATH = /^\/jellyfin(?:[/?]|$)/i;
 
 const tokenHash = (token: string) => crypto.createHash('sha256').update(token).digest('base64url').slice(0, 22);
@@ -60,7 +62,7 @@ export function rateLimitOptions(max = rateLimitPerMinute()): RateLimitPluginOpt
     keyGenerator: clientKey,
     // Workers stream a film in and upload its segments with an unguessable per-run token; several jobs at a worker's
     // full speed can reach the ceiling on their own.
-    allowList: (req) => isLoopback(req.ip) || req.url.startsWith('/api/v1/workers/'),
+    allowList: (req) => isLoopback(req.ip) || req.url.startsWith('/api/v1/workers/') || JELLYFIN_WEB_PATH.test(req.url),
     errorResponseBuilder: (_req, ctx) => new HttpError(429, `Too many requests: try again in ${ctx.after}`, 'rate_limited'),
   };
 }

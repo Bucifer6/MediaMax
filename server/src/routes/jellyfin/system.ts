@@ -3,6 +3,7 @@ import { config } from '../../config.js';
 import { getBranding } from '../../services/branding.js';
 import { serverGuid } from '../../services/jellyfin/ids.js';
 import { jellyfinAddress } from '../../services/jellyfin/settings.js';
+import { HttpError } from '../../util/errors.js';
 import { route } from './router.js';
 
 // Android TV refuses a server unless Version has exactly three parts and ProductName is exactly this.
@@ -29,3 +30,9 @@ route('GET', '/System/Info', () => ({
   CanSelfRestart: false,
   CanLaunchWebBrowser: false,
 }));
+
+// The website asks for plugin configuration pages: there are none.
+route('GET', '/web/ConfigurationPages', () => []);
+route('GET', '/web/ConfigurationPage', () => {
+  throw new HttpError(404, 'Not found', 'not_found');
+});

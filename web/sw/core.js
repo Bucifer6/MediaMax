@@ -16,7 +16,7 @@ export const cacheName = (version) => CACHE_PREFIX + version;
 export const staleCaches = (names, version) => names.filter((n) => n.startsWith(CACHE_PREFIX) && n !== cacheName(version));
 
 /** Server paths (relative to the app's base path) that are never handled: API, Subsonic, DLNA, health, the worker. */
-const BYPASS = /^(api|rest|dlna)(\/|$)|^(health|sw\.js|manifest\.webmanifest)$/;
+const BYPASS = /^(api|rest|dlna|jellyfin)(\/|$)|^(health|sw\.js|manifest\.webmanifest)$/;
 
 /** Gateway errors from a reverse proxy mean the server itself is down: show the offline page for navigations. */
 export const OFFLINE_STATUSES = [502, 503, 504];
