@@ -5,6 +5,7 @@ import { qualifiedName } from '../../auth.js';
 import { allowedLibraryIds } from '../../items.js';
 import type { JfClient } from '../clientAuth.js';
 import { serverGuid, toGuid } from '../ids.js';
+import { getUserConfiguration } from '../prefs.js';
 
 export function userDto(u: User) {
   return {
@@ -16,21 +17,7 @@ export function userDto(u: User) {
     HasConfiguredPassword: u.hasPassword,
     HasConfiguredEasyPassword: false,
     EnableAutoLogin: false,
-    Configuration: {
-      PlayDefaultAudioTrack: true,
-      DisplayMissingEpisodes: false,
-      GroupedFolders: [] as string[],
-      SubtitleMode: 'Default',
-      DisplayCollectionsView: false,
-      EnableLocalPassword: false,
-      OrderedViews: [] as string[],
-      LatestItemsExcludes: [] as string[],
-      MyMediaExcludes: [] as string[],
-      HidePlayedInLatest: true,
-      RememberAudioSelections: true,
-      RememberSubtitleSelections: true,
-      EnableNextEpisodeAutoPlay: true,
-    },
+    Configuration: getUserConfiguration(u.id),
     Policy: {
       IsAdministrator: u.isAdmin,
       IsHidden: true,

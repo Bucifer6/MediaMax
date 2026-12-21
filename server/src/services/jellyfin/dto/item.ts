@@ -133,6 +133,20 @@ export function libraryDto(lib: Library): JfItem {
   };
 }
 
+/** The virtual Collections view (the website's Collections tab, `CollectionType: boxsets`). */
+export function viewDto(_view: 'collections'): JfItem {
+  return {
+    Id: toGuid('view', 'collections'),
+    ServerId: serverGuid(),
+    Name: 'Collections',
+    Type: 'CollectionFolder',
+    CollectionType: 'boxsets',
+    IsFolder: true,
+    ImageTags: {},
+    BackdropImageTags: [],
+  };
+}
+
 export function nameItemDto(kind: 'person' | 'genre' | 'studio', name: string): JfItem {
   return {
     Id: toGuid(kind, name),
@@ -148,6 +162,7 @@ export function nameItemDto(kind: 'person' | 'genre' | 'studio', name: string): 
 type Resolved =
   | { kind: 'item'; item: Item }
   | { kind: 'library'; lib: Library }
+  | { kind: 'view'; view: 'collections' }
   | { kind: 'person' | 'genre' | 'studio'; name: string };
 
 /** What a Jellyfin GUID names for this user: null when it names nothing, or nothing the user may see. */
@@ -162,11 +177,22 @@ export function resolveItemGuid(user: User, guid: string, withMedia = false): Re
       throw e;
     }
   }
+  if (m.kind === 'media') {
+    // A MediaSource id names the item that owns it, with that media first (R2-6).
+    const owner = db.get<{ item_id: string }>('SELECT item_id FROM media WHERE id = ?', m.vibeId);
+    if (!owner) return null;
+    const r = resolveItemGuid(user, toGuid('item', owner.item_id), true);
+    if (r?.kind === 'item' && r.item.media) {
+      r.item.media = [...r.item.media.filter((x) => x.id === m.vibeId), ...r.item.media.filter((x) => x.id !== m.vibeId)];
+    }
+    return r;
+  }
   if (m.kind === 'library') {
     if (!allowedLibraryIds(user).includes(m.vibeId)) return null;
     const row = db.get('SELECT * FROM libraries WHERE id = ?', m.vibeId);
     return row ? { kind: 'library', lib: toLibrary(row) } : null;
   }
+  if (m.kind === 'view') return m.vibeId === 'collections' ? { kind: 'view', view: 'collections' } : null;
   if (m.kind === 'person' || m.kind === 'genre' || m.kind === 'studio') return { kind: m.kind, name: m.vibeId };
   return null;
 }

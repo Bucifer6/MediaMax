@@ -31,3 +31,11 @@ title, never history, likes or user ids (details in [METADATA.md](METADATA.md#pr
 * Nothing about MediaMax users (names, history, ids) is sent to these services. The last report (matched, check-these
   and missing songs) is kept in the user's own account until they dismiss it or the account or profile is deleted; it is
   left out of the admin's diagnostics bundle.
+
+## Jellyfin apps
+
+Jellyfin apps (Android TV, Swiftfin, the official Jellyfin phone apps and Jellyfin's website) are off until an admin turns them on.
+
+* The server downloads Jellyfin's website once from repo.jellyfin.org (which redirects to a mirror) when an admin turns Jellyfin apps on or presses Download. It is a plain GET of a fixed address and sends nothing about users, libraries or history.
+* An offline copy given by the admin (a file path or an upload) makes no connection at all.
+* Jellyfin's apps and the website talk only to this server. The Chromecast and YouTube parts of the website are switched off, and a Content-Security-Policy stops the website from contacting anyone else.

@@ -47,7 +47,7 @@ const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
 
 /** Routes that answer without a Kinora session, on purpose (each has its own protection where it needs one). */
 const PUBLIC = new Set([
-  'GET /health', 'GET /manifest.webmanifest', 'GET /*', 'HEAD /*',
+  'GET /health', 'GET /jellyfin/socket', 'GET /manifest.webmanifest', 'GET /*', 'HEAD /*',
   'GET /api/v1/system/info', 'POST /api/v1/setup', // setup refuses once a user exists
   'GET /api/v1/branding', 'GET /api/v1/branding/assets/:file', 'GET /api/v1/branding/custom.css',
   'POST /api/v1/auth/login', 'GET /api/v1/auth/profiles', 'POST /api/v1/auth/profile-login',
@@ -72,7 +72,7 @@ const PUBLIC = new Set([
   'GET /dlna/description.xml', 'GET /dlna/ContentDirectory.xml', 'GET /dlna/ConnectionManager.xml', 'POST /dlna/control/ContentDirectory',
   'POST /dlna/control/ConnectionManager', 'SUBSCRIBE /dlna/event/:service', 'UNSUBSCRIBE /dlna/event/:service', 'GET /dlna/stream/:file', 'GET /dlna/subtitle/:mediaId/:file',
   'GET /rest/:method', 'POST /rest/:method', // Subsonic: its own u/p or apiKey auth
-  'GET /jellyfin/*', 'POST /jellyfin/*', 'DELETE /jellyfin/*', 'GET /jellyfin', // Jellyfin apps: own auth per route (jellyfin-router.test.ts)
+  'GET /jellyfin/*', 'POST /jellyfin/*', 'DELETE /jellyfin/*', 'GET /jellyfin', 'GET /jellyfin/', 'GET /jellyfin/web', 'GET /jellyfin/web/*', // Jellyfin apps: own auth per route (jellyfin-router.test.ts)
 ]);
 
 const routes = () => {

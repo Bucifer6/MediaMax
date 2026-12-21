@@ -2,6 +2,7 @@
 import type { Item, MediaSource, PlaybackInfo } from '@mediamax/shared';
 import { toGuid } from '../ids.js';
 import { msToTicks } from '../ticks.js';
+import { lang2 } from '../../playerPrefs.js';
 
 type JfMediaStream = Record<string, unknown>;
 type JfMediaSource = Record<string, unknown>;
@@ -33,14 +34,39 @@ const base = (type: string, index: number): JfMediaStream => ({
   IsTextSubtitleStream: false, SupportsExternalStream: false, IsOriginal: false,
 });
 
-export function mediaStreamsDto(m: MediaSource, opts: { itemGuid: string; mediaGuid: string; token?: string }): JfMediaStream[] {
+/**
+ * Jellyfin's stream order for a media: the video (position 0, when there is one), the audio streams, then the
+ * subtitle streams. A stream's Jellyfin index is its position; Vibe's own indices are ffprobe's (and 1000+ for
+ * sidecar files), so the two are told apart by this pure map (R2-7). The video has no Vibe index.
+ */
+export function jfStreamIndex(m: MediaSource): { toVibe(jf: number): number | undefined; toJf(vibe: number): number | undefined } {
+  const lead = m.videoCodec ? 1 : 0;
+  const vibe = [...m.audioStreams.map((s) => s.index), ...m.subtitleStreams.map((s) => s.index)];
+  return {
+    toVibe: (jf) => (Number.isInteger(jf) && jf >= lead ? vibe[jf - lead] : undefined),
+    toJf: (v) => {
+      const i = vibe.indexOf(v);
+      return i < 0 ? undefined : i + lead;
+    },
+  };
+}
+
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
+function languageName(language: string | null | undefined): string {
+  const code = lang2(language);
+  if (!code) return 'Unknown';
+  try {
+    return languageNames.of(code) || 'Unknown';
+  } catch {
+    return 'Unknown';
+  }
+}
+
+export function mediaStreamsDto(m: MediaSource, opts: { itemGuid: string; mediaGuid: string; token?: string; externalSubs?: string[] }): JfMediaStream[] {
   const out: JfMediaStream[] = [];
   if (m.videoCodec) {
-    const used = new Set([...m.audioStreams, ...m.subtitleStreams].map((s) => s.index));
-    let index = 0;
-    while (used.has(index)) index++;
     out.push({
-      ...base('Video', index), Codec: m.videoCodec, Width: m.width ?? undefined, Height: m.height ?? undefined,
+      ...base('Video', 0), Codec: m.videoCodec, Width: m.width ?? undefined, Height: m.height ?? undefined,
       BitDepth: m.videoRange?.bitDepth ?? undefined, ...rangeOf(m),
       ...(m.videoRange?.frameRate ? { RealFrameRate: m.videoRange.frameRate, AverageFrameRate: m.videoRange.frameRate } : {}),
       IsDefault: true,
@@ -48,33 +74,40 @@ export function mediaStreamsDto(m: MediaSource, opts: { itemGuid: string; mediaG
   }
   for (const a of m.audioStreams) {
     out.push({
-      ...base('Audio', a.index), Codec: a.codec, Language: a.language ?? undefined, Title: a.title ?? undefined,
+      ...base('Audio', out.length), Codec: a.codec, Language: a.language ?? undefined, Title: a.title ?? undefined,
       DisplayTitle: a.formatLabel || `${a.codec.toUpperCase()} ${CHANNELS[a.channels] ?? `${a.channels} ch`}`,
       Channels: a.channels, ChannelLayout: a.channelLayout ?? undefined, IsDefault: a.default,
       AudioSpatialFormat: a.atmos ? 'DolbyAtmos' : a.dtsX ? 'DTSX' : 'None',
     });
   }
+  const wanted = (opts.externalSubs ?? []).map((f) => f.toLowerCase());
   for (const s of m.subtitleStreams) {
+    const position = out.length;
     const text = !IMAGE_SUB.test(s.codec);
     const codec = s.codec.toLowerCase();
-    const fmt = codec === 'ass' || codec === 'ssa' ? 'ass' : codec === 'webvtt' ? 'vtt' : 'srt';
+    const own = codec === 'ass' || codec === 'ssa' ? 'ass' : codec === 'webvtt' ? 'vtt' : 'srt';
+    const fmt = wanted.includes(own) ? own : wanted.includes('vtt') || wanted.includes('webvtt') ? 'vtt' : own;
     out.push({
-      ...base('Subtitle', s.index), Codec: s.codec, Language: s.language ?? undefined, Title: s.title ?? undefined,
+      ...base('Subtitle', position), Codec: s.codec, Language: s.language ?? undefined, Title: s.title ?? undefined,
+      DisplayTitle: `${languageName(s.language)} - ${s.codec.toUpperCase()}${s.forced ? ' - Forced' : ''}${s.external ? ' - External' : ''}`,
       IsDefault: s.default, IsForced: s.forced, IsExternal: s.external, IsTextSubtitleStream: text, SupportsExternalStream: text,
       ...(!text ? { DeliveryMethod: 'Encode' }
-        : opts.token ? { DeliveryMethod: 'External', DeliveryUrl: `/videos/${opts.itemGuid}/${opts.mediaGuid}/subtitles/${s.index}/stream.${fmt}?ApiKey=${encodeURIComponent(opts.token)}` }
+        : opts.token ? { DeliveryMethod: 'External', DeliveryUrl: `/videos/${opts.itemGuid}/${opts.mediaGuid}/subtitles/${position}/stream.${fmt}?ApiKey=${encodeURIComponent(opts.token)}` }
         : {}),
     });
   }
   return out;
 }
 
-export function mediaSourceDto(it: Item, m: MediaSource, play: { info: PlaybackInfo; token: string } | null): JfMediaSource {
+export function mediaSourceDto(it: Item, m: MediaSource, play: { info: PlaybackInfo; token: string; audioIndex?: number | null; subtitleIndex?: number | null; externalSubs?: string[] } | null): JfMediaSource {
   const Id = toGuid('media', m.id);
   const itemGuid = toGuid('item', it.id);
-  const streams = mediaStreamsDto(m, { itemGuid, mediaGuid: Id, token: play?.token });
+  const streams = mediaStreamsDto(m, { itemGuid, mediaGuid: Id, token: play?.token, externalSubs: play?.externalSubs });
+  const map = jfStreamIndex(m);
   const audio = m.audioStreams.find((a) => a.default) ?? m.audioStreams[0];
   const sub = m.subtitleStreams.find((s) => s.default || s.forced);
+  const defaultAudio = play?.audioIndex ?? (audio ? map.toJf(audio.index) : undefined);
+  const defaultSub = play?.subtitleIndex ?? (sub ? map.toJf(sub.index) : undefined) ?? -1;
   const method = play?.info.method;
   return {
     Id,
@@ -100,13 +133,13 @@ export function mediaSourceDto(it: Item, m: MediaSource, play: { info: PlaybackI
     SupportsDirectStream: play ? method === 'remux' : true,
     SupportsTranscoding: play ? method !== 'direct' : true,
     ...(play ? {
-      TranscodingUrl: method === 'direct' ? null : `/videos/${itemGuid}/hls/${play.info.sessionId}/master.m3u8?ApiKey=${encodeURIComponent(play.token)}`,
+      TranscodingUrl: method === 'direct' ? null : `/videos/${itemGuid}/hls/${play.info.sessionId}/master.m3u8?ApiKey=${encodeURIComponent(play.token)}&PlaySessionId=${encodeURIComponent(play.info.sessionId)}`,
       ...(method === 'direct' ? {} : { TranscodingContainer: 'ts' }),
     } : {}),
-    TranscodingSubProtocol: 'hls',
+    TranscodingSubProtocol: play && method !== 'direct' ? 'hls' : 'http',
     HasSegments: false,
     MediaStreams: streams,
-    DefaultAudioStreamIndex: audio?.index,
-    DefaultSubtitleStreamIndex: sub?.index ?? -1,
+    DefaultAudioStreamIndex: defaultAudio,
+    DefaultSubtitleStreamIndex: defaultSub,
   };
 }

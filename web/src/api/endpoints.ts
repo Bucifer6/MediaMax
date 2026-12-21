@@ -1,4 +1,4 @@
-import type { ActivitySummary, StatsBreakdown,
+import type { JellyfinAdminState, JellyfinDevice, JellyfinWebState, ActivitySummary, StatsBreakdown,
   ArtworkKind, ArtworkOptionsResponse, ActiveSession, ActivityEntry, AuthResponse, Branding, BrandingAssetKind, Channel, ChannelCategory,
   ChannelQuery, CreateCollectionRequest, CreateLibraryRequest, CreateLiveSourceRequest, CreatePlaylistRequest,
   CreateRecordingRequest, CreateRecordingRuleRequest, CreateUserRequest, BandwidthReport, DashboardStats, Device, DirectoryEntry, DownloadQuality, DvrDefaults,
@@ -439,8 +439,12 @@ export const api = {
     },
     remoteAccess: () => http.get<RemoteAccessStatus>('/admin/remote-access'),
     refreshRemoteAccess: () => http.post<RemoteAccessStatus>('/admin/remote-access/refresh'),
-    jellyfin: () => http.get<{ enabled: boolean; address: string }>('/admin/jellyfin'),
-    setJellyfin: (enabled: boolean) => http.put<{ enabled: boolean; address: string }>('/admin/jellyfin', { enabled }),
+    jellyfin: () => http.get<JellyfinAdminState>('/admin/jellyfin'),
+    setJellyfin: (enabled: boolean) => http.put<JellyfinAdminState>('/admin/jellyfin', { enabled }),
+    jellyfinWebDownload: () => http.post<JellyfinWebState>('/admin/jellyfin/web/download'),
+    jellyfinWebUpload: (file: File) => upload<JellyfinWebState>('/admin/jellyfin/web/upload', file, 'file'),
+    jellyfinWebFromFile: () => http.post<JellyfinWebState>('/admin/jellyfin/web/from-file'),
+    jellyfinDevices: () => http.get<JellyfinDevice[]>('/admin/jellyfin/devices'),
   },
 
   /** Built-in metadata providers (Server settings → Metadata) and Fix match. */

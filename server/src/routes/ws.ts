@@ -15,6 +15,8 @@ export const setWsRecheckMs = (ms: number) => {
   WS_RECHECK_MS = ms;
 };
 
+export const wsRecheckMs = () => WS_RECHECK_MS;
+
 export default async function wsRoutes(app: FastifyInstance) {
   app.post('/auth/ws-ticket', async (req, reply) => {
     noCache(reply);

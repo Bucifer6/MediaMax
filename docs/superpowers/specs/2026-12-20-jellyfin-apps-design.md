@@ -83,7 +83,7 @@ This is a bridge until the Vibe apps are certified, but it has to be solid enoug
 - **Same port and TLS** as Vibe. No second listener.
 - **Jellyfin's website** is fetched from Jellyfin's official download site. Jellyfin doesn't publish the website on its
   own: it comes inside the portable server archive (`repo.jellyfin.org/files/server/portable/stable/…/jellyfin_12.4.tar.gz`,
-  about 130 MB), or in a Debian package that Node can't unpack without a new dependency. Vibe downloads the portable
+  298,420,617 bytes (about 285 MB); Vibe keeps only its `jellyfin-web/` folder, about 58 MB), or in a Debian package that Node can't unpack without a new dependency. Vibe downloads the portable
   archive at **one pinned version**, with **a pinned SHA-512 hash of the whole archive** in Vibe's source. While it
   streams, Vibe hashes everything but writes only the `jellyfin-web/` folder to disk. Jellyfin's server program is never
   stored, and nothing is served unless the hash matches. It's extracted to a temporary folder and moved into place only after the hash matches, following the

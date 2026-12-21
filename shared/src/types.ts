@@ -382,6 +382,42 @@ export interface JfQuickConnectPreview {
   requestedAt: string;
 }
 
+/** Jellyfin's website (served at /jellyfin/web/): download or offline-copy state, as the admin page shows it. */
+export interface JellyfinWebState {
+  state: 'idle' | 'downloading' | 'ready' | 'error';
+  received: number;
+  total: number;
+  error: string | null;
+  /** The pinned version this Vibe installs. */
+  version: string;
+  /** The version being served (null when none is installed). `state` is `ready` only when it equals `version`. */
+  installedVersion: string | null;
+  /** Where the install came from; while `downloading`, the install that is running. */
+  source: 'download' | 'upload' | 'file' | null;
+}
+
+/** GET /admin/jellyfin: the switch, the address to give people and the state of Jellyfin's website. */
+export interface JellyfinAdminState {
+  enabled: boolean;
+  address: string;
+  /** address + '/web/' */
+  webUrl: string;
+  web: JellyfinWebState;
+  /** The full path on the server where an offline jellyfin_12.4.tar.gz is read from ("Use this file"). */
+  offlinePath: string;
+}
+
+/** A device signed in through a Jellyfin app. `id` is the device row id `DELETE /auth/devices/:id` takes. */
+export interface JellyfinDevice {
+  id: string;
+  deviceName: string;
+  client: string;
+  platform: string;
+  appVersion: string | null;
+  userName: string;
+  lastSeenAt: string;
+}
+
 export interface LinkCodeResponse {
   /** Short code shown on the TV, e.g. "K7PQ". */
   code: string;

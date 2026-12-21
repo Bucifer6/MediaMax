@@ -2,7 +2,7 @@
 import type { Item, ItemSort, ItemType, User } from '@mediamax/shared';
 import type { Paged } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
-import { itemsByIds, queryItems } from '../items.js';
+import { accessClause, getChildren, itemsByIds, queryItems, selectItems } from '../items.js';
 import { toInt } from '../../util/misc.js';
 import type { JfQuery } from '../../routes/jellyfin/router.js';
 import { KIND, resolveItemGuid } from './dto/item.js';
@@ -21,6 +21,20 @@ const sortOf = (v: string | undefined): ItemSort | undefined => (v ? SORT[v.toLo
 const guids = (q: JfQuery, name: string, kind: 'item' | 'person' | 'genre'): string[] =>
   q.list(name).map((g) => vibeIdOf(g, kind)).filter((x): x is string => !!x);
 
+/** Collections holding at least one member the user can see (optionally one in `libraryId`): never a name they may not know. */
+export function visibleCollections(user: User, libraryId?: string): Item[] {
+  const a = accessClause(user, 'm');
+  const where = `i.type = 'collection' AND EXISTS (SELECT 1 FROM collection_items ci JOIN items m ON m.id = ci.item_id WHERE ci.collection_id = i.id${libraryId ? ' AND m.library_id = ?' : ''} AND ${a.sql})`;
+  return selectItems(user, where, [...(libraryId ? [libraryId] : []), ...a.params], 'ORDER BY i.sort_title');
+}
+
+/** True when `visibleCollections(user)` would list something. */
+export function hasVisibleCollection(user: User): boolean {
+  const a = accessClause(user, 'm');
+  const where = `i.type = 'collection' AND EXISTS (SELECT 1 FROM collection_items ci JOIN items m ON m.id = ci.item_id WHERE ci.collection_id = i.id AND ${a.sql})`;
+  return selectItems(user, where, a.params, 'LIMIT 1').length > 0;
+}
+
 export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
   const limit = toInt(q.int('limit'), 100, 1, 500);
   const offset = toInt(q.int('startIndex'), 0, 0);
@@ -31,6 +45,13 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
     const all = itemsByIds(user, ids);
     return { items: all.slice(offset, offset + limit), total: all.length, limit, offset };
   }
+
+  const onlyBoxSets = (() => {
+    const asked = q.list('includeItemTypes').flatMap((t) => TYPES.get(t.toLowerCase()) ?? []);
+    return asked.length > 0 && asked.every((t) => t === 'collection');
+  })();
+  /** Browsing the Collections view: collections only, through the same filters as any other list. */
+  let collectionsView = false;
 
   let libraryId: string | undefined;
   let parentId: string | undefined;
@@ -43,15 +64,20 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
     else {
       // Resolved through the access rules: a parent the user can't see gives an empty list.
       const r = resolveItemGuid(user, parent);
-      if (r?.kind !== 'item') return empty;
-      if (recursive && r.item.type === 'show') ancestorId = r.item.id;
+      if (r?.kind === 'view') collectionsView = true;
+      else if (r?.kind !== 'item') return empty;
+      else if (r.item.type === 'collection' || r.item.type === 'playlist') return getChildren(user, r.item.id, { limit, offset });
+      else if (recursive && r.item.type === 'show') ancestorId = r.item.id;
       else parentId = r.item.id;
     }
   }
 
   let types: string[] | undefined;
   const asked = q.list('includeItemTypes');
-  if (asked.length) {
+  if (collectionsView) {
+    types = asked.length && !onlyBoxSets ? [] : ['collection'];
+    if (!types.length) return empty;
+  } else if (asked.length) {
     types = [...new Set(asked.flatMap((t) => TYPES.get(t.toLowerCase()) ?? []))];
     if (!types.length) return empty;
   } else if (recursive && libraryId) {
@@ -83,10 +109,19 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
     conds.push("EXISTS (SELECT 1 FROM json_each(i.people) j WHERE json_extract(j.value,'$.name') = ?)");
     extraParams.push(name);
   }
+  // Collections have no library of their own and pass accessClause: list one only when the user can see a member
+  // (in `libraryId`, when given). Applies to every query that can return collections (typed, mixed or untyped).
+  const boxSetsOnly = types?.length === 1 && types[0] === 'collection';
+  if (!types || types.includes('collection')) {
+    const a = accessClause(user, 'm');
+    conds.push(`(i.type <> 'collection' OR EXISTS (SELECT 1 FROM collection_items ci JOIN items m ON m.id = ci.item_id WHERE ci.collection_id = i.id${libraryId && boxSetsOnly ? ' AND m.library_id = ?' : ''} AND ${a.sql}))`);
+    if (libraryId && boxSetsOnly) extraParams.push(libraryId);
+    extraParams.push(...a.params);
+  }
   const extra = conds.length ? { where: conds.join(' AND '), params: extraParams } : undefined;
 
   return done(queryItems(user, {
-    libraryId, parentId, ancestorId, type: types?.join(','), genre, year: year ? Number(year) : undefined,
+    libraryId: boxSetsOnly ? undefined : libraryId, parentId, ancestorId, type: types?.join(','), genre, year: year ? Number(year) : undefined,
     search, letter, played, favorite, sort, order, limit, offset,
   }, extra));
 }

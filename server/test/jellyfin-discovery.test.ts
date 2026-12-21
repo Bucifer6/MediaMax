@@ -6,6 +6,7 @@ import dgram from 'node:dgram';
 const { createUser } = await import('../src/services/auth.ts');
 const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
 const { discoveryReply, syncJellyfinDiscovery, stopJellyfinDiscovery } = await import('../src/services/jellyfin/discovery.ts');
+const { serverGuid } = await import('../src/services/jellyfin/ids.ts');
 
 after(() => stopJellyfinDiscovery());
 
@@ -22,12 +23,23 @@ test('discoveryReply answers only the discovery question from the home network',
   assert.equal(discoveryReply('hello', '192.168.1.20'), null);
 });
 
+/**
+ * Asks on 127.0.0.1:7359 and returns this process's answer, or null. Other test files run in parallel processes
+ * and may hold port 7359 too (with Jellyfin on, reuseAddr): their answers carry another server id and are ignored.
+ */
 function ask(): Promise<string | null> {
+  const id = serverGuid();
   return new Promise((resolve) => {
     const c = dgram.createSocket('udp4');
     const done = (v: string | null) => { clearTimeout(t); c.close(); resolve(v); };
     const t = setTimeout(() => done(null), 700);
-    c.on('message', (m) => done(m.toString()));
+    c.on('message', (m) => {
+      try {
+        if (JSON.parse(m.toString()).Id === id) done(m.toString());
+      } catch {
+        /* not a discovery answer */
+      }
+    });
     c.send('Who is JellyfinServer?', 7359, '127.0.0.1');
   });
 }

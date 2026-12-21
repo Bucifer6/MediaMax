@@ -7,6 +7,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { authenticate, authenticateApiKey, type AuthContext } from '../../services/auth.js';
 import { parseJellyfinAuth, type JfClient } from '../../services/jellyfin/clientAuth.js';
+import { noteJellyfinDevice } from '../../services/jellyfin/devices.js';
 import { jellyfinEnabled } from '../../services/jellyfin/settings.js';
 import { HttpError } from '../../util/errors.js';
 import { rememberValidToken } from '../../util/rateLimit.js';
@@ -37,6 +38,7 @@ interface JfRoute {
   public: boolean;
   media: boolean;
   headerTokenOnly: boolean;
+  startsSession: boolean;
   regex: RegExp;
   names: string[];
   /** Per segment: 0 literal, 1 literal with a parameter in it (`stream.{container}`), 2 parameter. */
@@ -51,7 +53,7 @@ export const JF_ROUTES: ReadonlyArray<{ method: string; pattern: string; public:
 
 const escapeRe = (s: string) => s.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
 
-export function route(method: Method, pattern: string, handler: Handler, opts: { public?: boolean; media?: boolean; headerTokenOnly?: boolean } = {}): void {
+export function route(method: Method, pattern: string, handler: Handler, opts: { public?: boolean; media?: boolean; headerTokenOnly?: boolean; startsSession?: boolean } = {}): void {
   const names: string[] = [];
   const source = pattern.split(/(\{[^}]+\})/).map((part) => {
     const m = /^\{([^}]+)\}$/.exec(part);
@@ -62,7 +64,7 @@ export function route(method: Method, pattern: string, handler: Handler, opts: {
   const rank = pattern.split('/').filter(Boolean).map((seg) => (/^\{[^}]+\}$/.test(seg) ? 2 : seg.includes('{') ? 1 : 0));
   routes.push({
     method, pattern, handler, names, rank, regex: new RegExp(`^${source}$`, 'i'),
-    public: !!opts.public, media: !!opts.media, headerTokenOnly: !!opts.headerTokenOnly,
+    public: !!opts.public, media: !!opts.media, headerTokenOnly: !!opts.headerTokenOnly, startsSession: !!opts.startsSession,
   });
   sorted = null;
 }
@@ -120,6 +122,9 @@ export function makeQuery(search: string): JfQuery {
   };
 }
 
+/** A 403 for what the website could change but only Vibe's own pages may. */
+export const manageInVibe = (path: string) => new HttpError(403, 'Manage this in Vibe: ' + path, 'manage_in_vibe');
+
 const notFound = () => new HttpError(404, 'Not found', 'not_found');
 const MEDIA_ONLY = 'A token in the address only opens media; send it in the Authorization header';
 
@@ -154,8 +159,11 @@ export async function dispatch(req: FastifyRequest, reply: FastifyReply): Promis
     }
     if (!r.public && !auth) throw new HttpError(401, 'Authentication required', 'unauthorized');
     if (auth) rememberValidToken(token);
+    if (auth && client.client && !/^mm[kdu]_/.test(token ?? '')) noteJellyfinDevice(auth.deviceRowId, client.client);
     // addressTokenGuard (app.ts) refuses JSON answers to a media-only context, as everywhere else in Vibe.
     req.auth = auth;
+    // A HEAD probe of a route that starts a session (PlaybackInfo) must not start one.
+    if (req.method === 'HEAD' && r.startsSession) return reply.code(200).send();
 
     const result = await r.handler({ req, reply, params, q: makeQuery(qs >= 0 ? req.url.slice(qs + 1) : ''), body: req.body ?? {}, auth, client });
     if (result === reply || reply.sent) return reply;

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { db } from '../../db.js';
 import { getKv, setKv } from '../settings.js';
 
-export type JfKind = 'item' | 'library' | 'user' | 'media' | 'person' | 'genre' | 'studio';
+export type JfKind = 'item' | 'library' | 'user' | 'media' | 'person' | 'genre' | 'studio' | 'view';
 type Mapping = { kind: JfKind; vibeId: string };
 
 const MAX_CACHE = 50_000;

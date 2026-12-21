@@ -89,6 +89,16 @@ const sessions = new Map<string, PlaySession>();
 
 export const getSession = (id: string) => sessions.get(id);
 
+/** The id of the newest non-preview session on a device (of the given item, when set): for players that report without a PlaySessionId. */
+export function deviceSession(deviceRowId: string, itemId?: string): string | undefined {
+  let best: PlaySession | undefined;
+  for (const s of sessions.values()) {
+    if (s.preview || s.ctx.deviceRowId !== deviceRowId || (itemId && s.itemId !== itemId)) continue;
+    if (!best || s.startedAt >= best.startedAt) best = s;
+  }
+  return best?.id;
+}
+
 /** Ids of this device's sessions that a new one will replace (registerSession): previews replace previews; multiview tiles keep the other tiles. */
 export const replacedSessionIds = (deviceRowId: string, opts: { multiview?: boolean; preview?: boolean } = {}): Set<string> =>
   new Set([...sessions.values()].filter((o) => o.ctx.deviceRowId === deviceRowId && (opts.preview ? !!o.preview : !o.preview && !(opts.multiview && o.multiview))).map((o) => o.id));
