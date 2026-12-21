@@ -1,11 +1,12 @@
 /** Jellyfin apps: library views and single items. */
+import type { Item } from '@mediamax/shared';
 import { db } from '../../db.js';
-import { allowedLibraryIds } from '../../services/items.js';
+import { allowedLibraryIds, getItem } from '../../services/items.js';
 import { toLibrary } from '../../services/scanner.js';
 import { itemDtos, libraryDto, nameItemDto, resolveItemGuid, viewDto } from '../../services/jellyfin/dto/item.js';
 import { serverGuid } from '../../services/jellyfin/ids.js';
 import { hasVisibleCollection, hasVisiblePlaylist } from '../../services/jellyfin/query.js';
-import { notFound } from '../../util/errors.js';
+import { HttpError, notFound } from '../../util/errors.js';
 import { route, type JfCall } from './router.js';
 
 function views(c: JfCall) {
@@ -32,3 +33,33 @@ function single(c: JfCall) {
 
 route('GET', '/Items/{itemId}', single);
 route('GET', '/Users/{userId}/Items/{itemId}', single);
+
+/**
+ * The item's parents, closest first, then its library: a parent the viewer cannot see ends the walk, and the library
+ * is listed only when it is one of theirs. Collections, playlists, libraries and name items have none.
+ */
+function ancestors(c: JfCall) {
+  const user = c.auth!.user;
+  const r = resolveItemGuid(user, c.params.itemId);
+  if (!r) throw notFound('Item not found');
+  if (r.kind !== 'item' || r.item.type === 'collection' || r.item.type === 'playlist') return [];
+  const parents: Item[] = [];
+  for (const id of [r.item.parentId, r.item.grandparentId]) {
+    if (!id || parents.some((p) => p.id === id)) continue;
+    try {
+      parents.push(getItem(user, id, false));
+    } catch (e) {
+      if (e instanceof HttpError && e.statusCode === 404) break;
+      throw e;
+    }
+  }
+  const out: unknown[] = parents.length ? itemDtos(user, parents) : [];
+  const libId = r.item.libraryId;
+  if (libId && allowedLibraryIds(user).includes(libId)) {
+    const row = db.get('SELECT * FROM libraries WHERE id = ?', libId);
+    if (row) out.push(libraryDto(toLibrary(row)));
+  }
+  return out;
+}
+
+route('GET', '/Items/{itemId}/Ancestors', ancestors);
