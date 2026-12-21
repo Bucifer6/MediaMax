@@ -1,5 +1,7 @@
 /** Jellyfin apps: Live TV shapes (TvChannel and Program items, and a channel's live MediaSourceInfo). */
-import type { Channel, Program, Recording, ServerSettings } from '@mediamax/shared';
+import type { Channel, CreateRecordingRuleRequest, Program, Recording, RecordingRule, ServerSettings } from '@mediamax/shared';
+import type { JfQuery } from '../../../routes/jellyfin/router.js';
+import { badRequest, notFound } from '../../../util/errors.js';
 import { imageUrl, registerRemoteImage } from '../../images.js';
 import { serverGuid, toGuid } from '../ids.js';
 import { msToTicks } from '../ticks.js';
@@ -277,4 +279,129 @@ export function timerDefaultsDto(p: Program, ch: Channel, pad: Pick<ServerSettin
     DayPattern: null,
     ImageTags: {},
   };
+}
+
+/** The GUID a series timer on any channel carries as its ChannelId (Jellyfin's empty GUID). */
+export const ANY_CHANNEL = '0'.repeat(32);
+
+const WEEKDAY_SETS: readonly [pattern: 'Weekdays' | 'Weekends', days: readonly number[]][] = [
+  ['Weekdays', [1, 2, 3, 4, 5]],
+  ['Weekends', [0, 6]],
+];
+
+/**
+ * A Vibe recording rule as a Jellyfin series timer. The dates are those of the rule's next airing (its programme's
+ * unpadded times when the guide still has it, else the recording's own), or now when nothing is scheduled; they are
+ * shown only, and posting them back never moves the rule's time window.
+ */
+export function seriesTimerDto(rule: RecordingRule, ctx: { channel: Channel | null; next: Recording | null; nextProgram: Program | null }): JfItem {
+  const now = new Date().toISOString();
+  const start = ctx.nextProgram?.start ?? ctx.next?.start ?? now;
+  const end = ctx.nextProgram?.end ?? ctx.next?.end ?? now;
+  const days = rule.daysOfWeek;
+  const key = days ? [...days].sort((a, b) => a - b).join(',') : null;
+  const DayPattern = days === null ? 'Daily' : WEEKDAY_SETS.find(([, set]) => set.join(',') === key)?.[0] ?? null;
+  return {
+    Id: toGuid('seriestimer', rule.id),
+    Type: 'SeriesTimer',
+    ServerId: serverGuid(),
+    ChannelId: rule.channelId == null ? ANY_CHANNEL : toGuid('channel', rule.channelId),
+    ChannelName: ctx.channel?.name ?? null,
+    ProgramId: null,
+    Name: rule.titleMatch,
+    Overview: null,
+    StartDate: isoDate(start),
+    EndDate: isoDate(end),
+    ServiceName: 'Vibe',
+    Priority: rule.priority,
+    PrePaddingSeconds: rule.paddingBeforeMin * 60,
+    PostPaddingSeconds: rule.paddingAfterMin * 60,
+    IsPrePaddingRequired: false,
+    IsPostPaddingRequired: false,
+    KeepUntil: 'UntilDeleted',
+    RecordAnyTime: rule.timeFrom == null,
+    RecordAnyChannel: rule.channelId == null,
+    RecordNewOnly: rule.newOnly,
+    SkipEpisodesInLibrary: rule.skipRepeats,
+    KeepUpTo: rule.keepLatest ?? 0,
+    Days: days === null ? [...WEEKDAYS] : WEEKDAYS.filter((_, i) => days.includes(i)),
+    DayPattern,
+    ImageTags: {},
+  };
+}
+
+/** A number the app sent as text or a JSON number (JfQuery.get gives both as text); NaN when absent or not one. */
+const numberOf = (b: JfQuery, name: string): number => {
+  const v = b.get(name);
+  return v === undefined || v.trim() === '' ? NaN : Number(v);
+};
+
+/** Server-local "HH:MM" of this time. */
+const hhmm = (ms: number): string => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+/**
+ * What a posted series timer changes in a Vibe recording rule. Only the names present in the body are read, and an
+ * absent name leaves its field out (so updateRule keeps it). `RecordAnyTime` true clears days and time window; days and
+ * a start time narrow a rule only when it is false. A time window (30 minutes either side of `StartDate`) is set only
+ * for a rule that has none yet, because the posted `StartDate` is the next airing shown, not the rule's own window.
+ */
+export function seriesTimerToRule(b: JfQuery, channelOf: (guid: string) => string | null, existing: RecordingRule | null): Partial<CreateRecordingRuleRequest> {
+  const out: Partial<CreateRecordingRuleRequest> = {};
+  const name = b.get('Name');
+  if (name !== undefined) out.titleMatch = name;
+
+  const anyChannel = b.bool('RecordAnyChannel');
+  const channelGuid = b.get('ChannelId');
+  if (anyChannel === true || (channelGuid !== undefined && channelGuid.replace(/-/g, '') === ANY_CHANNEL)) out.channelId = null;
+  else if (channelGuid !== undefined && channelGuid.trim() !== '') {
+    const id = channelOf(channelGuid);
+    if (!id) throw notFound('Channel not found');
+    out.channelId = id;
+  }
+
+  const newOnly = b.bool('RecordNewOnly');
+  if (newOnly !== undefined) out.newOnly = newOnly;
+  if (b.get('KeepUpTo') !== undefined) {
+    const keep = numberOf(b, 'KeepUpTo');
+    out.keepLatest = keep > 0 ? Math.floor(keep) : null;
+  }
+  const skip = b.bool('SkipEpisodesInLibrary');
+  if (skip !== undefined) out.skipRepeats = skip;
+  const pre = numberOf(b, 'PrePaddingSeconds');
+  if (Number.isFinite(pre)) out.paddingBeforeMin = Math.ceil(pre / 60);
+  const post = numberOf(b, 'PostPaddingSeconds');
+  if (Number.isFinite(post)) out.paddingAfterMin = Math.ceil(post / 60);
+  const priority = numberOf(b, 'Priority');
+  if (Number.isFinite(priority)) out.priority = Math.max(0, Math.min(99, Math.round(priority)));
+
+  const anyTime = b.bool('RecordAnyTime');
+  if (anyTime === true) {
+    out.daysOfWeek = null;
+    out.timeFrom = null;
+    out.timeTo = null;
+    return out;
+  }
+  const pattern = b.get('DayPattern')?.trim().toLowerCase();
+  if (pattern === 'daily') out.daysOfWeek = null;
+  else if (pattern === 'weekdays') out.daysOfWeek = [1, 2, 3, 4, 5];
+  else if (pattern === 'weekends') out.daysOfWeek = [0, 6];
+  else if (b.list('Days').length) {
+    // Names only: anything else in the list (numbers, nulls, unknown names) is skipped.
+    const names = WEEKDAYS.map((d) => d.toLowerCase());
+    const days = [...new Set(b.list('Days').map((d) => names.indexOf(d.toLowerCase())).filter((i) => i >= 0))].sort((x, y) => x - y);
+    out.daysOfWeek = days.length && days.length < 7 ? days : null;
+  }
+  if (anyTime === false && (existing === null || existing.timeFrom == null)) {
+    const raw = b.get('StartDate');
+    if (raw !== undefined && raw.trim() !== '') {
+      const t = new Date(raw).getTime();
+      if (Number.isNaN(t)) throw badRequest('Invalid date');
+      out.timeFrom = hhmm(t - 30 * 60_000);
+      out.timeTo = hhmm(t + 30 * 60_000);
+    }
+  }
+  return out;
 }

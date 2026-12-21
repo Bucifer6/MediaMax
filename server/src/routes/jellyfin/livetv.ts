@@ -4,11 +4,11 @@
  */
 import type { User } from '@mediamax/shared';
 import { db } from '../../db.js';
-import { activeTimersForPrograms, cancelRecording, scheduleRecording, setRecordingPadding, updateRecording } from '../../services/dvr.js';
+import { activeTimersForPrograms, cancelRecording, createRule, deleteRule, listRules, scheduleRecording, setRecordingPadding, updateRecording, updateRule } from '../../services/dvr.js';
 import { assertLive, getChannel } from '../../services/livetv/livetv.js';
-import { channelDto, programDto, timerDefaultsDto, timerDto } from '../../services/jellyfin/dto/livetv.js';
+import { channelDto, programDto, seriesTimerDto, seriesTimerToRule, timerDefaultsDto, timerDto } from '../../services/jellyfin/dto/livetv.js';
 import { toGuid, toGuids, vibeIdOf } from '../../services/jellyfin/ids.js';
-import { guideRange, jfChannels, jfTimer, jfTimers, liveTvManagement, programById, queryPrograms, type TimerRow } from '../../services/jellyfin/livetv.js';
+import { guideRange, jfChannels, jfSeriesTimers, jfTimer, jfTimers, liveTvManagement, programById, queryPrograms, type SeriesTimerRow, type TimerRow } from '../../services/jellyfin/livetv.js';
 import { getSettings } from '../../services/settings.js';
 import { badRequest, forbidden, notFound } from '../../util/errors.js';
 import { toInt } from '../../util/misc.js';
@@ -229,6 +229,65 @@ route('DELETE', '/LiveTv/Timers/{timerId}', (c) => {
   const id = vibeIdOf(c.params.timerId, 'timer');
   if (!id) throw notFound('Timer not found');
   cancelRecording(recordingUser(c), id);
+  return undefined;
+});
+
+/* ------------------------ series timers (Vibe's recording rules) ------------------------ */
+
+/** Series timer DTOs for these rows, their GUIDs made in one go. */
+function seriesTimerDtos(rows: SeriesTimerRow[]) {
+  return db.tx(() => {
+    toGuids('seriestimer', rows.map((r) => r.rule.id));
+    toGuids('channel', rows.flatMap((r) => (r.rule.channelId ? [r.rule.channelId] : [])));
+    return rows.map((r) => seriesTimerDto(r.rule, r));
+  });
+}
+
+const channelOf = (guid: string): string | null => vibeIdOf(guid, 'channel');
+
+/** The Vibe id of a series timer GUID the user may change (their own rule; an admin's any), else 404. */
+function ownRule(c: JfCall) {
+  const id = vibeIdOf(c.params.timerId, 'seriestimer');
+  if (!id) throw notFound('Series timer not found');
+  const user = recordingUser(c);
+  const rule = listRules(user).find((r) => r.id === id);
+  if (!rule) throw notFound('Series timer not found');
+  return { user, rule };
+}
+
+route('GET', '/LiveTv/SeriesTimers', (c) => {
+  const rows = jfSeriesTimers(liveUser(c));
+  if (c.q.get('sortOrder')?.toLowerCase() === 'descending') rows.reverse();
+  return { Items: seriesTimerDtos(rows), TotalRecordCount: rows.length, StartIndex: 0 };
+});
+
+route('POST', '/LiveTv/SeriesTimers', (c) => {
+  const user = recordingUser(c);
+  const pad = getSettings().dvr;
+  createRule(user, {
+    titleMatch: '', channelId: null, newOnly: false, keepLatest: null, paddingBeforeMin: pad.paddingBeforeMin, paddingAfterMin: pad.paddingAfterMin,
+    ...seriesTimerToRule(bodyQuery(c), channelOf, null),
+  });
+  return undefined;
+});
+
+route('GET', '/LiveTv/SeriesTimers/{timerId}', (c) => {
+  const user = liveUser(c);
+  const id = vibeIdOf(c.params.timerId, 'seriestimer');
+  const row = id ? jfSeriesTimers(user).find((r) => r.rule.id === id) : undefined;
+  if (!row) throw notFound('Series timer not found');
+  return seriesTimerDtos([row])[0];
+});
+
+route('POST', '/LiveTv/SeriesTimers/{timerId}', (c) => {
+  const { user, rule } = ownRule(c);
+  updateRule(user, rule.id, seriesTimerToRule(bodyQuery(c), channelOf, rule));
+  return undefined;
+});
+
+route('DELETE', '/LiveTv/SeriesTimers/{timerId}', (c) => {
+  const { user, rule } = ownRule(c);
+  deleteRule(user, rule.id);
   return undefined;
 });
 

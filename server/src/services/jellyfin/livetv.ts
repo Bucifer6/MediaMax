@@ -1,5 +1,5 @@
 /** Jellyfin apps: Live TV through Vibe's own Live TV and DVR rules. */
-import type { Channel, Program, Recording, User } from '@mediamax/shared';
+import type { Channel, Program, Recording, RecordingRule, User } from '@mediamax/shared';
 import { db, type Param, type Row } from '../../db.js';
 import { dvrAllowed, listRecordings, listRules } from '../dvr.js';
 import { EFF_EPG_SQL } from '../livetv/epg/epg.js';
@@ -240,5 +240,29 @@ function withTimerContext(user: User, recs: Recording[]): TimerRow[] {
   return recs.map((recording) => {
     const row = recording.programId ? progRows.get(recording.programId) : undefined;
     return { recording, program: row ? toProgram(row, recording.channelId) : null, channel: channels.get(recording.channelId) ?? null };
+  });
+}
+
+export interface SeriesTimerRow { rule: RecordingRule; channel: Channel | null; next: Recording | null; nextProgram: Program | null }
+
+/**
+ * The user's series timers: the recording rules Vibe lists for them (their own; an admin's every one), in title order,
+ * each with its channel (when it has one the user may watch), its earliest scheduled recording, and that recording's
+ * programme (one listRecordings, one batched programme look-up). Empty unless the user may record.
+ */
+export function jfSeriesTimers(user: User): SeriesTimerRow[] {
+  if (!liveTvManagement(user)) return [];
+  const rules = listRules(user);
+  const next = new Map<string, Recording>();
+  for (const r of listRecordings(user, 'scheduled')) {
+    if (!r.ruleId) continue;
+    const seen = next.get(r.ruleId);
+    if (!seen || r.start < seen.start) next.set(r.ruleId, r);
+  }
+  const ctx = new Map(withTimerContext(user, [...next.values()]).map((t) => [t.recording.id, t.program]));
+  const channels = channelsByIds(user, rules.flatMap((r) => (r.channelId ? [r.channelId] : [])));
+  return rules.map((rule) => {
+    const n = next.get(rule.id) ?? null;
+    return { rule, channel: rule.channelId ? channels.get(rule.channelId) ?? null : null, next: n, nextProgram: n ? ctx.get(n.id) ?? null : null };
   });
 }
