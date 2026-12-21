@@ -7,6 +7,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { authenticate, authenticateApiKey, type AuthContext } from '../../services/auth.js';
 import { parseJellyfinAuth, type JfClient } from '../../services/jellyfin/clientAuth.js';
+import { noteJellyfinDevice } from '../../services/jellyfin/devices.js';
 import { jellyfinEnabled } from '../../services/jellyfin/settings.js';
 import { HttpError } from '../../util/errors.js';
 import { rememberValidToken } from '../../util/rateLimit.js';
@@ -154,6 +155,7 @@ export async function dispatch(req: FastifyRequest, reply: FastifyReply): Promis
     }
     if (!r.public && !auth) throw new HttpError(401, 'Authentication required', 'unauthorized');
     if (auth) rememberValidToken(token);
+    if (auth && client.client && !/^mm[kdu]_/.test(token ?? '')) noteJellyfinDevice(auth.deviceRowId, client.client);
     // addressTokenGuard (app.ts) refuses JSON answers to a media-only context, as everywhere else in Vibe.
     req.auth = auth;
 

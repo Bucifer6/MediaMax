@@ -396,6 +396,26 @@ export interface JellyfinWebState {
   source: 'download' | 'upload' | 'file' | null;
 }
 
+/** GET /admin/jellyfin: the switch, the address to give people and the state of Jellyfin's website. */
+export interface JellyfinAdminState {
+  enabled: boolean;
+  address: string;
+  /** address + '/web/' */
+  webUrl: string;
+  web: JellyfinWebState;
+}
+
+/** A device signed in through a Jellyfin app. `id` is the device row id `DELETE /auth/devices/:id` takes. */
+export interface JellyfinDevice {
+  id: string;
+  deviceName: string;
+  client: string;
+  platform: string;
+  appVersion: string | null;
+  userName: string;
+  lastSeenAt: string;
+}
+
 export interface LinkCodeResponse {
   /** Short code shown on the TV, e.g. "K7PQ". */
   code: string;

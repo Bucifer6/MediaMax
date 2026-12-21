@@ -917,6 +917,9 @@ const MIGRATIONS: string[] = [
   CREATE TABLE jellyfin_ids (guid TEXT PRIMARY KEY, kind TEXT NOT NULL, vibe_id TEXT NOT NULL);
   CREATE UNIQUE INDEX jellyfin_ids_kind ON jellyfin_ids(kind, vibe_id);
   `,
+  /* Jellyfin apps: which signed-in devices are Jellyfin apps, and the app's own name (the Client= header value). */ `
+  CREATE TABLE jellyfin_devices (device_row_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, client TEXT NOT NULL);
+  `,
 ];
 
 function migrate(db: Database) {
