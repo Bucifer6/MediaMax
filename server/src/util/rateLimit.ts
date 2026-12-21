@@ -13,6 +13,7 @@ import type { FastifyRequest } from 'fastify';
 import type { RateLimitPluginOptions } from '@fastify/rate-limit';
 import { extractToken } from '../http.js';
 import { parseJellyfinAuth } from '../services/jellyfin/clientAuth.js';
+import { jellyfinEnabled } from '../services/jellyfin/settings.js';
 import { HttpError } from './errors.js';
 import { limitAddress } from './lockout.js';
 
@@ -28,8 +29,11 @@ export function rateLimitPerMinute(env: string | undefined = process.env.MEDIAMA
 const LOOPBACK = /^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/;
 export const isLoopback = (ip: string | undefined | null) => !!ip && LOOPBACK.test(ip);
 
-/** Jellyfin's website files: a cold load fetches hundreds of them. */
-const JELLYFIN_WEB_PATH = /^\/jellyfin\/web\//i;
+/**
+ * Jellyfin's website files: a cold load fetches hundreds of them. Not ConfigurationPages, an API route under the same
+ * folder that reads a token (token guesses there must count).
+ */
+const JELLYFIN_WEB_PATH = /^\/jellyfin\/web\/(?!configurationpages?(?:[/?]|$))/i;
 const JELLYFIN_PATH = /^\/jellyfin(?:[/?]|$)/i;
 
 const tokenHash = (token: string) => crypto.createHash('sha256').update(token).digest('base64url').slice(0, 22);
@@ -62,7 +66,7 @@ export function rateLimitOptions(max = rateLimitPerMinute()): RateLimitPluginOpt
     keyGenerator: clientKey,
     // Workers stream a film in and upload its segments with an unguessable per-run token; several jobs at a worker's
     // full speed can reach the ceiling on their own.
-    allowList: (req) => isLoopback(req.ip) || req.url.startsWith('/api/v1/workers/') || JELLYFIN_WEB_PATH.test(req.url),
+    allowList: (req) => isLoopback(req.ip) || req.url.startsWith('/api/v1/workers/') || (JELLYFIN_WEB_PATH.test(req.url) && jellyfinEnabled()),
     errorResponseBuilder: (_req, ctx) => new HttpError(429, `Too many requests: try again in ${ctx.after}`, 'rate_limited'),
   };
 }

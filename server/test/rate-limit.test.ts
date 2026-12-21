@@ -28,6 +28,29 @@ test('this computer and worker media/upload requests are never limited', async (
   for (let i = 0; i < 12; i++) assert.notEqual((await get('/api/v1/workers/media/not-a-token', '192.168.1.60')).statusCode, 429);
 });
 
+test("Jellyfin's website files are not limited while it is on; its ConfigurationPages API and the switched-off site are", async () => {
+  const { createUser } = await import('../src/services/auth.ts');
+  const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
+  const admin = await createUser({ username: 'rl-jf', password: 'pass1234', isAdmin: true });
+  // Off: the site answers 404 and counts like any other path.
+  const off = [];
+  for (let i = 0; i < 6; i++) off.push((await get('/jellyfin/web/index.html', '192.168.1.70')).statusCode);
+  assert.equal(off.at(-1), 429, `switched off: ${off}`);
+  setJellyfinEnabled(true, admin);
+  try {
+    for (let i = 0; i < 12; i++) assert.notEqual((await get('/jellyfin/web/index.html', '192.168.1.71')).statusCode, 429, `file request ${i + 1}`);
+    // ConfigurationPages is an API route that reads a token: token guesses there count.
+    for (const [n, path] of ['/jellyfin/web/ConfigurationPages', '/jellyfin/Web/configurationpage?name=x', '/jellyfin/web/configurationpages/'].entries()) {
+      const ip = `192.168.1.${72 + n}`;
+      const codes = [];
+      for (let i = 0; i < 6; i++) codes.push((await get(path, ip, { 'x-emby-token': `guess-${i}` })).statusCode);
+      assert.equal(codes.at(-1), 429, `${path}: ${codes}`);
+    }
+  } finally {
+    setJellyfinEnabled(false, admin);
+  }
+});
+
 test('limit setting and client keys', () => {
   assert.equal(rateLimitPerMinute(''), DEFAULT_RATE_LIMIT, 'unset or empty: the default');
   assert.equal(rateLimitPerMinute('0'), 0, '0 turns it off');
