@@ -7,12 +7,14 @@ import type { Item, PlaybackRequest } from '@mediamax/shared';
 import { authenticate, type AuthContext } from '../../services/auth.js';
 import { getItem } from '../../services/items.js';
 import { getSession, startPlayback, stopSession } from '../../services/playback.js';
-import { toVibeProfile, type JfDeviceProfile } from '../../services/jellyfin/deviceProfile.js';
-import { mediaSourceDto } from '../../services/jellyfin/dto/media.js';
+import { externalSubtitleFormats, toVibeProfile, type JfDeviceProfile } from '../../services/jellyfin/deviceProfile.js';
+import { jfStreamIndex, mediaSourceDto } from '../../services/jellyfin/dto/media.js';
 import { vibeIdOf } from '../../services/jellyfin/ids.js';
+import { subtitleTrackEvents } from '../../services/jellyfin/subtitles.js';
 import { ticksToMs } from '../../services/jellyfin/ticks.js';
+import { db } from '../../db.js';
 import { clientHints, remoteAddr } from '../../http.js';
-import { HttpError, notFound } from '../../util/errors.js';
+import { HttpError, badRequest, notFound } from '../../util/errors.js';
 import { serveDirect, serveHls } from '../playback.js';
 import { chargeBandwidthTest, serveSubtitle } from '../streaming.js';
 import { route, type JfCall } from './router.js';
@@ -60,18 +62,29 @@ async function playbackInfo(c: JfCall) {
   const wanted = vibeIdOf(String(r.raw('MediaSourceId') ?? ''), 'media');
   const media = item.media?.find((m) => m.id === wanted) ?? item.media?.[0];
   const dp = r.raw('DeviceProfile');
-  const { profile, subtitleFormats } = toVibeProfile(dp && typeof dp === 'object' ? (dp as JfDeviceProfile) : undefined, {
-    maxStreamingBitrate: r.int('MaxStreamingBitrate'), maxAudioChannels: r.int('MaxAudioChannels'), client: c.client.client, media,
-  });
-  const sub = r.int('SubtitleStreamIndex');
-  const subtitleStreamIndex = sub === undefined || sub < 0 ? null : sub;
+  const jfProfile = dp && typeof dp === 'object' ? (dp as JfDeviceProfile) : undefined;
+  let converted: ReturnType<typeof toVibeProfile>;
+  try {
+    converted = toVibeProfile(jfProfile, {
+      maxStreamingBitrate: r.int('MaxStreamingBitrate'), maxAudioChannels: r.int('MaxAudioChannels'), client: c.client.client, media,
+    });
+  } catch {
+    throw badRequest('Invalid DeviceProfile');
+  }
+  const { profile, subtitleFormats } = converted;
+  // The client names tracks by Jellyfin position; Vibe's startPlayback by its own stream index (R2-7).
+  const map = media ? jfStreamIndex(media) : null;
+  const jfAudio = r.int('AudioStreamIndex');
+  const jfSub = r.int('SubtitleStreamIndex');
+  const subtitleStreamIndex = jfSub === undefined || jfSub < 0 ? null : map?.toVibe(jfSub) ?? null;
+  const audioStreamIndex = jfAudio === undefined || jfAudio < 0 ? undefined : map?.toVibe(jfAudio);
   const directPlay = r.bool('EnableDirectPlay');
   const directStream = r.bool('EnableDirectStream');
   const req: PlaybackRequest = {
     mediaId: media?.id,
     // Always explicit: without it startPlayback starts from the stored resume point, not media time 0.
     startMs: ticksToMs(r.raw('StartTimeTicks')) ?? 0,
-    audioStreamIndex: r.int('AudioStreamIndex'),
+    audioStreamIndex,
     subtitleStreamIndex,
     deviceProfile: profile,
     subtitleFormats,
@@ -83,7 +96,14 @@ async function playbackInfo(c: JfCall) {
     const info = await startPlayback(auth, item.id, req, remoteAddr(c.req), clientHints(c.req));
     const played = item.media?.find((m) => m.id === info.mediaId) ?? media;
     if (!played) throw notFound('Nothing to play');
-    return { MediaSources: [mediaSourceDto(item, played, { info, token: auth.token })], PlaySessionId: info.sessionId };
+    const asked = played.id === media?.id;
+    const play = {
+      info, token: auth.token, externalSubs: externalSubtitleFormats(jfProfile),
+      // Only a track that exists in this media is echoed back.
+      audioIndex: asked && audioStreamIndex !== undefined ? jfAudio : undefined,
+      subtitleIndex: asked && jfSub !== undefined ? (subtitleStreamIndex === null ? -1 : jfSub) : undefined,
+    };
+    return { MediaSources: [mediaSourceDto(item, played, play)], PlaySessionId: info.sessionId };
   } catch (e) {
     if (e instanceof HttpError && e.code && NOT_ALLOWED.has(e.code)) return { MediaSources: [], ErrorCode: 'NotAllowed' };
     if (e instanceof HttpError && e.code && RATE_LIMITED.has(e.code)) return { MediaSources: [], ErrorCode: 'RateLimitExceeded' };
@@ -136,9 +156,22 @@ const SUBTITLE_EXT: Record<string, string> = { srt: 'srt', subrip: 'srt', vtt: '
 async function subtitle(c: JfCall) {
   if (!c.auth) throw unauthorized();
   const mediaId = vibeIdOf(c.params.mediaSourceId, 'media');
-  const ext = SUBTITLE_EXT[c.params.format.toLowerCase()];
-  if (!mediaId || !ext || !/^\d+$/.test(c.params.index)) throw notFound();
-  const req = handOver(c, c.auth, { mediaId, index: `${c.params.index}.${ext}` }, {});
+  const format = c.params.format.toLowerCase();
+  const ext = SUBTITLE_EXT[format];
+  if (!mediaId || (!ext && format !== 'js') || !/^\d+$/.test(c.params.index)) throw notFound();
+  // The index in the URL is a Jellyfin position; Vibe's routes take its own stream index.
+  const owner = db.get<{ item_id: string }>('SELECT item_id FROM media WHERE id = ?', mediaId);
+  if (!owner) throw notFound('Media not found');
+  const media = getItem(c.auth.user, owner.item_id, true).media?.find((m) => m.id === mediaId);
+  const vibeIndex = media ? jfStreamIndex(media).toVibe(parseInt(c.params.index, 10)) : undefined;
+  if (vibeIndex === undefined) throw notFound('Subtitle not found');
+  if (format === 'js') {
+    // The cue list is subtitle text like the .srt: sent as text so the address token that the DeliveryUrl carries may open it
+    // (addressTokenGuard refuses JSON answers to a token in the address); the website parses the body either way.
+    const events = await subtitleTrackEvents(c.auth.user, mediaId, vibeIndex);
+    return c.reply.type('text/plain; charset=utf-8').send(JSON.stringify(events));
+  }
+  const req = handOver(c, c.auth, { mediaId, index: `${vibeIndex}.${ext}` }, {});
   return serveSubtitle(req, c.reply);
 }
 

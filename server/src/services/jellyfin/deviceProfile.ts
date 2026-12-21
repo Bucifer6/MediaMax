@@ -74,10 +74,27 @@ function applies(c: JfProfileCondition, m: MediaSource | undefined): boolean {
 const isPositive = (c: string | undefined) => (c ?? '').toLowerCase().startsWith('equals');
 const isNegative = (c: string | undefined) => (c ?? '').toLowerCase().startsWith('notequals');
 
+/** The profile is the client's JSON: a list that isn't a list, or an entry that isn't an object, is a bad request (throws). */
+function assertShape(dp: JfDeviceProfile): void {
+  const record = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+  for (const name of ['DirectPlayProfiles', 'TranscodingProfiles', 'CodecProfiles'] as const) {
+    const l = dp[name] as unknown;
+    if (l === undefined || l === null) continue;
+    if (!Array.isArray(l) || !l.every(record)) throw new TypeError(`${name} is not a list of objects`);
+  }
+  for (const cp of dp.CodecProfiles ?? []) {
+    for (const name of ['Conditions', 'ApplyConditions'] as const) {
+      const l = cp[name] as unknown;
+      if (l !== undefined && l !== null && (!Array.isArray(l) || !l.every(record))) throw new TypeError(`${name} is not a list of objects`);
+    }
+  }
+}
+
 export function toVibeProfile(
   dp: JfDeviceProfile | undefined,
   opts: { maxStreamingBitrate?: number; maxAudioChannels?: number; client: string; media?: MediaSource },
 ): { profile: DeviceProfile; subtitleFormats: SubtitleFormat[] } {
+  if (dp) assertShape(dp);
   const media = opts.media;
   const mediaCodec = media?.videoCodec ? codecName(media.videoCodec.toLowerCase()) : null;
   const profile: DeviceProfile = { canSelectAudioTrack: true };
@@ -191,4 +208,17 @@ function subtitleFormatsOf(dp: JfDeviceProfile | undefined): SubtitleFormat[] {
     if (f) out.add(f);
   }
   return [...out];
+}
+
+/** The formats (lower case) the client loads as separate subtitle files. The profile is the client's JSON: nothing in it is trusted. */
+export function externalSubtitleFormats(dp: JfDeviceProfile | undefined): string[] {
+  const list = dp?.SubtitleProfiles;
+  if (!Array.isArray(list)) return [];
+  const out: string[] = [];
+  for (const e of list as unknown[]) {
+    if (!e || typeof e !== 'object') continue;
+    const { Format, Method } = e as { Format?: unknown; Method?: unknown };
+    if (typeof Format === 'string' && typeof Method === 'string' && Method.toLowerCase() === 'external') out.push(Format.toLowerCase());
+  }
+  return out;
 }

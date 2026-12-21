@@ -11,7 +11,7 @@ const { buildApp } = await import('../src/app.ts');
 const { db } = await import('../src/db.ts');
 const { config } = await import('../src/config.ts');
 const { scanLibrary } = await import('../src/services/scanner.ts');
-const { stopAllSessions } = await import('../src/services/playback.ts');
+const { getSession, stopAllSessions } = await import('../src/services/playback.ts');
 const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
 const { toGuid } = await import('../src/services/jellyfin/ids.ts');
 
@@ -28,19 +28,30 @@ after(() => {
   fs.rmSync(root, { recursive: true, force: true });
   fs.rmSync(secret, { recursive: true, force: true });
 });
-assert.equal(spawnSync(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=24:d=2', '-f', 'lavfi', '-i', 'sine=d=2', '-shortest', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', path.join(root, 'Prog One (2021).mp4')]).status, 0);
+const mk = (file: string) => assert.equal(spawnSync(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=24:d=2', '-f', 'lavfi', '-i', 'sine=d=2', '-shortest', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', file]).status, 0);
+mk(path.join(root, 'Prog One (2021).mp4'));
+mk(path.join(root, 'Prog Two (2021).mp4'));
+fs.writeFileSync(path.join(root, 'Prog One (2021).en.srt'), '1\n00:00:00,500 --> 00:00:01,500\nHello\n');
 fs.writeFileSync(path.join(secret, 'Prog Secret (2021).mp4'), 'x');
 const now = new Date().toISOString();
 db.run("INSERT INTO libraries (id, name, type, paths, fetch_metadata, created_at) VALUES ('jfg-movies', 'Movies', 'movies', ?, 0, ?)", JSON.stringify([root]), now);
 db.run("INSERT INTO libraries (id, name, type, paths, fetch_metadata, created_at) VALUES ('jfg-secret', 'Secret', 'movies', ?, 0, ?)", JSON.stringify([secret]), now);
 await scanLibrary('jfg-movies');
 await scanLibrary('jfg-secret');
-const itemIn = (lib: string) => db.get<{ id: string }>('SELECT id FROM items WHERE library_id = ?', lib)!.id;
-const film = itemIn('jfg-movies');
+const itemIn = (lib: string, title?: string) =>
+  db.get<{ id: string }>(`SELECT id FROM items WHERE library_id = ?${title ? ' AND title = ?' : ''}`, ...(title ? [lib, title] : [lib]))!.id;
+const film = itemIn('jfg-movies', 'Prog One');
+const otherFilm = itemIn('jfg-movies', 'Prog Two');
 const hidden = itemIn('jfg-secret');
 db.run('UPDATE items SET duration_ms = 3600000 WHERE id = ?', film);
 const g = toGuid('item', film);
 const hg = toGuid('item', hidden);
+void otherFilm;
+const directProfile = {
+  DirectPlayProfiles: [{ Type: 'Video', Container: 'mp4,m4v', VideoCodec: 'h264', AudioCodec: 'aac' }],
+  TranscodingProfiles: [{ Container: 'ts', Type: 'Video', Protocol: 'hls', VideoCodec: 'h264', AudioCodec: 'aac' }],
+  SubtitleProfiles: [{ Format: 'srt', Method: 'External' }, { Format: 'subrip', Method: 'External' }],
+};
 
 const admin = await createUser({ username: 'jfg-admin', password: 'pass1234', isAdmin: true });
 setJellyfinEnabled(true, admin);
@@ -105,4 +116,18 @@ test('hidden item → 404', async () => {
   // A progress report for a hidden item saves nothing.
   assert.equal((await send('POST', '/Sessions/Playing/Progress', { ItemId: hg, PlaySessionId: 'x', PositionTicks: 600_000_000 })).statusCode, 204);
   assert.equal(pos(hidden), undefined);
+});
+
+test('progress translates the reported SubtitleStreamIndex from a Jellyfin position; null leaves it, -1 turns it off', async () => {
+  const pi = (await send('POST', `/Items/${g}/PlaybackInfo`, { DeviceProfile: directProfile })).json();
+  const sid = pi.PlaySessionId;
+  const p = pi.MediaSources[0].MediaStreams.findIndex((s: any) => s.Type === 'Subtitle');
+  assert.ok(p > 0);
+  const report = (extra: object) => send('POST', '/Sessions/Playing/Progress', { ItemId: g, PlaySessionId: sid, PositionTicks: 1_000_000, ...extra });
+  assert.equal((await report({ SubtitleStreamIndex: p })).statusCode, 204);
+  assert.equal(getSession(sid)!.details!.subtitle?.action, 'external');
+  assert.equal((await report({ SubtitleStreamIndex: null })).statusCode, 204);
+  assert.equal(getSession(sid)!.details!.subtitle?.action, 'external');
+  assert.equal((await report({ SubtitleStreamIndex: -1 })).statusCode, 204);
+  assert.equal(getSession(sid)!.details!.subtitle ?? null, null);
 });

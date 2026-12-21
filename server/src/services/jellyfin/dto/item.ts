@@ -177,6 +177,16 @@ export function resolveItemGuid(user: User, guid: string, withMedia = false): Re
       throw e;
     }
   }
+  if (m.kind === 'media') {
+    // A MediaSource id names the item that owns it, with that media first (R2-6).
+    const owner = db.get<{ item_id: string }>('SELECT item_id FROM media WHERE id = ?', m.vibeId);
+    if (!owner) return null;
+    const r = resolveItemGuid(user, toGuid('item', owner.item_id), true);
+    if (r?.kind === 'item' && r.item.media) {
+      r.item.media = [...r.item.media.filter((x) => x.id === m.vibeId), ...r.item.media.filter((x) => x.id !== m.vibeId)];
+    }
+    return r;
+  }
   if (m.kind === 'library') {
     if (!allowedLibraryIds(user).includes(m.vibeId)) return null;
     const row = db.get('SELECT * FROM libraries WHERE id = ?', m.vibeId);

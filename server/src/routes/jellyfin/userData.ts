@@ -3,8 +3,10 @@
  * PlaySessionId is the Vibe playback session id) and, with the ItemId, still saves the resume point when the session is
  * gone (after a server restart).
  */
+import type { MediaSource } from '@mediamax/shared';
 import { getItem, setFavorite, setPlayed } from '../../services/items.js';
-import { sessionProgress } from '../../services/playback.js';
+import { getSession, sessionProgress } from '../../services/playback.js';
+import { jfStreamIndex } from '../../services/jellyfin/dto/media.js';
 import { userDataDto } from '../../services/jellyfin/dto/item.js';
 import { vibeIdOf } from '../../services/jellyfin/ids.js';
 import { ticksToMs } from '../../services/jellyfin/ticks.js';
@@ -25,11 +27,27 @@ function report(c: JfCall, stopped: boolean) {
   if (!c.auth) throw unauthorized();
   const sid = field(c.body, 'PlaySessionId');
   const itemGuid = field(c.body, 'ItemId');
-  const sub = Number(field(c.body, 'SubtitleStreamIndex'));
+  const rawSub = field(c.body, 'SubtitleStreamIndex');
+  // null, '' or missing: unchanged.
+  const sub = rawSub === null || rawSub === undefined || rawSub === '' ? NaN : Number(rawSub);
   const state = stopped ? 'stopped' : field(c.body, 'IsPaused') === true ? 'paused' : 'playing';
   const itemId = typeof itemGuid === 'string' ? vibeIdOf(itemGuid, 'item') ?? undefined : undefined;
-  sessionProgress(c.auth, typeof sid === 'string' ? sid : '', ticksToMs(field(c.body, 'PositionTicks')) ?? 0, state, undefined,
-    Number.isFinite(sub) ? (sub >= 0 ? sub : null) : undefined, itemId);
+  let subtitle: number | null | undefined;
+  if (Number.isFinite(sub)) {
+    if (sub < 0) subtitle = null;
+    else {
+      // The report names the track by Jellyfin position: translate it with the map of the session's media.
+      const s = typeof sid === 'string' ? getSession(sid) : undefined;
+      let media: MediaSource | undefined;
+      try {
+        media = s?.itemId ? getItem(c.auth.user, s.itemId, true).media?.find((m) => m.id === s.mediaId) : undefined;
+      } catch {
+        /* an item the user can no longer see: unchanged */
+      }
+      subtitle = media ? jfStreamIndex(media).toVibe(sub) : undefined;
+    }
+  }
+  sessionProgress(c.auth, typeof sid === 'string' ? sid : '', ticksToMs(field(c.body, 'PositionTicks')) ?? 0, state, undefined, subtitle, itemId);
   return undefined;
 }
 
