@@ -27,3 +27,11 @@ test('the offline copy file input has an accessible name', async () => {
   assert.ok(input, 'file input not found');
   assert.match(input, /aria-label=\{tr\('admin\.jellyfin\.web\.file'\)\}/);
 });
+test('the copy on the server: no typed path; the page names the fixed file and the request sends no body', async () => {
+  const fs = await import('node:fs');
+  const page = fs.readFileSync(new URL('../src/admin/JellyfinApps.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(page, /admin\.jellyfin\.web\.path'/);
+  assert.match(page, /tr\('admin\.jellyfin\.web\.offlinePath', \{ path: st\.offlinePath \}\)/);
+  const endpoints = fs.readFileSync(new URL('../src/api/endpoints.ts', import.meta.url), 'utf8');
+  assert.match(endpoints, /jellyfinWebFromFile: \(\) => http\.post<JellyfinWebState>\('\/admin\/jellyfin\/web\/from-file'\)/);
+});

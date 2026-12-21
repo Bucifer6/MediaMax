@@ -44,7 +44,6 @@ export function JellyfinApps() {
   const devices = useAsync(() => api.admin.jellyfinDevices(), []);
   const st = state.data;
   const [uploading, setUploading] = useState(false);
-  const [path, setPath] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const setWeb = (web: JellyfinWebState) => state.setData(st ? { ...st, web } : st);
@@ -87,9 +86,9 @@ export function JellyfinApps() {
       setUploading(false);
     }
   };
-  const usePath = async () => {
+  const installServerCopy = async () => {
     try {
-      setWeb(await api.admin.jellyfinWebFromFile(path.trim()));
+      setWeb(await api.admin.jellyfinWebFromFile());
     } catch (e) {
       toast.error(e);
     }
@@ -128,11 +127,8 @@ export function JellyfinApps() {
                     <button className="btn" onClick={() => void upload()} disabled={uploading}>{uploading ? tr('admin.jellyfin.web.uploading') : tr('admin.jellyfin.web.upload')}</button>
                   </div>
                   <div>
-                    <label>
-                      {tr('admin.jellyfin.web.path')}
-                      <input className="input" value={path} onChange={(e) => setPath(e.target.value)} autoComplete="off" spellCheck={false} />
-                    </label>{' '}
-                    <button className="btn" onClick={() => void usePath()} disabled={!path.trim()}>{tr('admin.jellyfin.web.usePath')}</button>
+                    <p>{tr('admin.jellyfin.web.offlinePath', { path: st.offlinePath })}</p>
+                    <button className="btn" onClick={() => void installServerCopy()}>{tr('admin.jellyfin.web.usePath')}</button>
                   </div>
                 </details>
 

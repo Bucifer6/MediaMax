@@ -33,6 +33,8 @@ const MSG_LARGER = `Larger than Jellyfin's ${JF_WEB_VERSION} archive`;
 const MSG_NOT = `Not Jellyfin's ${JF_WEB_VERSION} archive (jellyfin_12.4.tar.gz), or it is damaged`;
 
 export const jellyfinWebRoot = (dataDir = config.dataDir) => path.join(dataDir, 'jellyfin-web');
+/** The one place an offline copy is read from on the server: `<data>/jellyfin_12.4.tar.gz` (admins never type a path). */
+export const offlineCopyPath = (dataDir = config.dataDir) => path.join(dataDir, 'jellyfin_12.4.tar.gz');
 
 /** A tar entry name under `jellyfin/jellyfin-web/` as a safe relative path, or null for anything else or unsafe. */
 export function webEntryPath(name: string): string | null {
@@ -48,6 +50,8 @@ export function webEntryPath(name: string): string | null {
 
 export interface JellyfinWeb {
   dir: string;
+  /** Where the admin puts an offline copy for "Use this file" (`offlineCopyPath` of this runtime's data folder). */
+  offlinePath: string;
   status(): JellyfinWebState;
   readyDir(): string | null;
   busy(): boolean;
@@ -290,6 +294,7 @@ export function createJellyfinWeb(
 
   return {
     dir,
+    offlinePath: offlineCopyPath(opts.dataDir),
     readyDir,
     busy: () => current !== null,
     status(): JellyfinWebState {

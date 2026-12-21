@@ -443,7 +443,7 @@ export const api = {
     setJellyfin: (enabled: boolean) => http.put<JellyfinAdminState>('/admin/jellyfin', { enabled }),
     jellyfinWebDownload: () => http.post<JellyfinWebState>('/admin/jellyfin/web/download'),
     jellyfinWebUpload: (file: File) => upload<JellyfinWebState>('/admin/jellyfin/web/upload', file, 'file'),
-    jellyfinWebFromFile: (path: string) => http.post<JellyfinWebState>('/admin/jellyfin/web/from-file', { path }),
+    jellyfinWebFromFile: () => http.post<JellyfinWebState>('/admin/jellyfin/web/from-file'),
     jellyfinDevices: () => http.get<JellyfinDevice[]>('/admin/jellyfin/devices'),
   },
 

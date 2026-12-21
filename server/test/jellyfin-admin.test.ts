@@ -11,7 +11,7 @@ import { Readable } from 'node:stream';
 const { createUser, issueToken, createApiKey } = await import('../src/services/auth.ts');
 const { buildApp } = await import('../src/app.ts');
 const { db } = await import('../src/db.ts');
-const { createJellyfinWeb, _setJellyfinWeb } = await import('../src/services/jellyfin/webArchive.ts');
+const { createJellyfinWeb, _setJellyfinWeb, offlineCopyPath } = await import('../src/services/jellyfin/webArchive.ts');
 const { setJellyfinEnabled, jellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
 await import('../src/routes/jellyfin/users.ts');
 
@@ -33,11 +33,20 @@ const fetchServing = (calls: { n: number }, gate?: Promise<void>) =>
     return new Response(new Uint8Array(tgz), { status: 200, headers: { 'content-length': String(tgz.length) } });
   }) as unknown as typeof fetch;
 let seq = 0;
+/** The data folder of the latest `fresh()` runtime; the offline copy is read from `<dataDir>/jellyfin_12.4.tar.gz`. */
+let dataDir = '';
+const offlineFile = () => path.join(dataDir, 'jellyfin_12.4.tar.gz');
+test('the offline copy lives at <data>/jellyfin_12.4.tar.gz', () => assert.equal(offlineCopyPath('/srv/vibe'), path.join('/srv/vibe', 'jellyfin_12.4.tar.gz')));
 function fresh(calls = { n: 0 }, gate?: Promise<void>) {
-  const rt = createJellyfinWeb({ dataDir: path.join(work, `d${seq++}`), fetchImpl: fetchServing(calls, gate), url: URL_, sha512: sha });
+  dataDir = path.join(work, `d${seq++}`);
+  const rt = createJellyfinWeb({ dataDir, fetchImpl: fetchServing(calls, gate), url: URL_, sha512: sha });
   _setJellyfinWeb(rt);
   return rt;
 }
+const placeOffline = () => {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.copyFileSync(tgzPath, offlineFile());
+};
 const waitFor = async (pred: () => Promise<boolean> | boolean) => {
   for (let i = 0; i < 250; i++) {
     if (await pred()) return;
@@ -62,7 +71,7 @@ const state = async () => (await app.inject({ url: '/api/v1/admin/jellyfin', hea
 const put = (payload: unknown) => app.inject({ method: 'PUT', url: '/api/v1/admin/jellyfin', headers: bearer(adminTok), payload: payload as object });
 const auth = (t: string) => (t.startsWith('mmk_') ? { 'x-api-key': t } : bearer(t));
 const post = (url: string, payload?: unknown, tok = adminTok) => app.inject({ method: 'POST', url, headers: auth(tok), payload: payload as object });
-const fromFile = (p: string, tok = adminTok) => post('/api/v1/admin/jellyfin/web/from-file', { path: p }, tok);
+const fromFile = (body?: unknown, tok = adminTok) => post('/api/v1/admin/jellyfin/web/from-file', body, tok);
 function upload(body: Buffer, tok = adminTok) {
   const b = '----jfa' + crypto.randomBytes(6).toString('hex');
   const payload = Buffer.concat([
@@ -83,7 +92,8 @@ test('state: off, idle, address and website URL', async () => {
   assert.equal(s.webUrl, s.address + '/web/');
   assert.equal(s.web.state, 'idle');
   assert.equal(s.web.version, '12.4.0');
-  for (const k of ['enabled', 'address', 'webUrl', 'web']) assert.ok(k in s, k);
+  assert.equal(s.offlinePath, offlineFile());
+  for (const k of ['enabled', 'address', 'webUrl', 'web', 'offlinePath']) assert.ok(k in s, k);
 });
 
 test('turning on starts the download once; off and on again does not download again', async () => {
@@ -140,10 +150,33 @@ test('upload: a non-archive is refused with a message naming the file; the insta
   assert.equal((await state()).web.state, 'ready');
 });
 
-test('from-file: bad paths 400; a real copy installs and is logged', async () => {
+test('from-file: a missing copy is 400 and names the folder; a path in the body is ignored', async () => {
   fresh();
-  for (const p of ['jf.tgz', os.tmpdir(), path.join(os.tmpdir(), 'nope.tgz')]) assert.equal((await fromFile(p)).statusCode, 400, p);
-  assert.equal((await fromFile(tgzPath)).statusCode, 200);
+  const r = await fromFile();
+  assert.equal(r.statusCode, 400);
+  assert.equal(r.json().message, `Put jellyfin_12.4.tar.gz in ${dataDir} first`);
+  // The body is never read: a real archive elsewhere on the server is not used.
+  const r2 = await fromFile({ path: tgzPath });
+  assert.equal(r2.statusCode, 400);
+  assert.ok(r2.json().message.includes(dataDir));
+  assert.equal((await state()).web.state, 'idle');
+});
+
+test('from-file: a symlink or a folder in place of the copy is 400', async () => {
+  fresh();
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.symlinkSync(tgzPath, offlineFile());
+  assert.equal((await fromFile()).statusCode, 400);
+  fs.rmSync(offlineFile());
+  fs.mkdirSync(offlineFile());
+  assert.equal((await fromFile()).statusCode, 400);
+  assert.equal((await state()).web.state, 'idle');
+});
+
+test('from-file: the copy in the data folder installs and is logged', async () => {
+  fresh();
+  placeOffline();
+  assert.equal((await fromFile({ path: '/etc/passwd' })).statusCode, 200);
   await waitFor(async () => (await state()).web.state === 'ready');
   assert.equal((await state()).web.source, 'file');
   await waitFor(() => activity().some((a) => a.message === 'Jellyfin website installed from a copy on the server' && a.userId === admin.id));
@@ -155,8 +188,9 @@ test('upload or from-file while an install runs gives 409; turning on during an 
   fresh({ n: 0 }, gate);
   await put({ enabled: false });
   await put({ enabled: true });
+  placeOffline();
   assert.equal((await upload(tgz)).statusCode, 409);
-  assert.equal((await fromFile(tgzPath)).statusCode, 409);
+  assert.equal((await fromFile()).statusCode, 409);
   open();
   await waitFor(async () => (await state()).web.state === 'ready');
 

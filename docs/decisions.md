@@ -222,3 +222,4 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-21 — Jellyfin devices are recorded in `jellyfin_devices` when they first call the API, with the client name cut to 64 characters — Claude.
 - 2026-12-21 — The website install writes at most 128 MiB and 5,000 files before the hash is checked, and an older complete version keeps being served until the pinned one is installed — Claude.
 - 2026-12-21 — `extractTar` does not read GNU `L` long-name entries, so a path over 100 characters would be written under a cut name; the 12.4 archive's longest website path is 97 characters, so re-check when the pin changes — Claude.
+- 2026-12-21 — The offline "copy on the server" is read from one fixed file, `<data>/jellyfin_12.4.tar.gz` (lstat, no symlinks); the admin page shows that path and the route ignores any body — admins never type a server path (CodeQL js/path-injection) — owner's controller ruling.

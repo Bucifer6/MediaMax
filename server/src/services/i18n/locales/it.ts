@@ -2753,7 +2753,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.jellyfin.web.file': 'Il file jellyfin_12.4.tar.gz',
   'admin.jellyfin.web.upload': 'Carica il file',
   'admin.jellyfin.web.uploading': 'Caricamento e controllo…',
-  'admin.jellyfin.web.path': 'Oppure il percorso completo del file sul server',
+  'admin.jellyfin.web.offlinePath': 'Oppure metti il file in {path} sul server e premi Usa questo file',
   'admin.jellyfin.web.usePath': 'Usa questo file',
   'admin.jellyfin.perApp.title': 'Quale app, e come',
   'admin.jellyfin.perApp.androidTv': 'Jellyfin per Android TV e Fire TV: il server compare da solo nella rete di casa, oppure aggiungi l\'indirizzo qui sopra.',

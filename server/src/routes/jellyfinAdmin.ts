@@ -14,7 +14,7 @@ import { badRequest, HttpError } from '../util/errors.js';
 const MAX_UPLOAD = 400 * 1024 * 1024;
 const state = (): JellyfinAdminState => {
   const address = jellyfinAddress();
-  return { enabled: jellyfinEnabled(), address, webUrl: address + '/web/', web: jellyfinWeb().status() };
+  return { enabled: jellyfinEnabled(), address, webUrl: address + '/web/', web: jellyfinWeb().status(), offlinePath: jellyfinWeb().offlinePath };
 };
 /** A refused copy is the admin's to fix: 400, and the message always names the file to give. */
 const refused = (e: unknown) =>
@@ -54,13 +54,26 @@ export default async function jellyfinAdminRoutes(app: FastifyInstance) {
     logActivity('settings', 'Jellyfin website installed from an uploaded copy', { userId: user.id });
     return jellyfinWeb().status();
   });
-  app.post<{ Body: { path?: unknown } }>('/admin/jellyfin/web/from-file', async (req) => {
+  // The offline copy is read from one fixed file in Vibe's data folder; the request body is never looked at.
+  app.post('/admin/jellyfin/web/from-file', async (req) => {
     const { user } = requireAdminDevice(req);
-    const p = req.body?.path;
-    const usable = typeof p === 'string' && path.isAbsolute(p) && (() => { try { return fs.statSync(p).isFile(); } catch { return false; } })();
-    if (!usable) throw badRequest('Give the full path to jellyfin_12.4.tar.gz on the server');
+    const p = jellyfinWeb().offlinePath;
+    const missing = () => badRequest(`Put jellyfin_12.4.tar.gz in ${path.dirname(p)} first`);
+    // lstat: a symlink (or a folder) in its place is refused, never followed.
+    if (!fs.lstatSync(p, { throwIfNoEntry: false })?.isFile()) throw missing();
     if (jellyfinWeb().busy()) throw busy();
-    jellyfinWeb().installFrom(fs.createReadStream(p), 'file').then(
+    let fd: number;
+    try {
+      // O_NOFOLLOW (where the platform has it) also refuses a symlink swapped in after the check above.
+      fd = fs.openSync(p, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+      if (!fs.fstatSync(fd).isFile()) {
+        fs.closeSync(fd);
+        throw new Error('not a file');
+      }
+    } catch {
+      throw missing();
+    }
+    jellyfinWeb().installFrom(fs.createReadStream(p, { fd }), 'file').then(
       () => logActivity('settings', 'Jellyfin website installed from a copy on the server', { userId: user.id }),
       () => {},
     );

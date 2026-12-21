@@ -403,6 +403,8 @@ export interface JellyfinAdminState {
   /** address + '/web/' */
   webUrl: string;
   web: JellyfinWebState;
+  /** The full path on the server where an offline jellyfin_12.4.tar.gz is read from ("Use this file"). */
+  offlinePath: string;
 }
 
 /** A device signed in through a Jellyfin app. `id` is the device row id `DELETE /auth/devices/:id` takes. */

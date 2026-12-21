@@ -2869,7 +2869,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.jellyfin.web.file': 'Fișierul jellyfin_12.4.tar.gz',
   'admin.jellyfin.web.upload': 'Încarcă fișierul',
   'admin.jellyfin.web.uploading': 'Se încarcă și se verifică…',
-  'admin.jellyfin.web.path': 'Sau calea completă a fișierului pe server',
+  'admin.jellyfin.web.offlinePath': 'Sau pune fișierul la {path} pe server și apasă Folosește acest fișier',
   'admin.jellyfin.web.usePath': 'Folosește acest fișier',
   'admin.jellyfin.perApp.title': 'Ce aplicație și cum',
   'admin.jellyfin.perApp.androidTv': 'Jellyfin pentru Android TV și Fire TV: serverul apare singur în rețeaua de acasă, sau adaugă adresa de mai sus.',

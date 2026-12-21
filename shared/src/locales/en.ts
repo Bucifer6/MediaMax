@@ -2923,7 +2923,7 @@ export const en = {
   'admin.jellyfin.web.file': 'The jellyfin_12.4.tar.gz file',
   'admin.jellyfin.web.upload': 'Upload the file',
   'admin.jellyfin.web.uploading': 'Uploading and checking…',
-  'admin.jellyfin.web.path': 'Or the file\'s full path on the server',
+  'admin.jellyfin.web.offlinePath': 'Or put the file at {path} on the server and press Use this file',
   'admin.jellyfin.web.usePath': 'Use this file',
   'admin.jellyfin.perApp.title': 'Which app, and how',
   'admin.jellyfin.perApp.androidTv': 'Jellyfin for Android TV and Fire TV: the server shows up by itself on the home network, or add the address above.',
