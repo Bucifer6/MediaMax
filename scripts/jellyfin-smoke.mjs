@@ -1,17 +1,36 @@
 #!/usr/bin/env node
 // Walks the Jellyfin for Android TV start-up sequence against a running Vibe server (Jellyfin apps switched on).
-// Usage: node scripts/jellyfin-smoke.mjs <baseUrl> <user> <password>
+// Usage: node scripts/jellyfin-smoke.mjs <baseUrl> <user> <password> [--token <token>] [--hidden <title>]
 //   baseUrl is the server address, e.g. http://192.168.1.20:8484 (with or without a trailing /jellyfin).
-// Prints PASS or FAIL for each step; exits 1 when any step fails.
+//   --token <token>  use this Jellyfin token instead of signing in with the password (for a profile, which can
+//                    only sign in by Quick Connect); steps that need the password print SKIP.
+//   --hidden <title> a title this user must not see: the search steps (9c, 9e) fail if it appears.
+// Prints PASS, FAIL or SKIP for each step; exits 1 when any step fails.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [, , rawBase, user, password] = process.argv;
+const USAGE = 'Usage: node scripts/jellyfin-smoke.mjs <baseUrl> <user> <password> [--token <token>] [--hidden <title>]';
+const positional = [];
+const flags = {};
+for (let i = 2; i < process.argv.length; i++) {
+  const a = process.argv[i];
+  if (a === '--token' || a === '--hidden') {
+    const v = process.argv[++i];
+    if (v === undefined) { console.error(`${a} needs a value\n${USAGE}`); process.exit(2); }
+    flags[a.slice(2)] = v;
+  } else if (a.startsWith('--')) {
+    console.error(`Unknown option ${a}\n${USAGE}`);
+    process.exit(2);
+  } else positional.push(a);
+}
+const [rawBase, user, password] = positional;
 if (!rawBase || !user || password === undefined) {
-  console.error('Usage: node scripts/jellyfin-smoke.mjs <baseUrl> <user> <password>');
+  console.error(USAGE);
   process.exit(2);
 }
+const givenToken = flags.token ?? '';
+const hidden = flags.hidden ?? '';
 const base = rawBase.replace(/\/+$/, '').replace(/\/jellyfin$/i, '') + '/jellyfin';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const profile = JSON.parse(fs.readFileSync(path.join(here, '..', 'server', 'test', 'fixtures', 'jellyfin', 'androidtv-sdr-profile.json'), 'utf8'));
@@ -48,10 +67,13 @@ async function step(name, fn) {
     return false;
   }
 }
+/** A step that cannot run here: printed, not counted as a failure. */
+const skip = (name, why) => console.log(`SKIP ${name} (${why})`);
 const need = (cond, msg) => { if (!cond) throw new Error(msg); };
 const ok = (r, what = 'request') => need(r.status >= 200 && r.status < 300, `${what} answered ${r.status} ${r.text.slice(0, 120)}`);
 
 let userId = '';
+let isAdmin = false;
 let views = [];
 let movie = null;
 
@@ -71,14 +93,19 @@ await step('1c GET /Users/Public', async () => {
   need(Array.isArray(r.json), 'not a list');
 });
 
-await step('2a POST /Users/AuthenticateByName', async () => {
-  const r = await call('POST', '/Users/AuthenticateByName', { Username: user, Pw: password }, { noAuth: true });
-  ok(r);
-  token = r.json.AccessToken;
-  userId = r.json.User?.Id;
-  need(token && userId, 'no AccessToken or User.Id');
-  need(/^[0-9a-f]{32}$/.test(userId), 'User.Id is not 32 lowercase hex characters');
-});
+if (givenToken) {
+  skip('2a POST /Users/AuthenticateByName', 'signed in with --token');
+  token = givenToken;
+} else {
+  await step('2a POST /Users/AuthenticateByName', async () => {
+    const r = await call('POST', '/Users/AuthenticateByName', { Username: user, Pw: password }, { noAuth: true });
+    ok(r);
+    token = r.json.AccessToken;
+    userId = r.json.User?.Id;
+    need(token && userId, 'no AccessToken or User.Id');
+    need(/^[0-9a-f]{32}$/.test(userId), 'User.Id is not 32 lowercase hex characters');
+  });
+}
 if (!token) {
   console.log('Cannot go on without signing in.');
   process.exit(1);
@@ -86,8 +113,17 @@ if (!token) {
 await step('2b GET /Users/Me', async () => {
   const r = await call('GET', '/Users/Me');
   ok(r);
-  need(r.json.Id === userId, 'a different user came back');
+  if (givenToken) {
+    userId = r.json.Id;
+    need(/^[0-9a-f]{32}$/.test(userId ?? ''), 'Id is not 32 lowercase hex characters');
+  } else need(r.json.Id === userId, 'a different user came back');
+  isAdmin = r.json.Policy?.IsAdministrator === true;
+  return `${r.json.Name}${isAdmin ? ', administrator' : ''}`;
 });
+if (!userId) {
+  console.log('Cannot go on without the user id.');
+  process.exit(1);
+}
 await step('2c POST /Sessions/Capabilities', async () => {
   const r = await call('POST', '/Sessions/Capabilities?PlayableMediaTypes=Video&SupportsMediaControl=true', {});
   need(r.status === 204 || r.status === 200, `answered ${r.status}`);
@@ -224,7 +260,7 @@ if (movie) {
 // ---- Stage 3: music ----
 const musicView = views.find((v) => v.CollectionType === 'music');
 if (!musicView) {
-  console.log('SKIP 7a-7h (no music library)');
+  skip('7a-7h', 'no music library');
 } else {
   let song = null;
   const sessionId = String(Date.now());
@@ -308,7 +344,7 @@ if (!musicView) {
 // ---- Stage 4: Live TV ----
 const liveView = views.find((v) => v.CollectionType === 'livetv');
 if (!liveView) {
-  console.log('SKIP 8a-8j (Live TV not enabled for this user)');
+  skip('8a-8j', 'Live TV not enabled for this user');
 } else {
   const isoNow = () => new Date().toISOString();
   let manage = false;
@@ -386,7 +422,7 @@ if (!liveView) {
     });
   }
   if (!manage || !program) {
-    console.log(`SKIP 8h-8i (${!manage ? 'this user may not record' : 'no programme starting in more than 10 minutes'})`);
+    skip('8h-8i', !manage ? 'this user may not record' : 'no programme starting in more than 10 minutes');
   } else {
     let defaults = null;
     await step('8h record the programme, then cancel', async () => {
@@ -434,6 +470,164 @@ if (!liveView) {
     need(Array.isArray(f.json.Items), 'Recordings/Folders has no Items');
     return `${r.json.Items.length} recordings, ${f.json.Items.length} folders`;
   });
+}
+
+// ---- Stage 5: skip intro, scrub previews, search and filters, Resume paging, audio passthrough ----
+const hasName = (list, name) => (list ?? []).some((x) => String(x.Name ?? '').toLowerCase() === name.toLowerCase());
+const hiddenWord = hidden.trim().split(/\s+/)[0] ?? '';
+const moviesView = views.find((v) => v.CollectionType === 'movies');
+let detail = null;
+if (movie) {
+  const r = await call('GET', `/Items/${movie.Id}?userId=${userId}`);
+  if (r.status === 200) detail = r.json;
+}
+const term = movie ? movie.Name.slice(0, 3) : '';
+/** Stops a Jellyfin play session the step started (PlaybackInfo always opens one). */
+const stopPlay = async (itemId, src, sid) => {
+  if (sid) await call('POST', '/Sessions/Playing/Stopped', { ItemId: itemId, MediaSourceId: src?.Id, PlaySessionId: sid, PositionTicks: 0 });
+};
+if (!movie) {
+  skip('9a-9g', 'no movie found by 5a');
+} else {
+  await step('9a media segments (skip intro and credits)', async () => {
+    const pi = await call('POST', `/Items/${movie.Id}/PlaybackInfo?UserId=${userId}&StartTimeTicks=0&IsPlayback=true&MaxStreamingBitrate=100000000`, { DeviceProfile: profile });
+    ok(pi, 'PlaybackInfo');
+    const src = pi.json.MediaSources?.[0];
+    await stopPlay(movie.Id, src, pi.json.PlaySessionId);
+    need(src, `ErrorCode ${pi.json.ErrorCode ?? 'none'}, no media source`);
+    need(typeof src.HasSegments === 'boolean', `HasSegments is ${JSON.stringify(src.HasSegments)}`);
+    if (src.HasSegments) {
+      const r = await call('GET', `/MediaSegments/${src.Id}?includeSegmentTypes=Intro,Outro`);
+      ok(r);
+      need(Array.isArray(r.json.Items) && r.json.Items.length > 0, 'HasSegments is true but no Intro or Outro segment came back');
+      return r.json.Items.map((x) => x.Type).join(', ');
+    }
+    const r = await call('GET', `/MediaSegments/${movie.Id}`);
+    ok(r);
+    need(Array.isArray(r.json.Items), 'no Items');
+    return 'no segments';
+  });
+  const tp = detail?.Trickplay ? Object.entries(detail.Trickplay)[0] : null;
+  if (!tp) {
+    skip('9b', 'no scrub previews for this film');
+  } else {
+    await step('9b scrub preview sheet', async () => {
+      const [sourceId, widths] = tp;
+      const width = Object.keys(widths)[0];
+      need(width, 'Trickplay lists no width');
+      const res = await call('GET', `/Videos/${movie.Id}/Trickplay/${width}/0.jpg?MediaSourceId=${sourceId}`, undefined, { raw: true });
+      const body = Buffer.from(await res.arrayBuffer());
+      need(res.status === 200, `answered ${res.status}`);
+      need((res.headers.get('content-type') ?? '').startsWith('image/jpeg'), `Content-Type is "${res.headers.get('content-type')}"`);
+      need(body.length > 0, 'no bytes');
+      return `width ${width}, ${body.length} bytes`;
+    });
+  }
+  await step('9c search finds the film (and not the hidden title)', async () => {
+    const r = await call('GET', `/Items?userId=${userId}&searchTerm=${encodeURIComponent(term)}&IncludeItemTypes=Movie&Recursive=true&Limit=25`);
+    ok(r);
+    need((r.json.Items ?? []).some((x) => x.Id === movie.Id), `"${term}" did not find "${movie.Name}"`);
+    if (hiddenWord) {
+      const h = await call('GET', `/Items?userId=${userId}&searchTerm=${encodeURIComponent(hiddenWord)}&Recursive=true&Limit=50`);
+      ok(h, 'the hidden search');
+      need(!hasName(h.json.Items, hidden), `"${hidden}" appeared in the search for "${hiddenWord}"`);
+    }
+    return `"${term}"${hiddenWord ? `, "${hiddenWord}" hides "${hidden}"` : ''}`;
+  });
+  await step('9d search people', async () => {
+    const person = detail?.People?.[0]?.Name ?? 'a';
+    const r = await call('GET', `/Items?userId=${userId}&searchTerm=${encodeURIComponent(person)}&IncludeItemTypes=Person&Limit=25`);
+    ok(r);
+    need(Array.isArray(r.json.Items), 'no Items');
+    need(r.json.Items.every((x) => x.Type === 'Person'), 'not every item is a Person');
+    return `"${person}": ${r.json.Items.length} people`;
+  });
+  await step('9e GET /Search/Hints', async () => {
+    const r = await call('GET', `/Search/Hints?userId=${userId}&searchTerm=${encodeURIComponent(term)}`);
+    ok(r);
+    need(Array.isArray(r.json.SearchHints), 'no SearchHints');
+    need(r.json.SearchHints.some((x) => x.Id === movie.Id), `"${term}" did not hint "${movie.Name}"`);
+    if (hiddenWord) {
+      const h = await call('GET', `/Search/Hints?userId=${userId}&searchTerm=${encodeURIComponent(hiddenWord)}`);
+      ok(h, 'the hidden search');
+      need(!hasName(h.json.SearchHints, hidden), `"${hidden}" appeared in the hints for "${hiddenWord}"`);
+    }
+    return `${r.json.TotalRecordCount} hints`;
+  });
+  if (!moviesView) {
+    skip('9f-9g', 'no movies view');
+  } else {
+    await step('9f GET /Items/Filters and /Items/Filters2', async () => {
+      const r = await call('GET', `/Items/Filters?userId=${userId}&ParentId=${moviesView.Id}&IncludeItemTypes=Movie`);
+      ok(r);
+      need(Array.isArray(r.json.Years), 'no Years');
+      const year = detail?.ProductionYear ?? movie.ProductionYear;
+      if (year) need(r.json.Years.includes(year), `${year} is not in Years ${JSON.stringify(r.json.Years)}`);
+      ok(await call('GET', `/Items/Filters2?userId=${userId}&ParentId=${moviesView.Id}`), 'Filters2');
+      return `${r.json.Years.length} years, ${r.json.Genres?.length ?? 0} genres`;
+    });
+    await step('9g GET /Studios', async () => {
+      const r = await call('GET', `/Studios?userId=${userId}&ParentId=${moviesView.Id}`);
+      ok(r);
+      need(Array.isArray(r.json.Items), 'no Items');
+      return `${r.json.Items.length} studios`;
+    });
+  }
+}
+await step('9h Resume paging', async () => {
+  const r = await call('GET', `/UserItems/Resume?userId=${userId}&StartIndex=0&Limit=1`);
+  ok(r);
+  need(Array.isArray(r.json.Items), 'no Items');
+  need(r.json.TotalRecordCount >= r.json.Items.length, `TotalRecordCount ${r.json.TotalRecordCount} is less than ${r.json.Items.length} items`);
+  return `${r.json.Items.length} of ${r.json.TotalRecordCount}`;
+});
+if (!isAdmin) {
+  skip('9i', 'audio passthrough: needs an administrator');
+} else if (givenToken) {
+  skip('9i', 'audio passthrough: needs the password to read Vibe\'s sessions');
+} else {
+  // The list has no MediaStreams, so each film is opened until one has an E-AC-3 track.
+  let eac3 = null;
+  let eac3Index;
+  const list = await call('GET', `/Items?userId=${userId}&IncludeItemTypes=Movie&Recursive=true&Fields=MediaStreams&Limit=200`);
+  for (const it of list.status === 200 ? list.json.Items ?? [] : []) {
+    const d = await call('GET', `/Items/${it.Id}?userId=${userId}`);
+    const s = d.status === 200 ? (d.json.MediaStreams ?? []).find((x) => x.Type === 'Audio' && String(x.Codec).toLowerCase() === 'eac3') : null;
+    if (s) { eac3 = d.json; eac3Index = s.Index; break; }
+  }
+  if (!eac3) {
+    skip('9i', 'audio passthrough: no film with an E-AC-3 track');
+  } else {
+    await step('9i E-AC-3 stays a copy when the video is transcoded', async () => {
+      const mp4Only = { ...profile, DirectPlayProfiles: profile.DirectPlayProfiles.map((p) => (p.Type === 'Video' ? { ...p, Container: 'mp4' } : p)) };
+      const src0 = eac3.MediaSources?.[0];
+      const pi = await call('POST', `/Items/${eac3.Id}/PlaybackInfo?UserId=${userId}&StartTimeTicks=0&IsPlayback=true&MaxStreamingBitrate=100000000`,
+        { DeviceProfile: mp4Only, MediaSourceId: src0?.Id, AudioStreamIndex: eac3Index });
+      ok(pi, 'PlaybackInfo');
+      const sid = pi.json.PlaySessionId;
+      need(sid, `ErrorCode ${pi.json.ErrorCode ?? 'none'}, no PlaySessionId`);
+      const login = await fetch(base.replace(/\/jellyfin$/, '') + '/api/v1/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: user, password, deviceId: DEVICE, deviceName: 'Smoke test', platform: 'other' }),
+      });
+      if (!login.ok) {
+        await stopPlay(eac3.Id, src0, sid);
+        throw new Error(`Vibe sign-in answered ${login.status}`);
+      }
+      const H = { Authorization: `Bearer ${(await login.json()).token}` };
+      try {
+        const list2 = await fetch(base.replace(/\/jellyfin$/, '') + '/api/v1/sessions', { headers: H });
+        need(list2.ok, `/api/v1/sessions answered ${list2.status}`);
+        const s = (await list2.json()).find((x) => x.id === sid);
+        need(s, `no Vibe session ${sid}`);
+        need(s.details?.video?.action === 'transcode', `video is "${s.details?.video?.action}", not transcode`);
+        need(s.details?.audio?.action === 'copy', `audio is "${s.details?.audio?.action}" (${s.details?.audio?.output ?? ''}), not copy`);
+        return `${eac3.Name}: video transcode, audio copy`;
+      } finally {
+        await fetch(base.replace(/\/jellyfin$/, '') + `/api/v1/sessions/${encodeURIComponent(sid)}`, { method: 'DELETE', headers: H });
+      }
+    });
+  }
 }
 
 console.log(failed ? `\n${failed} step(s) FAILED` : '\nAll steps PASSED');
