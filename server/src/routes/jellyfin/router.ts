@@ -121,6 +121,9 @@ export function makeQuery(search: string): JfQuery {
   };
 }
 
+/** A 403 for what the website could change but only Vibe's own pages may. */
+export const manageInVibe = (path: string) => new HttpError(403, 'Manage this in Vibe: ' + path, 'manage_in_vibe');
+
 const notFound = () => new HttpError(404, 'Not found', 'not_found');
 const MEDIA_ONLY = 'A token in the address only opens media; send it in the Authorization header';
 

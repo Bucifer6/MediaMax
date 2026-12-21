@@ -143,10 +143,5 @@ route('GET', '/Items/{itemId}/SpecialFeatures', (c) => dtos(queryItems(user(c), 
 route('GET', '/Items/{itemId}/LocalTrailers', () => []);
 route('GET', '/Items/{itemId}/Intros', noItems);
 
-route('GET', '/DisplayPreferences/{id}', (c) => ({
-  Id: c.params.id, SortBy: 'SortName', RememberIndexing: false, PrimaryImageHeight: 250, PrimaryImageWidth: 250, CustomPrefs: {},
-  ScrollDirection: 'Horizontal', ShowBackdrop: true, RememberSorting: false, SortOrder: 'Ascending', ShowSidebar: false, Client: c.q.get('client') ?? 'emby',
-}));
-route('POST', '/DisplayPreferences/{id}', () => undefined);
 route('GET', '/MediaSegments/{itemId}', noItems);
 

@@ -1,5 +1,5 @@
 /** Jellyfin apps: password sign-in and the signed-in user. Profiles and two-step accounts use Quick Connect. */
-import { login, logout, publicProfiles } from '../../services/auth.js';
+import { getUser, login, logout, publicProfiles } from '../../services/auth.js';
 import { authResult, userDto } from '../../services/jellyfin/dto/user.js';
 import { jfDevice } from '../../services/jellyfin/clientAuth.js';
 import { serverGuid, toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
@@ -7,7 +7,9 @@ import { HttpError, notFound } from '../../util/errors.js';
 import { isLanTrustedRequest } from '../../util/crossSite.js';
 import { remoteAddr } from '../../http.js';
 import { signInLimited } from '../auth.js';
-import { route } from './router.js';
+import { db } from '../../db.js';
+import { getDisplayPrefs, saveDisplayPrefs, saveUserConfiguration } from '../../services/jellyfin/prefs.js';
+import { manageInVibe, route, type JfCall } from './router.js';
 
 const TWO_STEP = 'This account uses a two-step code. Sign in with Quick Connect.';
 
@@ -44,10 +46,57 @@ route('GET', '/Users/Public', (c) => {
 
 route('GET', '/Users/Me', (c) => userDto(c.auth!.user));
 
-route('GET', '/Users/{userId}', (c) => {
-  if (vibeIdOf(c.params.userId, 'user') !== c.auth!.user.id) throw notFound('User not found');
-  return userDto(c.auth!.user);
+/** A `userId` the website adds to its own calls: only the caller's own. */
+function ownOnly(raw: string | undefined, c: JfCall): void {
+  if (raw && vibeIdOf(raw, 'user') !== c.auth!.user.id) throw manageInVibe('/admin/users');
+}
+
+route('GET', '/Users', (c) => {
+  const me = c.auth!.user;
+  if (!me.isAdmin) return [userDto(me)];
+  return db.all<{ id: string }>('SELECT id FROM users WHERE parent_user_id IS NULL ORDER BY username COLLATE NOCASE').map((r) => userDto(getUser(r.id)));
 });
+
+route('GET', '/Users/{userId}', (c) => {
+  const me = c.auth!.user;
+  const id = vibeIdOf(c.params.userId, 'user');
+  if (id === me.id) return userDto(me);
+  if (me.isAdmin && id) {
+    const row = db.get<{ id: string }>('SELECT id FROM users WHERE id = ? AND parent_user_id IS NULL', id);
+    if (row) return userDto(getUser(row.id));
+  }
+  throw notFound('User not found');
+});
+
+route('GET', '/Users/{userId}/GroupingOptions', () => []);
+route('GET', '/UserViews/GroupingOptions', () => []);
+
+route('POST', '/Users/Configuration', (c) => {
+  ownOnly(c.q.get('userId'), c);
+  saveUserConfiguration(c.auth!.user.id, c.body);
+  return undefined;
+});
+route('POST', '/Users/{userId}/Configuration', (c) => {
+  ownOnly(c.params.userId, c);
+  saveUserConfiguration(c.auth!.user.id, c.body);
+  return undefined;
+});
+
+route('GET', '/DisplayPreferences/{id}', (c) => {
+  ownOnly(c.q.get('userId'), c);
+  return getDisplayPrefs(c.auth!.user.id, c.params.id, c.q.get('client') ?? 'emby');
+});
+route('POST', '/DisplayPreferences/{id}', (c) => {
+  ownOnly(c.q.get('userId'), c);
+  saveDisplayPrefs(c.auth!.user.id, c.params.id, c.q.get('client') ?? 'emby', c.body);
+  return undefined;
+});
+
+for (const [method, path] of [['POST', '/Users/Password'], ['POST', '/Users/{userId}/Password'], ['POST', '/UserImage'], ['DELETE', '/UserImage'], ['POST', '/Users/{userId}/Images/{imageType}'], ['DELETE', '/Users/{userId}/Images/{imageType}']] as const) {
+  route(method, path, () => {
+    throw manageInVibe('/settings');
+  });
+}
 
 route('POST', '/Sessions/Logout', (c) => {
   logout(c.auth!);

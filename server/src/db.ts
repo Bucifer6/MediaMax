@@ -920,6 +920,9 @@ const MIGRATIONS: string[] = [
   /* Jellyfin apps: which signed-in devices are Jellyfin apps, and the app's own name (the Client= header value). */ `
   CREATE TABLE jellyfin_devices (device_row_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, client TEXT NOT NULL);
   `,
+  /* Jellyfin apps: display preferences and user configuration saved by the website. */ `
+  CREATE TABLE jellyfin_prefs (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, pref_id TEXT NOT NULL, client TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (user_id, pref_id, client));
+  `,
 ];
 
 function migrate(db: Database) {
