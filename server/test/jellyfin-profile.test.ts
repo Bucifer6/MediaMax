@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MediaSource, VideoRangeInfo } from '@mediamax/shared';
 
-const { toVibeProfile, audioDirectProfile } = await import('../src/services/jellyfin/deviceProfile.ts');
+const { toVibeProfile, audioDirectProfile, hlsAudioCodecs } = await import('../src/services/jellyfin/deviceProfile.ts');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fx = (f: string) => JSON.parse(fs.readFileSync(path.join(here, 'fixtures/jellyfin', f), 'utf8'));
@@ -137,4 +137,10 @@ test("audio media: Android TV's and Swiftfin's profiles direct-play FLAC; video 
   assert.deepEqual(toVibeProfile(atvSdr, { client: 'Android TV', media: flac }).profile.containers, ['flac']);
   assert.deepEqual(toVibeProfile(swiftfin, { client: 'Swiftfin', media: flac }).profile.containers, ['flac']);
   assert.ok(!toVibeProfile(swiftfin, { client: 'Swiftfin', media: { ...flac, container: 'ogg', audioStreams: [{ ...flac.audioStreams[0], codec: 'opus' }] } }).profile.audioCodecs!.includes('opus'));
+});
+
+test('hlsAudioCodecs', () => {
+  assert.deepEqual(hlsAudioCodecs({ TranscodingProfiles: [{ Type: 'Audio', Protocol: 'hls', AudioCodec: 'aac' }, { Type: 'Video', Protocol: 'hls', AudioCodec: 'AAC,ac3,EAC3' }] } as any), ['aac', 'ac3', 'eac3']);
+  for (const dp of [undefined, {}, { TranscodingProfiles: 'x' }, { TranscodingProfiles: [null, { Type: 'Video', Protocol: 'hls', AudioCodec: 5 }] }])
+    assert.deepEqual(hlsAudioCodecs(dp as any), [], JSON.stringify(dp));
 });

@@ -419,6 +419,8 @@ export function decide(media: MediaSource, profile: DeviceProfile | undefined, o
   doviMux?: boolean;
   /** Listening comforts to apply when the audio is encoded; with `forceAudioProcessing` the audio is re-encoded for them. */
   audioProcessing?: AudioComforts | null; forceAudioProcessing?: boolean;
+  /** Jellyfin apps (PlaybackRequest.keepAudioCodecs): audio codecs still copied when `forceTranscode` encodes the video. */
+  keepAudioCodecs?: string[];
 }): Decision {
   const p = { ...DEFAULT_PROFILE, ...(profile ?? {}) };
   const norm = (c: string | null) => (c ?? '').toLowerCase().replace('h265', 'hevc').replace('avc', 'h264');
@@ -496,8 +498,9 @@ export function decide(media: MediaSource, profile: DeviceProfile | undefined, o
   const willToneMap = toneMap ?? (hdrOut && !opts.isAudioOnly && getSettings().transcoding.toneMapHdr);
   const tmRange: RangeDecision = willToneMap ? { ...range, delivery: 'tonemap', toneMap: true }
     : sdrBaseLayer && range.delivery === 'passthrough' ? { ...range, delivery: 'base-layer' } : range;
-  const audioCopy = audioOk && !opts.forceTranscode && !opts.isAudioOnly;
-  // Forced transcodes re-encode the audio too (as before), with the same target choice.
+  const keep = !!opts.audio && (opts.keepAudioCodecs ?? []).map(norm).includes(norm(opts.audio.codec));
+  const audioCopy = audioOk && (!opts.forceTranscode || keep) && !opts.isAudioOnly;
+  // Forced transcodes re-encode the audio too (as before, unless its codec is kept), with the same target choice.
   if (audioPlan && !audioCopy && audioPlan.delivery === 'copy') audioPlan = planAudio(opts.audio!, p, { ...planOpts, noCopy: true });
   // "remuxed to its HDR10 base layer" doesn't apply once the video is encoded.
   const why = needsRemux ? reasons.filter((r) => !range.reasons.includes(r)) : reasons;
@@ -586,6 +589,7 @@ function playbackPlanKey(ctx: AuthContext, itemId: string, req: PlaybackRequest,
     u: u.id, d: ctx.deviceRowId, i: itemId, m: req.mediaId ?? null, a: req.audioStreamIndex ?? null, s: req.subtitleStreamIndex ?? null,
     b: !!req.burnSubtitles, f: !!req.forceTranscode, p: req.deviceProfile ?? null, bw: bandwidthBucket(req.measuredBandwidth), ad: !!req.adaptive,
     ap: req.audioProcessing ?? null, fap: !!req.forceAudioProcessing, sf: req.subtitleFormats ?? null, pv: !!req.preview, l: isLocal,
+    ka: req.keepAudioCodecs ?? null,
     // User-level inputs of the decision: a changed preference or permission must not reuse an old plan.
     ut: u.allowTranscode, ub: u.preferences.maxBitrate ?? null, ul: u.preferences.audioLanguage ?? null,
     ul2: u.preferences.secondaryAudioLanguage ?? null,
@@ -688,6 +692,7 @@ async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackReque
   const decideOpts = {
     audio, burnSubs: !!effectiveBurn, forceTranscode: !!req.forceTranscode, allowTranscode: ctx.user.allowTranscode,
     userMaxBitrate: prefs.maxBitrate, isAudioOnly, audioProcessing, forceAudioProcessing: !!req.forceAudioProcessing,
+    keepAudioCodecs: req.keepAudioCodecs,
   };
   const decision = decide(media, decideProfile, decideOpts);
   // Transcoding only because of measured bandwidth (without it: direct play or remux)? Then the client may go back up.

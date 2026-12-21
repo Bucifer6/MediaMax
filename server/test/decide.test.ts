@@ -37,3 +37,15 @@ test('bitrate ladder', () => {
   assert.equal(targetHeight(20000, 1080, null), 1080);
   assert.equal(targetHeight(8000, 2160, 720), 720);
 });
+test('forced transcode keeps an audio copy only for a listed codec the device plays', () => {
+  const eac3 = { ...aac, codec: 'eac3', channels: 6 };
+  const prof = { containers: ['mp4'], audioCodecs: ['aac', 'eac3'] };
+  const mkv = media({ container: 'mkv' });
+  const kept = decide(mkv, prof, { ...base, audio: eac3, forceTranscode: true, keepAudioCodecs: ['eac3'] });
+  assert.deepEqual([kept.method, kept.videoCopy, kept.audioCopy], ['transcode', false, true]);
+  assert.equal(kept.audio?.delivery, 'copy');
+  assert.equal(decide(mkv, prof, { ...base, audio: eac3, forceTranscode: true }).audioCopy, false); // Vibe's own forced transcode: unchanged
+  assert.equal(decide(mkv, prof, { ...base, audio: eac3, forceTranscode: true, keepAudioCodecs: ['aac'] }).audioCopy, false);
+  assert.equal(decide(mkv, { containers: ['mp4'], audioCodecs: ['aac'] }, { ...base, audio: eac3, forceTranscode: true, keepAudioCodecs: ['eac3'] }).audioCopy, false);
+  assert.equal(decide(mkv, prof, { ...base, audio: eac3, keepAudioCodecs: ['eac3'] }).method, 'remux'); // no force: as before
+});

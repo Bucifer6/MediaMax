@@ -303,3 +303,36 @@ test('external players without a token stay 401; session ids are 96 bits (R2-4: 
   assert.equal(Buffer.from(pi.PlaySessionId, 'base64url').length, 12);
   assert.equal((await app.inject({ url: `/jellyfin/Videos/${g}/stream?static=true&playSessionId=${pi.PlaySessionId}` })).statusCode, 401);
 });
+
+/* Audio passthrough (Task 5): an E-AC-3 and a TrueHD film in MKV, for a device that direct-plays only MP4. */
+const passRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-jfpass-'));
+after(() => fs.rmSync(passRoot, { recursive: true, force: true }));
+const mkPass = (file: string, audio: string[]) => assert.equal(spawnSync(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=24:d=6', '-f', 'lavfi', '-i', 'sine=d=6:sample_rate=48000', '-shortest', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', ...audio, file]).status, 0, file);
+mkPass(path.join(passRoot, 'Pass (2020).mkv'), ['-c:a', 'eac3', '-ac', '2']);
+mkPass(path.join(passRoot, 'Truehd (2020).mkv'), ['-c:a', 'truehd', '-strict', '-2', '-ac', '2']);
+db.run("INSERT INTO libraries (id, name, type, paths, fetch_metadata, created_at) VALUES ('jfp-pass', 'Pass', 'movies', ?, 0, ?)", JSON.stringify([passRoot]), now);
+await scanLibrary('jfp-pass');
+// The scanner reads "Truehd" as a release tag, so that title keeps its year: match by prefix.
+const passItem = (title: string) => toGuid('item', db.get<{ id: string }>("SELECT id FROM items WHERE library_id = ? AND title LIKE ? || '%'", 'jfp-pass', title)!.id);
+const pg = passItem('Pass');
+const tg = passItem('Truehd');
+const passUser = await createUser({ username: 'jfp-pass', password: 'pass1234', libraryIds: ['jfp-pass'] } as any);
+const passTok = issueToken(passUser.id, { deviceId: 'jfp-4', deviceName: 'TV', platform: 'androidtv' }).token;
+const atv = JSON.parse(fs.readFileSync('test/fixtures/jellyfin/androidtv-sdr-profile.json', 'utf8'));
+const atvMp4 = { ...atv, DirectPlayProfiles: atv.DirectPlayProfiles.map((p: any) => (p.Type === 'Video' ? { ...p, Container: 'mp4' } : p)) };
+const acts = (sid: string) => [getSession(sid)!.details!.video!.action, getSession(sid)!.details!.audio!.action];
+
+test('a remuxable E-AC-3 film on Android TV: the video is transcoded, the audio copied (passthrough)', async () => {
+  const pi = (await post(`/Items/${pg}/PlaybackInfo`, { DeviceProfile: atvMp4 }, passTok)).json();
+  assert.ok(pi.MediaSources[0].TranscodingUrl);
+  assert.deepEqual(acts(pi.PlaySessionId), ['transcode', 'copy']);
+});
+test('audio is re-encoded for TrueHD, when the HLS profile does not list it, or on the app’s retry (Review Focus 4)', async () => {
+  assert.deepEqual(acts((await post(`/Items/${tg}/PlaybackInfo`, { DeviceProfile: atvMp4 }, passTok)).json().PlaySessionId), ['transcode', 'transcode']);
+  const aacOnly = { ...atvMp4, TranscodingProfiles: atvMp4.TranscodingProfiles.map((t: any) => (t.Type === 'Video' ? { ...t, AudioCodec: 'aac' } : t)) };
+  assert.deepEqual(acts((await post(`/Items/${pg}/PlaybackInfo`, { DeviceProfile: aacOnly }, passTok)).json().PlaySessionId), ['transcode', 'transcode']);
+  const retry = (await post(`/Items/${pg}/PlaybackInfo`, { DeviceProfile: atvMp4, EnableDirectPlay: false, EnableDirectStream: false }, passTok)).json();
+  assert.deepEqual(acts(retry.PlaySessionId), ['transcode', 'transcode']);
+  // Same device, profile changed back: a fresh plan, not the cached re-encode.
+  assert.deepEqual(acts((await post(`/Items/${pg}/PlaybackInfo`, { DeviceProfile: atvMp4 }, passTok)).json().PlaySessionId), ['transcode', 'copy']);
+});

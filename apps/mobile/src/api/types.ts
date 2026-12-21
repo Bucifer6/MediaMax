@@ -5113,6 +5113,12 @@ export interface PlaybackRequest {
   fullTimeline?: boolean;
   /** Direct play is not allowed; remux and transcode still are (Jellyfin's retry after a failed direct play). */
   noDirectPlay?: boolean;
+  /**
+   * Jellyfin apps: audio codecs the client plays inside Vibe's HLS. When the video must be encoded only because of
+   * `forceTranscode` (the full-timeline upgrade of a remux), an audio track whose codec is listed and which the client
+   * can play is still copied.
+   */
+  keepAudioCodecs?: string[];
 }
 
 /** How the chosen audio track reaches the client. */

@@ -9,7 +9,7 @@ import { getItem } from '../../services/items.js';
 import { assertWatchingAllowed } from '../../services/parental.js';
 import { getSession, preparePlayback, startPlayback, stopSession } from '../../services/playback.js';
 import { parseUniversal, universalKey, universalRequest, universalSession } from '../../services/jellyfin/audio.js';
-import { externalSubtitleFormats, toVibeProfile, type JfDeviceProfile } from '../../services/jellyfin/deviceProfile.js';
+import { externalSubtitleFormats, hlsAudioCodecs, toVibeProfile, type JfDeviceProfile } from '../../services/jellyfin/deviceProfile.js';
 import { jfStreamIndex, mediaSourceDto } from '../../services/jellyfin/dto/media.js';
 import { toGuid, vibeIdOf } from '../../services/jellyfin/ids.js';
 import { subtitleTrackEvents } from '../../services/jellyfin/subtitles.js';
@@ -86,6 +86,10 @@ async function playbackInfo(c: JfCall) {
   const audioStreamIndex = jfAudio === undefined || jfAudio < 0 ? undefined : map?.toVibe(jfAudio);
   const directPlay = r.bool('EnableDirectPlay');
   const directStream = r.bool('EnableDirectStream');
+  const forceTranscode = directPlay === false && directStream === false;
+  // Audio the app plays inside HLS stays a copy when the full-timeline upgrade encodes the video (surround
+  // passthrough). Not on the app's retry with both off: that may be because of the audio, so it is re-encoded.
+  const keepAudioCodecs = forceTranscode ? [] : hlsAudioCodecs(jfProfile);
   const req: PlaybackRequest = {
     mediaId: media?.id,
     // Always explicit: without it startPlayback starts from the stored resume point, not media time 0.
@@ -95,7 +99,8 @@ async function playbackInfo(c: JfCall) {
     deviceProfile: profile,
     subtitleFormats,
     fullTimeline: true,
-    ...(directPlay === false && directStream === false ? { forceTranscode: true } : directPlay === false ? { noDirectPlay: true } : {}),
+    ...(forceTranscode ? { forceTranscode: true } : directPlay === false ? { noDirectPlay: true } : {}),
+    ...(keepAudioCodecs.length ? { keepAudioCodecs } : {}),
     ...(r.bool('AlwaysBurnInSubtitleWhenTranscoding') && subtitleStreamIndex !== null ? { burnSubtitles: true } : {}),
   };
   try {

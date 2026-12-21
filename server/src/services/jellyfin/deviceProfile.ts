@@ -250,6 +250,15 @@ export function externalSubtitleFormats(dp: JfDeviceProfile | undefined): string
   return out;
 }
 
+/**
+ * The audio codecs (lower case, Vibe's names) the client plays inside HLS: the AudioCodec list of its first Video HLS
+ * transcoding profile. [] when there is none or the shape is wrong; never throws (the profile is the client's JSON).
+ */
+export function hlsAudioCodecs(dp: JfDeviceProfile | undefined): string[] {
+  const hls = records(dp?.TranscodingProfiles).find((t) => same(text(t.Type), 'video') && same(text(t.Protocol), 'hls'));
+  return hls ? list(text(hls.AudioCodec)).map(codecName) : [];
+}
+
 /** The entries of one of the profile's lists that are objects (the profile is the client's JSON). */
 const records = (v: unknown): Record<string, unknown>[] =>
   Array.isArray(v) ? v.filter((e): e is Record<string, unknown> => !!e && typeof e === 'object' && !Array.isArray(e)) : [];
