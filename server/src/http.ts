@@ -2,6 +2,7 @@ import { securityEvent } from './util/securityLog.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DeviceInfo } from '@mediamax/shared';
 import { authenticate, authenticateApiKey, noteAppVersion, type AuthContext } from './services/auth.js';
+import { JELLYFIN_PATH } from './services/jellyfin/clientAuth.js';
 import { forbidden, HttpError, unauthorized } from './util/errors.js';
 import { rememberValidToken } from './util/rateLimit.js';
 
@@ -59,8 +60,6 @@ export async function authHook(req: FastifyRequest) {
   // A wrong API key is a guessing attempt worth banning for; expired session tokens are normal and are not logged.
   if (apiKey && !req.auth) securityEvent('AUTH_FAIL', req.ip, { reason: 'api_key' });
 }
-
-const JELLYFIN_PATH = /^\/jellyfin(?:[/?]|$)/i;
 
 const MEDIA_ONLY = 'A media token or a token in the address only opens media; send a session in the Authorization header';
 

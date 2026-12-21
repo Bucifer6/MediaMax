@@ -32,10 +32,12 @@ export async function serveItemImage(c: JfCall) {
   const w = width && width > 0 ? Math.min(width, 4000) : 0;
   const index = c.params.imageIndex === undefined ? 0 : /^\d+$/.test(c.params.imageIndex) ? parseInt(c.params.imageIndex, 10) : -1;
   let img: Resolved | null = null;
+  let viaTag = false;
   const tag = c.q.get('tag');
   if (tag) {
     try {
       img = await resolvePublicImage(tag, w || undefined);
+      viaTag = true;
     } catch (e) {
       if (!(e instanceof HttpError && e.statusCode === 404)) throw e;
     }
@@ -45,8 +47,9 @@ export async function serveItemImage(c: JfCall) {
     if (t) img = await resolvePublicImage(t, w || undefined);
   }
   if (!img) throw notFound('Image not found');
-  // Same headers as Vibe's own /images/:id: artwork can be refreshed behind a stable id, so revalidate by ETag.
-  return sendImageFile(c.reply, c.req.headers['if-none-match'], img, 'public, max-age=604800');
+  // Same headers as Vibe's own /images/:id: artwork can be refreshed behind a stable id, so revalidate by ETag. Only a
+  // signed tag (the permission itself) may sit in a shared cache; artwork opened by the caller's token stays private.
+  return sendImageFile(c.reply, c.req.headers['if-none-match'], img, viaTag ? 'public, max-age=604800' : 'private, max-age=604800');
 }
 
 route('GET', '/Items/{itemId}/Images/{imageType}', serveItemImage, { public: true, media: true });

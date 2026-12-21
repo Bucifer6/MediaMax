@@ -19,6 +19,9 @@ export interface JfClient {
 
 type Req = Pick<FastifyRequest, 'headers' | 'url'>;
 
+/** A request under /jellyfin, in any case. The one rule `http.ts` and `util/rateLimit.ts` share. */
+export const JELLYFIN_PATH = /^\/jellyfin(?:[/?]|$)/i;
+
 const header = (req: Req, name: string): string | undefined => {
   const v = req.headers[name];
   const s = Array.isArray(v) ? v[0] : v;

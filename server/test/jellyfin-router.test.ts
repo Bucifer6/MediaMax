@@ -300,3 +300,10 @@ test('admin API: normal user 403, admin toggles and activity is logged', async (
   assert.ok(db.all("SELECT 1 FROM activity WHERE message LIKE 'Jellyfin apps turned on'").length >= 1);
   assert.equal((await app.inject('/jellyfin/System/Info/Public')).statusCode, 404);
 });
+
+test('one Jellyfin path rule', async () => {
+  const { JELLYFIN_PATH } = await import('../src/services/jellyfin/clientAuth.ts');
+  for (const p of ['/jellyfin', '/Jellyfin/Items', '/JELLYFIN?x=1']) assert.ok(JELLYFIN_PATH.test(p), p);
+  for (const p of ['/jellyfinx', '/api/jellyfin']) assert.ok(!JELLYFIN_PATH.test(p), p);
+  for (const f of ['src/http.ts', 'src/util/rateLimit.ts']) assert.ok(!fs.readFileSync(f, 'utf8').includes('jellyfin(?:[/?]|$)'), f);
+});
