@@ -892,13 +892,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Does: lets Jellyfin for Android TV and Swiftfin sign in (password or Quick Connect), browse movies, TV and music (albums,
   artists, songs, playlists, instant mix, lyrics, `/Audio/*`), play video
   (direct, remux, transcode) and keep resume points, watched and favourites in step. Live TV: channels, guide, watching,
-  recordings and scheduling. One wildcard `/jellyfin/*` route
+  recordings and scheduling. Skip intro and credits (`/MediaSegments`), scrub previews (`/Videos/{id}/Trickplay`), search
+  (`/Search/Hints`, People and Live TV rows), filters and studios. One wildcard `/jellyfin/*` route
   (`routes/jellyfin/index.ts`) dispatches through a case-insensitive router (`router.ts`); handlers call `items.ts`,
   `playback.ts` and `auth.ts` and translate to Jellyfin DTOs (`services/jellyfin/dto/`). Admin switch and address:
   `routes/jellyfinAdmin.ts`, web `admin/JellyfinApps.tsx`. Discovery: UDP 7359 (`discovery.ts`), open only while on.
 - Key files: `router.ts` (auth per route, `media` routes, query-token rule), `ids.ts` (GUID map), `deviceProfile.ts`
   (their profile -> Vibe's), `dto/media.ts` (`PlaybackInfo` sources, ETag), `quickConnect.ts`, `settings.ts` (on/off),
-  `ticks.ts`. Manual check: `scripts/jellyfin-smoke.mjs <baseUrl> <user> <password>`.
+  `ticks.ts`. Manual check: `scripts/jellyfin-smoke.mjs <baseUrl> <user> <password> [--token <token>] [--hidden <title>]`.
 - Website (stage 2): `services/jellyfin/webArchive.ts` downloads Jellyfin's pinned 12.4 archive (or takes an admin's offline copy),
   checks the SHA-512 and writes only `jellyfin-web/` to `<data>/jellyfin-web/<version>/`; `routes/jellyfin/web.ts` serves it at
   `/jellyfin/web/*` with a generated `config.json` and the CSP; `routes/jellyfin/socket.ts` is the keep-alive WebSocket;
@@ -913,6 +914,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `services/jellyfin/livetv.ts` (queries over Vibe's Live TV and DVR services), `services/jellyfin/dto/livetv.ts` (channel,
   programme, timer, series timer and live `MediaSource` shapes) and `routes/jellyfin/params.ts` (query or body values, clamped).
   Live TV steps `8a`-`8j` are in `scripts/jellyfin-smoke.mjs`.
+- Polish (stage 5): `routes/jellyfin/segments.ts` (`/MediaSegments`, skip intro and credits from Vibe's markers),
+  `routes/jellyfin/trickplay.ts` (scrub-preview sheets from Vibe's trickplay), `services/jellyfin/search.ts` (`/Search/Hints`,
+  People and Live TV search rows), `services/jellyfin/dto/segments.ts` and `services/jellyfin/dto/trickplay.ts` (their shapes),
+  the help article `server/help/admin/admin-jellyfin-apps.md` (with four translations) and the device checklist
+  `docs/JELLYFIN-APPS-CHECKLIST.md`. Polish steps `9a`-`9i` are in `scripts/jellyfin-smoke.mjs` (`--token`, `--hidden`).
 - Owns data: `jellyfin_ids` (Vibe id <-> GUID), `jellyfin_prefs`, `jellyfin_devices`, `jellyfin_lyrics`, the `jellyfin` setting and the downloaded
   website under `<data>/jellyfin-web/`; apps are signed in as ordinary Vibe sessions.
 - Watch out: GUIDs go out as 32-character lowercase hex, come in dashed or not in any case, and an unknown one is a 404,
@@ -925,13 +931,20 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (`routes/jellyfin/web.ts`) must change with any new website feature. `MediaStreams[].Index` is a position, not Vibe's
   stream index: translate with `jfStreamIndex`.
 - Watch out: every item list goes through `items.ts` (it applies `accessClause`); playback goes through `startPlayback`;
-  `fullTimeline` turns every remux into a transcode for these apps. Off means 404 on every route.
+  `fullTimeline` turns every remux into a transcode for these apps; the audio is still copied for codecs the app lists for HLS
+  (`keepAudioCodecs`). Off means 404 on every route.
 - Watch out: a `HEAD` must never start a session (route option `head`); universal sessions are reused by client `PlaySessionId`;
   never send `HasLyrics: true` on a guess; `PlaylistItemId` is the item GUID.
 - Watch out (Live TV): every Live TV list goes through `channelWhere` / `listChannels` / `dvr.ts`, never a raw `SELECT` on
   `channels`, `programs`, `recordings` or `recording_rules`; programme GUIDs churn with guide refreshes (a stale one is a 404);
   `restreamOnly` must stay on for Jellyfin (no provider address in an answer); `playChannelOn` changes must keep case 1
   (provider HLS handed to the client) skipped for it.
+- Watch out (stage 5): the `Trickplay` map key must equal `MediaSourceInfo.Id` (`toGuid('media', …)`), and every list route
+  passes `wantsTrickplay`; `HasSegments` decides whether the website asks for segments at all, and the website asks with the
+  `MediaSource.Id`; `searchItems` does not apply the collection rule, so Jellyfin search filters collections through
+  `visibleCollections`; `keepAudioCodecs` is set only by the Jellyfin layer, and only when the app did not ask for a forced
+  transcode, but Vibe's `POST /api/v1/playback` passes its body through, so any client can send it (as it can `fullTimeline`):
+  harmless, it only changes that client's own stream; `JELLYFIN_PATH` lives in `clientAuth.ts`.
 
 ### Other areas (not yet mapped in detail)
 `server/src/services/`: livetv/, dvr.ts, music/, dj/, ai/, arr/, metadata/, plugins.ts, syncplay.ts, smarthome/ …
@@ -991,7 +1004,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `music/autoCovers.ts` | drawn covers only replace no cover, a drawn one or one copied from a member; uploads win a race; made-for-you playlists untouched | `playlist-auto-covers.test.ts` |
 | `notifications.ts` topics (`notify`, `notifyNewContent`) | every kind maps to a topic in `NOTIFICATION_TOPIC`; new titles respect accessClause; a library's first scan (`initial`) announces nothing | `notification-topics.test.ts`, `discovery.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
-| playback start (`startPlayback`) | markers, track choice, warm-up; the start line names the device like the live lines | `qa-playback.test.ts`, `instant-play.test.ts`, `qa-playback-log.test.ts` |
+| playback start (`startPlayback`) | markers, track choice, warm-up; the start line names the device like the live lines | `qa-playback.test.ts`, `instant-play.test.ts`, `qa-playback-log.test.ts`, `decide.test.ts`, `jellyfin-playback.test.ts` (`keepAudioCodecs`) |
 | `modules/mediamax-car` commands / `CarNowPlaying` fields | `CarBridge.tsx`, `CarPlayController.swift`, `MediaMaxCarService.kt` + strings | `car-buttons.test.mjs`, `car-tree.test.mjs`, `car-policy.test.mjs`, CI iPhone simulator + Android |
 | POST `/items/:id/progress` (`reportProgress`, `recordFilePlay`) | play count / scrobble at 90 %, history rows for the app's file plays (stats, taste, Your DJ, Your Year) | `file-plays.test.ts`, `profiles.test.ts`, `music-plays.test.ts` |
 | `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key (also the owner's password from a kids profile); recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts`, `profiles.test.ts` |
@@ -1026,7 +1039,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `network.ts` Caddy start / stop | a Caddy killed by `stopCaddy` is never taken for a crash (its exit is ignored once `child` moved on); `caddy validate` runs async | `network-caddy.test.ts`, `network.test.ts` |
 | `deploy/install.sh`, `docker/entrypoint.sh` | `--upgrade` keeps every .env setting (it reads them in `load_settings_quietly`, not `configure`); PUID/PGID after a start as root | `sudo bash scripts/test-install.sh`, CI "Docker image build" PUID smoke tests |
 | `notify/smtp.ts sendMail` | the password goes only over TLS (465 or STARTTLS), except to a server on this computer or the home network | `smtp.test.ts`, `requests-seerr.test.ts` |
-| `server/src/routes/jellyfin/*`, `server/src/services/jellyfin/*`, `routes/jellyfinAdmin.ts` | Jellyfin for Android TV and Swiftfin on real devices (sign-in, Quick Connect, a direct play, an HEVC transcode, resume, subtitles, watched, a music album in Android TV and in the website, a Live TV channel and a recording in Android TV and in the website); `node scripts/jellyfin-smoke.mjs`; `node scripts/jellyfin-web-check.cjs`; `/jellyfin` and `/jellyfin/web` answer 404 while off | `server/test/jellyfin-browse.test.ts`, `jellyfin-web-archive.test.ts`, `jellyfin-admin.test.ts`, `jellyfin-web-serve.test.ts`, `jellyfin-socket.test.ts`, `jellyfin-system.test.ts`, `jellyfin-prefs.test.ts`, `jellyfin-collections.test.ts`, `jellyfin-itempage.test.ts`, `jellyfin-dashboard.test.ts`, `jellyfin-streams.test.ts`, `jellyfin-music-dto.test.ts`, `jellyfin-music-query.test.ts`, `jellyfin-artists.test.ts`, `jellyfin-lyrics.test.ts`, `jellyfin-playlists.test.ts`, `jellyfin-audio.test.ts`, `jellyfin-universal.test.ts`, `jellyfin-livetv-access.test.ts`, `jellyfin-livetv-dto.test.ts`, `jellyfin-livetv-channels.test.ts`, `jellyfin-livetv-programs.test.ts`, `jellyfin-livetv-watch.test.ts`, `jellyfin-livetv-timers.test.ts`, `jellyfin-livetv-series.test.ts`, `jellyfin-livetv-recordings.test.ts`, `web/test/sw.test.ts`, `web/test/jellyfin-admin.test.ts`, `jellyfin-discovery.test.ts`, `jellyfin-ids.test.ts`, `jellyfin-images.test.ts`, `jellyfin-import.test.ts`, `jellyfin-items.test.ts`, `jellyfin-playback.test.ts`, `jellyfin-profile.test.ts`, `jellyfin-progress.test.ts`, `jellyfin-quick-connect.test.ts`, `jellyfin-router.test.ts`, `jellyfin-signin.test.ts`, `security-audit.test.ts`, `instant-play.test.ts`, `streaming.test.ts` |
+| `server/src/routes/jellyfin/*`, `server/src/services/jellyfin/*`, `routes/jellyfinAdmin.ts` | Jellyfin for Android TV and Swiftfin on real devices (sign-in, Quick Connect, a direct play, an HEVC transcode, resume, subtitles, watched, a music album in Android TV and in the website, a Live TV channel and a recording in Android TV and in the website, skip intro and a scrub preview in Android TV and the website); `node scripts/jellyfin-smoke.mjs`; `node scripts/jellyfin-web-check.cjs`; `/jellyfin` and `/jellyfin/web` answer 404 while off | `server/test/jellyfin-browse.test.ts`, `jellyfin-web-archive.test.ts`, `jellyfin-admin.test.ts`, `jellyfin-web-serve.test.ts`, `jellyfin-socket.test.ts`, `jellyfin-system.test.ts`, `jellyfin-prefs.test.ts`, `jellyfin-collections.test.ts`, `jellyfin-itempage.test.ts`, `jellyfin-dashboard.test.ts`, `jellyfin-streams.test.ts`, `jellyfin-music-dto.test.ts`, `jellyfin-music-query.test.ts`, `jellyfin-artists.test.ts`, `jellyfin-lyrics.test.ts`, `jellyfin-playlists.test.ts`, `jellyfin-audio.test.ts`, `jellyfin-universal.test.ts`, `jellyfin-livetv-access.test.ts`, `jellyfin-livetv-dto.test.ts`, `jellyfin-livetv-channels.test.ts`, `jellyfin-livetv-programs.test.ts`, `jellyfin-livetv-watch.test.ts`, `jellyfin-livetv-timers.test.ts`, `jellyfin-livetv-series.test.ts`, `jellyfin-livetv-recordings.test.ts`, `jellyfin-segments.test.ts`, `jellyfin-trickplay.test.ts`, `jellyfin-search.test.ts`, `jellyfin-filters.test.ts`, `decide.test.ts`, `help.test.ts`, `web/test/sw.test.ts`, `web/test/jellyfin-admin.test.ts`, `jellyfin-discovery.test.ts`, `jellyfin-ids.test.ts`, `jellyfin-images.test.ts`, `jellyfin-import.test.ts`, `jellyfin-items.test.ts`, `jellyfin-playback.test.ts`, `jellyfin-profile.test.ts`, `jellyfin-progress.test.ts`, `jellyfin-quick-connect.test.ts`, `jellyfin-router.test.ts`, `jellyfin-signin.test.ts`, `security-audit.test.ts`, `instant-play.test.ts`, `streaming.test.ts` |
 
 ## Shared things
 - Env overrides for outside services: `MEDIAMAX_<SERVICE>_API_BASE` (e.g. `MEDIAMAX_INTRODB_API_BASE`, `MEDIAMAX_ANISKIP_API_BASE`,
