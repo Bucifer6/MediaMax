@@ -29,7 +29,7 @@ route('GET', '/Items/Root', () => ({ Id: serverGuid(), Type: 'UserRootFolder', N
 function single(c: JfCall) {
   const r = resolveItemGuid(c.auth!.user, c.params.itemId, true);
   if (!r) throw notFound('Item not found');
-  if (r.kind === 'item') return itemDtos(c.auth!.user, [r.item], { full: true })[0];
+  if (r.kind === 'item') return itemDtos(c.auth!.user, [r.item], { full: true, trickplay: true })[0];
   if (r.kind === 'library') return libraryDto(r.lib);
   if (r.kind === 'view') return viewDto(r.view);
   if (r.kind === 'channel') return channelDto(r.channel, { currentProgram: true });

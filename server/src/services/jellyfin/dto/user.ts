@@ -10,7 +10,9 @@ import { getUserConfiguration } from '../prefs.js';
 
 export function userDto(u: User) {
   return {
-    Name: qualifiedName(u),
+    // The apps pre-fill this as the user name when signing in again, so accounts send their username. Profiles only
+    // sign in by Quick Connect and keep "Owner › Profile".
+    Name: u.parentUserId ? qualifiedName(u) : u.username,
     ServerId: serverGuid(),
     Id: toGuid('user', u.id),
     PrimaryImageTag: null as string | null,

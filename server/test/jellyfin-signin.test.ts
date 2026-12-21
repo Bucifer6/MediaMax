@@ -3,7 +3,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 
-const { createUser, authenticate } = await import('../src/services/auth.ts');
+const { createUser, authenticate, issueToken } = await import('../src/services/auth.ts');
 const { createProfile } = await import('../src/services/profiles.ts');
 const { buildApp } = await import('../src/app.ts');
 const { db } = await import('../src/db.ts');
@@ -118,4 +118,15 @@ test('Users/Public emits the username so the tile name signs in, even when the d
   const tile = list.find((u: any) => u.Name === 'jf-login');
   assert.ok(tile, JSON.stringify(list));
   assert.equal((await signIn(tile.Name, 'pass1234')).statusCode, 200);
+});
+
+test('UserDto.Name is the username for accounts, "Owner › Profile" for profiles', async () => {
+  const named = await createUser({ username: 'jfs-named', displayName: 'Jane Doe', password: 'pass1234' } as any);
+  const kid = await createProfile(named, named.id, { displayName: 'Kid' });
+  const me = (t: string) => app.inject({ url: '/jellyfin/Users/Me', headers: emby(t) });
+  const auth = (await signIn('jfs-named', 'pass1234')).json();
+  assert.equal(auth.User.Name, 'jfs-named');
+  assert.equal((await me(auth.AccessToken)).json().Name, 'jfs-named');
+  const kidTok = issueToken(kid.id, { deviceId: 'jfs-kid', deviceName: 'TV', platform: 'androidtv' }).token;
+  assert.equal((await me(kidTok)).json().Name, 'Jane Doe › Kid');
 });

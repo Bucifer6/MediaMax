@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type { RateLimitPluginOptions } from '@fastify/rate-limit';
 import { extractToken } from '../http.js';
-import { parseJellyfinAuth } from '../services/jellyfin/clientAuth.js';
+import { JELLYFIN_PATH, parseJellyfinAuth } from '../services/jellyfin/clientAuth.js';
 import { jellyfinEnabled } from '../services/jellyfin/settings.js';
 import { HttpError } from './errors.js';
 import { limitAddress } from './lockout.js';
@@ -34,7 +34,6 @@ export const isLoopback = (ip: string | undefined | null) => !!ip && LOOPBACK.te
  * folder that reads a token (token guesses there must count).
  */
 const JELLYFIN_WEB_PATH = /^\/jellyfin\/web\/(?!configurationpages?(?:[/?]|$))/i;
-const JELLYFIN_PATH = /^\/jellyfin(?:[/?]|$)/i;
 
 const tokenHash = (token: string) => crypto.createHash('sha256').update(token).digest('base64url').slice(0, 22);
 

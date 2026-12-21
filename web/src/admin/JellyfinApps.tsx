@@ -101,7 +101,7 @@ export function JellyfinApps() {
 
   return (
     <div>
-      <AdminHeader title={tr('admin.jellyfin.title')} subtitle={tr('admin.jellyfin.subtitle')} />
+      <AdminHeader help="admin-jellyfin-apps" title={tr('admin.jellyfin.title')} subtitle={tr('admin.jellyfin.subtitle')} />
       <div className="settings-card">
         {state.loading && !st ? <Skeleton h={80} /> : state.error ? <ErrorState message={state.error} onRetry={state.reload} /> : st ? (
           <>

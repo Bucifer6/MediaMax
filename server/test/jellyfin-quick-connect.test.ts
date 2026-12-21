@@ -238,6 +238,14 @@ test('link codes switched off: Enabled false, Initiate and approve 403', async (
   assert.equal((await preview(u.token, init.Code)).statusCode, 403);
 });
 
+test('Link codes off: polling and redeeming an already-approved code are refused', async () => {
+  const { Secret, Code } = await initiate();
+  assert.equal((await approve((await signedIn('qc-off-approved')).token, Code)).statusCode, 200);
+  updateBranding({ features: { linkCodes: false } } as any);
+  assert.equal((await jf('GET', `/QuickConnect/Connect?secret=${Secret}`)).statusCode, 403);
+  assert.equal((await jf('POST', '/Users/AuthenticateWithQuickConnect', { Secret })).statusCode, 403);
+});
+
 test('Authorize: the caller approves as themself; another userId is 403', async () => {
   const u = await signedIn('qc-authorize');
   const other = await signedIn('qc-authorize-other');

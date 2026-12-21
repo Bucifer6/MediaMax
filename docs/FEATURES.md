@@ -97,7 +97,7 @@ is free, with no licence, no per-device unlocks and no playback time limits.
 | Remote (WAN) bitrate limit; LAN unlimited unless measured otherwise | ✅ | ✅ | ✅ | ✅ |
 | Audio track selection & language preferences | ✅ | ✅ | ✅ | ✅ |
 | Resume, watched state, continue watching, next up | ✅ | ✅ | ✅ | ✅ |
-| Skip intro / credits (audio-fingerprint detection) | Pass | Plugin | Premiere | ✅ built in |
+| Skip intro / credits (audio-fingerprint detection) | Pass | Plugin | Premiere | ✅ built in, also in the Jellyfin apps |
 | Crowdsourced skip segments (IntroDB, AniSkip) with per-segment auto-skip (intro, recap, ads, previews, credits) | ❌ | Plugin | ❌ | ✅ |
 | Subtitle AutoSync against an embedded track (delay, frame-rate drift, per-scene drift), applied without restarting | ❌ | ❌ | ❌ | ✅ |
 | HDR subtitle comfort (dimmed colour / controls while HDR plays), SDH stripping, RTL punctuation fix, free-form subtitle styling | ❌ | ❌ | ❌ | ✅ |
@@ -131,7 +131,7 @@ is free, with no licence, no per-device unlocks and no playback time limits.
 | Play to Sonos (queue playback, group volume) | ✅ | 🟡 (as DLNA) | 🟡 (as DLNA) | ✅ |
 | Play to Kodi (JSON-RPC, mDNS discovery) | ❌ | 🟡 (as DLNA) | 🟡 (as DLNA) | ✅ |
 | AirPlay from the web player (Safari) and iOS app | ✅ | ✅ | ✅ | ✅ |
-| Seek-bar preview thumbnails (trickplay) | ✅ | ✅ | ✅ | ✅ |
+| Seek-bar preview thumbnails (trickplay) | ✅ | ✅ | ✅ | ✅, also in the Jellyfin apps |
 | Trickplay in the native apps (phone drag, Android TV / Apple TV D-pad and Siri Remote seek) with chapter names, offline with downloads, data-saver mode | ✅ | 🟡 | ✅ | ✅ |
 | Trickplay on Samsung/LG TV (web TV mode) while seeking with the remote | ✅ | 🟡 | 🟡 | ✅ |
 | Online subtitle search & auto-download (OpenSubtitles + Subs.ro + plugin providers, release scoring, hash matching, archive unpacking, encoding/diacritics fixes, alass sync) | ✅ | Plugin | ✅ (in-player search: Premiere) | ✅ |
@@ -223,6 +223,7 @@ Vibe has the request app built in — no separate Overseerr/Jellyseerr container
 | Feature | Plex | Jellyfin | Emby | Vibe |
 |---|:-:|:-:|:-:|:-:|
 | Web, iOS, Android, Apple TV, Android TV apps | ✅ | ✅ | ✅ | 🧪 built; store release pending (web ✅) |
+| Use the official Jellyfin apps with this server (made for Jellyfin for Android TV and Fire TV, Android, iPhone/iPad, Swiftfin and Jellyfin's website; Findroid, Streamyfin and Infuse should work): films, TV, music, Live TV and recordings, watched status and resume shared with the Vibe apps, all of Vibe's access rules | ❌ | ✅ | ❌ | ✅ (off by default: Admin → Jellyfin apps; no SyncPlay, remote control or downloads in those apps) |
 | Apple CarPlay (music, audiobooks, podcasts) | Plexamp | Third-party | Premiere | ✅ (±15/30 s for audiobooks, podcasts and long mixes alongside next/previous, speed button; Siri "Play … in Vibe" opt-in) |
 | Android Auto (music, audiobooks, podcasts) | Plexamp | ✅ (no audiobooks) | Premiere | ✅ (±15/30 s for audiobooks, podcasts and long mixes alongside next/previous, speed button; Google Assistant "play …", seek and speed by voice) |
 | Samsung Tizen, LG webOS, Hisense VIDAA (wrapper apps + web TV mode with D-pad navigation; Back on Home asks "Press Back again to exit"; VIDAA untested on a set) | ✅ | ✅ | ✅ | ✅ |

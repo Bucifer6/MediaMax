@@ -92,3 +92,11 @@ test('maxWidth, width and fillWidth are accepted; the original is used when abse
     assert.equal(r.statusCode, 200, q);
   }
 });
+
+test('artwork by signed tag is public; by the caller’s token it is private', async () => {
+  const img = `/Items/${toGuid('item', 'im1')}/Images/Primary`;
+  const tag = (await authed(`/Items/${toGuid('item', 'im1')}`)).json().ImageTags.Primary;
+  assert.equal((await anon(`${img}?tag=${tag}`)).headers['cache-control'], 'public, max-age=604800');
+  assert.equal((await authed(img)).headers['cache-control'], 'private, max-age=604800');
+  assert.equal((await authed(`${img}?tag=nonsense`)).headers['cache-control'], 'private, max-age=604800'); // the token fallback of the existing test
+});
