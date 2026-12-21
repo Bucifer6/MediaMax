@@ -23,24 +23,36 @@ const guids = (q: JfQuery, name: string, kind: 'item' | 'person' | 'genre'): str
 
 const AUDIO_TYPES = new Set<string>(['track', 'bookpart', 'podcastepisode']);
 const VIDEO_TYPES = ['movie', 'episode', 'video'];
+/** `MediaTypes` values → Vibe types. Values missing here (Book and others) are ignored. */
+const MEDIA_TYPES: Record<string, string[]> = { audio: [...AUDIO_TYPES], video: VIDEO_TYPES, photo: ['photo'] };
 const TITLE_KEYS = new Set(['sortname', 'name', 'indexnumber', 'parentindexnumber']);
 const MUSIC_KEYS = new Set(['album', 'albumartist', 'artist', 'playcount']);
 
 /**
  * An ORDER BY body for music lists (disc → track, album, artist, play count, several keys), or null when the
- * single-key path of `queryItems` is enough. Built from column terms only: no bound parameters.
+ * single-key path of `queryItems` is enough. Disc → track order stands in for the title only within one album
+ * (`oneAlbum`, or after an `Album` key, which also keeps each album's songs together); wider song lists sort by title.
+ * Several keys take this path too, except a DatePlayed list without a music key.
+ * Built from column terms only: no bound parameters.
  */
-export function musicOrder(keys: string[], orders: string[], types: string[], albumParent = false): string | null {
+export function musicOrder(keys: string[], orders: string[], oneAlbum = false): string | null {
   const lower = keys.map((k) => k.toLowerCase());
-  const audioList = albumParent || (types.length > 0 && types.every((t) => AUDIO_TYPES.has(t)));
-  if (!(lower.some((k) => MUSIC_KEYS.has(k)) || lower.length > 1 || (audioList && lower.some((k) => TITLE_KEYS.has(k))))) return null;
+  // Without a music key, a DatePlayed list (the website's shows "Date played" is `DatePlayed,SortName`) takes the
+  // single-key path, whose last-played sort dates a show by its episodes.
+  const several = lower.length > 1 && !lower.includes('dateplayed');
+  if (!(lower.some((k) => MUSIC_KEYS.has(k)) || several || (oneAlbum && lower.some((k) => TITLE_KEYS.has(k))))) return null;
   const terms: string[] = [];
+  let byTrack = oneAlbum;
   lower.forEach((k, n) => {
     const dir = (orders[n] ?? orders[orders.length - 1] ?? '').toLowerCase() === 'descending' ? 'DESC' : 'ASC';
     let t: string | null = null;
-    if (k === 'indexnumber' || k === 'parentindexnumber' || ((k === 'sortname' || k === 'name') && audioList)) t = `COALESCE(i.parent_idx, 0) ${dir}, COALESCE(i.idx, 0) ${dir}`;
+    if (k === 'indexnumber' || k === 'parentindexnumber' || ((k === 'sortname' || k === 'name') && byTrack)) t = `COALESCE(i.parent_idx, 0) ${dir}, COALESCE(i.idx, 0) ${dir}`;
     else if (k === 'sortname' || k === 'name') t = `i.sort_title ${dir}`;
-    else if (k === 'album') t = `CASE WHEN i.type = 'track' THEN p.sort_title ELSE i.sort_title END ${dir}`;
+    else if (k === 'album') {
+      // Two albums with the same title (two artists' "Greatest Hits") must not interleave their songs.
+      t = `CASE WHEN i.type = 'track' THEN p.sort_title ELSE i.sort_title END ${dir}, i.parent_id ${dir}`;
+      byTrack = true;
+    }
     else if (k === 'albumartist' || k === 'artist') t = `CASE i.type WHEN 'track' THEN g.sort_title WHEN 'album' THEN p.sort_title ELSE i.sort_title END ${dir}`;
     else if (k === 'playcount') t = `COALESCE(ud.play_count, 0) ${dir}`;
     else if (k === 'dateplayed') t = `COALESCE(ud.last_played_at, '') ${dir}`;
@@ -178,8 +190,7 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
     return kind ? playlistPage(user, q, kind, limit, offset) : empty;
   }
   const filters = q.list('filters').map((f) => f.toLowerCase());
-  const mediaTypes = [...new Set(q.list('mediaTypes').flatMap((t) => (t.toLowerCase() === 'audio' ? [...AUDIO_TYPES] : t.toLowerCase() === 'video' ? VIDEO_TYPES : [])))];
-  if (q.list('mediaTypes').length && !mediaTypes.length) return empty;
+  const mediaTypes = [...new Set(q.list('mediaTypes').flatMap((t) => MEDIA_TYPES[t.toLowerCase()] ?? []))];
   if (collectionsView) {
     types = asked.length && !onlyBoxSets ? [] : ['collection'];
     if (!types.length) return empty;
@@ -212,7 +223,6 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
   const search = q.get('searchTerm');
   const letter = q.get('nameStartsWith');
   const sort = sortOf(q.list('sortBy')[0]);
-  const orderBody = musicOrder(q.list('sortBy'), q.list('sortOrder'), types ?? [], albumParent);
   const order = q.get('sortOrder')?.toLowerCase() === 'descending' ? 'desc' : q.get('sortOrder') ? 'asc' : undefined;
   const exclude = new Set(guids(q, 'excludeItemIds', 'item'));
   const done = (r: Paged<Item>): Paged<Item> => (exclude.size ? { ...r, items: r.items.filter((i) => !exclude.has(i.id)) } : r);
@@ -240,6 +250,8 @@ export function itemsQuery(user: User, q: JfQuery): Paged<Item> {
   const artistIds = idList('artistIds');
   const contributingIds = idList('contributingArtistIds');
   if (albumIds === null || albumArtistIds === null || artistIds === null || contributingIds === null) return empty;
+  const oneAlbum = albumParent || (!!albumIds && (JSON.parse(albumIds) as string[]).length === 1);
+  const orderBody = musicOrder(q.list('sortBy'), q.list('sortOrder'), oneAlbum);
   const IN = 'IN (SELECT value FROM json_each(?))';
   const albumArtistCond = `((i.type = 'album' AND i.parent_id ${IN}) OR (i.type <> 'album' AND i.grandparent_id ${IN}))`;
   /** Credited on a song (any), or, for an album, on a song this viewer can see (the access params follow the two lists). */

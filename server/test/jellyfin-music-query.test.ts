@@ -77,12 +77,33 @@ test('Vibe rules: other library, blocked tag, music switched off', async () => {
   try { assert.equal((await get('/Items?IncludeItemTypes=Audio,MusicAlbum&Recursive=true')).json().TotalRecordCount, 0); }
   finally { updateBranding({ features: feats }); }
 });
+test('song lists wider than one album are alphabetical; one album keeps disc → track', async () => {
+  assert.deepEqual(names((await get('/Items?IncludeItemTypes=Audio&Recursive=true&SortBy=SortName')).json()), ['Bonus', 'First', 'Pop Song', 'Rude', 'Second', 'Third']);
+  assert.deepEqual(names((await get(`/Items?ParentId=${toGuid('library', m.lib)}&IncludeItemTypes=Audio&Recursive=true&SortBy=SortName`)).json()), ['Bonus', 'First', 'Pop Song', 'Rude', 'Second', 'Third']);
+  assert.deepEqual(names((await get(`/Items?ParentId=${G(m.arA)}&Recursive=true&IncludeItemTypes=Audio&SortBy=SortName`)).json()), ['Bonus', 'First', 'Rude', 'Second', 'Third']);
+  assert.deepEqual(names((await get(`/Items?AlbumIds=${G(m.al1)}&IncludeItemTypes=Audio&Recursive=true&SortBy=SortName`)).json()), ['Bonus', 'First', 'Second', 'Rude', 'Third']);
+  assert.deepEqual(names((await get(`/Items?AlbumIds=${G(m.al1)},${G(m.al2)}&IncludeItemTypes=Audio&Recursive=true&SortBy=SortName`)).json()), ['Bonus', 'First', 'Pop Song', 'Rude', 'Second', 'Third']);
+});
+test('Album,SortName keeps two albums with the same title apart', async () => {
+  const now = new Date().toISOString();
+  db.insert('libraries', { id: 'mq-gh', name: 'GH', type: 'music', paths: '[]', created_at: now });
+  const it = (id: string, o: Record<string, unknown>) => db.insert('items', { id, library_id: 'mq-gh', added_at: now, updated_at: now, sort_title: String(o.title).toLowerCase(), ...o });
+  it('mq-gh-a', { type: 'album', title: 'Greatest Hits', parent_id: m.arA });
+  it('mq-gh-b', { type: 'album', title: 'Greatest Hits', parent_id: m.arB });
+  it('mq-gh-a1', { type: 'track', title: 'Zed', parent_id: 'mq-gh-a', parent_idx: 1, idx: 1 });
+  it('mq-gh-a2', { type: 'track', title: 'Apple', parent_id: 'mq-gh-a', parent_idx: 1, idx: 2 });
+  it('mq-gh-b1', { type: 'track', title: 'Mango', parent_id: 'mq-gh-b', parent_idx: 1, idx: 1 });
+  it('mq-gh-b2', { type: 'track', title: 'Banana', parent_id: 'mq-gh-b', parent_idx: 1, idx: 2 });
+  const adminTok = issueToken(admin.id, { deviceId: 'mq-3', deviceName: 'TV', platform: 'androidtv' }).token;
+  const r = (await get(`/Items?ParentId=${toGuid('library', 'mq-gh')}&IncludeItemTypes=Audio&Recursive=true&SortBy=Album,SortName`, adminTok)).json();
+  assert.deepEqual(names(r), ['Zed', 'Apple', 'Mango', 'Banana']);
+});
 test('musicOrder', () => {
-  assert.equal(musicOrder(['SortName'], [], ['movie']), null);
-  const AUDIO = ['track', 'bookpart', 'podcastepisode']; // what IncludeItemTypes=Audio becomes
-  assert.equal(musicOrder(['SortName'], [], AUDIO), 'COALESCE(i.parent_idx, 0) ASC, COALESCE(i.idx, 0) ASC, i.sort_title ASC');
-  assert.equal(musicOrder(['SortName'], [], [], true), 'COALESCE(i.parent_idx, 0) ASC, COALESCE(i.idx, 0) ASC, i.sort_title ASC');
-  assert.equal(musicOrder(['SortName'], [], ['track', 'movie']), null);
-  assert.equal(musicOrder(['PlayCount'], ['Descending'], AUDIO), 'COALESCE(ud.play_count, 0) DESC, i.sort_title ASC');
-  assert.equal(musicOrder(['Album', 'SortName'], [], AUDIO), "CASE WHEN i.type = 'track' THEN p.sort_title ELSE i.sort_title END ASC, COALESCE(i.parent_idx, 0) ASC, COALESCE(i.idx, 0) ASC, i.sort_title ASC");
+  assert.equal(musicOrder(['SortName'], [], false), null);
+  assert.equal(musicOrder(['SortName'], [], true), 'COALESCE(i.parent_idx, 0) ASC, COALESCE(i.idx, 0) ASC, i.sort_title ASC');
+  assert.equal(musicOrder(['DatePlayed', 'SortName'], ['Descending'], false), null);
+  assert.equal(musicOrder(['ProductionYear', 'SortName'], ['Descending', 'Ascending'], false), 'COALESCE(i.year, 0) DESC, i.sort_title ASC');
+  assert.equal(musicOrder(['PlayCount'], ['Descending'], false), 'COALESCE(ud.play_count, 0) DESC, i.sort_title ASC');
+  assert.equal(musicOrder(['Album', 'SortName'], [], false), "CASE WHEN i.type = 'track' THEN p.sort_title ELSE i.sort_title END ASC, i.parent_id ASC, COALESCE(i.parent_idx, 0) ASC, COALESCE(i.idx, 0) ASC, i.sort_title ASC");
+  assert.equal(musicOrder(['PlayCount', 'SortName'], ['Descending', 'Ascending'], false), 'COALESCE(ud.play_count, 0) DESC, i.sort_title ASC');
 });
