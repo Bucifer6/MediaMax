@@ -139,9 +139,11 @@ route('GET', '/Items/Filters', (c) => ({ Genres: genres(user(c)), Years: [], Off
 route('GET', '/Items/Filters2', (c) => ({ Genres: genres(user(c)).map((g) => ({ Name: g, Id: nameItemDto('genre', g).Id })), Tags: [] }));
 
 function similar(c: JfCall) {
-  const id = itemId(c, c.params.itemId);
+  const id = vibeIdOf(c.params.itemId, 'item');
+  if (!id) throw notFound('Item not found');
+  const row = assertCanSee(user(c), id);
   const limit = toInt(c.q.int('limit'), 12, 1, 50);
-  if (db.get<{ type: string }>('SELECT type FROM items WHERE id = ?', id)?.type === 'track') {
+  if (row.type === 'track') {
     try {
       return list(dtos(user(c), similarSongs(user(c), id, limit)));
     } catch (e) {
