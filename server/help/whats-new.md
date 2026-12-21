@@ -1,7 +1,15 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.50
+version: 1.0.51
 ---
+
+**More of the Jellyfin apps: phone apps, music and live TV · 1.0.51**
+
+- **The official Jellyfin phone apps and Jellyfin's website.** With Admin → Jellyfin apps on, Jellyfin for Android, Jellyfin Mobile for iOS and Jellyfin's own website at /jellyfin/web now work with Vibe, alongside Android TV and Swiftfin. Vibe downloads the website the first time you turn the feature on; Admin → Jellyfin apps shows its progress, and there is a way to install it from a file when the server can't reach the internet. Findroid, Streamyfin and Infuse should work too.
+- **Music in the Jellyfin apps.** Albums, artists, songs, genres and playlists, with lyrics, instant mixes from Vibe's radio, and playlists you can make and edit. Plays count once and reach your history and Last.fm or ListenBrainz just as in Vibe. Android Auto works through Jellyfin for Android.
+- **Live TV in the Jellyfin apps.** Channels in your own order with favourites, the guide, and channels that play through Vibe's tuner sharing. Record a programme or a whole series (it becomes a Vibe recording rule) and watch your recordings, grouped by series.
+- **Skip intro, scrub previews, search and surround sound.** The Jellyfin apps get Vibe's skip intro and credits buttons, thumbnails while seeking, search for people and live TV, filters for each library, and surround sound passthrough when a film has to be converted.
+- **Vibe's rules still apply everywhere.** Library access, parental limits and tags, viewing schedules, live TV and recording permissions, and stream limits work the same in the Jellyfin apps. The new Help Centre article "Use Jellyfin apps with Vibe" explains how to set it up.
 
 **Jellyfin apps, parental tags and schedules · 1.0.50**
 

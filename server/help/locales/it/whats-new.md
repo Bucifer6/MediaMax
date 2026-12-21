@@ -1,7 +1,15 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.50
+version: 1.0.51
 ---
+
+**Più app Jellyfin: app per telefono, musica e TV in diretta · 1.0.51**
+
+- **Le app Jellyfin ufficiali per telefono e il sito web di Jellyfin.** Con Amministrazione → App Jellyfin attivo, Jellyfin per Android, Jellyfin Mobile per iOS e il sito web di Jellyfin in /jellyfin/web ora funzionano con Vibe, insieme ad Android TV e Swiftfin. Vibe scarica il sito web la prima volta che attivi la funzione; Amministrazione → App Jellyfin ne mostra l'avanzamento, e c'è un modo per installarlo da un file quando il server non può raggiungere internet. Dovrebbero funzionare anche Findroid, Streamyfin e Infuse.
+- **Musica nelle app Jellyfin.** Album, artisti, brani, generi e playlist, con i testi, gli Instant Mix dalla radio di Vibe e playlist che puoi creare e modificare. Le riproduzioni contano una volta sola e finiscono nella tua cronologia e su Last.fm o ListenBrainz proprio come in Vibe. Android Auto funziona tramite Jellyfin per Android.
+- **TV in diretta nelle app Jellyfin.** I canali nell'ordine che hai scelto, con i preferiti, la guida e i canali che si riproducono tramite la condivisione dei sintonizzatori di Vibe. Registra un programma o un'intera serie (diventa una regola di registrazione di Vibe) e guarda le tue registrazioni, raggruppate per serie.
+- **Salta intro, anteprime durante lo scorrimento, ricerca e audio surround.** Le app Jellyfin ricevono i pulsanti di Vibe per saltare intro e titoli di coda, le miniature mentre ti sposti nel video, la ricerca di persone e della TV in diretta, i filtri per ogni libreria e il passthrough dell'audio surround quando un film deve essere convertito.
+- **Le regole di Vibe continuano a valere ovunque.** L'accesso alle librerie, i limiti e i tag del controllo parentale, gli orari di visione, i permessi per la TV in diretta e per registrare e i limiti di stream funzionano allo stesso modo nelle app Jellyfin. Il nuovo articolo del Centro assistenza «Usare le app Jellyfin con Vibe» spiega come configurarlo.
 
 **App Jellyfin, tag e orari del controllo parentale · 1.0.50**
 

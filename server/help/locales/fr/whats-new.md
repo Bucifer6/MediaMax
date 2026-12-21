@@ -1,7 +1,15 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.50
+version: 1.0.51
 ---
+
+**Plus d’applications Jellyfin : applications pour téléphone, musique et TV en direct · 1.0.51**
+
+- **Les applications Jellyfin officielles pour téléphone et le site web de Jellyfin.** Avec Administration → Applications Jellyfin activé, Jellyfin pour Android, Jellyfin Mobile pour iOS et le site web de Jellyfin à /jellyfin/web fonctionnent désormais avec Vibe, en plus d’Android TV et de Swiftfin. Vibe télécharge le site web la première fois que vous activez la fonction ; Administration → Applications Jellyfin affiche la progression, et vous pouvez l’installer depuis un fichier quand le serveur n’a pas accès à Internet. Findroid, Streamyfin et Infuse devraient aussi fonctionner.
+- **La musique dans les applications Jellyfin.** Albums, artistes, morceaux, genres et playlists, avec les paroles, des Instant Mix depuis la radio de Vibe, et des playlists que vous pouvez créer et modifier. Chaque lecture n’est comptée qu’une fois et remonte dans votre historique et vers Last.fm ou ListenBrainz, comme dans Vibe. Android Auto fonctionne via Jellyfin pour Android.
+- **La TV en direct dans les applications Jellyfin.** Les chaînes dans l’ordre que vous avez choisi, avec vos favorites, le guide, et des chaînes lues via le partage de tuners de Vibe. Enregistrez une émission ou toute une série (elle devient une règle d’enregistrement Vibe) et regardez vos enregistrements, regroupés par série.
+- **Passer l’intro, aperçus dans la barre de lecture, recherche et son surround.** Les applications Jellyfin reçoivent les boutons de Vibe pour passer le générique de début et de fin, des miniatures quand vous vous déplacez dans la vidéo, la recherche de personnes et de TV en direct, des filtres pour chaque bibliothèque, et le son surround transmis tel quel quand un film doit être converti.
+- **Les règles de Vibe s’appliquent toujours partout.** L’accès aux bibliothèques, les limites et tags du contrôle parental, les horaires de visionnage, les autorisations de TV en direct et d’enregistrement et les limites de flux fonctionnent de la même façon dans les applications Jellyfin. Le nouvel article du Centre d’aide « Utiliser les applications Jellyfin avec Vibe » explique comment le mettre en place.
 
 **Applications Jellyfin, tags et horaires du contrôle parental · 1.0.50**
 

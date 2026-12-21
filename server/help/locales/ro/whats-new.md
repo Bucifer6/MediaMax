@@ -1,7 +1,15 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.50
+version: 1.0.51
 ---
+
+**Mai mult din aplicațiile Jellyfin: aplicații de telefon, muzică și TV live · 1.0.51**
+
+- **Aplicațiile oficiale Jellyfin pentru telefon și site-ul web Jellyfin.** Cu Administrare → Aplicații Jellyfin pornit, Jellyfin pentru Android, Jellyfin Mobile pentru iOS și site-ul web propriu al Jellyfin, la /jellyfin/web, funcționează acum cu Vibe, alături de Android TV și Swiftfin. Vibe descarcă site-ul web prima dată când pornești funcția; Administrare → Aplicații Jellyfin arată progresul și există o cale de a-l instala dintr-un fișier când serverul nu are acces la internet. Ar trebui să meargă și Findroid, Streamyfin și Infuse.
+- **Muzică în aplicațiile Jellyfin.** Albume, artiști, melodii, genuri și playlisturi, cu versuri, Instant Mix din radioul Vibe și playlisturi pe care le poți crea și edita. Redările se numără o singură dată și ajung în istoricul tău și în Last.fm sau ListenBrainz exact ca în Vibe. Android Auto funcționează prin Jellyfin pentru Android.
+- **TV live în aplicațiile Jellyfin.** Canalele în ordinea ta, cu favorite, ghidul și canale care se redau prin partajarea tunerului din Vibe. Înregistrează o emisiune sau un serial întreg (devine o regulă de înregistrare Vibe) și vizionează-ți înregistrările, grupate pe seriale.
+- **Sari peste intro, previzualizări la derulare, căutare și sunet surround.** Aplicațiile Jellyfin primesc butoanele Vibe de sărit peste intro și generic, miniaturi în timpul derulării, căutare după persoane și în TV live, filtre pentru fiecare bibliotecă și trimiterea directă a sunetului surround (passthrough) când un film trebuie convertit.
+- **Regulile Vibe se aplică în continuare peste tot.** Accesul la biblioteci, limitele și etichetele controlului parental, programele de vizionare, permisiunile pentru TV live și înregistrare și limitele de fluxuri funcționează la fel în aplicațiile Jellyfin. Noul articol din Centrul de ajutor „Folosește aplicațiile Jellyfin cu Vibe” explică cum se configurează.
 
 **Aplicații Jellyfin, etichete și program pentru controlul parental · 1.0.50**
 
