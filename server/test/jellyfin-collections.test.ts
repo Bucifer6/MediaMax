@@ -49,6 +49,26 @@ test('collections with no visible member are never listed by name, with or witho
   assert.deepEqual((await get('/Items?IncludeItemTypes=BoxSet&Recursive=true&SearchTerm=TRIL')).json().Items.map((i: any) => i.Name), ['Trilogy']);
   assert.deepEqual((await get('/Items?IncludeItemTypes=BoxSet&Recursive=true', nobodyTok)).json().Items, []);
 });
+test('mixed-type and untyped queries never list a hidden collection', async () => {
+  for (const url of ['/Items?IncludeItemTypes=Movie,BoxSet&Recursive=true&SearchTerm=secret', '/Items?Recursive=true&SearchTerm=secret']) {
+    assert.deepEqual((await get(url)).json().Items, [], url);
+  }
+  assert.deepEqual((await get('/Items?IncludeItemTypes=Movie,BoxSet&Recursive=true&SearchTerm=TRIL')).json().Items.map((i: any) => i.Name), ['Trilogy']);
+  assert.deepEqual((await get('/Items?Recursive=true&SearchTerm=TRIL')).json().Items.map((i: any) => i.Name), ['Trilogy']);
+  assert.deepEqual((await get('/Items?Recursive=true&SearchTerm=secret', nobodyTok)).json().Items, []);
+});
+test('BoxSet and Collections-view lists honour the usual filters', async () => {
+  const names = async (url: string) => (await get(url)).json().Items.map((i: any) => i.Name);
+  assert.deepEqual(await names('/Items?IncludeItemTypes=BoxSet&Recursive=true&Filters=IsFavorite'), []);
+  assert.deepEqual(await names(`/Items?ParentId=${toGuid('view', 'collections')}&IsFavorite=true`), []);
+  assert.deepEqual(await names(`/Items?ParentId=${toGuid('view', 'collections')}&NameStartsWith=Z`), []);
+  assert.deepEqual(await names('/Items?IncludeItemTypes=BoxSet&Recursive=true&NameStartsWith=T'), ['Trilogy']);
+  assert.deepEqual(await names(`/Items?IncludeItemTypes=BoxSet&Recursive=true&ExcludeItemIds=${toGuid('item', trilogy)}`), []);
+  db.run('INSERT OR REPLACE INTO user_data (user_id, item_id, favorite) VALUES (?, ?, 1)', viewer.id, trilogy);
+  assert.deepEqual(await names('/Items?IncludeItemTypes=BoxSet&Recursive=true&Filters=IsFavorite'), ['Trilogy']);
+  assert.deepEqual(await names(`/Items?ParentId=${toGuid('view', 'collections')}&IsFavorite=true`), ['Trilogy']);
+  db.run('DELETE FROM user_data WHERE user_id = ? AND item_id = ?', viewer.id, trilogy);
+});
 test('the Collections view: listed when there is something to show, browsable, resolvable', async () => {
   const v = (await get('/UserViews')).json().Items.find((i: any) => i.CollectionType === 'boxsets');
   assert.equal(v.Id, toGuid('view', 'collections'));
