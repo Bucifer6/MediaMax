@@ -1648,7 +1648,7 @@ export const ITEM_ROWS: [string, string][] = [
   ['bookmarks', 'item_id'], ['lyrics_offsets', 'item_id'], ['lyrics_edits', 'item_id'], ['dj_feedback', 'item_id'],
   ['dj_served', 'item_id'], ['play_history', 'item_id'], ['damaged_reports', 'item_id'], ['issues', 'item_id'],
   ['download_rules', 'show_id'], ['track_analysis', 'item_id'], ['track_sound', 'item_id'], ['track_genres', 'item_id'],
-  ['recognition_checks', 'item_id'], ['acoustid_results', 'item_id'],
+  ['recognition_checks', 'item_id'], ['acoustid_results', 'item_id'], ['jellyfin_lyrics', 'item_id'],
 ];
 
 /**

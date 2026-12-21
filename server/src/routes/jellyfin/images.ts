@@ -20,7 +20,7 @@ function tagFor(c: JfCall, type: string, index: number): string | null {
   }
 }
 
-async function image(c: JfCall) {
+export async function serveItemImage(c: JfCall) {
   const width = c.q.int('maxWidth') ?? c.q.int('width') ?? c.q.int('fillWidth');
   const w = width && width > 0 ? Math.min(width, 4000) : 0;
   const index = c.params.imageIndex === undefined ? 0 : /^\d+$/.test(c.params.imageIndex) ? parseInt(c.params.imageIndex, 10) : -1;
@@ -42,5 +42,5 @@ async function image(c: JfCall) {
   return sendImageFile(c.reply, c.req.headers['if-none-match'], img, 'public, max-age=604800');
 }
 
-route('GET', '/Items/{itemId}/Images/{imageType}', image, { public: true, media: true });
-route('GET', '/Items/{itemId}/Images/{imageType}/{imageIndex}', image, { public: true, media: true });
+route('GET', '/Items/{itemId}/Images/{imageType}', serveItemImage, { public: true, media: true });
+route('GET', '/Items/{itemId}/Images/{imageType}/{imageIndex}', serveItemImage, { public: true, media: true });

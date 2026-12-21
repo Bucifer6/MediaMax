@@ -39,6 +39,8 @@ interface JfRoute {
   media: boolean;
   headerTokenOnly: boolean;
   startsSession: boolean;
+  /** Runs in place of `handler` on a HEAD request (after the same authentication). */
+  head?: Handler;
   regex: RegExp;
   names: string[];
   /** Per segment: 0 literal, 1 literal with a parameter in it (`stream.{container}`), 2 parameter. */
@@ -53,7 +55,7 @@ export const JF_ROUTES: ReadonlyArray<{ method: string; pattern: string; public:
 
 const escapeRe = (s: string) => s.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
 
-export function route(method: Method, pattern: string, handler: Handler, opts: { public?: boolean; media?: boolean; headerTokenOnly?: boolean; startsSession?: boolean } = {}): void {
+export function route(method: Method, pattern: string, handler: Handler, opts: { public?: boolean; media?: boolean; headerTokenOnly?: boolean; startsSession?: boolean; head?: Handler } = {}): void {
   const names: string[] = [];
   const source = pattern.split(/(\{[^}]+\})/).map((part) => {
     const m = /^\{([^}]+)\}$/.exec(part);
@@ -64,7 +66,7 @@ export function route(method: Method, pattern: string, handler: Handler, opts: {
   const rank = pattern.split('/').filter(Boolean).map((seg) => (/^\{[^}]+\}$/.test(seg) ? 2 : seg.includes('{') ? 1 : 0));
   routes.push({
     method, pattern, handler, names, rank, regex: new RegExp(`^${source}$`, 'i'),
-    public: !!opts.public, media: !!opts.media, headerTokenOnly: !!opts.headerTokenOnly, startsSession: !!opts.startsSession,
+    public: !!opts.public, media: !!opts.media, headerTokenOnly: !!opts.headerTokenOnly, startsSession: !!opts.startsSession, head: opts.head,
   });
   sorted = null;
 }
@@ -125,6 +127,14 @@ export function makeQuery(search: string): JfQuery {
 /** A 403 for what the website could change but only Vibe's own pages may. */
 export const manageInVibe = (path: string) => new HttpError(403, 'Manage this in Vibe: ' + path, 'manage_in_vibe');
 
+/** A body field by name, matched without regard to case. */
+export function bodyField(body: unknown, name: string): unknown {
+  if (!body || typeof body !== 'object') return undefined;
+  const want = name.toLowerCase();
+  for (const [k, v] of Object.entries(body)) if (k.toLowerCase() === want) return v;
+  return undefined;
+}
+
 const notFound = () => new HttpError(404, 'Not found', 'not_found');
 const MEDIA_ONLY = 'A token in the address only opens media; send it in the Authorization header';
 
@@ -163,9 +173,9 @@ export async function dispatch(req: FastifyRequest, reply: FastifyReply): Promis
     // addressTokenGuard (app.ts) refuses JSON answers to a media-only context, as everywhere else in Vibe.
     req.auth = auth;
     // A HEAD probe of a route that starts a session (PlaybackInfo) must not start one.
-    if (req.method === 'HEAD' && r.startsSession) return reply.code(200).send();
+    if (req.method === 'HEAD' && r.startsSession && !r.head) return reply.code(200).send();
 
-    const result = await r.handler({ req, reply, params, q: makeQuery(qs >= 0 ? req.url.slice(qs + 1) : ''), body: req.body ?? {}, auth, client });
+    const result = await (req.method === 'HEAD' && r.head ? r.head : r.handler)({ req, reply, params, q: makeQuery(qs >= 0 ? req.url.slice(qs + 1) : ''), body: req.body ?? {}, auth, client });
     if (result === reply || reply.sent) return reply;
     if (r.media && (typeof result === 'string' || Buffer.isBuffer(result) || isStream(result))) return reply.send(result);
     if (result === undefined) return reply.code(204).send();

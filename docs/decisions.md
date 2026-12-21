@@ -223,3 +223,17 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-21 — The website install writes at most 128 MiB and 5,000 files before the hash is checked, and an older complete version keeps being served until the pinned one is installed — Claude.
 - 2026-12-21 — `extractTar` does not read GNU `L` long-name entries, so a path over 100 characters would be written under a cut name; the 12.4 archive's longest website path is 97 characters, so re-check when the pin changes — Claude.
 - 2026-12-21 — The offline "copy on the server" is read from one fixed file, `<data>/jellyfin_12.4.tar.gz` (lstat, no symlinks); the admin page shows that path and the route ignores any body — admins never type a server path (CodeQL js/path-injection) — owner's controller ruling.
+- 2026-12-21 — `/Audio/{id}/universal` turns every transcode into Vibe's HLS AAC (a 302 to the session's master playlist), whatever `TranscodingProtocol` says, because Vibe has no progressive transcode in its playback path. — Claude.
+- 2026-12-21 — `HEAD` on universal answers from `preparePlayback` (the same cached decision, no session, no history). HEAD may warm the transcode, as Vibe's own prepare does; the `GET` adopts the warm job. A direct `GET` serves the file in place, with no redirect. — Claude.
+- 2026-12-21 — One Vibe session per (user, device, item, client `PlaySessionId`), so Range requests and seeks never add history rows, and two requests that arrive together wait for one start. Without a `PlaySessionId` (Android Auto) a replay of the same song on the same device while its session is alive is not a new play. — Claude.
+- 2026-12-21 — `HasLyrics` is true only when Vibe knows. A background local check (edits, sidecars, embedded tags; never LRCLIB) fills `jellyfin_lyrics`, and lyrics only LRCLIB has show in Jellyfin apps only after someone has fetched them once. That is a known limitation. A positive from LRCLIB is kept (`source = 'lrclib'`) and is not undone by the weekly local recheck. — Claude.
+- 2026-12-21 — Album `SongCount` and artist `AlbumCount` are counted for the viewer and sent only on the item's own page; list pages leave them out rather than send a count that includes hidden titles. — Claude.
+- 2026-12-21 — `/Audio/{id}/Lyrics` answers 200 with an empty list for a visible song without lyrics (Android TV does not handle an error there). — Claude.
+- 2026-12-21 — Instant mix is Vibe's Radio (`buildMix` radio mode), capped at 200. Similar songs for a song come from `similarSongs`. — Claude.
+- 2026-12-21 — `/Artists` and `/Artists/AlbumArtists` list the same Vibe artist items. — Claude.
+- 2026-12-21 — Music sort orders are built in the Jellyfin layer through `queryItems`' `extra.orderBy`. — Claude.
+- 2026-12-21 — The Playlists view uses the `view` GUID kind (`playlists`). — Claude.
+- 2026-12-21 — `PlaylistItemId` is the member's item GUID, because Vibe keeps a song at most once per playlist. — Claude.
+- 2026-12-21 — Sharing a playlist from a Jellyfin app is only `IsPublic` (Vibe's "shared with everyone"). Per-user shares answer "Manage this in Vibe". — Claude.
+- 2026-12-21 — `DELETE /Items/{id}` deletes only the caller's own playlists (stage 4 adds recordings). Everything else answers "Manage this in Vibe". — Claude.
+- 2026-12-21 — Swiftfin and Findroid are video-only. Their music libraries only have to open and list. — Claude.

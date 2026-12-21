@@ -162,3 +162,27 @@ test('PersonIds and IsResumable follow the same filter rules as plain lists', as
   db.run("DELETE FROM user_data WHERE user_id = ?", limited.id);
   db.run("DELETE FROM items WHERE id IN ('m9','xv')");
 });
+
+test('shows sorted by DatePlayed,SortName use the date of their last watched episode', async () => {
+  item('show2', { library_id: 'ls', type: 'show', title: 'Zebra Show', content_rating: 'PG' });
+  db.run("INSERT OR REPLACE INTO user_data (user_id, item_id, position_ms, played, play_count, last_played_at) VALUES (?, 'ep1', 0, 1, 1, ?)", limited.id, '2026-06-01T00:00:00Z');
+  try {
+    assert.deepEqual(names((await get('/Items?IncludeItemTypes=Series&Recursive=true&SortBy=DatePlayed,SortName&SortOrder=Descending')).json()), ['The Show', 'Zebra Show']);
+  } finally {
+    db.run("DELETE FROM user_data WHERE user_id = ?", limited.id);
+    db.run("DELETE FROM items WHERE id = 'show2'");
+  }
+});
+
+test('MediaTypes: Photo lists photos, unknown values are ignored', async () => {
+  db.insert('libraries', { id: 'lp', name: 'Photos', type: 'photos', paths: '[]', created_at: now });
+  item('ph1', { library_id: 'lp', type: 'photo', title: 'Beach' });
+  item('pv1', { library_id: 'lp', type: 'video', title: 'Clip' });
+  const adminTok = issueToken(admin.id, { deviceId: 'br-2', deviceName: 'Web', platform: 'web' }).token;
+  const aget = (url: string) => app.inject({ url: `/jellyfin${url}`, headers: { 'x-emby-token': adminTok } });
+  const P = toGuid('library', 'lp');
+  assert.deepEqual(names((await aget(`/Items?ParentId=${P}&Recursive=true&MediaTypes=Photo&SortBy=SortName`)).json()), ['Beach']);
+  assert.deepEqual(names((await aget(`/Items?ParentId=${P}&Recursive=true&MediaTypes=Photo,Video&SortBy=SortName`)).json()), ['Beach', 'Clip']);
+  assert.deepEqual(names((await aget(`/Items?ParentId=${P}&Recursive=true&MediaTypes=Book&SortBy=SortName`)).json()), ['Beach', 'Clip']);
+  assert.deepEqual(names((await aget(`/Items?ParentId=${P}&Recursive=true&MediaTypes=Video,Book&SortBy=SortName`)).json()), ['Clip']);
+});

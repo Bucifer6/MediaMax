@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MediaSource, VideoRangeInfo } from '@mediamax/shared';
 
-const { toVibeProfile } = await import('../src/services/jellyfin/deviceProfile.ts');
+const { toVibeProfile, audioDirectProfile } = await import('../src/services/jellyfin/deviceProfile.ts');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fx = (f: string) => JSON.parse(fs.readFileSync(path.join(here, 'fixtures/jellyfin', f), 'utf8'));
@@ -119,4 +119,22 @@ test('condition types: NotEquals lists unsupported values; VideoBitDepth caps 10
   assert.equal(p.supportsHls, false);
   assert.deepEqual(p.videoRange, { hdr10: true, hlg: true, hdr10Plus: true, dolbyVision: false }, 'DOVIWith… values are base-layer only: not Dolby Vision');
   assert.ok(!(p.tenBitCodecs ?? []).includes('hevc'));
+});
+
+const flac: MediaSource = {
+  ...media, container: 'flac', videoCodec: null, width: null, height: null,
+  audioStreams: [{ index: 0, codec: 'flac', language: null, title: null, channels: 2, default: true }],
+};
+test('audio: an Audio direct-play entry without a container matches any container', () => {
+  assert.deepEqual(audioDirectProfile([{ containers: [], codecs: ['aac', 'flac', 'mp3'] }], flac), { containers: ['flac'], audioCodecs: ['flac'] });
+  assert.deepEqual(audioDirectProfile([{ containers: ['m4a'], codecs: ['aac'] }], { ...flac, container: 'mp4', audioStreams: [{ ...flac.audioStreams[0], codec: 'aac' }] }), { containers: ['mp4'], audioCodecs: ['aac'] });
+  assert.deepEqual(audioDirectProfile([{ containers: ['mp3'], codecs: ['mp3'] }], flac), { containers: [], audioCodecs: [] });
+  const m4aOpus = { ...flac, container: 'm4a', audioStreams: [{ ...flac.audioStreams[0], codec: 'opus' }] };
+  assert.deepEqual(audioDirectProfile([{ containers: ['m4a'], codecs: ['aac'] }, { containers: ['webm'], codecs: ['opus'] }], m4aOpus), { containers: [], audioCodecs: [] });
+  assert.deepEqual(audioDirectProfile([{ containers: [], codecs: [] }], { ...flac, container: null as any }).containers.includes('flac'), false);
+});
+test("audio media: Android TV's and Swiftfin's profiles direct-play FLAC; video media unchanged", () => {
+  assert.deepEqual(toVibeProfile(atvSdr, { client: 'Android TV', media: flac }).profile.containers, ['flac']);
+  assert.deepEqual(toVibeProfile(swiftfin, { client: 'Swiftfin', media: flac }).profile.containers, ['flac']);
+  assert.ok(!toVibeProfile(swiftfin, { client: 'Swiftfin', media: { ...flac, container: 'ogg', audioStreams: [{ ...flac.audioStreams[0], codec: 'opus' }] } }).profile.audioCodecs!.includes('opus'));
 });

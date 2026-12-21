@@ -91,3 +91,30 @@ test('an item with no logo or thumb has no null in ImageTags or backdrop arrays'
   assert.ok(!('Logo' in m.ImageTags)); assert.ok(Object.values(m.ImageTags).every((v) => typeof v === 'string'));
   assert.ok(m.BackdropImageTags.every((v: unknown) => typeof v === 'string'));
 });
+
+test('GET /Items/{id}/Ancestors: closest first, never a parent or library the viewer cannot see', async () => {
+  const r = (await get(`/Items/${toGuid('item', 'ep1')}/Ancestors`));
+  assert.equal(r.statusCode, 200);
+  const a = r.json();
+  assert.deepEqual(a.map((x: any) => x.Name), ['Season 1', 'The Show', 'Shows']);
+  assert.deepEqual(a.map((x: any) => x.Id), [toGuid('item', 's1'), toGuid('item', 'show1'), toGuid('library', 'ls')]);
+  for (const k of ['Id', 'Name', 'Type']) assert.ok(k in a[0], k);
+  assert.deepEqual((await get(`/Items/${toGuid('item', 'm1')}/Ancestors`)).json().map((x: any) => x.Name), ['Movies']);
+  // A PG episode of an R-rated show: the show stays hidden from the restricted profile.
+  item('showR', { library_id: 'ls', type: 'show', title: 'Rated Show', content_rating: 'R' });
+  item('sR', { library_id: 'ls', type: 'season', title: 'Season R', parent_id: 'showR', idx: 1, content_rating: 'PG' });
+  item('epR', { library_id: 'ls', type: 'episode', title: 'Clean Ep', parent_id: 'sR', grandparent_id: 'showR', idx: 1, parent_idx: 1, content_rating: 'PG' });
+  const hidden = (await get(`/Items/${toGuid('item', 'epR')}/Ancestors`)).json().map((x: any) => x.Name);
+  assert.deepEqual(hidden, ['Season R', 'Shows']);
+  // A collection whose row sits in a library the profile may not see: no parents, and never that library.
+  item('colx', { library_id: 'lx', type: 'collection', title: 'Box' });
+  db.insert('collection_items', { collection_id: 'colx', item_id: 'm1', sort: 0 });
+  const col = await get(`/Items/${toGuid('item', 'colx')}/Ancestors`);
+  assert.equal(col.statusCode, 200);
+  assert.deepEqual(col.json(), []);
+  assert.equal((await get(`/Items/${toGuid('item', 'mx')}/Ancestors`)).statusCode, 404);
+  assert.equal((await get(`/Items/${toGuid('item', 'mr')}/Ancestors`)).statusCode, 404);
+  assert.deepEqual((await get(`/Items/${toGuid('genre', 'Drama')}/Ancestors`)).json(), []);
+  db.run("DELETE FROM collection_items WHERE collection_id = 'colx'");
+  db.run("DELETE FROM items WHERE id IN ('colx','epR','sR','showR')");
+});
