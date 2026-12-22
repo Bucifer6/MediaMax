@@ -1,7 +1,11 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.51
+version: 1.0.52
 ---
+
+**Componentes actualizados · 1.0.52**
+
+- **Piezas más nuevas.** El servidor web (Fastify), su gestión de archivos subidos y la navegación entre páginas del sitio web (React Router) reciben sus últimas correcciones. No cambia nada en cómo usas Vibe; las apps del teléfono y la TV siguen igual.
 
 **Más de las apps de Jellyfin: apps para móvil, música y TV en directo · 1.0.51**
 
