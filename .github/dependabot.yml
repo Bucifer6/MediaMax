@@ -21,6 +21,10 @@ updates:
       # pins async-storage 2.x. Take its next major with the Expo SDK upgrade that moves to it.
       - dependency-name: '@react-native-async-storage/async-storage'
         update-types: [version-update:semver-major]
+      # React Native moves with the Expo SDK as well: Expo 58's generated startup files don't compile with 0.89, which
+      # Expo 59 is made for. Its TV edition is pinned to the same version in scripts/tv-deps.mjs.
+      - dependency-name: react-native
+        update-types: [version-update:semver-major, version-update:semver-minor]
   - package-ecosystem: npm
     directory: /apps/roku
     schedule: { interval: monthly }
