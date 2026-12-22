@@ -202,7 +202,7 @@ export interface FileChoice {
 }
 
 /** More copies than this are not looked at. */
-const MAX_COPIES = 4;
+export const MAX_COPIES = 4;
 /** A copy of this size is enough, unless the viewer picked a 4K quality by hand. */
 const ENOUGH = 1080;
 

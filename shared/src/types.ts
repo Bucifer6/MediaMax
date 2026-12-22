@@ -3952,7 +3952,7 @@ export interface MediaSource {
 export type VideoRangeDelivery = 'sdr' | 'passthrough' | 'base-layer' | 'strip-dovi' | 'tonemap';
 
 export interface PlaybackInfo {
-  /** Why the server remuxes or transcodes (empty for direct play). */
+  /** Why the server remuxes or transcodes, and why it plays another file of the title than the main one (else empty for direct play). */
   reasons?: string[];
   /** Source range and how it reaches the client (`base-layer`: DV/HDR10+ played as HDR10; `tonemap`: HDR → SDR). */
   videoRange?: {
@@ -7625,4 +7625,26 @@ export interface ArtworkOptionsResponse {
   options: ArtworkOption[];
   /** Why the list is empty: no artwork provider set up, the item isn't matched, or the providers have nothing. */
   reason?: 'noProviders' | 'notMatched' | 'none';
+}
+
+/* ------------------------------------------------------------------ */
+/* Several files of one title                                          */
+/* ------------------------------------------------------------------ */
+
+export interface PlaybackRequest {
+  /**
+   * The file `audioStreamIndex`, `subtitleShown` and `subtitleStreamIndex` were read from ('none': the app knows no file yet). Sent by
+   * apps that can play another file than the main one: without `mediaId`, the server may then choose an equal copy that needs no converting.
+   */
+  tracksFrom?: string;
+  /** The subtitle on screen or picked on the title page (null: off; absent: the viewer's rules). Only for choosing the file: burning in stays `subtitleStreamIndex`. */
+  subtitleShown?: number | null;
+}
+
+export interface PlaybackInfo {
+  /** The sound track and subtitle the server chose, as numbers of `mediaId` (subtitle null: off; burned in: that track). */
+  audioIndex?: number | null;
+  subtitleIndex?: number | null;
+  /** The title's main (widest) file. `speedOnly`: another file plays only because of the measured connection speed. */
+  mainFile?: { mediaId: string; bitrate: number | null; speedOnly: boolean };
 }

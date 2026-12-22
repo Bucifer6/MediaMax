@@ -185,6 +185,16 @@ function canCopy(a: AudioStream, c: ClientAudio): { ok: boolean; objects: 'kept'
   }
 }
 
+/**
+ * The channels a viewer hears of a track that is copied: all of them when the device hands the format to a receiver,
+ * else no more than the device says it plays.
+ */
+export function copiedChannels(a: AudioStream, profile: DeviceProfile | undefined): number {
+  const c = clientAudio(profile);
+  const channels = a.channels || 2;
+  return c.aware && !canCopy(a, { ...c, decode: new Set() }).ok ? Math.min(channels, c.maxChannels) : channels;
+}
+
 /* -------------------------------- comforts -------------------------------- */
 
 const AUDIO_DELAY_LIMIT_MS = 5000;

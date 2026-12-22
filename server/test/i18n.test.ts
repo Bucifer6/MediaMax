@@ -199,6 +199,7 @@ test('transcode reasons: every form the server writes is translated; unknown tex
     "Dolby Vision can't be remuxed with its Dolby Vision signalling by this FFmpeg",
     "TrueHD Atmos 7.1 → E-AC-3 5.1: device can't play TrueHD", 'DTS-HD MA 7.1 → DTS core: device plays DTS but not DTS-HD',
     'AAC 2.0 → AAC 2.0: audio processing requested', 'FLAC → AAC 2.0: transcoding requested',
+    'Playing the 1080p version: the 4K file would need converting', 'Converting the 1080p version: the 4K file takes more work',
   ];
   for (const [code, cat] of Object.entries(CATALOGS)) {
     const t = core.createTranslator(code, cat as core.Catalog, en);

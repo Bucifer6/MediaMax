@@ -77,6 +77,16 @@ Un remux n’a rien d’inquiétant. Un transcodage est normal pour les appareil
 
 Les sous-titres en images (DVD, certaines diffusions) que le lecteur ne sait pas dessiner lui-même sont dessinés dans la vidéo par le serveur, ce qui demande un transcodage. Désactivez les sous-titres, ou choisissez une piste de sous-titres texte, pour l’éviter. Les administrateurs peuvent convertir une fois pour toutes les sous-titres en images en pistes texte, pour qu’ils n’aient plus jamais besoin d’être incrustés : voir [Sous-titres en images (OCR)](help:admin-subtitles).
 
+## Une autre copie du titre {#another-copy}
+
+*"Lecture de la version 1080p : il faudrait convertir le fichier 4K"* : ce titre a plusieurs fichiers et votre appareil ne peut pas lire le meilleur tel quel. Le serveur lit donc une copie équivalente : le même montage, avec votre langue et vos sous-titres, et un son avec autant de canaux. La lecture démarre plus vite et ne coûte presque rien au serveur.
+
+*"Conversion de la version 1080p : le fichier 4K demande plus de travail"* : aucun fichier de ce titre n’est lisible tel quel sur votre appareil, donc le serveur convertit celui qui demande le moins de travail.
+
+Une copie plus petite que l’image obtenue par conversion n’est jamais utilisée. Sur un écran 4K, le 1080p est jugé suffisant ; choisissez *4K · 40 Mbit/s* dans le menu de qualité pour que le fichier 4K soit converti malgré tout.
+
+Administrateurs : quand un titre a des copies mais est quand même converti, **Administration → Vue d’ensemble** indique pourquoi chaque copie n’a pas été utilisée, par exemple *"Copie 1080p non utilisée : 14 s de moins"* (un autre montage) ou *"Copie 1080p non utilisée : aucune piste audio correspondante"*.
+
 ## Trop de transcodages ? {#too-many-transcodes}
 
 Administrateurs : un GPU rend le transcodage peu coûteux. Voir [Transcodage matériel et Détecter le matériel](help:admin-transcoding).

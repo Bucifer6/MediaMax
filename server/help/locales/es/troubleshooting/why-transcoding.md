@@ -77,6 +77,16 @@ Un remux no es motivo de preocupación. Una transcodificación es normal en disp
 
 Los subtítulos en imagen (DVD, algunas emisiones) que el reproductor no puede dibujar por sí mismo los dibuja el servidor dentro del vídeo, lo que requiere una transcodificación. Para evitarlo, desactiva los subtítulos o elige una pista de subtítulos de texto. Los administradores pueden convertir una sola vez los subtítulos en imagen en pistas de texto, para que nunca haya que incrustarlos: consulta [Subtítulos a partir de imágenes (OCR)](help:admin-subtitles).
 
+## Otra copia del título {#another-copy}
+
+*"Se reproduce la versión 1080p: habría que convertir el archivo 4K"*: este título tiene más de un archivo y tu dispositivo no puede reproducir el mejor tal cual. Por eso el servidor reproduce una copia equivalente: el mismo montaje, con tu idioma y tus subtítulos, y un sonido con los mismos canales. Empieza antes y al servidor apenas le cuesta.
+
+*"Se convierte la versión 1080p: el archivo 4K da más trabajo"*: ningún archivo de este título se reproduce tal cual en tu dispositivo, así que el servidor convierte el que da menos trabajo.
+
+Nunca se usa una copia más pequeña que la imagen que daría la conversión. En una pantalla 4K, 1080p se considera suficiente; elige *4K · 40 Mbps* en el menú de calidad si quieres que se convierta el archivo 4K de todos modos.
+
+Administradores: cuando un título tiene copias y aun así se convierte, **Administración → Resumen** dice por qué no se usó cada una, por ejemplo *"Copia 1080p no usada: dura 14 s menos"* (otro montaje) o *"Copia 1080p no usada: no tiene la pista de audio elegida"*.
+
 ## ¿Demasiadas transcodificaciones? {#too-many-transcodes}
 
 Administradores: una GPU hace que transcodificar salga barato. Consulta [Transcodificación por hardware y Detectar hardware](help:admin-transcoding).
