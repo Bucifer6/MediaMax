@@ -34,8 +34,8 @@ test('marks: another cut, 3D, disc and part never match the plain film', () => {
 });
 test('marks: every one of them, however its words are separated', () => {
   const marks: Record<string, string[]> = {
-    extended: ['X (2001) [Extended].mkv', 'X_2001_EXTENDED_1080p.mkv'],
-    unrated: ['X.2001.Unrated.mkv'],
+    extended: ['X (2001) [Extended].mkv', 'X_2001_EXTENDED_1080p.mkv', 'X.2001.ExtendedCut.mkv', 'X.2001.ExtendedEdition.mkv'],
+    unrated: ['X.2001.Unrated.mkv', 'X.2001.UnratedCut.mkv'],
     uncut: ['X (2001) - Uncut.mkv'],
     theatrical: ['X.2001.Theatrical.Cut.mkv'],
     "director's cut": ["X (2001) Director's Cut.mkv", 'X (2001) Director’s Cut.mkv', 'X.2001.Directors.Cut.mkv', 'X.2001.DirectorsCut.mkv', 'X (2001) Director Cut.mkv'],
@@ -46,16 +46,21 @@ test('marks: every one of them, however its words are separated', () => {
     imax: ['X.2001.IMAX.mkv'],
     'open matte': ['X.2001.OpenMatte.mkv', 'X (2001) Open-Matte.mkv'],
     'fan edit': ['X (2001) Fan Edit.mkv', 'X.2001.FanEdit.mkv'],
-    '3d': ['3D', 'SBS', 'HSBS', 'H-SBS', 'Half-SBS', 'OU', 'HOU', 'H-OU', 'Half-OU', 'MVC'].map((k) => `X.2001.${k}.mkv`),
-    '3d 3d': ['X.2001.3D.Half.OU.mkv', 'X (2001) 3D HSBS.mkv'],
-    'disc 2': ['CD2', 'cd 2', 'Disc.02', 'Disk II', 'DVD-Two'].map((k) => `X (2001) ${k}.mkv`),
-    'part 4': ['Part 4', 'part04', 'Pt.IV', 'Part Four'].map((k) => `X (2001) ${k}.mkv`),
+    '3d': ['3D', 'SBS', 'HSBS', 'H-SBS', 'Half-SBS', 'OU', 'HOU', 'H-OU', 'Half-OU', 'MVC',
+      '3-D', '3_D', 'F-SBS', 'FSBS', 'Full-SBS', 'FullSBS', 'FOU', 'F-OU', 'Full-OU', 'TAB', 'HTAB', 'H-TAB', 'Half-TAB', 'FTAB', 'Full-TAB',
+      'BD3D', '3DBD', '3DBluRay', '3D-Blu-ray', 'BluRay3D', 'Side by Side', 'Half-Side-by-Side', 'Over Under', 'Over-and-Under', 'Top Bottom', 'Top-and-Bottom',
+      'TopBottom'].map((k) => `X.2001.${k}.mkv`),
+    // Joined or not, the same marks.
+    '3d 3d': ['3D.Half.OU', '3D HSBS', 'SBS3D', '3DSBS', '3DHSBS', 'Half-SBS3D', '3DOU', 'HOU3D', '3DHTAB', '3D-TAB'].map((k) => `X.2001.${k}.mkv`),
+    'disc 2': ['CD2', 'cd 2', 'Disc.02', 'Disk II', 'DVD-Two', 'CD2of2', 'cd2of3', 'CD 2 of 2', 'Disc.2of12'].map((k) => `X (2001) ${k}.mkv`),
+    'part 4': ['Part 4', 'part04', 'Pt.IV', 'Part Four', 'Part4of4', 'Part Four of Five'].map((k) => `X (2001) ${k}.mkv`),
   };
   for (const [mark, names] of Object.entries(marks)) for (const n of names) assert.equal(nameMarks(n, null), mark, n);
   assert.equal(nameMarks('X.2001.Extended.Directors.Cut.IMAX.CD1.mkv', 'Extended'), "director's cut disc 1 extended imax");
 });
 test('marks: only whole words, and a year or a picture size is no disc number', () => {
-  for (const n of ['The Bourne Ultimatum (2007).mkv', 'Louder (2001).mkv', 'Party (1996) 1080p.mkv', 'The.Best.Part.2004.1080p.mkv', 'X.2001.DVD.1080p.x264.mkv', 'Departed 2.mkv', 'X (2001) DVDRip.mkv'])
+  for (const n of ['The Bourne Ultimatum (2007).mkv', 'Louder (2001).mkv', 'Party (1996) 1080p.mkv', 'The.Best.Part.2004.1080p.mkv', 'X.2001.DVD.1080p.x264.mkv', 'Departed 2.mkv', 'X (2001) DVDRip.mkv',
+    'Tabou (2012).mkv', 'Rocky III 1982.mkv', 'Rocky.3.DVDRip.mkv', '300 (2006).mkv', 'The Blind Side (2009).mkv', 'Undercover (2001) BD BluRay.mkv', 'The.Cut.2014.mkv'])
     assert.equal(nameMarks(n, null), '', n);
   assert.equal(nameMarks('D:\\Films\\X Extended\\X (2001).mkv', null), '');
 });
@@ -89,6 +94,21 @@ test('marks: a mark word in the title never hides a real mark', () => {
     assert.deepEqual(interchangeable(a, b), { why: edition ? 'edition' : 'marks' }, `${flat} / ${other}`);
     assert.deepEqual(interchangeable(b, a), { why: edition ? 'edition' : 'marks' }, `${other} / ${flat}`);
   }
+});
+test('marks: ordinary titles that look like 3D still match across release names, and never their 3D copy', () => {
+  const same: [a: string, b: string][] = [
+    ['Tab Hunter Confidential (2015) 1080p.mkv', 'Tab.Hunter.Confidential.2015.2160p.WEB-DL.mkv'],
+    ['Side by Side (2012).mkv', 'Side.by.Side.2012.1080p.BluRay.x264.mkv'],
+    ['Rocky III 1982.mkv', 'Rocky.3.1982.1080p.BluRay.DTS.mkv'],
+    ['300 (2006).mkv', '300.2006.2160p.UHD.BluRay.mkv'],
+    ['Jaws 3-D (1983).mkv', 'Jaws.3D.1983.1080p.BluRay.mkv'],
+  ];
+  for (const [a, b] of same) {
+    assert.equal(interchangeable(row({ path: `/films/X/${a}` }), row({ path: `/films/X/${b}` })), null, `${a} / ${b}`);
+    for (const tag of ['3-D', 'FSBS', 'F-OU', 'HTAB', 'Top.Bottom', '3DBD', 'SBS3D'])
+      assert.deepEqual(interchangeable(row({ path: `/films/X/${a}` }), row({ path: `/films/X/${b.replace('.mkv', `.${tag}.mkv`)}` })), { why: 'marks' }, `${a} / ${b} ${tag}`);
+  }
+  assert.deepEqual(interchangeable(row({ path: '/films/X.2001.CD1of2.mkv' }), row({ path: '/films/X.2001.CD2of2.mkv' })), { why: 'marks' });
 });
 test('marks: a mark word in the title, and an edition written in name and column, still match the same film', () => {
   const same: [a: string, b: string, editionOfB?: string][] = [
@@ -177,6 +197,75 @@ test('tracks: no language only matches no language, most channels when none has 
   assert.equal(matchSubtitle(s(9), [s(1, 'English [CC]')]), null);
   assert.equal(matchSubtitle(s(9, 'Commentary'), [s(1), s(2, 'Commentary by the cast')])?.index, 2);
 });
+test('tracks: commentary, description and music are told from the normal sound in every language', () => {
+  const titles: Record<string, Record<'commentary' | 'description' | 'music', string[]>> = {
+    en: { commentary: ['Commentary by the cast', 'Director and writers'], description: ['Audio Description', 'Descriptive Audio', 'English AD'], music: ['Music & Effects', 'Music and Effects', 'M & E', 'M&E', 'M and E', 'Isolated Score'] },
+    es: { commentary: ['Comentarios', 'Comentario del director'], description: ['Audiodescripción', 'Narración'], music: ['Música y efectos'] },
+    ro: { commentary: ['Comentariu', 'Comentariul regizorului'], description: ['Audiodescriere', 'Descriere audio'], music: ['Muzică și efecte'] },
+    pt: { commentary: ['Comentários', 'Faixa comentada pelo diretor', 'Diretor e elenco'], description: ['Audiodescrição'], music: ['Música e efeitos'] },
+    de: { commentary: ['Kommentar', 'Regiekommentar', 'Audiokommentar'], description: ['Audiodeskription', 'Hörfilm', 'Hoerfilmfassung', 'Ho\u0308rfilm'], music: ['Musik und Effekte', 'Nur Musik'] },
+    fr: { commentary: ['Commentaires du réalisateur', 'Le réalisateur'], description: ['Audiodescription'], music: ['Musique et effets'] },
+    it: { commentary: ['Commento', 'Con il regista'], description: ['Audiodescrizione'], music: ['Musica ed effetti'] },
+  };
+  const sound = (language: string, title: string | null, channels = 2) => audio({ language, title, channels });
+  for (const [l, kinds] of Object.entries(titles)) {
+    const all = Object.entries(kinds).flatMap(([kind, names]) => names.map((name) => ({ kind, name })));
+    for (const a of all) {
+      // With as many channels as the picked track, where the real sound has more.
+      assert.equal(matchAudio(sound(l, null), [sound(l, a.name), sound(l, 'Dolby Atmos', 8)])?.channels, 8, `${l}: ${a.name}`);
+      assert.equal(matchAudio(sound(l, a.name), [sound(l, null)]), null, `${l}: ${a.name}`);
+      for (const b of all) assert.equal(!!matchAudio(sound(l, a.name), [sound(l, b.name)]), a.kind === b.kind, `${l}: ${a.name} / ${b.name}`);
+    }
+    for (const name of kinds.commentary.filter((n) => /ment/i.test(n))) {
+      assert.equal(matchSubtitle(sub({ language: l }), [sub({ language: l, title: name })]), null, `${l}: ${name}`);
+      assert.ok(matchSubtitle(sub({ language: l, title: name }), [sub({ language: l }), sub({ language: l, title: kinds.commentary[0] })])?.title, `${l}: ${name}`);
+    }
+  }
+  for (const name of ['English 5.1', 'Dolby Atmos', 'Stereo', 'VFF', 'VFQ', 'VO', 'Castellano', 'Español (Latinoamérica)', 'Română', 'Português (Brasil)', 'Deutsch', 'Français', 'Italiano', 'DTS-HD MA 7.1',
+    'Surround', 'Original', 'Dubbed', 'Region 1', 'Mono 1.0', 'AC3 5.1 @ 640 kbps'])
+    for (const [from, to] of [[null, name], [name, null]]) {
+      assert.ok(matchAudio(sound('eng', from), [sound('eng', to)]), name);
+      assert.ok(matchSubtitle(sub({ language: 'eng', title: from }), [sub({ language: 'eng', title: to })]), name);
+    }
+});
+test('tracks: of two dubs in one language, the one that was picked', () => {
+  const pairs: [a: Partial<AudioStream>, b: Partial<AudioStream>][] = [
+    [{ language: 'fre', title: 'VFF' }, { language: 'fre', title: 'VFQ' }],
+    [{ language: 'es' }, { language: 'es-419' }],
+    [{ language: 'es', title: 'Español' }, { language: 'es-419', title: 'Español' }],
+    [{ language: 'por', title: 'Dublado' }, { language: 'por' }],
+  ];
+  for (const [a, b] of pairs) for (const [picked, other] of [[a, b], [b, a]]) for (const list of [[picked, other], [other, picked]]) {
+    // The copy writes the title a little differently, and has other numbers.
+    const copy = list.map((t, i) => ({ ...t, index: i + 5, title: t.title && ` ${t.title.toUpperCase()} ` }));
+    const want = list.indexOf(picked) + 5;
+    assert.equal(matchAudio(audio(picked), copy.map(audio))?.index, want, JSON.stringify(list));
+    assert.equal(matchSubtitle(sub(picked as Partial<SubtitleStream>), (copy as Partial<SubtitleStream>[]).map(sub))?.index, want, JSON.stringify(list));
+  }
+  const fre = (index: number, title: string | null, o: Partial<AudioStream> = {}) => audio({ index, language: 'fre', title, ...o });
+  // The title and the exact language come before the channels.
+  assert.equal(matchAudio(fre(9, 'VFQ', { channels: 6 }), [fre(1, 'VFF', { channels: 6 }), fre(2, 'VFQ')])?.index, 2);
+  assert.equal(matchAudio(audio({ language: 'es-419', title: 'Latino' }), [audio({ index: 1, language: 'es', title: 'Latino' }), audio({ index: 2, language: 'es-419' })])?.index, 2);
+  // An MP4 file says "fra" where an MKV file says "fre".
+  assert.equal(matchAudio(fre(9, 'VFQ'), [fre(1, 'VFF', { language: 'fra' }), fre(2, 'VFQ', { language: 'fra' })])?.index, 2);
+  assert.equal(matchSubtitle(sub({ language: 'fre', title: 'VFQ' }), [sub({ index: 1, language: 'fra', title: 'VFF' }), sub({ index: 2, language: 'fra', title: 'VFQ' })])?.index, 2);
+  // Two tracks without a title are not alike for that: the channels decide.
+  assert.equal(matchAudio(fre(9, null, { channels: 6 }), [fre(1, null), fre(2, 'Surround', { channels: 6 })])?.index, 2);
+  // The copy has only another dub: as before.
+  assert.equal(matchAudio(fre(9, 'VFQ', { channels: 6 }), [fre(1, 'VFF'), fre(2, 'VFI', { channels: 6 })])?.index, 2);
+  assert.equal(matchSubtitle(sub({ language: 'fre', title: 'VFQ' }), [sub({ index: 1, language: 'fre', title: 'VFF' }), sub({ index: 2, language: 'fre' })])?.index, 1);
+});
+test('tracks: a track matched into the list of its own file is itself', () => {
+  const sounds = [{}, { codec: 'ac3' }, { title: 'VFF' }, { title: 'VFQ' }, { title: 'VFQ', channels: 6 }, { channels: 6 }, { language: 'fr-CA' }, { title: 'Commentaire' }, { title: 'Commentaire 2' }, { language: null }]
+    .map((o, i) => audio({ index: i + 1, language: 'fre', ...o }));
+  for (const t of sounds) assert.equal(matchAudio(t, sounds)?.index, t.index);
+  // Read a second time: all but the one that differs in nothing the match looks at.
+  for (const t of sounds.filter((x) => x.codec !== 'ac3')) assert.equal(matchAudio({ ...t }, sounds)?.index, t.index);
+  const subs = [{}, { codec: 'hdmv_pgs_subtitle' }, { title: 'VFF' }, { title: 'VFQ' }, { forced: true }, { title: 'SDH' }, { language: 'fr-CA' }, { title: 'Commentaire' }, { language: null }]
+    .map((o, i) => sub({ index: i + 1, language: 'fre', ...o }));
+  for (const t of subs) assert.equal(matchSubtitle(t, subs)?.index, t.index);
+  for (const t of subs.filter((x) => x.codec === 'subrip')) assert.equal(matchSubtitle({ ...t }, subs)?.index, t.index);
+});
 
 test('rule 1: a main file that keeps its picture is played, whatever else exists', () => {
   assert.deepEqual(chooseFile(film({ id: 'm', picture: 'kept' }), [film({ id: 'c', picture: 'kept' })], { byHand4k: false }), { id: 'm', rule: 1, notUsed: [] });
@@ -241,6 +330,8 @@ test('rule 5: the least work first, and only with the languages and the sound', 
   assert.equal(choose({}, {}).id, '0');
   assert.equal(choose({ channels: 2 }, { sizeClass: 1440 }).id, '1');
   assert.equal(choose({ tracks: { why: 'subtitle' } }).rule, 6);
+  // Converting isn't permitted, so not of a copy either.
+  assert.equal(chooseFile({ ...m, picture: 'refused' }, [film({ id: 'c', picture: 'converted', channels: 6 })], { byHand4k: false }).rule, 6);
   // A 1080p main file is not worth swapping for another conversion.
   assert.equal(chooseFile({ ...m, sizeClass: 1080 }, [film({ id: 'c', picture: 'converted', channels: 6 })], { byHand4k: false }).rule, 6);
 });
@@ -264,6 +355,11 @@ test('numbers from a copy that the main file can’t match: that copy stays, con
   const m = film({ id: 'm', picture: 'kept', tracks: { why: 'audio' } }), c = film({ id: 'c', picture: 'converted' });
   assert.deepEqual(chooseFile(m, [c], { byHand4k: false, from: 'c' }), { id: 'c', rule: 'tracks', notUsed: [] });
   assert.equal(chooseFile(m, [c], { byHand4k: false, from: 'm' }).id, 'm');
+});
+test('numbers from the fifth copy: it is playing, so it stays too', () => {
+  const m = film({ id: 'm', picture: 'converted', tracks: { why: 'audio' } });
+  const copies = ['1', '2', '3', '4', '5'].map((id) => film({ id, picture: 'converted' }));
+  assert.deepEqual(chooseFile(m, copies, { byHand4k: false, from: '5' }), { id: '5', rule: 'tracks', notUsed: [] });
 });
 test('numbers from a copy that the main file can match, or from a file that is gone: the usual rules', () => {
   const m = film({ id: 'm', picture: 'kept' }), c = film({ id: 'c' });

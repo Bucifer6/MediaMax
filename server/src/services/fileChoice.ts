@@ -34,22 +34,29 @@ export type NotUsed =
 const MAX_LENGTH_GAP_MS = 2000;
 
 const GAP = '[^\\p{L}\\p{N}]*';
-const words = (body: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`, 'gu');
+/** `body` as whole words. `joined`: what may be written against it without a space, on either side. */
+const words = (body: string, joined = '') =>
+  new RegExp(`(?<=(?<![\\p{L}\\p{N}])(?:${joined})?)(?:${body})(?=(?:${joined})?(?![\\p{L}\\p{N}]))`, 'gu');
+
+const THREE_D = '3[^\\p{L}\\p{N}]?d';
+/** How a 3D picture is packed. "ou" (over-under) and "tab" (top and bottom) are also words: then every copy has them in its title, equally often. */
+const PACKED = `(?:(?:h|half|f|full)${GAP})?(?:sbs|ou|tab|side${GAP}by${GAP}side|over${GAP}(?:and${GAP})?under|top${GAP}(?:and${GAP})?bottom)|mvc`;
 
 /** Words in a file name that tell one cut of a film from another (lower case, accents removed). */
 const MARKS: [mark: string, re: RegExp][] = [
-  ...['extended', 'unrated', 'uncut', 'theatrical', 'ultimate', 'remastered', 'imax'].map((w): [string, RegExp] => [w, words(w)]),
+  ...['extended', 'unrated', 'uncut', 'theatrical', 'ultimate', 'remastered', 'imax'].map((w): [string, RegExp] => [w, words(`${w}(?:cut|edition)?`)]),
   ...['final cut', 'special edition', 'open matte', 'fan edit'].map((w): [string, RegExp] => [w, words(w.replace(' ', GAP))]),
   ["director's cut", words(`director${GAP}s?${GAP}cut`)],
-  // "ou" is over-under, and also a French word: then both copies have it in their title, equally often.
-  ['3d', words(`3d|(?:h|half)?${GAP}(?:sbs|ou)|mvc`)],
+  // "3DHSBS" counts as "3D HSBS" does.
+  ['3d', words(THREE_D, `${PACKED}|bd|blu${GAP}ray`)],
+  ['3d', words(PACKED, THREE_D)],
 ];
 
 const ROMAN = 'i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx'.split(' ');
 const NUMBER_WORDS = ('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen ' +
   'nineteen twenty').split(' ');
-/** "CD2", "Disc II", "Part Two". At most two digits: a longer number is the year or the picture size. */
-const NUMBERED = words(`(cd|disc|disk|dvd|part|pt)${GAP}(0*\\d{1,2}|${[...ROMAN, ...NUMBER_WORDS].join('|')})`);
+/** "CD2", "Disc II", "Part Two", "CD1of2". At most two digits: a longer number is the year or the picture size. */
+const NUMBERED = words(`(cd|disc|disk|dvd|part|pt)${GAP}(0*\\d{1,2}|${[...ROMAN, ...NUMBER_WORDS].join('|')})(?:of\\d+)?`);
 
 function numberedMark(kind: string, n: string): string {
   const i = Math.max(ROMAN.indexOf(n), NUMBER_WORDS.indexOf(n));
@@ -119,27 +126,46 @@ export function sizeClass(width: number | null, height: number | null): number {
 
 /* --------------------------------- tracks --------------------------------- */
 
-/** What a sound track is, from its title; the first that fits. */
+/** "Commentary", "Comentarios", "Comentariu", "Kommentar", "Commento": one pattern for most languages. */
+const COMMENTARY = /[ck]om+ent/;
+/** What a sound track is, from its title (lower case, accents removed); the first that fits. */
 const SOUND_KINDS: [kind: string, re: RegExp][] = [
-  ['description', /descri|narrat|\bAD\b/i],
-  ['commentary', /comment|director/i],
-  ['music', /karaoke|instrumental|isolated|music only|m&e/i],
+  ['description', /des[ck]ri|narr?a[tcz]|hoe?rfilm|\bad\b/],
+  // Also by whom: director, diretor, réalisateur, regista, regizor, Regie.
+  ['commentary', new RegExp(`${COMMENTARY.source}|direc?tor|realisat|regi[esz]`)],
+  ['music', /karaoke|instrumental|isolat|mu[sz]i[ckq]|\bm\s*(?:[&+\/]|and)\s*e\b/],
 ];
-const soundKind = (title: string | null) => SOUND_KINDS.find(([, re]) => re.test(title ?? ''))?.[0] ?? 'normal';
+const soundKind = (title: string | null) => SOUND_KINDS.find(([, re]) => re.test(plain(title ?? '')))?.[0] ?? 'normal';
 
-/** The track of another file that sounds like `from`: same language ('' only matches '') and kind, then the channels. */
+type TrackFacts = Pick<AudioStream, 'language' | 'title'>;
+const wording = (s: string | null) => (s ?? '').trim().toLowerCase();
+const sameTitle = (a: TrackFacts, b: TrackFacts) => wording(a.title) === wording(b.title);
+
+/**
+ * How much a track of the right language and kind is the picked one. A file can hold two dubs ("VFF" and "VFQ", "es" and
+ * "es-419"): the exact language and the title tell them apart, or the title alone where one file says "fre" and the other "fra".
+ */
+const likeness = (from: TrackFacts, t: TrackFacts) =>
+  t === from ? 4 : (wording(t.language) === wording(from.language) ? 2 : 0) + (wording(from.title) && sameTitle(t, from) ? 1 : 0);
+
+/**
+ * The track of another file that sounds like `from`: same language ('' only matches '') and kind. Of several the most
+ * alike, then the one with as many channels, then with the most. That neither has a title says little, so it comes last.
+ */
 export function matchAudio(from: AudioStream, to: AudioStream[]): AudioStream | null {
   const same = to.filter((t) => lang2(t.language) === lang2(from.language) && soundKind(t.title) === soundKind(from.title));
-  return same.find((t) => t.channels === from.channels) ?? same.reduce<AudioStream | null>((best, t) => (best && best.channels >= t.channels ? best : t), null);
+  return same.sort((a, b) => likeness(from, b) - likeness(from, a) || Number(b.channels === from.channels) - Number(a.channels === from.channels)
+    || b.channels - a.channels || Number(sameTitle(b, from)) - Number(sameTitle(a, from)))[0] ?? null;
 }
 
 type SubtitleFacts = Pick<SubtitleStream, 'language' | 'title' | 'forced'>;
 const subtitleKind = (s: SubtitleFacts) =>
-  `${s.forced ? 'forced' : ''} ${/comment/i.test(s.title ?? '') ? 'commentary' : ''} ${/\b(sdh|hearing|cc)\b/i.test(s.title ?? '') ? 'hi' : ''}`;
+  `${s.forced ? 'forced' : ''} ${COMMENTARY.test(plain(s.title ?? '')) ? 'commentary' : ''} ${/\b(sdh|hearing|cc)\b/i.test(s.title ?? '') ? 'hi' : ''}`;
 
-/** The first subtitle of another file in the same language and of the same kind (forced, commentary, hard of hearing). */
+/** The subtitle of another file in the same language and of the same kind (forced, commentary, hard of hearing): the most alike, else the first. */
 export function matchSubtitle<T extends SubtitleFacts>(from: SubtitleFacts, to: T[]): T | null {
-  return to.find((t) => lang2(t.language) === lang2(from.language) && subtitleKind(t) === subtitleKind(from)) ?? null;
+  const same = to.filter((t) => lang2(t.language) === lang2(from.language) && subtitleKind(t) === subtitleKind(from));
+  return same.sort((a, b) => likeness(from, b) - likeness(from, a) || Number(sameTitle(b, from)) - Number(sameTitle(a, from)))[0] ?? null;
 }
 
 /* -------------------------------- the choice -------------------------------- */
