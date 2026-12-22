@@ -265,3 +265,4 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-21 — `UserDto.Name` is the username for accounts, "Owner › Profile" for profiles — Claude.
 - 2026-12-21 — Artwork opened by the caller's token (no signed tag) is cached `private`; by a signed tag, `public` — Claude.
 - 2026-12-21 — The device checklist for Jellyfin apps lives in `docs/JELLYFIN-APPS-CHECKLIST.md` and is run before each release that changes the Jellyfin layer — Claude.
+- 2026-12-22 — XMLTV guides are read with sax 2's parser fed the raw bytes, so text follows the encoding the XML declaration names (sax 1 always read UTF-8, which garbled ISO-8859-1 guides); a guide that names the wrong encoding now shows wrong accents — Claude.

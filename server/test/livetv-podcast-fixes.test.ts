@@ -31,6 +31,44 @@ test('XMLTV programmes without "stop" run until the next one (the last one for a
   assert.deepEqual(byTitle.Last, ['2026-06-15T15:00:00.000Z', '2026-06-15T16:00:00.000Z']);
 });
 
+/** Parse a guide from bytes that arrive in chunks of `size`. */
+async function parseGuide(xml: Buffer, size: number) {
+  const names: string[] = [];
+  const titles: string[] = [];
+  const chunks: Buffer[] = [];
+  for (let i = 0; i < xml.length; i += size) chunks.push(xml.subarray(i, i + size));
+  const r = await parseXmltvReadable(Readable.from(chunks), { onChannel: (c) => names.push(...c.names), onProgramme: (p) => titles.push(p.title) });
+  return { ...r, names, titles };
+}
+const prog = (title: string) => `<programme channel="a" start="20260615120000 +0000" stop="20260615130000 +0000"><title>${title}</title></programme>`;
+
+test('XMLTV text survives chunks that split characters, entities and CDATA', async () => {
+  const xml = Buffer.from(`<tv><channel id="a"><display-name>Știri 😀 &amp; Co</display-name></channel>${prog('<![CDATA[Tom & é]]>')}</tv>`);
+  for (const size of [1, 7, 65536]) {
+    assert.deepEqual(await parseGuide(xml, size), { channels: 1, programmes: 1, names: ['Știri 😀 & Co'], titles: ['Tom & é'] });
+  }
+});
+
+test('XMLTV in the encoding its XML declaration names', async () => {
+  const xml = Buffer.from(`<?xml version="1.0" encoding="ISO-8859-1"?><tv>${prog('Café')}</tv>`, 'latin1');
+  assert.deepEqual((await parseGuide(xml, 7)).titles, ['Café']);
+});
+
+test('malformed XMLTV: the parser carries on, and a truncated guide keeps what it has', async () => {
+  const xml = Buffer.from(`<tv>${prog('Tom & Jerry')}</foo><1bad>${prog('Two')}<programme channel="a" sta`);
+  assert.deepEqual((await parseGuide(xml, 7)).titles, ['Tom & Jerry', 'Two']);
+});
+
+test('XMLTV: a download that fails, or a callback that throws, rejects', async () => {
+  const cb = { onChannel: () => {}, onProgramme: () => {} };
+  const broken = Readable.from((async function* () {
+    yield Buffer.from('<tv>');
+    throw new Error('connection lost');
+  })());
+  await assert.rejects(parseXmltvReadable(broken, cb), /connection lost/);
+  await assert.rejects(parseXmltvReadable(Readable.from([`<tv>${prog('One')}</tv>`]), { ...cb, onProgramme: () => { throw new Error('disk full'); } }), /disk full/);
+});
+
 test('podcast feeds: entities decoded, numbers that are titles stay text', () => {
   const feed = parseFeed(`<?xml version="1.0"?><rss><channel><title>Tom&#8217;s Show &amp; Co</title>
     <item><title>007</title><guid>00042</guid><enclosure url="https://x/a.mp3" type="audio/mpeg" length="1"/></item>

@@ -1,5 +1,5 @@
 import { USER_AGENT } from '../../util/userAgent.js';
-import sax from 'sax';
+import { SAXParser } from 'sax';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createGunzip } from 'node:zlib';
@@ -134,96 +134,91 @@ export async function openXmltv(input: string, opts: { userAgent?: string | null
  * Streams an XMLTV document (optionally gzipped) and calls back per channel/programme.
  * Memory use stays flat even for very large guides.
  */
-export function parseXmltvReadable(stream: NodeJS.ReadableStream, opts: { onChannel: (c: XmltvChannel) => void; onProgramme: (p: XmltvProgramme) => void; timezone?: string | null }): Promise<{ channels: number; programmes: number }> {
-  return new Promise((resolve, reject) => {
-    const parser = sax.createStream(false, { lowercase: true, trim: true });
-    let channels = 0;
-    let programmes = 0;
-    // Programmes without a "stop", per channel, until the channel's next programme gives their end.
-    const openEnded = new Map<string, XmltvProgramme>();
-    let curChan: XmltvChannel | null = null;
-    let curProg: Partial<XmltvProgramme> | null = null;
-    let textTarget: string | null = null;
-    let text = '';
-    parser.on('opentag', (node) => {
-      const a = node.attributes as Record<string, string>;
-      if (node.name === 'channel') curChan = { id: a.id ?? '', names: [], icon: null };
-      else if (node.name === 'programme') {
-        curProg = { channel: a.channel ?? '', start: parseXmltvTime(a.start ?? '', opts.timezone) ?? '', end: parseXmltvTime(a.stop ?? '', opts.timezone) ?? '', title: '', subtitle: null, description: null, category: null, icon: null, episodeNum: null, isNew: false };
-      } else if (node.name === 'icon') {
-        if (curProg) curProg.icon = a.src ?? null;
-        else if (curChan) curChan.icon = a.src ?? null;
-      } else if (node.name === 'new' && curProg) curProg.isNew = true;
-      else if (node.name === 'episode-num' && curProg) {
-        textTarget = a.system === 'onscreen' || !curProg.episodeNum ? `episode:${a.system ?? ''}` : null;
-        text = '';
-      } else if (['display-name', 'title', 'sub-title', 'desc', 'category', 'lcn'].includes(node.name)) {
-        textTarget = node.name;
-        text = '';
+export async function parseXmltvReadable(stream: NodeJS.ReadableStream, opts: { onChannel: (c: XmltvChannel) => void; onProgramme: (p: XmltvProgramme) => void; timezone?: string | null }): Promise<{ channels: number; programmes: number }> {
+  const parser = new SAXParser(false, { lowercase: true, trim: true });
+  let channels = 0;
+  let programmes = 0;
+  // Programmes without a "stop", per channel, until the channel's next programme gives their end.
+  const openEnded = new Map<string, XmltvProgramme>();
+  let curChan: XmltvChannel | null = null;
+  let curProg: Partial<XmltvProgramme> | null = null;
+  let textTarget: string | null = null;
+  let text = '';
+  parser.onopentag = (node) => {
+    const a = node.attributes;
+    if (node.name === 'channel') curChan = { id: a.id ?? '', names: [], icon: null };
+    else if (node.name === 'programme') {
+      curProg = { channel: a.channel ?? '', start: parseXmltvTime(a.start ?? '', opts.timezone) ?? '', end: parseXmltvTime(a.stop ?? '', opts.timezone) ?? '', title: '', subtitle: null, description: null, category: null, icon: null, episodeNum: null, isNew: false };
+    } else if (node.name === 'icon') {
+      if (curProg) curProg.icon = a.src ?? null;
+      else if (curChan) curChan.icon = a.src ?? null;
+    } else if (node.name === 'new' && curProg) curProg.isNew = true;
+    else if (node.name === 'episode-num' && curProg) {
+      textTarget = a.system === 'onscreen' || !curProg.episodeNum ? `episode:${a.system ?? ''}` : null;
+      text = '';
+    } else if (['display-name', 'title', 'sub-title', 'desc', 'category', 'lcn'].includes(node.name)) {
+      textTarget = node.name;
+      text = '';
+    }
+  };
+  parser.ontext = (t) => {
+    if (textTarget) text += t;
+  };
+  parser.oncdata = (t) => {
+    if (textTarget) text += t;
+  };
+  parser.onclosetag = (name) => {
+    if (textTarget && (name === textTarget || (name === 'episode-num' && textTarget.startsWith('episode:')))) {
+      const v = text.trim();
+      if (curChan && name === 'display-name' && v) curChan.names.push(v);
+      if (curChan && name === 'lcn' && v) curChan.number = v;
+      if (curProg) {
+        if (name === 'title' && !curProg.title) curProg.title = v;
+        else if (name === 'sub-title') curProg.subtitle = v || null;
+        else if (name === 'desc' && !curProg.description) curProg.description = v || null;
+        else if (name === 'category' && !curProg.category) curProg.category = v || null;
+        else if (name === 'episode-num') curProg.episodeNum = formatEpisodeNum(v, textTarget.slice(8));
       }
-    });
-    parser.on('text', (t) => {
-      if (textTarget) text += t;
-    });
-    parser.on('cdata', (t) => {
-      if (textTarget) text += t;
-    });
-    parser.on('closetag', (name) => {
-      if (textTarget && (name === textTarget || (name === 'episode-num' && textTarget.startsWith('episode:')))) {
-        const v = text.trim();
-        if (curChan && name === 'display-name' && v) curChan.names.push(v);
-        if (curChan && name === 'lcn' && v) curChan.number = v;
-        if (curProg) {
-          if (name === 'title' && !curProg.title) curProg.title = v;
-          else if (name === 'sub-title') curProg.subtitle = v || null;
-          else if (name === 'desc' && !curProg.description) curProg.description = v || null;
-          else if (name === 'category' && !curProg.category) curProg.category = v || null;
-          else if (name === 'episode-num') curProg.episodeNum = formatEpisodeNum(v, textTarget.slice(8));
-        }
-        textTarget = null;
-      }
-      if (name === 'channel' && curChan) {
-        channels++;
-        opts.onChannel(curChan);
-        curChan = null;
-      } else if (name === 'programme' && curProg) {
-        if (curProg.channel && curProg.start && curProg.title) {
-          // "stop" is optional in XMLTV: such a programme runs until the channel's next one starts.
-          const open = openEnded.get(curProg.channel);
-          if (open) {
-            openEnded.delete(curProg.channel);
-            if (curProg.start > open.start) {
-              open.end = curProg.start;
-              programmes++;
-              opts.onProgramme(open);
-            }
-          }
-          if (curProg.end) {
+      textTarget = null;
+    }
+    if (name === 'channel' && curChan) {
+      channels++;
+      opts.onChannel(curChan);
+      curChan = null;
+    } else if (name === 'programme' && curProg) {
+      if (curProg.channel && curProg.start && curProg.title) {
+        // "stop" is optional in XMLTV: such a programme runs until the channel's next one starts.
+        const open = openEnded.get(curProg.channel);
+        if (open) {
+          openEnded.delete(curProg.channel);
+          if (curProg.start > open.start) {
+            open.end = curProg.start;
             programmes++;
-            opts.onProgramme(curProg as XmltvProgramme);
-          } else openEnded.set(curProg.channel, curProg as XmltvProgramme);
+            opts.onProgramme(open);
+          }
         }
-        curProg = null;
+        if (curProg.end) {
+          programmes++;
+          opts.onProgramme(curProg as XmltvProgramme);
+        } else openEnded.set(curProg.channel, curProg as XmltvProgramme);
       }
-    });
-    parser.on('error', function (this: any, e: Error) {
-      // Tolerate malformed documents: clear the error and keep going.
-      this._parser.error = null;
-      this._parser.resume();
-      void e;
-    });
-    parser.on('end', () => {
-      // The last programme of a channel without a "stop": an hour (the guide shows it rather than a gap).
-      for (const p of openEnded.values()) {
-        p.end = new Date(Date.parse(p.start) + 3600000).toISOString();
-        programmes++;
-        opts.onProgramme(p);
-      }
-      resolve({ channels, programmes });
-    });
-    stream.on('error', reject);
-    stream.pipe(parser);
-  });
+      curProg = null;
+    }
+  };
+  // Tolerate malformed documents: clear the error and keep going.
+  parser.onerror = () => {
+    parser.resume();
+  };
+  // Bytes go in as they are: the parser decodes them (UTF-8, or the encoding the XML declaration names).
+  for await (const chunk of stream) parser.write(chunk);
+  parser.close();
+  // The last programme of a channel without a "stop": an hour (the guide shows it rather than a gap).
+  for (const p of openEnded.values()) {
+    p.end = new Date(Date.parse(p.start) + 3600000).toISOString();
+    programmes++;
+    opts.onProgramme(p);
+  }
+  return { channels, programmes };
 }
 
 function formatEpisodeNum(v: string, system: string): string | null {
