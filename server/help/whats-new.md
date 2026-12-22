@@ -1,7 +1,12 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.54
+version: 1.0.55
 ---
+
+**Phone and TV app fixes · 1.0.55**
+
+- **Phone app 1.0.49: fewer crashes and freezes.** The phone and TV apps move to React Native 0.88.2, which fixes several rare crashes and freezes on iPhone and Android, and the last line of a text going missing on Android 15 and later.
+- **Newer Docker base.** The Docker image is built on the latest update of its Node.js base image.
 
 **Phone app update · 1.0.54**
 

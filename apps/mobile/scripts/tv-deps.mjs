@@ -31,8 +31,8 @@ const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
 const mode = process.argv[2] ?? 'auto';
 const doInstall = process.argv.includes('--install');
 
-const STOCK = pkg.mediamax?.reactNativeStock ?? '0.88.1';
-const TVOS = pkg.mediamax?.reactNativeTvos ?? '0.88.1-0';
+const STOCK = pkg.mediamax?.reactNativeStock ?? '0.88.2';
+const TVOS = pkg.mediamax?.reactNativeTvos ?? '0.88.2-0';
 const current = pkg.dependencies['react-native'];
 const isTvEnv = process.env.EXPO_TV === '1' || process.env.EXPO_TV === 'true';
 

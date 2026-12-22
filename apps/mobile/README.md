@@ -31,7 +31,7 @@ The fork is a drop-in replacement published under another name. You install it *
 
 ```jsonc
 // package.json (TV flavour)
-"react-native": "npm:react-native-tvos@0.88.1-0"
+"react-native": "npm:react-native-tvos@0.88.2-0"
 ```
 
 The fork supports phones as well, so you can keep the alias permanently. By default this repo stays on stock React Native and switches with a script:

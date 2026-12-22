@@ -1,7 +1,12 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.54
+version: 1.0.55
 ---
+
+**Correzioni per le app per telefono e TV · 1.0.55**
+
+- **App per telefono 1.0.49: meno arresti e blocchi.** Le app per telefono e TV passano a React Native 0.88.2, che corregge diversi arresti e blocchi rari su iPhone e Android e l'ultima riga di un testo che spariva su Android 15 e versioni successive.
+- **Base Docker più recente.** L'immagine Docker è costruita sull'ultimo aggiornamento della sua immagine di base Node.js.
 
 **Aggiornamento dell'app per telefono · 1.0.54**
 
