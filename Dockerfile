@@ -6,7 +6,7 @@
 # Runs on the build machine's own architecture: the output (JavaScript, the web app and pure-JS
 # dependencies; Vibe uses no native addons) is the same for every target, so arm64 images don't
 # need to run npm and Vite under emulation.
-FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS build
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
 WORKDIR /src
 COPY package.json package-lock.json* ./
 COPY shared/package.json shared/
@@ -19,7 +19,7 @@ COPY web web
 RUN npm run build && npm prune --omit=dev --workspaces --include-workspace-root
 
 # ---- runtime ----
-FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 ARG TARGETARCH
 # jellyfin-ffmpeg: upstream ffmpeg plus the hardware paths the transcoder uses (tonemap_cuda / tonemap_opencl bt2390,
 # Rockchip RKMPP + RGA on arm64, Dolby Vision reshaping) and a bundled Intel iHD + oneVPL runtime, so QSV and
