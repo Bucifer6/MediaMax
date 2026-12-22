@@ -357,6 +357,10 @@ Then one release, 1.0.57 or the next free number, with release notes in all five
 - How a run is told to stop at a finished part: `-t` for conversions on this server. For workers, let the server end the
   run, so that their command list stays as it is.
 - Accepting a worker's last upload for a few seconds after its run ends.
+- Noticing a part that was cut short: a dropped source can leave no error at all, so compare the length of a run's last
+  part with its planned length (seen in 4 of 6 tries on a worker, with up to 3.5 s of film missing).
+- The answer once Vibe has given up on a part: a 4xx code, not a 5xx one. The web player keeps retrying a 5xx for about
+  two minutes, but should start a new session after a 4xx within about 10 s (calculated from its code, to be tested).
 - A missing part that a player is still waiting for counts as a gap even if it has asked for later parts since, unless
   the viewer has skipped away.
 - The film in hand is estimated at the playback speed the player reports, if it reports one.
