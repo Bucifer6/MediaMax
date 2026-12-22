@@ -224,4 +224,9 @@
 - Why: the TV dropdown test failed once and passed the next three runs; slowed down, a third of the runs sent the second key to the page behind the dialog, on any dialog, because it was still fully transparent (2026-12-22).
 - Areas: web, tv, tests | Added 2026-12-22 | Last confirmed 2026-12-22 | Enforced by `scripts/e2e-smoke.cjs` (tvDropdown)
 
+### L46: Two files must not differ only by upper and lower case
+- Do: give a component and its helper different names (`SelectList.tsx` + `dropdowns.ts`), extensions aside.
+- Why: `selectList.ts` next to `SelectList.tsx` built on Linux and broke the build on macOS (Windows treats them alike too), where `./tv/SelectList` found the helper (2026-12-22).
+- Areas: all code | Added 2026-12-22 | Last confirmed 2026-12-22 | Enforced by CI's macOS build
+
 ## Retired

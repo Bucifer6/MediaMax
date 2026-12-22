@@ -13,7 +13,7 @@ import { isVidaaUa } from '../player/capabilities';
 import { createBackToExit, EXIT_WINDOW_MS, exitApp, isHomeScreen } from './backExit';
 import { t as tr } from '../i18n';
 import { createKeyGate, pickScored, settled, sideRoom, type Dir, type View } from './nav';
-import { canOpenSelectList, openSelectList } from './selectList';
+import { canOpenSelectList, openSelectList } from './dropdowns';
 import { isCalm } from '../theme/fx';
 
 const KEY = 'mm.tv';
@@ -657,7 +657,7 @@ export function installTvMode() {
       }
       return;
     }
-    // OK on a select opens our list, not the TV browser's own one (tv/selectList.ts). Here, on the way down: the player's
+    // OK on a select opens our list, not the TV browser's own one (tv/dropdowns.ts). Here, on the way down: the player's
     // panels keep their keys and clicks to themselves, so nothing arrives on the way back up.
     if (e.key === 'Enter' && target instanceof HTMLSelectElement && openSelectList(target)) {
       e.preventDefault();

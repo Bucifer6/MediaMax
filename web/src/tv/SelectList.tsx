@@ -1,10 +1,10 @@
-/** The list a dropdown opens in TV mode, in place of the TV browser's own one (see selectList.ts). Mounted once, in App. */
+/** The list a dropdown opens in TV mode, in place of the TV browser's own one (see dropdowns.ts). Mounted once, in App. */
 import { Fragment, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/ui';
 import { t as tr } from '../i18n';
-import { pickSelectRow, selectName, selectRows, setSelectListHost, type SelectRow } from './selectList';
+import { pickSelectRow, selectName, selectRows, setSelectListHost, type SelectRow } from './dropdowns';
 
 interface OpenList { el: HTMLSelectElement; name: string; rows: SelectRow[]; selected: number; container: Element | null }
 
