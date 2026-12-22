@@ -120,7 +120,7 @@ export function nameMarks(file: string, edition: string | null): string;        
 export function interchangeable(main: CopyRow, other: CopyRow): NotUsed | null;    // null = yes
 export function sizeClass(width: number | null, height: number | null): number;    // 2160 | 1440 | 1080 | 720 | 576 | 480 | 0
 export function matchAudio(from: AudioStream, to: AudioStream[]): AudioStream | null;
-export function matchSubtitle(from: SubtitleStream, to: SubtitleStream[]): SubtitleStream | null;
+export function matchSubtitle<T extends Pick<SubtitleStream, 'language' | 'title' | 'forced'>>(from: Pick<SubtitleStream, 'language' | 'title' | 'forced'>, to: T[]): T | null;
 export interface Assessed {
   id: string; order: number;            // order: today's order (getItem), the main file first
   sizeClass: number; bitrate: number; method: 'direct' | 'remux' | 'transcode';
@@ -139,8 +139,8 @@ Decisions:
 - The size class uses the thresholds of `sessionDetails.ts` `resolutionLabel`.
 - Marks come from the file name only (not its folder) plus the `edition` column, whole words between separators, case ignored: `extended`, `unrated`, `uncut`, `theatrical`, `director('s) cut`, `final cut`, `ultimate`, `special edition`, `remastered`, `imax`, `open matte`, `fan edit`; one mark `3d` for `3d|sbs|hsbs|h-sbs|half-sbs|ou|hou|h-ou|half-ou|mvc`; and `disc N` / `part N` for `cd|disc|disk|dvd|part|pt` with a number, a roman numeral or a number word (all three give the same mark).
 - Languages are compared with `lang2()` from `services/playerPrefs.ts` (`fre` = `fra` = `fr`; null, `und` and `mul` give '' and count as no language), not the one in `subtitleProviders/lang.ts`. A track without a language matches only another one without.
-- Track kinds come from the title: commentary and audio description as in `autosubs/audio.ts:12`, hard of hearing as in `subocr/queue.ts:287`, plus the `forced` flag. When several tracks match, `matchAudio` takes the one with the same number of channels, else the most channels, else the first; `matchSubtitle` takes the first.
-- Rule 5 looks only at copies whose `picture` is `'converted'`: one that would be repackaged but has no space stays unused. Of those that keep languages and sound and are at least the size being sent it takes SDR before HDR, then the smaller size class, then the higher bitrate, then today's order (least work first).
+- Track kinds come from the title. Sound has four, first match wins, never matched with one another: description (`/descri|narrat|\bAD\b/i`), commentary (`/comment|director/i`), music only (`/karaoke|instrumental|isolated|music only|m&e/i`), normal. Subtitles: commentary (`/comment/i`) or not, hard of hearing as in `subocr/queue.ts:287`, and the `forced` flag. When several tracks match, `matchAudio` takes the one with the same number of channels, else the most channels, else the first; `matchSubtitle` takes the first.
+- Rule 5 looks only at copies whose `picture` is `'converted'`: one that would be repackaged but has no space stays unused. Only a copy that is less work than the main file counts: SDR for an HDR one, or the same kind in a smaller size class; otherwise rule 6 (`converts`). Of those that keep languages and sound and are at least the size being sent it takes SDR before HDR, then the smaller size class, then the higher bitrate, then today's order (least work first).
 - Under rule 6 `notUsed` lists each copy with the first reason that applies, in the order tracks, size, sound, space, converts. Under the other rules it is empty.
 
 - [ ] **Step 1: Write the failing tests** (table-driven; `row()`, `film()`, `audio()`, `sub()` are local helpers that fill the unused fields):
@@ -178,6 +178,7 @@ test('tracks: same language and kind, never the commentary', () => {
   assert.equal(matchAudio(eng, [com, fre]), null);
   assert.equal(matchAudio(com, [{ ...com, index: 5 }, { ...eng, index: 6 }])?.index, 5);
   assert.equal(matchAudio(fre, [audio({ index: 4, language: 'fra' })])?.index, 4);
+  assert.equal(matchAudio(audio({ language: 'eng', title: 'Audio Description' }), [com]), null);
   assert.equal(matchAudio(audio({ language: null }), [eng]), null);
   assert.equal(matchAudio(audio({ language: 'eng', channels: 6 }), [audio({ index: 1, language: 'eng', channels: 2 }), audio({ index: 2, language: 'eng', channels: 6 })])?.index, 2);
   const forced = sub({ index: 1, language: 'eng', forced: true });
@@ -221,6 +222,9 @@ test('rule 5: when all need converting, convert the 1080p copy, not the 4K HDR o
   assert.equal(rule({ ...m, out: { sizeClass: 1080, hdr: true } }, c), 6);
   assert.equal(rule(m, film({ id: 'c', sizeClass: 720, picture: 'converted' })), 6);
   assert.equal(rule(m, { ...c, picture: 'refused' }), 6);
+  assert.equal(rule(m, { ...c, sizeClass: 2160, sourceHdr: true }), 6);
+  assert.equal(rule({ ...m, sourceHdr: false }, { ...c, sourceHdr: true }), 6);
+  assert.equal(rule(m, { ...c, sizeClass: 2160 }), 5);
   assert.deepEqual(chooseFile(m, [{ ...c, picture: 'kept', method: 'remux', space: false }], { byHand4k: false }), { id: 'm', rule: 6, notUsed: [{ id: 'c', why: { why: 'space' } }] });
 });
 test('numbers from a copy that the main file can’t match: that copy stays, converted if needed', () => {
@@ -274,7 +278,8 @@ Decisions, the choice:
 - It runs only when `tracksFrom` is a string, no `mediaId` is given, the title is a film, episode or other video, it isn't a preview, `forceTranscode` and `fullTimeline` are not set, and the main file is local. Otherwise the file is today's.
 - Split `planPlayback` into the part that decides for one media row and the part that picks the row. Refreshing probes (HDR, audio formats) stays with the row that is finally used, plus the main file as today. The main file stays the exact query of today.
 - Every other file of the title, in `getItem` order, goes through `interchangeable(main, row)` and then the check that it is on disk (`missing`). The first four that pass both are assessed and given to `chooseFile`. One that fails takes none of the four places; under rule 6 it is added to `choice.notUsed` with its reason.
-- `out` is what the converter really makes, never the screen's limit alone. With a ladder of more than one size: `sizeClass(ladder[0].width, ladder[0].height)`. Otherwise `h = targetHeight(opts.bitrate, media.height, opts.maxHeight)` (`transcoder.ts:205`) and `sizeClass(Math.round(h × media.width / media.height), h)`. So 3840×1600 on a 1080p screen comes out as 1920×800, which is 1080p.
+- `out` is what the converter really makes, never the screen's limit alone. With a ladder of more than one size: `sizeClass(ladder[0].width, ladder[0].height)`. Otherwise `h = targetHeight(opts.bitrate, media.height, opts.maxHeight)` (`transcoder.ts:205`) and `sizeClass(Math.round(h × media.width / media.height), h)`. So 3840×1600 on a 1080p screen comes out as 1920×800, which is 1080p. A file that isn't converted has no job options: its own size class counts.
+- `channels` is `decision.audio.channels`, or the track's own when it is copied; a copied track counts at most `maxAudioChannels` when the profile sends that and the format isn't in `audioPassthrough`. `objects`: `decision.audio.objects === 'kept'`.
 - `byHand4k`: the request isn't `adaptive` and its profile's `maxBitrate` is above 20000.
 - Space for a remux: `freeSpace.bytes(config.transcodeDir)` against `size × (1 − startMs / duration)`; `startMs` is the request's, else the saved position, as in `startPlayback`.
 - If a file the server chose (`choice.id` is not the main file) can't start (`waitForPlaylist` fails in `startPlayback`, 1043–1048), stop that session and answer the same request once more with `mediaId` set to the main file and `tracksFrom` kept. The app can't do this: it has no answer yet.
@@ -282,7 +287,7 @@ Decisions, the choice:
 Decisions, the tracks:
 - Track numbers are read from `tracksFrom`, else `mediaId`, else the main file, and matched into each file with Task 2. Without a sound number `pickAudio` chooses for the main file and that choice is matched in the copies; without `subtitleShown`, `pickSubtitle` does.
 - `pickSubtitle` and `matchSubtitle` for `subtitleShown` work, for each file, on `subtitleTrackList('', id, rawSubs, req.subtitleFormats, { preferOcr }).tracks`: the tracks this app can draw. One that would need burning in is no match.
-- With `tracksFrom`, the number to burn in (`subtitleStreamIndex`) is matched over the file's raw subtitle streams before `burnSub` and `imageSubSelected` are looked up. No match counts like a missing `subtitleShown`.
+- With `tracksFrom`, the number to burn in (`subtitleStreamIndex`) is matched over the file's raw subtitle streams before `burnSub` and `imageSubSelected` are looked up. When such a number is sent it alone decides the subtitle; `subtitleShown` (the apps send both, with the same number) is then not matched. No match counts like a missing `subtitleShown`.
 - No match: the copy doesn't qualify, or the copy the numbers came from stays (rule `'tracks'`). Where the file is fixed (`mediaId`, or nothing else fits), the viewer's settings choose and nothing is burned in.
 - A named file that no longer exists: choose as at a start when `tracksFrom` was sent, else 404 as today.
 
@@ -291,7 +296,7 @@ Decisions, the answer and the key:
 - `speedOnly`, whenever the file used isn't the main one: the main file has the chosen tracks and keeps its picture when decided with `caps.capKbps` instead of the measured speed. `bandwidthLimited` keeps its meaning for a converted main file.
 - Plan key: add `tf` (`tracksFrom`, but `'none'` when none of the three numbers was sent), `ss` (`subtitleShown`), and the viewer's `subtitleMode`, `subtitleLanguage`, `secondarySubtitleLanguage`.
 
-- [ ] **Step 1: Write the failing tests** with the `film()`/`plan()` harness of `playback-diag.test.ts` (several `media` rows per item, `formatLabel` set, real small files for copies that must exist). `play(body)` calls `prepare` with `metered: true` and reads the plan:
+- [ ] **Step 1: Write the failing tests** with the `film()`/`plan()` harness of `playback-diag.test.ts` (several `media` rows per item, `formatLabel` set, real small files for copies that must exist, and `freeSpace.bytes` answering 1 TB in every test that doesn't say otherwise). `play(body)` calls `prepare` with `metered: true` and reads the plan:
 
 ```ts
 const main4k = { codec: 'hevc', width: 3840, height: 2160, bitrate: 60_000, hdr: true }, copy1080 = { codec: 'h264', width: 1920, height: 1080, bitrate: 9_000 };
@@ -310,7 +315,7 @@ The rest in the same style. "4K" is the 4K HDR HEVC file, "copy" the 1080p H.264
 | a device that plays the 4K file gets it | HEVC + HDR profile | 4K, `direct` |
 | a named file always wins | `mediaId` 4K, `tracksFrom` 4K | 4K, `transcode` |
 | a deleted named file is chosen again; older apps get 404 | `mediaId: 'gone'` with / without `tracksFrom: 'gone'` | copy / 404 |
-| 4K by hand, 1080p by hand | `maxBitrate` 40000 / 20000 | 4K `transcode` / copy `direct` |
+| 4K by hand, 1080p by hand | 4K screen (`maxWidth` 3840, `maxOutputHeight` 2160): `maxBitrate` 40000 / 20000; 1080p screen: 40000 | 4K `transcode` / copy `direct`; copy `direct` |
 | 720p by hand | `maxBitrate` 4000, copy is 720p H.264 at 3500 kbps | copy, `direct` |
 | a wide film | 4K is 3840×1600, copy 1280×536 / 1920×800 | 4K / copy |
 | rule 5 | copy is 1080p HEVC, `maxWidth` 3840, `maxOutputHeight` 2160, `maxBitrate` 8000 | copy, `transcode`, reasons hold `Converting the 1080p version: the 4K file takes more work` |
@@ -319,9 +324,9 @@ The rest in the same style. "4K" is the 4K HDR HEVC file, "copy" the 1080p H.264
 | tracks in another order | `tracksFrom` 4K, French is number 1 there and 2 in the copy | copy, `audioIndex` 2 |
 | a needed subtitle keeps a copy out | 4K has an English subtitle, the copy none: `subtitleShown` that one / `null` / absent with the viewer's mode `always` | 4K / copy / 4K |
 | the copy has the subtitle only as pictures | 4K English SRT, copy English PGS, `subtitleShown` the SRT; `subtitleFormats` srt,vtt,ass / srt,vtt,ass,pgs | 4K / copy |
-| burned-in subtitle after a quality change | `tracksFrom` copy, `burnSubtitles`, the copy's French PGS (number 3 there, 5 in 4K), `maxBitrate` 40000 | 4K, burns stream 5, `subtitleIndex` 5 |
+| burned-in subtitle after a quality change | 4K screen, `tracksFrom` copy, `burnSubtitles`, `subtitleStreamIndex` and `subtitleShown` both 3 (the copy's French PGS; 5 in 4K), `subtitleFormats` srt,vtt,ass, `maxBitrate` 40000 | 4K, burns stream 5, `subtitleIndex` 5 |
 | numbers from the copy, no match in the main file | `tracksFrom` copy, a track only it has, `maxBitrate` 2000 | copy, `transcode`, `mainFile.speedOnly` false |
-| surround | 4K has 5.1, copy stereo: a 5.1 receiver / a stereo browser | 4K / copy |
+| surround | 4K has AAC 5.1, copy stereo: `maxAudioChannels` 6 / 2 | 4K / copy |
 | no room for repackaging | copy is MKV (remux), `freeSpace.bytes` answers 1 GB / 100 GB for a 5 GB file | 4K / copy |
 | measured speed alone | a device that plays 4K, `adaptive`, `measuredBandwidth` 20000 / not measured but `maxBitrate` 20000 | copy, `speedOnly` true / copy, `speedOnly` false |
 | a skip keeps the way back | the same two, with `mediaId` and `tracksFrom` copy | copy, `mainFile.mediaId` 4K, `speedOnly` true / false, both numbers set |
@@ -359,7 +364,7 @@ export function playedMedia(itemId: string, mediaId: string | null | undefined, 
 
 - [ ] **Step 1: Write the failing tests:** a title with a 4K and a 1080p file. For each route above, called with the 1080p file's id, assert that the stored or returned row belongs to it (`ai_subtitle_jobs.media_id`, `subtitle_ocr_jobs.media_id`, the deleted subtitle's file, the query's `releaseName` and `movieHash`, trick pictures' `mediaId`); called without it, the 4K file's, as today; with another title's file id, 404. `identifyAt` for the two files at one position gives two cache entries. `POST /renderers/:id/play` with `tracksFrom` the 1080p file and its French track number selects the French track of the 4K file. A `remote.state` sent over the socket with the 1080p file's id gives its trick pictures in `/pair/targets/:id/now`; with another title's file id the request still answers 200 with the main file's.
 - [ ] **Step 2: Run.** Expected: FAIL (the 4K file's id everywhere).
-- [ ] **Step 3: Implement** `playedMedia` and pass `mediaId` through. Validate it as a string at each route (`typeof b.mediaId === 'string'`).
+- [ ] **Step 3: Implement** `playedMedia` and pass `mediaId` through. Validate it as a string at each route (`typeof b.mediaId === 'string'`). The queue routes in `ai.ts` and `subtitleOcr.ts` turn every error into a 400: rethrow an `HttpError` as it is.
 - [ ] **Step 4: Run** the new test plus every existing test whose name contains `subtitle`, `ocr`, `songid`, `pair` or `renderer`. Expected: PASS.
 - [ ] **Step 5: Commit** `Subtitles, scrub pictures and song search use the file being played`.
 
@@ -369,7 +374,7 @@ export function playedMedia(itemId: string, mediaId: string | null | undefined, 
 
 **Files:**
 - Create: `shared/src/fileFollow.ts` (add it to `scripts/sync-types.mjs` for `web/src/player/fileFollow.ts` and `apps/mobile/src/player/fileFollow.ts`)
-- Modify: `web/src/player/warmupCore.ts` (`buildPlaybackRequest`), `warmup.ts`, `VideoPlayer.tsx`, `web/src/remote/useRemoteTarget.ts` (snapshot, `toState`, `key`), `web/src/api/endpoints.ts` (145, 170–178)
+- Modify: `web/src/player/warmupCore.ts` (`buildPlaybackRequest`), `warmup.ts`, `VideoPlayer.tsx`, `web/src/remote/useRemoteTarget.ts` (snapshot, `toState`, `key`), `web/src/api/endpoints.ts` (145, 170–178), `web/src/components/{SubtitleSearch,AiSubtitleOffer,OcrSubtitleOffer}.tsx`, `web/src/api/ai.ts` (16)
 - Test: `web/test/fileFollow.test.ts` (new), `web/test/warmup.test.ts` (changes on purpose: the new fields), `server/test/file-choice-apps.test.ts` (new)
 
 **Interfaces:**
@@ -393,6 +398,7 @@ export function newFollow(o?: { picked?: string | null; from?: string | null; au
 /** 'start': the server may choose (Play, resume, next episode, casting, a quality picked in the menu). 'carry': the file playing now. 'main': Auto goes back up to the main file (Task 6), with the numbers of the playing one. */
 export type FileKind = 'start' | 'carry' | 'main';
 export function fileFields(f: FileFollow, kind: FileKind): FileFields;
+/** An answer without `audioIndex` / `subtitleIndex` (an older server) keeps the numbers already known. */
 export function fileAnswered(f: FileFollow, info: FileAnswer): FileFollow;
 /** The viewer changed the sound or subtitle of the playing file, with or without a new request (`from` becomes the playing file; before the first answer it stays). */
 export function fileTracks(f: FileFollow, o: { audio?: number; subtitle?: number | null }): FileFollow;
@@ -427,8 +433,9 @@ test('a version the viewer picked stays with every request', () => {
   const f = fileAnswered(newFollow({ picked: 'c' }), ans('c'));
   for (const k of ['start', 'carry'] as const) assert.equal(fileFields(f, k).mediaId, 'c');
 });
-test('an older server answers without the new fields: only the file is known', () => {
+test('an older server answers without the new fields: the file is known, the numbers stay', () => {
   assert.deepEqual(fileFields(fileAnswered(newFollow(), { mediaId: 'm' }), 'carry'), { mediaId: 'm', tracksFrom: 'm' });
+  assert.deepEqual(fileFields(fileAnswered(newFollow({ from: 'm', audio: 3, subtitle: null }), { mediaId: 'm' }), 'carry'), { mediaId: 'm', tracksFrom: 'm', audioStreamIndex: 3, subtitleShown: null });
 });
 test('playedFile: the playing one, else the first', () => {
   const m = { id: 'm' }, c = { id: 'c' };
@@ -436,12 +443,12 @@ test('playedFile: the playing one, else the first', () => {
 });
 ```
 
-`file-choice-apps.test.ts` drives the real server with the real builders (`buildPlaybackRequest`, `fileFields`, `fileAnswered`, `fileTracks`) for a 4K HDR title with a 1080p copy that has the tracks in another order, and asserts after every step which file, sound language and subtitle language play: Play → skip → French sound → subtitles off → 40 Mbps by hand → skip → 8 Mbps by hand → cast (H.264 profile) → back → a dropped session → a subtitle downloaded with the copy's `mediaId` (it is in the copy's list, and a carry request with its number answers that `subtitleIndex`) → the copy deleted meanwhile → resume next day. The second half sends the exact bodies of 1.0.56 (web, app 1.0.49, Roku from `roku.test.ts`, Jellyfin) and asserts the main file each time.
+`file-choice-apps.test.ts` drives the real server with the real builders (`buildPlaybackRequest`, `fileFields`, `fileAnswered`, `fileTracks`) for a 4K HDR title with a 1080p copy that has the tracks in another order, and asserts after every step which file, sound language and subtitle language play: Play → skip → French sound → subtitles off → 40 Mbps by hand (browser profile with a 4K screen: `maxWidth` 3840, `maxOutputHeight` 2160) → skip → 8 Mbps by hand → cast (H.264 profile) → back → a dropped session → a subtitle downloaded with the copy's `mediaId` (it is in the copy's list, and a carry request with its number answers that `subtitleIndex`) → the copy deleted meanwhile → resume next day. The second half sends the exact bodies of 1.0.56 (web, app 1.0.49, Roku from `roku.test.ts`, Jellyfin) and asserts the main file each time.
 
 - [ ] **Step 2: Run** both. Expected: FAIL (module missing).
 - [ ] **Step 3: Implement the requests.** Drop the player's own choice of a start sound track (`preferredAudioIndex` and its tests go; the server chooses). First load: `newFollow({ from: it.media[0].id, audio, subtitle })` with `audio` from `?audio=` and `subtitle` from `?sub=` ('off' → null), each only when that track exists in `it.media[0]` and `?then=` is not set; without either `newFollow()`, so that prepare and Play match. `selectAudio` and `selectSubtitle` call `fileTracks` before any `start()`, also when no request follows.
 - [ ] **Step 4: Implement the answers.** When an answer with `audioIndex` / `subtitleIndex` is the film's first, or its `mediaId` is not the file the shown numbers belong to (start, seamless restart, cast), set the shown sound track, the shown subtitle and the numbers in `optsRef` (a burned-in one too) from the answer, before the cast body picks its active subtitle. For the same file keep what is shown, as today. `pendingSubPick` comes first. The old default-subtitle effect stays only for answers without the fields.
-- [ ] **Step 5: Implement what follows the played file.** Everything that reads `item.media[0]` after the start uses `playedFile(item.media, info.mediaId)`: statistics (1066, 1093, 1719), burn-in list (1263), `onSubtitlesChanged` (1300–1304, for the old and the new item), sound list (1610). A subtitle that was added, or removed while shown, goes through `fileTracks` before the restart. Send `mediaId` with subtitle search, download, delete, AI, OCR, song search, trick pictures (asked again when it changes), `RemotePlayerState` and Play To (`tracksFrom`).
+- [ ] **Step 5: Implement what follows the played file.** Everything that reads `item.media[0]` after the start uses `playedFile(item.media, info.mediaId)`: statistics (1066, 1093, 1719), burn-in list (1263), `onSubtitlesChanged` (1300–1304, for the old and the new item), sound list (1610), and the downloaded list in `SubtitleSearch.tsx:163`: `SubtitleSearchModal` gets an optional `mediaId` (the player fills it, the title page doesn't), uses it for that list and every call, and passes it to both offers. Downloads are numbered from 2000 in every file, so a number from the main file's list would delete another subtitle of the copy. A subtitle that was added, or removed while shown, goes through `fileTracks` before the restart. Send `mediaId` with subtitle search, download, delete, AI, OCR, song search, trick pictures (asked again when it changes), `RemotePlayerState` and Play To (`tracksFrom`).
 - [ ] **Step 6: Run** the web suite and both new tests, then build the web app. List every `start(` and `seamlessRestart(` call in `VideoPlayer.tsx` with its line and kind in the commit message. Expected: PASS, and no call without a kind.
 - [ ] **Step 7: Commit** `Web player: play and follow the file the server chose`.
 
@@ -469,10 +476,10 @@ export function afterFailure(o: { shown: boolean; decode: boolean; request?: { c
 
 Decisions:
 - `afterFailure`: a failed request → `file` when its code is `stream_failed` and the file hasn't been shown, else `error` (no network, 403, 404, 429, `transcoder_busy` show their message as today). A stream error: not shown → `file`; `decode` → `file`; anything else → `reconnect` to the same file while `canReconnect()`, else `error`. `file` means `fileFailed` and a new start at the same position; `error` when it answers null. This replaces the 20 Mbps guess.
-- Status 416 (Task 10: past the film's real end) comes before all of this: the film ends normally, with the "Up next" card, however much time the file claims is left. Every 404 reconnects as today.
+- Status 416 (Task 10: past the film's real end) comes before all of this: the film ends normally, with the "Up next" card, however much time the file claims is left. It ends when the picture reaches the end of what is buffered, not when the 416 arrives (hls.js asks 30 s ahead); until then nothing is torn down. Every 404 reconnects as today.
 - **main** is only for Auto when its target level is the main file itself. While `info.mainFile.speedOnly` is true and `picked` and `stay` are null, `useAdaptive` adds one level above the playing file's own 'original': bitrate `mainFile.bitrate × 1000 × 1.1`, kind `'main'`, in restart mode and in renditions mode. The steps and 'original' stay those of the playing file. For direct play and remux the current level is the index of 'original', no longer `lv.length - 1`. Target `'main'` → kind `'main'`; every other step, up or down → `'carry'`.
 
-- [ ] **Step 1: Write the failing tests.** `fileFailed`: a chosen copy → `carry` and `start` name the main file, `tracksFrom` still the copy; then `forceTranscode: true`; then null. A picked version → that version converted, then null. A film that fails again and again makes at most three starts. `afterFailure`, one line each: not shown + network error → `file`; shown + `decode` → `file`; shown + native network error → `reconnect`; a reconnect that fails before its own first picture (`shown` true) → `reconnect`, not `file`; budget spent → `error`; request `stream_failed`, not shown → `file`; the same, shown → `error`; request 429 → `error`. Player: 416 with 3 minutes left ends the film; 404 with 10 s left reconnects. Auto, copy of 9 Mbps playing directly, main file 60 Mbps: at 30 Mbps no switch, at 120 Mbps target `'main'`; a converted copy at 20 Mbps goes to `'original'` with kind `'carry'`; without `speedOnly` the levels are today's.
+- [ ] **Step 1: Write the failing tests.** `fileFailed`: a chosen copy → `carry` and `start` name the main file, `tracksFrom` still the copy; then `forceTranscode: true`; then null. A picked version → that version converted, then null. A film that fails again and again makes at most three starts. `afterFailure`, one line each: not shown + network error → `file`; shown + `decode` → `file`; shown + native network error → `reconnect`; a reconnect that fails before its own first picture (`shown` true) → `reconnect`, not `file`; budget spent → `error`; request `stream_failed`, not shown → `file`; the same, shown → `error`; request 429 → `error`. Player: 416 with 3 minutes left and 25 s buffered plays those 25 s, then ends the film; 404 with 10 s left reconnects. Auto, copy of 9 Mbps playing directly, main file 60 Mbps: at 30 Mbps no switch, at 120 Mbps target `'main'`; a converted copy at 20 Mbps goes to `'original'` with kind `'carry'`; without `speedOnly` the levels are today's.
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** Put "416 or reconnect or file" into one pure function in `web/src/player` so that the player tests above need no browser.
 - [ ] **Step 4: Run** the web suite and build. Expected: PASS. In a real browser (Playwright, scratch folder): a copy that can't be decoded goes on with the main file at the same position.
@@ -522,7 +529,8 @@ export function firstFinished(has: Has, from: number, total: number): number | n
 export interface RunView {
   running: boolean; start: number; stopBefore: number | null; made: number;   // made: newest part of this run, start - 1 before the first
   asked: number; waiting: number[];                                            // the part last asked for; parts with an open request
-  gapSince: number | null; lastSkipAt: number; now: number; total: number;
+  gapSince: number | null; now: number; total: number;
+  lastSkipAt: number;                                                          // when the last run with why 'skip' was started, not when the viewer skipped
   auto: boolean;                                                               // false: a quality the player has left
 }
 export type RunAction =
@@ -534,12 +542,17 @@ export function stuckAfterMs(l: PartLimits, firstPart: boolean, slowestPartMs: n
 /** The run's last part when it is shorter than planned (more than 0.25 s); the film's last planned part never is. */
 export function shortLastPart(playlist: string, partSeconds: number, total: number): { n: number; seconds: number } | null;
 /** Waits 1 s, then 3 s; given up at the third failure in a row that is the same once every `0x…` address and every number is taken out. */
-export class RetryRule { failed(message: string, now: number): void; ok(): void; state(now: number): 'try' | 'wait' | 'given-up' }
+export class RetryRule {
+  /** `source`: the run could not read its file. It then waits 1 s, then 3 s each time, and gives up only two minutes after the first of these failures. */
+  failed(message: string, now: number, source?: boolean): void;
+  ok(): void;
+  state(now: number): 'try' | 'wait' | 'given-up';
+}
 
 export class PartStore {
   constructor(dir: string, ext: 'ts' | 'm4s');
   refresh(): void;                                     // list the folder (at a run's start and end)
-  has(n: number): boolean;                             // an empty file is deleted, sets `sawEmpty`, and doesn't count
+  has(n: number): boolean;                             // an empty file (0 bytes, or an `.m4s` under 100 bytes) is deleted, sets `sawEmpty`, and doesn't count
   newest(from: number, stopBefore: number | null): number; // looks at most 4 parts past the newest known
   drop(n: number): void;
   path(n: number): string;
@@ -550,7 +563,7 @@ export class PartStore {
 `nextRun`, in this order:
 1. Only the **lowest** missing waiting part within 8 of `asked` decides; no other waiting part starts a run. Covered by the run (`made < n ≤ made + 1 + waitAhead` and `n < stopBefore`), or held back by the half second: go on to 2. `start ≤ n ≤ made`: it is a gap, handled by 3. Otherwise start there (`next` when it follows a finished stretch directly, else `skip`).
 2. The run reached `stopBefore`: `end`, `reached`.
-3. A part missing between the lower of `asked` and that waiting part, and the part being made: after more than `gapMs` start there when it is within `startWithin` of `asked` (`gap`), else `end`, `gap`.
+3. A part missing between the lower of `asked` and that waiting part, and the part being made: after more than `gapMs` start there when it is within `startWithin` of `asked` (`gap`), else `end`, `gap`. While `auto` is false, only a part somebody is waiting for starts a run here. `end`, `gap` also when the run works behind the viewer for more than `gapMs`: the lower of `asked` and that waiting part is finished and lies after the part being made, and no request waits for a part this run still has to make.
 4. Not running, `auto`, and the first missing part is less than `startWithin` parts from `asked`: `next`.
 
 - [ ] **Step 1: Write the failing tests.** `on(...ranges)` builds a `Has`; `v({...})` fills a running view with `now: 10_000`, `total: 1800`, `auto: true`; `L` is `partLimits(4)`:
@@ -593,11 +606,14 @@ The rest in the same style:
 | a request before the run's start | run from 40, 10 missing, `asked` 10, `waiting` [10] | start from 10 at once |
 | two players of one account far apart | `waiting` [10, 500], `asked` 500, not running | start from 500 |
 | a quality the player has left | `auto` false, not running, 11 missing, `asked` 5 / the same with `waiting` [11] | nothing / start from 11 |
+| a quality the player has left, with a gap | `auto` false, not running, start 100, made 139, 0–10 and 100–139 finished, `asked` 5, `gapSince` 8 000 / the same with `waiting` [11] | nothing / start from 11 |
+| a run behind the viewer | running from 11, stop 100, made 40, 100–139 finished, `asked` 130, `gapSince` null / 8 000 / then not running / 8 000 with `waiting` [41] | nothing with `gapSince` 10 000 / `end`, `gap` / start from 140, `next` / nothing |
 | the end of the film | `total` 61, 0–60 finished, not running, `asked` 50 | nothing |
 | stuck | `stuckAfterMs(L, true, 0)`, `(L, false, 3_000)`, `(L, false, 9_000)` | 40 000, 20 000, 27 000 |
 | a cut-short last part | `ff.m3u8` whose last part 17 is 1.2 s / 4.004 s / 2.1 s and the film's last | `{ n: 17, seconds: 1.2 }` / null / null |
 | retry rule | the same message at 0, 1 000, 4 000 / another message in between / `ok()` in between | `wait` until 1 000, then until 4 000, then `given-up` / starts over / starts over |
 | retry rule, real messages | `[in#0 @ 0x56007e374600] Invalid data`, then the same with `0x564e2125e600` and `0x55959cd47600` | `given-up` after the third |
+| retry rule, source failures | the same message with `source` every 3 s | never `given-up` before 120 000, then `given-up` |
 | PartStore | files `seg0.ts` (10 bytes), `seg1.ts` (0 bytes), `seg2.ts.part`, `seg3.ts.tmp`, `seg4.m4s` | has only 0; `seg1.ts` is gone; `sawEmpty` true |
 
 - [ ] **Step 2: Run** server test `film-runs.test.ts`. Expected: FAIL (module missing).
@@ -668,7 +684,7 @@ Decisions:
 | Given up after three identical failures | 410 `conversion_failed`, "This film could not be converted" |
 | The disk is full | 503 `segment_disk_full`, "The segment disk is full"; note on the dashboard and one warning in the log |
 | Past the film's real end | 416 `past_end` (no other HLS part answers 416, and hls.js never repeats a 4xx) |
-| The viewer has skipped away (more than 8 parts) | 404 `segment_superseded`, as today |
+| The viewer has skipped away (more than 8 parts) and no run is going | 404 `segment_superseded`, as today; while a run is going the request keeps waiting |
 
 The init segment gets the same answers as a part.
 
@@ -676,21 +692,21 @@ Decisions:
 - **Requests.** `serveHls` makes an `AbortController`, aborted on `reply.raw` `close` when `!reply.raw.writableFinished`. An aborted request leaves `waiting`; `asked` stays, and the run goes on.
 - **Full disk.** The converter reports nothing when the disk fills up (exit 0, no output) and leaves cut-off parts as well as empty ones. So `step()` reads `freeSpace.bytes(dir)` whenever it takes in new parts. Full means under 32 MB or under four parts' worth, after an empty part or "No space left on device" in the output, until there is that much again. The run is then ended, every part of it taken in since the last `step()` that still had room is dropped, and nothing is started. This is checked before `tryFallback`: a full disk never moves a film to another entry. With room on the disk an empty part is only deleted.
 - **Cut short.** For a run that ended by itself or was ended at its stop point: `shortLastPart` on its `ff.m3u8`; the part is dropped and made again. Short by the same length twice: the part is kept.
-- **The real end.** It is found when a part is short by the same length twice, the run had no stop point and no finished part follows; or when two runs in a row end with exit 0 and their first part is missing or empty. (A part with bytes but 0 s in the playlist, only sound left, counts as short, not as nothing; the film's last planned part is always kept.) Later parts answer `past_end`. The end is remembered in memory by the source's path and size (`filmEnd`), and a later start of the same file uses it as the film's length in playlist and answer, starting at the last part at most. So an app that reconnects gets a film that simply ends.
+- **The real end.** Only runs that make nothing find it: two in a row from the same part end with exit 0, their first part missing or empty, and without `Error during demuxing` or `Read error` in their output (with either line it is a failed run for `RetryRule`). A part that is short by the same length twice is only kept, and the next run starts after it. (A part with bytes but 0 s in the playlist, only sound left, counts as short, not as nothing; the film's last planned part is always kept.) Later parts answer `past_end`. The end is remembered in memory by the source's path and size (`filmEnd`), and a later start of the same file uses it as the film's length in playlist and answer, starting at the last part at most. So an app that reconnects gets a film that simply ends. When the part before it isn't finished (a skip past the end), the end is read from the file: the last packet's time from `ffprobe -select_streams v:0 -show_entries packet=pts_time -read_intervals <seconds of that part>%`, less the file's start time. Without an answer nothing is remembered.
 - **Stuck.** Only while a request waits for a part this run should make; time paused is taken off; one restart from the missing part, then a `RetryRule` failure. For a worker's run the clock starts again whenever `heardAt` moves: slow is not gone.
-- **Trying again.** The hardware fallback (`tryFallback`) stays first; `RetryRule` counts what is left after it. After a failed run only a request that is waiting for a missing part starts the next try; the `next` and `gap` starts wait for a run that succeeds (`ok()`). `hwaccel.test.ts:595` must still see its rejection quickly.
+- **Trying again.** The hardware fallback (`tryFallback`) stays first; `RetryRule` counts what is left after it. After a failed run only a request that is waiting for a missing part starts the next try: a start from a part nobody is waiting for, whatever its `why`, waits until a run has finished a part (`ok()`). A failed run counts as `source` when `inputFailure(stderr, input)` answers with a kind other than 'invalid', or its output holds `Error during demuxing` or `Read error`; until it gives up, requests wait and get 503. `hwaccel.test.ts:595` must still see its rejection quickly.
 
 - [ ] **Step 1: Write the failing tests.** Jobs:
   - A converter that hangs after part 3 is restarted once at part 4 after the stuck time; one that is slow but moving is not. A worker's run whose part arrives in small pieces for longer than the stuck time is not restarted; one from which nothing arrives is restarted once.
   - A part of 1.2 s instead of 4 s is made again. One just before a finished stretch that is 2.5 s both times is kept after one extra run, and the parts after it still play.
-  - A film whose file says 100 s but ends at 81 s: at most two extra runs, then part 20 plays and part 21 answers `past_end` within 1 s; a new start at 90 s answers a length of 81 s and plays part 20. The fake converter behaves as the shipped one past the end (one empty part, `#EXTINF:0.000000`, exit 0): a film that ends exactly on a part boundary and a skip past the real end both answer `past_end`, never `segment_disk_full`. A film of 40.06 s still serves part 10.
+  - A film whose file says 100 s but ends at 81 s: at most four extra runs, then part 20 plays and part 21 answers `past_end` within 1 s; a new start at 90 s answers a length of 81 s and plays part 20. The fake converter behaves as the shipped one past the end (one empty part, `#EXTINF:0.000000`, exit 0): a film that ends exactly on a part boundary and a skip past the real end both answer `past_end`, never `segment_disk_full`. A film of 40.06 s still serves part 10. A part whose reading always fails at the same place is kept short and the parts after it play. Two runs that make nothing but print `Error during demuxing: Input/output error` never answer `past_end`. A real MKV cut off at two thirds, skipped to near its stated end: `past_end`, and the next start answers the true length and plays its last part.
   - Disk: the fake converter leaves one half-size part and then empty ones: `segment_disk_full`, no new run while `freeSpace.bytes` answers 0; when it answers 1 GB the half-size part is made again and playback goes on.
-  - Three identical failures give 410 within 6 s. A source that comes back on the second try plays on. A source away for 60 s while the viewer plays finished parts, or while the film is paused: no new run in that time, and a missing part asked for afterwards plays.
+  - Three identical failures give 410 within 6 s. A source that comes back on the second try plays on. A source away for 60 s while the viewer plays finished parts, or while the film is paused: no new run in that time, and a missing part asked for afterwards plays. A source away for 60 s while a request waits for a missing part: no 410, and the part plays within 5 s after the source is back.
 
   Requests: 503 with `Retry-After` after the (shortened) wait instead of 500, for a part and for an fMP4 init segment; a destroyed socket removes the waiting request, and the same request again starts no new run.
 - [ ] **Step 2: Run.** Expected: FAIL (500 after 45 s, no restart).
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Check the web player's answer to a 4xx** with a small Playwright script in the scratch folder: hls.js gets 410 for one part of a running film. Expected: a new session at the same position within 10 s. The same with 416: the film ends. If either takes longer, make `engine.ts` treat both as final at once.
+- [ ] **Step 4: Check the web player's answer to a 4xx** with a small Playwright script in the scratch folder: hls.js gets 410 for one part of a running film. Expected: a new session at the same position within 10 s. The same with 416: the buffered film plays out, then the film ends. If either takes longer, make `engine.ts` treat both as final at once.
 - [ ] **Step 5: Run** both tests plus those of Task 9's step 4. Expected: PASS.
 - [ ] **Step 6: Commit** `Conversions recover from a stall, a cut-short part and a full disk`.
 
@@ -740,7 +756,7 @@ export function converterStart(args: string[], way: PauseWay): { args: string[];
 export function sendPause(p: { kill(s: NodeJS.Signals): boolean; stdin?: Writable | null }, way: PauseWay, on: boolean): void; // keys: exactly 'p' or 'u'
 export class PauseLineFilter { push(chunk: string): { text: string; paused: boolean } }  // takes the pause line out, also when split over chunks
 export class PauseControl {
-  constructor(o: { send(on: boolean): void; way: PauseWay; now(): number; ignored(): void }); // ignored: no pause line within 2 s, called once
+  constructor(o: { send(on: boolean): void; way: PauseWay; now(): number; ignored(): void }); // ignored: no pause line within 2 s after the key or 40 s after the run's start, whichever is later (the keys are read only once the source is open); called once
   set(reason: HoldReason, on: boolean): void;
   readonly paused: boolean; readonly works: boolean; readonly reasons: ReadonlySet<HoldReason>;
   sawPauseLine(): void; pausedMs(): number;
@@ -754,7 +770,7 @@ Decisions:
 - A converter that ignored the key once is remembered per ffmpeg path, so later runs don't ask again. The pipe gets an `error` listener that does nothing.
 - On a Windows worker `startJob` runs the output through `PauseLineFilter` before it sends `job.stderr`, and keeps its own `PauseControl` for the run, so the check for an ignored key happens there, with one line in the worker's log. An older server never sees the pause line.
 
-- [ ] **Step 1: Write the failing tests.** `pause-control`: clearing `room` while `ahead` holds sends nothing; the last reason cleared sends one resume; keys never contain a newline; the filter with the line cut at every position returns the other text unchanged; no pause line within 2 s: `works` false, `ignored` called once, `paused` false, no more keys; `stop()` of a paused job calls `kill` once, with `SIGKILL` (fake converter, `way: 'keys'`); a live job on `win32` keeps `-nostdin` and stdin `ignore`. With `way: 'keys'`: a prepared remux gets one `p` after its first parts, one `u` when Play takes it over, and nothing after that, also when it is 60 parts ahead of its player; a prepared conversion does the same, and is paused again once it is more than 45 parts ahead. `pause-keys`, with a real job forced to `'keys'` through `conversionTest`: pauses, stays paused for 5 s, resumes, is ended while paused; the job's `failed` and stderr never hold the pause line. Worker: on `win32` (passed in) `SIGSTOP` writes `p`, `SIGCONT` writes `u`, `-nostdin` is gone after the check, not before, and no `job.stderr` message holds the pause line, also when it is split over two chunks.
+- [ ] **Step 1: Write the failing tests.** `pause-control`: clearing `room` while `ahead` holds sends nothing; the last reason cleared sends one resume; keys never contain a newline; the filter with the line cut at every position returns the other text unchanged; no pause line in time: `works` false, `ignored` called once, `paused` false, no more keys; a key sent at the run's start and answered after 6 s is not ignored, one without a pause line 40 s after the start is; `stop()` of a paused job calls `kill` once, with `SIGKILL` (fake converter, `way: 'keys'`); a live job on `win32` keeps `-nostdin` and stdin `ignore`. With `way: 'keys'`: a prepared remux gets one `p` after its first parts, one `u` when Play takes it over, and nothing after that, also when it is 60 parts ahead of its player; a prepared conversion does the same, and is paused again once it is more than 45 parts ahead. `pause-keys`, with a real job forced to `'keys'` through `conversionTest`: pauses, stays paused for 5 s, resumes, is ended while paused; the job's `failed` and stderr never hold the pause line. Worker: on `win32` (passed in) `SIGSTOP` writes `p`, `SIGCONT` writes `u`, `-nostdin` is gone after the check, not before, and no `job.stderr` message holds the pause line, also when it is split over two chunks.
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** both (the second with the shipped Linux build), `instant-play`, `remote-workers`. Expected: PASS.
@@ -784,9 +800,10 @@ export class FilmInHand {
 export function isSkip(lastAsked: number | null, n: number, l: PartLimits): boolean; // more than 2 back, or more than waitAhead + 1 on
 ```
 
-- `PlaySession.hand?: FilmInHand`. `metered(sessionId, file, untilMs?)` reports `sent` on the reply's `finish`, not when it starts. A rate outside 0.25 to 4 counts as 1.
+- `PlaySession.hand?: FilmInHand`. `metered(reply, sessionId, file, untilMs?)` reports `sent` on `reply.raw`'s `finish`, not when it starts. A rate outside 0.25 to 4 counts as 1.
+- `serveHls` checks every part request of a conversion before it waits: the session keeps the last part asked for and its quality, and when `isSkip` says so or the quality differs it calls `hand.started(now)`. Task 14 uses the same moment for `sinceStartMs` and to wake the coordinator. A run that starts by itself (carrying on, a gap, a step, a fallback) is no start here.
 
-- [ ] **Step 1: Write the failing tests:** parts sent to 60 s, position 20 s playing: 40 s; 10 s later 30 s; paused: stays; at 2x: 20 s after 10 s; after `started` null until the next report; two parallel parts out of order are no skip; the same part again is no skip; a reply cut half-way counts as not sent (real socket); `POST` progress with `playbackRate: 'x'` is ignored.
+- [ ] **Step 1: Write the failing tests:** parts sent to 60 s, position 20 s playing: 40 s; 10 s later 30 s; paused: stays; at 2x: 20 s after 10 s; after `started` null until the next report; two parallel parts out of order are no skip; the same part again is no skip; a reply cut half-way counts as not sent (real socket, a 32 MB part: smaller ones fit into the system's buffers and `finish` comes anyway); part 300 asked after part 20: `value` is null until the next report; a run that carries on after a finished stretch leaves it unchanged; `POST` progress with `playbackRate: 'x'` is ignored.
 - [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement. Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `Estimate how much film each player has in hand`.
 
@@ -811,7 +828,7 @@ export interface RoomView {
   leadMs: number; handMs: number | null;             // handMs null: unknown, or handCounts is false
   sinceStartMs: number; short: boolean;              // short: running short, see Global Constraints
   waitedOn: boolean; spare: boolean; held: boolean;  // spare: prepared and not started, or a quality the player has left
-  canPause: boolean;
+  canPause: boolean;                                 // also false while it is already paused for being far ahead or waits between two runs: then it gives nothing and uses up nobody's 20 s
 }
 export class RoomBudget { spend(viewer: string, ms: number, now: number): void; left(viewer: string, now: number): number }
 export function planRoom(all: RoomView[], budget: (viewer: string) => number): { hold: Set<string>; asking: Set<string> };
@@ -859,11 +876,13 @@ export class DelayMeter {
   behind(speed: 1 | 1.1): number;           // seconds behind this speed: never credit, one part at most 1 s
   average(filmSeconds: number): number | null;   // speed over the latest parts that make up this much film; null until there are that many
   averageUpTo(filmSeconds: number): number | null; // the same, over as much as there is
+  newRun(): void;                           // behind() and average() begin again, averageUpTo() goes on
   reset(): void;
 }
 export type Step = { do: 'nothing' } | { do: 'faster' } | { do: 'faster-next-film' } | { do: 'smaller'; height: number } | { do: 'smaller-next-film'; height: number } | { do: 'test-reading' } | { do: 'reading-is-slow' };
 export interface KeepUpView {
-  cpu: boolean; remote: boolean; preset: string; fmp4: boolean; faster: boolean;       // faster: already on superfast
+  cpu: boolean;                                                                         // false also for a worker whose encoder profile sets the preset: nothing to make faster
+  remote: boolean; preset: string; fmp4: boolean; faster: boolean;       // faster: already on superfast
   behind11: number; behind10: number; average16s: number | null; average160s: number | null; // the second with averageUpTo, since the last reset
   short: boolean; asksWithoutReports: boolean; roomTried: boolean;
   reading: 'untested' | 'testing' | 'fine' | 'slow';                                    // testing: answers nothing
@@ -876,8 +895,8 @@ export function nextStep(v: KeepUpView): Step;
 
 Decisions:
 - "superfast" is no step when the film's setting is already `superfast` or `ultrafast`, or when a worker's own encoder profile decides the preset. For fMP4 only a setting of `veryfast` can change mid-film; slower ones answer `faster-next-film`.
-- `faster-next-film` and `smaller-next-film` are answered only while `learned` doesn't hold them yet.
-- A step restarts from the first missing part through `nextRun`'s one start path. A step's own first part and the parts before it don't count afterwards (`reset`).
+- `faster-next-film` and `smaller-next-film` are answered only while `learned` doesn't hold them yet. While `learned.faster` is true and `faster` is false, `nextStep` answers `nothing`: no smaller picture before a film has run with the faster setting.
+- A step restarts from the first missing part through `nextRun`'s one start path. Every start that isn't a step (a skip, carrying on, a fallback) calls `newRun()`, a step calls `reset()`; a run's first part never counts.
 - `step()` skips measuring while paused, held or between runs. A part is left out when two ticks of the shared 500 ms timer were more than 5 s apart by `Date.now()` while it was made (the PC slept or the server stood still).
 - The keep-up notes (faster setting, smaller picture, slow reading, 4K HDR on the processor) share one place in `info.notes`: a new one replaces the last. The full-disk note stands beside it.
 
@@ -906,7 +925,7 @@ test('the same seconds of film at every part length', () => {
 | `fmp4`, preset `medium`, `short`, `behind11` 2 | `faster-next-film`; with `learned.faster`: `nothing` |
 | preset `superfast` or `ultrafast`, `behind10` 0 | `nothing` |
 
-`keep-up-job`: a fake converter at 0.9x that is 1.3x with `-preset superfast`: the job restarts once with it, at a missing part, `info` unchanged in size, note `Faster setting used: this server could not keep up`; paused for an hour in between: no step; a gap of 60 s between two ticks leaves the part out of `behind` and of `average`. The 1.05x case with preset `superfast` over 150 parts is a pure `DelayMeter` + `nextStep` test: never `smaller`.
+`keep-up-job`: a fake converter at 0.9x that is 1.3x with `-preset superfast`: the job restarts once with it, at a missing part, `info` unchanged in size, note `Faster setting used: this server could not keep up`; paused for an hour in between: no step; a gap of 60 s between two ticks leaves the part out of `behind` and of `average`; a skip out of a scene that was 5 s behind: no step until the new run has four slow parts of its own; after 200 s at 1.4x a skip into ten parts at 0.85x, no faster step left: never `smaller`. The 1.05x case with preset `superfast` over 150 parts is a pure `DelayMeter` + `nextStep` test: never `smaller`.
 - [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement** (only `faster` acts so far; `faster-next-film` sets `learned` and writes its debug line, Task 17 passes it on). **Step 4: Run** both plus `hwaccel`. Expected: PASS.
 - [ ] **Step 5: Commit** `Use a faster setting when a conversion can't keep up`.
 
@@ -923,7 +942,7 @@ test('the same seconds of film at every part length', () => {
 - Consumes: `roomTried`, `FilmFor.midFilm` (Task 14), `nextStep` (Task 15).
 - Produces: `smallerHeight(h: number): number | null` (two thirds, even, not under 360; null at 360 or less); `testReading(file: string, atByte: number, needBytesPerSec: number): Promise<'fine' | 'slow'>` (at most 64 MB or 1.5 s; fine at twice the film's bitrate); `midFilmSize`, sent by the web player only in Chromium with hls.js, never when casting or on the TV apps (`isTvPlatform`, `capabilities.ts:27`). The server combines it with `segmentType === 'mpegts'`, one variant, and a local converter.
 
-Decisions: read from about 60 s of film past the converter's position, so that the answer doesn't come from memory. Reading is tested once per film before the first smaller picture; `slow` gives the note and one debug line and no step, and is tested again after five minutes at the earliest. `average160s` is there so that one hard scene doesn't lower a film the server manages on the whole. The notes: `Picture lowered to 720p: this server could not convert 1080p as fast as it plays`; `Reading the file is slower than playback: check the disk or network share`; for a 4K HDR film on the CPU that still can't keep up `4K HDR is too much for this server's processor: turn on hardware conversion`.
+Decisions: read from about 60 s of film past the converter's position, so that the answer doesn't come from memory. Reading is tested once per film before the first smaller picture (local files only: a film from an address, or a file the test can't open, counts as 'fine'); `slow` gives the note and one debug line and no step, and is tested again after five minutes at the earliest. `average160s` is there so that one hard scene doesn't lower a film the server manages on the whole. The notes: `Picture lowered to 720p: this server could not convert 1080p as fast as it plays`; `Reading the file is slower than playback: check the disk or network share`; for a 4K HDR film on the CPU that still can't keep up `4K HDR is too much for this server's processor: turn on hardware conversion`.
 
 - [ ] **Step 1: Write the failing tests.** `smallerHeight`: 1080 → 720 → 480, 2160 → 1440, 480 → 360, 360 → null. `nextStep`, base case: `cpu`, `faster` true, preset `veryfast`, `behind11` 2, `behind10` 2, `average16s` 0.9, `average160s` 0.9, `short`, `roomTried`, `reading` 'fine', not `remote`, `midFilm`, not `adaptive`, height 1080, `stepsDown` 0 → `smaller` 720. One change each:
 
@@ -934,6 +953,7 @@ Decisions: read from about 60 s of film past the converter's position, so that t
 | `reading` 'untested' / 'slow' | `test-reading` / `reading-is-slow` |
 | `midFilm` false; `adaptive` | `smaller-next-film` 720 |
 | `faster` false | `faster` |
+| `fmp4`, preset `medium`, `faster` false, `learned.faster` true | `nothing` |
 | `cpu` false | `smaller` 720, never `faster` |
 
   Uneven films, running short, no faster step: five parts at 1.26x then five at 0.9x, repeated 15 times: never `smaller`; five at 1.26x and then only 0.9x: `smaller` in the end; a steady 0.98x: `smaller`. Job: 0.9x also with superfast: one restart at 720p from a missing part, parts already made at 1080p still served, `info.height` 720 and `onInfoChange` called, the note is the only keep-up note, never back up. 100 calls of `step()` in the same state give one debug line and one read test. The read test with an injected slow reader.
@@ -969,14 +989,14 @@ interface SpawnedJob { ladder: HlsRendition[]; startRendition: number | null; no
 
 Decisions:
 - `running` is the number of film conversions on that device, **including the one that asks**, without prepared ones nobody has started and without the sessions this start replaces (`replacedSessionIds`). A film alone is 1, when learning and when starting. The memory keeps one entry per number.
-- "Plenty to spare" is an average over the latest 40 s of film of at least 1.6x at the faster setting, or 2.5x at a smaller height (what going back one step would cost). The faster setting is forgotten only by a film whose picture is at least as high as the highest one it was learned at. A remembered height is forgotten only by a film converted at exactly that height because of it, and it goes back one step (480 → 720 → none for a 1080p film).
+- "Plenty to spare" is an average over the latest 40 s of film of at least 1.6x at the faster setting, or 2.5x at a smaller height (what going back one step would cost). It has its own `DelayMeter`, which starts again whenever `running` changes or another film counted in it is paused, held or between two runs: that share of the machine is only lent. The faster setting is forgotten only by a film whose picture is at least as high as the highest one it was learned at. A remembered height is forgotten only by a film converted at exactly that height because of it, and it goes back one step (480 → 720 → none for a 1080p film).
 - The level is applied in `spawnJob`, for prepared starts and Play alike; `planPlayback` and the plan key never see it. In Auto, sizes above the remembered height go; if none is left, the lowest stays; ids stay as they are; if the start size was cut, start at the highest one left. A plan whose ladder had more than one size always uses the rendition manager, even with one size left. `faster` goes to every size.
 - The answer uses `SpawnedJob.ladder` and `startRendition`, also for an adopted prepared job, never `plan.ladder`. The viewer's line `Starting at 720p: this server could not keep up at 1080p` is `SpawnedJob.note`; the answer's `reasons` and `details` get it in a new array, because the cached plan is shared.
 - Cleared by `onTranscodingChange`, by a new hardware test here and by a worker's new report.
 
 - [ ] **Step 1: Write the failing tests:**
   - Learned with three running: applies at three and four, not at two; another device or kind isn't touched. Learned 720 at three and `faster` at one: with one running only `faster`, with three both.
-  - Learned `faster` at 1080: `plenty` at 720 leaves it, at 1080 forgets it; `plenty` with fewer running leaves it. Remembered 720: `plenty` at 360 leaves it. Remembered 480: `plenty` at 480 gives 720.
+  - Learned `faster` at 1080: `plenty` at 720 leaves it, at 1080 forgets it; `plenty` with fewer running leaves it. Three films, `faster` learned at three: one pauses far ahead and the others reach 2x: still remembered; the third film joins two that run at 2x: still remembered. Remembered 720: `plenty` at 360 leaves it. Remembered 480: `plenty` at 480 gives 720.
   - Cleared by a changed transcoding setting, a new hardware test and a worker's new report, not by saving the same settings.
   - A film alone learns, and the next film alone on the same device, replacing it, starts at that level: its command has `superfast` and the height. Task 15's fMP4 "medium" film uses superfast from the next film.
   - An Auto film's master playlist and `renditions` stop at the remembered height, also when Play adopts a prepared one; a ladder cut to one size converts at that size's height.
