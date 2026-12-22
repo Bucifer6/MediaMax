@@ -46,7 +46,8 @@ test('marks: every one of them, however its words are separated', () => {
     imax: ['X.2001.IMAX.mkv'],
     'open matte': ['X.2001.OpenMatte.mkv', 'X (2001) Open-Matte.mkv'],
     'fan edit': ['X (2001) Fan Edit.mkv', 'X.2001.FanEdit.mkv'],
-    '3d': ['3D', 'SBS', 'HSBS', 'H-SBS', 'Half-SBS', 'OU', 'HOU', 'H-OU', 'Half-OU', 'MVC', '3D.Half.OU'].map((k) => `X.2001.${k}.mkv`),
+    '3d': ['3D', 'SBS', 'HSBS', 'H-SBS', 'Half-SBS', 'OU', 'HOU', 'H-OU', 'Half-OU', 'MVC'].map((k) => `X.2001.${k}.mkv`),
+    '3d 3d': ['X.2001.3D.Half.OU.mkv', 'X (2001) 3D HSBS.mkv'],
     'disc 2': ['CD2', 'cd 2', 'Disc.02', 'Disk II', 'DVD-Two'].map((k) => `X (2001) ${k}.mkv`),
     'part 4': ['Part 4', 'part04', 'Pt.IV', 'Part Four'].map((k) => `X (2001) ${k}.mkv`),
   };
@@ -62,6 +63,45 @@ test('marks: accents written in one or two characters, or left out, are the same
   const name = 'Où est la main (1987).mkv';
   assert.equal(nameMarks(name.normalize('NFC'), null), nameMarks(name.normalize('NFD'), null));
   assert.equal(nameMarks(name, null), nameMarks('Ou.est.la.main.1987.1080p.mkv', null));
+});
+test('marks: a mark word in the title never hides a real mark', () => {
+  const differ: [flat: string, other: string, edition?: string][] = [
+    ['Saw 3D (2010) 2160p.mkv', 'Saw.3D.2010.1080p.3D.HSBS.BluRay.mkv'],
+    ['Saw 3D (2010) HEVC-1080p.mkv', 'Saw 3D (2010) 3D HSBS H264-1080p.mkv'],
+    ['Saw 3D (2010).mkv', 'Saw 3D (2010) {edition-3D}.mkv', '3D'],
+    ['Saw 3D.mkv', 'Saw 3D HSBS.mkv'],
+    ['Saw.3D.2010.1080p.mkv', 'Saw.3D.HSBS.2010.1080p.mkv'],
+    ['Piranha.3D.2010.1080p.BluRay.x265.mkv', 'Piranha.3D.2010.3D.HSBS.1080p.BluRay.x264.mkv'],
+    ['Step Up 3D (2010) - 2160p.mkv', 'Step.Up.3D.2010.1080p.BluRay.Half-OU.mkv'],
+    ['Step Up 3D (2010) - 1080p.mkv', 'Step.Up.3D.2010.1080p.3D.BluRay.Half-OU.x264.mkv'],
+    ['La vie ou la mort (1987) 4K.mkv', 'La.vie.ou.la.mort.1987.3D.HSBS.1080p.mkv'],
+    ['La vie ou la mort (1987).mkv', 'La.vie.ou.la.mort.1987.HSBS.mkv'],
+    // One 3D word in each name, because only one title has it: files of one folder may use two titles of the film.
+    ['Step Up 3D (2010) 2160p.mkv', 'Step.Up.3.2010.3D.1080p.BluRay.mkv'],
+    ['Step Up 3D.mkv', 'Step Up 3 (2010) 3D.mkv'],
+    ['La vie ou la mort (1987).mkv', 'Life.or.Death.1987.HSBS.mkv'],
+    ['Dune Part Two (2024).mkv', 'Dune Part Two (2024) - part2.mkv'],
+    ['The Final Cut (2004).mkv', 'The Final Cut (2004) - Final Cut.mkv', 'Final Cut'],
+    ['The Ultimate Gift (2006).mkv', 'The Ultimate Gift (2006) {edition-Ultimate Edition}.mkv', 'Ultimate Edition'],
+  ];
+  for (const [flat, other, edition = null] of differ) {
+    const a = row({ path: `/films/X/${flat}` }), b = row({ path: `/films/X/${other}`, edition });
+    assert.deepEqual(interchangeable(a, b), { why: edition ? 'edition' : 'marks' }, `${flat} / ${other}`);
+    assert.deepEqual(interchangeable(b, a), { why: edition ? 'edition' : 'marks' }, `${other} / ${flat}`);
+  }
+});
+test('marks: a mark word in the title, and an edition written in name and column, still match the same film', () => {
+  const same: [a: string, b: string, editionOfB?: string][] = [
+    ['The Final Cut (2004) 2160p.mkv', 'The.Final.Cut.2004.1080p.BluRay.x264.mkv'],
+    ['Dune Part Two (2024) - 2160p.mkv', 'Dune.Part.2.2024.1080p.mkv'],
+    ['Dune Part Two.mkv', 'Dune Part Two (2024).mkv'],
+    ['La vie ou la mort (1987) 4K.mkv', 'La.vie.ou.la.mort.1987.1080p.mkv'],
+    ['Step Up 3D (2010) - 2160p.mkv', 'Step.Up.3D.2010.1080p.BluRay.x264.mkv'],
+    ['Step Up 3D.mkv', 'Step Up 3D [2010].mkv'],
+    ['Blade.Runner.The.Final.Cut.1982.1080p.mkv', 'Blade Runner (1982) - Final Cut.mkv', 'Final Cut'],
+    ['The.Ultimate.Gift.2006.Ultimate.Edition.mkv', 'The Ultimate Gift (2006) {edition-Ultimate Edition}.mkv', 'Ultimate Edition'],
+  ];
+  for (const [a, b, edition = null] of same) assert.equal(interchangeable(row({ path: `/films/X/${a}` }), row({ path: `/films/X/${b}`, edition })), null, `${a} / ${b}`);
 });
 
 test('interchangeable: length, edition, unread, remote', () => {

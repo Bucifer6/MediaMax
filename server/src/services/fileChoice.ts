@@ -5,6 +5,7 @@
  * Pure: playback.ts reads the rows and works out what this device would get from each file.
  */
 import type { AudioStream, SubtitleStream } from '@mediamax/shared';
+import { parseMovieName } from './parser.js';
 import { lang2 } from './playerPrefs.js';
 
 /* ----------------------------- the same film? ----------------------------- */
@@ -40,7 +41,7 @@ const MARKS: [mark: string, re: RegExp][] = [
   ...['extended', 'unrated', 'uncut', 'theatrical', 'ultimate', 'remastered', 'imax'].map((w): [string, RegExp] => [w, words(w)]),
   ...['final cut', 'special edition', 'open matte', 'fan edit'].map((w): [string, RegExp] => [w, words(w.replace(' ', GAP))]),
   ["director's cut", words(`director${GAP}s?${GAP}cut`)],
-  // "ou" is over-under, and also a French word: then both copies have it in their title.
+  // "ou" is over-under, and also a French word: then both copies have it in their title, equally often.
   ['3d', words(`3d|(?:h|half)?${GAP}(?:sbs|ou)|mvc`)],
 ];
 
@@ -57,15 +58,25 @@ function numberedMark(kind: string, n: string): string {
 
 const plain = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
+/** Each mark as often as it occurs. */
 function marksIn(text: string): string[] {
   const s = plain(text);
-  return [...MARKS.filter(([, re]) => s.search(re) >= 0).map(([mark]) => mark), ...[...s.matchAll(NUMBERED)].map((m) => numberedMark(m[1], m[2]))];
+  return [...MARKS.flatMap(([mark, re]) => [...s.matchAll(re)].map(() => mark)), ...[...s.matchAll(NUMBERED)].map((m) => numberedMark(m[1], m[2]))];
 }
 
-/** The marks in a file's name (not its folder's) and its edition, sorted; '' = none. */
+/**
+ * The marks in a file's name (not its folder's) and its edition, sorted; '' = none. Repeats stay, because a title can hold
+ * a mark word itself: "Saw 3D (2010)" is the flat film, "Saw 3D (2010) 3D HSBS" is not.
+ */
 export function nameMarks(file: string, edition: string | null): string {
   const name = file.split(/[\\/]/).pop() ?? '';
-  return [...new Set([...marksIn(name), ...marksIn(edition ?? '')])].sort().join(' ');
+  const marks = marksIn(name);
+  // The scanner reads the edition from the name: a mark in both is one mark.
+  const more = marksIn(edition ?? '').filter((m) => !marks.includes(m));
+  // A 3D copy is as long as the flat one, so its length never gives it away. "Step Up 3D (2010)" and "Step Up 3 (2010) 3D"
+  // both say 3D once: where it stands tells them apart.
+  const inTitle = marksIn(parseMovieName(name).title).filter((m) => m === '3d').map(() => '3d-title');
+  return [...marks, ...more, ...inTitle].sort().join(' ');
 }
 
 /**
