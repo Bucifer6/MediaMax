@@ -5,12 +5,12 @@
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
-    "@react-native-async-storage/async-storage": "2.2.0",
-    "expo": "~58.1.1",
+    "@react-native-async-storage/async-storage": "2.2.1",
+    "expo": "~58.1.4",
     "expo-application": "~58.1.2",
     "expo-audio": "~58.0.12",
     "expo-battery": "~58.0.4",
-    "expo-blur": "~58.0.6",
+    "expo-blur": "~58.0.7",
     "expo-brightness": "~58.0.3",
     "expo-build-properties": "~58.0.12",
     "expo-constants": "~58.0.16",
@@ -26,10 +26,10 @@
     "expo-linear-gradient": "~58.0.4",
     "expo-linking": "~58.0.17",
     "expo-network": "~58.0.6",
-    "expo-notifications": "~58.1.11",
-    "expo-router": "~58.0.34",
+    "expo-notifications": "~58.1.12",
+    "expo-router": "~58.1.1",
     "expo-screen-orientation": "~58.0.4",
-    "expo-secure-store": "~58.0.3",
+    "expo-secure-store": "~58.0.4",
     "expo-speech": "~58.0.4",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
@@ -37,21 +37,21 @@
     "expo-video": "58.0.14",
     "expo-web-browser": "~58.1.0",
     "react": "19.3.1",
-    "react-native": "0.88.1",
+    "react-native": "0.89.1",
     "react-native-google-cast": "^4.9.1",
-    "react-native-keyboard-controller": "1.25.0",
+    "react-native-keyboard-controller": "1.25.1",
     "react-native-reanimated": "4.8.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
-    "react-native-worklets": "0.14.1"
+    "react-native-worklets": "0.14.2"
   },
   "devDependencies": {
     "@react-native-tvos/config-tv": "^0.1.7",
-    "@types/node": "^26.6.11",
-    "@types/react": "~19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "~19.3.4",
     "patch-package": "^8.0.1",
     "react-dom": "19.3.1",
-    "typescript": "~7.0.2"
+    "typescript": "~7.1.2"
   },
   "scripts": {
     "postinstall": "patch-package",
@@ -96,6 +96,6 @@
     "minimatch": "^11.0.1",
     "glob": "^14.0.6",
     "plist": "^5.0.1",
-    "react-native": "0.88.1"
+    "react-native": "0.89.1"
   }
 }
