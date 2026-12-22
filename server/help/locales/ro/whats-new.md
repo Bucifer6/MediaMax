@@ -1,7 +1,12 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.52
+version: 1.0.53
 ---
+
+**Import mai rapid al ghidurilor TV · 1.0.53**
+
+- **Ghidurile TV se încarcă mai repede.** Vibe citește ghidurile XMLTV mari de câteva ori mai repede decât înainte.
+- **Diacritice corecte în mai multe ghiduri.** Vibe respectă acum codificarea textului indicată de fișierul ghidului, așa că ghidurile cu codificări mai vechi, precum ISO-8859-1, afișează corect diacriticele. Dacă diacriticele unui ghid arată greșit după această actualizare, fișierul indică o codificare greșită: cere furnizorului să o corecteze.
 
 **Componente actualizate · 1.0.52**
 

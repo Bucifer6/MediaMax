@@ -1,7 +1,12 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.52
+version: 1.0.53
 ---
+
+**Import plus rapide des guides TV · 1.0.53**
+
+- **Les guides TV se chargent plus vite.** Vibe lit les gros guides XMLTV plusieurs fois plus vite qu'avant.
+- **Des accents corrects dans plus de guides.** Vibe respecte maintenant l'encodage de texte indiqué par le fichier du guide : les guides dans d'anciens encodages comme ISO-8859-1 affichent bien leurs accents. Si les accents d'un guide s'affichent mal après cette mise à jour, le fichier indique un mauvais encodage : demandez à son fournisseur de le corriger.
 
 **Composants mis à jour · 1.0.52**
 

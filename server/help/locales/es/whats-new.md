@@ -1,7 +1,12 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.52
+version: 1.0.53
 ---
+
+**Guías de TV que se importan más rápido · 1.0.53**
+
+- **Las guías de TV se cargan más rápido.** Vibe lee las guías XMLTV grandes varias veces más rápido que antes.
+- **Acentos correctos en más guías.** Vibe respeta ahora la codificación de texto que indica el archivo de la guía, así que las guías con codificaciones antiguas como ISO-8859-1 muestran bien los acentos. Si los acentos de una guía se ven mal tras esta actualización, el archivo indica una codificación equivocada: pide a su proveedor que la corrija.
 
 **Componentes actualizados · 1.0.52**
 
