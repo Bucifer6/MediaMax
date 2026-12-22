@@ -1,7 +1,12 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.55
+version: 1.0.56
 ---
+
+**Menu leggibili sulla TV · 1.0.56**
+
+- **Elenchi a grandezza piena sulla TV.** Sulle TV Samsung, LG e Hisense, Genere, Anno, l'ordinamento e tutti gli altri menu a discesa ora aprono un elenco grande al centro dello schermo, posizionato sulla scelta attuale. Prima la TV li disegnava come una striscia sottile in un angolo, con le scelte tagliate. OK sceglie e Indietro chiude; funzionano anche il telecomando con puntatore di LG e il telefono usato come telecomando.
+- **Le pressioni rapide arrivano al posto giusto.** Le finestre di dialogo ora compaiono subito sulla TV. Una pressione subito dopo l'apertura poteva spostarsi nella pagina dietro.
 
 **Correzioni per le app per telefono e TV · 1.0.55**
 

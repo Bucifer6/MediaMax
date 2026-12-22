@@ -1,7 +1,12 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.55
+version: 1.0.56
 ---
+
+**Meniuri lizibile pe TV · 1.0.56**
+
+- **Liste mari pe televizor.** Pe televizoarele Samsung, LG și Hisense, Gen, An, sortarea și toate celelalte meniuri derulante deschid acum o listă mare în mijlocul ecranului, pornind de la alegerea ta curentă. Înainte, televizorul le desena ca pe o fâșie îngustă într-un colț, cu opțiunile tăiate. OK alege, iar Înapoi închide; merg și telecomanda cu indicator de la LG, și telefonul folosit ca telecomandă.
+- **Apăsările rapide ajung unde trebuie.** Ferestrele de dialog apar acum imediat pe televizor. O apăsare imediat după deschidere putea să se deplaseze prin pagina din spate.
 
 **Remedieri pentru aplicațiile de telefon și TV · 1.0.55**
 
