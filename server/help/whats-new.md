@@ -1,7 +1,11 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.53
+version: 1.0.54
 ---
+
+**Phone app update · 1.0.54**
+
+- **Phone app 1.0.48: updated components.** The app's navigation, notifications, secure storage and keyboard handling move to their latest versions. Nothing changes in how you use the app, and the server works as before.
 
 **Faster TV guide imports · 1.0.53**
 

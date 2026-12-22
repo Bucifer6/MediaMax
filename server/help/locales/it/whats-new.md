@@ -1,7 +1,11 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.53
+version: 1.0.54
 ---
+
+**Aggiornamento dell'app per telefono · 1.0.54**
+
+- **App per telefono 1.0.48: componenti aggiornati.** La navigazione, le notifiche, l'archiviazione sicura e la gestione della tastiera dell'app passano alle ultime versioni. Non cambia nulla nel modo in cui usi l'app e il server funziona come prima.
 
 **Importazione più veloce delle guide TV · 1.0.53**
 

@@ -1,7 +1,11 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.53
+version: 1.0.54
 ---
+
+**Actualizare a aplicației de telefon · 1.0.54**
+
+- **Aplicația de telefon 1.0.48: componente actualizate.** Navigarea, notificările, stocarea securizată și lucrul cu tastatura din aplicație trec la cele mai noi versiuni. Nu se schimbă nimic în felul în care folosești aplicația, iar serverul funcționează ca înainte.
 
 **Import mai rapid al ghidurilor TV · 1.0.53**
 
