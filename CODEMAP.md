@@ -91,6 +91,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - TV focus: one ring per D-pad stop. A focusable inside a styled wrapper (`.chip-select` select, `.search-field`) gets
   no outline of its own; the wrapper's `:focus-within` draws it. TV browsers draw backdrop blur badly, so the scrolled
   top bar is solid in TV mode. Older webOS (Chromium < 111) has no `color-mix`: those tokens are invalid there (backlog).
+- TV dropdowns (`tv/dropdowns.ts`, `tv/SelectList.tsx`, mounted once in App.tsx): every `<select>` opens Vibe's own list on
+  OK, on a click (LG's pointer remote) and on OK from a paired phone, because TV browsers draw their own in a corner, as
+  narrow as the button (2026-12-22). Pages keep a plain `<select>`: picking sets it and fires `change`. The list's title is the
+  select's `aria-label` or its `<label>`'s words, so give every select one. `Modal` focuses `[data-autofocus]` first.
+  `spatial.ts` catches the key and the click on the way down: the player's panels stop both on the way up.
+- Watch out: dialogs have no fade-in in TV mode. `spatial.ts scope()` takes a fully transparent dialog for hidden, so while one
+  faded in, a quick press moved focus on the page behind it. Tests: `scripts/e2e-smoke.cjs tvDropdown`,
+  `tvDropdownInPlayer`.
 - Live updates (`api/ws.ts`): the socket belongs to the token it was opened with; `connect()` under another token closes it
   and opens one for the new sign-in (an invite or set-password link used while signed in). Test: `web/test/realtime.test.ts`.
 - A page that throws while drawing shows its error inside the frame (`components/PageErrorBoundary.tsx` around Layout's

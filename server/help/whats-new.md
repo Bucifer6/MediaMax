@@ -1,7 +1,12 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.55
+version: 1.0.56
 ---
+
+**TV menus you can read · 1.0.56**
+
+- **Full-size lists on the TV.** On Samsung, LG and Hisense TVs, Genre, Year, Sort and every other dropdown now open a large list in the middle of the screen, starting on your current choice. The TV used to draw them as a thin strip in a corner, with the choices cut off. OK picks and Back closes; LG's pointer remote and your phone as the remote work too.
+- **Quick presses land where they should.** Dialogs on the TV now appear at once. A press right after one opened could move around the page behind it.
 
 **Phone and TV app fixes · 1.0.55**
 

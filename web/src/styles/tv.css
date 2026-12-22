@@ -101,6 +101,26 @@ html.tv .sidebar-collapsed .sidebar-foot { padding-top: 8px; padding-bottom: 8px
 html.tv .sidebar-collapsed .nav-count { left: 32px; top: 1px; }
 html.tv .sidebar-collapsed :is(.nav-dot, .nav-live) { left: 38px; top: 6px; }
 
+/* Dialogs show at once: while one faded in from fully transparent, the D-pad took it for hidden (tv/spatial.ts scope)
+   and a quick press moved focus on the page behind it (0.2 s on a slow TV). */
+html.tv .modal-backdrop, html.tv .modal { animation: none; }
+
+/* ---------- Dropdown lists (tv/SelectList.tsx) ---------- */
+/* A dropdown's choices, in place of the list a TV browser draws in a corner. Sized in rem, so it grows with html.tv. */
+.modal.select-list-modal { max-width: 28rem; max-height: 80vh; }
+.select-list-modal .modal-body { padding: 12px 12px 16px; }
+.select-list-modal .modal-head + .modal-body { padding-top: 0; }
+.select-list { display: flex; flex-direction: column; gap: 4px; }
+.select-list-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 2.8rem; padding: 8px 16px; border-radius: var(--r-sm); font-size: 1rem; text-align: left; color: var(--text); }
+.select-list-row > span { min-width: 0; overflow-wrap: anywhere; }
+.select-list-row .icon { flex: none; color: var(--accent-ink); }
+.select-list-row[aria-selected='true'] { font-weight: 600; }
+.select-list-row:hover:not(:disabled), .select-list-row:focus { background: var(--hover-strong); }
+.select-list-row:disabled { color: var(--text-3); }
+.select-list-group { padding: 12px 16px 4px; font-size: 0.8rem; font-weight: 600; color: var(--text-2); }
+/* The ring sits inside the row: outside it, the scrolling list would cut it off. */
+html.tv .select-list-row:focus, html.tv .select-list-row:focus-visible { outline-offset: -4px; }
+
 /* TV ambient mode (tv/Ambient.tsx). */
 .ambient { position: fixed; inset: 0; z-index: 9999; background: #000; cursor: none; }
 .ambient-slide { position: absolute; inset: 0; animation: ambientIn 2s ease both, ambientDrift 14s linear both; }

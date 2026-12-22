@@ -47,6 +47,85 @@ async function waitFor(fn, ms, what) {
   throw new Error(`Timed out waiting for ${what}`);
 }
 
+/** The movie library's Sort dropdown with the remote only: OK opens the list, OK on a row picks it, Back only closes. */
+async function tvDropdown(page, url) {
+  const must = (ok, what) => {
+    if (!ok) throw new Error(what);
+  };
+  const state = () => page.evaluate(() => {
+    const sort = document.querySelector('.lib-sort select');
+    const a = document.activeElement;
+    return { value: sort.value, onSort: a === sort, row: a?.getAttribute('role') === 'option' ? a.textContent.trim() : null, path: location.pathname, open: !!document.querySelector('[role="dialog"] [role="listbox"]') };
+  });
+  const rows = page.locator('[role="dialog"] [role="option"]');
+  const openList = async () => {
+    await page.keyboard.press('Enter');
+    await rows.first().waitFor({ timeout: 3000 }).catch(() => must(false, 'OK on a dropdown did not open the list'));
+    await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'option', null, { timeout: 3000 }).catch(() => must(false, 'focus did not go to the open list'));
+  };
+  await page.goto(url, { waitUntil: 'networkidle' });
+  const labels = await page.locator('.lib-sort select').evaluate((el) => {
+    el.focus();
+    return [...el.options].map((o) => o.text);
+  });
+  const before = await state();
+  await openList();
+  must((await rows.allTextContents()).map((t) => t.trim()).join('|') === labels.join('|'), 'the list does not show every choice');
+  must(await rows.evaluateAll((els) => els.every((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().width > 300)), 'the choices are cut off');
+  must((await state()).row === labels[0], `the list opened on "${(await state()).row}", not on the current choice "${labels[0]}"`);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((v) => document.querySelector('.lib-sort select').value !== v, before.value, { timeout: 3000 }).catch(() => must(false, 'OK on a choice did not pick it'));
+  let s = await state();
+  must(!s.open && s.onSort, 'after picking, the list should close with focus back on the dropdown');
+  await openList();
+  must((await state()).row === labels[1], 'the list did not open again on the new choice');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(300);
+  const after = await state();
+  must(!after.open && after.onSort && after.value === s.value && after.path === before.path, 'Back should only close the list');
+  // LG's pointer remote clicks. Its first choice is the button's own word ("Year") on the page, which says nothing in a list titled "Year".
+  await page.locator('.lib-filters select').last().click();
+  await rows.first().waitFor({ timeout: 3000 }).catch(() => must(false, 'a click on a dropdown did not open the list'));
+  const title = (await page.locator('[role="dialog"] h2').textContent()).trim();
+  must((await rows.first().textContent()).trim() !== title, `the first choice in the "${title}" list only repeats its title`);
+  // A phone starting a film, or the Guide key, changes the page while the list is open: the list goes with its page.
+  await page.evaluate(() => {
+    history.pushState({}, '', '/');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await page.waitForFunction(() => !document.querySelector('[role="listbox"]') && !document.body.classList.contains('modal-open'), null, { timeout: 3000 }).catch(() => must(false, 'the list stayed open over the next page'));
+}
+
+/** A dropdown inside a player panel, which keeps keys and clicks to itself and closes on a press outside it. */
+async function tvDropdownInPlayer(page, url) {
+  const must = (ok, what) => {
+    if (!ok) throw new Error(what);
+  };
+  const select = page.locator('.vp-panel .segment-submit select');
+  const rows = page.locator('[role="dialog"] [role="listbox"] [role="option"]');
+  const value = () => select.inputValue({ timeout: 1000 }).catch(() => 'nothing: the panel closed');
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.vp-av-btn', { timeout: 15000 });
+  await page.evaluate(() => document.querySelector('video').pause()); // paused, the controls stay up
+  await page.locator('.vp-av-btn').click();
+  await page.locator('.vp-panel').getByRole('button', { name: /sync/i }).first().click();
+  await select.focus();
+  await page.keyboard.press('Enter');
+  await rows.first().waitFor({ timeout: 3000 }).catch(() => must(false, 'OK did not open the list'));
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'option', null, { timeout: 3000 });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await rows.first().waitFor({ state: 'detached', timeout: 3000 });
+  must((await value()) === 'recap', `OK picked ${await value()}`);
+  await select.click();
+  await rows.last().waitFor({ timeout: 3000 }).catch(() => must(false, 'a click did not open the list'));
+  await rows.last().click();
+  await rows.first().waitFor({ state: 'detached', timeout: 3000 });
+  must((await value()) === 'credits', `a click picked ${await value()}`);
+}
+
 (async () => {
   makeMedia();
   const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/dist/index.js'], {
@@ -125,6 +204,13 @@ async function waitFor(fn, ms, what) {
       return !!v && (v.readyState >= 2 || v.currentTime > 0);
     }, null, { timeout: 20000 }).then(() => true).catch(() => false);
     if (!started) failures.push('player: video never became ready');
+    // TV mode: OK on a dropdown opens Vibe's own list. The TV browser's own one is drawn as narrow as the button, in a
+    // corner of the screen, and can't be styled.
+    current = 'TV dropdown';
+    await tvDropdown(page, `${B}/library/${libs.find((l) => l.type === 'movies').id}?tv=1`).catch((e) => failures.push(`TV dropdown: ${e.message.split('\n')[0]}`));
+    current = 'TV dropdown in the player';
+    await tvDropdownInPlayer(page, `${B}/play/${movie}?start=0`).catch((e) => failures.push(`TV dropdown in the player: ${e.message.split('\n')[0]}`));
+    await page.goto(`${B}/?tv=0`);
     // Help Centre API: index, search, an article, and admin-only articles hidden from signed-out readers.
     const helpIdx = await (await fetch(`${B}/api/v1/help`)).json();
     if (!helpIdx.sections?.length) failures.push('help: empty index');

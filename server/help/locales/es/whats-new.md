@@ -1,7 +1,12 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.55
+version: 1.0.56
 ---
+
+**Menús legibles en la TV · 1.0.56**
+
+- **Listas a tamaño completo en la TV.** En los televisores Samsung, LG y Hisense, Género, Año, el orden y todos los demás desplegables abren ahora una lista grande en el centro de la pantalla, situada en tu opción actual. Antes la TV los dibujaba como una franja estrecha en una esquina, con las opciones cortadas. OK elige y Atrás cierra; también funcionan el mando con puntero de LG y el teléfono como mando.
+- **Las pulsaciones rápidas llegan a su sitio.** Los cuadros de diálogo aparecen ahora al instante en la TV. Una pulsación justo después de abrirse uno podía moverse por la página de detrás.
 
 **Correcciones en las apps del teléfono y la TV · 1.0.55**
 
