@@ -295,19 +295,34 @@ async function checkResume(found) {
 }
 
 async function checkEarlyPause(found) {
+  // How long a first part takes when nobody pauses. Watching for less than that would prove nothing.
+  let usual = null;
+  await withConverter(found, longFilm(), async (run) => {
+    usual = await waitFor(() => finished(run.folder).length > 0, 40_000);
+    if (usual === null) found.problem('no part within 40 s of the start, without a pause');
+  });
+  if (usual === null) return;
+  const watch = Math.max(5000, 2 * usual);
+  found.note(`first part without a pause: ${ms(usual)} after the start`);
+
   await withConverter(found, longFilm(), async (run) => {
     // The key waits in the pipe until the converter has opened the film, so this can take longer than a pause in play.
     const answered = await pause(run, { limit: 30_000 });
-    if (answered === null) found.problem(`no "${PAUSED_LINE}" within 30 s of the start`);
-    found.note(`pause line: ${ms(answered)} after the start`);
     const before = finished(run.folder);
-    await sleep(5000);
+    if (answered === null) found.problem(`no "${PAUSED_LINE}" within 30 s of the start`);
+    else if (before.length) found.problem('a part was finished before the pause line, so this was no pause before the first part');
+    found.note(`pause line: ${ms(answered)} after the start`);
+    await sleep(SETTLE_MS);
+    const moved = await lastChange(run.folder, watch);
     const during = finished(run.folder);
-    found.note(`parts at the pause line: ${before.length}, 5 s later: ${during.length}`);
+    if (moved !== null) found.problem(`files still changed ${moved + SETTLE_MS} ms after the pause`);
     if (during.length !== before.length) found.problem('a new part appeared while paused');
+    found.note(`from 2 s after it: ${moved === null ? 'no change' : 'changes'} for ${ms(watch)}`);
+    found.note(`parts at the pause line: ${before.length}, at the end: ${during.length}`);
     run.child.stdin.write('u');
     const next = await waitFor(() => finished(run.folder).length > during.length, 40_000);
     if (next === null) found.problem('no part within 40 s of u');
+    else if (next > watch) found.problem('the next part took longer than the files were watched, so standing still proves nothing');
     found.note(`next part: ${ms(next)} after u`);
   });
 }
