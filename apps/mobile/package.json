@@ -37,7 +37,7 @@
     "expo-video": "58.0.14",
     "expo-web-browser": "~58.1.0",
     "react": "19.3.1",
-    "react-native": "0.88.1",
+    "react-native": "0.88.2",
     "react-native-google-cast": "^4.9.1",
     "react-native-keyboard-controller": "1.25.1",
     "react-native-reanimated": "4.8.1",
@@ -96,6 +96,6 @@
     "minimatch": "^11.0.1",
     "glob": "^14.0.6",
     "plist": "^5.0.1",
-    "react-native": "0.88.1"
+    "react-native": "0.88.2"
   }
 }
