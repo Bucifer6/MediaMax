@@ -219,4 +219,9 @@
 - Why: a 40 s live TV freeze on an iPhone (logged as "stalled 5 times, 3.2 s") had a clean real-time QSV encode and a free tuner; the phone was on mobile data and every viewer got a fixed 8 Mbps (2026-12-13). `devices.remote_addr` / `app_version` are from sign-in and misled the first look.
 - Areas: livetv, playback | Added 2026-12-13 | Last confirmed 2026-12-13 | Enforced by `server/test/livetv-remote-quality.test.ts`
 
+### L45: A browser test that fails once and then passes has found something
+- Do: repeat it with the page slowed down (`Emulation.setCPUThrottlingRate` 6-8) and log keys and focus until the failure shows, before calling it flaky. For TV code, press the next key straight away, as people do.
+- Why: the TV dropdown test failed once and passed the next three runs; slowed down, a third of the runs sent the second key to the page behind the dialog, on any dialog, because it was still fully transparent (2026-12-22).
+- Areas: web, tv, tests | Added 2026-12-22 | Last confirmed 2026-12-22 | Enforced by `scripts/e2e-smoke.cjs` (tvDropdown)
+
 ## Retired

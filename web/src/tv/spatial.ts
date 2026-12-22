@@ -13,6 +13,7 @@ import { isVidaaUa } from '../player/capabilities';
 import { createBackToExit, EXIT_WINDOW_MS, exitApp, isHomeScreen } from './backExit';
 import { t as tr } from '../i18n';
 import { createKeyGate, pickScored, settled, sideRoom, type Dir, type View } from './nav';
+import { canOpenSelectList, openSelectList } from './selectList';
 import { isCalm } from '../theme/fx';
 
 const KEY = 'mm.tv';
@@ -510,7 +511,7 @@ export function handleRemoteKey(key: string, text?: string): boolean {
     }
     case 'ok':
       if (active instanceof HTMLSelectElement) {
-        try { active.showPicker(); } catch { /* unsupported */ }
+        openSelectList(active);
         return true;
       }
       if ((!active || active.tagName === 'VIDEO') && inPlayer()) {
@@ -656,6 +657,13 @@ export function installTvMode() {
       }
       return;
     }
+    // OK on a select opens our list, not the TV browser's own one (tv/selectList.ts). Here, on the way down: the player's
+    // panels keep their keys and clicks to themselves, so nothing arrives on the way back up.
+    if (e.key === 'Enter' && target instanceof HTMLSelectElement && openSelectList(target)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     const dir = DIRS[e.key];
     if (!dir || e.altKey || e.ctrlKey || e.metaKey) return;
     // Let text fields keep left/right for the caret, ranges/selects their own arrows, and the video players their seek/volume keys.
@@ -680,19 +688,20 @@ export function installTvMode() {
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.defaultPrevented) return;
     const el = document.activeElement as HTMLElement | null;
-    if (el instanceof HTMLSelectElement) {
-      // OK on a select opens its list (TV browsers also do this natively; showPicker covers desktop Chromium).
-      try {
-        el.showPicker();
-        e.preventDefault();
-      } catch {
-        /* not supported: leave it to the browser */
-      }
-      return;
-    }
+    if (el instanceof HTMLSelectElement) return; // opened above
     if (el && el !== document.body && el.getAttribute('role') !== 'textbox' && !isTextInput(el) && !(el instanceof HTMLButtonElement) && !(el instanceof HTMLAnchorElement)) {
       e.preventDefault();
       el.click();
     }
   });
+
+  // LG's pointer remote: a press on a select opens the browser's own list, so stop that and open ours on the click.
+  window.addEventListener('mousedown', (e) => {
+    if (e.target instanceof HTMLSelectElement && canOpenSelectList(e.target)) e.preventDefault();
+  }, true);
+  window.addEventListener('click', (e) => {
+    if (!(e.target instanceof HTMLSelectElement) || !canOpenSelectList(e.target)) return;
+    e.target.focus();
+    openSelectList(e.target);
+  }, true);
 }

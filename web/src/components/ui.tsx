@@ -228,7 +228,7 @@ export function Modal({
     };
     window.addEventListener('keydown', key, true);
     window.setTimeout(() => {
-      const el = ref.current?.querySelector<HTMLElement>('[autofocus], input, select, textarea, button:not(.modal-close)');
+      const el = ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? ref.current?.querySelector<HTMLElement>('[autofocus], input, select, textarea, button:not(.modal-close)');
       (el ?? ref.current)?.focus();
     }, 20);
     document.body.classList.add('modal-open');

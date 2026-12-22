@@ -298,6 +298,8 @@ Dialogs are bottom sheets on phones automatically.
 
 `?tv=1` (or a TV user agent) turns on `html.tv`: 20 px root size, 5 % overscan safe area, the sidebar as a rail
 that widens on focus, 4 px focus rings, bigger targets; spatial navigation is unchanged (`[data-nav]`).
+Dropdowns stay plain `<select>`s in the pages; in TV mode they open a full-size list (`tv/SelectList.tsx`), titled with
+the select's label. Dialogs appear without a fade there.
 `html.lite` (`theme/fx.ts`, automatic on TVs and low-end devices) removes every `backdrop-filter` and turns glass
 solid.
 

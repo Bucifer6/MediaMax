@@ -16,6 +16,7 @@ import { PRODUCT_NAME } from './brand/product';
 import { Home } from './pages/Home';
 import { ShortcutsHost } from './components/Shortcuts';
 import { RemoteHost } from './remote/RemoteHost';
+import { SelectListHost } from './tv/SelectList';
 import './livetv/reminders'; // arms programme-reminder timers app-wide so they survive a reload
 
 /** Lazy-load a route chunk; after a server upgrade old chunk names 404, so reload once. */
@@ -231,6 +232,7 @@ export function App() {
               <KaraokeProvider>
                 <NowPlayingProvider>
                   <Gate />
+                  <SelectListHost />
                 </NowPlayingProvider>
               </KaraokeProvider>
             </MusicProvider>
