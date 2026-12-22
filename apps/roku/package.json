@@ -11,6 +11,6 @@
     "deploy": "node build.mjs --deploy"
   },
   "devDependencies": {
-    "brighterscript": "0.73.8"
+    "brighterscript": "0.73.10"
   }
 }

@@ -1,7 +1,12 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.54
+version: 1.0.55
 ---
+
+**Remedieri pentru aplicațiile de telefon și TV · 1.0.55**
+
+- **Aplicația de telefon 1.0.49: mai puține închideri și blocări.** Aplicațiile de telefon și TV trec la React Native 0.88.2, care remediază mai multe închideri și blocări rare pe iPhone și Android, precum și ultima linie a unui text care dispărea pe Android 15 și versiuni mai noi.
+- **Bază Docker mai nouă.** Imaginea Docker este construită pe cea mai recentă actualizare a imaginii de bază Node.js.
 
 **Actualizare a aplicației de telefon · 1.0.54**
 
