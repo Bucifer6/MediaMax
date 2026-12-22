@@ -95,6 +95,7 @@
   "overrides": {
     "minimatch": "^11.0.1",
     "glob": "^14.0.6",
+    "plist": "^5.0.1",
     "react-native": "0.88.1"
   }
 }
