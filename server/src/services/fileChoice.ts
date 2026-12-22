@@ -1,0 +1,216 @@
+/**
+ * Which file of a title to play when it has several: an equal copy that plays without converting its picture is better
+ * than converting the main (widest) file. The wrong film must never slip in, so a copy counts only when its edition, the
+ * marks in its name and its length say it is the same one, and only with the viewer's language and sound.
+ * Pure: playback.ts reads the rows and works out what this device would get from each file.
+ */
+import type { AudioStream, SubtitleStream } from '@mediamax/shared';
+import { lang2 } from './playerPrefs.js';
+
+/* ----------------------------- the same film? ----------------------------- */
+
+/** The columns of a `media` row that say whether two files hold the same film. */
+export interface CopyRow {
+  id: string;
+  path: string | null;
+  remote_url: string | null;
+  probed_at: string | null;
+  duration_ms: number | null;
+  width: number | null;
+  height: number | null;
+  bitrate: number | null;
+  size: number | null;
+  edition: string | null;
+}
+
+/** Why a copy was not used. */
+export type NotUsed =
+  | { why: 'unread' | 'remote' | 'missing' | 'edition' | 'marks' | 'no-length' | 'audio' | 'subtitle' | 'sound' | 'size' | 'converts' | 'space' }
+  /** Negative: shorter than the main file. */
+  | { why: 'length'; seconds: number };
+
+/** Resume position, chapters, intro markers and watch parties use one position for every copy of a title. */
+const MAX_LENGTH_GAP_MS = 2000;
+
+const GAP = '[^\\p{L}\\p{N}]*';
+const words = (body: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`, 'gu');
+
+/** Words in a file name that tell one cut of a film from another (lower case, accents removed). */
+const MARKS: [mark: string, re: RegExp][] = [
+  ...['extended', 'unrated', 'uncut', 'theatrical', 'ultimate', 'remastered', 'imax'].map((w): [string, RegExp] => [w, words(w)]),
+  ...['final cut', 'special edition', 'open matte', 'fan edit'].map((w): [string, RegExp] => [w, words(w.replace(' ', GAP))]),
+  ["director's cut", words(`director${GAP}s?${GAP}cut`)],
+  // "ou" is over-under, and also a French word: then both copies have it in their title.
+  ['3d', words(`3d|(?:h|half)?${GAP}(?:sbs|ou)|mvc`)],
+];
+
+const ROMAN = 'i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx'.split(' ');
+const NUMBER_WORDS = ('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen ' +
+  'nineteen twenty').split(' ');
+/** "CD2", "Disc II", "Part Two". At most two digits: a longer number is the year or the picture size. */
+const NUMBERED = words(`(cd|disc|disk|dvd|part|pt)${GAP}(0*\\d{1,2}|${[...ROMAN, ...NUMBER_WORDS].join('|')})`);
+
+function numberedMark(kind: string, n: string): string {
+  const i = Math.max(ROMAN.indexOf(n), NUMBER_WORDS.indexOf(n));
+  return `${kind === 'part' || kind === 'pt' ? 'part' : 'disc'} ${i < 0 ? Number(n) : i + 1}`;
+}
+
+const plain = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+
+function marksIn(text: string): string[] {
+  const s = plain(text);
+  return [...MARKS.filter(([, re]) => s.search(re) >= 0).map(([mark]) => mark), ...[...s.matchAll(NUMBERED)].map((m) => numberedMark(m[1], m[2]))];
+}
+
+/** The marks in a file's name (not its folder's) and its edition, sorted; '' = none. */
+export function nameMarks(file: string, edition: string | null): string {
+  const name = file.split(/[\\/]/).pop() ?? '';
+  return [...new Set([...marksIn(name), ...marksIn(edition ?? '')])].sort().join(' ');
+}
+
+/**
+ * What an edition says beyond its marks: "Extended Edition" → '', "Criterion" → 'criterion'. The scanner fills the
+ * column for some spellings of a name only, so the marks of name and column together tell "Extended" from the plain film.
+ */
+function editionRest(edition: string | null): string {
+  const s = [...MARKS.map(([, re]) => re), NUMBERED].reduce((t, re) => t.replace(re, ' '), plain(edition ?? ''));
+  return (s.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w !== 'edition' && w !== 'cut' && w !== 'version').join(' ');
+}
+
+/** Whether `other` can stand in for the main file; null = yes. */
+export function interchangeable(main: CopyRow, other: CopyRow): NotUsed | null {
+  if (other.remote_url) return { why: 'remote' };
+  if (!other.path) return { why: 'missing' };
+  if (!other.probed_at) return { why: 'unread' };
+  if (editionRest(main.edition) !== editionRest(other.edition)) return { why: 'edition' };
+  if (nameMarks(main.path ?? '', main.edition) !== nameMarks(other.path, other.edition)) {
+    // The reason is the edition when that column shows the difference, else the name.
+    return { why: nameMarks('', main.edition) !== nameMarks('', other.edition) ? 'edition' : 'marks' };
+  }
+  if (!main.duration_ms || !other.duration_ms) return { why: 'no-length' };
+  const gap = other.duration_ms - main.duration_ms;
+  // Rounded up: "2 s longer" would be allowed.
+  if (Math.abs(gap) > MAX_LENGTH_GAP_MS) return { why: 'length', seconds: Math.sign(gap) * Math.ceil(Math.abs(gap) / 1000) };
+  return null;
+}
+
+/** The size a picture counts as, by the thresholds of `resolutionLabel` (sessionDetails.ts); 0 = smaller or unknown. */
+export function sizeClass(width: number | null, height: number | null): number {
+  const w = width ?? 0;
+  const h = height ?? 0;
+  if (w >= 3200 || h >= 2000) return 2160;
+  if (w >= 2200 || h >= 1300) return 1440;
+  if (w >= 1700 || h >= 1000) return 1080;
+  if (w >= 1100 || h >= 700) return 720;
+  if (h >= 560) return 576;
+  return h >= 470 ? 480 : 0;
+}
+
+/* --------------------------------- tracks --------------------------------- */
+
+/** What a sound track is, from its title; the first that fits. */
+const SOUND_KINDS: [kind: string, re: RegExp][] = [
+  ['description', /descri|narrat|\bAD\b/i],
+  ['commentary', /comment|director/i],
+  ['music', /karaoke|instrumental|isolated|music only|m&e/i],
+];
+const soundKind = (title: string | null) => SOUND_KINDS.find(([, re]) => re.test(title ?? ''))?.[0] ?? 'normal';
+
+/** The track of another file that sounds like `from`: same language ('' only matches '') and kind, then the channels. */
+export function matchAudio(from: AudioStream, to: AudioStream[]): AudioStream | null {
+  const same = to.filter((t) => lang2(t.language) === lang2(from.language) && soundKind(t.title) === soundKind(from.title));
+  return same.find((t) => t.channels === from.channels) ?? same.reduce<AudioStream | null>((best, t) => (best && best.channels >= t.channels ? best : t), null);
+}
+
+type SubtitleFacts = Pick<SubtitleStream, 'language' | 'title' | 'forced'>;
+const subtitleKind = (s: SubtitleFacts) =>
+  `${s.forced ? 'forced' : ''} ${/comment/i.test(s.title ?? '') ? 'commentary' : ''} ${/\b(sdh|hearing|cc)\b/i.test(s.title ?? '') ? 'hi' : ''}`;
+
+/** The first subtitle of another file in the same language and of the same kind (forced, commentary, hard of hearing). */
+export function matchSubtitle<T extends SubtitleFacts>(from: SubtitleFacts, to: T[]): T | null {
+  return to.find((t) => lang2(t.language) === lang2(from.language) && subtitleKind(t) === subtitleKind(from)) ?? null;
+}
+
+/* -------------------------------- the choice -------------------------------- */
+
+/** One file, and what this device would get from it. */
+export interface Assessed {
+  id: string;
+  /** Today's order (getItem), the main file first. */
+  order: number;
+  sizeClass: number;
+  bitrate: number;
+  method: 'direct' | 'remux' | 'transcode';
+  /** 'refused': direct only because converting isn't permitted. */
+  picture: 'kept' | 'converted' | 'refused';
+  hdrShown: boolean;
+  sourceHdr: boolean;
+  /** The picture this device would get. */
+  out: { sizeClass: number; hdr: boolean };
+  /** The sound this device would get; `objects`: Atmos or DTS:X kept. */
+  channels: number;
+  objects: boolean;
+  /** Set when the chosen sound track or subtitle has no match in this file. */
+  tracks: NotUsed | null;
+  /** Whether the segment folder has room for this file repackaged. */
+  space: boolean;
+}
+
+export interface FileChoice {
+  id: string;
+  /** The rule that decided. 'tracks': the main file lacks the tracks of the copy that is playing. */
+  rule: 1 | 3 | 5 | 6 | 'tracks';
+  /** Rule 6 only: each copy with the first reason against it. */
+  notUsed: { id: string; why: NotUsed }[];
+}
+
+/** More copies than this are not looked at. */
+const MAX_COPIES = 4;
+/** A copy of this size is enough, unless the viewer picked a 4K quality by hand. */
+const ENOUGH = 1080;
+
+/** Rule 4: the best picture first. */
+const bestFirst = (a: Assessed, b: Assessed) =>
+  b.sizeClass - a.sizeClass || Number(b.hdrShown) - Number(a.hdrShown) || Number(b.method === 'direct') - Number(a.method === 'direct')
+  || b.bitrate - a.bitrate || a.order - b.order;
+
+/** Rule 5: the least converting first (tone mapping HDR costs most, then the size). */
+const lightestFirst = (a: Assessed, b: Assessed) =>
+  Number(a.sourceHdr) - Number(b.sourceHdr) || a.sizeClass - b.sizeClass || b.bitrate - a.bitrate || a.order - b.order;
+
+/** Whether converting `copy` is less work than converting the main file. */
+const lighter = (copy: Assessed, main: Assessed) =>
+  copy.sourceHdr === main.sourceHdr ? copy.sizeClass < main.sizeClass : !copy.sourceHdr;
+
+/**
+ * The file to play. `others`: the copies that are interchangeable, first four count. `from`: the file the track numbers
+ * came from; when the main file has no match for them (`main.tracks`), that copy stays ('tracks').
+ */
+export function chooseFile(main: Assessed, others: Assessed[], o: { byHand4k: boolean; from?: string | null }): FileChoice {
+  const playing = main.tracks ? others.find((c) => c.id === o.from) : undefined;
+  if (playing) return { id: playing.id, rule: 'tracks', notUsed: [] };
+  if (main.picture === 'kept') return { id: main.id, rule: 1, notUsed: [] };
+
+  const copies = others.slice(0, MAX_COPIES);
+  const least = o.byHand4k ? main.out.sizeClass : Math.min(main.out.sizeClass, ENOUGH);
+  /** What rules it out whether it is converted or not. */
+  const worse = (c: Assessed): NotUsed | null => {
+    if (c.tracks) return c.tracks;
+    if (c.sizeClass < least) return { why: 'size' };
+    if (c.channels < main.channels || (main.objects && !c.objects)) return { why: 'sound' };
+    return null;
+  };
+  /** The first reason not to play it as it is. Repackaging writes the whole film to the segment folder. */
+  const notReady = (c: Assessed): NotUsed | null =>
+    worse(c) ?? (c.method === 'remux' && !c.space ? { why: 'space' } : c.picture === 'kept' ? null : { why: 'converts' });
+
+  const ready = copies.filter((c) => !notReady(c)).sort(bestFirst)[0];
+  if (ready) return { id: ready.id, rule: 3, notUsed: [] };
+
+  if (main.picture === 'converted' && main.sizeClass > ENOUGH && main.out.sizeClass <= ENOUGH && !main.out.hdr) {
+    const light = copies.filter((c) => c.picture === 'converted' && lighter(c, main) && !worse(c)).sort(lightestFirst)[0];
+    if (light) return { id: light.id, rule: 5, notUsed: [] };
+  }
+  // None is ready, so each has its reason.
+  return { id: main.id, rule: 6, notUsed: copies.map((c) => ({ id: c.id, why: notReady(c)! })) };
+}
