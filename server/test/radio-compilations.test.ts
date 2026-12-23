@@ -1,6 +1,7 @@
 // Compilation songs and songs without an artist are filed under one library artist ("Various Artists", "Unknown
 // Artist"). A radio takes each of them as its own performer: they neither keep each other away as one artist would,
-// nor count as "more by the same artist" when a radio starts from one of them.
+// nor count as "more by the same artist" when a radio starts from one of them. Those with no artist at all come up about
+// as often as their share of the songs that fit, and not many in a row.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,6 +13,8 @@ const { rebuildCredits } = await import('../src/services/music/credits.ts');
 const { applyIdentification } = await import('../src/services/music/acoustid.ts');
 const { fillRecordingsFromRelease } = await import('../src/services/music/musicbrainz.ts');
 const { isPlaceholderArtist } = await import('../src/services/music/placeholderArtist.ts');
+const { encodeVector } = await import('../src/services/dj/soundAnalysis.ts');
+const { SOUND_DIM, SOUND_VERSION } = await import('../src/services/dj/sound.ts');
 
 const iso = new Date().toISOString();
 
@@ -32,12 +35,12 @@ function addArtist(lib: string, id: string, title: string, mbid?: string) {
   db.insert('items', { id, library_id: lib, type: 'artist', title, sort_title: title, external_ids: JSON.stringify(mbid ? { musicbrainzArtist: mbid } : {}), added_at: iso, updated_at: iso });
 }
 /** An album as a scan stores it: `tag(i)` is the artist tag of song i (null: none). The songs. */
-function album(lib: string, artist: string, id: string, n: number, tag: (i: number) => string | null, genre = 'Pop'): string[] {
-  const genres = JSON.stringify([genre]);
-  db.insert('items', { id, library_id: lib, type: 'album', title: id, sort_title: id, parent_id: artist, genres, year: 2000, added_at: iso, updated_at: iso });
+function album(lib: string, artist: string, id: string, n: number, tag: (i: number) => string | null, genre: string | string[] = 'Pop', year = 2000): string[] {
+  const genres = JSON.stringify(genre ? [genre].flat() : []);
+  db.insert('items', { id, library_id: lib, type: 'album', title: id, sort_title: id, parent_id: artist, genres, year, added_at: iso, updated_at: iso });
   return Array.from({ length: n }, (_, i) => {
     const t = `${id}-t${i}`;
-    db.insert('items', { id: t, library_id: lib, type: 'track', title: t, sort_title: t, parent_id: id, grandparent_id: artist, genres, year: 2000, duration_ms: 180000, extra: JSON.stringify({ tags: { artist: tag(i) } }), added_at: iso, updated_at: iso });
+    db.insert('items', { id: t, library_id: lib, type: 'track', title: t, sort_title: t, parent_id: id, grandparent_id: artist, genres, year, duration_ms: 180000, extra: JSON.stringify({ tags: { artist: tag(i) } }), added_at: iso, updated_at: iso });
     db.insert('media', { id: `${t}-m`, item_id: t, path: `/music/${t}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
     return t;
   });
@@ -61,7 +64,99 @@ Array.from({ length: 30 }, (_, a) => {
   addArtist(NAMELESS, `rc-n${a}`, `Name ${a}`);
   return album(NAMELESS, `rc-n${a}`, `rc-n${a}-al`, 6, () => `Name ${a}`);
 });
-for (const lib of [POP, NAMELESS]) rebuildCredits(lib);
+
+interface Analysis { bpm: number; camelot: string; energy: number; sound: number[] }
+const rnd = seeded(23);
+const vector = () => Array.from({ length: SOUND_DIM }, () => rnd());
+const year = () => 1970 + Math.floor(rnd() * 50);
+/** Songs of one sound, those of an artist a little more alike. */
+const HOUSE_SOUND = vector();
+function analysedAs(group: number[]): () => Analysis {
+  const own = vector();
+  return () => ({ bpm: 80 + rnd() * 70, camelot: `${1 + Math.floor(rnd() * 12)}A`, energy: rnd(), sound: group.map((v, i) => v * 6 + own[i] * 3 + rnd() * 4) });
+}
+function analyse(songs: string[], next: () => Analysis) {
+  for (const t of songs) {
+    const a = next();
+    db.insert('track_analysis', { item_id: t, version: 4, bpm: a.bpm, bpm_confidence: 0.8, camelot: a.camelot, energy: a.energy, analyzed_at: iso, timbre: JSON.stringify(a.sound.slice(0, 26)) });
+    db.insert('track_sound', { item_id: t, media_mtime: 1, version: SOUND_VERSION, vector: encodeVector(a.sound), analyzed_at: iso, error: null });
+  }
+}
+interface Mixed { lib: string; known: string[][]; nobody: string[] }
+/** A library of `artists` artists with `per` songs each and `n` songs by nobody known, all of one genre ('' = no tag). */
+function mixed(lib: string, artists: number, per: number, n: number, genre: string, analysed: { known?: boolean; nobody?: boolean } = {}, nobodyYear = year): Mixed {
+  newLibrary(lib);
+  addArtist(lib, `${lib}-un`, 'Unknown Artist');
+  const known = Array.from({ length: artists }, (_, a) => {
+    addArtist(lib, `${lib}-a${a}`, `${lib} ${a}`);
+    const songs = album(lib, `${lib}-a${a}`, `${lib}-a${a}-al`, per, () => `${lib} ${a}`, genre, year());
+    if (analysed.known) analyse(songs, analysedAs(HOUSE_SOUND));
+    return songs;
+  });
+  const nobody = Array.from({ length: Math.ceil(n / 10) }, (_, c) => album(lib, `${lib}-un`, `${lib}-u${c}`, 10, () => null, genre, nobodyYear())).flat();
+  if (analysed.nobody) analyse(nobody, () => analysedAs(HOUSE_SOUND)());
+  return { lib, known, nobody };
+}
+const BOTH = { known: true, nobody: true };
+/** Songs by nobody beside known artists: what each library is, and whether a mix is asked for too. */
+const MIXED: [string, Mixed, ('radio' | 'mix')[]][] = [
+  ['60 beside 30 artists', mixed('rc-m1', 30, 10, 60, 'Pop'), ['radio', 'mix']],
+  ['60 beside 30 artists, analysed', mixed('rc-m2', 30, 10, 60, 'Pop', BOTH), ['radio', 'mix']],
+  ['100 beside 40 artists', mixed('rc-m3', 40, 15, 100, 'Pop'), ['radio', 'mix']],
+  ['100 beside 40 artists, analysed', mixed('rc-m4', 40, 15, 100, 'Pop', BOTH), ['radio', 'mix']],
+  ['30 beside 60 artists', mixed('rc-m5', 60, 10, 30, 'Pop'), ['radio', 'mix']],
+  ['150 beside 30 artists', mixed('rc-m9', 30, 10, 150, 'Pop'), ['radio', 'mix']],
+  ['60 beside 8 artists', mixed('rc-m6', 8, 25, 60, 'Pop'), ['radio', 'mix']],
+  ['20 beside 4 artists', mixed('rc-m10', 4, 25, 20, 'Pop'), ['radio', 'mix']],
+  // Further from the seed's year than the others.
+  ['100 from 1930 beside 40 artists', mixed('rc-m11', 40, 15, 100, 'Pop', {}, () => 1930), ['radio', 'mix']],
+  ['100 beside 40 artists, no tags', mixed('rc-m7', 40, 15, 100, ''), ['radio', 'mix']],
+  // Counted as neutral, a song that was not analysed is closer to the seed than most. A mix takes the known tempos first.
+  ['60 not analysed beside 30 analysed artists', mixed('rc-m8', 30, 10, 60, 'Pop', { known: true }), ['radio']],
+];
+// A style of 44 songs, 20 of them by nobody: too few to draw from alone in a library of 2,600 songs of another style.
+const SMALL = mixed('rc-small', 6, 4, 20, 'Reggae');
+for (let a = 0; a < 130; a++) {
+  addArtist(SMALL.lib, `rc-big${a}`, `Big ${a}`);
+  album(SMALL.lib, `rc-big${a}`, `rc-big${a}-al`, 20, () => `Big ${a}`, 'Classical');
+}
+// Nearly everything is by nobody; everything is.
+const MOSTLY = mixed('rc-most', 5, 10, 300, 'Pop'), ALL = mixed('rc-all', 0, 0, 120, 'Pop');
+// Two styles, each with songs by nobody.
+const STYLES = 'rc-styles';
+newLibrary(STYLES);
+addArtist(STYLES, 'rc-sun', 'Unknown Artist');
+const inStyle = Object.fromEntries(['Rock', 'Classical'].map((g) => {
+  const known = Array.from({ length: 15 }, (_, a) => {
+    addArtist(STYLES, `rc-s${g}${a}`, `${g} ${a}`);
+    return album(STYLES, `rc-s${g}${a}`, `rc-s${g}${a}-al`, 10, () => `${g} ${a}`, g);
+  }).flat();
+  return [g, { known, nobody: Array.from({ length: 6 }, (_, c) => album(STYLES, 'rc-sun', `rc-su${g}${c}`, 10, () => null, g)).flat() }];
+}));
+// An untagged library of two sounds, each with songs by nobody.
+const SOUNDS = 'rc-sounds';
+newLibrary(SOUNDS);
+addArtist(SOUNDS, 'rc-soun', 'Unknown Artist');
+const inSound = [vector(), vector()].map((sound, g) => {
+  for (let a = 0; a < 15; a++) {
+    addArtist(SOUNDS, `rc-so${g}-${a}`, `Sound ${g} ${a}`);
+    analyse(album(SOUNDS, `rc-so${g}-${a}`, `rc-so${g}-${a}-al`, 15, () => `Sound ${g} ${a}`, ''), analysedAs(sound));
+  }
+  const nobody = Array.from({ length: 5 }, (_, c) => album(SOUNDS, 'rc-soun', `rc-sou${g}-${c}`, 10, () => null, '')).flat();
+  analyse(nobody, () => analysedAs(sound)());
+  return { nobody };
+});
+/** Pop by ten artists and `n` songs by nobody, and 12 carols of the same style: six choirs with two each, or nobody known (`byNobody`). */
+function winter(lib: string, n: number, byNobody: (choir: number) => boolean) {
+  const pop = mixed(lib, 10, 10, n, 'Pop');
+  const carols = Array.from({ length: 6 }, (_, c) => {
+    addArtist(lib, `${lib}-ch${c}`, `Choir ${c}`);
+    return album(lib, byNobody(c) ? `${lib}-un` : `${lib}-ch${c}`, `${lib}-ch${c}-al`, 2, () => (byNobody(c) ? null : `Choir ${c}`), ['Pop', 'Christmas'], 1960);
+  }).flat();
+  return { ...pop, carols };
+}
+const WINTERS = [winter('rc-winter1', 100, () => false), winter('rc-winter2', 100, (c) => c % 2 === 0), winter('rc-winter3', 100, () => true)];
+for (const lib of [POP, NAMELESS, STYLES, SOUNDS, MOSTLY.lib, ALL.lib, SMALL.lib, ...WINTERS.map((w) => w.lib), ...MIXED.map(([, m]) => m.lib)]) rebuildCredits(lib);
 refreshFeatureMap();
 
 const compilation = new Set(compilations);
@@ -138,7 +233,7 @@ for (const mode of ['radio', 'mix']) {
     const queues = RADIOS.map((n) => play(u, { seedItemId: `rc-n${n}-al-t0`, mode, libraryId: NAMELESS }, 60, seeded(n)));
     // 60 of the 240 songs: 15 of 60 is their even share.
     const share = average(queues, (id) => nameless.includes(id));
-    assert.ok(share >= 10, `${share.toFixed(1)} of 60 songs have no artist`);
+    assert.ok(share >= 10 && share <= 22, `${share.toFixed(1)} of 60 songs have no artist`);
   });
   test(`${mode}: a radio from the page of Various Artists is not held by compilations`, async () => {
     const u = await newUser(`rc-seed-${mode}`);
@@ -151,6 +246,105 @@ for (const mode of ['radio', 'mix']) {
     }
   });
 }
+
+/** The most songs in a row that `is` holds for. */
+function longestRun(queue: string[], is: (id: string) => boolean): number {
+  let most = 0, run = 0;
+  for (const id of queue) most = Math.max(most, (run = is(id) ? run + 1 : 0));
+  return most;
+}
+const SEEDS = Array.from({ length: 10 }, (_, n) => n + 1);
+
+for (const [what, { lib, known, nobody }, modes] of MIXED) {
+  for (const mode of modes) {
+    test(`${mode}: songs by nobody known come up at about their share, ${what}`, async () => {
+      const u = await newUser(`${lib}-${mode}`);
+      const isNobody = (id: string) => nobody.includes(id);
+      const queues = SEEDS.map((n) => play(u, { seedItemId: known[n % known.length][n % 10], mode, libraryId: lib }, 60, seeded(n * 7)));
+      const even = 60 * nobody.length / (nobody.length + known.flat().length);
+      const share = average(queues, isNobody);
+      assert.ok(share >= even / 2 && share <= even * 1.5, `${share.toFixed(1)} of 60 songs are by nobody, ${even.toFixed(1)} is even`);
+      const runs = queues.map((q) => longestRun(q, isNobody));
+      assert.ok(runs.reduce((a, b) => a + b, 0) / runs.length <= 4 && Math.max(...runs) <= 6, `in a row: ${runs}`);
+    });
+  }
+}
+
+for (const mode of ['radio', 'mix']) {
+  test(`${mode}: after songs that were all by known artists, those by nobody do not make up for it in one row`, async () => {
+    const u = await newUser(`rc-after-${mode}`);
+    const { lib, known, nobody } = MIXED.find(([what]) => what === '150 beside 30 artists')![1];
+    for (const n of SEEDS) {
+      // 30 songs of the queue came from elsewhere (an album, a playlist): Endless goes on from there.
+      const history = known.map((songs) => songs[9]);
+      const next = buildMix(u, { anchorIds: [known[n][0]], history, mode, libraryId: lib, count: 30 }, undefined, { random: seeded(n) }).tracks.map((t) => t.item.id);
+      const run = longestRun(next, (id) => nobody.includes(id));
+      assert.ok(run <= 4, `${run} in a row by nobody`);
+    }
+  });
+
+  test(`${mode}: in a small style their share is that of the style, not of all songs`, async () => {
+    const u = await newUser(`rc-small-${mode}`);
+    const isNobody = (id: string) => SMALL.nobody.includes(id);
+    const style = new Set([...SMALL.known.flat(), ...SMALL.nobody]);
+    const queues = SEEDS.map((n) => play(u, { seedItemId: SMALL.known[n % 6][n % 4], mode, libraryId: SMALL.lib }, 25, seeded(n * 7)));
+    for (const q of queues) assert.ok(q.every((id) => style.has(id)));
+    const share = average(queues, isNobody);
+    assert.ok(share >= 6 && share <= 17, `${share.toFixed(1)} of 25 songs are by nobody, 11 is even`);
+  });
+
+  test(`${mode}: a library where nearly everything is by nobody plays on`, async () => {
+    const u = await newUser(`rc-mostly-${mode}`);
+    for (const { lib, known, nobody } of [MOSTLY, ALL]) {
+      const queues = RADIOS.map((n) => play(u, { seedItemId: (known.length ? known[n % known.length] : nobody)[n], mode, libraryId: lib }, 100, seeded(n)));
+      for (const q of queues) assert.equal(new Set(q).size, 100, 'a hundred songs, none twice');
+      const even = 100 * nobody.length / (nobody.length + known.flat().length);
+      const share = average(queues, (id) => nobody.includes(id));
+      assert.ok(Math.abs(share - even) <= 5, `${share.toFixed(1)} of 100 songs are by nobody, ${even.toFixed(1)} is even`);
+    }
+  });
+
+  test(`${mode}: a radio from a song by nobody stays with its style, or its sound`, async () => {
+    const u = await newUser(`rc-stays-${mode}`);
+    for (const n of RADIOS) {
+      for (const [g, { known, nobody }] of Object.entries(inStyle)) {
+        const songs = new Set([...known, ...nobody]);
+        const q = play(u, { seedItemId: nobody[n * 7], mode, libraryId: STYLES }, 60, seeded(n));
+        assert.ok(q.every((id) => songs.has(id)), `all of them are ${g}`);
+        const run = longestRun(q, (id) => nobody.includes(id));
+        assert.ok(run <= 6, `${run} in a row by nobody`);
+      }
+      inSound.forEach(({ nobody }, g) => {
+        const q = play(u, { seedItemId: nobody[n * 7], mode, libraryId: SOUNDS }, 60, seeded(n));
+        const same = q.filter((id) => id.startsWith(`rc-so${g}-`) || id.startsWith(`rc-sou${g}-`)).length;
+        assert.ok(same >= 57, `${same} of 60 songs sound like the seed`);
+      });
+    }
+  });
+}
+
+for (const [n, whose] of ['by choirs', 'half of them by nobody known', 'by nobody known'].entries()) {
+  test(`asked for Christmas music, carols ${whose} come before liked songs by nobody that are due`, async () => {
+    const { lib, known, nobody, carols } = WINTERS[n];
+    const u = await newUser(lib);
+    const now = Date.now();
+    // The carols were heard last week, which counts against them.
+    for (const t of carols) db.run('INSERT INTO play_history (user_id, item_id, started_at, method, platform) VALUES (?, ?, ?, ?, ?)', u.id, t, new Date(now - 8 * 86_400_000).toISOString(), 'file', 'web');
+    for (const t of nobody) db.run('INSERT INTO user_data (user_id, item_id, favorite, rating) VALUES (?, ?, 1, 10)', u.id, t);
+    const queues = Array.from({ length: 60 }, (_, i) => buildMix(u, { seedItemId: known[i % 10][1], occasion: 'christmas', mode: 'radio', libraryId: lib, count: 13 }, undefined, { random: seeded(i), now }).tracks.map((t) => t.item.id));
+    const others = queues.flatMap((q) => q.slice(1)).filter((id) => !carols.includes(id)).length;
+    assert.ok(others <= 6, `${others} of 720 songs came before a carol`);
+  });
+}
+
+test('asked for Christmas music after an album by nobody known, carols by nobody known still come first', async () => {
+  const { lib, known, nobody, carols } = WINTERS[1];
+  const u = await newUser('rc-after-album');
+  for (const n of SEEDS) {
+    const next = buildMix(u, { anchorIds: [known[n % 10][1]], history: nobody.slice(0, 25), occasion: 'christmas', mode: 'radio', libraryId: lib, count: 12 }, undefined, { random: seeded(n) }).tracks.map((t) => t.item.id);
+    assert.deepEqual(next.filter((id) => !carols.includes(id)), []);
+  }
+});
 
 test('Play as mix still takes a compilation by its library artist', async () => {
   const u = await newUser('rc-order');
