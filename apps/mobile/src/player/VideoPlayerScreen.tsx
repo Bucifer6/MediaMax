@@ -27,6 +27,7 @@ import { QUALITY_OPTIONS, castDeviceProfile } from '@/api/profiles';
 import type { Channel, Chapter, Item, Marker, PlaybackInfo, ProgressReport, SongIdResponse, SubtitleDownloadAnswer, SubtitleTrack } from '@/api/types';
 import { ApiError } from '@/api/client';
 import { CastButton, castMediaInfo, isOurMedia, useCast } from '@/cast';
+import { castPause } from '@/cast/pause';
 import { Button } from '@/components/Button';
 import { FocusRingColor, Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -313,6 +314,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
    * its way; 'checking': whether the one it plays has the place; 'told': its next position is the new one.
    */
   const castGoing = useRef<{ ms: number; state: 'loading' | 'checking' | 'told' } | null>(null);
+  /** Whether the receiver is to stay paused when a skip needs a new stream (cast/pause.ts). */
+  const castHold = useRef(castPause());
+  const roomRef = useRef(sync.room);
+  roomRef.current = inRoom ? sync.room : null;
   /** Bumped after each successful load on the receiver (re-applies the subtitle track). */
   const [castTick, setCastTick] = useState(0);
   const castStatus = casting && castUrlRef.current && isOurMedia(cast.mediaStatus, castUrlRef.current) ? cast.mediaStatus : null;
@@ -442,7 +447,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
   // ----- casting -----
   /** Request a Chromecast-friendly stream and load it on the receiver. */
-  const castLoadRef = useRef<(startMs: number | undefined, opts: { bitrate?: number | null; burn?: boolean; kind?: FileKind }) => Promise<void>>(async () => undefined);
+  const castLoadRef = useRef<(startMs: number | undefined, opts: { bitrate?: number | null; burn?: boolean; kind?: FileKind; keepPause?: boolean }) => Promise<void>>(async () => undefined);
   castLoadRef.current = async (startMs, opts) => {
     const client = castClientRef.current;
     if (!client) return;
@@ -450,6 +455,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     const gen = ++loadGen.current;
     // Overtaken by another load (or the player closed), or no longer casting.
     const stale = () => gen !== loadGen.current || !castingRef.current;
+    const loadStream = castHold.current.streamAsked(!!opts.keepPause);
     const going = { ms: startMs ?? 0, state: 'loading' as const };
     if (target.kind === 'vod') {
       castGoing.current = going;
@@ -496,8 +502,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       });
       castUrlRef.current = mediaInfo.contentUrl;
       const from = pi.startMs || startMs || 0;
-      await client.loadMedia({ mediaInfo, autoplay: true, startTime: liveNow ? undefined : Math.max(0, (from - castOffsetRef.current) / 1000) });
+      const paused = await loadStream(client, { mediaInfo, startTime: liveNow ? undefined : Math.max(0, (from - castOffsetRef.current) / 1000) }, () => roomRef.current);
       if (stale()) return;
+      // Nothing changes on a TV that stays paused, so nothing else tells the server (which ends a silent 'playing' session).
+      if (paused) report('paused');
       // A seek since then has a place of its own, and a stream for it is next.
       const moved = target.kind === 'vod' && castGoing.current !== going;
       if (!liveNow && !moved) setPos(from);
@@ -629,7 +637,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     liveNow: isLive, offline: !!offlineUri, casting: castingRef.current, reencoded: false, copyPlayed: false, take: () => false,
   }) === 'otherFile';
   const load = useCallback(
-    async (startMs: number | undefined, opts: { bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: boolean; measuredBps?: number | null; /** A film: fileFollow.ts. */ kind?: FileKind } = {}) => {
+    async (startMs: number | undefined, opts: { bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: boolean; measuredBps?: number | null; /** A film: fileFollow.ts. */ kind?: FileKind; /** Casting: cast/pause.ts. */ keepPause?: boolean } = {}) => {
       lastStartRef.current = startMs;
       // Any load supersedes a coalesced reload that has not run yet.
       seekReload.current?.cancel();
@@ -736,7 +744,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     },
     [api, offlineUri, offlineRec?.posterUri, offlineRec?.backdropUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults, showTracks, endSession, stopSession],
   );
-  reloadAt.current = (ms) => void load(ms);
+  reloadAt.current = (ms) => void load(ms, { keepPause: true });
 
   /**
    * Playback went wrong after the request (failurePolicy.ts): reload a stream that had been playing (a bounded number of
@@ -1116,6 +1124,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEffect(() => {
     if (!castStatus) return;
     const st = castStatus.playerState;
+    castHold.current.said(st);
     const nowPlaying = st === 'playing' || st === 'buffering';
     if (playingRef.current && st === 'paused') report('paused');
     setPlaying(nowPlaying);
@@ -1151,12 +1160,16 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
   /** Play / pause whichever player is active. */
   const playAny = useCallback(() => {
-    if (castingRef.current) void castClientRef.current?.play().catch(() => undefined);
-    else player.play();
+    if (castingRef.current) {
+      castHold.current.asked(false);
+      void castClientRef.current?.play().catch(() => undefined);
+    } else player.play();
   }, [player]);
   const pauseAny = useCallback(() => {
-    if (castingRef.current) void castClientRef.current?.pause().catch(() => undefined);
-    else player.pause();
+    if (castingRef.current) {
+      castHold.current.asked(true);
+      void castClientRef.current?.pause().catch(() => undefined);
+    } else player.pause();
   }, [player]);
 
   // Session killed by an admin.
