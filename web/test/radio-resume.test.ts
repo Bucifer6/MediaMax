@@ -61,10 +61,8 @@ test('nothing is kept with Endless off, or once the radio or mix has ended', () 
   assert.ok(!('radio' in nextVisit({ ...none, request }).stored));
 });
 
-test('a radio does not depend on Endless, and one started during a mix is what is kept', () => {
-  const r = { seedId: 's1', label: 'Radio based on Song' };
-  assert.equal(radioToSave({ ...none, radio: r, request, endless: false })?.kind, 'radio');
-  assert.equal(radioToSave({ ...none, radio: r, request, mix: { label: 'House' }, anchorIds: ['a1'] })?.kind, 'radio');
+test('a radio does not depend on Endless', () => {
+  assert.equal(radioToSave({ ...none, radio: { seedId: 's1', label: 'Radio based on Song' }, request, endless: false })?.kind, 'radio');
 });
 
 test('nothing to carry on: no radio, a phone\'s Shuffle All, a damaged anchor', () => {

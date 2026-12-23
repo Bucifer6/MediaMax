@@ -44,7 +44,7 @@ export interface RunningRadio {
   anchorIds: string[] | undefined;
 }
 
-/** What to keep of it; undefined when the queue just ends. A radio started during a mix is the one that goes on. */
+/** What to keep of it; undefined when the queue just ends. */
 export function radioToSave(r: RunningRadio): SavedRadio | undefined {
   if (r.radio) return { kind: 'radio', label: r.radio.label, seedId: r.radio.seedId, request: { ...r.request } };
   if (r.mix && r.endless) return { kind: 'mix', label: r.mix.label, request: r.anchorIds ? { anchorIds: r.anchorIds } : {} };

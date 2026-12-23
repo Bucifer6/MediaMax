@@ -1,9 +1,9 @@
 // Which songs of a top-up go into the queue (src/player/radioQueue.ts, a copy of shared/src/radioQueue.ts): a radio
-// that has played everything that fits goes round again instead of stopping.
+// that has played everything that fits goes round again instead of stopping. And Shuffle in such a queue.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { newForQueue } from '../src/player/radioQueue';
+import { apart, newForQueue, shuffledQueue } from '../src/player/radioQueue';
 
 const songs = (...ids: string[]) => ids.map((id) => ({ id }));
 const ids = (list: { id: string }[]) => list.map((x) => x.id);
@@ -55,13 +55,106 @@ for (const size of [2, 4, 6, 12]) {
   });
 }
 
+/** A seeded PRNG (mulberry32), so a shuffle can be repeated. */
+function seeded(n: number): () => number {
+  let a = n >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const SHUFFLES = Array.from({ length: 200 }, (_, i) => i + 1);
+const twiceRunning = (list: { id: string }[]) => list.filter((x, i) => i && x.id === list[i - 1].id).length;
+
+test('Shuffle: the current song first, then every other one in random order', () => {
+  const queue = songs('a', 'b', 'c', 'd', 'e', 'f');
+  const orders = SHUFFLES.map((n) => shuffledQueue(queue, 2, seeded(n)));
+  for (const q of orders) {
+    assert.equal(q[0], queue[2]);
+    assert.deepEqual([...ids(q)].sort(), ids(queue));
+  }
+  assert.ok(new Set(orders.map((q) => ids(q).join(''))).size > 80, 'of the 120 orders there are');
+  for (const id of ['a', 'b', 'd', 'e', 'f']) assert.ok(orders.filter((q) => q[1].id === id).length > 20, `${id} is next about one time in five`);
+});
+
+test('Shuffle in a radio that has gone round: a played copy of a song that is current or still to come stays out', () => {
+  // Second round, at the second b: a to f were played, c to f are still to come again.
+  const queue = songs('a', 'b', 'c', 'd', 'e', 'f', 'a', 'b', 'c', 'd', 'e', 'f');
+  for (const n of SHUFFLES) {
+    const q = shuffledQueue(queue, 7, seeded(n));
+    assert.equal(q[0], queue[7]);
+    assert.equal(twiceRunning(q), 0, ids(q).join(''));
+    assert.deepEqual([...ids(q)].sort(), ['a', 'a', 'b', 'c', 'd', 'e', 'f'], 'a was only played, twice');
+    for (const x of q.slice(1)) if (x.id !== 'a') assert.ok(queue.indexOf(x) > 7, 'the copy that is still to come is the one that stays');
+  }
+});
+
+test('Shuffle keeps a song that was put in twice, with something in between when there is anything', () => {
+  for (const n of SHUFFLES) {
+    const q = shuffledQueue(songs('x', 'a', 'a', 'b', 'c', 'x'), 0, seeded(n));
+    assert.deepEqual([...ids(q)].sort(), ['a', 'a', 'b', 'c', 'x', 'x']);
+    assert.equal(twiceRunning(q), 0, ids(q).join(''));
+    assert.equal(twiceRunning(shuffledQueue(songs('x', 'a', 'a', 'a', 'b', 'c'), 0, seeded(n))), 0, 'one song is half of the rest');
+    assert.deepEqual(ids(shuffledQueue(songs('x', 'x', 'a'), 0, seeded(n))), ['x', 'a', 'x']);
+    assert.deepEqual(ids(shuffledQueue(songs('b', 'a', 'a', 'a'), 0, seeded(n))), ['b', 'a', 'a', 'a'], 'nothing else to put between');
+  }
+});
+
+test('Shuffle with nothing playing, one song or none', () => {
+  assert.deepEqual([...ids(shuffledQueue(songs('a', 'b', 'c'), -1))].sort(), ['a', 'b', 'c']);
+  assert.deepEqual(ids(shuffledQueue(songs('a'), 0)), ['a']);
+  assert.deepEqual(shuffledQueue([], -1), []);
+});
+
+test('apart keeps an order and only moves a song that would follow itself', () => {
+  assert.deepEqual(ids(apart(songs('a', 'b', 'c', 'a'))), ['a', 'b', 'c', 'a']);
+  assert.deepEqual(ids(apart(songs('a', 'b', 'c', 'd', 'd', 'a', 'b'))), ['a', 'b', 'c', 'd', 'a', 'd', 'b']);
+  assert.deepEqual(ids(apart(songs('a', 'b', 'b'))), ['b', 'a', 'b'], 'the last two have nothing after them to put between');
+  assert.deepEqual(ids(apart(songs('a', 'a'))), ['a', 'a']);
+});
+
+test('a long queue is shuffled at once', () => {
+  const queue = songs(...Array.from({ length: 5000 }, (_, i) => `s${i % 2600}`));
+  const at = performance.now();
+  assert.equal(twiceRunning(shuffledQueue(queue, 0, seeded(1))), 0);
+  assert.ok(performance.now() - at < 1000);
+});
+
 test('the player uses it for the Radio and Endless, with the queue as it is when the answer arrives; the rest never repeats a song', () => {
   // The player needs a browser, so the wiring is read from its source.
   const music = readFileSync(new URL('../src/player/music.tsx', import.meta.url), 'utf8');
-  assert.match(music, /const st = stateRef\.current;\s*if \(st\.radio\?\.seedId !== radio\.seedId\) return;\s*const more = newForQueue\(st\.queue, st\.index, /);
+  assert.match(music, /const st = stateRef\.current;\s*if \(st\.radio !== radio\) return;\s*const more = newForQueue\(st\.queue, st\.index, /);
   assert.match(music, /const add = mayRepeat \? newForQueue\(st\.queue, st\.index, songs\) : songs\.filter\(\(t\) => !seen\.has\(t\.id\)\);/);
   assert.equal((music.match(/mayRepeat = true;/g) ?? []).length, 1);
   assert.match(music, /mayRepeat = true;\s*more = api\.dj\.mix\(endlessTopUp\(/, 'Endless only: not Your DJ, not the pages of a source');
   assert.match(music, /if \(more\.length\) setQueue\(/, 'nothing new: the queue stays as it is, so nothing asks again');
   assert.match(music, /if \(add\.length\) setQueue\(/);
+});
+
+test('the player: a request for more that still runs for a radio or mix that has ended does not hold up the next one', () => {
+  // "Play as mix" on one song, started while the last mix was still asking, stopped after that song.
+  const music = readFileSync(new URL('../src/player/music.tsx', import.meta.url), 'utf8');
+  for (const [ref, session] of [['radioFetching', 'radio'], ['mixFetching', 'mixSession']]) {
+    assert.match(music, new RegExp(`if \\(!${session} \\|\\| ${ref}\\.current === ${session} \\|\\| !topUpWanted\\(`), 'waits only for its own');
+    assert.match(music, new RegExp(`${ref}\\.current = ${session};`));
+    assert.match(music, new RegExp(`\\.finally\\(\\(\\) => \\{\\s*if \\(${ref}\\.current === ${session}\\) ${ref}\\.current = null;`), 'and one that ends late does not let the next ask twice');
+  }
+});
+
+test('the player: Shuffle and going back to the old order never leave a song next to itself', () => {
+  const music = readFileSync(new URL('../src/player/music.tsx', import.meta.url), 'utf8');
+  assert.match(music, /list = shuffledQueue\(queue, index\);/);
+  assert.match(music, /list = apart\(\[\.\.\.before, \.\.\.queue\.filter\(\(x\) => !kept\.has\(x\)\)\]\);/);
+});
+
+test('the player: a Radio ends the mix it was started in, and blends on when that mix did', () => {
+  const music = readFileSync(new URL('../src/player/music.tsx', import.meta.url), 'utf8');
+  const start = music.slice(music.indexOf('const startRadio = useCallback('), music.indexOf('// Keep the radio going'));
+  assert.match(start, /if \(!tracks\.length\) \{[^}]*return;\s*\}[\s\S]*setMixSession\(null\);\s*mixSourceRef\.current = null;/, 'only one that starts');
+  assert.match(start, /setRadio\(\{ seedId, label, blend: !!st\.mixSession \|\| !!st\.radio\?\.blend \}\);/);
+  assert.match(music, /const automixOn = !!mixSession \|\| !!radio\?\.blend \|\| automixPref;/);
+  assert.match(music, /if \(!on\) \{\s*setMixSession\(null\);\s*setRadio\(\(r\) => \(r\?\.blend \? \{ \.\.\.r, blend: false \} : r\)\);/, 'Automix off');
 });

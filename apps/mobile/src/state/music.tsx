@@ -63,7 +63,7 @@ import { isStation, setStationPlayer, stationChannelId, stationItem } from '@/pl
 import { openNowPlaying } from '@/utils/nav';
 import { isPluginItem, startPluginItem } from '@/player/pluginItem';
 import { fromSaved, resumeKey, resumeStartMs, toSaved } from '@/player/musicResume';
-import { newForQueue } from '@/player/radioQueue';
+import { newForQueue, shuffledQueue } from '@/player/radioQueue';
 import { radioToSave, restoredRadio, type RandomPages } from '@/player/radioResume';
 
 /** A library stream, or a radio station's live stream (Live TV, audio-only HLS). */
@@ -376,6 +376,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     parkedRef.current = null;
     setParkedMs(null);
   }, []);
+  /** The song a restored queue waited on starts at its kept place (books and podcasts use their own resume). */
+  const startWhereLeft = (parked: { id: string; ms: number } | null, item: Item) => {
+    if (parked?.id === item.id && !isStation(item) && !isSpokenAudio(item.type)) startOverride.current = { id: item.id, ms: resumeStartMs(parked.ms, item.durationMs) };
+  };
   /** Karaoke mix for the current track (kept only while that track plays). */
   const altRef = useRef<{ itemId: string; path: string } | null>(null);
   const [altSource, setAltSourceState] = useState<string | null>(null);
@@ -1456,14 +1460,15 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const radioReqRef = useRef<DjMixRequest>({});
   /** Random play: where its shuffle is. */
   const randomRef = useRef<RandomPages | null>(null);
-  const radioFetching = useRef(false);
+  /** The radio a top-up is running for: one that has ended must not hold up the next. */
+  const radioFetching = useRef<typeof radio>(null);
   /** When the last top-up failed (null: it didn't), and a bump that runs the top-up effect again (topUpDue). */
   const topUpFailedAtRef = useRef<number | null>(null);
   const [topUpTick, setTopUpTick] = useState(0);
   topUpRetryRef.current = () => {
     const st = stRef.current;
     if (!st.radio) return;
-    if (!topUpDue({ remaining: st.queue.length - st.index - 1, lowWater: RADIO_LOW_WATER, fetching: radioFetching.current, failedAt: topUpFailedAtRef.current, now: Date.now() })) return;
+    if (!topUpDue({ remaining: st.queue.length - st.index - 1, lowWater: RADIO_LOW_WATER, fetching: radioFetching.current === st.radio, failedAt: topUpFailedAtRef.current, now: Date.now() })) return;
     topUpFailedAtRef.current = null;
     setTopUpTick((n) => n + 1);
   };
@@ -1553,12 +1558,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   // Keep a radio / random play going: more when only a few tracks are left.
   useEffect(() => {
     const a = api;
-    if (!radio || !a || isParked || radioFetching.current || !queue.length) return;
+    if (!radio || !a || isParked || radioFetching.current === radio || !queue.length) return;
     if (!lowOnQueue(queue.length, index, RADIO_LOW_WATER)) return;
     const rnd = randomRef.current;
     if (radio.random && (!rnd || rnd.done)) return;
-    radioFetching.current = true;
-    const label = radio.label;
+    radioFetching.current = radio;
     const ids = queue.map((q) => q.id);
     const more: Promise<Item[]> = radio.random && rnd
       ? randomPage(rnd, 50)
@@ -1568,9 +1572,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         });
     more
       .then((list) => {
-        topUpFailedAtRef.current = null;
         const st = stRef.current;
-        if (st.radio?.label !== label) return;
+        if (st.radio !== radio) return;
+        topUpFailedAtRef.current = null;
         const songs = list.filter((t) => t.type === 'track');
         const seen = new Set(st.queue.map((q) => q.id));
         // The pages of Shuffle All never repeat a song; a Radio goes round again when everything that fits was played.
@@ -1583,10 +1587,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       .catch((e: unknown) => {
         // Asked again in TOP_UP_RETRY_MS while the queue is still low (topUpRetryRef), not only on the next track;
         // "nothing matched" is not asked again every 20 s (topUpFailedAt), only once on each new track while low.
-        topUpFailedAtRef.current = topUpFailedAt(e, Date.now());
+        if (stRef.current.radio === radio) topUpFailedAtRef.current = topUpFailedAt(e, Date.now());
       })
       .finally(() => {
-        radioFetching.current = false;
+        if (radioFetching.current === radio) radioFetching.current = null;
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [radio, queue, index, api, seedAnalyses, topUpTick, isParked]);
@@ -1702,10 +1706,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       toggle: () => {
         const parked = parkedRef.current;
         if (parked && currentRef.current?.id === parked.id) {
-          // Play on a restored queue: load the song now, at the saved place (books and podcasts use their own resume).
+          // Play on a restored queue: load the song now, at the saved place.
           const cur = currentRef.current;
           unpark();
-          if (!isStation(cur) && !isSpokenAudio(cur.type)) startOverride.current = { id: cur.id, ms: resumeStartMs(parked.ms, cur.durationMs) };
+          startWhereLeft(parked, cur);
           loadedId.current = null;
           setReloadTick((n) => n + 1);
           return;
@@ -1767,9 +1771,12 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         if (!Number.isInteger(i) || i < 0 || i >= queue.length) return;
         if (i !== index) noteSkipRef.current();
         cutFade();
+        const parked = parkedRef.current;
         unpark();
         const target = queue[i];
         if (target && startMs != null) startOverride.current = { id: target.id, ms: startMs };
+        // A tap on the song a restored queue waits on is Play.
+        else if (target && i === index) startWhereLeft(parked, target);
         loadedId.current = null;
         setIndex(i);
         // Same entry (or the same song object in another one): the load effect would not re-run, so reload it.
@@ -1806,7 +1813,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         setShuffleState(v);
         if (v && queue.length > 1) {
           const cur = queue[index];
-          setQueue([cur, ...shuffled(queue.filter((_, i) => i !== index))]);
+          setQueue(shuffledQueue(queue, index));
           setIndex(0);
           loadedId.current = cur.id;
         }

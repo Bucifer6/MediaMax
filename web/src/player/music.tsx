@@ -26,7 +26,7 @@ import { explicitTitle } from '../utils/explicit';
 import { isStation, stationChannelId } from './station';
 import { externalWatchLink, isExternal, startExternal } from './external';
 import { fromSaved, resumeKey, resumeStartMs, toSaved } from './musicResume';
-import { newForQueue } from './radioQueue';
+import { apart, newForQueue, shuffledQueue } from './radioQueue';
 import { endlessTopUp, radioToSave, radioTopUp, restoredRadio, topUpWanted } from './radioTopUp';
 
 type Repeat = 'off' | 'all' | 'one';
@@ -75,6 +75,8 @@ export interface RadioState {
   seedId: string;
   /** "Radio based on <title>". */
   label: string;
+  /** Started from a mix: its songs blend as the mix's did, also with the Automix preference off. */
+  blend?: boolean;
 }
 
 interface MusicApi {
@@ -284,7 +286,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const automixPref = user?.preferences.automix ?? AUTOMIX_DEFAULT;
   const mixStyle: DjTransitionPreference = user?.preferences.automixStyle ?? 'auto';
   const [mixSession, setMixSession] = useState<{ label: string } | null>(null);
-  const automixOn = !!mixSession || automixPref;
+  const automixOn = !!mixSession || !!radio?.blend || automixPref;
   /* Equaliser: the saved preference, or the edit being made (saved after a pause). */
   const [eqDraft, setEqDraft] = useState<MusicEq | null>(null);
   const eq = useMemo(() => normalizeEq(eqDraft ?? user?.preferences.musicEq), [eqDraft, user?.preferences.musicEq]);
@@ -1636,7 +1638,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   }, [sleep, pausePlayback, applyMaster, toast]);
 
   /* ---------------- Radio ---------------- */
-  const radioFetching = useRef(false);
+  /** The radio a top-up is running for: one that has ended must not hold up the next. */
+  const radioFetching = useRef<RadioState | null>(null);
   /** What the running radio's top-ups ask with. */
   const radioReq = useRef<DjMixRequest>({});
   const startRadio = useCallback(async (seedId: string, title: string) => {
@@ -1659,7 +1662,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       // mix.request carries the resolved anchorIds, so top-ups stay close to the seed. Only now: a radio that could not
       // start must not change what the running one asks for.
       radioReq.current = { ...mix.request, ...asked };
-      setRadio({ seedId, label });
+      setRadio({ seedId, label, blend: !!st.mixSession || !!st.radio?.blend });
+      // A mix it was started in ends here, as with Play: it must not fill the queue again after the radio.
+      setMixSession(null);
+      mixSourceRef.current = null;
       announceMusicStart();
       if (cur && cur.id === seedId && (playingRef.current || castingRef.current)) {
         // Keep the seed playing; the mix becomes what comes next.
@@ -1681,26 +1687,27 @@ export function MusicProvider({ children }: { children: ReactNode }) {
 
   // Keep the radio going: top up when only a few tracks are left.
   useEffect(() => {
-    if (!radio || radioFetching.current || !topUpWanted({ parked: isParked, queueLength: queue.length, index })) return;
-    radioFetching.current = true;
+    if (!radio || radioFetching.current === radio || !topUpWanted({ parked: isParked, queueLength: queue.length, index })) return;
+    radioFetching.current = radio;
     api.dj
       .mix(radioTopUp(radioReq.current, queue.map((q) => q.id)))
       .then((mix) => {
         const st = stateRef.current;
-        if (st.radio?.seedId !== radio.seedId) return;
+        if (st.radio !== radio) return;
         const more = newForQueue(st.queue, st.index, mix.tracks.map((t) => t.item).filter(isAudio));
         if (more.length) setQueue((q) => [...q, ...more]);
       })
       .catch(() => {})
       .finally(() => {
-        radioFetching.current = false;
+        if (radioFetching.current === radio) radioFetching.current = null;
       });
   }, [radio, queue, index, isParked]);
 
   /* ---------------- Play as mix ---------------- */
   /** Smart-ordered source still being paged in (a whole library streams in batches). */
   const mixSourceRef = useRef<{ base: DjOrderRequest; remaining: number } | null>(null);
-  const mixFetching = useRef(false);
+  /** The mix session more songs are being fetched for (as radioFetching). */
+  const mixFetching = useRef<object | null>(null);
   /** Endless anchor of a mix session (resolved by the server on its first request). */
   const endlessAnchorRef = useRef<{ session: object; ids: string[] } | null>(null);
   const endlessAnchor = (session: object | null) => (endlessAnchorRef.current?.session === session ? endlessAnchorRef.current?.ids : undefined);
@@ -1741,9 +1748,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   }, [out, toast, seedAnalyses, dispatchDj, unpark]);
 
   // Keep a mix going: the next page of a big source, then (Endless) similar tracks from the library.
-  // A radio started during the mix goes on by itself (above).
   useEffect(() => {
-    if (!mixSession || radio || mixFetching.current || !topUpWanted({ parked: isParked, queueLength: queue.length, index })) return;
+    if (!mixSession || mixFetching.current === mixSession || !topUpWanted({ parked: isParked, queueLength: queue.length, index })) return;
     const src = mixSourceRef.current;
     const ids = queue.map((q) => q.id);
     let more: Promise<Item[]>;
@@ -1779,12 +1785,12 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         return m.tracks.map((t) => t.item);
       });
     } else return;
-    mixFetching.current = true;
+    mixFetching.current = mixSession;
     more
       .then((list) => {
         const st = stateRef.current;
-        // The mix ended, or a radio took over, while this was asked for.
-        if (st.queue.length === 0 || st.mixSession !== session || st.radio) return;
+        // The mix ended while this was asked for.
+        if (st.queue.length === 0 || st.mixSession !== session) return;
         const seen = new Set(st.queue.map((q) => q.id));
         const songs = list.filter(isAudio);
         const add = mayRepeat ? newForQueue(st.queue, st.index, songs) : songs.filter((t) => !seen.has(t.id));
@@ -1792,9 +1798,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {})
       .finally(() => {
-        mixFetching.current = false;
+        if (mixFetching.current === mixSession) mixFetching.current = null;
       });
-  }, [mixSession, radio, endless, queue, index, isParked, mixStyle, seedAnalyses, dispatchDj]);
+  }, [mixSession, endless, queue, index, isParked, mixStyle, seedAnalyses, dispatchDj]);
 
   /* ---------------- Your DJ ---------------- */
   /** Introduce a new direction once its first track plays: the DJ's voice, or a caption when commentary is off. */
@@ -2167,13 +2173,13 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         let list: Item[];
         if (s && queue.length > 1) {
           if (!shuffle) orderRef.current = queue;
-          list = [...(cur ? [cur] : []), ...shuffled(queue.filter((_, i) => i !== index))];
+          list = shuffledQueue(queue, index);
         } else if (!s && shuffle && orderRef.current) {
           // Back to the order before shuffling: tracks removed since stay out, tracks added since go at the end.
           const now = new Set(queue);
           const before = orderRef.current.filter((x) => now.has(x));
           const kept = new Set(before);
-          list = [...before, ...queue.filter((x) => !kept.has(x))];
+          list = apart([...before, ...queue.filter((x) => !kept.has(x))]);
         } else return;
         const at = cur ? list.indexOf(cur) : -1;
         setQueue(list);
@@ -2207,6 +2213,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       setAutomix: (on) => {
         if (!on) {
           setMixSession(null);
+          setRadio((r) => (r?.blend ? { ...r, blend: false } : r));
           dispatchDj({ type: 'end' });
           if (blendRef.current) completeBlend();
         }
