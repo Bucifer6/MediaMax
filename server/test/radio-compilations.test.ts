@@ -263,7 +263,7 @@ for (const [what, { lib, known, nobody }, modes] of MIXED) {
       const queues = SEEDS.map((n) => play(u, { seedItemId: known[n % known.length][n % 10], mode, libraryId: lib }, 60, seeded(n * 7)));
       const even = 60 * nobody.length / (nobody.length + known.flat().length);
       const share = average(queues, isNobody);
-      assert.ok(share >= even / 2 && share <= even * 1.5, `${share.toFixed(1)} of 60 songs are by nobody, ${even.toFixed(1)} is even`);
+      assert.ok(share >= even * 0.6 && share <= even * 1.4, `${share.toFixed(1)} of 60 songs are by nobody, ${even.toFixed(1)} is even`);
       const runs = queues.map((q) => longestRun(q, isNobody));
       assert.ok(runs.reduce((a, b) => a + b, 0) / runs.length <= 4 && Math.max(...runs) <= 6, `in a row: ${runs}`);
     });
