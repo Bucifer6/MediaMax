@@ -1796,9 +1796,10 @@ export class TranscodeJob {
    * again. The room that this has made doesn't count: a run would only fill it up once more.
    */
   private checkDisk(f: FilmState) {
-    // (The list gets its name when it is complete, so one with nothing in it had no room.)
+    // (The list gets its name when it is complete, so one with nothing in it had no room. When only the list had none, the part
+    // before it is whole: then the next one shows what is cut off.)
     const sign = (f.parts.sawEmpty && f.parts.emptyAt !== this.pastEnd(f)) || !!this.proc?.noRoom || NO_ROOM.test(this.stderr)
-      || (!f.remote && (this.sizeOf(f.files.list) === 0 || (f.over?.code === 0 && !this.listOf(f))));
+      || (!f.remote && ((this.sizeOf(f.files.list) === 0 && f.parts.size(f.made) % DISK_BLOCK === 0) || (f.over?.code === 0 && !this.listOf(f))));
     if (!sign && !f.full) return;
     const full = freeSpace.bytes(this.dir) < Math.max(DISK_FULL_BYTES, 4 * f.limits.seconds * (this.info?.bitrate ?? 0) * 125) + f.freed;
     if (full && !f.full) {

@@ -185,6 +185,18 @@ for (const [where, blocks] of [['between two parts', 0], ['in the middle of a pa
   });
 }
 
+test('a disk without room for the list any more: the part before it is whole, and stays', async () => {
+  const disk = (26 * 3 + 1) * BLOCK;
+  freeSpace.bytes = (dir) => left(disk, dir);
+  // It is looked at several times before the next part comes, of which only a beginning has room.
+  const fake = fakeConverter(() => ({ FAKE_DISK: disk, FAKE_PART_MS: 20, FAKE_SLOW_AT: '26:1500' }));
+  const job = filmJob();
+  job.start(0);
+  await play(job, 0, 25);
+  await refused(job, 26, 503, 'segment_disk_full');
+  assert.deepEqual([[...partsOf(job).keys()].sort((a, b) => a - b), from(fake)], [numbers(26), [0]]);
+});
+
 test('room on a full disk alone is no reason to start: the viewer has enough film', async () => {
   let disk = (26 * 3 + 2) * BLOCK;
   freeSpace.bytes = (dir) => left(disk, dir) * 1000;
