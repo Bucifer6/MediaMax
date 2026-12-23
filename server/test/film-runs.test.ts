@@ -83,9 +83,11 @@ test('one start per half second, the latest skip wins', () => {
 });
 test('the half second also holds when the last run is over already', () => {
   const has = on([0, 5]);
-  const skipped = { running: false, made: 5, asked: 300, waiting: [298, 300] };
+  const skipped = { running: false, made: 5, asked: 300, waiting: [299, 300] };
   assert.deepEqual(nextRun(v({ ...skipped, lastSkipAt: 9_800 }), has, L), nothing());
-  assert.deepEqual(nextRun(v({ ...skipped, lastSkipAt: 9_500 }), has, L), start(298, null, 'skip'));
+  assert.deepEqual(nextRun(v({ ...skipped, lastSkipAt: 9_500 }), has, L), start(299, null, 'skip'));
+  // Nobody asked for 299: the player skipped from 298 to 300, and only has yet to close the old request.
+  assert.deepEqual(nextRun(v({ ...skipped, waiting: [298, 300], lastSkipAt: 9_500 }), has, L), start(300, null, 'skip'));
 });
 test('an iPhone asks for 10 to 15 at once', () => {
   assert.deepEqual(nextRun(v({ start: 10, made: 9, waiting: [10, 11, 12, 13, 14, 15], asked: 15 }), on([0, 9]), L), nothing());
@@ -128,7 +130,14 @@ test('two players of one account far apart', () => {
   assert.deepEqual(nextRun(v({ running: false, waiting: [10, 500], asked: 500 }), on(), L), start(500, null, 'skip'));
 });
 test('a request up to 8 parts from the last one still counts, on either side', () => {
-  for (const [waiting, from] of [[492, 492], [491, 500]]) assert.deepEqual(nextRun(v({ waiting: [waiting, 500], asked: 500 }), on(), L), start(from, null, 'skip'));
+  // The last one has its part already, or was closed.
+  for (const [has, stopBefore] of [[on([500, 500]), 500], [on(), null]] as const) {
+    assert.deepEqual(nextRun(v({ waiting: [492], asked: 500 }), has, L), start(492, stopBefore, 'skip'));
+    assert.deepEqual(nextRun(v({ waiting: [491], asked: 500 }), has, L), nothing());
+  }
+  // While it waits itself, one before it only counts when nothing between the two is missing that nobody waits for.
+  assert.deepEqual(nextRun(v({ waiting: [492, 500], asked: 500 }), on(), L), start(500, null, 'skip'));
+  assert.deepEqual(nextRun(v({ waiting: [492, 494, 500], asked: 500 }), on([493, 493], [495, 499]), L), start(492, 493, 'skip'));
   for (const [waiting, action] of [[508, start(508, null, 'skip')], [509, nothing()]] as const) assert.deepEqual(nextRun(v({ waiting: [waiting], asked: 500 }), on(), L), action);
 });
 test('a quality the player has left', () => {

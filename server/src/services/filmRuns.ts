@@ -102,7 +102,8 @@ const NEAR_PARTS = 8;
  * The lowest missing part near `asked` that somebody waits for. Further away it belongs to a place the player has left,
  * or to another player, unless every part from there to `asked` is finished or waited for itself: a player that asks for
  * several parts at once is given the finished ones behind a hole straight away, so it gets far past the part it still
- * waits for without having skipped.
+ * waits for without having skipped. While `asked` itself is waited for, only that makes a part before it count: an old
+ * request that is closed late, or never, would hold up a short skip by all the parts in between.
  */
 export function wantedPart(v: RunView, has: Has): number | null {
   const open = v.waiting.filter((n) => n < v.total && !has(n));
@@ -110,7 +111,7 @@ export function wantedPart(v: RunView, has: Has): number | null {
   const lowest = Math.min(...open);
   let from = v.asked;
   while (from > lowest && (has(from - 1) || open.includes(from - 1))) from--;
-  from = Math.min(from, v.asked - NEAR_PARTS);
+  if (!open.includes(v.asked)) from = Math.min(from, v.asked - NEAR_PARTS);
   const near = open.filter((n) => n >= from && n <= v.asked + NEAR_PARTS);
   return near.length ? Math.min(...near) : null;
 }

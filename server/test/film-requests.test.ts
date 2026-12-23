@@ -248,6 +248,24 @@ test('one skip of four parts, and ten skips ahead, back and to the end of what i
   assert.deepEqual(all.filter((w) => w.ms > 6000), [], JSON.stringify(all));
 });
 
+test('skips ahead and back at three times playing speed, with old requests that are never closed: each last one is answered as if it were alone', async () => {
+  fakeConverter(() => ({ FAKE_PART_MS: 1333 }));
+  await Promise.all([[108, 105], [107], [104, 108, 106]].map(async (skips, i) => {
+    await sleep(300 * i);
+    const p = player();
+    const s = await p.start(film(7200).id, { startMs: 200_000 });
+    assert.equal((await p.get(s, 'seg50.ts')).status, 200);
+    for (const n of [100, ...skips.slice(0, -1)]) {
+      p.ask(s, `seg${n}.ts`);
+      await sleep(700);
+    }
+    const r = await p.get(s, `seg${skips.at(-1)}.ts`);
+    assert.equal(r.status, 200);
+    // One part, and the half second between two skips.
+    assert.ok(r.ms < 3500, `from 100 over ${skips}: ${r.ms} ms`);
+  }));
+});
+
 /* ------------------------------- the real end ----------------------------- */
 
 test('a film that ends at 81 s although its file says 100: the next start has its real length', async () => {
