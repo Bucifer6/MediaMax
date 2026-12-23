@@ -65,6 +65,19 @@ export function ffmpegFeatures(): Required<FfmpegFeatures> {
   return { ...featureCache, hasFilter };
 }
 
+let dropCache: boolean | undefined;
+/** Whether `-bsf:a noise=drop=…` can leave packets out (newer ffmpeg builds only; observed, never assumed). Cached per process. */
+function canDropPackets(): boolean {
+  if (dropCache === undefined) {
+    try {
+      dropCache = /^\s*-drop\s/m.test(`${spawnSync(config.ffmpeg, ['-hide_banner', '-h', 'bsf=noise'], { encoding: 'utf8', timeout: 10000 }).stdout ?? ''}`);
+    } catch {
+      dropCache = false;
+    }
+  }
+  return dropCache;
+}
+
 let versionCache: string | null | undefined;
 /** First line of `ffmpeg -version` (null when ffmpeg is missing); part of the detect cache key. */
 export function ffmpegVersionString(): string | null {
@@ -549,7 +562,22 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   // only in the edit lists, which hls.js and ExoPlayer ignore in fragmented MP4: after a seek the web player put the
   // new segments at the start of the film and jumped back there. frag_discont stamps every fragment with its real
   // time, so all players agree with the playlist.
-  if (segmentType === 'fmp4' && o.mode !== 'live') args.push('-hls_segment_options', 'movflags=+frag_discont');
+  const partOptions = segmentType === 'fmp4' && o.mode !== 'live' ? ['movflags=+frag_discont'] : [];
+  // A run from the film's beginning is late by the pictures its encoder holds back: their first decoding times would be
+  // before 0, so ffmpeg moves everything up, by how much depends on the encoder. One that ends at a finished part would
+  // go on that much too long, and picture and sound would jump back there. It keeps its times instead. MPEG-TS has room
+  // before 0; fMP4 has none for sound, so the packet an encoder puts before the first sound is left out there.
+  if (ctx.stopBefore != null && o.hasVideo && !(o.startSec > 0) && (segmentType === 'mpegts' || canDropPackets())) {
+    args.push('-avoid_negative_ts', 'disabled');
+    partOptions.push('avoid_negative_ts=disabled');
+    if (segmentType === 'fmp4') {
+      const drop = 'noise=drop=lt(dts\\,0)';
+      const own = args.indexOf('-bsf:a');
+      if (own >= 0) args[own + 1] += `,${drop}`;
+      else args.push('-bsf:a', drop);
+    }
+  }
+  if (partOptions.length) args.push('-hls_segment_options', partOptions.join(':'));
 
   const files = runFiles(ctx.run);
   args.push('-f', 'hls', '-hls_time', String(seg));
@@ -1508,7 +1536,8 @@ export class TranscodeJob {
    */
   private startFilm(f: FilmState, fromSegment: number) {
     const has = (n: number) => f.parts.has(n);
-    const from = firstMissing(has, fromSegment, f.total);
+    // A start at the very end of the film, or past it (a position in a longer copy), is one at its last part.
+    const from = firstMissing(has, Math.min(fromSegment, f.total - 1), f.total);
     if (this.killed || from === null) return;
     // The player asks for this part next.
     if (!f.begun) f.asked = from;
@@ -1622,6 +1651,12 @@ export class TranscodeJob {
       const wanted = wantedPart(view, has);
       if (view.running && !f.wanted && wanted === null) {
         this.endRun(f, 'the player has left this quality');
+        continue;
+      }
+      // It has made the film's last part. It ends by itself there, unless the file is longer than it says: then it would
+      // go on with parts nobody can ask for. Its own list has to say so: that part can also come from an earlier run.
+      if (view.running && f.stopBefore === null && f.made >= f.total - 1 && this.newestListed(f) >= f.total - 1) {
+        this.endRun(f, 'it has made the last part');
         continue;
       }
       const next = nextRun(view, has, f.limits);

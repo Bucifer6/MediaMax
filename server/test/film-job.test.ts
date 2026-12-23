@@ -279,6 +279,66 @@ test('the film is over before its stated end: the converter is not started again
   assert.ok((await ask(job, 4)) < 500, 'what is finished stays');
 });
 
+test('a start at or past the end of the film makes its last part, and the player can go back from there', async () => {
+  const fake = fakeConverter(() => ({ FAKE_SECONDS: 100 }));
+  for (const from of [25, 26, 4000]) {
+    const runs = fake.runs.length;
+    const job = filmJob({ durationSec: 100 });
+    job.start(from);
+    assert.ok((await ask(job, 24)) < 2000);
+    assert.ok((await ask(job, 0)) < 2000, `from ${from}`);
+    assert.deepEqual(fake.runs.slice(runs).map((r) => r.from), [24, 0]);
+    job.stop();
+  }
+  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, { ...FILM, durationSec: 100 }, LADDER, 0, 25, { otherEncoders: () => 0 });
+  cleanup.push(() => m.stop());
+  const t = Date.now();
+  await m.segment(0, 0);
+  assert.ok(Date.now() - t < 2000);
+  // Another quality, asked for at a place that isn't there.
+  await assert.rejects(m.segment(1, 25), { statusCode: 404 });
+  await m.segment(1, 3);
+  assert.ok(Date.now() - t < 4000);
+});
+
+test('a file that is longer than it says: the converter stops at the film\'s last part', async () => {
+  const fake = fakeConverter(() => ({ FAKE_PART_MS: 50 }));
+  const job = filmJob({ durationSec: 40 });
+  job.start(4);
+  for (let n = 4; n <= 9; n++) await ask(job, n);
+  await until('the run to end', () => job.exited, 2000);
+  await sleep(300);
+  const made = fake.parts;
+  assert.ok(made.length < 20, `${made.length} parts`);
+  await sleep(700);
+  assert.deepEqual([fake.parts, fake.ends], [made, []], 'it is gone, and was not done by itself');
+  assert.ok(onDisk(job, 4, 9));
+  assert.deepEqual([job.failed, job.busy], [null, true]);
+  // What is missing before it is still made, once, up to the finished part.
+  assert.ok((await ask(job, 1)) < 2000);
+  await until('parts 1 to 3', () => onDisk(job, 1, 3));
+  await sleep(700);
+  assert.deepEqual(fake.runs.map((r) => [r.from, r.t]), [[4, null], [1, 12]]);
+  assert.deepEqual(twice(fake.parts), []);
+});
+
+test('the film\'s last part, left by an earlier run, does not end the run that makes the one before it', async () => {
+  fakeConverter(() => ({ FAKE_SECONDS: 100 }));
+  // Counted here: a converter that is ended at once has not written a word.
+  const run = converterSpawn.run;
+  let started = 0;
+  converterSpawn.run = (file, args, o) => {
+    started++;
+    return run(file, args, o);
+  };
+  const job = filmJob({ durationSec: 100 });
+  job.start(23);
+  // The converter it took over from finished its last part a moment too late.
+  fs.writeFileSync(job.segmentPath(24), 'part 24 of an earlier run');
+  await ask(job, 23);
+  assert.equal(started, 1);
+});
+
 /* --------------------------- a quality that was left ---------------------- */
 
 test('a quality the player has left makes nothing more, except what somebody still waits for', async () => {
@@ -386,6 +446,10 @@ test('the command of a run that ends at a finished part', () => {
   assert.deepEqual(a.slice(a.indexOf('-t'), a.indexOf('-t') + 4), ['-t', '36.000', '-output_ts_offset', '44.000']);
   assert.ok(a.indexOf('-t') > a.indexOf('-i'), 'what comes out is limited, not what is read');
   for (const stopBefore of [null, undefined]) assert.ok(!args({ startSec: 44 }, { stopBefore }).includes('-t'));
+  // One from the film's beginning would be late by the pictures its encoder holds back, and end that much too late.
+  const onTime = (o: Partial<TranscodeOptions>, ctx: object) => args(o, ctx).filter((x, i, all) => /avoid_negative_ts/.test(x) || all[i - 1] === '-avoid_negative_ts');
+  assert.deepEqual(onTime({}, { stopBefore: 20 }), ['-avoid_negative_ts', 'disabled', 'avoid_negative_ts=disabled']);
+  assert.deepEqual([onTime({}, {}), onTime({ startSec: 44 }, { stopBefore: 20 }), onTime({ hasVideo: false }, { stopBefore: 20 })], [[], [], []], 'every other run as it was');
   // Sound alone is cut into parts at its own frames: without this a run left a sliver under the finished part's name.
   const sound = args({ startSec: 44, hasVideo: false }, { stopBefore: 20 });
   assert.equal(sound[sound.indexOf('-t') + 1], '35.900');
