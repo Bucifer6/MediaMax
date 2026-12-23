@@ -1179,6 +1179,8 @@ export interface ActiveSession {
     audioDetail?: string | null;
     /** Output frame height when encoding video. */
     height?: number | null;
+    /** What else there is to say about the conversion now, e.g. "The segment disk is full". */
+    notes?: string[];
   } | null;
   /** Emby-style breakdown of the stream for the admin dashboard (client, stream, video, audio, subtitles). */
   details?: SessionDetails | null;

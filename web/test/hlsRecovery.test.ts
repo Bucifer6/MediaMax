@@ -100,13 +100,15 @@ test('what failed for good goes along: the status of the request, or that it cou
   ]);
 });
 
-test('past the film\'s real end nothing is tried again, also with a retry waiting', (t) => {
+test('past the film\'s real end, or once the server has given up, nothing is tried again, also with a retry waiting', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const calls: unknown[] = [];
-  const recovery = hlsRecovery({ media: () => calls.push('media'), network: () => calls.push('load'), fatal: (_message, why) => calls.push(why.status) });
-  recovery.error('networkError', 'fragLoadTimeOut');
-  recovery.error('networkError', 'fragLoadError', 416);
-  recovery.error('networkError', 'fragLoadError', 416);
-  t.mock.timers.tick(30_000);
-  assert.deepEqual(calls, [416]);
+  for (const status of [416, 410]) {
+    const calls: unknown[] = [];
+    const recovery = hlsRecovery({ media: () => calls.push('media'), network: () => calls.push('load'), fatal: (_message, why) => calls.push(why.status) });
+    recovery.error('networkError', 'fragLoadTimeOut');
+    recovery.error('networkError', 'fragLoadError', status);
+    recovery.error('networkError', 'fragLoadError', status);
+    t.mock.timers.tick(30_000);
+    assert.deepEqual(calls, [status]);
+  }
 });

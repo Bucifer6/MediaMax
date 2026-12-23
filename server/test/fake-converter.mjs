@@ -11,10 +11,14 @@
 //   FAKE_FIRST_MS  ms before the first part is begun (0)
 //   FAKE_SECONDS   where the film really ends (6 hours). Past it: one empty part, 0 s long, and success.
 //   FAKE_LOG       a file that gets a line of JSON for each start, finished part and end
+//   FAKE_SLOW_AT   `5:1200`: part 5 takes 1200 ms
 //   FAKE_HANG_AT   stops working at this part, without ending
-//   FAKE_FAIL_AT   ends with an error at this part (0: at once), after writing FAKE_MESSAGE
+//   FAKE_FAIL_AT   ends with an error at this part (0: at once)
 //   FAKE_SHORT_AT  `12:1.2`: part 12 is 1.2 s long and the last one, and the run ends with success (its source dropped out)
+//   FAKE_LINGER_MS  ms between such a part and the end of the run (0)
+//   FAKE_HALF_AT   this part has only half its bytes, though the list gives its full length (the disk filled up meanwhile)
 //   FAKE_EMPTY_AT  parts from this one on are empty (the disk is full); the run still ends with success
+//   FAKE_MESSAGE   what a run says that fails, is cut short or makes nothing
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -32,7 +36,9 @@ const film = setting('FAKE_SECONDS') ?? 6 * 3600;
 const preset = option('-preset');
 const [usual, ...others] = (env.FAKE_PART_MS || '100').split(',');
 const partMs = Number(others.map((x) => x.split('=')).find(([name]) => name === preset)?.[1] ?? usual);
-const [shortAt, shortSeconds] = (env.FAKE_SHORT_AT || ':').split(':').map((x) => (x === '' ? null : Number(x)));
+const pair = (name) => (env[name] || ':').split(':').map((x) => (x === '' ? null : Number(x)));
+const [shortAt, shortSeconds] = pair('FAKE_SHORT_AT');
+const [slowAt, slowMs] = pair('FAKE_SLOW_AT');
 
 const log = (event, more = {}) => {
   if (env.FAKE_LOG) fs.appendFileSync(env.FAKE_LOG, `${JSON.stringify({ event, pid: process.pid, from: first, at: Date.now(), ...more })}\n`);
@@ -72,7 +78,8 @@ function writeList(ended) {
 }
 const partFile = (n) => option('-hls_segment_filename', 'seg%d.ts').replace('%d', String(n));
 
-async function end(code) {
+async function end(code, message = env.FAKE_MESSAGE) {
+  if (message) process.stderr.write(`${message}\n`);
   log('end', { code });
   process.exitCode = code;
   // The last words have to get out before the process does.
@@ -85,24 +92,26 @@ const until = Math.min(film, from + length);
 async function convert() {
   await work(setting('FAKE_FIRST_MS') ?? 0);
   for (let n = first, at = from; at < until - 0.001 || n === first; n++, at += seconds) {
-    if (setting('FAKE_FAIL_AT') !== null && n >= setting('FAKE_FAIL_AT')) {
-      process.stderr.write(`${env.FAKE_MESSAGE || 'Conversion failed!'}\n`);
-      return end(1);
-    }
+    if (setting('FAKE_FAIL_AT') !== null && n >= setting('FAKE_FAIL_AT')) return end(1, env.FAKE_MESSAGE || 'Conversion failed!');
     while (setting('FAKE_HANG_AT') !== null && n >= setting('FAKE_HANG_AT')) await work(1000);
     const whole = Math.max(0, Math.min(seconds, until - at));
     const long = n === shortAt ? shortSeconds : whole;
-    await work((partMs * long) / seconds);
+    await work(n === slowAt ? slowMs : (partMs * long) / seconds);
     const empty = long === 0 || (setting('FAKE_EMPTY_AT') !== null && n >= setting('FAKE_EMPTY_AT'));
     if (n === first && option('-hls_segment_type') === 'fmp4') write(path.join(path.dirname(list), option('-hls_fmp4_init_filename', 'init.mp4')), `init of the run from ${first} `.padEnd(200, '.'));
     // Says which run made it.
-    write(partFile(n), empty ? '' : `part ${n} of the run from ${first} by ${process.pid} `.padEnd(400, '.'));
+    const body = `part ${n} of the run from ${first} by ${process.pid} `.padEnd(400, '.');
+    write(partFile(n), empty ? '' : n === setting('FAKE_HALF_AT') ? body.slice(0, 200) : body);
     entries.push([n, long]);
     log('part', { part: n, seconds: long, empty });
     writeList(false);
-    if (n === shortAt || long === 0) break;
+    if (n === shortAt || long === 0) {
+      writeList(true);
+      await work(setting('FAKE_LINGER_MS') ?? 0);
+      return end(0);
+    }
   }
   writeList(true);
-  return end(0);
+  return end(0, '');
 }
 await convert();

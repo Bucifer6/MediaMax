@@ -231,6 +231,11 @@ export class RetryRule {
     this.count = 0;
   }
 
+  /** The last run failed, and none has finished a part since. */
+  get failing(): boolean {
+    return this.count > 0;
+  }
+
   state(now: number): 'try' | 'wait' | 'given-up' {
     if (!this.count) return 'try';
     if (this.kind === 'source' ? this.lastAt - this.firstAt >= SOURCE_AWAY_MS : this.count >= SAME_FAILURES) return 'given-up';

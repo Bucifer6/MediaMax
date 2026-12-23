@@ -1,5 +1,7 @@
 /** The status of a part past the film's real end: the file claims to be longer than it is. Asking again can't help. */
 export const PAST_END = 416;
+/** The status of a part the server has given up on. hls.js would ask for it for minutes; a new session can still play it. */
+export const GIVEN_UP = 410;
 
 /**
  * `status`: the HTTP status of the request that failed for good. `decode`: the browser can't decode the stream. `reach`
@@ -30,7 +32,7 @@ export function hlsRecovery(actions: {
   return {
     error(type: string, message: string, status?: number) {
       if (ended) return;
-      if (status === PAST_END) {
+      if (status === PAST_END || status === GIVEN_UP) {
         ended = true;
         cancel();
         actions.fatal(message, { status, decode: false });

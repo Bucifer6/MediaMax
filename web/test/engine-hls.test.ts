@@ -90,6 +90,18 @@ test('a skip past the real end: only what is loaded up to there is the end of th
   assert.deepEqual(s.fatals, [['hls', 'fragLoadError', { status: 416, decode: false, reach: 300 }]]);
 });
 
+test('a part the server has given up on: the stream has failed at once; any other answer hls.js asks for again', async (t) => {
+  for (const [code, done, fatals] of [[410, ['stopLoad'], [['hls', 'fragLoadError', { status: 410, decode: false }]]], [503, [], []]] as const) {
+    await t.test(String(code), async (u) => {
+      const s = await attach(u, { film: true });
+      s.buffered(24, 96);
+      s.error({ ...refused(30, 120), response: { code } });
+      s.wait(30_000);
+      assert.deepEqual([s.done, s.fatals], [done, fatals]);
+    });
+  }
+});
+
 test('without its playlist a film asks for that again; with it, for the parts', async (t) => {
   for (const [levels, again] of [[0, 'loadSource'], [1, 'startLoad']] as const) {
     await t.test(again, async (u) => {

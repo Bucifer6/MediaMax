@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { HlsRendition } from '@mediamax/shared';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
+import type { Line } from './film-fake.ts';
 
 const { TranscodeJob, buildArgs, converterSpawn, ffmpegAvailable } = await import('../src/services/transcoder.ts');
 const { RenditionManager, createRenditionManager } = await import('../src/services/abr.ts');
@@ -18,14 +19,12 @@ const { getSettings, updateSettings } = await import('../src/services/settings.t
 const { registerSession, singleEncoders, stopSession } = await import('../src/services/playback.ts');
 const { authenticate, createUser, issueToken } = await import('../src/services/auth.ts');
 const reg = await import('../src/services/workers/registry.ts');
+const { FAKE, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
 
-const FAKE = fileURLToPath(new URL('./fake-converter.mjs', import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-job-'));
-const realRun = converterSpawn.run;
 const cleanup: (() => void)[] = [];
 afterEach(() => {
   for (const f of cleanup.splice(0).reverse()) f();
-  converterSpawn.run = realRun;
 });
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -33,24 +32,6 @@ const FILM: TranscodeOptions = {
   input: path.resolve('/films/film.mkv'), startSec: 0, durationSec: 7200, mode: 'transcode', audioIndex: null, audioCopy: false, videoCopy: false,
   bitrate: 4000, maxHeight: 720, sourceHeight: 1080, sourceCodec: 'h264', hdr: false, hasVideo: true,
 };
-
-interface Line { event: 'start' | 'part' | 'end'; pid: number; from: number; at: number; part?: number; t?: number | null; preset?: string; seconds?: number; code?: number; args?: string[] }
-
-let logs = 0;
-/** Local converters are fake ones from here on. `env`: how each run behaves (see fake-converter.mjs), counted from 1. */
-function fakeConverter(env: (run: number) => Record<string, string | number> = () => ({})) {
-  const file = path.join(tmp, `log-${++logs}.jsonl`);
-  fs.writeFileSync(file, '');
-  let run = 0;
-  converterSpawn.run = (_file, args, o) => spawn(process.execPath, [FAKE, ...args], { ...o, env: { ...process.env, FAKE_LOG: file, ...Object.fromEntries(Object.entries(env(++run)).map(([k, v]) => [k, String(v)])) } });
-  const lines = () => fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.endsWith('}')).map((l) => JSON.parse(l) as Line);
-  return {
-    get runs() { return lines().filter((l) => l.event === 'start'); },
-    /** Every finished part, in the order they were made. */
-    get parts() { return lines().filter((l) => l.event === 'part').map((l) => l.part!); },
-    get ends() { return lines().filter((l) => l.event === 'end'); },
-  };
-}
 
 /** The plan of sound that is copied as it is, or (`bsf`) through a filter. */
 const copied = (sourceCodec: string, bsf: string | null = null) => ({
@@ -64,14 +45,6 @@ function filmJob(o: Partial<TranscodeOptions> = {}) {
   return job;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until(what: string, ok: () => boolean, ms = 10_000) {
-  const t = Date.now();
-  while (!ok()) {
-    if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}`);
-    await sleep(20);
-  }
-}
 /** Ask for a part as a player does; answers how long it took. */
 async function ask(job: { waitForSegment(n: number, ms?: number): Promise<string> }, n: number): Promise<number> {
   const t = Date.now();
@@ -83,8 +56,6 @@ const onDisk = (job: InstanceType<typeof TranscodeJob>, from: number, to: number
   for (let n = from; n <= to; n++) if (!fs.existsSync(job.segmentPath(n))) return false;
   return true;
 };
-const twice = (parts: number[]) => parts.filter((n, i) => parts.indexOf(n) !== i);
-const option = (l: { args?: string[] }, name: string) => (l.args!.includes(name) ? l.args![l.args!.indexOf(name) + 1] : null);
 /** What a job counts as: at work, and on the processor of this server. */
 const counted = (job: { busy: boolean }) => [job.busy, jobLoad.view().entry(SOFTWARE_ENTRY)];
 /** Runs a module in a server process of its own and answers what it printed. (Without this one's data folder it gets its own: setup.ts.) */
@@ -256,11 +227,12 @@ test('a converter that will not start at all: the request fails quickly', async 
   const job = filmJob();
   job.start(0);
   const t = Date.now();
-  await assert.rejects(job.waitForSegment(0, 10_000), /ENOENT/);
+  await assert.rejects(job.waitForSegment(0, 10_000), { statusCode: 410, code: 'conversion_failed' });
   assert.ok(Date.now() - t < 2000);
+  assert.match(job.failed!, /ENOENT/);
 });
 
-test('a converter that can\'t even be started, whoever starts it: the run has failed, and a skip tries again', async () => {
+test('a converter that can\'t even be started, whoever starts it: tried three times, then given up, and a skip tries again', async () => {
   // What Windows does while something else holds ffmpeg.exe open: spawn itself throws.
   const fake = fakeConverter();
   const run = converterSpawn.run;
@@ -271,8 +243,9 @@ test('a converter that can\'t even be started, whoever starts it: the run has fa
   };
   const refused = async (job: InstanceType<typeof TranscodeJob>, n: number) => {
     const t = Date.now();
-    await assert.rejects(job.waitForSegment(n, 10_000), /spawn EBUSY/);
-    assert.ok(Date.now() - t < 1000, `part ${n} refused after ${Date.now() - t} ms`);
+    await assert.rejects(job.waitForSegment(n, 10_000), { statusCode: 410, code: 'conversion_failed' });
+    assert.ok(Date.now() - t < 6000, `part ${n} refused after ${Date.now() - t} ms`);
+    assert.deepEqual([job.failed, job.exited], ['spawn EBUSY', true]);
   };
   // The film's first start.
   locked = Infinity;
@@ -288,8 +261,9 @@ test('a converter that can\'t even be started, whoever starts it: the run has fa
   await ask(job, 15);
   locked = Infinity;
   await until('the run to end', () => fake.ends.length === 1);
-  await until('the next one to fail', () => !!job.failed, 1000);
-  assert.deepEqual([job.failed, job.exited], ['spawn EBUSY', true]);
+  // (Every 500 ms the job looks whether a run is due.)
+  await sleep(1200);
+  assert.deepEqual([job.failed, job.exited], [null, true], 'nobody waits for a part: not tried again');
   let next = 20;
   while (onDisk(job, next, next)) next++;
   await refused(job, next);
@@ -299,14 +273,13 @@ test('a converter that can\'t even be started, whoever starts it: the run has fa
   assert.ok((await ask(job, 600)) < 2000);
   assert.equal(job.failed, null);
 
-  // With a graphics card it goes the way of every run that fails there.
+  // It isn't the graphics card's fault: the same one is tried again (and what follows then: film-job-failures.test.ts).
   locked = 1;
   const card = filmJob();
   onCard(card);
   card.start(0);
   assert.ok((await ask(card, 0)) < 2000);
-  assert.match(card.info!.hwFallback ?? '', /nvenc failed, used software: spawn EBUSY/);
-  assert.equal(jobLoad.view().entry('card'), 0);
+  assert.deepEqual([card.info!.hwFallback, jobLoad.view().entry('card')], [null, 1]);
 });
 
 /* ----------------------------- between two runs --------------------------- */
@@ -379,7 +352,7 @@ test('the count of sessions with one encoder: a film between two runs is in it, 
     const s = registerSession({ ctx, method, job, itemId: null, channelId: null, mediaId: null, title: device, subtitle: null, posterUrl: null, durationMs: null, remoteAddr: '127.0.0.1' });
     cleanup.push(() => stopSession(s.id));
   };
-  fakeConverter(() => ({ FAKE_SECONDS: 80 }));
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_SECONDS: 80 } : {}));
   const remux = filmJob({ mode: 'remux', videoCopy: true });
   remux.start(0);
   session(remux, 'remux', 'remux');
@@ -389,10 +362,10 @@ test('the count of sessions with one encoder: a film between two runs is in it, 
   const film = filmJob();
   film.start(10);
   session(film, 'film', 'transcode');
-  await until('parts 10 to 19', () => onDisk(film, 10, 19));
+  await until('parts 10 to 35', () => onDisk(film, 10, 35));
   await ask(film, 5);
   await until('the run to end', () => film.exited);
-  assert.equal(singleEncoders(), 1);
+  assert.deepEqual([singleEncoders(), fake.runs.length], [1, 3]);
 });
 
 test('the film is over before its stated end: the converter is not started again and again', async () => {
@@ -742,7 +715,7 @@ test('fMP4: the init segment waits for the run\'s first part and starts no run i
   assert.equal(fs.readFileSync(await job.initSegment(5000), 'utf8'), body, 'the same one for the whole film');
   assert.deepEqual(fake.runs.map((r) => r.from), [30, 300]);
   const never = filmJob(fmp4);
-  await assert.rejects(never.initSegment(300), /Timed out/);
+  await assert.rejects(never.initSegment(300), { statusCode: 503, code: 'not_ready' });
   assert.equal(fake.runs.length, 2, 'a job that was never started stays so');
 });
 

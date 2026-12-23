@@ -43,7 +43,7 @@ const remoteJobs = new Map<string, RemoteProcess>();
 const currentRun = new Map<string, RemoteProcess>();
 let runSeq = 0;
 /** Per-job access tokens for the media and upload endpoints. */
-const jobTokens = new Map<string, { jobId: string; workerId: string; input: string; outDir: string }>();
+const jobTokens = new Map<string, { jobId: string; workerId: string; input: string; outDir: string; run: RemoteProcess }>();
 
 const hashKey = (key: string) => crypto.createHash('sha256').update(key).digest('hex');
 const records = (): WorkerRecord[] => getKv<WorkerRecord[]>(KV, []);
@@ -137,7 +137,10 @@ export function onWorkerMessage(id: string, m: WorkerToServer): void {
   if (m.type === 'job.stderr' || m.type === 'job.exit' || m.type === 'job.error' || m.type === 'job.started') {
     const j = remoteJobs.get(m.jobId);
     if (!j || j.workerId !== id) return;
-    if (m.type === 'job.stderr') j.stderr.emit('data', Buffer.from(String(m.data).slice(0, 8000)));
+    if (m.type === 'job.stderr') {
+      j.heardAt = Date.now();
+      j.stderr.emit('data', Buffer.from(String(m.data).slice(0, 8000)));
+    }
     if (m.type === 'job.exit') j.finish(m.code, m.signal);
     if (m.type === 'job.error') j.finish(1, null, m.message);
   }
@@ -215,6 +218,8 @@ export function requestDetection(id: string): boolean {
 export class RemoteProcess extends EventEmitter {
   readonly stderr = new EventEmitter();
   exited = false;
+  /** When something of this run last arrived from the worker: a piece of a part (routes/workers.ts) or a word of ffmpeg's. */
+  heardAt = Date.now();
   /** @param jobId the run id sent to the worker (job id plus a run number). */
   constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId) {
     super();
@@ -258,8 +263,8 @@ export function startRemoteJob(workerId: string, jobId: string, args: string[], 
     return p;
   }
   const token = crypto.randomBytes(24).toString('base64url');
-  jobTokens.set(token, { jobId, workerId, input: o.input, outDir: o.outDir });
   const p = new RemoteProcess(runId, workerId, token, jobId);
+  jobTokens.set(token, { jobId, workerId, input: o.input, outDir: o.outDir, run: p });
   remoteJobs.set(runId, p);
   currentRun.set(jobId, p);
   c.send({ type: 'job.start', jobId: runId, args: rewriteArgsForWorker(args, { input: o.input, outDir: o.outDir, base: c.hello.serverUrl, token }) });

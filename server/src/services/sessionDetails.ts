@@ -189,11 +189,14 @@ export function withJob(d: SessionDetails, info: TranscodeInfo | null | undefine
       ...(info.subtitleOverlay ? [info.subtitleOverlay === 'gpu' ? 'Subtitles burned in on the GPU' : 'Subtitles burned in on the CPU'] : []),
       ...(info.toneMap ? [`HDR → SDR tone-mapping (${info.toneMap}${info.toneMapAlgorithm ? `, ${info.toneMapAlgorithm}` : ''})`] : []),
       ...(info.hwFallback ? [info.hwFallback] : []),
+      ...(info.notes ?? []),
     ],
   } : d.video;
   const audio = d.audio && d.audio.action === 'transcode' && !d.audio.output && info.audioDetail ? { ...d.audio, output: info.audioDetail } : d.audio;
   const outputBitrate = encoding && info.bitrate ? info.bitrate + (audioOutKbps ?? 0) : null;
-  return { ...d, video, audio, stream: { ...d.stream, outputBitrate } };
+  // Sound alone has no picture to say it under.
+  const reasons = d.video ? d.stream.reasons : [...d.stream.reasons, ...(info.notes ?? [])];
+  return { ...d, video, audio, stream: { ...d.stream, reasons, outputBitrate } };
 }
 
 /** What a file of a title is called next to its others: "4K", "1080p". */

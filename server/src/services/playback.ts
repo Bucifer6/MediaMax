@@ -15,7 +15,7 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, onDisk } from '../util/onDisk.js';
-import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, streamStopped, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEnd, getDetectReport, hasEncoder, streamStopped, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
 import { chooseVideoCodec } from './hwaccel.js';
@@ -585,6 +585,8 @@ export interface PlaybackPlan {
   bandwidthLimited: boolean;
   /** Remux / transcode job options (null for direct play). */
   opts: TranscodeOptions | null;
+  /** Set at the start (withRealEnd): where the film ends, in seconds, when that is sooner than its file says. */
+  realEnd?: number;
   /** Adaptive rendition ladder (more than one rung = multi-variant master playlist). */
   ladder: HlsRendition[];
   startRendition: number | null;
@@ -1025,17 +1027,34 @@ interface SpawnedJob {
 /** Conversions outside the adaptive sessions (abr.ts counts those itself): of sessions with one quality, and prepared ones. */
 export const singleEncoders = () => [...sessions.values()].filter((x) => x.job?.busy && !x.abr && x.method !== 'direct').length + warmSlots.entries().filter((e) => !e.job.spawned.abr).length;
 
+/**
+ * A plan whose file ends sooner than it says, with the length an earlier conversion has found (filmEnd): the film then
+ * simply ends there. Any other plan as it is. (Plans are kept for a while, so not when it is made.)
+ */
+function withRealEnd(plan: PlaybackPlan): PlaybackPlan {
+  const end = plan.decision.method === 'transcode' && plan.opts?.durationSec ? filmEnd(plan.opts.input) : null;
+  return end !== null && end < plan.opts!.durationSec! ? { ...plan, opts: { ...plan.opts!, durationSec: end }, realEnd: end } : plan;
+}
+
+/** The part a conversion starts at: the one that holds the position, the last one at most. */
+function startPart(plan: PlaybackPlan, startMs: number, segmentSeconds: number): number {
+  if (plan.decision.method !== 'transcode' || startMs <= 0) return 0;
+  const last = plan.opts?.durationSec ? Math.ceil(plan.opts.durationSec / segmentSeconds) - 1 : Infinity;
+  return Math.max(0, Math.min(Math.floor(startMs / 1000 / segmentSeconds), last));
+}
+
 function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob {
   const opts = plan.opts!;
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
-    const startSegment = startMs > 0 ? Math.floor(startMs / 1000 / getSettings().transcoding.segmentSeconds) : 0;
+    const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
     const abr = createRenditionManager(id, opts, plan.ladder, plan.startRendition ?? plan.ladder[0].id, startSegment, {
       otherEncoders: singleEncoders,
       masterAudio: masterAudioFor(plan.decision.audio, plan.audio),
       onActiveChange: (j) => {
         if (!holder.s) return;
         holder.s.job = j as TranscodeJob;
+        holder.s.job.onInfoChange = broadcastSessions;
         broadcastSessions();
       },
     });
@@ -1046,7 +1065,7 @@ function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob
   // to startMs fails because the EVENT playlist only has ~4-8 s at start; start ffmpeg at startMs and report streamStartMs.
   const jobOpts = isRemuxResume ? { ...opts, startSec: startMs / 1000 } : opts;
   const job = new TranscodeJob(id, jobOpts);
-  const startSegment = plan.decision.method === 'transcode' && startMs > 0 ? Math.floor(startMs / 1000 / job.segmentSeconds) : 0;
+  const startSegment = startPart(plan, startMs, job.segmentSeconds);
   job.start(startSegment);
   return { job, abr: null, holder, startSegment, streamStartMs: isRemuxResume ? startMs : 0 };
 }
@@ -1163,7 +1182,7 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   if (lastWarmSpawn.size > 1000) for (const [k, t] of lastWarmSpawn) if (t < Date.now() - 60_000) lastWarmSpawn.delete(k);
   // Stop the device's previous warm job before the new encoder starts.
   warmSlots.drop(device, 'replaced');
-  const sp = spawnJob(plan, startOf(ctx, itemId, req));
+  const sp = spawnJob(withRealEnd(plan), startOf(ctx, itemId, req));
   const entry = warmSlots.put({ key: warmKey(plan), device, userId: ctx.user.id, ownerId: ctx.user.parentUserId || ctx.user.id, itemId, kind, job: warmHandle(sp), startSegment: sp.startSegment });
   if (!entry) {
     sp.abr ? sp.abr.stop() : sp.job.stop();
@@ -1221,7 +1240,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
   let { plan } = await resolvePlan(ctx, itemId, req, remoteAddr);
   // Fresh item (resume position, next up) even when the decision came from the cache.
   const item = getItem(ctx.user, itemId, true);
-  const startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
+  let startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
   // Direct play not allowed (Jellyfin's retry after a failed direct play): decide again without the file's
   // container, so the result is a remux, or a transcode when a remux isn't possible.
   if (req.noDirectPlay && plan.decision.method === 'direct') {
@@ -1237,18 +1256,25 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
   }
   // Choosing a file can wait for a disk. What the viewer started meanwhile plays: this start ends as if it had been replaced.
   if (turn.overtaken) throw couldNotStart(streamStopped());
+  plan = withRealEnd(plan);
   const { media, decision, rawSubs, effectiveBurn, isAudioOnly, isLocal, caps, preview } = plan;
+  const durationMs = plan.realEnd ? Math.round(plan.realEnd * 1000) : media.durationMs || item.durationMs;
+  // Past that end there is nothing: the film starts with its last part, and is over.
+  if (plan.realEnd) {
+    const seg = getSettings().transcoding.segmentSeconds;
+    startMs = Math.min(startMs, startPart(plan, plan.realEnd * 1000, seg) * seg * 1000);
+  }
   // A warm job prepared for exactly this request and start position is adopted; any mismatched warm job is discarded.
   // (Muted trailer previews run beside playback and leave the device's warm job alone.)
   let warm = preview ? null : decision.method === 'direct' ? (warmSlots.drop(ctx.deviceRowId), null) : warmSlots.take(ctx.deviceRowId, warmKey(plan));
   if (warm) {
-    const segSec = getSettings().transcoding.segmentSeconds;
-    const expectedSeg = decision.method === 'transcode' && startMs > 0 ? Math.floor(startMs / 1000 / segSec) : 0;
+    const expectedSeg = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
     const warmMatch = decision.method === 'remux'
       // A remux cannot seek back before its first frame. In particular,
       // Start Over must never inherit a nonzero offset from a prepared resume.
       ? (warm.job.spawned.streamStartMs ?? 0) === startMs
-      : warm.startSegment === expectedSeg;
+      // (Its real length may have come out since it was prepared.)
+      : warm.startSegment === expectedSeg && warm.job.spawned.job.opts.durationSec === plan.opts!.durationSec;
     if (!warmMatch) {
       warm.job.stop();
       warm = null;
@@ -1284,7 +1310,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
   details.stream.reasons.push(...notUsed);
   const base = {
     ctx, itemId, channelId: null, mediaId: media.id, title: item.title, subtitle: subtitleText, posterUrl: item.posterUrl,
-    durationMs: media.durationMs || item.durationMs, remoteAddr, positionMs: preview ? 0 : startMs, preview,
+    durationMs, remoteAddr, positionMs: preview ? 0 : startMs, preview,
     details, subs: rawSubs.map(({ index, codec, language, title, default: d, forced, external }) => ({ index, codec, language, title, default: d, forced, external })),
     audioOutKbps: decision.audioCopy ? audio?.bitrate ?? null : decision.audio?.bitrateKbps ?? ((audio?.channels ?? 2) > 2 ? 384 : 192),
   };
@@ -1363,7 +1389,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     isHls,
     startMs: responseStart,
     streamStartMs,
-    durationMs: media.durationMs || item.durationMs,
+    durationMs,
     audioStreams: media.audioStreams,
     subtitles: effectiveBurn ? [] : subs.tracks,
     burnInSubtitles: subs.burnIn,

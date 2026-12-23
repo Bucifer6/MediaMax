@@ -198,8 +198,9 @@ export interface RenditionJob {
   tick(): void;
   /** Whether this is the rendition the player is on. */
   setWanted?(on: boolean): void;
-  waitForSegment(n: number, timeoutMs?: number): Promise<string>;
-  initSegment(timeoutMs?: number): Promise<string>;
+  /** `ms`: the longest wait; `signal`: the player has given the request up. */
+  waitForSegment(n: number, ms?: number, signal?: AbortSignal): Promise<string>;
+  initSegment(ms?: number, signal?: AbortSignal): Promise<string>;
 }
 
 export interface RenditionManagerOptions {
@@ -330,21 +331,24 @@ export class RenditionManager {
     return renditionPlaylist(`r${id}_`, this.o.durationSec, this.o.segmentSeconds, ext, sample?.segmentType === 'fmp4', query);
   }
 
-  /** `ext`: the file extension asked for; a .m4s name for an MPEG-TS job (or the other way round) is a 404. */
-  async segment(id: number, n: number, ext?: string): Promise<string> {
+  /**
+   * `ext`: the file extension asked for; a .m4s name for an MPEG-TS job (or the other way round) is a 404. `signal`: the
+   * player has given the request up.
+   */
+  async segment(id: number, n: number, ext?: string, signal?: AbortSignal): Promise<string> {
     const e = this.ensure(id, n);
     if (ext && ext !== e.job.segmentExt) throw notFound();
     this.lastSegment = n;
-    const p = await e.job.waitForSegment(n);
+    const p = await e.job.waitForSegment(n, undefined, signal);
     if (id === this.activeId) e.served++;
     this.reapIdle();
     return p;
   }
 
-  async init(id: number): Promise<string> {
+  async init(id: number, signal?: AbortSignal): Promise<string> {
     // A switch to another rendition: encode from where the player is, not from the start of the film.
     const e = this.ensure(id, this.lastSegment);
-    return e.job.initSegment();
+    return e.job.initSegment(undefined, signal);
   }
 
   tick() {
@@ -383,19 +387,19 @@ export class RenditionManager {
 
 /**
  * Handle a rendition request inside a session's HLS directory: `r<id>.m3u8`, `r<id>_seg<n>.<ts|m4s>`, `r<id>_init.mp4`.
- * Returns null when `file` isn't a rendition path.
+ * Returns null when `file` isn't a rendition path. `signal`: the player has given the request up.
  */
-export async function renditionRequest(m: RenditionManager, file: string, query: string): Promise<{ kind: 'playlist'; body: string } | { kind: 'file'; path: string; type: string } | null> {
+export async function renditionRequest(m: RenditionManager, file: string, query: string, signal?: AbortSignal): Promise<{ kind: 'playlist'; body: string } | { kind: 'file'; path: string; type: string } | null> {
   let x = file.match(/^r(\d+)\.m3u8$/);
   if (x) return { kind: 'playlist', body: m.media(Number(x[1]), query) };
   x = file.match(/^r(\d+)_seg(\d+)\.(ts|m4s)$/);
   if (x) {
-    const p = await m.segment(Number(x[1]), Number(x[2]), x[3]);
+    const p = await m.segment(Number(x[1]), Number(x[2]), x[3], signal);
     if (!fs.existsSync(p)) throw new HttpError(404, 'Segment not available', 'not_found');
     return { kind: 'file', path: p, type: x[3] === 'm4s' ? 'video/mp4' : 'video/mp2t' };
   }
   x = file.match(/^r(\d+)_init\.mp4$/);
-  if (x) return { kind: 'file', path: await m.init(Number(x[1])), type: 'video/mp4' };
+  if (x) return { kind: 'file', path: await m.init(Number(x[1]), signal), type: 'video/mp4' };
   return null;
 }
 

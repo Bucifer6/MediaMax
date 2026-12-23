@@ -1,7 +1,7 @@
 import type { PlaybackInfo } from '@mediamax/shared';
 import { getToken } from '../api/client';
 import { supportsMse, supportsNativeHls } from './deviceProfile';
-import { hlsRecovery, PAST_END, type FatalCause } from './hlsRecovery';
+import { GIVEN_UP, hlsRecovery, PAST_END, type FatalCause } from './hlsRecovery';
 import { t as tr } from '../i18n';
 
 export interface AttachOptions {
@@ -129,7 +129,8 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
           hls.stopLoad();
           // The film ends in the part before, when that is there. After a skip it can end anywhere before this place.
           if (data.frag) reach = last?.sn === Number(data.frag.sn) - 1 ? last.start : data.frag.start;
-        } else if (!data.fatal) return;
+        } else if (status === GIVEN_UP) hls.stopLoad();
+        else if (!data.fatal) return;
         recovery.error(data.type, data.details || 'Playback error', status);
       });
       hls.on(Hls.Events.FRAG_BUFFERED, (_e, data) => {

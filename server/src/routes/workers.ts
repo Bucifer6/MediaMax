@@ -122,6 +122,7 @@ export default async function workerRoutes(app: FastifyInstance) {
     try {
       await new Promise<void>((resolve, reject) => {
         body.on('data', (d: Buffer) => {
+          job.run.heardAt = Date.now();
           size += d.length;
           if (size > MAX_UPLOAD) {
             reject(Object.assign(new Error('Upload too large'), { statusCode: 413 }));

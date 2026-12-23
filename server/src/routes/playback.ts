@@ -300,6 +300,12 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
   // same account, or a media-only link, must keep its own credentials and expiry.
   const mediaToken = !a.viaUrlToken && a.deviceRowId === s.ctx.deviceRowId ? s.ctx.token : a.token;
   const q = `?token=${encodeURIComponent(mediaToken)}`;
+  // A player that skips or stops closes the connection of a part it still waits for: then nobody waits for it any more.
+  const gone = new AbortController();
+  if (reply.raw.destroyed) gone.abort();
+  reply.raw.on('close', () => {
+    if (!reply.raw.writableFinished) gone.abort();
+  });
   // Adaptive transcode: master playlist of renditions + per-rendition playlists/segments (abr.ts).
   if (s.abr) {
     if (s.state === 'buffering' && file.endsWith('.m3u8')) s.state = 'playing';
@@ -307,7 +313,7 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
       reply.header('Cache-Control', 'no-cache').type('application/vnd.apple.mpegurl');
       return s.abr.master(q);
     }
-    const r = await renditionRequest(s.abr, file, q);
+    const r = await renditionRequest(s.abr, file, q, gone.signal);
     if (!r) throw notFound();
     if (r.kind === 'playlist') {
       reply.header('Cache-Control', 'no-cache').type('application/vnd.apple.mpegurl');
@@ -349,7 +355,7 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
     return job.rewrittenPlaylist(q);
   }
   if (file === 'init.mp4' && job.segmentType === 'fmp4') {
-    const initPath = await job.initSegment();
+    const initPath = await job.initSegment(undefined, gone.signal);
     reply.type('video/mp4').header('Cache-Control', 'private, max-age=600');
     return metered(s.id, initPath);
   }
@@ -357,7 +363,7 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
   if (!m || m[2] !== job.segmentExt) throw notFound();
   const n = parseInt(m[1], 10);
   let segPath: string;
-  if (job.opts.mode === 'transcode') segPath = await job.waitForSegment(n);
+  if (job.opts.mode === 'transcode') segPath = await job.waitForSegment(n, undefined, gone.signal);
   else {
     // Remux: without this the throttle measured "ahead" from segment 0 and could pause ffmpeg for good.
     if (job.opts.mode === 'remux') job.requested(n);
