@@ -11,8 +11,11 @@ const LOOK_AHEAD = 4;
  * after it. Not for live TV, which is written without `temp_file`.
  */
 export class PartStore {
-  /** An empty part was found: the converter leaves those when the disk is full or the film is over. */
-  sawEmpty = false;
+  /** The first of the empty parts that were found: the converter leaves those when the disk is full or the film is over. */
+  emptyAt: number | null = null;
+  get sawEmpty(): boolean {
+    return this.emptyAt !== null;
+  }
   /** Parts seen finished. They are not looked at again before the next refresh(); all others are, each time. */
   private known = new Set<number>();
   /**
@@ -59,6 +62,11 @@ export class PartStore {
     return newest;
   }
 
+  /** Its size in bytes, 0 when it isn't there. */
+  size(n: number): number {
+    return this.stat(n)?.size ?? 0;
+  }
+
   /** Throw a part away, so that it is made again. */
   drop(n: number): void {
     this.known.delete(n);
@@ -79,7 +87,7 @@ export class PartStore {
     if (!file) return false;
     // An fMP4 part without any film still has its headers.
     const empty = file.size < (this.ext === 'm4s' ? 100 : 1);
-    if (empty) this.sawEmpty = true;
+    if (empty) this.emptyAt = Math.min(n, this.emptyAt ?? n);
     if (empty || this.unwanted.get(n) === file.mtimeMs) {
       this.drop(n);
       return false;

@@ -19,6 +19,9 @@
 //   FAKE_HALF_AT   this part has only half its bytes: the disk filled up meanwhile
 //   FAKE_EMPTY_AT  parts from this one on are empty: the disk is full. The run still ends with success, without a word. From
 //                  such a part on (a half one too) the list is empty as well: the disk has no room for that either.
+//   FAKE_DISK      the folder has room for this many bytes, in blocks of 4096, and a part has 10,000. What doesn't fit is cut
+//                  off, without a word: the part, and the list from then on. (The list that was there makes room for another
+//                  block: the part after the one that was cut off gets that.)
 //   FAKE_MESSAGE   what a run says that fails, is cut short or makes nothing
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,8 +47,19 @@ const [slowAt, slowMs] = pair('FAKE_SLOW_AT');
 const log = (event, more = {}) => {
   if (env.FAKE_LOG) fs.appendFileSync(env.FAKE_LOG, `${JSON.stringify({ event, pid: process.pid, from: first, at: Date.now(), ...more })}\n`);
 };
+const disk = setting('FAKE_DISK');
+const BLOCK = 4096;
+/** What fits on the disk of it. */
+function fitting(file, body) {
+  if (disk === null) return body;
+  const dir = path.dirname(file);
+  const used = fs.readdirSync(dir).reduce((sum, name) => sum + Math.ceil(fs.statSync(path.join(dir, name)).size / BLOCK) * BLOCK, 0);
+  const free = Math.max(0, Math.floor((disk - used) / BLOCK) * BLOCK);
+  return body.length > free ? body.slice(0, free) : body;
+}
 /** Written under another name first, so that nobody reads half a file. */
-const write = (file, body) => {
+const write = (file, whole) => {
+  const body = fitting(file, whole);
   fs.writeFileSync(`${file}.tmp`, body);
   fs.renameSync(`${file}.tmp`, file);
 };
@@ -105,7 +119,7 @@ async function convert() {
     diskFull ||= noRoom || half;
     if (n === first && option('-hls_segment_type') === 'fmp4') write(path.join(path.dirname(list), option('-hls_fmp4_init_filename', 'init.mp4')), `init of the run from ${first} `.padEnd(200, '.'));
     // Says which run made it.
-    const body = `part ${n} of the run from ${first} by ${process.pid} `.padEnd(400, '.');
+    const body = `part ${n} of the run from ${first} by ${process.pid} `.padEnd(disk === null ? 400 : 10_000, '.');
     write(partFile(n), empty ? '' : half ? body.slice(0, 200) : body);
     entries.push([n, long]);
     log('part', { part: n, seconds: long, empty });

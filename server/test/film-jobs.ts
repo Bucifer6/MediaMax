@@ -2,12 +2,14 @@
 // with the fake converter (film-fake.ts) or with a worker whose runs the test plays. Everything is as before after a test.
 import { after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { buildApp } from '../src/app.ts';
+import { config } from '../src/config.ts';
 import { partLimits } from '../src/services/filmRuns.ts';
 import { jobLoad, softwareTarget, SOFTWARE_ENTRY } from '../src/services/gpuSelect.ts';
 import { TranscodeJob, filmTiming, type TranscodeOptions } from '../src/services/transcoder.ts';
@@ -56,6 +58,21 @@ let files = 0;
 export function sourceFile(): string {
   const file = path.join(tmp, `film-${++files}.mkv`);
   fs.writeFileSync(file, 'a film');
+  return file;
+}
+/** A film that can be read: small pictures and a tone, with a keyframe every second. */
+export function realFilm(seconds: number, name = 'film.mkv'): string {
+  const file = path.join(tmp, `real-${++files}-${name}`);
+  const r = spawnSync(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=10', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', String(seconds),
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '10', '-pix_fmt', 'yuv420p', '-c:a', 'aac', ...(name.endsWith('.mp4') ? ['-movflags', '+faststart'] : []), file], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return file;
+}
+/** The first part of a film, as an unfinished download leaves it: its header still gives the whole length. */
+export function cutOff(film: string, share: number): string {
+  const file = path.join(tmp, `cut-${++files}${path.extname(film)}`);
+  const all = fs.readFileSync(film);
+  fs.writeFileSync(file, all.subarray(0, Math.round(all.length * share)));
   return file;
 }
 /** A graphics card this machine doesn't need to have: the fake converter takes any command. */
@@ -119,10 +136,17 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {})
     upload(what).on('response', (res) => resolve(res.resume().statusCode!)).on('error', reject).end(body);
   });
   const say = (data: string) => reg.onWorkerMessage(worker.id, { type: 'job.stderr', jobId: starts().at(-1).jobId, data });
-  /** The latest run is over, and went well. */
-  const exit = () => reg.onWorkerMessage(worker.id, { type: 'job.exit', jobId: starts().at(-1).jobId, code: 0, signal: null });
+  /** The latest run is over, and went well (0). */
+  const exit = (code = 0) => reg.onWorkerMessage(worker.id, { type: 'job.exit', jobId: starts().at(-1).jobId, code, signal: null });
+  /** What the converter there reads of its film, from a byte on: the answer's status, or 'cut off'. */
+  const read = (from = 0) => new Promise<number | 'cut off'>((resolve, reject) => {
+    const { args } = starts().at(-1);
+    http.get(args[args.indexOf('-i') + 1], { headers: { range: `bytes=${from}-` } }, (res) => {
+      res.on('error', () => resolve('cut off')).on('end', () => resolve(res.statusCode!)).resume();
+    }).on('error', reject);
+  });
   const killed = () => sent.filter((m) => m.type === 'job.signal' && m.signal === 'SIGKILL').length;
-  return { job, starts, upload, put, say, exit, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
+  return { job, starts, upload, put, read, say, exit, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
 }
 /** The converter's own list of a run's parts, with their lengths. */
 export const listOf = (parts: Record<number, number>) => `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${Object.keys(parts)[0]}\n${Object.entries(parts).map(([n, s]) => `#EXTINF:${s.toFixed(6)},\nseg${n}.ts\n`).join('')}`;

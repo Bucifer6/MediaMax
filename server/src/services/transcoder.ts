@@ -12,7 +12,7 @@ import { getSettings } from './settings.js';
 import { logger } from '../util/log.js';
 import { httpReconnectArgs, sleep, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { HttpError, retryLater } from '../util/errors.js';
-import { freeSpace } from '../util/freeSpace.js';
+import { NO_ROOM, freeSpace } from '../util/freeSpace.js';
 import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
@@ -759,9 +759,13 @@ interface ProcLike {
   on(ev: 'error', fn: (e: Error) => void): unknown;
   on(ev: 'exit', fn: (code: number | null, signal: string | null) => void): unknown;
   kill(signal?: NodeJS.Signals | number): boolean;
-  /** A worker's: when something last arrived from it, and whether something of it could not be written (the disk is full). */
+  /**
+   * A worker's: when something last arrived from it, whether something of it could not be written (the disk is full), and
+   * whether this server could not read the film for it.
+   */
   readonly heardAt?: number;
   readonly noRoom?: boolean;
+  readonly sourceLost?: boolean;
 }
 
 /** Starts every local converter. Tests replace `run` to start the fake one (test/fake-converter.mjs) with process.execPath. */
@@ -819,13 +823,15 @@ interface FilmState {
   readonly short: Map<number, { seconds: number; kept: boolean }>;
   /** The last run ended well, but made nothing from this part on. */
   nothingFrom: number | null;
-  /** The file is being asked where it ends (filmEndsBefore). */
-  findingEnd: boolean;
-  /** The segment disk is full: nothing is started. Said in the log once. */
+  /**
+   * The film seems to end before part `n`, and its file is being asked (filmEndsBefore): requests from there on wait, and
+   * nothing is made for them.
+   */
+  asking: { readonly n: number; readonly stop: AbortController } | null;
+  /** The segment disk is full: nothing is started. How many bytes were thrown away then. Said in the log once. */
   full: boolean;
+  freed: number;
   fullLogged: boolean;
-  /** The first of the run's parts since the disk last had room: any from here on may be cut off. */
-  doubtfulFrom: number | null;
   /** See TranscodeInfo.notes. */
   readonly notes: Set<string>;
 }
@@ -836,14 +842,22 @@ const FILM_STEP_MS = 500;
 const NEW_PARTS = 5;
 /** The segment disk is full with less than this, or less than four parts' worth. */
 const DISK_FULL_BYTES = 32 * 1024 ** 2;
+/** Disks give out their room in blocks of this size, or of a multiple of it. */
+const DISK_BLOCK = 4096;
 /** Two lengths of a part that was cut short are the same length: runs differ by a picture or a frame of sound. */
 const SAME_LENGTH_SECONDS = 0.1;
 /** A part that may have been cut short is kept from the player this long: the run ends right after it, if it was. */
 const DOUBT_MS = 1000;
 /** The converter could not go on reading its file. It ends "well" all the same. */
 const SOURCE_LOST = /Error during demuxing|Read error/;
+/** The same over HTTP: whatever the connection itself says, but for a look past the end of the file (416) and a cookie. */
+const CONNECTION_LOST = /^\[(?:https?|tcp|tls) @ [^\]]*\] (?!HTTP error 416|Unable to parse)/m;
+/** The film stopped in the middle of something: a connection that broke, or a file that was cut off itself. */
+const BROKE_OFF = /File ended prematurely|partial file/;
 /** A part was cut short twice, at different places: said when there is no more to say. */
 const ENDS_ELSEWHERE = 'the source ends somewhere else each time';
+/** The film broke off, and the converter had nothing to say about it. */
+const NOT_READ = 'the film could not be read to its end';
 
 /** Folders of stopped jobs that are about to be removed. */
 const removing = new Set<string>();
@@ -939,7 +953,7 @@ export class TranscodeJob {
       asked: 0, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(undefined),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, heardAt: undefined, restarted: false,
-      rule: new RetryRule(), short: new Map(), nothingFrom: null, findingEnd: false, full: false, fullLogged: false, doubtfulFrom: null, notes: new Set(),
+      rule: new RetryRule(), short: new Map(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Set(),
     } : null;
   }
 
@@ -1625,9 +1639,11 @@ export class TranscodeJob {
     f.done = false;
     f.lookedAt = filmTiming.now();
     if (why === 'skip') f.lastSkipAt = f.lookedAt;
+    // A provider may allow one connection at a time.
+    if (!path.isAbsolute(this.opts.input)) this.stopAsking(f);
     f.parts.refresh();
-    f.parts.sawEmpty = false;
-    f.over = f.gapSince = f.doubtfulFrom = null;
+    f.parts.emptyAt = null;
+    f.over = f.gapSince = null;
     f.partMs = f.quietMs = f.slowestMs = 0;
     f.stopBefore = stopBefore;
     f.made = from - 1;
@@ -1669,7 +1685,8 @@ export class TranscodeJob {
   private step() {
     const f = this.film;
     if (!f?.begun || this.killed) return;
-    this.checkDisk(f, this.takeInParts(f));
+    this.takeInParts(f);
+    this.checkDisk(f);
     if (f.over) this.filmRunEnded(f, f.over);
     // Given up: until the player asks for a part somewhere else (filmPart). A full disk: until there is room.
     if (!this.failed && !f.full) {
@@ -1702,12 +1719,12 @@ export class TranscodeJob {
   private runView(f: FilmState): RunView {
     return {
       running: !this.exited, start: this.startNumber, stopBefore: f.stopBefore, made: f.made, asked: f.asked, waiting: [...f.waiting].map((r) => r.n),
-      gapSince: f.gapSince, now: filmTiming.now(), total: f.total, lastSkipAt: f.lastSkipAt, auto: f.wanted && !f.placeUnknown,
+      gapSince: f.gapSince, now: filmTiming.now(), total: Math.min(f.total, f.asking?.n ?? Infinity), lastSkipAt: f.lastSkipAt, auto: f.wanted && !f.placeUnknown,
     };
   }
 
-  /** Which parts the run has made since the last look (answers the first of them), and how long it has been at the next. */
-  private takeInParts(f: FilmState): number | null {
+  /** Which parts the run has made since the last look, and how long it has been at the next. */
+  private takeInParts(f: FilmState) {
     const now = filmTiming.now();
     // While the PC sleeps, or the server is held up, the converter doesn't get on either: no more than two looks count.
     const worked = this.exited || this.paused ? 0 : Math.min(now - f.lookedAt, 2 * FILM_STEP_MS);
@@ -1730,13 +1747,10 @@ export class TranscodeJob {
       f.restarted = false;
       f.nothingFrom = null;
       f.rule.ok();
-      return first;
-    }
-    if (this.proc?.heardAt !== f.heardAt) {
+    } else if (this.proc?.heardAt !== f.heardAt) {
       f.heardAt = this.proc?.heardAt;
       f.quietMs = 0;
     }
-    return null;
   }
 
   /** The run's own list so far, '' without one. A list that begins elsewhere is an earlier run's last upload. */
@@ -1749,45 +1763,87 @@ export class TranscodeJob {
     }
   }
 
+  /** The size of a file of this job, null when it isn't there. */
+  private sizeOf(name: string): number | null {
+    try {
+      return fs.statSync(path.join(this.dir, name)).size;
+    } catch {
+      return null;
+    }
+  }
+
   /** The newest part in the run's own list, -1 without one. */
   private newestListed(f: FilmState): number {
     return Number([...this.listOf(f).matchAll(LIST_ENTRY)].at(-1)?.[2] ?? -1);
   }
 
   /**
-   * The converter says nothing when the segment disk fills up. It leaves a part that is cut off, empty ones after it and
-   * an empty list, and ends well. (Of a worker's run nothing is there at all: its uploads fail.) So the disk is asked
-   * whenever there are new parts (`first`: the first of them); when it turns out to be full, those since it last had room
-   * are thrown away and nothing is started until there is room again. An empty part alone says little: the converter
-   * leaves one at the end of the film too.
+   * The empty part with which a run ends past the end of the film: its list has it, 0 s long. null without one. (When the
+   * disk was full the list is empty or gives the part a length, and a worker's may never have arrived.)
    */
-  private checkDisk(f: FilmState, first: number | null) {
-    const sign = f.parts.sawEmpty || !!this.proc?.noRoom || /No space left on device/.test(this.stderr)
-      || (!f.remote && f.over?.code === 0 && !this.listOf(f));
-    if (first === null && !sign && !f.full) return;
-    f.parts.sawEmpty = false;
-    const kbps = this.info?.bitrate ?? 0;
-    if (freeSpace.bytes(this.dir) >= Math.max(DISK_FULL_BYTES, 4 * f.limits.seconds * kbps * 125)) {
-      f.doubtfulFrom = null;
-      if (!f.full) return;
+  private pastEnd(f: FilmState): number | null {
+    const [, seconds, n] = [...this.listOf(f).matchAll(LIST_ENTRY)].at(-1) ?? [];
+    return n !== undefined && Number(seconds) === 0 ? Number(n) : null;
+  }
+
+  /**
+   * The converter says nothing when the segment disk fills up. It leaves a part that is cut off, empty ones after it and
+   * an empty list, and ends well. (Of a worker's run nothing is there at all: its uploads fail.) So the disk is asked when
+   * there is a sign of that. When it is full, what was cut off is thrown away and nothing is started until there is room
+   * again. The room that this has made doesn't count: a run would only fill it up once more.
+   */
+  private checkDisk(f: FilmState) {
+    // (The list gets its name when it is complete, so one with nothing in it had no room.)
+    const sign = (f.parts.sawEmpty && f.parts.emptyAt !== this.pastEnd(f)) || !!this.proc?.noRoom || NO_ROOM.test(this.stderr)
+      || (!f.remote && (this.sizeOf(f.files.list) === 0 || (f.over?.code === 0 && !this.listOf(f))));
+    if (!sign && !f.full) return;
+    const full = freeSpace.bytes(this.dir) < Math.max(DISK_FULL_BYTES, 4 * f.limits.seconds * (this.info?.bitrate ?? 0) * 125) + f.freed;
+    if (full && !f.full) {
+      f.full = true;
+      // Once a run has been looked through for that, all of its parts are whole.
+      const unseen = !this.exited || !!f.over;
+      // What becomes of a run on a full disk says nothing about the film, nor about the converter.
+      f.over = f.nothingFrom = null;
+      this.endRun(f, 'the segment disk is full');
+      f.freed = this.dropCutOff(f, unseen);
+      if (!f.fullLogged) log.warn(`Transcode ${this.logName}: ${filmNotes.diskFull} (${this.dir}); it goes on when there is room`);
+      f.fullLogged = true;
+      this.note(f, filmNotes.diskFull, true);
+    } else if (!full && f.full) {
       f.full = false;
+      f.freed = 0;
       log.debug(`Conversion ${this.id}: there is room on the segment disk again`);
       this.note(f, filmNotes.diskFull, false);
-      return;
+    } else if (!full && !this.listOf(f)) this.dropCutOff(f, false); // it was full a moment ago, or the system can't tell
+    f.parts.emptyAt = null;
+  }
+
+  /**
+   * Throw away what a full disk has cut off, and answer how many bytes that was. Such a part ends where a block of the disk
+   * does, as good as never a whole one. There can be two in a row: the list is written after each part, and when that comes
+   * out empty the old one makes room for the beginning of the next part. With `sure` the last part that has anything in it
+   * goes whatever its size.
+   */
+  private dropCutOff(f: FilmState, sure: boolean): number {
+    // (A worker's part is written by this server, as a whole or not at all.)
+    if (f.remote) return 0;
+    const empty = f.parts.emptyAt ?? Infinity;
+    let bytes = 0;
+    let newest = this.startNumber - 1;
+    for (let n = f.made, last = sure; n >= this.startNumber; n--) {
+      const size = f.parts.size(n);
+      if (size % DISK_BLOCK && !last) {
+        newest = Math.max(newest, n);
+        // Those before it are whole as well, unless there was room again for a moment.
+        if (n < empty) break;
+        continue;
+      }
+      if (size) last = false;
+      bytes += size;
+      f.parts.drop(n);
     }
-    f.doubtfulFrom ??= first;
-    if (!sign || f.full) return;
-    f.full = true;
-    // What becomes of a run on a full disk says nothing about the film, nor about the converter.
-    f.over = f.nothingFrom = null;
-    const from = f.doubtfulFrom ?? f.made + 1;
-    this.endRun(f, 'the segment disk is full');
-    for (let n = from; n < (f.stopBefore ?? f.total) && f.parts.has(n); n++) f.parts.drop(n);
-    f.parts.sawEmpty = false;
-    f.made = from - 1;
-    if (!f.fullLogged) log.warn(`Transcode ${this.logName}: ${filmNotes.diskFull} (${this.dir}); it goes on when there is room`);
-    f.fullLogged = true;
-    this.note(f, filmNotes.diskFull, true);
+    f.made = newest;
+    return bytes;
   }
 
   /** Put a note on the dashboard, or take it off (`info` is new with every run). */
@@ -1816,7 +1872,9 @@ export class TranscodeJob {
       if (nothing) this.tryLater(f, `the converter was ended from outside (${over.signal})`);
       return;
     }
-    const lost = SOURCE_LOST.test(this.stderr);
+    // Over HTTP: from a provider, or a worker that gets its film from this server.
+    const http = f.remote || !path.isAbsolute(this.opts.input);
+    const lost = SOURCE_LOST.test(this.stderr) || !!this.proc?.sourceLost || (http && CONNECTION_LOST.test(this.stderr));
     if (over.code !== 0) {
       const upstream = inputFailure(this.stderr, this.opts.input);
       // A worker reads its input from this server, so one that can't still hands over to the next entry.
@@ -1825,19 +1883,16 @@ export class TranscodeJob {
       // The converter's words can hold the input URL with provider credentials: logs and the dashboard get scheme + host.
       const msg = redactUrl(judged ? describeInputFailure(judged) : lastLines(this.stderr) || `ffmpeg exited with ${over.code}`);
       // Neither the source nor the disk is the graphics card's fault.
-      if (!judged && !/No space left on device/.test(this.stderr) && this.tryFallback(from, msg)) return;
+      if (!judged && !NO_ROOM.test(this.stderr) && this.tryFallback(from, msg)) return;
       return this.tryLater(f, msg, lost || (!!upstream && upstream.kind !== 'invalid'));
     }
     // It says that all went well. The next run shows whether the film goes on where this one stopped.
-    if (short === 'kept' || (short === 'again' && !lost)) return;
-    if (lost || short) return this.tryLater(f, lost ? redactUrl(lastLines(this.stderr)) : ENDS_ELSEWHERE, true);
+    if (short === 'kept' || (short === 'again' && !lost && !(http && BROKE_OFF.test(this.stderr)))) return;
+    if (lost || short) return this.tryLater(f, short === 'differs' && !lost ? ENDS_ELSEWHERE : redactUrl(lastLines(this.stderr)) || NOT_READ, true);
     if (!nothing) return;
-    // Past the end of a film its list still has the run's first part, 0 s long. Nothing else shows that the film is over:
-    // when the disk was full the list is empty or gives the part a length, and a worker's may never have arrived.
-    const [, seconds, n] = this.listOf(f).matchAll(LIST_ENTRY).next().value ?? [];
-    const pastEnd = Number(n) === from && Number(seconds) === 0;
-    if (from === 0 || f.stopBefore !== null || !pastEnd) return this.tryLater(f, `the converter made nothing from part ${from} on`);
-    if (nothingBefore === from) return this.filmEndsBefore(f, from);
+    // Nothing else shows that the film is over.
+    if (from === 0 || f.stopBefore !== null || this.pastEnd(f) !== from) return this.tryLater(f, `the converter made nothing from part ${from} on`);
+    if (nothingBefore === from) return void this.filmEndsBefore(f, from);
     f.nothingFrom = from;
     // Once more, and at once: the half second between two starts is for skips.
     f.lastSkipAt = -Infinity;
@@ -1861,32 +1916,51 @@ export class TranscodeJob {
   }
 
   /**
-   * Twice in a row there was nothing from part `n` on: the film is over before it, whatever its file says. Its real length
-   * is remembered for the next start: from the part before, or, after a skip past the end, from the file itself.
+   * Twice in a row there was nothing from part `n` on: the film is over before it, whatever its file says. The file is
+   * asked where exactly: a skip can go far past the end, and the next start should know (rememberEnd). Over HTTP a source
+   * can break off without the converter's noticing, so there the film has only ended when the file says so too, and
+   * otherwise the runs have failed.
    */
-  private filmEndsBefore(f: FilmState, n: number) {
-    f.total = n;
+  private async filmEndsBefore(f: FilmState, n: number) {
+    const { startSec, input } = this.opts;
     const { seconds } = f.limits;
-    const at = (part: number) => this.opts.startSec + part * seconds;
-    log.debug(`Conversion ${this.id}: the film ends before part ${n}, not after part ${f.planned - 1}`);
+    const at = (part: number) => startSec + part * seconds;
+    const file = path.isAbsolute(input);
+    const sure = file && !f.remote;
+    if (sure) f.total = n;
+    this.stopAsking(f);
+    const asking = { n, stop: new AbortController() };
+    f.asking = asking;
+    log.debug(`Conversion ${this.id}: twice nothing from part ${n} on, asking the file where the film ends`);
+    const last = await lastPacketAt(this.opts, at(n - 1), asking.stop.signal);
+    if (f.asking !== asking) return;
+    f.asking = null;
+    // Not after the place where there was nothing: then the file's times can't be trusted.
+    const found = last !== null && last >= startSec && last < at(n);
+    if (!sure && !found) {
+      if (this.exited) this.tryLater(f, last === null ? NOT_READ : `there is film at ${last.toFixed(3)} s, but the converter made nothing from ${at(n)} s on`, true);
+      return;
+    }
+    f.total = n;
     const whole = f.parts.has(n - 1);
     const short = f.short.get(n - 1);
-    if (whole || short) {
-      // It may have been thrown away for being short while the player was already waiting for the one after it. (A part can
-      // have sound and yet no length.)
-      return rememberEnd(this.opts.input, at(n - 1) + (short && (short.kept || !whole) ? Math.max(short.seconds, SAME_LENGTH_SECONDS) : seconds));
-    }
-    f.findingEnd = true;
-    void lastPacketAt(this.opts.input, at(n - 1), this.opts.hasVideo).then((last) => {
-      f.findingEnd = false;
-      // Not after the place where there was nothing: then the file's times can't be trusted.
-      if (last === null || last < this.opts.startSec || last >= at(n)) return;
+    let end: number | null = null;
+    // Its last part may have been thrown away for being short while the player was already waiting for the one after it. (A
+    // part can have sound and yet no length.)
+    if (whole || short) end = at(n - 1) + (short && (short.kept || !whole) ? Math.max(short.seconds, SAME_LENGTH_SECONDS) : seconds);
+    else if (found) {
       // The part that holds the last picture is the last one, also when that is its first.
-      const end = last + 0.001;
-      f.total = Math.ceil((end - this.opts.startSec) / seconds);
-      log.debug(`Conversion ${this.id}: its last ${this.kind} is at ${last.toFixed(3)} s, in part ${f.total - 1}`);
-      rememberEnd(this.opts.input, end);
-    });
+      end = last + 0.001;
+      f.total = Math.ceil((end - startSec) / seconds);
+    }
+    log.debug(`Conversion ${this.id}: the film ends before part ${f.total}, not after part ${f.planned - 1} (its last ${this.kind}: ${last?.toFixed(3) ?? 'unknown'} s)`);
+    if (end !== null && file) rememberEnd(input, end);
+  }
+
+  /** The answer to the question of filmEndsBefore isn't waited for any more. */
+  private stopAsking(f: FilmState) {
+    f.asking?.stop.abort();
+    f.asking = null;
   }
 
   /** A run failed: the next try is for a request that waits (chooseRun), unless it has failed too often in the same way. */
@@ -2023,7 +2097,7 @@ export class TranscodeJob {
   /** What a request for a part that isn't there is told at once, instead of waiting; null: wait. */
   private refusal(f: FilmState, n: number): HttpError | null {
     if (this.killed) return streamStopped();
-    if (n >= f.total && !f.findingEnd) return new HttpError(416, 'The film has ended before this part', 'past_end');
+    if (n >= f.total && !f.asking) return new HttpError(416, 'The film has ended before this part', 'past_end');
     if (f.full) return new HttpError(503, filmNotes.diskFull, 'segment_disk_full');
     if (this.failed) return new HttpError(410, 'This film could not be converted', 'conversion_failed');
     return null;
@@ -2035,7 +2109,7 @@ export class TranscodeJob {
     if (n >= f.planned) throw new HttpError(404, 'Segment not available', 'not_found');
     if (signal?.aborted) throw noLongerAsked();
     // Past the real end: the player's place stays where there is film.
-    if (n >= f.total && !f.findingEnd) throw this.refusal(f, n);
+    if (n >= f.total && !f.asking) throw this.refusal(f, n);
     f.asked = n;
     f.placeUnknown = false;
     // A film that was given up stays so for the parts the last run was to make; somewhere else it gets another try.
@@ -2058,12 +2132,12 @@ export class TranscodeJob {
   }
 
   /**
-   * Whether this part, the newest of the run at work, was cut short, or its list doesn't say yet. Such a part is thrown
-   * away when the run ends, a moment later (cutShort); a player that got it before would leave a hole there. (A worker's
-   * list can come late, or not at all: its parts are served as they come.)
+   * Whether this part, the newest of the run at work, was cut short, or cut off by a full disk, or its list doesn't say yet.
+   * Such a part is thrown away when the run ends, a moment later; a player that got it before would leave a hole there. (A
+   * worker's list can come late, or not at all: its parts are served as they come.)
    */
   private maybeShort(f: FilmState, n: number): boolean {
-    if (this.exited || f.remote || n !== f.made || n >= f.total - 1) return false;
+    if (this.exited || f.remote || n !== f.made) return false;
     return this.newestListed(f) < n || shortLastPart(this.listOf(f), f.limits.seconds, f.total) !== null;
   }
 
@@ -2185,6 +2259,7 @@ export class TranscodeJob {
     this.clearLiveTimers();
     jobLoad.delete(this.id);
     this.stopProcess();
+    if (this.film) this.stopAsking(this.film);
     TranscodeJob.films.delete(this);
     if (!TranscodeJob.films.size && TranscodeJob.filmTimer) {
       clearInterval(TranscodeJob.filmTimer);
@@ -2214,8 +2289,11 @@ const noLongerAsked = () => new HttpError(404, 'Segment no longer requested', 's
 export const liveTiming = {
   watchMs: 5000, stallMinMs: 30000, stallMs: 0, firstDelayMs: 1000, restartMaxDelayMs: 30000, giveUpMs: 5 * 60_000, refusedGiveUpMs: 60_000, rateWindowMs: 120_000,
 };
-/** Film jobs: how long a request waits for its part, the limits for parts of a length (filmRuns.ts), and the clock. Tests replace them. */
-export const filmTiming = { requestMs: 30_000, limits: partLimits, now: () => performance.now() };
+/**
+ * Film jobs: how long a request waits for its part, how long a file may take to say where the film ends, the limits for
+ * parts of a length (filmRuns.ts), and the clock. Tests replace them.
+ */
+export const filmTiming = { requestMs: 30_000, endMs: 10_000, limits: partLimits, now: () => performance.now() };
 
 /** The notes a film's conversion can have on the dashboard (TranscodeInfo.notes). */
 export const filmNotes = { diskFull: 'The segment disk is full' } as const;
@@ -2244,18 +2322,43 @@ function rememberEnd(input: string, seconds: number) {
   });
 }
 
-/** The time of a file's last picture (or sound) from `from` seconds on, counted from the file's start; null when it can't say. */
-function lastPacketAt(input: string, from: number, hasVideo: boolean): Promise<number | null> {
-  if (!path.isAbsolute(input)) return Promise.resolve(null);
-  const args = ['-v', 'error', '-select_streams', hasVideo ? 'v:0' : 'a:0', '-show_entries', 'packet=pts_time:format=start_time', '-of', 'csv', '-read_intervals', `${from}%`, input];
-  return new Promise((resolve) => {
-    execFile(config.ffprobe, args, { timeout: 10_000, maxBuffer: 16 * 1024 ** 2 }, (e, out) => {
-      if (e) return resolve(null);
+/**
+ * The time of a film's last picture (or sound), counted from its start and looked for from `from` seconds on. null when
+ * there is none, the file could not be read to its end, that took too long, or `stop` came first.
+ */
+async function lastPacketAt(o: TranscodeOptions, from: number, stop: AbortSignal): Promise<number | null> {
+  const http = !path.isAbsolute(o.input);
+  const signal = AbortSignal.any([stop, AbortSignal.timeout(filmTiming.endMs)]);
+  /** The time at which the file begins: its own times count on from there. */
+  let start = 0;
+  /** The times of the pictures in these places (ffprobe's -read_intervals); null: they could not be read. */
+  const look = (...places: string[]) => new Promise<number[] | null>((resolve) => {
+    const args = ['-v', 'warning', '-select_streams', o.hasVideo ? 'v:0' : 'a:0', '-show_entries', 'packet=pts_time:format=start_time', '-of', 'csv', '-read_intervals', places.join(','),
+      ...(http ? [...(o.inputArgs ?? []), ...REMOTE_PROTOCOLS] : []), o.input];
+    execFile(config.ffprobe, args, { signal, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 ** 2 }, (e, out, said) => {
+      // It ends well when the source breaks off, and with an error past the end of some films: what it says is what counts.
+      const cut = signal.aborted || (e as NodeJS.ErrnoException | null)?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+      if (cut || SOURCE_LOST.test(said) || (http && CONNECTION_LOST.test(said))) return resolve(null);
       const times = (kind: string) => [...out.matchAll(new RegExp(`^${kind},(-?[\\d.]+)`, 'gm'))].map((m) => Number(m[1]));
-      const last = times('packet').reduce((a, b) => Math.max(a, b), -Infinity);
-      resolve(Number.isFinite(last) ? last - (times('format')[0] ?? 0) : null);
+      start = times('format')[0] ?? 0;
+      resolve(times('packet').map((t) => t - start));
     });
   });
+  const latest = (times: number[]) => times.reduce((a, b) => Math.max(a, b), -Infinity);
+  let times = await look(`+${from}%`);
+  if (times && !times.length) {
+    // An MP4 file that was cut off has its index at the front, for the whole film, and gives nothing at all past its last
+    // picture. So look back: for the last place that has one, in twenty steps, then in twenty smaller ones from there.
+    let place = 0;
+    for (const step of [from / 20, from / 400]) {
+      const first = start + place;
+      times = await look(...Array.from({ length: 20 }, (_, i) => `${(first + i * step).toFixed(3)}%+#1`));
+      if (!times?.length) return null;
+      place = latest(times);
+    }
+    times = await look(`+${place.toFixed(3)}%`);
+  }
+  return times?.length ? latest(times) : null;
 }
 /**
  * Live HTTP inputs: fail a read that gets no data for 20 s (ffmpeg's default is to wait for ever), so a stalled

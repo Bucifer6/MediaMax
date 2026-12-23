@@ -4,6 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
@@ -16,7 +18,11 @@ const { ask, body, cleanup, counted, filmJob, from, hurry, listOf, onCard, play,
 test('a full disk: no new run until there is room, then on from the part that was cut off', async () => {
   let room = true;
   /** Parts are finished before the disk is asked, so it is full from the moment part 2 is there. */
-  freeSpace.bytes = () => (!room || (fake.runs.length === 1 && fs.existsSync(job.segmentPath(2))) ? ((room = false), 0) : 1024 ** 3);
+  let filled = false;
+  freeSpace.bytes = () => {
+    if (!filled && fs.existsSync(job.segmentPath(2))) [filled, room] = [true, false];
+    return room ? 1024 ** 3 : 0;
+  };
   const fake = fakeConverter((run) => (run === 1 ? { FAKE_HALF_AT: 3, FAKE_EMPTY_AT: 4 } : {}));
   const job = filmJob();
   onCard(job);
@@ -28,7 +34,7 @@ test('a full disk: no new run until there is room, then on from the part that wa
   assert.deepEqual(job.info!.notes, [filmNotes.diskFull]);
   assert.equal(filmNotes.diskFull, 'The segment disk is full');
   assert.equal(told, 1, 'the dashboard is told');
-  assert.ok(!fs.existsSync(job.segmentPath(3)), 'the half part is gone');
+  assert.deepEqual([2, 3].map((n) => fs.existsSync(job.segmentPath(n))), [true, false], 'the half part is gone');
   await refused(job, 3, 503, 'segment_disk_full');
   assert.deepEqual([job.busy, jobLoad.view().entry('card')], [false, 0], 'nothing runs, so it holds no place');
   await sleep(1500);
@@ -130,13 +136,93 @@ test('with room on the disk an empty part is only made again', async () => {
   assert.equal(said(job, /disk is full/).length, 0);
 });
 
+test('the end of a film on a disk with little room left: its empty part is no sign of a full disk', async () => {
+  freeSpace.bytes = () => 20 * 1024 ** 2;
+  const fake = fakeConverter(() => ({ FAKE_SECONDS: 40 }));
+  const job = filmJob({ durationSec: 100, input: sourceFile() });
+  job.start(7);
+  await play(job, 7, 9);
+  await refused(job, 10, 416, 'past_end');
+  await ask(job, 9);
+  assert.deepEqual([from(fake), said(job, /disk is full/)], [[7, 10, 10], []]);
+});
+
+/* ---------------------------- a disk that fills up ------------------------- */
+
+const BLOCK = 4096;
+/** The finished parts of a job and their sizes. */
+const partsOf = (job: { dir: string }) => new Map(fs.readdirSync(job.dir).filter((name) => /^seg\d+\.(ts|m4s)$/.test(name)).map((name) => [Number(name.match(/\d+/)![0]), fs.statSync(path.join(job.dir, name)).size]));
+/** What a disk of so many bytes has left with these parts on it. */
+const left = (disk: number, dir: string) => disk - [...partsOf({ dir }).values()].reduce((sum, size) => sum + Math.ceil(size / BLOCK) * BLOCK, 0);
+const numbers = (count: number, first = 0) => Array.from({ length: count }, (_, i) => first + i);
+
+// 26 parts and the list fit exactly; of the 27th nothing, one block or two do. (Three are a whole part.)
+for (const [where, blocks] of [['between two parts', 0], ['in the middle of a part', 1], ['near the end of a part', 2]] as const) {
+  test(`a disk that fills up ${where}: only what was cut off is made again, and only when there is room`, async () => {
+    let disk = (26 * 3 + 1 + blocks) * BLOCK;
+    /** So that the smallest free space for a start is room for eight parts. */
+    freeSpace.bytes = (dir) => (left(disk, dir) / (8 * 3 * BLOCK)) * 32 * 1024 ** 2;
+    // The part after it takes its time, and only then comes an empty one.
+    const fake = fakeConverter(() => ({ FAKE_DISK: disk, FAKE_PART_MS: 20, FAKE_SLOW_AT: '27:2000' }));
+    const job = filmJob();
+    job.start(0);
+    await play(job, 0, 25);
+    // Somebody waits for it all the time, and must not get what there is of it.
+    await refused(job, 26, 503, 'segment_disk_full');
+    assert.deepEqual(job.info!.notes, [filmNotes.diskFull]);
+    // Nothing changes on the disk, so nothing is started.
+    await sleep(1500);
+    await refused(job, 26, 503, 'segment_disk_full');
+    assert.deepEqual([[...partsOf(job).keys()].sort((a, b) => a - b), from(fake)], [numbers(26), [0]]);
+    for (const [n, size] of partsOf(job)) assert.equal(size, 10_000, `part ${n}`);
+    // A little room is not enough: it would be full again in a moment.
+    disk += 3 * 3 * BLOCK;
+    await sleep(700);
+    assert.equal(fake.runs.length, 1);
+    disk += 40 * 3 * BLOCK;
+    await play(job, 24, 30);
+    assert.deepEqual(from(fake), [0, 26]);
+  });
+}
+
+test('room on a full disk alone is no reason to start: the viewer has enough film', async () => {
+  let disk = (26 * 3 + 2) * BLOCK;
+  freeSpace.bytes = (dir) => left(disk, dir) * 1000;
+  const fake = fakeConverter(() => ({ FAKE_DISK: disk, FAKE_PART_MS: 20 }));
+  const job = filmJob();
+  job.start(0);
+  await ask(job, 0);
+  await until('the disk to be full', () => !!job.info?.notes?.length, 5000);
+  disk = 1024 ** 2;
+  await until('the disk to have room', () => !job.info!.notes!.length, 1500);
+  await sleep(1200);
+  assert.equal(fake.runs.length, 1);
+  await ask(job, 7);
+  await until('the next run', () => fake.runs.length === 2, 1500);
+  assert.deepEqual(from(fake), [0, 26]);
+});
+
+test('a full disk whose free space the system can\'t tell: the runs have failed, and find no end', async () => {
+  freeSpace.bytes = () => Infinity;
+  const fake = fakeConverter((run) => ({ FAKE_SECONDS: 100, ...(run <= 3 ? { FAKE_DISK: 6 * 3 * BLOCK + BLOCK + 2 * BLOCK } : {}) }));
+  const input = sourceFile();
+  const job = filmJob({ input, durationSec: 100 });
+  job.start(10);
+  await play(job, 10, 15);
+  await ask(job, 16);
+  await play(job, 17, 24);
+  for (const [n, size] of partsOf(job)) assert.ok(size === 400 || size === 10_000, `part ${n}: ${size} bytes, not what the full disk had left of it`);
+  assert.deepEqual([from(fake).slice(0, 4), job.failed, filmEnd(input)], [[10, 16, 16, 16], null, null]);
+  assert.equal(said(job, /the film ends/).length, 0);
+});
+
 /* --------------------------------- a worker ------------------------------- */
 
 /** Until the end of the test, or until the answer is called, what a worker uploads can't be written. */
-function noRoomForUploads() {
+function noRoomForUploads(why: { code: string; errno?: number } = { code: 'ENOSPC' }) {
   const real = fs.promises.writeFile;
   const again = () => void (fs.promises.writeFile = real);
-  fs.promises.writeFile = () => Promise.reject(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }));
+  fs.promises.writeFile = () => Promise.reject(Object.assign(new Error('the upload can\'t be written'), why));
   cleanup.push(again);
   return again;
 }
@@ -197,4 +283,27 @@ test('a worker\'s run of which nothing could be written proves nothing, whatever
   await w.put(20, 'x'.repeat(200));
   await waiting;
   assert.deepEqual([w.first(), filmEnd(input), w.job.failed], [[20, 20, 20], null, null]);
+});
+
+test('a quota that is used up is a full disk too', async () => {
+  let free = 0;
+  freeSpace.bytes = () => free;
+  // Node has no name for it.
+  const errno = -(os.constants.errno.EDQUOT ?? 122);
+  const w = await workerJob('Quota shed');
+  noRoomForUploads({ code: `Unknown system error ${errno}`, errno });
+  w.job.start(20);
+  const asked = refused(w.job, 20, 503, 'segment_disk_full');
+  await w.put(20, 'x'.repeat(200));
+  await asked;
+
+  free = 1024 ** 3;
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 2, FAKE_MESSAGE: 'av_interleaved_write_frame(): Disk quota exceeded' } : {}));
+  const job = filmJob();
+  onCard(job);
+  job.start(0);
+  await ask(job, 1);
+  free = 0;
+  await refused(job, 5, 503, 'segment_disk_full');
+  assert.deepEqual([job.info!.hwFallback, job.failed, fake.runs.length], [null, null, 1]);
 });

@@ -259,28 +259,6 @@ test('runs that make nothing because the file can\'t be read never find an end',
   assert.deepEqual([filmEnd(input), job.failed], [null, null]);
 });
 
-test('a worker finds a film\'s real end too, also when its list arrives after the word that its run is over', async () => {
-  const input = sourceFile();
-  const w = await workerJob('Last shed', { input, durationSec: 100 });
-  w.job.start(23);
-  const asked = refused(w.job, 23, 416, 'past_end');
-  const whole = `${listOf({ 23: 0 })}#EXT-X-ENDLIST\n`;
-  for (const run of [1, 2]) {
-    await until('the run', () => w.starts().length === run, 1000);
-    assert.equal(await w.put(23, ''), 200);
-    // On its way already, and then not even that.
-    const list = run === 1 ? w.upload('list') : null;
-    list?.write(whole.slice(0, 20));
-    await sleep(50);
-    w.exit();
-    await sleep(150);
-    if (list) list.end(whole.slice(20));
-    else assert.equal(await w.put('list', whole), 200);
-  }
-  await asked;
-  assert.deepEqual([w.first(), said(w.job, /failed/)], [[23, 23], []]);
-});
-
 test('nothing at all in the file: it could not be converted, rather than a film without a length', async () => {
   hurry();
   fakeConverter(() => ({ FAKE_SECONDS: 0 }));

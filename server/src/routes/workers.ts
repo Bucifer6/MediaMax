@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
 import { requireAdmin } from '../http.js';
 import { badRequest, notFound, unauthorized } from '../util/errors.js';
@@ -11,6 +11,7 @@ import {
 } from '../services/workers/registry.js';
 import { OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { trimTrailingSlashes } from '../util/misc.js';
+import { confinedPath } from '../util/servablePaths.js';
 
 /** Largest HLS file a worker may upload (a 4K segment at a high bitrate is tens of MB). */
 const MAX_UPLOAD = 512 * 1024 * 1024;
@@ -99,8 +100,20 @@ export default async function workerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  /** A job's input file, with range requests (ffmpeg seeks in it). */
-  app.get<{ Params: { token: string } }>('/workers/media/:token', async (req, reply) => {
+  /**
+   * A job's input file, with range requests (ffmpeg seeks in it). The converter there often doesn't say that an answer
+   * failed or broke off, so its run is told here. (416: it looked past the end of the file.)
+   */
+  const watchSource = async (req: FastifyRequest<{ Params: { token: string } }>, reply: FastifyReply, payload: unknown) => {
+    const job = jobAccess(req.params.token);
+    if (!job) return payload;
+    const lost = () => void (job.run.sourceLost = true);
+    // (A file outside the folders this server serves from is there all the same.)
+    if (reply.statusCode >= 400 && reply.statusCode !== 416 && confinedPath(job.input)) lost();
+    if (payload instanceof fs.ReadStream) payload.once('error', lost);
+    return payload;
+  };
+  app.get<{ Params: { token: string } }>('/workers/media/:token', { onSend: watchSource }, async (req, reply) => {
     const job = jobAccess(req.params.token);
     if (!job) throw notFound('No such job');
     return sendFileRange(req, reply, job.input, MIME[path.extname(job.input).toLowerCase()] ?? 'application/octet-stream');

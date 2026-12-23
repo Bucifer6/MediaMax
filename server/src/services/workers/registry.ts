@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
 import { getKv, setKv } from '../settings.js';
+import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
 import { rewriteArgsForWorker, type ServerToWorker, type WorkerToServer } from './protocol.js';
@@ -225,6 +226,8 @@ export class RemoteProcess extends EventEmitter {
   heardAt = Date.now();
   /** Something of this run could not be written: the segment disk is full. */
   noRoom = false;
+  /** This server could not read the film for it, or not to the end (routes/workers.ts). */
+  sourceLost = false;
   /** Uploads of this run that are still coming in or being written. */
   private uploads = 0;
   /**
@@ -241,7 +244,7 @@ export class RemoteProcess extends EventEmitter {
     try {
       await upload;
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOSPC') this.noRoom = true;
+      if (noRoom(e)) this.noRoom = true;
       throw e;
     } finally {
       if (!--this.uploads) this.emit('received');

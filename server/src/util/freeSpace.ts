@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 /** Free bytes on the disk that holds a folder. An object, so that tests can put their own answer in its place. */
@@ -13,6 +14,14 @@ export const freeSpace = {
     }
   },
 };
+
+/** What a program says when a disk, or somebody's share of it (a quota), is full. */
+export const NO_ROOM = /No space left on device|Disk quota exceeded/;
+/** Whether something could not be written for that reason. (Node has no name for a quota, only the system's number.) */
+export function noRoom(e: unknown): boolean {
+  const { code, errno } = e as NodeJS.ErrnoException;
+  return code === 'ENOSPC' || code === 'EDQUOT' || (errno !== undefined && errno === -os.constants.errno.EDQUOT);
+}
 
 /** Bytes of all files under `dir` (missing entries count as 0). */
 export function dirBytes(dir: string): number {
