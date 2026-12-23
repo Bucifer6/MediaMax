@@ -1,11 +1,14 @@
 import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
+import { parseJson } from '../../util/misc.js';
+import { normArtist } from '../playlistImport/normalise.js';
 import { familiesOf, resolveStyle, type Family, type StyleInfo } from './genres.js';
 import { christmasByText, type OccasionOverride } from './occasion.js';
 import { SOUND_DIM, SOUND_VERSION } from '../dj/sound.js';
 import { decodeVector } from '../dj/soundAnalysis.js';
 import { loadTrackGenres, resolveTrackStyles, withTrackGenres, type GenreSource, type ResolvedStyles, type SourceTags } from './trackGenres.js';
 import { getLearnerState, isTrusted } from './learnerState.js';
+import { isPlaceholderArtist } from './placeholderArtist.js';
 
 const log = logger('music');
 
@@ -14,6 +17,12 @@ export interface TrackFeatures {
   idx: number;
   id: string;
   artistId: string | null;
+  /**
+   * Who a radio takes the song to be by: `artistId`, except for a song filed under a placeholder ("Various Artists",
+   * "Unknown Artist"). That one is by the first artist it is credited to (a library artist's id, else the name), or
+   * null when nobody is known, so all compilations are not one artist.
+   */
+  performer: string | null;
   albumId: string | null;
   libraryId: string;
   durationMs: number;
@@ -57,6 +66,8 @@ interface Row {
   id: string;
   library_id: string;
   artist_id: string | null;
+  artist_title: string | null;
+  artist_ids: string | null;
   album_id: string | null;
   genres: string | null;
   album_genres: string | null;
@@ -75,7 +86,8 @@ interface Row {
   sound: Uint8Array | null;
 }
 
-const SELECT_FROM = `SELECT i.id, i.library_id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, al.genres album_genres, ar.genres artist_genres,
+const SELECT_FROM = `SELECT i.id, i.library_id, i.grandparent_id artist_id, ar.title artist_title, ar.external_ids artist_ids, i.parent_id album_id,
+    i.genres, al.genres album_genres, ar.genres artist_genres,
     i.locked_fields, i.title, al.title album_title, i.occasion, al.occasion album_occasion, i.duration_ms,
     COALESCE(i.year, al.year) year, a.bpm, a.camelot, a.energy, a.timbre, ts.vector sound
   FROM items i LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN items ar ON ar.id = i.grandparent_id
@@ -148,6 +160,27 @@ function resolveRow(r: Row, stored: SourceTags[] | undefined, withLearned: boole
   let resolved: ResolvedStyles = tagged;
   if (withLearned && learned && learnable) resolved = resolveTrackStyles({ sources: [...sources, learned], locked });
   return { ownGenres, albumGenres, artistGenres, tagged, resolved, learnable };
+}
+
+const placeholders = new Map<string, boolean>();
+/** The library artist of the row stands for no one artist (each name and ids text is looked at once). */
+function underPlaceholder(r: Row): boolean {
+  const key = `${r.artist_title}\u0000${r.artist_ids ?? ''}`;
+  let v = placeholders.get(key);
+  if (v === undefined) {
+    if (placeholders.size > 20000) placeholders.clear();
+    const mbid = parseJson<{ musicbrainzArtist?: unknown } | null>(r.artist_ids, null)?.musicbrainzArtist;
+    placeholders.set(key, (v = isPlaceholderArtist(r.artist_title ?? '', typeof mbid === 'string' ? mbid : null)));
+  }
+  return v;
+}
+
+/** TrackFeatures.performer. The credit is only read for songs under a placeholder (its key starts with the track id). */
+function performerOf(r: Row): string | null {
+  if (!r.artist_id || !underPlaceholder(r)) return r.artist_id;
+  const c = db.get<{ name: string; artist_id: string | null; mbid: string | null }>('SELECT name, artist_id, mbid FROM track_artists WHERE track_id = ? ORDER BY position LIMIT 1', r.id);
+  if (!c || isPlaceholderArtist(c.name, c.mbid)) return null;
+  return c.artist_id ?? `name:${normArtist(c.name) || c.name.toLowerCase()}`;
 }
 
 function override(v: string | null): OccasionOverride {
@@ -332,7 +365,7 @@ export class FeatureMap {
       a.tracks.add(r.id);
     }
     return {
-      idx, id: r.id, artistId: r.artist_id, albumId: r.album_id, libraryId: r.library_id, durationMs: r.duration_ms ?? 0, year: r.year ?? null,
+      idx, id: r.id, artistId: r.artist_id, performer: performerOf(r), albumId: r.album_id, libraryId: r.library_id, durationMs: r.duration_ms ?? 0, year: r.year ?? null,
       genres: [...new Set(names.map((g) => this.intern(g)))], styles: final.styles, styleWeights: final.weights, family: resolved.family,
       families: trackFamilies(resolved.family, names),
       // Without an album, nothing but the track's own override can block a learned Christmas.

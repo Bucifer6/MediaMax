@@ -110,11 +110,15 @@ test('Your DJ batches draw from the closest tempos to the last track played', ()
   assert.equal(fresh[0].id, 'djt-0');
 });
 
-test('generated sets exclude out-of-limit partners even with one choice and no repeats', async () => {
+test('a set made for a length excludes out-of-limit partners even with one choice and no repeats; a counted one goes on with a plain join', async () => {
   const user = await createUser({ username: 'djt-hard-limit', password: 'pass1234' });
   const history = Array.from({ length: N }, (_, i) => i).filter((i) => i !== 0 && i !== 1).map((i) => `djt-${i}`);
   history.push('djt-0'); // 78 -> 115 BPM, no safe fold
-  const mix = buildMix(user, { mode: 'mix', count: 1, history });
-  assert.equal(mix.tracks.length, 0);
+  assert.equal(buildMix(user, { mode: 'mix', durationMin: 10, history }).tracks.length, 0);
+  const more = buildMix(user, { mode: 'mix', count: 1, history }).tracks;
+  assert.deepEqual(more.map((t) => t.item.id), ['djt-1'], 'a radio asks for a count: it must not stop');
+  const join = more[0].transition!;
+  assert.notEqual(join.style, 'blend', 'never beat-matched');
+  assert.equal(join.tempoRatio, 1, 'never stretched');
   assert.deepEqual(orderTracks(user, { itemIds: ['djt-1'], history }).ids, ['djt-1']);
 });

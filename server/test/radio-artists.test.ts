@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 const { createUser } = await import('../src/services/auth.ts');
 const { db } = await import('../src/db.ts');
-const { buildMix } = await import('../src/services/dj/mix.ts');
+const { buildMix, similarSongs } = await import('../src/services/dj/mix.ts');
 const { refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
 
 const iso = new Date().toISOString();
@@ -169,4 +169,25 @@ test('a few carols by one artist still come first in a Christmas radio', async (
   // One of every four songs at most.
   assert.ok(average(queues, 25, carolsOfOne) >= 6.5, `${average(queues, 25, carolsOfOne)} carols in the first 25 songs`);
   assert.ok(average(queues, 60, carolsOfOne) >= 13, `${average(queues, 60, carolsOfOne)} of 14 carols in 60 songs`);
+});
+
+for (const mode of ['radio', 'mix'] as const) {
+  test(`${mode}: songs that score the same are not taken in library order, so the last artists of the library are played too`, async () => {
+    const u = await createUser({ username: `ra-${mode}-last`, password: 'pass1234' });
+    const last = new Set(same.slice(-10 * 15).map(artistOf)); // the last 10 of 40 artists
+    for (const n of [1, 2, 3, 4, 5]) {
+      const from = radio(u, { seedItemId: same[0], mode, libraryId: SAME }, 60, seeded(n)).filter((a) => last.has(a)).length;
+      assert.ok(from >= 6, `radio ${n}: ${from} of 60 songs are by the last quarter of the artists`);
+    }
+  });
+}
+
+test("More like this lists the seed's artist as often as it may, however much of it was heard", async () => {
+  const u = await createUser({ username: 'ra-like', password: 'pass1234' });
+  const list = () => similarSongs(u, same[0], 40).map((i) => i.id);
+  const before = list();
+  // No artist twice within four songs, so the closest one is every fourth.
+  before.forEach((id, i) => assert.equal(artistOf(id) === artistOf(same[0]), i % 4 === 3, before.map(artistOf).join(' ')));
+  for (const id of same.slice(0, 15)) db.run('INSERT INTO play_history (user_id, item_id, started_at, method, platform) VALUES (?, ?, ?, ?, ?)', u.id, id, iso, 'file', 'web');
+  assert.deepEqual(list(), before);
 });

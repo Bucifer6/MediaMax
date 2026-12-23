@@ -32,22 +32,41 @@ const ANCHOR_MAX = 50;
 /** A radio with nothing else to stay close to anchors on this many of its first songs. */
 export const ANCHOR_START = 3;
 /**
- * Radio's artist rotation: each song an artist already had among the last ARTIST_WINDOW takes ARTIST_REPEAT off that
- * artist's songs (at most ARTIST_REPEAT_MAX times). Without it the seed's artists won again as soon as `artistGap` let
- * them, and a radio went round the same four artists until their songs ran out. It only orders songs that are as close to
- * the seed as each other (`ScoreCtx.step`), so a radio never leaves the seed's style because its artists were heard.
+ * The artist rotation of Radio, Endless and typed Your DJ requests (the order of Play as mix, /dj/order, is unchanged):
+ * each song an artist already had among the last ARTIST_WINDOW takes ARTIST_REPEAT off that artist's songs (at most
+ * ARTIST_REPEAT_MAX times). Without it the seed's artists won again as soon as `artistGap` let them, and a radio went
+ * round the same four artists until their songs ran out. It only orders songs that are as close to the seed as each
+ * other (`ScoreCtx.step`), so a radio never leaves the seed's style because its artists were heard. Off when
+ * `artistGap` is 0.
  */
 export const ARTIST_WINDOW = 30;
 export const ARTIST_REPEAT = 0.06;
 const ARTIST_REPEAT_MAX = 5;
-/** Radio: a song's score gets up to this much at random, so equal songs are not always taken in library order. */
+/** There, a song's score gets up to this much at random, so equal songs are not always taken in library order. */
 const TIE_BREAK = 0.005;
+/**
+ * Music without style tags has only its artist to place it on the ladder: the seed's artist, similar ones and those of
+ * the last few songs are "related", everybody else is "anything". Those few artists are only kept to when they are at
+ * least this many rounds of `artistGap` + 1 (12 artists at a gap of 3). With one round the gap leaves a single artist
+ * free at each pick, so the seed's artist came every fourth song, and with two its similar artists still held the
+ * radio; from three on, the artists closest to the seed come more often than the others without holding it.
+ */
+const ARTIST_ROUNDS = 3;
+/**
+ * A radio from analysed music without style tags draws from the songs that sound closest to its seed: this many times the
+ * least a ladder level holds (`ladderMin`), and more until ARTIST_ROUNDS are among them, up to the second number. A
+ * seed like few others stops there rather than reach for artists of another sound.
+ */
+const SOUND_POOL = [2, 4];
+/** The share of the library, closest first, that still counts as the seed's sound when much of it was heard this week. */
+const SOUND_SHARE = 0.3;
 
 /** Lean analysis features for scoring; timbre is a view into the feature map (L2-normalised). */
 type CandFeatures = Pick<MixFeatures, 'bpm' | 'camelot' | 'energy'> & { timbre: ArrayLike<number> | null };
 
 export interface Cand {
   id: string;
+  /** Its library artist; in buildMix (radio, Endless, More like this) its performer (feature map). */
   artistId: string | null;
   albumId: string | null;
   genres: string[];
@@ -124,25 +143,36 @@ export function closestTempo<T>(list: T[], refBpm: number | null | undefined, bp
 
 // The BPM difference and the required playback-rate change have different
 // denominators. Both must fit, including when folding half/double time.
-function fitsTempo(t: { d: number; ratio: number }, limit: number) {
-  return Math.max(t.d, Math.abs(t.ratio - 1)) <= limit + 1e-9;
-}
+const tempoGap = (t: { d: number; ratio: number }) => Math.max(t.d, Math.abs(t.ratio - 1));
+const fitsTempo = (t: { d: number; ratio: number }, limit: number) => tempoGap(t) <= limit + 1e-9;
 
-/** Filter within the requested style before random sampling. When a playlist runs out
- * of matches, keep its songs playable as non-beatmatched transitions. */
-function tempoPool(list: Cand[], prev: Cand | null, limit = 0.06, keepPlaylist = false): Cand[] {
+/** When no tempo fits, songs up to this much further off than the closest one will do too, so artist and key still have a say. */
+const TEMPO_SLACK = 0.02;
+
+/**
+ * Filter within the requested style before random sampling: the songs that can be beat-matched after `prev`, else those of
+ * an unknown tempo. When there are neither, `noFit` says how to go on: 'end' (a set made for a length can finish early),
+ * 'closest' (a radio or Endless goes on with the closest tempos of the style) or 'all' (an explicitly ordered queue
+ * keeps every song). The planner never beat-matches those: they are joined by a plain transition.
+ */
+function tempoPool(list: Cand[], prev: Cand | null, limit = 0.06, noFit: 'end' | 'closest' | 'all' = 'end'): Cand[] {
   const bpm = prev?.f?.bpm;
   if (!bpm) return list;
-  const matched: Cand[] = [], unknown: Cand[] = [];
+  const matched: Cand[] = [], unknown: Cand[] = [], far: { c: Cand; gap: number }[] = [];
+  let closest = Infinity;
   for (const c of list) {
     const t = tempoDistance(bpm, c.f?.bpm ?? null);
     if (!t) unknown.push(c);
     else if (fitsTempo(t, limit)) matched.push(c);
+    else {
+      const gap = tempoGap(t);
+      far.push({ c, gap });
+      closest = Math.min(closest, gap);
+    }
   }
   if (matched.length) return matched;
-  // A generated set can finish early. Only an explicitly ordered queue must
-  // retain out-of-range songs, and those must never be beat-matched.
-  return unknown.length || !keepPlaylist ? unknown : list;
+  if (unknown.length || noFit === 'end') return unknown;
+  return noFit === 'all' ? list : far.filter((x) => x.gap <= closest + TEMPO_SLACK).map((x) => x.c);
 }
 
 export interface PlanOptions {
@@ -402,12 +432,12 @@ function userTaste(userId: string): Taste {
   return out;
 }
 
-/** A scoring candidate from the feature map. */
-function toCand(map: FeatureMap, t: TrackFeatures, taste: Taste): Cand {
+/** A scoring candidate from the feature map, by `artistId`. */
+function toCand(map: FeatureMap, t: TrackFeatures, taste: Taste, artistId = t.artistId): Cand {
   const ud = taste.get(t.id);
   const analysed = t.energy != null || t.bpm != null || t.camelot != null || t.hasTimbre;
   return {
-    id: t.id, artistId: t.artistId, albumId: t.albumId, genres: t.genres.map((g) => map.genreName(g)), durationMs: t.durationMs,
+    id: t.id, artistId, albumId: t.albumId, genres: t.genres.map((g) => map.genreName(g)), durationMs: t.durationMs,
     favorite: !!ud?.favorite, rating: ud?.rating ?? null, year: t.year, styles: t.styles, styleWeights: t.styleWeights, christmas: t.christmas,
     sound: map.sound(t.idx),
     f: analysed ? { bpm: t.bpm, camelot: t.camelot, energy: t.energy ?? 0.5, timbre: map.timbre(t.idx) } : null,
@@ -503,7 +533,7 @@ function candidatesFor(user: User, request: DjMixRequest, rules: EffectiveRules)
       // Half/double time counts as in range.
       if (![b, b * 2, b / 2].some((x) => (req.bpmMin == null || x >= req.bpmMin) && (req.bpmMax == null || x <= req.bpmMax))) continue;
     }
-    out.push(toCand(map, t, taste));
+    out.push(toCand(map, t, taste, t.performer));
   }
   return out;
 }
@@ -550,7 +580,7 @@ function seedPool(user: User, seedItemId: string, cands: Cand[], byId: Map<strin
     const ids: string[] = [];
     if (seed.type === 'track') ids.push(seed.id);
     else for (let i = 0; i < map.size && ids.length < 500; i++) if (allowed[i] && match(map.at(i))) ids.push(map.at(i).id);
-    pool = candsForIds(user, ids, allowed);
+    pool = candsForIds(user, ids, allowed).map((c) => ({ ...c, artistId: map.byId(c.id)?.performer ?? null }));
     for (const c of pool) if (!byId.has(c.id)) byId.set(c.id, c);
   }
   if (!pool.length) throw badRequest('No playable tracks for that seed');
@@ -731,7 +761,7 @@ function mixability(ctx: ScoreCtx, prev: Cand | null, c: Cand, target: number): 
     }
   }
   const t = tempoDistance(prev.f.bpm, c.f.bpm);
-  const gap = t ? Math.max(t.d, Math.abs(t.ratio - 1)) : null;
+  const gap = t ? tempoGap(t) : null;
   let rhythm = gap == null ? 0.35 : Math.exp(-Math.pow(gap / 0.045, 2));
   const x = prev.sound, y = c.sound;
   if (x && y && x[PULSE] > 0.2 && y[PULSE] > 0.2) rhythm *= 1 - 0.6 * Math.abs(x[SWING] - y[SWING]);
@@ -780,11 +810,8 @@ function tasteScore(ctx: ScoreCtx, c: Cand): number {
   return s;
 }
 
-/**
- * How close `c` is to the profile a radio follows: style, sound, artist, era and taste, less for the same album as
- * `prev`. Higher is better (about 0–0.9).
- */
-export function similarityScore(ctx: ScoreCtx, p: StyleProfile, c: Cand, prev: Cand | null): number {
+/** How close `c` is to a profile by style, sound and artist (the part of similarityScore that is the same all through a radio). */
+function closeness(ctx: ScoreCtx, p: StyleProfile, c: Cand): number {
   let s = 0.45 * styleSimilarity(ctx.map, p, c);
   // Sound: how the song sounds when both sides have a sound vector, else its timbre, else neutral.
   const sv = ctx.sound.get(c.id);
@@ -793,6 +820,15 @@ export function similarityScore(ctx: ScoreCtx, p: StyleProfile, c: Cand, prev: C
     : p.z && z && p.z.length === z.length ? Math.max(0, dot(p.z, z)) : 0.5);
   if (c.artistId && p.artistIds.has(c.artistId)) s += 0.1;
   else if (c.artistId) s += 0.08 * (ctx.artistAffinity?.get(c.artistId) ?? 0);
+  return s;
+}
+
+/**
+ * How close `c` is to the profile a radio follows: style, sound, artist, era and taste, less for the same album as
+ * `prev`. Higher is better (about 0–0.9).
+ */
+export function similarityScore(ctx: ScoreCtx, p: StyleProfile, c: Cand, prev: Cand | null): number {
+  let s = closeness(ctx, p, c);
   s += 0.05 * (prev?.year != null && c.year != null ? 1 - Math.min(1, Math.abs(prev.year - c.year) / 30) : 0.5);
   s += tasteScore(ctx, c);
   if (prev && c.albumId && c.albumId === prev.albumId) s -= 0.1;
@@ -982,7 +1018,16 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   const sound = zIndex(indexed, soundOf);
   const zOf = (id: string) => z.get(id);
   const soundZ = (id: string) => sound.get(id);
-  let anchorP = anchor.length ? profileOf(map, anchor, zOf, soundZ) : null;
+  // By performer. Several songs filed under a placeholder have no artist in common, so they name none: a radio from the
+  // page of Various Artists would otherwise prefer nearly every compilation as "the same artist".
+  const profile = (ids: string[]): StyleProfile => ({
+    ...profileOf(map, ids, zOf, soundZ),
+    artistIds: new Set(ids.flatMap((id) => {
+      const t = map.byId(id);
+      return t?.performer && (ids.length === 1 || t.performer === t.artistId) ? t.performer : [];
+    })),
+  });
+  let anchorP = anchor.length ? profile(anchor) : null;
   // Nothing to stay close to (a new genre or occasion radio): the radio's own first songs become its anchor.
   const selfAnchored = !anchor.length;
 
@@ -1018,7 +1063,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   const historyAt = new Map<string, number>();
   history.forEach((id, i) => historyAt.set(id, i));
   const picked = new Set<string>();
-  const recentArtists: (string | null)[] = (artistGap ? history.slice(-Math.max(artistGap, ARTIST_WINDOW)) : []).map((id) => map.byId(id)?.artistId ?? null);
+  const recentArtists: (string | null)[] = (artistGap ? history.slice(-Math.max(artistGap, ARTIST_WINDOW)) : []).map((id) => map.byId(id)?.performer ?? null);
   const played = [...history];
   let prev: Cand | null = history.length ? byId.get(history[history.length - 1]) ?? null : null;
   let start: Cand | null = null;
@@ -1069,15 +1114,45 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   if (start && !used.has(start.id)) add(start);
   // Continuous mode keeps the curve moving with the history length (≈ 30-track arc).
   const position = () => (req.count != null ? ((history.length + out.length) % 30) / 30 : Math.min(1, clock.totalMs / targetMs));
+  const enoughArtists = ARTIST_ROUNDS * (artistGap + 1);
+  let bySound: { ref: StyleProfile; songs: Cand[] } | null = null;
+  /** Every song that may play, the closest to `ref` first (sorted once for a radio's anchor); equal ones in any order. */
+  const closestTo = (ref: StyleProfile): Cand[] => {
+    if (bySound?.ref !== ref) {
+      const scored = playable.map((c) => ({ c, s: closeness(ctx, ref, c) + random() * TIE_BREAK }));
+      bySound = { ref, songs: scored.sort((x, y) => y.s - x.s).map((x) => x.c) };
+    }
+    return bySound.songs;
+  };
+  /** The songs of `left` that sound closest to `ref` (SOUND_POOL), and those passed over because they were heard this week. */
+  const soundPool = (left: Cand[], ref: StyleProfile): { fresh: Cand[]; heardLately: Cand[] } => {
+    const open = new Set(left);
+    const fresh: Cand[] = [], heardLately: Cand[] = [];
+    const artists = new Set<string | null>();
+    const [enough, most] = SOUND_POOL.map((x) => x * minLevel);
+    const reach = Math.max(most, SOUND_SHARE * playable.length);
+    for (const c of closestTo(ref)) {
+      if (!open.has(c)) continue;
+      if (fresh.length >= most || (fresh.length >= enough && artists.size >= enoughArtists) || fresh.length + heardLately.length >= reach) break;
+      if (heardThisWeek(c)) heardLately.push(c);
+      else {
+        fresh.push(c);
+        artists.add(c.artistId);
+      }
+    }
+    return { fresh, heardLately };
+  };
   /**
    * The songs of `left` at the closest ladder level that holds enough of them, keeping out songs heard this week: the
    * fresh songs when they reach the same level, else the fresh songs at that level topped up to minLevel with its
-   * songs heard this week, least recently played first.
+   * songs heard this week, least recently played first. Without style tags the ladder knows only artists: a level they
+   * alone fill is passed over unless they are enough artists (ARTIST_ROUNDS), and the last level is narrowed to the
+   * sound of `ref`, what the radio stays close to, when that is known (soundPool).
    * One pass (this runs for every pick over the whole library): narrowByLadder's choice of level, made from counts
    * per level for all songs and for the fresh ones. Fresh songs are a subset of all of them, so their level is never
    * closer than the level of all; "fresh reaches the same level" is the two being equal.
    */
-  const nearAndFresh = (left: Cand[], ladder: (c: Cand) => LadderLevel): Cand[] => {
+  const nearAndFresh = (left: Cand[], ladder: (c: Cand) => LadderLevel, ref: StyleProfile): Cand[] => {
     const levels = new Uint8Array(left.length);
     const isFresh = new Uint8Array(left.length);
     const allAt = [0, 0, 0, 0], freshAtLevel = [0, 0, 0, 0];
@@ -1095,10 +1170,27 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       for (const L of [0, 1, 2] as const) if ((n += counts[L]) >= minLevel) return L;
       return 3;
     };
-    const level = levelFor(allAt);
-    const freshAt: Cand[] = [], heardAt: Cand[] = [];
-    for (let i = 0; i < left.length; i++) if (levels[i] <= level) (isFresh[i] ? freshAt : heardAt).push(left[i]);
-    if (freshAt.length && levelFor(freshAtLevel) === level) return freshAt;
+    let level = levelFor(allAt);
+    if (variety && level === 2) {
+      let withStyle = 0;
+      const artists = new Set<string | null>();
+      for (let i = 0; i < left.length; i++) {
+        if (levels[i] > 2) continue;
+        if (left[i].styles.length) withStyle++;
+        if (isFresh[i]) artists.add(left[i].artistId);
+      }
+      // Songs left in the seed's own style, or enough of the style the radio has moved to, are a better reason than an artist.
+      const style = ref.styles.size ? withStyle > 0 : withStyle >= minLevel;
+      if (!style && artists.size < enoughArtists) level = 3;
+    }
+    let freshAt: Cand[] = [], heardAt: Cand[] = [];
+    if (variety && level === 3 && !ref.styles.size && (ref.sound || ref.z)) {
+      ({ fresh: freshAt, heardLately: heardAt } = soundPool(left, ref));
+      if (freshAt.length >= minLevel) return freshAt;
+    } else {
+      for (let i = 0; i < left.length; i++) if (levels[i] <= level) (isFresh[i] ? freshAt : heardAt).push(left[i]);
+      if (freshAt.length && levelFor(freshAtLevel) <= level) return freshAt;
+    }
     const need = minLevel - freshAt.length;
     return need > 0 ? freshAt.concat(leastRecentFirst(heardAt).slice(0, need)) : freshAt;
   };
@@ -1124,9 +1216,9 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       if (xmas.length) left = xmas;
     }
     const blocked = new Set(artistGap ? recentArtists.slice(-artistGap).filter(Boolean) : []);
-    if (selfAnchored && !anchorP && out.length >= ANCHOR_START) anchorP = profileOf(map, out.slice(0, ANCHOR_START).map((c) => c.id), zOf, soundZ);
+    if (selfAnchored && !anchorP && out.length >= ANCHOR_START) anchorP = profile(out.slice(0, ANCHOR_START).map((c) => c.id));
     // Follow the anchor, blended with the last three tracks so the radio can move a little.
-    const recent = profileOf(map, played.slice(-3), zOf, soundZ);
+    const recent = profile(played.slice(-3));
     const p = anchorP ? blendProfiles(anchorP, recent, ANCHOR_WEIGHT) : recent;
     if (variety && artistGap) {
       const plays = new Map<string | null, number>();
@@ -1138,7 +1230,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       const level = ladderOf(map, anchorP ?? p);
       ctx.step = (c) => (c.styles.length ? level(c) : 3);
     }
-    let near = nearAndFresh(left, ladderOf(map, p, ctx.artistAffinity));
+    let near = nearAndFresh(left, ladderOf(map, p, ctx.artistAffinity), anchorP ?? p);
     // Christmas music first, whatever its style (those not heard this week when there are any).
     const carolsHeard = allowChristmas && !left.some((c) => c.christmas && !heardThisWeek(c));
     if (allowChristmas) {
@@ -1147,7 +1239,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       const carols = carolsHeard ? xmas : xmas.filter((c) => !heardThisWeek(c));
       if (carols.length) near = near.concat(carols);
     }
-    if (mode === 'mix') near = tempoPool(near, prev, options.maxStretch);
+    if (mode === 'mix') near = tempoPool(near, prev, options.maxStretch, req.count != null ? 'closest' : 'end');
     const best = pickSimilar(ctx, p, near, blocked, prev, target, mode, allowChristmas, carolsHeard, variety ? 'sample' : 'greedy');
     if (!best) break;
     add(best);
@@ -1362,7 +1454,7 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
     const p = profileOf(map, played.slice(-ORDER_RUN_TRACKS), (id) => z.get(id), (id) => sound.get(id));
     const remaining = cands.filter((c) => !used.has(c.id));
     const near = narrowByLadder(remaining, ladderOf(map, p, ctx.artistAffinity), ORDER_LADDER_MIN).items;
-    const next = pickSimilar(ctx, p, tempoPool(near, prev, 0.06, true), new Set(recentArtists.slice(-2).filter(Boolean)), prev, target, 'mix', false, false, 'greedy');
+    const next = pickSimilar(ctx, p, tempoPool(near, prev, 0.06, 'all'), new Set(recentArtists.slice(-2).filter(Boolean)), prev, target, 'mix', false, false, 'greedy');
     if (!next) break;
     take(next);
   }
