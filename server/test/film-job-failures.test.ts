@@ -1,102 +1,25 @@
 // What a film's conversion does when things go wrong: a converter that hangs, parts that are cut short, a film that ends
-// before its file says so, a full disk, a source that is away, a converter that fails or can't be started. With the fake
-// converter (fake-converter.mjs); the limits are shortened and long waits are jumps of the clock (filmTiming).
-import { after, afterEach, beforeEach, test } from 'node:test';
+// before its file says so, a source that is away, a converter that fails or can't be started. (A full disk:
+// film-disk-full.test.ts.) With the fake converter (fake-converter.mjs); the limits are shortened and long waits are
+// jumps of the clock (filmTiming).
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import type { AddressInfo } from 'node:net';
-import type { TranscodeOptions } from '../src/services/transcoder.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
-const { TranscodeJob, converterSpawn, filmEnd, filmNotes, filmTiming } = await import('../src/services/transcoder.ts');
-const { partLimits } = await import('../src/services/filmRuns.ts');
-const { jobLoad, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
-const { freeSpace } = await import('../src/util/freeSpace.ts');
-const { recentLogLines } = await import('../src/util/log.ts');
-const { buildApp } = await import('../src/app.ts');
-const reg = await import('../src/services/workers/registry.ts');
+const { converterSpawn, filmEnd, filmEndNow, filmTiming } = await import('../src/services/transcoder.ts');
+const { jobLoad } = await import('../src/services/gpuSelect.ts');
 const { fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
+const { FILM, FMP4, ask, body, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, stuckAfter, workerJob } = await import('./film-jobs.ts');
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-failures-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-
-const usual = { ...filmTiming };
-const realBytes = freeSpace.bytes;
 /** How far the film jobs' clock has been put forward, in ms. */
 let ahead = 0;
 beforeEach(() => {
   ahead = 0;
   filmTiming.now = () => performance.now() + ahead;
 });
-const cleanup: (() => unknown)[] = [];
-afterEach(async () => {
-  for (const f of cleanup.splice(0).reverse()) await f();
-  Object.assign(filmTiming, usual);
-  freeSpace.bytes = realBytes;
-});
-/** For tests of what happens in the end, not of when: a second is over in a fifth of one. */
-const hurry = () => {
-  filmTiming.now = () => performance.now() * 5;
-};
-/** Stuck after this many ms, and after `first` with the first part. */
-const stuckAfter = (ms: number, first = ms) => {
-  filmTiming.limits = (s) => ({ ...partLimits(s), stuckFloorMs: ms, firstPartMs: first });
-};
-
-const FILM: TranscodeOptions = {
-  input: path.resolve('/films/film.mkv'), startSec: 0, durationSec: 7200, mode: 'transcode', audioIndex: null, audioCopy: false, videoCopy: false,
-  bitrate: 4000, maxHeight: 720, sourceHeight: 1080, sourceCodec: 'h264', hdr: false, hasVideo: true, segmentSeconds: 4,
-};
-const FMP4: Partial<TranscodeOptions> = {
-  audioCopy: true,
-  audioPlan: { delivery: 'copy', codec: 'copy', channels: null, bitrateKbps: null, filters: [], bsf: null, reason: null, objects: null, applied: [], source: '', output: '', codecString: null, sourceCodec: 'eac3', copyOk: true } as unknown as TranscodeOptions['audioPlan'],
-};
-type Job = InstanceType<typeof TranscodeJob>;
-let jobs = 0;
-function filmJob(o: Partial<TranscodeOptions> = {}): Job {
-  const job = new TranscodeJob(`fail-${process.pid}-${++jobs}`, { ...FILM, ...o });
-  cleanup.push(() => job.stop());
-  return job;
-}
-let files = 0;
-/** A source that is there, for what is remembered about it (it is never read). */
-function sourceFile(): string {
-  const file = path.join(tmp, `film-${++files}.mkv`);
-  fs.writeFileSync(file, 'a film');
-  return file;
-}
-/** A graphics card this machine doesn't need to have: the fake converter takes any command. */
-function onCard(job: Job) {
-  const card = { ...softwareTarget(), entryId: 'card', label: 'Card', hw: 'nvenc' as const, physicalKey: 'local:card', softwareDecode: false };
-  Object.assign(job, { chain: [card, softwareTarget()], hw: 'nvenc' });
-}
-/** Ask for a part as a player does, again after each "not ready yet"; answers how long it took. */
-async function ask(job: Job, n: number, ms = 15_000): Promise<number> {
-  const t = Date.now();
-  for (;;) {
-    try {
-      const file = await job.waitForSegment(n);
-      assert.ok(fs.statSync(file).size > 0, `part ${n} has something in it`);
-      return Date.now() - t;
-    } catch (e) {
-      if ((e as { code?: string }).code !== 'not_ready' || Date.now() - t > ms) throw e;
-    }
-  }
-}
-const play = async (job: Job, from: number, to: number) => {
-  for (let n = from; n <= to; n++) await ask(job, n);
-};
-const refused = (job: Job, n: number, statusCode: number, code: string) => assert.rejects(job.waitForSegment(n), { statusCode, code }, `part ${n}`);
-const body = (job: Job, n: number) => fs.readFileSync(job.segmentPath(n), 'utf8').trim();
-const from = (fake: { runs: { from: number }[] }) => fake.runs.map((r) => r.from);
-/** What a job counts as: at work, and on the processor of this server. */
-const counted = (job: { busy: boolean }) => [job.busy, jobLoad.view().entry(SOFTWARE_ENTRY)];
-/** The log's lines about one job. */
-const said = (job: Job, what: RegExp) => recentLogLines(5000).filter((l) => l.includes(job.id) && what.test(l));
 
 /* ---------------------------------- stuck -------------------------------- */
 
@@ -150,35 +73,6 @@ test('a converter that hangs every time: one restart, then three failures, then 
   assert.deepEqual(from(fake), [0, 0, 0, 0], 'the first, its restart, and two tries more');
 });
 
-/** A server on a port, and a worker connected to it whose runs a test plays. */
-async function workerJob(name: string) {
-  const app = await buildApp();
-  await app.listen({ port: 0, host: '127.0.0.1' });
-  cleanup.push(() => app.close());
-  const { port } = app.server.address() as AddressInfo;
-  const { worker } = reg.createWorker(name);
-  const sent: any[] = [];
-  const send = (m: any) => void sent.push(m);
-  reg.attach(worker.id, { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: `http://127.0.0.1:${port}` }, send, () => {});
-  cleanup.push(() => {
-    reg.detach(worker.id, send);
-    reg.deleteWorker(worker.id);
-  });
-  const job = filmJob();
-  Object.assign(job, { chain: [{ ...softwareTarget(), entryId: name, label: name, workerId: worker.id, physicalKey: `worker:${name}` }] });
-  const starts = () => sent.filter((m) => m.type === 'job.start');
-  /** An upload of the latest run, in pieces. */
-  const upload = (n: number) => {
-    const { args } = starts().at(-1);
-    const url = args[args.indexOf('-hls_segment_filename') + 1].replace('%d', String(n));
-    const req = http.request(url, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' } });
-    req.on('error', () => {});
-    return req;
-  };
-  const say = (data: string) => reg.onWorkerMessage(worker.id, { type: 'job.stderr', jobId: starts().at(-1).jobId, data });
-  return { job, starts, upload, say, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
-}
-
 test('a worker is only stuck when nothing at all arrives from it', async () => {
   stuckAfter(1200);
   const w = await workerJob('Slow shed');
@@ -217,8 +111,7 @@ test('a worker\'s part before a finished stretch is made again when it was cut s
   /** The worker's parts, and its own list of them with their lengths. */
   const upload = (parts: Record<number, number>) => {
     for (const n of Object.keys(parts)) fs.writeFileSync(w.job.segmentPath(Number(n)), `part ${n}, ${parts[Number(n)]} s`);
-    const entries = Object.entries(parts).map(([n, s]) => `#EXTINF:${s},\nseg${n}.ts\n`).join('');
-    fs.writeFileSync(path.join(w.job.dir, 'ff.m3u8'), `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${Object.keys(parts)[0]}\n${entries}`);
+    fs.writeFileSync(path.join(w.job.dir, 'ff.m3u8'), listOf(parts));
   };
   w.job.start(20);
   upload({ 20: 4, 21: 4, 22: 4 });
@@ -296,7 +189,7 @@ test('a film that ends at 81 s although its file says 100: the parts after it ar
   await refused(job, 24, 416, 'past_end');
   await refused(job, 25, 404, 'not_found');
   assert.ok(fake.runs.length <= 5, `runs from ${from(fake)}`);
-  assert.equal(filmEnd(input), 81);
+  await until('its end to be known', () => filmEnd(input) === 81);
   assert.deepEqual([job.failed, ...counted(job)], [null, false, 0], 'and it is done');
   const runs = fake.runs.length;
   await sleep(700);
@@ -308,7 +201,9 @@ test('a film that ends at 81 s although its file says 100: the parts after it ar
   await refused(next, 21, 416, 'past_end');
   assert.deepEqual(from(fake).slice(runs), [20], 'its last part is what is made');
   // The file is replaced by another one.
+  assert.equal(await filmEndNow(input), 81);
   fs.writeFileSync(input, 'the whole film');
+  assert.equal(await filmEndNow(input), null);
   assert.equal(filmEnd(input), null);
 });
 
@@ -319,7 +214,7 @@ test('a film that ends exactly where a part ends, and one that is skipped past i
   job.start(15);
   await play(job, 15, 19);
   await refused(job, 20, 416, 'past_end');
-  assert.equal(filmEnd(input), 80);
+  await until('its end to be known', () => filmEnd(input) === 80);
   assert.deepEqual(from(fake), [15, 20, 20]);
 
   // Nothing says where the end is (this source isn't a film): only this conversion knows that it is before part 23.
@@ -328,8 +223,8 @@ test('a film that ends exactly where a part ends, and one that is skipped past i
   skipped.start(2);
   await ask(skipped, 2);
   await refused(skipped, 23, 416, 'past_end');
-  assert.equal(filmEnd(other), null);
   assert.ok((await ask(skipped, 5)) < 2000, 'back into the film');
+  assert.equal(filmEnd(other), null);
   assert.equal(said(job, /disk/).length + said(skipped, /disk/).length, 0);
 });
 
@@ -364,6 +259,28 @@ test('runs that make nothing because the file can\'t be read never find an end',
   assert.deepEqual([filmEnd(input), job.failed], [null, null]);
 });
 
+test('a worker finds a film\'s real end too, also when its list arrives after the word that its run is over', async () => {
+  const input = sourceFile();
+  const w = await workerJob('Last shed', { input, durationSec: 100 });
+  w.job.start(23);
+  const asked = refused(w.job, 23, 416, 'past_end');
+  const whole = `${listOf({ 23: 0 })}#EXT-X-ENDLIST\n`;
+  for (const run of [1, 2]) {
+    await until('the run', () => w.starts().length === run, 1000);
+    assert.equal(await w.put(23, ''), 200);
+    // On its way already, and then not even that.
+    const list = run === 1 ? w.upload('list') : null;
+    list?.write(whole.slice(0, 20));
+    await sleep(50);
+    w.exit();
+    await sleep(150);
+    if (list) list.end(whole.slice(20));
+    else assert.equal(await w.put('list', whole), 200);
+  }
+  await asked;
+  assert.deepEqual([w.first(), said(w.job, /failed/)], [[23, 23], []]);
+});
+
 test('nothing at all in the file: it could not be converted, rather than a film without a length', async () => {
   hurry();
   fakeConverter(() => ({ FAKE_SECONDS: 0 }));
@@ -372,67 +289,6 @@ test('nothing at all in the file: it could not be converted, rather than a film 
   job.start(0);
   await refused(job, 0, 410, 'conversion_failed');
   assert.equal(filmEnd(input), null);
-});
-
-/* -------------------------------- full disk ------------------------------- */
-
-test('a full disk: no new run until there is room, then on from the part that was cut off', async () => {
-  let room = true;
-  /** Parts are finished before the disk is asked, so it is full from the moment part 2 is there. */
-  freeSpace.bytes = () => (!room || (fake.runs.length === 1 && fs.existsSync(job.segmentPath(2))) ? ((room = false), 0) : 1024 ** 3);
-  const fake = fakeConverter((run) => (run === 1 ? { FAKE_HALF_AT: 3, FAKE_EMPTY_AT: 4 } : {}));
-  const job = filmJob();
-  onCard(job);
-  let told = 0;
-  job.onInfoChange = () => void told++;
-  job.start(0);
-  await play(job, 0, 1);
-  await until('the disk to be full', () => !!job.info?.notes?.length, 5000);
-  assert.deepEqual(job.info!.notes, [filmNotes.diskFull]);
-  assert.equal(filmNotes.diskFull, 'The segment disk is full');
-  assert.equal(told, 1, 'the dashboard is told');
-  assert.ok(!fs.existsSync(job.segmentPath(3)), 'the half part is gone');
-  await refused(job, 3, 503, 'segment_disk_full');
-  assert.deepEqual([job.busy, jobLoad.view().entry('card')], [false, 0], 'nothing runs, so it holds no place');
-  await sleep(1500);
-  await refused(job, 3, 503, 'segment_disk_full');
-  assert.deepEqual([from(fake), job.failed], [[0], null]);
-  assert.ok((await ask(job, 0)) < 200, 'what is finished still plays');
-
-  room = true;
-  await play(job, 3, 8);
-  assert.match(body(job, 3), new RegExp(`^part 3 of the run from [23] `));
-  assert.ok(body(job, 3).length > 300, 'the whole part');
-  assert.equal(fake.runs.length, 2);
-  assert.equal(job.info!.notes?.length ?? 0, 0, 'the note goes');
-  assert.deepEqual([job.busy, jobLoad.view().entry('card'), job.info!.hwFallback], [true, 1, null], 'on the same card');
-  assert.equal(said(job, /WARN.*The segment disk is full/i).length, 1, 'one warning');
-});
-
-test('"No space left on device" is a full disk too, and no reason to leave the graphics card', async () => {
-  let free = 1024 ** 3;
-  freeSpace.bytes = () => free;
-  const fake = fakeConverter((run) => (run === 1 ? { FAKE_PART_MS: 200, FAKE_FAIL_AT: 5, FAKE_MESSAGE: 'av_interleaved_write_frame(): No space left on device' } : {}));
-  // 40 MB are enough for four parts of an ordinary film, but not of this one.
-  const job = filmJob({ bitrate: 60_000, maxHeight: null, sourceHeight: 2160 });
-  onCard(job);
-  job.start(0);
-  await play(job, 0, 3);
-  free = 40 * 1024 ** 2;
-  await refused(job, 5, 503, 'segment_disk_full');
-  assert.deepEqual([job.info!.hwFallback, job.failed], [null, null]);
-  free = 1024 ** 3;
-  await ask(job, 5);
-  assert.deepEqual([fake.runs.length, job.info!.hwAccel], [2, 'nvenc']);
-});
-
-test('with room on the disk an empty part is only made again', async () => {
-  const fake = fakeConverter((run) => (run === 1 ? { FAKE_EMPTY_AT: 3, FAKE_SECONDS: 20 } : {}));
-  const job = filmJob();
-  job.start(0);
-  await play(job, 0, 6);
-  assert.deepEqual(from(fake), [0, 3]);
-  assert.equal(said(job, /disk is full/).length, 0);
 });
 
 /* ------------------------------- trying again ----------------------------- */

@@ -141,7 +141,7 @@ export function onWorkerMessage(id: string, m: WorkerToServer): void {
       j.heardAt = Date.now();
       j.stderr.emit('data', Buffer.from(String(m.data).slice(0, 8000)));
     }
-    if (m.type === 'job.exit') j.finish(m.code, m.signal);
+    if (m.type === 'job.exit') j.ended(m.code, m.signal);
     if (m.type === 'job.error') j.finish(1, null, m.message);
   }
 }
@@ -214,15 +214,58 @@ export function requestDetection(id: string): boolean {
 
 /* -------------------------------- jobs -------------------------------- */
 
+/** How long the end of a run waits for its last uploads, which may have been lost. */
+const LAST_UPLOADS_MS = 2000;
+
 /** The worker-side ffmpeg as TranscodeJob sees it: the parts of ChildProcess the job uses. */
 export class RemoteProcess extends EventEmitter {
   readonly stderr = new EventEmitter();
   exited = false;
   /** When something of this run last arrived from the worker: a piece of a part (routes/workers.ts) or a word of ffmpeg's. */
   heardAt = Date.now();
-  /** @param jobId the run id sent to the worker (job id plus a run number). */
-  constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId) {
+  /** Something of this run could not be written: the segment disk is full. */
+  noRoom = false;
+  /** Uploads of this run that are still coming in or being written. */
+  private uploads = 0;
+  /**
+   * @param jobId the run id sent to the worker (job id plus a run number).
+   * @param complete whether everything the run made is here, for a job that judges a run by that.
+   */
+  constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId, private readonly complete?: () => boolean) {
     super();
+  }
+
+  /** Keep count of an upload until it is written, or has failed. */
+  async receive(upload: Promise<void>): Promise<void> {
+    this.uploads++;
+    try {
+      await upload;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOSPC') this.noRoom = true;
+      throw e;
+    } finally {
+      if (!--this.uploads) this.emit('received');
+    }
+  }
+
+  /**
+   * The worker says that its ffmpeg has ended. That word can overtake the last uploads (ffmpeg doesn't wait for their
+   * answers), so a run that went well is over when everything is here (`complete`), or can't be written, or is lost.
+   */
+  ended(code: number | null, signal: string | null): void {
+    if (code !== 0 || !this.complete) return this.finish(code, signal);
+    const finish = () => {
+      clearTimeout(timer);
+      this.off('received', look);
+      this.finish(code, signal);
+    };
+    const look = () => {
+      if (!this.uploads && (this.noRoom || this.complete!())) finish();
+    };
+    const timer = setTimeout(finish, LAST_UPLOADS_MS);
+    timer.unref();
+    this.on('received', look);
+    look();
   }
 
   /** Relay a signal to the worker. SIGKILL also ends the job here at once (the worker may be gone). */
@@ -234,7 +277,7 @@ export class RemoteProcess extends EventEmitter {
     return true;
   }
 
-  /** The job ended (worker said so, it disconnected, or we killed it). */
+  /** The job is over (its worker has ended it, or disconnected, or we killed it). */
   finish(code: number | null, signal: string | null, error?: string): void {
     if (this.exited) return;
     this.exited = true;
@@ -251,9 +294,9 @@ export const jobAccess = (token: string) => jobTokens.get(token) ?? null;
 
 /**
  * Run a job's ffmpeg command on a worker. A worker that is offline (or connected without a server URL) gives a process
- * that fails at once, so the job moves to its next transcoding entry.
+ * that fails at once, so the job moves to its next transcoding entry. (`complete`: see RemoteProcess.)
  */
-export function startRemoteJob(workerId: string, jobId: string, args: string[], o: { input: string; outDir: string }): RemoteProcess {
+export function startRemoteJob(workerId: string, jobId: string, args: string[], o: { input: string; outDir: string; complete?: () => boolean }): RemoteProcess {
   currentRun.get(jobId)?.kill('SIGKILL');
   const runId = `${jobId}.${++runSeq}`;
   const c = connections.get(workerId);
@@ -263,7 +306,7 @@ export function startRemoteJob(workerId: string, jobId: string, args: string[], 
     return p;
   }
   const token = crypto.randomBytes(24).toString('base64url');
-  const p = new RemoteProcess(runId, workerId, token, jobId);
+  const p = new RemoteProcess(runId, workerId, token, jobId, o.complete);
   jobTokens.set(token, { jobId, workerId, input: o.input, outDir: o.outDir, run: p });
   remoteJobs.set(runId, p);
   currentRun.set(jobId, p);

@@ -18,6 +18,7 @@ const { ffmpegAvailable, filmEnd, filmTiming } = await import('../src/services/t
 const { getSession, listSessions, planCache, stopAllSessions, warmSlots } = await import('../src/services/playback.ts');
 const { probe } = await import('../src/services/probe.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
+const { diskCheck } = await import('../src/util/onDisk.ts');
 const { buildApp } = await import('../src/app.ts');
 const { fakeConverter, sleep, until } = await import('./film-fake.ts');
 
@@ -34,12 +35,16 @@ after(async () => {
 });
 const usual = { ...filmTiming };
 const realBytes = freeSpace.bytes;
+const disk = { ...diskCheck };
+const statSync = fs.statSync;
 afterEach(() => {
   stopAllSessions();
   warmSlots.clear();
   planCache.invalidate();
   Object.assign(filmTiming, usual);
   freeSpace.bytes = realBytes;
+  Object.assign(diskCheck, disk);
+  fs.statSync = statSync;
 });
 
 /* ----------------------------------- films -------------------------------- */
@@ -50,10 +55,8 @@ let films = 0;
 /** A film in the library; `file` when the converter really reads it. */
 function film(seconds: number, file?: string): { id: string; file: string } {
   const id = `req-${++films}`;
-  if (!file) {
-    file = path.join(root, `${id}.mkv`);
-    fs.writeFileSync(file, 'never read: the converter is a fake one');
-  }
+  file ??= path.join(root, `${id}.mkv`);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, 'never read: the converter is a fake one');
   db.insert('items', { id, library_id: 'req-lib', type: 'movie', title: 'Film', sort_title: id, duration_ms: seconds * 1000, added_at: now, updated_at: now });
   db.insert('media', {
     id: `${id}-m`, item_id: id, path: file, duration_ms: seconds * 1000, size: fs.statSync(file).size, mtime: 1, probed_at: now, container: 'mkv', bitrate: 8000, width: 1920, height: 1080,
@@ -214,7 +217,7 @@ test('a film that ends at 81 s although its file says 100: the next start has it
   const r = await p.get(s, 'seg21.ts');
   assert.deepEqual([r.status, r.code], [416, 'past_end']);
   assert.ok(r.ms < 1000, `${r.ms} ms`);
-  assert.equal(filmEnd(file), 81);
+  await until('its end to be known', () => filmEnd(file) === 81);
 
   for (const adaptive of [false, true]) {
     const runs = fake.runs.length;
@@ -232,6 +235,57 @@ test('a film that ends at 81 s although its file says 100: the next start has it
   assert.equal(prepared.json().warm, 'job', prepared.body);
   assert.equal(warmSlots.entries()[0].startSegment, 20);
   assert.equal((await p.start(id, { startMs: 40_000 })).startMs, 40_000);
+});
+
+test('a film whose end is known is started again: its share is asked for the file without the server waiting, and may be away', async () => {
+  fakeConverter(() => ({ FAKE_SECONDS: 81 }));
+  const p = player();
+  const { id, file } = film(100);
+  const s = await p.start(id, { startMs: 80_000 });
+  assert.equal((await p.get(s, 'seg20.ts')).status, 200);
+  assert.equal((await p.get(s, 'seg21.ts')).code, 'past_end');
+  await until('its end to be known', () => filmEnd(file) === 81);
+
+  // What a share says that is away: not "there is no such file".
+  const away = () => Object.assign(new Error(`EHOSTDOWN: host is down, stat '${file}'`), { code: 'EHOSTDOWN' });
+  let waitedFor = 0;
+  fs.statSync = ((f: string, o: any) => {
+    if (f !== file) return statSync(f, o);
+    waitedFor++;
+    throw away();
+  }) as typeof fs.statSync;
+  let asked = 0;
+  diskCheck.stat = (f) => (f === file ? (asked++, Promise.reject(away())) : disk.stat(f));
+  for (const adaptive of [false, true]) assert.equal((await p.start(id, { startMs: 0, adaptive })).durationMs, 81_000);
+  const prepare = () => app.inject({ method: 'POST', url: `/api/v1/playback/${id}/prepare`, headers: { authorization: `Bearer ${issueToken(user.id, { deviceId: 'req-away', deviceName: 'away', platform: 'web' }).token}` }, payload: { startMs: 90_000, deviceProfile: { videoCodecs: ['vp9'], containers: ['mp4'], audioCodecs: ['aac'] } } });
+  assert.equal((await prepare()).json().warm, 'job');
+  assert.equal(warmSlots.entries()[0].startSegment, 20);
+  assert.deepEqual([asked, waitedFor], [3, 0]);
+
+  // Another file has taken its place.
+  diskCheck.stat = disk.stat;
+  fs.writeFileSync(file, 'the whole film, which is longer than the first one was');
+  assert.equal((await p.start(id, { startMs: 0 })).durationMs, 100_000);
+  assert.equal(filmEnd(file), null);
+});
+
+test('a share that doesn\'t answer at all holds up only the start of its own film, and not for long', async () => {
+  fakeConverter(() => ({ FAKE_SECONDS: 81 }));
+  const p = player();
+  // In a folder of its own: one that doesn't answer is left alone for a minute.
+  const { id, file } = film(100, path.join(fs.mkdtempSync(path.join(root, 'share-')), 'film.mkv'));
+  const s = await p.start(id, { startMs: 80_000 });
+  assert.equal((await p.get(s, 'seg20.ts')).status, 200);
+  assert.equal((await p.get(s, 'seg21.ts')).code, 'past_end');
+  await until('its end to be known', () => filmEnd(file) === 81);
+  diskCheck.waitMs = 2000;
+  diskCheck.stat = (f) => (f === file ? new Promise(() => {}) : disk.stat(f));
+  const t = Date.now();
+  const start = p.start(id, { startMs: 0 });
+  assert.equal((await player().start(film(7200).id)).durationMs, 7_200_000);
+  assert.ok(Date.now() - t < 1500, `another film: ${Date.now() - t} ms`);
+  assert.equal((await start).durationMs, 81_000);
+  assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms`);
 });
 
 test('a real film cut off at two thirds, skipped to near its stated end', { skip: !ffmpegAvailable() && 'ffmpeg not installed' }, async () => {

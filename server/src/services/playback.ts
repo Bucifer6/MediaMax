@@ -15,7 +15,7 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, onDisk } from '../util/onDisk.js';
-import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEnd, getDetectReport, hasEncoder, streamStopped, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, getDetectReport, hasEncoder, streamStopped, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
 import { chooseVideoCodec } from './hwaccel.js';
@@ -1029,10 +1029,11 @@ export const singleEncoders = () => [...sessions.values()].filter((x) => x.job?.
 
 /**
  * A plan whose file ends sooner than it says, with the length an earlier conversion has found (filmEnd): the film then
- * simply ends there. Any other plan as it is. (Plans are kept for a while, so not when it is made.)
+ * simply ends there. Any other plan as it is. (Plans are kept for a while, so not when it is made.) Can wait for the
+ * file's disk, so it comes before anything is decided on what else is playing.
  */
-function withRealEnd(plan: PlaybackPlan): PlaybackPlan {
-  const end = plan.decision.method === 'transcode' && plan.opts?.durationSec ? filmEnd(plan.opts.input) : null;
+async function withRealEnd(plan: PlaybackPlan): Promise<PlaybackPlan> {
+  const end = plan.decision.method === 'transcode' && plan.opts?.durationSec ? await filmEndNow(plan.opts.input) : null;
   return end !== null && end < plan.opts!.durationSec! ? { ...plan, opts: { ...plan.opts!, durationSec: end }, realEnd: end } : plan;
 }
 
@@ -1161,6 +1162,7 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   if (req.metered) return decisionOnly('metered');
   if (plan.preview) return decisionOnly('preview');
   if (plan.mediaRow.remote_url || !plan.opts) return decisionOnly('remote_source');
+  const toItsEnd = await withRealEnd(plan);
   try {
     assertCanStartSession(ctx, remoteAddr);
   } catch {
@@ -1182,7 +1184,7 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   if (lastWarmSpawn.size > 1000) for (const [k, t] of lastWarmSpawn) if (t < Date.now() - 60_000) lastWarmSpawn.delete(k);
   // Stop the device's previous warm job before the new encoder starts.
   warmSlots.drop(device, 'replaced');
-  const sp = spawnJob(withRealEnd(plan), startOf(ctx, itemId, req));
+  const sp = spawnJob(toItsEnd, startOf(ctx, itemId, req));
   const entry = warmSlots.put({ key: warmKey(plan), device, userId: ctx.user.id, ownerId: ctx.user.parentUserId || ctx.user.id, itemId, kind, job: warmHandle(sp), startSegment: sp.startSegment });
   if (!entry) {
     sp.abr ? sp.abr.stop() : sp.job.stop();
@@ -1254,9 +1256,9 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
   if (req.fullTimeline && plan.decision.method === 'remux') {
     plan = (await resolvePlan(ctx, itemId, { ...req, forceTranscode: true }, remoteAddr)).plan;
   }
+  plan = await withRealEnd(plan);
   // Choosing a file can wait for a disk. What the viewer started meanwhile plays: this start ends as if it had been replaced.
   if (turn.overtaken) throw couldNotStart(streamStopped());
-  plan = withRealEnd(plan);
   const { media, decision, rawSubs, effectiveBurn, isAudioOnly, isLocal, caps, preview } = plan;
   const durationMs = plan.realEnd ? Math.round(plan.realEnd * 1000) : media.durationMs || item.durationMs;
   // Past that end there is nothing: the film starts with its last part, and is over.

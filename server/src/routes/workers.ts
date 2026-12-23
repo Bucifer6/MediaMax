@@ -7,7 +7,7 @@ import { requireAdmin } from '../http.js';
 import { badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, workerForKey,
+  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, workerForKey, type RemoteProcess,
 } from '../services/workers/registry.js';
 import { OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { trimTrailingSlashes } from '../util/misc.js';
@@ -111,9 +111,12 @@ export default async function workerRoutes(app: FastifyInstance) {
     const job = jobAccess(req.params.token);
     if (!job) throw notFound('No such job');
     if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
-    const dest = path.join(job.outDir, req.params.file);
-    const part = `${dest}.part`;
     const body = req.body && typeof (req.body as Readable).pipe === 'function' ? (req.body as Readable) : req.raw;
+    await job.run.receive(store(body, path.join(job.outDir, req.params.file), job.run));
+    return { ok: true };
+  };
+  const store = async (body: Readable, dest: string, run: RemoteProcess) => {
+    const part = `${dest}.part`;
     // Read the whole upload at once, then write it. ffmpeg closes its connection right after the last chunk without
     // waiting for the answer; with a file stream applying backpressure the rest of the body was still unread then, and
     // Node dropped it as "aborted" (verified with ffmpeg 6.1's HLS PUT). A segment is a few MB.
@@ -122,7 +125,7 @@ export default async function workerRoutes(app: FastifyInstance) {
     try {
       await new Promise<void>((resolve, reject) => {
         body.on('data', (d: Buffer) => {
-          job.run.heardAt = Date.now();
+          run.heardAt = Date.now();
           size += d.length;
           if (size > MAX_UPLOAD) {
             reject(Object.assign(new Error('Upload too large'), { statusCode: 413 }));
@@ -134,11 +137,16 @@ export default async function workerRoutes(app: FastifyInstance) {
       });
     } catch (e) {
       if ((e as { statusCode?: number }).statusCode) throw e;
-      throw badRequest(`Upload of ${req.params.file} did not finish`);
+      throw badRequest(`Upload of ${path.basename(dest)} did not finish`);
     }
-    await fs.promises.writeFile(part, Buffer.concat(chunks, size));
-    await fs.promises.rename(part, dest);
-    return { ok: true };
+    try {
+      await fs.promises.writeFile(part, Buffer.concat(chunks, size));
+      await fs.promises.rename(part, dest);
+    } catch (e) {
+      // On a full disk the half that got there would only take up room.
+      await fs.promises.rm(part, { force: true }).catch(() => {});
+      throw e;
+    }
   };
   app.put<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', { bodyLimit: 1024 * 1024 * 1024 }, async (req) => upload(req as any));
   app.post<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', { bodyLimit: 1024 * 1024 * 1024 }, async (req) => upload(req as any));

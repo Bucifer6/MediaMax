@@ -16,8 +16,9 @@
 //   FAKE_FAIL_AT   ends with an error at this part (0: at once)
 //   FAKE_SHORT_AT  `12:1.2`: part 12 is 1.2 s long and the last one, and the run ends with success (its source dropped out)
 //   FAKE_LINGER_MS  ms between such a part and the end of the run (0)
-//   FAKE_HALF_AT   this part has only half its bytes, though the list gives its full length (the disk filled up meanwhile)
-//   FAKE_EMPTY_AT  parts from this one on are empty (the disk is full); the run still ends with success
+//   FAKE_HALF_AT   this part has only half its bytes: the disk filled up meanwhile
+//   FAKE_EMPTY_AT  parts from this one on are empty: the disk is full. The run still ends with success, without a word. From
+//                  such a part on (a half one too) the list is empty as well: the disk has no room for that either.
 //   FAKE_MESSAGE   what a run says that fails, is cut short or makes nothing
 import fs from 'node:fs';
 import path from 'node:path';
@@ -72,8 +73,9 @@ async function work(ms) {
 }
 
 const entries = [];
+let diskFull = false;
 function writeList(ended) {
-  write(list, ['#EXTM3U', '#EXT-X-VERSION:6', `#EXT-X-TARGETDURATION:${Math.ceil(seconds)}`, `#EXT-X-MEDIA-SEQUENCE:${first}`, '#EXT-X-PLAYLIST-TYPE:EVENT',
+  write(list, diskFull ? '' : ['#EXTM3U', '#EXT-X-VERSION:6', `#EXT-X-TARGETDURATION:${Math.ceil(seconds)}`, `#EXT-X-MEDIA-SEQUENCE:${first}`, '#EXT-X-PLAYLIST-TYPE:EVENT',
     '#EXT-X-INDEPENDENT-SEGMENTS', ...entries.flatMap(([n, s]) => [`#EXTINF:${s.toFixed(6)},`, path.basename(partFile(n))]), ...(ended ? ['#EXT-X-ENDLIST'] : []), ''].join('\n'));
 }
 const partFile = (n) => option('-hls_segment_filename', 'seg%d.ts').replace('%d', String(n));
@@ -97,11 +99,14 @@ async function convert() {
     const whole = Math.max(0, Math.min(seconds, until - at));
     const long = n === shortAt ? shortSeconds : whole;
     await work(n === slowAt ? slowMs : (partMs * long) / seconds);
-    const empty = long === 0 || (setting('FAKE_EMPTY_AT') !== null && n >= setting('FAKE_EMPTY_AT'));
+    const noRoom = setting('FAKE_EMPTY_AT') !== null && n >= setting('FAKE_EMPTY_AT');
+    const half = n === setting('FAKE_HALF_AT');
+    const empty = long === 0 || noRoom;
+    diskFull ||= noRoom || half;
     if (n === first && option('-hls_segment_type') === 'fmp4') write(path.join(path.dirname(list), option('-hls_fmp4_init_filename', 'init.mp4')), `init of the run from ${first} `.padEnd(200, '.'));
     // Says which run made it.
     const body = `part ${n} of the run from ${first} by ${process.pid} `.padEnd(400, '.');
-    write(partFile(n), empty ? '' : n === setting('FAKE_HALF_AT') ? body.slice(0, 200) : body);
+    write(partFile(n), empty ? '' : half ? body.slice(0, 200) : body);
     entries.push([n, long]);
     log('part', { part: n, seconds: long, empty });
     writeList(false);
