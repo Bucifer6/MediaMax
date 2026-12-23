@@ -1,9 +1,11 @@
-// The answer to a start (src/player/filmStart.ts): whether it still counts, and which tracks the player shows with it.
+// The answer to a start (src/player/filmStart.ts): whether it still counts, and which tracks the player shows with it. And
+// Auto's step up to the main file (src/player/mainStep.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileFields, fileTracks, newFollow } from '../src/player/fileFollow.ts';
-import { afterRefusal, answerOf, copyCutOff, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
-import { buildPlaybackRequest } from '../src/player/warmupCore.ts';
+import { answerOf, kindOver, linkedTracks, olderTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
+import { afterRefusal, copyCutOff, fileAfter, mainAbove, stepKind, subtitleLost } from '../src/player/mainStep.ts';
+import { buildPlaybackRequest, SUBTITLE_FORMATS } from '../src/player/warmupCore.ts';
 
 /** What the server answers; `subs`: the subtitles the player draws itself. */
 const answer = (mediaId: string, audioIndex: number | null, subtitleIndex: number | null, subs: number[] = []) =>
@@ -54,7 +56,7 @@ test('a skip while the server still chooses for a new quality asks it to choose 
 const listed = { id: 'm', audioStreams: [{ index: 1 }, { index: 2 }], subtitleStreams: [{ index: 3 }, { index: 4 }] } as any;
 
 test('?audio= and ?sub= count when the listed file has them', () => {
-  const asked = (audio: string | null, sub: string | null) => fileFields(linkedTracks(listed, audio, sub).follow, 'start');
+  const asked = (audio: string | null, sub: string | null) => fileFields(linkedTracks(listed, audio, sub, SUBTITLE_FORMATS).follow, 'start');
   assert.deepEqual(asked('2', 'off'), { tracksFrom: 'm', audioStreamIndex: 2, subtitleShown: null });
   assert.deepEqual(asked('2', '4'), { tracksFrom: 'm', audioStreamIndex: 2, subtitleShown: 4 });
   assert.deepEqual(asked(null, '4'), { tracksFrom: 'm', subtitleShown: 4 });
@@ -62,7 +64,7 @@ test('?audio= and ?sub= count when the listed file has them', () => {
 });
 
 test('nothing picked, or nothing that is there: the same request as the warm-up', () => {
-  for (const f of [linkedTracks(listed, null, null), linkedTracks(listed, '9', '9'), linkedTracks(listed, 'x', ''), linkedTracks(undefined, '2', 'off')]) assert.deepEqual(f, { follow: newFollow(), burn: false });
+  for (const [file, audio, sub] of [[listed, null, null], [listed, '9', '9'], [listed, 'x', ''], [undefined, '2', 'off']]) assert.deepEqual(linkedTracks(file, audio, sub, SUBTITLE_FORMATS), { follow: newFollow(), burn: false });
 });
 
 /** A film with every kind of subtitle; the DVB one has a text copy made by OCR. */
@@ -73,7 +75,7 @@ const mixed = {
 } as any;
 
 test('a subtitle this player can\'t draw is asked for in the picture when it was picked on the title page', () => {
-  const asked = (pick: string | null, drawn?: any) => {
+  const asked = (pick: string | null, drawn: string[] = SUBTITLE_FORMATS) => {
     const { follow, burn } = linkedTracks(mixed, null, pick, drawn);
     const { subtitleShown, subtitleStreamIndex, burnSubtitles } = buildPlaybackRequest({ startMs: 0, file: fileFields(follow, 'start'), burn, maxBitrate: null, auto: true, kbps: null, profile: () => ({}) as any, comforts: {} });
     return [subtitleShown, subtitleStreamIndex, burnSubtitles];
@@ -96,7 +98,7 @@ test('the film\'s first answer says what plays', () => {
   assert.equal(t.newFile, true);
   assert.deepEqual(fileFields(t.follow, 'carry'), { mediaId: 'c', tracksFrom: 'c', audioStreamIndex: 2, subtitleShown: 4 });
   // Tracks picked on the title page, matched in the copy.
-  assert.deepEqual(shown(tracksAfter(linkedTracks(listed, '2', '3').follow, answer('c', 1, 5, [4, 5]), false)), [1, 5, false]);
+  assert.deepEqual(shown(tracksAfter(linkedTracks(listed, '2', '3', SUBTITLE_FORMATS).follow, answer('c', 1, 5, [4, 5]), false)), [1, 5, false]);
 });
 
 test('the same file: what is on screen stays, also what was picked while the answer was on its way', () => {
@@ -137,7 +139,7 @@ test('no match for the burned-in subtitle: nothing is burned in, now or by the n
 });
 
 test('a subtitle burned in from the first start, by the title page\'s pick', () => {
-  const { follow, burn } = linkedTracks(mixed, null, '5');
+  const { follow, burn } = linkedTracks(mixed, null, '5', SUBTITLE_FORMATS);
   const t = tracksAfter(follow, answer('c', 1, 7, [2, 3]), burn);
   assert.deepEqual(shown(t), [1, 7, true]);
   assert.deepEqual(fileFields(t.follow, 'carry'), { mediaId: 'c', tracksFrom: 'c', audioStreamIndex: 1, subtitleShown: 7 });
@@ -404,15 +406,16 @@ test('a sound or subtitle picked before the copy is back is a number of the main
 });
 
 test('Auto\'s own step up is refused: the copy goes on instead of a message, and only stream_failed is the main file\'s fault', () => {
-  const step = (code: string | null, mainShown = false) => afterRefusal(code, { kind: 'main', copy: 'c', shown: mainShown });
+  const step = (code: string | null, mainShown = false) => afterRefusal(code, { kind: 'main', copy: 'c', shown: mainShown, left: true });
   for (const code of ['rate_limited', 'transcoder_busy', 'forbidden', 'not_found', 'network', null]) assert.equal(step(code), 'copy', String(code));
   // `fileAfter` says the copy then, for the rest of the film.
   assert.deepEqual([step('stream_failed'), step('stream_failed', true)], ['file', 'file']);
   // The copy asked for again after that, or anything the viewer asked for.
   for (const kind of ['carry', 'start'] as const) {
-    assert.equal(afterRefusal('network', { kind, copy: 'c', shown: true }), 'error');
-    assert.equal(afterRefusal('stream_failed', { kind, copy: null, shown: true }), 'error');
-    assert.equal(afterRefusal('stream_failed', { kind, copy: null, shown: false }), 'file');
+    assert.equal(afterRefusal('network', { kind, copy: 'c', shown: true, left: true }), 'error');
+    assert.equal(afterRefusal('stream_failed', { kind, copy: null, shown: true, left: false }), 'error');
+    assert.equal(afterRefusal('stream_failed', { kind, copy: null, shown: false, left: false }), 'file');
+    assert.equal(afterRefusal('stream_failed', { kind, copy: null, shown: true, left: true }), 'file', 'the copy that played is gone, the main file isn\'t');
   }
 });
 

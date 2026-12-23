@@ -86,7 +86,7 @@ export function fileTracks(f: FileFollow, o: { audio?: number; subtitle?: number
 }
 
 /** The main file is still there to go on with. */
-const mainLeft = (f: FileFollow) => !f.convert && !f.picked && !f.stay && f.main !== null && f.playing !== f.main;
+export const mainLeft = (f: FileFollow): boolean => !f.convert && !f.picked && !f.stay && f.main !== null && f.playing !== f.main;
 
 /** The playing file can't be played here: the main file next, then that file converted; null: nothing left. */
 export function fileFailed(f: FileFollow): FileFollow | null {
@@ -103,11 +103,12 @@ export const fileGone = (f: FileFollow): boolean => f.empty >= 2 && mainLeft(f);
 /**
  * What to do when a film stops with an error: 'file' (what `fileFailed` says next), the same file again, or the message.
  * `shown`: this file has shown a picture in this film, in any load. `decode`: the player can't decode it. `gone`: `fileGone`,
- * with this failure counted. `request`: the start request itself failed, with this error code.
+ * with this failure counted. `mainLeft`: see there. `request`: the start request itself failed, with this error code.
  */
-export function afterFailure(o: { shown: boolean; decode: boolean; gone?: boolean; request?: { code: string | null }; canReconnect: () => boolean }): 'file' | 'reconnect' | 'error' {
+export function afterFailure(o: { shown: boolean; decode: boolean; gone?: boolean; mainLeft?: boolean; request?: { code: string | null }; canReconnect: () => boolean }): 'file' | 'reconnect' | 'error' {
   // Without a stream only one refusal can be about the file; a limit, a missing permission or the network is for the viewer to read.
-  if (o.request) return o.request.code === 'stream_failed' && !o.shown ? 'file' : 'error';
+  // A file that has been shown can be made into a stream, so it is gone: only another one helps then, no conversion.
+  if (o.request) return o.request.code === 'stream_failed' && (!o.shown || o.mainLeft) ? 'file' : 'error';
   if (!o.shown || o.decode || o.gone) return 'file';
   return o.canReconnect() ? 'reconnect' : 'error';
 }

@@ -53,7 +53,7 @@ const STATE_INTERVAL_MS = 10000;
 const SEEK_DRIFT_MS = 3000;
 
 function sameState(a: RemotePlayerState, b: RemotePlayerState) {
-  return a.itemId === b.itemId && a.channelId === b.channelId && a.paused === b.paused && a.title === b.title && a.volume === b.volume && a.durationMs === b.durationMs;
+  return a.itemId === b.itemId && a.mediaId === b.mediaId && a.channelId === b.channelId && a.paused === b.paused && a.title === b.title && a.volume === b.volume && a.durationMs === b.durationMs;
 }
 
 export function RemoteProvider({ children }: { children: React.ReactNode }) {

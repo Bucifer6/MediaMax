@@ -17,6 +17,7 @@ import { languageName } from '@/utils/format';
 import { leave } from '@/utils/leave';
 import { useBackHandler } from '@/tv';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
+import { fileFields, newFollow } from './fileFollow';
 import { externalSubtitles } from './playerPrefs';
 import { externalPlayerLabel, externalPlayerProfile, externalProgress, externalSeekMs, type ExternalResult } from './external';
 import { t as tr } from '@/i18n';
@@ -67,7 +68,7 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
       let pi: PlaybackInfo;
       try {
         pi = await api.playback(itemId, {
-          mediaId,
+          ...fileFields(newFollow({ picked: mediaId }), 'start'),
           startMs: startMs != null ? Math.round(startMs) : undefined,
           subtitleStreamIndex: null,
           deviceProfile: externalPlayerProfile(user?.preferences.maxBitrate ?? null),
@@ -94,7 +95,7 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
       try {
         result = await open({
           url: api.withAuthQuery(pi.url), title: pi.subtitle ? `${pi.title} · ${pi.subtitle}` : pi.title, positionMs: seekMs, packageName, mimeType: mime,
-          subtitles: externalSubtitles(pi.subtitles, user?.preferences ?? {}, (pi.audioStreams.find((a) => a.default) ?? pi.audioStreams[0])?.language ?? null).map((s) => ({ url: api.withAuthQuery(s.url), name: s.title || languageName(s.language) })),
+          subtitles: externalSubtitles(pi.subtitles, user?.preferences ?? {}, (pi.audioStreams.find((a) => a.index === pi.audioIndex) ?? pi.audioStreams.find((a) => a.default) ?? pi.audioStreams[0])?.language ?? null).map((s) => ({ url: api.withAuthQuery(s.url), name: s.title || languageName(s.language) })),
         });
       } catch (e) {
         result = { launched: false, reason: e instanceof Error ? e.message : undefined };

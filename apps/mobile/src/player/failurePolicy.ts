@@ -7,11 +7,15 @@
  *   LIVE_START_MS after it attached): one more try with the video re-encoded by the server, remembered for the app
  *   session (liveCaps.ts). Never for a channel whose copy already played on this screen (`copyPlayed`): it decodes here,
  *   so a reconnect that fails before its first frame is the network's, and gets a reconnect from the budget instead.
+ * - `otherFile`: a film's file can't be played here, or is gone: the main file, else the same one converted
+ *   (fileFollow.ts `fileFailed`). When that is, for the web player too: `afterFailure` there.
  * - `fail`: a steady error overlay. Nothing automatic clears it; only Retry, a quality or audio choice, another channel
- *   or Close. A failed play request is always this: a server error (tuner_busy, no_signal, transcoder_busy,
- *   stream_failed…) is not fixed by asking again at once, and a re-encode would take another tuner or encoder slot.
+ *   or Close. Every other failed play request is this: a server error (tuner_busy, no_signal, transcoder_busy…) is not
+ *   fixed by asking again at once, and a re-encode would take another tuner or encoder slot.
  * - `wait`: nothing to do yet (keep loading).
  */
+import { afterFailure } from './fileFollow';
+
 export type FailureSource =
   /** The play request failed (an error from the server, a timeout): nothing was attached. */
   | 'request'
@@ -22,12 +26,19 @@ export type FailureSource =
   /** A live channel attached LIVE_START_MS ago and has shown no picture, with no error. */
   | 'noPicture';
 
-export type FailureAction = 'reconnect' | 'reencode' | 'fail' | 'wait';
+export type FailureAction = 'reconnect' | 'reencode' | 'otherFile' | 'fail' | 'wait';
 
 export function failureAction(o: {
   source: FailureSource;
-  /** The attached load has played. */
+  /** The attached load has played. A film from the server: its file has, in any load of this film. */
   played: boolean;
+  /** The play request was answered `stream_failed`: the one refusal that can be about the file. */
+  streamFailed: boolean;
+  /** A film with something else left to play (`fileFailed` isn't null). */
+  canPlayOther: boolean;
+  /** fileFollow.ts `fileGone` and `mainLeft`. */
+  gone?: boolean;
+  mainLeft?: boolean;
   /** A live channel (not catch-up). */
   liveNow: boolean;
   /** A downloaded file. */
@@ -45,6 +56,13 @@ export function failureAction(o: {
   /** Takes a reconnect from the budget; false when it is spent. Called only when a reconnect would be the answer. */
   take: () => boolean;
 }): FailureAction {
+  if (o.canPlayOther && !o.liveNow && !o.offline && !o.casting && o.source !== 'noPicture') {
+    const next = afterFailure({
+      shown: o.played, decode: false, gone: o.gone, mainLeft: o.mainLeft, canReconnect: o.take,
+      request: o.source === 'request' ? { code: o.streamFailed ? 'stream_failed' : null } : undefined,
+    });
+    return next === 'file' ? 'otherFile' : next === 'error' ? 'fail' : next;
+  }
   if (o.source === 'request') return 'fail';
   if (o.source === 'noPicture') {
     if (!o.liveNow || o.played || o.casting) return 'wait';

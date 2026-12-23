@@ -24,7 +24,8 @@ import { AccessibilityInfo, ActivityIndicator, AppState, Dimensions, Platform, P
 import { useHinge } from 'expo-hinge';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QUALITY_OPTIONS, castDeviceProfile } from '@/api/profiles';
-import type { Channel, Chapter, Item, Marker, PlaybackInfo, ProgressReport, RemoteSubtitle, SongIdResponse, SubtitleTrack } from '@/api/types';
+import type { Channel, Chapter, Item, Marker, PlaybackInfo, ProgressReport, SongIdResponse, SubtitleDownloadAnswer, SubtitleTrack } from '@/api/types';
+import { ApiError } from '@/api/client';
 import { CastButton, castMediaInfo, isOurMedia, useCast } from '@/cast';
 import { Button } from '@/components/Button';
 import { FocusRingColor, Focusable } from '@/components/Focusable';
@@ -65,6 +66,9 @@ import { HINGE_CLEAR, bookSubtitleBox, foldLayout, rotationLockAvailable, sidePa
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { measureBandwidth } from './bandwidth';
 import { useMarathon } from './marathon';
+import { fileFields, fileFailed, fileGone, fileShown, fileStopped, fileTracks, mainLeft, newFollow, type FileKind } from './fileFollow';
+import { answerOf, kindOver, linkedTracks, olderTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
+import { DRAWN_SUBTITLES, castPlaybackBody } from './playbackBody';
 import { videoPlaybackRequest } from './warmup';
 import { t as tx } from '@/i18n';
 import { reconnectBudget, watchStall } from './reconnect';
@@ -79,7 +83,7 @@ import { currentPlatform } from '@/api/device';
 import { leave } from '@/utils/leave';
 
 export type PlayerTarget =
-  | { kind: 'vod'; itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen. */ audio?: number; sub?: number | 'off' }
+  | { kind: 'vod'; itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen, with the file that listed them. */ audio?: number; sub?: number | 'off'; from?: string }
   | { kind: 'live'; channelId: string; catchupStart?: string; durationMin?: number; categoryId?: string };
 
 /** Server tracks are drawn by our own overlay; `embedded` (the platform renderer) is only offered offline / for live captions; `burn` = bitmap subtitles burned in by the server. */
@@ -99,7 +103,6 @@ const FITS = ['contain', 'cover', 'fill'] as const;
 const FIT_LABEL: Record<(typeof FITS)[number], string> = { get contain() { return tx('player.picture.fit'); }, get cover() { return tx('app.videoPlayerScreen.fillCrop'); }, get fill() { return tx('player.picture.stretch'); } };
 const FIT_ICON: Record<(typeof FITS)[number], 'contract-outline' | 'expand-outline' | 'resize-outline'> = { contain: 'contract-outline', cover: 'expand-outline', fill: 'resize-outline' };
 
-const langMatch = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.slice(0, 2).toLowerCase() === b.slice(0, 2).toLowerCase();
 
 /** A live channel not playing this long after it attached gets the re-encoded retry an error would (web: 20 s too). */
 const LIVE_START_MS = 20_000;
@@ -175,8 +178,18 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   /** Auto quality (default): bandwidth probe + adaptive master playlist that AVPlayer / ExoPlayer adapt over natively. */
   const [autoQuality, setAutoQuality] = useState(prefs?.maxBitrate == null && prefs?.autoQuality !== false);
   const autoRef = useRef(autoQuality);
-  /** Bitmap subtitle stream burned in by the server (VobSub / DVB / PGS on native), kept across reloads. */
-  const burnRef = useRef<number | null>(null);
+  /** The film's file, and its sound track and subtitle as numbers of that file (fileFollow.ts). */
+  const follow = useRef(newFollow(target.kind === 'vod' ? { picked: target.mediaId, from: target.from, audio: target.audio, subtitle: target.sub === 'off' ? null : target.sub } : {}));
+  /** The kind of the film's start that has no answer yet. */
+  const openKind = useRef<FileKind | null>(null);
+  /** The film's files that have shown a picture: a stream of one of those that shows nothing is the network's fault. */
+  const shownFiles = useRef(new Set<string>());
+  const hasShown = (mediaId: string | null | undefined) => shownFiles.current.has(mediaId ?? '');
+  /** The number that a subtitle of `info` has by now: a download shifts them, and `info` is new only with the next answer. */
+  const numberNow = useRef<(index: number) => number | null>((index) => index);
+  /** The bitmap subtitle (VobSub / DVB / PGS on native) goes into the picture: as last asked for, and in the stream that plays. */
+  const burnRef = useRef(false);
+  const burnedRef = useRef(false);
   const [audioIndex, setAudioIndex] = useState<number | undefined>(undefined);
   const [sub, setSub] = useState<SubChoice>({ kind: 'off' });
   const [embeddedSubs, setEmbeddedSubs] = useState<NativeSubtitleTrack[]>([]);
@@ -236,14 +249,19 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const offlineItem = offlineRec?.item ?? null;
   const vodItemId = target.kind === 'vod' ? target.itemId : null;
   const trickplay = useTrickplay(vodItemId, {
+    mediaId: info?.mediaId,
     // Downloads carry their own sprite sheets (local files), so previews work offline.
     offline: offlineUri ? offlineRec?.trickplay ?? null : null,
-    disabled: !!offlineUri || caps.offline,
+    // Until the server has said which file plays there is nothing to ask for.
+    disabled: !!offlineUri || caps.offline || !info,
     active: scrubbing || pendingSeek != null,
     atMs: pendingSeek ?? pos,
   });
   /** The playing title (episodes sheet, pause overlay). */
   const [vodItem, setVodItem] = useState<Item | null>(offlineRec?.item ?? null);
+  /** The title from the server, asked for once (the first start can need it too). */
+  const titleAsked = useRef<Promise<Item> | null>(null);
+  const askTitle = (id: string) => (titleAsked.current ??= api.item(id));
   const [episodes, setEpisodes] = useState<Item[]>([]);
   const [rate, setRate] = useState(1);
   const rateRef = useRef(1);
@@ -261,15 +279,18 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEffect(() => {
     if (!vodItemId || !downloadsReady || offlineUri || caps.offline || !api) return;
     let cancelled = false;
-    api.item(vodItemId).then((it) => {
+    askTitle(vodItemId).then((it) => {
       if (cancelled) return;
       setChapters(it.chapters?.length ? it.chapters : null);
       setVodItem(it);
-    }).catch(() => undefined);
+    }).catch(() => {
+      titleAsked.current = null;
+    });
     return () => {
       cancelled = true;
     };
-  }, [vodItemId, offlineUri, api]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vodItemId, downloadsReady, offlineUri, api]);
   /** Online playback of a library item: can search subtitles online / watch together. */
   const onlineVod = !!vodItemId && !offlineUri && status === 'signed-in';
   const syncOn = sync.enabled && onlineVod;
@@ -287,6 +308,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const castUrlRef = useRef<string | null>(null);
   /** Media position that receiver stream time 0 corresponds to. */
   const castOffsetRef = useRef(0);
+  /**
+   * A film: where the receiver was sent (a new stream or a seek), until it says so itself. 'loading': a new stream is on
+   * its way; 'checking': whether the one it plays has the place; 'told': its next position is the new one.
+   */
+  const castGoing = useRef<{ ms: number; state: 'loading' | 'checking' | 'told' } | null>(null);
   /** Bumped after each successful load on the receiver (re-applies the subtitle track). */
   const [castTick, setCastTick] = useState(0);
   const castStatus = casting && castUrlRef.current && isOurMedia(cast.mediaStatus, castUrlRef.current) ? cast.mediaStatus : null;
@@ -296,11 +322,16 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const pendingStartRef = useRef<number | null>(null);
   const movieStart = useRef<ReturnType<typeof movieStartGuard>>(null);
   const posRef = useRef(0);
-  /** Reloading seeks on transcoded streams, coalesced (src/player/seekCoalesce.ts); created below with `load`. */
+  /** Reloading seeks (a new stream from there), coalesced (src/player/seekCoalesce.ts): `reloadAt` is set below, with `load`. */
   const seekReload = useRef<SeekCoalescer | null>(null);
   /** Base for a relative seek: a pending reload's target, else the position. */
   const seekFrom = () => seekBase(seekReload.current?.pending() ?? null, posRef.current);
   const reloadAt = useRef<((ms: number) => void) | null>(null);
+  /** Outside what the server has made: a new stream from there, once the taps / presses stop. */
+  const restartAt = useCallback((ms: number) => {
+    seekReload.current ??= createSeekCoalescer((at) => reloadAt.current?.(at));
+    seekReload.current.request(ms);
+  }, []);
   useEffect(
     () => () => {
       seekReload.current?.cancel();
@@ -317,8 +348,6 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const osdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seekDialTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** After an online subtitle download: pick the new track once playback is re-requested. */
-  const autoPickSub = useRef<{ prev: Set<number>; language: string } | null>(null);
   posRef.current = pos;
   durRef.current = dur;
   const playingRef = useRef(false);
@@ -357,6 +386,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     },
     [api, vodItemId, offlineUri],
   );
+  const stopSession = useCallback((sessionId: string) => void api.stopSession(sessionId).catch(() => undefined), [api]);
   /**
    * Stop a server session. One that stalled first gets its final stall count, so the server's end-of-session log line
    * and the admin's session details include the stalls that led to this reload or reconnect.
@@ -372,41 +402,61 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     [api, vodItemId, player],
   );
 
-  /** Pick subtitles for fresh PlaybackInfo: a just-downloaded track, or the user's defaults on first load. */
+  /** Live TV and catch-up: the viewer's settings choose the subtitles of the first load. */
   const applySubtitleDefaults = useCallback(
     (pi: PlaybackInfo) => {
-      const pickNew = autoPickSub.current;
-      if (pickNew) {
-        autoPickSub.current = null;
-        const fresh = pi.subtitles.filter((s) => !pickNew.prev.has(s.index));
-        const pick = fresh.find((s) => langMatch(s.language, pickNew.language)) ?? fresh[0];
-        if (pick) setSub({ kind: 'server', track: pick });
-      }
-      if (firstLoad.current) {
-        firstLoad.current = false;
-        // A subtitle chosen on the title screen replaces the automatic choice.
-        const chosen = target.kind === 'vod' ? target.sub : undefined;
-        const chosenTrack = typeof chosen === 'number' ? pi.subtitles.find((s) => s.index === chosen) : undefined;
-        if (chosen === 'off' || chosenTrack) {
-          setSub(chosenTrack ? { kind: 'server', track: chosenTrack } : { kind: 'off' });
-          return;
-        }
-        // Shared rules (primary + secondary language; foreign audio turns full subtitles on in Auto).
-        const chosenAudio = target.kind === 'vod' && target.audio != null ? pi.audioStreams.find((a) => a.index === target.audio) : undefined;
-        const audioNow = chosenAudio ?? pickAudio(pi.audioStreams, prefs ?? {}, pi.originalLanguage ?? null) ?? pi.audioStreams.find((a) => a.default) ?? pi.audioStreams[0];
-        const pick = pickSubtitle(pi.subtitles, prefs ?? {}, audioNow?.language ?? null);
-        setSub(pick ? { kind: 'server', track: pick } : { kind: 'off' });
-      }
+      if (!firstLoad.current) return;
+      firstLoad.current = false;
+      // Shared rules (primary + secondary language; foreign audio turns full subtitles on in Auto).
+      const audioNow = pickAudio(pi.audioStreams, prefs ?? {}, pi.originalLanguage ?? null) ?? pi.audioStreams.find((a) => a.default) ?? pi.audioStreams[0];
+      const pick = pickSubtitle(pi.subtitles, prefs ?? {}, audioNow?.language ?? null);
+      setSub(pick ? { kind: 'server', track: pick } : { kind: 'off' });
     },
-    [prefs, target],
+    [prefs],
   );
+  /** A film's stream takes over: show the sound and subtitle the server found in its file. `burn`: asked for in the picture. */
+  const showTracks = useCallback((pi: PlaybackInfo, burn: boolean) => {
+    const shown = tracksAfter(follow.current, pi, burn);
+    follow.current = shown.follow;
+    openKind.current = null;
+    numberNow.current = (index) => index;
+    burnRef.current = shown.burned;
+    burnedRef.current = shown.burned;
+    setAudioIndex(shown.audio);
+    let on = shown.subtitle;
+    if (on === undefined) {
+      // An older server doesn't say which one is on: the viewer's settings choose, unless one is or it was switched off.
+      on = olderTracks(shown.follow, pi, prefsRef.current ?? {}).subtitle;
+      follow.current = fileTracks(shown.follow, { subtitle: on });
+    }
+    const track = pi.subtitles.find((x) => x.index === on);
+    // The same text keeps its object: a new one would be fetched again on every seek that needs a new stream.
+    if (shown.burned && on != null) setSub({ kind: 'burn', index: on });
+    else setSub((v) => (!track ? { kind: 'off' } : v.kind === 'server' && v.track.index === track.index && v.track.url === track.url ? v : { kind: 'server', track }));
+    if (shown.newFile) {
+      // AutoSync results go by the numbers of the file they were made for.
+      setSyncMaps({});
+      setAutoRefIndex(null);
+    }
+  }, []);
 
   // ----- casting -----
   /** Request a Chromecast-friendly stream and load it on the receiver. */
-  const castLoadRef = useRef<(startMs: number | undefined, opts: { audio?: number; bitrate?: number | null }) => Promise<void>>(async () => undefined);
+  const castLoadRef = useRef<(startMs: number | undefined, opts: { bitrate?: number | null; burn?: boolean; kind?: FileKind }) => Promise<void>>(async () => undefined);
   castLoadRef.current = async (startMs, opts) => {
     const client = castClientRef.current;
     if (!client) return;
+    seekReload.current?.cancel();
+    const gen = ++loadGen.current;
+    // Overtaken by another load (or the player closed), or no longer casting.
+    const stale = () => gen !== loadGen.current || !castingRef.current;
+    const going = { ms: startMs ?? 0, state: 'loading' as const };
+    if (target.kind === 'vod') {
+      castGoing.current = going;
+      openKind.current = kindOver(openKind.current, opts.kind ?? 'carry');
+      burnRef.current = opts.burn ?? burnRef.current;
+    }
+    const burn = burnRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -421,25 +471,21 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         endSession(prev);
       }
       const liveNow = target.kind === 'live' && !catchup;
-      const pi =
+      const ask =
         target.kind === 'live'
-          ? await api.playChannel(channelId, { ...(catchup ? { catchupStart: catchup.start, catchupDurationMin: catchup.durationMin } : {}), forceHls: true })
-          : await api.playback(target.itemId, {
-              mediaId: target.mediaId,
-              startMs: startMs != null ? Math.round(startMs) : undefined,
-              audioStreamIndex: opts.audio,
-              subtitleStreamIndex: null, // sidecar WebVTT tracks are sent to the receiver instead
+          ? api.playChannel(channelId, { ...(catchup ? { catchupStart: catchup.start, catchupDurationMin: catchup.durationMin } : {}), forceHls: true })
+          : api.playback(target.itemId, castPlaybackBody({
+              startMs, file: fileFields(follow.current, openKind.current ?? 'carry'), burn,
               deviceProfile: castDeviceProfile('video', opts.bitrate === undefined ? maxBitrate : opts.bitrate),
-            });
-      if (!castingRef.current) {
-        api.stopSession(pi.sessionId).catch(() => undefined);
-        return;
-      }
+            }));
+      const pi = await answerOf(ask, stale, stopSession);
+      if (!pi) return;
       infoRef.current = pi;
       // The receiver's stalls aren't seen here: its reports must not carry the phone's (an open one grew in each).
       stalls.current = stallLog();
       setInfo(pi);
-      applySubtitleDefaults(pi);
+      if (target.kind === 'live') applySubtitleDefaults(pi);
+      else showTracks(pi, burn);
       castOffsetRef.current = pi.streamStartMs ?? 0;
       if (pi.durationMs) setDur(pi.durationMs);
       const mediaInfo = castMediaInfo(api, pi, {
@@ -451,15 +497,39 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       castUrlRef.current = mediaInfo.contentUrl;
       const from = pi.startMs || startMs || 0;
       await client.loadMedia({ mediaInfo, autoplay: true, startTime: liveNow ? undefined : Math.max(0, (from - castOffsetRef.current) / 1000) });
-      if (!liveNow) setPos(from);
+      if (stale()) return;
+      // A seek since then has a place of its own, and a stream for it is next.
+      const moved = target.kind === 'vod' && castGoing.current !== going;
+      if (!liveNow && !moved) setPos(from);
+      if (target.kind === 'vod' && !moved) castGoing.current = { ms: from, state: 'told' };
       setCastTick((n) => n + 1);
     } catch (e) {
+      if (stale()) return;
       // A live channel's server codes (tuner_busy, no_signal, transcoder_busy) in the interface language, as without casting.
       setError(liveStartErrorText(e, tx('app.videoPlayerScreen.couldNotStartCasting')));
     } finally {
-      setLoading(false);
+      if (gen === loadGen.current) setLoading(false);
     }
   };
+  /** A seek on the Chromecast: in the stream it plays when that has the place, else in a new one from there. */
+  const castSeekRef = useRef<(ms: number) => void>(() => undefined);
+  const castSeek = (ms: number) => {
+    const tell = () => void castClientRef.current?.seek({ position: Math.max(0, (ms - castOffsetRef.current) / 1000) }).catch(() => undefined);
+    if (isLive) return tell();
+    seekReload.current?.cancel();
+    const pi = infoRef.current;
+    // While it has no stream (one is on its way, or failed) there is nothing to seek in.
+    const none = !pi || castGoing.current?.state === 'loading';
+    const going = { ms, state: none ? 'loading' as const : 'checking' as const };
+    castGoing.current = going;
+    void (none ? Promise.resolve(false) : streamHas(pi, ms, () => fetch(api.absolute(pi.url), { headers: api.headersFor(pi.url) }).then((r) => r.text()))).then((has) => {
+      if (castGoing.current !== going || !castingRef.current) return; // another seek or stream since
+      if (!has) return restartAt(ms);
+      castGoing.current = { ms, state: 'told' };
+      tell();
+    });
+  };
+  castSeekRef.current = castSeek;
 
   // ----- loading -----
   const loadGen = useRef(0);
@@ -473,6 +543,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const resumeAt = () => posRef.current || lastStartRef.current;
   /** The load generation that has played: a later error is a dropout to recover from, not a stream that can't start. */
   const playedGen = useRef(-1);
+  /** Paused with the film's stream on screen: when the player starts another one by itself, that stays paused too. */
+  const viewerPaused = useRef(false);
   const reconnects = useRef(reconnectBudget());
   /** When the current load first played: stalls in the next few seconds are the start-up fill. */
   const playingSince = useRef<number | null>(null);
@@ -534,8 +606,30 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     }
   };
   const fail = (message: string) => failRef.current(message);
+  /** A film from the server, whose files failurePolicy.ts can choose between. */
+  const film = !isLive && !offlineUri;
+  /** What failurePolicy.ts asks about them. A server that doesn't name the main file (an older one) plays only the one it is asked for. */
+  const filesLeft = () => {
+    const f = follow.current;
+    const older = f.playing !== null && f.main === null;
+    return { canPlayOther: film && !older && fileFailed(f) !== null, gone: fileGone(f), mainLeft: mainLeft(f) };
+  };
+  /** The film's file can't be played here, or is gone: go on at the same place with what comes next (fileFollow.ts `fileFailed`). */
+  const nextFileRef = useRef<(startMs: number | undefined) => void>(() => undefined);
+  nextFileRef.current = (startMs) => {
+    follow.current = fileFailed(follow.current) ?? follow.current;
+    flash(tx('player.switchingStream'));
+    void load(startMs, { paused: viewerPaused.current });
+  };
+  /** The film's start was refused: whether another file is next. The file asked for; where the server chose, the one it chose before. */
+  const startRefused = useRef<(e: unknown) => boolean>(() => false);
+  startRefused.current = (e) => failureAction({
+    source: 'request', played: hasShown(fileFields(follow.current, openKind.current ?? 'carry').mediaId ?? follow.current.playing),
+    streamFailed: e instanceof ApiError && e.code === 'stream_failed', ...filesLeft(),
+    liveNow: isLive, offline: !!offlineUri, casting: castingRef.current, reencoded: false, copyPlayed: false, take: () => false,
+  }) === 'otherFile';
   const load = useCallback(
-    async (startMs: number | undefined, opts: { audio?: number; bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: number | null; measuredBps?: number | null } = {}) => {
+    async (startMs: number | undefined, opts: { bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: boolean; measuredBps?: number | null; /** A film: fileFollow.ts. */ kind?: FileKind } = {}) => {
       lastStartRef.current = startMs;
       // Any load supersedes a coalesced reload that has not run yet.
       seekReload.current?.cancel();
@@ -548,7 +642,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       const target = targetRef.current;
       const stale = (p: PlaybackInfo | null) => {
         if (gen === loadGen.current) return false;
-        if (p) api.stopSession(p.sessionId).catch(() => undefined);
+        if (p) stopSession(p.sessionId);
         return true;
       };
       setLoading(true);
@@ -587,22 +681,24 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           copy = catchup || reencode ? null : channelId;
         } else {
           const auto = opts.auto ?? autoRef.current;
-          const burn = opts.burn !== undefined ? opts.burn : burnRef.current;
+          openKind.current = kindOver(openKind.current, opts.kind ?? 'carry');
+          const burn = (burnRef.current = opts.burn ?? burnRef.current);
           // A stall step-down passes the fresh measurement it decided on.
           measured = auto ? opts.measuredBps ?? (await measureBandwidth(api)) : null;
           if (stale(null)) return;
           // Same builder as the instant-play warm-up (warmup.ts), so a prepared stream is adopted.
-          pi = await api.playback(target.itemId, videoPlaybackRequest({
-            mediaId: target.mediaId, startMs, audio: opts.audio, burn: burn ?? null, auto,
+          pi = await answerOf(api.playback(target.itemId, videoPlaybackRequest({
+            startMs, file: fileFields(follow.current, openKind.current), burn, auto,
             bitrate: opts.bitrate === undefined ? maxBitrate : opts.bitrate, measuredBps: measured, prefs: prefsRef.current,
             external: player.isExternalPlaybackActive,
-          }));
-          if (stale(pi)) return;
+          })), () => gen !== loadGen.current, stopSession);
+          if (!pi) return;
           uri = api.absolute(pi.url);
+          showTracks(pi, burn);
         }
         infoRef.current = pi;
         setInfo(pi);
-        if (pi) applySubtitleDefaults(pi);
+        if (pi && target.kind === 'live') applySubtitleDefaults(pi);
         const initialStart = (pi ? pi.startMs ?? startMs : startMs) ?? null;
         pendingStartRef.current = initialStart;
         movieStart.current = movieStartGuard(target.kind === 'vod' && !!pi?.isHls, initialStart, pi?.streamStartMs);
@@ -613,6 +709,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         if (pi?.startMs != null) lastStartRef.current = pi.startMs;
         attachedGen.current = gen;
         attachedCopy.current = copy;
+        if (!opts.paused) viewerPaused.current = false;
         stalls.current = stallLog();
         playingSince.current = null;
         startedWithBps.current = measured;
@@ -631,27 +728,34 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         if (!opts.paused) player.play();
       } catch (e) {
         if (gen !== loadGen.current) return;
-        // A failed play request is final (failurePolicy.ts): asking again at once, or re-encoded, takes another tuner
-        // or encoder slot. Server codes (tuner_busy, no_signal, transcoder_busy) in the interface language.
+        if (startRefused.current(e)) return nextFileRef.current(startMs);
+        // Any other failed play request is final (failurePolicy.ts): asking again at once, or re-encoded, takes another
+        // tuner or encoder slot. Server codes (tuner_busy, no_signal, transcoder_busy) in the interface language.
         fail(liveStartErrorText(e, tx('app.externalPlayerScreen.playbackFailed')));
       }
     },
-    [api, offlineUri, offlineRec?.posterUri, offlineRec?.backdropUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults, endSession],
+    [api, offlineUri, offlineRec?.posterUri, offlineRec?.backdropUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults, showTracks, endSession, stopSession],
   );
+  reloadAt.current = (ms) => void load(ms);
 
   /**
    * Playback went wrong after the request (failurePolicy.ts): reload a stream that had been playing (a bounded number of
    * times), try a live channel this device can't play as sent once more re-encoded by the server (as the web player
-   * does), wait, or fail with `message`. True when playback goes on. Timers and the stall watch call it via recoverRef.
+   * does), go on with another file of the film, wait, or fail with `message`. True when playback goes on. Timers and
+   * the stall watch call it via recoverRef.
    */
   const recover = (source: Exclude<FailureSource, 'request'>, message: string): boolean => {
     const key = liveReencodeKey(api.baseUrl, channelId);
     // This load is already a re-encode (the server names its bitrate): asking for the re-encode would change nothing
     // and be remembered for the app session (a copy at home would then be re-encoded).
     const reencodeLoad = isLive && !!infoRef.current?.maxBitrate;
+    if (film && source === 'player') follow.current = fileStopped(follow.current);
     const action = failureAction({
       source,
-      played: playedGen.current === loadGen.current,
+      // A film's reconnect that fails before its first picture is the network's, when the file has been shown before.
+      played: playedGen.current === loadGen.current || (film && hasShown(infoRef.current?.mediaId)),
+      streamFailed: false,
+      ...filesLeft(),
       copyPlayed: copyPlayedFor.current === channelId || (reencodeLoad && reencodePlayedFor.current === channelId),
       liveNow: isLive && !catchup,
       offline: !!offlineUri,
@@ -662,8 +766,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (action === 'reconnect') {
       if (isLive && !catchup) void load(0);
       // For a silent stall, preserve native pause intent across replace() as on a quality change.
-      // An explicit player error still needs play() on the new source.
-      else void load(resumeAt(), { audio: audioIndex, paused: source === 'stall' && !player.playing });
+      // An explicit player error still needs play() on the new source, unless the viewer had paused.
+      else void load(resumeAt(), { paused: viewerPaused.current || (source === 'stall' && !player.playing) });
+      return true;
+    }
+    if (action === 'otherFile') {
+      nextFileRef.current(resumeAt());
       return true;
     }
     if (action === 'reencode') {
@@ -720,7 +828,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       // (lock screen, AirPods out, the media notification) raises no event and leaves status 'loading'. Without play(),
       // the native player keeps its own play or pause across replace() (AVPlayer.rate, ExoPlayer playWhenReady): a
       // stall plays on in the lower stream, a pause stays paused (the statusChange listener then reports it).
-      void load(resumeAt(), { audio: audioIndex, measuredBps: bps, paused: !playingRef.current });
+      void load(resumeAt(), { measuredBps: bps, paused: !playingRef.current });
       // load() took its generation before its first await: the guard holds for that load only.
       steppedDown.current = { gen: loadGen.current, fromKbps: streamKbps };
     });
@@ -774,11 +882,23 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   // Initial load + live channel changes.
   useEffect(() => {
     if (target.kind === 'vod' && !downloadsReady) return;
+    if (target.kind === 'vod' && target.audio != null) setAudioIndex(target.audio);
     // No start given (Continue Watching deep links, the next episode): undefined lets the server resume.
-    // An audio track chosen on the title screen starts the stream with it.
-    const chosenAudio = target.kind === 'vod' ? target.audio : undefined;
-    if (chosenAudio != null) setAudioIndex(chosenAudio);
-    void load(target.kind === 'vod' ? target.startMs : 0, chosenAudio != null ? { audio: chosenAudio } : {});
+    const begin = (burn = false) => void load(target.kind === 'vod' ? target.startMs : 0, { kind: 'start', burn });
+    if (target.kind !== 'vod' || offlineUri || typeof target.sub !== 'number') return begin();
+    // A subtitle chosen on the title screen: only the title says whether it is one our overlay (or a Chromecast) can't draw.
+    let left = false;
+    void askTitle(target.itemId).catch(() => null).then((it) => {
+      if (left) return;
+      if (!it) return begin();
+      const { follow: linked, burn } = linkedTracks(target.from ? it.media?.find((m) => m.id === target.from) : it.media?.[0], target.audio, target.sub, DRAWN_SUBTITLES);
+      follow.current = { ...linked, picked: follow.current.picked };
+      // Burning in is converting, which a viewer may not be allowed.
+      begin(burn && user?.allowTranscode !== false);
+    });
+    return () => {
+      left = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId, catchup, downloadsReady]);
 
@@ -810,6 +930,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   );
 
   // ----- player events -----
+  /** The film's stream shows its picture: a later failure is a dropout to reconnect from. */
+  const pictureShown = () => {
+    shownFiles.current.add(infoRef.current?.mediaId ?? '');
+    follow.current = fileShown(follow.current);
+  };
   useEventListener(player, 'timeUpdate', ({ currentTime, bufferedPosition }) => {
     if (castingRef.current) return;
     if (movieStart.current) {
@@ -839,7 +964,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       playingSince.current ??= Date.now();
       if (isLive && !catchup && infoRef.current?.maxBitrate) reencodePlayedFor.current = channelId;
       else if (attachedCopy.current) copyPlayedFor.current = attachedCopy.current;
+      if (film) pictureShown();
     }
+    // Not a stall ('loading') or an error, nor the old source while another one takes its place.
+    if (isPlaying) viewerPaused.current = false;
+    else if (film && player.status === 'readyToPlay' && sourceReady.current && attachedGen.current === loadGen.current) viewerPaused.current = true;
     // AVPlayer and ExoPlayer report a stall as status 'loading' before playing stops (counted there); make sure here.
     if (isPlaying) stalls.current.end();
     else if (player.status === 'loading') noteStall();
@@ -878,6 +1007,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (s === 'readyToPlay') {
       // Only the attached load clears an error: never a failed (unloaded) source, or the old one after a change.
       if (attachedGen.current === loadGen.current) setError(null);
+      // A film that stays paused shows its picture without playing, and no playingChange comes to tell the server.
+      if (film && viewerPaused.current && attachedGen.current === loadGen.current && playedGen.current !== loadGen.current && !player.playing) {
+        pictureShown();
+        report('paused');
+      }
       // ExoPlayer / AVPlayer may ignore a seek issued during sourceLoad before readyToPlay: retry if still pending.
       const start = pendingStartRef.current;
       if (start != null) {
@@ -966,11 +1100,13 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (casting === wasCasting.current) return;
     wasCasting.current = casting;
     if (casting) {
-      void castLoadRef.current(resumeAt(), { audio: audioIndex });
+      void castLoadRef.current(resumeAt(), { kind: 'start' });
     } else {
       castUrlRef.current = null;
+      castGoing.current = null;
+      viewerPaused.current = true;
       setControls(true);
-      void load(resumeAt(), { audio: audioIndex, paused: true });
+      void load(resumeAt(), { kind: 'start', paused: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [casting]);
@@ -999,6 +1135,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   }, [castStatus]);
   useEffect(() => {
     if (!castStatus || (isLive && !catchup)) return;
+    // Until it was told where to go, the receiver says where it was before.
+    if (castGoing.current && castGoing.current.state !== 'told') return;
+    castGoing.current = null;
     setPos(cast.positionMs + castOffsetRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cast.positionMs, !!castStatus]);
@@ -1211,7 +1350,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       reencodePlayedFor.current = null;
       forgetLiveReencode(liveReencodeKey(api.baseUrl, channelId));
     }
-    void load(isLive && !catchup ? 0 : resumeAt(), { audio: audioIndex });
+    void load(isLive && !catchup ? 0 : resumeAt());
   };
 
   const goNext = useCallback((nextId: string) => {
@@ -1240,7 +1379,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       lastStartRef.current = target;
       const pi = infoRef.current;
       if (castingRef.current) {
-        void castClientRef.current?.seek({ position: Math.max(0, (target - castOffsetRef.current) / 1000) }).catch(() => undefined);
+        castSeekRef.current(target);
         setPos(target);
         setUpNextDismissed(false);
         return;
@@ -1248,10 +1387,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       const streamS = (target - offsetRef.current) / 1000;
       const streamDur = player.duration;
       if (pi && pi.method !== 'direct' && (streamS < 0 || (isFinite(streamDur) && streamDur > 0 && streamS > streamDur - 1))) {
-        // Outside what the server has transcoded: restart the transcode there, once the taps / presses stop.
-        reloadAt.current = (ms) => void load(ms, { audio: audioIndex });
-        if (!seekReload.current) seekReload.current = createSeekCoalescer((ms) => reloadAt.current?.(ms));
-        seekReload.current.request(target);
+        restartAt(target);
       } else {
         seekReload.current?.cancel();
         player.currentTime = Math.max(0, streamS);
@@ -1259,7 +1395,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       setPos(target);
       setUpNextDismissed(false);
     },
-    [canSeek, player, load, audioIndex],
+    [canSeek, player, restartAt],
   );
   /** A seek the user asked for: also sent to the watch-together room. */
   const userSeek = useCallback(
@@ -1635,13 +1771,15 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     setSheet(null);
     if (index === currentAudio) return;
     setAudioIndex(index);
+    follow.current = fileTracks(follow.current, { audio: index });
     const pi = infoRef.current;
     const native = player.availableAudioTracks;
     const pos0 = audioStreams.findIndex((a) => a.index === index);
-    if (!castingRef.current && (!pi || pi.method === 'direct' || pi.method === 'remux') && native.length === audioStreams.length && native[pos0]) {
+    // Not while a start has no answer: that one is for the sound before.
+    if (!castingRef.current && openKind.current === null && (!pi || pi.method === 'direct' || pi.method === 'remux') && native.length === audioStreams.length && native[pos0]) {
       player.audioTrack = native[pos0];
     } else {
-      void load(resumeAt(), { audio: index });
+      void load(resumeAt());
     }
   };
 
@@ -1665,7 +1803,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       });
     // Bitmap formats our overlay can't draw: an explicit burn-in choice (the server transcodes).
     const burnable = info?.burnInSubtitles ?? [];
-    if (burnable.length && !casting)
+    // (Not offered for a Chromecast, but listed while one is on.)
+    if (burnable.length && (!casting || sub.kind === 'burn'))
       sections.push({
         title: tx('app.videoPlayerScreen.burnedInBitmap'),
         options: burnable.map((s) => ({
@@ -1708,6 +1847,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     setAutoBusy(true);
     try {
       const r = await api.autoSyncSubtitles(vodItemId, { mediaId: info.mediaId, subtitleIndex: track.index, referenceIndex: syncRef });
+      if (infoRef.current?.mediaId !== info.mediaId) return; // another file plays by now: the number is another subtitle's
       if (r.score < 0.3) {
         flash(tx('player.autoSyncNoMatch'));
         return;
@@ -1727,11 +1867,13 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (key === 'sync') return setSheet('sync');
     setSheet(null);
     const [kind, idx] = key.split(':');
-    // Leaving or entering burn-in needs a new stream.
-    const wantBurn = kind === 'b' ? Number(idx) : null;
-    if (wantBurn !== burnRef.current) {
-      burnRef.current = wantBurn;
-      void load(resumeAt(), { audio: audioIndex, burn: wantBurn });
+    const burn = kind === 'b';
+    if (burn && sub.kind === 'burn' && sub.index === Number(idx)) return;
+    if (film && kind !== 'e') {
+      follow.current = fileTracks(follow.current, { subtitle: key === 'off' ? null : numberNow.current(Number(idx)) });
+      // Leaving or entering burn-in needs a new stream.
+      const again = subtitleRestarts(follow.current, burn, burnedRef.current, openKind.current, burnRef.current);
+      if (again) void load(resumeAt(), { burn, kind: again });
     }
     if (key === 'off') return setSub({ kind: 'off' });
     if (kind === 'b') {
@@ -1755,7 +1897,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (autoQuality) return;
       setAutoQuality(true);
       autoRef.current = true;
-      void load(resumeAt(), { audio: audioIndex, auto: true });
+      void load(resumeAt(), { kind: 'start', auto: true });
       return;
     }
     const kbps = key === 'orig' ? null : Number(key);
@@ -1763,15 +1905,42 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     setAutoQuality(false);
     autoRef.current = false;
     setMaxBitrate(kbps);
-    void load(resumeAt(), { audio: audioIndex, bitrate: kbps, auto: false });
+    void load(resumeAt(), { kind: 'start', bitrate: kbps, auto: false });
   };
 
-  const onSubtitleDownloaded = (_item: Item, remote: RemoteSubtitle) => {
-    setSheet(null);
-    autoPickSub.current = { prev: new Set((infoRef.current?.subtitles ?? []).map((s) => s.index)), language: remote.language };
+  /**
+   * A subtitle was downloaded for the file `mediaId`: re-request playback at the current position, so that it is listed and
+   * shown. Always called through the ref: a download can take long, and only what plays when it is done counts.
+   */
+  const subtitleDownloadedRef = useRef<(updated: SubtitleDownloadAnswer, mediaId?: string) => void>(() => undefined);
+  subtitleDownloadedRef.current = (updated, mediaId) => {
+    setSheet((v) => (v === 'online' ? null : v));
     flash(tx('app.videoPlayerScreen.subtitlesDownloaded'));
-    // Re-request playback at the current position so the new track is listed.
-    void load(resumeAt(), { audio: audioIndex });
+    setVodItem(updated);
+    // Without the title's list from before (it didn't load), the new list and the name of the new one do.
+    const change = subtitlesChanged(follow.current, burnRef.current, vodItem?.media ?? updated.media, updated.media, mediaId, updated.addedSubtitle);
+    if (!change) {
+      // Nothing to compare the new list with: ask again all the same, so that it is listed.
+      if (!vodItem) void load(resumeAt(), { paused: viewerPaused.current });
+      return;
+    }
+    follow.current = change.follow;
+    // The menu and AutoSync's results go by number. What is on screen stays until the answer.
+    const earlier = numberNow.current;
+    numberNow.current = (index) => {
+      const n = earlier(index);
+      return n === null ? null : change.numberNow(n);
+    };
+    setSyncMaps((maps) => {
+      const moved: typeof maps = {};
+      for (const [index, map] of Object.entries(maps)) {
+        const n = change.numberNow(Number(index));
+        if (n !== null && n !== change.added) moved[n] = map;
+      }
+      return moved;
+    });
+    if (change.follow.subtitle === null) setSub({ kind: 'off' });
+    void load(resumeAt(), { burn: change.burn, paused: viewerPaused.current });
   };
 
   const recordNow = async () => {
@@ -1862,6 +2031,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           }
           return {
             itemId: vodItemId,
+            mediaId: isLive ? undefined : infoRef.current?.mediaId ?? follow.current.playing ?? undefined,
             channelId: isLive ? channelIdRef.current : null,
             title: ri.title || null,
             subtitle: ri.subtitle,
@@ -2155,7 +2325,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
                     setSong('busy');
                     setSheet('songid');
                     api
-                      .post<SongIdResponse>(`/songid/items/${encodeURIComponent(target.itemId)}`, { positionMs: Math.round(posRef.current), audioIndex: audioIndex ?? null })
+                      .post<SongIdResponse>(`/songid/items/${encodeURIComponent(target.itemId)}`, { positionMs: Math.round(posRef.current), audioIndex: audioIndex ?? null, mediaId: info?.mediaId })
                       .then(setSong)
                       .catch((e) => setSong({ available: false, reason: e instanceof Error ? e.message : String(e), source: 'file', match: null, positionMs: null, cached: false }));
                   }}
@@ -2264,7 +2434,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           ) : null}
         </View>
       </Sheet>
-      {onlineVod && vodItemId ? <OnlineSubtitlesSheet visible={sheet === 'online'} itemId={vodItemId} onClose={() => setSheet(null)} onDownloaded={onSubtitleDownloaded} /> : null}
+      {onlineVod && vodItemId ? <OnlineSubtitlesSheet visible={sheet === 'online'} itemId={vodItemId} mediaId={info?.mediaId} onClose={() => setSheet(null)} onDownloaded={(updated, mediaId) => subtitleDownloadedRef.current(updated, mediaId)} /> : null}
       {canPlayOn ? (
         <PlayOnSheet
           visible={sheet === 'playon'}

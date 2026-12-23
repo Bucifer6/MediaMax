@@ -52,15 +52,17 @@ const SAVER_BELOW_BPS = 3_000_000;
 
 /**
  * Trickplay manifest for an item (null while loading, when absent (404), off, or on error).
+ * `mediaId` = the file that plays: each file of a title has its own pictures (without it the main one's).
  * `offline` = manifest of a downloaded copy (sheets are local files). `active` = the user is scrubbing / dialling
  * a seek right now at `atMs` (sheets are fetched then in data-saver mode).
  */
-export function useTrickplay(itemId: string | null, opts: { offline?: TrickplayInfo | null; disabled?: boolean; active?: boolean; atMs?: number } = {}): TrickplayInfo | null {
+export function useTrickplay(itemId: string | null, opts: { mediaId?: string; offline?: TrickplayInfo | null; disabled?: boolean; active?: boolean; atMs?: number } = {}): TrickplayInfo | null {
   const { api } = useSession();
   const mode = useTrickplayMode();
   const [info, setInfo] = useState<TrickplayInfo | null>(null);
   const saver = useRef(true);
   const warmed = useRef(new Set<number>());
+  const { mediaId } = opts;
   const offline = opts.offline ?? null;
   const disabled = !!opts.disabled;
 
@@ -77,7 +79,7 @@ export function useTrickplay(itemId: string | null, opts: { offline?: TrickplayI
     void (async () => {
       const bps = await rememberedBandwidth(api).catch(() => null);
       saver.current = mode === 'saver' || (bps != null && bps < SAVER_BELOW_BPS);
-      const ti = await api.trickplay(itemId, undefined, ctrl.signal).catch(() => null); // 404 = not generated yet
+      const ti = await api.trickplay(itemId, mediaId, ctrl.signal).catch(() => null); // 404 = not generated yet
       if (ctrl.signal.aborted || !ti || !ti.sheets?.length || ti.count <= 0 || ti.intervalMs <= 0) return;
       setInfo(ti);
       if (!saver.current) {
@@ -87,7 +89,7 @@ export function useTrickplay(itemId: string | null, opts: { offline?: TrickplayI
       }
     })();
     return () => ctrl.abort();
-  }, [itemId, api, mode, offline, disabled]);
+  }, [itemId, mediaId, api, mode, offline, disabled]);
 
   const warm = useCallback(
     (ms: number) => {

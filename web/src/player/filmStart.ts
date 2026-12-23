@@ -1,20 +1,23 @@
 /**
- * The answer to a start (VideoPlayer.tsx): whether it still counts, and which sound and subtitle the player shows with
- * it; and when another start is needed: a subtitle picked, downloaded or deleted, a seek on a Cast device, a step of Auto
- * to the main file and back. Pure, unit-tested in test/filmStart.test.ts. Which file is which: fileFollow.ts.
+ * The answer to a film's start: whether it still counts, and which sound and subtitle the player shows with it; and when
+ * another start is needed: a subtitle picked, downloaded or deleted, a seek on a Cast device. Which file is which:
+ * fileFollow.ts. Pure, unit-tested in web/test/filmStart.test.ts: scripts/sync-types.mjs copies this file to the web and
+ * phone apps, next to fileFollow.ts and playerPrefs.ts.
  */
-import type { MediaSource, PlaybackInfo, SubtitleFormat, SubtitleStream } from '@mediamax/shared';
-import type { StreamLevel } from './abr';
-import { afterFailure, fileAnswered, fileFailed, fileFields, fileTracks, newFollow, type FileFollow, type FileKind } from './fileFollow';
-import { lang2, pickAudio, pickSubtitle, type AudioPrefs, type SubtitlePrefs } from './playerPrefs';
-import { SUBTITLE_FORMATS } from './warmupCore';
+import { fileAnswered, fileFields, fileTracks, newFollow, type FileAnswer, type FileFollow, type FileKind } from './fileFollow';
+import { pickAudio, pickSubtitle, type AudioChoice, type AudioPrefs, type SubtitleChoice, type SubtitlePrefs } from './playerPrefs';
+
+/** What is needed here of an answer (PlaybackInfo) and of a file as a title lists it (MediaSource). */
+type Answer = FileAnswer & { subtitles: { index: number }[] };
+export interface ListedSubtitle { index: number; codec: string; key?: string; ocrOf?: number }
+export interface ListedFile { id: string; audioStreams: { index: number }[]; subtitleStreams: ListedSubtitle[] }
 
 /**
  * The answer to a start, or null when the player has replaced that start meanwhile. The server ends or refuses a start
  * as soon as a newer one of the same device arrives, so what comes back for the older one is no error to show.
  */
-export async function answerOf(ask: Promise<PlaybackInfo>, replaced: () => boolean, end: (sessionId: string) => void): Promise<PlaybackInfo | null> {
-  let pi: PlaybackInfo;
+export async function answerOf<T extends { sessionId: string }>(ask: Promise<T>, replaced: () => boolean, end: (sessionId: string) => void): Promise<T | null> {
+  let pi: T;
   try {
     pi = await ask;
   } catch (e) {
@@ -33,15 +36,16 @@ export async function answerOf(ask: Promise<PlaybackInfo>, replaced: () => boole
 export const kindOver = (open: FileKind | null, kind: FileKind): FileKind => (open === 'start' ? 'start' : kind);
 
 /** Subtitles that are pictures, by codec. Every other kind reaches the player as text. */
-const PICTURE_SUBTITLES: Record<string, SubtitleFormat | undefined> = { hdmv_pgs_subtitle: 'pgs', dvd_subtitle: 'vobsub', dvb_subtitle: 'dvb' };
+const PICTURE_SUBTITLES: Record<string, string | undefined> = { hdmv_pgs_subtitle: 'pgs', dvd_subtitle: 'vobsub', dvb_subtitle: 'dvb' };
 
 /**
- * The tracks picked on the title page (?audio= / ?sub=, 'off' for none), which lists those of the main file. `burn`: that
- * subtitle is a picture in a format not among `drawn` (those the device draws itself), so the server has to put it into the
- * film, as after a pick in the player's menu. Like that menu, one with a text copy made by OCR is shown as that text.
+ * The tracks picked on the title page (?audio= / ?sub=, 'off' for none), which lists those of the file `listed`. `burn`:
+ * that subtitle is a picture in a format not among `drawn` (those the device draws itself), so the server has to put it
+ * into the film, as after a pick in the player's menu. Like that menu, one with a text copy made by OCR is shown as that text.
  */
-export function linkedTracks(listed: Pick<MediaSource, 'id' | 'audioStreams' | 'subtitleStreams'> | undefined, audio: string | null, sub: string | null, drawn = SUBTITLE_FORMATS): { follow: FileFollow; burn: boolean } {
-  const picked = <T extends { index: number }>(tracks: T[] | undefined, value: string | null) => (value ? tracks?.find((t) => t.index === Number(value)) : undefined);
+export function linkedTracks(listed: ListedFile | undefined, audio: string | number | null | undefined, sub: string | number | null | undefined, drawn: readonly string[]): { follow: FileFollow; burn: boolean } {
+  const picked = <T extends { index: number }>(tracks: T[] | undefined, value: string | number | null | undefined) =>
+    (value == null || value === '' ? undefined : tracks?.find((t) => t.index === Number(value)));
   const heard = picked(listed?.audioStreams, audio)?.index;
   const subtitle = picked(listed?.subtitleStreams, sub);
   const format = subtitle && PICTURE_SUBTITLES[subtitle.codec];
@@ -65,7 +69,7 @@ export interface ShownTracks {
 }
 
 /** What to show with an accepted answer. `burn`: the request asked for the subtitle in the picture. */
-export function tracksAfter(before: FileFollow, pi: PlaybackInfo, burn: boolean): ShownTracks {
+export function tracksAfter(before: FileFollow, pi: Answer, burn: boolean): ShownTracks {
   const follow = fileAnswered(before, pi);
   const newFile = before.playing === null || follow.playing !== before.from;
   const offered = (index: number | null | undefined) => pi.subtitles.some((s) => s.index === index);
@@ -86,7 +90,7 @@ export function tracksAfter(before: FileFollow, pi: PlaybackInfo, burn: boolean)
  * The tracks with an older server, whose answer doesn't name them. The sound: the track asked for, else the one its own rules
  * choose. The subtitle: what the viewer's settings choose for that sound, unless one is on or switched off already.
  */
-export function olderTracks(follow: FileFollow, pi: Pick<PlaybackInfo, 'audioStreams' | 'subtitles' | 'originalLanguage'>, prefs: AudioPrefs & SubtitlePrefs): { audio?: number; subtitle: number | null } {
+export function olderTracks(follow: FileFollow, pi: { audioStreams: AudioChoice[]; subtitles: SubtitleChoice[]; originalLanguage?: string | null }, prefs: AudioPrefs & SubtitlePrefs): { audio?: number; subtitle: number | null } {
   const heard = pi.audioStreams.find((a) => a.index === follow.audio)
     ?? pickAudio(pi.audioStreams, prefs, pi.originalLanguage ?? null) ?? pi.audioStreams.find((a) => a.default) ?? pi.audioStreams[0];
   const wanted = follow.subtitle === undefined ? pickSubtitle(pi.subtitles, prefs, heard?.language ?? null)?.index : follow.subtitle;
@@ -121,13 +125,13 @@ export interface SubtitleChange {
  * named: the main one); `added`: the new one's key, when the server says it. Null: there is nothing to ask, as another file
  * plays by now or its subtitles are the same. A number is the place in the list, so the others move: the keys stay.
  */
-export function subtitlesChanged(follow: FileFollow, burn: boolean, before: MediaSource[] | undefined, after: MediaSource[] | undefined, mediaId: string | undefined, added?: string): SubtitleChange | null {
+export function subtitlesChanged(follow: FileFollow, burn: boolean, before: ListedFile[] | undefined, after: ListedFile[] | undefined, mediaId: string | undefined, added?: string): SubtitleChange | null {
   const file = mediaId ?? after?.[0]?.id;
   const old = before?.find((m) => m.id === file)?.subtitleStreams;
   const now = after?.find((m) => m.id === file)?.subtitleStreams;
   if (!old || !now || (follow.playing !== null && follow.playing !== file)) return null;
   // Tracks of the file itself have no key and keep their number.
-  const same = (a: SubtitleStream, b: SubtitleStream) => (a.key ? a.key === b.key : !b.key && a.index === b.index);
+  const same = (a: ListedSubtitle, b: ListedSubtitle) => (a.key ? a.key === b.key : !b.key && a.index === b.index);
   const others = now.filter((s) => !old.some((o) => same(o, s)));
   // Somebody else may have downloaded one too: without the server's word only a single one is sure to be the new one.
   const fresh = added ? now.find((s) => s.key === added) : others.length === 1 ? others[0] : undefined;
@@ -147,52 +151,6 @@ export function subtitlesChanged(follow: FileFollow, burn: boolean, before: Medi
   };
 }
 
-/**
- * The bitrate (kbps) of the main file when Auto may go up to it: a copy plays, and only the connection was against the main
- * file. Not when the viewer picked that version, nor after a file failed: it stays with the other one then.
- */
-export const mainAbove = (follow: FileFollow, pi: Pick<PlaybackInfo, 'mainFile'> | null): number | null =>
-  (pi?.mainFile?.speedOnly && !follow.picked && !follow.stay ? pi.mainFile.bitrate : null);
-
-/** The kind of the start for a step of Auto. */
-export const stepKind = (target: Exclude<StreamLevel['kind'], 'variant'>): FileKind => (target === 'main' ? 'main' : 'carry');
-
-/**
- * Whether the main file has no subtitle like the one that is on (`on`, a number in `listed`), so that the viewer's settings
- * chose one. A subtitle that the player draws itself is picked without a request: the server didn't know when it said that
- * only the speed was against the main file.
- */
-export function subtitleLost(on: number | null | undefined, listed: PlaybackInfo['subtitles'], pi: Pick<PlaybackInfo, 'subtitles' | 'subtitleIndex'>): boolean {
-  const was = listed.find((s) => s.index === on);
-  if (!was || pi.subtitleIndex === undefined) return false;
-  const now = pi.subtitles.find((s) => s.index === pi.subtitleIndex);
-  return !now || lang2(now.language) !== lang2(was.language) || now.forced !== was.forced;
-}
-
-/**
- * What to play after `failed` failed. `copy`: the one that played before Auto left it for the main file, so it comes before
- * a conversion. Until it plays, the sound and subtitles to pick from are still those of the main file.
- */
-export const fileAfter = (follow: FileFollow, failed: string | null, copy: string | null): FileFollow | null =>
-  (copy && failed === follow.main && failed !== copy ? { ...follow, stay: copy } : fileFailed(follow));
-
-/**
- * A start request was refused with this error code: on with what `fileAfter` says, back to the copy, or the message. `copy`:
- * the one that Auto leaves for the main file. Its own step up doesn't end a film that was playing: whatever the refusal says,
- * the copy goes on. `shown`: the file asked for has shown a picture in this film.
- */
-export function afterRefusal(code: string | null, o: { kind: FileKind; copy: string | null; shown: boolean }): 'file' | 'copy' | 'error' {
-  const step = o.kind === 'main' && o.copy !== null;
-  if (afterFailure({ shown: o.shown && !step, decode: false, request: { code }, canReconnect: () => false }) === 'file') return 'file';
-  return step ? 'copy' : 'error';
-}
-
-/**
- * Whether the copy that plays has only what is loaded of it left, now that the server refused the main file with this error
- * code. It ends the session of the copy before it makes the new stream; every other refusal comes before that.
- */
-export const copyCutOff = (code: string | null) => code === 'stream_failed';
-
 /** How much of a stream is made (ms), by its HLS playlist. */
 const madeMs = (playlist: string) => playlist.split('\n').reduce((ms, line) => ms + (line.startsWith('#EXTINF:') ? parseFloat(line.slice(8)) * 1000 || 0 : 0), 0);
 
@@ -200,7 +158,7 @@ const madeMs = (playlist: string) => playlist.split('\n').reduce((ms, line) => m
  * Whether the stream a Cast device plays has this place of the film (ms). A repackaged one begins where it was asked for and
  * grows from there, and the device would stop at its edge: `playlist` tells how far it is.
  */
-export async function streamHas(pi: Pick<PlaybackInfo, 'method' | 'isHls' | 'streamStartMs'>, ms: number, playlist: () => Promise<string>): Promise<boolean> {
+export async function streamHas(pi: { method: string; isHls: boolean; streamStartMs?: number }, ms: number, playlist: () => Promise<string>): Promise<boolean> {
   const local = ms - (pi.streamStartMs ?? 0);
   if (local < 0) return false;
   if (pi.method !== 'remux' || !pi.isHls) return true;

@@ -2,7 +2,7 @@
 // title than the main one, and every number after that is one of the file that plays.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { afterFailure, fileAnswered, fileFailed, fileFields, fileGone, fileShown, fileStopped, fileTracks, newFollow, playedFile, type FileAnswer, type FileFollow } from '../src/player/fileFollow.ts';
+import { afterFailure, fileAnswered, fileFailed, fileFields, fileGone, fileShown, fileStopped, fileTracks, mainLeft, newFollow, playedFile, type FileAnswer, type FileFollow } from '../src/player/fileFollow.ts';
 
 const ans = (mediaId: string, speedOnly = false): FileAnswer => ({ mediaId, audioIndex: 2, subtitleIndex: null, mainFile: { mediaId: 'm', bitrate: 60000, speedOnly } });
 
@@ -120,25 +120,26 @@ test('what to do when a film stops with an error', () => {
   // A reconnect that fails before its own first picture: this file has been shown, so it isn't the file.
   assert.equal(afterFailure({ shown: true, decode: false, canReconnect: yes }), 'reconnect');
   assert.equal(afterFailure({ shown: true, decode: false, canReconnect: no }), 'error', 'too many of them');
-  const request = (code: string | null, shown = false) => afterFailure({ shown, decode: false, request: { code }, canReconnect: never });
+  const request = (code: string | null, shown = false, other = false) => afterFailure({ shown, decode: false, mainLeft: other, request: { code }, canReconnect: never });
   assert.equal(request('stream_failed'), 'file');
-  assert.equal(request('stream_failed', true), 'error');
-  for (const code of ['rate_limited', 'transcoder_busy', 'forbidden', 'not_found', 'network', null]) assert.equal(request(code), 'error', String(code));
+  assert.equal(request('stream_failed', true), 'error', 'it has been shown, and there is no other file');
+  assert.equal(request('stream_failed', true, true), 'file', 'it is gone, and the main file is there');
+  for (const code of ['rate_limited', 'transcoder_busy', 'forbidden', 'not_found', 'network', null]) for (const other of [false, true]) assert.equal(request(code, true, other), 'error', String(code));
 });
 
 /**
  * What the player does each time a film that has been playing stops: its stream failed after a 'picture' or with 'nothing'
- * shown, or the start 'request' got no answer.
+ * shown, or the start 'request' got no answer or was 'refused' because the server can't make a stream of the file.
  */
-const goesOn = (first: FileFollow, stops: ('picture' | 'nothing' | 'request')[], reconnects = 5) => {
+const goesOn = (first: FileFollow, stops: ('picture' | 'nothing' | 'request' | 'refused')[], reconnects = 5) => {
   let f = first;
   return stops.map((stop) => {
-    const request = stop === 'request' ? { code: 'network' } : undefined;
+    const request = stop === 'request' ? { code: 'network' } : stop === 'refused' ? { code: 'stream_failed' } : undefined;
     if (!request) {
       f = fileAnswered(f, { mediaId: f.playing! });
       f = fileStopped(stop === 'picture' ? fileShown(f) : f);
     }
-    return afterFailure({ shown: true, decode: false, gone: fileGone(f), request, canReconnect: () => reconnects-- > 0 });
+    return afterFailure({ shown: true, decode: false, gone: fileGone(f), mainLeft: mainLeft(f), request, canReconnect: () => reconnects-- > 0 });
   });
 };
 
@@ -149,6 +150,16 @@ test('a copy that is gone while it plays: two reconnects that bring no picture, 
   assert.deepEqual(fileFields(next, 'carry'), { mediaId: 'm', tracksFrom: 'c', audioStreamIndex: 2, subtitleShown: null });
   // No reconnect was left for the second one, and the viewer pressed Retry.
   assert.deepEqual(goesOn(copy, ['picture', 'nothing', 'nothing'], 1), ['reconnect', 'error', 'file']);
+});
+
+test('a repackaged copy that is gone while it plays: the reconnect itself is refused, and the main file is next', () => {
+  const copy = fileAnswered(newFollow(), ans('c'));
+  assert.deepEqual(goesOn(copy, ['picture', 'refused']), ['reconnect', 'file']);
+  assert.equal(fileFields(fileFailed(copy)!, 'carry').mediaId, 'm');
+  // Nothing else to play: the message, as before.
+  for (const f of [
+    fileAnswered(newFollow(), ans('m')), fileAnswered(newFollow({ picked: 'c' }), ans('c')), { ...copy, stay: 'c' }, { ...copy, convert: true }, fileAnswered(newFollow(), { mediaId: 'c' }),
+  ]) assert.deepEqual(goesOn(f, ['picture', 'refused']), ['reconnect', 'error']);
 });
 
 test('a picture in between: the connection dropped again, and the copy stays', () => {

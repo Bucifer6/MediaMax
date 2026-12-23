@@ -37,7 +37,7 @@ interface Opts {
   info: PlaybackInfo | null;
   attached: RefObject<Attached | null>;
   video: () => HTMLVideoElement | null;
-  /** The bitrate (kbps) of the main file while Auto may go up to it from the copy that plays (filmStart.ts mainAbove). */
+  /** The bitrate (kbps) of the main file while Auto may go up to it from the copy that plays (mainStep.ts mainAbove). */
   mainKbps: (info: PlaybackInfo) => number | null;
   /** Restart the stream for this bandwidth (kbps). */
   onRestart: (measuredKbps: number, direction: 'up' | 'down', target: AutoTarget) => void;

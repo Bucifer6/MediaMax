@@ -1,13 +1,13 @@
 // The apps against the real server, for a 4K film with an equal 1080p copy whose tracks have other numbers. First the web
 // player's own request and answer code (web/src/player) through an evening: file, sound and subtitle after every step.
-// Then what the apps of 1.0.56 send: they get the main file, as ever.
+// Then the phone and TV app's (apps/mobile/src/player), and what the apps of 1.0.56 send: they get the main file, as ever.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import type { DeviceProfile, Item, PlaybackInfo, PlaybackPrepareResult, PlaybackRequest, SubtitleDownloadAnswer } from '@mediamax/shared';
+import type { DeviceProfile, HomeRow, Item, PlaybackInfo, PlaybackPrepareResult, PlaybackRequest, SubtitleDownloadAnswer } from '@mediamax/shared';
 import type { FileKind } from '../../web/src/player/fileFollow.ts';
 
 const { db } = await import('../src/db.ts');
@@ -20,10 +20,13 @@ const { toGuid } = await import('../src/services/jellyfin/ids.ts');
 const { diskCheck } = await import('../src/util/onDisk.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { buildApp } = await import('../src/app.ts');
-const { fileFields, fileTracks, newFollow } = await import('../../web/src/player/fileFollow.ts');
-const { answerOf, copyCutOff, fileAfter, kindOver, linkedTracks, mainAbove, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } = await import('../../web/src/player/filmStart.ts');
-const { buildCastRequest, buildPlaybackRequest, warmStartMs } = await import('../../web/src/player/warmupCore.ts');
+const { fileFailed, fileFields, fileGone, fileShown, fileTracks, mainLeft, newFollow } = await import('../../web/src/player/fileFollow.ts');
+const { answerOf, kindOver, linkedTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } = await import('../../web/src/player/filmStart.ts');
+const { copyCutOff, fileAfter, mainAbove, stepKind, subtitleLost } = await import('../../web/src/player/mainStep.ts');
+const { SUBTITLE_FORMATS, buildCastRequest, buildPlaybackRequest, warmStartMs } = await import('../../web/src/player/warmupCore.ts');
 const { castDeviceProfile } = await import('../../web/src/player/cast.ts');
+const { DRAWN_SUBTITLES, castPlaybackBody, videoPlaybackBody } = await import('../../apps/mobile/src/player/playbackBody.ts');
+const { failureAction } = await import('../../apps/mobile/src/player/failurePolicy.ts');
 
 /* ----------------------------------- the film ----------------------------------- */
 
@@ -111,7 +114,7 @@ class Player {
   item!: Item;
   constructor(readonly itemId: string) {}
 
-  body(kind: FileKind, startMs: number, burn = false) {
+  body(kind: FileKind, startMs: number | undefined, burn = false): PlaybackRequest {
     const auto = this.maxBitrate == null;
     return buildPlaybackRequest({ startMs, file: fileFields(this.follow, kind), burn, maxBitrate: this.maxBitrate, auto, kbps: auto ? this.kbps : null, profile: browser, comforts: {} });
   }
@@ -217,9 +220,9 @@ test('tracks picked on the title page are found in the copy', async () => {
   const { id, hd } = film();
   const listed = (await call<Item>('GET', `/items/${id}`)).media![0];
   const p = new Player(id);
-  p.follow = linkedTracks(listed, '2', '4').follow;
+  p.follow = linkedTracks(listed, '2', '4', SUBTITLE_FORMATS).follow;
   assert.deepEqual(await p.play(), [hd, 'fre', 'fre']);
-  p.follow = linkedTracks(listed, null, 'off').follow;
+  p.follow = linkedTracks(listed, null, 'off', SUBTITLE_FORMATS).follow;
   assert.deepEqual(await p.play(), [hd, 'eng', 'off']);
 });
 
@@ -234,7 +237,7 @@ test('a picture subtitle picked on the title page is in the picture from the fir
   // The title page has a start prepared as soon as it opens, when nothing is picked yet: the server drops it.
   assert.equal((await call<PlaybackPrepareResult>('POST', `/playback/${id}/prepare`, p.body('start', 0))).warm, 'job');
   assert.equal(warmSlots.size, 1);
-  const { follow, burn } = linkedTracks(listed, null, '5');
+  const { follow, burn } = linkedTracks(listed, null, '5', SUBTITLE_FORMATS);
   p.follow = follow;
   assert.deepEqual(await p.play(0, burn), [hd, 'eng', 'ger in the picture']);
   assert.equal(p.info.subtitleIndex, 7);
@@ -245,7 +248,7 @@ test('a picture subtitle picked on the title page is in the picture from the fir
   // Nothing picked: what was prepared is what Play asks for.
   const other = new Player(id);
   const prepared = other.body('start', 0);
-  const nothing = linkedTracks(listed, null, null);
+  const nothing = linkedTracks(listed, null, null, SUBTITLE_FORMATS);
   other.follow = nothing.follow;
   assert.deepEqual(other.body('start', 0, nothing.burn), prepared);
   assert.deepEqual(await other.play(0, nothing.burn), [hd, 'eng', 'eng']);
@@ -487,6 +490,132 @@ test('a Cast device goes back to before the place where casting began', async ()
   assert.equal(await streamHas(p.info, 290_000, playlist), false);
   assert.deepEqual(await p.cast(290_000, 'carry'), [hd, 'fre', 'eng']);
   assert.equal(await streamHas(p.info, 290_000, playlist), true);
+});
+
+/* ------------------------------- the phone and TV app ------------------------------ */
+
+/** A phone or TV that shows 1080p at most and no HDR. */
+const phone = (maxBitrate: number | null): DeviceProfile =>
+  ({ maxBitrate, maxWidth: 1920, videoCodecs: ['h264'], audioCodecs: ['aac', 'ac3', 'eac3', 'mp3', 'alac', 'flac'], containers: ['mp4', 'm4v', 'mov'], supportsHls: true });
+const androidTv = (maxBitrate: number | null): DeviceProfile => ({
+  maxBitrate, maxWidth: 1920, maxHeight: 1080, videoCodecs: ['h264', 'hevc', 'vp9'], tenBitCodecs: [], audioCodecs: ['aac', 'ac3', 'eac3', 'mp3', 'opus', 'flac', 'vorbis'],
+  containers: ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'ts'], supportsHls: true, player: 'exoplayer',
+  videoRange: { hdr10: false, hdr10Plus: false, hlg: false, dolbyVision: false, dolbyVisionProfiles: [], hdrDisplay: false },
+});
+/** What a phone sends for a Chromecast (apps/mobile/src/api/profiles.ts). */
+const chromecast = (maxBitrate: number | null): DeviceProfile => ({ maxBitrate, maxWidth: 1920, videoCodecs: ['h264'], audioCodecs: ['aac', 'mp3'], containers: ['mp4'], supportsHls: true });
+
+/** What VideoPlayerScreen.tsx does with a request and its answer, without the video. */
+class AppPlayer extends Player {
+  constructor(itemId: string, readonly profile = phone, picked: Parameters<typeof newFollow>[0] = {}) {
+    super(itemId);
+    this.follow = newFollow(picked);
+  }
+  override body(kind: FileKind, startMs: number | undefined, burn = false) {
+    const auto = this.maxBitrate == null;
+    return videoPlaybackBody({ startMs, file: fileFields(this.follow, kind), burn, auto, measuredBps: auto ? this.kbps * 1000 : null, deviceProfile: this.profile(this.maxBitrate), comforts: {} });
+  }
+  /** No start given: Continue watching and the next episode leave the place to the server. */
+  open = () => this.ask(this.body('start', undefined));
+  override cast = (startMs: number, kind: FileKind = 'start') => this.ask(castPlaybackBody({ startMs, file: fileFields(this.follow, kind), burn: false, deviceProfile: chromecast(this.maxBitrate) }));
+  leave = (positionMs: number) => call('POST', `/playback/sessions/${this.info.sessionId}/progress`, { positionMs, durationMs: LENGTH, state: 'stopped' });
+}
+
+test('an evening with the phone: quality, sound, a skip, a Chromecast and back, a long pause, and the next day', async () => {
+  const { id, uhd, hd } = film();
+  const p = new AppPlayer(id);
+  // The title page has a start prepared: Play takes it over.
+  const prepared = p.body('start', 0);
+  assert.equal((await call<PlaybackPrepareResult>('POST', `/playback/${id}/prepare`, prepared)).method, 'direct');
+  assert.deepEqual(await p.play(), [hd, 'eng', 'eng'], 'Play');
+  assert.equal(p.info.method, 'direct');
+  assert.deepEqual(await p.quality(3_000, 60_000), [hd, 'eng', 'eng'], '3 Mbps by hand');
+  assert.equal(p.info.method, 'transcode');
+  assert.deepEqual(await p.quality(null, 60_000), [hd, 'eng', 'eng'], 'and Auto again');
+  assert.equal(p.info.method, 'direct');
+
+  p.follow = fileTracks(p.follow, { audio: p.info.audioStreams.find((a) => a.language === 'fre')!.index });
+  assert.deepEqual(await p.skip(60_000), [hd, 'fre', 'eng'], 'French sound');
+  assert.equal(p.info.method, 'remux');
+  p.follow = fileTracks(p.follow, { subtitle: null });
+  assert.deepEqual(await p.skip(300_000), [hd, 'fre', 'off'], 'subtitles off, then a skip');
+
+  assert.deepEqual(await p.cast(300_000), [hd, 'fre', 'off'], 'on a Chromecast');
+  const playlist = async () => (await app.inject({ method: 'GET', url: p.info.url })).body;
+  assert.equal(await streamHas(p.info, 290_000, playlist), false);
+  assert.deepEqual(await p.cast(290_000, 'carry'), [hd, 'fre', 'off'], 'back to before the place where casting began');
+  assert.deepEqual(await p.play(310_000), [hd, 'fre', 'off'], 'back on the phone');
+
+  // An hour's pause: the server has ended the session, and playing on fails until the app asks again.
+  stopAllSessions();
+  assert.equal((await app.inject({ method: 'GET', url: p.info.url })).statusCode, 404);
+  assert.deepEqual(await p.skip(310_000), [hd, 'fre', 'off'], 'after a long pause');
+  await p.leave(320_000);
+
+  const nextDay = new AppPlayer(id);
+  assert.deepEqual(await nextDay.open(), [hd, 'eng', 'eng'], 'come back');
+  assert.equal(nextDay.info.startMs, 320_000);
+
+  // Tracks picked on the title page, which lists the main file.
+  const listed = (await call<Item>('GET', `/items/${id}`)).media![0];
+  assert.equal(listed.id, uhd);
+  const picked = new AppPlayer(id, phone, linkedTracks(listed, 2, 4, DRAWN_SUBTITLES).follow);
+  assert.deepEqual(await picked.play(), [hd, 'fre', 'fre']);
+  // A version picked there is the one that plays, whatever it costs.
+  const version = new AppPlayer(id, phone, { picked: uhd, from: uhd, audio: 2 });
+  assert.deepEqual(await version.play(), [uhd, 'fre', 'eng']);
+  assert.deepEqual(await version.quality(3_000, 60_000), [uhd, 'fre', 'eng']);
+});
+
+test('the phone goes on with the main file when the copy it plays is gone from the disk', async () => {
+  const { id, uhd, hd } = film();
+  const p = new AppPlayer(id);
+  await p.play();
+  p.follow = fileTracks(p.follow, { audio: 1 });
+  assert.deepEqual(await p.skip(60_000), [hd, 'fre', 'eng']);
+  assert.equal(p.info.method, 'remux');
+  p.follow = fileShown(p.follow);
+
+  stopAllSessions();
+  fs.rmSync(db.get<{ path: string }>('SELECT path FROM media WHERE id = ?', hd)!.path);
+  const code = await p.skip(90_000).then(() => null, (e) => e.code);
+  assert.equal(code, 'stream_failed');
+  assert.equal(failureAction({
+    source: 'request', played: true, streamFailed: true, canPlayOther: fileFailed(p.follow) !== null, gone: fileGone(p.follow), mainLeft: mainLeft(p.follow),
+    copyPlayed: false, liveNow: false, offline: false, casting: false, reencoded: false, take: () => true,
+  }), 'otherFile');
+  p.follow = fileFailed(p.follow)!;
+  const [playing, , subtitle] = await p.skip(90_000);
+  assert.deepEqual([playing, subtitle], [uhd, 'eng']);
+  assert.equal(p.info.startMs, 90_000);
+});
+
+test('Android TV: the next episode, and Continue watching', async () => {
+  const [first, second] = [film(), film()];
+  db.insert('items', { id: 'apps-show', library_id: 'apps-lib', type: 'show', title: 'Show', sort_title: 'show', added_at: now, updated_at: now });
+  db.insert('items', { id: 'apps-season', library_id: 'apps-lib', type: 'season', title: 'Season 1', sort_title: 'season 1', parent_id: 'apps-show', idx: 1, added_at: now, updated_at: now });
+  for (const [n, f] of [first, second].entries()) db.run("UPDATE items SET type = 'episode', parent_id = 'apps-season', grandparent_id = 'apps-show', parent_idx = 1, idx = ? WHERE id = ?", n + 1, f.id);
+
+  const p = new AppPlayer(first.id, androidTv);
+  assert.deepEqual(await p.open(), [first.hd, 'eng', 'eng']);
+  p.follow = fileTracks(p.follow, { audio: p.info.audioStreams.find((a) => a.language === 'fre')!.index });
+  assert.deepEqual(await p.skip(60_000), [first.hd, 'fre', 'eng']);
+  assert.equal(p.info.nextItemId, second.id);
+  await p.leave(LENGTH);
+
+  const next = new AppPlayer(p.info.nextItemId!, androidTv);
+  assert.deepEqual(await next.open(), [second.hd, 'eng', 'eng'], 'nothing of the episode before');
+  assert.equal(next.info.startMs, 0);
+  await next.leave(200_000);
+
+  const { rows } = await call<{ rows: HomeRow[] }>('GET', '/home?view=tv');
+  const going = rows.find((r) => r.type === 'continue')!.items.map((i) => i.id);
+  assert.deepEqual([going.includes(first.id), going.includes(second.id)], [false, true]);
+  const again = new AppPlayer(second.id, androidTv);
+  assert.deepEqual(await again.open(), [second.hd, 'eng', 'eng']);
+  assert.equal(again.info.startMs, 200_000);
+  assert.deepEqual(await again.skip(0), [second.hd, 'eng', 'eng'], 'back to the beginning');
+  assert.equal(again.info.startMs, 0);
 });
 
 /* ------------------------------- the apps of 1.0.56 ------------------------------ */

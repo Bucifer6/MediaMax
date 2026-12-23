@@ -19,10 +19,10 @@ for (const dest of ['server/src/services/profanity.ts', 'web/src/player/profanit
   copyFileSync('shared/src/profanity.ts', dest);
   console.log(`Synced shared/src/profanity.ts -> ${dest}`);
 }
-// Which file of a title a player is on, and which file its track numbers belong to.
-for (const dest of ['web/src/player/fileFollow.ts', 'apps/mobile/src/player/fileFollow.ts']) {
-  copyFileSync('shared/src/fileFollow.ts', dest);
-  console.log(`Synced shared/src/fileFollow.ts -> ${dest}`);
+// Which file of a title a player is on, which file its track numbers belong to, and what it shows with an answer.
+for (const f of ['fileFollow.ts', 'filmStart.ts']) for (const dir of ['web/src/player', 'apps/mobile/src/player']) {
+  copyFileSync(`shared/src/${f}`, `${dir}/${f}`);
+  console.log(`Synced shared/src/${f} -> ${dir}/${f}`);
 }
 // Interface translations: the translator and every language's catalogue.
 for (const dir of ['server/src/services/i18n', 'web/src/i18n', 'apps/mobile/src/i18n']) {

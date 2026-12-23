@@ -50,8 +50,9 @@ import { prepareItem } from './warmup';
 import { formatLocale, t as tr, type MessageKey } from '../i18n';
 import { withTextFilter } from './profanity';
 import { reconnectBudget } from './reconnect';
-import { fileFields, fileGone, fileShown, fileStopped, fileTracks, newFollow, playedFile, type FileKind } from './fileFollow';
-import { afterRefusal, answerOf, copyCutOff, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
+import { fileFields, fileGone, fileShown, fileStopped, fileTracks, mainLeft, newFollow, playedFile, type FileKind } from './fileFollow';
+import { answerOf, kindOver, linkedTracks, olderTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
+import { afterRefusal, copyCutOff, fileAfter, mainAbove, stepKind, subtitleLost } from './mainStep';
 import { afterStreamFailure, hasRest, watchEnd } from './streamFailure';
 import { PAST_END, type FatalCause } from './hlsRecovery';
 
@@ -617,7 +618,7 @@ export default function VideoPlayer() {
       if (stale()) return;
       // The file asked for. Where the server chose, the one it chose before.
       const asked = fileFields(followRef.current, kind).mediaId ?? followRef.current.playing;
-      const next = afterRefusal(e instanceof ApiRequestError ? e.code : null, { kind, copy: leftCopy.current, shown: hasShown(asked) });
+      const next = afterRefusal(e instanceof ApiRequestError ? e.code : null, { kind, copy: leftCopy.current, shown: hasShown(asked), left: mainLeft(followRef.current) });
       if (next === 'file' && nextFileRef.current(asked, opts.startMs)) return;
       if (next === 'copy') {
         leftCopy.current = null;
