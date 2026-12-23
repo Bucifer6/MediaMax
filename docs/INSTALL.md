@@ -239,6 +239,8 @@ Data then goes to `./data`.
 
 ## macOS
 
+> New Mac downloads are paused for now: the latest is in [1.0.56](https://github.com/Bucifer6/MediaMax/releases/tag/v1.0.56).
+
 For macOS 13 or newer: `vibe-<version>-macos-arm64.tar.gz` for Apple Silicon (M1 and later), `…-macos-x64.tar.gz`
 for Intel Macs. The macOS archive doesn't include FFmpeg; Homebrew's has VideoToolbox, the Mac's hardware encoder.
 

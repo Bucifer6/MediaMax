@@ -220,7 +220,7 @@ FFmpeg is included in every option except macOS (one `brew install ffmpeg`). The
 | **NAS**: Synology, QNAP, Unraid, TrueNAS SCALE, OpenMediaVault | ready-made templates in [`nas/`](nas) |
 | **Windows** x64 | `vibe-<version>-windows-x64-setup.exe` from [Releases](https://github.com/Bucifer6/MediaMax/releases/latest): a setup wizard that runs Vibe as a tray app or as a background service (a portable zip is there too) |
 | **Linux** x64 / arm64 | `vibe-<version>-linux-<arch>.tar.gz`: run `./vibe`, or install the included systemd unit |
-| **macOS** 13+ (Apple Silicon or Intel) | `vibe-<version>-macos-<arch>.tar.gz`: `brew install ffmpeg`, then `./install.sh` runs Vibe in the background whenever you're signed in |
+| **macOS** 13+ (Apple Silicon or Intel) | `vibe-<version>-macos-<arch>.tar.gz`: `brew install ffmpeg`, then `./install.sh` runs Vibe in the background whenever you're signed in. New Mac downloads are paused: the latest is in [1.0.56](https://github.com/Bucifer6/MediaMax/releases/tag/v1.0.56) |
 
 Step-by-step guides, hardware transcoding, upgrades and backups are in **[docs/INSTALL.md](docs/INSTALL.md)**. Optional free add-ons for the AI DJ (Ollama, Kokoro, Piper) are covered there too.
 

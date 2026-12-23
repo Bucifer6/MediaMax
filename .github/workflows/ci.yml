@@ -183,6 +183,8 @@ jobs:
 
   standalone-macos:
     name: Standalone binary (macos-arm64)
+    # Mac builds are paused, here and in release.yml. Remove this line to bring the check back.
+    if: false
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
