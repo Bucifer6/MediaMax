@@ -689,6 +689,10 @@ interface ProcLike {
 /** Polling interval while waiting for output: tight for the first seconds (playback start), relaxed after. */
 export const pollDelay = (waitedMs: number) => (waitedMs < 3000 ? 40 : waitedMs < 10000 ? 100 : 200);
 
+/** Folders of stopped jobs that are about to be removed. */
+const removing = new Set<string>();
+export const dirsBeingRemoved = (): string[] => [...removing];
+
 export class TranscodeJob {
   readonly dir: string;
   private proc: ProcLike | null = null;
@@ -1448,9 +1452,11 @@ export class TranscodeJob {
     this.clearLiveTimers();
     jobLoad.delete(this.id);
     this.stopProcess();
+    removing.add(this.dir);
     setTimeout(() => {
       // A segment still being sent keeps its file open on Windows (EBUSY): never let that crash the server.
-      fs.promises.rm(this.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 1000 }).catch((e) => log.debug(`Could not remove ${this.dir}: ${(e as Error).message}`));
+      fs.promises.rm(this.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 1000 }).catch((e) => log.debug(`Could not remove ${this.dir}: ${(e as Error).message}`))
+        .finally(() => removing.delete(this.dir));
     }, 2000);
   }
 }
@@ -1461,7 +1467,7 @@ interface LiveEntry { n: number; seq: number; dur: number; disc: boolean }
 const LIVE_ENTRY = /#EXTINF:([\d.]+)[^\n]*\n(?:#[^\n]*\n)*[^\n]*?seg(\d+)\.(?:ts|m4s)/g;
 
 /** A request still waiting when its job was stopped (session ended or replaced, rendition dropped): a 404, not a 500. */
-const streamStopped = () => new HttpError(404, 'The stream has stopped', 'stream_stopped');
+export const streamStopped = () => new HttpError(404, 'The stream has stopped', 'stream_stopped');
 /**
  * Live watchdog timing: how often it looks, the shortest stall it acts on (stallMs fixes it, for tests), the first and
  * longest pause before reconnecting, how long without any new video before it gives up (refusedGiveUpMs when the

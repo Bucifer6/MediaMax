@@ -16,6 +16,7 @@ const { config } = await import('../src/config.ts');
 const { createUser, issueToken, updateMe, updateUser } = await import('../src/services/auth.ts');
 const { getSession, listSessions, planCache, stopAllSessions, stopSession, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
+const { diskCheck } = await import('../src/util/onDisk.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { buildApp } = await import('../src/app.ts');
 
@@ -24,7 +25,10 @@ const tok = issueToken(user.id, { deviceId: 'copy-web', deviceName: 'Test browse
 warmTuning.minIntervalMs = 0;
 const app = await buildApp();
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-copies-'));
+// Nothing else keeps the test running while it waits for a disk.
+const awake = setInterval(() => {}, 1000);
 after(async () => {
+  clearInterval(awake);
   stopAllSessions();
   await app.close();
   fs.rmSync(root, { recursive: true, force: true });
@@ -40,12 +44,36 @@ freeSpace.bytes = (dir) => {
   asked.push(dir);
   return free;
 };
-beforeEach(() => {
+/** The files looked for, and those whose disk answers only after something else. */
+const looked: string[] = [];
+const answersAfter = new Map<string, Promise<unknown>>();
+const stat = diskCheck.stat;
+diskCheck.stat = (file) => {
+  looked.push(file);
+  return (answersAfter.get(file) ?? Promise.resolve()).then(() => stat(file));
+};
+const WAIT = diskCheck.waitMs;
+/** What the tests let a job write. */
+const written: string[] = [];
+function write(job: { dir: string }, bytes: number) {
+  const file = path.join(job.dir, 'written.ts');
+  fs.writeFileSync(file, '');
+  fs.truncateSync(file, bytes);
+  written.push(file);
+}
+/** End everything, as if the folders were gone at once (the server takes two seconds). */
+function endAll() {
   stopAllSessions();
   warmSlots.clear();
+  for (const file of written.splice(0)) fs.rmSync(file, { force: true });
+}
+beforeEach(() => {
+  endAll();
   planCache.invalidate();
   free = TB;
   asked.length = 0;
+  looked.length = 0;
+  diskCheck.waitMs = WAIT;
 });
 
 /* --------------------------------- titles --------------------------------- */
@@ -69,6 +97,8 @@ interface FileSpec {
   silent?: boolean;
   /** Never read by the scanner. */
   unread?: boolean;
+  /** Its disk only answers after this. */
+  after?: Promise<unknown>;
 }
 const LENGTH = 7_200_000;
 let titles = 0;
@@ -88,6 +118,7 @@ function itemOf(type: string, ...files: FileSpec[]): string {
       if (f.silent) assert.equal(spawnSync('mkfifo', [file]).status, 0);
       else fs.writeFileSync(file, f.content ?? 'a film');
     }
+    if (f.after) answersAfter.set(file, f.after);
     db.insert('media', {
       id: `${id}-${i}`, item_id: id, path: file, container, duration_ms: f.lengthMs ?? LENGTH, size: f.size ?? 5 * GB, bitrate: f.bitrate, width: f.width, height: f.height,
       video_codec: f.codec, hdr: f.hdr ? 1 : 0, video_range: f.hdr ? JSON.stringify(HDR10) : 'null', audio: JSON.stringify(f.audio ?? [sound(1, 'eng')]),
@@ -442,6 +473,31 @@ test('room is counted again when a prepared resume becomes a start from the begi
   assert.deepEqual(media(), [`${id}-0`], 'the whole film does not');
 });
 
+test('a copy that had no room is chosen again from a position where the rest fits', async () => {
+  // Alone, and next to a copy that would be converted instead.
+  for (const others of [[], [hevc1080]]) {
+    const id = item(main4k, { ...copy1080, container: 'mkv', size: 5 * GB }, ...others);
+    free = GB;
+    const file = async (body: object) => {
+      await post(`${id}/prepare`, { metered: true, tracksFrom: 'none', deviceProfile: h264, ...body });
+      const [entry, ...more] = [...(planCache as any).map.values()];
+      assert.deepEqual(more, [], 'the same request but for the position');
+      return entry.plan.media.id;
+    };
+    const instead = `${id}-${others.length ? 2 : 0}`;
+    assert.equal(await file({ startMs: 0 }), instead);
+    const kept = [...(planCache as any).map.values()][0].plan;
+    assert.equal(await file({ startMs: LENGTH * 0.5 }), instead);
+    assert.equal([...(planCache as any).map.values()][0].plan, kept, 'still no room: nothing to decide');
+    assert.equal(await file({ startMs: LENGTH * 0.9 }), `${id}-1`);
+    assert.equal(await file({ startMs: 0 }), instead);
+    // Without a position the film goes on where the viewer left it.
+    db.run('INSERT INTO user_data (user_id, item_id, position_ms) VALUES (?, ?, ?)', user.id, id, LENGTH * 0.9);
+    assert.equal(await file({}), `${id}-1`);
+    planCache.invalidate();
+  }
+});
+
 test('a chosen repackaged copy that can\'t start', async () => {
   const id = item(main4k, { ...copy1080, container: 'mkv', content: Buffer.alloc(200_000, 7), audio: frenchFirst });
   const s = await start(id, { tracksFrom: 'none' });
@@ -480,6 +536,180 @@ test('a session stopped while its chosen copy is starting stays stopped', { skip
     assert.equal((await answer).statusCode, 500, who);
     assert.deepEqual(listSessions(), [], who);
   }
+});
+
+/* ----------------------- disks that are slow to answer ---------------------- */
+
+const never = new Promise<never>(() => {});
+const inMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** A disk that answers once the test says so. */
+function sleepingDisk() {
+  let wake!: (failure?: Error) => void;
+  const after = new Promise<void>((ok, fail) => (wake = (e) => (e ? fail(e) : ok())));
+  after.catch(() => {});
+  return { after, wake };
+}
+/** The file a request gets, and how long the server took to choose it. */
+async function timed(itemId: string, body: object = {}): Promise<[string, number]> {
+  const from = Date.now();
+  const p = await play(itemId, { tracksFrom: 'none', ...body });
+  return [p.media.id, Date.now() - from];
+}
+const hevc1080 = { ...copy1080, codec: 'hevc' };
+
+test('copies are looked for on their disks only when one of them can play instead', async () => {
+  const id = item(main4k, { ...copy1080, after: never }, { ...copy1080, after: never });
+  isFile(await play(id, { tracksFrom: 'none', deviceProfile: hdrTv }), id, MAIN);
+  assert.deepEqual(looked, []);
+  // The main file would do but for a track that only the copy playing now has: the other copies don't matter.
+  const dub = item(main4k, { ...copy1080, audio: frenchFirst }, { ...copy1080, after: never });
+  const [file, ms] = await timed(dub, { tracksFrom: `${dub}-1`, audioStreamIndex: 2, deviceProfile: { ...hdrTv, canSelectAudioTrack: true } });
+  assert.equal(file, `${dub}-1`);
+  assert.equal(looked.length, 1);
+  assert.ok(ms < 500, `${ms} ms`);
+});
+
+test('a copy whose disk doesn\'t answer holds up a start by a second at most when another copy is ready', async () => {
+  const id = item(main4k, { ...copy1080, after: never }, copy1080);
+  const [file, ms] = await timed(id);
+  assert.equal(file, `${id}-2`);
+  assert.ok(ms > 800 && ms < 2000, `${ms} ms`);
+  // One that answers within that second still counts: this one needs no repackaging.
+  const better = item(main4k, { ...copy1080, container: 'mkv' }, { ...copy1080, after: inMs(300) });
+  assert.equal((await timed(better))[0], `${better}-2`);
+  // A copy that would be converted itself is no reason to give up on the others.
+  const slow = item(main4k, hevc1080, { ...copy1080, after: inMs(1500) });
+  assert.equal((await timed(slow))[0], `${slow}-2`);
+  // The copy that is playing stays because only it has the track: nothing to wait for.
+  const dub = item(main4k, { ...copy1080, audio: frenchFirst }, { ...copy1080, after: never });
+  const [stays, soon] = await timed(dub, { tracksFrom: `${dub}-1`, audioStreamIndex: 2, deviceProfile: { ...h264, canSelectAudioTrack: true } });
+  assert.equal(stays, `${dub}-1`);
+  assert.ok(soon < 500, `${soon} ms`);
+});
+
+test('a folder that didn\'t answer in time isn\'t asked again for a minute, unless the answer still comes', async () => {
+  diskCheck.waitMs = 300;
+  const disk = sleepingDisk();
+  const id = item(main4k, { ...copy1080, after: disk.after });
+  const [first, wait] = await timed(id);
+  assert.equal(first, `${id}-0`);
+  assert.ok(wait >= 290, `${wait} ms`);
+  const [second, noWait] = await timed(id);
+  assert.equal(second, `${id}-0`);
+  assert.ok(noWait < 200, `${noWait} ms`);
+  assert.equal(looked.length, 1, 'no second call is left waiting');
+  // One that answers in time stays trusted after the limit has passed.
+  const quick = item(main4k, copy1080);
+  assert.equal((await timed(quick))[0], `${quick}-1`);
+  await inMs(diskCheck.waitMs + 50);
+  assert.equal((await timed(quick))[0], `${quick}-1`);
+  looked.length = 1;
+  // Another folder is asked for itself.
+  const other = item(main4k, copy1080);
+  assert.equal((await timed(other))[0], `${other}-1`);
+  // The disk has woken up: also a choice that is still kept is made again.
+  const prepare = () => post(`${id}/prepare`, { metered: true, tracksFrom: 'none', deviceProfile: h264 });
+  planCache.invalidate();
+  assert.equal((await prepare()).json().method, 'transcode');
+  disk.wake();
+  await inMs(20);
+  assert.equal((await prepare()).json().method, 'direct');
+  assert.equal(looked.length, 3);
+
+  // A share that is away ends the call with an error in the end: that is no answer. After the minute it is asked again.
+  const share = sleepingDisk();
+  const away = item(main4k, { ...copy1080, after: share.after });
+  const minute = diskCheck.silentMs;
+  diskCheck.silentMs = 500;
+  try {
+    looked.length = 0;
+    await timed(away);
+    share.wake(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }));
+    await inMs(20);
+    await timed(away);
+    assert.equal(looked.length, 1);
+    await inMs(500);
+    answersAfter.clear();
+    assert.equal((await timed(away))[0], `${away}-1`);
+    assert.equal(looked.length, 2);
+  } finally {
+    diskCheck.silentMs = minute;
+  }
+});
+
+test('a prepared start and Play wait for the same look at a disk', async () => {
+  const id = item(main4k, { ...copy1080, after: inMs(400) });
+  const prepared = post(`${id}/prepare`, { metered: true, tracksFrom: 'none', deviceProfile: h264 });
+  await inMs(200);
+  const s = await start(id, { tracksFrom: 'none' });
+  assert.equal(s.mediaId, `${id}-1`);
+  assert.equal((await prepared).json().method, 'direct');
+  assert.equal(looked.length, 1);
+});
+
+/* ---------------------------- two starts in a row --------------------------- */
+
+test('a start that is still choosing its file doesn\'t end a newer one', async () => {
+  const one = item(copy1080);
+  for (const field of [{ tracksFrom: 'none' }, {}]) {
+    const disk = sleepingDisk();
+    const film = item(main4k, { ...copy1080, after: disk.after });
+    const older = post(film, { tracksFrom: 'none', deviceProfile: h264 });
+    while (!looked.some((f) => f.includes(film))) await inMs(5);
+    const newer = await start(one, { ...field, deviceProfile: { ...h264, containers: ['mkv'] } });
+    disk.wake();
+    const r = await older;
+    assert.equal(r.statusCode, 500, r.body);
+    assert.equal(r.json().error, 'stream_failed');
+    const mine = listSessions().filter((x) => x.deviceName === 'Test browser');
+    assert.deepEqual(mine.map((x) => x.id), [newer.sessionId]);
+    assert.equal(db.get<{ n: number }>('SELECT count(*) n FROM play_history WHERE item_id = ?', film)!.n, 0, 'as if it was never started');
+    stopAllSessions();
+  }
+});
+
+test('of several starts that are choosing, the last one plays', async () => {
+  const disks = [sleepingDisk(), sleepingDisk(), sleepingDisk()];
+  const films = disks.map((d) => item(main4k, { ...copy1080, after: d.after }));
+  const answers: ReturnType<typeof post>[] = [];
+  for (const f of films) {
+    answers.push(post(f, { tracksFrom: 'none', deviceProfile: h264 }));
+    while (!looked.some((x) => x.includes(`${f}-1`))) await inMs(5);
+  }
+  for (const n of [2, 0, 1]) {
+    disks[n].wake();
+    assert.equal((await answers[n]).statusCode, n === 2 ? 200 : 500);
+  }
+  assert.deepEqual(listSessions().map((x) => x.itemId), [films[2]]);
+  // Later starts are not held back by what came before.
+  assert.equal((await start(films[0], { tracksFrom: 'none' })).mediaId, `${films[0]}-1`);
+});
+
+test('another device and a trailer preview don\'t take a start\'s place', async () => {
+  const disk = sleepingDisk();
+  const film = item(main4k, { ...copy1080, after: disk.after });
+  const trailer = itemOf('video', copy1080);
+  db.run('UPDATE items SET parent_id = ?, extra = ? WHERE id = ?', film, JSON.stringify({ extraType: 'trailer' }), trailer);
+  const answer = post(film, { tracksFrom: 'none', deviceProfile: h264 });
+  while (!looked.length) await inMs(5);
+  const playsAnything = { ...h264, containers: ['mkv'] };
+  assert.equal((await post(item(copy1080), { deviceProfile: playsAnything }, otherDevice)).statusCode, 200);
+  assert.equal((await post(trailer, { preview: true, deviceProfile: playsAnything })).statusCode, 200);
+  disk.wake();
+  assert.equal((await answer).json().mediaId, `${film}-1`);
+});
+
+test('a chosen copy that can\'t start gives way to a newer start that is choosing', { skip: noPipes }, async () => {
+  const { session, answer } = await startSlowly();
+  const disk = sleepingDisk();
+  const next = item(main4k, { ...copy1080, after: disk.after });
+  const newer = post(next, { tracksFrom: 'none', deviceProfile: h264 });
+  while (!looked.some((f) => f.includes(`${next}-1`))) await inMs(5);
+  getSession(session)!.job!.failed = 'Invalid data found';
+  assert.equal((await answer).statusCode, 500, 'no second try');
+  disk.wake();
+  assert.equal((await newer).statusCode, 200);
+  assert.deepEqual(listSessions().map((x) => x.itemId), [next]);
 });
 
 /* ------------------------------- the way back ------------------------------ */
@@ -567,19 +797,15 @@ test('Start Over without room for the whole film doesn\'t get what was prepared 
   }
 });
 
+// Large enough that the few MB the converter really writes, also in folders that are about to be removed, don't matter.
 test('what the prepared job has written itself doesn\'t count as used space', async () => {
   // Where the converter can't be paused (Windows), a prepared copy may be repackaged to its end before Play.
-  const write = () => {
-    const part = path.join(prepared().job.dir, 'written.ts');
-    fs.writeFileSync(part, '');
-    fs.truncateSync(part, 40 * MB);
-  };
   for (const planGone of [false, true]) {
-    const id = shortFilm(50 * MB);
+    const id = shortFilm(200 * MB);
     await post(`${id}/prepare`, { tracksFrom: 'none', deviceProfile: h264, startMs: 0 });
     const { job } = prepared();
-    write();
-    free = 20 * MB;
+    write(job, 160 * MB);
+    free = 60 * MB;
     if (planGone) planCache.invalidate();
     // The other device's start frees nothing of it.
     const other = await post(`${id}/prepare`, { tracksFrom: 'none', deviceProfile: h264, startMs: 0, metered: true }, otherDevice);
@@ -587,15 +813,43 @@ test('what the prepared job has written itself doesn\'t count as used space', as
     const s = await start(id, { tracksFrom: 'none', startMs: 0 });
     assert.equal(s.mediaId, `${id}-1`);
     assert.equal(getSession(s.sessionId)?.job?.id, job.id, 'the prepared repackaging became the session\'s');
-    stopAllSessions();
+    endAll();
     free = TB;
   }
   // Something else has filled the disk meanwhile.
-  const id = shortFilm(50 * MB);
+  const id = shortFilm(200 * MB);
   await post(`${id}/prepare`, { tracksFrom: 'none', deviceProfile: h264, startMs: 0 });
-  write();
+  write(prepared().job, 160 * MB);
   free = 2 * MB;
   assert.equal((await start(id, { tracksFrom: 'none', startMs: 0 })).mediaId, `${id}-0`);
+});
+
+test('what this device was playing doesn\'t count as used space: its next start frees it', async () => {
+  for (const ended of ['by the new start', 'by the player, just before']) {
+    const id = shortFilm(200 * MB);
+    const first = await start(id, { tracksFrom: 'none', startMs: 0 });
+    assert.equal(first.mediaId, `${id}-1`);
+    const { job } = getSession(first.sessionId)!;
+    write(job!, 160 * MB);
+    free = 60 * MB;
+    // Another device's start ends nothing here.
+    const other = await post(`${id}/prepare`, { tracksFrom: 'none', deviceProfile: h264, startMs: 0, metered: true }, otherDevice);
+    assert.equal(other.json().method, 'transcode');
+    if (ended !== 'by the new start') {
+      const r = await app.inject({ method: 'DELETE', url: `/api/v1/playback/sessions/${first.sessionId}`, headers: auth });
+      assert.equal(r.statusCode, 200, r.body);
+      assert.ok(fs.existsSync(job!.dir), 'its folder goes a moment later');
+    }
+    // A change of quality.
+    const next = { tracksFrom: `${id}-1`, audioStreamIndex: 1, subtitleShown: null, startMs: 0 };
+    const second = await start(id, { ...next, deviceProfile: { ...h264, maxBitrate: 20_000 } });
+    assert.equal(second.mediaId, `${id}-1`, ended);
+    // Something else has filled the disk: what is given back isn't enough.
+    free = 2 * MB;
+    assert.equal((await start(id, { ...next, deviceProfile: { ...h264, maxBitrate: 15_000 } })).mediaId, `${id}-0`);
+    endAll();
+    free = TB;
+  }
 });
 
 test('a copy scanned long ago is read before it plays, the others are not', async () => {

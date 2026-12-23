@@ -14,8 +14,8 @@ import { HttpError, badRequest, forbidden, notFound } from '../util/errors.js';
 import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
-import { statWithin } from '../util/winpaths.js';
-import { TranscodeJob, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { diskSilent, onDisk } from '../util/onDisk.js';
+import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, streamStopped, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
 import { chooseVideoCodec } from './hwaccel.js';
@@ -590,6 +590,11 @@ export interface PlaybackPlan {
   startRendition: number | null;
   /** How the file was chosen (null: the request names it, or gets the main file in any case). */
   choice: FileChoice | null;
+  /**
+   * When a file is converted: the copies that had no room for repackaging, or whose disk didn't answer (`silent`). A start
+   * a moment later may get one after all (resolvePlan).
+   */
+  leftOut: { row: Row; silent: boolean }[];
   /** For the answer to an app that sends `tracksFrom`. */
   mainFile: PlaybackInfo['mainFile'];
   /** For cache validation: the settings object the plan was made with, and the media row's signature. */
@@ -630,7 +635,7 @@ export const planCache = new PlanCache<PlaybackPlan>({
 });
 
 /** What a request gets from one file of a title. */
-type FilePlan = Omit<PlaybackPlan, 'key' | 'itemId' | 'preview' | 'isLocal' | 'caps' | 'choice' | 'mainFile' | 'settings' | 'mediaSig'> & {
+type FilePlan = Omit<PlaybackPlan, 'key' | 'itemId' | 'preview' | 'isLocal' | 'caps' | 'choice' | 'leftOut' | 'mainFile' | 'settings' | 'mediaSig'> & {
   /** The wanted track this file has no match for: the viewer's settings chose another one. */
   missing: NotUsed | null;
   /** The decision without the measured connection speed. */
@@ -809,20 +814,33 @@ function outputSize({ decision, media, opts, ladder }: FilePlan): { width: numbe
   return { width: height && media.width && media.height ? Math.round((height * media.width) / media.height) : null, height };
 }
 
+/** Whether the segment folder has room for a file repackaged from a position to its end. */
+type Room = (media: MediaSource, startMs: number) => boolean;
+
 /**
- * Whether the segment folder has room for a file repackaged from this position to its end. What the device's prepared job
- * has written doesn't count as used: its next start takes that job over or removes it.
+ * The room for this device's next start. What that start frees doesn't count as used: it takes the prepared job over or
+ * removes it, and ends what the device is playing. A session that has just ended (a player often does so right before the
+ * next start) still has its folder for a moment.
  */
-function hasRoom(ctx: AuthContext, media: MediaSource, startMs: number): boolean {
-  const needed = media.size * (media.durationMs ? Math.max(0, 1 - startMs / media.durationMs) : 1);
-  const free = freeSpace.bytes(config.transcodeDir);
-  if (free >= needed) return true;
-  const own = warmSlots.entries().find((e) => e.device === ctx.deviceRowId);
-  return !!own && free + dirBytes(own.job.spawned.job.dir) >= needed;
+function roomFor(ctx: AuthContext): Room {
+  let free: number | null = null;
+  let freed: number | null = null;
+  const countFreed = () => {
+    const playing = [...replacedSessionIds(ctx.deviceRowId)].map((id) => sessions.get(id)?.job);
+    const prepared = warmSlots.entries().find((e) => e.device === ctx.deviceRowId)?.job.spawned.job;
+    const dirs = new Set([...playing, prepared].flatMap((job) => job?.dir ?? []).concat(dirsBeingRemoved()));
+    return [...dirs].reduce((n, dir) => n + dirBytes(dir), 0);
+  };
+  return (media, startMs) => {
+    const needed = media.size * (media.durationMs ? Math.max(0, 1 - startMs / media.durationMs) : 1);
+    free ??= freeSpace.bytes(config.transcodeDir);
+    // Counted once, and only when it matters: a repackaged film is thousands of files.
+    return free >= needed || free + (freed ??= countFreed()) >= needed;
+  };
 }
 
 /** The facts chooseFile compares. */
-function assess(ctx: AuthContext, f: FilePlan, order: number, req: PlaybackRequest, startMs: number): Assessed {
+function assess(f: FilePlan, order: number, req: PlaybackRequest, startMs: number, room: Room): Assessed {
   const { media, decision, audio } = f;
   const picture = pictureOf(decision);
   const out = outputSize(f);
@@ -834,7 +852,7 @@ function assess(ctx: AuthContext, f: FilePlan, order: number, req: PlaybackReque
     out: { sizeClass: sizeClass(out.width, out.height), hdr },
     channels: !audio ? 0 : decision.audioCopy ? copiedChannels(audio, req.deviceProfile) : decision.audio?.channels ?? audio.channels,
     objects: decision.audio?.objects === 'kept', tracks: f.missing,
-    space: decision.method !== 'remux' || hasRoom(ctx, media, startMs),
+    space: decision.method !== 'remux' || room(media, startMs),
   };
 }
 
@@ -843,28 +861,44 @@ async function unusable(main: Row, row: Row): Promise<NotUsed | null> {
   const other = interchangeable(main as CopyRow, row as CopyRow);
   if (other) return other;
   if (row.size === 0 || !row.video_codec) return { why: 'unread' };
-  // With a time limit: a copy on a share that doesn't answer must not hold up the start.
-  return (await statWithin(row.path)) ? null : { why: 'missing' };
+  return (await onDisk(row.path)) ? null : { why: 'missing' };
 }
 
+/** How long a start still waits for the disks of other copies when one that needs no converting is ready. */
+const OTHER_COPIES_WAIT_MS = 1000;
+
 /** The file to play when the request names none: the main one, or an equal copy that spares the server converting it (fileChoice.ts). */
-async function chooseCopy(ctx: AuthContext, item: Item, main: FilePlan, req: PlaybackRequest, caps: PlaybackPlan['caps'], wanted: WantedTracks, from: string | null): Promise<{ file: FilePlan; choice: FileChoice }> {
+async function chooseCopy(ctx: AuthContext, item: Item, main: FilePlan, req: PlaybackRequest, caps: PlaybackPlan['caps'], wanted: WantedTracks, from: string | null): Promise<{ file: FilePlan; choice: FileChoice; leftOut: PlaybackPlan['leftOut'] }> {
   const o = { byHand4k: !req.adaptive && (req.deviceProfile?.maxBitrate ?? 0) > 20_000, from };
   const startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
-  const self = assess(ctx, main, 0, req, startMs);
+  const room = roomFor(ctx);
+  const self = assess(main, 0, req, startMs, room);
   // Nothing to gain: the copies aren't even looked for on their disks.
-  if (self.picture === 'kept' && !self.tracks) return { file: main, choice: chooseFile(self, [], o) };
+  if (self.picture === 'kept' && !self.tracks) return { file: main, choice: chooseFile(self, [], o), leftOut: [] };
 
-  const rows = db.all('SELECT * FROM media WHERE item_id = ? AND id != ? ORDER BY COALESCE(width,0) DESC', item.id, main.media.id);
-  const ruledOut = await Promise.all(rows.map((r) => unusable(main.mediaRow, r)));
-  const copies: { row: Row; order: number; plan: FilePlan }[] = [];
-  for (const [i, row] of rows.entries()) {
-    // The copy that is playing counts wherever it stands: the main file may lack its tracks.
-    if (!ruledOut[i] && (copies.length < MAX_COPIES || row.id === from)) copies.push({ row, order: i + 1, plan: await planFile(ctx, item, row, req, caps, wanted) });
-  }
+  // A main file that lacks nothing but the tracks gives way to the copy they came from, not to another one.
+  const rows = db.all('SELECT * FROM media WHERE item_id = ? AND id != ? ORDER BY COALESCE(width,0) DESC', item.id, main.media.id)
+    .filter((r) => self.picture !== 'kept' || r.id === from);
+  // A copy counts as missing until its disk has answered.
+  const looks: { ruledOut: NotUsed | null; plan: FilePlan | null }[] = rows.map(() => ({ ruledOut: { why: 'missing' }, plan: null }));
+  await new Promise<void>((done, failed) => {
+    Promise.all(rows.map(async (row, i) => {
+      const ruledOut = await unusable(main.mediaRow, row);
+      const plan = ruledOut ? null : await planFile(ctx, item, row, req, caps, wanted);
+      looks[i] = { ruledOut, plan };
+      const rule = plan && chooseFile(self, [assess(plan, i + 1, req, startMs, room)], o).rule;
+      if (rule === 'tracks') done();
+      else if (rule === 3) setTimeout(done, OTHER_COPIES_WAIT_MS).unref();
+    })).then(() => done(), failed);
+  });
+  // What answers from here on is too late for this start.
+  const ruledOut = looks.map((l) => l.ruledOut);
+  // The copy that is playing counts wherever it stands: the main file may lack its tracks.
+  const copies = looks.flatMap(({ plan }, i) => (plan ? [{ row: rows[i], order: i + 1, plan }] : [])).filter((c, n) => n < MAX_COPIES || c.row.id === from);
   const upToDate = new Set<string>([main.media.id]);
   for (;;) {
-    const choice = chooseFile(self, copies.map((c) => assess(ctx, c.plan, c.order, req, startMs)), o);
+    const assessed = copies.map((c) => assess(c.plan, c.order, req, startMs, room));
+    const choice = chooseFile(self, assessed, o);
     const copy = copies.find((c) => c.plan.media.id === choice.id);
     if (!upToDate.has(choice.id) && copy) {
       // Decided on what the scanner stored: read the rest before playing this copy, and look again.
@@ -884,7 +918,11 @@ async function chooseCopy(ctx: AuthContext, item: Item, main: FilePlan, req: Pla
     const why = choice.rule === 3 ? `Playing the ${names[0]} version: the ${names[1]} file would need converting`
       : choice.rule === 5 ? `Converting the ${names[0]} version: the ${names[1]} file takes more work` : null;
     if (why) file.decision = { ...file.decision, reasons: [why, ...file.decision.reasons] };
-    return { file, choice };
+    const leftOut = choice.rule !== 5 && choice.rule !== 6 ? [] : [
+      ...copies.filter((_, n) => !assessed[n].space).map(({ row }) => ({ row, silent: false })),
+      ...rows.filter((r, i) => ruledOut[i]?.why === 'missing' && diskSilent(r.path)).map((row) => ({ row, silent: true })),
+    ];
+    return { file, choice, leftOut };
   }
 }
 
@@ -922,6 +960,7 @@ async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackReque
 
   let file: FilePlan;
   let choice: FileChoice | null = null;
+  let leftOut: PlaybackPlan['leftOut'] = [];
   let mainFile: PlaybackInfo['mainFile'];
   if (!follows) file = await planFile(ctx, item, mediaRow, req, caps, null);
   else {
@@ -932,7 +971,7 @@ async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackReque
     const mainPlan = main.id === mediaRow.id ? file : await planFile(ctx, item, main, req, caps, wanted);
     // A provider's file, a request that must convert and a player that seeks by itself (Jellyfin apps) keep the main file.
     if (!named && !req.forceTranscode && !req.fullTimeline && main.path && !main.remote_url) {
-      ({ file, choice } = await chooseCopy(ctx, item, mainPlan, req, caps, wanted, from?.id ?? null));
+      ({ file, choice, leftOut } = await chooseCopy(ctx, item, mainPlan, req, caps, wanted, from?.id ?? null));
     }
     mainFile = {
       mediaId: main.id, bitrate: mainPlan.media.bitrate,
@@ -941,9 +980,23 @@ async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackReque
   }
   const { missing: _missing, atFullSpeed: _atFullSpeed, ...plan } = file;
   return {
-    ...plan, key: key ?? playbackPlanKey(ctx, itemId, req, isLocal), itemId, preview, isLocal, caps, choice, mainFile,
+    ...plan, key: key ?? playbackPlanKey(ctx, itemId, req, isLocal), itemId, preview, isLocal, caps, choice, leftOut, mainFile,
     settings: getSettings(), mediaSig: mediaSignature(plan.mediaRow),
   };
+}
+
+/** Where a request starts: its own position, else where the viewer left off. */
+const startOf = (ctx: AuthContext, itemId: string, req: PlaybackRequest): number =>
+  Math.max(0, req.startMs ?? db.get<{ position_ms: number }>('SELECT position_ms FROM user_data WHERE user_id = ? AND item_id = ?', ctx.user.id, itemId)?.position_ms ?? 0);
+
+/** Whether a cached choice of a file could come out differently now: the start position isn't part of the key, and disks wake up. */
+function choiceOutdated(ctx: AuthContext, plan: PlaybackPlan, req: PlaybackRequest): boolean {
+  const repackaged = plan.choice?.rule === 3 && plan.decision.method === 'remux';
+  if (!repackaged && !plan.leftOut.length) return false;
+  const room = roomFor(ctx);
+  const startMs = startOf(ctx, plan.itemId, req);
+  if (repackaged) return !room(plan.media, startMs);
+  return plan.leftOut.some(({ row, silent }) => (silent ? !diskSilent(row.path) : room(mediaRowToSource(row), startMs)));
 }
 
 /** The cached plan for this request, or a fresh one (then cached). */
@@ -951,9 +1004,7 @@ async function resolvePlan(ctx: AuthContext, itemId: string, req: PlaybackReques
   const isLocal = !!remoteAddr && isLocalAddress(remoteAddr);
   const key = playbackPlanKey(ctx, itemId, req, isLocal);
   const hit = planCache.get(key);
-  // The start position isn't part of the key: a copy with room for the rest of the film may have none for all of it.
-  const noRoom = hit?.choice?.rule === 3 && hit.decision.method === 'remux' && req.startMs != null && !hasRoom(ctx, hit.media, req.startMs);
-  if (hit && !noRoom) return { plan: hit, cached: true };
+  if (hit && !choiceOutdated(ctx, hit, req)) return { plan: hit, cached: true };
   const plan = await planPlayback(ctx, itemId, req, remoteAddr, key);
   planCache.set(key, plan);
   return { plan, cached: false };
@@ -1109,9 +1160,7 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   if (lastWarmSpawn.size > 1000) for (const [k, t] of lastWarmSpawn) if (t < Date.now() - 60_000) lastWarmSpawn.delete(k);
   // Stop the device's previous warm job before the new encoder starts.
   warmSlots.drop(device, 'replaced');
-  const pos = db.get<{ position_ms: number }>('SELECT position_ms FROM user_data WHERE user_id = ? AND item_id = ?', ctx.user.id, itemId)?.position_ms ?? 0;
-  const startMs = Math.max(0, req.startMs ?? pos);
-  const sp = spawnJob(plan, startMs);
+  const sp = spawnJob(plan, startOf(ctx, itemId, req));
   const entry = warmSlots.put({ key: warmKey(plan), device, userId: ctx.user.id, ownerId: ctx.user.parentUserId || ctx.user.id, itemId, kind, job: warmHandle(sp), startSegment: sp.startSegment });
   if (!entry) {
     sp.abr ? sp.abr.stop() : sp.job.stop();
@@ -1140,9 +1189,32 @@ export async function crowdMarkers(itemId: string, local: Marker[]): Promise<Mar
   return out;
 }
 
+const couldNotStart = (e: Error) => new HttpError(500, `Could not start stream: ${e.message}`, 'stream_failed');
+
+/** A start with `tracksFrom` that hasn't answered yet. `overtaken`: a newer start came on its device. */
+interface StartTurn { overtaken: boolean }
+/** The latest of them per device. */
+const startTurns = new Map<string, StartTurn>();
+
 export async function startPlayback(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, hints?: ClientHints): Promise<PlaybackInfo> {
   assertCanSee(ctx.user, itemId);
   assertCanStartSession(ctx, remoteAddr);
+  const device = ctx.deviceRowId;
+  const turn: StartTurn = { overtaken: false };
+  // Trailer previews run beside playback.
+  if (!req.preview) {
+    const earlier = startTurns.get(device);
+    if (earlier) earlier.overtaken = true;
+    if (typeof req.tracksFrom === 'string') startTurns.set(device, turn);
+  }
+  try {
+    return await startInTurn(ctx, itemId, req, remoteAddr, hints, turn);
+  } finally {
+    if (startTurns.get(device) === turn) startTurns.delete(device);
+  }
+}
+
+async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, hints: ClientHints | undefined, turn: StartTurn): Promise<PlaybackInfo> {
   let { plan } = await resolvePlan(ctx, itemId, req, remoteAddr);
   // Fresh item (resume position, next up) even when the decision came from the cache.
   const item = getItem(ctx.user, itemId, true);
@@ -1160,6 +1232,8 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   if (req.fullTimeline && plan.decision.method === 'remux') {
     plan = (await resolvePlan(ctx, itemId, { ...req, forceTranscode: true }, remoteAddr)).plan;
   }
+  // Choosing a file can wait for a disk. What the viewer started meanwhile plays: this start ends as if it had been replaced.
+  if (turn.overtaken) throw couldNotStart(streamStopped());
   const { media, decision, rawSubs, effectiveBurn, isAudioOnly, isLocal, caps, preview } = plan;
   // A warm job prepared for exactly this request and start position is adopted; any mismatched warm job is discarded.
   // (Muted trailer previews run beside playback and leave the device's warm job alone.)
@@ -1250,15 +1324,15 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
       } catch (e) {
         // Ended on purpose while it was starting (a newer start on this device, an admin, the viewing schedule, shutdown):
         // the copy didn't fail, and another try would end the newer playback or bring back what was stopped.
-        const failed = sessions.has(session.id);
+        const failed = sessions.has(session.id) && !turn.overtaken;
         stopSession(session.id);
         const main = plan.mainFile?.mediaId;
         // The app can't do this: without an answer it doesn't know that another file was chosen.
         if (failed && main && plan.choice && plan.choice.id !== main) {
           log.warn(`The ${versionLabel(media)} version of "${item.title}" could not start, playing the main file: ${(e as Error).message}`);
-          return startPlayback(ctx, itemId, { ...req, mediaId: main }, remoteAddr, hints);
+          return startInTurn(ctx, itemId, { ...req, mediaId: main }, remoteAddr, hints, turn);
         }
-        throw new HttpError(500, `Could not start stream: ${(e as Error).message}`, 'stream_failed');
+        throw couldNotStart(e as Error);
       }
     }
     url = `/api/v1/stream/hls/${session.id}/master.m3u8${tokenQuery(ctx)}`;
