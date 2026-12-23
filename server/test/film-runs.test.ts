@@ -1,0 +1,343 @@
+// Where a conversion starts, stops and carries on (services/filmRuns.ts), and which parts are finished (services/partStore.ts).
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  RetryRule, firstFinished, firstMissing, leadOf, nextRun, partLimits, shortLastPart, stuckAfterMs, type Has, type RunAction, type RunView,
+} from '../src/services/filmRuns.ts';
+import { PartStore } from '../src/services/partStore.ts';
+
+/** Finished parts, as ranges with both ends included. */
+const on = (...ranges: [number, number][]): Has => (n) => ranges.some(([a, b]) => n >= a && n <= b);
+/** A run at work from the start of a two-hour film. */
+const v = (o: Partial<RunView> = {}): RunView => ({
+  running: true, start: 0, stopBefore: null, made: -1, asked: 0, waiting: [], gapSince: null, now: 10_000, total: 1800, lastSkipAt: 0, auto: true, ...o,
+});
+const L = partLimits(4);
+const nothing = (gapSince: number | null = null): RunAction => ({ do: 'nothing', gapSince });
+const start = (from: number, stopBefore: number | null, why: 'skip' | 'next' | 'gap'): RunAction => ({ do: 'start', from, stopBefore, why });
+
+/* ------------------------------ limits, lead ------------------------------ */
+
+test('limits: 4 s, and the same seconds of film at another length', () => {
+  assert.deepEqual(partLimits(4), { seconds: 4, pauseAbove: 45, resumeBelow: 20, waitAhead: 3, startWithin: 20, gapMs: 1000, skipEveryMs: 500, stuckFloorMs: 20_000, firstPartMs: 40_000 });
+  const ten = partLimits(10); assert.deepEqual([ten.pauseAbove, ten.resumeBelow, ten.waitAhead, ten.stuckFloorMs, ten.firstPartMs], [18, 8, 1, 50_000, 100_000]);
+  assert.equal(partLimits(1).waitAhead, 12);
+});
+test('limits: a length that does not divide them keeps to the seconds', () => {
+  for (let s = 1; s <= 10; s++) {
+    const l = partLimits(s);
+    for (let n = 0; n <= 200; n++) {
+      const film = n * s;
+      assert.equal(n > l.pauseAbove, film > 180, `pause: ${n} parts of ${s} s`);
+      assert.equal(n < l.resumeBelow, film < 80, `go on: ${n} parts of ${s} s`);
+      assert.equal(n <= l.waitAhead, film <= 12, `wait: ${n} parts of ${s} s`);
+      assert.equal(n < l.startWithin, film < 80, `next run: ${n} parts of ${s} s`);
+    }
+  }
+});
+test('lead, first missing and first finished part', () => {
+  const has = on([0, 10], [100, 110]);
+  assert.equal(leadOf(has, 11, 1800), 0);
+  assert.equal(leadOf(has, 105, 108), 3);
+  assert.deepEqual([firstMissing(has, 0, 1800), firstMissing(has, 50, 1800), firstMissing(has, 100, 111)], [11, 50, null]);
+  assert.deepEqual([firstFinished(has, 11, 1800), firstFinished(has, 100, 1800), firstFinished(has, 111, 1800)], [100, 100, null]);
+});
+
+/* -------------------------------- next run -------------------------------- */
+
+test('skip ahead, back, then to the end of the converted part', () => {
+  const has = on([0, 10], [100, 110]);
+  assert.equal(leadOf(has, 5, 1800), 6);
+  assert.deepEqual(nextRun(v({ running: false, start: 0, made: 10, asked: 5 }), has, L), { do: 'start', from: 11, stopBefore: 100, why: 'next' });
+});
+test('a run ends at the finished stretch; the next one starts within 20 parts, or at once when asked', () => {
+  const has = on([0, 60]);
+  assert.equal(nextRun(v({ running: true, start: 40, stopBefore: 61, made: 60, asked: 30 }), has, L).do, 'end');
+  assert.equal(nextRun(v({ running: false, start: 40, made: 60, asked: 30 }), has, L).do, 'nothing');
+  assert.equal(nextRun(v({ running: false, start: 40, made: 60, asked: 42 }), has, L).do, 'start');
+  assert.deepEqual(nextRun(v({ running: false, start: 40, made: 60, asked: 61, waiting: [61] }), has, L), { do: 'start', from: 61, stopBefore: null, why: 'next' });
+});
+test('less than 20 parts away, not 20', () => {
+  const has = on([0, 60]);
+  assert.deepEqual(nextRun(v({ running: false, start: 40, made: 60, asked: 41 }), has, L), nothing());
+  assert.deepEqual(nextRun(v({ running: false, start: 40, made: 60, asked: 42 }), has, L), start(61, null, 'next'));
+});
+test('3 beyond the part being made waits; 4 beyond starts a run', () => {
+  const has = on([0, 5]); // 6 is being made
+  assert.equal(nextRun(v({ made: 5, asked: 9, waiting: [9] }), has, L).do, 'nothing');
+  assert.deepEqual(nextRun(v({ made: 5, asked: 10, waiting: [10] }), has, L), { do: 'start', from: 10, stopBefore: null, why: 'skip' });
+});
+test('a part behind the stop point is not the run\'s to make, however near', () => {
+  const has = on([0, 18], [20, 20]);
+  assert.deepEqual(nextRun(v({ start: 11, stopBefore: 20, made: 18, asked: 21, waiting: [21] }), has, L), start(21, null, 'next'));
+  assert.deepEqual(nextRun(v({ start: 11, stopBefore: 20, made: 18, asked: 21, waiting: [19, 21] }), has, L), nothing());
+});
+test('one start per half second, the latest skip wins', () => {
+  const has = on([0, 5]);
+  const skipped = { made: 5, asked: 300, waiting: [200, 300] };
+  assert.deepEqual(nextRun(v({ ...skipped, lastSkipAt: 9_800 }), has, L), nothing());
+  assert.deepEqual(nextRun(v({ ...skipped, lastSkipAt: 9_400 }), has, L), start(300, null, 'skip'));
+});
+test('the half second also holds when the last run is over already', () => {
+  const has = on([0, 5]);
+  const skipped = { running: false, made: 5, asked: 300, waiting: [298, 300] };
+  assert.deepEqual(nextRun(v({ ...skipped, lastSkipAt: 9_800 }), has, L), nothing());
+  assert.deepEqual(nextRun(v({ ...skipped, lastSkipAt: 9_500 }), has, L), start(298, null, 'skip'));
+});
+test('an iPhone asks for 10 to 15 at once', () => {
+  assert.deepEqual(nextRun(v({ start: 10, made: 9, waiting: [10, 11, 12, 13, 14, 15], asked: 15 }), on([0, 9]), L), nothing());
+});
+test('the same, out of order, nothing running', () => {
+  assert.deepEqual(nextRun(v({ running: false, made: 9, waiting: [12, 10, 11], asked: 11 }), on([0, 9]), L), start(10, null, 'next'));
+});
+test('a lost part counts after more than 1 s', () => {
+  const has = on([0, 6], [8, 9]);
+  const lost = { start: 0, made: 9, asked: 6 };
+  assert.deepEqual(nextRun(v({ ...lost, gapSince: null }), has, L), nothing(10_000));
+  assert.deepEqual(nextRun(v({ ...lost, gapSince: 9_000 }), has, L), nothing(9_000));
+  assert.deepEqual(nextRun(v({ ...lost, gapSince: 8_999 }), has, L), start(7, 8, 'gap'));
+  assert.deepEqual(nextRun(v({ ...lost, gapSince: 8_999 }), on([0, 9]), L), nothing(), 'it came after all: the clock is cleared');
+});
+test('still waited for, although later parts were asked', () => {
+  const has = on([0, 6], [8, 12]);
+  const waited = { start: 0, made: 12, waiting: [7], asked: 12 };
+  assert.deepEqual(nextRun(v({ ...waited, gapSince: null }), has, L), nothing(10_000));
+  assert.deepEqual(nextRun(v({ ...waited, gapSince: 8_000 }), has, L), start(7, 8, 'gap'));
+  for (const gapSince of [null, 8_000]) assert.deepEqual(nextRun(v({ ...waited, asked: 40, gapSince }), has, L), nothing());
+});
+test('back behind a gap far away', () => {
+  const has = on([0, 50], [300, 310]);
+  const back = { start: 300, made: 310, asked: 0, gapSince: 8_000 };
+  assert.deepEqual(nextRun(v(back), has, L), { do: 'end', why: 'gap' });
+  assert.equal(nextRun(v({ ...back, running: false }), has, L).do, 'nothing');
+  assert.equal(nextRun(v({ ...back, running: false, gapSince: null }), has, L).do, 'nothing');
+});
+test('back behind a gap close by: the run goes on there', () => {
+  const has = on([0, 50], [300, 310]);
+  assert.deepEqual(nextRun(v({ start: 300, made: 310, asked: 31, gapSince: 8_000 }), has, L), { do: 'end', why: 'gap' });
+  assert.deepEqual(nextRun(v({ start: 300, made: 310, asked: 32, gapSince: 8_000 }), has, L), start(51, 300, 'gap'));
+});
+test('a request before the run\'s start', () => {
+  const has = on([0, 9], [40, 45]);
+  assert.deepEqual(nextRun(v({ start: 40, made: 45, asked: 10, waiting: [10] }), has, L), start(10, 40, 'next'));
+});
+test('two players of one account far apart', () => {
+  assert.deepEqual(nextRun(v({ running: false, waiting: [10, 500], asked: 500 }), on(), L), start(500, null, 'skip'));
+});
+test('a request up to 8 parts from the last one still counts, on either side', () => {
+  for (const [waiting, from] of [[492, 492], [491, 500]]) assert.deepEqual(nextRun(v({ waiting: [waiting, 500], asked: 500 }), on(), L), start(from, null, 'skip'));
+  for (const [waiting, action] of [[508, start(508, null, 'skip')], [509, nothing()]] as const) assert.deepEqual(nextRun(v({ waiting: [waiting], asked: 500 }), on(), L), action);
+});
+test('a quality the player has left', () => {
+  const has = on([0, 10]);
+  const left = { auto: false, running: false, made: 10, asked: 5 };
+  assert.deepEqual(nextRun(v(left), has, L), nothing());
+  assert.deepEqual(nextRun(v({ ...left, waiting: [11] }), has, L), start(11, null, 'next'));
+});
+test('a quality the player has left, with a gap', () => {
+  const has = on([0, 10], [100, 139]);
+  const left = { auto: false, running: false, start: 100, made: 139, asked: 5, gapSince: 8_000 };
+  assert.equal(nextRun(v(left), has, L).do, 'nothing');
+  assert.deepEqual(nextRun(v({ ...left, waiting: [11] }), has, L), start(11, 100, 'next'));
+});
+test('a quality the player has left: only the part somebody waits for is made again', () => {
+  const has = on([0, 6], [8, 8], [10, 12]); // 7 and 9 are lost
+  const left = { auto: false, start: 0, made: 12, asked: 5, gapSince: 8_000 };
+  assert.deepEqual(nextRun(v({ ...left, waiting: [9] }), has, L), start(9, 10, 'gap'));
+  assert.deepEqual(nextRun(v({ ...left, waiting: [13] }), has, L), nothing(), 'the run is making it: a gap nobody asks for must not end that');
+  assert.deepEqual(nextRun(v(left), has, L), { do: 'end', why: 'gap' });
+});
+test('a run behind the viewer', () => {
+  const has = on([0, 40], [100, 139]);
+  const behind = { start: 11, stopBefore: 100, made: 40, asked: 130 };
+  assert.deepEqual(nextRun(v({ ...behind, gapSince: null }), has, L), nothing(10_000));
+  assert.deepEqual(nextRun(v({ ...behind, gapSince: 8_000 }), has, L), { do: 'end', why: 'gap' });
+  for (const gapSince of [null, 8_000]) assert.deepEqual(nextRun(v({ ...behind, running: false, gapSince }), has, L), start(140, null, 'next'));
+  assert.deepEqual(nextRun(v({ ...behind, gapSince: 8_000, waiting: [41] }), has, L), nothing());
+});
+test('the end of the film', () => {
+  const has = on([0, 60]);
+  assert.deepEqual(nextRun(v({ running: false, total: 61, made: 60, asked: 50 }), has, L), nothing());
+  assert.deepEqual(nextRun(v({ running: false, total: 61, made: 60, asked: 61, waiting: [61] }), has, L), nothing(), 'no such part');
+  // The film turns out to end at part 19, before the run: there is nothing to make after it.
+  assert.deepEqual(nextRun(v({ total: 20, start: 22, made: 23, asked: 15, gapSince: 8_000 }), on([10, 19], [22, 23]), L), nothing());
+});
+
+/* ---------------------------- stuck, cut short ---------------------------- */
+
+test('stuck', () => {
+  assert.deepEqual([stuckAfterMs(L, true, 0), stuckAfterMs(L, false, 3_000), stuckAfterMs(L, false, 9_000)], [40_000, 20_000, 27_000]);
+});
+
+/** The list the converter keeps of one run (`-hls_playlist_type event`), 4 s parts from `from`, the last one `last` s long. */
+const list = (from: number, to: number, last: string, ext = 'ts', eol = '\n') => [
+  '#EXTM3U', '#EXT-X-VERSION:6', '#EXT-X-TARGETDURATION:4', `#EXT-X-MEDIA-SEQUENCE:${from}`, '#EXT-X-PLAYLIST-TYPE:EVENT', '#EXT-X-INDEPENDENT-SEGMENTS',
+  ...Array.from({ length: to - from + 1 }, (_, i) => [`#EXTINF:${from + i === to ? last : '4.000000'},`, `seg${from + i}.${ext}`]).flat(), '#EXT-X-ENDLIST', '',
+].join(eol);
+
+test('a cut-short last part', () => {
+  assert.deepEqual(shortLastPart(list(10, 17, '1.200000'), 4, 1800), { n: 17, seconds: 1.2 });
+  assert.equal(shortLastPart(list(10, 17, '4.004000'), 4, 1800), null);
+  assert.equal(shortLastPart(list(10, 17, '2.100000'), 4, 18), null);
+});
+test('a cut-short last part: how much, fMP4, Windows line ends, an empty list', () => {
+  assert.equal(shortLastPart(list(10, 17, '3.750000'), 4, 1800), null);
+  assert.deepEqual(shortLastPart(list(10, 17, '3.700000'), 4, 1800), { n: 17, seconds: 3.7 });
+  assert.deepEqual(shortLastPart(list(17, 17, '0.000000', 'm4s', '\r\n'), 4, 1800), { n: 17, seconds: 0 });
+  for (const none of ['', '#EXTM3U\n']) assert.equal(shortLastPart(none, 4, 1800), null);
+});
+
+/* ------------------------------- trying again ------------------------------ */
+
+test('retry rule', () => {
+  const same = () => {
+    const r = new RetryRule();
+    r.failed('No such device', 0);
+    return r;
+  };
+  const r = same();
+  assert.deepEqual([r.state(0), r.state(999), r.state(1_000)], ['wait', 'wait', 'try']);
+  r.failed('No such device', 1_000);
+  assert.deepEqual([r.state(1_000), r.state(3_999), r.state(4_000)], ['wait', 'wait', 'try']);
+  r.failed('No such device', 4_000);
+  assert.deepEqual([r.state(4_000), r.state(1_000_000)], ['given-up', 'given-up']);
+  r.ok();
+  assert.equal(r.state(4_000), 'try');
+
+  const other = same();
+  other.failed('Out of memory', 1_000);
+  assert.deepEqual([other.state(1_999), other.state(2_000)], ['wait', 'try'], 'starts over');
+  other.failed('No such device', 2_000);
+  other.failed('No such device', 3_000);
+  assert.deepEqual([other.state(5_999), other.state(6_000)], ['wait', 'try']);
+
+  const worked = same();
+  worked.failed('No such device', 1_000);
+  worked.ok();
+  assert.equal(worked.state(1_000), 'try');
+  worked.failed('No such device', 4_000);
+  assert.deepEqual([worked.state(4_999), worked.state(5_000)], ['wait', 'try'], 'starts over');
+});
+test('retry rule, real messages', () => {
+  const linux = ['0x56007e374600', '0x564e2125e600', '0x55959cd47600'];
+  // The Windows builds write addresses without 0x.
+  const windows = ['0000013a11fe3140', '000001f2c8b5e0c0', '0000020f3a5cbb00'];
+  for (const addresses of [linux, windows]) {
+    const r = new RetryRule();
+    addresses.forEach((a, i) => {
+      assert.notEqual(r.state(i * 10_000), 'given-up');
+      r.failed(`[in#0 @ ${a}] Invalid data`, i * 10_000);
+    });
+    assert.equal(r.state(20_000), 'given-up', addresses[0]);
+  }
+  const r = new RetryRule();
+  for (const [i, why] of ['Invalid data', 'Out of memory', 'Invalid data'].entries()) r.failed(`[in#0 @ ${linux[i]}] ${why}`, i * 10_000);
+  assert.equal(r.state(30_000), 'try', 'other words are another failure');
+});
+test('retry rule, source failures', () => {
+  const r = new RetryRule();
+  r.failed('Input/output error', 0, true);
+  assert.deepEqual([r.state(999), r.state(1_000)], ['wait', 'try']);
+  for (let t = 3_000; t < 120_000; t += 3_000) {
+    r.failed('Input/output error', t, true);
+    assert.deepEqual([r.state(t), r.state(t + 2_999), r.state(t + 3_000)], ['wait', 'wait', 'try'], `at ${t}`);
+  }
+  r.failed('Input/output error', 120_000, true);
+  assert.equal(r.state(120_000), 'given-up');
+});
+test('retry rule: a source that fails in other words is still the same outage, and the time without a try does not count', () => {
+  const r = new RetryRule();
+  for (let t = 0; t <= 120_000; t += 3_000) r.failed(t % 2 ? 'Connection timed out' : 'No such file or directory', t, true);
+  assert.equal(r.state(120_000), 'given-up');
+
+  const paused = new RetryRule();
+  paused.failed('Input/output error', 0, true);
+  assert.equal(paused.state(3_600_000), 'try', 'nobody asked for an hour');
+  paused.failed('Input/output error', 3_600_000, true);
+  assert.deepEqual([paused.state(3_600_999), paused.state(3_601_000)], ['wait', 'try']);
+});
+
+/* ----------------------------- finished parts ----------------------------- */
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vibe parts-'));
+after(() => fs.rmSync(root, { recursive: true, force: true }));
+/** A folder with these files: name → bytes. */
+function folder(files: Record<string, number>): { dir: string; add(name: string, bytes: number): void; there(name: string): boolean } {
+  const dir = fs.mkdtempSync(path.join(root, 'job '));
+  const add = (name: string, bytes: number) => fs.writeFileSync(path.join(dir, name), Buffer.alloc(bytes, 1));
+  for (const [name, bytes] of Object.entries(files)) add(name, bytes);
+  return { dir, add, there: (name) => fs.existsSync(path.join(dir, name)) };
+}
+const five = [0, 1, 2, 3, 4];
+
+test('PartStore: only a finished file with something in it counts', () => {
+  for (const refresh of [true, false]) {
+    const f = folder({ 'seg0.ts': 10, 'seg1.ts': 0, 'seg2.ts.part': 10, 'seg3.ts.tmp': 10, 'seg4.m4s': 200 });
+    const parts = new PartStore(f.dir, 'ts');
+    assert.equal(parts.sawEmpty, false);
+    if (refresh) parts.refresh();
+    assert.deepEqual(five.filter((n) => parts.has(n)), [0]);
+    assert.equal(f.there('seg1.ts'), false);
+    assert.equal(parts.sawEmpty, true);
+    assert.deepEqual([f.there('seg2.ts.part'), f.there('seg3.ts.tmp'), f.there('seg4.m4s')], [true, true, true]);
+  }
+});
+test('PartStore: an fMP4 part under 100 bytes holds no film', () => {
+  const f = folder({ 'seg0.m4s': 99, 'seg1.m4s': 100, 'seg2.ts': 200 });
+  const parts = new PartStore(f.dir, 'm4s');
+  assert.deepEqual(five.filter((n) => parts.has(n)), [1]);
+  assert.deepEqual([f.there('seg0.m4s'), parts.sawEmpty], [false, true]);
+  assert.equal(parts.path(7), path.join(f.dir, 'seg7.m4s'));
+});
+test('PartStore: the newest part of a run', () => {
+  const f = folder({ 'seg3.ts': 10, 'seg100.ts': 10 });
+  const parts = new PartStore(f.dir, 'ts');
+  parts.refresh();
+  assert.deepEqual([parts.newest(0, 100), parts.newest(4, 100), parts.newest(100, null)], [3, 3, 100]);
+  for (const n of [4, 5, 7]) f.add(`seg${n}.ts`, 10);
+  assert.equal(parts.newest(4, 100), 7, 'past a lost part');
+  assert.equal(parts.newest(4, 6), 5, 'not past the stop point');
+  f.add('seg12.ts', 10);
+  assert.equal(parts.newest(4, 100), 7, 'five on: too far to look');
+  parts.refresh();
+  assert.equal(parts.newest(4, 100), 12);
+});
+test('PartStore: a dropped part is gone until it is made again; one deleted from outside at the next listing', () => {
+  const f = folder({ 'seg0.ts': 10, 'seg1.ts': 10 });
+  const parts = new PartStore(f.dir, 'ts');
+  parts.refresh();
+  parts.drop(1);
+  assert.deepEqual([parts.has(1), f.there('seg1.ts'), parts.newest(0, null), parts.sawEmpty], [false, false, 0, false]);
+  f.add('seg1.ts', 10);
+  assert.equal(parts.has(1), true);
+  fs.rmSync(parts.path(0));
+  parts.refresh();
+  assert.deepEqual([parts.has(0), parts.has(1)], [false, true]);
+  fs.rmSync(f.dir, { recursive: true });
+  parts.refresh();
+  assert.equal(parts.has(1), false);
+  parts.drop(1);
+});
+test('PartStore: a part that is still being sent may refuse to go (Windows): it does not count all the same', (t) => {
+  const f = folder({ 'seg0.ts': 10, 'seg1.ts': 10, 'seg2.ts': 0 });
+  const parts = new PartStore(f.dir, 'ts');
+  parts.refresh();
+  f.add('seg2.ts', 0);
+  const rm = t.mock.method(fs, 'rmSync', () => {
+    throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+  });
+  parts.drop(1);
+  assert.deepEqual([parts.has(0), parts.has(1), parts.has(2)], [true, false, false]);
+  parts.refresh();
+  assert.deepEqual([parts.has(1), parts.newest(0, null)], [false, 0]);
+  assert.deepEqual([f.there('seg1.ts'), f.there('seg2.ts')], [true, true], 'the files are still there');
+  assert.ok(rm.mock.callCount() > 0);
+  // The new run writes the part again over the old file.
+  f.add('seg1.ts', 20);
+  fs.utimesSync(parts.path(1), new Date(), new Date(Date.now() + 5000));
+  assert.equal(parts.has(1), true);
+  rm.mock.restore();
+});
