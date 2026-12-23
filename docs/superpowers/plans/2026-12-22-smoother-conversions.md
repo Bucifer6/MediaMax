@@ -561,9 +561,9 @@ export class PartStore {
 ```
 
 `nextRun`, in this order:
-1. Only the **lowest** missing waiting part within 8 of `asked` decides; no other waiting part starts a run. Covered by the run (`made < n ≤ made + 1 + waitAhead` and `n < stopBefore`), or held back by the half second: go on to 2. `start ≤ n ≤ made`: it is a gap, handled by 3. Otherwise start there (`next` when it follows a finished stretch directly, else `skip`).
+1. Only the **lowest** missing waiting part near `asked` decides; no other waiting part starts a run. Near: within 8 parts of `asked`, or below it with every part in between finished or waited for itself (the player got there over finished parts, it didn't skip). Covered by the run (`made < n ≤ made + 1 + waitAhead` and `n < stopBefore`), or held back by the half second: go on to 2. `start ≤ n ≤ made`: it is a gap, handled by 3. Otherwise start there (`next` when it follows a finished stretch directly, else `skip`).
 2. The run reached `stopBefore`: `end`, `reached`.
-3. A part missing between the lower of `asked` and that waiting part, and the part being made: after more than `gapMs` start there when it is within `startWithin` of `asked` (`gap`), else `end`, `gap`. While `auto` is false, only a part somebody is waiting for starts a run here. `end`, `gap` also when the run works behind the viewer for more than `gapMs`: the lower of `asked` and that waiting part is finished and lies after the part being made, and no request waits for a part this run still has to make.
+3. A part missing between that waiting part (without one: `asked`) and the part being made: after more than `gapMs` start there when it is the waiting part itself or within `startWithin` of `asked` (`gap`), else `end`, `gap`. This rule never ends or replaces a run that hasn't finished its first part, or two players far apart would throw away each other's runs. While `auto` is false, only a part somebody is waiting for starts a run here. `end`, `gap` also when the run works behind the viewer for more than `gapMs`: `asked` is finished and lies after the part being made, and no request waits for a part this run still has to make.
 4. Not running, `auto`, and the first missing part is less than `startWithin` parts from `asked`: `next`.
 
 - [ ] **Step 1: Write the failing tests.** `on(...ranges)` builds a `Has`; `v({...})` fills a running view with `now: 10_000`, `total: 1800`, `auto: true`; `L` is `partLimits(4)`:
@@ -651,6 +651,7 @@ Decisions:
 - `start(from)` keeps its one argument and always works out `stopBefore` itself with `firstFinished`, whoever calls it (`tryFallback` and `spawnJob` too). `buildArgs` adds `-t` with `(stopBefore − startNumber) × part length` just before `-output_ts_offset`. A run with `-t` is left to exit by itself. For a worker there is no `-t` (its command list doesn't know it): the job ends that run on `end`/`reached`.
 - Part length and speed setting are fixed for the whole film: `createRenditionManager` passes its own values to every job it makes; a single film job takes them from the settings once, in its constructor. A film job's `segmentSeconds`, `buildArgs` and playlist use only these; live and remux read the settings as today.
 - `tryFallback` and `initSegment` use `made` for a film job, not files left by earlier runs. A film job's `initSegment` never starts a run itself: it waits like a request for the run's first part. `latestSegment()` stays for the rest and for `perf.test.ts`.
+- `step()` takes its time from a clock that never goes back (`performance.now()`). It ends a run in a quality the player has left when nobody waits any more, and uses the `stopBefore` that `nextRun` answered instead of looking for it again. A worker's part at or past `stopBefore` counts as having reached it, so a lost upload of the last part before it doesn't let the worker run on.
 - For a film job `jobLoad` is set at every start, because a fallback changes the entry, and removed only in `stop()`. The count in `playback.ts:781` uses `busy`.
 
 - [ ] **Step 1: Write the failing tests** (`film-job`, fake converter at 0.1 s a part unless said):
@@ -764,7 +765,7 @@ export class PauseControl {
 ```
 
 Decisions:
-- `PauseControl` belongs to one run; a restart makes a new one, and `step()` works the reasons out again. `ahead` is set above `pauseAbove` and cleared below `resumeBelow`, counted with `leadOf`.
+- `PauseControl` belongs to one run; a restart makes a new one, and `step()` works the reasons out again. `ahead` is set above `pauseAbove` and cleared below `resumeBelow`, counted with `leadOf` from the lower of `asked` and the nearest waiting part (rule 1 of Task 8). A run is never paused while a request waits for a part it still has to make.
 - With `way: 'keys'` a remux uses `prepared` only, never `ahead`; with signals remux and its present `throttle()` stay as they are.
 - `stopProcess()` sends `SIGKILL` only: a stopped process is ended by it on Linux and macOS too.
 - A converter that ignored the key once is remembered per ffmpeg path, so later runs don't ask again. The pipe gets an `error` listener that does nothing.
