@@ -9,9 +9,9 @@ import { t as tr } from '../i18n';
 
 /**
  * Admin-only, in the subtitle search dialog: the provider of last resort. Queues speech-to-text (+ translation)
- * for this title; the job runs one at a time at low priority (Admin → AI shows progress).
+ * for this title (`mediaId`: the file being played); the job runs one at a time at low priority (Admin → AI shows progress).
  */
-export function AiSubtitleOffer({ itemId, languages }: { itemId: string; languages: string }) {
+export function AiSubtitleOffer({ itemId, mediaId, languages }: { itemId: string; mediaId?: string; languages: string }) {
   const toast = useToast();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -24,7 +24,7 @@ export function AiSubtitleOffer({ itemId, languages }: { itemId: string; languag
   const generate = async () => {
     setBusy(true);
     try {
-      const jobs = await Promise.all(langs.map((l) => aiApi.queueSubtitle(itemId, l)));
+      const jobs = await Promise.all(langs.map((l) => aiApi.queueSubtitle(itemId, l, mediaId)));
       setQueued(jobs);
       toast.success(tr('web.aiSubtitleOffer.queuedForGeneration', { value: jobs.length > 1 ? tr('web.aiSubtitleOffer.subtitles', { jobs: jobs.length }) : tr('web.aiSubtitleOffer.theSubtitle') }));
     } catch (e) {

@@ -19,6 +19,8 @@ export interface RemoteSnapshot {
   subtitleIndex: number | null;
   skip: { type: string; label: string } | null;
   nextItemId: string | null;
+  /** The file being played (song search listens to that one). */
+  mediaId: string | null;
 }
 
 /** Transport handlers the player exposes to remote commands. */
@@ -40,12 +42,12 @@ function toState(s: RemoteSnapshot): RemotePlayerState {
   return {
     itemId: s.itemId, channelId: null, title: s.title, subtitle: s.subtitle, posterUrl: s.posterUrl, positionMs: Math.round(s.positionMs),
     durationMs: s.durationMs ? Math.round(s.durationMs) : null, paused: s.paused, volume: Math.round(s.volume * 100),
-    audioTracks: s.audioTracks, audioIndex: s.audioIndex, subtitleTracks: s.subtitleTracks, subtitleIndex: s.subtitleIndex, skip: s.skip, nextItemId: s.nextItemId,
+    audioTracks: s.audioTracks, audioIndex: s.audioIndex, subtitleTracks: s.subtitleTracks, subtitleIndex: s.subtitleIndex, skip: s.skip, nextItemId: s.nextItemId, mediaId: s.mediaId,
   };
 }
 
 /** Fields whose change is reported at once (position is reported on seeks and every 10 s while playing). */
-const key = (s: RemotePlayerState) => JSON.stringify([s.itemId, s.paused, s.title, s.volume, s.durationMs, s.audioIndex, s.subtitleIndex, s.skip?.type ?? null, s.audioTracks?.length, s.subtitleTracks?.length, s.nextItemId]);
+const key = (s: RemotePlayerState) => JSON.stringify([s.itemId, s.paused, s.title, s.volume, s.durationMs, s.audioIndex, s.subtitleIndex, s.skip?.type ?? null, s.audioTracks?.length, s.subtitleTracks?.length, s.nextItemId, s.mediaId]);
 
 /**
  * Makes the web player a remote-control target: reports `remote.state` (with tracks, Skip button and next episode

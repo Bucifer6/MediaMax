@@ -5,7 +5,7 @@
  * an identical decision key), so both are built by `buildPlaybackRequest`.
  */
 import type { DeviceProfile, Item, PlaybackRequest, SubtitleFormat } from '@mediamax/shared';
-import { pickAudio, type AudioPrefs } from './playerPrefs';
+import type { FileFields } from './fileFollow';
 
 export const SUBTITLE_FORMATS: SubtitleFormat[] = ['srt', 'vtt', 'ass', 'pgs'];
 
@@ -16,8 +16,9 @@ export const WARM_REPEAT_MS = 25_000;
 
 export interface PlaybackRequestInput {
   startMs: number;
-  audioIndex?: number;
-  subtitleIndex: number | null;
+  /** The file, its sound track and its subtitle (fileFollow.ts). */
+  file: FileFields;
+  /** Draw that subtitle into the picture. */
   burn: boolean;
   /** Fixed quality cap (kbps) when not in Auto mode. */
   maxBitrate: number | null;
@@ -28,12 +29,16 @@ export interface PlaybackRequestInput {
   comforts: Pick<PlaybackRequest, 'audioProcessing' | 'forceAudioProcessing'>;
 }
 
+const burnFields = (o: Pick<PlaybackRequestInput, 'file' | 'burn'>) => ({
+  subtitleStreamIndex: o.burn ? o.file.subtitleShown : undefined,
+  burnSubtitles: o.burn || undefined,
+});
+
 export function buildPlaybackRequest(o: PlaybackRequestInput): PlaybackRequest {
   return {
     startMs: Math.round(o.startMs),
-    audioStreamIndex: o.audioIndex,
-    subtitleStreamIndex: o.burn ? o.subtitleIndex : undefined,
-    burnSubtitles: o.burn || undefined,
+    ...o.file,
+    ...burnFields(o),
     deviceProfile: o.profile(o.auto ? null : o.maxBitrate),
     subtitleFormats: SUBTITLE_FORMATS,
     ...o.comforts,
@@ -41,16 +46,9 @@ export function buildPlaybackRequest(o: PlaybackRequestInput): PlaybackRequest {
   };
 }
 
-/**
- * The audio track the player asks for from the viewer's audio languages (undefined = the server's default). The player
- * and the warm-up both use this: the server adopts a warm job only for the same audio index.
- */
-export function preferredAudioIndex(item: Pick<Item, 'media' | 'originalLanguage'>, prefs: AudioPrefs): number | undefined {
-  const media = item.media?.[0];
-  // An episode's "Original" language is only known to the server (it's stored on the show), so let it pick.
-  if (!media || (prefs.audioLanguage === 'original' && !item.originalLanguage)) return undefined;
-  const match = pickAudio(media.audioStreams, prefs, item.originalLanguage ?? null);
-  return match && !match.default ? match.index : undefined;
+/** The request for a Cast device, which plays the file and tracks this player is on. */
+export function buildCastRequest(o: Pick<PlaybackRequestInput, 'startMs' | 'file' | 'burn'> & { deviceProfile: DeviceProfile }): PlaybackRequest {
+  return { startMs: Math.round(o.startMs), ...o.file, ...burnFields(o), deviceProfile: o.deviceProfile };
 }
 
 /** Where the player would start: the resume position when resumable (same rule as utils/items isResumable). */

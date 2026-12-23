@@ -20,7 +20,8 @@ import { capabilitiesReady } from './capabilities';
 import { audioCaps, audioCapsReady } from './audioCaps';
 import { comfortRequest, deviceComforts } from './audioFx';
 import { initialBandwidth } from './bandwidth';
-import { DwellTimer, buildPlaybackRequest, canWarmItem, isMeteredConnection, preferredAudioIndex, warmStartMs } from './warmupCore';
+import { DwellTimer, buildPlaybackRequest, canWarmItem, isMeteredConnection, warmStartMs } from './warmupCore';
+import { fileFields, newFollow } from './fileFollow';
 
 const PRELOAD_BYTES = 256 * 1024;
 const preloaded = new Set<string>();
@@ -41,8 +42,8 @@ export async function warmRequest(item: Item, user: User | null) {
   }
   return buildPlaybackRequest({
     startMs: warmStartMs(item),
-    audioIndex: preferredAudioIndex(item, prefs),
-    subtitleIndex: null,
+    // The server chooses the file and the tracks, as it will for Play.
+    file: fileFields(newFollow(), 'start'),
     burn: false,
     maxBitrate: prefs.maxBitrate ?? null,
     auto,
