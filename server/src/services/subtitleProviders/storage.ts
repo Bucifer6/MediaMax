@@ -13,6 +13,7 @@ import type { SubtitleStream } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { config } from '../../config.js';
 import { notFound } from '../../util/errors.js';
+import { stableId } from '../../util/ids.js';
 import { parseJson } from '../../util/misc.js';
 import { normLang } from '../probe.js';
 import { ext, parseSubtitleName, stripExt, SUB_EXT } from '../parser.js';
@@ -33,15 +34,21 @@ const labels = new Map<string, string>([['opensubtitles', 'OpenSubtitles'], ['su
 export const setProviderLabel = (id: string, name: string) => labels.set(id, name);
 export const providerLabel = (id: string) => labels.get(id) ?? id;
 
-interface DownloadRecord { provider: string; provider_file_id?: string | null; release?: string | null }
+interface DownloadRecord { provider: string; provider_file_id?: string | null; release?: string | null; created_at?: string }
 
 function recorded(mediaId: string): Map<string, DownloadRecord> {
   try {
-    return new Map(db.all<DownloadRecord & { path: string }>('SELECT path, provider, provider_file_id, release FROM subtitle_downloads WHERE media_id = ?', mediaId).map((r) => [r.path, r]));
+    return new Map(db.all<DownloadRecord & { path: string }>('SELECT path, provider, provider_file_id, release, created_at FROM subtitle_downloads WHERE media_id = ?', mediaId).map((r) => [r.path, r]));
   } catch {
     return new Map();
   }
 }
+
+/** Names a subtitle file for good: its number is its place in the list, which another download or delete changes. */
+export const subtitleKey = (file: string) => stableId(file);
+
+/** When each of a file's subtitles (by path) was last downloaded: a new download can replace the file of an older one. */
+export const downloadTimes = (mediaId: string) => new Map([...recorded(mediaId)].map(([file, r]) => [file, Date.parse(r.created_at ?? '') || 0]));
 
 /** Generated text tracks: whisper (AI) and OCR of a bitmap track. They sort after every real download. */
 const GENERATED = new Set(['ai-whisper', 'ocr']);

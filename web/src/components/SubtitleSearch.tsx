@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Item, RemoteSubtitle, SubtitleStream } from '@mediamax/shared';
+import type { Item, RemoteSubtitle, SubtitleDownloadAnswer, SubtitleStream } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { ApiRequestError, errorMessage } from '../api/client';
 import { useApp } from '../state/app';
@@ -70,7 +70,8 @@ function formatCount(n: number) {
 
 /**
  * Search the server's subtitle providers (OpenSubtitles, Subs.ro, plugins) for an item and download a track.
- * `onUpdated` receives the refreshed Item after a download or delete.
+ * `onUpdated` receives the refreshed Item after a download or delete, and the file it was asked for (`mediaId` can be
+ * another one by then).
  */
 export function SubtitleSearchModal({
   open, onClose, item, mediaId, onUpdated, container,
@@ -80,7 +81,7 @@ export function SubtitleSearchModal({
   item: Item;
   /** The file being played: its subtitles are listed, looked for and deleted (without it the main file's). */
   mediaId?: string;
-  onUpdated: (item: Item) => void;
+  onUpdated: (item: SubtitleDownloadAnswer, mediaId?: string) => void;
   container?: Element | null;
 }) {
   const { user } = useApp();
@@ -141,7 +142,7 @@ export function SubtitleSearchModal({
       });
       setDone((d) => new Set(d).add(resultKey(s)));
       toast.success(tr('web.subtitleSearch.valueSubtitlesAdded', { value: languageName(s.language) }));
-      onUpdated(updated);
+      onUpdated(updated, mediaId);
     } catch (e) {
       setProblem(describeError(e, isAdmin));
     } finally {
@@ -154,7 +155,7 @@ export function SubtitleSearchModal({
     try {
       const updated = await api.subtitles.remove(item.id, s.index, mediaId);
       toast.success(tr('web.subtitleSearch.subtitleRemoved'));
-      onUpdated(updated);
+      onUpdated(updated, mediaId);
     } catch (e) {
       toast.error(e);
     } finally {

@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import '../styles/player.css';
 import '../styles/audio.css';
 import { RecapCard } from '../components/RecapCard';
-import type { AudioComforts, Item, Marker, PlaybackInfo, PlaybackRequest, Renderer, SubtitleStyle, TrickplayInfo } from '@mediamax/shared';
+import type { AudioComforts, Item, Marker, PlaybackInfo, PlaybackRequest, Renderer, SubtitleDownloadAnswer, SubtitleStyle, TrickplayInfo } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../api/client';
 import { useApp } from '../state/app';
@@ -51,7 +51,7 @@ import { formatLocale, t as tr, type MessageKey } from '../i18n';
 import { withTextFilter } from './profanity';
 import { reconnectBudget } from './reconnect';
 import { fileFields, fileTracks, newFollow, playedFile, type FileKind } from './fileFollow';
-import { answerOf, kindOver, linkedTracks, subtitleAfterChange, tracksAfter } from './filmStart';
+import { answerOf, kindOver, linkedTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
 
 const pictureLabel = (m: PictureMode) => tr(`player.picture.${m}` as MessageKey);
 const skipLabel = (type: string) => tr(`player.skip.${type}` as MessageKey);
@@ -172,6 +172,8 @@ export default function VideoPlayer() {
   const castingRef = useRef(false);
   const castSidRef = useRef<string | null>(null);
   const castOffsetRef = useRef(0);
+  /** Where the Cast device goes, until it says it is there: a stream is made and loaded for it, the one it has is checked for that place, or it was told. */
+  const castGoing = useRef<{ ms: number; state: 'loading' | 'checking' | 'told' } | null>(null);
   const [casting, setCasting] = useState(false);
   const prefs = { ...DEFAULT_PREFERENCES, ...(user?.preferences ?? {}) };
   const subStyle = subtitleStyleOf(prefs.subtitleStyle);
@@ -200,6 +202,8 @@ export default function VideoPlayer() {
   const followRef = useRef(newFollow());
   /** The kind of the last start for as long as it has no answer. */
   const openKind = useRef<FileKind | null>(null);
+  /** The number a subtitle in the menu has now: a download or delete moves it, and the menu is as old as `info`. */
+  const numberNow = useRef<(index: number) => number | null>((index) => index);
   const skippedMarkers = useRef(new Set<string>());
 
   const [item, setItem] = useState<Item | null>(null);
@@ -395,12 +399,13 @@ export default function VideoPlayer() {
   const rateRef = useRef(rate);
   rateRef.current = rate;
 
+  const castMs = useCallback(() => castGoing.current?.ms ?? castOffsetRef.current + castRef.current.remote.currentTime * 1000, []);
   const currentMs = useCallback(() => {
-    if (castingRef.current) return castOffsetRef.current + castRef.current.remote.currentTime * 1000;
+    if (castingRef.current) return castMs();
     if (pendingSeek.current != null) return pendingSeek.current;
     const v = videoRef.current;
     return v ? offsetRef.current + v.currentTime * 1000 : 0;
-  }, []);
+  }, [castMs]);
 
   const report = useCallback((state: 'playing' | 'paused' | 'stopped', keepalive = false) => {
     const sid = sessionRef.current;
@@ -420,9 +425,8 @@ export default function VideoPlayer() {
   const reportCast = useCallback((state: 'playing' | 'paused' | 'stopped', keepalive = false) => {
     const sid = castSidRef.current;
     if (!sid) return;
-    const pos = castOffsetRef.current + castRef.current.remote.currentTime * 1000;
-    api.playback.progress(sid, { positionMs: Math.round(pos), durationMs: durationMs || undefined, state, sessionId: sid, itemId }, keepalive).catch(() => {});
-  }, [durationMs, itemId]);
+    api.playback.progress(sid, { positionMs: Math.round(castMs()), durationMs: durationMs || undefined, state, sessionId: sid, itemId }, keepalive).catch(() => {});
+  }, [castMs, durationMs, itemId]);
 
   const endCastSession = useCallback((keepalive = false) => {
     const sid = castSidRef.current;
@@ -440,6 +444,7 @@ export default function VideoPlayer() {
     const shown = tracksAfter(followRef.current, pi, burn);
     followRef.current = shown.follow;
     openKind.current = null;
+    numberNow.current = (index) => index;
     optsRef.current = { ...optsRef.current, burn: shown.burned };
     infoRef.current = pi;
     setInfo(pi);
@@ -464,6 +469,7 @@ export default function VideoPlayer() {
     openKind.current = kindOver(openKind.current, opts.kind);
     setError(null);
     endCastSession();
+    castGoing.current = { ms: opts.startMs, state: 'loading' };
     try {
       const request = buildCastRequest({ startMs: opts.startMs, file: fileFields(followRef.current, openKind.current), burn: opts.burn, deviceProfile: castDeviceProfile(opts.maxBitrate) });
       const pi = await answerOf(api.playback.start(itemId, request), stale, stopStream);
@@ -491,7 +497,9 @@ export default function VideoPlayer() {
         subtitles: subs.map((x) => ({ url: withTextFilter(absoluteUrl(x.url, base)!, prefs.subtitleFilter), language: x.language, label: x.title || languageName(x.language) })),
         activeSubtitle: active >= 0 ? active : null,
       });
-      if (!stale()) reportCast('playing');
+      if (stale()) return;
+      reportCast('playing');
+      castGoing.current = { ms: opts.startMs, state: 'told' };
     } catch (e) {
       if (!stale()) setError(errorMessage(e));
     }
@@ -700,6 +708,7 @@ export default function VideoPlayer() {
     music.pause();
     followRef.current = newFollow();
     openKind.current = null;
+    numberNow.current = (index) => index;
     pendingSeek.current = null;
     setItem(null);
     setInfo(null);
@@ -794,10 +803,13 @@ export default function VideoPlayer() {
   const remote = cast.remote;
   useEffect(() => {
     if (!casting) return;
-    setPositionMs(castOffsetRef.current + remote.currentTime * 1000);
     setPaused(remote.isPaused);
     setBuffering(false);
-  }, [casting, remote.currentTime, remote.isPaused]);
+    // Until it was told where to go, the device says where it was before.
+    if (castGoing.current && castGoing.current.state !== 'told') return;
+    castGoing.current = null;
+    setPositionMs(castMs());
+  }, [casting, castMs, remote.currentTime, remote.isPaused]);
   useEffect(() => {
     if (!casting || !castSidRef.current) return;
     if (remote.playerState === 'IDLE' && remote.idleReason === 'FINISHED') {
@@ -1115,7 +1127,17 @@ export default function VideoPlayer() {
     if (!v || !info) return;
     const target = Math.max(0, Math.min(durationMs || Infinity, ms));
     if (castingRef.current) {
-      castRef.current.seek((target - castOffsetRef.current) / 1000);
+      // While it has no stream (one is on its way, or failed) there is nothing to seek in.
+      const loading = castGoing.current?.state === 'loading';
+      const going = { ms: target, state: 'checking' as const };
+      castGoing.current = going;
+      const pi = infoRef.current ?? info;
+      void (loading ? Promise.resolve(false) : streamHas(pi, target, () => fetch(pi.url).then((r) => r.text()))).then((has) => {
+        if (castGoing.current !== going || !castingRef.current) return; // another seek or stream since
+        if (!has) return start({ ...optsRef.current, kind: 'carry', startMs: target });
+        castGoing.current = { ms: target, state: 'told' };
+        castRef.current.seek((target - castOffsetRef.current) / 1000);
+      });
       setPositionMs(target);
       setEnded(false);
       if (!fromRemote) sync.broadcast('seek', target);
@@ -1277,10 +1299,9 @@ export default function VideoPlayer() {
   const selectSubtitle = (idx: number | null, burn = false) => {
     setMenu(null);
     setSubtitleIndex(idx);
-    followRef.current = fileTracks(followRef.current, { subtitle: idx });
+    followRef.current = fileTracks(followRef.current, { subtitle: idx === null ? null : numberNow.current(idx) });
     if (burn) toast.show(tr('player.burnIn'));
-    // While the server still chooses the file, it has to know: another file has other numbers.
-    if (burn || burned || openKind.current === 'start') void start({ ...optsRef.current, kind: 'carry', startMs: currentMs(), burn });
+    if (subtitleRestarts(burn, burned, openKind.current, optsRef.current.burn)) void start({ ...optsRef.current, kind: 'carry', startMs: currentMs(), burn });
   };
   /** The track our overlay renders (null when off or burned in). */
   const activeSubTrack = !burned && subtitleIndex != null ? textSubs.find((s) => s.index === subtitleIndex) ?? null : null;
@@ -1310,17 +1331,37 @@ export default function VideoPlayer() {
     setMenu(null);
     setSubSearch(true);
   };
-  /** A subtitle was downloaded or removed: re-request playback at the current spot so the track list updates. */
-  const onSubtitlesChanged = (updated: Item) => {
-    const change = subtitleAfterChange(item?.media, updated.media, info?.mediaId, subtitleIndex);
+  /**
+   * A subtitle was downloaded or removed for the file `mediaId`: re-request playback at the current spot so the track list
+   * updates. Always called through the ref: it can be done long after it was asked for, and only what plays now counts.
+   */
+  const subtitlesChangedRef = useRef<(updated: SubtitleDownloadAnswer, mediaId?: string) => void>(() => {});
+  subtitlesChangedRef.current = (updated, mediaId) => {
+    const before = itemRef.current;
+    if (updated.id !== itemId || before?.id !== itemId) return; // another title plays by now
+    itemRef.current = updated;
     setItem(updated);
-    // A new one is shown at once, unless one is in the picture already.
-    if (change === null || (change !== undefined && !burned)) {
-      followRef.current = fileTracks(followRef.current, { subtitle: change });
-      setSubtitleIndex(change);
-    }
-    const wasPaused = videoRef.current?.paused ?? false;
-    void start({ ...optsRef.current, kind: 'carry', startMs: currentMs(), burn: burned && change !== null }).then(() => {
+    const change = subtitlesChanged(followRef.current, optsRef.current.burn, before.media, updated.media, mediaId, updated.addedSubtitle);
+    if (!change) return;
+    followRef.current = change.follow;
+    // The menu and AutoSync's results go by number. What is on screen stays until the answer, except a deleted one.
+    const earlier = numberNow.current;
+    numberNow.current = (index) => {
+      const n = earlier(index);
+      return n === null ? null : change.numberNow(n);
+    };
+    setSyncMaps((maps) => {
+      const moved: typeof maps = {};
+      for (const [index, map] of Object.entries(maps)) {
+        const n = change.numberNow(Number(index));
+        if (n !== null && n !== change.added) moved[n] = map;
+      }
+      return moved;
+    });
+    if (change.follow.subtitle === null) setSubtitleIndex(null);
+    // Between two streams the element is always paused.
+    const wasPaused = !!attached.current && !!videoRef.current?.paused;
+    void start({ ...optsRef.current, kind: 'carry', startMs: currentMs(), burn: change.burn }).then(() => {
       if (wasPaused) videoRef.current?.pause();
     });
   };
@@ -2098,7 +2139,7 @@ export default function VideoPlayer() {
         </div>
       </Popover>
       {canSearchSubtitles(item) && (
-        <SubtitleSearchModal open={subSearch} onClose={() => setSubSearch(false)} item={item} mediaId={info?.mediaId} onUpdated={onSubtitlesChanged} container={shellRef.current} />
+        <SubtitleSearchModal open={subSearch} onClose={() => setSubSearch(false)} item={item} mediaId={info?.mediaId} onUpdated={(it, file) => subtitlesChangedRef.current(it, file)} container={shellRef.current} />
       )}
     </div>
   );

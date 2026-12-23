@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileFields, fileTracks, newFollow } from '../src/player/fileFollow.ts';
-import { answerOf, kindOver, linkedTracks, subtitleAfterChange, tracksAfter } from '../src/player/filmStart.ts';
+import { answerOf, kindOver, linkedTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
 
 /** What the server answers; `subs`: the subtitles the player draws itself. */
 const answer = (mediaId: string, audioIndex: number | null, subtitleIndex: number | null, subs: number[] = []) =>
@@ -118,22 +118,118 @@ test('an older server doesn\'t say: the player\'s own rules choose the subtitle'
   assert.deepEqual(shown(tracksAfter(t.follow, pi, true)), [2, undefined, true]);
 });
 
+/* ------------------------------ a subtitle picked ------------------------------ */
+
+test('a subtitle picked needs a new stream when one goes into the picture or out of it', () => {
+  assert.equal(subtitleRestarts(false, false, null, false), false, 'the player draws both itself');
+  assert.equal(subtitleRestarts(true, false, null, false), true);
+  assert.equal(subtitleRestarts(false, true, null, true), true);
+  assert.equal(subtitleRestarts(false, false, 'carry', false), false, 'the answer keeps what was picked meanwhile');
+  assert.equal(subtitleRestarts(false, false, 'start', false), true, 'another file has other numbers');
+});
+
+test('Off or another subtitle, picked before the stream with a burned-in one is there, counts', () => {
+  const { follow } = tracksAfter(newFollow(), answer('c', 2, 4, [4, 5]), false);
+  // The German picture subtitle was picked last and its stream has no answer yet.
+  const asked = fileTracks(follow, { subtitle: 7 });
+  for (const later of [null, 5]) {
+    assert.equal(subtitleRestarts(false, false, 'carry', true), true);
+    const t = tracksAfter(fileTracks(asked, { subtitle: later }), answer('c', 2, later, [4, 5]), false);
+    assert.deepEqual(shown(t), [2, later, false]);
+  }
+});
+
 /* ------------------------------ a subtitle downloaded or deleted ------------------------------ */
 
-const title = (main: number[], copy: number[]) => [{ id: 'm', subtitleStreams: main.map((index) => ({ index })) }, { id: 'c', subtitleStreams: copy.map((index) => ({ index })) }] as any;
+// Downloads are numbered by their place in the list, so one more or less shifts the others: every one also has a key.
+const own = { index: 4 };
+const dl = (index: number, key: string) => ({ index, key });
+const title = (copy: object[], main: object[] = [{ index: 3 }]) => [{ id: 'm', subtitleStreams: main }, { id: 'c', subtitleStreams: copy }] as any;
+/** The copy plays with this subtitle on. */
+const on = (subtitle: number | null | undefined) => fileTracks(tracksAfter(newFollow(), answer('c', 2, null, []), false).follow, { subtitle });
+/** The number to show after a change in the copy, or 'nothing to do'. */
+const after = (subtitle: number | null, before: object[], now: object[], added?: string, burn = false) => {
+  const c = subtitlesChanged(on(subtitle), burn, title(before), title(now), 'c', added);
+  if (c) assert.deepEqual(fileFields(c.follow, 'carry'), { mediaId: 'c', tracksFrom: 'c', audioStreamIndex: 2, subtitleShown: c.follow.subtitle });
+  return c ? c.follow.subtitle : 'nothing to do';
+};
 
-test('a downloaded subtitle is found in the file that plays', () => {
-  assert.equal(subtitleAfterChange(title([3, 2000], [4]), title([3, 2000], [4, 2000]), 'c', 4), 2000);
-  assert.equal(subtitleAfterChange(title([3], [4]), title([3, 2000], [4]), 'c', 4), undefined, 'the main file\'s');
-  assert.equal(subtitleAfterChange(title([3], [4]), title([3, 2000], [4]), undefined, null), 2000, 'before the server has said which file plays');
+test('a downloaded subtitle is shown, whatever number it gets', () => {
+  assert.equal(after(4, [own], [own, dl(2000, 'en')], 'en'), 2000);
+  assert.equal(after(null, [own, dl(2000, 'fr')], [own, dl(2000, 'en'), dl(2001, 'fr')], 'en'), 2000, 'English takes the number French had');
+  assert.equal(after(2000, [own, dl(2000, 'fr')], [own, dl(2000, 'en'), dl(2001, 'fr')], 'en'), 2000, 'French was on');
+  assert.equal(after(2000, [own, dl(2000, 'en-11')], [own, dl(2000, 'en-10'), dl(2001, 'en-11')], 'en-10'), 2000, 'a second one in the same language');
+  assert.equal(after(2000, [own, dl(2000, 'en-11')], [own, dl(2000, 'en-11'), dl(2001, 'en-12')], 'en-12'), 2001);
+  assert.equal(after(4, [own, dl(2000, 'en')], [own, dl(2000, 'en')], 'en'), 2000, 'downloaded again');
 });
 
-test('a deleted subtitle goes off when it was the one shown', () => {
-  assert.equal(subtitleAfterChange(title([2000], [4, 2000]), title([2000], [4]), 'c', 2000), null);
-  assert.equal(subtitleAfterChange(title([2000], [4, 2000]), title([2000], [4]), 'c', 4), undefined);
-  assert.equal(subtitleAfterChange(title([2000], [4, 2000]), title([], [4, 2000]), 'c', 2000), undefined, 'the main file\'s has the same number');
+test('only the server knows which one is new when there are several', () => {
+  const now = [own, dl(2000, 'nl'), dl(2001, 'it'), dl(2002, 'fr')];
+  assert.equal(after(2000, [own, dl(2000, 'fr')], now, 'it'), 2001, 'somebody else downloaded Dutch meanwhile');
+  assert.equal(after(2000, [own, dl(2000, 'fr')], now), 2002, 'nobody says: what was on stays on');
+  assert.equal(after(null, [own], [own, dl(2000, 'ocr')]), 2000, 'a single one can only be the new one');
 });
 
-test('the file that plays is gone from the title: nothing to compare', () => {
-  assert.equal(subtitleAfterChange(title([3], [4]), title([3], []).slice(0, 1), 'c', 4), undefined);
+test('a deleted subtitle goes off when it was the one shown; the others keep being shown', () => {
+  const both = [own, dl(2000, 'en'), dl(2001, 'fr')];
+  assert.equal(after(2001, both, [own, dl(2000, 'fr')]), 2000, 'the one before it was deleted');
+  assert.equal(after(2000, both, [own, dl(2000, 'fr')]), null, 'the next one has its number now');
+  assert.equal(after(2000, both, [own, dl(2000, 'en')]), 2000);
+  assert.equal(after(4, both, [own, dl(2000, 'fr')]), 4);
+  assert.equal(after(null, both, [own, dl(2000, 'fr')]), null);
+});
+
+test('a burned-in subtitle stays in the picture', () => {
+  const change = (subtitle: number, before: object[], now: object[], added?: string) => {
+    const c = subtitlesChanged(on(subtitle), true, title(before), title(now), 'c', added)!;
+    return [c.follow.subtitle, c.burn];
+  };
+  assert.deepEqual(change(4, [own], [own, dl(2000, 'en')], 'en'), [4, true]);
+  assert.deepEqual(change(3001, [own, dl(3000, 'a'), dl(3001, 'b')], [own, dl(3000, 'b')]), [3000, true]);
+  assert.deepEqual(change(3000, [own, dl(3000, 'a'), dl(3001, 'b')], [own, dl(3000, 'b')]), [null, false]);
+});
+
+test('a change in a file that no longer plays leaves the one that does alone', () => {
+  const before = title([own], [{ index: 3 }, dl(2000, 'nl')]);
+  assert.equal(subtitlesChanged(on(4), false, before, title([own], [{ index: 3 }, dl(2000, 'it'), dl(2001, 'nl')]), 'm', 'it'), null);
+  assert.equal(subtitlesChanged(on(4), false, before, title([own], [{ index: 3 }, dl(2000, 'it'), dl(2001, 'nl')]), undefined, 'it'), null, 'no file named: the main one');
+  assert.equal(subtitlesChanged(on(4), false, before, before.slice(0, 1), 'c'), null, 'the file is gone');
+  assert.equal(subtitlesChanged(on(4), false, before, before, 'c'), null, 'nothing changed');
+});
+
+test('a download before the server has said which file plays goes with the main one', () => {
+  const c = subtitlesChanged(newFollow(), false, title([own]), title([own], [{ index: 3 }, dl(2000, 'en')]), undefined, 'en')!;
+  assert.deepEqual(fileFields(c.follow, 'start'), { tracksFrom: 'm', subtitleShown: 2000 });
+});
+
+test('until the answer the player lists the old numbers: they are translated', () => {
+  const before = [own, dl(2000, 'en'), dl(2001, 'fr')];
+  const less = subtitlesChanged(on(null), false, title(before), title([own, dl(2000, 'fr')]), 'c')!;
+  assert.deepEqual([4, 2000, 2001, 9].map(less.numberNow), [4, null, 2000, null]);
+  assert.equal(less.added, null);
+  const again = subtitlesChanged(on(null), false, title(before), title(before), 'c', 'en')!;
+  assert.deepEqual([4, 2000, 2001].map(again.numberNow), [4, 2000, 2001]);
+  assert.equal(again.added, 2000, 'downloaded again: another text');
+});
+
+test('an older server sends no keys: the numbers are all there is', () => {
+  assert.equal(after(4, [own], [own, { index: 2000 }]), 2000);
+  assert.equal(after(2000, [own, { index: 2000 }], [own]), null);
+  assert.equal(after(4, [own, { index: 2000 }], [own]), 4);
+});
+
+/* ------------------------------ a seek on a Cast device ------------------------------ */
+
+test('a repackaged stream has the film from where it was asked for to what is made', async () => {
+  const pi = (method: string, streamStartMs?: number) => ({ method, isHls: method !== 'direct', streamStartMs }) as any;
+  const parts = (n: number, end = '') => async () => `#EXTM3U\n#EXT-X-TARGETDURATION:4\n${'#EXTINF:4.000000,\nseg.ts?token=x\n'.repeat(n)}${end}`;
+  const never = async () => assert.fail('no need to ask');
+  const remux = pi('remux', 300_000);
+  assert.equal(await streamHas(remux, 290_000, never), false, 'before its beginning');
+  assert.equal(await streamHas(remux, 310_000, parts(5)), true);
+  assert.equal(await streamHas(remux, 330_000, parts(5)), false, 'not made yet');
+  assert.equal(await streamHas(remux, 330_000, parts(5, '#EXT-X-ENDLIST\n')), true, 'the film ends there');
+  assert.equal(await streamHas(remux, 310_000, async () => '{"error":"session_ended"}'), false);
+  assert.equal(await streamHas(remux, 310_000, () => Promise.reject(new Error('no network'))), false);
+  for (const whole of [pi('direct'), pi('transcode', 0)]) assert.equal(await streamHas(whole, 330_000, never), true);
 });

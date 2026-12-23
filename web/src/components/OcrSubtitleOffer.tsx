@@ -12,7 +12,7 @@ import { t as tr } from '../i18n';
  * text" button each. Tesseract reads them in the background, one track at a time; the text copy then shows up in
  * every player (Server settings → Subtitles has the queue).
  */
-export function OcrSubtitleOffer({ itemId, mediaId, onUpdated }: { itemId: string; mediaId?: string; onUpdated: (item: Item) => void }) {
+export function OcrSubtitleOffer({ itemId, mediaId, onUpdated }: { itemId: string; mediaId?: string; onUpdated: (item: Item, mediaId?: string) => void }) {
   const toast = useToast();
   const [st, setSt] = useState<SubtitleOcrItemStatus | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
@@ -25,7 +25,7 @@ export function OcrSubtitleOffer({ itemId, mediaId, onUpdated }: { itemId: strin
   const doneKey = st?.tracks.map((t) => `${t.index}:${t.textIndex ?? ''}`).join(',') ?? '';
   const lastDone = useRef(doneKey);
   useEffect(() => {
-    if (lastDone.current && doneKey !== lastDone.current) api.items.get(itemId).then(onUpdated).catch(() => {});
+    if (lastDone.current && doneKey !== lastDone.current) api.items.get(itemId).then((it) => onUpdated(it, mediaId)).catch(() => {});
     lastDone.current = doneKey;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doneKey]);

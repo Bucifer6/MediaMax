@@ -1,9 +1,10 @@
 /**
  * The answer to a start (VideoPlayer.tsx): whether it still counts, and which sound and subtitle the player shows with
- * it. Pure, unit-tested in test/filmStart.test.ts. Which file is which: fileFollow.ts.
+ * it; and when another start is needed: a subtitle picked, downloaded or deleted, a seek on a Cast device. Pure,
+ * unit-tested in test/filmStart.test.ts. Which file is which: fileFollow.ts.
  */
-import type { MediaSource, PlaybackInfo } from '@mediamax/shared';
-import { fileAnswered, newFollow, playedFile, type FileFollow, type FileKind } from './fileFollow';
+import type { MediaSource, PlaybackInfo, SubtitleStream } from '@mediamax/shared';
+import { fileAnswered, fileTracks, newFollow, type FileFollow, type FileKind } from './fileFollow';
 
 /**
  * The answer to a start, or null when the player has replaced that start meanwhile. The server ends or refuses a start
@@ -62,14 +63,64 @@ export function tracksAfter(before: FileFollow, pi: PlaybackInfo, burn: boolean)
 }
 
 /**
- * A subtitle of the title was downloaded or deleted: the one to show now in the file that plays (null: the one shown is
- * gone, undefined: no change). Another file may have the same numbers, so only the same file is compared.
+ * Whether a subtitle picked now needs another stream: one goes into the picture or out of it, the request without an answer
+ * (`open`) puts one there (`openBurns`), or the server is still choosing the file, and another one has other numbers.
  */
-export function subtitleAfterChange(before: MediaSource[] | undefined, after: MediaSource[] | undefined, mediaId: string | undefined, shown: number | null): number | null | undefined {
-  const old = playedFile(before, mediaId);
-  const now = playedFile(after, mediaId);
-  if (!old || now?.id !== old.id) return undefined;
-  const added = now.subtitleStreams.find((s) => !old.subtitleStreams.some((o) => o.index === s.index));
-  if (added) return added.index;
-  return shown !== null && !now.subtitleStreams.some((s) => s.index === shown) ? null : undefined;
+export const subtitleRestarts = (burn: boolean, burned: boolean, open: FileKind | null, openBurns: boolean) => burn || burned || open === 'start' || (open !== null && openBurns);
+
+export interface SubtitleChange {
+  /** What to ask for: the new subtitle, else the one that was on (null: it is gone). */
+  follow: FileFollow;
+  /** That one is still to be in the picture. */
+  burn: boolean;
+  /** The number of the new one, which can also be an earlier one downloaded again: another text. */
+  added: number | null;
+  /** The number that a subtitle of the old list has now; null: gone. */
+  numberNow: (index: number) => number | null;
+}
+
+/**
+ * A subtitle of a title was downloaded or deleted: what the player asks for now. `mediaId`: the file it was done for (none
+ * named: the main one); `added`: the new one's key, when the server says it. Null: there is nothing to ask, as another file
+ * plays by now or its subtitles are the same. A number is the place in the list, so the others move: the keys stay.
+ */
+export function subtitlesChanged(follow: FileFollow, burn: boolean, before: MediaSource[] | undefined, after: MediaSource[] | undefined, mediaId: string | undefined, added?: string): SubtitleChange | null {
+  const file = mediaId ?? after?.[0]?.id;
+  const old = before?.find((m) => m.id === file)?.subtitleStreams;
+  const now = after?.find((m) => m.id === file)?.subtitleStreams;
+  if (!old || !now || (follow.playing !== null && follow.playing !== file)) return null;
+  // Tracks of the file itself have no key and keep their number.
+  const same = (a: SubtitleStream, b: SubtitleStream) => (a.key ? a.key === b.key : !b.key && a.index === b.index);
+  const others = now.filter((s) => !old.some((o) => same(o, s)));
+  // Somebody else may have downloaded one too: without the server's word only a single one is sure to be the new one.
+  const fresh = added ? now.find((s) => s.key === added) : others.length === 1 ? others[0] : undefined;
+  if (!fresh && !others.length && old.length === now.length) return null;
+  const numberNow = (index: number) => {
+    const was = old.find((s) => s.index === index);
+    return (was && now.find((s) => same(was, s))?.index) ?? null;
+  };
+  const shown = typeof follow.subtitle === 'number' ? numberNow(follow.subtitle) : follow.subtitle;
+  // The new one is shown at once, unless one is in the picture already.
+  const keep = !fresh || (burn && shown !== null);
+  return {
+    follow: fileTracks({ ...follow, from: follow.from ?? file ?? null }, { subtitle: keep ? shown : fresh.index }),
+    burn: burn && shown !== null,
+    added: fresh?.index ?? null,
+    numberNow,
+  };
+}
+
+/** How much of a stream is made (ms), by its HLS playlist. */
+const madeMs = (playlist: string) => playlist.split('\n').reduce((ms, line) => ms + (line.startsWith('#EXTINF:') ? parseFloat(line.slice(8)) * 1000 || 0 : 0), 0);
+
+/**
+ * Whether the stream a Cast device plays has this place of the film (ms). A repackaged one begins where it was asked for and
+ * grows from there, and the device would stop at its edge: `playlist` tells how far it is.
+ */
+export async function streamHas(pi: Pick<PlaybackInfo, 'method' | 'isHls' | 'streamStartMs'>, ms: number, playlist: () => Promise<string>): Promise<boolean> {
+  const local = ms - (pi.streamStartMs ?? 0);
+  if (local < 0) return false;
+  if (pi.method !== 'remux' || !pi.isHls) return true;
+  const text = await playlist().catch(() => '');
+  return text.includes('#EXT-X-ENDLIST') || local <= madeMs(text);
 }

@@ -2632,6 +2632,17 @@ export interface RemoteSubtitle {
   unavailableReason?: string | null;
 }
 
+export interface SubtitleStream {
+  /**
+   * Files next to the video and downloads: names the subtitle for good. Its `index` is its place in the list, which another download
+   * or delete changes. Absent: a track of the file itself, or an older server.
+   */
+  key?: string;
+}
+
+/** The title after a download; `addedSubtitle`: the `key` of the new subtitle. */
+export type SubtitleDownloadAnswer = Item & { addedSubtitle?: string };
+
 /** One subtitle provider as listed in Admin → Server settings → Subtitles. */
 export interface SubtitleProviderInfo {
   id: string;

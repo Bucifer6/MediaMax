@@ -300,12 +300,12 @@ export default async function extraRoutes(app: FastifyInstance) {
     // Downloads write into the shared library and spend the server's provider quota.
     assertSubtitleDownloadAllowed(user);
     const b = req.body;
-    await downloadSubtitle(req.params.id, {
+    const addedSubtitle = await downloadSubtitle(req.params.id, {
       provider: typeof b.provider === 'string' ? b.provider : undefined, fileId: String(b.fileId), language: String(b.language ?? ''),
       hearingImpaired: !!b.hearingImpaired, forced: !!b.forced, release: typeof b.release === 'string' ? b.release.slice(0, 500) : null,
       score: typeof b.score === 'number' && Number.isFinite(b.score) ? Math.max(0, Math.min(100, Math.round(b.score))) : null,
     }, fileNamed(b));
-    return getItem(user, req.params.id, true);
+    return { ...getItem(user, req.params.id, true), addedSubtitle };
   });
   /** Admin → Server settings → Subtitles: providers (built-in + plugins) in priority order, and external tools. */
   app.get('/admin/subtitles/providers', async (req) => {

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import type { DeviceProfile, Item, PlaybackInfo, PlaybackRequest } from '@mediamax/shared';
+import type { DeviceProfile, Item, PlaybackInfo, PlaybackRequest, SubtitleDownloadAnswer } from '@mediamax/shared';
 import type { FileKind } from '../../web/src/player/fileFollow.ts';
 
 const { db } = await import('../src/db.ts');
@@ -21,7 +21,7 @@ const { diskCheck } = await import('../src/util/onDisk.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { buildApp } = await import('../src/app.ts');
 const { fileFields, fileTracks, newFollow } = await import('../../web/src/player/fileFollow.ts');
-const { answerOf, kindOver, linkedTracks, subtitleAfterChange, tracksAfter } = await import('../../web/src/player/filmStart.ts');
+const { answerOf, kindOver, linkedTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } = await import('../../web/src/player/filmStart.ts');
 const { buildCastRequest, buildPlaybackRequest, warmStartMs } = await import('../../web/src/player/warmupCore.ts');
 const { castDeviceProfile } = await import('../../web/src/player/cast.ts');
 
@@ -34,7 +34,7 @@ db.insert('libraries', { id: 'apps-lib', name: 'Movies', type: 'movies', paths: 
 freeSpace.bytes = () => 1024 ** 4;
 
 const sound = (index: number, language: string) => ({ index, codec: 'aac', language, title: null, channels: 2, default: language === 'eng', formatLabel: 'AAC' });
-const text = (index: number, language: string) => ({ index, codec: 'subrip', language, title: null, default: false, forced: false, external: false });
+const text = (index: number, language: string, codec = 'subrip') => ({ index, codec, language, title: null, default: false, forced: false, external: false });
 const HDR10 = { hdrFormat: 'hdr10', fallback: 'hdr10', label: 'HDR10', bitDepth: 10, colorTransfer: 'smpte2084', frameRate: 24, dolbyVision: null };
 
 // The copy is a real film (French sound first): another sound track than its default one has to be repackaged.
@@ -60,11 +60,11 @@ function film() {
   };
   file('4k', 'Film.2020.2160p.BluRay.x265-ONE.mkv', {
     container: 'mkv', bitrate: 60_000, width: 3840, height: 2160, video_codec: 'hevc', hdr: 1, video_range: JSON.stringify(HDR10),
-    audio: JSON.stringify([sound(1, 'eng'), sound(2, 'fre')]), subs: JSON.stringify([text(3, 'eng'), text(4, 'fre')]),
+    audio: JSON.stringify([sound(1, 'eng'), sound(2, 'fre')]), subs: JSON.stringify([text(3, 'eng'), text(4, 'fre'), text(5, 'ger', 'dvd_subtitle')]),
   });
   file('hd', 'Film.2020.1080p.WEB-DL.x264-TWO.mp4', {
     container: 'mp4', bitrate: 6_000, width: 1920, height: 1080, video_codec: 'h264', hdr: 0, video_range: 'null',
-    audio: JSON.stringify([sound(1, 'fre'), sound(2, 'eng')]), subs: JSON.stringify([text(3, 'fre'), text(4, 'eng')]),
+    audio: JSON.stringify([sound(1, 'fre'), sound(2, 'eng')]), subs: JSON.stringify([text(3, 'fre'), text(4, 'eng'), text(5, 'ger', 'dvd_subtitle')]),
   });
   return { id, uhd: `${id}-4k`, hd: `${id}-hd` };
 }
@@ -106,11 +106,12 @@ class Player {
   maxBitrate: number | null = null;
   info!: PlaybackInfo;
   subtitle: number | null | undefined;
+  item!: Item;
   constructor(readonly itemId: string) {}
 
-  body(kind: FileKind, startMs: number) {
+  body(kind: FileKind, startMs: number, burn = false) {
     const auto = this.maxBitrate == null;
-    return buildPlaybackRequest({ startMs, file: fileFields(this.follow, kind), burn: false, maxBitrate: this.maxBitrate, auto, kbps: auto ? 200_000 : null, profile: browser, comforts: {} });
+    return buildPlaybackRequest({ startMs, file: fileFields(this.follow, kind), burn, maxBitrate: this.maxBitrate, auto, kbps: auto ? 200_000 : null, profile: browser, comforts: {} });
   }
   async ask(body: PlaybackRequest) {
     this.info = await askToPlay(this.itemId, body);
@@ -125,16 +126,37 @@ class Player {
     this.maxBitrate = maxBitrate;
     return this.play(startMs);
   }
-  cast = (startMs: number) => this.ask(buildCastRequest({ startMs, file: fileFields(this.follow, 'start'), burn: false, deviceProfile: castDeviceProfile(this.maxBitrate) }));
-}
+  cast = (startMs: number, kind: FileKind = 'start') => this.ask(buildCastRequest({ startMs, file: fileFields(this.follow, kind), burn: false, deviceProfile: castDeviceProfile(this.maxBitrate) }));
+  /** A download or delete in the file that played when it was asked for (`mediaId`) is done. */
+  async changed(updated: SubtitleDownloadAnswer, mediaId: string) {
+    const change = subtitlesChanged(this.follow, false, this.item.media, updated.media, mediaId, updated.addedSubtitle);
+    this.item = updated;
+    if (!change) return null;
+    this.follow = change.follow;
+    return (await this.skip(60_000)).at(-1);
+  }
+  download = (fileId: string, language: string, mediaId = this.info.mediaId!) => withOpenSubtitles(() => call<SubtitleDownloadAnswer>('POST', `/items/${this.itemId}/subtitles/download`, { fileId, language, mediaId }));
+  remove = (index: number, mediaId = this.info.mediaId!) => call<Item>('DELETE', `/items/${this.itemId}/subtitles/${index}?mediaId=${mediaId}`);
 
-/** OpenSubtitles, for as long as `run` takes. */
+  /** The browser keeps a subtitle it has loaded for as long as its address is the same. */
+  private readonly loaded = new Map<string, string>();
+  async onScreen() {
+    const track = this.info.subtitles.find((t) => t.index === this.subtitle);
+    if (!track) return null;
+    if (!this.loaded.has(track.rawUrl!)) this.loaded.set(track.rawUrl!, await subtitleText(track.rawUrl!));
+    return this.loaded.get(track.rawUrl!);
+  }
+}
+const subtitleText = async (url: string) => (await app.inject({ method: 'GET', url })).body.split('\n')[2];
+
+/** OpenSubtitles, for as long as `run` takes. The text of every file says which one it is. */
+let release = 1;
 async function withOpenSubtitles<T>(run: () => Promise<T>): Promise<T> {
   const real = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.host === 'files.example') return new Response('1\n00:00:01,000 --> 00:00:02,000\nHello\n');
-    if (url.host === 'api.opensubtitles.com' && url.pathname.endsWith('/download')) return Response.json({ link: 'https://files.example/1.srt' });
+    if (url.host === 'files.example') return new Response(`1\n00:00:01,000 --> 00:00:02,000\nFile ${url.pathname.slice(1)} release ${release}\n`);
+    if (url.host === 'api.opensubtitles.com' && url.pathname.endsWith('/download')) return Response.json({ link: `https://files.example/${JSON.parse(String(init?.body)).file_id}` });
     return real(input, init);
   }) as typeof fetch;
   try {
@@ -170,15 +192,10 @@ test('an evening with one film: file, sound and subtitle after every step', asyn
   stopAllSessions();
   assert.deepEqual(await p.skip(160_000), [hd, 'fre', 'off'], 'a dropped session');
 
-  const before = await call<Item>('GET', `/items/${id}`);
-  const updated = await withOpenSubtitles(() => call<Item>('POST', `/items/${id}/subtitles/download`, { fileId: '11', language: 'en', mediaId: p.info.mediaId }));
-  const added = subtitleAfterChange(before.media, updated.media, p.info.mediaId, null);
-  assert.ok(added, 'in the list of the file that plays');
-  assert.equal(subtitleAfterChange(before.media, updated.media, uhd, null), undefined, 'and only there');
-  p.follow = fileTracks(p.follow, { subtitle: added });
-  assert.deepEqual(await p.skip(170_000), [hd, 'fre', 'eng'], 'a downloaded subtitle');
-  assert.equal(p.info.subtitleIndex, added);
-  assert.equal(p.subtitle, added);
+  p.item = await call<Item>('GET', `/items/${id}`);
+  assert.equal(await p.changed(await p.download('11', 'en'), hd), 'eng', 'a downloaded subtitle');
+  assert.equal(p.info.subtitleIndex, 2000);
+  assert.deepEqual(await p.skip(170_000), [hd, 'fre', 'eng']);
 
   await call('POST', `/playback/sessions/${p.info.sessionId}/progress`, { positionMs: 180_000, durationMs: LENGTH, state: 'stopped' });
   db.run('DELETE FROM media WHERE id = ?', hd);
@@ -242,6 +259,103 @@ test('a skip while the server still chooses a file for the new quality', async (
   } finally {
     diskCheck.stat = stat;
   }
+});
+
+test('subtitles downloaded and deleted: the text on screen, though the numbers of the others shift', async () => {
+  const { id, hd } = film();
+  const p = new Player(id);
+  p.item = await call<Item>('GET', `/items/${id}`);
+  await p.play(60_000);
+  const numbers = () => p.info.subtitles.filter((s) => s.external).map((s) => `${s.index}=${s.language}`).join(' ');
+
+  assert.equal(await p.changed(await p.download('22', 'fr'), hd), 'fre');
+  assert.equal(await p.onScreen(), 'File 22 release 1');
+  assert.equal(await p.changed(await p.download('11', 'en'), hd), 'eng', 'English after French');
+  assert.equal(numbers(), '2000=eng 2001=fre');
+  assert.equal(await p.onScreen(), 'File 11 release 1', 'not the French text that had this number');
+  await p.changed(await p.download('10', 'en'), hd);
+  assert.equal(await p.onScreen(), 'File 10 release 1', 'a second English one');
+  release = 2;
+  await p.changed(await p.download('10', 'en'), hd);
+  assert.equal(await p.onScreen(), 'File 10 release 2', 'the same one again, corrected');
+
+  assert.equal(numbers(), '2000=eng 2001=eng 2002=fre');
+  p.follow = fileTracks(p.follow, { subtitle: 2002 });
+  assert.equal(await p.changed(await p.remove(2000), hd), 'fre', 'one before the shown one deleted');
+  assert.equal(await p.onScreen(), 'File 22 release 1');
+  p.follow = fileTracks(p.follow, { subtitle: 2000 });
+  assert.equal((await p.skip(60_000)).at(-1), 'eng');
+  assert.equal(await p.changed(await p.remove(2000), hd), 'off', 'the shown one deleted');
+  assert.equal(numbers(), '2000=fre', 'though another one has its number now');
+
+  // Somebody else's download comes in between.
+  await p.download('30', 'nl');
+  assert.equal(await p.changed(await p.download('40', 'it'), hd), 'ita');
+  assert.equal(await p.onScreen(), 'File 40 release 2');
+});
+
+test('the address of a subtitle stays with its text', async () => {
+  const { id, hd } = film();
+  const p = new Player(id);
+  await p.play();
+  await p.download('22', 'fr');
+  await p.skip(60_000);
+  const french = p.info.subtitles.find((s) => s.index === 2000)!;
+  await p.download('11', 'en');
+  // A player that doesn't know of the download yet, on this device or another.
+  assert.match(await subtitleText(french.rawUrl!), /^File 22 /);
+  assert.match((await app.inject({ method: 'GET', url: french.url })).body, /File 22 /);
+  // Without the part that names the file, as older links: the number.
+  assert.match(await subtitleText(french.rawUrl!.replace(/&v=[^&]*/, '')), /^File 11 /);
+  await p.remove(2001, hd);
+  assert.equal((await app.inject({ method: 'GET', url: french.rawUrl! })).statusCode, 404, 'deleted');
+});
+
+test('a download that is done after another file has started to play changes nothing there', async () => {
+  const { id, uhd, hd } = film();
+  const p = new Player(id);
+  await p.download('31', 'nl', uhd);
+  p.item = await call<Item>('GET', `/items/${id}`);
+  assert.deepEqual(await p.play(60_000), [hd, 'eng', 'eng']);
+  const italian = await p.download('40', 'it');
+  assert.deepEqual(await p.quality(40_000, 70_000), [uhd, 'eng', 'eng'], 'the download still runs');
+  assert.equal(await p.changed(italian, hd), null);
+  assert.deepEqual(await p.skip(80_000), [uhd, 'eng', 'eng'], 'not the Dutch one, which has the same number in this file');
+});
+
+test('a subtitle that has to be in the picture, then Off before that stream is there', async () => {
+  const { id, hd } = film();
+  const p = new Player(id);
+  await p.play(60_000);
+  assert.deepEqual(p.info.burnInSubtitles?.map((s) => s.index), [5]);
+  let latest = 0;
+  const ask = (startMs: number, burn: boolean) => {
+    const n = ++latest;
+    return answerOf(askToPlay(id, p.body('carry', startMs, burn)), () => n !== latest, () => {});
+  };
+  p.follow = fileTracks(p.follow, { subtitle: 5 });
+  assert.ok(subtitleRestarts(true, false, null, false));
+  const german = ask(60_000, true);
+  p.follow = fileTracks(p.follow, { subtitle: null });
+  assert.ok(subtitleRestarts(false, false, 'carry', true), 'the request on its way would put it there');
+  const off = await ask(60_000, false);
+  assert.equal(await german, null);
+  assert.deepEqual([off!.mediaId, off!.subtitleIndex, off!.method], [hd, null, 'direct']);
+});
+
+test('a Cast device goes back to before the place where casting began', async () => {
+  const { id, hd } = film();
+  const p = new Player(id);
+  await p.play(300_000);
+  const playlist = async () => (await app.inject({ method: 'GET', url: p.info.url })).body;
+  p.follow = fileTracks(p.follow, { audio: 1 });
+  assert.deepEqual(await p.cast(300_000), [hd, 'fre', 'eng']);
+  assert.equal(p.info.method, 'remux', 'French isn\'t its first choice of sound');
+  assert.equal(p.info.streamStartMs, 300_000);
+  assert.equal(await streamHas(p.info, 301_000, playlist), true, 'the server\'s playlist says so');
+  assert.equal(await streamHas(p.info, 290_000, playlist), false);
+  assert.deepEqual(await p.cast(290_000, 'carry'), [hd, 'fre', 'eng']);
+  assert.equal(await streamHas(p.info, 290_000, playlist), true);
 });
 
 /* ------------------------------- the apps of 1.0.56 ------------------------------ */
