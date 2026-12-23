@@ -31,6 +31,8 @@ export interface SyncTarget {
   setRate?: (rate: number) => void;
   /** The player is waiting for data (the room waits for this member). */
   isBuffering?: () => boolean;
+  /** On its way to another place (a Chromecast and its next stream): there is no position to compare until it plays there. */
+  isMoving?: () => boolean;
 }
 
 interface SyncPlayValue {
@@ -245,7 +247,7 @@ export function SyncPlayProvider({ children }: { children: React.ReactNode }) {
       const r = roomRef.current;
       const target = targetRef.current;
       if (!target) return;
-      if (!r || r.state !== 'playing' || r.waiting || target.isPaused() || target.isBuffering?.()) {
+      if (!r || r.state !== 'playing' || r.waiting || target.isPaused() || target.isBuffering?.() || target.isMoving?.()) {
         target.setRate?.(1);
         return;
       }

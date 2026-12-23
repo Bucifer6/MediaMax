@@ -24,6 +24,11 @@ for (const f of ['fileFollow.ts', 'filmStart.ts']) for (const dir of ['web/src/p
   copyFileSync(`shared/src/${f}`, `${dir}/${f}`);
   console.log(`Synced shared/src/${f} -> ${dir}/${f}`);
 }
+// A paused Chromecast and a skip that needs a new stream.
+for (const dest of ['web/src/player/castPause.ts', 'apps/mobile/src/cast/pause.ts']) {
+  copyFileSync('shared/src/castPause.ts', dest);
+  console.log(`Synced shared/src/castPause.ts -> ${dest}`);
+}
 // Interface translations: the translator and every language's catalogue.
 for (const dir of ['server/src/services/i18n', 'web/src/i18n', 'apps/mobile/src/i18n']) {
   mkdirSync(`${dir}/locales`, { recursive: true });

@@ -154,14 +154,20 @@ export function subtitlesChanged(follow: FileFollow, burn: boolean, before: List
 /** How much of a stream is made (ms), by its HLS playlist. */
 const madeMs = (playlist: string) => playlist.split('\n').reduce((ms, line) => ms + (line.startsWith('#EXTINF:') ? parseFloat(line.slice(8)) * 1000 || 0 : 0), 0);
 
+/** How long a skip on a Cast device waits for that playlist (ms). */
+const PLAYLIST_WAIT_MS = 4000;
+
 /**
  * Whether the stream a Cast device plays has this place of the film (ms). A repackaged one begins where it was asked for and
- * grows from there, and the device would stop at its edge: `playlist` tells how far it is.
+ * grows from there, and the device would stop at its edge: `playlist` tells how far it is. None in time counts as not there.
  */
-export async function streamHas(pi: { method: string; isHls: boolean; streamStartMs?: number }, ms: number, playlist: () => Promise<string>): Promise<boolean> {
+export async function streamHas(pi: { method: string; isHls: boolean; streamStartMs?: number }, ms: number, playlist: (signal: AbortSignal) => Promise<string>): Promise<boolean> {
   const local = ms - (pi.streamStartMs ?? 0);
   if (local < 0) return false;
   if (pi.method !== 'remux' || !pi.isHls) return true;
-  const text = await playlist().catch(() => '');
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), PLAYLIST_WAIT_MS);
+  const text = await playlist(late.signal).catch(() => '');
+  clearTimeout(timer);
   return text.includes('#EXT-X-ENDLIST') || local <= madeMs(text);
 }

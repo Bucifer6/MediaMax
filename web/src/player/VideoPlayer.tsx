@@ -19,7 +19,8 @@ import { getDeviceId } from '../api/device';
 import { RangeBadge, rangeDeliveryText } from '../components/HdrBadge';
 import { OptionList, Popover, SeekBar, VolumeControl } from './controls';
 import { useSyncPlay } from './syncplay';
-import { absoluteUrl, castContentType, castDeviceProfile, claimCast, useCast } from './cast';
+import { absoluteUrl, castContentType, castDeviceProfile, claimCast, useCast, type CastMedia } from './cast';
+import { castPause } from './castPause';
 import { CastMenu } from './CastMenu';
 import { useAirPlay, useRendererRemote } from './renderers';
 import { Icon } from '../components/Icon';
@@ -153,7 +154,7 @@ interface StartOpts {
   auto?: boolean;
   /** Bandwidth (kbps) to report for this start (an ABR restart); otherwise the current estimate / probe is used. */
   measuredKbps?: number | null;
-  /** The player's own doing, after a failure or for another quality: a film the viewer has paused stays paused. Every other start plays. */
+  /** The player's own doing, after a failure or for another quality, or a skip on a Cast device: a film the viewer has paused stays paused. Every other start plays. */
   keepPause?: boolean;
 }
 /** What the next start keeps of the last one: each says its own kind. */
@@ -179,6 +180,8 @@ export default function VideoPlayer() {
   const castOffsetRef = useRef(0);
   /** Where the Cast device goes, until it says it is there: a stream is made and loaded for it, the one it has is checked for that place, or it was told. */
   const castGoing = useRef<{ ms: number; state: 'loading' | 'checking' | 'told' } | null>(null);
+  /** Whether the Cast device is to stay paused when a skip needs a new stream (castPause.ts). */
+  const castHold = useRef(castPause());
   const [casting, setCasting] = useState(false);
   const prefs = { ...DEFAULT_PREFERENCES, ...(user?.preferences ?? {}) };
   const subStyle = subtitleStyleOf(prefs.subtitleStyle);
@@ -232,6 +235,8 @@ export default function VideoPlayer() {
   const bufferingRef = useRef(true);
   bufferingRef.current = buffering;
   const [paused, setPaused] = useState(true);
+  const pausedRef = useRef(true);
+  pausedRef.current = paused;
   const [positionMs, setPositionMs] = useState(0);
   const [bufferedMs, setBufferedMs] = useState(0);
   const [volume, setVolume] = useState(() => {
@@ -502,7 +507,8 @@ export default function VideoPlayer() {
     const gen = ++genRef.current;
     // Overtaken by another start, or no longer casting.
     const stale = () => gen !== genRef.current || !castingRef.current;
-    optsRef.current = opts;
+    const loadStream = castHold.current.streamAsked(!!opts.keepPause);
+    optsRef.current = { ...opts, keepPause: undefined };
     openKind.current = kindOver(openKind.current, opts.kind);
     setError(null);
     endCastSession();
@@ -522,7 +528,8 @@ export default function VideoPlayer() {
       const subtitleNow = shown.subtitle === undefined ? subtitleIndexRef.current : shown.subtitle;
       const active = subs.findIndex((x) => x.index === subtitleNow);
       claimCast('video');
-      await castRef.current.load({
+      const device = { loadMedia: (m: CastMedia) => castRef.current.load(m), play: async () => castRef.current.setPaused(false), pause: async () => castRef.current.setPaused(true) };
+      const paused = await loadStream<CastMedia>(device, {
         url: absoluteUrl(pi.url, base)!,
         contentType: castContentType(pi.mimeType, pi.isHls),
         kind: it?.type === 'episode' ? 'episode' : it?.type === 'movie' ? 'movie' : 'generic',
@@ -533,9 +540,10 @@ export default function VideoPlayer() {
         // The Cast device loads the files itself: ask the server for them with this viewer's word filter applied.
         subtitles: subs.map((x) => ({ url: withTextFilter(absoluteUrl(x.url, base)!, prefs.subtitleFilter), language: x.language, label: x.title || languageName(x.language) })),
         activeSubtitle: active >= 0 ? active : null,
-      });
+      }, () => null); // a room's Play and Pause come through castPlay
       if (stale()) return;
-      reportCast('playing');
+      setPaused(paused);
+      reportCast(paused ? 'paused' : 'playing');
       castGoing.current = { ms: opts.startMs, state: 'told' };
     } catch (e) {
       if (!stale()) setError(errorMessage(e));
@@ -951,7 +959,8 @@ export default function VideoPlayer() {
   const remote = cast.remote;
   useEffect(() => {
     if (!casting) return;
-    setPaused(remote.isPaused);
+    // Of a stream on its way the device says nothing: castPlay shows what is asked for.
+    if (castGoing.current?.state !== 'loading') setPaused(remote.isPaused);
     setBuffering(false);
     // Until it was told where to go, the device says where it was before.
     if (castGoing.current && castGoing.current.state !== 'told') return;
@@ -960,6 +969,7 @@ export default function VideoPlayer() {
   }, [casting, castMs, remote.currentTime, remote.isPaused]);
   useEffect(() => {
     if (!casting || !castSidRef.current) return;
+    castHold.current.said(remote.playerState?.toLowerCase() ?? null);
     if (remote.playerState === 'IDLE' && remote.idleReason === 'FINISHED') {
       setEnded(true);
       reportCast('stopped');
@@ -1278,9 +1288,9 @@ export default function VideoPlayer() {
       const going = { ms: target, state: 'checking' as const };
       castGoing.current = going;
       const pi = infoRef.current ?? info;
-      void (loading ? Promise.resolve(false) : streamHas(pi, target, () => fetch(pi.url).then((r) => r.text()))).then((has) => {
+      void (loading ? Promise.resolve(false) : streamHas(pi, target, (signal) => fetch(pi.url, { signal }).then((r) => r.text()))).then((has) => {
         if (castGoing.current !== going || !castingRef.current) return; // another seek or stream since
-        if (!has) return start({ ...optsRef.current, kind: 'carry', startMs: target });
+        if (!has) return start({ ...optsRef.current, kind: 'carry', startMs: target, keepPause: true });
         castGoing.current = { ms: target, state: 'told' };
         castRef.current.seek((target - castOffsetRef.current) / 1000);
       });
@@ -1309,13 +1319,22 @@ export default function VideoPlayer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info, durationMs, start]);
 
+  /** Play or Pause for the Cast device. A stream on its way to it comes up as asked for last. */
+  const castPlay = (play: boolean) => {
+    castHold.current.asked(!play);
+    if (castGoing.current?.state === 'loading') setPaused(!play);
+    castRef.current.setPaused(!play);
+  };
+
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
     if (castingRef.current) {
-      const wasPaused = castRef.current.remote.isPaused;
-      castRef.current.playOrPause();
-      sync.broadcast(wasPaused ? 'play' : 'pause', currentMs());
+      const { isPaused, playerState } = castRef.current.remote;
+      // At the end of a film the device is idle, not paused.
+      const play = castGoing.current?.state === 'loading' ? pausedRef.current : isPaused || playerState === 'IDLE';
+      castPlay(play);
+      sync.broadcast(play ? 'play' : 'pause', currentMs());
       return;
     }
     if (v.paused) {
@@ -1346,8 +1365,7 @@ export default function VideoPlayer() {
       if (!v) return;
       if (action === 'seek' || Math.abs(currentMs() - pos) > 1500) seekTo(pos, true);
       if (castingRef.current) {
-        const rp = castRef.current.remote.isPaused;
-        if ((action === 'play' && rp) || (action === 'pause' && !rp)) castRef.current.playOrPause();
+        if (action !== 'seek') castPlay(action === 'play');
         return;
       }
       if (action === 'play') void v.play();

@@ -104,7 +104,6 @@ const FITS = ['contain', 'cover', 'fill'] as const;
 const FIT_LABEL: Record<(typeof FITS)[number], string> = { get contain() { return tx('player.picture.fit'); }, get cover() { return tx('app.videoPlayerScreen.fillCrop'); }, get fill() { return tx('player.picture.stretch'); } };
 const FIT_ICON: Record<(typeof FITS)[number], 'contract-outline' | 'expand-outline' | 'resize-outline'> = { contain: 'contract-outline', cover: 'expand-outline', fill: 'resize-outline' };
 
-
 /** A live channel not playing this long after it attached gets the re-encoded retry an error would (web: 20 s too). */
 const LIVE_START_MS = 20_000;
 
@@ -313,7 +312,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
    * A film: where the receiver was sent (a new stream or a seek), until it says so itself. 'loading': a new stream is on
    * its way; 'checking': whether the one it plays has the place; 'told': its next position is the new one.
    */
-  const castGoing = useRef<{ ms: number; state: 'loading' | 'checking' | 'told' } | null>(null);
+  const castGoing = useRef<{ state: 'loading' | 'checking' | 'told' } | null>(null);
   /** Whether the receiver is to stay paused when a skip needs a new stream (cast/pause.ts). */
   const castHold = useRef(castPause());
   const roomRef = useRef(sync.room);
@@ -321,6 +320,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   /** Bumped after each successful load on the receiver (re-applies the subtitle track). */
   const [castTick, setCastTick] = useState(0);
   const castStatus = casting && castUrlRef.current && isOurMedia(cast.mediaStatus, castUrlRef.current) ? cast.mediaStatus : null;
+  /** What the receiver does with our stream; null: it doesn't have it. */
+  const castState = useRef<string | null>(null);
+  castState.current = castStatus?.playerState ?? null;
 
   const infoRef = useRef<PlaybackInfo | null>(null);
   const offsetRef = useRef(0);
@@ -456,7 +458,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     // Overtaken by another load (or the player closed), or no longer casting.
     const stale = () => gen !== loadGen.current || !castingRef.current;
     const loadStream = castHold.current.streamAsked(!!opts.keepPause);
-    const going = { ms: startMs ?? 0, state: 'loading' as const };
+    const going = { state: 'loading' as const };
     if (target.kind === 'vod') {
       castGoing.current = going;
       openKind.current = kindOver(openKind.current, opts.kind ?? 'carry');
@@ -509,10 +511,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       // A seek since then has a place of its own, and a stream for it is next.
       const moved = target.kind === 'vod' && castGoing.current !== going;
       if (!liveNow && !moved) setPos(from);
-      if (target.kind === 'vod' && !moved) castGoing.current = { ms: from, state: 'told' };
+      if (target.kind === 'vod' && !moved) castGoing.current = { state: 'told' };
       setCastTick((n) => n + 1);
     } catch (e) {
       if (stale()) return;
+      if (castGoing.current === going) castGoing.current = null;
       // A live channel's server codes (tuner_busy, no_signal, transcoder_busy) in the interface language, as without casting.
       setError(liveStartErrorText(e, tx('app.videoPlayerScreen.couldNotStartCasting')));
     } finally {
@@ -527,13 +530,13 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     seekReload.current?.cancel();
     const pi = infoRef.current;
     // While it has no stream (one is on its way, or failed) there is nothing to seek in.
-    const none = !pi || castGoing.current?.state === 'loading';
-    const going = { ms, state: none ? 'loading' as const : 'checking' as const };
+    const none = !pi || castGoing.current?.state === 'loading' || !castState.current;
+    const going = { state: none ? 'loading' as const : 'checking' as const };
     castGoing.current = going;
-    void (none ? Promise.resolve(false) : streamHas(pi, ms, () => fetch(api.absolute(pi.url), { headers: api.headersFor(pi.url) }).then((r) => r.text()))).then((has) => {
+    void (none ? Promise.resolve(false) : streamHas(pi, ms, (signal) => fetch(api.absolute(pi.url), { headers: api.headersFor(pi.url), signal }).then((r) => r.text()))).then((has) => {
       if (castGoing.current !== going || !castingRef.current) return; // another seek or stream since
       if (!has) return restartAt(ms);
-      castGoing.current = { ms, state: 'told' };
+      castGoing.current = { state: 'told' };
       tell();
     });
   };
@@ -896,11 +899,17 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (target.kind !== 'vod' || offlineUri || typeof target.sub !== 'number') return begin();
     // A subtitle chosen on the title screen: only the title says whether it is one our overlay (or a Chromecast) can't draw.
     let left = false;
+    // Whatever begins the film before the answer (a quality, a Chromecast) starts it here too.
+    lastStartRef.current = target.startMs;
+    const asked = follow.current;
+    const before = loadGen.current;
     void askTitle(target.itemId).catch(() => null).then((it) => {
       if (left) return;
-      if (!it) return begin();
-      const { follow: linked, burn } = linkedTracks(target.from ? it.media?.find((m) => m.id === target.from) : it.media?.[0], target.audio, target.sub, DRAWN_SUBTITLES);
-      follow.current = { ...linked, picked: follow.current.picked };
+      const { follow: linked, burn } = linkedTracks(target.from ? it?.media?.find((m) => m.id === target.from) : it?.media?.[0], target.audio, target.sub, DRAWN_SUBTITLES);
+      // Unless a track was picked meanwhile, or an answer has the tracks.
+      if (it && follow.current === asked) follow.current = { ...linked, picked: asked.picked };
+      // The film has begun meanwhile, with the quality chosen now: it isn't started again.
+      if (loadGen.current !== before) return;
       // Burning in is converting, which a viewer may not be allowed.
       begin(burn && user?.allowTranscode !== false);
     });
@@ -1146,6 +1155,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (!castStatus || (isLive && !catchup)) return;
     // Until it was told where to go, the receiver says where it was before.
     if (castGoing.current && castGoing.current.state !== 'told') return;
+    // The start was refused: what the receiver still plays is the stream before, and Retry needs the place.
+    if (film && !infoRef.current) return;
     castGoing.current = null;
     setPos(cast.positionMs + castOffsetRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1163,14 +1174,20 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (castingRef.current) {
       castHold.current.asked(false);
       void castClientRef.current?.play().catch(() => undefined);
-    } else player.play();
+    } else {
+      viewerPaused.current = false;
+      player.play();
+    }
   }, [player]);
   const pauseAny = useCallback(() => {
     if (castingRef.current) {
       castHold.current.asked(true);
       void castClientRef.current?.pause().catch(() => undefined);
-    } else player.pause();
-  }, [player]);
+    } else {
+      if (film) viewerPaused.current = true;
+      player.pause();
+    }
+  }, [player, film]);
 
   // Session killed by an admin.
   useEffect(
@@ -1469,6 +1486,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         if (!castingRef.current) player.playbackRate = rateRef.current * r;
       },
       isBuffering: () => !castingRef.current && player.status === 'loading',
+      // Only a stream that the receiver plays has a position. None after a refused start: that waits for Retry or a skip.
+      isMoving: () => castingRef.current && (castGoing.current !== null || !infoRef.current || castState.current !== 'playing'),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncOn, vodItemId, sync.register, player]);
@@ -1800,7 +1819,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     // Only the preferred languages when asked (the track showing now always stays listed).
     const all = info?.subtitles ?? [];
     const preferred = visibleSubtitles(all, prefs ?? {});
-    const serverTracks = sub.kind === 'server' && !preferred.includes(sub.track) ? [...preferred, sub.track] : preferred;
+    const serverTracks = sub.kind === 'server' && !preferred.some((s) => s.index === sub.track.index) ? [...preferred, sub.track] : preferred;
     const sections: { title?: string; options: SheetOption<string>[] }[] = [
       { options: [{ key: 'off', label: tx('player.off'), selected: sub.kind === 'off', icon: 'close-circle-outline' }] },
     ];
@@ -2338,7 +2357,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
                     setSong('busy');
                     setSheet('songid');
                     api
-                      .post<SongIdResponse>(`/songid/items/${encodeURIComponent(target.itemId)}`, { positionMs: Math.round(posRef.current), audioIndex: audioIndex ?? null, mediaId: info?.mediaId })
+                      .post<SongIdResponse>(`/songid/items/${encodeURIComponent(target.itemId)}`, { positionMs: Math.round(posRef.current), audioIndex: (info && audioIndex) ?? null, mediaId: info?.mediaId })
                       .then(setSong)
                       .catch((e) => setSong({ available: false, reason: e instanceof Error ? e.message : String(e), source: 'file', match: null, positionMs: null, cached: false }));
                   }}

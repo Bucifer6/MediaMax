@@ -145,13 +145,15 @@ export function visibleSubtitles<T extends SubtitleChoice>(tracks: T[], prefs: S
 /**
  * Subtitles to hand to an external player: the track our player would show first (the player switches it on), then
  * the other text tracks in the viewer's languages; none when our player would show none. Image tracks are left out.
+ * `picked`: the number of a track chosen beforehand (null: off), which comes before the preferences.
  */
 export function externalSubtitles<T extends SubtitleChoice & { url: string; isImage?: boolean }>(
-  tracks: T[], prefs: SubtitlePrefs, audioLanguage?: string | null,
+  tracks: T[], prefs: SubtitlePrefs, audioLanguage?: string | null, picked?: number | null,
 ): T[] {
+  if (picked === null) return [];
   // The same choice as our own player (pickSubtitle); the first track is the one switched on.
   const text = tracks.filter((t) => !t.isImage && t.url);
-  const first = pickSubtitle(text, prefs, audioLanguage);
+  const first = text.find((t) => t.index === picked) ?? pickSubtitle(text, prefs, audioLanguage);
   if (!first) return [];
   return [first, ...visibleSubtitles(text, prefs).filter((t) => t !== first)];
 }

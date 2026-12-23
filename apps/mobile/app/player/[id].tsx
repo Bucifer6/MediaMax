@@ -90,7 +90,7 @@ export default function PlayerRoute() {
   );
 
   if (ext && external) {
-    return <ExternalPlayerScreen key={id} itemId={id} startMs={parsedStart} mediaId={media} packageName={ext.packageName} onPlayHere={() => setPlayHere(true)} />;
+    return <ExternalPlayerScreen key={id} itemId={id} startMs={parsedStart} mediaId={media} from={pickedFrom} audio={audioPick} sub={subPick} packageName={ext.packageName} onPlayHere={() => setPlayHere(true)} />;
   }
   if (!checked) {
     return <Loading style={{ flex: 1, backgroundColor: '#000' }} />;

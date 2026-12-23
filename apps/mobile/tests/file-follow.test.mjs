@@ -121,7 +121,10 @@ test('wiring: the tracks picked on the title page go with the file it listed, th
   assert.match(read('../src/screens/detail/VideoDetail.tsx'), /from: m\?\.id/);
   assert.match(read('../src/utils/nav.ts'), /q\.set\('from', opts\.from\)/);
   assert.match(route, /const tracks = \{[^\n]*\.\.\.\(from \? \{ from \} : \{\}\)/);
-  for (const name of ['VibeEngineScreen', 'ExternalPlayerScreen']) assert.match(read(`../src/player/${name}.tsx`), /\.\.\.fileFields\(newFollow\(\{ picked: mediaId[^\n]*\}\), 'start'\),/, name);
+  for (const name of ['VibeEngineScreen', 'ExternalPlayerScreen']) {
+    assert.match(read(`../src/player/${name}.tsx`), /\.\.\.fileFields\(newFollow\(\{ picked: mediaId, from, audio, subtitle: sub === 'off' \? null : sub \}\), 'start'\),/, name);
+    assert.match(route, new RegExp(`<${name} [^\\n]*from=\\{pickedFrom\\} audio=\\{audioPick\\} sub=\\{subPick\\}`), name);
+  }
 });
 
 test('wiring: only Play, casting, coming back from it and a quality let the server choose; the rest carries on', () => {
@@ -129,6 +132,12 @@ test('wiring: only Play, casting, coming back from it and a quality let the serv
   assert.match(between(screen, 'if (casting === wasCasting.current) return;', '}, [casting]);'), /castLoadRef\.current\(resumeAt\(\), \{ kind: 'start' \}\)[\s\S]*load\(resumeAt\(\), \{ kind: 'start', paused: true \}\)/);
   assert.equal([...between(screen, 'const selectQuality = (', '\n  };').matchAll(/kind: 'start'/g)].length, 2);
   for (const name of ['const retry = (', 'const recover = (', 'const selectAudio = (', 'const seekTo = ']) assert.doesNotMatch(between(screen, name, '\n  }'), /kind:/, name);
+});
+
+test('wiring: a load begun while the title is asked for a picked subtitle isn\'t overtaken by the first start', () => {
+  const start = between(screen, '// Initial load + live channel changes.', '}, [channelId, catchup, downloadsReady]);');
+  assert.match(start, /lastStartRef\.current = target\.startMs;[\s\S]*const before = loadGen\.current;[\s\S]*askTitle\([\s\S]*follow\.current = \{ \.\.\.linked, picked: [\s\S]*if \(loadGen\.current !== before\) return;[\s\S]*begin\(/);
+  assert.match(start, /if \(it && follow\.current === asked\) follow\.current = /, 'nor a track picked since');
 });
 
 test('wiring: every pick of a sound track or subtitle is remembered with the file it is a number of', () => {
@@ -139,7 +148,7 @@ test('wiring: every pick of a sound track or subtitle is remembered with the fil
 test('wiring: what follows the picture names the file that plays', () => {
   assert.match(between(screen, 'const trickplay = useTrickplay(', '\n  });'), /mediaId: info\?\.mediaId,/);
   assert.match(read('../src/player/Trickplay.tsx'), /api\.trickplay\(itemId, mediaId, ctrl\.signal\)[\s\S]*\}, \[itemId, mediaId, /);
-  assert.match(screen, /`\/songid\/items\/\$\{encodeURIComponent\(target\.itemId\)\}`, \{ [^\n]*mediaId: info\?\.mediaId \}/);
+  assert.match(screen, /`\/songid\/items\/\$\{encodeURIComponent\(target\.itemId\)\}`, \{ [^\n]*audioIndex: \(info && audioIndex\) \?\? null, mediaId: info\?\.mediaId \}/, 'no number without its file');
   assert.match(between(screen, 'getState: () => {', '\n        },'), /mediaId: /);
   assert.match(between(read('../src/state/remote.tsx'), 'function sameState(', '\n}'), /mediaId/);
   assert.match(screen, /<OnlineSubtitlesSheet [^\n]*mediaId=\{info\?\.mediaId\}/);
@@ -151,8 +160,46 @@ test('wiring: what follows the picture names the file that plays', () => {
   assert.match(between(client, 'downloadSubtitle(', '\n  }'), /mediaId/);
 });
 
+test('wiring: a film\'s start that is refused goes on with the next file, at the same place', () => {
+  assert.match(between(screen, 'const load = useCallback(', '\n  );'), /if \(gen !== loadGen\.current\) return;\s*if \(startRefused\.current\(e\)\) return nextFileRef\.current\(startMs\);[\s\S]*fail\(/);
+  const refused = between(screen, 'startRefused.current = ', ';\n');
+  assert.match(refused, /source: 'request', played: hasShown\(fileFields\(/);
+  assert.match(refused, /streamFailed: e instanceof ApiError && e\.code === 'stream_failed', \.\.\.filesLeft\(\),[\s\S]*=== 'otherFile'$/);
+});
+
+test('wiring: a stream that stops is held against its file, and the next one starts where it stopped', () => {
+  const recover = between(screen, 'const recover = (', '\n  };');
+  assert.match(recover, /if \(film && source === 'player'\) follow\.current = fileStopped\(follow\.current\);\s*const action = failureAction\(/);
+  assert.match(recover, /hasShown\(infoRef\.current\?\.mediaId\)\),[\s\S]*\.\.\.filesLeft\(\),/);
+  assert.match(recover, /if \(action === 'otherFile'\) \{\s*nextFileRef\.current\(resumeAt\(\)\);\s*return true;/);
+  assert.match(between(screen, 'nextFileRef.current = (startMs) => {', '\n  };'), /follow\.current = fileFailed\(follow\.current\)[\s\S]*void load\(startMs, \{ paused: viewerPaused\.current \}\);/);
+  const shown = between(screen, 'const pictureShown = ', '\n  };');
+  assert.match(shown, /shownFiles\.current\.add\(infoRef\.current\?\.mediaId \?\? ''\);/);
+  assert.match(shown, /follow\.current = fileShown\(follow\.current\);/);
+  assert.match(between(screen, "useEventListener(player, 'playingChange'", '\n  });'), /if \(film\) pictureShown\(\);/);
+});
+
+test('wiring: every answer\'s tracks are shown, on the device and on a Chromecast', () => {
+  assert.match(between(screen, 'const load = useCallback(', '\n  );'), /if \(!pi\) return;[\s\S]*showTracks\(pi, burn\);/);
+  assert.match(between(screen, 'castLoadRef.current = async (', '\n  };'), /if \(!pi\) return;[\s\S]*if \(target\.kind === 'live'\) applySubtitleDefaults\(pi\);\s*else showTracks\(pi, burn\);/);
+});
+
+test('wiring: the subtitle on screen is listed once, also after a reload with new track objects', () => {
+  const list = between(screen, 'const subSections = useMemo(', 'const sections');
+  assert.match(list, /!preferred\.some\(\(s\) => s\.index === sub\.track\.index\)/);
+});
+
+test('wiring: a film paused or played with its own buttons, before the player says so', () => {
+  assert.match(between(screen, 'const playAny = ', '}, ['), /\} else \{\s*viewerPaused\.current = false;\s*player\.play\(\);/, 'a stream that is dead can\'t report it');
+  assert.match(between(screen, 'const pauseAny = ', '}, ['), /\} else \{\s*if \(film\) viewerPaused\.current = true;\s*player\.pause\(\);/, 'catch-up plays on after a reconnect, as before');
+  assert.match(between(screen, "useEventListener(player, 'playingChange'", '\n  });'), /if \(isPlaying\) viewerPaused\.current = false;\s*else if \(film && [^\n]*viewerPaused\.current = true;/, 'the lock screen, headphones');
+});
+
 test('wiring: a seek on a Chromecast asks for a new stream where the one it plays doesn\'t reach', () => {
-  assert.match(between(screen, 'const castSeek = ', '\n  };'), /streamHas\(/);
+  const seek = between(screen, 'const castSeek = ', '\n  };');
+  assert.match(seek, /streamHas\(pi, ms, \(signal\) => fetch\([^\n]*signal \}\)/, 'and doesn\'t wait for its playlist without end');
+  assert.match(seek, /if \(!has\) return restartAt\(ms\);/);
+  assert.match(seek, /const none = !pi \|\| castGoing\.current\?\.state === 'loading' \|\| !castState\.current;/, 'nor in one it refused');
   assert.match(between(screen, 'const seekTo = ', '\n  );'), /if \(castingRef\.current\) \{\s*castSeekRef\.current\(target\);/);
 });
 
@@ -162,6 +209,20 @@ test('wiring: the answer or error of a load that was replaced says nothing about
   assert.match(cast, /const gen = \+\+loadGen\.current;[\s\S]*await answerOf\([\s\S]*\} catch \(e\) \{\s*if \(stale\(\)\) return;/);
 });
 
+test('wiring: a load the Chromecast refused is over: its position counts again, unless nothing plays', () => {
+  const cast = between(screen, 'castLoadRef.current = async (', '\n  };');
+  assert.match(cast, /\} catch \(e\) \{\s*if \(stale\(\)\) return;[\s\S]*if \(castGoing\.current === going\) castGoing\.current = null;/);
+  assert.match(between(screen, "castGoing.current.state !== 'told'", '}, [cast.positionMs'), /if \(film && !infoRef\.current\) return;[\s\S]*setPos\(/, 'a refused start keeps the place for Retry');
+});
+
+test('wiring: watching together, a Chromecast on its way to a new stream or place isn\'t compared with the room', () => {
+  const target = between(screen, 'return sync.register({', '\n    });');
+  assert.match(target, /isMoving: \(\) => castingRef\.current && \(castGoing\.current !== null \|\| !infoRef\.current \|\| castState\.current !== 'playing'\),/);
+  const drift = between(read('../src/state/syncplay.tsx'), 'const drift = setInterval(', '}, 2000);');
+  assert.match(drift, /\|\| target\.isMoving\?\.\(\)\) \{\s*target\.setRate\?\.\(1\);\s*return;[\s\S]*target\.apply\('seek'/);
+});
+
 test('the shared rules are the web player\'s', () => {
   for (const f of ['fileFollow.ts', 'filmStart.ts']) assert.equal(read(`../src/player/${f}`), read(`../../../shared/src/${f}`), `${f}: run npm run sync-types`);
+  assert.equal(read('../src/cast/pause.ts'), read('../../../shared/src/castPause.ts'), 'cast/pause.ts: run npm run sync-types');
 });

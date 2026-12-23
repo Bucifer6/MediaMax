@@ -336,6 +336,19 @@ test('a repackaged stream has the film from where it was asked for to what is ma
   for (const whole of [pi('direct'), pi('transcode', 0)]) assert.equal(await streamHas(whole, 330_000, never), true);
 });
 
+test('a playlist that never comes counts as a place the stream doesn\'t have, and its request is ended', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let asked!: AbortSignal;
+  // As fetch does: it settles on the abort only.
+  const hangs = (signal: AbortSignal) => new Promise<string>((_, reject) => { asked = signal; signal.addEventListener('abort', () => reject(new Error('aborted'))); });
+  const has = streamHas({ method: 'remux', isHls: true, streamStartMs: 300_000 }, 310_000, hangs);
+  t.mock.timers.tick(3000);
+  assert.equal(asked.aborted, false, 'a slow server is waited for');
+  t.mock.timers.tick(2000);
+  assert.equal(asked.aborted, true);
+  assert.equal(await has, false);
+});
+
 /* ------------------------------ Auto goes up to the main file ------------------------------ */
 
 const copyFor = (speedOnly: boolean) => ({ ...answer('c', 1, 4, [3, 4]), mainFile: { mediaId: 'm', bitrate: 60_000, speedOnly } });
