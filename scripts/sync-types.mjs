@@ -45,6 +45,11 @@ for (const dest of ['web/src/player/musicResume.ts', 'apps/mobile/src/player/mus
   copyFileSync('shared/src/musicResume.ts', dest);
   console.log(`Synced shared/src/musicResume.ts -> ${dest}`);
 }
+// Which songs of a radio's top-up go into the queue, web and phone.
+for (const dest of ['web/src/player/radioQueue.ts', 'apps/mobile/src/player/radioQueue.ts']) {
+  copyFileSync('shared/src/radioQueue.ts', dest);
+  console.log(`Synced shared/src/radioQueue.ts -> ${dest}`);
+}
 // Watch-together clock offset, expected room position and drift correction.
 for (const dest of ['server/src/services/syncClock.ts', 'web/src/player/syncClock.ts', 'apps/mobile/src/player/syncClock.ts']) {
   copyFileSync('shared/src/syncClock.ts', dest);

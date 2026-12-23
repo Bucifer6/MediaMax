@@ -437,12 +437,15 @@ export class CarTree {
     const [kind, rest] = split(mediaId);
     if (kind === 'q') {
       const [idxStr, itemId] = split(rest);
-      const { queue } = this.env.player();
-      if (itemId) {
-        const byId = queue.findIndex((t) => t.id === itemId);
+      const { queue, index } = this.env.player();
+      const idx = Number(idxStr);
+      // The row itself while it is still there. The queue may have changed since the car drew its list, and can hold
+      // a song twice: then the copy still to come, else the one there is.
+      if (itemId && queue[idx]?.id !== itemId) {
+        const ahead = queue.findIndex((t, i) => i >= index && t.id === itemId);
+        const byId = ahead >= 0 ? ahead : queue.findIndex((t) => t.id === itemId);
         if (byId >= 0) return { kind: 'jump', index: byId };
       }
-      const idx = Number(idxStr);
       if (!Number.isInteger(idx) || idx < 0 || idx >= queue.length) return { kind: 'none' };
       return { kind: 'jump', index: idx };
     }

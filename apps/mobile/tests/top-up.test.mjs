@@ -41,7 +41,7 @@ test('the player wires the retry: recorded on failure, checked on status updates
   assert.match(music, /topUpDue\(\{ remaining: st\.queue\.length - st\.index - 1, lowWater: RADIO_LOW_WATER,/);
   assert.match(music, /p\.addListener\('playbackStatusUpdate', \(\) => \{[^}]*topUpRetryRef\.current\(\);/, 'checked on status updates');
   assert.match(music, /report\('playing'\);\s*topUpRetryRef\.current\(\);/, 'and by the foreground progress timer');
-  assert.match(music, /\}, \[radio, queue, index, api, seedAnalyses, topUpTick\]\);/, 'a retry runs the top-up effect again');
+  assert.match(music, /\}, \[radio, queue, index, api, seedAnalyses, topUpTick, isParked\]\);/, 'a retry runs the top-up effect again');
   // A failure time from an earlier radio never carries over: reset when a radio starts, and when Play or Stop ends it.
   assert.match(music, /setRepeat\('off'\);\s*topUpFailedAtRef\.current = null;\s*setRadio\(\{ label, random \}\);/, 'radio start');
   assert.equal((music.match(/setRadio\(null\);\s*topUpFailedAtRef\.current = null;/g) ?? []).length, 2, 'Play and Stop');

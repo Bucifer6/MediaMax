@@ -36,10 +36,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Does: API types; pure code copied verbatim into the other projects.
 - Key files: `types.ts` (API contract), `playerPrefs.ts` (track choice, auto-skip, SDH/RTL clean-up, HDR colours, AutoSync map),
   `profanity.ts` (subtitle text filter: swear words from small English/Romanian lists, whole words only; the viewer's
-  plain-text word replacements; ASS scripts), `lrc.ts`, `stems/`.
+  plain-text word replacements; ASS scripts), `lrc.ts`, `stems/`, `musicResume.ts` (the queue kept for next time, with its radio),
+  `radioQueue.ts` (`newForQueue`: which songs of a radio's top-up go into the queue).
 - Watch out: edit only the `shared/src` copy; `scripts/sync-types.mjs` writes `server/src/services/playerPrefs.ts`,
-  `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` (same three folders for `profanity.ts`) and
-  `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
+  `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` (same three folders for `profanity.ts`; web and app
+  only for `musicResume.ts` and `radioQueue.ts`) and `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
   mobile tests don't resolve them), so each player imports `profanity.ts` itself.
 
 ### Interface translations (`shared/src/i18n.ts`, `shared/src/locales/`)
@@ -553,6 +554,16 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   left (`state/music.tsx RADIO_LOW_WATER`). A failed top-up is asked again after `TOP_UP_RETRY_MS` (20 s, `topUp.ts topUpDue`),
   checked on every player status update (Android background too) and the 10 s progress timer; a Radio that runs out of matches
   plays out what it has and is not asked again every 20 s (`topUpFailedAt`); each new song while the queue is low asks once; one that finds nothing at the start says "not enough music" (`radioFailure.ts`). Tests: `tests/top-up.test.mjs`, `tests/radio-plain.test.mjs`, `tests/radio-failure.test.mjs`.
+- Pick up where you left off: `musicResume.ts` (`shared/src`, synced) keeps the queue, song, position and shuffle on the device per profile
+  (web localStorage, app AsyncStorage per server and profile), and in `radio` what keeps the queue going: a Radio, a mix with Endless on (web), Shuffle
+  All (app), with the request it asks for more with, never its `history` or `count`. What goes in and how it carries on: web `radioTopUp.ts`
+  (`radioToSave`, `restoredRadio`, also the top-up requests themselves), app `radioResume.ts`. Your DJ comes back as an Endless mix (the server forgets its
+  sessions after a few hours); a big source's pages still to come are not kept. Restored paused (`parkedRef` in both `music.tsx`): until Play (or
+  another song is started) nothing loads and the server is asked for nothing: no plan or analysis, no top-up, no songs kept ready (`isParked`).
+  Watch out: whatever starts a song calls `unpark()` first, or the song the queue is parked on never plays. Tests: `web/test/music-resume.test.ts`,
+  `web/test/radio-resume.test.ts`, `apps/mobile/tests/music-resume.test.mjs`, `apps/mobile/tests/radio-resume.test.mjs`.
+- A song can be in the queue twice (a small radio going round, a saved playlist): find an entry by its index, or by id from the current one on, never the first
+  with that id (`car/tree.ts resolvePlay`). In the app the two entries can even be the same object, so `current` doesn't change: `advance` and `jumpTo` force the load.
 - App song menu: `src/components/SongMenu.tsx` (+ `SongMenuButton`, the ⋮ on a row) on album / playlist rows (`MusicDetail.tsx`, with
   Move up / down on reorderable playlists), search songs, an artist's Appears on, and Now Playing's More chip. Its actions are
   `src/player/songActions.ts` (tests `tests/song-menu.test.mjs`). Play next / Add to queue start the song when nothing would
@@ -583,7 +594,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
     Mix mode's finalists score similarity at 0.1 but take the heard penalty in full (an extra 0.9 ×), so the carol give-back cancels it exactly.
   - Pool played out: when every playable song is in `history` (up to 2,000 ids), the songs played longest ago (start of `history`) come back, the oldest
     `minLevel` at a time, never one already in the answer or the seed, nor the last `min(max(artistGap, 1), P - 1)` played (P = the played-out pool), so a
-    small pool never repeats the song just played; before that, unheard and unused songs as above.
+    small pool never repeats the song just played; before that, unheard and unused songs as above. The players add them again: `radioQueue.ts newForQueue`
+    leaves out only the current song and what is still to come (they dropped every song already in the queue, so a small radio stopped after one round).
+  - Artists take turns (radio, 'sample'): each song an artist had among the last `ARTIST_WINDOW` (30) takes `ARTIST_REPEAT` (0.06) off that artist's songs, at
+    most 5 times, on top of `artistGap`; `TIE_BREAK` (up to 0.005 at random) keeps songs that score the same out of library order. Without them a radio went
+    round the seed's few artists until their songs ran out. Not for 'greedy' or `variety: false`. Test: `radio-artists.test.ts`.
   - Start: a track seed always starts (even if played yesterday); an album/artist seed starts on its best-liked song not heard this week; seedless
     ("Anything", genre, mood) starts on a random not-heard-this-week song, among favourites / rating >= 8 when there are any unless `preferFavorites` is false. The explore draw branch is gone: an "Anything" mix keeps the style it started in.
   - Pick: `pickSimilar(…, choose)`. `buildMix` ('sample'): `sample.ts sampleTop` draws among the best few, weight exp((s - best) / T): radio top `RADIO_TOP_K` 12 at T 0.05, mix top `MIX_TOP_K_SAMPLE` 6 at T 0.03 (beat-match finalists).
@@ -593,7 +608,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   - Anchor (`resolveAnchor`): `anchorIds` (top-ups) → seed's tracks → first `ANCHOR_START` (3) songs of `history` → else the radio anchors on its own first 3 picks (`selfAnchored`).
     `MixOptions { random, now, anchorOnHistory, variety }`: `dj/session.ts` always passes `anchorOnHistory: false` (the session's history is never the request's own radio), so a genre/occasion request, or one whose last track is hidden by the rules, anchors on its own songs.
     `energyPct` (0-1, `DjMixRequest` / `DjMix`, validated in `routes/dj.ts`, echoed in `request`) is the energy percentile the radio started at; top-ups send it back so a steady radio keeps its level.
-  - Clients: `web/src/player/history.ts mixHistory` (last 2,000 ids; the server takes 2,000) for Radio, DJ and endless/automix top-ups. Tests: `radio-variety.test.ts`, `web/test/history.test.ts`.
+  - Clients: `web/src/player/history.ts mixHistory` (last 2,000 ids; the server takes 2,000) for Radio, DJ and endless/automix top-ups; `radioQueue.ts newForQueue`
+    for the answers of web Radio, web Endless and app Radio, with the queue as it is when the answer arrives (Your DJ, the `/dj/order` pages and the app's
+    Shuffle All pages still never repeat a song). Tests: `radio-variety.test.ts`, `web/test/history.test.ts`, `web/test/radio-queue.test.ts`, `apps/mobile/tests/radio-queue.test.mjs`.
   - Coverage: `dj/analysis.ts analysisStatus().failed` (failed for the file as it is now), `RecognitionStatus.djAnalysed` / `djAnalysisTotal` / `djAnalysisFailed`
     (`music/recognise.ts`), a badge in `web/src/admin/MusicIdentification.tsx`. New music is analysed soon after any scan (Scan all libraries, watchers, arr webhooks, DVR):
     the scanner's `library.new` event (and the end of the `scan-libraries` task, for changed files) pokes `dj/afterScan.ts analyseAfterScans`, debounced
@@ -1000,6 +1017,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `dj/heard.ts` / `dj/sample.ts` / `dj/mix.ts` anchors, `energyPct`, `pickSimilar` `choose` | a radio leaves out songs played in the last 7 days and falls back to the least recently played; a track seed still starts; carols stay first; the same seed gives different radios in the same style; mix-mode radios draw too, `/dj/order` keeps taking the best; top-ups keep the start's style and energy; a DJ session's request anchors on its own songs; "Anything" keeps one style; `energyPct` outside 0-1 is a 400; a 2,000-id history is taken, 2,001 is a 400; an old client's top-up anchors on its history's first songs | `radio-variety.test.ts`; speed `mix-scale.test.ts` |
 | `dj/analysis.ts analysisStatus` / `afterScan.ts` / `tasks.ts requestTaskRun` / `recognitionStatus` DJ counts | failed analyses counted apart (an older file's failure is not); analysis is asked for once, a quiet minute after a burst of scans, only when new tracks wait, and waits for a running CPU-heavy task | `dj-coverage.test.ts`, `scan-scheduler.test.ts` |
 | `web/src/player/history.ts mixHistory` | the last 2,000 ids in order; a short list unchanged | `web/test/history.test.ts` |
+| `shared/src/radioQueue.ts newForQueue`, the top-ups in both `music.tsx` | a radio over a few songs goes on without end and never plays one twice running; an answer with nothing new leaves the queue alone (else it asks without end); a song twice in the queue: Next, a tap, the car's list, the end of the song | `web/test/radio-queue.test.ts`, `apps/mobile/tests/radio-queue.test.mjs`, `car-tree.test.mjs` |
+| `shared/src/musicResume.ts`, web `radioTopUp.ts`, app `radioResume.ts`, `parkedRef` / `unpark` in both `music.tsx` | a radio opened again asks the same as the one that was started, and nothing before Play; Play, a radio or a tap on the very song the queue is parked on plays; after anything that ends a radio the stored session has no `radio`; sessions saved by older versions load | `web/test/music-resume.test.ts`, `radio-resume.test.ts`, `apps/mobile/tests/music-resume.test.mjs`, `radio-resume.test.mjs` |
 | `dj/mix.ts tempoTier`/`closestTempo`, `dj/session.ts rowsByTempo` | Play as mix and Your DJ keep the next track within 4/8/12 % of the last tempo (half/double counted as close) | `dj-tempo.test.ts`, `your-dj.test.ts` |
 | `livetv.ts liveQuality` / `liveMeasuredBandwidth`, the shared-live key, `joinOtherQuality`, `abr.ts bitrateCaps` | a remote phone on a slow link gets its own lower re-encode, home viewers keep 8 Mbps and the copy; the remote limit applies; provider-direct channels untouched; the own quality on any copy first, and only with no tuner or encoder left on any copy the nearest quality running on any copy, else the copy; catch-up and 360p offer no step-down; the app steps a stalling live channel down | `livetv-remote-quality.test.ts`, `livetv-client-decode.test.ts`, `livetv-followups.test.ts`; mobile `playback-stalls.test.mjs` |
 | `livetv.ts liveNeedsReencode` / `liveCapabilities` / POST `/livetv/channels/:id/play` | old apps (no capabilities) unchanged: an iPhone signed in as `ios` gets H.264 on an MPEG-2 tuner channel; iPhone / Android / Apple TV / web with capabilities; radio stays one shared remux; 400 for a malformed value | `livetv-client-decode.test.ts`, `livetv-followups.test.ts` |
