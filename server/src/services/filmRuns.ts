@@ -95,8 +95,25 @@ export type RunAction =
   | { do: 'start'; from: number; stopBefore: number | null; why: 'first' | 'skip' | 'next' | 'gap' }
   | { do: 'end'; why: 'reached' | 'gap' };
 
-/** A request further than this from the part last asked for belongs to a place the player has left, or to another player. */
+/** Requests up to this far from the part last asked for belong to the same place in the film. */
 const NEAR_PARTS = 8;
+
+/**
+ * The lowest missing part near `asked` that somebody waits for. Further away it belongs to a place the player has left,
+ * or to another player, unless every part from there to `asked` is finished or waited for itself: a player that asks for
+ * several parts at once is given the finished ones behind a hole straight away, so it gets far past the part it still
+ * waits for without having skipped.
+ */
+function wantedPart(v: RunView, has: Has): number | null {
+  const open = v.waiting.filter((n) => n < v.total && !has(n));
+  // Look back no further than the lowest of them, so not at all while nobody waits for a part before `asked`.
+  const lowest = Math.min(...open);
+  let from = v.asked;
+  while (from > lowest && (has(from - 1) || open.includes(from - 1))) from--;
+  from = Math.min(from, v.asked - NEAR_PARTS);
+  const near = open.filter((n) => n >= from && n <= v.asked + NEAR_PARTS);
+  return near.length ? Math.min(...near) : null;
+}
 
 /** What to do with the converter now. The four rules are asked in this order; the first that has an answer decides. */
 export function nextRun(v: RunView, has: Has, l: PartLimits): RunAction {
@@ -107,8 +124,7 @@ export function nextRun(v: RunView, has: Has, l: PartLimits): RunAction {
   // 1. A part somebody waits for: only the lowest one near `asked` decides, so that two players far apart, or one that
   //    asks for several parts at once, don't pull the converter to and fro. It is made at once, unless the run gets
   //    there soon, it is a gap in the run's own parts (3), or a skip started a run a moment ago.
-  const near = v.waiting.filter((n) => n < v.total && Math.abs(n - v.asked) <= NEAR_PARTS && !has(n));
-  const wanted = near.length ? Math.min(...near) : null;
+  const wanted = wantedPart(v, has);
   if (wanted !== null) {
     const soon = ahead(wanted) && wanted <= v.made + 1 + l.waitAhead;
     const lost = wanted >= v.start && wanted <= v.made;
@@ -121,15 +137,17 @@ export function nextRun(v: RunView, has: Has, l: PartLimits): RunAction {
 
   // 3. The run works past the viewer's place: a part between the two is missing (a lost upload, or the viewer has gone
   //    back), or the run is still behind a finished stretch the viewer has skipped into. After a moment it goes on at
-  //    the missing part, or ends when that is far away. In a quality the player has left only a part somebody waits for
-  //    is made; other gaps don't count while there is one, or they would end the run that is about to make it.
-  const place = wanted === null ? v.asked : v.auto ? Math.min(v.asked, wanted) : wanted;
-  const gap = firstMissing(has, place, Math.min(v.made + 1, v.total));
-  const behind = v.running && place > v.made + 1 && has(place) && !v.waiting.some((n) => ahead(n) && !has(n));
+  //    the missing part, or ends when that is far away. While somebody waits only that part counts: another gap would
+  //    take away the run that is about to make it, and rule 1 would start that run again, for ever. In a quality the
+  //    player has left no other part is made at all. A run without its first part is left alone, or two players far
+  //    apart would throw away each other's runs before they have made anything.
+  const gap = firstMissing(has, wanted ?? v.asked, Math.min(v.made + 1, v.total));
+  const behind = v.running && v.asked > v.made + 1 && has(v.asked) && !v.waiting.some((n) => ahead(n) && !has(n));
   const gapSince = gap !== null || behind ? v.gapSince ?? v.now : null;
   if (gapSince !== null) {
-    if (v.now - gapSince <= l.gapMs) return { do: 'nothing', gapSince };
-    if (gap !== null && gap - v.asked < l.startWithin && (v.auto || wanted !== null)) return start(gap, 'gap');
+    const noneYet = v.running && v.made < v.start;
+    if (noneYet || v.now - gapSince <= l.gapMs) return { do: 'nothing', gapSince };
+    if (gap !== null && (gap === wanted || (v.auto && gap - v.asked < l.startWithin))) return start(gap, 'gap');
     if (v.running) return { do: 'end', why: 'gap' };
   }
 

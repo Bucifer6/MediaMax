@@ -166,6 +166,122 @@ test('the end of the film', () => {
   assert.deepEqual(nextRun(v({ total: 20, start: 22, made: 23, asked: 15, gapSince: 8_000 }), on([10, 19], [22, 23]), L), nothing());
 });
 
+test('while a request waits, a gap nobody asks for does not take its run away', () => {
+  assert.deepEqual(nextRun(v({ start: 78, made: 77, asked: 70, waiting: [78], gapSince: 8_000 }), on([60, 73]), L), nothing());
+  // The same with parts of the run finished already; without the request the gap counts.
+  const has = on([60, 73], [76, 77]);
+  assert.deepEqual(nextRun(v({ start: 76, made: 77, asked: 70, waiting: [78], gapSince: 8_000 }), has, L), nothing());
+  assert.deepEqual(nextRun(v({ start: 76, made: 77, asked: 70, gapSince: 8_000 }), has, L), start(74, 76, 'gap'));
+});
+test('a hole before a finished stretch: the player gets on over the stretch while it waits for the hole', () => {
+  const has = on([0, 50], [52, 60]);
+  const hole = { start: 51, stopBefore: 52, made: 50, asked: 61, waiting: [51, 61] };
+  assert.deepEqual(nextRun(v(hole), has, L), nothing());
+  assert.deepEqual(nextRun(v({ ...hole, running: false }), has, L), start(51, 52, 'next'));
+  assert.deepEqual(nextRun(v({ ...hole, waiting: [50, 51, 55, 61] }), has, L), nothing(), 'requests for finished parts do not count');
+  // Several parts wide: those in between are waited for themselves. One that nobody waits for means the player has skipped.
+  const wide = { start: 51, stopBefore: 53, made: 50, asked: 63 };
+  assert.deepEqual(nextRun(v({ ...wide, waiting: [63, 52, 51] }), on([0, 50], [53, 62]), L), nothing());
+  assert.deepEqual(nextRun(v({ ...wide, waiting: [63, 51] }), on([0, 50], [53, 62]), L), start(63, null, 'next'));
+});
+test('looking back for such a hole costs nothing without a request that far back, and ends at the first missing part', () => {
+  let looks = 0;
+  const counted = (has: Has): Has => (n) => (looks++, has(n));
+  const late = { start: 1600, made: 1700, asked: 1701 };
+  assert.deepEqual(nextRun(v({ ...late, waiting: [1701] }), counted(on([0, 1700])), L), nothing());
+  assert.deepEqual(nextRun(v({ ...late, waiting: [10, 1701] }), counted(on([0, 9], [1690, 1700])), L), nothing());
+  assert.ok(looks < 30, `${looks} looks`);
+});
+test('a run that has yet to finish its first part is left alone while nobody waits', () => {
+  const has = on([0, 23], [900, 932]);
+  // Two players far apart, both with finished parts in hand: `asked` goes to and fro.
+  assert.deepEqual(nextRun(v({ start: 933, made: 932, asked: 13, gapSince: 8_000 }), has, L), nothing(8_000));
+  assert.deepEqual(nextRun(v({ start: 933, made: 932, asked: 13 }), has, L), nothing(10_000));
+  assert.deepEqual(nextRun(v({ start: 24, stopBefore: 900, made: 23, asked: 921, gapSince: 8_000 }), has, L), nothing(8_000));
+  assert.deepEqual(nextRun(v({ start: 933, made: 932, asked: 24, waiting: [24], gapSince: 8_000 }), has, L), start(24, 900, 'next'), 'somebody waits: at once');
+  const one = on([0, 23], [900, 933]);
+  assert.deepEqual(nextRun(v({ start: 933, made: 933, asked: 13, gapSince: 8_000 }), one, L), start(24, 900, 'gap'), 'its first part is there');
+  assert.deepEqual(nextRun(v({ running: false, start: 933, made: 932, asked: 13, gapSince: 8_000 }), has, L), start(24, 900, 'gap'), 'it is over without one');
+});
+test('a lost part somebody waits for is made however far from the last request (8 parts of 10 s)', () => {
+  const ten = partLimits(10);
+  const has = on([90, 107], [109, 120]);
+  for (const running of [true, false]) {
+    const lost = { running, start: 90, made: 120, asked: 100, gapSince: 8_000, total: 700 };
+    assert.deepEqual(nextRun(v({ ...lost, waiting: [108] }), has, ten), start(108, 109, 'gap'));
+    assert.deepEqual(nextRun(v(lost), has, ten), running ? { do: 'end', why: 'gap' } : nothing(8_000), 'nobody waits: it is 80 s away');
+  }
+});
+
+/* ------------------------------ runs over time ----------------------------- */
+
+/**
+ * A converter in numbers, driven by the rules: a run's first part takes `first` ms, each later one 700. The rules are
+ * asked every 500 ms, at every finished part and at every request ([ms, part], in order), as TranscodeJob does.
+ */
+function play(o: { finished: [number, number][]; run?: Partial<RunView>; requests: [number, number][]; first: number; ms: number }) {
+  const done = new Set(o.finished.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i)));
+  const has: Has = (n) => done.has(n);
+  const requests = [...o.requests];
+  const view = v({ running: false, ...o.run });
+  const answered = new Map<number, number>();
+  const starts: number[] = [];
+  let made = 0;
+  let partAt = 10_000 + o.first;
+  for (let t = 0; t <= o.ms; t += 50) {
+    view.now = 10_000 + t;
+    let due = t % 500 === 0;
+    if (view.running && view.now >= partAt) {
+      done.add(++view.made);
+      made++;
+      partAt = view.now + 700;
+      due = true;
+    }
+    while (requests.length && requests[0][0] <= t) {
+      view.asked = requests.shift()![1];
+      view.waiting.push(view.asked);
+      due = true;
+    }
+    for (const n of view.waiting) if (has(n)) answered.set(n, t);
+    view.waiting = view.waiting.filter((n) => !has(n));
+    while (due) {
+      const a = nextRun(view, has, L);
+      view.gapSince = a.do === 'nothing' ? a.gapSince : null;
+      if (a.do === 'end') view.running = false;
+      if (a.do === 'start') {
+        starts.push(a.from);
+        Object.assign(view, { running: true, start: a.from, stopBefore: a.stopBefore, made: a.from - 1 });
+        if (a.why === 'skip') view.lastSkipAt = view.now;
+        partAt = view.now + o.first;
+      }
+      due = a.do === 'end';
+    }
+  }
+  return { has, answered, starts, made };
+}
+
+test('over time: a request beyond a gap and the gap itself are both made, one after the other', () => {
+  // 107 is waited for, then a finished part is asked for again; 101 to 106 are missing and nobody asks for them.
+  const p = play({ finished: [[0, 100]], requests: [[0, 107], [200, 100]], first: 3_000, ms: 30_000 });
+  assert.equal(p.answered.get(107), 3_000);
+  assert.deepEqual(p.starts.slice(0, 2), [107, 101]);
+  assert.ok(p.starts.length <= 3, `starts: ${p.starts}`);
+  assert.equal(firstMissing(p.has, 0, 108), null);
+});
+test('over time: two requests at once over a hole', () => {
+  // One connection waits for 51 while the other is given 52 to 60 at once and then waits for 61.
+  const p = play({ finished: [[0, 50], [52, 60]], requests: [[0, 51], ...Array.from({ length: 10 }, (_, i): [number, number] => [50 * i, 52 + i])], first: 6_000, ms: 20_000 });
+  assert.deepEqual([p.answered.get(51), p.answered.get(61)], [6_000, 12_000]);
+  assert.deepEqual(p.starts, [51, 61]);
+});
+test('over time: two players far apart, nobody waiting', () => {
+  // Both have finished parts in hand and fetch one every 4 s, by turns; a run's first part takes as long.
+  const requests = Array.from({ length: 9 }, (_, i): [number, number][] => [[4_000 * i, 12 + i], [4_000 * i + 1_600, 920 + i]]).flat();
+  const p = play({ finished: [[0, 23], [900, 932]], run: { running: true, start: 900, made: 932, asked: 920 }, requests, first: 4_000, ms: 36_000 });
+  assert.ok(p.made >= p.starts.length, `${p.made} parts from ${p.starts.length} starts`);
+  assert.deepEqual([p.has(24), p.has(933)], [true, true], 'both get on');
+});
+
 /* ---------------------------- stuck, cut short ---------------------------- */
 
 test('stuck', () => {
