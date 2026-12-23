@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileFields, fileTracks, newFollow } from '../src/player/fileFollow.ts';
-import { answerOf, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
+import { answerOf, copyCutOff, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
 import { buildPlaybackRequest } from '../src/player/warmupCore.ts';
 
 /** What the server answers; `subs`: the subtitles the player draws itself. */
@@ -194,11 +194,14 @@ test('an older server: a subtitle from the title page that it doesn\'t offer lea
 /* ------------------------------ a subtitle picked ------------------------------ */
 
 test('a subtitle picked needs a new stream when one goes into the picture or out of it', () => {
-  assert.equal(subtitleRestarts(false, false, null, false), false, 'the player draws both itself');
-  assert.equal(subtitleRestarts(true, false, null, false), true);
-  assert.equal(subtitleRestarts(false, true, null, true), true);
-  assert.equal(subtitleRestarts(false, false, 'carry', false), false, 'the answer keeps what was picked meanwhile');
-  assert.equal(subtitleRestarts(false, false, 'start', false), true, 'another file has other numbers');
+  const copy = tracksAfter(newFollow(), answer('c', 2, 4, [4, 5]), false).follow;
+  assert.equal(subtitleRestarts(copy, false, false, null, false), null, 'the player draws both itself');
+  assert.equal(subtitleRestarts(copy, true, false, null, false), 'carry');
+  assert.equal(subtitleRestarts(copy, false, true, null, true), 'carry');
+  assert.equal(subtitleRestarts(copy, false, false, 'carry', false), null, 'the answer keeps what was picked meanwhile');
+  assert.equal(subtitleRestarts(copy, false, false, 'start', false), 'carry', 'another file has other numbers');
+  // An older server doesn't say which file plays.
+  assert.equal(subtitleRestarts(newFollow(), false, false, 'carry', false), null);
 });
 
 test('Off or another subtitle, picked before the stream with a burned-in one is there, counts', () => {
@@ -206,10 +209,34 @@ test('Off or another subtitle, picked before the stream with a burned-in one is 
   // The German picture subtitle was picked last and its stream has no answer yet.
   const asked = fileTracks(follow, { subtitle: 7 });
   for (const later of [null, 5]) {
-    assert.equal(subtitleRestarts(false, false, 'carry', true), true);
+    assert.equal(subtitleRestarts(asked, false, false, 'carry', true), 'carry');
     const t = tracksAfter(fileTracks(asked, { subtitle: later }), answer('c', 2, later, [4, 5]), false);
     assert.deepEqual(shown(t), [2, later, false]);
   }
+});
+
+test('Off or another subtitle, picked while the main file is asked for in place of a copy that failed, counts', () => {
+  const copy = tracksAfter(newFollow(), answer('c', 2, 4, [4, 5]), false).follow;
+  const main = fileAfter(copy, 'c', null)!;
+  for (const later of [null, 5]) {
+    const picked = fileTracks(main, { subtitle: later });
+    // The answer on its way is for number 4 of the copy, and has the main file's numbers.
+    assert.equal(subtitleRestarts(picked, false, false, 'carry', false), 'carry');
+    assert.deepEqual(fileFields(picked, 'carry'), { mediaId: 'm', tracksFrom: 'c', audioStreamIndex: 2, subtitleShown: later });
+  }
+  // Once it plays, the player draws what is picked.
+  const plays = tracksAfter(main, answer('m', 1, 3, [3, 4]), false).follow;
+  assert.equal(subtitleRestarts(plays, false, false, null, false), null);
+  assert.equal(subtitleRestarts(plays, false, false, 'carry', false), null, 'a skip in it');
+});
+
+test('a subtitle picked while Auto\'s step up has no answer: the main file is asked for again, with it', () => {
+  const copy = fileTracks(tracksAfter(newFollow(), copyFor(true), false).follow, { subtitle: 3 });
+  assert.equal(subtitleRestarts(copy, false, false, 'main', false), 'main');
+  assert.equal(subtitleRestarts(copy, false, true, 'main', true), 'main', 'one goes out of the picture');
+  assert.deepEqual(fileFields(copy, 'main'), { mediaId: 'm', tracksFrom: 'c', audioStreamIndex: 1, subtitleShown: 3 });
+  // Into the picture: of the file that has it.
+  assert.equal(subtitleRestarts(copy, true, false, 'main', false), 'carry');
 });
 
 /* ------------------------------ a subtitle downloaded or deleted ------------------------------ */
@@ -358,4 +385,24 @@ test('the main file fails after Auto went up to it: back to the copy, which play
   assert.equal(fileFields(fileAfter(copy, 'c', 'c')!, 'carry').mediaId, 'm');
   // The main file didn't even start.
   assert.equal(fileFields(fileAfter(copy, 'm', 'c')!, 'carry').mediaId, 'c');
+});
+
+test('a sound or subtitle picked before the copy is back is a number of the main file, which the menu still lists', () => {
+  const up = tracksAfter(tracksAfter(newFollow(), copyFor(true), false).follow, answer('m', 1, 6, [6, 7]), false).follow;
+  const back = fileAfter(up, 'm', 'c')!;
+  assert.deepEqual(fileFields(fileTracks(back, { audio: 2 }), 'carry'), { mediaId: 'c', tracksFrom: 'm', audioStreamIndex: 2, subtitleShown: 6 });
+  for (const subtitle of [7, null]) {
+    const picked = fileTracks(back, { subtitle });
+    assert.equal(subtitleRestarts(picked, false, false, 'carry', false), 'carry');
+    assert.deepEqual(fileFields(picked, 'carry'), { mediaId: 'c', tracksFrom: 'm', audioStreamIndex: 1, subtitleShown: subtitle });
+  }
+  // The copy plays again: its numbers from here on, and the main file isn't tried again.
+  const again = tracksAfter(back, copyFor(true), false).follow;
+  assert.deepEqual(fileFields(fileTracks(again, { audio: 2 }), 'carry'), { mediaId: 'c', tracksFrom: 'c', audioStreamIndex: 2, subtitleShown: 4 });
+  assert.equal(mainAbove(again, copyFor(true)), null);
+  assert.deepEqual(fileFields(fileAfter(again, 'c', null)!, 'carry'), { mediaId: 'c', tracksFrom: 'c', audioStreamIndex: 1, subtitleShown: 4, forceTranscode: true }, 'the main file has failed already');
+});
+
+test('the main file refused: only when the server had begun with it is the copy\'s stream gone', () => {
+  assert.deepEqual(['stream_failed', 'rate_limited', 'transcoder_busy', 'forbidden', null].map(copyCutOff), [true, false, false, false, false]);
 });

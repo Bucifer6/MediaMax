@@ -12,20 +12,35 @@ export function afterStreamFailure(o: FatalCause & { shown: boolean; canReconnec
 
 type Loaded = Pick<HTMLMediaElement, 'currentTime'> & { readonly buffered: Pick<TimeRanges, 'length' | 'start' | 'end'> };
 
-/** Whether this place (seconds) of the stream is loaded. */
-export function isBuffered(v: Loaded, at: number): boolean {
-  for (let i = 0; i < v.buffered.length; i++) if (at >= v.buffered.start(i) && at <= v.buffered.end(i)) return true;
-  return false;
+/** hls.js jumps over a hole this long (seconds) in what is loaded. */
+const HOLE = 1;
+
+/** Where what is loaded from this place on ends (seconds of the stream); null: it isn't loaded. */
+function loadedTo(v: Loaded, at: number): number | null {
+  let end: number | null = null;
+  for (let i = 0; i < v.buffered.length; i++) {
+    const from = v.buffered.start(i) - HOLE;
+    if (end === null ? at >= from && at <= v.buffered.end(i) : end >= from) end = v.buffered.end(i);
+  }
+  return end;
+}
+
+/** Whether the film is loaded from this place to its end, once nothing more will be. `reach`: see FatalCause. */
+export function hasRest(v: Loaded, at: number, reach: number): boolean {
+  const end = loadedTo(v, at);
+  return end !== null && end >= reach - HOLE;
 }
 
 /** A picture that stands still this long with film left to play won't go on. */
 const STUCK_MS = 10_000;
 
 /**
- * Nothing more will be loaded: calls `onEnd` when the picture has come to the end of what is. A player doesn't say so
- * itself, it waits for more. `onEnd` has to pause it; played again, it can come to the end again. For as long as `current`.
+ * Nothing more will be loaded (`reach`: see FatalCause): calls `onStop` when the picture has come to the end of what is. A
+ * player doesn't say so itself, it waits for more. `over`: that is the end of the film; else the viewer went back to a part
+ * with a gap after it, and the rest has to be asked for. `onStop` has to pause it or replace it; played again, it can come
+ * to the end again. For as long as `current`.
  */
-export function watchEnd(v: Loaded & { readonly paused: boolean }, onEnd: () => void, current: () => boolean, everyMs = 250): void {
+export function watchEnd(v: Loaded & { readonly paused: boolean }, reach: number, onStop: (over: boolean) => void, current: () => boolean, everyMs = 250): void {
   let last = -1;
   let still = 0;
   const iv = setInterval(() => {
@@ -33,11 +48,14 @@ export function watchEnd(v: Loaded & { readonly paused: boolean }, onEnd: () => 
       clearInterval(iv);
       return;
     }
-    still = !v.paused && v.currentTime === last ? still + everyMs : 0;
-    last = v.currentTime;
+    const at = v.currentTime;
+    still = !v.paused && at === last ? still + everyMs : 0;
+    last = at;
     if (v.paused) return;
-    const left = v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : 0;
+    const end = loadedTo(v, at) ?? at;
     // Sound and picture don't end at the same moment, so it can stop a little before the end.
-    if (left <= 0.1 || (still > 0 && left < 1) || still >= STUCK_MS) onEnd();
+    if (end - at > 0.1 && !(still > 0 && end - at < 1) && still < STUCK_MS) return;
+    // Nothing loaded at all: a start past the end.
+    onStop(!v.buffered.length || end >= reach - HOLE);
   }, everyMs);
 }

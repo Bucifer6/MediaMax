@@ -51,8 +51,8 @@ import { formatLocale, t as tr, type MessageKey } from '../i18n';
 import { withTextFilter } from './profanity';
 import { reconnectBudget } from './reconnect';
 import { afterFailure, fileFields, fileTracks, newFollow, playedFile, type FileKind } from './fileFollow';
-import { answerOf, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
-import { afterStreamFailure, isBuffered, watchEnd } from './streamFailure';
+import { answerOf, copyCutOff, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
+import { afterStreamFailure, hasRest, watchEnd } from './streamFailure';
 import type { FatalCause } from './hlsRecovery';
 
 const pictureLabel = (m: PictureMode) => tr(`player.picture.${m}` as MessageKey);
@@ -214,9 +214,9 @@ export default function VideoPlayer() {
   const leftCopy = useRef<string | null>(null);
   /** The main file failed or lacks the subtitle that is on: Auto doesn't try it again in this film. */
   const mainOut = useRef(false);
-  /** The stream that has all there is of a film shorter than its file claims: nothing more is loaded, so the film is over where that ends. */
-  const lastStream = useRef<Attached | null>(null);
-  const allLoaded = () => lastStream.current !== null && lastStream.current === attached.current;
+  /** The stream that has reached the end of a film shorter than its file claims: nothing more is loaded. `reach`: see FatalCause. */
+  const lastStream = useRef<{ me: Attached; reach: number } | null>(null);
+  const allLoaded = () => lastStream.current !== null && lastStream.current.me === attached.current;
   /** The film has ended there. */
   const endedEarly = useRef(false);
 
@@ -374,11 +374,17 @@ export default function VideoPlayer() {
       auto: !!opts.auto, kbps, profile: profileWithBitrate, comforts: comfortRequest(comfortsRef.current, audioCaps()?.webAudioFx ?? false),
     });
   };
-  const abrAttachOptions = (opts: StartOpts) => ({
+  const filmAttachOptions = (opts: StartOpts) => ({
+    film: true,
     manualLevels: !!opts.auto,
     onFragment: adaptiveRef.current.onFragment,
     onLevelSwitched: adaptiveRef.current.onLevelSwitched,
   });
+
+  /** The element of this stream is emptied and loaded again at the same place, which counts until the picture is there, as for a new stream. */
+  const keepPlace = (me: Attached | null, at: number) => {
+    if (me && attached.current === me) pendingSeek.current ??= offsetRef.current + at * 1000;
+  };
 
   // The two <video> elements (videoPair.ts) live in a host div the player owns.
   useLayoutEffect(() => {
@@ -572,10 +578,11 @@ export default function VideoPlayer() {
         if (gen === genRef.current) shownFiles.current.add(pi.mediaId ?? '');
       }, { once: true });
       me = await attachStream(v, pi, {
-        ...abrAttachOptions(opts),
+        ...filmAttachOptions(opts),
         // hls.js fetches the resume fragment first instead of segment 0 (a transcode would encode both).
         // Zero is intentional. The HLS default joins an unfinished film at its live edge.
         startPosition: Math.max(0, seekTo),
+        onReload: (at) => keepPlace(me, at),
         onFatal: (_kind, msg, cause) => streamFailedRef.current(me, msg, cause, pi),
       });
       if (stale()) {
@@ -618,12 +625,20 @@ export default function VideoPlayer() {
     return true;
   };
 
-  /** The film is shorter than its file claims, and this stream has all of it: it ends normally, once that has been played. */
-  const playOut = (me: Attached | null) => {
+  /** The film is shorter than its file claims, and this stream has its end: it ends normally, once that has been played. */
+  const playOut = (me: Attached | null, reach: number, msg: string) => {
     const v = videoRef.current;
     if (!v) return;
-    lastStream.current = me;
-    watchEnd(v, () => {
+    lastStream.current = me && { me, reach };
+    watchEnd(v, reach, (over) => {
+      if (!over) {
+        if (reconnects.current.take()) void start({ ...optsRef.current, kind: 'carry', startMs: currentMs() });
+        else {
+          v.pause();
+          setError(msg);
+        }
+        return;
+      }
       endedEarly.current = true;
       setEnded(true);
       setBuffering(false);
@@ -642,7 +657,7 @@ export default function VideoPlayer() {
     // 'reconnect': the session ended (long pause, server restart) or the network dropped for longer than hls.js retries.
     // Pick up where it was with a fresh session instead of ending on an error.
     const next = afterStreamFailure({ ...cause, shown: hasShown(pi.mediaId), canReconnect: reconnects.current.take });
-    if (next === 'end') playOut(me);
+    if (next === 'end') playOut(me, cause?.reach ?? 0, msg);
     else if (next === 'reconnect') void start({ ...optsRef.current, kind: 'carry', startMs });
     else if (next === 'error' || !nextFileRef.current(pi.mediaId ?? null, startMs)) setError(msg);
   };
@@ -682,6 +697,12 @@ export default function VideoPlayer() {
         if (wasPaused) videoRef.current?.pause();
       });
     };
+    /** The main file is no use, and the server has ended the session of the copy, which plays: a new one takes over before what is loaded of it runs out. */
+    const copyAgain = () => {
+      retiringRef.current = attached.current;
+      mainOut.current = true;
+      void seamlessRestart(kbps, 'original');
+    };
     const nv = pair.standby;
     const startAt = currentMs() + SWITCH_LEAD_MS;
     let pi: PlaybackInfo | null;
@@ -689,16 +710,16 @@ export default function VideoPlayer() {
       const request = await playbackRequest({ ...opts, startMs: startAt, measuredKbps: kbps });
       if (stale()) return;
       pi = await answerOf(api.playback.start(itemId, request), stale, stopStream);
-    } catch {
-      if (!stale()) carryOn(retiringRef.current !== null); // else keep playing what we have
+    } catch (e) {
+      if (stale()) return;
+      if (up && copyCutOff(e instanceof ApiRequestError ? e.code : null)) copyAgain();
+      else carryOn(retiringRef.current !== null); // else keep playing what we have
       return;
     }
     if (!pi) return;
     if (up && subtitleLost(followRef.current.subtitle, infoRef.current?.subtitles ?? [], pi)) {
       stopStream(pi.sessionId);
-      retiringRef.current = attached.current;
-      mainOut.current = true;
-      void seamlessRestart(kbps, 'original');
+      copyAgain();
       return;
     }
     // The server replaced the previous session: the old element plays on from its buffer (direct play keeps streaming).
@@ -715,8 +736,9 @@ export default function VideoPlayer() {
     const failed = new Promise<false>((res) => (giveUp = () => res(false)));
     try {
       me = await attachStream(nv, pi, {
-        ...abrAttachOptions(opts),
+        ...filmAttachOptions(opts),
         startPosition: Math.max(0, (startAt - (pi.streamStartMs ?? 0)) / 1000),
+        onReload: (at) => keepPlace(me, at),
         onFatal: (_kind, msg, cause) => {
           failures.push([msg, cause]);
           giveUp();
@@ -1248,8 +1270,8 @@ export default function VideoPlayer() {
       const endS = v.seekable.end(v.seekable.length - 1);
       ok = local <= endS + 1;
     }
-    // Nothing more is loaded: elsewhere there is only what another stream brings.
-    if (allLoaded() && !isBuffered(v, local)) ok = false;
+    // Nothing more is loaded: elsewhere, and after a gap, there is only what another stream brings.
+    if (allLoaded() && !hasRest(v, local, lastStream.current!.reach)) ok = false;
     // Between two streams there is nothing to seek in: ask for the next one at this spot instead.
     if (ok && local >= 0 && attached.current) {
       // A resume seek still waiting to land would take the playhead back there later: this seek replaces it.
@@ -1403,7 +1425,8 @@ export default function VideoPlayer() {
     setSubtitleIndex(idx);
     followRef.current = fileTracks(followRef.current, { subtitle: idx === null ? null : numberNow.current(idx) });
     if (burn) toast.show(tr('player.burnIn'));
-    if (subtitleRestarts(burn, burned, openKind.current, optsRef.current.burn)) void start({ ...optsRef.current, kind: 'carry', startMs: currentMs(), burn });
+    const kind = subtitleRestarts(followRef.current, burn, burned, openKind.current, optsRef.current.burn);
+    if (kind) void start({ ...optsRef.current, kind, startMs: currentMs(), burn });
     // The answer on its way is for the one before, and only the server knows which one it is in the main file: ask again.
     else if (climbing.current?.gen === genRef.current) restartRef.current(climbing.current.kbps, 'main');
   };

@@ -13,7 +13,7 @@ export interface FileAnswer { mediaId?: string; audioIndex?: number | null; subt
 export interface FileFollow {
   /** A version the viewer picked: always sent. */
   picked: string | null;
-  /** For the rest of this film, after a chosen copy failed: the main file. */
+  /** For the rest of this film, after a file failed: the one to stay with, the main file or the copy that played before it. */
   stay: string | null;
   /** That file can't be played as it is either. */
   convert: boolean;

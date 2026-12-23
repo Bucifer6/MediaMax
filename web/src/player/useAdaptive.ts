@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { PlaybackInfo } from '@mediamax/shared';
 import type { Attached } from './engine';
-import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, formatBps, renditionLevels, restartMode, type StreamLevel } from './abr';
+import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, formatBps, renditionLevels, restartMode, restartTooSoon, type StreamLevel } from './abr';
 import { measureBandwidth, rememberBandwidth } from './bandwidth';
 import { bufferAhead } from './videoPair';
 import { t as tr } from '../i18n';
@@ -207,12 +207,7 @@ export function useAdaptive(o: Opts) {
         return;
       }
       // Restart-based switch (direct play ↔ transcode). Rate-limit restarts.
-      const since = now - lastRestart.current;
-      if (since < (d.direction === 'up' ? 60000 : 15000)) {
-        // Not made, so not where we are: without this the way up would end here, two steps can be less than a minute apart.
-        if (d.direction === 'up') c.c.setCurrent(before, now);
-        return;
-      }
+      if (restartTooSoon(c, before, d, now, lastRestart.current)) return;
       lastRestart.current = now;
       const kbps = Math.round((est ?? target.bitrate) / 1000);
       const leads = target.kind as AutoTarget;

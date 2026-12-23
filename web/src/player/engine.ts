@@ -9,6 +9,13 @@ export interface AttachOptions {
   onFatal: (kind: 'hls' | 'mpegts' | 'native' | 'unsupported', message: string, cause?: FatalCause) => void;
   live?: boolean;
   /**
+   * A film in the video player, which has another file to go to and plays on to the end of what is loaded: errors that
+   * hls.js would try again for ever, or only log, are told or recovered from as well.
+   */
+  film?: boolean;
+  /** hls.js gives a film a new source to get over an error: it stands at 0 until the picture is back at `at` (seconds of the stream). */
+  onReload?: (at: number) => void;
+  /**
    * Our ABR (abr.ts) drives quality: hls.js's own level switching is disabled after the manifest loads, and the stream
    * starts on the first variant of the master playlist (the server lists the best fit for the measured bandwidth first).
    */
@@ -106,20 +113,40 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
           if (token && sameOrigin(reqUrl)) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
         },
       });
+      /** The last part that was loaded, and from where on a film is loaded to its end once a part past that was refused. */
+      let last: { sn: number; start: number } | null = null;
+      let reach: number | undefined;
       const recovery = hlsRecovery({
         media: () => hls.recoverMediaError(),
-        // Without the playlist itself there is nothing to go on loading, and hls.js would never say so. (Live TV watches its start itself.)
-        network: () => (hls.levels.length || opts.live ? hls.startLoad() : hls.loadSource(url)),
-        fatal: (message, cause) => opts.onFatal('hls', message, cause),
+        // Without the playlist itself there is nothing to go on loading, and hls.js would never say so.
+        network: () => (opts.film && !hls.levels.length ? hls.loadSource(url) : hls.startLoad()),
+        fatal: (message, cause) => opts.onFatal('hls', message, reach === undefined ? cause : { ...cause, reach }),
       });
       hls.on(Hls.Events.ERROR, (_e, data) => {
-        const status = opts.live ? undefined : data.response?.code;
-        // hls.js would ask its other qualities for the same place first.
-        if (status === PAST_END) hls.stopLoad();
-        else if (!data.fatal) return;
+        const status = opts.film ? data.response?.code : undefined;
+        if (status === PAST_END) {
+          // hls.js would ask its other qualities for the same place first.
+          hls.stopLoad();
+          // The film ends in the part before, when that is there. After a skip it can end anywhere before this place.
+          if (data.frag) reach = last?.sn === Number(data.frag.sn) - 1 ? last.start : data.frag.start;
+        } else if (!data.fatal) return;
         recovery.error(data.type, data.details || 'Playback error', status);
       });
-      hls.on(Hls.Events.FRAG_BUFFERED, () => recovery.healthy());
+      hls.on(Hls.Events.FRAG_BUFFERED, (_e, data) => {
+        const { sn, start } = data.frag;
+        if (sn !== 'initSegment') last = { sn, start };
+        recovery.healthy();
+      });
+      const picture = opts.film ? watchPicture(el, (message) => recovery.error('mediaError', message)) : null;
+      if (picture) {
+        // hls.js also does this without being asked.
+        const reload = hls.recoverMediaError.bind(hls);
+        hls.recoverMediaError = () => {
+          opts.onReload?.(el.currentTime);
+          reload();
+          picture.goOn();
+        };
+      }
       if (opts.manualLevels) {
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           if (hls.levels.length > 1) hls.loadLevel = hls.firstLevel;
@@ -147,6 +174,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
       return {
         engine: 'hls.js',
         destroy: () => {
+          picture?.destroy();
           recovery.destroy();
           hls.destroy();
         },
@@ -241,6 +269,33 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
     destroy: () => {
       el.removeEventListener('error', onErr);
       detach(el);
+    },
+  };
+}
+
+/**
+ * A film that hls.js feeds. `broken`: the picture can't be decoded, which hls.js only logs while enough is loaded. `goOn`:
+ * play on with a new source, unless the viewer had paused. The browser itself stops the picture for the error and again for
+ * the new source, so `paused` doesn't tell.
+ */
+function watchPicture(el: HTMLMediaElement, broken: (message: string) => void) {
+  let playing = false;
+  const on: Record<string, () => void> = {
+    play: () => (playing = true),
+    pause: () => {
+      if (!el.error) playing = false;
+    },
+    error: () => {
+      if (undecodable(el).decode) broken(el.error?.message || tr('web.engine.couldNotPlay'));
+    },
+  };
+  for (const name in on) el.addEventListener(name, on[name]);
+  return {
+    goOn: () => {
+      if (playing) void el.play().catch(() => undefined);
+    },
+    destroy: () => {
+      for (const name in on) el.removeEventListener(name, on[name]);
     },
   };
 }

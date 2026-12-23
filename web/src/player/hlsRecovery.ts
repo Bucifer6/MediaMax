@@ -1,8 +1,11 @@
 /** The status of a part past the film's real end: the file claims to be longer than it is. Asking again can't help. */
 export const PAST_END = 416;
 
-/** `status`: the HTTP status of the request that failed for good. `decode`: the browser can't decode the stream. */
-export interface FatalCause { status?: number; decode?: boolean }
+/**
+ * `status`: the HTTP status of the request that failed for good. `decode`: the browser can't decode the stream. `reach`
+ * (with PAST_END): what is loaded without a gap up to this place (seconds of the stream) has the film to its end.
+ */
+export interface FatalCause { status?: number; decode?: boolean; reach?: number }
 
 /**
  * Bounded application recovery after hls.js exhausts its own request retries. The budget is per bad patch, not per

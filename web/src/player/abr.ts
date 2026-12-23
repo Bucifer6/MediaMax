@@ -301,6 +301,18 @@ export function renditionLevels(variants: { bitrate: number; height: number }[],
   return levels;
 }
 
+/**
+ * Restart mode: whether a step decided now, from level `before`, comes too soon after the last restart, and isn't made.
+ * With the main file on top the way there can take two steps in less than a minute: a step up that wasn't made is taken
+ * back, to be decided again. Otherwise the way up would end here.
+ */
+export function restartTooSoon(m: { c: AbrController; levels: StreamLevel[] }, before: number, d: AbrDecision, now: number, lastRestart: number): boolean {
+  const up = d.direction === 'up';
+  if (now - lastRestart >= (up ? 60000 : 15000)) return false;
+  if (up && m.levels.some((l) => l.kind === 'main')) m.c.setCurrent(before, now);
+  return true;
+}
+
 export function formatBps(bps: number | null | undefined): string {
   if (!bps || !Number.isFinite(bps)) return '—';
   return bps >= 1e6 ? `${(bps / 1e6).toFixed(bps >= 1e8 ? 0 : 1)} Mbps` : `${Math.round(bps / 1000)} kbps`;

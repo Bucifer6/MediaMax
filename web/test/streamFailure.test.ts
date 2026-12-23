@@ -1,7 +1,7 @@
 // A film's stream that failed for good (src/player/streamFailure.ts): over, another file, the same one again, or an error.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { afterStreamFailure, isBuffered, watchEnd } from '../src/player/streamFailure.ts';
+import { afterStreamFailure, hasRest, watchEnd } from '../src/player/streamFailure.ts';
 import { reconnectBudget } from '../src/player/reconnect.ts';
 
 /** A <video> with these parts of the film loaded (seconds). */
@@ -25,7 +25,9 @@ test('416 with 25 s loaded: they are played first, then the film ends, once', (t
   const v = video(3600, [3590, 3625]);
   let over = 0;
   let current = true;
-  watchEnd(v, () => {
+  // The last part, from 3620 s, is there.
+  watchEnd(v, 3620, (end) => {
+    assert.equal(end, true);
     over++;
     v.paused = true;
   }, () => current);
@@ -60,24 +62,47 @@ test('416 with 25 s loaded: they are played first, then the film ends, once', (t
   assert.equal(over, 2);
 });
 
+/** What `watchEnd` says within so many seconds, for a picture that stands still. */
+const stops = (t: TestContext, v: ReturnType<typeof video>, reach: number, seconds: number) => {
+  let said: boolean | null = null;
+  let current = true;
+  watchEnd(v, reach, (over) => (said ??= over), () => current);
+  t.mock.timers.tick(seconds * 1000);
+  current = false;
+  t.mock.timers.tick(250);
+  return said;
+};
+
 test('the film ends at once when nothing is loaded, and a picture that stands still doesn\'t keep it open', (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
-  const ended = (v: ReturnType<typeof video>, seconds: number) => {
-    let over = false;
-    let current = true;
-    watchEnd(v, () => (over = true), () => current);
-    t.mock.timers.tick(seconds * 1000);
-    current = false;
-    t.mock.timers.tick(250);
-    return over;
-  };
-  assert.equal(ended(video(0), 1), true, 'a start past the end');
+  assert.equal(stops(t, video(0), 300, 1), true, 'a start past the end');
+  assert.equal(stops(t, video(300, [0.4, 48]), 300, 1), true, 'a skip past the end');
   // A hole in what is loaded: hls.js jumps over it in a moment, or never.
-  assert.equal(ended(video(100, [80, 100], [101, 125]), 5), false);
-  assert.equal(ended(video(100, [80, 100], [101, 125]), 12), true);
+  assert.equal(stops(t, video(100, [80, 100], [101, 125]), 120, 5), null);
+  assert.equal(stops(t, video(100, [80, 100], [101, 125]), 120, 12), true);
 });
 
-test('what can still be played once nothing more is loaded', () => {
-  const v = video(3624, [0, 12], [3590, 3625]);
-  assert.deepEqual([0, 11, 13, 3589, 3600, 3625.5].map((s) => isBuffered(v, s)), [true, true, false, false, true, false]);
+test('only what is loaded up to the film\'s end ends with the film; elsewhere the rest has to be asked for', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  // The first minutes are loaded; a skip to 5:00 was past the end, and the viewer is back at 0:12.
+  const skippedBack = video(12, [0.4, 48]);
+  assert.equal(hasRest(skippedBack, 12, 300), false);
+  skippedBack.currentTime = 47.95;
+  assert.equal(stops(t, skippedBack, 300, 1), false);
+  // The last part, from 96 s, is loaded after a skip to 1:06, and the viewer is back at 0:20.
+  const gap = video(20, [0.4, 36], [64.4, 100]);
+  assert.equal(hasRest(gap, 20, 96), false);
+  gap.currentTime = 35.9;
+  assert.equal(stops(t, gap, 96, 1), false);
+  assert.equal(hasRest(gap, 66, 96), true);
+  gap.currentTime = 99.9;
+  assert.equal(stops(t, gap, 96, 1), true);
+  // Stuck for good, with the rest not loaded.
+  assert.equal(stops(t, video(20, [0.4, 36], [64.4, 100]), 96, 12), false);
+});
+
+test('where the rest of the film is loaded, once nothing more will be', () => {
+  const v = video(3624, [0.4, 12], [3590, 3600], [3600.5, 3625]);
+  assert.deepEqual([0, 11, 13, 3588, 3595, 3610, 3627].map((s) => hasRest(v, s, 3620)), [false, false, false, false, true, true, false]);
+  assert.equal(hasRest(video(0, [0.4, 100]), 0, 96), true, 'a first picture a moment into the film');
 });

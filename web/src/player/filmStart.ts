@@ -5,7 +5,7 @@
  */
 import type { MediaSource, PlaybackInfo, SubtitleFormat, SubtitleStream } from '@mediamax/shared';
 import type { StreamLevel } from './abr';
-import { fileAnswered, fileFailed, fileTracks, newFollow, type FileFollow, type FileKind } from './fileFollow';
+import { fileAnswered, fileFailed, fileFields, fileTracks, newFollow, type FileFollow, type FileKind } from './fileFollow';
 import { lang2, pickAudio, pickSubtitle, type AudioPrefs, type SubtitlePrefs } from './playerPrefs';
 import { SUBTITLE_FORMATS } from './warmupCore';
 
@@ -94,10 +94,16 @@ export function olderTracks(follow: FileFollow, pi: Pick<PlaybackInfo, 'audioStr
 }
 
 /**
- * Whether a subtitle picked now needs another stream: one goes into the picture or out of it, the request without an answer
- * (`open`) puts one there (`openBurns`), or the server is still choosing the file, and another one has other numbers.
+ * The start that a subtitle picked now needs, or null when the player draws it itself: one goes into the picture or out of
+ * it, the request without an answer (`open`) puts one there (`openBurns`), or its answer has the numbers of another file
+ * than the one that plays: one the server is still choosing, the one after a file that failed, or the main file.
  */
-export const subtitleRestarts = (burn: boolean, burned: boolean, open: FileKind | null, openBurns: boolean) => burn || burned || open === 'start' || (open !== null && openBurns);
+export function subtitleRestarts(follow: FileFollow, burn: boolean, burned: boolean, open: FileKind | null, openBurns: boolean): FileKind | null {
+  const asked = open ? fileFields(follow, open).mediaId : undefined;
+  if (!burn && !burned && open !== 'start' && !(open && openBurns) && (!asked || asked === follow.playing)) return null;
+  // Auto's step up is still wanted. Not with a subtitle for the picture: that one is of the copy.
+  return open === 'main' && !burn ? 'main' : 'carry';
+}
 
 export interface SubtitleChange {
   /** What to ask for: the new subtitle, else the one that was on (null: it is gone). */
@@ -143,7 +149,7 @@ export function subtitlesChanged(follow: FileFollow, burn: boolean, before: Medi
 
 /**
  * The bitrate (kbps) of the main file when Auto may go up to it: a copy plays, and only the connection was against the main
- * file. Not when the viewer picked that version, nor after a copy failed (the main file plays then).
+ * file. Not when the viewer picked that version, nor after a file failed: it stays with the other one then.
  */
 export const mainAbove = (follow: FileFollow, pi: Pick<PlaybackInfo, 'mainFile'> | null): number | null =>
   (pi?.mainFile?.speedOnly && !follow.picked && !follow.stay ? pi.mainFile.bitrate : null);
@@ -165,10 +171,16 @@ export function subtitleLost(on: number | null | undefined, listed: PlaybackInfo
 
 /**
  * What to play after `failed` failed. `copy`: the one that played before Auto left it for the main file, so it comes before
- * a conversion.
+ * a conversion. Until it plays, the sound and subtitles to pick from are still those of the main file.
  */
 export const fileAfter = (follow: FileFollow, failed: string | null, copy: string | null): FileFollow | null =>
-  (copy && failed === follow.main && failed !== copy ? { ...follow, playing: copy } : fileFailed(follow));
+  (copy && failed === follow.main && failed !== copy ? { ...follow, stay: copy } : fileFailed(follow));
+
+/**
+ * Whether the copy that plays has only what is loaded of it left, now that the server refused the main file with this error
+ * code. It ends the session of the copy before it makes the new stream; every other refusal comes before that.
+ */
+export const copyCutOff = (code: string | null) => code === 'stream_failed';
 
 /** How much of a stream is made (ms), by its HLS playlist. */
 const madeMs = (playlist: string) => playlist.split('\n').reduce((ms, line) => ms + (line.startsWith('#EXTINF:') ? parseFloat(line.slice(8)) * 1000 || 0 : 0), 0);

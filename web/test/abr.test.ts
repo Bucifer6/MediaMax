@@ -1,7 +1,7 @@
 // Unit tests for the client ABR controller and bandwidth estimator (run: npm test -w web).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AbrController, BandwidthEstimator, Ewma, RESTART_ABR, SEGMENT_ABR, renditionLevels, restartLevels, restartMode, type AbrLevel, type StreamLevel } from '../src/player/abr.ts';
+import { AbrController, BandwidthEstimator, Ewma, RESTART_ABR, SEGMENT_ABR, renditionLevels, restartLevels, restartMode, restartTooSoon, type AbrLevel, type StreamLevel } from '../src/player/abr.ts';
 
 const MBPS = 1e6;
 const ladder: AbrLevel[] = [
@@ -195,13 +195,32 @@ test('a stream in several qualities: the original when only the speed was agains
   assert.deepEqual(renditionLevels(variants, limited, null).map((l) => l.index), [0, 1, undefined]);
 });
 
-test('a step up that came too soon after the last one is decided again later', () => {
-  const m = restartMode(copyPlays, 60_000, null)!;
+/** A step up is decided `since` ms after the last restart: whether it is dropped, and the steps decided in the minute after that. */
+const soonAfter = (mainKbps: number | null, since: number) => {
+  const m = restartMode({ ...copyPlays, method: 'transcode' }, mainKbps, 3 * MBPS)!;
   const c = new AbrController(m.levels, m.current, RESTART_ABR, 0);
-  const first = run(c, 0, 60, { bw: 120 * MBPS, buf: 25 });
-  assert.deepEqual(first.map((d) => d.level), [5]);
-  c.setCurrent(m.current, first[0].t);
-  const again = run(c, first[0].t + 1000, 60, { bw: 120 * MBPS, buf: 25 });
-  assert.deepEqual(again.map((d) => d.level), [5]);
-  assert.ok(again[0].t - first[0].t <= 46_000);
+  const at = 60_000;
+  const before = c.current;
+  const d = { level: before + 1, direction: 'up' as const, reason: 'bandwidth' as const };
+  c.setCurrent(d.level, at); // as update() does with a step it decides
+  const dropped = restartTooSoon({ c, levels: m.levels }, before, d, at, at - since);
+  return { dropped, stays: c.current === before, next: run(c, at + 1000, 60, { bw: 20 * MBPS, buf: 25 }).map((x) => x.level - before) };
+};
+
+test('a step up that came too soon after the last one is decided again later, when the main file is above', () => {
+  assert.deepEqual(soonAfter(60_000, 30_000), { dropped: true, stays: true, next: [1] });
+  assert.deepEqual(soonAfter(60_000, 60_000), { dropped: false, stays: false, next: [2] });
+});
+
+test('without a main file above, steps are as they were', () => {
+  assert.deepEqual(soonAfter(null, 30_000), { dropped: true, stays: false, next: [2] });
+  assert.deepEqual(soonAfter(null, 60_000), { dropped: false, stays: false, next: [2] });
+});
+
+test('a step down waits 15 s after the last restart and is never put back', () => {
+  const m = restartMode(copyPlays, 60_000, null)!;
+  const c = new AbrController(m.levels, 0, RESTART_ABR, 0);
+  const d = { level: 0, direction: 'down' as const, reason: 'bandwidth' as const };
+  assert.deepEqual([14_000, 15_000].map((since) => restartTooSoon({ c, levels: m.levels }, 4, d, 60_000, 60_000 - since)), [true, false]);
+  assert.equal(c.current, 0);
 });

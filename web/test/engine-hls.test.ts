@@ -1,0 +1,159 @@
+// The hls.js branch of player/engine.ts: what goes on after an error, in the video player (`film`) and everywhere else.
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import Hls from 'hls.js';
+import { attachStream, type AttachOptions } from '../src/player/engine.ts';
+
+class FakeMedia extends EventTarget {
+  src = '';
+  paused = true;
+  currentTime = 0;
+  error: { message: string; code: number } | null = null;
+  plays = 0;
+  async play() {
+    this.plays++;
+    this.paused = false;
+    this.dispatchEvent(new Event('play'));
+  }
+  pause() {
+    this.paused = true;
+    this.dispatchEvent(new Event('pause'));
+  }
+  /** As in Chromium: the picture has stopped by the time the error is told, and 'pause' only comes after it. */
+  fail(code: number) {
+    this.error = { code, message: 'PIPELINE_ERROR_DECODE' };
+    this.paused = true;
+    this.dispatchEvent(new Event('error'));
+    if (this.error) this.dispatchEvent(new Event('pause'));
+  }
+  /** Another source, as hls.js sets it. */
+  load() {
+    this.error = null;
+    this.paused = true;
+    this.currentTime = 0;
+  }
+}
+
+/** A stream in hls.js, which notes what it is told to do and does nothing. */
+async function attach(t: TestContext, opts: Partial<AttachOptions>, levels = 1) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const el = new FakeMedia();
+  const done: string[] = [];
+  const fatals: unknown[] = [];
+  const heard: [string, (event: string, data: object) => void][] = [];
+  t.mock.method(Hls, 'isSupported', () => true);
+  // Its own parts listen with themselves as the context.
+  t.mock.method(Hls.prototype, 'on', (event: string, listener: (event: string, data: object) => void, context?: object) => {
+    if (!context) heard.push([event, listener]);
+  });
+  let hls!: Hls;
+  t.mock.method(Hls.prototype, 'loadSource', function (this: Hls) {
+    hls = this;
+    done.push('loadSource');
+  });
+  t.mock.method(Hls.prototype, 'attachMedia', () => {});
+  t.mock.method(Hls.prototype, 'startLoad', () => done.push('startLoad'));
+  t.mock.method(Hls.prototype, 'stopLoad', () => done.push('stopLoad'));
+  t.mock.method(Hls.prototype, 'recoverMediaError', () => {
+    done.push('recoverMediaError');
+    el.load();
+  });
+  t.mock.getter(Hls.prototype, 'levels', () => Array(levels).fill({}));
+  const attached = await attachStream(el as unknown as HTMLMediaElement, { isHls: true, url: '/film.m3u8' } as never, {
+    onFatal: (kind, message, cause) => fatals.push([kind, message, cause]), ...opts,
+  });
+  t.after(() => attached.destroy());
+  done.length = 0;
+  const tell = (event: string, data: object) => heard.forEach(([e, listener]) => e === event && listener(event, data));
+  return {
+    el, done, fatals, attached, hls,
+    error: (data: object) => tell(Hls.Events.ERROR, data),
+    buffered: (sn: number, start: number) => tell(Hls.Events.FRAG_BUFFERED, { frag: { sn, start } }),
+    wait: (ms: number) => t.mock.timers.tick(ms),
+  };
+}
+
+const refused = (sn: number, start: number) => ({ type: 'networkError', details: 'fragLoadError', fatal: false, response: { code: 416 }, frag: { sn, start } });
+
+test('a film past its real end: loading stops, and the end says from where on it is all there', async (t) => {
+  const s = await attach(t, { film: true });
+  s.buffered(24, 96);
+  s.error(refused(25, 100));
+  assert.deepEqual(s.done, ['stopLoad']);
+  assert.deepEqual(s.fatals, [['hls', 'fragLoadError', { status: 416, decode: false, reach: 96 }]]);
+});
+
+test('a skip past the real end: only what is loaded up to there is the end of the film', async (t) => {
+  const s = await attach(t, { film: true });
+  s.buffered(11, 44);
+  s.error(refused(75, 300));
+  assert.deepEqual(s.fatals, [['hls', 'fragLoadError', { status: 416, decode: false, reach: 300 }]]);
+});
+
+test('without its playlist a film asks for that again; with it, for the parts', async (t) => {
+  for (const [levels, again] of [[0, 'loadSource'], [1, 'startLoad']] as const) {
+    await t.test(again, async (u) => {
+      const s = await attach(u, { film: true }, levels);
+      s.error({ type: 'networkError', details: 'manifestLoadError', fatal: true });
+      s.wait(1000);
+      assert.deepEqual(s.done, [again]);
+    });
+  }
+});
+
+test('previews, music and Live TV: hls.js\'s own errors are left to it, and a retry goes on loading', async (t) => {
+  for (const opts of [{}, { live: true }]) {
+    await t.test(JSON.stringify(opts), async (u) => {
+      const s = await attach(u, opts, 0);
+      s.error(refused(25, 100));
+      assert.deepEqual([s.done, s.fatals], [[], []]);
+      s.error({ type: 'networkError', details: 'manifestLoadError', fatal: true, response: { code: 416 } });
+      s.wait(1000);
+      assert.deepEqual([s.done, s.fatals], [['startLoad'], []]);
+      await s.el.play();
+      s.el.fail(3);
+      assert.deepEqual([s.done, s.fatals, s.el.plays], [['startLoad'], [], 1]);
+    });
+  }
+});
+
+test('a picture the browser can\'t decode: tried again twice, playing on, then the file is given up', async (t) => {
+  const s = await attach(t, { film: true });
+  await s.el.play();
+  for (const plays of [2, 3]) {
+    s.el.fail(3);
+    assert.deepEqual([s.done.splice(0), s.el.plays, s.el.paused, s.fatals], [['recoverMediaError'], plays, false, []]);
+  }
+  s.el.fail(3);
+  assert.deepEqual(s.fatals, [['hls', 'PIPELINE_ERROR_DECODE', { status: undefined, decode: true }]]);
+  assert.deepEqual(s.done, []);
+});
+
+test('hls.js loads a film again by itself after an error: it plays on too, and the player learns the place', async (t) => {
+  const places: number[] = [];
+  const s = await attach(t, { film: true, onReload: (at) => places.push(at) });
+  await s.el.play();
+  s.el.currentTime = 51.4;
+  s.hls.recoverMediaError();
+  assert.deepEqual([s.el.plays, s.el.paused, s.el.currentTime, places], [2, false, 0, [51.4]]);
+});
+
+test('music that hls.js loads again is left as it is', async (t) => {
+  const s = await attach(t, {});
+  await s.el.play();
+  s.hls.recoverMediaError();
+  assert.deepEqual([s.el.plays, s.el.paused], [1, true]);
+});
+
+test('a film the viewer paused stays paused, and other errors of the element are hls.js\'s', async (t) => {
+  const s = await attach(t, { film: true });
+  await s.el.play();
+  s.el.pause();
+  s.el.fail(3);
+  assert.deepEqual([s.done.splice(0), s.el.plays, s.el.paused], [['recoverMediaError'], 1, true]);
+  s.el.fail(4);
+  assert.deepEqual([s.done, s.fatals], [[], []]);
+  s.attached.destroy();
+  s.el.fail(3);
+  assert.deepEqual([s.done, s.fatals, s.el.plays], [[], [], 1], 'not after the stream is gone');
+});

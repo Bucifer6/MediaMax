@@ -21,7 +21,7 @@ const { diskCheck } = await import('../src/util/onDisk.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { buildApp } = await import('../src/app.ts');
 const { fileFields, fileTracks, newFollow } = await import('../../web/src/player/fileFollow.ts');
-const { answerOf, fileAfter, kindOver, linkedTracks, mainAbove, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } = await import('../../web/src/player/filmStart.ts');
+const { answerOf, copyCutOff, fileAfter, kindOver, linkedTracks, mainAbove, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } = await import('../../web/src/player/filmStart.ts');
 const { buildCastRequest, buildPlaybackRequest, warmStartMs } = await import('../../web/src/player/warmupCore.ts');
 const { castDeviceProfile } = await import('../../web/src/player/cast.ts');
 
@@ -325,24 +325,71 @@ test('Auto goes up to the main file, with what the viewer picks on the way', asy
   p.follow = fileTracks(p.follow, { audio: p.info.audioStreams.find((a) => a.language === 'fre')!.index });
   p.kbps = 30_000;
   assert.deepEqual(await p.skip(80_000), [hd, 'fre', 'fre']);
-  p.kbps = 200_000;
-  const copy = p.follow.playing;
   const { subtitles } = p.info;
-  assert.deepEqual(await p.ask(p.body(up, 90_000)), [uhd, 'fre', 'fre']);
+  p.kbps = 200_000;
+
+  // The player draws a subtitle itself, so the server learns of Dutch with the step up.
+  p.follow = fileTracks(p.follow, { subtitle: subtitles.find((s) => s.language === 'dut')!.index });
+  const without = await askToPlay(id, p.body(up, 90_000));
+  assert.equal(without.mediaId, uhd);
+  assert.equal(subtitleLost(p.follow.subtitle, subtitles, without), true);
+  assert.deepEqual(await p.skip(90_000), [hd, 'fre', 'dut'], 'the copy carries on');
+
+  p.follow = fileTracks(p.follow, { subtitle: french });
+  const copy = p.follow.playing;
+  assert.deepEqual(await p.ask(p.body(up, 100_000)), [uhd, 'fre', 'fre']);
   assert.equal(p.info.method, 'remux');
   assert.equal(mainAbove(p.follow, p.info), null, 'nothing above it');
   assert.equal(subtitleLost(french, subtitles, p.info), false);
 
-  // The main file can't be played after all: the copy again, then the usual order.
+  // The main file can't be played after all: the copy again. Until it is there, the menu lists the main file's tracks.
   p.follow = fileAfter(p.follow, uhd, copy)!;
-  assert.deepEqual(await p.skip(100_000), [hd, 'fre', 'fre']);
+  p.follow = fileTracks(p.follow, { audio: p.info.audioStreams.find((a) => a.language === 'eng')!.index });
+  assert.deepEqual(await p.skip(110_000), [hd, 'eng', 'fre'], 'English sound picked meanwhile');
+  assert.deepEqual(await p.skip(120_000), [hd, 'eng', 'fre']);
+});
 
-  // The player draws a subtitle itself, so the server learns of Dutch with the step up.
-  p.follow = fileTracks(p.follow, { subtitle: subtitles.find((s) => s.language === 'dut')!.index });
-  const without = await askToPlay(id, p.body(up, 110_000));
-  assert.equal(without.mediaId, uhd);
-  assert.equal(subtitleLost(p.follow.subtitle, subtitles, without), true);
-  assert.deepEqual(await p.skip(110_000), [hd, 'fre', 'dut'], 'the copy carries on');
+test('a copy that can\'t be played: a subtitle picked, or Off, before the main file is there', async () => {
+  for (const [picked, language] of [[3, 'fre'], [null, 'off']] as const) {
+    const { id, uhd, hd } = film();
+    const p = new Player(id);
+    assert.deepEqual(await p.play(60_000), [hd, 'eng', 'eng']);
+    let latest = 0;
+    const ask = (kind: FileKind) => {
+      const n = ++latest;
+      return answerOf(askToPlay(id, p.body(kind, 60_000)), () => n !== latest, () => {});
+    };
+    p.follow = fileAfter(p.follow, hd, null)!;
+    const first = ask('carry');
+    p.follow = fileTracks(p.follow, { subtitle: picked });
+    const again = subtitleRestarts(p.follow, false, false, 'carry', false);
+    assert.equal(again, 'carry');
+    const answer = (await ask(again))!;
+    assert.equal(await first, null);
+    assert.deepEqual([answer.mediaId, nameOf(answer.subtitles, answer.subtitleIndex)], [uhd, language]);
+  }
+});
+
+test('the main file can\'t be repackaged: the stream of the copy has ended by then, and is there again when asked for', async () => {
+  const { id, uhd, hd } = film();
+  // By what is known of it this browser plays it, but nothing in it can be read.
+  db.run("UPDATE media SET video_codec = 'h264', hdr = 0, video_range = 'null' WHERE id = ?", uhd);
+  const p = new Player(id);
+  p.kbps = 30_000;
+  await p.play(60_000);
+  p.follow = fileTracks(p.follow, { audio: 1 });
+  assert.deepEqual(await p.skip(60_000), [hd, 'fre', 'eng']);
+  assert.equal(p.info.method, 'remux');
+  const playlist = async () => (await app.inject({ method: 'GET', url: p.info.url })).statusCode;
+  assert.equal(await playlist(), 200);
+
+  p.kbps = 200_000;
+  assert.equal(mainAbove(p.follow, p.info), 60_000);
+  const code = await askToPlay(id, p.body(stepKind('main'), 70_000)).then(() => null, (e) => e.code);
+  assert.equal(copyCutOff(code), true, String(code));
+  assert.equal(await playlist(), 404);
+  assert.deepEqual(await p.skip(70_000), [hd, 'fre', 'eng']);
+  assert.equal(await playlist(), 200);
 });
 
 test('subtitles downloaded and deleted: the text on screen, though the numbers of the others shift', async () => {
@@ -418,10 +465,10 @@ test('a subtitle that has to be in the picture, then Off before that stream is t
     return answerOf(askToPlay(id, p.body('carry', startMs, burn)), () => n !== latest, () => {});
   };
   p.follow = fileTracks(p.follow, { subtitle: 5 });
-  assert.ok(subtitleRestarts(true, false, null, false));
+  assert.equal(subtitleRestarts(p.follow, true, false, null, false), 'carry');
   const german = ask(60_000, true);
   p.follow = fileTracks(p.follow, { subtitle: null });
-  assert.ok(subtitleRestarts(false, false, 'carry', true), 'the request on its way would put it there');
+  assert.equal(subtitleRestarts(p.follow, false, false, 'carry', true), 'carry', 'the request on its way would put it there');
   const off = await ask(60_000, false);
   assert.equal(await german, null);
   assert.deepEqual([off!.mediaId, off!.subtitleIndex, off!.method], [hd, null, 'direct']);
