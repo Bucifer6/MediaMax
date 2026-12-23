@@ -5,9 +5,9 @@
 import { afterFailure } from './fileFollow';
 import { PAST_END, type FatalCause } from './hlsRecovery';
 
-/** `shown`: this file has shown a picture in this film. 'end': the film is over where what is loaded ends (`watchEnd`). */
-export function afterStreamFailure(o: FatalCause & { shown: boolean; canReconnect: () => boolean }): 'end' | 'file' | 'reconnect' | 'error' {
-  return o.status === PAST_END ? 'end' : afterFailure({ shown: o.shown, decode: !!o.decode, canReconnect: o.canReconnect });
+/** `shown`: this file has shown a picture in this film. `gone`: see `fileGone`. 'end': the film is over where what is loaded ends (`watchEnd`). */
+export function afterStreamFailure(o: FatalCause & { shown: boolean; gone?: boolean; canReconnect: () => boolean }): 'end' | 'file' | 'reconnect' | 'error' {
+  return o.status === PAST_END ? 'end' : afterFailure({ shown: o.shown, decode: !!o.decode, gone: o.gone, canReconnect: o.canReconnect });
 }
 
 type Loaded = Pick<HTMLMediaElement, 'currentTime'> & { readonly buffered: Pick<TimeRanges, 'length' | 'start' | 'end'> };

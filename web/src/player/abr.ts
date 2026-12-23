@@ -313,6 +313,14 @@ export function restartTooSoon(m: { c: AbrController; levels: StreamLevel[] }, b
   return true;
 }
 
+/**
+ * The main file was refused in passing and the copy below it plays on: the step up is taken back, to be decided again after
+ * the same waiting time as after any other.
+ */
+export function stepRefused(m: { c: AbrController; levels: StreamLevel[] }, now: number): void {
+  if (m.levels[m.c.current]?.kind === 'main') m.c.setCurrent(m.c.current - 1, now);
+}
+
 export function formatBps(bps: number | null | undefined): string {
   if (!bps || !Number.isFinite(bps)) return '—';
   return bps >= 1e6 ? `${(bps / 1e6).toFixed(bps >= 1e8 ? 0 : 1)} Mbps` : `${Math.round(bps / 1000)} kbps`;

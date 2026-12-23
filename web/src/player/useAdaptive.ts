@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { PlaybackInfo } from '@mediamax/shared';
 import type { Attached } from './engine';
-import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, formatBps, renditionLevels, restartMode, restartTooSoon, type StreamLevel } from './abr';
+import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, formatBps, renditionLevels, restartMode, restartTooSoon, stepRefused, type StreamLevel } from './abr';
 import { measureBandwidth, rememberBandwidth } from './bandwidth';
 import { bufferAhead } from './videoPair';
 import { t as tr } from '../i18n';
@@ -73,6 +73,11 @@ export function useAdaptive(o: Opts) {
     const idx = c.levels.findIndex((l) => l.kind === 'variant' && l.index === level);
     if (idx >= 0) c.c.setCurrent(idx, performance.now());
     setState((s) => ({ ...s, level: c.levels[idx]?.label ?? s.level }));
+  }, []);
+
+  /** The step up to the main file was refused in passing, and the stream stays. */
+  const refused = useCallback(() => {
+    if (ctl.current) stepRefused(ctl.current, performance.now());
   }, []);
 
   // Rebuild the controller for each new stream.
@@ -229,7 +234,7 @@ export function useAdaptive(o: Opts) {
     (window as unknown as { __mediamaxAbr?: unknown }).__mediamaxAbr = { controller: () => ctl.current, estimator: estimator.current, debug };
   }, [debug]);
 
-  return { state, seed, onFragment, onLevelSwitched, estimator, describe: () => describe(state) };
+  return { state, seed, onFragment, onLevelSwitched, refused, estimator, describe: () => describe(state) };
 }
 
 function describe(s: AdaptiveState): string {

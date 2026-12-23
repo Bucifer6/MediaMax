@@ -17,6 +17,9 @@ test('past the real end the film is over, whatever else is true; every other sta
   // 10 s before the end of the film is no other place for a 404.
   assert.deepEqual([failed(404, true), failed(410, true), failed(404, true)], ['reconnect', 'reconnect', 'error']);
   assert.deepEqual([failed(404, false), failed(undefined, false), failed(undefined, true, true)], ['file', 'file', 'file']);
+  // A copy that is gone has had its reconnects; past the end it is over all the same.
+  const gone = (status: number) => afterStreamFailure({ status, shown: true, gone: true, canReconnect: () => assert.fail('no reconnect is used up') });
+  assert.deepEqual([gone(404), gone(416)], ['file', 'end']);
 });
 
 test('416 with 25 s loaded: they are played first, then the film ends, once', (t) => {

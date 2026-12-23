@@ -25,10 +25,14 @@ export interface FileFollow {
   audio?: number;
   /** null: off; undefined: nothing said, the viewer's rules. */
   subtitle?: number | null;
+  /** The stream of the last answer has shown a picture. */
+  picture: boolean;
+  /** Streams of the playing file, one after the other, that failed before they did. */
+  empty: number;
 }
 
 export function newFollow(o: { picked?: string | null; from?: string | null; audio?: number; subtitle?: number | null } = {}): FileFollow {
-  return { picked: o.picked ?? null, stay: null, convert: false, playing: null, main: null, from: o.from ?? null, audio: o.audio, subtitle: o.subtitle };
+  return { picked: o.picked ?? null, stay: null, convert: false, playing: null, main: null, from: o.from ?? null, audio: o.audio, subtitle: o.subtitle, picture: false, empty: 0 };
 }
 
 /**
@@ -60,8 +64,16 @@ export function fileAnswered(f: FileFollow, info: FileAnswer): FileFollow {
     from: playing ?? f.from,
     audio: info.audioIndex === undefined ? f.audio : info.audioIndex ?? undefined,
     subtitle: info.subtitleIndex === undefined ? f.subtitle : info.subtitleIndex,
+    picture: false,
+    empty: playing === f.playing ? f.empty : 0,
   };
 }
+
+/** The stream of the last answer shows a picture. */
+export const fileShown = (f: FileFollow): FileFollow => ({ ...f, picture: true, empty: 0 });
+
+/** It failed for good. */
+export const fileStopped = (f: FileFollow): FileFollow => (f.picture ? f : { ...f, empty: f.empty + 1 });
 
 /** The viewer changed the sound or subtitle of the playing file, with or without a new request. */
 export function fileTracks(f: FileFollow, o: { audio?: number; subtitle?: number | null }): FileFollow {
@@ -73,22 +85,30 @@ export function fileTracks(f: FileFollow, o: { audio?: number; subtitle?: number
   };
 }
 
+/** The main file is still there to go on with. */
+const mainLeft = (f: FileFollow) => !f.convert && !f.picked && !f.stay && f.main !== null && f.playing !== f.main;
+
 /** The playing file can't be played here: the main file next, then that file converted; null: nothing left. */
 export function fileFailed(f: FileFollow): FileFollow | null {
   if (f.convert) return null;
-  if (!f.picked && !f.stay && f.main && f.playing !== f.main) return { ...f, stay: f.main };
-  return { ...f, convert: true };
+  return mainLeft(f) ? { ...f, stay: f.main } : { ...f, convert: true };
 }
 
 /**
- * What to do when a film stops with an error: 'file' (what `fileFailed` says next), the same file again, or the message.
- * `shown`: this file has shown a picture in this film, in any load. `decode`: the player can't decode it.
- * `request`: the start request itself failed, with this error code.
+ * Whether the playing file, which has been shown, is no longer there (deleted, its disk gone): the server answered two starts
+ * in a row, so the connection is fine, and neither brought a picture. Only while there is another file to go on with.
  */
-export function afterFailure(o: { shown: boolean; decode: boolean; request?: { code: string | null }; canReconnect: () => boolean }): 'file' | 'reconnect' | 'error' {
+export const fileGone = (f: FileFollow): boolean => f.empty >= 2 && mainLeft(f);
+
+/**
+ * What to do when a film stops with an error: 'file' (what `fileFailed` says next), the same file again, or the message.
+ * `shown`: this file has shown a picture in this film, in any load. `decode`: the player can't decode it. `gone`: `fileGone`,
+ * with this failure counted. `request`: the start request itself failed, with this error code.
+ */
+export function afterFailure(o: { shown: boolean; decode: boolean; gone?: boolean; request?: { code: string | null }; canReconnect: () => boolean }): 'file' | 'reconnect' | 'error' {
   // Without a stream only one refusal can be about the file; a limit, a missing permission or the network is for the viewer to read.
   if (o.request) return o.request.code === 'stream_failed' && !o.shown ? 'file' : 'error';
-  if (!o.shown || o.decode) return 'file';
+  if (!o.shown || o.decode || o.gone) return 'file';
   return o.canReconnect() ? 'reconnect' : 'error';
 }
 

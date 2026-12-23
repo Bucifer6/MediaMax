@@ -1,7 +1,7 @@
 // Unit tests for the client ABR controller and bandwidth estimator (run: npm test -w web).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AbrController, BandwidthEstimator, Ewma, RESTART_ABR, SEGMENT_ABR, renditionLevels, restartLevels, restartMode, restartTooSoon, type AbrLevel, type StreamLevel } from '../src/player/abr.ts';
+import { AbrController, BandwidthEstimator, Ewma, RESTART_ABR, SEGMENT_ABR, renditionLevels, restartLevels, restartMode, restartTooSoon, stepRefused, type AbrLevel, type StreamLevel } from '../src/player/abr.ts';
 
 const MBPS = 1e6;
 const ladder: AbrLevel[] = [
@@ -215,6 +215,42 @@ test('a step up that came too soon after the last one is decided again later, wh
 test('without a main file above, steps are as they were', () => {
   assert.deepEqual(soonAfter(null, 30_000), { dropped: true, stays: false, next: [2] });
   assert.deepEqual(soonAfter(null, 60_000), { dropped: false, stays: false, next: [2] });
+});
+
+/** When (s) Auto makes its steps up in ten minutes on a fast connection. `made`: what a step leads to. */
+const stepsUp = (levels: StreamLevel[], from: number, made: (m: { c: AbrController; levels: StreamLevel[] }, now: number) => AbrController) => {
+  const m = { c: new AbrController(levels, from, RESTART_ABR, 0), levels };
+  const at: number[] = [];
+  for (let now = 0; now < 600_000; now += 1000) {
+    const before = m.c.current;
+    const d = m.c.update({ now, bandwidth: 120 * MBPS, bufferS: 25, playing: true });
+    if (!d || restartTooSoon(m, before, d, now, at.length ? at.at(-1)! * 1000 : -Infinity)) continue;
+    at.push(now / 1000);
+    m.c = made(m, now);
+  }
+  return at;
+};
+
+test('the main file refused in passing is tried again, no more often than any other step up is made', () => {
+  const { levels, current } = restartMode(copyPlays, 60_000, null)!;
+  // The copy plays on, or had to be started again: that is a new stream.
+  const refused = stepsUp(levels, current, (m, now) => {
+    stepRefused(m, now);
+    assert.equal((m.c.levels[m.c.current] as StreamLevel).kind, 'original', 'the copy is what plays');
+    return m.c;
+  });
+  assert.deepEqual(stepsUp(levels, current, (_m, now) => new AbrController(levels, current, RESTART_ABR, now)), refused);
+  assert.deepEqual(refused.slice(0, 3), [45, 135, 225]);
+  // From the lowest quality up to the main file, every step a new stream.
+  const steps = stepsUp(levels, 0, (m, now) => new AbrController(levels, m.c.current, RESTART_ABR, now));
+  assert.deepEqual(steps, refused.slice(0, 5));
+});
+
+test('a refusal leaves Auto where it is when it hasn\'t gone up to the main file', () => {
+  const { levels, current } = restartMode(copyPlays, 60_000, null)!;
+  const c = new AbrController(levels, current, RESTART_ABR, 0);
+  for (const now of [1000, 2000]) stepRefused({ c, levels }, now);
+  assert.equal(c.current, current);
 });
 
 test('a step down waits 15 s after the last restart and is never put back', () => {

@@ -5,7 +5,7 @@
  */
 import type { MediaSource, PlaybackInfo, SubtitleFormat, SubtitleStream } from '@mediamax/shared';
 import type { StreamLevel } from './abr';
-import { fileAnswered, fileFailed, fileFields, fileTracks, newFollow, type FileFollow, type FileKind } from './fileFollow';
+import { afterFailure, fileAnswered, fileFailed, fileFields, fileTracks, newFollow, type FileFollow, type FileKind } from './fileFollow';
 import { lang2, pickAudio, pickSubtitle, type AudioPrefs, type SubtitlePrefs } from './playerPrefs';
 import { SUBTITLE_FORMATS } from './warmupCore';
 
@@ -175,6 +175,17 @@ export function subtitleLost(on: number | null | undefined, listed: PlaybackInfo
  */
 export const fileAfter = (follow: FileFollow, failed: string | null, copy: string | null): FileFollow | null =>
   (copy && failed === follow.main && failed !== copy ? { ...follow, stay: copy } : fileFailed(follow));
+
+/**
+ * A start request was refused with this error code: on with what `fileAfter` says, back to the copy, or the message. `copy`:
+ * the one that Auto leaves for the main file. Its own step up doesn't end a film that was playing: whatever the refusal says,
+ * the copy goes on. `shown`: the file asked for has shown a picture in this film.
+ */
+export function afterRefusal(code: string | null, o: { kind: FileKind; copy: string | null; shown: boolean }): 'file' | 'copy' | 'error' {
+  const step = o.kind === 'main' && o.copy !== null;
+  if (afterFailure({ shown: o.shown && !step, decode: false, request: { code }, canReconnect: () => false }) === 'file') return 'file';
+  return step ? 'copy' : 'error';
+}
 
 /**
  * Whether the copy that plays has only what is loaded of it left, now that the server refused the main file with this error

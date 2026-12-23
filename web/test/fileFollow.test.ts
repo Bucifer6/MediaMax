@@ -2,7 +2,7 @@
 // title than the main one, and every number after that is one of the file that plays.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { afterFailure, fileAnswered, fileFailed, fileFields, fileTracks, newFollow, playedFile, type FileAnswer, type FileFollow } from '../src/player/fileFollow.ts';
+import { afterFailure, fileAnswered, fileFailed, fileFields, fileGone, fileShown, fileStopped, fileTracks, newFollow, playedFile, type FileAnswer, type FileFollow } from '../src/player/fileFollow.ts';
 
 const ans = (mediaId: string, speedOnly = false): FileAnswer => ({ mediaId, audioIndex: 2, subtitleIndex: null, mainFile: { mediaId: 'm', bitrate: 60000, speedOnly } });
 
@@ -124,4 +124,60 @@ test('what to do when a film stops with an error', () => {
   assert.equal(request('stream_failed'), 'file');
   assert.equal(request('stream_failed', true), 'error');
   for (const code of ['rate_limited', 'transcoder_busy', 'forbidden', 'not_found', 'network', null]) assert.equal(request(code), 'error', String(code));
+});
+
+/**
+ * What the player does each time a film that has been playing stops: its stream failed after a 'picture' or with 'nothing'
+ * shown, or the start 'request' got no answer.
+ */
+const goesOn = (first: FileFollow, stops: ('picture' | 'nothing' | 'request')[], reconnects = 5) => {
+  let f = first;
+  return stops.map((stop) => {
+    const request = stop === 'request' ? { code: 'network' } : undefined;
+    if (!request) {
+      f = fileAnswered(f, { mediaId: f.playing! });
+      f = fileStopped(stop === 'picture' ? fileShown(f) : f);
+    }
+    return afterFailure({ shown: true, decode: false, gone: fileGone(f), request, canReconnect: () => reconnects-- > 0 });
+  });
+};
+
+test('a copy that is gone while it plays: two reconnects that bring no picture, then the main file', () => {
+  const copy = fileAnswered(newFollow(), ans('c'));
+  assert.deepEqual(goesOn(copy, ['picture', 'nothing', 'nothing']), ['reconnect', 'reconnect', 'file']);
+  const next = fileFailed(copy)!;
+  assert.deepEqual(fileFields(next, 'carry'), { mediaId: 'm', tracksFrom: 'c', audioStreamIndex: 2, subtitleShown: null });
+  // No reconnect was left for the second one, and the viewer pressed Retry.
+  assert.deepEqual(goesOn(copy, ['picture', 'nothing', 'nothing'], 1), ['reconnect', 'error', 'file']);
+});
+
+test('a picture in between: the connection dropped again, and the copy stays', () => {
+  const copy = fileAnswered(newFollow(), ans('c'));
+  assert.deepEqual(goesOn(copy, ['picture', 'nothing', 'picture', 'nothing', 'picture'], 9), Array(5).fill('reconnect'));
+  // Also when that stream didn't fail but was replaced, by a skip.
+  let f = fileStopped(fileAnswered(copy, ans('c')));
+  f = fileAnswered(fileShown(fileAnswered(f, ans('c'))), ans('c'));
+  assert.equal(fileGone(fileStopped(f)), false);
+  assert.equal(fileGone(fileStopped(fileAnswered(fileStopped(f), ans('c')))), true);
+});
+
+test('no other file is left: reconnects until there are none left, then the message', () => {
+  const stops = Array(7).fill('nothing');
+  const asBefore = [...Array(5).fill('reconnect'), 'error', 'error'];
+  const main = fileAnswered(newFollow(), ans('m'));
+  assert.deepEqual(goesOn(main, stops), asBefore, 'the main file, or the only one');
+  assert.deepEqual(goesOn(fileAnswered(newFollow({ picked: 'c' }), ans('c')), stops), asBefore, 'a version the viewer picked');
+  assert.deepEqual(goesOn({ ...fileAnswered(newFollow(), ans('c')), stay: 'c' }, stops), asBefore, 'the main file failed before');
+  assert.deepEqual(goesOn(fileAnswered(newFollow(), { mediaId: 'c' }), stops), asBefore, 'an older server names no main file');
+});
+
+test('a start request without an answer is the connection: the message, and it says nothing about the file', () => {
+  const copy = fileAnswered(newFollow(), ans('c'));
+  assert.deepEqual(goesOn(copy, ['picture', 'request', 'request', 'request', 'nothing', 'nothing']), ['reconnect', 'error', 'error', 'error', 'reconnect', 'file']);
+});
+
+test('streams without a picture are counted for one file only', () => {
+  const twice = fileStopped(fileAnswered(fileStopped(fileAnswered(newFollow(), ans('c'))), ans('c')));
+  assert.equal(fileGone(twice), true);
+  assert.equal(fileGone(fileStopped(fileAnswered(twice, ans('d')))), false, 'another copy, for a new quality');
 });

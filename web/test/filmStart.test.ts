@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileFields, fileTracks, newFollow } from '../src/player/fileFollow.ts';
-import { answerOf, copyCutOff, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
+import { afterRefusal, answerOf, copyCutOff, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
 import { buildPlaybackRequest } from '../src/player/warmupCore.ts';
 
 /** What the server answers; `subs`: the subtitles the player draws itself. */
@@ -401,6 +401,19 @@ test('a sound or subtitle picked before the copy is back is a number of the main
   assert.deepEqual(fileFields(fileTracks(again, { audio: 2 }), 'carry'), { mediaId: 'c', tracksFrom: 'c', audioStreamIndex: 2, subtitleShown: 4 });
   assert.equal(mainAbove(again, copyFor(true)), null);
   assert.deepEqual(fileFields(fileAfter(again, 'c', null)!, 'carry'), { mediaId: 'c', tracksFrom: 'c', audioStreamIndex: 1, subtitleShown: 4, forceTranscode: true }, 'the main file has failed already');
+});
+
+test('Auto\'s own step up is refused: the copy goes on instead of a message, and only stream_failed is the main file\'s fault', () => {
+  const step = (code: string | null, mainShown = false) => afterRefusal(code, { kind: 'main', copy: 'c', shown: mainShown });
+  for (const code of ['rate_limited', 'transcoder_busy', 'forbidden', 'not_found', 'network', null]) assert.equal(step(code), 'copy', String(code));
+  // `fileAfter` says the copy then, for the rest of the film.
+  assert.deepEqual([step('stream_failed'), step('stream_failed', true)], ['file', 'file']);
+  // The copy asked for again after that, or anything the viewer asked for.
+  for (const kind of ['carry', 'start'] as const) {
+    assert.equal(afterRefusal('network', { kind, copy: 'c', shown: true }), 'error');
+    assert.equal(afterRefusal('stream_failed', { kind, copy: null, shown: true }), 'error');
+    assert.equal(afterRefusal('stream_failed', { kind, copy: null, shown: false }), 'file');
+  }
 });
 
 test('the main file refused: only when the server had begun with it is the copy\'s stream gone', () => {

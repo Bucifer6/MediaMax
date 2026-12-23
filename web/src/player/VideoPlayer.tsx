@@ -50,10 +50,10 @@ import { prepareItem } from './warmup';
 import { formatLocale, t as tr, type MessageKey } from '../i18n';
 import { withTextFilter } from './profanity';
 import { reconnectBudget } from './reconnect';
-import { afterFailure, fileFields, fileTracks, newFollow, playedFile, type FileKind } from './fileFollow';
-import { answerOf, copyCutOff, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
+import { fileFields, fileGone, fileShown, fileStopped, fileTracks, newFollow, playedFile, type FileKind } from './fileFollow';
+import { afterRefusal, answerOf, copyCutOff, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
 import { afterStreamFailure, hasRest, watchEnd } from './streamFailure';
-import type { FatalCause } from './hlsRecovery';
+import { PAST_END, type FatalCause } from './hlsRecovery';
 
 const pictureLabel = (m: PictureMode) => tr(`player.picture.${m}` as MessageKey);
 const skipLabel = (type: string) => tr(`player.skip.${type}` as MessageKey);
@@ -152,6 +152,8 @@ interface StartOpts {
   auto?: boolean;
   /** Bandwidth (kbps) to report for this start (an ABR restart); otherwise the current estimate / probe is used. */
   measuredKbps?: number | null;
+  /** The player's own doing, after a failure or for another quality: a film the viewer has paused stays paused. Every other start plays. */
+  keepPause?: boolean;
 }
 /** What the next start keeps of the last one: each says its own kind. */
 type KeptOpts = Omit<StartOpts, 'kind'>;
@@ -212,8 +214,10 @@ export default function VideoPlayer() {
   const hasShown = (mediaId: string | null | undefined) => shownFiles.current.has(mediaId ?? '');
   /** The copy that played until Auto left it for the main file. */
   const leftCopy = useRef<string | null>(null);
-  /** The main file failed or lacks the subtitle that is on: Auto doesn't try it again in this film. */
+  /** The main file failed or lacks the subtitle that is on: Auto doesn't try it again in this film. A refusal for another reason passes. */
   const mainOut = useRef(false);
+  /** The viewer has paused the film. `video.paused` doesn't tell: it is also true while a stream loads, and after an error. */
+  const viewerPaused = useRef(false);
   /** The stream that has reached the end of a film shorter than its file claims: nothing more is loaded. `reach`: see FatalCause. */
   const lastStream = useRef<{ me: Attached; reach: number } | null>(null);
   const allLoaded = () => lastStream.current !== null && lastStream.current.me === attached.current;
@@ -485,6 +489,12 @@ export default function VideoPlayer() {
     return shown;
   };
 
+  /** The stream of the last answer shows its picture: a later failure is a dropout to reconnect from. */
+  const pictureShown = (mediaId: string | undefined) => {
+    shownFiles.current.add(mediaId ?? '');
+    followRef.current = fileShown(followRef.current);
+  };
+
   /** Start (or restart) playback on the Cast device with a Chromecast-friendly stream. */
   const startCastRef = useRef<(opts: StartOpts) => Promise<void>>(async () => {});
   startCastRef.current = async (opts: StartOpts) => {
@@ -541,7 +551,8 @@ export default function VideoPlayer() {
     }
     const kind = kindOver(openKind.current, opts.kind);
     openKind.current = kind;
-    optsRef.current = { ...opts, measuredKbps: undefined };
+    optsRef.current = { ...opts, measuredKbps: undefined, keepPause: undefined };
+    if (!opts.keepPause) viewerPaused.current = false;
     const gen = ++genRef.current;
     // Overtaken by another (re)start, an item change / unmount, or casting while a step was in flight.
     const stale = () => gen !== genRef.current || castingRef.current;
@@ -574,8 +585,9 @@ export default function VideoPlayer() {
       showStream(pi, opts.burn);
       let me: Attached | null = null;
       const seekTo = pendingSeek.current != null ? (pendingSeek.current - (pi.streamStartMs ?? 0)) / 1000 : 0;
-      v.addEventListener('playing', () => {
-        if (gen === genRef.current) shownFiles.current.add(pi.mediaId ?? '');
+      // A film that stays paused shows its picture without playing.
+      v.addEventListener(opts.keepPause && viewerPaused.current ? 'canplay' : 'playing', () => {
+        if (gen === genRef.current) pictureShown(pi.mediaId);
       }, { once: true });
       me = await attachStream(v, pi, {
         ...filmAttachOptions(opts),
@@ -599,13 +611,19 @@ export default function VideoPlayer() {
         else if (v.seekable.length > 0) v.currentTime = local;
       }
       v.playbackRate = rateRef.current;
-      await v.play().catch(() => setPaused(true));
+      if (opts.keepPause && viewerPaused.current) report('paused'); // no 'pause' event comes to tell the server
+      else await v.play().catch(() => setPaused(true));
     } catch (e) {
       if (stale()) return;
       // The file asked for. Where the server chose, the one it chose before.
       const asked = fileFields(followRef.current, kind).mediaId ?? followRef.current.playing;
-      const next = afterFailure({ shown: hasShown(asked), decode: false, request: { code: e instanceof ApiRequestError ? e.code : null }, canReconnect: () => false });
+      const next = afterRefusal(e instanceof ApiRequestError ? e.code : null, { kind, copy: leftCopy.current, shown: hasShown(asked) });
       if (next === 'file' && nextFileRef.current(asked, opts.startMs)) return;
+      if (next === 'copy') {
+        leftCopy.current = null;
+        void start({ ...opts, kind: 'carry' });
+        return;
+      }
       setError(errorMessage(e));
       setBuffering(false);
     }
@@ -621,7 +639,7 @@ export default function VideoPlayer() {
     leftCopy.current = null;
     mainOut.current = true;
     toast.show(tr('player.switchingStream'));
-    void start({ ...optsRef.current, kind: 'carry', startMs });
+    void start({ ...optsRef.current, kind: 'carry', startMs, keepPause: true });
     return true;
   };
 
@@ -654,11 +672,12 @@ export default function VideoPlayer() {
     // A stream that was already replaced (seamless switch) may fail as its session ends: not an error.
     if (me && (attached.current !== me || retiringRef.current === me)) return;
     const startMs = currentMs() || optsRef.current.startMs;
+    if (cause?.status !== PAST_END) followRef.current = fileStopped(followRef.current);
     // 'reconnect': the session ended (long pause, server restart) or the network dropped for longer than hls.js retries.
     // Pick up where it was with a fresh session instead of ending on an error.
-    const next = afterStreamFailure({ ...cause, shown: hasShown(pi.mediaId), canReconnect: reconnects.current.take });
+    const next = afterStreamFailure({ ...cause, shown: hasShown(pi.mediaId), gone: fileGone(followRef.current), canReconnect: reconnects.current.take });
     if (next === 'end') playOut(me, cause?.reach ?? 0, msg);
-    else if (next === 'reconnect') void start({ ...optsRef.current, kind: 'carry', startMs });
+    else if (next === 'reconnect') void start({ ...optsRef.current, kind: 'carry', startMs, keepPause: true });
     else if (next === 'error' || !nextFileRef.current(pi.mediaId ?? null, startMs)) setError(msg);
   };
 
@@ -667,8 +686,8 @@ export default function VideoPlayer() {
    * The new stream starts a few seconds ahead in the standby <video> while the current one keeps playing from its
    * buffer; when the playhead reaches the switch point the elements swap. Falls back to a plain restart when that
    * isn't possible (paused, Picture-in-Picture, Web Audio delay routing, casting).
-   * Another quality of the same file, except from a copy up `to` the main file: that is tried once in a film, and
-   * the copy, which plays, carries on when it doesn't work out.
+   * Another quality of the same file, except from a copy up `to` the main file: the copy, which plays, carries on when
+   * that doesn't work out.
    */
   const seamlessRestart = async (kbps: number, to: AutoTarget) => {
     const old = videoRef.current;
@@ -679,7 +698,7 @@ export default function VideoPlayer() {
     const opts: StartOpts = { ...optsRef.current, kind: stepKind(to), auto: true };
     if (!old || !pair || castingRef.current || (old.paused && !again) || audioGraph.current || document.pictureInPictureElement === old) {
       if (up) leftCopy.current = followRef.current.playing;
-      void start({ ...opts, startMs: currentMs() || opts.startMs, measuredKbps: kbps });
+      void start({ ...opts, startMs: currentMs() || opts.startMs, measuredKbps: kbps, keepPause: true });
       return;
     }
     const gen = ++genRef.current;
@@ -690,12 +709,8 @@ export default function VideoPlayer() {
     /** The new stream is no use. `replaced`: the server has ended the session of the old one, which only has its buffer left. */
     const carryOn = (replaced: boolean) => {
       climbing.current = null;
-      if (up) mainOut.current = true;
-      if (!replaced) return;
-      const wasPaused = old.paused && !old.ended;
-      void start({ ...opts, kind: 'carry', startMs: currentMs(), measuredKbps: kbps }).then(() => {
-        if (wasPaused) videoRef.current?.pause();
-      });
+      if (replaced) void start({ ...opts, kind: 'carry', startMs: currentMs(), measuredKbps: kbps, keepPause: true });
+      else if (up) adaptiveRef.current.refused();
     };
     /** The main file is no use, and the server has ended the session of the copy, which plays: a new one takes over before what is loaded of it runs out. */
     const copyAgain = () => {
@@ -730,8 +745,11 @@ export default function VideoPlayer() {
     nv.volume = volumeRef.current;
     nv.playbackRate = rateRef.current;
     let me: Attached | null = null;
-    // Before the swap this stream isn't the current one: a failure then only ends the waiting for it.
+    // Before the swap this stream isn't the current one: a failure then only ends the waiting for it. An error of the element
+    // does too, before hls.js has given up.
     const failures: [string, FatalCause | undefined][] = [];
+    let broken = false;
+    nv.addEventListener('error', () => (broken = true), { once: true });
     let giveUp = () => {};
     const failed = new Promise<false>((res) => (giveUp = () => res(false)));
     try {
@@ -779,7 +797,10 @@ export default function VideoPlayer() {
     const ok = await Promise.race([failed, whenPlayable(nv, 20000)]);
     if (!ok || gen !== genRef.current) {
       drop();
-      if (gen === genRef.current) carryOn(true);
+      if (gen !== genRef.current) return;
+      // Not when it only took too long.
+      if (up && (broken || failures.length)) mainOut.current = true;
+      carryOn(true);
       return;
     }
     // Let the old element play up to the switch point (it may run dry first).
@@ -804,14 +825,14 @@ export default function VideoPlayer() {
     videoRef.current = nv;
     offsetRef.current = base;
     pendingSeek.current = null;
-    // It plays now: a later failure is a dropout to reconnect from, as for a stream from start().
-    shownFiles.current.add(pi.mediaId ?? '');
     if (up) leftCopy.current = followRef.current.playing;
     setActiveVideo(nv);
     showStream(pi, opts.burn);
+    pictureShown(pi.mediaId);
     setBuffering(false);
     // The media listeners move to `nv` only when React runs the effect again, after its 'play' event may have gone.
     setPaused(userPaused);
+    viewerPaused.current = userPaused;
     if (!userPaused) void nv.play().catch(() => setPaused(true));
     old.pause();
     prev?.destroy();
@@ -1105,6 +1126,7 @@ export default function VideoPlayer() {
     const onPlay = () => {
       if (!shown()) return;
       endedEarly.current = false;
+      viewerPaused.current = false;
       setPaused(false);
       setEnded(false);
       report('playing');
@@ -1112,7 +1134,10 @@ export default function VideoPlayer() {
     const onPause = () => {
       if (!shown()) return;
       setPaused(true);
-      if (!v.ended && !endedEarly.current) report('paused');
+      if (v.ended || endedEarly.current) return;
+      // The browser also stops the picture for an error, and the player when it takes a stream away.
+      if (attached.current && !v.error) viewerPaused.current = true;
+      report('paused');
     };
     const onWaiting = () => {
       if (shown()) setBuffering(true);
