@@ -2370,7 +2370,12 @@ async function lastPacketAt(o: TranscodeOptions, from: number, stop: AbortSignal
     });
   });
   const latest = (times: number[]) => times.reduce((a, b) => Math.max(a, b), -Infinity);
-  let times = await look(`+${from}%`);
+  /**
+   * From here to the end of the file. It needs an end, one that no film reaches: ffprobe 8.0 (Ubuntu 26.04) names no
+   * picture at all for a place without one when it is asked for the start time as well.
+   */
+  const onFrom = (place: string) => `${place}%+#99999999`;
+  let times = await look(onFrom(`+${from}`));
   if (times && !times.length) {
     // An MP4 file that was cut off has its index at the front, for the whole film, and gives nothing at all past its last
     // picture. So look back: for the last place that has one, in twenty steps, then in twenty smaller ones from there.
@@ -2381,7 +2386,7 @@ async function lastPacketAt(o: TranscodeOptions, from: number, stop: AbortSignal
       if (!times?.length) return null;
       place = latest(times);
     }
-    times = await look(`+${place.toFixed(3)}%`);
+    times = await look(onFrom(`+${place.toFixed(3)}`));
   }
   return times?.length ? latest(times) : null;
 }
