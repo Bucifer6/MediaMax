@@ -2454,6 +2454,8 @@ export interface RemotePlayerState {
   /** The Skip button currently on screen (intro, recap, credits, ad break), if any. */
   skip?: { type: string; label: string } | null;
   nextItemId?: string | null;
+  /** The file of the title that plays (`audioIndex` and `subtitleIndex` are its numbers); absent: the main one. */
+  mediaId?: string | null;
 }
 
 export interface RemoteTrack {
@@ -4586,6 +4588,8 @@ export interface RendererPlayRequest {
   audioStreamIndex?: number;
   /** Text subtitle to show (DLNA: Samsung/LG CaptionInfo; Kodi: added as external subtitle). null = off. */
   subtitleStreamIndex?: number | null;
+  /** The file these track numbers were read from; the device may get another one (`mediaId`, else the main file), where the like tracks are found. */
+  tracksFrom?: string;
   /** Play these items in order (album / playlist). `itemId` must be one of them; playback starts there. */
   queueItemIds?: string[];
 }

@@ -4,6 +4,7 @@ import { db } from '../db.js';
 import { requireAdmin, requireUser, requireActingUser } from '../http.js';
 import { assertCanSee, getItem, queryItems } from '../services/items.js';
 import { sheetPath, trickplayInfo } from '../services/trickplay.js';
+import { playedMedia } from '../services/playedMedia.js';
 import { serverStats, statsBreakdown, userStats } from '../services/stats.js';
 import { deleteDownloadedSubtitle, downloadSubtitle, providerInfos, searchSubtitles } from '../services/subtitleProviders/index.js';
 import { subtitleTools } from '../services/subtitleProviders/tools.js';
@@ -40,14 +41,15 @@ function assertSubtitleDownloadAllowed(user: User) {
   subtitleDownloads.set(user.id, [...recent, now]);
 }
 
+/** The file of the title a request is about: the one that plays (none: the main file). */
+const fileNamed = (from: { mediaId?: unknown }) => (typeof from.mediaId === 'string' ? from.mediaId : null);
+
 export default async function extraRoutes(app: FastifyInstance) {
   /* ------------------------------ trickplay ------------------------- */
   app.get<{ Params: { id: string }; Querystring: { mediaId?: string } }>('/items/:id/trickplay', async (req) => {
     const a = requireUser(req);
     assertCanSee(a.user, req.params.id);
-    const m = req.query.mediaId
-      ? db.get('SELECT id FROM media WHERE id = ? AND item_id = ?', req.query.mediaId, req.params.id)
-      : db.get('SELECT id FROM media WHERE item_id = ? ORDER BY COALESCE(width,0) DESC LIMIT 1', req.params.id);
+    const m = playedMedia(req.params.id, fileNamed(req.query));
     const info = m ? trickplayInfo(m.id, a.token) : null;
     if (!info) throw notFound('No preview thumbnails for this item yet');
     return info;
@@ -285,13 +287,13 @@ export default async function extraRoutes(app: FastifyInstance) {
   });
 
   /* ------------------------------ subtitles ------------------------- */
-  app.get<{ Params: { id: string }; Querystring: { languages?: string } }>('/items/:id/subtitles/search', async (req) => {
+  app.get<{ Params: { id: string }; Querystring: { languages?: string; mediaId?: string } }>('/items/:id/subtitles/search', async (req) => {
     const { user } = requireUser(req);
     assertCanSee(user, req.params.id);
     const langs = (req.query.languages ?? user.preferences.subtitleLanguage ?? 'en').split(',').map((s) => s.trim()).filter(Boolean);
-    return searchSubtitles(req.params.id, langs);
+    return searchSubtitles(req.params.id, langs, fileNamed(req.query));
   });
-  app.post<{ Params: { id: string }; Body: { fileId: string; language: string; provider?: string; hearingImpaired?: boolean; forced?: boolean; release?: string | null; score?: number | null } }>('/items/:id/subtitles/download', async (req) => {
+  app.post<{ Params: { id: string }; Body: { fileId: string; language: string; provider?: string; hearingImpaired?: boolean; forced?: boolean; release?: string | null; score?: number | null; mediaId?: string } }>('/items/:id/subtitles/download', async (req) => {
     const { user } = requireUser(req);
     assertCanSee(user, req.params.id);
     if (!req.body?.fileId) throw badRequest('fileId required');
@@ -302,7 +304,7 @@ export default async function extraRoutes(app: FastifyInstance) {
       provider: typeof b.provider === 'string' ? b.provider : undefined, fileId: String(b.fileId), language: String(b.language ?? ''),
       hearingImpaired: !!b.hearingImpaired, forced: !!b.forced, release: typeof b.release === 'string' ? b.release.slice(0, 500) : null,
       score: typeof b.score === 'number' && Number.isFinite(b.score) ? Math.max(0, Math.min(100, Math.round(b.score))) : null,
-    });
+    }, fileNamed(b));
     return getItem(user, req.params.id, true);
   });
   /** Admin → Server settings → Subtitles: providers (built-in + plugins) in priority order, and external tools. */
@@ -314,9 +316,9 @@ export default async function extraRoutes(app: FastifyInstance) {
     requireAdmin(req);
     return subtitleTools(req.query.refresh === '1');
   });
-  app.delete<{ Params: { id: string; index: string } }>('/items/:id/subtitles/:index', async (req) => {
+  app.delete<{ Params: { id: string; index: string }; Querystring: { mediaId?: string } }>('/items/:id/subtitles/:index', async (req) => {
     const a = requireAdmin(req);
-    const m = db.get('SELECT id FROM media WHERE item_id = ? ORDER BY COALESCE(width,0) DESC LIMIT 1', req.params.id);
+    const m = playedMedia(req.params.id, fileNamed(req.query));
     if (!m) throw notFound();
     deleteDownloadedSubtitle(m.id, toInt(req.params.index, -1));
     return getItem(a.user, req.params.id, true);

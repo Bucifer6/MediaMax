@@ -4,7 +4,7 @@
  * Preferred path (no microphone): fingerprint the playing title's own audio around the current position —
  * ffmpeg cuts ~12 s of the selected audio track to WAV, Chromaprint (fpcalc, or ffmpeg's chromaprint muxer) makes a
  * fingerprint, and the existing AcoustID integration looks it up (its HTTP responses are cached for 30 days; matches
- * are also cached here per title and position). Fallback: a short microphone recording uploaded by the phone.
+ * are also cached here per file and position). Fallback: a short microphone recording uploaded by the phone.
  *
  * The match is then looked up in the requesting user's music library (MusicBrainz recording id, else title + artist).
  */
@@ -19,13 +19,14 @@ import { HttpError, badRequest } from '../util/errors.js';
 import { newId } from '../util/ids.js';
 import { imageUrl } from './images.js';
 import { accessClause, assertCanSee } from './items.js';
+import { playedMedia } from './playedMedia.js';
 import { fingerprint, lookup, unavailableReason } from './music/acoustid.js';
 import { isPlainMedia, PROBE_WINDOW } from '../util/sniff.js';
 
 export const SONG_ID = {
   /** Length of the snippet cut from the file. */
   clipMs: 12_000,
-  /** Matches are cached per title, audio track and position bucket. */
+  /** Matches are cached per file, audio track and position bucket. */
   bucketMs: 15_000,
   cacheTtlMs: 24 * 3600_000,
   cacheMax: 500,
@@ -119,16 +120,17 @@ const tmpFile = (ext: string) => path.join(os.tmpdir(), `mm-songid-${process.pid
 /**
  * Identify the music playing in a title at `positionMs`, from the media file itself. `viewer` must be allowed to see
  * the title (the TV's user for a paired phone); `libraryUser` is whose music library the match is looked up in.
+ * `mediaId`: the file that plays, which `audioStream` is a number of (none: the main file).
  */
-export async function identifyAt(viewer: User, libraryUser: User, itemId: string, positionMs: number, audioStream?: number | null): Promise<SongIdResponse> {
+export async function identifyAt(viewer: User, libraryUser: User, itemId: string, positionMs: number, audioStream?: number | null, mediaId?: string | null): Promise<SongIdResponse> {
   assertCanSee(viewer, itemId);
+  const m = playedMedia(itemId, mediaId, { localOnly: true });
   const pos = Math.max(0, Math.round(Number(positionMs) || 0));
   const base = { source: 'file' as const, positionMs: pos };
   const reason = await unavailableReason();
   if (reason) return { available: false, reason, match: null, cached: false, ...base };
-  const m = db.get<{ path: string | null; duration_ms: number | null }>("SELECT path, duration_ms FROM media WHERE item_id = ? AND path IS NOT NULL AND path NOT LIKE 'http%' ORDER BY COALESCE(width,0) DESC LIMIT 1", itemId);
   if (!m?.path || !fs.existsSync(m.path)) return { available: false, reason: 'This title has no local file to listen to — try the microphone instead.', match: null, cached: false, ...base };
-  const key = `${itemId}:${audioStream ?? 'a'}:${Math.floor(pos / SONG_ID.bucketMs)}:${libraryUser.id}`;
+  const key = `${m.id}:${audioStream ?? 'a'}:${Math.floor(pos / SONG_ID.bucketMs)}:${libraryUser.id}`;
   const hit = cache.get(key);
   if (hit && hit.at > Date.now() - SONG_ID.cacheTtlMs) return { available: true, reason: null, match: hit.match, cached: true, ...base };
   throttle(libraryUser.id);

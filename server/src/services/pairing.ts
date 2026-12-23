@@ -357,5 +357,6 @@ export function remoteStateExtras(s: Record<string, unknown>): Partial<RemotePla
     out.skip = k && typeof k === 'object' ? { type: String(k.type ?? '').slice(0, 20), label: String(k.label ?? '').slice(0, 40) } : null;
   }
   if (s.nextItemId !== undefined) out.nextItemId = typeof s.nextItemId === 'string' ? s.nextItemId.slice(0, 64) : null;
+  if (s.mediaId !== undefined) out.mediaId = typeof s.mediaId === 'string' && s.mediaId.length <= 64 ? s.mediaId : null;
   return out;
 }

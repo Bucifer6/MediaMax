@@ -13,6 +13,7 @@ import { getSettings } from '../settings.js';
 import { badRequest, HttpError, notFound } from '../../util/errors.js';
 import { parseJson } from '../../util/misc.js';
 import { normLang } from '../probe.js';
+import { playedMedia } from '../playedMedia.js';
 import { logger } from '../../util/log.js';
 import { pluginSubtitleProviders } from '../plugins.js';
 import type { ProviderSubtitle, SubtitleProvider, SubtitleQuery } from './types.js';
@@ -68,24 +69,18 @@ export function activeProviders(): SubtitleProvider[] {
 
 /* ------------------------------- search ------------------------------- */
 
-interface MediaRow { id: string; path: string | null; size: number | null }
-
-function bestMedia(itemId: string): MediaRow | undefined {
-  return db.get<MediaRow>('SELECT id, path, size FROM media WHERE item_id = ? ORDER BY COALESCE(width,0) DESC LIMIT 1', itemId);
-}
-
-/** Everything providers may search by, for one item. */
-export function buildQuery(itemId: string, languages: string[]): SubtitleQuery {
+/** Everything providers may search by, for one item. `mediaId`: the file the subtitles are for (none: the main file). */
+export function buildQuery(itemId: string, languages: string[], mediaId?: string | null): SubtitleQuery {
   const item = db.get('SELECT * FROM items WHERE id = ?', itemId);
   if (!item) throw notFound('Item not found');
-  const media = bestMedia(itemId) ?? null;
+  const media = playedMedia(itemId, mediaId);
   const ids = parseJson<Record<string, string>>(item.external_ids, {});
   const show = item.type === 'episode' && item.grandparent_id ? db.get('SELECT external_ids, title FROM items WHERE id = ?', item.grandparent_id) : null;
   const sids = parseJson<Record<string, string>>(show?.external_ids, {});
   const langs = [...new Set((languages.length ? languages : ['en']).map((l) => l.trim().toLowerCase()).filter(Boolean))];
   return {
     item: { id: item.id, type: item.type, title: item.title, year: item.year ?? null },
-    media,
+    media: media ? { id: media.id, path: media.path, size: media.size } : null,
     languages: langs.length ? langs : ['en'],
     imdbId: ids.imdb ?? null,
     tmdbId: ids.tmdb ?? null,
@@ -162,12 +157,12 @@ function requireProviders(exclude?: Set<string>): SubtitleProvider[] {
   return providers;
 }
 
-async function searchScored(itemId: string, languages: string[], exclude?: Set<string>): Promise<ScoredResult[]> {
-  return searchProviders(requireProviders(exclude), buildQuery(itemId, languages));
+async function searchScored(itemId: string, languages: string[], exclude?: Set<string>, mediaId?: string | null): Promise<ScoredResult[]> {
+  return searchProviders(requireProviders(exclude), buildQuery(itemId, languages, mediaId));
 }
 
-export async function searchSubtitles(itemId: string, languages: string[]): Promise<RemoteSubtitle[]> {
-  return (await searchScored(itemId, languages)).map((r) => r.remote);
+export async function searchSubtitles(itemId: string, languages: string[], mediaId?: string | null): Promise<RemoteSubtitle[]> {
+  return (await searchScored(itemId, languages, undefined, mediaId)).map((r) => r.remote);
 }
 
 /* ------------------------------ download ------------------------------ */
@@ -238,8 +233,8 @@ export interface DownloadRequest {
   score?: number | null;
 }
 
-export async function downloadSubtitle(itemId: string, req: DownloadRequest): Promise<void> {
-  const media = bestMedia(itemId);
+export async function downloadSubtitle(itemId: string, req: DownloadRequest, mediaId?: string | null): Promise<void> {
+  const media = playedMedia(itemId, mediaId);
   if (!media) throw notFound('No media for this item');
   const providerId = req.provider || 'opensubtitles';
   const provider = allProviders().find((p) => p.id === providerId);
@@ -249,7 +244,7 @@ export async function downloadSubtitle(itemId: string, req: DownloadRequest): Pr
   const cached = recent.get(recentKey(providerId, fileId))?.raw;
   const raw: ProviderSubtitle = cached ?? { id: fileId, language: lang2(req.language), release: req.release ?? null, hearingImpaired: req.hearingImpaired, forced: req.forced };
   const lang = /^[a-z]{2,3}(-[a-z]{2})?$/i.test(req.language ?? '') ? lang2(req.language) : raw.language;
-  const q = buildQuery(itemId, [lang]);
+  const q = buildQuery(itemId, [lang], media.id);
   const s = getSettings().subtitles!;
   const processed = await fetchProcessed(provider, { ...raw, language: lang }, { season: q.season, episode: q.episode, releaseName: q.releaseName, videoPath: media.path, sync: s.sync });
   const flag = req.forced ? 'forced' : req.hearingImpaired ? 'hi' : 'std';

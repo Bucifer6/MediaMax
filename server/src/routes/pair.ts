@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import type { FastifyInstance } from 'fastify';
-import type { Item, PairClaimRequest, SecondScreenInfo } from '@mediamax/shared';
+import type { Item, PairClaimRequest, RemotePlayerState, SecondScreenInfo } from '@mediamax/shared';
 import { db } from '../db.js';
 import { remoteAddr, requireUser } from '../http.js';
 import { badRequest, notFound } from '../util/errors.js';
@@ -21,6 +21,9 @@ function forGuest(item: Item): Item {
   const { media: _m, lockedFields: _l, smart: _s, ...rest } = item;
   return { ...rest, userData: NEUTRAL_USERDATA };
 }
+/** The file a TV says it plays, when it is one of the title's (its state may already name the next episode with the last file), else null: the main file. */
+const fileOnTv = (st: RemotePlayerState): string | null =>
+  (st.mediaId && db.get('SELECT 1 FROM media WHERE id = ? AND item_id = ?', st.mediaId, st.itemId) ? st.mediaId : null);
 const shape = (items: Item[], guest: boolean) => (guest ? items.map(forGuest) : items);
 
 export default async function pairRoutes(app: FastifyInstance) {
@@ -45,7 +48,7 @@ export default async function pairRoutes(app: FastifyInstance) {
     const st = pairing.tvState(req.params.deviceId);
     if (!st?.itemId) throw notFound('Nothing is playing on that TV');
     const item = getItem(tvUser, st.itemId, true);
-    const mediaId = item.media?.[0]?.id ?? null;
+    const mediaId = fileOnTv(st) ?? item.media?.[0]?.id ?? null;
     const tp = mediaId ? trickplayInfo(mediaId, a.token) : null;
     // Thumbnails go through the pairing route, so a guest needs no access of their own.
     const trickplay = tp ? { ...tp, sheets: tp.sheets.map((_, i) => `/api/v1/pair/targets/${encodeURIComponent(req.params.deviceId)}/trickplay/${encodeURIComponent(tp.mediaId)}/${i}.jpg?token=${encodeURIComponent(a.token)}`) } : null;
@@ -94,12 +97,15 @@ export default async function pairRoutes(app: FastifyInstance) {
     const st = pairing.tvState(req.params.deviceId);
     if (!st?.itemId) throw notFound('Nothing is playing on that TV');
     const pos = req.body?.positionMs != null ? toInt(req.body.positionMs, 0, 0) : st.positionMs;
-    return identifyAt(tvUser, a.user, st.itemId, pos, st.audioIndex ?? null);
+    const mediaId = fileOnTv(st);
+    // The number of a sound track says nothing about another file.
+    const audioIndex = st.mediaId && !mediaId ? null : st.audioIndex ?? null;
+    return identifyAt(tvUser, a.user, st.itemId, pos, audioIndex, mediaId);
   });
   /** Identify the music in one of your own titles at a position (web player / own devices). */
-  app.post<{ Params: { id: string }; Body: { positionMs?: number; audioIndex?: number | null } }>('/songid/items/:id', async (req) => {
+  app.post<{ Params: { id: string }; Body: { positionMs?: number; audioIndex?: number | null; mediaId?: string } }>('/songid/items/:id', async (req) => {
     const a = requireUser(req);
-    return identifyAt(a.user, a.user, req.params.id, toInt(req.body?.positionMs, 0, 0), req.body?.audioIndex ?? null);
+    return identifyAt(a.user, a.user, req.params.id, toInt(req.body?.positionMs, 0, 0), req.body?.audioIndex ?? null, typeof req.body?.mediaId === 'string' ? req.body.mediaId : null);
   });
   /** Microphone fallback: a short recording (multipart field `file`). */
   app.post('/songid/clip', async (req) => {

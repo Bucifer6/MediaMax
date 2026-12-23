@@ -20,6 +20,7 @@ import { parseJson } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { getSettings } from '../settings.js';
 import { lang2 } from '../playerPrefs.js';
+import { playedMedia } from '../playedMedia.js';
 import { assertPlainSidecar, formatForCodec, isImageFormat } from '../subtitles.js';
 import { cleanSubtitle } from '../subtitleProviders/cleanup.js';
 import { refreshMediaSubs, saveSubtitle, setProviderLabel } from '../subtitleProviders/storage.js';
@@ -102,11 +103,11 @@ function addJob(itemId: string, mediaId: string, track: Sub, source: 'manual' | 
 }
 
 /**
- * Queue a title's bitmap tracks (admin "Convert to text"), or one of them (`index`). Finished jobs are queued again,
- * which replaces their text copy.
+ * Queue a title's bitmap tracks (admin "Convert to text"), or one of them (`index`), of one file (`mediaId`; none: the
+ * main one). Finished jobs are queued again, which replaces their text copy.
  */
-export function enqueueOcr(itemId: string, index?: number | null): SubtitleOcrJob[] {
-  const media = db.get<{ id: string; subs: string }>('SELECT id, subs FROM media WHERE item_id = ? AND path IS NOT NULL ORDER BY COALESCE(width,0) DESC LIMIT 1', itemId);
+export function enqueueOcr(itemId: string, index?: number | null, mediaId?: string | null): SubtitleOcrJob[] {
+  const media = playedMedia(itemId, mediaId, { localOnly: true });
   if (!media) throw new Error('This title has no local media file');
   const tracks = bitmapTracks(parseJson<Sub[]>(media.subs, [])).filter((s) => index == null || s.index === index);
   if (!tracks.length) throw new Error(index == null ? 'This title has no bitmap subtitles' : 'No bitmap subtitle track with that index');
@@ -160,10 +161,10 @@ export function clearFinishedOcr(status: 'done' | 'error' | 'skipped' | 'all' = 
   else db.run('DELETE FROM subtitle_ocr_jobs WHERE status = ?', status);
 }
 
-/** A title's bitmap tracks, each with its text copy and job (the per-title "Convert to text" list). */
-export async function ocrItemStatus(itemId: string, t?: Translate): Promise<SubtitleOcrItemStatus> {
+/** The bitmap tracks of a title's file (`mediaId`; none: the main one), each with its text copy and job (the per-title "Convert to text" list). */
+export async function ocrItemStatus(itemId: string, t?: Translate, mediaId?: string | null): Promise<SubtitleOcrItemStatus> {
   const engine = await ocrEngineReport(t);
-  const media = db.get<{ id: string; subs: string }>('SELECT id, subs FROM media WHERE item_id = ? AND path IS NOT NULL ORDER BY COALESCE(width,0) DESC LIMIT 1', itemId);
+  const media = playedMedia(itemId, mediaId, { localOnly: true });
   if (!media) return { ready: engine.ready, problems: engine.problems, tracks: [] };
   const subs = parseJson<Sub[]>(media.subs, []);
   const jobs = new Map(db.all(`${JOB_SELECT} WHERE j.media_id = ?`, media.id).map((r) => [r.stream_index as number, rowToJob(r)]));

@@ -682,7 +682,7 @@ async function refreshProbes(item: Item, mediaRow: Row) {
 }
 
 /** The sound track to start with: preferred languages (primary, secondary; 'original' = the title's own) → default. */
-const usualAudio = (ctx: AuthContext, item: Item, streams: AudioStream[]): AudioStream | null =>
+export const usualAudio = (ctx: AuthContext, item: Item, streams: AudioStream[]): AudioStream | null =>
   pickAudio(streams, ctx.user.preferences, originalLanguageOf(item)) ?? streams.find((a) => a.default) ?? streams[0] ?? null;
 
 /** The subtitles this app draws itself, and those it needs burned in. A bitmap track with an OCR'd text copy is shown as text (Server settings → Subtitles). */
