@@ -3,6 +3,7 @@
 import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +20,7 @@ const PARTS = 60;
 /** Seconds in one frame of sound at 48 kHz. */
 const AAC_FRAME = 1024 / 48000;
 const EAC3_FRAME = 1536 / 48000;
+const DTS_FRAME = 512 / 48000;
 const TS_PACKET = 188;
 
 const run = (file: string, args: string[]) => {
@@ -44,12 +46,12 @@ const back = (a: ReturnType<typeof times>, b: typeof a, soundFrame = AAC_FRAME) 
   audio: Math.max(...a.audio) + soundFrame - Math.min(...b.audio),
 });
 
-/** A minute of film, with its sound as AAC (stream 1) and as E-AC-3 (stream 2). */
+/** A minute of film, with its sound as AAC (stream 1), as E-AC-3 (stream 2) and as DTS (stream 3). */
 const source = path.join(tmp, 'film.mkv');
 const noFfmpeg = !ffmpegAvailable() && 'ffmpeg not installed';
 before(() => {
   if (!noFfmpeg) run(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24000/1001', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000',
-    '-t', String(PARTS), '-map', '0', '-map', '1', '-map', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '100', '-pix_fmt', 'yuv420p', '-c:a:0', 'aac', '-c:a:1', 'eac3', source]);
+    '-t', String(PARTS), '-map', '0', '-map', '1', '-map', '1', '-map', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '100', '-pix_fmt', 'yuv420p', '-c:a:0', 'aac', '-c:a:1', 'eac3', '-c:a:2', 'dca', '-strict', '-2', source]);
 });
 
 /** A film job in parts of 1 s. */
@@ -73,15 +75,23 @@ function film(t: TestContext, id: string, o: Partial<TranscodeOptions> = {}) {
   return { job, has, made };
 }
 
-test('runs that meet at a finished part', { skip: noFfmpeg }, async (t) => {
+/** The runs of the converter from here on: where each begins, how long it is, and its end. */
+function watchRuns(t: TestContext) {
   const starts: { from: number; seconds: number | null }[] = [];
+  const ends: Promise<unknown>[] = [];
   const real = converterSpawn.run;
   converterSpawn.run = (file, args, o) => {
     starts.push({ from: Number(args[args.indexOf('-start_number') + 1]), seconds: args.includes('-t') ? Number(args[args.indexOf('-t') + 1]) : null });
-    return real(file, args, o);
+    const p = real(file, args, o);
+    ends.push(once(p, 'exit'));
+    return p;
   };
   t.after(() => (converterSpawn.run = real));
+  return { starts, ends };
+}
 
+test('runs that meet at a finished part', { skip: noFfmpeg }, async (t) => {
+  const { starts } = watchRuns(t);
   // The end of the film first; then its beginning, broken off by a skip; then what is missing in between.
   const { job, has, made } = film(t, 'a');
   job.start(40);
@@ -148,20 +158,24 @@ test('runs that meet at a finished part', { skip: noFfmpeg }, async (t) => {
   }
 });
 
-const eac3 = (o: Partial<AudioPlan>) => ({ delivery: 'copy', codec: 'copy', channels: null, bitrateKbps: null, filters: [], bsf: null, reason: null, objects: null, applied: [], source: '', output: '', codecString: null, sourceCodec: 'eac3', copyOk: true, ...o }) as unknown as AudioPlan;
+const plan = (o: Partial<AudioPlan>) => ({ delivery: 'copy', codec: 'copy', channels: null, bitrateKbps: null, filters: [], bsf: null, reason: null, objects: null, applied: [], source: '', output: '', codecString: null, sourceCodec: 'eac3', copyOk: true, ...o }) as unknown as AudioPlan;
 const SOUNDS: { name: string; ext: 'ts' | 'm4s'; frame: number; o: Partial<TranscodeOptions> }[] = [
   { name: 'copied AAC', ext: 'ts', frame: AAC_FRAME, o: { audioCopy: true } },
-  { name: 'E-AC-3', ext: 'm4s', frame: EAC3_FRAME, o: { audioPlan: eac3({ delivery: 'transcode', codec: 'eac3', channels: 2, bitrateKbps: 192 }) } },
-  { name: 'copied E-AC-3', ext: 'm4s', frame: EAC3_FRAME, o: { audioIndex: 2, audioCopy: true, audioPlan: eac3({}) } },
-  // As the DTS core is copied: with a filter of its own.
-  { name: 'filtered E-AC-3', ext: 'm4s', frame: EAC3_FRAME, o: { audioIndex: 2, audioPlan: eac3({ bsf: 'null' }) } },
+  { name: 'E-AC-3', ext: 'm4s', frame: EAC3_FRAME, o: { audioPlan: plan({ delivery: 'transcode', codec: 'eac3', channels: 2, bitrateKbps: 192 }) } },
+  { name: 'copied E-AC-3', ext: 'm4s', frame: EAC3_FRAME, o: { audioIndex: 2, audioCopy: true, audioPlan: plan({}) } },
+  // Copied through a filter of its own.
+  { name: 'a copied DTS core', ext: 'm4s', frame: DTS_FRAME, o: { audioIndex: 3, audioPlan: plan({ delivery: 'dts-core', sourceCodec: 'dts', bsf: 'dca_core' }) } },
+  { name: 'filtered E-AC-3', ext: 'm4s', frame: EAC3_FRAME, o: { audioIndex: 2, audioPlan: plan({ bsf: 'null' }) } },
 ];
 for (const { name, ext, frame, o } of SOUNDS) {
-  test(`a run from the beginning is on time at a finished part, with ${name} in ${ext} parts`, { skip: noFfmpeg }, async (t) => {
+  test(`picture and sound are on time at a finished part, with ${name} in ${ext} parts`, { skip: noFfmpeg }, async (t) => {
     const { job, made } = film(t, name.replace(/\W/g, ''), o);
     assert.equal(job.segmentExt, ext);
-    job.start(5);
-    await made(5, 6);
+    // Two runs that end at a finished part: one that began after a skip, and one from the film's beginning.
+    job.start(8);
+    await made(8, 9);
+    await job.waitForSegment(5);
+    await made(5, 7);
     await job.waitForSegment(0);
     await made(0, 4);
     const init = ext === 'm4s' ? fs.readFileSync(await job.initSegment()) : Buffer.alloc(0);
@@ -170,13 +184,14 @@ for (const { name, ext, frame, o } of SOUNDS) {
       fs.writeFileSync(file, Buffer.concat([init, fs.readFileSync(job.segmentPath(n))]));
       return times(file);
     };
-    const parts = [0, 1, 2, 3, 4, 5].map(part);
+    const parts = Array.from({ length: 9 }, (_, n) => part(n));
     for (const [n, p] of parts.entries()) assert.ok(Math.abs(p.video.length / FPS - 1) <= 1 / FPS + 0.001, `part ${n} is ${(p.video.length / FPS).toFixed(3)} s long`);
-    const b = back(parts[4], parts[5], frame);
-    // How long the sound goes on when the next part's picture has begun.
-    const over = Math.max(...parts[4].audio) + frame - Math.min(...parts[5].video);
-    t.diagnostic(`goes back by (seconds) ${JSON.stringify(b)}, sound over by ${over}`);
-    assert.ok(b.video <= 1 / FPS + 0.001 && over <= frame + 0.001, `${JSON.stringify(b)}, sound over by ${over}`);
+    for (const n of [5, 8]) {
+      const b = back(parts[n - 1], parts[n], frame);
+      t.diagnostic(`at ${n}: goes back by (seconds) ${JSON.stringify(b)}`);
+      assert.ok(b.video <= 1 / FPS + 0.001 && b.audio <= 2 * frame + 0.001, `at ${n}: goes back by ${JSON.stringify(b)}`);
+      assert.ok(b.audio >= -frame - 0.001, `at ${n}: a hole of ${-b.audio} s in the sound`);
+    }
     // An fMP4 part says when it begins in a number without a sign (tfdt): before 0 is the end of time for a player.
     if (ext === 'm4s') {
       const first = fs.readFileSync(job.segmentPath(0));
@@ -184,5 +199,56 @@ for (const { name, ext, frame, o } of SOUNDS) {
       for (let i = first.indexOf('tfdt'); i >= 0; i = first.indexOf('tfdt', i + 4)) at.push(first[i + 4] ? first.readBigInt64BE(i + 8) : BigInt(first.readInt32BE(i + 8)));
       assert.ok(at.length === 2 && at.every((x) => x >= 0n), `begins at ${at}`);
     }
+  });
+}
+
+/**
+ * The longest silence somebody hears in these parts, one after the other: holes in their times and quiet sound alike.
+ * Not in the first second, because an encoder begins with a silent frame.
+ */
+function silence(parts: Buffer[]): number {
+  const joined = path.join(tmp, 'song.ts');
+  fs.writeFileSync(joined, Buffer.concat(parts));
+  const said = run(config.ffmpeg, ['-hide_banner', '-i', joined, '-af', 'aresample=async=1:min_hard_comp=0.001,silencedetect=noise=-50dB:duration=0.002', '-f', 'null', '-']).stderr;
+  return Math.max(0, ...[...said.matchAll(/silence_end: ([\d.]+) \| silence_duration: ([\d.]+)/g)].filter((m) => Number(m[1]) > 1).map((m) => Number(m[2])));
+}
+
+// Music and audiobooks: their parts are cut at the frames of the sound, wherever those fall.
+for (const rate of [8000, 16000, 22050, 44100, 48000]) {
+  test(`sound alone at ${rate} Hz: no hole where a run ends at a finished part, and that part keeps its bytes`, { skip: noFfmpeg }, async (t) => {
+    const frame = 1024 / rate;
+    const song = path.join(tmp, `song-${rate}.flac`);
+    run(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=330:sample_rate=${rate}`, '-t', '20', song]);
+    const { starts, ends } = watchRuns(t);
+    const { job, made } = film(t, `song${rate}`, { input: song, durationSec: 20, audioIndex: null, hasVideo: false, sourceHeight: null, sourceCodec: null, frameRate: null });
+    const finished = new Map<number, Buffer>();
+    const keep = (n: number) => finished.set(n, fs.readFileSync(job.segmentPath(n)));
+    job.start(9);
+    await made(9, 11);
+    keep(9);
+    // Up to a part that another run began with (9), up to one from the middle of a run (6), and from the very beginning (3).
+    await job.waitForSegment(5);
+    await ends[1];
+    keep(6);
+    (job as unknown as { film: { parts: { drop(n: number): void } } }).film.parts.drop(5);
+    await job.waitForSegment(3);
+    const second = starts.findLastIndex((s) => s.from === 3);
+    await ends[second];
+    keep(3);
+    await job.waitForSegment(0);
+    const third = starts.findLastIndex((s) => s.from === 0);
+    await ends[third];
+    assert.ok(starts[1].from === 5 && [1, second, third].every((i) => starts[i].seconds !== null), JSON.stringify(starts));
+    for (const [n, bytes] of finished) assert.ok(bytes.equals(fs.readFileSync(job.segmentPath(n))), `part ${n} was left alone`);
+
+    const files = Array.from({ length: 12 }, (_, n) => job.segmentPath(n));
+    const parts = files.map(times);
+    const holes = [3, 6, 9].map((n) => Math.min(...parts[n].audio) - Math.max(...parts[n - 1].audio) - frame);
+    const bytes = files.map((f) => fs.readFileSync(f));
+    const quiet = silence(bytes);
+    t.diagnostic(`holes at 3, 6 and 9 (seconds) ${holes.map((h) => h.toFixed(4))}, silence ${quiet}, one frame ${frame.toFixed(4)}`);
+    assert.ok(holes.every((h) => h <= frame && h >= -2 * frame - 0.001), `holes of ${holes} s`);
+    assert.ok(quiet <= frame, `${quiet} s of silence`);
+    assert.ok(silence(bytes.filter((_, n) => n !== 5)) > 0.9, 'a hole would have been noticed');
   });
 }

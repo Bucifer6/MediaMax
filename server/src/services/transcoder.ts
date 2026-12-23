@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
+import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
   GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
   type DeinterlaceMode, type FfmpegFeatures, type VideoPipeline,
@@ -157,12 +157,18 @@ export interface TranscodeOptions {
   /** Who and what the transcode is for: Advanced-mode entry conditions (operation defaults from `mode`). */
   selection?: { operation?: TranscodeOperation; userId?: string | null; libraryId?: string | null } | null;
   /**
-   * Part length and speed setting of a film's conversion, fixed for the whole film: its playlist promises part n at
-   * n × part length, whatever the settings say by then. Omitted: the settings of the moment.
+   * The transcoding settings of a film's conversion, as they were when it began, for every run and every quality of it:
+   * its playlist promises part n at n × part length, and its picture must not change where one run follows another.
+   * Which device a run uses is not decided by them. Omitted: the settings of the moment.
    */
+  settings?: ServerSettings['transcoding'];
+  /** Part length and speed setting, instead of the ones in the settings. */
   segmentSeconds?: number;
   preset?: string;
 }
+
+/** A film job (TranscodeJob.film): re-encodes a film of known length, one run of the converter after another. */
+const isFilm = (o: Pick<TranscodeOptions, 'mode' | 'durationSec'>) => o.mode === 'transcode' && !!o.durationSec;
 
 export interface TranscodeInfo {
   videoCodec: string;
@@ -222,8 +228,10 @@ export interface BuildContext {
 
 /** What a run calls its list of parts and its fMP4 init segment. */
 const runFiles = (run: number | undefined) => (run === undefined ? { list: 'ff.m3u8', init: 'init.mp4' } : { list: `ff${run}.m3u8`, init: `init${run}.mp4` });
-/** How much sooner a run with sound alone ends: see buildArgs. */
-const SOUND_ENDS_EARLY = 0.1;
+/** Sound alone (see buildArgs): how much longer than its parts a run goes on, a few frames of sound at any rate. */
+const SOUND_GOES_ON = 0.5;
+/** The same with an ffmpeg that can't leave packets out: how much sooner it ends, more than a frame at the lowest rate (7350 Hz). */
+const SOUND_ENDS_EARLY = 0.15;
 
 /**
  * A file name as a filter option value inside a filtergraph (e.g. `subtitles=<this>`). ffmpeg unescapes twice: first
@@ -364,12 +372,11 @@ function encoderLowPower(hw: HwAccel, codec: TranscodeVideoCodec, m: HwMethodRes
 /**
  * Best tone-mapping path for an accelerator: detect results first, then whatever filters the build has.
  * `preferPlacebo` (Dolby Vision profile 5: only libplacebo applies the RPU reshaping) puts libplacebo first when the
- * detect step saw it work; otherwise the order is unchanged.
+ * detect step saw it work; otherwise the order is unchanged. `onHardware`: the admin's setting for it.
  */
-export function pickToneMap(hw: HwAccel, platform: string, gpuPathsPossible: boolean, preferPlacebo = false, method: HwMethodResult | null | undefined = undefined, has: (f: string) => boolean = hasFilter): ToneMapPath | null {
-  const s = getSettings().transcoding;
+export function pickToneMap(hw: HwAccel, platform: string, gpuPathsPossible: boolean, preferPlacebo = false, method: HwMethodResult | null | undefined = undefined, has: (f: string) => boolean = hasFilter, onHardware = getSettings().transcoding.hardwareToneMapping): ToneMapPath | null {
   const m = method !== undefined && hw !== 'none' ? method : hw === 'none' ? getDetectReport()?.methods.find((x) => x.hwAccel === 'none') ?? null : detectedMethod(hw);
-  let cands = toneMapCandidates(hw, platform, s.hardwareToneMapping && gpuPathsPossible);
+  let cands = toneMapCandidates(hw, platform, onHardware && gpuPathsPossible);
   if (m) {
     const failed = new Set(m.toneMapping.tried.filter((t) => !t.works && !t.skipped).map((t) => t.path));
     cands = cands.filter((c) => !failed.has(c));
@@ -429,10 +436,18 @@ export function shouldToneMap(o: Pick<TranscodeOptions, 'hdr' | 'toneMap' | 'vid
   return o.hdr && toneMapHdrSetting;
 }
 
+/** Leave the packets of sound out that `which` holds for, after the plan's own filter if it has one (see canDropPackets). */
+function leaveOutSound(args: string[], which: string) {
+  const drop = `noise=drop=${which}`;
+  const own = args.indexOf('-bsf:a');
+  if (own >= 0) args[own + 1] += `,${drop}`;
+  else args.push('-bsf:a', drop);
+}
+
 export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: number, hwOrCtx: HwAccel | BuildContext): { args: string[]; info: TranscodeInfo; segmentType: SegmentType } {
   const ctx: BuildContext = typeof hwOrCtx === 'string' ? { hw: hwOrCtx } : hwOrCtx;
   const platform = ctx.platform ?? process.platform;
-  const s = getSettings().transcoding;
+  const s = o.settings ?? getSettings().transcoding;
   const seg = o.mode === 'live' ? liveSegmentSeconds(s.segmentSeconds) : o.segmentSeconds ?? s.segmentSeconds;
   const args: string[] = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y'];
   const encodeVideo = o.hasVideo && !o.videoCopy;
@@ -473,7 +488,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
     }
     const gpuPossible = !!gpuSub || (!overlay && swFilters.length === 0);
     const dv5 = o.videoRange?.dolbyVision?.profile === 5;
-    const toneMap = !wantToneMap ? null : ctx.toneMap === undefined || ctx.toneMap === 'auto' ? pickToneMap(hw, platform, gpuPossible, dv5, dev ? dev.method ?? null : undefined, has) : ctx.toneMap;
+    const toneMap = !wantToneMap ? null : ctx.toneMap === undefined || ctx.toneMap === 'auto' ? pickToneMap(hw, platform, gpuPossible, dv5, dev ? dev.method ?? null : undefined, has, s.hardwareToneMapping) : ctx.toneMap;
     const target = dev ? { hw, platform, vaapiDevice: dev.vaapiDevice, gpuIndex: dev.gpuIndex, qsvApi: dev.qsvApi } : { hw, platform, vaapiDevice: s.vaapiDevice, gpuIndex: s.gpuIndex ?? 0, qsvApi: s.qsvApi };
     // Image subtitles are overlaid on the CPU (hybrid pipeline): the hardware decoder still decodes, into system memory.
     const vr = o.videoRange;
@@ -539,9 +554,6 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   if (o.audioCopy) {
     args.push('-c:a', 'copy');
     if (o.audioPlan?.codec === 'copy' && !o.audioPlan.bsf && o.audioPlan.sourceCodec === 'truehd') args.push('-strict', '-2');
-    // Encoded video starts exactly at the seek point, but copied audio would start at the keyframe before it (up to a
-    // few seconds earlier): ExoPlayer (Android TV / Fire TV) played the sound ~1-2 s late. Drop the audio before it.
-    if (encodeVideo && seekSec) args.push('-copypriorss:a', '0');
   } else if (o.audioPlan && o.hasVideo) {
     args.push(...audioArgs(o.audioPlan));
     audioCodec = o.audioPlan.codec;
@@ -550,11 +562,20 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
     const ch = Math.min(o.audioChannels ?? 2, 6);
     args.push('-c:a', 'aac', '-ac', String(ch > 2 ? 6 : 2), '-b:a', ch > 2 ? '384k' : '192k');
   }
+  // Encoded video starts exactly at the seek point, but copied audio would start at the keyframe before it (up to a
+  // few seconds earlier): ExoPlayer (Android TV / Fire TV) played the sound ~1-2 s late. Drop the audio before it. In a
+  // film the DTS core, which is copied through a filter, too: it would go back that far where a run follows another.
+  if (encodeVideo && seekSec && (o.audioCopy || (audioCodec === 'copy' && isFilm(o)))) args.push('-copypriorss:a', '0');
   if (ctx.stopBefore != null) {
     // Ends the run exactly at a finished part: with a picture, parts begin at key frames, and the one that would begin
     // the next part is no longer made. Sound alone is cut into parts at its own frames, and what the encoder still held
-    // at the end came out as a sliver under the finished part's name, so it ends a moment sooner.
-    args.push('-t', ((ctx.stopBefore - startNumber) * seg - (o.hasVideo ? 0 : SOUND_ENDS_EARLY)).toFixed(3));
+    // at the end came out as a sliver under the finished part's name. So it goes on for a moment, and the frames that
+    // would begin the next part are left out: the last part is as full as in a run that goes on, however long a frame is.
+    const seconds = (ctx.stopBefore - startNumber) * seg;
+    const more = o.hasVideo ? 0 : canDropPackets() ? SOUND_GOES_ON : -SOUND_ENDS_EARLY;
+    args.push('-t', (seconds + more).toFixed(3));
+    // (Parts are cut by the time since the run's first frame. 1 ms less, as the times are rounded before that.)
+    if (more > 0) leaveOutSound(args, `gte((pts-startpts)*tb\\,${(seconds - 0.001).toFixed(3)})`);
   }
   if (o.mode === 'transcode' && o.startSec > 0) args.push('-output_ts_offset', o.startSec.toFixed(3));
   if (o.mode !== 'live') args.push('-max_muxing_queue_size', '2048');
@@ -570,12 +591,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   if (ctx.stopBefore != null && o.hasVideo && !(o.startSec > 0) && (segmentType === 'mpegts' || canDropPackets())) {
     args.push('-avoid_negative_ts', 'disabled');
     partOptions.push('avoid_negative_ts=disabled');
-    if (segmentType === 'fmp4') {
-      const drop = 'noise=drop=lt(dts\\,0)';
-      const own = args.indexOf('-bsf:a');
-      if (own >= 0) args[own + 1] += `,${drop}`;
-      else args.push('-bsf:a', drop);
-    }
+    if (segmentType === 'fmp4') leaveOutSound(args, 'lt(dts\\,0)');
   }
   if (partOptions.length) args.push('-hls_segment_options', partOptions.join(':'));
 
@@ -749,7 +765,8 @@ export const pollDelay = (waitedMs: number) => (waitedMs < 3000 ? 40 : waitedMs 
 
 /** A film job (see step()): its fixed values, what the players ask of it, and the run at work or the last one. */
 interface FilmState {
-  readonly preset: string;
+  /** As they were when the film began. */
+  readonly settings: ServerSettings['transcoding'];
   readonly limits: PartLimits;
   readonly parts: PartStore;
   /** Parts in the whole film. */
@@ -759,8 +776,12 @@ interface FilmState {
   readonly waiting: Set<{ n: number }>;
   /** false: a quality the player has left. */
   wanted: boolean;
+  /** Back to this quality, but no part asked for yet: `asked` is where the player left it, not where it is now. */
+  placeUnknown: boolean;
   /** It has been started. */
   begun: boolean;
+  /** Nothing was missing from the player's place to the film's end when the last run ended (see giveUpPlace). */
+  done: boolean;
   runs: number;
   /** The run is a worker's. */
   remote: boolean;
@@ -843,7 +864,7 @@ export class TranscodeJob {
   private live = { list: [] as LiveEntry[], tail: null as LiveEntry | null, td: 0, discSeq: 0, version: 3, text: '', sweptBelow: 0 };
   /** Called when `info` changes after start (e.g. a hardware → software fallback). */
   onInfoChange: (() => void) | null = null;
-  /** A film job: re-encodes a film of known length, one run of the converter after another (step()). null: any other job. */
+  /** A film job (isFilm), whose runs step() decides on. null: any other job. */
   private readonly film: FilmState | null;
   /** The film jobs between their first start and their stop, and the timer that has each of them look at its run. */
   private static readonly films = new Set<TranscodeJob>();
@@ -868,11 +889,13 @@ export class TranscodeJob {
     // them), so a fallback never has to put them in MPEG-TS segments.
     const laterFmp4 = encodes && this.chain.some((e) => e.hw !== 'none' && needsFmp4(e.codec));
     this.segmentType = opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : encodes ? this.codec : null) || laterFmp4 || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts';
-    const seconds = opts.segmentSeconds ?? t.segmentSeconds;
-    this.film = opts.mode === 'transcode' && opts.durationSec ? {
-      preset: opts.preset ?? t.preset, limits: partLimits(seconds), parts: new PartStore(this.dir, this.segmentExt),
-      total: Math.max(1, Math.ceil((opts.durationSec - opts.startSec) / seconds)),
-      asked: 0, waiting: new Set(), wanted: true, begun: false, runs: 0, remote: false, files: runFiles(undefined),
+    // Saving the settings makes a new object, so this one stays as it is.
+    const settings = opts.settings ?? t;
+    const seconds = opts.segmentSeconds ?? settings.segmentSeconds;
+    this.film = isFilm(opts) ? {
+      settings, limits: partLimits(seconds), parts: new PartStore(this.dir, this.segmentExt),
+      total: Math.max(1, Math.ceil((opts.durationSec! - opts.startSec) / seconds)),
+      asked: 0, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(undefined),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null, fruitless: null,
     } : null;
   }
@@ -920,7 +943,7 @@ export class TranscodeJob {
     const seg = this.segmentSeconds;
     const opts = {
       ...this.opts, startSec: this.opts.mode === 'transcode' ? this.opts.startSec + fromSegment * seg : this.opts.startSec,
-      ...(film ? { segmentSeconds: seg, preset: film.preset } : {}),
+      ...(film ? { settings: film.settings } : {}),
     };
     const e = this.entry;
     const { args, info } = buildArgs(opts, this.dir, this.opts.mode !== 'remux' ? fromSegment : 0, {
@@ -960,7 +983,7 @@ export class TranscodeJob {
       if (film && this.proc !== p) return;
       this.failed = e.message;
       this.exited = true;
-      // A process that never started emits no exit: release its slot here (a film job keeps it until it is stopped).
+      // A process that never started emits no exit: release its slot here (a film job keeps it: see busy).
       if (this.proc === p && !film) jobLoad.delete(this.id);
     });
     p.on('exit', (code, signal) => {
@@ -1230,11 +1253,11 @@ export class TranscodeJob {
   }
 
   /**
-   * Counts as a conversion at work. A film job keeps its place from its first start until it is stopped, also while it
-   * waits between two runs; any other job is done when its converter is.
+   * Counts as a conversion at work. A film job keeps its place from its first start on, also while it waits between two
+   * runs, until it is stopped or finished (giveUpPlace); any other job is done when its converter is.
    */
   get busy(): boolean {
-    return this.film ? this.film.begun && !this.killed : !this.exited;
+    return this.film ? this.film.begun && !this.film.done && !this.killed : !this.exited;
   }
 
   /** The job will produce nothing more: stopped, failed, or (not reconnecting) ffmpeg has exited. */
@@ -1270,7 +1293,7 @@ export class TranscodeJob {
       return true;
     };
     // A curve the filter build doesn't accept (e.g. an older libplacebo without the ST 2094 curves).
-    if (!workerLost && this.info.toneMap && this.toneMapAlgorithmOverride === undefined && toneMapAlgorithmFor(this.opts.videoRange, getSettings().transcoding) !== 'auto') {
+    if (!workerLost && this.info.toneMap && this.toneMapAlgorithmOverride === undefined && toneMapAlgorithmFor(this.opts.videoRange, this.film?.settings ?? getSettings().transcoding) !== 'auto') {
       this.toneMapAlgorithmOverride = 'auto';
       return retry(`${this.info.toneMap} tone-mapping curve ${this.info.toneMapAlgorithm ?? ''} failed, used the default curve`);
     }
@@ -1488,6 +1511,7 @@ export class TranscodeJob {
   /** End a hold(): the job belongs to a playback session now and runs (and is throttled) normally. */
   release() {
     this.holdUntil = null;
+    if (this.film) return this.setPaused(false, 'Play has taken it over');
     if (this.paused && this.proc && !this.exited) {
       try {
         this.proc.kill('SIGCONT');
@@ -1549,6 +1573,7 @@ export class TranscodeJob {
     this.stopProcess();
     log.debug(`Conversion ${this.id}: run from part ${from}${stopBefore !== null ? ` to ${stopBefore - 1}` : ''} (${why})`);
     f.begun = true;
+    f.done = false;
     if (why === 'skip') f.lastSkipAt = performance.now();
     f.parts.refresh();
     f.over = f.fruitless = f.gapSince = null;
@@ -1560,10 +1585,18 @@ export class TranscodeJob {
     if (f.remote) for (const file of Object.values(f.files)) fs.rmSync(path.join(this.dir, file), { force: true });
     this.startNumber = from;
     this.latestKnown = from - 1;
-    this.run(from);
     TranscodeJob.films.add(this);
     TranscodeJob.filmTimer ??= setInterval(TranscodeJob.stepFilms, FILM_STEP_MS);
     TranscodeJob.filmTimer.unref?.();
+    try {
+      this.run(from);
+    } catch (e) {
+      // Not even started: on Windows spawn itself throws while something else holds the converter's file, or without
+      // memory. Often nobody above could catch it (the end of the run before starts this one). It is a run that failed.
+      this.proc = null;
+      this.stderr = (e as Error).message;
+      this.filmRunEnded(f, { code: 1, signal: null });
+    }
   }
 
   private static stepFilms(this: void) {
@@ -1587,16 +1620,31 @@ export class TranscodeJob {
     if (!f?.begun || this.killed) return;
     this.takeInParts(f);
     if (f.over) this.filmRunEnded(f, f.over);
-    // Until the player asks for a part somewhere else (filmPart).
-    if (this.failed) return;
-    this.chooseRun(f);
-    this.pace(f);
+    // A run that failed: until the player asks for a part somewhere else (filmPart).
+    if (!this.failed) {
+      this.chooseRun(f);
+      this.pace(f);
+    }
+    this.giveUpPlace(f);
+  }
+
+  /**
+   * With every part there from the player's place to the film's end no run can follow, so the job leaves its place on the
+   * card (jobLoad) and in the counts (busy) to others. It takes one again with its next run: the player can go back to
+   * where parts are missing.
+   */
+  private giveUpPlace(f: FilmState) {
+    const has = (n: number) => f.parts.has(n);
+    if (f.done || !this.exited || firstMissing(has, f.asked, f.total) !== null || [...f.waiting].some((r) => !has(r.n))) return;
+    f.done = true;
+    jobLoad.delete(this.id);
+    log.debug(`Conversion ${this.id}: no longer counts as at work (finished from part ${f.asked} to the end)`);
   }
 
   private runView(f: FilmState): RunView {
     return {
       running: !this.exited, start: this.startNumber, stopBefore: f.stopBefore, made: f.made, asked: f.asked, waiting: [...f.waiting].map((r) => r.n),
-      gapSince: f.gapSince, now: performance.now(), total: f.total, lastSkipAt: f.lastSkipAt, auto: f.wanted,
+      gapSince: f.gapSince, now: performance.now(), total: f.total, lastSkipAt: f.lastSkipAt, auto: f.wanted && !f.placeUnknown,
     };
   }
 
@@ -1708,8 +1756,9 @@ export class TranscodeJob {
   setWanted(on: boolean) {
     if (!this.film || this.film.wanted === on) return;
     this.film.wanted = on;
-    // Back to it: the request that comes with it says where to go on.
-    if (!on) this.step();
+    // Back to it: the first request for a part says where to go on. (The one for the init segment comes before that.)
+    if (on) this.film.placeUnknown = true;
+    else this.step();
   }
 
   /** waitForSegment for a film: put the request where step() sees it and wait for the part. */
@@ -1719,6 +1768,7 @@ export class TranscodeJob {
     const gone = () => new HttpError(404, 'Segment no longer requested', 'segment_superseded');
     if (signal?.aborted) throw gone();
     f.asked = n;
+    f.placeUnknown = false;
     // A run that failed stays failed for the parts it was to make; somewhere else it gets another try.
     if (this.failed && !f.parts.has(n) && (n < this.startNumber || n > f.made + 1 + f.limits.waitAhead)) this.failed = null;
     const request = { n };
@@ -1744,19 +1794,20 @@ export class TranscodeJob {
     }
   }
 
-  /** initSegment for a film: it comes with a run's first part, so wait for that like a request for it. */
+  /** initSegment for a film: it comes with a run's first part, so wait for that like a request for it. One does for the whole film. */
   private async filmInit(f: FilmState, stable: string, timeoutMs: number): Promise<string> {
+    const served = () => {
+      if (this.killed) throw streamStopped();
+      return fs.existsSync(stable) && (this.initServed = true);
+    };
+    if (served()) return stable;
     const request = { n: this.startNumber };
     f.waiting.add(request);
     try {
       this.step();
       const t0 = performance.now();
       while (performance.now() - t0 < timeoutMs) {
-        if (this.killed) throw streamStopped();
-        if (fs.existsSync(stable)) {
-          this.initServed = true;
-          return stable;
-        }
+        if (served()) return stable;
         const own = path.join(this.dir, f.files.init);
         if (f.parts.has(this.startNumber) && fs.existsSync(own)) {
           fs.copyFileSync(own, `${stable}.tmp`);

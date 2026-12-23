@@ -2,7 +2,7 @@
 // qualities the player has left. The converter is a fake one (fake-converter.mjs) that makes a part in 0.1 s.
 import { after, afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,10 +11,10 @@ import { fileURLToPath } from 'node:url';
 import type { HlsRendition } from '@mediamax/shared';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 
-const { TranscodeJob, buildArgs, converterSpawn } = await import('../src/services/transcoder.ts');
+const { TranscodeJob, buildArgs, converterSpawn, ffmpegAvailable } = await import('../src/services/transcoder.ts');
 const { RenditionManager, createRenditionManager } = await import('../src/services/abr.ts');
 const { jobLoad, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
-const { updateSettings } = await import('../src/services/settings.ts');
+const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { registerSession, singleEncoders, stopSession } = await import('../src/services/playback.ts');
 const { authenticate, createUser, issueToken } = await import('../src/services/auth.ts');
 const reg = await import('../src/services/workers/registry.ts');
@@ -52,6 +52,11 @@ function fakeConverter(env: (run: number) => Record<string, string | number> = (
   };
 }
 
+/** The plan of sound that is copied as it is, or (`bsf`) through a filter. */
+const copied = (sourceCodec: string, bsf: string | null = null) => ({
+  delivery: bsf ? 'dts-core' : 'copy', codec: 'copy', channels: null, bitrateKbps: null, filters: [], bsf, reason: null, objects: null, applied: [], source: '', output: '', codecString: null, sourceCodec, copyOk: true,
+}) as unknown as TranscodeOptions['audioPlan'];
+
 let jobs = 0;
 function filmJob(o: Partial<TranscodeOptions> = {}) {
   const job = new TranscodeJob(`film-${process.pid}-${++jobs}`, { ...FILM, ...o });
@@ -80,6 +85,15 @@ const onDisk = (job: InstanceType<typeof TranscodeJob>, from: number, to: number
 };
 const twice = (parts: number[]) => parts.filter((n, i) => parts.indexOf(n) !== i);
 const option = (l: { args?: string[] }, name: string) => (l.args!.includes(name) ? l.args![l.args!.indexOf(name) + 1] : null);
+/** What a job counts as: at work, and on the processor of this server. */
+const counted = (job: { busy: boolean }) => [job.busy, jobLoad.view().entry(SOFTWARE_ENTRY)];
+/** Runs a module in a server process of its own and answers what it printed. (Without this one's data folder it gets its own: setup.ts.) */
+function inOwnProcess(code: string, env: Record<string, string>): string {
+  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--import', './test/setup.ts', '--input-type=module', '-e', code],
+    { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8', timeout: 60_000, env: { ...process.env, MEDIAMAX_DATA: undefined, KINORA_DATA: undefined, ...env } });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+}
 
 /* ------------------------------- skipping -------------------------------- */
 
@@ -127,6 +141,34 @@ test('the run that carries on starts by itself, and ends at the next finished st
   await until('the part after the stretch', () => onDisk(job, made + 1, made + 1), 3000);
   assert.deepEqual(fake.runs.map((r) => r.from).slice(0, 3), [100, 90, made + 1]);
   assert.deepEqual(twice(fake.parts), []);
+});
+
+test('skipping again and again: at most one start in half a second, and the last place is served', async () => {
+  fakeConverter();
+  // Counted here: a converter that is ended at once has not written a word.
+  const run = converterSpawn.run;
+  const starts: { from: number; at: number }[] = [];
+  converterSpawn.run = (file, args, o) => {
+    starts.push({ from: Number(args[args.indexOf('-start_number') + 1]), at: performance.now() });
+    return run(file, args, o);
+  };
+  const job = filmJob();
+  job.start(0);
+  await ask(job, 0);
+  let last: Promise<number> = Promise.resolve(0);
+  for (let skip = 1; skip <= 12; skip++) {
+    last = ask(job, skip * 100);
+    // The places it has left are not served any more: they are answered when the film is stopped.
+    last.catch(() => {});
+    if (skip < 12) await sleep(100);
+  }
+  assert.ok((await last) < 2000, 'the last place');
+  const skips = starts.slice(1);
+  assert.equal(skips.at(-1)!.from, 1200);
+  assert.ok(skips.length >= 2, 'it did not wait for the end of the skipping');
+  const apart = skips.slice(1).map((s, i) => Math.round(s.at - skips[i].at));
+  // (Measured where the converter is started, a moment after the job has looked at the clock.)
+  assert.ok(apart.every((ms) => ms >= 450), `starts from ${skips.map((s) => s.from)}, ${apart} ms apart`);
 });
 
 /* ------------------------------ falling back ----------------------------- */
@@ -218,6 +260,55 @@ test('a converter that will not start at all: the request fails quickly', async 
   assert.ok(Date.now() - t < 2000);
 });
 
+test('a converter that can\'t even be started, whoever starts it: the run has failed, and a skip tries again', async () => {
+  // What Windows does while something else holds ffmpeg.exe open: spawn itself throws.
+  const fake = fakeConverter();
+  const run = converterSpawn.run;
+  let locked = 0;
+  converterSpawn.run = (file, args, o) => {
+    if (locked-- > 0) throw new Error('spawn EBUSY');
+    return run(file, args, o);
+  };
+  const refused = async (job: InstanceType<typeof TranscodeJob>, n: number) => {
+    const t = Date.now();
+    await assert.rejects(job.waitForSegment(n, 10_000), /spawn EBUSY/);
+    assert.ok(Date.now() - t < 1000, `part ${n} refused after ${Date.now() - t} ms`);
+  };
+  // The film's first start.
+  locked = Infinity;
+  const first = filmJob();
+  first.start(0);
+  await refused(first, 0);
+
+  // A run that carries on, started where the one before it has ended: nobody above it could catch anything.
+  locked = 0;
+  const job = filmJob();
+  job.start(20);
+  await until('parts 20 to 25', () => onDisk(job, 20, 25));
+  await ask(job, 15);
+  locked = Infinity;
+  await until('the run to end', () => fake.ends.length === 1);
+  await until('the next one to fail', () => !!job.failed, 1000);
+  assert.deepEqual([job.failed, job.exited], ['spawn EBUSY', true]);
+  let next = 20;
+  while (onDisk(job, next, next)) next++;
+  await refused(job, next);
+  // A skip.
+  await refused(job, 300);
+  locked = 0;
+  assert.ok((await ask(job, 600)) < 2000);
+  assert.equal(job.failed, null);
+
+  // With a graphics card it goes the way of every run that fails there.
+  locked = 1;
+  const card = filmJob();
+  onCard(card);
+  card.start(0);
+  assert.ok((await ask(card, 0)) < 2000);
+  assert.match(card.info!.hwFallback ?? '', /nvenc failed, used software: spawn EBUSY/);
+  assert.equal(jobLoad.view().entry('card'), 0);
+});
+
 /* ----------------------------- between two runs --------------------------- */
 
 const LADDER: HlsRendition[] = [
@@ -243,6 +334,42 @@ test('between two runs a film keeps its place in every count', async () => {
   assert.deepEqual([m.runningCount(), job.busy, jobLoad.view().entry(SOFTWARE_ENTRY)], [1, true, 1]);
   m.stop();
   assert.deepEqual([m.runningCount(), job.busy, jobLoad.view().entry(SOFTWARE_ENTRY)], [0, false, 0]);
+});
+
+test('a film that is finished from the player\'s place to its end counts no more, until its next run', async () => {
+  const fake = fakeConverter(() => ({ FAKE_SECONDS: 80 }));
+  const job = filmJob({ durationSec: 80 });
+  job.start(10);
+  assert.deepEqual(counted(job), [true, 1]);
+  await until('the run to end', () => job.exited);
+  assert.ok(onDisk(job, 10, 19));
+  assert.deepEqual(counted(job), [false, 0], 'finished from part 10 on');
+  await ask(job, 15);
+  await sleep(700);
+  assert.deepEqual(counted(job), [false, 0]);
+  // Back into the hole: it counts from the moment the run is chosen, before the converter has done a thing.
+  const wait = ask(job, 3);
+  assert.deepEqual(counted(job), [true, 1]);
+  await wait;
+  await until('that run to end', () => job.exited);
+  assert.deepEqual(counted(job), [false, 0], 'finished from part 3 on');
+  assert.deepEqual(fake.runs.map((r) => r.from), [10, 3]);
+  await sleep(700);
+  assert.equal(fake.runs.length, 2, 'parts 0 to 2 are behind the player');
+
+  // The same for a film in several qualities.
+  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, { ...FILM, durationSec: 80 }, LADDER, 0, 0, { otherEncoders: () => 0 });
+  cleanup.push(() => m.stop());
+  const high = m.activeJob as InstanceType<typeof TranscodeJob>;
+  assert.equal(m.runningCount(), 1);
+  await until('the film to be finished', () => high.exited);
+  assert.deepEqual([m.runningCount(), ...counted(high)], [0, false, 0]);
+  const lower = m.segment(1, 12);
+  assert.deepEqual([m.runningCount(), jobLoad.view().entry(SOFTWARE_ENTRY)], [1, 1], 'the other quality');
+  await lower;
+  const back = m.segment(0, 13);
+  await back;
+  assert.equal(high.busy, false, 'nothing to make there');
 });
 
 test('the count of sessions with one encoder: a film between two runs is in it, a finished remux is not', async () => {
@@ -313,7 +440,7 @@ test('a file that is longer than it says: the converter stops at the film\'s las
   await sleep(700);
   assert.deepEqual([fake.parts, fake.ends], [made, []], 'it is gone, and was not done by itself');
   assert.ok(onDisk(job, 4, 9));
-  assert.deepEqual([job.failed, job.busy], [null, true]);
+  assert.deepEqual([job.failed, job.busy], [null, false], 'finished from part 9 on');
   // What is missing before it is still made, once, up to the finished part.
   assert.ok((await ask(job, 1)) < 2000);
   await until('parts 1 to 3', () => onDisk(job, 1, 3));
@@ -362,8 +489,12 @@ test('a quality the player has left makes nothing more, except what somebody sti
   await sleep(700);
   assert.ok(fake.parts.length <= then + 1);
   assert.equal(fake.runs.length, 2);
-  // Back to it: it carries on by itself again.
+  // Back to it: where it was left says nothing about where the player is now. From its first request on (here for a
+  // finished part) it carries on by itself again.
   job.setWanted(true);
+  await sleep(700);
+  assert.equal(fake.runs.length, 2);
+  await ask(job, next);
   await until('the next run', () => fake.runs.length === 3, 2000);
   assert.deepEqual(twice(fake.parts), []);
 });
@@ -438,6 +569,54 @@ test('part length and speed setting stay as they were when the film began, in ev
   assert.match(later.vodPlaylist(''), /#EXT-X-TARGETDURATION:6\n/);
 });
 
+test('nothing that is changed in the transcoding settings touches a film that is open: its picture stays the same in every run and quality', async () => {
+  const before = getSettings().transcoding;
+  cleanup.push(() => updateSettings({ transcoding: before }));
+  updateSettings({ transcoding: { segmentSeconds: 4, preset: 'veryfast', threads: 2, toneMapHdr: true, toneMapAlgorithm: 'mobius', hardwareToneMapping: true } as any });
+  const fake = fakeConverter();
+  const hdr = { hdr: true, sourceCodec: 'hevc' };
+  const single = filmJob(hdr);
+  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, { ...FILM, ...hdr }, LADDER, 0, 0, { otherEncoders: () => 0 });
+  cleanup.push(() => m.stop());
+  single.start(0);
+  await ask(single, 0);
+  await m.segment(0, 0);
+  const curve = single.info!.toneMapAlgorithm;
+  const toneMap = single.info!.toneMap;
+  for (const [i, change] of [{ toneMapAlgorithm: 'reinhard', threads: 1, preset: 'medium', segmentSeconds: 6 }, { toneMapHdr: false }].entries()) {
+    updateSettings({ transcoding: change as any });
+    await ask(single, 100 * (i + 1));
+    await m.segment(0, 100 * (i + 1));
+    assert.deepEqual([single.info!.toneMap, single.info!.toneMapAlgorithm], [toneMap, curve]);
+  }
+  await m.segment(1, 201); // a quality not used before
+  // The lower quality has another size and bitrate, and that is all.
+  const shape = (r: Line) => [option(r, '-threads'), option(r, '-preset'), option(r, '-hls_time'), option(r, '-vf')!.replace(/\b(1280|854|720|480)\b/g, 'size')];
+  const runs = fake.runs;
+  assert.equal(runs.length, 7);
+  for (const r of runs) assert.deepEqual(shape(r), shape(runs[0]), `run from ${r.from}`);
+  assert.deepEqual(shape(runs[0]).slice(0, 3), ['2', 'veryfast', '4']);
+  if (toneMap) assert.match(shape(runs[0])[3]!, /mobius/);
+  // The next film takes the new ones.
+  const later = filmJob(hdr);
+  later.start(0);
+  await ask(later, 0);
+  assert.deepEqual(shape(fake.runs.at(-1)!).slice(0, 3), ['1', 'medium', '6']);
+  assert.equal(later.info!.toneMap, null);
+});
+
+test('a film on a graphics card keeps its way of tone mapping too, and other conversions read the settings at every run', () => {
+  const before = getSettings().transcoding;
+  cleanup.push(() => updateSettings({ transcoding: before }));
+  updateSettings({ transcoding: { toneMapHdr: true, hardwareToneMapping: true } as any });
+  const began = getSettings().transcoding;
+  updateSettings({ transcoding: { hardwareToneMapping: false } as any });
+  // A card with every filter there is, whatever this machine has.
+  const device = { vaapiDevice: '', gpuIndex: 0, method: null, caps: { hasFilter: () => true, features: { openclBt2390: true, subtitlesAlpha: true } } };
+  const toneMap = (o: Partial<TranscodeOptions>) => buildArgs({ ...FILM, hdr: true, ...o }, '/t', 0, { hw: 'nvenc', device }).info.toneMap;
+  assert.deepEqual([toneMap({ settings: began }), toneMap({})], ['cuda', 'software']);
+});
+
 /* --------------------------------- command -------------------------------- */
 
 test('the command of a run that ends at a finished part', () => {
@@ -450,14 +629,40 @@ test('the command of a run that ends at a finished part', () => {
   const onTime = (o: Partial<TranscodeOptions>, ctx: object) => args(o, ctx).filter((x, i, all) => /avoid_negative_ts/.test(x) || all[i - 1] === '-avoid_negative_ts');
   assert.deepEqual(onTime({}, { stopBefore: 20 }), ['-avoid_negative_ts', 'disabled', 'avoid_negative_ts=disabled']);
   assert.deepEqual([onTime({}, {}), onTime({ startSec: 44 }, { stopBefore: 20 }), onTime({ hasVideo: false }, { stopBefore: 20 })], [[], [], []], 'every other run as it was');
-  // Sound alone is cut into parts at its own frames: without this a run left a sliver under the finished part's name.
+  // Sound alone is cut into parts at its own frames. It goes on past the end, and what would begin the next part is left out.
   const sound = args({ startSec: 44, hasVideo: false }, { stopBefore: 20 });
-  assert.equal(sound[sound.indexOf('-t') + 1], '35.900');
+  if (ffmpegAvailable()) assert.deepEqual(sound.slice(sound.indexOf('-t'), sound.indexOf('-t') + 4), ['-t', '36.500', '-bsf:a', 'noise=drop=gte((pts-startpts)*tb\\,35.999)']);
   const other = args({ segmentSeconds: 6, preset: 'fast' }, { stopBefore: 13 });
   assert.deepEqual(['-t', '-hls_time', '-preset'].map((k) => other[other.indexOf(k) + 1]), ['12.000', '6', 'fast']);
   const one = args({ preset: 'fast' }, { preset: 'superfast', heightLimit: 480 });
   assert.equal(one[one.indexOf('-preset') + 1], 'superfast', 'the run\'s own setting wins');
   assert.match(one[one.indexOf('-vf') + 1], /480/);
+});
+
+test('sound alone with an ffmpeg that can\'t leave packets out ends sooner, by more than one frame at any rate', () => {
+  const out = inOwnProcess(`
+    const { buildArgs } = await import('./src/services/transcoder.ts');
+    const o = ${JSON.stringify({ ...FILM, hasVideo: false, startSec: 44 })};
+    console.log(JSON.stringify(buildArgs(o, '/t', 11, { hw: 'none', stopBefore: 20 }).args));
+    process.exit(0);
+  `, { MEDIAMAX_FFMPEG: path.join(tmp, 'no-such-converter') });
+  const args = JSON.parse(out.trim().split('\n').at(-1)!) as string[];
+  const early = 36 - Number(args[args.indexOf('-t') + 1]);
+  assert.ok(early > 1024 / 7350 && early < 0.2, `${early} s`);
+  assert.ok(!args.includes('-bsf:a'));
+});
+
+test('copied sound begins with the picture after a skip, the DTS core of a film too', () => {
+  const prior = (o: Partial<TranscodeOptions>) => {
+    const a = buildArgs({ ...FILM, startSec: 44, ...o }, '/t', 11, { hw: 'none' }).args;
+    return a.includes('-copypriorss:a') ? a[a.indexOf('-copypriorss:a') + 1] : null;
+  };
+  const core = { audioPlan: copied('dts', 'dca_core') };
+  assert.equal(prior(core), '0');
+  assert.equal(prior({ audioCopy: true, audioPlan: copied('eac3') }), '0');
+  assert.deepEqual([prior({ ...core, startSec: 0 }), prior({})], [null, null]);
+  // Everything that is not a film job has the command it had.
+  assert.deepEqual([prior({ ...core, durationSec: null }), prior({ ...core, mode: 'remux', videoCopy: true }), prior({ ...core, mode: 'live' })], [null, null, null]);
 });
 
 /* ---------------------------------- pausing ------------------------------- */
@@ -495,17 +700,38 @@ test('a prepared start pauses after its first parts and goes on with Play', { sk
   await sleep(800);
   assert.equal(fake.parts.length, made);
   assert.ok(made < 12, `${made} parts`);
+  assert.deepEqual(counted(job), [true, 1], 'it keeps its place while it waits for Play');
   job.release();
   await until('it goes on', () => fake.parts.length > made + 2, 2000);
   assert.equal(fake.runs.length, 1);
+});
+
+test('the log says why a prepared film pauses, and that it goes on when Play takes it over', { skip: process.platform === 'win32' && 'no signals on Windows' }, () => {
+  const out = inOwnProcess(`
+    import { spawn } from 'node:child_process';
+    const { TranscodeJob, converterSpawn } = await import('./src/services/transcoder.ts');
+    converterSpawn.run = (_file, args, o) => spawn(process.execPath, [${JSON.stringify(FAKE)}, ...args], o);
+    const job = new TranscodeJob('prepared', ${JSON.stringify(FILM)});
+    job.start(10);
+    job.hold(12);
+    await new Promise((r) => setTimeout(r, 1500));
+    job.release();
+    await job.waitForSegment(20, 5000);
+    job.stop();
+    process.exit(0);
+  `, { MEDIAMAX_LOG_LEVEL: 'debug' });
+  const said = out.split('\n').flatMap((l) => l.match(/Conversion prepared: ((?:paused|goes on) .*)/)?.[1] ?? []);
+  assert.equal(said.length, 2, said.join(' | '));
+  assert.match(said[0], /^paused after part 1\d \(its first parts are ready\)$/);
+  assert.match(said[1], /^goes on after part 1\d \(Play has taken it over\)$/);
 });
 
 /* -------------------------------- first segment --------------------------- */
 
 test('fMP4: the init segment waits for the run\'s first part and starts no run itself', async () => {
   const fake = fakeConverter(() => ({ FAKE_FIRST_MS: 300 }));
-  const audioPlan = { delivery: 'copy', codec: 'copy', channels: null, bitrateKbps: null, filters: [], bsf: null, reason: null, objects: null, applied: [], source: '', output: '', codecString: null, sourceCodec: 'eac3', copyOk: true } as const;
-  const job = filmJob({ audioCopy: true, audioPlan: audioPlan as unknown as TranscodeOptions['audioPlan'] });
+  const fmp4 = { audioCopy: true, audioPlan: copied('eac3') };
+  const job = filmJob(fmp4);
   assert.equal(job.segmentType, 'fmp4');
   job.start(30);
   const init = await job.initSegment(5000);
@@ -515,9 +741,26 @@ test('fMP4: the init segment waits for the run\'s first part and starts no run i
   await ask(job, 300);
   assert.equal(fs.readFileSync(await job.initSegment(5000), 'utf8'), body, 'the same one for the whole film');
   assert.deepEqual(fake.runs.map((r) => r.from), [30, 300]);
-  const never = filmJob({ audioCopy: true, audioPlan: audioPlan as unknown as TranscodeOptions['audioPlan'] });
+  const never = filmJob(fmp4);
   await assert.rejects(never.initSegment(300), /Timed out/);
   assert.equal(fake.runs.length, 2, 'a job that was never started stays so');
+});
+
+test('fMP4: back to a quality it had left, the player\'s first part says where the next run starts, not the init segment', async () => {
+  const fake = fakeConverter();
+  const job = filmJob({ audioCopy: true, audioPlan: copied('eac3') });
+  job.start(0);
+  const init = await job.initSegment(5000);
+  for (let n = 0; n <= 5; n++) await ask(job, n);
+  job.setWanted(false);
+  assert.ok(job.exited);
+  // hls.js asks for the init segment first, and for the part when it has that.
+  job.setWanted(true);
+  assert.equal(await job.initSegment(5000), init);
+  await sleep(700);
+  assert.deepEqual(fake.runs.map((r) => r.from), [0]);
+  await ask(job, 500);
+  assert.deepEqual(fake.runs.map((r) => r.from), [0, 500]);
 });
 
 /* ----------------------------------- worker ------------------------------- */
@@ -577,4 +820,22 @@ test('a stopped film answers its open requests at once and starts nothing more',
   await sleep(700);
   assert.equal(fake.runs.length, 1);
   assert.equal(job.busy, false);
+});
+
+test('films share one timer, and it goes with the last of them', (t) => {
+  const all = TranscodeJob as unknown as { films: Set<unknown>; filmTimer: NodeJS.Timeout | null };
+  assert.deepEqual([all.films.size, all.filmTimer], [0, null], 'the films of the tests before');
+  fakeConverter();
+  const cleared = t.mock.method(globalThis, 'clearInterval').mock;
+  const [a, b] = [filmJob(), filmJob()];
+  a.start(0);
+  const timer = all.filmTimer;
+  assert.ok(timer);
+  b.start(0);
+  assert.deepEqual([all.films.size, all.filmTimer], [2, timer]);
+  a.stop();
+  assert.deepEqual([all.films.size, all.filmTimer], [1, timer]);
+  b.stop();
+  assert.deepEqual([all.films.size, all.filmTimer], [0, null]);
+  assert.ok(cleared.calls.some((c) => c.arguments[0] === timer), 'and does not go on');
 });

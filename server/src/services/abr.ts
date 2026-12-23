@@ -190,7 +190,7 @@ export interface RenditionJob {
   readonly segmentType: 'mpegts' | 'fmp4';
   readonly segmentExt: string;
   readonly exited: boolean;
-  /** Counts as an encoder at work, also while it has none running (TranscodeJob.busy); default: until it has exited. */
+  /** Counts as an encoder at work, also between two runs (TranscodeJob.busy); default: until it has exited. */
   readonly busy?: boolean;
   info: TranscodeJob['info'];
   start(fromSegment?: number): void;
@@ -422,8 +422,8 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
     sessionId, ladder, startRendition, startSegment, durationSec, segmentSeconds: s.segmentSeconds,
     maxActive: sessionEncoderLimit(s.hwAccel),
     idleMs: Math.max(5, st.renditionIdleSeconds) * 1000,
-    // One part length for the playlists and for every rendition, also one that is started after the settings changed.
-    createJob: (id, r) => new TranscodeJob(id, { ...base, bitrate: r.videoKbps, maxHeight: r.height, segmentSeconds: s.segmentSeconds, preset: s.preset }),
+    // The same settings for the playlists and for every rendition, also one that is started after they were changed.
+    createJob: (id, r) => new TranscodeJob(id, { ...base, bitrate: r.videoKbps, maxHeight: r.height, settings: s }),
     canStartExtra: () => hardwareHasRoom(hooks.otherEncoders(), s.hwAccel),
     onActiveChange: hooks.onActiveChange,
     masterAudio: hooks.masterAudio ?? null,
