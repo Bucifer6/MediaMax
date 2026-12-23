@@ -624,7 +624,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
     similarity counts at a tenth) out of a small style after about ten songs.
     Songs by nobody known have no artist to take turns, so they take turns together (`artistTurns`): they lose what the songs they compete with (same step, artist
     not kept out by the gap) lose on average, and `ARTIST_REPEAT` more or less for each song they are ahead of or behind their even share, counted song by song over
-    the last 30 and never more than `NOBODY_BEHIND` (2) behind, or they would make up for a style without them in one row. While carols come first, the carols
+    the last 30 and never more than `NOBODY_BEHIND` (2) behind, or they would make up for a style without them in one row, nor more than `NOBODY_AHEAD` (1.5) ahead, or they would stay away for 25 songs after an album of theirs. While carols come first, the carols
     take turns among themselves. Lists of libraries without such songs are the same as without this rule. Test: `radio-compilations.test.ts`.
   - Start: a track seed always starts (even if played yesterday); an album/artist seed starts on its best-liked song not heard this week; seedless
     ("Anything", genre, mood) starts on a random not-heard-this-week song, among favourites / rating >= 8 when there are any unless `preferFavorites` is false. The explore draw branch is gone: an "Anything" mix keeps the style it started in.

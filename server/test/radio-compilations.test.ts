@@ -283,6 +283,18 @@ for (const mode of ['radio', 'mix']) {
     }
   });
 
+  test(`${mode}: after an album by nobody known, songs by nobody come back within a few rounds`, async () => {
+    const u = await newUser(`rc-back-${mode}`);
+    for (const [what, most] of [['150 beside 30 artists', 12], ['60 beside 8 artists', 18]] as const) {
+      const { lib, known, nobody } = MIXED.find(([w]) => w === what)![1];
+      const waits = SEEDS.map((n) => {
+        const next = buildMix(u, { anchorIds: [known[n % known.length][0]], history: nobody.slice(0, 25), mode, libraryId: lib, count: 40 }, undefined, { random: seeded(n) }).tracks.map((t) => t.item.id);
+        return next.findIndex((id) => nobody.includes(id));
+      });
+      assert.ok(waits.every((w) => w >= 1 && w < most), `${what}: songs before the first by nobody: ${waits}`);
+    }
+  });
+
   test(`${mode}: in a small style their share is that of the style, not of all songs`, async () => {
     const u = await newUser(`rc-small-${mode}`);
     const isNobody = (id: string) => SMALL.nobody.includes(id);

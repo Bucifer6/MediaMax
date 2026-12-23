@@ -49,6 +49,11 @@ const ARTIST_REPEAT_MAX = 5;
  * make up for all of them.
  */
 const NOBODY_BEHIND = 2;
+/**
+ * They can also be ahead of it by this many songs at most: after an album by nobody known they were kept away for the
+ * next 25 songs. (With 1, songs not analysed came up more than twice their share in an analysed library.)
+ */
+const NOBODY_AHEAD = 1.5;
 /** There, a song's score gets up to this much at random, so equal songs are not always taken in library order. */
 const TIE_BREAK = 0.005;
 /**
@@ -978,7 +983,7 @@ function artistTurns(last: (string | null)[], songs: Cand[], blocked: Set<string
   let nobodyLoss = 0;
   if (nobody) {
     let ahead = 0; // songs above the share, counted song by song
-    for (const a of last) ahead = Math.max(-NOBODY_BEHIND, ahead + (a ? 0 : 1) - nobody / songs.length);
+    for (const a of last) ahead = Math.min(NOBODY_AHEAD, Math.max(-NOBODY_BEHIND, ahead + (a ? 0 : 1) - nobody / songs.length));
     nobodyLoss = (free ? lost / free : 0) + ARTIST_REPEAT * ahead;
   }
   return (artistId) => (artistId ? loss(artistId) : nobodyLoss);
