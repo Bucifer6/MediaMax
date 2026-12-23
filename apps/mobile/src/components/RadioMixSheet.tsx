@@ -83,6 +83,7 @@ export function RadioMixSheet({
   const choice: RadioChoice = { seed: seed && useSeed ? seed : null, mood, beat, decade, families, genres, libraryId: libraryId ?? null };
 
   // startRadio resolves false both when nothing matched and when the request failed: the failure's own message wins.
+  // Null when something else was started meanwhile.
   const start = async () => {
     setFailed(null);
     setBusy(true);
@@ -92,7 +93,7 @@ export function RadioMixSheet({
       if (ok) {
         onClose();
         openNowPlaying();
-      } else setFailed(reason ?? tx('web.music.notEnoughMusicTo'));
+      } else if (ok === false) setFailed(reason ?? tx('web.music.notEnoughMusicTo'));
     } finally {
       setBusy(false);
     }

@@ -61,13 +61,14 @@ export default function RadioScreen() {
       let reason: string | null = null;
       const ok = await music.startRadio(radioRequest(choice), radioLabel(choice), { onError: (m) => (reason = m) });
       if (ok) openNowPlaying({ replace: true });
-      else setFailed({ reason });
+      else if (ok === false) setFailed({ reason });
     } finally {
       setBusy(false);
     }
   };
   // startRadio resolves false both when nothing matched and when the request failed (network, server): a failure's own
-  // message is the real reason, so it is shown instead of "not enough music". Pressing Start again retries.
+  // message is the real reason, so it is shown instead of "not enough music". Pressing Start again retries. Null when
+  // something else was started meanwhile: nothing to show.
   const err = failed ? failed.reason ?? tx('web.music.notEnoughMusicTo') : null;
 
   if (!params.seed) return <Screen>{null}</Screen>;

@@ -2,6 +2,7 @@
  * The queue of a radio (and of Endless on the web): which songs of a top-up go into it, and Shuffle. When every song that
  * fits has been played, the server sends the ones played longest ago again. The players used to drop every song already in
  * the queue, played or not, so a radio over few songs stopped after its first round. So a song can be in the queue twice.
+ * And which of several starts of a queue is the newest.
  *
  * Pure and dependency-free: copied to web/src/player and apps/mobile/src/player by scripts/sync-types.mjs.
  */
@@ -54,4 +55,17 @@ export function shuffledQueue<T extends { id: string }>(queue: readonly T[], ind
     [rest[i], rest[j]] = [rest[j], rest[i]];
   }
   return current ? [current, ...apart(rest, current)] : apart(rest);
+}
+
+/**
+ * Counts the starts of one player: everything that puts a new queue in place (Play, a radio, a mix, Your DJ) or empties
+ * it. Each calls this when it is pressed, before it asks the server, and what it gets tells whether it is still the
+ * newest. When it is not, its answer came late and is dropped, a failure too: it used to replace what was started since.
+ */
+export function startCounter(): () => () => boolean {
+  let newest = 0;
+  return () => {
+    const mine = ++newest;
+    return () => mine === newest;
+  };
 }

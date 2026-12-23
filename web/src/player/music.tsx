@@ -26,7 +26,7 @@ import { explicitTitle } from '../utils/explicit';
 import { isStation, stationChannelId } from './station';
 import { externalWatchLink, isExternal, startExternal } from './external';
 import { fromSaved, resumeKey, resumeStartMs, toSaved } from './musicResume';
-import { apart, newForQueue, shuffledQueue } from './radioQueue';
+import { apart, newForQueue, shuffledQueue, startCounter } from './radioQueue';
 import { endlessTopUp, radioToSave, radioTopUp, restoredRadio, topUpWanted } from './radioTopUp';
 
 type Repeat = 'off' | 'all' | 'one';
@@ -190,7 +190,10 @@ const Ctx = createContext<MusicApi | null>(null);
  * usePlayItem). The full context changes on every timeupdate while something plays, which re-rendered each card on
  * screen four times a second; this one never changes.
  */
-type MusicActions = Pick<MusicApi, 'playQueue' | 'playAsMix' | 'startYourDj'>;
+type MusicActions = Pick<MusicApi, 'playQueue' | 'playAsMix' | 'startYourDj'> & {
+  /** Counts a start that looks up its songs before it calls one of these (startCounter in radioQueue.ts). */
+  newStart: () => () => boolean;
+};
 const ActionsCtx = createContext<MusicActions | null>(null);
 export function useMusic(): MusicApi {
   const v = useContext(Ctx);
@@ -1637,17 +1640,22 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(iv);
   }, [sleep, pausePlayback, applyMaster, toast]);
 
+  /** Counts the starts of a queue, so an answer that comes after another start is dropped (radioQueue.ts). */
+  const newStart = useRef(startCounter()).current;
+
   /* ---------------- Radio ---------------- */
   /** The radio a top-up is running for: one that has ended must not hold up the next. */
   const radioFetching = useRef<RadioState | null>(null);
   /** What the running radio's top-ups ask with. */
   const radioReq = useRef<DjMixRequest>({});
   const startRadio = useCallback(async (seedId: string, title: string) => {
+    const isNewest = newStart();
     out?.prime(wantGraph());
     const label = tx('web.miniPlayer.radioBasedOnTitle', { title });
     try {
       const asked: DjMixRequest = { harmonic: true, curve: 'steady', mode: stateRef.current.automixOn ? 'mix' : 'radio', presetId: stateRef.current.activePresetId ?? undefined };
       const mix = await api.dj.mix({ seedItemId: seedId, count: 25, ...asked });
+      if (!isNewest()) return;
       const tracks = mix.tracks.map((t) => t.item).filter(isAudio);
       if (!tracks.length) {
         toast.show(tx('web.music.notEnoughMusicTo'));
@@ -1681,9 +1689,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       }
       toast.show(label);
     } catch (e) {
-      toast.error(e);
+      if (isNewest()) toast.error(e);
     }
-  }, [out, toast, unpark, dispatchDj]);
+  }, [newStart, out, toast, unpark, dispatchDj]);
 
   // Keep the radio going: top up when only a few tracks are left.
   useEffect(() => {
@@ -1712,24 +1720,28 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const endlessAnchorRef = useRef<{ session: object; ids: string[] } | null>(null);
   const endlessAnchor = (session: object | null) => (endlessAnchorRef.current?.session === session ? endlessAnchorRef.current?.ids : undefined);
   const playAsMix = useCallback(async (src: MixSource) => {
+    const isNewest = newStart();
     out?.prime(true);
     try {
       let tracks: Item[];
       let start = src.start ?? 0;
-      mixSourceRef.current = null;
+      let source: typeof mixSourceRef.current = null;
       if (src.source || src.smart) {
         const presetId = stateRef.current.activePresetId ?? undefined;
         const base: DjOrderRequest = src.source ? { source: src.source, harmonic: true, presetId } : { itemIds: (src.items ?? []).map((i) => i.id).slice(0, 5000), harmonic: true, presetId };
         const r = await api.dj.order({ ...base, limit: src.source ? MIX_PAGE : 500 });
+        if (!isNewest()) return;
         seedAnalyses(r.analyses);
         tracks = r.items.filter(isAudio);
-        mixSourceRef.current = r.remaining > 0 ? { base, remaining: r.remaining } : null;
+        source = r.remaining > 0 ? { base, remaining: r.remaining } : null;
         start = 0;
       } else tracks = (src.items ?? []).filter(isAudio);
       if (!tracks.length) {
         toast.show(tx('web.music.nothingToMixHere'));
         return;
       }
+      // Only now: a mix that could not start must not take the running one its next page.
+      mixSourceRef.current = source;
       setRadio(null);
       setShuffleState(false);
       setRepeat('off');
@@ -1743,9 +1755,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       window.setTimeout(() => setIndex(Math.max(0, Math.min(start, tracks.length - 1))), 0);
       announceMusicStart();
     } catch (e) {
-      toast.error(e);
+      if (isNewest()) toast.error(e);
     }
-  }, [out, toast, seedAnalyses, dispatchDj, unpark]);
+  }, [newStart, out, toast, seedAnalyses, dispatchDj, unpark]);
 
   // Keep a mix going: the next page of a big source, then (Endless) similar tracks from the library.
   useEffect(() => {
@@ -1817,12 +1829,14 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   }, [host]);
 
   const startYourDj = useCallback(async () => {
+    const isNewest = newStart();
     out?.prime(true);
     setYourDjStarting(true);
     try {
       const presetId = stateRef.current.activePresetId ?? undefined;
       djPresetRef.current = presetId ?? null;
       const session = await api.dj.session(presetId ? { presetId } : {});
+      if (!isNewest()) return;
       const tracks = session.items.filter(isAudio);
       if (!tracks.length) {
         toast.show(session.note || tx('web.music.yourDjNeedsA'));
@@ -1845,11 +1859,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       window.setTimeout(() => setIndex(0), 0);
     } catch (e) {
       console.debug('[your dj] start failed', e);
-      toast.show(tx('web.music.yourDjIsntAvailable'));
+      if (isNewest()) toast.show(tx('web.music.yourDjIsntAvailable'));
     } finally {
       setYourDjStarting(false);
     }
-  }, [out, toast, seedAnalyses, dispatchDj, introduce, host, unpark]);
+  }, [newStart, out, toast, seedAnalyses, dispatchDj, introduce, host, unpark]);
 
   /** Apply a new direction (switch / request): it replaces what was coming up and starts with the next track. */
   const turnTo = useCallback((session: DjSession) => {
@@ -2082,6 +2096,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       queue, index, current, info, playing, loading, positionMs, durationMs, volume, muted, shuffle, repeat, chapters,
       playQueue: (items, start = 0, startMs, shuffleAll) => {
         if (!items.length) return;
+        newStart();
         out?.prime(wantGraph());
         abortGap(false);
         host?.cancel();
@@ -2103,7 +2118,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         if (list.some((it) => it.type === 'track' || isStation(it))) announceMusicStart();
       },
       enqueue: (items, playNext) => {
-        if (!stateRef.current.queue.length) unpark();
+        if (!stateRef.current.queue.length) {
+          newStart();
+          unpark();
+        }
         setQueue((q) => {
           if (!q.length) {
             out?.prime(wantGraph());
@@ -2151,6 +2169,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         setQueue((q) => q.slice(0, index + 1));
       },
       clear: () => {
+        newStart();
         unpark();
         forgetResume();
         abortGap(false);
@@ -2265,7 +2284,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     playQueue: (...a) => latest.current.playQueue(...a),
     playAsMix: (...a) => latest.current.playAsMix(...a),
     startYourDj: () => latest.current.startYourDj(),
-  }), []);
+    newStart,
+  }), [newStart]);
 
   return (
     <Ctx.Provider value={value}>
@@ -2286,6 +2306,7 @@ export function usePlayItem() {
   const toast = useToast();
   return useCallback(
     async (item: Item, opts: { shuffle?: boolean; fromStart?: boolean } & TrackChoice = {}) => {
+      let isNewest = () => true;
       try {
         // A plugin's film, episode or channel: the source player; its song plays below like a library track.
         if (isExternal(item) && item.external.kind !== 'track') {
@@ -2306,25 +2327,31 @@ export function usePlayItem() {
           music.playQueue([item]);
           return;
         }
+        // These look up their songs first: what is started meanwhile stays.
+        if (isAudio(item) || ['podcast', 'audiobook', 'album', 'artist', 'playlist'].includes(item.type)) isNewest = music.newStart();
         if (item.type === 'podcast') {
           const ep = await api.items.next(item.id).catch(() => null);
+          if (!isNewest()) return;
           if (ep) music.playQueue([ep]);
           else toast.show(tx('web.music.noEpisodesToPlay'));
           return;
         }
         if (item.type === 'audiobook') {
           const parts = (await api.items.children(item.id, { sort: 'index', limit: 1000 })).items.filter(isAudio);
+          if (!isNewest()) return;
           if (!parts.length) {
             toast.show(tx('web.music.nothingToPlay'));
             return;
           }
           const resumeAt = opts.fromStart ? null : await api.items.next(item.id).catch(() => null);
+          if (!isNewest()) return;
           const i = resumeAt ? parts.findIndex((p) => p.id === resumeAt.id) : 0;
           music.playQueue(i >= 0 && resumeAt ? parts.map((p) => (p.id === resumeAt.id ? resumeAt : p)) : parts, Math.max(0, i));
           return;
         }
         if (isAudio(item) && item.parentId) {
           const album = (await api.items.children(item.parentId, { sort: 'index', limit: 1000 }).catch(() => null))?.items.filter(isAudio) ?? [];
+          if (!isNewest()) return;
           const i = album.findIndex((t) => t.id === item.id);
           if (i >= 0) music.playQueue(album, i);
           else music.playQueue([item]);
@@ -2332,8 +2359,10 @@ export function usePlayItem() {
         }
         if (item.type === 'album' || item.type === 'artist' || item.type === 'playlist' || item.type === 'track') {
           const tracks = await tracksFor(item);
+          if (!isNewest()) return;
           if (!tracks.length && item.type === 'playlist') {
             const kids = (await api.items.children(item.id, { limit: 500 })).items;
+            if (!isNewest()) return;
             const firstVideo = kids.find(isVideo);
             if (firstVideo) {
               navigate(playLink(firstVideo));
@@ -2356,7 +2385,7 @@ export function usePlayItem() {
         }
         navigate(`/item/${item.id}`);
       } catch (e) {
-        toast.error(e);
+        if (isNewest()) toast.error(e);
       }
     },
     [navigate, music, toast],
@@ -2379,18 +2408,20 @@ export function usePlayAsMix() {
   const toast = useToast();
   return useCallback(async (item: Item, opts: { shuffle?: boolean } = {}) => {
     if (!music) return;
+    const isNewest = music.newStart();
     try {
       const label = item.title;
       if (item.type === 'artist') return music.playAsMix({ label, source: { type: 'artist', id: item.id } });
       if (opts.shuffle && (item.type === 'album' || item.type === 'playlist')) return music.playAsMix({ label, source: { type: item.type, id: item.id } });
       const tracks = await tracksFor(item);
+      if (!isNewest()) return;
       if (!tracks.length) {
         toast.show(tx('web.music.nothingToMixHere'));
         return;
       }
       return music.playAsMix({ label, items: tracks });
     } catch (e) {
-      toast.error(e);
+      if (isNewest()) toast.error(e);
     }
   }, [music, toast]);
 }

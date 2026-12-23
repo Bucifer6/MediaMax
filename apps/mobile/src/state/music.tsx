@@ -63,7 +63,7 @@ import { isStation, setStationPlayer, stationChannelId, stationItem } from '@/pl
 import { openNowPlaying } from '@/utils/nav';
 import { isPluginItem, startPluginItem } from '@/player/pluginItem';
 import { fromSaved, resumeKey, resumeStartMs, toSaved } from '@/player/musicResume';
-import { newForQueue, shuffledQueue } from '@/player/radioQueue';
+import { newForQueue, shuffledQueue, startCounter } from '@/player/radioQueue';
 import { radioToSave, restoredRadio, type RandomPages } from '@/player/radioResume';
 
 /** A library stream, or a radio station's live stream (Live TV, audio-only HLS). */
@@ -151,10 +151,11 @@ interface MusicValue {
    * genres, a mood (energy band), a beat (BPM) or a decade. Plain Radio (never a Mix), topped up as it plays.
    * False when nothing matched or the request failed: a failure goes to `onError` when given (the caller shows it),
    * else to the player's `error`. Nothing matched is not a failure: the caller shows its own, translated, message.
+   * Null when something else was started before the answer came: that plays on, and there is nothing to say or open.
    */
-  startRadio: (req: DjMixRequest, label: string, opts?: { onError?: (message: string) => void }) => Promise<boolean>;
-  /** Random play: random library tracks (optionally of one library / genre), fading like any other queue. */
-  playRandom: (opts?: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void }) => Promise<boolean>;
+  startRadio: (req: DjMixRequest, label: string, opts?: { onError?: (message: string) => void }) => Promise<boolean | null>;
+  /** Random play: random library tracks (optionally of one library / genre), fading like any other queue. As startRadio. */
+  playRandom: (opts?: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void }) => Promise<boolean | null>;
   /** The radio or random play the queue is, if any (its label, and whether it is random play). */
   radio: { label: string; random: boolean } | null;
   /** BPM / beat grid / energy of a track (cached; null when it can't be analysed). Drives the visualiser. */
@@ -1413,11 +1414,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     };
   }, [sleep, livePlayer, pauseAny]);
 
+  /** Counts the starts of a queue, so an answer that comes after another start is dropped (radioQueue.ts). */
+  const newStart = useRef(startCounter()).current;
   const playQueue = useCallback(
     (items: Item[], startIndex = 0, opts: { shuffle?: boolean; startMs?: number; open?: boolean } = {}) => {
       const wanted = items[startIndex];
       const tracks = items.filter((i) => isAudioItem(i.type));
       if (!tracks.length) return;
+      newStart();
       addedRef.current.clear();
       cutFade();
       unpark();
@@ -1446,7 +1450,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       // Music started on this phone opens Now Playing full screen (audiobooks and podcasts keep the mini player).
       if (opts.open !== false && list.some((i) => i.type === 'track' || i.type === 'station')) openNowPlaying();
     },
-    [cutFade, unpark],
+    [newStart, cutFade, unpark],
   );
 
   // Live TV radio stations (utils/nav playChannel) play here, like music.
@@ -1496,12 +1500,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   };
 
   const startRadio = useCallback(
-    async (req: DjMixRequest, label: string, opts: { onError?: (message: string) => void } = {}): Promise<boolean> => {
+    async (req: DjMixRequest, label: string, opts: { onError?: (message: string) => void } = {}): Promise<boolean | null> => {
       const a = apiRef.current;
       if (!a) return false;
+      const isNewest = newStart();
       const base = radioStartRequest(req);
       try {
         const mix = await a.djMix({ ...base, count: 25 });
+        if (!isNewest()) return null;
         seedAnalyses(mix.tracks);
         const tracks = mix.tracks.map((t) => t.item).filter((i) => i.type === 'track');
         if (!tracks.length) return false;
@@ -1513,6 +1519,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         startRadioQueue(tracks, label, false, keep);
         return true;
       } catch (e) {
+        if (!isNewest()) return null;
         // Nothing matched is no failure: false, and the caller says so in the viewer's language.
         const message = radioFailure(e);
         if (message == null) return false;
@@ -1522,7 +1529,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [seedAnalyses, cutFade],
+    [newStart, seedAnalyses, cutFade],
   );
 
   const randomPage = async (r: RandomPages, limit: number): Promise<Item[]> => {
@@ -1535,15 +1542,18 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   };
 
   const playRandom = useCallback(
-    async (opts: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void } = {}): Promise<boolean> => {
+    async (opts: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void } = {}): Promise<boolean | null> => {
+      const isNewest = newStart();
       const r: RandomPages = { query: { libraryId: opts.libraryId, genre: opts.genre }, seed: Math.floor(Math.random() * 1e9), offset: 0, done: false };
       try {
         const tracks = await randomPage(r, 50);
+        if (!isNewest()) return null;
         if (!tracks.length) return false;
         randomRef.current = r;
         startRadioQueue(tracks, opts.label ?? tx('app.radio.randomPlay'), true, null);
         return true;
       } catch (e) {
+        if (!isNewest()) return null;
         const message = radioFailure(e);
         if (message == null) return false;
         if (opts.onError) opts.onError(message);
@@ -1552,7 +1562,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cutFade],
+    [newStart, cutFade],
   );
 
   // Keep a radio / random play going: more when only a few tracks are left.
@@ -1783,6 +1793,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         if (i === index || target === queue[index]) setReloadTick((n) => n + 1);
       },
       stop: () => {
+        newStart();
         cutFade();
         releaseStandby();
         if (castModeRef.current) void castClientRef.current?.stop().catch(() => undefined);

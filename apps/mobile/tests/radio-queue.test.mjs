@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newForQueue, shuffledQueue } from '../src/player/radioQueue.ts';
+import { newForQueue, shuffledQueue, startCounter } from '../src/player/radioQueue.ts';
 
 const songs = (...ids) => ids.map((id) => ({ id }));
 // The provider needs React Native, so the wiring is read from its source.
@@ -51,4 +51,36 @@ test('after reopening, Play and a tap on the current song in the queue (the car\
   assert.match(toggle, /unpark\(\);\s*startWhereLeft\(parked, cur\);/);
   assert.match(jumpTo, /const parked = parkedRef\.current;\s*unpark\(\);/, 'read before the queue is let go');
   assert.match(jumpTo, /else if \(target && i === index\) startWhereLeft\(parked, target\);/, 'not another copy of the song');
+});
+
+test('of two starts the last one pressed wins, in whatever order the answers come', () => {
+  const newStart = startCounter();
+  const radio = newStart(), second = newStart();
+  assert.deepEqual([radio(), second()], [false, true]);
+  newStart(); // an ordinary Play
+  assert.deepEqual([radio(), second()], [false, false]);
+});
+
+test('every start counts; a Radio or Shuffle All that another start came after changes nothing and has nothing to say', () => {
+  const part = (from, to) => {
+    const at = music.indexOf(from);
+    assert.ok(at >= 0, from);
+    return music.slice(at, music.indexOf(to, at));
+  };
+  for (const [from, answer] of [['const startRadio = useCallback(', 'const mix = await a.djMix('], ['const playRandom = useCallback(', 'const tracks = await randomPage(']]) {
+    const start = part(from, 'eslint-disable-next-line');
+    assert.ok(start.includes('const isNewest = newStart();') && start.indexOf('const isNewest = newStart();') < start.indexOf('await '), `${from} counts before it asks`);
+    assert.match(start.slice(start.indexOf(answer)), /^[^\n]*\n\s*if \(!isNewest\(\)\) return null;/, `${from} drops a late answer first of all`);
+    assert.match(start, /catch \(e\) \{\s*if \(!isNewest\(\)\) return null;/, `${from} says nothing about a late failure`);
+  }
+  assert.match(part('const playQueue = useCallback(', 'setQueue(list);'), /if \(!tracks\.length\) return;\s*newStart\(\);/);
+  assert.match(part('      stop: () => {', 'setQueue([]);'), /newStart\(\);/, 'nothing starts after Stop');
+});
+
+test('the screens show a message only for false: null is a start another one came after', () => {
+  for (const [file, calls] of [['src/components/MusicHome.tsx', 2], ['src/components/RadioMixSheet.tsx', 1], ['src/components/SongMenu.tsx', 1], ['src/car/CarBridge.tsx', 1], ['app/radio.tsx', 1]]) {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.equal((source.match(/\.(startRadio|playRandom)\(/g) ?? []).length, calls, file);
+    assert.equal((source.match(/ok === false/g) ?? []).length, calls, `${file}: ok === false`);
+  }
 });

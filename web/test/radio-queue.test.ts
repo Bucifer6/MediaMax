@@ -1,9 +1,10 @@
 // Which songs of a top-up go into the queue (src/player/radioQueue.ts, a copy of shared/src/radioQueue.ts): a radio
-// that has played everything that fits goes round again instead of stopping. And Shuffle in such a queue.
+// that has played everything that fits goes round again instead of stopping. Shuffle in such a queue. And which of two
+// starts pressed one after the other wins.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { apart, newForQueue, shuffledQueue } from '../src/player/radioQueue';
+import { apart, newForQueue, shuffledQueue, startCounter } from '../src/player/radioQueue';
 
 const songs = (...ids: string[]) => ids.map((id) => ({ id }));
 const ids = (list: { id: string }[]) => list.map((x) => x.id);
@@ -157,4 +158,83 @@ test('the player: a Radio ends the mix it was started in, and blends on when tha
   assert.match(start, /setRadio\(\{ seedId, label, blend: !!st\.mixSession \|\| !!st\.radio\?\.blend \}\);/);
   assert.match(music, /const automixOn = !!mixSession \|\| !!radio\?\.blend \|\| automixPref;/);
   assert.match(music, /if \(!on\) \{\s*setMixSession\(null\);\s*setRadio\(\(r\) => \(r\?\.blend \? \{ \.\.\.r, blend: false \} : r\)\);/, 'Automix off');
+});
+
+/** Presses starts and answers them in any order, as the players do: an answer that is not the newest start's is dropped. */
+function pressed() {
+  const newStart = startCounter();
+  const plays: string[] = [];
+  return {
+    plays,
+    /** A start that asks the server: what it gives back is its answer. */
+    ask: (name: string) => {
+      const isNewest = newStart();
+      return () => {
+        if (isNewest()) plays.push(name);
+      };
+    },
+    /** One that plays at once. */
+    play: (name: string) => {
+      newStart();
+      plays.push(name);
+    },
+  };
+}
+
+test('starts: the last one pressed wins, in whatever order the answers come', () => {
+  const p = pressed();
+  const first = p.ask('first'), second = p.ask('second');
+  second();
+  first();
+  assert.deepEqual(p.plays, ['second'], 'the first answer comes last');
+  const third = p.ask('third'), fourth = p.ask('fourth');
+  third();
+  fourth();
+  assert.deepEqual(p.plays, ['second', 'fourth'], 'the answers come in order');
+});
+
+test('starts: an ordinary Play also ends the wait for an answer; one that nothing came after is played', () => {
+  const p = pressed();
+  const radio = p.ask('radio');
+  p.play('album');
+  radio();
+  assert.deepEqual(p.plays, ['album']);
+  p.ask('radio two')();
+  assert.deepEqual(p.plays, ['album', 'radio two']);
+});
+
+test('starts: each player counts its own', () => {
+  const one = startCounter(), two = startCounter();
+  const isNewest = one();
+  two();
+  assert.equal(isNewest(), true);
+});
+
+test('the player: every start counts, and each one that waits for an answer looks whether it is still the newest', () => {
+  const music = readFileSync(new URL('../src/player/music.tsx', import.meta.url), 'utf8');
+  const part = (from: string, to: string) => {
+    const at = music.indexOf(from);
+    assert.ok(at >= 0, from);
+    return music.slice(at, music.indexOf(to, at));
+  };
+  for (const [from, answer] of [
+    ['const startRadio = useCallback(', 'const mix = await api.dj.mix('],
+    ['const playAsMix = useCallback(', 'const r = await api.dj.order('],
+    ['const startYourDj = useCallback(', 'const session = await api.dj.session('],
+  ]) {
+    const start = part(from, '\n  }, [');
+    assert.ok(start.indexOf('const isNewest = newStart();') < start.indexOf('await ') && start.includes('const isNewest = newStart();'), `${from} counts before it asks`);
+    assert.match(start.slice(start.indexOf(answer)), /^[^\n]*\n\s*if \(!isNewest\(\)\) return;/, `${from} drops a late answer first of all`);
+    assert.match(start, /catch \(e\) \{(\s*console\.debug\([^\n]*)?\s*if \(isNewest\(\)\) toast\./, `${from} says nothing about a late failure`);
+  }
+  // Play and Mix on an album, an artist, a podcast ...: they look up the songs first.
+  for (const lookUp of [part("isNewest = music.newStart();", "if (item.type === 'collection')"), part('export function usePlayAsMix()', '\n}')]) {
+    const lines = lookUp.split('\n');
+    const asks = lines.flatMap((line, i) => (line.includes('await ') ? [i] : []));
+    assert.ok(asks.length > 0);
+    for (const i of asks) assert.match(lines[i + 1], /if \(!isNewest\(\)\) return;/, lines[i].trim());
+  }
+  assert.match(part('      playQueue: (items, start = 0', 'setQueue(list);'), /if \(!items\.length\) return;\s*newStart\(\);/);
+  assert.match(part('      enqueue: (items, playNext) => {', 'setQueue('), /if \(!stateRef\.current\.queue\.length\) \{\s*newStart\(\);/, 'a song added to an empty queue plays');
+  assert.match(part('      clear: () => {', 'setQueue([]);'), /newStart\(\);/, 'nothing starts after Clear');
 });
