@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileFields, fileTracks, newFollow } from '../src/player/fileFollow.ts';
-import { answerOf, kindOver, linkedTracks, olderTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
+import { answerOf, fileAfter, kindOver, linkedTracks, mainAbove, olderTracks, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
 import { buildPlaybackRequest } from '../src/player/warmupCore.ts';
 
 /** What the server answers; `subs`: the subtitles the player draws itself. */
@@ -305,4 +305,57 @@ test('a repackaged stream has the film from where it was asked for to what is ma
   assert.equal(await streamHas(remux, 310_000, async () => '{"error":"session_ended"}'), false);
   assert.equal(await streamHas(remux, 310_000, () => Promise.reject(new Error('no network'))), false);
   for (const whole of [pi('direct'), pi('transcode', 0)]) assert.equal(await streamHas(whole, 330_000, never), true);
+});
+
+/* ------------------------------ Auto goes up to the main file ------------------------------ */
+
+const copyFor = (speedOnly: boolean) => ({ ...answer('c', 1, 4, [3, 4]), mainFile: { mediaId: 'm', bitrate: 60_000, speedOnly } });
+
+test('Auto may go up to the main file when only the speed was against it, unless a version was picked or a copy failed', () => {
+  const pi = copyFor(true);
+  const follow = tracksAfter(newFollow(), pi, false).follow;
+  assert.equal(mainAbove(follow, pi), 60_000);
+  assert.equal(mainAbove(follow, copyFor(false)), null);
+  assert.equal(mainAbove(follow, { ...pi, mainFile: undefined }), null, 'an older server');
+  assert.equal(mainAbove({ ...follow, picked: 'c' }, pi), null);
+  assert.equal(mainAbove({ ...follow, stay: 'm' }, pi), null);
+  assert.equal(mainAbove(follow, null), null);
+});
+
+test('only that step names the main file; every other one carries on with the file that plays', () => {
+  assert.deepEqual((['step', 'original', 'main'] as const).map(stepKind), ['carry', 'carry', 'main']);
+});
+
+test('a subtitle picked while the main file is on its way is asked for with it, and is the one shown', () => {
+  let follow = tracksAfter(newFollow(), copyFor(true), false).follow;
+  assert.deepEqual(fileFields(follow, stepKind('main')), { mediaId: 'm', tracksFrom: 'c', audioStreamIndex: 1, subtitleShown: 4 });
+  follow = fileTracks(follow, { subtitle: 3 });
+  // The first answer would be the subtitle that was on before: it is not used, and the main file is asked for again.
+  assert.deepEqual(fileFields(follow, stepKind('main')), { mediaId: 'm', tracksFrom: 'c', audioStreamIndex: 1, subtitleShown: 3 });
+  assert.deepEqual(shown(tracksAfter(follow, answer('m', 2, 7, [6, 7]), false)), [2, 7, false]);
+});
+
+test('the main file has no subtitle like the one that is on: the settings chose instead', () => {
+  const track = (index: number, language: string | null, forced = false) => ({ index, language, title: null, default: false, forced, url: '' });
+  const listed = [track(3, 'fre'), track(4, 'eng'), track(5, 'eng', true), track(6, null)];
+  const main = (subtitleIndex: number | null | undefined) => ({ subtitleIndex, subtitles: [track(7, 'en'), track(8, 'fr'), track(9, 'und')] });
+  assert.equal(subtitleLost(4, listed, main(7)), false, 'eng is en');
+  assert.equal(subtitleLost(3, listed, main(7)), true, 'English instead of French');
+  assert.equal(subtitleLost(3, listed, main(null)), true, 'none instead of French');
+  assert.equal(subtitleLost(5, listed, main(7)), true, 'a full one instead of the forced one');
+  assert.equal(subtitleLost(6, listed, main(9)), false, 'neither says its language');
+  assert.equal(subtitleLost(null, listed, main(null)), false, 'off is off');
+  assert.equal(subtitleLost(4, listed, main(undefined)), false, 'an older server');
+});
+
+test('the main file fails after Auto went up to it: back to the copy, which played', () => {
+  const up = tracksAfter(tracksAfter(newFollow(), copyFor(true), false).follow, answer('m', 2, 7, [6, 7]), false).follow;
+  // Sound and subtitle by the numbers of the main file, where they were last read.
+  assert.deepEqual(fileFields(fileAfter(up, 'm', 'c')!, 'carry'), { mediaId: 'c', tracksFrom: 'm', audioStreamIndex: 2, subtitleShown: 7 });
+  assert.deepEqual(fileFields(fileAfter(up, 'm', null)!, 'carry'), { mediaId: 'm', tracksFrom: 'm', audioStreamIndex: 2, subtitleShown: 7, forceTranscode: true });
+  // The copy itself failed.
+  const copy = tracksAfter(newFollow(), copyFor(true), false).follow;
+  assert.equal(fileFields(fileAfter(copy, 'c', 'c')!, 'carry').mediaId, 'm');
+  // The main file didn't even start.
+  assert.equal(fileFields(fileAfter(copy, 'm', 'c')!, 'carry').mediaId, 'c');
 });

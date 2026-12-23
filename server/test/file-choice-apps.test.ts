@@ -21,7 +21,7 @@ const { diskCheck } = await import('../src/util/onDisk.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { buildApp } = await import('../src/app.ts');
 const { fileFields, fileTracks, newFollow } = await import('../../web/src/player/fileFollow.ts');
-const { answerOf, kindOver, linkedTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } = await import('../../web/src/player/filmStart.ts');
+const { answerOf, fileAfter, kindOver, linkedTracks, mainAbove, stepKind, streamHas, subtitleLost, subtitleRestarts, subtitlesChanged, tracksAfter } = await import('../../web/src/player/filmStart.ts');
 const { buildCastRequest, buildPlaybackRequest, warmStartMs } = await import('../../web/src/player/warmupCore.ts');
 const { castDeviceProfile } = await import('../../web/src/player/cast.ts');
 
@@ -104,6 +104,8 @@ const nameOf = (tracks: { index: number; language?: string | null }[], index: nu
 class Player {
   follow = newFollow();
   maxBitrate: number | null = null;
+  /** What the connection was measured at. */
+  kbps = 200_000;
   info!: PlaybackInfo;
   subtitle: number | null | undefined;
   item!: Item;
@@ -111,7 +113,7 @@ class Player {
 
   body(kind: FileKind, startMs: number, burn = false) {
     const auto = this.maxBitrate == null;
-    return buildPlaybackRequest({ startMs, file: fileFields(this.follow, kind), burn, maxBitrate: this.maxBitrate, auto, kbps: auto ? 200_000 : null, profile: browser, comforts: {} });
+    return buildPlaybackRequest({ startMs, file: fileFields(this.follow, kind), burn, maxBitrate: this.maxBitrate, auto, kbps: auto ? this.kbps : null, profile: browser, comforts: {} });
   }
   async ask(body: PlaybackRequest) {
     this.info = await askToPlay(this.itemId, body);
@@ -288,6 +290,59 @@ test('a skip while the server still chooses a file for the new quality', async (
   } finally {
     diskCheck.stat = stat;
   }
+});
+
+test('Auto goes up to the main file, with what the viewer picks on the way', async () => {
+  const { id, uhd, hd } = film();
+  // A main file that this browser plays, once the connection is fast enough. Dutch is only in the copy.
+  fs.copyFileSync(copyFile, db.get<{ path: string }>('SELECT path FROM media WHERE id = ?', uhd)!.path);
+  db.run("UPDATE media SET container = 'mp4', video_codec = 'h264', hdr = 0, video_range = 'null', subs = ? WHERE id = ?", JSON.stringify([text(3, 'eng'), text(4, 'fre')]), uhd);
+  db.run('UPDATE media SET subs = ? WHERE id = ?', JSON.stringify([text(3, 'fre'), text(4, 'eng'), text(5, 'dut')]), hd);
+  const p = new Player(id);
+  let latest = 0;
+  const ask = (sent: Promise<PlaybackInfo>) => {
+    const n = ++latest;
+    return answerOf(sent, () => n !== latest, () => {});
+  };
+  const up = stepKind('main');
+  p.kbps = 30_000;
+  assert.deepEqual(await p.play(60_000), [hd, 'eng', 'eng']);
+  assert.equal(mainAbove(p.follow, p.info), 60_000);
+
+  p.kbps = 200_000;
+  const first = askToPlay(id, p.body(up, 70_000));
+  const overtaken = ask(first);
+  const french = p.info.subtitles.find((s) => s.language === 'fre')!.index;
+  p.follow = fileTracks(p.follow, { subtitle: french });
+  const second = ask(askToPlay(id, p.body(up, 70_000)));
+  assert.equal(await overtaken, null);
+  const late = await first;
+  assert.equal(nameOf(late.subtitles, late.subtitleIndex), 'eng', 'it would have put the English one back');
+  const answer = (await second)!;
+  assert.deepEqual([answer.mediaId, nameOf(answer.subtitles, answer.subtitleIndex)], [uhd, 'fre']);
+
+  // Another sound makes a new stream of the copy at once; the next step up has it too.
+  p.follow = fileTracks(p.follow, { audio: p.info.audioStreams.find((a) => a.language === 'fre')!.index });
+  p.kbps = 30_000;
+  assert.deepEqual(await p.skip(80_000), [hd, 'fre', 'fre']);
+  p.kbps = 200_000;
+  const copy = p.follow.playing;
+  const { subtitles } = p.info;
+  assert.deepEqual(await p.ask(p.body(up, 90_000)), [uhd, 'fre', 'fre']);
+  assert.equal(p.info.method, 'remux');
+  assert.equal(mainAbove(p.follow, p.info), null, 'nothing above it');
+  assert.equal(subtitleLost(french, subtitles, p.info), false);
+
+  // The main file can't be played after all: the copy again, then the usual order.
+  p.follow = fileAfter(p.follow, uhd, copy)!;
+  assert.deepEqual(await p.skip(100_000), [hd, 'fre', 'fre']);
+
+  // The player draws a subtitle itself, so the server learns of Dutch with the step up.
+  p.follow = fileTracks(p.follow, { subtitle: subtitles.find((s) => s.language === 'dut')!.index });
+  const without = await askToPlay(id, p.body(up, 110_000));
+  assert.equal(without.mediaId, uhd);
+  assert.equal(subtitleLost(p.follow.subtitle, subtitles, without), true);
+  assert.deepEqual(await p.skip(110_000), [hd, 'fre', 'dut'], 'the copy carries on');
 });
 
 test('subtitles downloaded and deleted: the text on screen, though the numbers of the others shift', async () => {

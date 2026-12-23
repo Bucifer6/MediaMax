@@ -1,12 +1,12 @@
 import type { PlaybackInfo } from '@mediamax/shared';
 import { getToken } from '../api/client';
 import { supportsMse, supportsNativeHls } from './deviceProfile';
-import { hlsRecovery } from './hlsRecovery';
+import { hlsRecovery, PAST_END, type FatalCause } from './hlsRecovery';
 import { t as tr } from '../i18n';
 
 export interface AttachOptions {
   /** Called on unrecoverable errors. `kind` lets callers decide on fallbacks. */
-  onFatal: (kind: 'hls' | 'mpegts' | 'native' | 'unsupported', message: string) => void;
+  onFatal: (kind: 'hls' | 'mpegts' | 'native' | 'unsupported', message: string, cause?: FatalCause) => void;
   live?: boolean;
   /**
    * Our ABR (abr.ts) drives quality: hls.js's own level switching is disabled after the manifest loads, and the stream
@@ -108,12 +108,16 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
       });
       const recovery = hlsRecovery({
         media: () => hls.recoverMediaError(),
-        network: () => hls.startLoad(),
-        fatal: (message) => opts.onFatal('hls', message),
+        // Without the playlist itself there is nothing to go on loading, and hls.js would never say so. (Live TV watches its start itself.)
+        network: () => (hls.levels.length || opts.live ? hls.startLoad() : hls.loadSource(url)),
+        fatal: (message, cause) => opts.onFatal('hls', message, cause),
       });
       hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (!data.fatal) return;
-        recovery.error(data.type, data.details || 'Playback error');
+        const status = opts.live ? undefined : data.response?.code;
+        // hls.js would ask its other qualities for the same place first.
+        if (status === PAST_END) hls.stopLoad();
+        else if (!data.fatal) return;
+        recovery.error(data.type, data.details || 'Playback error', status);
       });
       hls.on(Hls.Events.FRAG_BUFFERED, () => recovery.healthy());
       if (opts.manualLevels) {
@@ -181,7 +185,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
       if (!opts.live && start != null) el.addEventListener('playing', onFirstPlay, { once: true });
       el.src = url;
       // The element is the HLS player here: its error (session gone, segment 404) is the stream failing for good.
-      const onErr = () => opts.onFatal('hls', el.error?.message || tr('web.engine.couldNotPlay'));
+      const onErr = () => opts.onFatal('hls', el.error?.message || tr('web.engine.couldNotPlay'), undecodable(el));
       el.addEventListener('error', onErr);
       return {
         engine: 'native-hls',
@@ -230,7 +234,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
   }
 
   el.src = url;
-  const onErr = () => opts.onFatal('native', el.error?.message || tr('web.engine.couldNotPlay'));
+  const onErr = () => opts.onFatal('native', el.error?.message || tr('web.engine.couldNotPlay'), undecodable(el));
   el.addEventListener('error', onErr);
   return {
     engine: 'native',
@@ -240,6 +244,9 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
     },
   };
 }
+
+/** MEDIA_ERR_DECODE. A file that can't be loaded and one of an unknown kind have the same code (4), so neither counts. */
+const undecodable = (el: HTMLMediaElement): FatalCause => ({ decode: el.error?.code === 3 });
 
 function detach(el: HTMLMediaElement) {
   try {

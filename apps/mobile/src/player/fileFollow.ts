@@ -73,6 +73,25 @@ export function fileTracks(f: FileFollow, o: { audio?: number; subtitle?: number
   };
 }
 
+/** The playing file can't be played here: the main file next, then that file converted; null: nothing left. */
+export function fileFailed(f: FileFollow): FileFollow | null {
+  if (f.convert) return null;
+  if (!f.picked && !f.stay && f.main && f.playing !== f.main) return { ...f, stay: f.main };
+  return { ...f, convert: true };
+}
+
+/**
+ * What to do when a film stops with an error: 'file' (what `fileFailed` says next), the same file again, or the message.
+ * `shown`: this file has shown a picture in this film, in any load. `decode`: the player can't decode it.
+ * `request`: the start request itself failed, with this error code.
+ */
+export function afterFailure(o: { shown: boolean; decode: boolean; request?: { code: string | null }; canReconnect: () => boolean }): 'file' | 'reconnect' | 'error' {
+  // Without a stream only one refusal can be about the file; a limit, a missing permission or the network is for the viewer to read.
+  if (o.request) return o.request.code === 'stream_failed' && !o.shown ? 'file' : 'error';
+  if (!o.shown || o.decode) return 'file';
+  return o.canReconnect() ? 'reconnect' : 'error';
+}
+
 /** That file, else the first one. */
 export function playedFile<T extends { id: string }>(media: T[] | null | undefined, mediaId: string | null | undefined): T | undefined {
   return media?.find((m) => m.id === mediaId) ?? media?.[0];

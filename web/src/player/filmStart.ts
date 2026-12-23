@@ -1,11 +1,12 @@
 /**
  * The answer to a start (VideoPlayer.tsx): whether it still counts, and which sound and subtitle the player shows with
- * it; and when another start is needed: a subtitle picked, downloaded or deleted, a seek on a Cast device. Pure,
- * unit-tested in test/filmStart.test.ts. Which file is which: fileFollow.ts.
+ * it; and when another start is needed: a subtitle picked, downloaded or deleted, a seek on a Cast device, a step of Auto
+ * to the main file and back. Pure, unit-tested in test/filmStart.test.ts. Which file is which: fileFollow.ts.
  */
 import type { MediaSource, PlaybackInfo, SubtitleFormat, SubtitleStream } from '@mediamax/shared';
-import { fileAnswered, fileTracks, newFollow, type FileFollow, type FileKind } from './fileFollow';
-import { pickAudio, pickSubtitle, type AudioPrefs, type SubtitlePrefs } from './playerPrefs';
+import type { StreamLevel } from './abr';
+import { fileAnswered, fileFailed, fileTracks, newFollow, type FileFollow, type FileKind } from './fileFollow';
+import { lang2, pickAudio, pickSubtitle, type AudioPrefs, type SubtitlePrefs } from './playerPrefs';
 import { SUBTITLE_FORMATS } from './warmupCore';
 
 /**
@@ -139,6 +140,35 @@ export function subtitlesChanged(follow: FileFollow, burn: boolean, before: Medi
     numberNow,
   };
 }
+
+/**
+ * The bitrate (kbps) of the main file when Auto may go up to it: a copy plays, and only the connection was against the main
+ * file. Not when the viewer picked that version, nor after a copy failed (the main file plays then).
+ */
+export const mainAbove = (follow: FileFollow, pi: Pick<PlaybackInfo, 'mainFile'> | null): number | null =>
+  (pi?.mainFile?.speedOnly && !follow.picked && !follow.stay ? pi.mainFile.bitrate : null);
+
+/** The kind of the start for a step of Auto. */
+export const stepKind = (target: Exclude<StreamLevel['kind'], 'variant'>): FileKind => (target === 'main' ? 'main' : 'carry');
+
+/**
+ * Whether the main file has no subtitle like the one that is on (`on`, a number in `listed`), so that the viewer's settings
+ * chose one. A subtitle that the player draws itself is picked without a request: the server didn't know when it said that
+ * only the speed was against the main file.
+ */
+export function subtitleLost(on: number | null | undefined, listed: PlaybackInfo['subtitles'], pi: Pick<PlaybackInfo, 'subtitles' | 'subtitleIndex'>): boolean {
+  const was = listed.find((s) => s.index === on);
+  if (!was || pi.subtitleIndex === undefined) return false;
+  const now = pi.subtitles.find((s) => s.index === pi.subtitleIndex);
+  return !now || lang2(now.language) !== lang2(was.language) || now.forced !== was.forced;
+}
+
+/**
+ * What to play after `failed` failed. `copy`: the one that played before Auto left it for the main file, so it comes before
+ * a conversion.
+ */
+export const fileAfter = (follow: FileFollow, failed: string | null, copy: string | null): FileFollow | null =>
+  (copy && failed === follow.main && failed !== copy ? { ...follow, playing: copy } : fileFailed(follow));
 
 /** How much of a stream is made (ms), by its HLS playlist. */
 const madeMs = (playlist: string) => playlist.split('\n').reduce((ms, line) => ms + (line.startsWith('#EXTINF:') ? parseFloat(line.slice(8)) * 1000 || 0 : 0), 0);
