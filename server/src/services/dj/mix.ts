@@ -53,11 +53,17 @@ const TIE_BREAK = 0.005;
  */
 const ARTIST_ROUNDS = 3;
 /**
- * A radio from analysed music without style tags draws from the songs that sound closest to its seed: this many times the
+ * A radio from an analysed song without style tags draws from the songs that sound closest to it: this many times the
  * least a ladder level holds (`ladderMin`), and more until ARTIST_ROUNDS are among them, up to the second number. A
- * seed like few others stops there rather than reach for artists of another sound.
+ * seed like few others stops there rather than reach for artists of another sound. No artist gives more than an even
+ * share of the most while that is enough, or one with hundreds of songs would fill the pool and play song after song.
  */
 const SOUND_POOL = [2, 4];
+/**
+ * How much of the library, closest first, is looked through when songs beyond an artist's share are passed over: less
+ * and artists with many songs still hold the radio, more and it leaves the sound of a seed that few artists share.
+ */
+const SOUND_DEPTH = 0.1;
 /** The share of the library, closest first, that still counts as the seed's sound when much of it was heard this week. */
 const SOUND_SHARE = 0.3;
 
@@ -810,14 +816,56 @@ function tasteScore(ctx: ScoreCtx, c: Cand): number {
   return s;
 }
 
-/** How close `c` is to a profile by style, sound and artist (the part of similarityScore that is the same all through a radio). */
-function closeness(ctx: ScoreCtx, p: StyleProfile, c: Cand): number {
-  let s = 0.45 * styleSimilarity(ctx.map, p, c);
-  // Sound: how the song sounds when both sides have a sound vector, else its timbre, else neutral.
+/**
+ * How much `c` sounds like a profile: the cosine of the sound vectors when both have one, else of the timbres (1 = the
+ * same, 0 = unrelated, below 0 = different); null when there is nothing to compare.
+ */
+function soundCosine(ctx: ScoreCtx, p: StyleProfile, c: Cand): number | null {
   const sv = ctx.sound.get(c.id);
+  if (p.sound && sv && p.sound.length === sv.length) return dot(p.sound, sv);
   const z = ctx.z.get(c.id);
-  s += 0.25 * (p.sound && sv && p.sound.length === sv.length ? Math.max(0, dot(p.sound, sv))
-    : p.z && z && p.z.length === z.length ? Math.max(0, dot(p.z, z)) : 0.5);
+  return p.z && z && p.z.length === z.length ? dot(p.z, z) : null;
+}
+
+/**
+ * soundCosine for every one of `songs`, with a guess for those not analysed yet: the average of its artist's analysed
+ * songs, else of its styles', else 0, which is behind the songs that sound like the profile and before those that sound
+ * different.
+ */
+function soundLikeness(ctx: ScoreCtx, p: StyleProfile, songs: Cand[]): (c: Cand) => number {
+  const sums = new Map<string | number, { sum: number; n: number }>(); // by artist (a string) and by style (a number)
+  for (const c of songs) {
+    const cosine = soundCosine(ctx, p, c);
+    if (cosine == null) continue;
+    for (const key of c.artistId ? [c.artistId, ...c.styles] : c.styles) {
+      const known = sums.get(key);
+      if (known) {
+        known.sum += cosine;
+        known.n++;
+      } else sums.set(key, { sum: cosine, n: 1 });
+    }
+  }
+  const average = (keys: readonly (string | number)[]): number | null => {
+    let sum = 0, n = 0;
+    for (const key of keys) {
+      const known = sums.get(key);
+      if (known) {
+        sum += known.sum;
+        n += known.n;
+      }
+    }
+    return n ? sum / n : null;
+  };
+  return (c) => soundCosine(ctx, p, c) ?? (c.artistId ? average([c.artistId]) : null) ?? average(c.styles) ?? 0;
+}
+
+/**
+ * How close `c` is to a profile by style, sound and artist (the part of similarityScore that is the same all through a
+ * radio). `sound`: how much it sounds like the profile, 1 = the same.
+ */
+function closeness(ctx: ScoreCtx, p: StyleProfile, c: Cand, sound: number): number {
+  let s = 0.45 * styleSimilarity(ctx.map, p, c);
+  s += 0.25 * sound;
   if (c.artistId && p.artistIds.has(c.artistId)) s += 0.1;
   else if (c.artistId) s += 0.08 * (ctx.artistAffinity?.get(c.artistId) ?? 0);
   return s;
@@ -828,7 +876,8 @@ function closeness(ctx: ScoreCtx, p: StyleProfile, c: Cand): number {
  * `prev`. Higher is better (about 0–0.9).
  */
 export function similarityScore(ctx: ScoreCtx, p: StyleProfile, c: Cand, prev: Cand | null): number {
-  let s = closeness(ctx, p, c);
+  const sound = soundCosine(ctx, p, c);
+  let s = closeness(ctx, p, c, sound == null ? 0.5 : Math.max(0, sound)); // neutral when it cannot be compared
   s += 0.05 * (prev?.year != null && c.year != null ? 1 - Math.min(1, Math.abs(prev.year - c.year) / 30) : 0.5);
   s += tasteScore(ctx, c);
   if (prev && c.albumId && c.albumId === prev.albumId) s -= 0.1;
@@ -1116,10 +1165,15 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   const position = () => (req.count != null ? ((history.length + out.length) % 30) / 30 : Math.min(1, clock.totalMs / targetMs));
   const enoughArtists = ARTIST_ROUNDS * (artistGap + 1);
   let bySound: { ref: StyleProfile; songs: Cand[] } | null = null;
-  /** Every song that may play, the closest to `ref` first (sorted once for a radio's anchor); equal ones in any order. */
+  /**
+   * Every song that may play, the closest to `ref` by sound and artist first (sorted once for a radio's anchor); equal
+   * ones in any order. Here a song that was not analysed is guessed (soundLikeness): the neutral value it gets in
+   * similarityScore is more than most real matches have, so a radio would go round the songs nobody has analysed.
+   */
   const closestTo = (ref: StyleProfile): Cand[] => {
     if (bySound?.ref !== ref) {
-      const scored = playable.map((c) => ({ c, s: closeness(ctx, ref, c) + random() * TIE_BREAK }));
+      const likeness = soundLikeness(ctx, ref, playable);
+      const scored = playable.map((c) => ({ c, s: closeness(ctx, ref, c, likeness(c)) + random() * TIE_BREAK }));
       bySound = { ref, songs: scored.sort((x, y) => y.s - x.s).map((x) => x.c) };
     }
     return bySound.songs;
@@ -1128,31 +1182,53 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   const soundPool = (left: Cand[], ref: StyleProfile): { fresh: Cand[]; heardLately: Cand[] } => {
     const open = new Set(left);
     const fresh: Cand[] = [], heardLately: Cand[] = [];
-    const artists = new Set<string | null>();
+    const beyondShare: { c: Cand; nth: number }[] = []; // nth: how many closer songs its artist has
+    const songsBy = new Map<string | null, number>();
     const [enough, most] = SOUND_POOL.map((x) => x * minLevel);
+    const share = Math.ceil(most / enoughArtists);
+    const depth = Math.max(most, SOUND_DEPTH * playable.length);
     const reach = Math.max(most, SOUND_SHARE * playable.length);
     for (const c of closestTo(ref)) {
       if (!open.has(c)) continue;
-      if (fresh.length >= most || (fresh.length >= enough && artists.size >= enoughArtists) || fresh.length + heardLately.length >= reach) break;
-      if (heardThisWeek(c)) heardLately.push(c);
-      else {
-        fresh.push(c);
-        artists.add(c.artistId);
+      if (fresh.length >= most || (fresh.length >= enough && songsBy.size >= enoughArtists)
+        || fresh.length + beyondShare.length >= depth || fresh.length + heardLately.length >= reach) break;
+      if (heardThisWeek(c)) {
+        heardLately.push(c);
+        continue;
       }
+      const nth = songsBy.get(c.artistId) ?? 0;
+      songsBy.set(c.artistId, nth + 1);
+      if (c.artistId && nth >= share) beyondShare.push({ c, nth });
+      else fresh.push(c);
+    }
+    // So few artists have this sound that their shares are not enough to choose from (a mix needs a fitting tempo): more
+    // songs of all of them alike.
+    if (fresh.length < enough) {
+      beyondShare.sort((x, y) => x.nth - y.nth);
+      for (const x of beyondShare.slice(0, most - fresh.length)) fresh.push(x.c);
     }
     return { fresh, heardLately };
   };
+  /** `fresh`, topped up to minLevel with the songs heard this week, least recently played first. */
+  const toppedUp = (fresh: Cand[], heardLately: Cand[]): Cand[] =>
+    fresh.length < minLevel ? fresh.concat(leastRecentFirst(heardLately).slice(0, minLevel - fresh.length)) : fresh;
   /**
    * The songs of `left` at the closest ladder level that holds enough of them, keeping out songs heard this week: the
    * fresh songs when they reach the same level, else the fresh songs at that level topped up to minLevel with its
    * songs heard this week, least recently played first. Without style tags the ladder knows only artists: a level they
-   * alone fill is passed over unless they are enough artists (ARTIST_ROUNDS), and the last level is narrowed to the
-   * sound of `ref`, what the radio stays close to, when that is known (soundPool).
+   * alone fill is passed over unless they are enough artists (ARTIST_ROUNDS).
+   * When `ref`, what the radio stays close to, has no style but its sound is known, the sound decides and not the ladder
+   * (soundPool): there the ladder would follow the style of the last songs, and after one song of another style the
+   * radio stayed with that one.
    * One pass (this runs for every pick over the whole library): narrowByLadder's choice of level, made from counts
    * per level for all songs and for the fresh ones. Fresh songs are a subset of all of them, so their level is never
    * closer than the level of all; "fresh reaches the same level" is the two being equal.
    */
   const nearAndFresh = (left: Cand[], ladder: (c: Cand) => LadderLevel, ref: StyleProfile): Cand[] => {
+    if (variety && !ref.styles.size && (ref.sound || ref.z)) {
+      const { fresh, heardLately } = soundPool(left, ref);
+      return toppedUp(fresh, heardLately);
+    }
     const levels = new Uint8Array(left.length);
     const isFresh = new Uint8Array(left.length);
     const allAt = [0, 0, 0, 0], freshAtLevel = [0, 0, 0, 0];
@@ -1183,16 +1259,9 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       const style = ref.styles.size ? withStyle > 0 : withStyle >= minLevel;
       if (!style && artists.size < enoughArtists) level = 3;
     }
-    let freshAt: Cand[] = [], heardAt: Cand[] = [];
-    if (variety && level === 3 && !ref.styles.size && (ref.sound || ref.z)) {
-      ({ fresh: freshAt, heardLately: heardAt } = soundPool(left, ref));
-      if (freshAt.length >= minLevel) return freshAt;
-    } else {
-      for (let i = 0; i < left.length; i++) if (levels[i] <= level) (isFresh[i] ? freshAt : heardAt).push(left[i]);
-      if (freshAt.length && levelFor(freshAtLevel) <= level) return freshAt;
-    }
-    const need = minLevel - freshAt.length;
-    return need > 0 ? freshAt.concat(leastRecentFirst(heardAt).slice(0, need)) : freshAt;
+    const freshAt: Cand[] = [], heardAt: Cand[] = [];
+    for (let i = 0; i < left.length; i++) if (levels[i] <= level) (isFresh[i] ? freshAt : heardAt).push(left[i]);
+    return freshAt.length && levelFor(freshAtLevel) <= level ? freshAt : toppedUp(freshAt, heardAt);
   };
 
   while (out.length < maxCount && (req.count != null || clock.totalMs < targetMs)) {

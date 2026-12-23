@@ -31,7 +31,7 @@ const rnd = seeded(17);
 const newLibrary = (id: string) => db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', id, id, 'music', '[]', iso);
 
 /** An artist `<lib>-<name>` with one album of `n` songs, tagged `genre` ('' = no tag). The songs. */
-function artist(lib: string, name: string, n: number, genre: string, o: { year?: number; analysed?: () => Analysis } = {}): string[] {
+function artist(lib: string, name: string, n: number, genre: string, o: { year?: number; analysed?: () => Analysis | null } = {}): string[] {
   const id = `${lib}-${name}`, album = `${id}-al`, genres = JSON.stringify(genre ? [genre] : []), year = o.year ?? 2000;
   db.insert('items', { id, library_id: lib, type: 'artist', title: id, sort_title: id, added_at: iso, updated_at: iso });
   db.insert('items', { id: album, library_id: lib, type: 'album', title: album, sort_title: album, parent_id: id, genres, year, added_at: iso, updated_at: iso });
@@ -55,8 +55,17 @@ function soundsLike(group: number[]): () => Analysis {
   return () => ({ bpm: 80 + rnd() * 70, sound: group.map((v, i) => v * 6 + own[i] * 3 + rnd() * 4) });
 }
 
+/** The same while a library is still being analysed: only this share of the songs is known. */
+const partly = (share: number, songs: () => Analysis) => () => {
+  const a = songs();
+  return rnd() < share ? a : null;
+};
+
 const artistOf = (id: string) => id.split('-al')[0];
 const most = (list: string[]) => Math.max(...[...new Set(list)].map((a) => list.filter((x) => x === a).length));
+/** How many entries follow the same entry. */
+const inARow = (list: string[]) => list.filter((x, i) => i && x === list[i - 1]).length;
+const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
 const newUser = async (username: string) => getUser((await createUser({ username, password: 'pass1234' })).id)!;
 
 /** A radio as an app plays it: 25 songs, then top-ups of 10 that send the whole queue as history. Each answer is full. */
@@ -121,6 +130,38 @@ for (let a = 0; a < 4; a++) {
   artist(SMALL, `s${a}-u`, 10, '', { analysed: like });
   db.run('UPDATE items SET grandparent_id = ? WHERE grandparent_id = ?', `${SMALL}-s${a}`, `${SMALL}-s${a}-u`);
 }
+// The library without tags and the tagged one with an untagged artist again, while they are still being analysed.
+const SHARES = [0.95, 0.8, 0.1];
+const partSound = (share: number) => `go-part${share * 100}`, partTagged = (share: number) => `go-ptag${share * 100}`;
+const isAnalysed = (id: string) => !!db.get('SELECT 1 FROM track_sound WHERE item_id = ?', id);
+for (const share of SHARES) {
+  newLibrary(partSound(share));
+  for (let a = 0; a < 40; a++) artist(partSound(share), `a${a}`, 15, '', { year: 1970 + a, analysed: partly(share, soundsLike(groups[a % 3])) });
+  newLibrary(partTagged(share));
+  for (let a = 0; a < 60; a++) artist(partTagged(share), `a${a}`, 10, STYLES[a % 3], { year: 1970 + (a % 40), analysed: partly(share, soundsLike(groups[a % 3])) });
+  artist(partTagged(share), 'a60', 10, '', { analysed: soundsLike(groups[0]) });
+}
+// Six styles with their own sound, half of the artists without tags (artist a: style a % 6, tagged in rows of six).
+const HALF = 'go-half', SIX = ['Rock', 'House', 'Jazz', 'Hip Hop', 'Metal', 'Classical'];
+newLibrary(HALF);
+const sixSounds = SIX.map(vector);
+const sixOf = (id: string) => Number(artistOf(id).split('-a')[1]) % 6;
+const halfUntagged: string[] = [];
+for (let a = 0; a < 42; a++) {
+  const tagged = Math.floor(a / 6) % 2 === 0;
+  const songs = artist(HALF, `a${a}`, 20, tagged ? SIX[a % 6] : '', { year: 1970 + a, analysed: soundsLike(sixSounds[a % 6]) });
+  if (!tagged) halfUntagged.push(...songs);
+}
+// Music without tags by 20 artists with 200 songs each, 3 or 4 of every sound: all analysed, or one song in 20.
+const LONG = 'go-long', LONG_PART = 'go-longpart', ONE = 'go-one';
+for (const lib of [LONG, LONG_PART]) {
+  newLibrary(lib);
+  db.tx(() => {
+    for (let a = 0; a < 20; a++) artist(lib, `a${a}`, 200, '', { year: 1970 + a, analysed: partly(lib === LONG ? 1 : 0.05, soundsLike(sixSounds[a % 6])) });
+  });
+}
+newLibrary(ONE); // two artists and nobody else
+const two = [0, 1].flatMap((a) => artist(ONE, `a${a}`, 80, '', { analysed: soundsLike(groups[a]) }));
 refreshFeatureMap();
 
 const bpmOf = (id: string) => getFeatureMap().byId(id)!.bpm!;
@@ -225,6 +266,64 @@ for (const mode of ['radio', 'mix'] as Mode[]) {
     }
   });
 }
+
+for (const mode of ['radio', 'mix'] as Mode[]) {
+  for (const share of SHARES) {
+    const analysed = `${share * 100} % analysed`;
+    test(`${mode}: music without tags stays with the seed's sound while it is ${analysed}`, async () => {
+      const lib = partSound(share), u = await newUser(`${lib}-${mode}`);
+      const seeds = db.all<{ id: string }>('SELECT item_id AS id FROM track_sound WHERE item_id LIKE ? ORDER BY item_id', `${lib}-%`).map((r) => r.id);
+      for (const n of [1, 2, 3, 4, 5, 6]) {
+        const seed = seeds[Math.floor((n * seeds.length) / 7)];
+        const queue = play(u, { seedItemId: seed, mode, libraryId: lib }, 60, seeded(n)), artists = queue.map(artistOf);
+        const same = queue.filter((id) => groupOf(id) === groupOf(seed)).length;
+        const unknown = queue.filter((id) => !isAnalysed(id)).length;
+        assert.ok(same >= (share > 0.5 ? 57 : 50), `radio ${n}: ${same} of 60 songs sound like the seed, ${unknown} were not analysed`);
+        assert.ok(new Set(artists.slice(0, 25)).size >= 8, `radio ${n}: ${new Set(artists.slice(0, 25)).size} artists in the first 25 songs`);
+        assert.ok(most(artists.slice(0, 25)) <= 6, `radio ${n}: one artist ${most(artists.slice(0, 25))} times in the first 25 songs`);
+      }
+    });
+    test(`${mode}: a song without tags starts a radio of the style it sounds like while a tagged library is ${analysed}`, async () => {
+      const lib = partTagged(share), u = await newUser(`${lib}-${mode}`);
+      for (let n = 0; n < 10; n++) {
+        const queue = play(u, { seedItemId: `${lib}-a60-al-t${n}`, mode, libraryId: lib }, 60, seeded(n));
+        assert.ok(queue.every((id) => styleOf(id) === 'Rock'), `radio ${n}: ${queue.map(styleOf).join(' ')}`);
+      }
+    });
+  }
+  test(`${mode}: a song without tags in a half tagged library keeps the radio with its sound`, async () => {
+    const u = await newUser(`go-half-${mode}`);
+    const shares = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
+      const seed = halfUntagged[n * 44];
+      return play(u, { seedItemId: seed, mode, libraryId: HALF }, 100, seeded(n)).filter((id) => sixOf(id) === sixOf(seed)).length;
+    });
+    // The seed's sound has 140 songs by 7 artists, 3 of them without tags.
+    assert.ok(mean(shares) >= 75 && Math.min(...shares) >= 65, `${shares.join(', ')} of 100 songs sound like the seed`);
+  });
+  for (const lib of [LONG, LONG_PART]) {
+    test(`${mode}: artists with very many songs do not hold a radio of music without tags${lib === LONG ? '' : ' that is hardly analysed'}`, async () => {
+      const u = await newUser(`${lib}-${mode}`);
+      const seeds = db.all<{ id: string }>('SELECT item_id AS id FROM track_sound WHERE item_id LIKE ? ORDER BY item_id', `${lib}-%`).map((r) => r.id);
+      const queues = [1, 2, 3, 4, 5, 6].map((n) => play(u, { seedItemId: seeds[Math.floor((n * seeds.length) / 7)], mode, libraryId: lib }, 60, seeded(n)));
+      for (const [n, queue] of queues.entries()) {
+        const same = queue.filter((id) => sixOf(id) === sixOf(queue[0])).length;
+        assert.ok(same >= 54, `radio ${n + 1}: ${same} of 60 songs sound like the seed`);
+        const in25 = new Set(queue.slice(0, 25).map(artistOf)).size;
+        assert.ok(in25 >= 3, `radio ${n + 1}: ${in25} artists in the first 25 songs`);
+      }
+      const repeats = queues.map((queue) => inARow(queue.map(artistOf)));
+      assert.ok(mean(repeats) <= 8, `${repeats.join(', ')} of 60 songs come after one by the same artist`);
+    });
+  }
+}
+
+test('mix: analysed music without tags by two artists keeps to the tempo', async () => {
+  const u = await newUser('go-one');
+  for (const n of [1, 2, 3, 4, 5, 6]) {
+    const queue = play(u, { seedItemId: two[n * 13], mode: 'mix', libraryId: ONE }, 45, seeded(n));
+    assert.ok(withinLimit(queue) >= 0.9, `mix ${n}: ${(100 * withinLimit(queue)).toFixed(1)} % of the joins are within the limit`);
+  }
+});
 
 test('a small style whose artists also have songs without tags plays out before the radio moves on', async () => {
   for (const mode of ['radio', 'mix'] as Mode[]) {
