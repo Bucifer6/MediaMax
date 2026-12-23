@@ -14,7 +14,7 @@ process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { db } = await import('../src/db.ts');
 const { config } = await import('../src/config.ts');
 const { createUser, issueToken, updateMe, updateUser } = await import('../src/services/auth.ts');
-const { getSession, listSessions, planCache, stopAllSessions, warmSlots, warmTuning } = await import('../src/services/playback.ts');
+const { getSession, listSessions, planCache, stopAllSessions, stopSession, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { buildApp } = await import('../src/app.ts');
@@ -30,6 +30,7 @@ after(async () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 const auth = { authorization: `Bearer ${tok}` };
+const otherDevice = { authorization: `Bearer ${issueToken(user.id, { deviceId: 'copy-tv', deviceName: 'Test TV', platform: 'web' }).token}` };
 
 const TB = 1024 ** 4;
 const GB = 1024 ** 3;
@@ -64,6 +65,8 @@ interface FileSpec {
   gone?: boolean;
   /** What the file holds. */
   content?: Buffer;
+  /** A copy whose disk doesn't answer yet: its start waits until something stops it. */
+  silent?: boolean;
   /** Never read by the scanner. */
   unread?: boolean;
 }
@@ -82,7 +85,8 @@ function itemOf(type: string, ...files: FileSpec[]): string {
     const file = i && !f.gone ? path.join(root, `${id}-${i}`, f.name ?? `Film (2020).${container}`) : `/nowhere/${id}-${i}/${f.name ?? `Film (2020).${container}`}`;
     if (i && !f.gone) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, f.content ?? 'a film');
+      if (f.silent) assert.equal(spawnSync('mkfifo', [file]).status, 0);
+      else fs.writeFileSync(file, f.content ?? 'a film');
     }
     db.insert('media', {
       id: `${id}-${i}`, item_id: id, path: file, container, duration_ms: f.lengthMs ?? LENGTH, size: f.size ?? 5 * GB, bitrate: f.bitrate, width: f.width, height: f.height,
@@ -103,7 +107,7 @@ const screen4k = { ...h264, maxWidth: 3840, maxOutputHeight: 2160 };
 /** Plays the 4K file as it is. */
 const hdrTv = { ...screen4k, videoCodecs: ['h264', 'hevc'], containers: ['mp4', 'mkv'], videoRange: { hdr10: true } };
 
-const post = (url: string, body: object) => app.inject({ method: 'POST', url: `/api/v1/playback/${url}`, headers: auth, payload: body });
+const post = async (url: string, body: object, headers = auth) => app.inject({ method: 'POST', url: `/api/v1/playback/${url}`, headers, payload: body });
 /** The plan the server makes for a request (nothing is started). */
 async function play(itemId: string, body: object) {
   planCache.invalidate();
@@ -450,6 +454,34 @@ test('a chosen repackaged copy that can\'t start', async () => {
   assert.equal(listSessions().length, 0);
 });
 
+const noPipes = process.platform === 'win32' && 'no named pipes';
+/** Press Play on a film whose chosen copy, repackaged, is still starting; `answer`: what the app gets in the end. */
+async function startSlowly() {
+  const id = item(main4k, { ...copy1080, container: 'mkv', silent: true });
+  const answer = post(id, { tracksFrom: 'none', deviceProfile: h264 });
+  while (!listSessions().length) await new Promise((r) => setTimeout(r, 5));
+  const [s] = listSessions();
+  assert.equal(getSession(s.id)?.mediaId, `${id}-1`, 'the copy was chosen');
+  return { session: s.id, answer };
+}
+
+test('the next film started while a chosen copy is still starting keeps playing', { skip: noPipes }, async () => {
+  const { answer } = await startSlowly();
+  const next = await start(item(copy1080), { tracksFrom: 'none', deviceProfile: { ...h264, containers: ['mkv'] } });
+  assert.equal(next.method, 'direct');
+  assert.equal((await answer).statusCode, 500, 'the copy did not fail: nothing is started in its place');
+  assert.deepEqual(listSessions().map((x) => x.id), [next.sessionId]);
+});
+
+test('a session stopped while its chosen copy is starting stays stopped', { skip: noPipes }, async () => {
+  for (const [who, stop] of [['an admin', (id: string) => stopSession(id, 'Stopped by the administrator')], ['shutdown', () => stopAllSessions()]] as const) {
+    const { session, answer } = await startSlowly();
+    stop(session);
+    assert.equal((await answer).statusCode, 500, who);
+    assert.deepEqual(listSessions(), [], who);
+  }
+});
+
 /* ------------------------------- the way back ------------------------------ */
 
 test('measured speed alone', async () => {
@@ -503,6 +535,67 @@ test('prepared start and Play', async () => {
   assert.equal(s.mediaId, `${id}-1`);
   assert.equal((planCache as any).map.size, 1);
   assert.equal(getSession(s.sessionId)?.job?.id, job, 'the prepared repackaging became the session\'s');
+});
+
+const FILM = 20_000;
+const MB = 1024 ** 2;
+/** A 4K film with a copy to repackage that is really there. */
+const shortFilm = (size: number) => item({ ...main4k, lengthMs: FILM }, { ...copy1080, container: 'mkv', content: realFilm('aac'), lengthMs: FILM, size });
+const prepared = () => warmSlots.entries()[0]?.job.spawned;
+
+test('Start Over without room for the whole film doesn\'t get what was prepared of the copy', async () => {
+  for (const preparedAgain of [false, true]) {
+    const id = shortFilm(5 * GB);
+    db.run('INSERT INTO user_data (user_id, item_id, position_ms) VALUES (?, ?, ?)', user.id, id, FILM * 0.9);
+    free = GB;
+    await post(`${id}/prepare`, { tracksFrom: 'none', deviceProfile: h264 });
+    const resume = prepared();
+    assert.match(resume.job.opts.input, new RegExp(`${id}-1`), 'the last tenth of the copy fits');
+    assert.equal(resume.streamStartMs, FILM * 0.9);
+    if (preparedAgain) {
+      const r = await post(`${id}/prepare`, { tracksFrom: 'none', deviceProfile: h264, startMs: 0 });
+      assert.deepEqual([r.json().method, r.json().warm], ['transcode', 'job']);
+      assert.match(prepared().job.opts.input, new RegExp(`${id}-0`), 'the main file is prepared instead');
+    }
+    const s = await start(id, { tracksFrom: 'none', startMs: 0 });
+    assert.deepEqual([s.mediaId, s.method, s.streamStartMs], [`${id}-0`, 'transcode', 0]);
+    const { opts } = getSession(s.sessionId)!.job!;
+    assert.equal(opts.mode, 'transcode');
+    assert.match(opts.input, new RegExp(`${id}-0`), 'the file the answer names');
+    assert.equal(resume.job.killed, true);
+    stopAllSessions();
+  }
+});
+
+test('what the prepared job has written itself doesn\'t count as used space', async () => {
+  // Where the converter can't be paused (Windows), a prepared copy may be repackaged to its end before Play.
+  const write = () => {
+    const part = path.join(prepared().job.dir, 'written.ts');
+    fs.writeFileSync(part, '');
+    fs.truncateSync(part, 40 * MB);
+  };
+  for (const planGone of [false, true]) {
+    const id = shortFilm(50 * MB);
+    await post(`${id}/prepare`, { tracksFrom: 'none', deviceProfile: h264, startMs: 0 });
+    const { job } = prepared();
+    write();
+    free = 20 * MB;
+    if (planGone) planCache.invalidate();
+    // The other device's start frees nothing of it.
+    const other = await post(`${id}/prepare`, { tracksFrom: 'none', deviceProfile: h264, startMs: 0, metered: true }, otherDevice);
+    assert.equal(other.json().method, 'transcode');
+    const s = await start(id, { tracksFrom: 'none', startMs: 0 });
+    assert.equal(s.mediaId, `${id}-1`);
+    assert.equal(getSession(s.sessionId)?.job?.id, job.id, 'the prepared repackaging became the session\'s');
+    stopAllSessions();
+    free = TB;
+  }
+  // Something else has filled the disk meanwhile.
+  const id = shortFilm(50 * MB);
+  await post(`${id}/prepare`, { tracksFrom: 'none', deviceProfile: h264, startMs: 0 });
+  write();
+  free = 2 * MB;
+  assert.equal((await start(id, { tracksFrom: 'none', startMs: 0 })).mediaId, `${id}-0`);
 });
 
 test('a copy scanned long ago is read before it plays, the others are not', async () => {

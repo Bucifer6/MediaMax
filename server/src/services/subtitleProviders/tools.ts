@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { SubtitleToolsReport } from '@mediamax/shared';
+import { dirBytes } from '../../util/freeSpace.js';
 import { logger } from '../../util/log.js';
 
 const log = logger('subtitles');
@@ -47,33 +48,10 @@ export function subtitleTools(force = false): SubtitleToolsReport {
 
 export interface RunResult { ok: boolean; code: number | null; error: string | null; timedOut: boolean }
 
-/** Run a tool with a timeout (killed on expiry); stderr tail is kept for the error. */
-/** Bytes of all files under `dir` (missing entries count as 0). */
-function dirBytes(dir: string): number {
-  let n = 0;
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  for (const e of entries) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) n += dirBytes(p);
-    else if (e.isFile()) {
-      try {
-        n += fs.statSync(p).size;
-      } catch {
-        /* removed meanwhile */
-      }
-    }
-  }
-  return n;
-}
-
 /**
- * Run a helper tool. `limit`: stop it once the files it writes under `limit.dir` pass `limit.maxBytes` (checked a few
- * times a second), so an archive that unpacks to gigabytes can't fill the disk.
+ * Run a helper tool with a timeout (killed on expiry); stderr tail is kept for the error. `limit`: stop it once the files
+ * it writes under `limit.dir` pass `limit.maxBytes` (checked a few times a second), so an archive that unpacks to
+ * gigabytes can't fill the disk.
  */
 export function runTool(bin: string, args: string[], timeoutMs: number, limit?: { dir: string; maxBytes: number }): Promise<RunResult> {
   return new Promise((resolve) => {

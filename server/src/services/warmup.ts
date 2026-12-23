@@ -23,7 +23,7 @@ export interface WarmJobHandle {
 }
 
 export interface WarmEntry<J extends WarmJobHandle = WarmJobHandle> {
-  /** Plan key (user + device + item + request), see playbackPlanKey in playback.ts. */
+  /** Plan key (user + device + item + request) with the file and method it led to, see warmKey in playback.ts. */
   key: string;
   device: string;
   userId: string;

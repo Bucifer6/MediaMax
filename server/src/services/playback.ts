@@ -13,7 +13,7 @@ import { newId } from '../util/ids.js';
 import { HttpError, badRequest, forbidden, notFound } from '../util/errors.js';
 import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
-import { freeSpace } from '../util/freeSpace.js';
+import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { statWithin } from '../util/winpaths.js';
 import { TranscodeJob, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
@@ -809,12 +809,20 @@ function outputSize({ decision, media, opts, ladder }: FilePlan): { width: numbe
   return { width: height && media.width && media.height ? Math.round((height * media.width) / media.height) : null, height };
 }
 
-/** Whether the segment folder has room for a file repackaged from this position to its end. */
-const hasRoom = (media: MediaSource, startMs: number) =>
-  freeSpace.bytes(config.transcodeDir) >= media.size * (media.durationMs ? Math.max(0, 1 - startMs / media.durationMs) : 1);
+/**
+ * Whether the segment folder has room for a file repackaged from this position to its end. What the device's prepared job
+ * has written doesn't count as used: its next start takes that job over or removes it.
+ */
+function hasRoom(ctx: AuthContext, media: MediaSource, startMs: number): boolean {
+  const needed = media.size * (media.durationMs ? Math.max(0, 1 - startMs / media.durationMs) : 1);
+  const free = freeSpace.bytes(config.transcodeDir);
+  if (free >= needed) return true;
+  const own = warmSlots.entries().find((e) => e.device === ctx.deviceRowId);
+  return !!own && free + dirBytes(own.job.spawned.job.dir) >= needed;
+}
 
 /** The facts chooseFile compares. */
-function assess(f: FilePlan, order: number, req: PlaybackRequest, startMs: number): Assessed {
+function assess(ctx: AuthContext, f: FilePlan, order: number, req: PlaybackRequest, startMs: number): Assessed {
   const { media, decision, audio } = f;
   const picture = pictureOf(decision);
   const out = outputSize(f);
@@ -826,7 +834,7 @@ function assess(f: FilePlan, order: number, req: PlaybackRequest, startMs: numbe
     out: { sizeClass: sizeClass(out.width, out.height), hdr },
     channels: !audio ? 0 : decision.audioCopy ? copiedChannels(audio, req.deviceProfile) : decision.audio?.channels ?? audio.channels,
     objects: decision.audio?.objects === 'kept', tracks: f.missing,
-    space: decision.method !== 'remux' || hasRoom(media, startMs),
+    space: decision.method !== 'remux' || hasRoom(ctx, media, startMs),
   };
 }
 
@@ -843,7 +851,7 @@ async function unusable(main: Row, row: Row): Promise<NotUsed | null> {
 async function chooseCopy(ctx: AuthContext, item: Item, main: FilePlan, req: PlaybackRequest, caps: PlaybackPlan['caps'], wanted: WantedTracks, from: string | null): Promise<{ file: FilePlan; choice: FileChoice }> {
   const o = { byHand4k: !req.adaptive && (req.deviceProfile?.maxBitrate ?? 0) > 20_000, from };
   const startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
-  const self = assess(main, 0, req, startMs);
+  const self = assess(ctx, main, 0, req, startMs);
   // Nothing to gain: the copies aren't even looked for on their disks.
   if (self.picture === 'kept' && !self.tracks) return { file: main, choice: chooseFile(self, [], o) };
 
@@ -856,7 +864,7 @@ async function chooseCopy(ctx: AuthContext, item: Item, main: FilePlan, req: Pla
   }
   const upToDate = new Set<string>([main.media.id]);
   for (;;) {
-    const choice = chooseFile(self, copies.map((c) => assess(c.plan, c.order, req, startMs)), o);
+    const choice = chooseFile(self, copies.map((c) => assess(ctx, c.plan, c.order, req, startMs)), o);
     const copy = copies.find((c) => c.plan.media.id === choice.id);
     if (!upToDate.has(choice.id) && copy) {
       // Decided on what the scanner stored: read the rest before playing this copy, and look again.
@@ -944,7 +952,7 @@ async function resolvePlan(ctx: AuthContext, itemId: string, req: PlaybackReques
   const key = playbackPlanKey(ctx, itemId, req, isLocal);
   const hit = planCache.get(key);
   // The start position isn't part of the key: a copy with room for the rest of the film may have none for all of it.
-  const noRoom = hit?.choice?.rule === 3 && hit.decision.method === 'remux' && req.startMs != null && !hasRoom(hit.media, req.startMs);
+  const noRoom = hit?.choice?.rule === 3 && hit.decision.method === 'remux' && req.startMs != null && !hasRoom(ctx, hit.media, req.startMs);
   if (hit && !noRoom) return { plan: hit, cached: true };
   const plan = await planPlayback(ctx, itemId, req, remoteAddr, key);
   planCache.set(key, plan);
@@ -1030,6 +1038,9 @@ export const warmSlots = new WarmSlots<WarmHandle>({
   onEvent: (ev, e) => log.debug(`warm ${e.kind} for item ${e.itemId}: ${ev}`),
 });
 
+/** What a warm job was made for. The same request can get another file a moment later (a copy came or went, the disk filled up). */
+const warmKey = (p: PlaybackPlan) => `${p.key}|${p.media.id}|${p.decision.method}`;
+
 /** Free transcoder capacity held by warm jobs (other devices first) before a real transcode or conversion starts. */
 export function reclaimWarmTranscodes(busyAfterStart: number, exceptDevice?: string) {
   return warmSlots.reclaim(busyAfterStart, getSettings().transcoding.maxConcurrent, exceptDevice);
@@ -1083,7 +1094,7 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
     return decisionOnly('stream_limit');
   }
   const device = ctx.deviceRowId;
-  if (warmSlots.refresh(device, plan.key)) return { method, warm: 'job', reason: null, expiresInMs: WARM_TTL_MS };
+  if (warmSlots.refresh(device, warmKey(plan))) return { method, warm: 'job', reason: null, expiresInMs: WARM_TTL_MS };
   const kind = method === 'transcode' ? 'transcode' : 'remux';
   const own = warmSlots.entries().find((e) => e.device === device);
   const room = canWarm(kind, {
@@ -1101,7 +1112,7 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   const pos = db.get<{ position_ms: number }>('SELECT position_ms FROM user_data WHERE user_id = ? AND item_id = ?', ctx.user.id, itemId)?.position_ms ?? 0;
   const startMs = Math.max(0, req.startMs ?? pos);
   const sp = spawnJob(plan, startMs);
-  const entry = warmSlots.put({ key: plan.key, device, userId: ctx.user.id, ownerId: ctx.user.parentUserId || ctx.user.id, itemId, kind, job: warmHandle(sp), startSegment: sp.startSegment });
+  const entry = warmSlots.put({ key: warmKey(plan), device, userId: ctx.user.id, ownerId: ctx.user.parentUserId || ctx.user.id, itemId, kind, job: warmHandle(sp), startSegment: sp.startSegment });
   if (!entry) {
     sp.abr ? sp.abr.stop() : sp.job.stop();
     return decisionOnly('capacity');
@@ -1152,7 +1163,7 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   const { media, decision, rawSubs, effectiveBurn, isAudioOnly, isLocal, caps, preview } = plan;
   // A warm job prepared for exactly this request and start position is adopted; any mismatched warm job is discarded.
   // (Muted trailer previews run beside playback and leave the device's warm job alone.)
-  let warm = preview ? null : decision.method === 'direct' ? (warmSlots.drop(ctx.deviceRowId), null) : warmSlots.take(ctx.deviceRowId, plan.key);
+  let warm = preview ? null : decision.method === 'direct' ? (warmSlots.drop(ctx.deviceRowId), null) : warmSlots.take(ctx.deviceRowId, warmKey(plan));
   if (warm) {
     const segSec = getSettings().transcoding.segmentSeconds;
     const expectedSeg = decision.method === 'transcode' && startMs > 0 ? Math.floor(startMs / 1000 / segSec) : 0;
@@ -1237,10 +1248,13 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
       try {
         await job.waitForPlaylist();
       } catch (e) {
+        // Ended on purpose while it was starting (a newer start on this device, an admin, the viewing schedule, shutdown):
+        // the copy didn't fail, and another try would end the newer playback or bring back what was stopped.
+        const failed = sessions.has(session.id);
         stopSession(session.id);
         const main = plan.mainFile?.mediaId;
         // The app can't do this: without an answer it doesn't know that another file was chosen.
-        if (main && plan.choice && plan.choice.id !== main) {
+        if (failed && main && plan.choice && plan.choice.id !== main) {
           log.warn(`The ${versionLabel(media)} version of "${item.title}" could not start, playing the main file: ${(e as Error).message}`);
           return startPlayback(ctx, itemId, { ...req, mediaId: main }, remoteAddr, hints);
         }
