@@ -34,7 +34,8 @@ export const ANCHOR_START = 3;
 /**
  * Radio's artist rotation: each song an artist already had among the last ARTIST_WINDOW takes ARTIST_REPEAT off that
  * artist's songs (at most ARTIST_REPEAT_MAX times). Without it the seed's artists won again as soon as `artistGap` let
- * them, and a radio went round the same four artists until their songs ran out.
+ * them, and a radio went round the same four artists until their songs ran out. It only orders songs that are as close to
+ * the seed as each other (`ScoreCtx.step`), so a radio never leaves the seed's style because its artists were heard.
  */
 export const ARTIST_WINDOW = 30;
 export const ARTIST_REPEAT = 0.06;
@@ -612,6 +613,8 @@ export interface ScoreCtx {
   heard?: (id: string) => number;
   /** What an artist's songs lose for the artist's songs among the last ARTIST_WINDOW; none when absent. */
   artistHeard?: (artistId: string | null) => number;
+  /** How far a song's style is from the seed's (ladder level); artistHeard only orders songs on the same step. */
+  step?: (c: Cand) => LadderLevel;
 }
 
 /** Unit-length z-scored vectors by track id (cosine similarity = dot product). */
@@ -865,9 +868,12 @@ function ladderOf(map: FeatureMap, p: StyleProfile, affinity?: Map<string, numbe
  * The next track among `near` (unused, already narrowed to the closest styles), scored by similarity with a loose
  * energy/tempo flow, or in mix mode by beat-match among the MIX_TOP_K most similar (clean joins first). Artists played
  * in the last `artistGap` tracks only when nothing else is left; large lists are sampled. With `carolsHeard` (Christmas
- * first and every carol left was heard this week) a carol's heard penalty is given back, so the carols still come first.
+ * first and every carol left was heard this week) a carol's heard penalty is given back, so the carols still come first;
+ * so is the most an artist can lose for having been heard, always.
  * `choose`: 'sample' (Radio, buildMix) draws by sampleTop from the best few, so the same seed varies; 'greedy'
  * (/dj/order, orderTracks) takes the best score after a small random tie-break, as Play as mix always has.
+ * Radio's artists take turns (`ctx.artistHeard`) only among songs on the same step: a draw without it says which step the
+ * next song is on, a second one with it picks the song.
  */
 function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<string | null>, prev: Cand | null, target: number,
   mode: 'radio' | 'mix', christmasFirst: boolean, carolsHeard = false, choose: 'sample' | 'greedy' = 'sample'): Cand | null {
@@ -875,9 +881,8 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
   const sample = near.length > SAMPLE_OVER ? Array.from({ length: SAMPLE_OVER }, () => near[Math.floor(random() * near.length)]) : near;
   const free = sample.filter((c) => !c.artistId || !blocked.has(c.artistId));
   const group = free.length ? free : sample;
-  const bonus = (c: Cand) => (christmasFirst && c.christmas ? 0.5 + (carolsHeard ? ctx.heard?.(c.id) ?? 0 : 0) : 0);
-  // Radio only: artists heard often lately come later, and songs that score the same are taken in any order.
-  const turn = (c: Cand) => (choose === 'sample' ? random() * TIE_BREAK - (ctx.artistHeard?.(c.artistId) ?? 0) : 0);
+  const carolBonus = 0.5 + (ctx.artistHeard ? ARTIST_REPEAT * ARTIST_REPEAT_MAX : 0);
+  const bonus = (c: Cand) => (christmasFirst && c.christmas ? carolBonus + (carolsHeard ? ctx.heard?.(c.id) ?? 0 : 0) : 0);
   const pick = (scored: { x: Cand; s: number }[], k: number, temperature: number): Cand | null => {
     if (choose === 'sample') return sampleTop(scored, k, temperature, random);
     let best: Cand | null = null;
@@ -891,26 +896,39 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
     }
     return best;
   };
-  if (mode !== 'mix') {
-    return pick(group.map((c) => ({ x: c, s: similarityScore(ctx, p, c, prev) + bonus(c) + 0.2 * flowScore(prev, c, target) + turn(c) })),
-      RADIO_TOP_K, RADIO_TEMPERATURE);
+  const similar = group.map((c) => ({ c, s: similarityScore(ctx, p, c, prev) }));
+  /** One song from `list`; `turn` is added to each score. */
+  const draw = (list: typeof similar, turn: (c: Cand) => number): Cand | null => {
+    if (mode !== 'mix') {
+      return pick(list.map(({ c, s }) => ({ x: c, s: s + bonus(c) + 0.2 * flowScore(prev, c, target) + turn(c) })),
+        RADIO_TOP_K, RADIO_TEMPERATURE);
+    }
+    // The most similar tracks, kept to the closest tempo after the previous track (looking a little deeper into the
+    // similarity ranking for them), so a set never jumps in tempo.
+    const ranked = list.map(({ c, s }) => ({ c, s, turn: turn(c) }))
+      .sort((x, y) => y.s + bonus(y.c) + y.turn - (x.s + bonus(x.c) + x.turn));
+    const top = closestTempo(ranked.slice(0, MIX_TOP_K * 4), prev?.f?.bpm, (x) => x.c.f?.bpm).slice(0, MIX_TOP_K);
+    const m = top.map((x) => mixability(ctx, prev, x.c, target));
+    // An unanalysed track is assumed to mix like the typical analysed one of the group: no free pass, no penalty.
+    const known = m.filter((v): v is number => v != null).sort((x, y) => x - y);
+    const typical = known.length ? (known.length % 2 ? known[known.length >> 1] : (known[known.length / 2 - 1] + known[known.length / 2]) / 2) : 0.15;
+    // Similarity counts at a tenth here, but the heard penalty inside it counts in full (the other nine tenths), so a
+    // song heard lately loses as much as in radio mode and a heard carol's give-back (bonus) cancels it exactly.
+    const finalists = top.map((x, i) => ({ c: x.c, score: (m[i] ?? typical) + 0.1 * x.s - 0.9 * (ctx.heard?.(x.c.id) ?? 0) + bonus(x.c) + x.turn }))
+      .sort((a, b) => b.score - a.score).slice(0, 16);
+    const evals = finalists.map((x) => ({ ...x, ev: overlapEval(ctx, prev, x.c) }));
+    const clean = evals.filter((x) => !x.ev.hardCut);
+    return pick((clean.length ? clean : evals).map((x) => ({ x: x.c, s: x.score - x.ev.cost })), MIX_TOP_K_SAMPLE, MIX_TEMPERATURE);
+  };
+  if (choose !== 'sample') return draw(similar, () => 0);
+  const { step, artistHeard } = ctx;
+  let list = similar;
+  if (step && artistHeard && group.some((c) => step(c) !== step(group[0]))) {
+    const next = draw(similar, () => 0);
+    if (next) list = similar.filter(({ c }) => step(c) === step(next));
   }
-  // The most similar tracks, kept to the closest tempo after the previous track (looking a little deeper into the
-  // similarity ranking for them), so a set never jumps in tempo.
-  const ranked = group.map((c) => ({ c, s: similarityScore(ctx, p, c, prev), turn: turn(c) }))
-    .sort((x, y) => y.s + bonus(y.c) + y.turn - (x.s + bonus(x.c) + x.turn));
-  const top = closestTempo(ranked.slice(0, MIX_TOP_K * 4), prev?.f?.bpm, (x) => x.c.f?.bpm).slice(0, MIX_TOP_K);
-  const m = top.map((x) => mixability(ctx, prev, x.c, target));
-  // An unanalysed track is assumed to mix like the typical analysed one of the group: no free pass, no penalty.
-  const known = m.filter((v): v is number => v != null).sort((x, y) => x - y);
-  const typical = known.length ? (known.length % 2 ? known[known.length >> 1] : (known[known.length / 2 - 1] + known[known.length / 2]) / 2) : 0.15;
-  // Similarity counts at a tenth here, but the heard penalty inside it counts in full (the other nine tenths), so a
-  // song heard lately loses as much as in radio mode and a heard carol's give-back (bonus) cancels it exactly.
-  const finalists = top.map((x, i) => ({ c: x.c, score: (m[i] ?? typical) + 0.1 * x.s - 0.9 * (ctx.heard?.(x.c.id) ?? 0) + bonus(x.c) + x.turn }))
-    .sort((a, b) => b.score - a.score).slice(0, 16);
-  const evals = finalists.map((x) => ({ ...x, ev: overlapEval(ctx, prev, x.c) }));
-  const clean = evals.filter((x) => !x.ev.hardCut);
-  return pick((clean.length ? clean : evals).map((x) => ({ x: x.c, s: x.score - x.ev.cost })), MIX_TOP_K_SAMPLE, MIX_TEMPERATURE);
+  // Artists heard often lately come later, and songs that score the same are taken in any order.
+  return draw(list, (c) => random() * TIE_BREAK - (artistHeard?.(c.artistId) ?? 0));
 }
 
 export interface MixOptions {
@@ -1106,15 +1124,20 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       if (xmas.length) left = xmas;
     }
     const blocked = new Set(artistGap ? recentArtists.slice(-artistGap).filter(Boolean) : []);
-    if (variety && artistGap) {
-      const plays = new Map<string | null, number>();
-      for (const a of recentArtists.slice(-ARTIST_WINDOW)) plays.set(a, (plays.get(a) ?? 0) + 1);
-      ctx.artistHeard = (a) => (a ? ARTIST_REPEAT * Math.min(ARTIST_REPEAT_MAX, plays.get(a) ?? 0) : 0);
-    }
     if (selfAnchored && !anchorP && out.length >= ANCHOR_START) anchorP = profileOf(map, out.slice(0, ANCHOR_START).map((c) => c.id), zOf, soundZ);
     // Follow the anchor, blended with the last three tracks so the radio can move a little.
     const recent = profileOf(map, played.slice(-3), zOf, soundZ);
     const p = anchorP ? blendProfiles(anchorP, recent, ANCHOR_WEIGHT) : recent;
+    if (variety && artistGap) {
+      const plays = new Map<string | null, number>();
+      for (const a of recentArtists.slice(-ARTIST_WINDOW)) plays.set(a, (plays.get(a) ?? 0) + 1);
+      ctx.artistHeard = (a) => (a ? ARTIST_REPEAT * Math.min(ARTIST_REPEAT_MAX, plays.get(a) ?? 0) : 0);
+      // From the anchor alone, not from p: after one song of another style, that style would be as close as the seed's.
+      // A song without a style is on the last step whoever sings it: ladderOf puts the seed's artist closer, and an
+      // untagged radio would go round that artist again.
+      const level = ladderOf(map, anchorP ?? p);
+      ctx.step = (c) => (c.styles.length ? level(c) : 3);
+    }
     let near = nearAndFresh(left, ladderOf(map, p, ctx.artistAffinity));
     // Christmas music first, whatever its style (those not heard this week when there are any).
     const carolsHeard = allowChristmas && !left.some((c) => c.christmas && !heardThisWeek(c));

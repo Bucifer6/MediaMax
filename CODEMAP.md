@@ -590,7 +590,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   - Per pick, `nearAndFresh` takes the closest ladder level that holds enough fresh songs (`narrowByLadder`'s rule, `ladderMin`), else that level's fresh songs
     topped up to `minLevel` with heard-this-week ones, least recently played first; `leastRecentFirst` also fills a start when nothing is fresh.
     It runs over the whole library on every pick, so it is one pass (a level per song, counts per level for all and fresh songs): keep it that way (`mix-scale.test.ts`).
-    Christmas songs keep first place when asked for (`carolsHeard`: every carol left was heard this week, so `pickSimilar` gives the penalty back).
+    Christmas songs keep first place when asked for (`carolsHeard`: every carol left was heard this week, so `pickSimilar` gives the penalty back; their
+    bonus also covers the most an artist can lose for its turn, so the rotation orders carols among themselves and never puts other music first).
     Mix mode's finalists score similarity at 0.1 but take the heard penalty in full (an extra 0.9 ×), so the carol give-back cancels it exactly.
   - Pool played out: when every playable song is in `history` (up to 2,000 ids), the songs played longest ago (start of `history`) come back, the oldest
     `minLevel` at a time, never one already in the answer or the seed, nor the last `min(max(artistGap, 1), P - 1)` played (P = the played-out pool), so a
@@ -599,6 +600,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   - Artists take turns (radio, 'sample'): each song an artist had among the last `ARTIST_WINDOW` (30) takes `ARTIST_REPEAT` (0.06) off that artist's songs, at
     most 5 times, on top of `artistGap`; `TIE_BREAK` (up to 0.005 at random) keeps songs that score the same out of library order. Without them a radio went
     round the seed's few artists until their songs ran out. Not for 'greedy' or `variety: false`. Test: `radio-artists.test.ts`.
+    Only among songs as close to the seed as each other (`ScoreCtx.step`: ladder level from the anchor alone, songs without a style last): when the pool holds
+    several steps, `pickSimilar` draws once without the rotation for the step and again with it for the song. Taken off across styles, it took a mix (where
+    similarity counts at a tenth) out of a small style after about ten songs.
   - Start: a track seed always starts (even if played yesterday); an album/artist seed starts on its best-liked song not heard this week; seedless
     ("Anything", genre, mood) starts on a random not-heard-this-week song, among favourites / rating >= 8 when there are any unless `preferFavorites` is false. The explore draw branch is gone: an "Anything" mix keeps the style it started in.
   - Pick: `pickSimilar(…, choose)`. `buildMix` ('sample'): `sample.ts sampleTop` draws among the best few, weight exp((s - best) / T): radio top `RADIO_TOP_K` 12 at T 0.05, mix top `MIX_TOP_K_SAMPLE` 6 at T 0.03 (beat-match finalists).
