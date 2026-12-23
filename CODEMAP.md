@@ -37,7 +37,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Key files: `types.ts` (API contract), `playerPrefs.ts` (track choice, auto-skip, SDH/RTL clean-up, HDR colours, AutoSync map),
   `profanity.ts` (subtitle text filter: swear words from small English/Romanian lists, whole words only; the viewer's
   plain-text word replacements; ASS scripts), `lrc.ts`, `stems/`, `musicResume.ts` (the queue kept for next time, with its radio),
-  `radioQueue.ts` (`newForQueue`: which songs of a radio's top-up go into the queue; `shuffledQueue`, `apart`: Shuffle when a song is in it twice).
+  `radioQueue.ts` (`newForQueue`: which songs of a radio's top-up go into the queue; `shuffledQueue`, `apart`: Shuffle when a song is in it twice; `startCounter`: which of several starts is the newest).
 - Watch out: edit only the `shared/src` copy; `scripts/sync-types.mjs` writes `server/src/services/playerPrefs.ts`,
   `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` (same three folders for `profanity.ts`; web and app
   only for `musicResume.ts` and `radioQueue.ts`) and `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
@@ -562,6 +562,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   another song is started) nothing loads and the server is asked for nothing: no plan or analysis, no top-up, no songs kept ready (`isParked`).
   Watch out: whatever starts a song calls `unpark()` first, or the song the queue is parked on never plays. Tests: `web/test/music-resume.test.ts`,
   `web/test/radio-resume.test.ts`, `apps/mobile/tests/music-resume.test.mjs`, `apps/mobile/tests/radio-resume.test.mjs`.
+- A start that waits for the server (Radio, Play as mix, Your DJ, Shuffle all, Play and Mix on an album or artist on the web) can be answered after
+  something else was started. Everything that puts a new queue in place or empties it calls `newStart()` (`radioQueue.ts startCounter`) when it is
+  pressed; after each `await` it goes on only if `isNewest()`, else it changes nothing and shows no message, also for a failure. The app's
+  `startRadio` / `playRandom` then resolve null (false = the caller shows why). Restoring the kept queue is not a start. Watch out: a new way to start
+  music needs both. Tests: `web/test/radio-queue.test.ts`, `apps/mobile/tests/radio-queue.test.mjs`.
 - A song can be in the queue twice (a small radio going round, a saved playlist): find an entry by its index, or by id from the current one on, never the first
   with that id (`car/tree.ts resolvePlay`). In the app the two entries can even be the same object, so `current` doesn't change: `advance` and `jumpTo` force the load.
 - App song menu: `src/components/SongMenu.tsx` (+ `SongMenuButton`, the ⋮ on a row) on album / playlist rows (`MusicDetail.tsx`, with
@@ -603,8 +608,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   - Music without style tags (`nearAndFresh`): the ladder knows only its artists, so a level that artists alone fill is passed over unless they are at least
     `ARTIST_ROUNDS` (3) × (`artistGap` + 1). When the seed was analysed and has no style, the ladder is not used at all, as it would follow the style of the last songs:
     every pick comes from the songs that sound closest to the seed (`soundPool`: `SOUND_POOL` × `ladderMin`, an even share for each artist looked for in the closest
-    `SOUND_DEPTH`, within `SOUND_SHARE` of the library). A song that isn't analysed yet is placed there by its artist's average, else its styles' (`soundLikeness`);
-    `similarityScore` keeps the neutral 0.5. Radios from a seed with a style are as before: compare lists for the same random seed after a change here.
+    `SOUND_DEPTH`, within `SOUND_SHARE` of the library). There a song that isn't analysed yet ranks where its artist's analysed songs sound on average, else its
+    styles', else behind the songs that sound like the seed and before those that sound different (`soundLikeness`); everywhere else it scores the neutral 0.5
+    (`similarityScore`). Radios from a seed with a style are as before: compare lists for the same random seed after a change here.
     Test: `radio-goes-on.test.ts`.
   - Artist = `TrackFeatures.performer`, not the library artist: a song under "Various Artists", "Unknown Artist" and the like (`music/placeholderArtist.ts`: names in
     many languages, MusicBrainz's special ids; also used by `playlistImport/match.ts`) is by its first credit (`track_artists`), or by nobody. Several such songs
@@ -616,6 +622,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
     Only among songs as close to the seed as each other (`ScoreCtx.step`: ladder level from the anchor alone, songs without a style last): when the pool holds
     several steps, `pickSimilar` draws once without the rotation for the step and again with it for the song. Taken off across styles, it took a mix (where
     similarity counts at a tenth) out of a small style after about ten songs.
+    Songs by nobody known have no artist to take turns, so they take turns together (`artistTurns`): they lose what the songs they compete with (same step, artist
+    not kept out by the gap) lose on average, and `ARTIST_REPEAT` more or less for each song they are ahead of or behind their even share, counted song by song over
+    the last 30 and never more than `NOBODY_BEHIND` (2) behind, or they would make up for a style without them in one row. While carols come first, the carols
+    take turns among themselves. Lists of libraries without such songs are the same as without this rule. Test: `radio-compilations.test.ts`.
   - Start: a track seed always starts (even if played yesterday); an album/artist seed starts on its best-liked song not heard this week; seedless
     ("Anything", genre, mood) starts on a random not-heard-this-week song, among favourites / rating >= 8 when there are any unless `preferFavorites` is false. The explore draw branch is gone: an "Anything" mix keeps the style it started in.
   - Pick: `pickSimilar(…, choose)`. `buildMix` ('sample'): `sample.ts sampleTop` draws among the best few, weight exp((s - best) / T): radio top `RADIO_TOP_K` 12 at T 0.05, mix top `MIX_TOP_K_SAMPLE` 6 at T 0.03 (beat-match finalists).
