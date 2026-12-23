@@ -104,7 +104,7 @@ const NEAR_PARTS = 8;
  * several parts at once is given the finished ones behind a hole straight away, so it gets far past the part it still
  * waits for without having skipped.
  */
-function wantedPart(v: RunView, has: Has): number | null {
+export function wantedPart(v: RunView, has: Has): number | null {
   const open = v.waiting.filter((n) => n < v.total && !has(n));
   // Look back no further than the lowest of them, so not at all while nobody waits for a part before `asked`.
   const lowest = Math.min(...open);
@@ -171,7 +171,7 @@ export function stuckAfterMs(l: PartLimits, firstPart: boolean, slowestPartMs: n
 }
 
 /** A part's length and number in the converter's own list (ff.m3u8). */
-const LIST_ENTRY = /#EXTINF:([\d.]+)[^\n]*\n(?:#[^\n]*\n)*[^\n]*?seg(\d+)\.(?:ts|m4s)/g;
+export const LIST_ENTRY = /#EXTINF:([\d.]+)[^\n]*\n(?:#[^\n]*\n)*[^\n]*?seg(\d+)\.(?:ts|m4s)/g;
 /** Parts end on a frame, so their lengths differ a little from the planned one. */
 const SHORT_BY_SECONDS = 0.25;
 

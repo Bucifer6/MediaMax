@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
   GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
@@ -16,6 +16,8 @@ import { redactUrl } from '../util/redact.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { startRemoteJob, workerName, workerOnline, workerReport } from './workers/registry.js';
+import { LIST_ENTRY, firstFinished, firstMissing, leadOf, nextRun, partLimits, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
+import { PartStore } from './partStore.js';
 
 const log = logger('transcoder');
 
@@ -141,6 +143,12 @@ export interface TranscodeOptions {
   frameRate?: number | null;
   /** Who and what the transcode is for: Advanced-mode entry conditions (operation defaults from `mode`). */
   selection?: { operation?: TranscodeOperation; userId?: string | null; libraryId?: string | null } | null;
+  /**
+   * Part length and speed setting of a film's conversion, fixed for the whole film: its playlist promises part n at
+   * n × part length, whatever the settings say by then. Omitted: the settings of the moment.
+   */
+  segmentSeconds?: number;
+  preset?: string;
 }
 
 export interface TranscodeInfo {
@@ -189,7 +197,20 @@ export interface BuildContext {
     vaapiDevice: string; gpuIndex: number; qsvApi?: QsvWindowsApi; method?: HwMethodResult | null; encoderProfile?: EncoderProfile;
     caps?: { hasFilter: (f: string) => boolean; features: Required<Omit<FfmpegFeatures, 'hasFilter'>> };
   };
+  /** The finished part this run ends before (default: it goes on to the end of the film). */
+  stopBefore?: number | null;
+  /** Speed setting of this run, instead of the film's. */
+  preset?: string;
+  /** No picture taller than this in this run. */
+  heightLimit?: number | null;
+  /** Makes this run's own names for ff.m3u8 and init.mp4: the run it takes over from may still be writing its own. */
+  run?: number;
 }
+
+/** What a run calls its list of parts and its fMP4 init segment. */
+const runFiles = (run: number | undefined) => (run === undefined ? { list: 'ff.m3u8', init: 'init.mp4' } : { list: `ff${run}.m3u8`, init: `init${run}.mp4` });
+/** How much sooner a run with sound alone ends: see buildArgs. */
+const SOUND_ENDS_EARLY = 0.1;
 
 /**
  * A file name as a filter option value inside a filtergraph (e.g. `subtitles=<this>`). ffmpeg unescapes twice: first
@@ -399,7 +420,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   const ctx: BuildContext = typeof hwOrCtx === 'string' ? { hw: hwOrCtx } : hwOrCtx;
   const platform = ctx.platform ?? process.platform;
   const s = getSettings().transcoding;
-  const seg = o.mode === 'live' ? liveSegmentSeconds(s.segmentSeconds) : s.segmentSeconds;
+  const seg = o.mode === 'live' ? liveSegmentSeconds(s.segmentSeconds) : o.segmentSeconds ?? s.segmentSeconds;
   const args: string[] = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y'];
   const encodeVideo = o.hasVideo && !o.videoCopy;
   let hw: HwAccel = encodeVideo ? ctx.hw : 'none';
@@ -408,7 +429,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   const segmentType: SegmentType = ctx.segmentType ?? (o.mode !== 'live' && (needsFmp4(o.videoCopy ? normCodec(o.sourceCodec) : encodeVideo ? codec : null) || planWantsFmp4(o)) ? 'fmp4' : 'mpegts');
 
   // Video pipeline
-  const h = targetHeight(o.bitrate, o.sourceHeight, o.maxHeight);
+  const h = targetHeight(o.bitrate, o.sourceHeight, ctx.heightLimit != null ? Math.min(o.maxHeight ?? Infinity, ctx.heightLimit) : o.maxHeight);
   const overlay = o.burnSubtitle?.kind === 'embedded-image' && o.burnSubtitle.streamIndex != null;
   const swFilters: string[] = [];
   let subFilter: string | null = null;
@@ -493,7 +514,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
       videoBitrate = codecBitrate(o.bitrate, codec);
       const fps = srcFps ? srcFps * (pipeline.fieldRate ? 2 : 1) : null;
       args.push(...encoderArgs(pipeline.encoder, {
-        bitrate: videoBitrate, preset: s.preset, threads: s.threads, live: o.mode === 'live', height: outputHeight(h, o.sourceHeight), fps,
+        bitrate: videoBitrate, preset: ctx.preset ?? o.preset ?? s.preset, threads: s.threads, live: o.mode === 'live', height: outputHeight(h, o.sourceHeight), fps,
         lowPower: encoderLowPower(hw, codec, ctx.device ? ctx.device.method ?? null : undefined), profile: ctx.device?.encoderProfile,
       }), ...rateArgs(videoBitrate));
       // Time-based keyframes at segment boundaries for VOD and live alike (live used to assume 25 fps with -g seg*25).
@@ -516,6 +537,12 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
     const ch = Math.min(o.audioChannels ?? 2, 6);
     args.push('-c:a', 'aac', '-ac', String(ch > 2 ? 6 : 2), '-b:a', ch > 2 ? '384k' : '192k');
   }
+  if (ctx.stopBefore != null) {
+    // Ends the run exactly at a finished part: with a picture, parts begin at key frames, and the one that would begin
+    // the next part is no longer made. Sound alone is cut into parts at its own frames, and what the encoder still held
+    // at the end came out as a sliver under the finished part's name, so it ends a moment sooner.
+    args.push('-t', ((ctx.stopBefore - startNumber) * seg - (o.hasVideo ? 0 : SOUND_ENDS_EARLY)).toFixed(3));
+  }
   if (o.mode === 'transcode' && o.startSec > 0) args.push('-output_ts_offset', o.startSec.toFixed(3));
   if (o.mode !== 'live') args.push('-max_muxing_queue_size', '2048');
   // fMP4 fragments otherwise count time from where this ffmpeg started and keep the real position (the seek point)
@@ -524,8 +551,9 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   // time, so all players agree with the playlist.
   if (segmentType === 'fmp4' && o.mode !== 'live') args.push('-hls_segment_options', 'movflags=+frag_discont');
 
+  const files = runFiles(ctx.run);
   args.push('-f', 'hls', '-hls_time', String(seg));
-  if (segmentType === 'fmp4') args.push('-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4');
+  if (segmentType === 'fmp4') args.push('-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', files.init);
   else args.push('-hls_segment_type', 'mpegts');
   args.push('-start_number', String(startNumber), '-hls_segment_filename', path.join(outDir, segmentType === 'fmp4' ? 'seg%d.m4s' : 'seg%d.ts'));
   // A restarted live run (startNumber > 0) begins with a discontinuity: its timestamps start over. Players get the
@@ -535,7 +563,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
     args.push('-hls_list_size', String(LIVE_LIST_MAX), '-hls_delete_threshold', String(LIVE_FFMPEG_KEEP),
       '-hls_flags', `delete_segments+independent_segments+omit_endlist${startNumber > 0 ? '+discont_start' : ''}`);
   } else args.push('-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file');
-  args.push(path.join(outDir, 'ff.m3u8'));
+  args.push(path.join(outDir, files.list));
   if (!pipeline) hw = 'none';
   return {
     args,
@@ -685,9 +713,48 @@ interface ProcLike {
   kill(signal?: NodeJS.Signals | number): boolean;
 }
 
+/** Starts every local converter. Tests replace `run` to start the fake one (test/fake-converter.mjs) with process.execPath. */
+export const converterSpawn: { run(file: string, args: string[], o: SpawnOptions): ChildProcess } = { run: spawn };
 
 /** Polling interval while waiting for output: tight for the first seconds (playback start), relaxed after. */
 export const pollDelay = (waitedMs: number) => (waitedMs < 3000 ? 40 : waitedMs < 10000 ? 100 : 200);
+
+/** A film job (see step()): its fixed values, what the players ask of it, and the run at work or the last one. */
+interface FilmState {
+  readonly preset: string;
+  readonly limits: PartLimits;
+  readonly parts: PartStore;
+  /** Parts in the whole film. */
+  readonly total: number;
+  /** The part last asked for, and the requests still open. */
+  asked: number;
+  readonly waiting: Set<{ n: number }>;
+  /** false: a quality the player has left. */
+  wanted: boolean;
+  /** It has been started. */
+  begun: boolean;
+  runs: number;
+  /** The run is a worker's. */
+  remote: boolean;
+  files: { list: string; init: string };
+  /** The finished part it stops before, and the newest one it has made (the one before its first until then). */
+  stopBefore: number | null;
+  made: number;
+  /** For nextRun: since when a part is missing, and when the last run that a skip started began. */
+  gapSince: number | null;
+  lastSkipAt: number;
+  /** The converter has ended by itself; step() has yet to look at it. */
+  over: { code: number | null; signal: string | null } | null;
+  /** The last run ended by itself without a single part: where it began, and when it ended. */
+  fruitless: { from: number; at: number } | null;
+}
+
+/** How often every film job looks at its run (step()), besides at each request and at a run's end. */
+const FILM_STEP_MS = 500;
+/** How far past a run's newest part to look for new ones, again from each one found. */
+const NEW_PARTS = 5;
+/** A run that made nothing is not tried again sooner, however many wait for its first part. */
+const FRUITLESS_WAIT_MS = 1000;
 
 /** Folders of stopped jobs that are about to be removed. */
 const removing = new Set<string>();
@@ -748,6 +815,11 @@ export class TranscodeJob {
   private live = { list: [] as LiveEntry[], tail: null as LiveEntry | null, td: 0, discSeq: 0, version: 3, text: '', sweptBelow: 0 };
   /** Called when `info` changes after start (e.g. a hardware → software fallback). */
   onInfoChange: (() => void) | null = null;
+  /** A film job: re-encodes a film of known length, one run of the converter after another (step()). null: any other job. */
+  private readonly film: FilmState | null;
+  /** The film jobs between their first start and their stop, and the timer that has each of them look at its run. */
+  private static readonly films = new Set<TranscodeJob>();
+  private static filmTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(readonly id: string, readonly opts: TranscodeOptions) {
     this.dir = path.join(config.transcodeDir, id);
@@ -768,10 +840,18 @@ export class TranscodeJob {
     // them), so a fallback never has to put them in MPEG-TS segments.
     const laterFmp4 = encodes && this.chain.some((e) => e.hw !== 'none' && needsFmp4(e.codec));
     this.segmentType = opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : encodes ? this.codec : null) || laterFmp4 || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts';
+    const seconds = opts.segmentSeconds ?? t.segmentSeconds;
+    this.film = opts.mode === 'transcode' && opts.durationSec ? {
+      preset: opts.preset ?? t.preset, limits: partLimits(seconds), parts: new PartStore(this.dir, this.segmentExt),
+      total: Math.max(1, Math.ceil((opts.durationSec - opts.startSec) / seconds)),
+      asked: 0, waiting: new Set(), wanted: true, begun: false, runs: 0, remote: false, files: runFiles(undefined),
+      stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null, fruitless: null,
+    } : null;
   }
 
-  /** Segment length: the setting, at most 2 s for live (liveSegmentSeconds). */
+  /** Segment length: a film's own; otherwise the setting, at most 2 s for live (liveSegmentSeconds). */
   get segmentSeconds() {
+    if (this.film) return this.film.limits.seconds;
     const s = getSettings().transcoding.segmentSeconds;
     return this.opts.mode === 'live' ? liveSegmentSeconds(s) : s;
   }
@@ -786,6 +866,8 @@ export class TranscodeJob {
   }
 
   start(fromSegment = 0) {
+    const film = this.film;
+    if (film) return this.startFilm(film, fromSegment);
     this.stopProcess();
     // Live: take in the last segments the run that ended listed, before the numbering moves on; then clear out what
     // earlier runs left behind (a fallback restart included).
@@ -795,17 +877,29 @@ export class TranscodeJob {
     // The player asks for this segment next: don't let the throttle see a far-ahead encoder before it does.
     this.lastRequested = fromSegment;
     this.latestKnown = fromSegment - 1;
+    this.run(fromSegment);
+    if (this.opts.mode === 'live' && this.opts.liveResume) this.watchLive();
+  }
+
+  /** Start the converter at a part (the run before it has been stopped). */
+  private run(fromSegment: number) {
+    const film = this.film;
     this.exited = false;
     this.failed = null;
     this.inputFailure = null;
     this.stderr = '';
     this.runStartedAt = Date.now();
     const seg = this.segmentSeconds;
-    const opts = { ...this.opts, startSec: this.opts.mode === 'transcode' ? this.opts.startSec + fromSegment * seg : this.opts.startSec };
+    const opts = {
+      ...this.opts, startSec: this.opts.mode === 'transcode' ? this.opts.startSec + fromSegment * seg : this.opts.startSec,
+      ...(film ? { segmentSeconds: seg, preset: film.preset } : {}),
+    };
     const e = this.entry;
     const { args, info } = buildArgs(opts, this.dir, this.opts.mode !== 'remux' ? fromSegment : 0, {
       hw: this.hw, codec: this.codec, toneMap: this.toneMapOverride, toneMapAlgorithm: this.toneMapAlgorithmOverride, segmentType: this.segmentType, decode: this.decodeOverride,
       gpuOverlay: this.gpuOverlayOverride,
+      // A worker takes only the options it knows: its run is ended from here (step()), and its uploads have fixed names.
+      ...(film && !e.workerId ? { stopBefore: film.stopBefore, run: film.runs } : {}),
       ...(e.entryId !== SOFTWARE_ENTRY && (this.hw !== 'none' || e.workerId) ? {
         device: {
           vaapiDevice: e.vaapiDevice, gpuIndex: e.gpuIndex, qsvApi: e.qsvApi, method: e.method, encoderProfile: e.encoderProfile,
@@ -828,20 +922,27 @@ export class TranscodeJob {
     const remote = e.workerId ?? null;
     const p: ProcLike = remote
       ? startRemoteJob(remote, this.id, args, { input: this.opts.input, outDir: this.dir })
-      : spawn(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'], cwd: this.dir });
+      : converterSpawn.run(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'], cwd: this.dir });
     this.proc = p;
     p.stderr?.on('data', (d) => {
       // A run that was replaced (stopped, restarted) must not add its last words to the next run's.
       if (this.proc === p) this.stderr = (this.stderr + d.toString()).slice(-4000);
     });
     p.on('error', (e) => {
+      if (film && this.proc !== p) return;
       this.failed = e.message;
       this.exited = true;
-      // A process that never started emits no exit: release its slot here.
-      if (this.proc === p) jobLoad.delete(this.id);
+      // A process that never started emits no exit: release its slot here (a film job keeps it until it is stopped).
+      if (this.proc === p && !film) jobLoad.delete(this.id);
     });
     p.on('exit', (code, signal) => {
       if (this.proc !== p) return;
+      const ended = () => {
+        if (!film) return this.runEnded(p, code, signal, fromSegment);
+        if (this.proc !== p) return;
+        film.over = { code, signal };
+        this.step();
+      };
       // Node can report the exit before the last of stderr is read, and a failed run is judged by what it said: wait
       // for the end of stderr (briefly) first.
       const err = !remote && code !== 0 && !this.killed ? (p as ChildProcess).stderr : null;
@@ -851,23 +952,22 @@ export class TranscodeJob {
           if (done) return;
           done = true;
           clearTimeout(timer);
-          this.runEnded(p, code, signal, fromSegment);
+          ended();
         };
         const timer = setTimeout(go, 250);
         err.once('end', go);
         err.once('close', go);
         return;
       }
-      this.runEnded(p, code, signal, fromSegment);
+      ended();
     });
-    if (this.opts.mode === 'live' && this.opts.liveResume) this.watchLive();
   }
 
   /** An ffmpeg run ended: fall back to the next hardware path, reconnect a live channel, or end the job. */
   private runEnded(p: ProcLike, code: number | null, signal: string | null, fromSegment: number) {
     if (this.proc !== p) return;
     this.exited = true;
-    jobLoad.delete(this.id);
+    if (!this.film) jobLoad.delete(this.id);
     const stalled = this.stallKilled;
     this.stallKilled = false;
     const failedRun = code !== 0 && !this.killed && !stalled && signal !== 'SIGKILL' && signal !== 'SIGTERM';
@@ -998,7 +1098,7 @@ export class TranscodeJob {
     if (txt !== l.text) {
       l.text = txt;
       l.version = Number(txt.match(/#EXT-X-VERSION:(\d+)/)?.[1]) || l.version;
-      for (const m of txt.matchAll(LIVE_ENTRY)) {
+      for (const m of txt.matchAll(LIST_ENTRY)) {
         const n = Number(m[2]);
         const last = l.tail;
         if (last && n <= last.n) continue;
@@ -1101,6 +1201,14 @@ export class TranscodeJob {
     return !!this.liveRestartTimer;
   }
 
+  /**
+   * Counts as a conversion at work. A film job keeps its place from its first start until it is stopped, also while it
+   * waits between two runs; any other job is done when its converter is.
+   */
+  get busy(): boolean {
+    return this.film ? this.film.begun && !this.killed : !this.exited;
+  }
+
   /** The job will produce nothing more: stopped, failed, or (not reconnecting) ffmpeg has exited. */
   get ended(): boolean {
     return this.killed || !!this.failed || (this.exited && !this.reconnecting);
@@ -1118,13 +1226,15 @@ export class TranscodeJob {
    */
   private tryFallback(fromSegment: number, msg: string): boolean {
     if (!this.info) return false;
-    const produced = this.latestSegment() >= fromSegment;
+    // A film's folder also holds the parts of earlier runs: only what this run made counts.
+    const latest = this.film ? this.film.made : this.latestSegment();
+    const produced = latest >= fromSegment;
     const early = Date.now() - this.runStartedAt < 10000;
     // A remote worker that went away (or was never there): nothing is wrong with the command, so carry on with the next
     // entry from the next segment, however far the stream got.
     const workerLost = !!this.entry.workerId && /worker disconnected|is offline/.test(msg);
     if (produced && !early && !workerLost) return false;
-    const resumeAt = produced ? this.latestSegment() + 1 : fromSegment;
+    const resumeAt = produced ? latest + 1 : fromSegment;
     const retry = (reason: string) => {
       this.fallbackReason = `${reason}: ${msg}`.slice(0, 300);
       log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
@@ -1239,6 +1349,7 @@ export class TranscodeJob {
    */
   async initSegment(timeoutMs = 45000): Promise<string> {
     const stable = path.join(this.dir, 'init.served.mp4');
+    if (this.film) return this.filmInit(this.film, stable, timeoutMs);
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       if (this.killed) throw streamStopped();
@@ -1259,9 +1370,13 @@ export class TranscodeJob {
     throw new Error('Timed out waiting for stream to start');
   }
 
-  /** Wait for segment n, (re)starting the encoder when the request is outside the encoded window. */
-  async waitForSegment(n: number, timeoutMs = 45000): Promise<string> {
+  /**
+   * Wait for segment n, (re)starting the encoder when the request is outside the encoded window (a film: when step() says
+   * so). `signal`: the player has given the request up.
+   */
+  async waitForSegment(n: number, timeoutMs = 45000, signal?: AbortSignal): Promise<string> {
     if (this.holdUntil != null) this.release();
+    if (this.film) return this.filmPart(this.film, n, timeoutMs, signal);
     this.lastRequested = n;
     this.throttle();
     const latest = this.latestSegment();
@@ -1296,6 +1411,7 @@ export class TranscodeJob {
 
   /** Pause ffmpeg when it is far ahead of the player, resume when the player catches up. */
   private throttle() {
+    if (this.film) return this.step();
     if (!this.proc || this.exited || process.platform === 'win32' || this.opts.mode === 'live') return;
     if (this.holdUntil != null) {
       try {
@@ -1384,6 +1500,247 @@ export class TranscodeJob {
     throw new Error('Timed out waiting for stream to start');
   }
 
+  /* ------------------------------ film jobs ----------------------------- */
+
+  /**
+   * A film's run from `fromSegment`: the job's first start, or a fallback in the middle of a run. It ends before the
+   * next finished part.
+   */
+  private startFilm(f: FilmState, fromSegment: number) {
+    const has = (n: number) => f.parts.has(n);
+    const from = firstMissing(has, fromSegment, f.total);
+    if (this.killed || from === null) return;
+    // The player asks for this part next.
+    if (!f.begun) f.asked = from;
+    this.beginRun(f, from, firstFinished(has, from, f.total), f.begun ? 'fallback' : 'first');
+  }
+
+  /** The one place a film's run begins. */
+  private beginRun(f: FilmState, from: number, stopBefore: number | null, why: 'first' | 'fallback' | 'skip' | 'next' | 'gap') {
+    this.stopProcess();
+    log.debug(`Conversion ${this.id}: run from part ${from}${stopBefore !== null ? ` to ${stopBefore - 1}` : ''} (${why})`);
+    f.begun = true;
+    if (why === 'skip') f.lastSkipAt = performance.now();
+    f.parts.refresh();
+    f.over = f.fruitless = f.gapSince = null;
+    f.stopBefore = stopBefore;
+    f.made = from - 1;
+    f.remote = !!this.entry.workerId;
+    f.files = runFiles(f.remote ? undefined : ++f.runs);
+    // A worker uploads under the same names every time: what an earlier run left says nothing about this one.
+    if (f.remote) for (const file of Object.values(f.files)) fs.rmSync(path.join(this.dir, file), { force: true });
+    this.startNumber = from;
+    this.latestKnown = from - 1;
+    this.run(from);
+    TranscodeJob.films.add(this);
+    TranscodeJob.filmTimer ??= setInterval(TranscodeJob.stepFilms, FILM_STEP_MS);
+    TranscodeJob.filmTimer.unref?.();
+  }
+
+  private static stepFilms(this: void) {
+    for (const job of TranscodeJob.films) {
+      try {
+        job.step();
+      } catch (e) {
+        // One film's trouble must not keep the others from being looked after.
+        job.failed = (e as Error).message;
+        log.warn(`Transcode ${job.logName} failed: ${job.failed}`);
+      }
+    }
+  }
+
+  /**
+   * A film's converter: everything about it is decided here, on every request, when a run ends and every 500 ms, in this
+   * order: which parts are new; what the end of a run means; which run there should be; whether it should pause.
+   */
+  private step() {
+    const f = this.film;
+    if (!f?.begun || this.killed) return;
+    this.takeInParts(f);
+    if (f.over) this.filmRunEnded(f, f.over);
+    // Until the player asks for a part somewhere else (filmPart).
+    if (this.failed) return;
+    this.chooseRun(f);
+    this.pace(f);
+  }
+
+  private runView(f: FilmState): RunView {
+    return {
+      running: !this.exited, start: this.startNumber, stopBefore: f.stopBefore, made: f.made, asked: f.asked, waiting: [...f.waiting].map((r) => r.n),
+      gapSince: f.gapSince, now: performance.now(), total: f.total, lastSkipAt: f.lastSkipAt, auto: f.wanted,
+    };
+  }
+
+  /** Which parts the run has made since the last look. */
+  private takeInParts(f: FilmState) {
+    if (f.over) f.parts.refresh();
+    // On from the newest one: a part much further on is not this run's, but the last one of the run it took over from.
+    for (let before = -Infinity; f.made > before; ) {
+      before = f.made;
+      f.made = f.parts.newest(before + 1, Math.min(f.stopBefore ?? f.total, before + 1 + NEW_PARTS));
+    }
+    // A worker doesn't stop by itself, and the upload of its last part can get lost: a part at or past the stop point in
+    // its own list says that it got there.
+    if (f.remote && f.stopBefore !== null && f.made < f.stopBefore - 1 && this.newestListed(f) >= f.stopBefore) f.made = f.stopBefore - 1;
+  }
+
+  /** The newest part in the run's own list, -1 without one. A list that begins elsewhere is an earlier run's last upload. */
+  private newestListed(f: FilmState): number {
+    let list = '';
+    try {
+      list = fs.readFileSync(path.join(this.dir, f.files.list), 'utf8');
+    } catch {
+      /* nothing finished yet */
+    }
+    if (Number(list.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/)?.[1]) !== this.startNumber) return -1;
+    return Number([...list.matchAll(LIST_ENTRY)].at(-1)?.[2] ?? -1);
+  }
+
+  /** The converter has ended by itself: it was done, the film is over, or the run failed (then a fallback may take over). */
+  private filmRunEnded(f: FilmState, over: { code: number | null; signal: string | null }) {
+    f.over = null;
+    const complete = f.made >= (f.stopBefore ?? f.total) - 1;
+    log.debug(`Conversion ${this.id}: the run from part ${this.startNumber} ended after part ${f.made} (${over.signal ?? over.code})`);
+    if (f.made < this.startNumber) f.fruitless = { from: this.startNumber, at: performance.now() };
+    // With all its parts there, what the converter says on its way out doesn't matter.
+    this.runEnded(this.proc!, complete ? 0 : over.code, over.signal, this.startNumber);
+  }
+
+  /** End the run now. The parts it has finished stay. */
+  private endRun(f: FilmState, why: string) {
+    log.debug(`Conversion ${this.id}: ended the run from part ${this.startNumber} after part ${f.made} (${why})`);
+    this.stopProcess();
+    this.exited = true;
+    f.parts.refresh();
+  }
+
+  /** Start the run there should be now, or end the one that is no longer of use (filmRuns.nextRun). */
+  private chooseRun(f: FilmState) {
+    const has = (n: number) => f.parts.has(n);
+    for (;;) {
+      const view = this.runView(f);
+      const wanted = wantedPart(view, has);
+      if (view.running && !f.wanted && wanted === null) {
+        this.endRun(f, 'the player has left this quality');
+        continue;
+      }
+      const next = nextRun(view, has, f.limits);
+      f.gapSince = next.do === 'nothing' ? next.gapSince : null;
+      if (next.do === 'nothing') return;
+      if (next.do === 'end') {
+        // A run on this server was told where to stop and ends by itself.
+        if (next.why === 'reached' && !f.remote) return;
+        this.endRun(f, next.why === 'reached' ? 'it has come to a finished part' : 'the player is somewhere else');
+        continue;
+      }
+      // The last run made nothing from here: the film may well be over. Only a part somebody waits for is worth another
+      // try, and not without a break.
+      if (f.fruitless?.from === next.from && (wanted !== next.from || view.now - f.fruitless.at < FRUITLESS_WAIT_MS)) return;
+      this.beginRun(f, next.from, next.stopBefore, next.why);
+      return;
+    }
+  }
+
+  /** Pause a run that is far ahead of the player, or a prepared one that has its first parts; let it go on in time. */
+  private pace(f: FilmState) {
+    if (!this.proc || this.exited || process.platform === 'win32') return;
+    const has = (n: number) => f.parts.has(n);
+    const view = this.runView(f);
+    const end = f.stopBefore ?? f.total;
+    if (f.made >= end - 1) return this.setPaused(false, 'only its end is left');
+    if (view.waiting.some((n) => n > f.made && n < end && !has(n))) return this.setPaused(false, 'somebody waits for a part it has yet to make');
+    if (this.holdUntil !== null) {
+      if (f.made >= this.holdUntil) this.setPaused(true, 'its first parts are ready');
+      return;
+    }
+    const lead = leadOf(has, Math.min(f.asked, wantedPart(view, has) ?? f.asked), f.total);
+    if (lead > f.limits.pauseAbove) this.setPaused(true, `${lead} parts ahead`);
+    else if (lead < f.limits.resumeBelow) this.setPaused(false, `${lead} parts ahead`);
+  }
+
+  private setPaused(on: boolean, why: string) {
+    if (this.paused === on) return;
+    try {
+      this.proc?.kill(on ? 'SIGSTOP' : 'SIGCONT');
+      this.paused = on;
+      log.debug(`Conversion ${this.id}: ${on ? 'paused' : 'goes on'} after part ${this.film?.made} (${why})`);
+    } catch {
+      /* on its way out */
+    }
+  }
+
+  /** Whether the player is watching this quality. One it has left makes only what is still being waited for. */
+  setWanted(on: boolean) {
+    if (!this.film || this.film.wanted === on) return;
+    this.film.wanted = on;
+    // Back to it: the request that comes with it says where to go on.
+    if (!on) this.step();
+  }
+
+  /** waitForSegment for a film: put the request where step() sees it and wait for the part. */
+  private async filmPart(f: FilmState, n: number, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+    if (this.killed) throw streamStopped();
+    if (n >= f.total) throw new HttpError(404, 'Segment not available', 'not_found');
+    const gone = () => new HttpError(404, 'Segment no longer requested', 'segment_superseded');
+    if (signal?.aborted) throw gone();
+    f.asked = n;
+    // A run that failed stays failed for the parts it was to make; somewhere else it gets another try.
+    if (this.failed && !f.parts.has(n) && (n < this.startNumber || n > f.made + 1 + f.limits.waitAhead)) this.failed = null;
+    const request = { n };
+    const leave = () => void f.waiting.delete(request);
+    f.waiting.add(request);
+    signal?.addEventListener('abort', leave, { once: true });
+    try {
+      this.step();
+      const t0 = performance.now();
+      while (performance.now() - t0 < timeoutMs) {
+        if (f.parts.has(n)) return f.parts.path(n);
+        if (this.killed) throw streamStopped();
+        if (signal?.aborted) throw gone();
+        if (this.failed) throw new Error(this.failed);
+        // The player has moved on since, and nothing is going that could still come by here.
+        if (this.exited && Math.abs(f.asked - n) > SUPERSEDED_SEGMENTS && wantedPart(this.runView(f), (k) => f.parts.has(k)) !== n) throw gone();
+        await sleep(pollDelay(performance.now() - t0));
+      }
+      throw new Error('Timed out waiting for segment');
+    } finally {
+      leave();
+      signal?.removeEventListener('abort', leave);
+    }
+  }
+
+  /** initSegment for a film: it comes with a run's first part, so wait for that like a request for it. */
+  private async filmInit(f: FilmState, stable: string, timeoutMs: number): Promise<string> {
+    const request = { n: this.startNumber };
+    f.waiting.add(request);
+    try {
+      this.step();
+      const t0 = performance.now();
+      while (performance.now() - t0 < timeoutMs) {
+        if (this.killed) throw streamStopped();
+        if (fs.existsSync(stable)) {
+          this.initServed = true;
+          return stable;
+        }
+        const own = path.join(this.dir, f.files.init);
+        if (f.parts.has(this.startNumber) && fs.existsSync(own)) {
+          fs.copyFileSync(own, `${stable}.tmp`);
+          fs.renameSync(`${stable}.tmp`, stable);
+          continue;
+        }
+        if (this.failed) throw new Error(this.failed);
+        // A skip meanwhile: the new run's first part is the one that counts.
+        request.n = this.startNumber;
+        await sleep(pollDelay(performance.now() - t0));
+      }
+      throw new Error('Timed out waiting for stream to start');
+    } finally {
+      f.waiting.delete(request);
+    }
+  }
+
+  /* ------------------------------ playlists ----------------------------- */
+
   /** Full VOD playlist for transcode mode so players can seek anywhere immediately. */
   vodPlaylist(query: string): string {
     const seg = this.segmentSeconds;
@@ -1452,6 +1809,11 @@ export class TranscodeJob {
     this.clearLiveTimers();
     jobLoad.delete(this.id);
     this.stopProcess();
+    TranscodeJob.films.delete(this);
+    if (!TranscodeJob.films.size && TranscodeJob.filmTimer) {
+      clearInterval(TranscodeJob.filmTimer);
+      TranscodeJob.filmTimer = null;
+    }
     removing.add(this.dir);
     setTimeout(() => {
       // A segment still being sent keeps its file open on Windows (EBUSY): never let that crash the server.
@@ -1463,8 +1825,6 @@ export class TranscodeJob {
 
 /** A finished live segment: its file number, the media sequence number players know it by, its length, and whether a discontinuity comes before it. */
 interface LiveEntry { n: number; seq: number; dur: number; disc: boolean }
-/** A segment in ffmpeg's playlist: its EXTINF length and file number. */
-const LIVE_ENTRY = /#EXTINF:([\d.]+)[^\n]*\n(?:#[^\n]*\n)*[^\n]*?seg(\d+)\.(?:ts|m4s)/g;
 
 /** A request still waiting when its job was stopped (session ended or replaced, rendition dropped): a 404, not a 500. */
 export const streamStopped = () => new HttpError(404, 'The stream has stopped', 'stream_stopped');

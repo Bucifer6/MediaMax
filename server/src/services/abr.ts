@@ -190,10 +190,14 @@ export interface RenditionJob {
   readonly segmentType: 'mpegts' | 'fmp4';
   readonly segmentExt: string;
   readonly exited: boolean;
+  /** Counts as an encoder at work, also while it has none running (TranscodeJob.busy); default: until it has exited. */
+  readonly busy?: boolean;
   info: TranscodeJob['info'];
   start(fromSegment?: number): void;
   stop(): void;
   tick(): void;
+  /** Whether this is the rendition the player is on. */
+  setWanted?(on: boolean): void;
   waitForSegment(n: number, timeoutMs?: number): Promise<string>;
   initSegment(timeoutMs?: number): Promise<string>;
 }
@@ -261,7 +265,7 @@ export class RenditionManager {
   }
 
   runningCount() {
-    return [...this.entries.values()].filter((e) => e.started && !e.job.exited).length;
+    return [...this.entries.values()].filter((e) => e.started && (e.job.busy ?? !e.job.exited)).length;
   }
 
   /** Job ids currently held (running or finished but not reaped). */
@@ -298,6 +302,8 @@ export class RenditionManager {
     e.lastUsed = this.now();
     if (this.activeId !== id) {
       log.debug(`Session ${this.o.sessionId}: rendition ${this.activeId} → ${id} at segment ${segment}`);
+      this.activeJob?.setWanted?.(false);
+      e.job.setWanted?.(true);
       this.activeId = id;
       this.switches++;
       e.served = 0;
@@ -416,7 +422,8 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
     sessionId, ladder, startRendition, startSegment, durationSec, segmentSeconds: s.segmentSeconds,
     maxActive: sessionEncoderLimit(s.hwAccel),
     idleMs: Math.max(5, st.renditionIdleSeconds) * 1000,
-    createJob: (id, r) => new TranscodeJob(id, { ...base, bitrate: r.videoKbps, maxHeight: r.height }),
+    // One part length for the playlists and for every rendition, also one that is started after the settings changed.
+    createJob: (id, r) => new TranscodeJob(id, { ...base, bitrate: r.videoKbps, maxHeight: r.height, segmentSeconds: s.segmentSeconds, preset: s.preset }),
     canStartExtra: () => hardwareHasRoom(hooks.otherEncoders(), s.hwAccel),
     onActiveChange: hooks.onActiveChange,
     masterAudio: hooks.masterAudio ?? null,

@@ -1,0 +1,108 @@
+// Stands in for the converter (ffmpeg) of a film: makes parts at a set speed instead of from a real film, so a test can
+// say how fast it is and what goes wrong. A Node script, because Windows can't start a shell script; start it with
+//   converterSpawn.run = (_file, args, o) => spawn(process.execPath, [FAKE, ...args], { ...o, env: { ...process.env, ...env } });
+//
+// It obeys -ss, -t, -start_number, -hls_time and -preset, and writes what the real one writes: each part as `.tmp` first,
+// then under its own name; the list of its parts (the last argument); for fMP4 also the init segment. On its input it
+// reads `p` (pause) and `u` (go on), unless it was started with -nostdin.
+//
+// Environment:
+//   FAKE_PART_MS   ms per whole part (100). `100,superfast=60`: another speed with that -preset.
+//   FAKE_FIRST_MS  ms before the first part is begun (0)
+//   FAKE_SECONDS   where the film really ends (6 hours). Past it: one empty part, 0 s long, and success.
+//   FAKE_LOG       a file that gets a line of JSON for each start, finished part and end
+//   FAKE_HANG_AT   stops working at this part, without ending
+//   FAKE_FAIL_AT   ends with an error at this part (0: at once), after writing FAKE_MESSAGE
+//   FAKE_SHORT_AT  `12:1.2`: part 12 is 1.2 s long and the last one, and the run ends with success (its source dropped out)
+//   FAKE_EMPTY_AT  parts from this one on are empty (the disk is full); the run still ends with success
+import fs from 'node:fs';
+import path from 'node:path';
+
+const args = process.argv.slice(2);
+const option = (name, otherwise = null) => (args.includes(name) ? args[args.indexOf(name) + 1] : otherwise);
+const env = process.env;
+const setting = (name) => (env[name] === undefined || env[name] === '' ? null : Number(env[name]));
+
+const list = args.at(-1);
+const seconds = Number(option('-hls_time', 2));
+const first = Number(option('-start_number', 0));
+const from = Number(option('-ss', 0));
+const length = option('-t') === null ? Infinity : Number(option('-t'));
+const film = setting('FAKE_SECONDS') ?? 6 * 3600;
+const preset = option('-preset');
+const [usual, ...others] = (env.FAKE_PART_MS || '100').split(',');
+const partMs = Number(others.map((x) => x.split('=')).find(([name]) => name === preset)?.[1] ?? usual);
+const [shortAt, shortSeconds] = (env.FAKE_SHORT_AT || ':').split(':').map((x) => (x === '' ? null : Number(x)));
+
+const log = (event, more = {}) => {
+  if (env.FAKE_LOG) fs.appendFileSync(env.FAKE_LOG, `${JSON.stringify({ event, pid: process.pid, from: first, at: Date.now(), ...more })}\n`);
+};
+/** Written under another name first, so that nobody reads half a file. */
+const write = (file, body) => {
+  fs.writeFileSync(`${file}.tmp`, body);
+  fs.renameSync(`${file}.tmp`, file);
+};
+
+let paused = false;
+if (!args.includes('-nostdin')) {
+  process.stdin.on('data', (keys) => {
+    for (const key of String(keys)) {
+      if (key === 'p' && !paused) process.stderr.write('\nTranscoding is paused. Press [u] to resume.\n');
+      if (key === 'p' || key === 'u') paused = key === 'p';
+    }
+  });
+  process.stdin.on('error', () => {});
+}
+
+/** Works for this long, not counting paused time (a stopped process doesn't get to count either). */
+async function work(ms) {
+  for (let left = ms; left > 0 || paused; ) {
+    const step = paused ? 20 : Math.min(20, left);
+    const t = performance.now();
+    await new Promise((r) => setTimeout(r, step));
+    // A timer comes late: what it took counts, but never more than a little of a long stop.
+    if (!paused) left -= Math.min(performance.now() - t, 40);
+  }
+}
+
+const entries = [];
+function writeList(ended) {
+  write(list, ['#EXTM3U', '#EXT-X-VERSION:6', `#EXT-X-TARGETDURATION:${Math.ceil(seconds)}`, `#EXT-X-MEDIA-SEQUENCE:${first}`, '#EXT-X-PLAYLIST-TYPE:EVENT',
+    '#EXT-X-INDEPENDENT-SEGMENTS', ...entries.flatMap(([n, s]) => [`#EXTINF:${s.toFixed(6)},`, path.basename(partFile(n))]), ...(ended ? ['#EXT-X-ENDLIST'] : []), ''].join('\n'));
+}
+const partFile = (n) => option('-hls_segment_filename', 'seg%d.ts').replace('%d', String(n));
+
+async function end(code) {
+  log('end', { code });
+  process.exitCode = code;
+  // The last words have to get out before the process does.
+  await new Promise((r) => process.stderr.write('', r));
+  process.exit(code);
+}
+
+log('start', { ss: from, t: Number.isFinite(length) ? length : null, seconds, preset, args });
+const until = Math.min(film, from + length);
+async function convert() {
+  await work(setting('FAKE_FIRST_MS') ?? 0);
+  for (let n = first, at = from; at < until - 0.001 || n === first; n++, at += seconds) {
+    if (setting('FAKE_FAIL_AT') !== null && n >= setting('FAKE_FAIL_AT')) {
+      process.stderr.write(`${env.FAKE_MESSAGE || 'Conversion failed!'}\n`);
+      return end(1);
+    }
+    while (setting('FAKE_HANG_AT') !== null && n >= setting('FAKE_HANG_AT')) await work(1000);
+    const whole = Math.max(0, Math.min(seconds, until - at));
+    const long = n === shortAt ? shortSeconds : whole;
+    await work((partMs * long) / seconds);
+    const empty = long === 0 || (setting('FAKE_EMPTY_AT') !== null && n >= setting('FAKE_EMPTY_AT'));
+    if (n === first && option('-hls_segment_type') === 'fmp4') write(path.join(path.dirname(list), option('-hls_fmp4_init_filename', 'init.mp4')), `init of the run from ${first} `.padEnd(200, '.'));
+    // Says which run made it.
+    write(partFile(n), empty ? '' : `part ${n} of the run from ${first} by ${process.pid} `.padEnd(400, '.'));
+    entries.push([n, long]);
+    log('part', { part: n, seconds: long, empty });
+    writeList(false);
+    if (n === shortAt || long === 0) break;
+  }
+  writeList(true);
+  return end(0);
+}
+await convert();

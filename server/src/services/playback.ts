@@ -1022,13 +1022,16 @@ interface SpawnedJob {
   streamStartMs: number;
 }
 
+/** Conversions outside the adaptive sessions (abr.ts counts those itself): of sessions with one quality, and prepared ones. */
+export const singleEncoders = () => [...sessions.values()].filter((x) => x.job?.busy && !x.abr && x.method !== 'direct').length + warmSlots.entries().filter((e) => !e.job.spawned.abr).length;
+
 function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob {
   const opts = plan.opts!;
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
     const startSegment = startMs > 0 ? Math.floor(startMs / 1000 / getSettings().transcoding.segmentSeconds) : 0;
     const abr = createRenditionManager(id, opts, plan.ladder, plan.startRendition ?? plan.ladder[0].id, startSegment, {
-      otherEncoders: () => [...sessions.values()].filter((x) => x.job && !x.abr && x.method !== 'direct' && !x.job.exited).length + warmSlots.entries().filter((e) => !e.job.spawned.abr).length,
+      otherEncoders: singleEncoders,
       masterAudio: masterAudioFor(plan.decision.audio, plan.audio),
       onActiveChange: (j) => {
         if (!holder.s) return;
