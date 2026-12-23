@@ -3,8 +3,10 @@
  * it; and when another start is needed: a subtitle picked, downloaded or deleted, a seek on a Cast device. Pure,
  * unit-tested in test/filmStart.test.ts. Which file is which: fileFollow.ts.
  */
-import type { MediaSource, PlaybackInfo, SubtitleStream } from '@mediamax/shared';
+import type { MediaSource, PlaybackInfo, SubtitleFormat, SubtitleStream } from '@mediamax/shared';
 import { fileAnswered, fileTracks, newFollow, type FileFollow, type FileKind } from './fileFollow';
+import { pickAudio, pickSubtitle, type AudioPrefs, type SubtitlePrefs } from './playerPrefs';
+import { SUBTITLE_FORMATS } from './warmupCore';
 
 /**
  * The answer to a start, or null when the player has replaced that start meanwhile. The server ends or refuses a start
@@ -29,13 +31,25 @@ export async function answerOf(ask: Promise<PlaybackInfo>, replaced: () => boole
  */
 export const kindOver = (open: FileKind | null, kind: FileKind): FileKind => (open === 'start' ? 'start' : kind);
 
-/** The tracks picked on the title page (?audio= / ?sub=, 'off' for none), which lists those of the main file. */
-export function linkedTracks(listed: Pick<MediaSource, 'id' | 'audioStreams' | 'subtitleStreams'> | undefined, audio: string | null, sub: string | null): FileFollow {
-  const has = (tracks: { index: number }[] | undefined, value: string | null) => (value ? tracks?.find((t) => t.index === Number(value))?.index : undefined);
-  const heard = has(listed?.audioStreams, audio);
-  const shown = listed && sub === 'off' ? null : has(listed?.subtitleStreams, sub);
+/** Subtitles that are pictures, by codec. Every other kind reaches the player as text. */
+const PICTURE_SUBTITLES: Record<string, SubtitleFormat | undefined> = { hdmv_pgs_subtitle: 'pgs', dvd_subtitle: 'vobsub', dvb_subtitle: 'dvb' };
+
+/**
+ * The tracks picked on the title page (?audio= / ?sub=, 'off' for none), which lists those of the main file. `burn`: that
+ * subtitle is a picture in a format not among `drawn` (those the device draws itself), so the server has to put it into the
+ * film, as after a pick in the player's menu. Like that menu, one with a text copy made by OCR is shown as that text.
+ */
+export function linkedTracks(listed: Pick<MediaSource, 'id' | 'audioStreams' | 'subtitleStreams'> | undefined, audio: string | null, sub: string | null, drawn = SUBTITLE_FORMATS): { follow: FileFollow; burn: boolean } {
+  const picked = <T extends { index: number }>(tracks: T[] | undefined, value: string | null) => (value ? tracks?.find((t) => t.index === Number(value)) : undefined);
+  const heard = picked(listed?.audioStreams, audio)?.index;
+  const subtitle = picked(listed?.subtitleStreams, sub);
+  const format = subtitle && PICTURE_SUBTITLES[subtitle.codec];
+  const undrawn = !!format && !drawn.includes(format);
+  const text = undrawn ? listed?.subtitleStreams.find((s) => s.ocrOf === subtitle.index) : undefined;
+  const shown = listed && sub === 'off' ? null : (text ?? subtitle)?.index;
   // Without either the request is the warm-up's (warmup.ts), so that a prepared stream is used.
-  return heard === undefined && shown === undefined ? newFollow() : newFollow({ from: listed?.id, audio: heard, subtitle: shown });
+  if (heard === undefined && shown === undefined) return { follow: newFollow(), burn: false };
+  return { follow: newFollow({ from: listed?.id, audio: heard, subtitle: shown }), burn: undrawn && !text };
 }
 
 export interface ShownTracks {
@@ -53,13 +67,29 @@ export interface ShownTracks {
 export function tracksAfter(before: FileFollow, pi: PlaybackInfo, burn: boolean): ShownTracks {
   const follow = fileAnswered(before, pi);
   const newFile = before.playing === null || follow.playing !== before.from;
-  if (pi.subtitleIndex === undefined) return { follow, audio: follow.audio, subtitle: undefined, burned: burn, newFile };
   const offered = (index: number | null | undefined) => pi.subtitles.some((s) => s.index === index);
+  if (pi.subtitleIndex === undefined) {
+    // An older server plays the tracks asked for (olderTracks). A subtitle from the title page that it doesn't offer counts as none picked.
+    const unknown = before.playing === null && !burn && follow.subtitle != null && !offered(follow.subtitle);
+    const known = unknown ? { ...follow, subtitle: undefined } : follow;
+    return { follow: known, audio: known.audio, subtitle: burn ? known.subtitle : undefined, burned: burn, newFile };
+  }
   // A burned-in subtitle isn't offered. One without a match in this file isn't burned in: the viewer's settings chose.
   const burned = burn && pi.subtitleIndex !== null && !offered(pi.subtitleIndex);
   // The same file: the viewer may have picked another subtitle while the answer was on its way.
   const subtitle = newFile || burn || before.subtitle === undefined ? pi.subtitleIndex : offered(before.subtitle) ? before.subtitle : null;
   return { follow: { ...follow, subtitle }, audio: follow.audio, subtitle, burned, newFile };
+}
+
+/**
+ * The tracks with an older server, whose answer doesn't name them. The sound: the track asked for, else the one its own rules
+ * choose. The subtitle: what the viewer's settings choose for that sound, unless one is on or switched off already.
+ */
+export function olderTracks(follow: FileFollow, pi: Pick<PlaybackInfo, 'audioStreams' | 'subtitles' | 'originalLanguage'>, prefs: AudioPrefs & SubtitlePrefs): { audio?: number; subtitle: number | null } {
+  const heard = pi.audioStreams.find((a) => a.index === follow.audio)
+    ?? pickAudio(pi.audioStreams, prefs, pi.originalLanguage ?? null) ?? pi.audioStreams.find((a) => a.default) ?? pi.audioStreams[0];
+  const wanted = follow.subtitle === undefined ? pickSubtitle(pi.subtitles, prefs, heard?.language ?? null)?.index : follow.subtitle;
+  return { audio: heard?.index, subtitle: pi.subtitles.find((s) => s.index === wanted)?.index ?? null };
 }
 
 /**

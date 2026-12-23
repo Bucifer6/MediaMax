@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileFields, fileTracks, newFollow } from '../src/player/fileFollow.ts';
-import { answerOf, kindOver, linkedTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
+import { answerOf, kindOver, linkedTracks, olderTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from '../src/player/filmStart.ts';
+import { buildPlaybackRequest } from '../src/player/warmupCore.ts';
 
 /** What the server answers; `subs`: the subtitles the player draws itself. */
 const answer = (mediaId: string, audioIndex: number | null, subtitleIndex: number | null, subs: number[] = []) =>
@@ -53,14 +54,38 @@ test('a skip while the server still chooses for a new quality asks it to choose 
 const listed = { id: 'm', audioStreams: [{ index: 1 }, { index: 2 }], subtitleStreams: [{ index: 3 }, { index: 4 }] } as any;
 
 test('?audio= and ?sub= count when the listed file has them', () => {
-  assert.deepEqual(fileFields(linkedTracks(listed, '2', 'off'), 'start'), { tracksFrom: 'm', audioStreamIndex: 2, subtitleShown: null });
-  assert.deepEqual(fileFields(linkedTracks(listed, '2', '4'), 'start'), { tracksFrom: 'm', audioStreamIndex: 2, subtitleShown: 4 });
-  assert.deepEqual(fileFields(linkedTracks(listed, null, '4'), 'start'), { tracksFrom: 'm', subtitleShown: 4 });
-  assert.deepEqual(fileFields(linkedTracks(listed, '2', '9'), 'start'), { tracksFrom: 'm', audioStreamIndex: 2 });
+  const asked = (audio: string | null, sub: string | null) => fileFields(linkedTracks(listed, audio, sub).follow, 'start');
+  assert.deepEqual(asked('2', 'off'), { tracksFrom: 'm', audioStreamIndex: 2, subtitleShown: null });
+  assert.deepEqual(asked('2', '4'), { tracksFrom: 'm', audioStreamIndex: 2, subtitleShown: 4 });
+  assert.deepEqual(asked(null, '4'), { tracksFrom: 'm', subtitleShown: 4 });
+  assert.deepEqual(asked('2', '9'), { tracksFrom: 'm', audioStreamIndex: 2 });
 });
 
 test('nothing picked, or nothing that is there: the same request as the warm-up', () => {
-  for (const f of [linkedTracks(listed, null, null), linkedTracks(listed, '9', '9'), linkedTracks(listed, 'x', ''), linkedTracks(undefined, '2', 'off')]) assert.deepEqual(f, newFollow());
+  for (const f of [linkedTracks(listed, null, null), linkedTracks(listed, '9', '9'), linkedTracks(listed, 'x', ''), linkedTracks(undefined, '2', 'off')]) assert.deepEqual(f, { follow: newFollow(), burn: false });
+});
+
+/** A film with every kind of subtitle; the DVB one has a text copy made by OCR. */
+const sub = (index: number, codec: string, more: object = {}) => ({ index, codec, language: 'de', default: false, forced: false, ...more });
+const mixed = {
+  id: 'm', audioStreams: [{ index: 1 }],
+  subtitleStreams: [sub(2, 'subrip'), sub(3, 'ass'), sub(4, 'hdmv_pgs_subtitle'), sub(5, 'dvd_subtitle', { default: true }), sub(6, 'dvb_subtitle'), sub(7, 'dvb_teletext'), sub(2000, 'subrip', { ocrOf: 6 })],
+} as any;
+
+test('a subtitle this player can\'t draw is asked for in the picture when it was picked on the title page', () => {
+  const asked = (pick: string | null, drawn?: any) => {
+    const { follow, burn } = linkedTracks(mixed, null, pick, drawn);
+    const { subtitleShown, subtitleStreamIndex, burnSubtitles } = buildPlaybackRequest({ startMs: 0, file: fileFields(follow, 'start'), burn, maxBitrate: null, auto: true, kbps: null, profile: () => ({}) as any, comforts: {} });
+    return [subtitleShown, subtitleStreamIndex, burnSubtitles];
+  };
+  assert.deepEqual(asked('5'), [5, 5, true], 'VobSub');
+  for (const n of [2, 3, 4, 7]) assert.deepEqual(asked(String(n)), [n, undefined, undefined], `${n}: the player draws it`);
+  assert.deepEqual(asked('off'), [null, undefined, undefined]);
+  assert.deepEqual(asked(null), [undefined, undefined, undefined], 'the file\'s default one, which nobody picked');
+  assert.deepEqual(asked('6'), [2000, undefined, undefined], 'the text copy, as in the player\'s menu');
+  // A Cast device draws text only.
+  assert.deepEqual(asked('4', []), [4, 4, true]);
+  assert.deepEqual(asked('2', []), [2, undefined, undefined]);
 });
 
 /* ------------------------------ tracks on screen ------------------------------ */
@@ -71,7 +96,7 @@ test('the film\'s first answer says what plays', () => {
   assert.equal(t.newFile, true);
   assert.deepEqual(fileFields(t.follow, 'carry'), { mediaId: 'c', tracksFrom: 'c', audioStreamIndex: 2, subtitleShown: 4 });
   // Tracks picked on the title page, matched in the copy.
-  assert.deepEqual(shown(tracksAfter(linkedTracks(listed, '2', '3'), answer('c', 1, 5, [4, 5]), false)), [1, 5, false]);
+  assert.deepEqual(shown(tracksAfter(linkedTracks(listed, '2', '3').follow, answer('c', 1, 5, [4, 5]), false)), [1, 5, false]);
 });
 
 test('the same file: what is on screen stays, also what was picked while the answer was on its way', () => {
@@ -111,11 +136,59 @@ test('no match for the burned-in subtitle: nothing is burned in, now or by the n
   assert.deepEqual(shown(tracksAfter(follow, answer('c', 2, null, [4]), true)), [2, null, false], 'deleted meanwhile');
 });
 
-test('an older server doesn\'t say: the player\'s own rules choose the subtitle', () => {
-  const pi = { sessionId: 's', mediaId: 'm', subtitles: [{ index: 3 }] } as any;
-  const t = tracksAfter(linkedTracks(listed, '2', null), pi, false);
-  assert.deepEqual(shown(t), [2, undefined, false]);
-  assert.deepEqual(shown(tracksAfter(t.follow, pi, true)), [2, undefined, true]);
+test('a subtitle burned in from the first start, by the title page\'s pick', () => {
+  const { follow, burn } = linkedTracks(mixed, null, '5');
+  const t = tracksAfter(follow, answer('c', 1, 7, [2, 3]), burn);
+  assert.deepEqual(shown(t), [1, 7, true]);
+  assert.deepEqual(fileFields(t.follow, 'carry'), { mediaId: 'c', tracksFrom: 'c', audioStreamIndex: 1, subtitleShown: 7 });
+});
+
+/* ------------------------------ an older server ------------------------------ */
+
+/** Its answer says nothing about tracks. English is the film's default sound; it draws nothing for this player but text. */
+const older = {
+  sessionId: 's', mediaId: 'm', originalLanguage: 'ja',
+  audioStreams: [{ index: 1, language: 'en', default: true }, { index: 2, language: 'fr' }, { index: 3, language: 'ja' }],
+  subtitles: [{ index: 4, language: 'en', default: false, forced: false }, { index: 6, language: 'fr', default: false, forced: false }],
+} as any;
+/** Sound, subtitle and whether it is in the picture, as the player shows them after an answer. */
+const withOlder = (before: ReturnType<typeof newFollow>, prefs: object, burn = false, pi = older) => {
+  const t = tracksAfter(before, pi, burn);
+  const now = olderTracks(t.follow, pi, prefs);
+  return { on: [now.audio, t.burned ? t.subtitle : now.subtitle, t.burned], follow: fileTracks(t.follow, t.burned ? { audio: now.audio } : now) };
+};
+
+test('an older server: the sound it plays is the one shown, though the answer doesn\'t say which', () => {
+  const french = { audioLanguage: 'fr', subtitleMode: 'off' } as const;
+  const first = withOlder(newFollow(), french);
+  assert.deepEqual(first.on, [2, null, false], 'the preferred language, not the default track');
+  assert.deepEqual(fileFields(first.follow, 'carry'), { mediaId: 'm', tracksFrom: 'm', audioStreamIndex: 2, subtitleShown: null });
+  assert.deepEqual(withOlder(first.follow, french).on, [2, null, false], 'and after a skip');
+  assert.equal(withOlder(newFollow(), { audioLanguage: 'original' }).on[0], 3);
+  assert.equal(withOlder(newFollow(), { audioLanguage: 'nl' }).on[0], 1, 'no such track: the default one');
+  assert.equal(withOlder(newFollow(), {}, false, { ...older, audioStreams: [] }).on[0], undefined);
+  // Whether or not a subtitle is known already: picked on the title page, Off, or in the picture.
+  assert.deepEqual(withOlder(newFollow({ from: 'm', subtitle: 4 }), french).on, [2, 4, false]);
+  assert.deepEqual(withOlder(newFollow({ from: 'm', subtitle: null }), french).on, [2, null, false]);
+  assert.deepEqual(withOlder(newFollow({ from: 'm', subtitle: 5 }), french, true).on, [2, 5, true]);
+  // A sound track the viewer picked wins.
+  assert.deepEqual(withOlder(newFollow({ from: 'm', audio: 3 }), french).on, [3, null, false]);
+});
+
+test('an older server: the viewer\'s settings choose the subtitle for the sound that plays', () => {
+  // Only for a foreign language.
+  const smart = { audioLanguage: 'fr', subtitleMode: 'auto', subtitleLanguage: null } as const;
+  assert.deepEqual(withOlder(newFollow(), smart).on, [2, 4, false]);
+  assert.deepEqual(withOlder(newFollow({ from: 'm', audio: 1 }), smart).on, [1, null, false]);
+});
+
+test('an older server: a subtitle from the title page that it doesn\'t offer leaves the choice to the settings', () => {
+  const always = { subtitleMode: 'always', subtitleLanguage: 'fr' } as const;
+  const first = withOlder(newFollow({ from: 'm', subtitle: 9 }), always);
+  assert.deepEqual(first.on, [1, 6, false]);
+  // Only at the start: later on one that is gone is off, as Off stays off.
+  assert.deepEqual(withOlder(first.follow, always, false, { ...older, subtitles: older.subtitles.slice(0, 1) }).on, [1, null, false]);
+  assert.deepEqual(withOlder(fileTracks(first.follow, { subtitle: null }), always).on, [1, null, false]);
 });
 
 /* ------------------------------ a subtitle picked ------------------------------ */

@@ -7,14 +7,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import type { DeviceProfile, Item, PlaybackInfo, PlaybackRequest, SubtitleDownloadAnswer } from '@mediamax/shared';
+import type { DeviceProfile, Item, PlaybackInfo, PlaybackPrepareResult, PlaybackRequest, SubtitleDownloadAnswer } from '@mediamax/shared';
 import type { FileKind } from '../../web/src/player/fileFollow.ts';
 
 const { db } = await import('../src/db.ts');
 const { config } = await import('../src/config.ts');
 const { authenticate, createUser, issueToken, updateMe } = await import('../src/services/auth.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
-const { listSessions, startPlayback, stopAllSessions } = await import('../src/services/playback.ts');
+const { listSessions, startPlayback, stopAllSessions, warmSlots } = await import('../src/services/playback.ts');
 const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
 const { toGuid } = await import('../src/services/jellyfin/ids.ts');
 const { diskCheck } = await import('../src/util/onDisk.ts');
@@ -115,13 +115,14 @@ class Player {
   }
   async ask(body: PlaybackRequest) {
     this.info = await askToPlay(this.itemId, body);
-    const shown = tracksAfter(this.follow, this.info, false);
+    const shown = tracksAfter(this.follow, this.info, !!body.burnSubtitles);
     this.follow = shown.follow;
     this.subtitle = shown.subtitle;
-    return [this.info.mediaId, nameOf(this.info.audioStreams, shown.audio), nameOf(this.info.subtitles, shown.subtitle)];
+    const subtitle = shown.burned ? `${nameOf(this.info.burnInSubtitles!, shown.subtitle)} in the picture` : nameOf(this.info.subtitles, shown.subtitle);
+    return [this.info.mediaId, nameOf(this.info.audioStreams, shown.audio), subtitle];
   }
-  play = (startMs = 0) => this.ask(this.body('start', startMs));
-  skip = (startMs: number) => this.ask(this.body('carry', startMs));
+  play = (startMs = 0, burn = false) => this.ask(this.body('start', startMs, burn));
+  skip = (startMs: number, burn = false) => this.ask(this.body('carry', startMs, burn));
   quality(maxBitrate: number | null, startMs: number) {
     this.maxBitrate = maxBitrate;
     return this.play(startMs);
@@ -214,10 +215,38 @@ test('tracks picked on the title page are found in the copy', async () => {
   const { id, hd } = film();
   const listed = (await call<Item>('GET', `/items/${id}`)).media![0];
   const p = new Player(id);
-  p.follow = linkedTracks(listed, '2', '4');
+  p.follow = linkedTracks(listed, '2', '4').follow;
   assert.deepEqual(await p.play(), [hd, 'fre', 'fre']);
-  p.follow = linkedTracks(listed, null, 'off');
+  p.follow = linkedTracks(listed, null, 'off').follow;
   assert.deepEqual(await p.play(), [hd, 'eng', 'off']);
+});
+
+test('a picture subtitle picked on the title page is in the picture from the first start', async () => {
+  const { id, hd } = film();
+  // Another number in the copy.
+  const own = [text(3, 'fre'), text(4, 'eng'), text(6, 'spa', 'dvd_subtitle'), text(7, 'ger', 'dvd_subtitle')];
+  db.run('UPDATE media SET subs = ? WHERE id = ?', JSON.stringify(own), hd);
+  const listed = (await call<Item>('GET', `/items/${id}`)).media![0];
+  const p = new Player(id);
+  p.maxBitrate = 2_000;
+  // The title page has a start prepared as soon as it opens, when nothing is picked yet: the server drops it.
+  assert.equal((await call<PlaybackPrepareResult>('POST', `/playback/${id}/prepare`, p.body('start', 0))).warm, 'job');
+  assert.equal(warmSlots.size, 1);
+  const { follow, burn } = linkedTracks(listed, null, '5');
+  p.follow = follow;
+  assert.deepEqual(await p.play(0, burn), [hd, 'eng', 'ger in the picture']);
+  assert.equal(p.info.subtitleIndex, 7);
+  assert.equal(p.info.method, 'transcode');
+  assert.equal(warmSlots.size, 0);
+  assert.deepEqual(await p.skip(60_000, true), [hd, 'eng', 'ger in the picture']);
+
+  // Nothing picked: what was prepared is what Play asks for.
+  const other = new Player(id);
+  const prepared = other.body('start', 0);
+  const nothing = linkedTracks(listed, null, null);
+  other.follow = nothing.follow;
+  assert.deepEqual(other.body('start', 0, nothing.burn), prepared);
+  assert.deepEqual(await other.play(0, nothing.burn), [hd, 'eng', 'eng']);
 });
 
 test('a skip while the server still chooses a file for the new quality', async () => {

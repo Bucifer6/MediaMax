@@ -35,7 +35,7 @@ import { isResumable } from '../utils/items';
 import { SUBTITLE_FIELD_LABELS, SUBTITLE_OPTIONS, subtitlePreviewStyle, subtitleStyleOf, type SubtitlePresetField } from './subtitleStyle';
 import '../styles/screens-player.css';
 import { SubtitleOverlay, type SubtitleStatus } from './subtitles/SubtitleOverlay';
-import { hdrActive, hdrControlsOpacity, hdrSubtitleColor, pickAudio, pickSubtitle, shouldAutoSkip, visibleSubtitles, type SyncMap } from './playerPrefs';
+import { hdrActive, hdrControlsOpacity, hdrSubtitleColor, shouldAutoSkip, visibleSubtitles, type SyncMap } from './playerPrefs';
 import { ParentalGuideCard, SegmentSubmit } from './SegmentTools';
 import { EpisodesDrawer, PauseOverlay, PlayerClock, PostPlayRecs, useLetterbox } from './PlayerExtras';
 import { PICTURE_MODES, pictureStyle, type PictureMode } from './letterbox';
@@ -45,13 +45,13 @@ import { formatBps } from './abr';
 import { VideoPair, whenPlayable } from './videoPair';
 import { helpForReason, helpPath, reasonLabel } from '../utils/helpLinks';
 import { useMarathon } from './Marathon';
-import { buildCastRequest, buildPlaybackRequest } from './warmupCore';
+import { buildCastRequest, buildPlaybackRequest, SUBTITLE_FORMATS } from './warmupCore';
 import { prepareItem } from './warmup';
 import { formatLocale, t as tr, type MessageKey } from '../i18n';
 import { withTextFilter } from './profanity';
 import { reconnectBudget } from './reconnect';
 import { fileFields, fileTracks, newFollow, playedFile, type FileKind } from './fileFollow';
-import { answerOf, kindOver, linkedTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
+import { answerOf, kindOver, linkedTracks, olderTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
 
 const pictureLabel = (m: PictureMode) => tr(`player.picture.${m}` as MessageKey);
 const skipLabel = (type: string) => tr(`player.skip.${type}` as MessageKey);
@@ -751,9 +751,13 @@ export default function VideoPlayer() {
       }
       // Tracks chosen on the title page win over the viewer's settings, which the server goes by. Those in the link of a
       // cinema-mode intro are the film's.
-      if (!sp.get('then')) followRef.current = linkedTracks(it?.media?.[0], sp.get('audio'), sp.get('sub'));
+      // A Cast device draws text only. Burning in is converting, which a viewer may not be allowed.
+      const linked = sp.get('then') ? null : linkedTracks(it?.media?.[0], sp.get('audio'), sp.get('sub'), castingRef.current ? [] : SUBTITLE_FORMATS);
+      const burn = !!linked?.burn && user?.allowTranscode !== false;
+      if (linked) followRef.current = linked.follow;
       setAudioIndex(followRef.current.audio);
-      await start({ kind: 'start', startMs, burn: false, maxBitrate: prefs.maxBitrate, auto: autoQuality });
+      if (burn) toast.show(tr('player.burnIn'));
+      await start({ kind: 'start', startMs, burn, maxBitrate: prefs.maxBitrate, auto: autoQuality });
     })();
     return () => {
       cancelled = true;
@@ -846,21 +850,14 @@ export default function VideoPlayer() {
     }
   }, []);
 
-  // An older server doesn't say which subtitle is on: the viewer's settings choose here for the title's first stream.
-  // A restart (new session) keeps the viewer's choice, Off included.
+  // An older server doesn't say which tracks play: worked out here for the title's first stream. A restart (new session)
+  // keeps the viewer's choice, Off included.
   useEffect(() => {
-    if (!info || burned || info.subtitleIndex !== undefined) return;
-    const subs = info.subtitles;
-    let index = followRef.current.subtitle;
-    if (index === undefined) {
-      // The track that is actually playing: the one asked for, else what the server's preference rules chose.
-      const audioNow = info.audioStreams.find((a) => a.index === followRef.current.audio)
-        ?? pickAudio(info.audioStreams, prefs, info.originalLanguage ?? null) ?? info.audioStreams.find((a) => a.default) ?? info.audioStreams[0];
-      index = pickSubtitle(subs, prefs, audioNow?.language ?? null)?.index ?? null;
-    }
-    const shown = subs.find((s) => s.index === index)?.index ?? null;
-    followRef.current = fileTracks(followRef.current, { subtitle: shown });
-    setSubtitleIndex(shown);
+    if (!info || info.subtitleIndex !== undefined) return;
+    const { audio, subtitle } = olderTracks(followRef.current, info, prefs);
+    followRef.current = fileTracks(followRef.current, burned ? { audio } : { audio, subtitle });
+    setAudioIndex(audio);
+    if (!burned) setSubtitleIndex(subtitle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info?.sessionId]);
 

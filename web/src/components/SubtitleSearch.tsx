@@ -213,7 +213,8 @@ export function SubtitleSearchModal({
         </div>
       )}
 
-      {isAdmin && <OcrSubtitleOffer itemId={item.id} mediaId={mediaId} onUpdated={onUpdated} />}
+      {/* The key: another file's tracks are a new list, not the old one with conversions that have finished. */}
+      {isAdmin && <OcrSubtitleOffer key={mediaId ?? item.id} itemId={item.id} mediaId={mediaId} onUpdated={onUpdated} />}
 
       {problem && (
         <div className="subsearch-problem" role="alert">
