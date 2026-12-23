@@ -103,9 +103,17 @@ test('songs heard 10 days ago come after songs not heard lately', async () => {
   const u = await createUser({ username: 'rv-older', password: 'pass1234' });
   const unheard = rock.filter((_, i) => i % 4 === 1);
   for (const id of rock) if (!unheard.includes(id)) play(u.id, id, 10);
-  const mix = buildMix(u, { genres: ['Rock'], count: 10, artistGap: 0, libraryId: LIB }, undefined, { random: seeded(7) });
-  // The start is any song not heard this week; every pick after it is scored, and an older play counts against a song.
-  assert.deepEqual(mix.tracks.slice(1).map((t) => t.item.id).filter((id) => !unheard.includes(id)), []);
+  // The start is any song not heard this week; every pick after it is a weighted draw in which an older play counts
+  // against a song. 30 of the 40 songs were heard, so a radio that forgot the plays would pick them 3 times out of 4.
+  let picks = 0, heard = 0;
+  for (let n = 1; n <= 30; n++) {
+    const mix = buildMix(u, { genres: ['Rock'], count: 8, artistGap: 0, libraryId: LIB }, undefined, { random: seeded(n) });
+    for (const t of mix.tracks.slice(1)) {
+      picks++;
+      if (!unheard.includes(t.item.id)) heard++;
+    }
+  }
+  assert.ok(heard / picks <= 0.1, `${heard} of ${picks} songs were heard 10 days ago`);
 });
 
 test('when every song was played this week, the radio still plays, least recently played first', async () => {
