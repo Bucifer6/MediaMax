@@ -295,3 +295,42 @@ test('a worker\'s film that really is shorter ends, also when the converter ther
   assert.ok(end > 36 && end < 44, `${end} s`);
   assert.deepEqual(w.first(), [23, 23]);
 });
+
+test('a worker that can\'t convert the film hands it over, but not when this server couldn\'t read it', { skip: noFfmpeg }, async () => {
+  fakeConverter();
+  const w = await workerJob('Weak shed', { input: inLibrary(film), durationSec: 100 });
+  const { chain } = w.job as unknown as { chain: object[] };
+  chain.push({ ...chain[0], entryId: 'software', label: 'CPU', workerId: undefined, physicalKey: 'local:cpu' });
+  w.job.start(3);
+  const waiting = ask(w.job, 3);
+  fs.renameSync(film, `${film}.away`);
+  cleanup.push(() => fs.existsSync(`${film}.away`) && fs.renameSync(`${film}.away`, film));
+  assert.equal(await w.read(), 404);
+  w.say('[in#0 @ 0x5] Error opening input: Server returned 404 Not Found\n');
+  w.exit(1);
+  await until('the next run', () => w.starts().length === 2, 4000);
+  assert.equal(w.job.info!.hwFallback, null);
+  fs.renameSync(`${film}.away`, film);
+  assert.equal(await w.read(), 206);
+  w.say('Error while opening encoder\n');
+  w.exit(1);
+  await waiting;
+  assert.match(w.job.info!.hwFallback ?? '', /Weak shed: Error while opening encoder/);
+});
+
+test('a graphics card is not left because its film could not be read, but still when it can\'t convert it', async () => {
+  const fails = [
+    { FAKE_FAIL_AT: 0, FAKE_MESSAGE: '[in#0/mpeg @ 0x5] Error during demuxing: Input/output error\nConversion failed!' },
+    // A damaged film isn't a source that is away: the processor may get on with it where the card doesn't.
+    { FAKE_FAIL_AT: 2, FAKE_MESSAGE: '[in#0/mpeg @ 0x5] Error during demuxing: Invalid data found when processing input\nError while decoding' },
+  ];
+  const fake = fakeConverter((run) => ({ FAKE_PART_MS: 300, ...fails[run - 1] }));
+  const job = filmJob();
+  onCard(job);
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual([fake.runs.length, job.info!.hwAccel, job.info!.hwFallback], [2, 'nvenc', null]);
+  await ask(job, 2);
+  assert.match(job.info!.hwFallback ?? '', /Error while decoding/);
+  assert.deepEqual([from(fake), job.info!.hwAccel], [[0, 0, 2], 'none']);
+});

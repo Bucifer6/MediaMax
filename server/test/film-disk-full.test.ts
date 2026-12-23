@@ -13,7 +13,7 @@ const { filmEnd, filmNotes } = await import('../src/services/transcoder.ts');
 const { jobLoad } = await import('../src/services/gpuSelect.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { fakeConverter, sleep, until } = await import('./film-fake.ts');
-const { ask, body, cleanup, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
+const { FMP4, ask, body, cleanup, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
 
 test('a full disk: no new run until there is room, then on from the part that was cut off', async () => {
   let room = true;
@@ -306,4 +306,26 @@ test('a quota that is used up is a full disk too', async () => {
   free = 0;
   await refused(job, 5, 503, 'segment_disk_full');
   assert.deepEqual([job.info!.hwFallback, job.failed, fake.runs.length], [null, null, 1]);
+});
+
+test('the init segment when there is no room for the copy that is served, and when it is empty itself', async () => {
+  const real = fs.copyFileSync;
+  cleanup.push(() => void (fs.copyFileSync = real));
+  fs.copyFileSync = (_from, to) => {
+    fs.writeFileSync(to, 'init of');
+    throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC' });
+  };
+  freeSpace.bytes = () => 0;
+  fakeConverter(() => ({ FAKE_PART_MS: 20, FAKE_EMPTY_AT: 6 }));
+  const job = filmJob(FMP4);
+  job.start(3);
+  assert.match(fs.readFileSync(await job.initSegment(), 'utf8'), /^init of the run from 3 .*\.$/);
+  const inits = () => fs.readdirSync(job.dir).filter((name) => name.includes('init'));
+  assert.equal(inits().length, 1, 'nothing is left of the copy');
+  await refused(job, 6, 503, 'segment_disk_full');
+  await ask(job, 3);
+  fs.truncateSync(path.join(job.dir, inits()[0]));
+  await assert.rejects(job.initSegment(), { statusCode: 503, code: 'segment_disk_full' });
+  fs.copyFileSync = real;
+  await assert.rejects(job.initSegment(), { statusCode: 503, code: 'segment_disk_full' });
 });

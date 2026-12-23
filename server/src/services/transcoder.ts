@@ -821,8 +821,8 @@ interface FilmState {
   readonly rule: RetryRule;
   /** Parts that were cut short: how long they were the last time, and whether they have stayed (cutShort). */
   readonly short: Map<number, { seconds: number; kept: boolean }>;
-  /** The last run ended well, but made nothing from this part on. */
-  nothingFrom: number | null;
+  /** The last run ended well, but made nothing from part `n` on. And its file as it was then: see rememberEnd. */
+  nothingFrom: { readonly n: number; readonly file: Promise<fs.Stats | null> } | null;
   /**
    * The film seems to end before part `n`, and its file is being asked (filmEndsBefore): requests from there on wait, and
    * nothing is made for them.
@@ -850,6 +850,8 @@ const SAME_LENGTH_SECONDS = 0.1;
 const DOUBT_MS = 1000;
 /** The converter could not go on reading its file. It ends "well" all the same. */
 const SOURCE_LOST = /Error during demuxing|Read error/;
+/** That, and not only something damaged in the film, which a graphics card may be less able to put up with than the processor. */
+const UNREADABLE = /Error during demuxing: (?!Invalid data)|Read error/;
 /** The same over HTTP: whatever the connection itself says, but for a look past the end of the file (416) and a cookie. */
 const CONNECTION_LOST = /^\[(?:https?|tcp|tls) @ [^\]]*\] (?!HTTP error 416|Unable to parse)/m;
 /** The film stopped in the middle of something: a connection that broke, or a file that was cut off itself. */
@@ -1746,11 +1748,12 @@ export class TranscodeJob {
       f.partMs = f.quietMs = 0;
       f.restarted = false;
       f.nothingFrom = null;
-      f.rule.ok();
     } else if (this.proc?.heardAt !== f.heardAt) {
       f.heardAt = this.proc?.heardAt;
       f.quietMs = 0;
     }
+    // Only a part that stays is progress, and the newest one may yet turn out to have been cut short (cutShort).
+    if (!this.exited && f.rule.failing && (f.made > this.startNumber || (f.made === this.startNumber && this.newestListed(f) >= f.made && !this.shortPart(f)))) f.rule.ok();
   }
 
   /** The run's own list so far, '' without one. A list that begins elsewhere is an earlier run's last upload. */
@@ -1864,6 +1867,7 @@ export class TranscodeJob {
     const nothingBefore = f.nothingFrom;
     f.nothingFrom = null;
     const short = this.cutShort(f);
+    if (f.made >= from) f.rule.ok();
     // With all its parts there, what the converter says on its way out doesn't matter.
     if (f.made >= (f.stopBefore ?? f.total) - 1) return;
 
@@ -1882,8 +1886,9 @@ export class TranscodeJob {
       this.inputFailure = judged;
       // The converter's words can hold the input URL with provider credentials: logs and the dashboard get scheme + host.
       const msg = redactUrl(judged ? describeInputFailure(judged) : lastLines(this.stderr) || `ffmpeg exited with ${over.code}`);
+      const unread = this.entry.workerId ? !!this.proc?.sourceLost : UNREADABLE.test(this.stderr);
       // Neither the source nor the disk is the graphics card's fault.
-      if (!judged && !NO_ROOM.test(this.stderr) && this.tryFallback(from, msg)) return;
+      if (!judged && !unread && !NO_ROOM.test(this.stderr) && this.tryFallback(from, msg)) return;
       return this.tryLater(f, msg, lost || (!!upstream && upstream.kind !== 'invalid'));
     }
     // It says that all went well. The next run shows whether the film goes on where this one stopped.
@@ -1892,10 +1897,16 @@ export class TranscodeJob {
     if (!nothing) return;
     // Nothing else shows that the film is over.
     if (from === 0 || f.stopBefore !== null || this.pastEnd(f) !== from) return this.tryLater(f, `the converter made nothing from part ${from} on`);
-    if (nothingBefore === from) return void this.filmEndsBefore(f, from);
-    f.nothingFrom = from;
+    if (nothingBefore?.n === from) return void this.filmEndsBefore(f, from, nothingBefore.file);
+    // (Nothing can be said about a provider's file: another one may be there the next time.)
+    f.nothingFrom = { n: from, file: path.isAbsolute(this.opts.input) ? lookAt(this.opts.input) : Promise.resolve(null) };
     // Once more, and at once: the half second between two starts is for skips.
     f.lastSkipAt = -Infinity;
+  }
+
+  /** The newest part in the run's own list, when it is shorter than planned. */
+  private shortPart(f: FilmState): { n: number; seconds: number } | null {
+    return shortLastPart(this.listOf(f), f.limits.seconds, f.total);
   }
 
   /**
@@ -1903,7 +1914,7 @@ export class TranscodeJob {
    * ('differs': not for the first time). As short as the last time means that there is no more to be had, and it stays.
    */
   private cutShort(f: FilmState): 'again' | 'differs' | 'kept' | null {
-    const last = shortLastPart(this.listOf(f), f.limits.seconds, f.total);
+    const last = this.shortPart(f);
     if (!last || last.n < this.startNumber || last.n > f.made) return null;
     const before = f.short.get(last.n);
     const kept = !!before && Math.abs(before.seconds - last.seconds) < SAME_LENGTH_SECONDS;
@@ -1921,7 +1932,7 @@ export class TranscodeJob {
    * can break off without the converter's noticing, so there the film has only ended when the file says so too, and
    * otherwise the runs have failed.
    */
-  private async filmEndsBefore(f: FilmState, n: number) {
+  private async filmEndsBefore(f: FilmState, n: number, before: Promise<fs.Stats | null>) {
     const { startSec, input } = this.opts;
     const { seconds } = f.limits;
     const at = (part: number) => startSec + part * seconds;
@@ -1935,26 +1946,23 @@ export class TranscodeJob {
     const last = await lastPacketAt(this.opts, at(n - 1), asking.stop.signal);
     if (f.asking !== asking) return;
     f.asking = null;
-    // Not after the place where there was nothing: then the file's times can't be trusted.
-    const found = last !== null && last >= startSec && last < at(n);
-    if (!sure && !found) {
+    if (!sure && (last === null || last >= at(n))) {
       if (this.exited) this.tryLater(f, last === null ? NOT_READ : `there is film at ${last.toFixed(3)} s, but the converter made nothing from ${at(n)} s on`, true);
       return;
     }
     f.total = n;
     const whole = f.parts.has(n - 1);
     const short = f.short.get(n - 1);
-    let end: number | null = null;
+    // Up to its last picture, which can lie after what the converter could make of a file that breaks off (the sound of that
+    // place is missing). But not past the place where there was nothing: no start could make a part there.
+    let end = last !== null && last >= startSec ? Math.min(last + 0.001, at(n)) : null;
     // Its last part may have been thrown away for being short while the player was already waiting for the one after it. (A
     // part can have sound and yet no length.)
-    if (whole || short) end = at(n - 1) + (short && (short.kept || !whole) ? Math.max(short.seconds, SAME_LENGTH_SECONDS) : seconds);
-    else if (found) {
-      // The part that holds the last picture is the last one, also when that is its first.
-      end = last + 0.001;
-      f.total = Math.ceil((end - startSec) / seconds);
-    }
+    if (whole || short) end = Math.max(end ?? 0, at(n - 1) + (short && (short.kept || !whole) ? Math.max(short.seconds, SAME_LENGTH_SECONDS) : seconds));
+    // The part that holds the last picture is the last one, also when that is its first.
+    else if (end !== null) f.total = Math.ceil((end - startSec) / seconds);
     log.debug(`Conversion ${this.id}: the film ends before part ${f.total}, not after part ${f.planned - 1} (its last ${this.kind}: ${last?.toFixed(3) ?? 'unknown'} s)`);
-    if (end !== null && file) rememberEnd(input, end);
+    if (end !== null && file) void rememberEnd(input, end, before);
   }
 
   /** The answer to the question of filmEndsBefore isn't waited for any more. */
@@ -2042,7 +2050,9 @@ export class TranscodeJob {
         // how long its last part is.
         if (!f.remote || this.newestListed(f) < f.stopBefore! - 1) return;
         this.endRun(f, 'it has come to a finished part');
-        if (this.cutShort(f) === 'differs') this.tryLater(f, ENDS_ELSEWHERE, true);
+        const short = this.cutShort(f);
+        if (f.made >= this.startNumber) f.rule.ok();
+        if (short === 'differs') this.tryLater(f, ENDS_ELSEWHERE, true);
         if (this.failed) return;
         continue;
       }
@@ -2125,6 +2135,7 @@ export class TranscodeJob {
         if (this.maybeShort(f, n) && filmTiming.now() - (doubtSince ??= filmTiming.now()) < DOUBT_MS) return null;
         return f.parts.path(n);
       }
+      doubtSince = null;
       // The player has moved on since, and nothing is going that could still come by here.
       if (!this.refusal(f, n) && this.exited && Math.abs(f.asked - n) > SUPERSEDED_SEGMENTS && wantedPart(this.runView(f), (k) => f.parts.has(k)) !== n) throw noLongerAsked();
       return null;
@@ -2134,11 +2145,11 @@ export class TranscodeJob {
   /**
    * Whether this part, the newest of the run at work, was cut short, or cut off by a full disk, or its list doesn't say yet.
    * Such a part is thrown away when the run ends, a moment later; a player that got it before would leave a hole there. (A
-   * worker's list can come late, or not at all: its parts are served as they come.)
+   * worker's list can come late, or not at all: its parts are served as they come, unless the list says that they are short.)
    */
   private maybeShort(f: FilmState, n: number): boolean {
-    if (this.exited || f.remote || n !== f.made) return false;
-    return this.newestListed(f) < n || shortLastPart(this.listOf(f), f.limits.seconds, f.total) !== null;
+    if (this.exited || n !== f.made) return false;
+    return (!f.remote && this.newestListed(f) < n) || this.shortPart(f)?.n === n;
   }
 
   /** initSegment for a film: it comes with a run's first part, so wait for that like a request for it. One does for the whole film. */
@@ -2151,12 +2162,19 @@ export class TranscodeJob {
     if (served()) return stable;
     return this.whileWaiting(f, request, timeoutMs, signal, () => {
       if (served()) return stable;
-      const own = path.join(this.dir, f.files.init);
-      if (f.parts.has(this.startNumber) && fs.existsSync(own)) {
-        fs.copyFileSync(own, `${stable}.tmp`);
-        fs.renameSync(`${stable}.tmp`, stable);
+      // (An empty one had no room on the disk.)
+      if (f.parts.has(this.startNumber) && this.sizeOf(f.files.init)) {
+        const own = path.join(this.dir, f.files.init);
         this.initServed = true;
-        return stable;
+        try {
+          fs.copyFileSync(own, `${stable}.tmp`);
+          fs.renameSync(`${stable}.tmp`, stable);
+          return stable;
+        } catch {
+          // No room for a second one: the run's own is as good, only not there for as long.
+          fs.rmSync(`${stable}.tmp`, { force: true });
+          return own;
+        }
       }
       // A skip meanwhile: the new run's first part is the one that counts.
       request.n = this.startNumber;
@@ -2298,8 +2316,12 @@ export const filmTiming = { requestMs: 30_000, endMs: 10_000, limits: partLimits
 /** The notes a film's conversion can have on the dashboard (TranscodeInfo.notes). */
 export const filmNotes = { diskFull: 'The segment disk is full' } as const;
 
-/** Films that end sooner than their file says, by path: found by converting them, and right for as long as the file has this size. */
-const filmEnds = new Map<string, { size: number; seconds: number }>();
+/**
+ * Films that end sooner than their file says, by path: found by converting them, and right for as long as the file stays as
+ * it is. (Its size alone doesn't tell: a download can have its whole size from the start.)
+ */
+const filmEnds = new Map<string, { size: number; mtimeMs: number; seconds: number }>();
+const sameFile = (a: { size: number; mtimeMs: number }, b: { size: number; mtimeMs: number }) => a.size === b.size && a.mtimeMs === b.mtimeMs;
 /** Where a film really ends, in seconds, when a conversion has found out that its file gives a wrong length. */
 export const filmEnd = (input: string): number | null => filmEnds.get(input)?.seconds ?? null;
 /**
@@ -2310,16 +2332,18 @@ export async function filmEndNow(input: string): Promise<number | null> {
   const known = filmEnds.get(input);
   const file = known && await lookAt(input);
   // (Unless it has been found out again meanwhile.)
-  if (file && file.size !== known.size && filmEnds.get(input) === known) filmEnds.delete(input);
+  if (file && !sameFile(file, known) && filmEnds.get(input) === known) filmEnds.delete(input);
   return filmEnd(input);
 }
-/** Not for what isn't a file on this server, or is gone: a later start finds out again. */
-function rememberEnd(input: string, seconds: number) {
-  void lookAt(input).then((file) => {
-    if (!file) return;
-    filmEnds.set(input, { size: file.size, seconds });
-    log.debug(`${redactUrl(input)} really ends at ${seconds.toFixed(3)} s`);
-  });
+/**
+ * Not for what isn't a file on this server, is gone, or is no longer as it was when the end was found (`before`): a later
+ * start finds out again.
+ */
+async function rememberEnd(input: string, seconds: number, before: Promise<fs.Stats | null>) {
+  const [then, file] = [await before, await lookAt(input)];
+  if (!then || !file || !sameFile(then, file)) return;
+  filmEnds.set(input, { size: file.size, mtimeMs: file.mtimeMs, seconds });
+  log.debug(`${redactUrl(input)} really ends at ${seconds.toFixed(3)} s`);
 }
 
 /**

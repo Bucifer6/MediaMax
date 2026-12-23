@@ -70,6 +70,8 @@ function film(seconds: number, file?: string): { id: string; file: string } {
 
 interface Answer { status: number; headers: http.IncomingHttpHeaders; body: Buffer; code?: string; ms: number }
 let players = 0;
+/** What a device says that has no H.264, so every film is converted. */
+const deviceProfile = { videoCodecs: ['vp9'], containers: ['mp4'], audioCodecs: ['aac'] };
 /** One device: it starts films and asks for their files, each request on a connection of its own. */
 function player() {
   const device = `req-${++players}`;
@@ -95,13 +97,18 @@ function player() {
     return { answer, drop: () => void req.destroy() };
   };
   return {
-    /** A device that has no H.264, so every film is converted. */
     async start(itemId: string, o: Partial<PlaybackRequest> = {}): Promise<PlaybackInfo> {
-      const r = await send('POST', `/playback/${itemId}`, { startMs: 0, deviceProfile: { videoCodecs: ['vp9'], containers: ['mp4'], audioCodecs: ['aac'] }, ...o }).answer;
+      const r = await send('POST', `/playback/${itemId}`, { startMs: 0, deviceProfile, ...o }).answer;
       assert.equal(r.status, 200, r.body.toString());
       const info = JSON.parse(r.body.toString()) as PlaybackInfo;
       assert.equal(info.method, 'transcode');
       return info;
+    },
+    /** As the page of a film does before Play. */
+    async prepare(itemId: string, startMs: number): Promise<{ warm: string }> {
+      const r = await send('POST', `/playback/${itemId}/prepare`, { startMs, deviceProfile }).answer;
+      assert.equal(r.status, 200, r.body.toString());
+      return JSON.parse(r.body.toString());
     },
     ask: (s: PlaybackInfo, file: string) => send('GET', `/stream/hls/${s.sessionId}/${file}`),
     get: (s: PlaybackInfo, file: string) => send('GET', `/stream/hls/${s.sessionId}/${file}`).answer,
@@ -204,6 +211,43 @@ test('short skips forward one after the other, at three times playing speed: the
   assert.ok(waited.find(fourParts)!.ms < 4 * 1333 + 700, JSON.stringify(waited));
 });
 
+test('one skip of four parts, and ten skips ahead, back and to the end of what is converted, at three times playing speed: each is answered within 6 s', async (t) => {
+  fakeConverter(() => ({ FAKE_PART_MS: 1333 }));
+  /** By so many parts, or to the first part that isn't there yet. */
+  type Skip = number | 'end';
+  const players: Skip[][] = [
+    [4],
+    [4, -2, 'end', 8, 'end', -7, 3, 'end', 75, -3],
+    ['end', 2, -4, 15, 'end', 4, -8, 'end', 4, 4],
+    [30, -30, 'end', 7, -2, 'end', 3, -12, 5, 'end'],
+    [2, 'end', -3, 'end', 9, -9, 'end', 4, 'end', -75],
+  ];
+  const waited = await Promise.all(players.map(async (skips, i) => {
+    await sleep(400 * i);
+    const p = player();
+    const s = await p.start(film(7200).id, { startMs: i ? 400_000 : 0 });
+    let n = i ? 100 : 0;
+    const times: { player: number; skip: Skip; to: number; ms: number }[] = [];
+    for (const last = n + 1; n <= last; n++) assert.equal((await p.get(s, `seg${n}.ts`)).status, 200);
+    for (const skip of skips) {
+      // It is always at the next part, and gives that up when the viewer skips.
+      const next = p.ask(s, `seg${n}.ts`);
+      await sleep(i ? 700 : 0);
+      if (skip === 'end') while (fs.existsSync(path.join(jobOf(s).dir, `seg${n}.ts`))) n++;
+      // (The part played is the one before the next.)
+      else n += skip - 1;
+      next.drop();
+      const r = await p.get(s, `seg${n}.ts`);
+      assert.equal(r.status, 200);
+      times.push({ player: i, skip, to: n++, ms: r.ms });
+    }
+    return times;
+  }));
+  const all = waited.flat();
+  t.diagnostic(`${all.filter((w) => w.ms > 5000).length} of ${all.length} took over 5 s, the longest ${Math.max(...all.map((w) => w.ms))} ms`);
+  assert.deepEqual(all.filter((w) => w.ms > 6000), [], JSON.stringify(all));
+});
+
 /* ------------------------------- the real end ----------------------------- */
 
 test('a film that ends at 81 s although its file says 100: the next start has its real length', async () => {
@@ -230,10 +274,18 @@ test('a film that ends at 81 s although its file says 100: the next start has it
     assert.ok(last.body.length > 0);
     assert.deepEqual(fake.runs.slice(runs).map((x) => x.from), [20]);
   }
-  // A start further back is where it was asked for, and a prepared one is taken over.
-  const prepared = await app.inject({ method: 'POST', url: `/api/v1/playback/${id}/prepare`, headers: { authorization: `Bearer ${issueToken(user.id, { deviceId: 'req-warm', deviceName: 'warm', platform: 'web' }).token}` }, payload: { startMs: 90_000, deviceProfile: { videoCodecs: ['vp9'], containers: ['mp4'], audioCodecs: ['aac'] } } });
-  assert.equal(prepared.json().warm, 'job', prepared.body);
+  // One that was prepared is taken over: nothing is converted a second time.
+  const runs = fake.runs.length;
+  const warm = player();
+  assert.equal((await warm.prepare(id, 90_000)).warm, 'job');
   assert.equal(warmSlots.entries()[0].startSegment, 20);
+  await until('the prepared run', () => fake.runs.length === runs + 1);
+  const taken = await warm.start(id, { startMs: 90_000 });
+  assert.deepEqual([taken.startMs, warmSlots.entries().length], [80_000, 0]);
+  assert.equal((await warm.get(taken, 'seg20.ts')).status, 200);
+  await sleep(700);
+  assert.deepEqual(fake.runs.slice(runs).map((x) => x.from), [20]);
+  // A start further back is where it was asked for.
   assert.equal((await p.start(id, { startMs: 40_000 })).startMs, 40_000);
 });
 
@@ -257,8 +309,7 @@ test('a film whose end is known is started again: its share is asked for the fil
   let asked = 0;
   diskCheck.stat = (f) => (f === file ? (asked++, Promise.reject(away())) : disk.stat(f));
   for (const adaptive of [false, true]) assert.equal((await p.start(id, { startMs: 0, adaptive })).durationMs, 81_000);
-  const prepare = () => app.inject({ method: 'POST', url: `/api/v1/playback/${id}/prepare`, headers: { authorization: `Bearer ${issueToken(user.id, { deviceId: 'req-away', deviceName: 'away', platform: 'web' }).token}` }, payload: { startMs: 90_000, deviceProfile: { videoCodecs: ['vp9'], containers: ['mp4'], audioCodecs: ['aac'] } } });
-  assert.equal((await prepare()).json().warm, 'job');
+  assert.equal((await player().prepare(id, 90_000)).warm, 'job');
   assert.equal(warmSlots.entries()[0].startSegment, 20);
   assert.deepEqual([asked, waitedFor], [3, 0]);
 
