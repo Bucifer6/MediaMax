@@ -50,7 +50,7 @@ test('slow is not stuck: a run that gets on is left alone, however long it takes
   assert.deepEqual(from(fake), [0]);
 });
 
-test('paused time does not count', { skip: process.platform === 'win32' && 'no signals on Windows' }, async () => {
+test('paused time does not count', async () => {
   stuckAfter(600);
   const fake = fakeConverter();
   const job = filmJob();

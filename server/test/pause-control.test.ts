@@ -3,9 +3,16 @@
 // one with its keys: pause-keys.test.ts. A worker's: worker-socket.test.ts.
 import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { config } from '../src/config.ts';
+import { PauseControl, PauseLineFilter, answerTiming, conversionTest, converterStart, pauseWay, pausing, readConversionTest, sendPause, usableWay, type PauseWay } from '../src/services/pauseControl.ts';
+import { converterSpawn, type TranscodeOptions } from '../src/services/transcoder.ts';
 import { recentLogLines } from '../src/util/log.ts';
-import { PauseControl, PauseLineFilter, converterStart, pauseWay, pausing, readConversionTest, sendPause, usableWay, type PauseWay } from '../src/services/pauseControl.ts';
+import { fakeConverter, sleep, until, type FakeEnv } from './film-fake.ts';
+import { ask, filmJob, play, workerJob, type Job } from './film-jobs.ts';
 
 /* ------------------------------- the pieces ------------------------------ */
 
@@ -279,4 +286,194 @@ test('a key for a converter that is gone harms nobody', async () => {
   run.pause.set('ahead', true);
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(run.keys, []);
+});
+
+/* ------------------------------- the jobs -------------------------------- */
+
+type Run = { args: string[]; stdin: unknown; sent: string[]; p: ChildProcess };
+/** The fake converter; `sent`: every signal and every key that a run of it gets. The signals to pause are only written down. */
+function listenedTo(env?: (run: number) => FakeEnv) {
+  const fake = fakeConverter(env);
+  const spawnIt = converterSpawn.run;
+  const runs: Run[] = [];
+  converterSpawn.run = (file, args, o) => {
+    const p = spawnIt(file, args, o);
+    const run: Run = { args, stdin: (o.stdio as unknown[])[0], sent: [], p };
+    const kill = p.kill.bind(p);
+    p.kill = (signal) => {
+      run.sent.push(String(signal));
+      return signal === 'SIGSTOP' || signal === 'SIGCONT' || kill(signal);
+    };
+    if (p.stdin) {
+      const write = p.stdin.write.bind(p.stdin) as (d: string) => boolean;
+      p.stdin.write = ((d: string) => {
+        run.sent.push(d);
+        return write(d);
+      }) as typeof p.stdin.write;
+    }
+    runs.push(run);
+    return p;
+  };
+  return { fake, runs };
+}
+/** For the rest of the test, as VIBE_CONVERSION_TEST does. */
+const force = (way: PauseWay) => {
+  conversionTest.pause = way;
+};
+const usualAnswer = { ...answerTiming };
+const { platform } = process;
+const ffmpeg = config.ffmpeg;
+afterEach(() => {
+  conversionTest.pause = null;
+  Object.assign(answerTiming, usualAnswer);
+  config.ffmpeg = ffmpeg;
+  Object.defineProperty(process, 'platform', { value: platform });
+});
+/** As a session does all the time. */
+const ticking = (job: Job, what: string, ok: () => boolean) => until(what, () => {
+  job.tick();
+  return ok();
+});
+const WORDS = { signals: ['SIGSTOP', 'SIGCONT'], keys: ['p', 'u'] } as const;
+const REMUX = { mode: 'remux', videoCopy: true } as const;
+
+for (const way of ['keys', 'signals'] as const) {
+  const [pause, goOn] = WORDS[way];
+
+  test(`a prepared remux waits for Play; ${way === 'keys' ? 'after that it is never paused' : 'after that it is paused when it is far ahead'} (${way})`, async () => {
+    const { fake, runs } = listenedTo(() => ({ FAKE_PART_MS: 20 }));
+    force(way);
+    const job = filmJob(REMUX);
+    job.start(0);
+    job.hold(2);
+    await ticking(job, 'the pause', () => runs[0].sent.length > 0);
+    assert.ok(fs.existsSync(job.segmentPath(2)));
+    for (let i = 0; i < 5; i++) job.tick();
+    assert.deepEqual(runs[0].sent, [pause]);
+    job.release();
+    job.requested(0);
+    assert.deepEqual(runs[0].sent, [pause, goOn]);
+    await ticking(job, 'part 60', () => fake.parts.includes(60));
+    job.tick();
+    assert.deepEqual(runs[0].sent, way === 'keys' ? [pause, goOn] : [pause, goOn, pause]);
+    assert.equal(runs.length, 1);
+  });
+
+  test(`a prepared conversion waits for Play, and is paused again when it is far ahead of the player (${way})`, async () => {
+    const { runs } = listenedTo(() => ({ FAKE_PART_MS: 20 }));
+    force(way);
+    const job = filmJob();
+    job.start(10);
+    job.hold(12);
+    await until('the pause', () => runs[0].sent.length > 0);
+    assert.ok(fs.existsSync(job.segmentPath(12)));
+    job.release();
+    await ask(job, 10);
+    assert.deepEqual(runs[0].sent, [pause, goOn]);
+    await until('the next pause', () => runs[0].sent.length > 2);
+    assert.ok(fs.existsSync(job.segmentPath(55)), '45 parts ahead');
+    await ask(job, 30);
+    assert.deepEqual(runs[0].sent, [pause, goOn, pause], 'still far enough ahead');
+    await ask(job, 54);
+    assert.deepEqual([runs[0].sent, runs.length], [[pause, goOn, pause, goOn], 1]);
+  });
+
+  test(`a paused converter is ended by one signal, without going on first (${way})`, async () => {
+    const { runs } = listenedTo();
+    force(way);
+    const job = filmJob();
+    job.start(10);
+    job.hold(10);
+    await until('the pause', () => runs[0].sent.length > 0);
+    const over = new Promise((r) => runs[0].p.on('exit', (_code, signal) => r(signal)));
+    job.stop();
+    assert.equal(await over, 'SIGKILL');
+    job.release();
+    job.tick();
+    assert.deepEqual(runs.map((r) => r.sent), [[pause, 'SIGKILL']]);
+  });
+
+  test(`a run that has made nothing yet when the player is far behind it is ended, not paused (${way})`, async () => {
+    const { runs } = listenedTo((run) => ({ FAKE_FIRST_MS: run === 1 ? 60_000 : 0 }));
+    force(way);
+    const job = filmJob();
+    for (let n = 0; n < 46; n++) fs.writeFileSync(job.segmentPath(n), `part ${n}`);
+    job.start(46);
+    await ask(job, 0);
+    assert.deepEqual([runs.map((r) => r.sent), job.exited, job.busy], [[['SIGKILL']], true, true]);
+    await ask(job, 20);
+    assert.equal(runs.length, 1, 'still far enough ahead');
+    await ask(job, 40);
+    await until('the next run', () => runs.length === 2);
+    await ask(job, 46);
+    assert.deepEqual([runs[1].sent, runs[1].args[runs[1].args.indexOf('-start_number') + 1]], [[], '46']);
+  });
+}
+
+test('Play right after the pause, before the converter has answered: it goes on', async () => {
+  const { fake, runs } = listenedTo();
+  force('keys');
+  const job = filmJob();
+  job.start(10);
+  job.hold(10);
+  await ticking(job, 'the pause', () => runs[0].sent.length > 0);
+  job.release();
+  await play(job, 10, 20);
+  assert.deepEqual([runs[0].sent, fake.keys, runs.length], [['p', 'u'], ['p', 'u'], 1]);
+});
+
+test('what the converter answers to the key is nowhere to be read, also when it comes in two pieces', async () => {
+  const { fake } = listenedTo(() => ({ FAKE_HOLD_MS: 60, FAKE_FAIL_AT: 20, FAKE_PART_MS: 20, FAKE_MESSAGE: 'Error while opening encoder' }));
+  force('keys');
+  const job = filmJob(REMUX);
+  job.start(0);
+  job.hold(2);
+  await ticking(job, 'the key to be read', () => fake.keys.length === 1);
+  await sleep(200);
+  const { pause } = job as unknown as { pause: PauseControl };
+  assert.ok(pause.paused && pause.pausedMs() > 0, 'its answer has come');
+  assert.equal((job as unknown as { stderr: string }).stderr, '');
+  job.release();
+  await until('its end', () => job.exited);
+  assert.equal(job.failed, 'Error while opening encoder');
+  assert.equal(recentLogLines(5000).filter((l) => l.includes('Transcoding is')).length, 0);
+});
+
+test('a converter that doesn\'t know the key runs on as if it had not been asked, and the next ones aren\'t asked', async () => {
+  const { fake, runs } = listenedTo(() => ({ FAKE_NO_KEYS: 1, FAKE_PART_MS: 20 }));
+  force('keys');
+  Object.assign(answerTiming, { ms: 300, afterStartMs: 600 });
+  // What it is known to do is remembered by its path.
+  config.ffmpeg = path.resolve('/own/tools/ffmpeg');
+  const job = filmJob();
+  job.start(0);
+  job.hold(2);
+  await until('part 60', () => fake.parts.includes(60));
+  job.release();
+  await ask(job, 0);
+  const next = filmJob();
+  next.start(0);
+  next.hold(2);
+  await until('its part 60', () => fs.existsSync(next.segmentPath(60)));
+  assert.deepEqual(runs.map((r) => [r.sent, r.stdin, r.args.includes('-nostdin')]), [[['p'], 'pipe', false], [[], 'ignore', true]]);
+  assert.equal(saidOf(config.ffmpeg), 1);
+});
+
+test('only the films and remuxes that a Windows server converts itself get keys: not Live TV, nor a worker\'s', async () => {
+  const { runs } = listenedTo();
+  const w = await workerJob('Shed');
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  for (const forced of [null, 'keys'] as const) {
+    conversionTest.pause = forced;
+    const from = runs.length;
+    for (const o of [{ mode: 'live', durationSec: null }, { mode: 'live', durationSec: null, videoCopy: true }, REMUX, {}] as Partial<TranscodeOptions>[]) filmJob(o).start(0);
+    assert.deepEqual(runs.slice(from).map((r) => [r.args.includes('-nostdin'), r.stdin]), [[true, 'ignore'], [true, 'ignore'], [false, 'pipe'], [false, 'pipe']]);
+  }
+  w.job.start(0);
+  w.job.hold(0);
+  assert.ok(w.starts()[0].args.includes('-nostdin'), 'its own server says how it is paused');
+  await w.put(0, 'whole');
+  await until('the pause', () => w.signals().length > 0);
+  w.job.release();
+  assert.deepEqual(w.signals(), ['SIGSTOP', 'SIGCONT']);
 });

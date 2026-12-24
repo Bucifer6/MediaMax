@@ -717,11 +717,13 @@ test('copied sound begins with the picture after a skip, the DTS core of a film 
 
 /* ---------------------------------- pausing ------------------------------- */
 
-test('a run far ahead of the player pauses, but not while somebody waits for a part it has yet to make', { skip: process.platform === 'win32' && 'no signals on Windows' }, async () => {
+test('a run far ahead of the player pauses, but not while somebody waits for a part it has yet to make', async () => {
   const fake = fakeConverter(() => ({ FAKE_PART_MS: 300 }));
   const job = filmJob();
   for (let n = 0; n < 46; n++) fs.writeFileSync(job.segmentPath(n), `part ${n}`);
   job.start(46);
+  // (One that has made nothing yet would be ended.)
+  await ask(job, 46);
   assert.ok((await ask(job, 0)) < 500);
   await sleep(1000);
   const made = fake.parts.length;
@@ -739,7 +741,7 @@ test('a run far ahead of the player pauses, but not while somebody waits for a p
   assert.equal(fake.runs.length, 1);
 });
 
-test('a prepared start pauses after its first parts and goes on with Play', { skip: process.platform === 'win32' && 'no signals on Windows' }, async () => {
+test('a prepared start pauses after its first parts and goes on with Play', async () => {
   const fake = fakeConverter();
   const job = filmJob();
   job.start(10);
@@ -756,15 +758,18 @@ test('a prepared start pauses after its first parts and goes on with Play', { sk
   assert.equal(fake.runs.length, 1);
 });
 
-test('the log says why a prepared film pauses, and that it goes on when Play takes it over', { skip: process.platform === 'win32' && 'no signals on Windows' }, () => {
+test('the log says why a prepared film pauses, and that it goes on when Play takes it over', () => {
   const out = inOwnProcess(`
     import { spawn } from 'node:child_process';
+    import fs from 'node:fs';
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const { TranscodeJob, converterSpawn } = await import('./src/services/transcoder.ts');
     converterSpawn.run = (_file, args, o) => spawn(process.execPath, [${JSON.stringify(FAKE)}, ...args], o);
     const job = new TranscodeJob('prepared', ${JSON.stringify(FILM)});
     job.start(10);
     job.hold(12);
-    await new Promise((r) => setTimeout(r, 1500));
+    for (let i = 0; i < 100 && !fs.existsSync(job.segmentPath(12)); i++) await sleep(100);
+    await sleep(700);
     job.release();
     await job.waitForSegment(20, 5000);
     job.stop();

@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 /** What a fake converter writes into its log. */
-export interface Line { event: 'start' | 'part' | 'end'; pid: number; from: number; at: number; part?: number; t?: number | null; preset?: string; seconds?: number; code?: number; args?: string[] }
+export interface Line { event: 'start' | 'part' | 'end' | 'key'; key?: string; pid: number; from: number; at: number; part?: number; t?: number | null; preset?: string; seconds?: number; code?: number; args?: string[] }
 /** How a run behaves (see fake-converter.mjs). */
 export type FakeEnv = Record<string, string | number>;
 
@@ -34,6 +34,8 @@ export function fakeConverter(env: (run: number) => FakeEnv = () => ({})) {
     /** Every finished part, in the order they were made. */
     get parts() { return lines().filter((l) => l.event === 'part').map((l) => l.part!); },
     get ends() { return lines().filter((l) => l.event === 'end'); },
+    /** Every key it has read. */
+    get keys() { return lines().filter((l) => l.event === 'key').map((l) => l.key!); },
   };
 }
 export const twice = (parts: number[]) => parts.filter((n, i) => parts.indexOf(n) !== i);

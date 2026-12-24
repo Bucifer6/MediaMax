@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import type { Writable } from 'node:stream';
 import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
   GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
@@ -20,6 +21,7 @@ import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarge
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerReport, type FilmUploads } from './workers/registry.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { PartStore } from './partStore.js';
+import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
 
 const log = logger('transcoder');
 
@@ -759,6 +761,8 @@ interface ProcLike {
   on(ev: 'error', fn: (e: Error) => void): unknown;
   on(ev: 'exit', fn: (code: number | null, signal: string | null) => void): unknown;
   kill(signal?: NodeJS.Signals | number): boolean;
+  /** Open only for a converter that is paused with keys (pauseControl.ts). */
+  readonly stdin?: Writable | null;
   /**
    * A worker's: when something last arrived from it, the parts whose uploads are under way, whether something of it could
    * not be written (the disk is full), and whether this server could not read the film for it.
@@ -816,6 +820,8 @@ interface FilmState {
   quietMs: number;
   slowestMs: number;
   lookedAt: number;
+  /** How long the run had stood still by then (PauseControl.pausedMs). */
+  stoodMs: number;
   heardAt: number | undefined;
   /** A run that got stuck was started again, and no part has been finished since. */
   restarted: boolean;
@@ -873,7 +879,8 @@ export class TranscodeJob {
   private startNumber = 0;
   /** Highest complete segment seen in the current run (segments only appear, so later scans resume here). */
   private latestKnown = -1;
-  private paused = false;
+  /** The pausing of the latest run. */
+  private pause: PauseControl | null = null;
   private lastRequested = 0;
   private stderr = '';
   private hw: HwAccel;
@@ -956,7 +963,7 @@ export class TranscodeJob {
       planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, filmEnd(opts.input) ?? Infinity)),
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(undefined),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
-      partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, heardAt: undefined, restarted: false,
+      partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, stoodMs: 0, heardAt: undefined, restarted: false,
       rule: new RetryRule(), short: new Map(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Set(),
     } : null;
   }
@@ -1026,21 +1033,28 @@ export class TranscodeJob {
     if (changed) this.onInfoChange?.();
     const onCpuHere = info.hwAccel === 'none' && !e.workerId;
     if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) jobLoad.set(this.id, { entryId: onCpuHere ? SOFTWARE_ENTRY : e.entryId, physicalKey: onCpuHere ? 'local:cpu' : e.physicalKey });
+    const remote = e.workerId ?? null;
+    const { mode } = this.opts;
+    const way = usableWay(config.ffmpeg, (!remote && mode !== 'live' && conversionTest.pause) || pauseWay({ platform: process.platform, remote: !!remote, mode }));
+    const start = converterStart(args, way);
     // The input URL can carry provider credentials (user:pass@, Xtream paths, tokens): scheme and host only.
-    log.debug(`ffmpeg ${redactUrl(args.join(' '))}`);
+    log.debug(`ffmpeg ${redactUrl(start.args.join(' '))}`);
     // Run in the session folder: ffmpeg writes the fMP4 init segment (-hls_fmp4_init_filename) relative to its working
     // directory when the playlist path uses backslashes (Windows), so it landed in the program folder (Permission
     // denied, or a stream that never starts) instead of next to the segments.
-    const remote = e.workerId ?? null;
     const p: ProcLike = remote
       ? startRemoteJob(remote, this.id, args, { input: this.opts.input, outDir: this.dir, film: film ? this.uploads(film) : undefined })
-      : converterSpawn.run(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'], cwd: this.dir });
+      : converterSpawn.run(config.ffmpeg, start.args, { stdio: [start.stdin, 'ignore', 'pipe'], cwd: this.dir });
     this.proc = p;
+    const { pause, said } = pausing(p, way, config.ffmpeg, () => filmTiming.now());
+    this.pause = pause;
     p.stderr?.on('data', (d) => {
+      const words = said(d.toString());
       // A run that was replaced (stopped, restarted) must not add its last words to the next run's.
-      if (this.proc === p) this.stderr = (this.stderr + d.toString()).slice(-4000);
+      if (this.proc === p) this.stderr = (this.stderr + words).slice(-4000);
     });
     p.on('error', (e) => {
+      if ((p as ChildProcess).pid === undefined) pause.end();
       if (film) {
         // (With a process id it has started: only a signal didn't get through.)
         if (this.proc === p && (p as ChildProcess).pid === undefined) this.notStarted(film, fromSegment, e);
@@ -1052,6 +1066,7 @@ export class TranscodeJob {
       if (this.proc === p) jobLoad.delete(this.id);
     });
     p.on('exit', (code, signal) => {
+      pause.end();
       if (this.proc !== p) return;
       const ended = () => {
         if (!film) return this.runEnded(p, code, signal, fromSegment);
@@ -1141,7 +1156,6 @@ export class TranscodeJob {
       log.warn(`Live ${this.logName}: no new video for ${Math.round(this.liveStallMs / 1000)}s, reconnecting`);
       this.stallKilled = true;
       try {
-        if (this.paused) this.proc.kill('SIGCONT');
         this.proc.kill('SIGKILL');
       } catch {
         /* the exit handler still runs */
@@ -1427,18 +1441,18 @@ export class TranscodeJob {
     return -1;
   }
 
+  /** A paused one is ended by this too, on every system: it doesn't have to go on first. */
   private stopProcess() {
+    this.pause?.end();
     if (this.proc && !this.exited) {
       const p = this.proc;
       this.proc = null;
       try {
-        if (this.paused) p.kill('SIGCONT');
         p.kill('SIGKILL');
       } catch {
         /* ignore */
       }
     }
-    this.paused = false;
   }
 
   segmentPath(n: number) {
@@ -1530,30 +1544,17 @@ export class TranscodeJob {
   /** Pause ffmpeg when it is far ahead of the player, resume when the player catches up. */
   private throttle() {
     if (this.film) return this.step();
-    if (!this.proc || this.exited || process.platform === 'win32' || this.opts.mode === 'live') return;
+    const { pause } = this;
+    if (!this.proc || this.exited || !pause?.works) return;
     if (this.holdUntil != null) {
-      try {
-        if (!this.paused && this.latestSegment() >= this.holdUntil) {
-          this.proc.kill('SIGSTOP');
-          this.paused = true;
-        }
-      } catch {
-        /* ignore */
-      }
+      if (this.latestSegment() >= this.holdUntil) pause.set('prepared', true);
       return;
     }
+    // On Windows copied video in play runs on to its end at full speed, as it always has.
+    if (this.opts.mode === 'remux' && pause.way === 'keys') return;
     const ahead = this.latestSegment() - this.lastRequested;
-    try {
-      if (!this.paused && ahead > 45) {
-        this.proc.kill('SIGSTOP');
-        this.paused = true;
-      } else if (this.paused && ahead < 20) {
-        this.proc.kill('SIGCONT');
-        this.paused = false;
-      }
-    } catch {
-      /* ignore */
-    }
+    if (ahead > 45) pause.set('ahead', true);
+    else if (ahead < 20) pause.set('ahead', false);
   }
 
   tick() {
@@ -1578,15 +1579,7 @@ export class TranscodeJob {
   /** End a hold(): the job belongs to a playback session now and runs (and is throttled) normally. */
   release() {
     this.holdUntil = null;
-    if (this.film) return this.setPaused(false, 'Play has taken it over');
-    if (this.paused && this.proc && !this.exited) {
-      try {
-        this.proc.kill('SIGCONT');
-      } catch {
-        /* ignore */
-      }
-      this.paused = false;
-    }
+    this.setHold('prepared', false, 'Play has taken it over');
   }
 
   /**
@@ -1650,7 +1643,7 @@ export class TranscodeJob {
     f.parts.refresh();
     f.parts.emptyAt = null;
     f.over = f.gapSince = null;
-    f.partMs = f.quietMs = f.slowestMs = 0;
+    f.partMs = f.quietMs = f.slowestMs = f.stoodMs = 0;
     f.stopBefore = stopBefore;
     f.made = from - 1;
     f.remote = !!this.entry.workerId;
@@ -1734,8 +1727,10 @@ export class TranscodeJob {
   private takeInParts(f: FilmState) {
     const now = filmTiming.now();
     // While the PC sleeps, or the server is held up, the converter doesn't get on either: no more than two looks count.
-    const worked = this.exited || this.paused ? 0 : Math.min(now - f.lookedAt, 2 * FILM_STEP_MS);
+    const stood = this.pause?.pausedMs() ?? 0;
+    const worked = this.exited ? 0 : Math.max(0, Math.min(now - f.lookedAt - (stood - f.stoodMs), 2 * FILM_STEP_MS));
     f.lookedAt = now;
+    f.stoodMs = stood;
     f.partMs += worked;
     f.quietMs += worked;
     if (f.over) f.parts.refresh();
@@ -2101,30 +2096,36 @@ export class TranscodeJob {
 
   /** Pause a run that is far ahead of the player, or a prepared one that has its first parts; let it go on in time. */
   private pace(f: FilmState) {
-    if (!this.proc || this.exited || process.platform === 'win32') return;
+    if (!this.proc || this.exited || !this.pause?.works) return;
     const has = (n: number) => f.parts.has(n);
     const view = this.runView(f);
     const end = f.stopBefore ?? f.total;
-    if (f.made >= end - 1) return this.setPaused(false, 'only its end is left');
-    if (view.waiting.some((n) => n > f.made && n < end && !has(n))) return this.setPaused(false, 'somebody waits for a part it has yet to make');
+    if (f.made >= end - 1) return this.goOn('only its end is left');
+    if (view.waiting.some((n) => n > f.made && n < end && !has(n))) return this.goOn('somebody waits for a part it has yet to make');
     if (this.holdUntil !== null) {
-      if (f.made >= this.holdUntil) this.setPaused(true, 'its first parts are ready');
+      if (f.made >= this.holdUntil) this.setHold('prepared', true, 'its first parts are ready');
       return;
     }
     const lead = leadOf(has, Math.min(f.asked, wantedPart(view, has, f.limits) ?? f.asked), f.total);
-    if (lead > f.limits.pauseAbove) this.setPaused(true, `${lead} parts ahead`);
-    else if (lead < f.limits.resumeBelow) this.setPaused(false, `${lead} parts ahead`);
+    if (lead < f.limits.resumeBelow) this.setHold('ahead', false, `${lead} parts ahead`);
+    else if (lead > f.limits.pauseAbove) {
+      if (f.made >= this.startNumber) this.setHold('ahead', true, `${lead} parts ahead`);
+      // It would only make one more that nobody needs. When the player gets near there is a new run.
+      else if (!view.arriving.length) this.endRun(f, `nothing made yet, and ${lead} parts ahead`);
+    }
   }
 
-  private setPaused(on: boolean, why: string) {
-    if (this.paused === on) return;
-    try {
-      this.proc?.kill(on ? 'SIGSTOP' : 'SIGCONT');
-      this.paused = on;
-      log.debug(`Conversion ${this.id}: ${on ? 'paused' : 'goes on'} after part ${this.film?.made} (${why})`);
-    } catch {
-      /* on its way out */
-    }
+  private goOn(why: string) {
+    for (const reason of this.pause!.reasons) this.setHold(reason, false, why);
+  }
+
+  /** A reason to pause the run begins or ends. */
+  private setHold(reason: HoldReason, on: boolean, why: string) {
+    const { pause } = this;
+    if (!pause) return;
+    const before = pause.paused;
+    pause.set(reason, on);
+    if (this.film && pause.paused !== before) log.debug(`Conversion ${this.id}: ${on ? 'paused' : 'goes on'} after part ${this.film.made} (${why})`);
   }
 
   /** Whether the player is watching this quality. One it has left makes only what is still being waited for. */

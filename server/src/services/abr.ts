@@ -359,7 +359,7 @@ export class RenditionManager {
    * Stop encoders of renditions the player hasn't asked for in `idleMs` (the active one stays until the session ends).
    * Once a switch has settled, within two segments' time: a rendition the player left kept encoding for the full idle
    * time, holding the encoder while the new one's first segments were made (AVPlayer reads that wait as a slow network).
-   * Stopped, not paused: Windows has no SIGSTOP.
+   * Stopped, not paused: a paused one would still hold its encoder.
    */
   reapIdle() {
     const now = this.now();

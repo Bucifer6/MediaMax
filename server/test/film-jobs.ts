@@ -157,8 +157,9 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {})
       res.on('error', () => resolve('cut off')).on('end', () => resolve(res.statusCode!)).resume();
     }).on('error', reject);
   });
-  const killed = () => sent.filter((m) => m.type === 'job.signal' && m.signal === 'SIGKILL').length;
-  return { job, worker, starts, upload, answer, put, read, say, exit, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
+  const signals = () => sent.filter((m) => m.type === 'job.signal').map((m) => m.signal as string);
+  const killed = () => signals().filter((s) => s === 'SIGKILL').length;
+  return { job, worker, starts, upload, answer, put, read, say, exit, signals, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
 }
 /** The converter's own list of a run's parts, with their lengths. */
 export const listOf = (parts: Record<number, number>) => `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${Object.keys(parts)[0]}\n${Object.entries(parts).map(([n, s]) => `#EXTINF:${s.toFixed(6)},\nseg${n}.ts\n`).join('')}`;

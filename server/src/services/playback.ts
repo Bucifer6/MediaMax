@@ -1080,7 +1080,7 @@ const WARM_MAX_JOBS = 2;
 /** Minimum time between two new warm jobs of one device (tests lower it). */
 export const warmTuning = { minIntervalMs: 1000 };
 const lastWarmSpawn = new Map<string, number>();
-/** Segments a warm job encodes ahead of the start position before it is paused (SIGSTOP) until adopted. */
+/** Segments a warm job encodes ahead of the start position before it is paused until adopted. */
 const WARM_AHEAD_SEGMENTS = 2;
 
 interface WarmHandle extends WarmJobHandle { spawned: SpawnedJob; release(): void }

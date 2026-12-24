@@ -3,8 +3,11 @@
 //   converterSpawn.run = (_file, args, o) => spawn(process.execPath, [FAKE, ...args], { ...o, env: { ...process.env, ...env } });
 //
 // It obeys -ss, -t, -start_number, -hls_time and -preset, and writes what the real one writes: each part as `.tmp` first,
-// then under its own name; the list of its parts (the last argument); for fMP4 also the init segment. On its input it
-// reads `p` (pause) and `u` (go on), unless it was started with -nostdin.
+// then under its own name; the list of its parts (the last argument); for fMP4 also the init segment.
+//
+// Without -nostdin it reads keys from its input as the FFmpeg that comes with Vibe does: `p` pauses it, and it says so each
+// time; every other one lets it go on, a line end and (but on Windows) the end of the input too; `q` ends it. It takes them
+// one after the other, a tenth of a second apart, once its source is open.
 //
 // Environment:
 //   FAKE_PART_MS   ms per whole part (100). `100,superfast=60`: another speed with that -preset.
@@ -23,6 +26,9 @@
 //                  off, without a word: the part, and the list from then on. (The list that was there makes room for another
 //                  block: the part after the one that was cut off gets that.)
 //   FAKE_MESSAGE   what a run says that fails, is cut short or makes nothing
+//   FAKE_OPEN_MS   ms before it reads its keys (0)
+//   FAKE_NO_KEYS   1: another FFmpeg, which doesn't know the key for pausing
+//   FAKE_HOLD_MS   its words come in two pieces, so many ms apart, when it says that it is paused (one piece)
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -66,13 +72,22 @@ const write = (file, whole) => {
 
 let paused = false;
 if (!args.includes('-nostdin')) {
-  process.stdin.on('data', (keys) => {
-    for (const key of String(keys)) {
-      if (key === 'p' && !paused) process.stderr.write('\nTranscoding is paused. Press [u] to resume.\n');
-      if (key === 'p' || key === 'u') paused = key === 'p';
-    }
-  });
+  const keys = [];
+  process.stdin.on('data', (d) => keys.push(...String(d)));
   process.stdin.on('error', () => {});
+  if (process.platform !== 'win32') process.stdin.on('end', () => keys.push(''));
+  setTimeout(() => setInterval(() => {
+    if (!keys.length) return;
+    const key = keys.shift();
+    log('key', { key });
+    if (key === 'q') return void end(0);
+    paused = key === 'p' && !env.FAKE_NO_KEYS;
+    if (!paused) return;
+    const line = '\nTranscoding is paused. Press [u] to resume.\n';
+    const hold = setting('FAKE_HOLD_MS');
+    process.stderr.write(hold === null ? line : line.slice(0, 20));
+    if (hold !== null) setTimeout(() => process.stderr.write(line.slice(20)), hold);
+  }, 100).unref(), setting('FAKE_OPEN_MS') ?? 0).unref();
 }
 
 /** Works for this long, not counting paused time (a stopped process doesn't get to count either). */
