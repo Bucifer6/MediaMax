@@ -68,6 +68,16 @@ export const listWorkers = (): TranscodeWorkerInfo[] => records().map(info);
 export const workerReport = (id: string): HwDetectReport | null => normaliseReport(records().find((r) => r.id === id)?.report ?? null);
 export const workerName = (id: string): string => records().find((r) => r.id === id)?.name ?? 'Worker';
 export const workerOnline = (id: string): boolean => connections.has(id);
+/**
+ * Whether a worker can pause its converters. On Windows a worker does that with keys, and before 1.0.57 not at all. (Whether
+ * its converter knows the keys, only the worker finds out.)
+ */
+export function workerPauses(id: string): boolean {
+  const hello = connections.get(id)?.hello;
+  if (hello?.platform !== 'win32') return true;
+  const [major, minor, patch] = (/^(\d+)\.(\d+)\.(\d+)/.exec(String(hello.version)) ?? []).slice(1).map(Number);
+  return !(major < 1 || (major === 1 && minor === 0 && patch < 57));
+}
 
 /** Pair a new worker: returns its key (shown once). */
 export function createWorker(name: string): { worker: TranscodeWorkerInfo; key: string } {

@@ -39,6 +39,7 @@ import { copyNotUsed, mediaDetails, stallText, versionLabel, withJob, withStalls
 import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, streamingSettings, type RenditionManager } from './abr.js';
 import { forgetThroughput, throughputOf } from './throughput.js';
 import { FilmInHand, isSkip } from './filmInHand.js';
+import { wakeRoom, type FilmFor } from './room.js';
 import { partLimits } from './filmRuns.js';
 import { PlanCache, WarmSlots, bandwidthBucket, canWarm, stableJson, type WarmJobHandle } from './warmup.js';
 import { ffmpegInput, remoteInputArgs } from './untrustedMedia.js';
@@ -362,7 +363,10 @@ export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
   if (skip) hand.started(now, from);
   else if (change) hand.changed(from, now);
   hand.asked(from);
-  if (why) log.debug(`Session ${s.id}: ${why}`);
+  if (!why) return;
+  log.debug(`Session ${s.id}: ${why}`);
+  // Like a start: the film may need room now.
+  wakeRoom();
 }
 
 /** How late a file play's stop report may arrive (sent again after a lost connection) and keep its own time. */
@@ -1121,8 +1125,15 @@ function startPart(plan: PlaybackPlan, startMs: number, segmentSeconds: number):
   return Math.max(0, Math.min(Math.floor(startMs / 1000 / segmentSeconds), last));
 }
 
-function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob {
-  const opts = plan.opts!;
+/** Whose film a conversion will be. When Play takes over a prepared one, the player can be another than was thought (startInTurn). */
+const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest): FilmFor => ({
+  viewer: ctx.deviceRowId, handCounts: !req.adaptive || ctx.device.platform === 'web', midFilm: false,
+  hand: new FilmInHand(getSettings().transcoding.segmentSeconds * 1000, filmTiming.now()),
+});
+
+function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId()): SpawnedJob {
+  // (In a copy: the plan is kept for the next start. Sound alone and muted trailer previews are nobody's film.)
+  const opts = isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!;
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
     const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
@@ -1261,7 +1272,7 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   if (lastWarmSpawn.size > 1000) for (const [k, t] of lastWarmSpawn) if (t < Date.now() - 60_000) lastWarmSpawn.delete(k);
   // Stop the device's previous warm job before the new encoder starts.
   warmSlots.drop(device, 'replaced');
-  const sp = spawnJob(toItsEnd, startOf(ctx, itemId, req));
+  const sp = spawnJob(toItsEnd, startOf(ctx, itemId, req), filmFor(ctx, req));
   const entry = warmSlots.put({ key: warmKey(plan), device, userId: ctx.user.id, ownerId: ctx.user.parentUserId || ctx.user.id, itemId, kind, job: warmHandle(sp), startSegment: sp.startSegment });
   if (!entry) {
     sp.abr ? sp.abr.stop() : sp.job.stop();
@@ -1408,19 +1419,22 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     url = `/api/v1/stream/direct/${media.id}${tokenQuery(ctx, session.id)}`;
     mimeType = MIME_BY_CONTAINER[media.container ?? ''] ?? (isAudioOnly ? 'audio/mpeg' : 'video/mp4');
   } else {
-    const sp = warm ? warm.job.spawned : spawnJob(plan, startMs);
+    const who = filmFor(ctx, req);
+    const sp = warm ? warm.job.spawned : spawnJob(plan, startMs, who);
+    const job = sp.job;
+    const { film } = job.opts;
+    if (warm && film) {
+      Object.assign(film, { handCounts: who.handCounts, midFilm: who.midFilm });
+      // For a prepared film this is the start.
+      film.hand.started(filmTiming.now());
+    }
     warm?.job.release();
     streamStartMs = sp.streamStartMs;
-    const job = sp.job;
     abr = sp.abr;
     try {
-      const now = filmTiming.now();
       session = registerSession({
         ...base, method: decision.method, job, ...(abr ? { abr } : {}),
-        ...(isFilm(job.opts) && !isAudioOnly && !preview ? {
-          hand: new FilmInHand(job.segmentSeconds * 1000, now),
-          asked: { part: sp.startSegment, quality: abr ? abr.activeId : null, at: now, together: 0, atOnce: 0 },
-        } : {}),
+        ...(film ? { hand: film.hand, asked: { part: sp.startSegment, quality: abr ? abr.activeId : null, at: filmTiming.now(), together: 0, atOnce: 0 } } : {}),
       });
     } catch (e) {
       if (abr) abr.stop();

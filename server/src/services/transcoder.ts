@@ -18,10 +18,11 @@ import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
-import { releaseRuns, startRemoteJob, workerName, workerOnline, workerReport, type FilmUploads } from './workers/registry.js';
+import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { PartStore } from './partStore.js';
 import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
+import { joinRoom, lookAtRoom, runningShort, wakeRoom, type FilmFor, type Gives, type RoomView } from './room.js';
 
 const log = logger('transcoder');
 
@@ -166,6 +167,8 @@ export interface TranscodeOptions {
    * Which device a run uses is not decided by them. Omitted: the settings of the moment.
    */
   settings?: ServerSettings['transcoding'];
+  /** Whose film it is, for making room (room.ts). Omitted: the conversion takes no part in that. */
+  film?: FilmFor;
   /** Part length and speed setting, instead of the ones in the settings. */
   segmentSeconds?: number;
   preset?: string;
@@ -791,7 +794,7 @@ interface FilmState {
   /** The part last asked for, and when; and the requests still open. */
   asked: number;
   askedAt: number;
-  readonly waiting: Set<{ n: number }>;
+  readonly waiting: Set<{ n: number; readonly since: number }>;
   /** false: a quality the player has left. */
   wanted: boolean;
   /** Back to this quality, but no part asked for yet: `asked` is where the player left it, not where it is now. */
@@ -901,6 +904,9 @@ export class TranscodeJob {
   private initServed = false;
   /** Instant-play warm job: pause ffmpeg once segments up to this number exist, until released (see hold()). */
   private holdUntil: number | null = null;
+  /** It takes part in making room, until this is called; and what it is held for, as long as its run's pausing has that reason. */
+  private leaveRoom: (() => void) | null = null;
+  private givesFor: readonly Gives[] = [];
   /** Why this job is no longer on the configured hardware path (shown on the admin dashboard). */
   private fallbackReason: string | null = null;
   readonly segmentType: SegmentType;
@@ -1582,6 +1588,7 @@ export class TranscodeJob {
   release() {
     this.holdUntil = null;
     this.setHold('prepared', false, 'Play has taken it over');
+    if (this.leaveRoom) wakeRoom();
   }
 
   /**
@@ -1628,6 +1635,7 @@ export class TranscodeJob {
     // The player asks for this part next.
     if (!f.begun) f.asked = from;
     this.beginRun(f, from, firstFinished(has, from, f.total), f.begun ? 'fallback' : 'first');
+    if (this.opts.film) this.leaveRoom ??= joinRoom({ view: (now) => this.roomView(now), hold: (why) => this.holdForRoom(why) });
   }
 
   /** The one place a film's run begins. */
@@ -1692,7 +1700,7 @@ export class TranscodeJob {
   /**
    * A film's converter: everything about it is decided here, on every request, when a run ends and every 500 ms, in this
    * order: which parts are new; whether the disk is full; what the end of a run means; whether the run is stuck; which run
-   * there should be; whether it should pause.
+   * there should be; who makes room for whom (that is decided for all films at once); whether it should pause.
    */
   private step() {
     const f = this.film;
@@ -1704,8 +1712,9 @@ export class TranscodeJob {
     if (!this.failed && !f.full) {
       this.restartStuck(f);
       this.chooseRun(f);
-      this.pace(f);
     }
+    if (this.leaveRoom) lookAtRoom();
+    if (!this.failed && !f.full) this.pace(f);
     this.giveUpPlace(f);
   }
 
@@ -2028,6 +2037,8 @@ export class TranscodeJob {
   private notStarted(f: FilmState, from: number, e: NodeJS.ErrnoException) {
     this.proc = null;
     this.exited = true;
+    // Nobody makes room for this one now.
+    if (this.leaveRoom) wakeRoom();
     if (e.code === 'ENOENT' || e.code === 'EACCES') return this.giveUp(e.message);
     const now = filmTiming.now();
     f.rule.failed(e.message, now);
@@ -2110,26 +2121,65 @@ export class TranscodeJob {
   /** Pause a run that is far ahead of the player, or a prepared one that has its first parts; let it go on in time. */
   private pace(f: FilmState) {
     if (!this.proc || this.exited || !this.pause?.works) return;
-    const has = (n: number) => f.parts.has(n);
-    const view = this.runView(f);
-    const end = f.stopBefore ?? f.total;
-    if (f.made >= end - 1) return this.goOn('only its end is left');
-    if (view.waiting.some((n) => n > f.made && n < end && !has(n))) return this.goOn('somebody waits for a part it has yet to make');
+    if (this.madeAll(f)) return this.goOn('only its end is left', ['ahead', 'prepared', 'room']);
+    // (Not `room`: a player with enough film in hand can wait.)
+    if (this.awaited(f)) return this.goOn('somebody waits for a part it has yet to make', ['ahead', 'prepared']);
     if (this.holdUntil !== null) {
       if (f.made >= this.holdUntil) this.setHold('prepared', true, 'its first parts are ready');
       return;
     }
-    const lead = leadOf(has, Math.min(f.asked, wantedPart(view, has, f.limits) ?? f.asked), f.total);
+    const lead = this.lead(f);
     if (lead < f.limits.resumeBelow) this.setHold('ahead', false, `${lead} parts ahead`);
     else if (lead > f.limits.pauseAbove) {
       if (f.made >= this.startNumber) this.setHold('ahead', true, `${lead} parts ahead`);
       // It would only make one more that nobody needs. When the player gets near there is a new run.
-      else if (!view.arriving.length) this.endRun(f, `nothing made yet, and ${lead} parts ahead`);
+      else if (!this.runView(f).arriving.length) this.endRun(f, `nothing made yet, and ${lead} parts ahead`);
     }
   }
 
-  private goOn(why: string) {
-    for (const reason of this.pause!.reasons) this.setHold(reason, false, why);
+  /** The run has nothing left to make but its end. (`made` is as of the last look, which room.ts doesn't wait for.) */
+  private madeAll(f: FilmState): boolean {
+    return firstMissing((n) => f.parts.has(n), f.made + 1, f.stopBefore ?? f.total) === null;
+  }
+
+  /** Somebody waits for a part that the run has yet to make. */
+  private awaited(f: FilmState): boolean {
+    return [...f.waiting].some(({ n }) => n > f.made && n < (f.stopBefore ?? f.total) && !f.parts.has(n));
+  }
+
+  /** How many parts are finished ahead of the player. */
+  private lead(f: FilmState): number {
+    const has = (n: number) => f.parts.has(n);
+    return leadOf(has, Math.min(f.asked, wantedPart(this.runView(f), has, f.limits) ?? f.asked), f.total);
+  }
+
+  /** For room.ts: how the film is getting on. null: no run is at work on it. */
+  private roomView(now: number): RoomView | null {
+    const { film: f, pause, entry: { workerId } } = this;
+    const { film: who } = this.opts;
+    if (!f || !who || !pause || !this.busy || this.exited || this.failed || this.madeAll(f)) return null;
+    const lead = this.lead(f);
+    const open = [...f.waiting].filter(({ n }) => n < f.total && !f.parts.has(n)).map(({ since }) => since);
+    const inHandMs = who.hand.value(now);
+    // As pace() is about to decide: it would go on now, but for the others.
+    const farAhead = pause.reasons.has('ahead') && lead >= f.limits.resumeBelow && !this.awaited(f);
+    return {
+      id: this.id, film: who, machine: workerId ?? 'local', viewer: who.viewer,
+      leadMs: lead * f.limits.seconds * 1000, handMs: who.handCounts ? inHandMs : null, sinceStartMs: now - who.hand.startedAt,
+      short: runningShort(open.length > 0, inHandMs), waitedOn: open.length > 0, waitingMs: open.length ? now - Math.min(...open) : 0,
+      spare: this.holdUntil !== null || !f.wanted, held: pause.reasons.has('room') ? this.givesFor : [],
+      canPause: pause.works && !farAhead && !pause.reasons.has('prepared') && (!workerId || workerPauses(workerId)),
+    };
+  }
+
+  /** From room.ts, which also says so in the log: stand still for others, because of what it can give, or go on. */
+  private holdForRoom(why: readonly Gives[]) {
+    this.givesFor = why;
+    this.setHold('room', why.length > 0, 'room');
+  }
+
+  private goOn(why: string, reasons: HoldReason[]) {
+    for (const reason of reasons) this.setHold(reason, false, why);
   }
 
   /** A reason to pause the run begins or ends. */
@@ -2138,7 +2188,7 @@ export class TranscodeJob {
     if (!pause) return;
     const before = pause.paused;
     pause.set(reason, on);
-    if (this.film && pause.paused !== before) log.debug(`Conversion ${this.id}: ${on ? 'paused' : 'goes on'} after part ${this.film.made} (${why})`);
+    if (this.film && reason !== 'room' && pause.paused !== before) log.debug(`Conversion ${this.id}: ${on ? 'paused' : 'goes on'} after part ${this.film.made} (${why})`);
   }
 
   /** Whether the player is watching this quality. One it has left makes only what is still being waited for. */
@@ -2176,7 +2226,7 @@ export class TranscodeJob {
     }
     let doubtSince: number | null = null;
     let justAsked = true;
-    return this.whileWaiting(f, { n }, timeoutMs, signal, () => {
+    return this.whileWaiting(f, { n, since: askedAt }, timeoutMs, signal, () => {
       // (Finished since the last look: is it the run's newest?)
       if (n > f.made && f.parts.has(n)) this.step();
       if (f.parts.has(n)) {
@@ -2208,7 +2258,7 @@ export class TranscodeJob {
 
   /** initSegment for a film: it comes with a run's first part, so wait for that like a request for it. One does for the whole film. */
   private async filmInit(f: FilmState, stable: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
-    const request = { n: this.startNumber };
+    const request = { n: this.startNumber, since: filmTiming.now() };
     const served = () => {
       if (this.killed) throw streamStopped();
       return fs.existsSync(stable) && (this.initServed = true);
@@ -2237,7 +2287,7 @@ export class TranscodeJob {
   }
 
   /** Keep a request among those that wait until `ready` has a file for it, or there is a reason to refuse it. */
-  private async whileWaiting(f: FilmState, request: { n: number }, timeoutMs: number, signal: AbortSignal | undefined, ready: () => string | null): Promise<string> {
+  private async whileWaiting(f: FilmState, request: { n: number; readonly since: number }, timeoutMs: number, signal: AbortSignal | undefined, ready: () => string | null): Promise<string> {
     const leave = () => void f.waiting.delete(request);
     if (signal?.aborted) throw noLongerAsked();
     f.waiting.add(request);
@@ -2331,6 +2381,8 @@ export class TranscodeJob {
     this.clearLiveTimers();
     jobLoad.delete(this.id);
     this.stopProcess();
+    this.leaveRoom?.();
+    this.leaveRoom = null;
     releaseRuns(this.id);
     if (this.film) this.stopAsking(this.film);
     TranscodeJob.films.delete(this);

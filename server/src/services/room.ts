@@ -195,6 +195,7 @@ function whyLetGo(v: RoomView | undefined, all: RoomView[], left: (viewer: strin
   const others = all.filter((a) => asking.has(a.id) && a.machine === v.machine && a.id !== v.id);
   if (!others.length) return 'nobody needs room any more';
   if (!others.some((a) => left(a.viewer) > 0)) return 'the 20 s of this minute are used up';
+  if (!v.canPause) return 'it stands still anyway, or can\'t be paused';
   if (v.waitingMs >= WAIT_MS) return `a player has waited for it for ${seconds(v.waitingMs)}`;
   return how(v);
 }
@@ -216,7 +217,7 @@ export function lookAtRoom(now = filmTiming.now()): void {
     if (hold) held.set(member, { id: view.id, ...hold });
     if (hold && !was.length) log.debug(`Room: ${view.id} is held for ${ids(hold.for)} (${view.spare ? 'nobody watches it' : how(view)})`);
     const old = before.get(member);
-    if (!hold && old) log.debug(`Room: ${old.id} goes on, held for ${ids(old.for)} until now (${whyLetGo(view, all, left)})`);
+    if (!hold && old) log.debug(`Room: ${old.id} is let go, held for ${ids(old.for)} until now (${whyLetGo(view, all, left)})`);
   }
 }
 

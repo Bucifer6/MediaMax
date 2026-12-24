@@ -179,7 +179,7 @@ test('a film is told once that it is held, and once that it goes on; each is sai
   assert.deepEqual(lines('told-'), [
     'Room: told-new asks for it (1 s after a start, 0 s ahead, unknown in hand, a player waits for it)',
     'Room: told-far is held for told-new (20 s ahead, unknown in hand)',
-    'Room: told-far goes on, held for told-new until now (nobody needs room any more)',
+    'Room: told-far is let go, held for told-new until now (nobody needs room any more)',
   ]);
 });
 
@@ -224,7 +224,7 @@ test('after 20 s nobody is held for that viewer until the minute is over; what w
   pass(0.5);
   assert.deepEqual(far.told, ['lead', 'on']);
   assert.equal(roomTried('min-new', clock), true);
-  assert.match(lines('min-far goes on')[0], /the 20 s of this minute are used up/);
+  assert.match(lines('min-far is let go')[0], /the 20 s of this minute are used up/);
   // Another film of the same viewer doesn't have its own.
   newFilm('min-second', { viewer: 'somebody' });
   pass(39.5);
