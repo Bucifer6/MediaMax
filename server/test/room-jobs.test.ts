@@ -18,7 +18,7 @@ const { db } = await import('../src/db.ts');
 const { RenditionManager } = await import('../src/services/abr.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
-const { getSession, partAsked, stopAllSessions, warmSlots, warmTuning } = await import('../src/services/playback.ts');
+const { getSession, partAsked, stopAllSessions, stopSession, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const { lookAtRoom, roomTried } = await import('../src/services/room.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
 const { converterSpawn, filmTiming } = await import('../src/services/transcoder.ts');
@@ -639,6 +639,35 @@ test('one player alone that has three parts open when it changes quality gets th
   const { log } = f.fake;
   assert.deepEqual([f.runs.length, f.runs.map((r) => r.sent), log.filter((l) => l.event === 'key')], [2, [['SIGKILL'], []], []]);
   assert.deepEqual(log.filter((l) => l.event === 'part' && l.from === 0 && l.part! <= 3).map((l) => l.part), [0, 1, 2, 3]);
+});
+
+test('a session is stopped while its qualities are held: they get nothing but their end, the one that the player has left first', async () => {
+  const f = listenedTo((run) => [{ FAKE_SLOW_AT: '1:60000' }, { FAKE_PART_MS: 300 }, { FAKE_FIRST_MS: 60_000 }][run - 1]);
+  conversionTest.pause = 'keys';
+  const ended: number[] = [];
+  const d = device();
+  const s = await d.play(title(), { adaptive: true });
+  const [one, other] = [s.abr!.activeId, s.abr!.ladder.find((r) => r.id !== s.abr!.activeId)!.id];
+  await d.get(s, `r${one}_seg0.ts`);
+  // It goes to another quality, and still waits for a part of the first one.
+  const waiting = assert.rejects(s.abr!.segment(one, 1), { code: 'stream_stopped' });
+  await d.get(s, `r${other}_seg2.ts`);
+  f.runs.forEach((r, i) => {
+    const kill = r.p.kill.bind(r.p);
+    r.p.kill = (signal) => {
+      if (signal === 'SIGKILL') ended.push(i);
+      return kill(signal);
+    };
+  });
+  // With so much in hand both give way to somebody else.
+  s.hand!.sent(0, 60_000);
+  s.hand!.position(1000, false, 1, filmTiming.now());
+  film(who(0)).start(0);
+  await sleep(0);
+  assert.deepEqual(f.runs.map((r) => r.sent), [['p'], ['p'], []]);
+  stopSession(s.id);
+  await waiting;
+  assert.deepEqual([f.runs.map((r) => r.sent), ended], [[['p', 'SIGKILL'], ['p', 'SIGKILL'], []], [0, 1]]);
 });
 
 test('a skip, and another quality, are a new start: the film asks again', async () => {

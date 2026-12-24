@@ -257,8 +257,9 @@ export function stopSession(id: string, reason = 'stopped', notify = true) {
   if (!s) return;
   sessions.delete(id);
   forgetThroughput(id);
-  s.job?.stop();
+  // (With several qualities `job` is the one that is played, which has to be the last: RenditionManager.stop.)
   s.abr?.stop();
+  s.job?.stop();
   s.onStop?.();
   if (s.preview) return;
   if (s.historyId) db.run('UPDATE play_history SET ended_at = ?, duration_ms = ? WHERE id = ?', nowIso(), Date.now() - s.startedAt, s.historyId);

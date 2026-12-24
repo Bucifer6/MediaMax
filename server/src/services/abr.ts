@@ -379,7 +379,10 @@ export class RenditionManager {
     if (this.stopped) return;
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
-    for (const e of this.entries.values()) e.job.stop();
+    // The one that is played last: whoever stands still for that must not go on just before its own end.
+    const { activeJob } = this;
+    for (const e of this.entries.values()) if (e.job !== activeJob) e.job.stop();
+    activeJob?.stop();
     this.entries.clear();
     managers.delete(this);
   }
