@@ -208,19 +208,24 @@ test('a skip to the last part that an earlier run has made: it is there at once'
 const relist = (job: Job, part40: string) => {
   fs.writeFileSync(listFile(job), fs.readFileSync(listFile(job), 'utf8').replace(/#EXTINF:4\.0+,\nseg40\.ts\n/, part40));
 };
+/** Something happens between the last look at the first run and its end. */
+const beforeItsEnd = (job: Job, happens: () => void) => {
+  const it = job as unknown as { stopProcess: () => void };
+  const stop = it.stopProcess;
+  it.stopProcess = function (this: typeof it) {
+    it.stopProcess = stop;
+    happens();
+    stop.call(this);
+  };
+};
 for (const [what, n, how] of [
   ['its list had that part', 40, (job) => relist(job, '')],
-  // Between the last look at the run and its end.
-  ['anybody had looked at that part', 41, (job) => {
-    const it = job as unknown as { stopProcess: () => void };
-    const stop = it.stopProcess;
-    it.stopProcess = function (this: typeof it) {
-      it.stopProcess = stop;
-      fs.writeFileSync(job.segmentPath(41), 'x'.repeat(4096));
-      relist(job, '#EXTINF:4.000000,\nseg40.ts\n#EXTINF:4.000000,\nseg41.ts\n');
-      stop.call(this);
-    };
-  }],
+  ['anybody had looked at that part', 41, (job) => beforeItsEnd(job, () => {
+    fs.writeFileSync(job.segmentPath(41), 'x'.repeat(4096));
+    relist(job, '#EXTINF:4.000000,\nseg40.ts\n#EXTINF:4.000000,\nseg41.ts\n');
+  })],
+  // (On Windows that can take a moment, also while the converter is being ended.)
+  ['that part had its name', 41, (job) => beforeItsEnd(job, () => setTimeout(() => fs.writeFileSync(job.segmentPath(41), 'half of part 41'), 30))],
 ] as [string, number, (job: Job) => void][]) {
   test(`a skip to the last part of a run that was ended before ${what}: nobody can tell, so it is held back for a second`, async () => {
     const { fake, job } = await thereAndBack({}, how);

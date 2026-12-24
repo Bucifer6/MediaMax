@@ -856,8 +856,8 @@ interface FilmState {
   readonly rule: RetryRule;
   /** Parts that were cut short: how long they were the last time, and whether they have stayed (cutShort). */
   readonly short: Map<number, { seconds: number; kept: boolean }>;
-  /** Last parts of earlier runs of which nobody can tell any more whether they are whole (beginRun). */
-  readonly unsure: Set<number>;
+  /** Last parts of earlier runs that are known to be whole (beginRun). Of any other nobody can tell any more. */
+  readonly whole: Set<number>;
   /** The last run ended well, but made nothing from part `n` on. And its file as it was then: see rememberEnd. */
   nothingFrom: { readonly n: number; readonly file: Promise<fs.Stats | null> } | null;
   /**
@@ -996,7 +996,7 @@ export class TranscodeJob {
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(undefined),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, stoodMs: 0, heardAt: undefined, restarted: false,
-      rule: new RetryRule(), short: new Map(), unsure: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Set(),
+      rule: new RetryRule(), short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Set(),
     } : null;
   }
 
@@ -1678,9 +1678,9 @@ export class TranscodeJob {
     // A provider may allow one connection at a time.
     if (!path.isAbsolute(this.opts.input)) this.stopAsking(f);
     f.parts.refresh();
-    // The last part of the run before: whole when it was there at the last look (checkDisk) and that run's list says so.
-    const last = f.parts.newest(f.made + 1, Math.min(f.stopBefore ?? f.total, f.made + 1 + NEW_PARTS));
-    if (last >= this.startNumber && (last > f.made || !listedWhole(this.listOf(f), last, f.limits.seconds, f.total))) f.unsure.add(last);
+    // The last part of the run before is whole when it was there at the last look (checkDisk) and that run's list says so. Not
+    // one that has got its name since, or gets it only after this: a run that is being ended can still be at that.
+    if (f.parts.has(f.made) && listedWhole(this.listOf(f), f.made, f.limits.seconds, f.total)) f.whole.add(f.made);
     f.parts.emptyAt = null;
     f.over = f.gapSince = null;
     f.partMs = f.quietMs = f.slowestMs = f.stoodMs = 0;
@@ -2280,11 +2280,11 @@ export class TranscodeJob {
    * Whether this part, the last of the run at work, was cut short, or cut off by a full disk, or its list doesn't say yet.
    * Such a part is thrown away when the run ends, a moment later; a player that got it before would leave a hole there. (A
    * worker's list can come late, or not at all: its parts are served as they come, unless the list says that they are short.)
-   * The part right before the run's first is the last one of an earlier run, and has mostly been through that already.
+   * The part right before the run's first is the last one of an earlier run: in doubt as well, unless it is known to be whole.
    */
   private maybeShort(f: FilmState, n: number): boolean {
     if (this.exited || n < f.made) return false;
-    if (n < this.startNumber) return !f.remote && f.unsure.has(n);
+    if (n < this.startNumber) return !f.remote && !f.whole.has(n);
     return (!f.remote && n === f.made && this.newestListed(f) < n) || this.shortPart(f)?.n === n;
   }
 
