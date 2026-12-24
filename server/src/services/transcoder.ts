@@ -4,7 +4,7 @@ import { execFile, spawn, spawnSync, type ChildProcess, type SpawnOptions } from
 import type { Writable } from 'node:stream';
 import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
-  GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
+  GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, profileSetsPreset, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
   type DeinterlaceMode, type FfmpegFeatures, type VideoPipeline,
 } from './hwaccel.js';
 import { doviMuxArgs, type DoviRemux } from './dovi.js';
@@ -21,6 +21,7 @@ import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.j
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
+import { DelayMeter, FASTER_PRESET, nextStep, type KeepUpView } from './keepUp.js';
 import { PartStore } from './partStore.js';
 import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
 import { joinRoom, lookAtRoom, runningShort, wakeRoom, type FilmFor, type Gives, type RoomView } from './room.js';
@@ -869,12 +870,28 @@ interface FilmState {
   full: boolean;
   freed: number;
   fullLogged: boolean;
-  /** See TranscodeInfo.notes. */
-  readonly notes: Set<string>;
+  /** See TranscodeInfo.notes: one about each thing there is something to say about. */
+  readonly notes: Map<'speed' | 'disk', string>;
+  /** How far its runs fall behind the film, as long as they work in one way: TranscodeJob.way of the latest one. */
+  readonly speed: DelayMeter;
+  way: string;
+  /** The PC has slept, or the server stood still, since the part now being made was begun: how long that takes, nobody knows. */
+  untimed: boolean;
+  /** It goes on with the faster setting: to the film's end, whatever run comes next (keepUp). */
+  faster: boolean;
+  /** What the next film should begin with, as far as this one has found out. */
+  readonly learned: { faster: boolean; height: number | null };
+  /** A step has ended the run (keepUp). Why the next one begins; and the converter before it, for as long as that has to be waited for. */
+  nextWhy: 'faster' | null;
+  leaving: ProcLike | null;
 }
 
 /** How often every film job looks at its run (step()), besides at each request and at a run's end. */
 const FILM_STEP_MS = 500;
+/** Two of these looks that are further apart than this by the clock on the wall: the PC slept, or the server stood still. */
+const STOOD_STILL_MS = 5000;
+/** How long to wait for a converter that was ended to be gone, before the next one begins with the part that it was making. */
+const GONE_MS = 2000;
 /** How far past a run's newest part to look for new ones, again from each one found. */
 const NEW_PARTS = 5;
 /** The segment disk is full with less than this, or less than four parts' worth. */
@@ -966,6 +983,8 @@ export class TranscodeJob {
   /** The film jobs between their first start and their stop, and the timer that has each of them look at its run. */
   private static readonly films = new Set<TranscodeJob>();
   private static filmTimer: ReturnType<typeof setInterval> | null = null;
+  /** When that was last, by the clock on the wall: the films' own (filmTiming.now) can stand still while the PC sleeps. */
+  private static tickedAt = 0;
 
   constructor(readonly id: string, readonly opts: TranscodeOptions) {
     this.dir = path.join(config.transcodeDir, id);
@@ -996,7 +1015,8 @@ export class TranscodeJob {
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(undefined),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, stoodMs: 0, heardAt: undefined, restarted: false,
-      rule: new RetryRule(), short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Set(),
+      rule: new RetryRule(), short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Map(),
+      speed: new DelayMeter(seconds), way: '', untimed: false, faster: false, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
     } : null;
   }
 
@@ -1051,6 +1071,7 @@ export class TranscodeJob {
       gpuOverlay: this.gpuOverlayOverride,
       // A worker takes only the options it knows: its run is ended from here (step()), and its uploads have fixed names.
       ...(film && !e.workerId ? { stopBefore: film.stopBefore, run: film.runs } : {}),
+      ...(film?.faster ? { preset: FASTER_PRESET } : {}),
       ...(e.entryId !== SOFTWARE_ENTRY && (this.hw !== 'none' || e.workerId) ? {
         device: {
           vaapiDevice: e.vaapiDevice, gpuIndex: e.gpuIndex, qsvApi: e.qsvApi, method: e.method, encoderProfile: e.encoderProfile,
@@ -1061,7 +1082,7 @@ export class TranscodeJob {
     });
     this.usedHwDecode = args.includes('-hwaccel');
     const changed = !!this.info && (this.info.videoCodec !== info.videoCodec || this.info.toneMap !== info.toneMap || this.info.toneMapAlgorithm !== info.toneMapAlgorithm);
-    this.info = { ...info, hwFallback: this.fallbackReason, ...(getSettings().transcoding.mode === 'advanced' && (info.hwAccel !== 'none' || e.workerId) ? { target: e.label } : {}), ...(film?.notes.size ? { notes: [...film.notes] } : {}) };
+    this.info = { ...info, hwFallback: this.fallbackReason, ...(getSettings().transcoding.mode === 'advanced' && (info.hwAccel !== 'none' || e.workerId) ? { target: e.label } : {}), ...(film?.notes.size ? { notes: [...film.notes.values()] } : {}) };
     if (changed) this.onInfoChange?.();
     const onCpuHere = info.hwAccel === 'none' && !e.workerId;
     if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) jobLoad.set(this.id, { entryId: onCpuHere ? SOFTWARE_ENTRY : e.entryId, physicalKey: onCpuHere ? 'local:cpu' : e.physicalKey });
@@ -1666,7 +1687,7 @@ export class TranscodeJob {
   }
 
   /** The one place a film's run begins. */
-  private beginRun(f: FilmState, from: number, stopBefore: number | null, why: 'first' | 'fallback' | 'skip' | 'next' | 'gap' | 'stuck' | 'retry') {
+  private beginRun(f: FilmState, from: number, stopBefore: number | null, why: 'first' | 'fallback' | 'skip' | 'next' | 'gap' | 'stuck' | 'retry' | 'faster') {
     // (A run that ended was looked at then.)
     if (f.begun && !this.exited) this.cutShort(f);
     this.stopProcess();
@@ -1684,6 +1705,12 @@ export class TranscodeJob {
     f.parts.emptyAt = null;
     f.over = f.gapSince = null;
     f.partMs = f.quietMs = f.slowestMs = f.stoodMs = 0;
+    f.untimed = false;
+    f.nextWhy = null;
+    // How fast it was on another device, or with another setting, says nothing about this run.
+    if (f.way === this.way) f.speed.newRun();
+    else f.speed.reset();
+    f.way = this.way;
     f.stopBefore = stopBefore;
     f.made = from - 1;
     f.remote = !!this.entry.workerId;
@@ -1691,6 +1718,7 @@ export class TranscodeJob {
     this.startNumber = from;
     this.latestKnown = from - 1;
     TranscodeJob.films.add(this);
+    if (!TranscodeJob.filmTimer) TranscodeJob.tickedAt = Date.now();
     TranscodeJob.filmTimer ??= setInterval(TranscodeJob.stepFilms, FILM_STEP_MS);
     TranscodeJob.filmTimer.unref?.();
     try {
@@ -1725,12 +1753,14 @@ export class TranscodeJob {
         log.warn(`Transcode ${job.logName} failed: ${job.failed}`);
       }
     }
+    TranscodeJob.tickedAt = Date.now();
   }
 
   /**
    * A film's converter: everything about it is decided here, on every request, when a run ends and every 500 ms, in this
-   * order: which parts are new; whether the disk is full; what the end of a run means; whether the run is stuck; which run
-   * there should be; who makes room for whom (that is decided for all films at once); whether it should pause.
+   * order: which parts are new; whether the disk is full; what the end of a run means; whether the run is stuck; whether it
+   * keeps up with the film; which run there should be; who makes room for whom (that is decided for all films at once);
+   * whether it should pause.
    */
   private step() {
     const f = this.film;
@@ -1741,6 +1771,7 @@ export class TranscodeJob {
     // Given up: until the player asks for a part somewhere else (filmPart). A full disk: until there is room.
     if (!this.failed && !f.full) {
       this.restartStuck(f);
+      this.keepUp(f);
       this.chooseRun(f);
     }
     if (this.leaveRoom) lookAtRoom();
@@ -1754,7 +1785,7 @@ export class TranscodeJob {
    * quality. It takes one again with its next run: the player can go back to where parts are missing.
    */
   private giveUpPlace(f: FilmState) {
-    if (f.done || !this.exited) return;
+    if (f.done || !this.exited || f.leaving) return;
     const has = (n: number) => f.parts.has(n);
     const why = this.failed ? 'given up'
       : f.full ? 'the segment disk is full'
@@ -1785,6 +1816,8 @@ export class TranscodeJob {
     f.stoodMs = stood;
     f.partMs += worked;
     f.quietMs += worked;
+    const stoodStill = Date.now() - TranscodeJob.tickedAt > STOOD_STILL_MS;
+    f.untimed ||= stoodStill;
     if (f.over) f.parts.refresh();
     const first = f.made + 1;
     // On from the newest one: a part much further on is not this run's, but the last one of the run it took over from.
@@ -1796,7 +1829,12 @@ export class TranscodeJob {
     // its own list says that it got there.
     if (f.remote && f.stopBefore !== null && f.made < f.stopBefore - 1 && this.newestListed(f) >= f.stopBefore) f.made = f.stopBefore - 1;
     if (f.made >= first) {
-      f.slowestMs = Math.max(f.slowestMs, f.partMs / (f.made + 1 - first));
+      const each = f.partMs / (f.made + 1 - first);
+      f.slowestMs = Math.max(f.slowestMs, each);
+      // (Not the run's first one: opening the film is in that.)
+      if (!f.untimed) for (let n = Math.max(first, this.startNumber + 1); n <= f.made; n++) f.speed.part(each);
+      // The one being made now was begun in that time as well.
+      f.untimed = stoodStill;
       f.partMs = f.quietMs = 0;
       f.restarted = false;
       f.nothingFrom = null;
@@ -1818,9 +1856,9 @@ export class TranscodeJob {
     }
   }
 
-  /** What tryFallback can change about the converter. Parts made in different ways don't belong together. */
+  /** What tryFallback and keepUp can change about the converter. A part that comes late from a run of another way isn't taken any more. */
   private get way(): string {
-    return [this.chainPos, this.codec, this.toneMapOverride, this.toneMapAlgorithmOverride, this.gpuOverlayOverride, this.decodeOverride].join();
+    return [this.chainPos, this.codec, this.toneMapOverride, this.toneMapAlgorithmOverride, this.gpuOverlayOverride, this.decodeOverride, this.film?.faster].join();
   }
 
   /** What becomes of the uploads of a worker's run, the one that starts now (RemoteProcess.unwanted). */
@@ -1885,12 +1923,12 @@ export class TranscodeJob {
       f.freed = this.dropCutOff(f, unseen);
       if (!f.fullLogged) log.warn(`Transcode ${this.logName}: ${filmNotes.diskFull} (${this.dir}); it goes on when there is room`);
       f.fullLogged = true;
-      this.note(f, filmNotes.diskFull, true);
+      this.note(f, 'disk', filmNotes.diskFull);
     } else if (!full && f.full) {
       f.full = false;
       f.freed = 0;
       log.debug(`Conversion ${this.id}: there is room on the segment disk again`);
-      this.note(f, filmNotes.diskFull, false);
+      this.note(f, 'disk', null);
     } else if (!full && !this.listOf(f)) this.dropCutOff(f, false); // it was full a moment ago, or the system can't tell
     f.parts.emptyAt = null;
   }
@@ -1923,11 +1961,11 @@ export class TranscodeJob {
     return bytes;
   }
 
-  /** Put a note on the dashboard, or take it off (`info` is new with every run). */
-  private note(f: FilmState, text: string, on: boolean) {
-    if (on) f.notes.add(text);
-    else f.notes.delete(text);
-    if (this.info) this.info = { ...this.info, notes: [...f.notes] };
+  /** Put a note on the dashboard, in the place of the last one about the same thing, or take that off (`info` is new with every run). */
+  private note(f: FilmState, about: 'speed' | 'disk', text: string | null) {
+    if (text === null) f.notes.delete(about);
+    else f.notes.set(about, text);
+    if (this.info) this.info = { ...this.info, notes: [...f.notes.values()] };
     this.onInfoChange?.();
   }
 
@@ -2096,6 +2134,68 @@ export class TranscodeJob {
   }
 
   /**
+   * The run is slower than the film plays, and its player feels that: end it, and let the next one go on with the faster
+   * setting at the first missing part (chooseRun). Not when there will be another run anyway: the player is somewhere else
+   * then, and may have more in hand in a moment. Nor for a quality it has left, or a conversion that nobody watches (a
+   * download, Play To).
+   */
+  private keepUp(f: FilmState) {
+    const { proc, opts: { film: who } } = this;
+    if (!who || !proc || !f.wanted || this.exited || this.pause?.paused || !conversionTest.keepUp) return;
+    const step = nextStep(this.keepUpView(f, who));
+    if (step.do !== 'faster' && step.do !== 'faster-next-film') return;
+    if (nextRun(this.runView(f), (n) => f.parts.has(n), f.limits).do !== 'nothing') return;
+    const measured = `${f.speed.averageUpTo(16)?.toFixed(2)}x, ${f.speed.behind(1.1).toFixed(1)} s behind`;
+    if (step.do === 'faster-next-film') {
+      f.learned.faster = true;
+      return log.debug(`Conversion ${this.id}: faster setting from the next film on (${measured}): this one can't change its stream header`);
+    }
+    f.faster = true;
+    f.nextWhy = 'faster';
+    log.debug(`Conversion ${this.id}: faster setting from part ${f.made + 1} on (${measured})`);
+    this.note(f, 'speed', filmNotes.faster);
+    this.endRun(f, 'for the faster setting');
+    this.waitUntilGone(f, proc);
+  }
+
+  private keepUpView(f: FilmState, who: FilmFor): KeepUpView {
+    const { info, entry } = this;
+    const waitedOn = this.open(f).length > 0;
+    return {
+      cpu: info?.hwAccel === 'none' && info.videoCodec !== 'copy' && !(entry.workerId && profileSetsPreset(entry.encoderProfile)),
+      remote: f.remote, preset: this.opts.preset ?? f.settings.preset, fmp4: this.segmentType === 'fmp4', faster: f.faster,
+      behind11: f.speed.behind(1.1), behind10: f.speed.behind(1), average16s: f.speed.average(16), average160s: f.speed.averageUpTo(160),
+      short: runningShort(waitedOn, who.hand.value(filmTiming.now())), asksWithoutReports: waitedOn && !who.hand.reports,
+      height: info?.height ?? 0, learned: f.learned, midFilm: who.midFilm,
+      // (The picture is never made smaller yet: as long as this stands nothing about that is answered.)
+      stepsDown: 0, adaptive: false, roomTried: false, reading: 'testing',
+    };
+  }
+
+  /**
+   * The next run begins with the part that this converter was making, which may still have that open: on Windows the new
+   * one couldn't give the part its name then. So nothing is started before it is gone, or some time is over. (A worker's
+   * writes nothing here, and what still comes from it isn't taken: see uploads.)
+   */
+  private waitUntilGone(f: FilmState, p: ProcLike) {
+    const { exitCode, signalCode } = p as ChildProcess;
+    if (f.remote || exitCode !== null || signalCode !== null) return;
+    f.leaving = p;
+    const goOn = () => {
+      clearTimeout(late);
+      if (f.leaving !== p) return;
+      f.leaving = null;
+      this.step();
+    };
+    const late = setTimeout(() => {
+      if (!this.killed) log.debug(`Conversion ${this.id}: the run before isn't gone after ${GONE_MS / 1000} s, so the next one starts all the same`);
+      goOn();
+    }, GONE_MS);
+    late.unref();
+    p.on('exit', goOn);
+  }
+
+  /**
    * End the run now. The parts it has finished stay, except the last one of a run that was over already, when that was cut
    * short: a worker's word that it has ended can be waiting for its last uploads (RemoteProcess.ended).
    */
@@ -2109,6 +2209,7 @@ export class TranscodeJob {
 
   /** Start the run there should be now, or end the one that is no longer of use (filmRuns.nextRun). */
   private chooseRun(f: FilmState) {
+    if (f.leaving) return;
     const has = (n: number) => f.parts.has(n);
     for (;;) {
       const view = this.runView(f);
@@ -2143,7 +2244,8 @@ export class TranscodeJob {
       }
       // The last run failed: only a part somebody waits for is worth another try, and not without a break.
       if (f.rule.failing && (wanted !== next.from || f.rule.state(view.now) !== 'try')) return;
-      this.beginRun(f, next.from, next.stopBefore, f.rule.failing ? 'retry' : next.why);
+      // (A skip is one after a step too: others that follow count from it.)
+      this.beginRun(f, next.from, next.stopBefore, f.rule.failing ? 'retry' : next.why === 'skip' ? 'skip' : f.nextWhy ?? next.why);
       return;
     }
   }
@@ -2183,13 +2285,18 @@ export class TranscodeJob {
     return leadOf(has, Math.min(f.asked, wantedPart(this.runView(f), has, f.limits) ?? f.asked), f.total);
   }
 
-  /** For room.ts: how the film is getting on. null: no run is at work on it. */
+  /** The open requests for parts that aren't finished. */
+  private open(f: FilmState): { since: number }[] {
+    return [...f.waiting].filter(({ n }) => n < f.total && !f.parts.has(n));
+  }
+
+  /** For room.ts: how the film is getting on. null: no run is at work on it. (Between two runs that a step makes it still is.) */
   private roomView(now: number): RoomView | null {
     const { film: f, pause, entry: { workerId } } = this;
     const { film: who } = this.opts;
-    if (!f || !who || !pause || !this.busy || this.exited || this.failed || this.madeAll(f)) return null;
+    if (!f || !who || !pause || !this.busy || (this.exited && !f.leaving) || this.failed || this.madeAll(f)) return null;
     const lead = this.lead(f);
-    const open = [...f.waiting].filter(({ n }) => n < f.total && !f.parts.has(n)).map(({ since }) => since);
+    const open = this.open(f).map(({ since }) => since);
     const inHandMs = who.hand.value(now);
     // As pace() is about to decide: it would go on now, but for the others.
     const farAhead = pause.reasons.has('ahead') && lead >= f.limits.resumeBelow && !this.awaited(f);
@@ -2198,7 +2305,7 @@ export class TranscodeJob {
       leadMs: lead * f.limits.seconds * 1000, handMs: who.handCounts ? inHandMs : null, sinceStartMs: now - who.hand.startedAt,
       short: runningShort(open.length > 0, inHandMs), waitedOn: open.length > 0, waitingMs: open.length ? now - Math.min(...open) : 0,
       spare: this.holdUntil !== null || !f.wanted, held: pause.reasons.has('room') ? this.givesFor : [], stillSince: pause.stillSince,
-      canPause: pause.works && !farAhead && !pause.reasons.has('prepared') && (!workerId || workerPauses(workerId)),
+      canPause: pause.works && !f.leaving && !farAhead && !pause.reasons.has('prepared') && (!workerId || workerPauses(workerId)),
     };
   }
 
@@ -2453,7 +2560,7 @@ export const liveTiming = {
 export const filmTiming = { requestMs: 30_000, endMs: 10_000, limits: partLimits, now: () => performance.now() };
 
 /** The notes a film's conversion can have on the dashboard (TranscodeInfo.notes). */
-export const filmNotes = { diskFull: 'The segment disk is full' } as const;
+export const filmNotes = { diskFull: 'The segment disk is full', faster: 'Faster setting used: this server could not keep up' } as const;
 
 /**
  * Films that end sooner than their file says, by path: found by converting them, and right for as long as the file stays as

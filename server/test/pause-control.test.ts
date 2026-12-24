@@ -47,10 +47,11 @@ test('a key is sent as one letter, without a line end: that would let the conver
 });
 
 test('VIBE_CONVERSION_TEST: a list of words, and nothing without it', () => {
-  assert.deepEqual(readConversionTest(undefined), { pause: null, room: true });
-  assert.deepEqual(readConversionTest(''), { pause: null, room: true });
-  assert.deepEqual(readConversionTest('keys'), { pause: 'keys', room: true });
-  assert.deepEqual(readConversionTest(' signals , no-room'), { pause: 'signals', room: false });
+  assert.deepEqual(readConversionTest(undefined), { pause: null, room: true, keepUp: true });
+  assert.deepEqual(readConversionTest(''), { pause: null, room: true, keepUp: true });
+  assert.deepEqual(readConversionTest('keys'), { pause: 'keys', room: true, keepUp: true });
+  assert.deepEqual(readConversionTest(' signals , no-room'), { pause: 'signals', room: false, keepUp: true });
+  assert.deepEqual(readConversionTest('no-keep-up'), { pause: null, room: true, keepUp: false });
 });
 
 for (const [system, end] of [['Linux', '\n'], ['Windows', '\r\n']] as const) {

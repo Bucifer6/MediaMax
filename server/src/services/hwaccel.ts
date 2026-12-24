@@ -513,6 +513,8 @@ const NVENC_PRESET: Record<EncoderProfile, string> = { default: 'p4', speed: 'p2
 const QSV_PRESET: Record<EncoderProfile, string> = { default: 'veryfast', speed: 'veryfast', quality: 'medium', lowLatency: 'veryfast' };
 const AMF_QUALITY: Record<EncoderProfile, string> = { default: 'speed', speed: 'speed', quality: 'quality', lowLatency: 'speed' };
 const X26X_PRESET: Partial<Record<EncoderProfile, string>> = { speed: 'superfast', quality: 'medium', lowLatency: 'veryfast' };
+/** Whether an encoder on the processor takes its speed from the entry's profile instead of the speed setting. */
+export const profileSetsPreset = (profile: EncoderProfile): boolean => X26X_PRESET[profile] !== undefined;
 
 /** H.264 level for libx264: 4.1 up to 1080p30, 4.2 for 1080p50/60, 5.1 above 1080p. */
 function h264Level(height: number | null | undefined, fps: number | null | undefined): string {
