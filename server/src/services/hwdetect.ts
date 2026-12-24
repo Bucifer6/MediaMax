@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process';
 import type { HwAccel, HwDetectReport, HwDevice, HwMethodResult, HwTestResult, QsvWindowsApi, ToneMapPath, TranscodeVideoCodec } from '@mediamax/shared';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
-import { runTool } from '../util/tool.js';
+import { askTool } from '../util/tool.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
 import { askFeatures, ffmpegCaps, ffmpegFeatures, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
 import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
@@ -69,7 +69,7 @@ export function errorSnippet(stderr: string): string {
 
 /** What a program says; null when it can't be started, fails or isn't done in time. Exported for tests. */
 export async function cmd(bin: string, args: string[], timeout = 5000): Promise<string | null> {
-  const r = await runTool(bin, args, timeout);
+  const r = await askTool(bin, args, timeout);
   return r.status === 0 ? r.stdout + r.stderr : null;
 }
 

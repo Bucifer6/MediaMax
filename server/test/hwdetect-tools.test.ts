@@ -2,7 +2,7 @@
 // take, everything else in the server or the worker goes on; one that doesn't end in its time is ended and leaves nothing behind.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -111,23 +111,34 @@ test('a program that waits for something to be typed gets an end at once', async
 
 test('a program that never ends is ended at its limit and leaves nothing behind', async () => {
   const program = staying('limit');
+  const listening = () => ['exit', 'SIGHUP'].map((name) => process.listenerCount(name));
+  const before = listening();
   const t = Date.now();
   assert.equal(await cmd(process.execPath, program.args, 3000), null);
   const ms = Date.now() - t;
   assert.ok(ms > 2900 && ms < 6000, `after ${ms} ms`);
   assert.ok(program.started());
   await until('all to be gone', program.gone);
+  await cmd(process.execPath, [says, '0', '0']);
+  assert.deepEqual(listening(), before, 'nothing is left that waits for the server\'s end');
 });
 
-test('a server that ends while it asks a program takes that one with it', async () => {
-  const program = staying('server');
-  const p = server(`const { cmd } = await import(src + 'hwdetect.ts');
-    process.on('message', () => process.exit()); void cmd(process.execPath, ${JSON.stringify(program.args)}, 60_000);`, { MEDIAMAX_DATA: path.join(dir, 'data') });
-  await until('the program', program.started, 30_000);
-  p.send('end');
-  await once(p, 'exit');
-  await until('all to be gone', program.gone);
-});
+for (const [what, end, how] of [
+  ['ends', (p) => p.send('end'), [0, null]],
+  // (As when its window is closed. On Windows the system ends everything in that.)
+  ...(scripts ? [['loses its terminal', (p: ChildProcess) => p.kill('SIGHUP'), [null, 'SIGHUP']] as const] : []),
+] as [string, (p: ChildProcess) => boolean, unknown[]][]) {
+  test(`a server that ${what} while it asks two programs takes them with it, and ends as it would have without them`, async () => {
+    const programs = [staying(`${what} 1`), staying(`${what} 2`)];
+    const p = server(`const { cmd } = await import(src + 'hwdetect.ts');
+      process.on('message', () => process.exit()); for (const args of ${JSON.stringify(programs.map((x) => x.args))}) void cmd(process.execPath, args, 60_000);`, { MEDIAMAX_DATA: path.join(dir, 'data') });
+    await until('the programs', () => programs.every((x) => x.started()), 30_000);
+    const ended = once(p, 'exit');
+    end(p);
+    assert.deepEqual(await ended, how);
+    await until('all to be gone', () => programs.every((x) => x.gone()));
+  });
+}
 
 test('the scheduled look: devices may come later, and a report that has come meanwhile counts', async () => {
   const card = (name: string): HwDevice => ({ kind: 'nvidia', path: null, name, driver: 'nvidia', vendor: 'nvidia', index: 0 });

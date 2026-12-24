@@ -16,7 +16,7 @@ import { HttpError, retryLater } from '../util/errors.js';
 import { NO_ROOM, freeSpace } from '../util/freeSpace.js';
 import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
-import { runTool } from '../util/tool.js';
+import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
@@ -50,7 +50,7 @@ function listCaps(kind: CapsKind): Set<string> {
 }
 /** The same while everything else goes on: hardware detection asks each time it runs, also while films play. */
 export async function ffmpegCaps(kind: CapsKind): Promise<Set<string>> {
-  const { status, stdout } = await runTool(config.ffmpeg, ['-hide_banner', kind], 10000);
+  const { status, stdout } = await askTool(config.ffmpeg, ['-hide_banner', kind], 10000);
   const set = parseCaps(stdout);
   // (Only a whole list is remembered: one failure would take tone mapping from every film until the next start.)
   if (kind === '-filters' && status === 0) filterCache ??= set;
@@ -88,7 +88,7 @@ export function ffmpegFeatures(): Required<FfmpegFeatures> {
 export async function askFeatures(): Promise<void> {
   if (featureCache) return;
   const filters = filterCache ?? (await ffmpegCaps('-filters'));
-  const help = async (filter: string) => (filters.has(filter) ? (await runTool(config.ffmpeg, ['-hide_banner', '-h', `filter=${filter}`], 10000)).stdout : '');
+  const help = async (filter: string) => (filters.has(filter) ? (await askTool(config.ffmpeg, ['-hide_banner', '-h', `filter=${filter}`], 10000)).stdout : '');
   const features = { openclBt2390: parseOpenclBt2390(await help('tonemap_opencl')), subtitlesAlpha: parseSubtitlesAlpha(await help('subtitles')) };
   filterCache ??= filters;
   featureCache ??= features;

@@ -20,9 +20,9 @@ function end(p: ChildProcess) {
 /**
  * Asks a small program something (nvidia-smi, PowerShell, `ffmpeg -encoders`) while everything else goes on. Never
  * rejects. One that isn't done in `timeoutMs` is ended, also when it doesn't want to, and so is one that is still at it when
- * this process ends.
+ * this process ends or its terminal is closed.
  */
-export function runTool(bin: string, args: string[], timeoutMs: number): Promise<ToolResult> {
+export function askTool(bin: string, args: string[], timeoutMs: number): Promise<ToolResult> {
   return new Promise((resolve) => {
     const said = { stdout: '', stderr: '' };
     let p: ChildProcess;
@@ -34,9 +34,17 @@ export function runTool(bin: string, args: string[], timeoutMs: number): Promise
       return;
     }
     const leave = () => end(p);
+    // Closing the terminal ends everything in it (SIGHUP), but doesn't reach the program in its own group. With that one gone
+    // the signal does what it would have done here, unless somebody else listens for it (another program that is being asked).
+    const hangUp = () => {
+      end(p);
+      process.off('SIGHUP', hangUp);
+      if (!process.listenerCount('SIGHUP')) process.kill(process.pid, 'SIGHUP');
+    };
     const done = (status: number | null) => {
       clearTimeout(timer);
       process.off('exit', leave);
+      process.off('SIGHUP', hangUp);
       resolve({ status, ...said });
     };
     const giveUp = () => {
@@ -48,6 +56,7 @@ export function runTool(bin: string, args: string[], timeoutMs: number): Promise
     };
     const timer = setTimeout(giveUp, timeoutMs);
     process.on('exit', leave);
+    if (process.platform !== 'win32') process.on('SIGHUP', hangUp);
     for (const name of ['stdout', 'stderr'] as const) {
       p[name]?.setEncoding('utf8').on('data', (d: string) => {
         said[name] += d;
