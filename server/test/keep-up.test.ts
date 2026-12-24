@@ -25,6 +25,28 @@ test('one hiccup is not enough for a step', () => {
   assert.equal(m.behind(1), 1, 'it counts for a second');
 });
 
+test('nor when several parts are found finished after it: together they count for a second', () => {
+  const m = new DelayMeter(1);
+  for (let i = 0; i < 10; i++) m.part(100);
+  m.part(12_000, 2);
+  assert.deepEqual([m.behind(1.1), m.behind(1)], [1, 1]);
+  near(m.averageUpTo(2), 2 / 12, 'the average of the two');
+  near(m.average(12), 12 / 13, 'both are among the twelve');
+});
+
+test('parts of a slow converter that are always found in pairs: far enough behind for a step all the same, a little later at most', () => {
+  for (const [speed, alone, inPairs] of [[0.4, 2, 4], [0.6, 3, 4], [0.8, 6, 6], [0.9, 10, 10]]) {
+    const parts = (together: number) => {
+      const m = new DelayMeter(1);
+      let n = 0;
+      for (; m.behind(1.1) < 2 && n < 100; n += together) m.part((1000 * together) / speed, together);
+      near(m.averageUpTo(160), speed, 'the average');
+      return n;
+    };
+    assert.deepEqual([parts(1), parts(2)], [alone, inPairs], `${speed}x`);
+  }
+});
+
 test('1.05x for ten minutes is never behind the film', () => assert.equal(run(1.05, 150).behind(1), 0));
 
 test('a faster part makes good what was lost before', () => {

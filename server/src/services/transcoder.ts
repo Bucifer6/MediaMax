@@ -1837,10 +1837,10 @@ export class TranscodeJob {
     // its own list says that it got there.
     if (f.remote && f.stopBefore !== null && f.made < f.stopBefore - 1 && this.newestListed(f) >= f.stopBefore) f.made = f.stopBefore - 1;
     if (f.made >= first) {
-      const each = f.partMs / (f.made + 1 - first);
-      f.slowestMs = Math.max(f.slowestMs, each);
-      // (Not the run's first one: opening the film is in that.)
-      if (!f.untimed) for (let n = Math.max(first, this.startNumber + 1); n <= f.made; n++) f.speed.part(each);
+      const count = f.made + 1 - first;
+      f.slowestMs = Math.max(f.slowestMs, f.partMs / count);
+      // (Not the run's first one, nor those found with it: opening the film is in that time.)
+      if (!f.untimed && first > this.startNumber) f.speed.part(f.partMs, count);
       // The one being made now was begun in that time as well.
       f.untimed = stoodStill;
       f.partMs = f.quietMs = 0;
@@ -2144,9 +2144,10 @@ export class TranscodeJob {
   /**
    * The run is slower than the film plays, and its player feels that: end it, and let the next one go on with the faster
    * setting at the first missing part (chooseRun). Not when there will be another run anyway: the player is somewhere else
-   * then, and may have more in hand in a moment. Nor when the next run would not begin right after this one's newest part:
-   * the latest request can be another player's, one of several whose first is still on its way here, or for a place that
-   * the player has left. Nor for a quality it has left, or a conversion that nobody watches (a download, Play To).
+   * then, and may have more in hand in a moment. Nor when the next run would not begin right after this one's newest part,
+   * or when a part between that and the latest request is missing and nobody waits for it: that request can be another
+   * player's, one of several whose first is still on its way here, or for a place the player has gone to while its old
+   * request is still open. Nor for a quality it has left, or a conversion that nobody watches (a download, Play To).
    */
   private keepUp(f: FilmState) {
     const { proc, opts: { film: who } } = this;
@@ -2158,6 +2159,7 @@ export class TranscodeJob {
     if (nextRun(view, has, f.limits).do !== 'nothing') return;
     const next = nextRun({ ...view, running: false, arriving: [] }, has, f.limits);
     if (next.do !== 'start' || next.from !== f.made + 1) return;
+    if (firstMissing((n) => has(n) || view.waiting.includes(n), f.made + 1, f.asked) !== null) return;
     const measured = `${f.speed.averageUpTo(16)?.toFixed(2)}x, ${f.speed.behind(1.1).toFixed(1)} s behind`;
     if (step.do === 'faster-next-film') {
       f.learned.faster = true;

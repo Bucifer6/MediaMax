@@ -49,9 +49,12 @@ class Converter extends EventEmitter {
   readonly sent: string[] = [];
   /** It is gone as soon as it is ended, unless the test wants to say when. */
   lingers = false;
+  /** The length of its parts. */
+  readonly seconds: number;
   private readonly made: Record<number, number> = {};
   constructor(readonly args: string[]) {
     super();
+    this.seconds = Number(option(this, '-hls_time'));
   }
   readonly stdin = Object.assign(new EventEmitter(), {
     write: (key: string) => {
@@ -76,7 +79,7 @@ class Converter extends EventEmitter {
   /** A part is finished: it gets its name, then the list has it. */
   part(job: Job, n: number) {
     fs.writeFileSync(job.segmentPath(n), `part ${n} with ${this.preset} `.padEnd(400, '.'));
-    this.made[n] = 4;
+    this.made[n] = this.seconds;
     fs.writeFileSync(this.args.at(-1)!, listOf(this.made));
   }
 }
@@ -114,7 +117,7 @@ async function plays(job: Job, runs: Converter[], first: number, last: number, s
   for (let n = first; n <= last; n++) {
     const part = job.waitForSegment(n);
     await settled(job);
-    pass(4000 / speed);
+    pass((1000 * runs.at(-1)!.seconds) / speed);
     runs.at(-1)!.part(job, n);
     allLook();
     await part;
@@ -123,7 +126,7 @@ async function plays(job: Job, runs: Converter[], first: number, last: number, s
 /** The same, but the player doesn't ask before it is there. */
 async function makes(job: Job, run: Converter, first: number, last: number, speed: number) {
   for (let n = first; n <= last; n++) {
-    pass(4000 / speed);
+    pass((1000 * run.seconds) / speed);
     run.part(job, n);
     allLook();
     await job.waitForSegment(n);
@@ -327,6 +330,62 @@ test('several parts in one look share its time', async () => {
   near(meter(job).behind(1), 1, 'behind');
 });
 
+test('a run\'s first part and the next ones in one look: the film was being opened in that time, so none of them counts', async () => {
+  const runs = standIns();
+  const job = watched(short(), { segmentSeconds: 1 });
+  job.start(0);
+  const part = job.waitForSegment(0);
+  pass(9000);
+  for (const n of [0, 1, 2]) runs[0].part(job, n);
+  allLook();
+  await part;
+  assert.deepEqual([meter(job).behind(1.1), meter(job).averageUpTo(160)], [0, null]);
+  asksFor(job, 3);
+  pass(500);
+  assert.deepEqual([runs.length, said(job, STEP)], [1, []]);
+  // The next one counts, from there on.
+  pass(1500);
+  runs[0].part(job, 3);
+  allLook();
+  near(meter(job).averageUpTo(160), 0.5, 'the average');
+});
+
+test('one stall is not enough for a step, also when a fast converter finishes two short parts before the next look', async () => {
+  const runs = standIns();
+  const job = watched(short(), { segmentSeconds: 1 });
+  job.start(0);
+  await plays(job, runs, 0, 6, 10);
+  asksFor(job, 7);
+  pass(12_000);
+  runs[0].part(job, 7);
+  runs[0].part(job, 8);
+  allLook();
+  assert.equal(meter(job).behind(1.1), 1);
+  near(meter(job).averageUpTo(2), 1 / 6, 'the average');
+  asksFor(job, 9);
+  pass(500);
+  assert.deepEqual([runs.length, said(job, STEP)], [1, []]);
+});
+
+test('a converter that is really slow, with two parts in every look: the step comes with the second look', async () => {
+  const runs = standIns();
+  const job = watched(short(), { segmentSeconds: 1 });
+  job.start(0);
+  await plays(job, runs, 0, 0, 1);
+  for (const n of [1, 3]) {
+    assert.equal(runs.length, 1);
+    asksFor(job, n);
+    pass(2000 / 0.4);
+    runs[0].part(job, n);
+    runs[0].part(job, n + 1);
+    allLook();
+  }
+  asksFor(job, 5);
+  await settled(job);
+  assert.deepEqual(from(runs), [[0, 'veryfast'], [5, 'superfast']]);
+  assert.match(said(job, STEP)[0], /from part 5 on \(0\.40x, 2\.0 s behind\)$/);
+});
+
 test('a skip out of a scene that was 5 s behind: no step until the new run has four slow parts of its own', async () => {
   const runs = standIns();
   const hand = new Hand(20);
@@ -347,6 +406,39 @@ test('a skip out of a scene that was 5 s behind: no step until the new run has f
   await settled(job);
   assert.deepEqual(from(runs).slice(2), [[204, 'superfast']]);
 });
+
+for (const [what, finished, givenUp] of [['isn\'t there yet', false, false], ['isn\'t there yet, and is let be at once', false, true], ['is finished', true, false]] as const) {
+  test(`a skip only seven parts on, to one that ${what}, and the old request is still open: no step for the place that was left`, async () => {
+    const runs = standIns();
+    const hand = new Hand(20);
+    const job = watched(hand);
+    if (finished) {
+      job.start(13);
+      await makes(job, runs[0], 13, 16, 3);
+    } else job.start(0);
+    await plays(job, runs, 0, 5, 0.7);
+    assert.equal(meter(job).behind(1.1), 5);
+    asksFor(job, 6);
+    pass(1000);
+    const before = from(runs);
+    // What it had in hand is of no use any more.
+    hand.inHand = 0;
+    const gone = new AbortController();
+    const part = job.waitForSegment(13, undefined, gone.signal);
+    part.catch(() => {});
+    if (givenUp) gone.abort();
+    if (finished) await part;
+    pass(500);
+    assert.deepEqual([said(job, STEP), job.info!.notes], [[], undefined]);
+    const next = finished ? 17 : 13;
+    for (let n = 13; n < next; n++) await job.waitForSegment(n);
+    await plays(job, runs, next, next + 3, 0.9);
+    assert.deepEqual(from(runs), [...before, [next, 'veryfast']], 'the new run has four slow parts of its own first');
+    asksFor(job, next + 4);
+    await settled(job);
+    assert.deepEqual(from(runs).at(-1), [next + 4, 'superfast']);
+  });
+}
 
 test('200 s at 1.4x, then a skip into ten parts at 0.85x, and no faster setting left: no step at all', async () => {
   const runs = standIns();
@@ -380,6 +472,31 @@ test('several parts asked for at once, and the last request arrives first: the s
   runs[0].end(null, 'SIGKILL');
   assert.deepEqual(from(runs), [[0, 'veryfast'], [4, 'superfast']]);
 });
+
+for (const [what, finished] of [['', false], [', and is given finished ones behind the one it waits for', true]] as const) {
+  test(`a player that asks for three parts at a time${what}: the step comes at the same part, though the latest request is further on`, async () => {
+    const runs = standIns();
+    const job = watched(short());
+    if (finished) {
+      job.start(5);
+      await makes(job, runs[0], 5, 8, 3);
+    } else job.start(0);
+    const parts = [0, 1, 2].map((n) => job.waitForSegment(n));
+    pass(500);
+    const run = runs.at(-1)!;
+    assert.equal(run.from, 0);
+    for (let n = 0; n <= 3; n++) {
+      pass(4000 / 0.9);
+      run.part(job, n);
+      await parts[n];
+      parts.push(job.waitForSegment(n + 3));
+      parts.at(-1)!.catch(() => {});
+    }
+    await settled(job);
+    assert.deepEqual(from(runs).at(-1), [4, 'superfast']);
+    assert.match(said(job, STEP)[0], /from part 4 on \(.*, 2\.4 s behind\)$/);
+  });
+}
 
 test('two players of one quality: no step while the latest request is the other one\'s, for a finished part far away', async () => {
   const runs = standIns();
@@ -430,7 +547,7 @@ test('two parts got lost on their way from a worker, and somebody waits for one:
     allLook();
   }
   await parts[1];
-  near(meter(w.job).behind(1.1), 4, 'behind');
+  assert.equal(meter(w.job).behind(1.1), 2);
   // They could still be coming for a second. The next request is the first to be told that this is over.
   pass(1000);
   clock += 100;

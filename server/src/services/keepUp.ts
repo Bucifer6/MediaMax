@@ -6,7 +6,10 @@
  * Pure: TranscodeJob measures the parts, gathers the facts, and acts on the answer.
  */
 
-/** No part counts for more delay than this, half of what a step needs: one hiccup can't bring it about. */
+/**
+ * Parts that were found finished in one look count for no more delay than this, one part or several: half of what a step
+ * needs, so one hiccup can't bring it about.
+ */
 const PART_DELAY_S = 1;
 /** A step needs this much delay. */
 const STEP_DELAY_S = 2;
@@ -20,13 +23,16 @@ export class DelayMeter {
   /** `partSeconds`: the length of the film's parts. */
   constructor(private readonly partSeconds: number) {}
 
-  /** A part was finished that took this long, without pauses. (Not for a run's first one: its start is in that.) */
-  part(wallMs: number): void {
+  /**
+   * A part was finished that took this long, without pauses; or `count` of them, which took this long together. (Not for a
+   * run's first one, nor with it: its start is in that.)
+   */
+  part(wallMs: number, count = 1): void {
     const seconds = wallMs / 1000;
-    this.spent.push(seconds);
-    this.own++;
+    for (let i = 0; i < count; i++) this.spent.push(seconds / count);
+    this.own += count;
     // A part that was made faster only makes good what was lost before: an hour of them must not hide a slowdown.
-    for (const speed of [1, 1.1] as const) this.delay[speed] = Math.max(0, this.delay[speed] + Math.min(PART_DELAY_S, seconds - this.partSeconds / speed));
+    for (const speed of [1, 1.1] as const) this.delay[speed] = Math.max(0, this.delay[speed] + Math.min(PART_DELAY_S, seconds - (count * this.partSeconds) / speed));
   }
 
   /** How many seconds the run is behind this many times the film's own speed. */
