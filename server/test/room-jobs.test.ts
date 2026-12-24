@@ -171,6 +171,28 @@ test('a request waits all through a hold: with 60 s in hand its player doesn\'t 
   assert.match(room(other.id)[0], /\(\d+ s ahead, 60 s in hand, a player waits for it\)/);
 });
 
+test('a new film gets the first 8 s ahead of its player: one more part that he takes doesn\'t hold the others again, the last one does', async () => {
+  // Parts of 1 s. The new one stops at part 12: with that he decides how much is ahead of him.
+  const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 20 } : { FAKE_FIRST_MS: 500, FAKE_PART_MS: 20, FAKE_HANG_AT: 12 }));
+  conversionTest.pause = 'keys';
+  const w = who(600);
+  const far = film(w, { segmentSeconds: 1 });
+  far.start(0);
+  await ask(far, 0);
+  await until('part 40', () => f.fake.parts.includes(40));
+  const it = film(who(0), { segmentSeconds: 1 });
+  it.start(0);
+  await until('all there is of it', () => fs.existsSync(it.segmentPath(11)));
+  await until('the other one to go on', () => f.runs[0].sent.length === 2);
+  putForward(2000);
+  // 8 to 4 s ahead of him.
+  for (let n = 4; n <= 8; n++) await ask(it, n);
+  lookAtRoom();
+  assert.deepEqual(f.runs[0].sent, ['p', 'u']);
+  await ask(it, 9);
+  assert.deepEqual(f.runs[0].sent, ['p', 'u', 'p']);
+});
+
 for (const held of [true, false]) {
   test(`a graphics card that fails after a few seconds of work: ${held ? 'the time its film was held doesn\'t count, the next way is tried at once' : 'had it worked for all that time, the same card would be tried again'}`, async (t) => {
     const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 500, FAKE_FAIL_AT: 4 } : { FAKE_FIRST_MS: 60_000 }));
@@ -215,6 +237,8 @@ test('without film in hand a request ends the hold; so does whatever takes the f
   const next = Math.max(...f.fake.parts) + 1;
   await ask(far, next);
   assert.deepEqual(f.runs[0].sent, ['p', 'u']);
+  // (Somebody who has just been let go is left alone for a moment.)
+  putForward(2000);
   w.hand.ms = 30_000;
   const waiting = ask(far, next + 1);
   assert.deepEqual(f.runs[0].sent, ['p', 'u', 'p']);
@@ -246,7 +270,10 @@ test('a request that has waited for 20 s gets its part, although another film st
   given.abort();
   await waiting;
   lookAtRoom();
-  assert.deepEqual(f.runs[0].sent, ['p', 'u', 'p'], 'it has its answer');
+  assert.deepEqual(f.runs[0].sent, ['p', 'u']);
+  putForward(2000);
+  lookAtRoom();
+  assert.deepEqual(f.runs[0].sent, ['p', 'u', 'p'], 'it has its answer, and 2 s have gone by');
 });
 
 test('a prepared film is held at once while somebody starts another; after Play it asks itself', async () => {
