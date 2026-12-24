@@ -225,6 +225,35 @@ for (const held of [true, false]) {
   });
 }
 
+test('a converter that doesn\'t answer the key is still at work: it uses up nobody\'s 20 s, and gives no room', async () => {
+  const f = listenedTo((run) => [{ FAKE_PART_MS: 100, FAKE_NO_KEYS: 1 }, { FAKE_FIRST_MS: 60_000 }, { FAKE_PART_MS: 50 }][run - 1]);
+  conversionTest.pause = 'keys';
+  await watched(5, f);
+  const it = film(who(600, 5));
+  it.start(0);
+  const given = new AbortController();
+  const waiting = assert.rejects(it.waitForSegment(0, undefined, given.signal), { code: 'segment_superseded' });
+  const tried = () => roomTried(it.id, filmTiming.now());
+  assert.deepEqual([f.runs[0].sent, tried()], [['p'], true]);
+  await until('the key to be read', () => f.fake.keys.length === 1);
+  const made = f.fake.parts.length;
+  await sleep(500);
+  assert.ok(f.fake.parts.length > made);
+  putForward(25_000);
+  lookAtRoom();
+  assert.deepEqual([f.runs[0].sent, tried()], [['p'], true]);
+  // One that knows the key.
+  const other = film(who(600));
+  other.start(0);
+  await ask(other, 0);
+  await until('4 of its parts', () => fs.existsSync(other.segmentPath(3)));
+  lookAtRoom();
+  assert.deepEqual([f.runs[2].sent, tried()], [['p'], true]);
+  await until('its answer', () => !tried());
+  given.abort();
+  await waiting;
+});
+
 test('without film in hand a request ends the hold; so does whatever takes the film out of its player\'s hands', async () => {
   const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 100 } : { FAKE_FIRST_MS: 60_000 }));
   conversionTest.pause = 'keys';

@@ -134,6 +134,11 @@ export class PauseControl {
     return this.sent && this.canPause && !this.over;
   }
 
+  /** Since when it really stands still: a signal needs no answer, a key does. null: it is at work, as far as is known. */
+  get stillSince(): number | null {
+    return this.since;
+  }
+
   /** false: it can't be paused, or has ignored the key. */
   get works(): boolean {
     return this.canPause;

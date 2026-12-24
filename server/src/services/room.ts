@@ -41,7 +41,7 @@ const KEEP_LEAD_MS = 8_000;
 /** or with this much film in its player's hands, until that is down to so much. */
 const GIVE_HAND_MS = 30_000;
 const KEEP_HAND_MS = 16_000;
-/** For one viewer others are held no longer than this in any minute: somebody who keeps skipping must not starve them. */
+/** For one viewer others stand still no longer than this in any minute: somebody who keeps skipping must not starve them. */
 const ROOM_MS = 20_000;
 const MINUTE_MS = 60_000;
 /**
@@ -81,6 +81,8 @@ export interface RoomView {
   spare: boolean;
   /** What it is held for already; nothing: it isn't. */
   held: readonly Gives[];
+  /** Since when its converter really stands still (PauseControl.stillSince). null: it doesn't, or hasn't said so yet. */
+  stillSince: number | null;
   /** false also while it stands still for another reason: then it has nothing to give, and must not use up anybody's 20 s. */
   canPause: boolean;
 }
@@ -136,11 +138,11 @@ export function planRoom(all: (RoomView & Past)[], left: (viewer: string) => num
   return { hold, asking: new Set(asking.map((a) => a.id)) };
 }
 
-/** For how long somebody was held for each viewer in the last minute. The time counts once, however many were. */
+/** For how long somebody stood still for each viewer in the last minute. The time counts once, however many did. */
 export class RoomBudget {
   private readonly spent = new Map<string, { from: number; until: number }[]>();
 
-  /** Somebody was held for this viewer in the `ms` up to now. */
+  /** Somebody stood still for this viewer in the `ms` up to now. */
   spend(viewer: string, ms: number, now: number): void {
     for (const [who, stretches] of this.spent) {
       const recent = stretches.filter((s) => s.until > now - MINUTE_MS);
@@ -201,8 +203,6 @@ function attempt<T>(member: RoomMember, what: () => T): T | null {
 
 /** The views and what the looks before say, which this look adds to. Asked twice at the same time it says the same. */
 function survey(now: number) {
-  for (const viewer of new Set([...held.values()].flatMap((h) => h.for.map((a) => a.viewer)))) budget.spend(viewer, now - lookedAt, now);
-  lookedAt = now;
   const views = new Map<RoomMember, RoomView & Past>();
   for (const [member, past] of members) {
     const view = attempt(member, () => member.view(now));
@@ -216,6 +216,14 @@ function survey(now: number) {
     past.sinceStartMs = view.sinceStartMs;
     past.hadEnough = enough || (past.hadEnough && view.leadMs >= ASK_AGAIN_MS);
   }
+  // Whoever is held may still be at work: his converter hasn't answered the key yet, or never will. That is room for nobody.
+  const stood = new Map<string, number>();
+  for (const [member, { for: others }] of held) {
+    const since = views.get(member)?.stillSince ?? null;
+    if (since !== null) for (const { viewer } of others) stood.set(viewer, Math.max(stood.get(viewer) ?? 0, now - Math.max(since, lookedAt)));
+  }
+  for (const [viewer, ms] of stood) budget.spend(viewer, ms, now);
+  lookedAt = now;
   const left = (viewer: string) => (conversionTest.room ? budget.left(viewer, now) : 0);
   return { views, left, plan: planRoom([...views.values()], left) };
 }
@@ -285,9 +293,13 @@ export function joinRoom(member: RoomMember): () => void {
 
 /**
  * True while this film is asking and either its viewer's 20 s for this minute are used up, or no other film on this machine
- * gives way right now: there is none, none has enough lead or film in hand, or none can be paused.
+ * gives way right now: there is none, none has enough lead or film in hand, or none can be paused. One that has been told to
+ * gives way once its converter really stands still: with keys that takes up to a second, and longer when its run has only
+ * just begun. So this is true for a moment, too, when a film begins to ask, and while one that could give way is left alone
+ * (SETTLE_MS).
  */
 export function roomTried(id: string, now: number): boolean {
-  const { plan } = survey(now);
-  return plan.asking.has(id) && ![...plan.hold.values()].some((h) => h.for.some((a) => a.id === id));
+  const { views, plan } = survey(now);
+  const standsStillForIt = (v: RoomView) => v.stillSince !== null && !!plan.hold.get(v.id)?.for.some((a) => a.id === id);
+  return plan.asking.has(id) && ![...views.values()].some(standsStillForIt);
 }

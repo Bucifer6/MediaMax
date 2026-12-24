@@ -2168,7 +2168,7 @@ export class TranscodeJob {
       id: this.id, film: who, machine: workerId ?? 'local', viewer: who.viewer,
       leadMs: lead * f.limits.seconds * 1000, handMs: who.handCounts ? inHandMs : null, sinceStartMs: now - who.hand.startedAt,
       short: runningShort(open.length > 0, inHandMs), waitedOn: open.length > 0, waitingMs: open.length ? now - Math.min(...open) : 0,
-      spare: this.holdUntil !== null || !f.wanted, held: pause.reasons.has('room') ? this.givesFor : [],
+      spare: this.holdUntil !== null || !f.wanted, held: pause.reasons.has('room') ? this.givesFor : [], stillSince: pause.stillSince,
       canPause: pause.works && !farAhead && !pause.reasons.has('prepared') && (!workerId || workerPauses(workerId)),
     };
   }

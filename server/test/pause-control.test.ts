@@ -270,6 +270,30 @@ test('paused time counts from the signal, or from the converter\'s answer to the
   assert.equal(k.pause.pausedMs(), 3000);
 });
 
+test('it really stands still from the signal, or from the converter\'s answer to the key, until it may go on', () => {
+  const s = run('signals');
+  assert.equal(s.pause.stillSince, null);
+  s.pass(500);
+  s.pause.set('room', true);
+  s.pass(500);
+  assert.equal(s.pause.stillSince, 1500);
+  s.pause.set('room', false);
+  assert.equal(s.pause.stillSince, null);
+  const k = run();
+  k.pause.set('room', true);
+  k.pass(500);
+  assert.deepEqual([k.pause.paused, k.pause.stillSince], [true, null]);
+  k.pause.sawPauseLine();
+  k.pass(500);
+  assert.equal(k.pause.stillSince, 1500);
+  k.pause.end();
+  assert.equal(k.pause.stillSince, null);
+  const deaf = run();
+  deaf.pause.set('room', true);
+  deaf.pass(60_000);
+  assert.deepEqual([deaf.pause.works, deaf.pause.stillSince], [false, null]);
+});
+
 let runs = 0;
 /** A run of the converter `name` whose words and time the test plays. `atWork`: it has made something. */
 function started(name: string, atWork = true) {

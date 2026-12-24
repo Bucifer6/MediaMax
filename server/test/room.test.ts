@@ -16,7 +16,7 @@ type View = RoomView & Past;
 /** A film in the middle, on this server, that has 12 s ahead of its player: it neither asks nor gives. */
 const v = (id: string, o: Partial<View> = {}): View => ({
   id, film: { id }, machine: 'local', viewer: `viewer of ${id}`, leadMs: 12_000, handMs: null, sinceStartMs: 600_000, short: false,
-  waitedOn: false, waitingMs: 0, spare: false, held: [], canPause: true, hadEnough: false, shortLately: false, letGoMs: Infinity, ...o,
+  waitedOn: false, waitingMs: 0, spare: false, held: [], stillSince: null, canPause: true, hadEnough: false, shortLately: false, letGoMs: Infinity, ...o,
 });
 /** One that has just been started. */
 const starting = (id: string, o: Partial<View> = {}) => v(id, { leadMs: 0, sinceStartMs: 1000, waitedOn: true, waitingMs: 1000, ...o });
@@ -172,12 +172,14 @@ afterEach(() => {
 /** A film that takes part, as its job would. What it is told is kept; it may be changed at any time. */
 function film(id: string, o: Partial<RoomView> = {}) {
   const { hadEnough: _h, shortLately: _s, letGoMs: _l, sinceStartMs, ...view } = v(id, o);
-  const f = { view: view as Omit<RoomView, 'sinceStartMs'>, startedAt: clock - sinceStartMs, gone: false, told: [] as string[], leave: () => {} };
+  // `obeys`: its converter stands still as soon as it is told to. Otherwise the test says when it does.
+  const f = { view: view as Omit<RoomView, 'sinceStartMs'>, startedAt: clock - sinceStartMs, gone: false, obeys: true, told: [] as string[], leave: () => {} };
   const member: RoomMember = {
     view: () => (f.gone ? null : { ...f.view, sinceStartMs: clock - f.startedAt }),
     hold: (why) => {
       f.told.push(why.join('+') || 'on');
       f.view.held = why;
+      f.view.stillSince = why.length && f.obeys ? clock : null;
     },
   };
   filmTiming.now = () => clock;
@@ -380,6 +382,38 @@ test('the time counts once, however many films are held for a viewer or ask for 
   assert.equal(it.told.length, 0);
 });
 
+test('the 20 s are used up only while the converter of a film that is held really stands still', () => {
+  const far = film('deaf-far', { leadMs: 300_000 });
+  far.obeys = false;
+  newFilm('deaf-new', { short: true });
+  lookAtRoom();
+  pass(30);
+  assert.deepEqual([far.told, roomTried('deaf-new', clock)], [['lead'], true], 'it has no room yet');
+  // The answer to the key comes between two looks.
+  clock += 300;
+  far.view.stillSince = clock;
+  assert.equal(roomTried('deaf-new', clock), false);
+  clock += 200;
+  lookAtRoom();
+  pass(19.5);
+  assert.deepEqual([far.told, roomTried('deaf-new', clock)], [['lead'], false]);
+  clock += 300;
+  lookAtRoom();
+  assert.deepEqual([far.told, roomTried('deaf-new', clock)], [['lead', 'on'], true], '20 s after it');
+});
+
+test('of several films that are held one that stands still is enough', () => {
+  const [deaf, far] = ['some-deaf', 'some-far'].map((id) => film(id, { leadMs: 300_000 }));
+  deaf.obeys = false;
+  newFilm('some-new', { short: true });
+  lookAtRoom();
+  assert.equal(roomTried('some-new', clock), false);
+  pass(19.5);
+  assert.deepEqual([deaf.told, far.told], [['lead'], ['lead']]);
+  pass(0.5);
+  assert.deepEqual([deaf.told, far.told], [['lead', 'on'], ['lead', 'on']]);
+});
+
 test('one film that has trouble keeps nobody else held, and nobody else from being held; it is said once', () => {
   const trouble = newFilm('bad-view');
   Object.defineProperty(trouble, 'view', { get: () => { throw new Error('no such view'); } });
@@ -403,6 +437,7 @@ test('switched off for a test, nobody is held; that a film asks is still known',
   assert.deepEqual(far.told, []);
   assert.equal(roomTried('off-new', clock), true);
   conversionTest.room = true;
+  lookAtRoom();
   assert.equal(roomTried('off-new', clock), false);
 });
 
@@ -415,7 +450,7 @@ test('nothing left to try: no other film there, none with enough, none that can 
   beside.view.canPause = false;
   assert.equal(roomTried('try-new', clock), true, 'none can be paused');
   beside.view.canPause = true;
-  assert.equal(roomTried('try-new', clock), false);
+  assert.equal(roomTried('try-new', clock), true, 'it isn\'t held yet');
   lookAtRoom();
   assert.equal(roomTried('try-new', clock), false, 'it is held');
   assert.equal(roomTried('try-near', clock), false, 'it doesn\'t ask itself');
