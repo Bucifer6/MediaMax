@@ -101,8 +101,8 @@ fills in while you watch.
 **Auto** is the default quality. It measures your connection and keeps adjusting:
 
 1. **At start** the player times a short download from the server (about half a second; the result is remembered for 10
-   minutes per server and network). If the original file fits your connection it plays directly; otherwise the server
-   transcodes at a fitting quality.
+   minutes per server and network). If the original file fits your connection it plays directly; otherwise an equal copy
+   that fits plays (see [Several files of a title](#several-files-of-a-title)), or the server transcodes at a fitting quality.
 2. **While playing** the player keeps measuring how fast video arrives, how full its buffer is and whether frames are
    dropped. It lowers quality quickly when the connection gets worse (at once if the buffer is about to run out) and
    raises it one step at a time once the faster connection has lasted a while, so quality doesn't flap up and down.
@@ -115,14 +115,53 @@ Behind the scenes:
   level you are watching is encoded; when the player switches, the server starts that level from the current position,
   and the two line up exactly, so the switch is seamless. Levels nobody is watching stop after 20 seconds.
 - **Direct play that becomes too slow** switches to a transcode at a fitting quality without stopping playback (the new
-  stream loads while the old one keeps playing), and **switches back to the original** when the connection recovers.
+  stream loads while the old one keeps playing), and **switches back to the original** when the connection recovers. On the
+  web it also goes from a copy up to the title's main file, when only the connection was against that one.
 - With a single hardware encoder (e.g. Raspberry Pi), changing level restarts the encoder at the new bitrate — still
   without a visible restart.
 - The phone and TV apps send the measured bandwidth and let the system player (AVPlayer, ExoPlayer) switch between the
   quality levels.
 
 You can still pick a fixed quality (*Original*, *1080p · 8 Mbps*, …) in the player's quality menu or as your default in
-*Settings → Playback → Streaming quality*. A fixed choice turns Auto off for that playback.
+*Settings → Playback → Streaming quality*. A fixed choice turns Auto off for that playback. *Original* means "without
+converting": the title's best file as it is or, when your device can't play that one, an equal copy of it.
+
+## Several files of a title
+
+When a title has more than one file, the main (widest) one plays. Only when its picture would have to be converted does
+the server look at up to four other files of the title:
+
+- **An equal copy that needs no picture conversion plays instead.** Equal means: the same edition and the same marks in
+  the file name (*Extended*, *IMAX*, *3D*…), a length within 2 seconds, a sound track and subtitle like the ones you have,
+  and no fewer sound channels (Atmos and DTS:X are kept).
+- **Never a smaller picture than the conversion would give**, where 1080p counts as enough. Pick *4K · 40 Mbps* to have a 4K
+  file converted all the same.
+- **When no copy plays as it is**, and a file above 1080p would be converted to 1080p or less, the copy that is the least
+  work is converted: 1080p instead of 4K, SDR instead of HDR.
+- **If the chosen copy fails**, the film goes on with the main file.
+
+A version you pick yourself is always the one that plays. *Stats for nerds* and *Admin → Overview* say when another copy
+plays, and the overview also says why a copy was not used. It works on the web, in the Samsung, LG and Hisense TV apps
+and in the phone and TV apps from 1.0.50 on. Other players (Roku, the Jellyfin apps, Play to devices) and downloads take
+the main file, as before.
+
+## Conversions
+
+What the server does while it converts a film:
+
+- **It works ahead, then pauses.** With 3 minutes ready ahead of you the conversion pauses, and it goes on when less than
+  80 seconds are left. On Windows this needs the FFmpeg that comes with Vibe; another one runs on to the end at full speed,
+  and the log says so once. A film that is only repackaged isn't paused on Windows once it plays.
+- **Finished parts stay until you close the film.** Skipping back plays them at once, and the conversion goes on with the
+  first part that is missing. A skip to a place more than 12 seconds past the conversion starts it there: about 2 seconds
+  or more. Skips that follow each other quickly share a start.
+- **On Windows the film's file can't be renamed, replaced or deleted meanwhile**, and the graphics card stays in use.
+  Sonarr and Radarr can replace the file once the film is closed.
+- **It gets over trouble.** A run that is stuck or cut short is made again. A network share or provider that is away has two
+  minutes to come back. A worker that is lost hands over to the next entry (see [REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md)).
+- **A full segment disk stops nothing for good.** The finished parts stay, and the film goes on when there is room;
+  *Admin → Overview* shows *"The segment disk is full"*. The disk is the one with `VIBE_TRANSCODE_DIR`. Parts already watched
+  are not deleted yet, so a long film needs about 4 GB for every 65 minutes at 8 Mbps.
 
 ### Server settings (admins)
 

@@ -37,10 +37,12 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Key files: `types.ts` (API contract), `playerPrefs.ts` (track choice, auto-skip, SDH/RTL clean-up, HDR colours, AutoSync map),
   `profanity.ts` (subtitle text filter: swear words from small English/Romanian lists, whole words only; the viewer's
   plain-text word replacements; ASS scripts), `lrc.ts`, `stems/`, `musicResume.ts` (the queue kept for next time, with its radio),
-  `radioQueue.ts` (`newForQueue`: which songs of a radio's top-up go into the queue; `shuffledQueue`, `apart`: Shuffle when a song is in it twice; `startCounter`: which of several starts is the newest).
+  `radioQueue.ts` (`newForQueue`: which songs of a radio's top-up go into the queue; `shuffledQueue`, `apart`: Shuffle when a song is in it twice; `startCounter`: which of several starts is the newest),
+  `fileFollow.ts` (which file of a title a player is on, and which file its track numbers belong to), `filmStart.ts` (the answer to a film's start, and what it shows),
+  `skipReports.ts` (when a skip is told to the server), `castPause.ts` (a paused Chromecast and a skip).
 - Watch out: edit only the `shared/src` copy; `scripts/sync-types.mjs` writes `server/src/services/playerPrefs.ts`,
   `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` (same three folders for `profanity.ts`; web and app
-  only for `musicResume.ts` and `radioQueue.ts`) and `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
+  only for `musicResume.ts`, `radioQueue.ts`, `fileFollow.ts`, `filmStart.ts`, `skipReports.ts` and `castPause.ts`, in the app `src/cast/pause.ts`) and `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
   mobile tests don't resolve them), so each player imports `profanity.ts` itself.
 
 ### Interface translations (`shared/src/i18n.ts`, `shared/src/locales/`)
@@ -109,7 +111,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).
 - Watch out: `normalizeSubtitleStyle` — preset fields come from fixed lists, free-form fields (scale, colours, outline …) are
   clamped; a free-form field sent as `null` is cleared. Language prefs are only checked when they change, so old stored values survive.
-- Watch out: new users and profiles get `NEW_USER_PREFS` stored (Original quality: `maxBitrate: null, autoQuality: false`), not `DEFAULT_PREFS`:
+- Watch out: new users and profiles get `NEW_USER_PREFS` stored (Original quality, which means without converting: `maxBitrate: null, autoQuality: false`), not `DEFAULT_PREFS`:
   a default changed in `DEFAULT_PREFS` also changes every existing user who never saved that field.
 - Watch out (sign-in lockout, `auth.ts` `failures`): wrong passwords lock `u:<username>@<address>` (5 tries, that client only, so nobody
   can lock the admin out from elsewhere); wrong two-step codes also add up on `u:<username>` from every client (50); PINs lock
@@ -203,7 +205,27 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 ### Transcoding entries (`server/src/services/gpuSelect.ts`)
 - Does: Basic/Advanced GPU selection: entry conditions, device keys (PCI address → current render node / adapter index), per-entry and per-GPU limits, load balancing, the fallback chain a TranscodeJob walks (`buildChain`), and the running-job registry (`jobLoad`, GET /admin/transcoding/load).
 - Uses: detect report methods (`deviceKey` from hwdetect `deviceKeyOf`), `maxEncoderSessions` for GPU session limits.
-- Watch out: everything but `jobLoad` is pure (test/gpu-select.test.ts). TranscodeJob registers in `jobLoad` while its ffmpeg runs and removes itself on exit/stop; a job only moves to an entry that produces the same codec once segments were served.
+- Watch out: everything but `jobLoad` is pure (test/gpu-select.test.ts). A film registers in `jobLoad` at its first start and keeps its place between two runs and while it is paused; it leaves it when stopped, or when no run can follow (`transcoder.ts giveUpPlace`: every part to the end is there, given up, segment disk full, the player left that quality), and takes one again with its next run. Every other TranscodeJob is registered while its ffmpeg runs. A job only moves to an entry that produces the same codec once segments were served.
+
+### Film conversions (`server/src/services/transcoder.ts` TranscodeJob, `filmRuns.ts`, `partStore.ts`, `pauseControl.ts`, `filmInHand.ts`)
+- Does: a film is cut into parts of a fixed length; a run of the converter makes them one after the other, and finished ones stay for as long as the film is open.
+  `filmRuns.ts` (pure): where the next run starts and ends (`nextRun`), which part counts as wanted (`wantedPart`), every limit in seconds of film (`partLimits`), when to try again (`RetryRule`).
+  `partStore.ts`: which parts are finished. `TranscodeJob.step()` asks them in a fixed order on every request, at the end of a run and every 500 ms. `filmTiming` holds the clock and times for tests.
+- Limits for 4 s parts: pause above 45 parts ahead (3 min), go on below 20 (80 s), a request up to 3 parts (12 s) beyond the run waits, further away a new run starts;
+  one start for a skip in 500 ms; an unanswered request gets 503 `not_ready` after 30 s; a run that is stuck is started again once; a source that is away has two minutes.
+- `pauseControl.ts`: why and how a converter is paused, also used by `worker/main.ts`. Several reasons at once (`ahead`, `prepared`, `room`; nothing sets `room` yet).
+  Signals, or on Windows the keys `p` and `u` of the FFmpeg shipped with Vibe; Live TV never; a copied (remuxed) film on Windows only waits for Play.
+- `filmInHand.ts` (pure): how much film a player has in hand, one per session (`PlaySession.hand`; `.asked`: the furthest part asked for). Fed by `playback.ts partAsked` (a request: skip or other
+  quality? `isSkip`, `atOnce` = how many parts it asks for at a time), `routes/playback.ts filmPart` / `metered` (what has gone out), `sessionProgress` and `sessionSeeked` (where the viewer is). No conversion is decided by it yet.
+- Disk: `util/freeSpace.ts` (`freeSpace`, `NO_ROOM`, `noRoom`). A full segment disk (`checkDisk`): whole parts stay, cut-off ones go, nothing starts until there is room again, never another device; note
+  `filmNotes.diskFull` in `TranscodeInfo.notes` (translated in `web/src/utils/serverText.ts`).
+- The film's real end (`lastPacketAt`, `filmEnd`): kept in memory per path and forgotten when the file's size or time changes. Past it a part answers 416.
+- Watch out: write nothing but `p` or `u` to a converter's input and never close it: every other key resumes it, `q` ends it. Whoever starts one with keys reads its error output through
+  `said()`, or the pause line ends up in logs and errors. End a paused run with `SIGKILL` only (`SIGCONT` throws on Windows).
+- Watch out: a converter that doesn't answer the key gets one `u` and its run goes on unpaused; it is written off until the server restarts only when the run had made something and it has never answered before.
+- Watch out: anything new that changes how a film is converted belongs in `TranscodeJob.way`, or a late upload of an earlier run gets into the new film.
+- Tests: `film-*.test.ts`, `pause-control.test.ts`, `pause-keys.test.ts` (needs `VIBE_PAUSE_FFMPEG`: the shipped build). `test/fake-converter.mjs` stands in for the converter (its environment is described there).
+  `VIBE_CONVERSION_TEST` (`keys`, `signals`, `no-room`) is for tests and measurements only, not for users' docs. CI's "Windows converter checks" names its test files one by one: add a new film test there; a skipped one fails it.
 
 ### ffmpeg pipelines and hardware detection (`server/src/services/hwaccel.ts`, `hwdetect.ts`)
 - Does: hwaccel.ts builds every video ffmpeg command (device args, full GPU / hybrid / software filter chains, encoders, GPU subtitle overlay); hwdetect.ts runs real 2 s test transcodes with those same builders and writes the detect report that steers playback.
@@ -212,6 +234,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 ### Remote transcoding workers (`server/src/services/workers/`, `server/src/worker/`, `routes/workers.ts`)
 - Does: pairing keys, worker connections and RemoteProcess (registry.ts); command rewrite to HTTP input/PUT output and the worker's command check (protocol.ts); the `vibe worker` program (worker/main.ts, worker/mode.ts picks its own data folder before config loads). See docs/REMOTE_TRANSCODING.md.
 - Watch out: worker entries are only chosen for `remoteEligible` jobs (local file, VOD, no text-subtitle file); the job builds the command with the worker's detect report (`workerCaps`). Uploads are read in full before writing (ffmpeg closes without waiting for the answer).
+- Late uploads of a film: the media address ends with the run (`jobAccess`), the upload address takes a film's last parts until nothing new has come for `uploadGrace` (5 s) (`uploadAccess`,
+  `RemoteProcess.lookAfter`, `Upload.heardAt`). `RemoteProcess.unwanted` asks the film (`FilmUploads`, made in `transcoder.ts`) before each step whether a part still fits; `arriving` are the parts on their way, for `nextRun`;
+  `releaseRuns` ends all addresses of a stopped job. `routes/workers.ts watchSource` tells the run when its source couldn't be sent. Times of the worker program: `workerTiming`.
 
 ### Playback (`server/src/services/playback.ts`)
 - Does: playback decision (direct / remux / transcode), sessions, `PlaybackInfo`.
@@ -223,6 +248,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   play again; time paused is not listened (`scrobble.ts listenedMs`, `PlaySession.pausedMs`). Test: `music-plays.test.ts`.
 - Uses: `playerPrefs.pickAudio` (primary, secondary, 'original' via `items.originalLanguageOf`), `skipSegments.markersForPlayback`.
 - Watch out: the plan cache key includes the audio-language prefs; add any new decision input to it.
+- Which file of a title plays: `fileChoice.ts` (pure: `interchangeable`, `matchAudio`, `matchSubtitle`, `chooseFile` with its rules), used by `playback.ts chooseCopy`. Only for apps that send `tracksFrom` and no `mediaId`,
+  and only when the main (widest) file's picture would be converted. Track numbers belong to one file: never pass one on without the file it was read from. The wrong film must never slip in: length within 2 s, same edition, same marks in the name.
+  Why a copy wasn't used goes to the dashboard (`sessionDetails.ts copyNotUsed`, translated in `serverText.ts`). `util/onDisk.ts` looks for files without waiting for a disk that doesn't answer.
+- Requests about "the title" that mean one file (subtitle search, download, delete, OCR, AI subtitles, song search, trick pictures) take `mediaId`: `playedMedia.ts` (404 for a file of another title, else the main one).
 - Watch out: `transcoding.maxConcurrent` is checked against `encoderLoad()`: session transcodes plus every encoder
   registered with `countEncoders` (converted downloads, DLNA / Play To conversions, live re-encodes). A new kind of
   encoder registers there. Test: `instant-play.test.ts`, `livetv-followups.test.ts`.
@@ -314,8 +343,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out (Auto quality's seamless switch, `VideoPlayer.tsx seamlessRestart`): until React moves the media listeners to
   the new `<video>`, the old one still sends pause/timeupdate, so every listener checks `shown()`, and the swap sets
   `paused` itself. Its streams fail through `streamFailedRef`, like start()'s (transcode fallback, reconnect).
-- Watch out: the warm-up and the player pick the audio track with the same `warmupCore.ts preferredAudioIndex` (server
-  codes are 3 letters, 'ger' for 'de'); the server adopts a warm job only for the same audio index.
+- Watch out: the server chooses the file, sound track and subtitle and names them in its answer (`audioIndex`, `subtitleIndex`); the player keeps them with their file (`fileFollow.ts`, `filmStart.ts`). The warm-up and the player
+  build their request with the same `warmupCore.ts buildPlaybackRequest`: the server adopts a warm job only for an identical request.
+- Auto's step from a copy up to the main file and back: `mainStep.ts`. What follows a stream that failed for good (the film's end, another file, reconnect, an error): `streamFailure.ts`, `hlsRecovery.ts`.
 - Watch out: every `MediaCapabilities.decodingInfo` call goes through `capabilities.ts answerWithin` with
   `mediaCapsTiming.answerMs` (8 s, for a hung TV pipeline only: playback never waits for detection). Unanswered: video
   "not confirmed" (no HDR claim, a TV stays at 1080p); Dolby Vision keeps the MSE answer; audio unknown (null:
@@ -1013,6 +1043,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | If you change... | Also check... | Tests to run |
 |---|---|---|
 | `server/src/services/hwaccel.ts` | Admin → Transcoding → Re-run detection on a real GPU; remote worker command check (filter allow-list in `workers/protocol.ts`) | `server/test/hwaccel.test.ts`, `gpu-burn-in.test.ts`, `remote-workers.test.ts`, `gpu-select.test.ts` |
+| `pauseControl.ts`, or `throttle`, `pace`, `hold`, `release`, `stopProcess` in `transcoder.ts`, or `startJob` and `job.signal` in `worker/main.ts` | a paused film on Windows goes on, and leaves no converter behind when it is closed | `pause-control.test.ts`, `pause-keys.test.ts` (with `VIBE_PAUSE_FFMPEG`), `film-job.test.ts`, `film-job-failures.test.ts`, `instant-play.test.ts`, `remote-workers.test.ts`, `worker-socket.test.ts`, CI's Windows job |
+| `filmRuns.ts`, `partStore.ts`, `transcoder.ts` film part (`step`, `checkDisk`, `filmRunEnded`) | skip ahead, back, then to the end of the converted part; two players on one film; a film that ends sooner than its file says | `film-runs.test.ts`, `film-job.test.ts`, `film-job-failures.test.ts`, `film-requests.test.ts`, `film-cut-short.test.ts`, `film-disk-full.test.ts`, `film-source-lost.test.ts`; with a real converter `film-seam.test.ts`, `film-small-disk.test.ts` (Linux, root) |
+| `filmInHand.ts`, `partAsked`, `sessionProgress`, `sessionSeeked`, `serveHls`, `metered` | Jellyfin apps and Live TV go through `serveHls` too | `film-in-hand.test.ts`, `film-requests.test.ts`, `streaming.test.ts`, `live-hls-route.test.ts`, `jellyfin-playback.test.ts`, `jellyfin-progress.test.ts` |
+| `seekTo` or `report` in a player, `shared/src/skipReports.ts` | run sync-types | `web/test/skipReports.test.ts`, `playbackRate.test.ts`; `apps/mobile/tests/skip-reports.test.mjs`, `playback-rate.test.mjs`, `playback-stalls.test.mjs` |
+| `fileChoice.ts`, `chooseCopy`, `shared/src/fileFollow.ts`, `filmStart.ts` | run sync-types; a 4K film with a 1080p copy whose tracks have other numbers: sound and subtitle after a change of quality, a reconnect, Auto's step up; an app that doesn't send `tracksFrom` plays as before | `file-choice.test.ts`, `file-choice-play.test.ts`, `file-choice-apps.test.ts`; `web/test/fileFollow.test.ts`, `filmStart.test.ts`; `apps/mobile/tests/file-follow.test.mjs` |
+| `playedMedia.ts` or a per-title route with `mediaId` | a title with two files: the file that plays is meant, not the main one | `played-media.test.ts` |
+| `shared/src/castPause.ts`, Cast loads in a player | run sync-types; skip on a paused Chromecast: it stays paused | `web/test/castPause.test.ts`, `apps/mobile/tests/cast-pause.test.mjs` |
 | `shared/src/playerPrefs.ts` | run sync-types; web + mobile players' track choice and skip | `server/test/playback-prefs.test.ts`, web + mobile test suites |
 | `UserPreferences` / `SubtitleStyle` fields | `auth.ts mergePrefs` / `normalizeSubtitleStyle` / `normalizeTextFilter`, web Settings, mobile settings | `playback-prefs.test.ts`, `home-layout.test.ts`, `subtitle-filter.test.ts` |
 | `shared/src/profanity.ts` | run sync-types; web `prepare.ts` / `SubtitleOverlay.tsx`, mobile `VideoPlayerScreen.tsx` | `subtitle-filter.test.ts`, `web/test/subtitle-prepare.test.ts` |

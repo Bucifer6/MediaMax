@@ -1,5 +1,7 @@
 # Smoother conversions on the server Implementation Plan
 
+Tasks 1 to 13 were released in 1.0.57; Tasks 14 to 19 follow.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Films that need converting start faster, don't freeze after skipping about, and cost the server less work, on a Windows server first of all.
