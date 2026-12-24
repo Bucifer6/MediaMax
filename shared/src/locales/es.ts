@@ -6604,7 +6604,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.copyNotUsed.shorter': 'dura {seconds} s menos',
   'admin.sessionText.copyNotUsed.longer': 'dura {seconds} s más',
   'admin.sessionText.copyNotUsed.edition': 'es otra edición',
-  'admin.sessionText.copyNotUsed.marks': 'es otro montaje, según su nombre',
+  'admin.sessionText.copyNotUsed.marks': 'es otra versión, según su nombre',
   'admin.sessionText.copyNotUsed.audio': 'no tiene la pista de audio elegida',
   'admin.sessionText.copyNotUsed.subtitle': 'no tiene el subtítulo elegido',
   'admin.sessionText.copyNotUsed.sound': 'menos canales de audio',

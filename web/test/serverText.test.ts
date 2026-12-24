@@ -33,7 +33,7 @@ const SESSION = [
   'English E-AC-3 5.1 (Default)', 'Unknown AAC stereo (Default)',
   'English SRT (Embedded)', 'Romanian SRT (Forced, External)', 'Unknown PGS (Embedded)', 'English AAC stereo',
   'Vibe Web', 'Vibe for iOS', 'Vibe for Android TV', 'Vibe for Apple TV',
-  '1080p copy not used: 14 s shorter', '4K copy not used: 3 s longer', '1080p copy not used: another edition', '1080p copy not used: another cut by its name',
+  '1080p copy not used: 14 s shorter', '4K copy not used: 3 s longer', '1080p copy not used: another edition', '1080p copy not used: another version by its name',
   '1080p copy not used: no matching sound track', '1080p copy not used: no matching subtitle', '1080p copy not used: fewer sound channels',
   '720p copy not used: smaller picture', '1080p copy not used: it would need converting too', '1080p copy not used: not enough space in the segment folder',
   '1080p copy not used: could not be read', '1080p copy not used: its length is not known', '1080p copy not used: its file is missing',

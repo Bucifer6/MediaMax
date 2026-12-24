@@ -202,6 +202,18 @@ test('a named file always wins', async () => {
   assert.equal(p.choice, null);
 });
 
+test('another version of the film with the same length is not started by itself, but plays when it is picked', async () => {
+  const id = item({ ...main4k, name: 'Mad Max Fury Road (2015) - 2160p.mkv' }, { ...copy1080, name: 'Mad Max Fury Road (2015) - Black & Chrome.mp4' });
+  const s = await start(id, { tracksFrom: 'none' });
+  assert.deepEqual([s.mediaId, s.method], [`${id}-0`, 'transcode']);
+  assert.ok(sessionReasons(s.sessionId).includes('1080p copy not used: another version by its name'), sessionReasons(s.sessionId).join(' | '));
+  // Picked on the title page, by an app that says where its track numbers are from and by an older one.
+  for (const body of [{ mediaId: `${id}-1`, tracksFrom: `${id}-1` }, { mediaId: `${id}-1` }]) {
+    const picked = await start(id, body);
+    assert.deepEqual([picked.mediaId, picked.method], [`${id}-1`, 'direct']);
+  }
+});
+
 test('a deleted named file is chosen again; older apps get 404', async () => {
   const id = item(main4k, copy1080);
   const p = await play(id, { mediaId: 'gone', tracksFrom: 'gone' });
@@ -280,7 +292,7 @@ test('a copy that isn\'t the same film', async () => {
   for (const [copy, line] of [
     [{ ...copy1080, lengthMs: LENGTH - 14_000 }, '1080p copy not used: 14 s shorter'],
     [{ ...copy1080, lengthMs: LENGTH + 14_000 }, '1080p copy not used: 14 s longer'],
-    [{ ...copy1080, name: 'Film (2020) Extended.mp4' }, '1080p copy not used: another cut by its name'],
+    [{ ...copy1080, name: 'Film (2020) Extended.mp4' }, '1080p copy not used: another version by its name'],
     [{ ...copy1080, gone: true }, '1080p copy not used: its file is missing'],
     [{ ...copy1080, unread: true }, '1080p copy not used: could not be read'],
     [{ ...copy1080, lengthMs: 0 }, '1080p copy not used: its length is not known'],

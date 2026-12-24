@@ -105,7 +105,12 @@ The **main file** is the one Vibe opens today (the widest).
    - a local file that was read successfully;
    - the same edition;
    - the same marks in the file name: extended, unrated, uncut, theatrical, director's or final cut, ultimate, special
-     edition, remastered, IMAX, open matte, fan edit, 3D (3d, sbs, hsbs, ou, hou, mvc), and disc or part numbers;
+     edition, remastered, IMAX, open matte, fan edit, 3D (3d, sbs, hsbs, ou, hou, mvc), and disc or part numbers. Also
+     every version that runs as long as the film, so that its length doesn't give it away: uncensored, censored, rough or
+     assembly cut, alternate cut, ending or version, workprint, reconstructed, despecialized, black and white, black and
+     chrome, noir, *Justice Is Gray*, colorized, sing-along, RiffTrax, commentary, burned-in subtitles (korsub, hardsub,
+     hardcoded, hc) and cinema recordings (cam, hdcam, camrip, telesync, telecine, hdts, hdtc). Never a bare "ts": the
+     name is read with its extension. A dub needs no mark, because its sound track has another language;
    - both lengths known and no more than 2 s apart, because the resume position, chapters, intro markers and watch
      parties use one position for every copy of a title.
 3. A file qualifies if it plays without converting its picture, keeps the audio language Vibe would have chosen and the

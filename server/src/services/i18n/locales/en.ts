@@ -6941,7 +6941,7 @@ export const en = {
   'admin.sessionText.copyNotUsed.shorter': '{seconds} s shorter',
   'admin.sessionText.copyNotUsed.longer': '{seconds} s longer',
   'admin.sessionText.copyNotUsed.edition': 'another edition',
-  'admin.sessionText.copyNotUsed.marks': 'another cut by its name',
+  'admin.sessionText.copyNotUsed.marks': 'another version by its name',
   'admin.sessionText.copyNotUsed.audio': 'no matching sound track',
   'admin.sessionText.copyNotUsed.subtitle': 'no matching subtitle',
   'admin.sessionText.copyNotUsed.sound': 'fewer sound channels',

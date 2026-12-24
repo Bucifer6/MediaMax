@@ -42,11 +42,35 @@ const THREE_D = '3[^\\p{L}\\p{N}]?d';
 /** How a 3D picture is packed. "ou" (over-under) and "tab" (top and bottom) are also words: then every copy has them in its title, equally often. */
 const PACKED = `(?:(?:h|half|f|full)${GAP})?(?:sbs|ou|tab|side${GAP}by${GAP}side|over${GAP}(?:and${GAP})?under|top${GAP}(?:and${GAP})?bottom)|mvc`;
 
-/** Words in a file name that tell one cut of a film from another (lower case, accents removed). */
+/**
+ * Words in a file name that tell one version of a film from another (lower case, accents removed). A mark too many only
+ * means that the main file is converted; one that is missing plays another version, as long as the film, without a word.
+ * A dub has none: its sound track says which language it is in (matchAudio).
+ */
 const MARKS: [mark: string, re: RegExp][] = [
-  ...['extended', 'unrated', 'uncut', 'theatrical', 'ultimate', 'remastered', 'imax'].map((w): [string, RegExp] => [w, words(`${w}(?:cut|edition)?`)]),
-  ...['final cut', 'special edition', 'open matte', 'fan edit'].map((w): [string, RegExp] => [w, words(w.replace(' ', GAP))]),
+  ...['extended', 'unrated', 'uncut', 'theatrical', 'ultimate', 'remastered', 'imax', 'uncensored', 'censored']
+    .map((w): [string, RegExp] => [w, words(`${w}(?:cut|edition)?`)]),
+  ...['final cut', 'rough cut', 'special edition', 'open matte', 'fan edit'].map((w): [string, RegExp] => [w, words(w.replace(' ', GAP))]),
   ["director's cut", words(`director${GAP}s?${GAP}cut`)],
+  ['assembly cut', words(`assembly${GAP}(?:cut|edition)`)],
+  ['alternate version', words(`alternat(?:e|ive)${GAP}(?:cut|ending|version|edition)`)],
+  ['workprint', words(`work${GAP}print`)],
+  ['reconstructed', words('reconstruct(?:ed|ion)')],
+  ['despecialized', words(`de${GAP}speciali[sz]ed`)],
+  // The same film with another picture or other sound.
+  ['black and white', words(`black${GAP}(?:(?:and|n)${GAP})?white|b${GAP}(?:(?:and|n)${GAP})?w|monochrome|gr[ae]y${GAP}scale`)],
+  ['black and chrome', words(`black${GAP}(?:(?:and|n)${GAP})?chrome`)],
+  ['noir', words('noir')],
+  ['justice is gray', words(`justice${GAP}is${GAP}gr[ae]y`)],
+  ['colorized', words('colou?ri[sz]ed')],
+  ['sing-along', words(`sing${GAP}a${GAP}long|karaoke`)],
+  ['rifftrax', words(`riff${GAP}trax|riffed`)],
+  // "Commentaire", "Kommentar", "Comentarios", "Commento", but not the French "comment".
+  ['commentary', words('[ck]om+ent(?:a\\p{L}*|o)')],
+  // Words in the picture that nobody can turn off, and a film recorded off a cinema's screen.
+  ['burned-in subtitles', words(`kor${GAP}subs?|hard${GAP}(?:coded|subs?|subbed)(?:${GAP}subs?)?|hc`)],
+  // Not "ts" or "tc" alone, nor "hd.ts": the extension is part of the name here, and ".ts" is an ordinary file.
+  ['cinema recording', words(`(?:hd|hq)?${GAP}cam(?:${GAP}rip)?|tele${GAP}(?:sync|cine)|hd[-_ ]?t[sc]|ts${GAP}rip`)],
   // "3DHSBS" counts as "3D HSBS" does.
   ['3d', words(THREE_D, `${PACKED}|bd|blu${GAP}ray`)],
   ['3d', words(PACKED, THREE_D)],

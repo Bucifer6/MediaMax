@@ -6794,7 +6794,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.copyNotUsed.shorter': 'e mai scurtă cu {seconds} s',
   'admin.sessionText.copyNotUsed.longer': 'e mai lungă cu {seconds} s',
   'admin.sessionText.copyNotUsed.edition': 'este altă ediție',
-  'admin.sessionText.copyNotUsed.marks': 'este alt montaj, după nume',
+  'admin.sessionText.copyNotUsed.marks': 'este altă versiune, după nume',
   'admin.sessionText.copyNotUsed.audio': 'nu are pista audio potrivită',
   'admin.sessionText.copyNotUsed.subtitle': 'nu are subtitrarea potrivită',
   'admin.sessionText.copyNotUsed.sound': 'mai puține canale audio',

@@ -124,6 +124,70 @@ test('marks: a mark word in the title, and an edition written in name and column
   for (const [a, b, edition = null] of same) assert.equal(interchangeable(row({ path: `/films/X/${a}` }), row({ path: `/films/X/${b}`, edition })), null, `${a} / ${b}`);
 });
 
+/** Versions that run as long as the film, so only the name tells them apart: each mark in the ways it is written. */
+const VERSIONS: Record<string, string[]> = {
+  'black and white': ['Black & White', 'Black and White', 'Black.White', 'BlackAndWhite', 'Black N White', 'B&W', 'B and W', 'BW', 'Monochrome', 'Grayscale', 'Grey Scale'],
+  'black and chrome': ['Black & Chrome', 'Black and Chrome', 'Black.And.Chrome', 'BlackChrome'],
+  noir: ['Noir', 'Noir Edition'],
+  'justice is gray': ['Justice Is Gray', 'Justice.is.Grey'],
+  colorized: ['Colorized', 'Colourised', 'Colorised', 'COLOURIZED'],
+  'sing-along': ['Sing-Along', 'Sing Along', 'Singalong', 'Sing-A-Long', 'Karaoke'],
+  rifftrax: ['RiffTrax', 'Riff Trax', 'Riffed'],
+  commentary: ['Commentary', "Director's Commentary", 'Kommentar', 'Commentaire', 'Comentarios', 'Commento'],
+  'burned-in subtitles': ['KORSUB', 'KOR.SUB', 'KorSubs', 'HARDSUB', 'Hard-Sub', 'HardSubs', 'Hardsubbed', 'VOSTFR.HARDSUB', 'HARDCODED', 'Hard.Coded.Subs', 'HC'],
+  'cinema recording': ['CAM', 'HDCAM', 'HD-CAM', 'HQCAM', 'CAMRip', 'CAM-Rip', 'HDCAMRip', 'TELESYNC', 'Tele-Sync', 'TELECINE', 'HDTS', 'HD-TS', 'HD_TS', 'HDTC', 'HD-TC', 'TSRip', 'TS-Rip'],
+  workprint: ['Workprint', 'Work Print'],
+  'rough cut': ['Rough Cut', 'RoughCut'],
+  'assembly cut': ['Assembly Cut', 'Assembly.Edition'],
+  'alternate version': ['Alternate Cut', 'Alternative Cut', 'Alternate Ending', 'Alternative.Ending', 'Alternate Version', 'Alternative Edition'],
+  reconstructed: ['Reconstructed', 'Reconstruction'],
+  despecialized: ['Despecialized', 'De-Specialised', 'Despecialized Edition'],
+  uncensored: ['Uncensored'],
+  censored: ['Censored'],
+};
+test('marks: a version that runs as long as the film never stands in for it, however its name says so', () => {
+  const main = row({ path: '/films/X (2001)/X (2001) 2160p.mkv' });
+  for (const [mark, labels] of Object.entries(VERSIONS)) for (const label of labels) for (const name of [`X (2001) 1080p ${label}.mp4`, `X (2001) - ${label}.mp4`, `X.2001.1080p.${label.replace(/ /g, '.')}.x264.mkv`]) {
+    assert.equal(nameMarks(name, null), mark, name);
+    const other = row({ path: `/films/X (2001)/${name}` });
+    assert.deepEqual([interchangeable(main, other), interchangeable(other, main)], [{ why: 'marks' }, { why: 'marks' }], name);
+  }
+});
+test('marks: two files of the same version match, also when one of them says so in its edition', () => {
+  for (const [a, b, edition] of [
+    ['Mad Max Fury Road (2015) - Black & Chrome.mkv', 'Mad.Max.Fury.Road.2015.Black.and.Chrome.1080p.mp4', null],
+    ['Mad Max Fury Road (2015) - Black & Chrome.mkv', 'Mad Max Fury Road (2015) {edition-Black and Chrome Edition}.mp4', 'Black and Chrome Edition'],
+    ['Logan (2017) - Noir 2160p.mkv', 'Logan (2017) {edition-Noir}.mp4', 'Noir'],
+    ['Alien 3 (1992) Assembly Cut.mkv', 'Alien 3 (1992) {edition-Assembly Cut}.mp4', 'Assembly Cut'],
+  ] as const) assert.equal(interchangeable(row({ path: `/films/X/${a}` }), row({ path: `/films/X/${b}`, edition })), null, `${a} / ${b}`);
+  assert.deepEqual(interchangeable(row({ path: '/films/X/X (2001) Censored.mkv' }), row({ path: '/films/X/X (2001) Uncensored.mkv' })), { why: 'marks' });
+});
+test('marks: ordinary names of one film match, also when its title, its source or its extension looks like such a version', () => {
+  const same: [a: string, b: string][] = [
+    ['Cam (2018) 2160p.mkv', 'Cam.2018.1080p.NF.WEB-DL.x264.mp4'],
+    ['Film Noir (2007) 2160p.mkv', 'Film.Noir.2007.1080p.BluRay.x264.mkv'],
+    ['Young Black and White (2001).mkv', 'Young.Black.&.White.2001.1080p.mkv'],
+    ['Rough Cut (1980).mkv', 'Rough.Cut.1980.1080p.BluRay.mkv'],
+    ['Censored Voices (2015).mkv', 'Censored.Voices.2015.1080p.WEB.mkv'],
+    ['Karaoke (1996) 4K.mkv', 'Karaoke.1996.1080p.mkv'],
+    ['Reconstruction (2003).mkv', 'Reconstruction.2003.1080p.mkv'],
+    ['Camelot (1967) 2160p.mkv', 'Camelot.1967.1080p.BluRay.mkv'],
+    ['Monochromatic (2010).mkv', 'Monochromatic (2010) - 1080p.mkv'],
+    ['X (2001) 2160p.mkv', 'X (2001) 1080p.ts'],
+    ['X (2001) 2160p HDR.mkv', 'X.2001.HD.ts'],
+    ['X.2001.2160p.UHD.HDR10.HEVC.mkv', 'X.2001.1080p.HDTV.H264.ts'],
+    ['X (2001) - 2160p.mkv', 'X (2001) - HD.ts'],
+    ['X.2001.2160p.DTS-HD.MA.mkv', 'X.2001.1080p.DTS.mkv'],
+  ];
+  for (const [a, b] of same) {
+    const x = row({ path: `/films/X/${a}` }), y = row({ path: `/films/X/${b}` });
+    assert.deepEqual([interchangeable(x, y), interchangeable(y, x)], [null, null], `${a} / ${b}`);
+  }
+  // The title holds the word, and this copy is such a version all the same.
+  for (const [a, b] of [['Cam (2018).mkv', 'Cam.2018.1080p.HDCAM.x264.mp4'], ['Film Noir (2007).mkv', 'Film Noir (2007) - Noir.mkv'], ['Cam (2018).ts', 'Cam.2018.HD-TS.ts']])
+    assert.deepEqual(interchangeable(row({ path: `/films/X/${a}` }), row({ path: `/films/X/${b}` })), { why: 'marks' }, `${a} / ${b}`);
+});
+
 test('interchangeable: length, edition, unread, remote', () => {
   const main = row({ duration_ms: 7_200_000 });
   assert.equal(interchangeable(main, row({ duration_ms: 7_202_000 })), null);

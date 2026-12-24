@@ -203,7 +203,7 @@ export function withJob(d: SessionDetails, info: TranscodeInfo | null | undefine
 export const versionLabel = (m: { width: number | null; height: number | null } | null | undefined): string => resolutionLabel(m?.width ?? null, m?.height ?? null) ?? 'SD';
 
 const NOT_USED: Record<Exclude<NotUsed['why'], 'length'>, string> = {
-  unread: 'could not be read', remote: 'it is not on this server', missing: 'its file is missing', edition: 'another edition', marks: 'another cut by its name',
+  unread: 'could not be read', remote: 'it is not on this server', missing: 'its file is missing', edition: 'another edition', marks: 'another version by its name',
   'no-length': 'its length is not known', audio: 'no matching sound track', subtitle: 'no matching subtitle', sound: 'fewer sound channels', size: 'smaller picture',
   converts: 'it would need converting too', space: 'not enough space in the segment folder',
 };
