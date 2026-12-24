@@ -72,7 +72,7 @@ export function UpdatesAdmin() {
 
   // An automatic update (or one started from another browser) began: wait for the new version too.
   useEffect(() => {
-    if (status.data?.state === 'installing' && status.data.latest && !waitFor) setWaitFor(status.data.latest.version);
+    if (status.data?.state === 'installing' && status.data.latest && status.data.latest.version !== waitFor) setWaitFor(status.data.latest.version);
   }, [status.data, waitFor]);
 
   // Opening the page with no check yet (new install, or automatic checks off): look once.

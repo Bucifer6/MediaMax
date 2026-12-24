@@ -119,6 +119,7 @@ let state: UpdateStatus['state'] = 'idle';
 let progress: number | null = null;
 /** Found at start-up (Windows setup installs): the "Vibe updater" task exists, and Vibe runs as the background service. */
 let updaterTask = false;
+let pretended: UpdateInstallKind | null = null;
 let serviceMode = false;
 
 function load(): Saved {
@@ -134,7 +135,7 @@ function save(patch: Partial<Saved>) {
 
 export function updateStatus(): UpdateStatus {
   const s = load();
-  const install = detectInstall();
+  const install = pretended ?? detectInstall();
   const updateAvailable = !!s.latest && compareSemver(s.latest.version, config.version) > 0;
   return {
     currentVersion: config.version,
@@ -154,7 +155,7 @@ export function updateStatus(): UpdateStatus {
 }
 
 /** Installing needs nobody at the server: the updater task, or the service (which can run setup itself). */
-function canAutoInstall(install = detectInstall()) {
+function canAutoInstall(install = pretended ?? detectInstall()) {
   return install === 'windows-setup' && (updaterTask || serviceMode);
 }
 
@@ -536,14 +537,18 @@ export async function maybeAutoInstall(busy: boolean, now = Date.now()): Promise
   if (!st.autoInstall || !st.canAutoInstall || !st.updateAvailable || !st.latest || state !== 'idle' || busy) return 'skipped';
   const tried = load().autoTried;
   if (tried && tried.version === st.latest.version && now - Date.parse(tried.at) < 24 * 3600_000) return 'skipped';
-  save({ autoTried: { version: st.latest.version, at: new Date(now).toISOString() } });
-  log.info(`Installing Vibe ${st.latest.version} automatically`);
+  const at = new Date(now).toISOString();
+  save({ autoTried: { version: st.latest.version, at } });
+  const { version } = await releaseToInstall(now); // a newer one when the last check was old
+  if (version !== st.latest.version) save({ autoTried: { version, at } });
+  log.info(`Installing Vibe ${version} automatically`);
   await installUpdate(null);
   return 'installed';
 }
 
-/** For tests: pretend the updater task / service mode was found at start-up. */
-export function setUpdateEnvironment(env: { updaterTask?: boolean; serviceMode?: boolean }) {
+/** For tests: pretend the updater task / service mode was found at start-up, or another kind of install. */
+export function setUpdateEnvironment(env: { updaterTask?: boolean; serviceMode?: boolean; install?: UpdateInstallKind | null }) {
+  if (env.install !== undefined) pretended = env.install;
   if (env.updaterTask !== undefined) updaterTask = env.updaterTask;
   if (env.serviceMode !== undefined) serviceMode = env.serviceMode;
 }

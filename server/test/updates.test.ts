@@ -82,7 +82,7 @@ beforeEach(() => {
   failWith = 0;
   releases = [];
   updateSettings({ updates: { autoCheck: true, autoInstall: true, includePrereleases: false } });
-  updates.setUpdateEnvironment({ updaterTask: false, serviceMode: false });
+  updates.setUpdateEnvironment({ updaterTask: false, serviceMode: false, install: null });
 });
 
 test('compareSemver orders releases and pre-releases', () => {
@@ -245,6 +245,22 @@ test('automatic updates are on by default but only run where no one has to be at
   assert.equal(updates.updateStatus().state, 'idle');
   updateSettings({ updates: { autoCheck: true, autoInstall: false, includePrereleases: false } });
   assert.equal(updates.updateStatus().autoInstall, false);
+});
+
+test('an automatic update that found a newer release than the last check, and failed, waits a day too', async () => {
+  const later = `${major + 1}.0.5`;
+  releases = [release(NEXT)];
+  await updates.checkForUpdates();
+  releases = [release(later)];
+  // The checksum file names no setup program: the install ends there, before anything is downloaded or started.
+  sums = '';
+  updates.setUpdateEnvironment({ serviceMode: true, install: 'windows-setup' });
+  const at = Date.now() + 2 * HOUR;
+  await assert.rejects(updates.maybeAutoInstall(false, at), /no checksum/);
+  assert.equal(updates.updateStatus().latest?.version, later);
+  assert.equal(updates.updateStatus().state, 'idle');
+  assert.equal(await updates.maybeAutoInstall(false, at + HOUR / 2), 'skipped');
+  await assert.rejects(updates.maybeAutoInstall(false, at + 25 * HOUR), /no checksum/);
 });
 
 test('readUpdaterResult reads what update-vibe.ps1 writes (UTF-8 with a byte order mark)', () => {
