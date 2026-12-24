@@ -214,6 +214,17 @@ test('a film is told once that it is held, and once that it goes on; each is sai
   ]);
 });
 
+test('why somebody is let go: another quality of his own film that asks is not what he was held for', () => {
+  const own = {};
+  const far = film('own-far', { film: own, leadMs: 300_000 });
+  newFilm('own-other', { film: own });
+  const it = newFilm('own-new');
+  lookAtRoom();
+  it.leave();
+  assert.deepEqual(far.told, ['lead', 'on']);
+  assert.match(lines('own-far is let go')[0], /nobody needs room any more/);
+});
+
 test('without a look from anybody else a start is noticed at once, and the rest within half a second', async () => {
   const far = film('self-far', { leadMs: 20_000 });
   const it = newFilm('self-new');

@@ -234,7 +234,7 @@ const how = (v: RoomView) => `${seconds(v.leadMs)} ahead, ${v.handMs === null ? 
 
 function whyLetGo(v: RoomView | undefined, all: RoomView[], left: (viewer: string) => number): string {
   if (!v) return 'its converter has nothing to do';
-  const others = all.filter((a) => asking.has(a.id) && a.machine === v.machine && a.id !== v.id);
+  const others = all.filter((a) => asking.has(a.id) && a.machine === v.machine && a.film !== v.film);
   if (!others.length) return 'nobody needs room any more';
   if (!others.some((a) => left(a.viewer) > 0)) return 'the 20 s of this minute are used up';
   if (!v.canPause) return 'it stands still anyway, or can\'t be paused';
