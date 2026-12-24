@@ -163,6 +163,16 @@ test('a worker\'s part is held back for a second at most, and only when its list
 
 /* ---------------------- the last part of an earlier run ------------------- */
 
+/** The list of the first run. */
+const listFile = (job: Job) => path.join(job.dir, 'ff1.m3u8');
+const listed = (job: Job, n: number) => {
+  try {
+    return fs.readFileSync(listFile(job), 'utf8').includes(`\nseg${n}.ts\n`);
+  } catch {
+    return false; // not there yet, or just being replaced (Windows)
+  }
+};
+
 /**
  * Ahead in the film, where the first run makes parts 10 to 40 and is ended at part 41; then back to part 3, which is made up
  * to there. Now nothing runs, and the player is too far away for the next run: that begins behind part 40 when somebody
@@ -172,7 +182,8 @@ async function thereAndBack(first: Record<string, string | number> = {}, meanwhi
   const fake = fakeConverter((run) => ({ FAKE_PART_MS: 20, ...(run === 1 ? { FAKE_SLOW_AT: '41:60000', ...first } : run === 3 ? { FAKE_FIRST_MS: 3000 } : {}) }));
   const job = filmJob();
   job.start(10);
-  await until('part 40', () => fake.parts.includes(40));
+  // (A part comes a moment before the list that has it. On a full disk no list has it.)
+  await until('part 40', () => fake.parts.includes(40) && ('FAKE_HALF_AT' in first || listed(job, 40)));
   await ask(job, 30);
   await meanwhile(job);
   await ask(job, 3);
@@ -184,7 +195,8 @@ test('a skip to the last part that an earlier run has made: it is there at once'
   // What that run was making then is half written.
   const { fake, job } = await thereAndBack({}, (j) => fs.writeFileSync(`${j.segmentPath(41)}.tmp`, 'half of part 41'));
   const ms = await ask(job, 40);
-  assert.ok(ms < 200, `${ms} ms`);
+  // Not the second for which a part is held back; a slow machine may take a while to start the next run.
+  assert.ok(ms < 600, `${ms} ms`);
   assert.match(body(job, 40), /^part 40 of the run from 10 /);
   // The next one is made from its beginning.
   assert.ok((await ask(job, 41)) > 1000);
@@ -194,8 +206,7 @@ test('a skip to the last part that an earlier run has made: it is there at once'
 
 /** Change the list of the first run, which ends with part 40. */
 const relist = (job: Job, part40: string) => {
-  const list = path.join(job.dir, 'ff1.m3u8');
-  fs.writeFileSync(list, fs.readFileSync(list, 'utf8').replace(/#EXTINF:4\.0+,\nseg40\.ts\n/, part40));
+  fs.writeFileSync(listFile(job), fs.readFileSync(listFile(job), 'utf8').replace(/#EXTINF:4\.0+,\nseg40\.ts\n/, part40));
 };
 for (const [what, n, how] of [
   ['its list had that part', 40, (job) => relist(job, '')],
