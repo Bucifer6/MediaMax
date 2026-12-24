@@ -541,7 +541,7 @@ async function runDetection(progress?: (p: number) => void): Promise<HwDetectRep
   const encoders = await ffmpegCaps('-encoders');
   const filters = await ffmpegCaps('-filters');
   const pixFmts = await ffmpegCaps('-pix_fmts');
-  await askFeatures(filters);
+  await askFeatures();
   const features: FfmpegFeatures = { openclBt2390: ffmpegFeatures().openclBt2390, hasFilter: (f) => filters.has(f) };
   const devices = await findDevices(platform);
   const candidates = planCandidates(platform, devices, encoders);

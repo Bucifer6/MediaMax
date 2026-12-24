@@ -23,11 +23,13 @@ else echo '0, 00000000:01:00.0'; echo '1, 00000000:02:00.0'; fi`);
   tool('powershell', '[ -z "$NO_POWERSHELL" ] || exit 1\nprintf \'%s\\r\\n\' \'NVIDIA GeForce GTX 1050|PCI\\VEN_10DE&DEV_1C81&X\\4&1\' \'Intel(R) HD Graphics 630|PCI\\VEN_8086&DEV_5912&X\\3&2\'');
   tool('wmic', 'printf \'Name  \\r\\nAMD Radeon RX 580  \\r\\n\'');
   // (No encoder for anything: detection has nothing to try out and is over as soon as it has asked.)
+  // With FAILED (a file it writes) its first list of filters is LIST and fails; the next one takes a second and is whole.
   process.env.MEDIAMAX_FFMPEG = tool('ffmpeg', `case "$*" in
   *-version) echo 'ffmpeg version 8.0-test Copyright';;
   *-hwaccels) printf 'Hardware acceleration methods:\\ncuda\\n';;
   *-encoders) echo ' A....D aac  AAC';;
-  *-filters) printf ' ... tonemap_opencl V->V x\\n ... subtitles V->V x\\n ... zscale V->V x\\n';;
+  *-filters) if [ -n "$FAILED" ]; then [ -e "$FAILED" ] || { echo "$LIST" | tee "$FAILED"; exit 1; }; sleep 1; fi
+    printf ' ... tonemap_opencl V->V x\\n ... subtitles V->V x\\n ... zscale V->V x\\n';;
   *-pix_fmts) echo 'IO... nv12  3 12';;
   *filter=tonemap_opencl) echo '     bt2390   8   E..V....... x';;
   *filter=subtitles) echo '   alpha   <boolean>   E..V....... x';;
@@ -85,6 +87,10 @@ function staying(name: string) {
   return { args: [stays, ...files], started: () => there().length === files.length, gone: () => !there().some(running) };
 }
 
+/** A server of its own that does what `code` says; `src` is where the services are. */
+const server = (code: string, env: NodeJS.ProcessEnv) => spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e',
+  `const src = ${JSON.stringify(new URL('../src/services/', import.meta.url).href)};\n${code}`], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: { ...process.env, ...env } });
+
 test('a program that takes 2 s holds nothing up and says the same as a quick one', async () => {
   const quick = await cmd(process.execPath, [says, '0', '0']);
   assert.equal(quick, 'Grafikkarte ä\nand a warning\n');
@@ -115,11 +121,8 @@ test('a program that never ends is ended at its limit and leaves nothing behind'
 
 test('a server that ends while it asks a program takes that one with it', async () => {
   const program = staying('server');
-  const code = `const { cmd } = await import(${JSON.stringify(new URL('../src/services/hwdetect.ts', import.meta.url).href)});
-    process.on('message', () => process.exit()); void cmd(process.execPath, ${JSON.stringify(program.args)}, 60_000);`;
-  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', code], {
-    stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: { ...process.env, MEDIAMAX_DATA: path.join(dir, 'data') },
-  });
+  const p = server(`const { cmd } = await import(src + 'hwdetect.ts');
+    process.on('message', () => process.exit()); void cmd(process.execPath, ${JSON.stringify(program.args)}, 60_000);`, { MEDIAMAX_DATA: path.join(dir, 'data') });
   await until('the program', program.started, 30_000);
   p.send('end');
   await once(p, 'exit');
@@ -186,4 +189,27 @@ if (scripts) {
       setDetectReport(null);
     }
   });
+
+  // Remembered, it would leave every film without tone mapping and drawn subtitles until the next start.
+  for (const [name, list] of [['says nothing', ''], ['ends in the middle of its list', ' ... zscale V->V x']]) {
+    test(`the first list of filters fails (${name}): it is asked for again, which holds nothing up either`, async () => {
+      const own = path.join(dir, name);
+      const p = server(`const { detectHardware } = await import(src + 'hwdetect.ts');
+        const { ffmpegFeatures, ffmpegVersionString } = await import(src + 'transcoder.ts');
+        ffmpegVersionString();
+        let [last, late] = [performance.now(), 0];
+        const look = () => { late = Math.max(late, performance.now() - last - 20); last = performance.now(); };
+        setInterval(look, 20);
+        const { ffmpeg } = await detectHardware();
+        look();
+        const { openclBt2390, subtitlesAlpha, hasFilter } = ffmpegFeatures();
+        process.send({ late, first: ffmpeg.filters, knows: [openclBt2390, subtitlesAlpha, hasFilter('zscale'), hasFilter('overlay_cuda')] }, () => process.exit());`,
+      { MEDIAMAX_DATA: own, FAILED: `${own}.failed`, LIST: list });
+      const [{ late, first, knows }] = (await once(p, 'message')) as [{ late: number; first: string[]; knows: boolean[] }];
+      await once(p, 'exit');
+      assert.deepEqual(first, list ? ['zscale'] : [], 'the first list has failed');
+      assert.deepEqual(knows, [true, true, true, false]);
+      assert.ok(late < 700, `The timer was ${Math.round(late)} ms late`);
+    });
+  }
 }
