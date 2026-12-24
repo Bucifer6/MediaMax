@@ -431,6 +431,18 @@ test('the 20 s are used up only while the converter of a film that is held reall
   assert.deepEqual([far.told, roomTried('deaf-new', clock)], [['lead', 'on'], true], '20 s after it');
 });
 
+test('a film that stood still before, because it was far ahead: only the time from its hold on is used up', () => {
+  const far = film('before-far', { leadMs: 300_000, stillSince: clock - 60_000 });
+  far.obeys = false;
+  newFilm('before-new', { short: true });
+  lookAtRoom();
+  far.view.stillSince = clock - 60_000;
+  pass(19.5);
+  assert.deepEqual([far.told, roomTried('before-new', clock)], [['lead'], false]);
+  pass(0.5);
+  assert.deepEqual(far.told, ['lead', 'on']);
+});
+
 test('of several films that are held one that stands still is enough', () => {
   const [deaf, far] = ['some-deaf', 'some-far'].map((id) => film(id, { leadMs: 300_000 }));
   deaf.obeys = false;
