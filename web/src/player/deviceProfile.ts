@@ -34,6 +34,15 @@ export function supportsMse(): boolean {
   return !!((window as unknown as { ManagedMediaSource?: unknown }).ManagedMediaSource ?? window.MediaSource);
 }
 
+/**
+ * Whether the picture's size may change in the middle of a film here (PlaybackRequest.midFilmSize). hls.js begins a new
+ * stream header there, and Chromium goes on with that. Nobody has checked what Safari, Firefox and the TVs do, and on an
+ * iPhone or iPad every browser is Safari. (Those name themselves CriOS and EdgiOS; a TV's name often says Chrome.)
+ */
+export const takesAnotherSize = (ua: string, hlsJs: boolean, tvMode: boolean): boolean =>
+  hlsJs && !tvMode && !isTvPlatform(platformTag(ua)) && /Chrom(e|ium)\/\d/.test(ua) && !/ Edge\//.test(ua);
+export const midFilmSize = (): boolean => takesAnotherSize(navigator.userAgent, supportsMse(), document.documentElement.classList.contains('tv'));
+
 /** Standard picture heights; a screen's own height is rounded up to one of these (as the app's outputHeight.ts does). */
 const OUTPUT_HEIGHTS = [720, 1080, 1440, 2160];
 

@@ -21,10 +21,12 @@ import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.j
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
-import { DelayMeter, FASTER_PRESET, nextStep, type KeepUpView } from './keepUp.js';
+import { DelayMeter, FASTER_PRESET, nextStep, tooMuch, type KeepUpView } from './keepUp.js';
 import { PartStore } from './partStore.js';
 import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
-import { joinRoom, lookAtRoom, runningShort, wakeRoom, type FilmFor, type Gives, type RoomView } from './room.js';
+import { testFilmReading, type Reading } from './readTest.js';
+import { joinRoom, lookAtRoom, roomTried, runningShort, wakeRoom, type FilmFor, type Gives, type RoomView } from './room.js';
+import { resolutionLabel } from './sessionDetails.js';
 
 const log = logger('transcoder');
 
@@ -199,6 +201,8 @@ export interface TranscodeOptions {
   preset?: string;
   /** A film that begins with the faster setting: this server couldn't keep up without it (TranscodeJob.faster). */
   faster?: boolean;
+  /** One of several qualities of a film: its player chooses the size of the picture itself. */
+  adaptive?: boolean;
 }
 
 /** A film job (TranscodeJob.film): re-encodes a film of known length, one run of the converter after another. */
@@ -879,12 +883,19 @@ interface FilmState {
   way: string;
   /** The PC has slept, or the server stood still, since the part now being made was begun: how long that takes, nobody knows. */
   untimed: boolean;
-  /** It goes on with the faster setting: to the film's end, whatever run comes next (keepUp). */
+  /** It goes on with the faster setting, and with no taller picture than this: to the film's end, whatever run comes next (keepUp). */
   faster: boolean;
+  heightLimit: number | null;
+  /** How often the picture was made smaller. */
+  stepsDown: number;
+  /** Since when nobody could make room for it, as far as that has been asked without a break (keepUp). */
+  noRoomSince: number | null;
+  /** Whether the film's file can be read fast enough (testReading): since when that is known, and what ends the test. */
+  reading: { readonly is: KeepUpView['reading']; readonly at: number; readonly stop: AbortController | null };
   /** What the next film should begin with, as far as this one has found out. */
   readonly learned: { faster: boolean; height: number | null };
   /** A step has ended the run (keepUp). Why the next one begins; and the converter before it, for as long as that has to be waited for. */
-  nextWhy: 'faster' | null;
+  nextWhy: 'faster' | 'smaller' | null;
   leaving: ProcLike | null;
 }
 
@@ -894,6 +905,15 @@ const FILM_STEP_MS = 500;
 const STOOD_STILL_MS = 5000;
 /** How long to wait for a converter that was ended to be gone, before the next one begins with the part that it was making. */
 const GONE_MS = 2000;
+/**
+ * Making room was tried when nobody has been able to for this long on end: it can also look so for a moment, until the other
+ * film's converter has answered, or while that is left alone (room.ts roomTried).
+ */
+const NO_ROOM_MS = 4000;
+/** How far past a run's newest part a film's file is tested: what the converter has just read, or is about to, would come out of memory. */
+const READ_AHEAD_S = 60;
+/** A file that was read too slowly is tested again after this long at the earliest. */
+const READ_AGAIN_MS = 5 * 60_000;
 /** How far past a run's newest part to look for new ones, again from each one found. */
 const NEW_PARTS = 5;
 /** The segment disk is full with less than this, or less than four parts' worth. */
@@ -1018,7 +1038,8 @@ export class TranscodeJob {
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, stoodMs: 0, heardAt: undefined, restarted: false,
       rule: new RetryRule(), short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Map(),
-      speed: new DelayMeter(seconds), way: '', untimed: false, faster: !!opts.faster, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
+      speed: new DelayMeter(seconds), way: '', untimed: false, faster: !!opts.faster, heightLimit: null, stepsDown: 0,
+      noRoomSince: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
     } : null;
     if (opts.faster) this.film?.notes.set('speed', filmNotes.faster);
   }
@@ -1080,6 +1101,7 @@ export class TranscodeJob {
       // A worker takes only the options it knows: its run is ended from here (step()), and its uploads have fixed names.
       ...(film && !e.workerId ? { stopBefore: film.stopBefore, run: film.runs } : {}),
       ...(film?.faster ? { preset: FASTER_PRESET } : {}),
+      ...(film ? { heightLimit: film.heightLimit } : {}),
       ...(e.entryId !== SOFTWARE_ENTRY && (this.hw !== 'none' || e.workerId) ? {
         device: {
           vaapiDevice: e.vaapiDevice, gpuIndex: e.gpuIndex, qsvApi: e.qsvApi, method: e.method, encoderProfile: e.encoderProfile,
@@ -1089,7 +1111,7 @@ export class TranscodeJob {
       } : {}),
     });
     this.usedHwDecode = args.includes('-hwaccel');
-    const changed = !!this.info && (this.info.videoCodec !== info.videoCodec || this.info.toneMap !== info.toneMap || this.info.toneMapAlgorithm !== info.toneMapAlgorithm);
+    const changed = !!this.info && (this.info.videoCodec !== info.videoCodec || this.info.toneMap !== info.toneMap || this.info.toneMapAlgorithm !== info.toneMapAlgorithm || this.info.height !== info.height);
     this.info = { ...info, hwFallback: this.fallbackReason, ...(getSettings().transcoding.mode === 'advanced' && (info.hwAccel !== 'none' || e.workerId) ? { target: e.label } : {}), ...(film?.notes.size ? { notes: [...film.notes.values()] } : {}) };
     if (changed) this.onInfoChange?.();
     const onCpuHere = info.hwAccel === 'none' && !e.workerId;
@@ -1695,7 +1717,7 @@ export class TranscodeJob {
   }
 
   /** The one place a film's run begins. */
-  private beginRun(f: FilmState, from: number, stopBefore: number | null, why: 'first' | 'fallback' | 'skip' | 'next' | 'gap' | 'stuck' | 'retry' | 'faster') {
+  private beginRun(f: FilmState, from: number, stopBefore: number | null, why: 'first' | 'fallback' | 'skip' | 'next' | 'gap' | 'stuck' | 'retry' | 'faster' | 'smaller') {
     // (A run that ended was looked at then.)
     if (f.begun && !this.exited) this.cutShort(f);
     this.stopProcess();
@@ -1866,7 +1888,7 @@ export class TranscodeJob {
 
   /** What tryFallback and keepUp can change about the converter. A part that comes late from a run of another way isn't taken any more. */
   private get way(): string {
-    return [this.chainPos, this.codec, this.toneMapOverride, this.toneMapAlgorithmOverride, this.gpuOverlayOverride, this.decodeOverride, this.film?.faster].join();
+    return [this.chainPos, this.codec, this.toneMapOverride, this.toneMapAlgorithmOverride, this.gpuOverlayOverride, this.decodeOverride, this.film?.faster, this.film?.heightLimit].join();
   }
 
   /** What becomes of the uploads of a worker's run, the one that starts now (RemoteProcess.unwanted). */
@@ -2143,47 +2165,111 @@ export class TranscodeJob {
 
   /**
    * The run is slower than the film plays, and its player feels that: end it, and let the next one go on with the faster
-   * setting at the first missing part (chooseRun). Not when there will be another run anyway: the player is somewhere else
-   * then, and may have more in hand in a moment. Nor when the next run would not begin right after this one's newest part,
-   * or when a part between that and the latest request is missing and nobody waits for it: that request can be another
-   * player's, one of several whose first is still on its way here, or for a place the player has gone to while its old
-   * request is still open. Nor for a quality it has left, or a conversion that nobody watches (a download, Play To).
+   * setting, or then with a smaller picture, at the first missing part (chooseRun). Not when there will be another run
+   * anyway: the player is somewhere else then, and may have more in hand in a moment. Nor when the next run would not begin
+   * right after this one's newest part, or when a part between that and the latest request is missing and nobody waits for
+   * it: that request can be another player's, one of several whose first is still on its way here, or for a place the player
+   * has gone to while its old request is still open. Nor for a quality it has left, or a conversion that nobody watches (a
+   * download, Play To).
    */
   private keepUp(f: FilmState) {
     const { proc, opts: { film: who } } = this;
-    if (!who || !proc || !f.wanted || this.exited || this.pause?.paused || !conversionTest.keepUp) return;
-    const step = nextStep(this.keepUpView(f, who));
-    if (step.do !== 'faster' && step.do !== 'faster-next-film') return;
+    if (!who || !proc || !f.wanted || this.exited || this.pause?.paused || !conversionTest.keepUp) {
+      f.noRoomSince = null;
+      return;
+    }
+    const step = this.chooseStep(f, who);
+    if (step.do === 'nothing') return;
     const has = (n: number) => f.parts.has(n);
     const view = this.runView(f);
     if (nextRun(view, has, f.limits).do !== 'nothing') return;
     const next = nextRun({ ...view, running: false, arriving: [] }, has, f.limits);
     if (next.do !== 'start' || next.from !== f.made + 1) return;
     if (firstMissing((n) => has(n) || view.waiting.includes(n), f.made + 1, f.asked) !== null) return;
-    const measured = `${f.speed.averageUpTo(16)?.toFixed(2)}x, ${f.speed.behind(1.1).toFixed(1)} s behind`;
-    if (step.do === 'faster-next-film') {
-      f.learned.faster = true;
-      return log.debug(`Conversion ${this.id}: faster setting from the next film on (${measured}): this one can't change its stream header`);
+    // This can be decided in the middle of a part (NO_ROOM_MS, the disk's answer). One that is more than half done is there
+    // sooner than one begun again, and its player may be standing still for it.
+    if (step.do === 'smaller' && f.partMs > (f.limits.seconds * 1000) / f.speed.averageUpTo(16)! / 2) return;
+    const over16s = `${f.speed.averageUpTo(16)?.toFixed(2)}x`;
+    const measured = step.do === 'faster' || step.do === 'faster-next-film' ? `${over16s}, ${f.speed.behind(1.1).toFixed(1)} s behind`
+      : `${over16s} over 16 s, ${f.speed.averageUpTo(160)?.toFixed(2)}x in all, ${f.speed.behind(1).toFixed(1)} s behind`;
+    const say = (what: string, more = '') => log.debug(`Conversion ${this.id}: ${what} (${measured})${more}`);
+    switch (step.do) {
+      case 'test-reading': return this.testReading(f);
+      case 'faster-next-film':
+        f.learned.faster = true;
+        return say('faster setting from the next film on', ': this one can\'t change its stream header');
+      case 'smaller-next-film':
+        f.learned.height = step.height;
+        return say(`smaller picture (${step.height}p) from the next film on`, this.opts.adaptive ? ': this player chooses the size itself' : ': this one can\'t change its size');
+      case 'reading-is-slow':
+        say('reading the file is slower than playback');
+        return this.note(f, 'speed', filmNotes.slowReading);
+      case 'too-much':
+        say('4K HDR is too much for this processor, and there is no smaller picture left');
+        return this.note(f, 'speed', filmNotes.tooMuch);
+      case 'faster':
+        f.faster = true;
+        say(`faster setting from part ${f.made + 1} on`);
+        this.note(f, 'speed', filmNotes.faster);
+        break;
+      case 'smaller':
+        f.heightLimit = step.height;
+        f.stepsDown++;
+        say(`picture lowered to ${step.height}p from part ${f.made + 1} on`);
+        this.note(f, 'speed', filmNotes.smaller(this.info!.height!, step.height));
     }
-    f.faster = true;
-    f.nextWhy = 'faster';
-    log.debug(`Conversion ${this.id}: faster setting from part ${f.made + 1} on (${measured})`);
-    this.note(f, 'speed', filmNotes.faster);
-    this.endRun(f, 'for the faster setting');
+    f.nextWhy = step.do;
+    this.endRun(f, step.do === 'faster' ? 'for the faster setting' : 'for a smaller picture');
     this.waitUntilGone(f, proc);
   }
 
+  /** What is to be done about it now (keepUp.ts). What has been said on the dashboard already isn't said again. */
+  private chooseStep(f: FilmState, who: FilmFor): ReturnType<typeof tooMuch> {
+    const { info, opts: { sourceHeight, sourceWidth } } = this;
+    const hdr4k = !!info?.toneMap && ((sourceHeight ?? 0) > 1080 || (sourceWidth ?? 0) > 1920);
+    const choose = (v: KeepUpView): ReturnType<typeof tooMuch> => {
+      const step = nextStep(v);
+      const it = step.do === 'nothing' && hdr4k ? tooMuch(v) : step;
+      const text = it.do === 'reading-is-slow' ? filmNotes.slowReading : it.do === 'too-much' ? filmNotes.tooMuch : null;
+      return text && f.notes.get('speed') === text ? { do: 'nothing' } : it;
+    };
+    const view = this.keepUpView(f, who);
+    // Whether others have made room is only asked when everything depends on that, for it takes a look at all films. (Between
+    // two parts nobody runs short for a moment. And while the file is being tested the time goes on.)
+    const otherwise = { ...view, short: true, reading: view.reading === 'testing' ? 'fine' as const : view.reading };
+    const depends = choose({ ...otherwise, roomTried: true }).do !== choose(otherwise).do;
+    const now = filmTiming.now();
+    f.noRoomSince = depends && roomTried(this.id, now) ? f.noRoomSince ?? now : null;
+    return choose({ ...view, roomTried: f.noRoomSince !== null && now - f.noRoomSince >= NO_ROOM_MS });
+  }
+
+  /** Ask the disk whether it is fast enough for this film. The next looks go on without the answer. */
+  private testReading(f: FilmState) {
+    const { input, startSec, durationSec } = this.opts;
+    const known = (is: Reading) => void (f.reading = { is, at: filmTiming.now(), stop: null });
+    // (Another server's speed isn't known from here.)
+    if (!path.isAbsolute(input)) return known('fine');
+    const stop = new AbortController();
+    f.reading = { is: 'testing', at: 0, stop };
+    void testFilmReading(input, startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S, durationSec!, stop.signal).then(known);
+  }
+
   private keepUpView(f: FilmState, who: FilmFor): KeepUpView {
-    const { info, entry } = this;
+    const { info, entry, opts: { adaptive } } = this;
     const waitedOn = this.open(f).length > 0;
+    const now = filmTiming.now();
+    const { is, at } = f.reading;
     return {
       cpu: info?.hwAccel === 'none' && info.videoCodec !== 'copy' && !(entry.workerId && profileSetsPreset(entry.encoderProfile)),
       remote: f.remote, preset: this.opts.preset ?? f.settings.preset, fmp4: this.segmentType === 'fmp4', faster: f.faster,
       behind11: f.speed.behind(1.1), behind10: f.speed.behind(1), average16s: f.speed.average(16), average160s: f.speed.averageUpTo(160),
-      short: runningShort(waitedOn, who.hand.value(filmTiming.now())), asksWithoutReports: waitedOn && !who.hand.reports,
-      height: info?.height ?? 0, learned: f.learned, midFilm: who.midFilm,
-      // (The picture is never made smaller yet: as long as this stands nothing about that is answered.)
-      stepsDown: 0, adaptive: false, roomTried: false, reading: 'testing',
+      short: runningShort(waitedOn, who.hand.value(now)), asksWithoutReports: waitedOn && !who.hand.reports,
+      height: info?.height ?? 0, stepsDown: f.stepsDown, learned: f.learned, adaptive: !!adaptive,
+      // (fMP4 has one stream header for the whole film, and the size is in that.)
+      midFilm: who.midFilm && this.segmentType === 'mpegts',
+      reading: is === 'slow' && now - at >= READ_AGAIN_MS ? 'untested' : is,
+      // (Asked only when it matters: see chooseStep.)
+      roomTried: false,
     };
   }
 
@@ -2545,7 +2631,10 @@ export class TranscodeJob {
     this.leaveRoom?.();
     this.leaveRoom = null;
     releaseRuns(this.id);
-    if (this.film) this.stopAsking(this.film);
+    if (this.film) {
+      this.stopAsking(this.film);
+      this.film.reading.stop?.abort();
+    }
     TranscodeJob.films.delete(this);
     if (!TranscodeJob.films.size && TranscodeJob.filmTimer) {
       clearInterval(TranscodeJob.filmTimer);
@@ -2582,7 +2671,18 @@ export const liveTiming = {
 export const filmTiming = { requestMs: 30_000, endMs: 10_000, limits: partLimits, now: () => performance.now() };
 
 /** The notes a film's conversion can have on the dashboard (TranscodeInfo.notes). */
-export const filmNotes = { diskFull: 'The segment disk is full', faster: 'Faster setting used: this server could not keep up' } as const;
+export const filmNotes = {
+  diskFull: 'The segment disk is full',
+  faster: 'Faster setting used: this server could not keep up',
+  /** The heights before and after, written as the dashboard writes them beside this (sessionDetails.ts withJob). */
+  smaller: (from: number, to: number) => {
+    const [before, after] = [from, to].map((h) => resolutionLabel(null, h));
+    const names = before === after ? [`${from}p`, `${to}p`] : [before, after];
+    return `Picture lowered to ${names[1]}: this server could not convert ${names[0]} as fast as it plays`;
+  },
+  slowReading: 'Reading the file is slower than playback: check the disk or network share',
+  tooMuch: '4K HDR is too much for this server\'s processor: turn on hardware conversion',
+} as const;
 
 /**
  * Films that end sooner than their file says, by path: found by converting them, and right for as long as the file stays as

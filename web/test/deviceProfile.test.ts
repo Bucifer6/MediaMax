@@ -45,7 +45,7 @@ const MS = { isTypeSupported: (t: string) => !env.refuse.test(t) };
   createElement: () => ({ canPlayType: (t: string) => (env.refuse.test(t) ? '' : 'probably') }),
 };
 
-const { screenLimits, detectDeviceProfile } = await import('../src/player/deviceProfile.ts');
+const { screenLimits, detectDeviceProfile, midFilmSize, takesAnotherSize } = await import('../src/player/deviceProfile.ts');
 const { initCapabilities, resetCapabilities, mediaCapsTiming, videoCaps } = await import('../src/player/capabilities.ts');
 const { initAudioCaps } = await import('../src/player/audioCaps.ts');
 
@@ -253,4 +253,40 @@ test('a hung pipeline: no answer ever comes, so no re-run', async () => {
     env.decodingInfo = undefined;
     resetCapabilities();
   }
+});
+
+const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+for (const [name, ua, takes] of [
+  ['Chrome on Windows', CHROME, true],
+  ['Edge', `${CHROME} Edg/141.0.0.0`, true],
+  ['Opera', `${CHROME} OPR/122.0.0.0`, true],
+  ['Chrome on Android', 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36', true],
+  ['Samsung Internet', 'Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36', true],
+  ['Chrome without a window', CHROME.replace('Chrome/', 'HeadlessChrome/'), true],
+  ['Firefox', 'Mozilla/5.0 (X11; Linux x86_64; rv:144.0) Gecko/20100101 Firefox/144.0', false],
+  ['Safari on a Mac, or any browser on an iPad', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15', false],
+  ['Chrome on an iPhone', `${IPHONE} CriOS/141.0.7390.41 Mobile/15E148 Safari/604.1`, false],
+  ['Edge on an iPhone', `${IPHONE} Version/18.0 EdgiOS/141.0.3537.60 Mobile/15E148 Safari/605.1.15`, false],
+  ['Firefox on an iPhone', `${IPHONE} FxiOS/144.0 Mobile/15E148 Safari/605.1.15`, false],
+  ['the Edge from before Chromium', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/70.0.3538.102 Safari/537.36 Edge/18.19042', false],
+  ['a Samsung TV', 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) 108.0.5359.1/8.0 TV Safari/537.36 Chrome/108.0.5359.1', false],
+  ['an LG TV', 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.270 Safari/537.36 WebAppManager', false],
+  ['a Hisense TV', 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/88.0.4324.152 Safari/537.36 VIDAA/6.0(Hisense;SmartTV)', false],
+] as const) {
+  test(`another size of the picture in the middle of a film: ${name} ${takes ? 'takes it' : 'isn\'t asked to take it'}`, () => {
+    assert.equal(takesAnotherSize(ua, true, false), takes);
+    assert.equal(takesAnotherSize(ua, false, false), false, 'without hls.js');
+    assert.equal(takesAnotherSize(ua, true, true), false, 'as a TV');
+  });
+}
+
+test('and what this page itself says', () => {
+  const { ua } = env;
+  const says = (o: Partial<typeof env>) => {
+    Object.assign(env, { ua: CHROME, tvMode: false }, o);
+    return midFilmSize();
+  };
+  assert.deepEqual([says({}), says({ tvMode: true }), says({ ua: IPHONE })], [true, false, false]);
+  Object.assign(env, { ua, tvMode: false });
 });

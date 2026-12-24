@@ -1,8 +1,8 @@
 /**
  * Keeping up with the film. A conversion that is slower than its film plays makes the player stop again and again. How far
  * a run falls behind is measured part by part (DelayMeter), and when a player runs short because of that, the converter
- * goes on with a faster setting (nextStep). It never goes back during a film: each step is a new run, and going back would
- * bring the trouble back.
+ * goes on with a faster setting, and if that isn't enough with a smaller picture (nextStep). It never goes back during a
+ * film: each step is a new run, and going back would bring the trouble back.
  * Pure: TranscodeJob measures the parts, gathers the facts, and acts on the answer.
  */
 
@@ -120,11 +120,57 @@ export const FASTER_PRESET = 'superfast';
  */
 const SAME_HEADER = 'veryfast';
 const NOTHING: Step = { do: 'nothing' };
+/** The picture gets no smaller than this, and is made smaller no more often than that during a film. */
+const LEAST_HEIGHT = 360;
+const STEPS_DOWN = 2;
+
+/** The next smaller picture: two thirds of the height, so less than half as many pixels. null: it is small enough. */
+export function smallerHeight(h: number): number | null {
+  return h <= LEAST_HEIGHT ? null : Math.max(LEAST_HEIGHT, Math.round(h / 3) * 2);
+}
+
+/** Its picture could still be converted with a faster setting, in this film or the next one. */
+const hasFaster = (v: KeepUpView): boolean => v.cpu && !v.faster && ![FASTER_PRESET, 'ultrafast'].includes(v.preset);
+
+/** The player can only be given a smaller picture with the next film: it can't change the size now, or chooses it itself. */
+const onlyNext = (v: KeepUpView): boolean => v.adaptive || !v.midFilm;
+
+/** The smaller picture that this film, or the next one, can still go on with. */
+const smallerLeft = (v: KeepUpView): number | null =>
+  (v.stepsDown >= STEPS_DOWN || (onlyNext(v) && v.learned.height !== null) ? null : smallerHeight(v.height));
+
+/**
+ * As fast as it can be, and still slower than the film: lately, and on the whole, so that one hard scene doesn't make the
+ * picture small of a film that the server manages. And its player runs short, though others have made room if they could. (A
+ * worker's owner chose it: nothing is held against it.)
+ */
+const tooSlow = (v: KeepUpView): boolean =>
+  !hasFaster(v) && !v.remote && v.short && v.roomTried && v.behind10 >= STEP_DELAY_S && [v.average16s, v.average160s].every((speed) => speed !== null && speed < 1);
+
+/** Only when the file is read fast enough is it the picture's fault. null: it is. */
+function readingFirst(v: KeepUpView): Step | null {
+  if (v.reading === 'fine') return null;
+  return v.reading === 'testing' ? NOTHING : { do: v.reading === 'slow' ? 'reading-is-slow' : 'test-reading' };
+}
 
 /** What to do about a conversion that doesn't keep up. */
 export function nextStep(v: KeepUpView): Step {
-  if (!v.cpu || v.faster || [FASTER_PRESET, 'ultrafast'].includes(v.preset)) return NOTHING;
-  if (!(v.short || v.asksWithoutReports) || v.behind11 < STEP_DELAY_S) return NOTHING;
-  if (!v.fmp4 || v.preset === SAME_HEADER) return { do: 'faster' };
-  return v.learned.faster ? NOTHING : { do: 'faster-next-film' };
+  if (hasFaster(v)) {
+    if (!(v.short || v.asksWithoutReports) || v.behind11 < STEP_DELAY_S) return NOTHING;
+    if (!v.fmp4 || v.preset === SAME_HEADER) return { do: 'faster' };
+    // (Nothing more in this film: first of all the next one shows how far that gets.)
+    return v.learned.faster ? NOTHING : { do: 'faster-next-film' };
+  }
+  const height = smallerLeft(v);
+  if (height === null || !tooSlow(v)) return NOTHING;
+  return readingFirst(v) ?? { do: onlyNext(v) ? 'smaller-next-film' : 'smaller', height };
+}
+
+/**
+ * For 4K HDR that this server's processor converts, when nextStep has nothing left: say so, for a graphics card would
+ * manage it. (Its picture has to be decoded in full size, however small the one is that comes out.)
+ */
+export function tooMuch(v: KeepUpView): Step | { do: 'too-much' } {
+  if (!v.cpu || smallerLeft(v) !== null || !tooSlow(v)) return NOTHING;
+  return readingFirst(v) ?? { do: 'too-much' };
 }

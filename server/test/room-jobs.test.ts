@@ -625,6 +625,23 @@ test('a film that was prepared 30 s before Play asks like any other, and says wh
   assert.match(room(job.id)[0], /asks for it \(0 s after a start/);
 });
 
+test('a player says that it can take another size of the picture at any time: only true counts, and it changes nothing about the start', async () => {
+  listenedTo(() => ({ FAKE_PART_MS: 50 }));
+  const d = device();
+  const id = title();
+  const says = async (midFilmSize?: unknown) => (await d.play(id, { midFilmSize } as Partial<PlaybackRequest>)).job!.opts.film!.midFilm;
+  assert.deepEqual([await says(true), await says(false), await says('true'), await says(1), await says(null), await says()], [true, false, false, false, false, false]);
+  // A prepared film takes what Play says, and Play takes the prepared film whatever that says.
+  for (const [prepared, played] of [[undefined, true], [true, undefined]] as const) {
+    assert.equal((await d.prepare(id, { midFilmSize: prepared })).warm, 'job');
+    const { job } = warmSlots.entries()[0].job.spawned;
+    assert.equal(job.opts.film!.midFilm, !!prepared);
+    const s = await d.play(id, { midFilmSize: played });
+    assert.ok(s.job === job, 'the prepared one');
+    assert.equal(job.opts.film!.midFilm, !!played);
+  }
+});
+
 test('every start has its own: nothing of it stays with the plan, which is kept for the next one', async () => {
   listenedTo(() => ({ FAKE_PART_MS: 50 }));
   const d = device();

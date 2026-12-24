@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 const sd = await import('../src/services/sessionDetails.ts');
 const auth = await import('../src/services/auth.ts');
 const playback = await import('../src/services/playback.ts');
+const { filmNotes } = await import('../src/services/transcoder.ts');
 const { events } = await import('../src/services/events.ts');
 const { buildApp } = await import('../src/app.ts');
 
@@ -60,6 +61,9 @@ test('transcode: encoder output, hardware, tone-mapping and friendly reasons are
   assert.equal(live.video?.action, 'transcode');
   assert.deepEqual(live.video?.notes, ['H264 1080p · 7.0 Mbps', 'Hardware: QSV', 'HDR → SDR tone-mapping (vpp_qsv)']);
   assert.equal(live.audio?.action, 'copy');
+  // The picture was made smaller during the film (TranscodeJob.onInfoChange gives this again).
+  const smaller = sd.withJob(d, { videoCodec: 'libx264', audioCodec: 'copy', bitrate: 7000, hwAccel: 'none', height: 720, notes: [filmNotes.smaller(1080, 720)] }, 640);
+  assert.deepEqual(smaller.video?.notes, ['H264 720p · 7.0 Mbps', 'Software (CPU)', 'Picture lowered to 720p: this server could not convert 1080p as fast as it plays']);
   // Remux (copy): no encoder notes.
   const remux = sd.withJob({ ...d, video: { ...d.video!, action: 'copy' } }, { videoCodec: 'copy', audioCodec: 'aac', bitrate: null, hwAccel: 'none', audioDetail: 'AAC 5.1' }, 384);
   assert.deepEqual(remux.video?.notes, []);

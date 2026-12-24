@@ -436,7 +436,7 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
     idleMs: Math.max(5, st.renditionIdleSeconds) * 1000,
     // The same settings for the playlists and for every rendition, also one that is started after they were changed.
     createJob: (id, r) => {
-      const job = new TranscodeJob(id, { ...base, bitrate: r.videoKbps, maxHeight: r.height, settings: s, faster: latest.get(r.id)?.faster ?? base.faster });
+      const job = new TranscodeJob(id, { ...base, bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster });
       latest.set(r.id, job);
       return job;
     },

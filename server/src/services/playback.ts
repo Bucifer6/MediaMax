@@ -1128,7 +1128,7 @@ function startPart(plan: PlaybackPlan, startMs: number, segmentSeconds: number):
 
 /** Whose film a conversion will be. When Play takes over a prepared one, the player can be another than was thought (startInTurn). */
 const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest): FilmFor => ({
-  viewer: ctx.deviceRowId, handCounts: !req.adaptive || ctx.device.platform === 'web', midFilm: false,
+  viewer: ctx.deviceRowId, handCounts: !req.adaptive || ctx.device.platform === 'web', midFilm: req.midFilmSize === true,
   hand: new FilmInHand(getSettings().transcoding.segmentSeconds * 1000, filmTiming.now()),
 });
 

@@ -27,6 +27,8 @@ export interface PlaybackRequestInput {
   kbps: number | null;
   profile: (maxBitrate: number | null) => DeviceProfile;
   comforts: Pick<PlaybackRequest, 'audioProcessing' | 'forceAudioProcessing'>;
+  /** The size of the picture may change in the middle of the film (deviceProfile.ts midFilmSize). */
+  midFilmSize: boolean;
 }
 
 const burnFields = (o: Pick<PlaybackRequestInput, 'file' | 'burn'>) => ({
@@ -43,6 +45,7 @@ export function buildPlaybackRequest(o: PlaybackRequestInput): PlaybackRequest {
     subtitleFormats: SUBTITLE_FORMATS,
     ...o.comforts,
     ...(o.auto ? { adaptive: true, measuredBandwidth: o.kbps } : {}),
+    ...(o.midFilmSize ? { midFilmSize: true } : {}),
   };
 }
 
