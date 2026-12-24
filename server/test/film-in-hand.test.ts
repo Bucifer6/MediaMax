@@ -65,6 +65,8 @@ function player(partSeconds = 4) {
     at: (position: number, now: number, rate: unknown = 1) => hand.position(position * 1000, true, rate, now * 1000),
     pausedAt: (position: number, now: number) => hand.position(position * 1000, false, 1, now * 1000),
     started: (now: number) => hand.started(now * 1000),
+    /** The viewer skips to this part. */
+    skipsTo: (part: number, now: number) => hand.started(now * 1000, part * partSeconds * 1000),
     /** It asks for these parts. */
     asks: (...parts: number[]) => parts.forEach((n) => hand.asked(n * partSeconds * 1000)),
     /** It goes on with this part in another quality. */
@@ -133,6 +135,30 @@ test('a start forgets the position and the parts, but not that this player repor
   assert.equal(p.has(106), null, 'until the next report');
   p.at(1000, 107);
   assert.equal(p.has(107), 8);
+});
+
+test('a skip to the part in which the player says that the viewer is: it has nothing in hand there, instead of nobody knowing', () => {
+  const at = (seconds: number) => {
+    const p = player();
+    p.sent(0, 1, 2);
+    p.pausedAt(seconds, 1);
+    p.skipsTo(100, 2);
+    p.asks(100);
+    const has = [p.has(2)];
+    p.sent(100);
+    return [...has, p.has(2)];
+  };
+  assert.deepEqual(at(400), [0, 4]);
+  assert.deepEqual(at(403.9)[0], 0);
+  assert.ok(Math.abs(at(403.9)[1]! - 0.1) < 1e-9);
+  // Beside it: the place it was at before the skip, or that of another one.
+  for (const elsewhere of [0, 11, 399.9, 404, 800]) assert.deepEqual(at(elsewhere), [null, null], `${elsewhere} s`);
+  // A start is no skip to anywhere.
+  const p = player();
+  p.pausedAt(1, 1);
+  p.started(2);
+  p.asks(0);
+  assert.equal(p.has(2), null);
 });
 
 test('a report that was on its way while the viewer skipped still says the old position: nobody knows what is in hand', () => {
@@ -543,6 +569,27 @@ test('a skip counts from the request on, not from its answer; until the next rep
   assert.equal(p.hand.value(filmTiming.now()), null);
   assert.equal(await p.pausedAt(80), 4);
   assert.deepEqual(said(p.session.id), ['start at part 0', 'skip from part 20 to 300', 'skip from part 301 to 20']);
+});
+
+test('the player tells of its skip just before it asks for the part there: from the request on it has nothing in hand', async () => {
+  fakeConverter(() => ({ FAKE_PART_MS: 20, FAKE_FIRST_MS: 300 }));
+  const p = await device().play(film(7200));
+  await p.get(...upTo(6));
+  assert.equal(await p.pausedAt(2), 22);
+  await p.report(1201, 'paused', { seeked: true });
+  assert.equal(p.hand.value(filmTiming.now()), null);
+  const skipped = p.get(300);
+  await until('the request', () => p.session.asked!.part === 300);
+  assert.equal(p.hand.value(filmTiming.now()), 0);
+  await skipped;
+  assert.equal(p.hand.value(filmTiming.now()), 3000);
+  // In another quality as well.
+  const c = await choosing();
+  await c.get(...upTo(3).map(c.in1));
+  await c.report(1201, 'paused', { seeked: true });
+  await c.get(c.in2(300));
+  assert.equal(c.has(), 3);
+  assert.deepEqual(said(c.session.id).slice(1), [`quality ${c.one} → ${c.other}, skip from part 2 to 300`]);
 });
 
 test('after a skip a player has nothing in hand before the first part has gone out, also when the next ones went out before it', async () => {

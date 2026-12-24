@@ -25,11 +25,14 @@ export class FilmInHand {
   /** `partMs`: the length of the film's parts. `startedAt`: when the last start, skip or change of quality was. */
   constructor(private readonly partMs: number, public startedAt: number) {}
 
-  /** A start or a skip: what the player had may be thrown away, and the position it reported is another one. */
-  started(now: number): void {
+  /**
+   * A start or a skip: what the player had may be thrown away, and the position it reported is another one. Unless that lies
+   * in the part the skip goes to, which begins at `toMs`: a player tells of its skip just before it asks for that part.
+   */
+  started(now: number, toMs = NaN): void {
     this.startedAt = now;
     this.stretches = [];
-    this.place = null;
+    if (this.place && !(this.place.ms >= toMs && this.place.ms < toMs + this.partMs)) this.place = null;
   }
 
   /**
