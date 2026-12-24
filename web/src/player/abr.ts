@@ -1,3 +1,4 @@
+import type { PlaybackInfo } from '@mediamax/shared';
 import { t as tr } from '../i18n';
 /**
  * Client-side adaptive bitrate (ABR) logic — pure, no DOM, unit-tested in web/test/abr.test.ts.
@@ -263,16 +264,61 @@ export const RESTART_STEPS: { kbps: number; label: string }[] = [
   { kbps: 20000, label: '4K' },
 ];
 
+/** 'variant': a quality of the stream itself. The others need another stream: 'main' is the main file, while a copy plays in its place. */
+export type StreamLevel = AbrLevel & { kind: 'variant' | 'step' | 'original' | 'main'; index?: number };
+
+const mainLevel = (kbps: number): StreamLevel => ({ bitrate: kbps * 1000 * 1.1, get label() { return tr('web.abr.original'); }, kind: 'main' });
+
 /**
- * Levels for restart mode: the steps below the source bitrate, plus the source itself ("Original", direct play) on top.
- * `kbps: null` marks the original.
+ * Levels for restart mode: the steps below the source bitrate, plus the source itself ("Original", direct play) on top,
+ * and above that the main file (`mainKbps`) when a copy plays only because the connection was too slow for it.
+ * `kbps: null` marks what isn't a step.
  */
-export function restartLevels(sourceKbps: number | null, capKbps: number | null): (AbrLevel & { kbps: number | null })[] {
+export function restartLevels(sourceKbps: number | null, capKbps: number | null, mainKbps?: number | null): (StreamLevel & { kbps: number | null })[] {
   const src = sourceKbps && sourceKbps > 0 ? sourceKbps : null;
   const steps = RESTART_STEPS.filter((s) => (!src || s.kbps < src * 0.9) && (!capKbps || s.kbps <= capKbps));
-  const out: (AbrLevel & { kbps: number | null })[] = steps.map((s) => ({ bitrate: s.kbps * 1000 * 1.1, label: s.label, kbps: s.kbps }));
-  if (src && (!capKbps || src <= capKbps)) out.push({ bitrate: src * 1000 * 1.1, get label() { return tr('web.abr.original'); }, kbps: null });
+  const out: (StreamLevel & { kbps: number | null })[] = steps.map((s) => ({ bitrate: s.kbps * 1000 * 1.1, label: s.label, kind: 'step', kbps: s.kbps }));
+  if (src && (!capKbps || src <= capKbps)) out.push({ bitrate: src * 1000 * 1.1, get label() { return tr('web.abr.original'); }, kind: 'original', kbps: null });
+  if (mainKbps && (!capKbps || mainKbps <= capKbps)) out.push(Object.assign(mainLevel(mainKbps), { kbps: null }));
   return out;
+}
+
+/** Restart mode: its levels and the one that plays now (`est`: bits/s), or null when there is nothing to choose from. */
+export function restartMode(info: Pick<PlaybackInfo, 'method' | 'sourceBitrate' | 'maxBitrate'>, mainKbps: number | null, est: number | null): { levels: StreamLevel[]; current: number } | null {
+  const levels = restartLevels(info.sourceBitrate ?? null, info.maxBitrate ?? null, mainKbps);
+  if (levels.length < 2) return null;
+  // The playing file as it is; a conversion counts as the level that fits, never as the main file.
+  const original = Math.max(0, levels.filter((l) => l.kind !== 'main').length - 1);
+  const current = info.method === 'transcode' ? (est ? Math.min(original, new AbrController(levels, 0).fit(est)) : 0) : original;
+  return { levels, current };
+}
+
+/** Renditions mode: the stream's own qualities; above them the original when only bandwidth made the server convert, and the main file. */
+export function renditionLevels(variants: { bitrate: number; height: number }[], info: Pick<PlaybackInfo, 'bandwidthLimited' | 'sourceBitrate'>, mainKbps: number | null): StreamLevel[] {
+  const levels: StreamLevel[] = variants.map((l, i) => ({ bitrate: l.bitrate, height: l.height, label: l.height ? `${l.height}p` : tr('web.useAdaptive.kbps', { value: Math.round(l.bitrate / 1000) }), kind: 'variant', index: i }));
+  if (info.bandwidthLimited && info.sourceBitrate) levels.push({ bitrate: info.sourceBitrate * 1000 * 1.15, label: tr('web.abr.original'), kind: 'original' });
+  if (mainKbps) levels.push(mainLevel(mainKbps));
+  return levels;
+}
+
+/**
+ * Restart mode: whether a step decided now, from level `before`, comes too soon after the last restart, and isn't made.
+ * With the main file on top the way there can take two steps in less than a minute: a step up that wasn't made is taken
+ * back, to be decided again. Otherwise the way up would end here.
+ */
+export function restartTooSoon(m: { c: AbrController; levels: StreamLevel[] }, before: number, d: AbrDecision, now: number, lastRestart: number): boolean {
+  const up = d.direction === 'up';
+  if (now - lastRestart >= (up ? 60000 : 15000)) return false;
+  if (up && m.levels.some((l) => l.kind === 'main')) m.c.setCurrent(before, now);
+  return true;
+}
+
+/**
+ * The main file was refused in passing and the copy below it plays on: the step up is taken back, to be decided again after
+ * the same waiting time as after any other.
+ */
+export function stepRefused(m: { c: AbrController; levels: StreamLevel[] }, now: number): void {
+  if (m.levels[m.c.current]?.kind === 'main') m.c.setCurrent(m.c.current - 1, now);
 }
 
 export function formatBps(bps: number | null | undefined): string {

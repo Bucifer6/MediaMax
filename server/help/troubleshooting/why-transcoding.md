@@ -77,6 +77,20 @@ A remux is nothing to worry about. A transcode is normal for older devices and s
 
 Picture-based subtitles (DVD, some broadcasts) that the player can't draw itself are drawn into the video by the server, which needs a transcode. Turn the subtitles off, or pick a text subtitle track, to avoid it. Admins can turn picture subtitles into text tracks once, so they never need burning in: see [Subtitles from pictures (OCR)](help:admin-subtitles).
 
+## Another copy of the title {#another-copy}
+
+*"Playing the 1080p version: the 4K file would need converting"*: this title has more than one file, and your device can't play the best one as it is. So the server plays an equal copy: the same cut, with your language and subtitles, and sound with as many channels. It starts faster and costs the server next to nothing.
+
+*"Converting the 1080p version: the 4K file takes more work"*: no file of this title plays on your device as it is, so the server converts the one that takes less work.
+
+A copy that is smaller than the converted picture would be is never used. On a 4K screen, 1080p counts as enough; pick *4K · 40 Mbps* in the quality menu to have the 4K file converted all the same.
+
+In the phone and TV app you can choose a version on the title's page: that one always plays.
+
+Admins: when a title has copies but is converted all the same, **Admin → Overview** says why each copy was not used, for example *"1080p copy not used: 14 s shorter"* (another cut) or *"1080p copy not used: no matching sound track"*.
+
 ## Too many transcodes?
+
+A transcode pauses once about 3 minutes are ready ahead of the viewer, and goes on in time, before they run out. On Windows this needs the FFmpeg that comes with {{product}}, and the film's file can't be moved, replaced or deleted until the film is closed.
 
 Admins: a GPU makes transcoding cheap. See [Hardware transcoding and Detect hardware](help:admin-transcoding).

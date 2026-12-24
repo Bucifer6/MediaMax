@@ -19,6 +19,7 @@ const RULES: [RegExp, string][] = [
   [/^bitrate .* exceeds/i, 'why-transcoding#bitrate'],
   [/non-default audio track/i, 'why-transcoding#audio-track'],
   [/transcoding not permitted/i, 'why-transcoding#transcoding-not-permitted'],
+  [/^(Playing|Converting) the .+ version: /i, 'why-transcoding#another-copy'],
 ];
 
 /** "why-transcoding#bitrate" for a reason string; the general article when nothing more specific matches. */

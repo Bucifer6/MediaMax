@@ -26,7 +26,8 @@ import { explicitTitle } from '../utils/explicit';
 import { isStation, stationChannelId } from './station';
 import { externalWatchLink, isExternal, startExternal } from './external';
 import { fromSaved, resumeKey, resumeStartMs, toSaved } from './musicResume';
-import { mixHistory } from './history';
+import { apart, newForQueue, shuffledQueue, startCounter } from './radioQueue';
+import { endlessTopUp, radioToSave, radioTopUp, restoredRadio, topUpWanted } from './radioTopUp';
 
 type Repeat = 'off' | 'all' | 'one';
 
@@ -44,8 +45,6 @@ const PRELOAD_LEAD_MS = 30000;
 const HANDOVER_WINDOW_MS = 600;
 /** Start the next element this much early to cover its output start-up latency. */
 const HANDOVER_LEAD_MS = 8;
-/** Radio: fetch more tracks when fewer than this many are left after the current one. */
-const RADIO_LOW_WATER = 5;
 /** Play as mix: page size for big sources (a whole library streams in batches). */
 const MIX_PAGE = 50;
 
@@ -76,6 +75,8 @@ export interface RadioState {
   seedId: string;
   /** "Radio based on <title>". */
   label: string;
+  /** Started from a mix: its songs blend as the mix's did, also with the Automix preference off. */
+  blend?: boolean;
 }
 
 interface MusicApi {
@@ -189,7 +190,10 @@ const Ctx = createContext<MusicApi | null>(null);
  * usePlayItem). The full context changes on every timeupdate while something plays, which re-rendered each card on
  * screen four times a second; this one never changes.
  */
-type MusicActions = Pick<MusicApi, 'playQueue' | 'playAsMix' | 'startYourDj'>;
+type MusicActions = Pick<MusicApi, 'playQueue' | 'playAsMix' | 'startYourDj'> & {
+  /** Counts a start that looks up its songs before it calls one of these (startCounter in radioQueue.ts). */
+  newStart: () => () => boolean;
+};
 const ActionsCtx = createContext<MusicActions | null>(null);
 export function useMusic(): MusicApi {
   const v = useContext(Ctx);
@@ -260,8 +264,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
    * starts until Play, which starts this song at `ms`. Cleared by Play, or when another song is chosen.
    */
   const parkedRef = useRef<{ id: string; ms: number } | null>(null);
-  /** Bumped by Play on a restored queue: the load effect runs again for the same entry. */
+  /** The same as state: a parked queue asks the server for nothing (no plan, no more songs) until it is let go. */
+  const [isParked, setIsParked] = useState(false);
+  /** Bumped when a restored queue is let go: the load effect runs again, also when the entry stays the same. */
   const [reloadTick, setReloadTick] = useState(0);
+  const unpark = useCallback((reload = true) => {
+    if (!parkedRef.current) return;
+    parkedRef.current = null;
+    setIsParked(false);
+    if (reload) setReloadTick((n) => n + 1);
+  }, []);
   /** The live deck already plays this queue entry (gapless / crossfade handover): the load effect adopts it. */
   const adoptRef = useRef<{ itemId: string; index: number } | null>(null);
   /** The queue's order before it was shuffled: turning shuffle off goes back to it. */
@@ -277,7 +289,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const automixPref = user?.preferences.automix ?? AUTOMIX_DEFAULT;
   const mixStyle: DjTransitionPreference = user?.preferences.automixStyle ?? 'auto';
   const [mixSession, setMixSession] = useState<{ label: string } | null>(null);
-  const automixOn = !!mixSession || automixPref;
+  const automixOn = !!mixSession || !!radio?.blend || automixPref;
   /* Equaliser: the saved preference, or the edit being made (saved after a pause). */
   const [eqDraft, setEqDraft] = useState<MusicEq | null>(null);
   const eq = useMemo(() => normalizeEq(eqDraft ?? user?.preferences.musicEq), [eqDraft, user?.preferences.musicEq]);
@@ -619,7 +631,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       setMediaSession(current, null);
       return;
     }
-    parkedRef.current = null;
+    unpark(false);
     // Gapless / crossfade handover: the live deck already plays this entry.
     const adopt = adoptRef.current;
     if (adopt && adopt.itemId === current.id && adopt.index === index && d.itemId === current.id) {
@@ -816,8 +828,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const goto = useCallback((i: number) => {
     const { queue: q } = stateRef.current;
     if (i < 0 || i >= q.length) return;
+    // Here and in next / previous: the entry chosen can be the parked song again, which the load effect can't tell.
+    unpark();
     setIndex(i);
-  }, []);
+  }, [unpark]);
 
   /** Queue position that follows the current one (-1 = none). */
   const nextIndexOf = useCallback(() => {
@@ -851,8 +865,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         seekRef.current(0);
         void liveEl()?.play().catch(() => setPlaying(false));
       }
-    } else if (n >= 0) setIndex(n);
-    else {
+    } else if (n >= 0) {
+      unpark();
+      setIndex(n);
+    } else {
       cancelHandover();
       // End of the queue. A track that ran out is already paused and onPause skips ended tracks, so report it here:
       // otherwise the last track (or audiobook part) is only marked played when the player is closed.
@@ -871,7 +887,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     if (castingRef.current) {
       const pos = castOffsetRef.current + castRef.current.remote.currentTime * 1000;
       if (pos > 4000 || stateRef.current.index <= 0) seekRef.current(0);
-      else setIndex(stateRef.current.index - 1);
+      else {
+        unpark();
+        setIndex(stateRef.current.index - 1);
+      }
       return;
     }
     const off = out?.active.offsetMs ?? 0;
@@ -881,8 +900,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       return;
     }
     const { index: i } = stateRef.current;
-    if (i > 0) setIndex(i - 1);
-    else if (a) a.currentTime = 0;
+    if (i > 0) {
+      unpark();
+      setIndex(i - 1);
+    } else if (a) a.currentTime = 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [out]);
 
@@ -940,7 +961,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const a = queue[index];
     const b = queue[nextIndexOf()];
-    if (!automixOn || !a || !b || !automixApplies(a, b) || repeat === 'one') {
+    if (isParked || !automixOn || !a || !b || !automixApplies(a, b) || repeat === 'one') {
       planRef.current = null;
       return;
     }
@@ -966,7 +987,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       if (planRef.current?.key === key) planRef.current = { key, ready: true, tr };
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id, nextId, automixOn, mixStyle, shuffle, repeat]);
+  }, [current?.id, nextId, automixOn, mixStyle, shuffle, repeat, isParked]);
 
   const preloadingRef = useRef(false);
   /** Prepare the next queue entry on the standby deck (music only, local playback). */
@@ -1408,7 +1429,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     if (!out || !cur) return;
     cancelHandover();
     const d = out.active;
-    const pos = d.offsetMs + d.el.currentTime * 1000;
+    // A restored queue starts on the device where it was left.
+    const parked = parkedRef.current;
+    unpark(false);
+    const pos = parked ? resumeStartMs(parked.ms, cur.durationMs) : d.offsetMs + d.el.currentTime * 1000;
     d.el.pause();
     stopSession();
     releaseDeck(out.standby);
@@ -1416,7 +1440,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     castTrackRef.current(cur, pos)
       .catch((e) => toast.error(tx('web.music.castFailedValue', { value: errorMessage(e) })))
       .finally(() => setLoading(false));
-  }, [out, cancelHandover, stopSession, releaseDeck, toast]);
+  }, [out, cancelHandover, stopSession, releaseDeck, toast, unpark]);
 
   // Hand over to / back from the Cast device. Music only claims a new Cast session when it's the
   // active player (not while a video or live channel is open, which cast themselves).
@@ -1492,10 +1516,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     const cur = stateRef.current.queue[stateRef.current.index];
     if (parked && cur?.id === parked.id) {
       // Play on a restored queue: load the song now, at the saved place (audiobooks and podcasts use their own resume).
-      parkedRef.current = null;
-      out.prime(wantGraph());
+      unpark();
+      // A mix blends on Web Audio, as when it was started.
+      out.prime(!!stateRef.current.mixSession || wantGraph());
       if (!isStation(cur) && !hasAudioResume(cur)) startAtRef.current = { id: cur.id, ms: resumeStartMs(parked.ms, cur.durationMs) };
-      setReloadTick((n) => n + 1);
       return;
     }
     if (castingRef.current) {
@@ -1522,7 +1546,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       cancelHandover();
       a.pause();
     }
-  }, [out, takeOverCast, cancelHandover, host]);
+  }, [out, takeOverCast, cancelHandover, host, unpark]);
   const pausePlayback = useCallback(() => {
     if (castingRef.current) {
       if (!castRef.current.remote.isPaused) castRef.current.playOrPause();
@@ -1616,20 +1640,22 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(iv);
   }, [sleep, pausePlayback, applyMaster, toast]);
 
+  /** Counts the starts of a queue, so an answer that comes after another start is dropped (radioQueue.ts). */
+  const newStart = useRef(startCounter()).current;
+
   /* ---------------- Radio ---------------- */
-  const radioFetching = useRef(false);
+  /** The radio a top-up is running for: one that has ended must not hold up the next. */
+  const radioFetching = useRef<RadioState | null>(null);
+  /** What the running radio's top-ups ask with. */
   const radioReq = useRef<DjMixRequest>({});
   const startRadio = useCallback(async (seedId: string, title: string) => {
+    const isNewest = newStart();
     out?.prime(wantGraph());
     const label = tx('web.miniPlayer.radioBasedOnTitle', { title });
     try {
-      const mode = stateRef.current.automixOn ? 'mix' : 'radio';
-      radioReq.current = { harmonic: true, curve: 'steady', mode };
-      const presetId = stateRef.current.activePresetId ?? undefined;
-      if (presetId) radioReq.current.presetId = presetId;
-      const mix = await api.dj.mix({ seedItemId: seedId, count: 25, harmonic: true, curve: 'steady', mode, presetId });
-      // mix.request carries the resolved anchorIds, so top-ups stay close to the seed.
-      if (mix.request) radioReq.current = { ...mix.request, harmonic: true, curve: 'steady', mode, presetId };
+      const asked: DjMixRequest = { harmonic: true, curve: 'steady', mode: stateRef.current.automixOn ? 'mix' : 'radio', presetId: stateRef.current.activePresetId ?? undefined };
+      const mix = await api.dj.mix({ seedItemId: seedId, count: 25, ...asked });
+      if (!isNewest()) return;
       const tracks = mix.tracks.map((t) => t.item).filter(isAudio);
       if (!tracks.length) {
         toast.show(tx('web.music.notEnoughMusicTo'));
@@ -1640,7 +1666,14 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       setShuffleState(false);
       setRepeat('off');
       dispatchDj({ type: 'end' });
-      setRadio({ seedId, label });
+      unpark();
+      // mix.request carries the resolved anchorIds, so top-ups stay close to the seed. Only now: a radio that could not
+      // start must not change what the running one asks for.
+      radioReq.current = { ...mix.request, ...asked };
+      setRadio({ seedId, label, blend: !!st.mixSession || !!st.radio?.blend });
+      // A mix it was started in ends here, as with Play: it must not fill the queue again after the radio.
+      setMixSession(null);
+      mixSourceRef.current = null;
       announceMusicStart();
       if (cur && cur.id === seedId && (playingRef.current || castingRef.current)) {
         // Keep the seed playing; the mix becomes what comes next.
@@ -1656,62 +1689,64 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       }
       toast.show(label);
     } catch (e) {
-      toast.error(e);
+      if (isNewest()) toast.error(e);
     }
-  }, [out, toast]);
+  }, [newStart, out, toast, unpark, dispatchDj]);
 
   // Keep the radio going: top up when only a few tracks are left.
   useEffect(() => {
-    if (!radio || radioFetching.current || index < 0) return;
-    if (queue.length - index - 1 >= RADIO_LOW_WATER) return;
-    radioFetching.current = true;
-    const history = mixHistory(queue.map((q) => q.id));
+    if (!radio || radioFetching.current === radio || !topUpWanted({ parked: isParked, queueLength: queue.length, index })) return;
+    radioFetching.current = radio;
     api.dj
-      .mix({ ...radioReq.current, seedItemId: undefined, history, count: 10 })
+      .mix(radioTopUp(radioReq.current, queue.map((q) => q.id)))
       .then((mix) => {
-        if (stateRef.current.radio?.seedId !== radio.seedId) return;
-        const seen = new Set(stateRef.current.queue.map((q) => q.id));
-        const more = mix.tracks.map((t) => t.item).filter((t) => isAudio(t) && !seen.has(t.id));
+        const st = stateRef.current;
+        if (st.radio !== radio) return;
+        const more = newForQueue(st.queue, st.index, mix.tracks.map((t) => t.item).filter(isAudio));
         if (more.length) setQueue((q) => [...q, ...more]);
       })
       .catch(() => {})
       .finally(() => {
-        radioFetching.current = false;
+        if (radioFetching.current === radio) radioFetching.current = null;
       });
-  }, [radio, queue, index]);
+  }, [radio, queue, index, isParked]);
 
   /* ---------------- Play as mix ---------------- */
   /** Smart-ordered source still being paged in (a whole library streams in batches). */
   const mixSourceRef = useRef<{ base: DjOrderRequest; remaining: number } | null>(null);
-  const mixFetching = useRef(false);
-  /** Endless anchor of the current mix session (resolved by the server on its first request). */
-  const endlessAnchorRef = useRef<string[] | undefined>(undefined);
-  useEffect(() => {
-    endlessAnchorRef.current = undefined;
-  }, [mixSession]);
+  /** The mix session more songs are being fetched for (as radioFetching). */
+  const mixFetching = useRef<object | null>(null);
+  /** Endless anchor of a mix session (resolved by the server on its first request). */
+  const endlessAnchorRef = useRef<{ session: object; ids: string[] } | null>(null);
+  const endlessAnchor = (session: object | null) => (endlessAnchorRef.current?.session === session ? endlessAnchorRef.current?.ids : undefined);
   const playAsMix = useCallback(async (src: MixSource) => {
+    const isNewest = newStart();
     out?.prime(true);
     try {
       let tracks: Item[];
       let start = src.start ?? 0;
-      mixSourceRef.current = null;
+      let source: typeof mixSourceRef.current = null;
       if (src.source || src.smart) {
         const presetId = stateRef.current.activePresetId ?? undefined;
         const base: DjOrderRequest = src.source ? { source: src.source, harmonic: true, presetId } : { itemIds: (src.items ?? []).map((i) => i.id).slice(0, 5000), harmonic: true, presetId };
         const r = await api.dj.order({ ...base, limit: src.source ? MIX_PAGE : 500 });
+        if (!isNewest()) return;
         seedAnalyses(r.analyses);
         tracks = r.items.filter(isAudio);
-        mixSourceRef.current = r.remaining > 0 ? { base, remaining: r.remaining } : null;
+        source = r.remaining > 0 ? { base, remaining: r.remaining } : null;
         start = 0;
       } else tracks = (src.items ?? []).filter(isAudio);
       if (!tracks.length) {
         toast.show(tx('web.music.nothingToMixHere'));
         return;
       }
+      // Only now: a mix that could not start must not take the running one its next page.
+      mixSourceRef.current = source;
       setRadio(null);
       setShuffleState(false);
       setRepeat('off');
       dispatchDj({ type: 'end' });
+      unpark();
       setMixSession({ label: src.label });
       setEndless(true);
       startAtRef.current = null;
@@ -1720,17 +1755,18 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       window.setTimeout(() => setIndex(Math.max(0, Math.min(start, tracks.length - 1))), 0);
       announceMusicStart();
     } catch (e) {
-      toast.error(e);
+      if (isNewest()) toast.error(e);
     }
-  }, [out, toast, seedAnalyses, dispatchDj]);
+  }, [newStart, out, toast, seedAnalyses, dispatchDj, unpark]);
 
   // Keep a mix going: the next page of a big source, then (Endless) similar tracks from the library.
   useEffect(() => {
-    if (!mixSession || mixFetching.current || index < 0) return;
-    if (queue.length - index - 1 >= RADIO_LOW_WATER) return;
+    if (!mixSession || mixFetching.current === mixSession || !topUpWanted({ parked: isParked, queueLength: queue.length, index })) return;
     const src = mixSourceRef.current;
     const ids = queue.map((q) => q.id);
     let more: Promise<Item[]>;
+    /** Endless plays round a small library again; Your DJ and the pages of a source never repeat a song. */
+    let mayRepeat = false;
     const session = mixSession;
     const dj = yourDjRef.current;
     if (dj) {
@@ -1754,26 +1790,29 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         return r.items;
       });
     } else if (endless) {
-      // Seeded from the last played tracks; local scoring only (no prompt, so no AI).
-      more = api.dj.mix({ history: mixHistory(ids), count: 10, mode: 'mix', anchorIds: endlessAnchorRef.current ?? ids.slice(-10), harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, presetId: stateRef.current.activePresetId ?? undefined }).then((m) => {
-        if (m.request?.anchorIds?.length && !endlessAnchorRef.current && stateRef.current.mixSession === session) endlessAnchorRef.current = m.request.anchorIds;
+      mayRepeat = true;
+      more = api.dj.mix(endlessTopUp(ids, endlessAnchor(session), { transitions: mixStyle, presetId: stateRef.current.activePresetId ?? undefined })).then((m) => {
+        if (m.request?.anchorIds?.length && !endlessAnchor(session) && stateRef.current.mixSession === session) endlessAnchorRef.current = { session, ids: m.request.anchorIds };
         seedAnalyses(m.tracks);
         return m.tracks.map((t) => t.item);
       });
     } else return;
-    mixFetching.current = true;
+    mixFetching.current = mixSession;
     more
       .then((list) => {
-        if (stateRef.current.queue.length === 0) return;
-        const seen = new Set(stateRef.current.queue.map((q) => q.id));
-        const add = list.filter((t) => isAudio(t) && !seen.has(t.id));
-        if (add.length && session) setQueue((q) => [...q, ...add]);
+        const st = stateRef.current;
+        // The mix ended while this was asked for.
+        if (st.queue.length === 0 || st.mixSession !== session) return;
+        const seen = new Set(st.queue.map((q) => q.id));
+        const songs = list.filter(isAudio);
+        const add = mayRepeat ? newForQueue(st.queue, st.index, songs) : songs.filter((t) => !seen.has(t.id));
+        if (add.length) setQueue((q) => [...q, ...add]);
       })
       .catch(() => {})
       .finally(() => {
-        mixFetching.current = false;
+        if (mixFetching.current === mixSession) mixFetching.current = null;
       });
-  }, [mixSession, endless, queue, index, mixStyle, seedAnalyses, dispatchDj]);
+  }, [mixSession, endless, queue, index, isParked, mixStyle, seedAnalyses, dispatchDj]);
 
   /* ---------------- Your DJ ---------------- */
   /** Introduce a new direction once its first track plays: the DJ's voice, or a caption when commentary is off. */
@@ -1790,12 +1829,14 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   }, [host]);
 
   const startYourDj = useCallback(async () => {
+    const isNewest = newStart();
     out?.prime(true);
     setYourDjStarting(true);
     try {
       const presetId = stateRef.current.activePresetId ?? undefined;
       djPresetRef.current = presetId ?? null;
       const session = await api.dj.session(presetId ? { presetId } : {});
+      if (!isNewest()) return;
       const tracks = session.items.filter(isAudio);
       if (!tracks.length) {
         toast.show(session.note || tx('web.music.yourDjNeedsA'));
@@ -1803,6 +1844,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       }
       seedAnalyses(session.analyses);
       host?.cancel();
+      unpark();
       setRadio(null);
       setShuffleState(false);
       setRepeat('off');
@@ -1817,11 +1859,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       window.setTimeout(() => setIndex(0), 0);
     } catch (e) {
       console.debug('[your dj] start failed', e);
-      toast.show(tx('web.music.yourDjIsntAvailable'));
+      if (isNewest()) toast.show(tx('web.music.yourDjIsntAvailable'));
     } finally {
       setYourDjStarting(false);
     }
-  }, [out, toast, seedAnalyses, dispatchDj, introduce, host]);
+  }, [newStart, out, toast, seedAnalyses, dispatchDj, introduce, host, unpark]);
 
   /** Apply a new direction (switch / request): it replaces what was coming up and starts with the next track. */
   const turnTo = useCallback((session: DjSession) => {
@@ -1981,7 +2023,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   }, [out, host]);
 
   /* ---------------- pick up where you left off ---------------- */
-  // The queue, song and position are kept on this device per profile (musicResume.ts) and restored paused.
+  // The queue, song and position are kept on this device per profile (musicResume.ts) and restored paused, with the radio
+  // or Endless mix it came from (radioTopUp.ts): that goes on after Play.
   const resumeStore = user ? resumeKey('web', user.id) : null;
   const restoredFor = useRef<string | null>(null);
   useEffect(() => {
@@ -1996,6 +2039,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     }
     if (!saved) return;
     parkedRef.current = { id: saved.queue[saved.index]!.id, ms: saved.positionMs };
+    setIsParked(true);
+    const back = restoredRadio(saved.radio);
+    if (back.radio) {
+      radioReq.current = back.request;
+      setRadio(back.radio);
+    } else if (back.mix) {
+      endlessAnchorRef.current = back.anchorIds ? { session: back.mix, ids: back.anchorIds } : null;
+      setMixSession(back.mix);
+      setEndless(true);
+    }
     setShuffleState(saved.shuffle);
     setQueue(saved.queue);
     setIndex(saved.index);
@@ -2004,7 +2057,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     if (!resumeStore || restoredFor.current !== resumeStore) return;
     const st = stateRef.current;
     // Nothing to keep (not restored yet, or emptied): leave what is stored; clear() removes it.
-    const data = toSaved(st.queue, st.index, parkedRef.current ? parkedRef.current.ms : st.positionMs, st.shuffle);
+    const goesOn = radioToSave({ radio: st.radio, request: radioReq.current, mix: st.mixSession, endless: st.endless, anchorIds: endlessAnchor(st.mixSession) });
+    const data = toSaved(st.queue, st.index, parkedRef.current ? parkedRef.current.ms : st.positionMs, st.shuffle, Date.now(), goesOn);
     if (!data) return;
     try {
       localStorage.setItem(resumeStore, JSON.stringify(data));
@@ -2019,7 +2073,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       /* private mode */
     }
   }, [resumeStore]);
-  useEffect(() => saveResume(), [queue, index, shuffle, saveResume]);
+  useEffect(() => saveResume(), [queue, index, shuffle, radio, mixSession, endless, saveResume]);
   useEffect(() => {
     if (!playing) {
       saveResume();
@@ -2042,9 +2096,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       queue, index, current, info, playing, loading, positionMs, durationMs, volume, muted, shuffle, repeat, chapters,
       playQueue: (items, start = 0, startMs, shuffleAll) => {
         if (!items.length) return;
+        newStart();
         out?.prime(wantGraph());
         abortGap(false);
         host?.cancel();
+        unpark();
         setRadio(null);
         dispatchDj({ type: 'end' });
         // Normal Play follows the Automix preference ("Play as mix" sessions end here).
@@ -2062,6 +2118,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         if (list.some((it) => it.type === 'track' || isStation(it))) announceMusicStart();
       },
       enqueue: (items, playNext) => {
+        if (!stateRef.current.queue.length) {
+          newStart();
+          unpark();
+        }
         setQueue((q) => {
           if (!q.length) {
             out?.prime(wantGraph());
@@ -2109,7 +2169,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         setQueue((q) => q.slice(0, index + 1));
       },
       clear: () => {
-        parkedRef.current = null;
+        newStart();
+        unpark();
         forgetResume();
         abortGap(false);
         host?.cancel();
@@ -2131,13 +2192,13 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         let list: Item[];
         if (s && queue.length > 1) {
           if (!shuffle) orderRef.current = queue;
-          list = [...(cur ? [cur] : []), ...shuffled(queue.filter((_, i) => i !== index))];
+          list = shuffledQueue(queue, index);
         } else if (!s && shuffle && orderRef.current) {
           // Back to the order before shuffling: tracks removed since stay out, tracks added since go at the end.
           const now = new Set(queue);
           const before = orderRef.current.filter((x) => now.has(x));
           const kept = new Set(before);
-          list = [...before, ...queue.filter((x) => !kept.has(x))];
+          list = apart([...before, ...queue.filter((x) => !kept.has(x))]);
         } else return;
         const at = cur ? list.indexOf(cur) : -1;
         setQueue(list);
@@ -2171,6 +2232,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       setAutomix: (on) => {
         if (!on) {
           setMixSession(null);
+          setRadio((r) => (r?.blend ? { ...r, blend: false } : r));
           dispatchDj({ type: 'end' });
           if (blendRef.current) completeBlend();
         }
@@ -2211,7 +2273,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [queue, index, current, forgetResume, info, playing, loading, positionMs, durationMs, volume, muted, shuffle, repeat, chapters, next, prev, goto, togglePlayback, pausePlayback, cast, casting, sleep, setSleep, radio, startRadio, cancelHandover, outputApi, altSource, rate,
+    [queue, index, current, forgetResume, unpark, info, playing, loading, positionMs, durationMs, volume, muted, shuffle, repeat, chapters, next, prev, goto, togglePlayback, pausePlayback, cast, casting, sleep, setSleep, radio, startRadio, cancelHandover, outputApi, altSource, rate,
       automixOn, automixPref, eq, setEq, mixStyle, mixSession, playAsMix, endless, blend, savePref, completeBlend, user?.preferences.automix,
       yourDj, yourDjStarting, startYourDj, djSwitch, djRequest, djLove, hostState, hostMuted, hostMode, host, abortGap, dispatchDj],
   );
@@ -2222,7 +2284,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     playQueue: (...a) => latest.current.playQueue(...a),
     playAsMix: (...a) => latest.current.playAsMix(...a),
     startYourDj: () => latest.current.startYourDj(),
-  }), []);
+    newStart,
+  }), [newStart]);
 
   return (
     <Ctx.Provider value={value}>
@@ -2243,6 +2306,7 @@ export function usePlayItem() {
   const toast = useToast();
   return useCallback(
     async (item: Item, opts: { shuffle?: boolean; fromStart?: boolean } & TrackChoice = {}) => {
+      let isNewest = () => true;
       try {
         // A plugin's film, episode or channel: the source player; its song plays below like a library track.
         if (isExternal(item) && item.external.kind !== 'track') {
@@ -2263,25 +2327,31 @@ export function usePlayItem() {
           music.playQueue([item]);
           return;
         }
+        // These look up their songs first: what is started meanwhile stays.
+        if (isAudio(item) || ['podcast', 'audiobook', 'album', 'artist', 'playlist'].includes(item.type)) isNewest = music.newStart();
         if (item.type === 'podcast') {
           const ep = await api.items.next(item.id).catch(() => null);
+          if (!isNewest()) return;
           if (ep) music.playQueue([ep]);
           else toast.show(tx('web.music.noEpisodesToPlay'));
           return;
         }
         if (item.type === 'audiobook') {
           const parts = (await api.items.children(item.id, { sort: 'index', limit: 1000 })).items.filter(isAudio);
+          if (!isNewest()) return;
           if (!parts.length) {
             toast.show(tx('web.music.nothingToPlay'));
             return;
           }
           const resumeAt = opts.fromStart ? null : await api.items.next(item.id).catch(() => null);
+          if (!isNewest()) return;
           const i = resumeAt ? parts.findIndex((p) => p.id === resumeAt.id) : 0;
           music.playQueue(i >= 0 && resumeAt ? parts.map((p) => (p.id === resumeAt.id ? resumeAt : p)) : parts, Math.max(0, i));
           return;
         }
         if (isAudio(item) && item.parentId) {
           const album = (await api.items.children(item.parentId, { sort: 'index', limit: 1000 }).catch(() => null))?.items.filter(isAudio) ?? [];
+          if (!isNewest()) return;
           const i = album.findIndex((t) => t.id === item.id);
           if (i >= 0) music.playQueue(album, i);
           else music.playQueue([item]);
@@ -2289,8 +2359,10 @@ export function usePlayItem() {
         }
         if (item.type === 'album' || item.type === 'artist' || item.type === 'playlist' || item.type === 'track') {
           const tracks = await tracksFor(item);
+          if (!isNewest()) return;
           if (!tracks.length && item.type === 'playlist') {
             const kids = (await api.items.children(item.id, { limit: 500 })).items;
+            if (!isNewest()) return;
             const firstVideo = kids.find(isVideo);
             if (firstVideo) {
               navigate(playLink(firstVideo));
@@ -2313,7 +2385,7 @@ export function usePlayItem() {
         }
         navigate(`/item/${item.id}`);
       } catch (e) {
-        toast.error(e);
+        if (isNewest()) toast.error(e);
       }
     },
     [navigate, music, toast],
@@ -2336,18 +2408,20 @@ export function usePlayAsMix() {
   const toast = useToast();
   return useCallback(async (item: Item, opts: { shuffle?: boolean } = {}) => {
     if (!music) return;
+    const isNewest = music.newStart();
     try {
       const label = item.title;
       if (item.type === 'artist') return music.playAsMix({ label, source: { type: 'artist', id: item.id } });
       if (opts.shuffle && (item.type === 'album' || item.type === 'playlist')) return music.playAsMix({ label, source: { type: item.type, id: item.id } });
       const tracks = await tracksFor(item);
+      if (!isNewest()) return;
       if (!tracks.length) {
         toast.show(tx('web.music.nothingToMixHere'));
         return;
       }
       return music.playAsMix({ label, items: tracks });
     } catch (e) {
-      toast.error(e);
+      if (isNewest()) toast.error(e);
     }
   }, [music, toast]);
 }

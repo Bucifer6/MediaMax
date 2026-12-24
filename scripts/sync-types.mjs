@@ -19,6 +19,17 @@ for (const dest of ['server/src/services/profanity.ts', 'web/src/player/profanit
   copyFileSync('shared/src/profanity.ts', dest);
   console.log(`Synced shared/src/profanity.ts -> ${dest}`);
 }
+// Which file of a title a player is on, which file its track numbers belong to, and what it shows with an answer. How
+// often it tells the server of a skip.
+for (const f of ['fileFollow.ts', 'filmStart.ts', 'skipReports.ts']) for (const dir of ['web/src/player', 'apps/mobile/src/player']) {
+  copyFileSync(`shared/src/${f}`, `${dir}/${f}`);
+  console.log(`Synced shared/src/${f} -> ${dir}/${f}`);
+}
+// A paused Chromecast and a skip that needs a new stream.
+for (const dest of ['web/src/player/castPause.ts', 'apps/mobile/src/cast/pause.ts']) {
+  copyFileSync('shared/src/castPause.ts', dest);
+  console.log(`Synced shared/src/castPause.ts -> ${dest}`);
+}
 // Interface translations: the translator and every language's catalogue.
 for (const dir of ['server/src/services/i18n', 'web/src/i18n', 'apps/mobile/src/i18n']) {
   mkdirSync(`${dir}/locales`, { recursive: true });
@@ -34,6 +45,11 @@ for (const dest of ['server/src/services/dj/djOverlap.ts', 'web/src/player/djOve
 for (const dest of ['web/src/player/musicResume.ts', 'apps/mobile/src/player/musicResume.ts']) {
   copyFileSync('shared/src/musicResume.ts', dest);
   console.log(`Synced shared/src/musicResume.ts -> ${dest}`);
+}
+// Which songs of a radio's top-up go into the queue, web and phone.
+for (const dest of ['web/src/player/radioQueue.ts', 'apps/mobile/src/player/radioQueue.ts']) {
+  copyFileSync('shared/src/radioQueue.ts', dest);
+  console.log(`Synced shared/src/radioQueue.ts -> ${dest}`);
 }
 // Watch-together clock offset, expected room position and drift correction.
 for (const dest of ['server/src/services/syncClock.ts', 'web/src/player/syncClock.ts', 'apps/mobile/src/player/syncClock.ts']) {

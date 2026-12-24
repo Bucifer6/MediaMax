@@ -84,7 +84,7 @@ is free, with no licence, no per-device unlocks and no playback time limits.
 | Apple TV display matching (range + frame rate) | ✅ | ✅ | ✅ | ✅ (tvOS 17+) |
 | TV remote keys: media, channel ±, digits, colour keys, Info/Guide (Tizen, webOS, Android TV) | ✅ | 🟡 | 🟡 | ✅ |
 | "Hardware failed, used software" shown on the session | ❌ | ❌ | ❌ | ✅ |
-| Encoder throttling (pauses ffmpeg when far ahead) | ✅ | ✅ | ✅ | ✅ |
+| Encoder throttling (pauses ffmpeg when far ahead) | ✅ | ✅ | ✅ | ✅ (on Windows with the FFmpeg that comes with Vibe) |
 | Sidecar & embedded text subtitles → WebVTT | ✅ | ✅ | ✅ | ✅ |
 | Own subtitle renderer in every player, incl. Tizen/webOS TV mode — never the platform's text tracks or parser ([docs/PLAYBACK.md](PLAYBACK.md)) | 🟡 | 🟡 | 🟡 | ✅ |
 | ASS/SSA with full styling in the browser (libass/WASM, embedded MKV fonts, karaoke, animation; simplified fallback without WASM) | 🟡 | ✅ | 🟡 | ✅ |

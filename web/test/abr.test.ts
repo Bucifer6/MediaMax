@@ -1,7 +1,7 @@
 // Unit tests for the client ABR controller and bandwidth estimator (run: npm test -w web).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AbrController, BandwidthEstimator, Ewma, RESTART_ABR, SEGMENT_ABR, restartLevels, type AbrLevel } from '../src/player/abr.ts';
+import { AbrController, BandwidthEstimator, Ewma, RESTART_ABR, SEGMENT_ABR, renditionLevels, restartLevels, restartMode, restartTooSoon, stepRefused, type AbrLevel, type StreamLevel } from '../src/player/abr.ts';
 
 const MBPS = 1e6;
 const ladder: AbrLevel[] = [
@@ -143,4 +143,120 @@ test('restart mode: source on top, steps below it, calmer timings', () => {
   const c = new AbrController(lv, lv.length - 1, RESTART_ABR, 0);
   const d = run(c, 0, 10, { bw: 6 * MBPS, buf: 10 });
   assert.equal(lv[d[0].level].label, '720p');
+});
+
+/* A 9 Mbps copy plays because the connection was too slow for the main file of 60 Mbps. */
+const kinds = (levels: AbrLevel[]) => (levels as StreamLevel[]).map((l) => l.kind);
+const copyPlays = { method: 'direct', sourceBitrate: 9_000, maxBitrate: null } as const;
+
+/** What Auto goes to one after the other while the bandwidth stays the same. */
+function goesTo(m: { levels: StreamLevel[]; current: number }, bw: number, secs = 600) {
+  const c = new AbrController(m.levels, m.current, RESTART_ABR, 0);
+  return run(c, 0, secs, { bw: bw * MBPS, buf: 25 }).map((d) => (c.levels[d.level] as StreamLevel).kind);
+}
+
+test('the main file is one level above the copy that plays, for a connection fast enough for it', () => {
+  const m = restartMode(copyPlays, 60_000, 30 * MBPS)!;
+  assert.deepEqual(kinds(m.levels), ['step', 'step', 'step', 'step', 'original', 'main']);
+  assert.equal(Math.round(m.levels.at(-1)!.bitrate), 66 * MBPS);
+  assert.equal(m.levels[m.current].kind, 'original', 'the copy plays as it is');
+  assert.deepEqual(goesTo(m, 30), []);
+  assert.deepEqual(goesTo(m, 120), ['main']);
+  assert.equal(restartMode({ ...copyPlays, method: 'remux' }, 60_000, null)!.current, 4);
+});
+
+test('a copy converted for a slow connection goes back to the copy first', () => {
+  const m = restartMode({ ...copyPlays, method: 'transcode' }, 60_000, 3 * MBPS)!;
+  assert.equal(m.levels[m.current].label, '480p');
+  assert.deepEqual(goesTo(m, 20), ['step', 'step', 'original']);
+  // Converted though the connection is fast: that isn't the main file playing.
+  const fast = restartMode({ ...copyPlays, method: 'transcode' }, 60_000, 200 * MBPS)!;
+  assert.equal(fast.levels[fast.current].kind, 'original');
+  assert.deepEqual(goesTo(fast, 120), ['main']);
+});
+
+test('no main file to go to: the levels are those of the file that plays', () => {
+  const m = restartMode(copyPlays, null, 120 * MBPS)!;
+  assert.deepEqual(kinds(m.levels), ['step', 'step', 'step', 'step', 'original']);
+  assert.equal(m.current, 4);
+  assert.deepEqual(goesTo(m, 120), []);
+  assert.deepEqual(restartLevels(9_000, null, 60_000).map((l) => l.kbps), [720, 1500, 4000, 8000, null, null]);
+  assert.deepEqual(kinds(restartLevels(9_000, 20_000, 60_000)), ['step', 'step', 'step', 'step', 'original'], 'a set limit holds for the main file too');
+  assert.equal(restartMode({ method: 'direct', sourceBitrate: null, maxBitrate: 500 }, null, null), null, 'nothing to choose from');
+  assert.deepEqual(restartMode({ method: 'direct', sourceBitrate: 700, maxBitrate: null }, 60_000, null)!.current, 0, 'a copy smaller than every step');
+});
+
+test('a stream in several qualities: the original when only the speed was against it, and the main file above that', () => {
+  const variants = [{ bitrate: 1.8 * MBPS, height: 480 }, { bitrate: 4.5 * MBPS, height: 720 }];
+  const limited = { bandwidthLimited: true, sourceBitrate: 9_000 };
+  assert.deepEqual(kinds(renditionLevels(variants, limited, 60_000)), ['variant', 'variant', 'original', 'main']);
+  assert.deepEqual(kinds(renditionLevels(variants, limited, null)), ['variant', 'variant', 'original']);
+  assert.deepEqual(kinds(renditionLevels(variants, { bandwidthLimited: false, sourceBitrate: 9_000 }, 60_000)), ['variant', 'variant', 'main']);
+  assert.deepEqual(renditionLevels(variants, limited, null).map((l) => l.index), [0, 1, undefined]);
+});
+
+/** A step up is decided `since` ms after the last restart: whether it is dropped, and the steps decided in the minute after that. */
+const soonAfter = (mainKbps: number | null, since: number) => {
+  const m = restartMode({ ...copyPlays, method: 'transcode' }, mainKbps, 3 * MBPS)!;
+  const c = new AbrController(m.levels, m.current, RESTART_ABR, 0);
+  const at = 60_000;
+  const before = c.current;
+  const d = { level: before + 1, direction: 'up' as const, reason: 'bandwidth' as const };
+  c.setCurrent(d.level, at); // as update() does with a step it decides
+  const dropped = restartTooSoon({ c, levels: m.levels }, before, d, at, at - since);
+  return { dropped, stays: c.current === before, next: run(c, at + 1000, 60, { bw: 20 * MBPS, buf: 25 }).map((x) => x.level - before) };
+};
+
+test('a step up that came too soon after the last one is decided again later, when the main file is above', () => {
+  assert.deepEqual(soonAfter(60_000, 30_000), { dropped: true, stays: true, next: [1] });
+  assert.deepEqual(soonAfter(60_000, 60_000), { dropped: false, stays: false, next: [2] });
+});
+
+test('without a main file above, steps are as they were', () => {
+  assert.deepEqual(soonAfter(null, 30_000), { dropped: true, stays: false, next: [2] });
+  assert.deepEqual(soonAfter(null, 60_000), { dropped: false, stays: false, next: [2] });
+});
+
+/** When (s) Auto makes its steps up in ten minutes on a fast connection. `made`: what a step leads to. */
+const stepsUp = (levels: StreamLevel[], from: number, made: (m: { c: AbrController; levels: StreamLevel[] }, now: number) => AbrController) => {
+  const m = { c: new AbrController(levels, from, RESTART_ABR, 0), levels };
+  const at: number[] = [];
+  for (let now = 0; now < 600_000; now += 1000) {
+    const before = m.c.current;
+    const d = m.c.update({ now, bandwidth: 120 * MBPS, bufferS: 25, playing: true });
+    if (!d || restartTooSoon(m, before, d, now, at.length ? at.at(-1)! * 1000 : -Infinity)) continue;
+    at.push(now / 1000);
+    m.c = made(m, now);
+  }
+  return at;
+};
+
+test('the main file refused in passing is tried again, no more often than any other step up is made', () => {
+  const { levels, current } = restartMode(copyPlays, 60_000, null)!;
+  // The copy plays on, or had to be started again: that is a new stream.
+  const refused = stepsUp(levels, current, (m, now) => {
+    stepRefused(m, now);
+    assert.equal((m.c.levels[m.c.current] as StreamLevel).kind, 'original', 'the copy is what plays');
+    return m.c;
+  });
+  assert.deepEqual(stepsUp(levels, current, (_m, now) => new AbrController(levels, current, RESTART_ABR, now)), refused);
+  assert.deepEqual(refused.slice(0, 3), [45, 135, 225]);
+  // From the lowest quality up to the main file, every step a new stream.
+  const steps = stepsUp(levels, 0, (m, now) => new AbrController(levels, m.c.current, RESTART_ABR, now));
+  assert.deepEqual(steps, refused.slice(0, 5));
+});
+
+test('a refusal leaves Auto where it is when it hasn\'t gone up to the main file', () => {
+  const { levels, current } = restartMode(copyPlays, 60_000, null)!;
+  const c = new AbrController(levels, current, RESTART_ABR, 0);
+  for (const now of [1000, 2000]) stepRefused({ c, levels }, now);
+  assert.equal(c.current, current);
+});
+
+test('a step down waits 15 s after the last restart and is never put back', () => {
+  const m = restartMode(copyPlays, 60_000, null)!;
+  const c = new AbrController(m.levels, 0, RESTART_ABR, 0);
+  const d = { level: 0, direction: 'down' as const, reason: 'bandwidth' as const };
+  assert.deepEqual([14_000, 15_000].map((since) => restartTooSoon({ c, levels: m.levels }, 4, d, 60_000, 60_000 - since)), [true, false]);
+  assert.equal(c.current, 0);
 });

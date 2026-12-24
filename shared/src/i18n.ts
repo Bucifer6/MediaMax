@@ -127,6 +127,8 @@ const REASONS: ReasonRule[] = [
   [/^(.+) \(dual-layer\) remuxed to its HDR10 base layer$/i, 'player.reason.dualLayer', (m) => ({ format: m[1] })],
   [/^Dolby Vision can't be remuxed with its Dolby Vision signalling by this FFmpeg$/i, 'player.reason.doviFfmpegNoProfile', () => ({})],
   [/^Dolby Vision (.+) can't be remuxed with its Dolby Vision signalling by this FFmpeg$/i, 'player.reason.doviFfmpeg', (m) => ({ profile: m[1] })],
+  [/^Playing the (.+) version: the (.+) file would need converting$/i, 'player.reason.playingCopy', (m) => ({ copy: m[1], main: m[2] })],
+  [/^Converting the (.+) version: the (.+) file takes more work$/i, 'player.reason.convertingCopy', (m) => ({ copy: m[1], main: m[2] })],
 ];
 
 function matchRule(rules: ReasonRule[], text: string, t: Translate): string | null {

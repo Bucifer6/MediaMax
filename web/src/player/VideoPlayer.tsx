@@ -3,9 +3,9 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import '../styles/player.css';
 import '../styles/audio.css';
 import { RecapCard } from '../components/RecapCard';
-import type { AudioComforts, Item, Marker, PlaybackInfo, PlaybackRequest, Renderer, SubtitleStyle, TrickplayInfo } from '@mediamax/shared';
+import type { AudioComforts, Item, Marker, PlaybackInfo, PlaybackRequest, Renderer, SubtitleDownloadAnswer, SubtitleStyle, TrickplayInfo } from '@mediamax/shared';
 import { api } from '../api/endpoints';
-import { errorMessage } from '../api/client';
+import { ApiRequestError, errorMessage } from '../api/client';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useMusic } from './music';
@@ -19,7 +19,8 @@ import { getDeviceId } from '../api/device';
 import { RangeBadge, rangeDeliveryText } from '../components/HdrBadge';
 import { OptionList, Popover, SeekBar, VolumeControl } from './controls';
 import { useSyncPlay } from './syncplay';
-import { absoluteUrl, castContentType, castDeviceProfile, claimCast, useCast } from './cast';
+import { absoluteUrl, castContentType, castDeviceProfile, claimCast, useCast, type CastMedia } from './cast';
+import { castPause } from './castPause';
 import { CastMenu } from './CastMenu';
 import { useAirPlay, useRendererRemote } from './renderers';
 import { Icon } from '../components/Icon';
@@ -35,21 +36,27 @@ import { isResumable } from '../utils/items';
 import { SUBTITLE_FIELD_LABELS, SUBTITLE_OPTIONS, subtitlePreviewStyle, subtitleStyleOf, type SubtitlePresetField } from './subtitleStyle';
 import '../styles/screens-player.css';
 import { SubtitleOverlay, type SubtitleStatus } from './subtitles/SubtitleOverlay';
-import { hdrActive, hdrControlsOpacity, hdrSubtitleColor, pickAudio, pickSubtitle, shouldAutoSkip, visibleSubtitles, type SyncMap } from './playerPrefs';
+import { hdrActive, hdrControlsOpacity, hdrSubtitleColor, shouldAutoSkip, visibleSubtitles, type SyncMap } from './playerPrefs';
 import { ParentalGuideCard, SegmentSubmit } from './SegmentTools';
 import { EpisodesDrawer, PauseOverlay, PlayerClock, PostPlayRecs, useLetterbox } from './PlayerExtras';
 import { PICTURE_MODES, pictureStyle, type PictureMode } from './letterbox';
-import { useAdaptive } from './useAdaptive';
+import { useAdaptive, type AutoTarget } from './useAdaptive';
 import { initialBandwidth } from './bandwidth';
 import { formatBps } from './abr';
 import { VideoPair, whenPlayable } from './videoPair';
 import { helpForReason, helpPath, reasonLabel } from '../utils/helpLinks';
 import { useMarathon } from './Marathon';
-import { buildPlaybackRequest, preferredAudioIndex } from './warmupCore';
+import { buildCastRequest, buildPlaybackRequest, SUBTITLE_FORMATS } from './warmupCore';
 import { prepareItem } from './warmup';
 import { formatLocale, t as tr, type MessageKey } from '../i18n';
 import { withTextFilter } from './profanity';
 import { reconnectBudget } from './reconnect';
+import { fileFields, fileGone, fileShown, fileStopped, fileTracks, mainLeft, newFollow, playedFile, type FileKind } from './fileFollow';
+import { answerOf, kindOver, linkedTracks, olderTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
+import { afterRefusal, copyCutOff, fileAfter, mainAbove, stepKind, subtitleLost } from './mainStep';
+import { afterStreamFailure, hasRest, watchEnd } from './streamFailure';
+import { skipReports } from './skipReports';
+import { PAST_END, type FatalCause } from './hlsRecovery';
 
 const pictureLabel = (m: PictureMode) => tr(`player.picture.${m}` as MessageKey);
 const skipLabel = (type: string) => tr(`player.skip.${type}` as MessageKey);
@@ -138,16 +145,23 @@ function audioFxText(pi: PlaybackInfo | null, c: AudioComforts, webFx: boolean):
 }
 
 interface StartOpts {
+  /** Whether the server may choose the file or carries on with the one playing now. The file and its track numbers: followRef. */
+  kind: FileKind;
   startMs: number;
-  audioIndex?: number;
-  subtitleIndex: number | null;
+  /** Draw the chosen subtitle into the picture. */
   burn: boolean;
   maxBitrate: number | null;
   /** Automatic quality: adaptive stream + measured bandwidth (abr.ts / useAdaptive.ts). */
   auto?: boolean;
   /** Bandwidth (kbps) to report for this start (an ABR restart); otherwise the current estimate / probe is used. */
   measuredKbps?: number | null;
+  /** The player's own doing, after a failure or for another quality, or a skip on a Cast device: a film the viewer has paused stays paused. Every other start plays. */
+  keepPause?: boolean;
 }
+/** What the next start keeps of the last one: each says its own kind. */
+type KeptOpts = Omit<StartOpts, 'kind'>;
+
+const stopStream = (sessionId: string) => void api.playback.stop(sessionId).catch(() => {});
 
 export default function VideoPlayer() {
   const { itemId = '' } = useParams();
@@ -165,6 +179,10 @@ export default function VideoPlayer() {
   const castingRef = useRef(false);
   const castSidRef = useRef<string | null>(null);
   const castOffsetRef = useRef(0);
+  /** Where the Cast device goes, until it says it is there: a stream is made and loaded for it, the one it has is checked for that place, or it was told. */
+  const castGoing = useRef<{ ms: number; state: 'loading' | 'checking' | 'told' } | null>(null);
+  /** Whether the Cast device is to stay paused when a skip needs a new stream (castPause.ts). */
+  const castHold = useRef(castPause());
   const [casting, setCasting] = useState(false);
   const prefs = { ...DEFAULT_PREFERENCES, ...(user?.preferences ?? {}) };
   const subStyle = subtitleStyleOf(prefs.subtitleStyle);
@@ -188,8 +206,30 @@ export default function VideoPlayer() {
   const offsetRef = useRef(0);
   const pendingSeek = useRef<number | null>(null);
   const [autoQuality, setAutoQuality] = useState(prefs.maxBitrate == null && prefs.autoQuality !== false);
-  const optsRef = useRef<StartOpts>({ startMs: 0, subtitleIndex: null, burn: false, maxBitrate: prefs.maxBitrate, auto: autoQuality });
+  const optsRef = useRef<KeptOpts>({ startMs: 0, burn: false, maxBitrate: prefs.maxBitrate, auto: autoQuality });
+  /** The file being played, and the sound track and subtitle as numbers of that file (fileFollow.ts). */
+  const followRef = useRef(newFollow());
+  /** The kind of the last start for as long as it has no answer. */
+  const openKind = useRef<FileKind | null>(null);
+  /** The number a subtitle in the menu has now: a download or delete moves it, and the menu is as old as `info`. */
+  const numberNow = useRef<(index: number) => number | null>((index) => index);
   const skippedMarkers = useRef(new Set<string>());
+  /** The files that have shown a picture in this film: a later failure is a dropout to recover from, not a bad file. */
+  const shownFiles = useRef(new Set<string>());
+  const hasShown = (mediaId: string | null | undefined) => shownFiles.current.has(mediaId ?? '');
+  /** The copy that played until Auto left it for the main file. */
+  const leftCopy = useRef<string | null>(null);
+  /** The main file failed or lacks the subtitle that is on: Auto doesn't try it again in this film. A refusal for another reason passes. */
+  const mainOut = useRef(false);
+  /** The viewer has paused the film. `video.paused` doesn't tell: it is also true while a stream loads, and after an error. */
+  const viewerPaused = useRef(false);
+  /** The stream that has reached the end of a film shorter than its file claims: nothing more is loaded. `reach`: see FatalCause. */
+  const lastStream = useRef<{ me: Attached; reach: number } | null>(null);
+  const allLoaded = () => lastStream.current !== null && lastStream.current.me === attached.current;
+  /** The film has ended there. */
+  const endedEarly = useRef(false);
+  /** The viewer's skips within the stream, on their way to the server. */
+  const skips = useRef(skipReports());
 
   const [item, setItem] = useState<Item | null>(null);
   const [info, setInfo] = useState<PlaybackInfo | null>(null);
@@ -198,6 +238,8 @@ export default function VideoPlayer() {
   const bufferingRef = useRef(true);
   bufferingRef.current = buffering;
   const [paused, setPaused] = useState(true);
+  const pausedRef = useRef(true);
+  pausedRef.current = paused;
   const [positionMs, setPositionMs] = useState(0);
   const [bufferedMs, setBufferedMs] = useState(0);
   const [volume, setVolume] = useState(() => {
@@ -249,10 +291,6 @@ export default function VideoPlayer() {
     keySeekTimer.current = window.setTimeout(() => setKeySeekMs(null), 1500);
   };
   const [subSearch, setSubSearch] = useState(false);
-  /** Subtitle index to select once the next PlaybackInfo arrives (after an online download). */
-  const pendingSubPick = useRef<number | null>(null);
-  /** The item whose default subtitle choice has been applied (later sessions of it keep the current choice). */
-  const subsInitFor = useRef<string | null>(null);
   /** Subtitle / audio sync offsets (ms); positive = later. */
   const [subDelayMs, setSubDelayMs] = useState(() => loadSync(itemId).sub);
   const [audioDelayMs, setAudioDelayMs] = useState(() => Math.max(0, loadSync(itemId).audio));
@@ -288,6 +326,7 @@ export default function VideoPlayer() {
     setAutoBusy(true);
     try {
       const r = await api.subtitles.autoSync(item.id, { mediaId: info.mediaId, subtitleIndex: track.index, referenceIndex });
+      if (infoRef.current?.mediaId !== info.mediaId) return; // another file plays by now: the number is another subtitle's
       if (r.score < 0.3) {
         toast.show(tr('player.autoSyncNoMatch'));
         return;
@@ -306,23 +345,27 @@ export default function VideoPlayer() {
   useEffect(() => setShowRecap(true), [itemId]);
 
   /* ---------------- adaptive quality (Auto) ---------------- */
-  const restartRef = useRef<(kbps: number) => void>(() => {});
+  const restartRef = useRef<(kbps: number, target: AutoTarget) => void>(() => {});
   const adaptive = useAdaptive({
     enabled: autoQuality && !casting,
     info,
     attached,
-    video: () => videoRef.current,
-    onRestart: (kbps) => restartRef.current(kbps),
+    // Another quality is no use for the last seconds of a film that is all here.
+    video: () => (allLoaded() ? null : videoRef.current),
+    mainKbps: (pi) => (mainOut.current ? null : mainAbove(followRef.current, pi)),
+    onRestart: (kbps, _direction, target) => restartRef.current(kbps, target),
     notify: (text, kind) => (kind === 'down' ? toast.show(text) : flash(text)),
   });
   const adaptiveRef = useRef(adaptive);
   adaptiveRef.current = adaptive;
   /** Stream that is being replaced by a seamless switch: its errors (its session has ended) are expected. */
   const retiringRef = useRef<Attached | null>(null);
+  /** The stream of a seamless switch, in the standby <video> until it takes over. */
+  const standbyRef = useRef<Attached | null>(null);
   /** Bumped by every (re)start, so an in-flight seamless switch knows it was overtaken. */
   const genRef = useRef(0);
-  /** The start() generation whose stream has played (a later failure is a dropout to recover from, not a bad start). */
-  const playedGenRef = useRef(-1);
+  /** The seamless switch to the main file that is under way, for as long as nothing overtook it (`gen`). */
+  const climbing = useRef<{ gen: number; kbps: number } | null>(null);
   const reconnects = useRef(reconnectBudget());
 
   /** Playback request: the subtitle formats we render, and in Auto mode the adaptive flag + measured bandwidth. */
@@ -340,15 +383,21 @@ export default function VideoPlayer() {
     }
     // Same builder as the instant-play warm-up (warmup.ts), so a prepared stream is adopted.
     return buildPlaybackRequest({
-      startMs: opts.startMs, audioIndex: opts.audioIndex, subtitleIndex: opts.subtitleIndex, burn: opts.burn, maxBitrate: opts.maxBitrate ?? null,
+      startMs: opts.startMs, file: fileFields(followRef.current, opts.kind), burn: opts.burn, maxBitrate: opts.maxBitrate ?? null,
       auto: !!opts.auto, kbps, profile: profileWithBitrate, comforts: comfortRequest(comfortsRef.current, audioCaps()?.webAudioFx ?? false),
     });
   };
-  const abrAttachOptions = (opts: StartOpts) => ({
+  const filmAttachOptions = (opts: StartOpts) => ({
+    film: true,
     manualLevels: !!opts.auto,
     onFragment: adaptiveRef.current.onFragment,
     onLevelSwitched: adaptiveRef.current.onLevelSwitched,
   });
+
+  /** The element of this stream is emptied and loaded again at the same place, which counts until the picture is there, as for a new stream. */
+  const keepPlace = (me: Attached | null, at: number) => {
+    if (me && attached.current === me) pendingSeek.current ??= offsetRef.current + at * 1000;
+  };
 
   // The two <video> elements (videoPair.ts) live in a host div the player owns.
   useLayoutEffect(() => {
@@ -387,18 +436,24 @@ export default function VideoPlayer() {
   const rateRef = useRef(rate);
   rateRef.current = rate;
 
+  const castMs = useCallback(() => castGoing.current?.ms ?? castOffsetRef.current + castRef.current.remote.currentTime * 1000, []);
   const currentMs = useCallback(() => {
-    if (castingRef.current) return castOffsetRef.current + castRef.current.remote.currentTime * 1000;
+    if (castingRef.current) return castMs();
     if (pendingSeek.current != null) return pendingSeek.current;
     const v = videoRef.current;
     return v ? offsetRef.current + v.currentTime * 1000 : 0;
-  }, []);
+  }, [castMs]);
 
-  const report = useCallback((state: 'playing' | 'paused' | 'stopped', keepalive = false) => {
+  /** `skippedTo`: the viewer has just skipped there (ProgressReport.seeked), and the player may not be there yet. */
+  const report = useCallback((state: 'playing' | 'paused' | 'stopped', keepalive = false, skippedTo?: number) => {
     const sid = sessionRef.current;
     if (!sid) return;
     if (!attached.current && state !== 'stopped') return;
-    api.playback.progress(sid, { positionMs: Math.round(currentMs()), durationMs: durationMs || undefined, state, sessionId: sid, itemId, subtitleIndex: subtitleIndexRef.current }, keepalive).catch(() => {});
+    // A film that ended before the length its file claims has been watched to its end.
+    const at = skippedTo ?? ((endedEarly.current && durationMs) || currentMs());
+    // What it really plays at: watching together moves it a little. Of a Cast device's speed this page knows nothing.
+    const speed = castingRef.current ? 1 : videoRef.current?.playbackRate ?? 1;
+    api.playback.progress(sid, { positionMs: Math.round(at), durationMs: durationMs || undefined, state, sessionId: sid, itemId, subtitleIndex: subtitleIndexRef.current, ...(speed !== 1 ? { playbackRate: speed } : {}), ...(skippedTo !== undefined ? { seeked: true } : {}) }, keepalive).catch(() => {});
   }, [currentMs, durationMs, itemId]);
 
   const endSession = useCallback((keepalive = false, replacing = false) => {
@@ -412,9 +467,8 @@ export default function VideoPlayer() {
   const reportCast = useCallback((state: 'playing' | 'paused' | 'stopped', keepalive = false) => {
     const sid = castSidRef.current;
     if (!sid) return;
-    const pos = castOffsetRef.current + castRef.current.remote.currentTime * 1000;
-    api.playback.progress(sid, { positionMs: Math.round(pos), durationMs: durationMs || undefined, state, sessionId: sid, itemId }, keepalive).catch(() => {});
-  }, [durationMs, itemId]);
+    api.playback.progress(sid, { positionMs: Math.round(castMs()), durationMs: durationMs || undefined, state, sessionId: sid, itemId }, keepalive).catch(() => {});
+  }, [castMs, durationMs, itemId]);
 
   const endCastSession = useCallback((keepalive = false) => {
     const sid = castSidRef.current;
@@ -426,38 +480,62 @@ export default function VideoPlayer() {
 
   const itemRef = useRef(item);
   itemRef.current = item;
-  const subtitleRef = useRef<number | null>(null);
+
+  /** A stream takes over: show it, with the sound and subtitle the server found in its file. */
+  const showStream = (pi: PlaybackInfo, burn: boolean) => {
+    const shown = tracksAfter(followRef.current, pi, burn);
+    followRef.current = shown.follow;
+    openKind.current = null;
+    numberNow.current = (index) => index;
+    optsRef.current = { ...optsRef.current, burn: shown.burned };
+    infoRef.current = pi;
+    setInfo(pi);
+    setBurned(shown.burned);
+    setAudioIndex(shown.audio);
+    if (shown.subtitle !== undefined) setSubtitleIndex(shown.subtitle);
+    if (shown.newFile) {
+      // AutoSync results go by the numbers of the file they were made for.
+      setSyncMaps({});
+      setAutoRef(null);
+    }
+    return shown;
+  };
+
+  /** The stream of the last answer shows its picture: a later failure is a dropout to reconnect from. */
+  const pictureShown = (mediaId: string | undefined) => {
+    shownFiles.current.add(mediaId ?? '');
+    followRef.current = fileShown(followRef.current);
+  };
 
   /** Start (or restart) playback on the Cast device with a Chromecast-friendly stream. */
   const startCastRef = useRef<(opts: StartOpts) => Promise<void>>(async () => {});
   startCastRef.current = async (opts: StartOpts) => {
-    optsRef.current = opts;
+    const gen = ++genRef.current;
+    // Overtaken by another start, or no longer casting.
+    const stale = () => gen !== genRef.current || !castingRef.current;
+    const loadStream = castHold.current.streamAsked(!!opts.keepPause);
+    optsRef.current = { ...opts, keepPause: undefined };
+    openKind.current = kindOver(openKind.current, opts.kind);
     setError(null);
     endCastSession();
+    castGoing.current = { ms: opts.startMs, state: 'loading' };
     try {
-      const pi = await api.playback.start(itemId, {
-        startMs: Math.round(opts.startMs),
-        audioStreamIndex: opts.audioIndex,
-        subtitleStreamIndex: opts.burn ? opts.subtitleIndex : undefined,
-        burnSubtitles: opts.burn || undefined,
-        deviceProfile: castDeviceProfile(opts.maxBitrate),
-      });
-      if (!castingRef.current) {
-        api.playback.stop(pi.sessionId).catch(() => {});
-        return;
-      }
+      const request = buildCastRequest({ startMs: opts.startMs, file: fileFields(followRef.current, openKind.current), burn: opts.burn, deviceProfile: castDeviceProfile(opts.maxBitrate) });
+      const pi = await answerOf(api.playback.start(itemId, request), stale, stopStream);
+      if (!pi) return;
       castSidRef.current = pi.sessionId;
       castOffsetRef.current = pi.streamStartMs ?? 0;
-      setInfo(pi);
-      setBurned(opts.burn);
+      const shown = showStream(pi, opts.burn);
       setBuffering(false);
       setPositionMs(opts.startMs);
       const base = system?.publicUrl;
       const it = itemRef.current;
-      const subs = opts.burn ? [] : pi.subtitles;
-      const active = subs.findIndex((x) => x.index === subtitleRef.current);
+      const subs = shown.burned ? [] : pi.subtitles;
+      const subtitleNow = shown.subtitle === undefined ? subtitleIndexRef.current : shown.subtitle;
+      const active = subs.findIndex((x) => x.index === subtitleNow);
       claimCast('video');
-      await castRef.current.load({
+      const device = { loadMedia: (m: CastMedia) => castRef.current.load(m), play: async () => castRef.current.setPaused(false), pause: async () => castRef.current.setPaused(true) };
+      const paused = await loadStream<CastMedia>(device, {
         url: absoluteUrl(pi.url, base)!,
         contentType: castContentType(pi.mimeType, pi.isHls),
         kind: it?.type === 'episode' ? 'episode' : it?.type === 'movie' ? 'movie' : 'generic',
@@ -468,28 +546,38 @@ export default function VideoPlayer() {
         // The Cast device loads the files itself: ask the server for them with this viewer's word filter applied.
         subtitles: subs.map((x) => ({ url: withTextFilter(absoluteUrl(x.url, base)!, prefs.subtitleFilter), language: x.language, label: x.title || languageName(x.language) })),
         activeSubtitle: active >= 0 ? active : null,
-      });
-      reportCast('playing');
+      }, () => null); // a room's Play and Pause come through castPlay
+      if (stale()) return;
+      setPaused(paused);
+      reportCast(paused ? 'paused' : 'playing');
+      castGoing.current = { ms: opts.startMs, state: 'told' };
     } catch (e) {
-      setError(errorMessage(e));
+      if (!stale()) setError(errorMessage(e));
     }
   };
 
   /* ---------------- start / restart playback ---------------- */
   const start = useCallback(async (opts: StartOpts) => {
+    skips.current.cancel();
     const v = videoRef.current;
     if (!v) return;
     if (castingRef.current) {
       await startCastRef.current(opts);
       return;
     }
-    optsRef.current = { ...opts, measuredKbps: undefined };
+    const kind = kindOver(openKind.current, opts.kind);
+    openKind.current = kind;
+    optsRef.current = { ...opts, measuredKbps: undefined, keepPause: undefined };
+    if (!opts.keepPause) viewerPaused.current = false;
     const gen = ++genRef.current;
     // Overtaken by another (re)start, an item change / unmount, or casting while a step was in flight.
     const stale = () => gen !== genRef.current || castingRef.current;
     retiringRef.current = null;
+    endedEarly.current = false;
     setError(null);
     setBuffering(true);
+    // Until the new stream plays, the position is where it will start: another skip or change goes on from there.
+    pendingSeek.current = opts.startMs;
     endSession(false, true);
     attached.current?.destroy();
     attached.current = null;
@@ -497,28 +585,33 @@ export default function VideoPlayer() {
       preloadHls();
       await Promise.all([capabilitiesReady(), audioCapsReady()]); // HDR / 10-bit + multichannel detection in parallel
       if (stale()) return;
-      const pi = await api.playback.start(itemId, await playbackRequest(opts));
-      if (stale()) {
-        api.playback.stop(pi.sessionId).catch(() => {});
+      const request = await playbackRequest({ ...opts, kind });
+      if (stale()) return; // sent now, it would end the start that replaced it
+      const pi = await answerOf(api.playback.start(itemId, request), stale, stopStream);
+      if (!pi) return;
+      if (kind === 'main' && subtitleLost(followRef.current.subtitle, infoRef.current?.subtitles ?? [], pi)) {
+        mainOut.current = true;
+        stopStream(pi.sessionId);
+        void start({ ...opts, kind: 'carry' });
         return;
       }
       sessionRef.current = pi.sessionId;
       offsetRef.current = pi.streamStartMs ?? 0;
       pendingSeek.current = opts.startMs > 0 ? opts.startMs : pi.startMs > 0 ? pi.startMs : null;
-      infoRef.current = pi;
-      setInfo(pi);
-      setBurned(opts.burn);
+      showStream(pi, opts.burn);
       let me: Attached | null = null;
       const seekTo = pendingSeek.current != null ? (pendingSeek.current - (pi.streamStartMs ?? 0)) / 1000 : 0;
-      v.addEventListener('playing', () => {
-        if (gen === genRef.current) playedGenRef.current = gen;
+      // A film that stays paused shows its picture without playing.
+      v.addEventListener(opts.keepPause && viewerPaused.current ? 'canplay' : 'playing', () => {
+        if (gen === genRef.current) pictureShown(pi.mediaId);
       }, { once: true });
       me = await attachStream(v, pi, {
-        ...abrAttachOptions(opts),
+        ...filmAttachOptions(opts),
         // hls.js fetches the resume fragment first instead of segment 0 (a transcode would encode both).
         // Zero is intentional. The HLS default joins an unfinished film at its live edge.
         startPosition: Math.max(0, seekTo),
-        onFatal: (kind, msg) => streamFailedRef.current(me, kind, msg, gen, pi, opts),
+        onReload: (at) => keepPlace(me, at),
+        onFatal: (_kind, msg, cause) => streamFailedRef.current(me, msg, cause, pi),
       });
       if (stale()) {
         me.destroy();
@@ -534,33 +627,74 @@ export default function VideoPlayer() {
         else if (v.seekable.length > 0) v.currentTime = local;
       }
       v.playbackRate = rateRef.current;
-      await v.play().catch(() => setPaused(true));
+      if (opts.keepPause && viewerPaused.current) report('paused'); // no 'pause' event comes to tell the server
+      else await v.play().catch(() => setPaused(true));
     } catch (e) {
-      if (gen !== genRef.current) return;
+      if (stale()) return;
+      // The file asked for. Where the server chose, the one it chose before.
+      const asked = fileFields(followRef.current, kind).mediaId ?? followRef.current.playing;
+      const next = afterRefusal(e instanceof ApiRequestError ? e.code : null, { kind, copy: leftCopy.current, shown: hasShown(asked), left: mainLeft(followRef.current) });
+      if (next === 'file' && nextFileRef.current(asked, opts.startMs)) return;
+      if (next === 'copy') {
+        leftCopy.current = null;
+        void start({ ...opts, kind: 'carry' });
+        return;
+      }
       setError(errorMessage(e));
       setBuffering(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId, endSession, rate]);
 
+  /** `failed` can't be played here: go on at the same place with what comes next. False: nothing is left. */
+  const nextFileRef = useRef<(failed: string | null, startMs: number) => boolean>(() => false);
+  nextFileRef.current = (failed, startMs) => {
+    const next = fileAfter(followRef.current, failed, leftCopy.current);
+    if (!next) return false;
+    followRef.current = next;
+    leftCopy.current = null;
+    mainOut.current = true;
+    toast.show(tr('player.switchingStream'));
+    void start({ ...optsRef.current, kind: 'carry', startMs, keepPause: true });
+    return true;
+  };
+
+  /** The film is shorter than its file claims, and this stream has its end: it ends normally, once that has been played. */
+  const playOut = (me: Attached | null, reach: number, msg: string) => {
+    const v = videoRef.current;
+    if (!v) return;
+    lastStream.current = me && { me, reach };
+    watchEnd(v, reach, (over) => {
+      if (!over) {
+        if (reconnects.current.take()) void start({ ...optsRef.current, kind: 'carry', startMs: currentMs() });
+        else {
+          v.pause();
+          setError(msg);
+        }
+        return;
+      }
+      endedEarly.current = true;
+      setEnded(true);
+      setBuffering(false);
+      setPositionMs(durationMs);
+      report('stopped');
+      v.pause();
+    }, () => attached.current === me);
+  };
+
   /** A stream (from start() or a seamless switch) failed for good. */
-  const streamFailedRef = useRef<(me: Attached | null, kind: string, msg: string, gen: number, pi: PlaybackInfo, opts: StartOpts) => void>(() => {});
-  streamFailedRef.current = (me, kind, msg, gen, pi, opts) => {
+  const streamFailedRef = useRef<(me: Attached | null, msg: string, cause: FatalCause | undefined, pi: PlaybackInfo) => void>(() => {});
+  streamFailedRef.current = (me, msg, cause, pi) => {
     // A stream that was already replaced (seamless switch) may fail as its session ends: not an error.
     if (me && (attached.current !== me || retiringRef.current === me)) return;
-    if (kind === 'native' && pi.method === 'direct' && !opts.burn) {
-      // Browser couldn't decode the original — ask the server to transcode.
-      toast.show(tr('player.switchingStream'));
-      void start({ ...opts, startMs: currentMs() || opts.startMs, burn: false, maxBitrate: opts.maxBitrate ?? 20000, auto: false });
-      return;
-    }
-    // It had been playing: the session ended (long pause, server restart) or the network dropped for longer
-    // than hls.js retries. Pick up where it was with a fresh session instead of ending on an error.
-    if (playedGenRef.current === gen && gen === genRef.current && !castingRef.current && reconnects.current.take()) {
-      void start({ ...optsRef.current, startMs: currentMs() || opts.startMs });
-      return;
-    }
-    setError(msg);
+    const startMs = currentMs() || optsRef.current.startMs;
+    if (cause?.status !== PAST_END) followRef.current = fileStopped(followRef.current);
+    // 'reconnect': the session ended (long pause, server restart) or the network dropped for longer than hls.js retries.
+    // Pick up where it was with a fresh session instead of ending on an error.
+    const next = afterStreamFailure({ ...cause, shown: hasShown(pi.mediaId), gone: fileGone(followRef.current), canReconnect: reconnects.current.take });
+    if (next === 'end') playOut(me, cause?.reach ?? 0, msg);
+    else if (next === 'reconnect') void start({ ...optsRef.current, kind: 'carry', startMs, keepPause: true });
+    else if (next === 'error' || !nextFileRef.current(pi.mediaId ?? null, startMs)) setError(msg);
   };
 
   /**
@@ -568,26 +702,55 @@ export default function VideoPlayer() {
    * The new stream starts a few seconds ahead in the standby <video> while the current one keeps playing from its
    * buffer; when the playhead reaches the switch point the elements swap. Falls back to a plain restart when that
    * isn't possible (paused, Picture-in-Picture, Web Audio delay routing, casting).
+   * Another quality of the same file, except from a copy up `to` the main file: the copy, which plays, carries on when
+   * that doesn't work out.
    */
-  const seamlessRestart = async (kbps: number) => {
+  const seamlessRestart = async (kbps: number, to: AutoTarget) => {
     const old = videoRef.current;
     const pair = pairRef.current;
-    const opts: StartOpts = { ...optsRef.current, auto: true };
-    if (!old || !pair || castingRef.current || old.paused || audioGraph.current || document.pictureInPictureElement === old) {
-      void start({ ...opts, startMs: currentMs() || opts.startMs, measuredKbps: kbps });
+    const up = to === 'main';
+    // In place of a switch that is under way (another subtitle, or none like it in the main file): the viewer may have paused since.
+    const again = climbing.current?.gen === genRef.current;
+    const opts: StartOpts = { ...optsRef.current, kind: stepKind(to), auto: true };
+    if (!old || !pair || castingRef.current || (old.paused && !again) || audioGraph.current || document.pictureInPictureElement === old) {
+      if (up) leftCopy.current = followRef.current.playing;
+      void start({ ...opts, startMs: currentMs() || opts.startMs, measuredKbps: kbps, keepPause: true });
       return;
     }
     const gen = ++genRef.current;
+    climbing.current = up ? { gen, kbps } : null;
+    standbyRef.current?.destroy();
+    standbyRef.current = null;
+    const stale = () => gen !== genRef.current || castingRef.current;
+    /** The new stream is no use. `replaced`: the server has ended the session of the old one, which only has its buffer left. */
+    const carryOn = (replaced: boolean) => {
+      climbing.current = null;
+      if (replaced) void start({ ...opts, kind: 'carry', startMs: currentMs(), measuredKbps: kbps, keepPause: true });
+      else if (up) adaptiveRef.current.refused();
+    };
+    /** The main file is no use, and the server has ended the session of the copy, which plays: a new one takes over before what is loaded of it runs out. */
+    const copyAgain = () => {
+      retiringRef.current = attached.current;
+      mainOut.current = true;
+      void seamlessRestart(kbps, 'original');
+    };
     const nv = pair.standby;
     const startAt = currentMs() + SWITCH_LEAD_MS;
-    let pi: PlaybackInfo;
+    let pi: PlaybackInfo | null;
     try {
-      pi = await api.playback.start(itemId, await playbackRequest({ ...opts, startMs: startAt, measuredKbps: kbps }));
-    } catch {
-      return; // keep playing what we have
+      const request = await playbackRequest({ ...opts, startMs: startAt, measuredKbps: kbps });
+      if (stale()) return;
+      pi = await answerOf(api.playback.start(itemId, request), stale, stopStream);
+    } catch (e) {
+      if (stale()) return;
+      if (up && copyCutOff(e instanceof ApiRequestError ? e.code : null)) copyAgain();
+      else carryOn(retiringRef.current !== null); // else keep playing what we have
+      return;
     }
-    if (gen !== genRef.current || castingRef.current) {
-      api.playback.stop(pi.sessionId).catch(() => {});
+    if (!pi) return;
+    if (up && subtitleLost(followRef.current.subtitle, infoRef.current?.subtitles ?? [], pi)) {
+      stopStream(pi.sessionId);
+      copyAgain();
       return;
     }
     // The server replaced the previous session: the old element plays on from its buffer (direct play keeps streaming).
@@ -598,25 +761,41 @@ export default function VideoPlayer() {
     nv.volume = volumeRef.current;
     nv.playbackRate = rateRef.current;
     let me: Attached | null = null;
+    // Before the swap this stream isn't the current one: a failure then only ends the waiting for it. An error of the element
+    // does too, before hls.js has given up.
+    const failures: [string, FatalCause | undefined][] = [];
+    let broken = false;
+    nv.addEventListener('error', () => (broken = true), { once: true });
+    let giveUp = () => {};
+    const failed = new Promise<false>((res) => (giveUp = () => res(false)));
     try {
       me = await attachStream(nv, pi, {
-        ...abrAttachOptions(opts),
+        ...filmAttachOptions(opts),
         startPosition: Math.max(0, (startAt - (pi.streamStartMs ?? 0)) / 1000),
-        // Before the swap this stream isn't the current one, so a failure is ignored (whenPlayable gives up instead).
-        onFatal: (kind, msg) => {
-          if (me) streamFailedRef.current(me, kind, msg, gen, pi, opts);
+        onReload: (at) => keepPlace(me, at),
+        onFatal: (_kind, msg, cause) => {
+          failures.push([msg, cause]);
+          giveUp();
+          if (me) streamFailedRef.current(me, msg, cause, pi);
         },
       });
     } catch {
-      api.playback.stop(pi.sessionId).catch(() => {});
+      stopStream(pi.sessionId);
+      if (!stale()) carryOn(true);
       return;
     }
     if (gen !== genRef.current || !pairRef.current) {
       me.destroy();
       return;
     }
+    standbyRef.current = me;
+    const drop = () => {
+      if (standbyRef.current !== me) return; // another switch has the element by now
+      standbyRef.current = null;
+      me?.destroy();
+    };
     const base = pi.streamStartMs ?? 0;
-    await new Promise<void>((res) => {
+    await Promise.race([failed, new Promise<void>((res) => {
       if (nv.readyState >= 1) return res();
       const finish = () => {
         window.clearTimeout(timer);
@@ -624,24 +803,27 @@ export default function VideoPlayer() {
       };
       const timer = window.setTimeout(finish, 15000);
       nv.addEventListener('loadedmetadata', finish, { once: true });
-    });
+    })]);
     if (gen !== genRef.current || !pairRef.current) {
-      me.destroy();
+      drop();
       return;
     }
     const seekLocal = Math.max(0, (startAt - base) / 1000);
     if (seekLocal > 0.5) nv.currentTime = seekLocal;
-    const ok = await whenPlayable(nv, 20000);
+    const ok = await Promise.race([failed, whenPlayable(nv, 20000)]);
     if (!ok || gen !== genRef.current) {
-      me.destroy();
-      if (gen === genRef.current) void start({ ...opts, startMs: currentMs(), measuredKbps: kbps });
+      drop();
+      if (gen !== genRef.current) return;
+      // Not when it only took too long.
+      if (up && (broken || failures.length)) mainOut.current = true;
+      carryOn(true);
       return;
     }
     // Let the old element play up to the switch point (it may run dry first).
     const deadline = performance.now() + SWITCH_LEAD_MS + 3000;
     while (currentMs() < startAt - 60 && performance.now() < deadline && !old.paused && !old.ended && gen === genRef.current) await new Promise((r) => window.setTimeout(r, 40));
     if (gen !== genRef.current) {
-      me.destroy();
+      drop();
       return;
     }
     const userPaused = old.paused && !old.ended;
@@ -652,28 +834,41 @@ export default function VideoPlayer() {
     nv.muted = mutedRef.current;
     const prev = attached.current;
     attached.current = me;
+    standbyRef.current = null;
     retiringRef.current = null;
+    climbing.current = null;
     pair.swap();
     videoRef.current = nv;
     offsetRef.current = base;
     pendingSeek.current = null;
-    // It plays now: a later failure is a dropout to reconnect from, as for a stream from start().
-    playedGenRef.current = gen;
+    if (up) leftCopy.current = followRef.current.playing;
     setActiveVideo(nv);
-    setInfo(pi);
+    showStream(pi, opts.burn);
+    pictureShown(pi.mediaId);
     setBuffering(false);
     // The media listeners move to `nv` only when React runs the effect again, after its 'play' event may have gone.
     setPaused(userPaused);
+    viewerPaused.current = userPaused;
     if (!userPaused) void nv.play().catch(() => setPaused(true));
     old.pause();
     prev?.destroy();
+    // It may have failed further on since it became playable, or have the film's end already.
+    if (failures.length) streamFailedRef.current(me, ...failures[0], pi);
   };
-  restartRef.current = (kbps) => void seamlessRestart(kbps);
+  restartRef.current = (kbps, target) => void seamlessRestart(kbps, target);
 
   // Initial load whenever the item changes.
   useEffect(() => {
     let cancelled = false;
     music.pause();
+    followRef.current = newFollow();
+    openKind.current = null;
+    numberNow.current = (index) => index;
+    shownFiles.current.clear();
+    leftCopy.current = null;
+    mainOut.current = false;
+    endedEarly.current = false;
+    pendingSeek.current = null;
     setItem(null);
     setInfo(null);
     setNextItem(null);
@@ -684,7 +879,6 @@ export default function VideoPlayer() {
     // credits auto-skip, the marathon's sleep fade).
     setPositionMs(0);
     setBufferedMs(0);
-    setTrickplay(null);
     setSubSearch(false);
     skippedMarkers.current.clear();
     setEpisodesOpen(false);
@@ -695,11 +889,6 @@ export default function VideoPlayer() {
     const sy = loadSync(itemId);
     setSubDelayMs(sy.sub);
     setAudioDelayMs(Math.max(0, sy.audio));
-    // Scrub previews (404 until the server has generated them — just go without).
-    const tpCtrl = new AbortController();
-    api.items.trickplay(itemId, undefined, tpCtrl.signal).then((tp) => {
-      if (!cancelled && tp.count > 0 && tp.sheets.length) setTrickplay(tp);
-    }).catch(() => {});
     (async () => {
       const it = await api.items.get(itemId).catch(() => null);
       if (cancelled) return;
@@ -719,26 +908,37 @@ export default function VideoPlayer() {
           return;
         }
       }
-      // Preferred audio languages, picked as the warm-up picks them (warmupCore.ts), so a warm job is used.
-      let ai: number | undefined;
-      const media = it?.media?.[0];
-      // An audio track chosen on the title page (?audio=) wins over the preferences.
-      const linked = Number(sp.get('audio'));
-      if (media && !sp.get('then') && sp.get('audio') != null && media.audioStreams.some((a) => a.index === linked)) ai = linked;
-      else if (it) ai = preferredAudioIndex(it, prefs);
-      setAudioIndex(ai);
-      await start({ startMs, audioIndex: ai, subtitleIndex: null, burn: false, maxBitrate: prefs.maxBitrate, auto: autoQuality });
+      // Tracks chosen on the title page win over the viewer's settings, which the server goes by. Those in the link of a
+      // cinema-mode intro are the film's.
+      // A Cast device draws text only. Burning in is converting, which a viewer may not be allowed.
+      const linked = sp.get('then') ? null : linkedTracks(it?.media?.[0], sp.get('audio'), sp.get('sub'), castingRef.current ? [] : SUBTITLE_FORMATS);
+      const burn = !!linked?.burn && user?.allowTranscode !== false;
+      if (linked) followRef.current = linked.follow;
+      setAudioIndex(followRef.current.audio);
+      if (burn) toast.show(tr('player.burnIn'));
+      await start({ kind: 'start', startMs, burn, maxBitrate: prefs.maxBitrate, auto: autoQuality });
     })();
     return () => {
       cancelled = true;
       genRef.current++;
-      tpCtrl.abort();
       endSession();
       attached.current?.destroy();
       attached.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId]);
+
+  // Scrub previews of the file that plays (404 until the server has generated them — just go without).
+  useEffect(() => {
+    setTrickplay(null);
+    if (!info || info.itemId !== itemId) return;
+    const ctrl = new AbortController();
+    api.items.trickplay(itemId, info.mediaId, ctrl.signal).then((tp) => {
+      if (!ctrl.signal.aborted && tp.count > 0 && tp.sheets.length) setTrickplay(tp);
+    }).catch(() => {});
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemId, info?.itemId, info?.mediaId]);
 
   /* ---------------- Google Cast ---------------- */
   // Hand playback over to / back from the Cast device.
@@ -751,13 +951,13 @@ export default function VideoPlayer() {
       endSession();
       attached.current?.destroy();
       attached.current = null;
-      void startCastRef.current({ ...optsRef.current, startMs: pos });
+      void startCastRef.current({ ...optsRef.current, kind: 'start', startMs: pos });
     } else if (!cast.connected && castingRef.current) {
       const pos = currentMs();
       castingRef.current = false;
       setCasting(false);
       endCastSession();
-      if (videoRef.current) void start({ ...optsRef.current, startMs: pos });
+      if (videoRef.current) void start({ ...optsRef.current, kind: 'start', startMs: pos });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cast.connected]);
@@ -766,12 +966,17 @@ export default function VideoPlayer() {
   const remote = cast.remote;
   useEffect(() => {
     if (!casting) return;
-    setPositionMs(castOffsetRef.current + remote.currentTime * 1000);
-    setPaused(remote.isPaused);
+    // Of a stream on its way the device says nothing: castPlay shows what is asked for.
+    if (castGoing.current?.state !== 'loading') setPaused(remote.isPaused);
     setBuffering(false);
-  }, [casting, remote.currentTime, remote.isPaused]);
+    // Until it was told where to go, the device says where it was before.
+    if (castGoing.current && castGoing.current.state !== 'told') return;
+    castGoing.current = null;
+    setPositionMs(castMs());
+  }, [casting, castMs, remote.currentTime, remote.isPaused]);
   useEffect(() => {
     if (!casting || !castSidRef.current) return;
+    castHold.current.said(remote.playerState?.toLowerCase() ?? null);
     if (remote.playerState === 'IDLE' && remote.idleReason === 'FINISHED') {
       setEnded(true);
       reportCast('stopped');
@@ -806,37 +1011,14 @@ export default function VideoPlayer() {
     }
   }, []);
 
-  // Default subtitle choice once the playback info arrives.
+  // An older server doesn't say which tracks play: worked out here for the title's first stream. A restart (new session)
+  // keeps the viewer's choice, Off included.
   useEffect(() => {
-    if (!info || burned) return;
-    const subs = info.subtitles;
-    // The track that is actually playing: the one asked for, else what the server's preference rules chose.
-    const audioNow = info.audioStreams.find((a) => a.index === optsRef.current.audioIndex)
-      ?? pickAudio(info.audioStreams, prefs, info.originalLanguage ?? null) ?? info.audioStreams.find((a) => a.default) ?? info.audioStreams[0];
-    const pick = pickSubtitle(subs, prefs, audioNow?.language ?? null)?.index ?? null;
-    const wanted = pendingSubPick.current;
-    pendingSubPick.current = null;
-    if (wanted != null && subs.some((s) => s.index === wanted)) {
-      setSubtitleIndex(wanted);
-      return;
-    }
-    // A subtitle chosen on the title page (?sub=index or ?sub=off) replaces the automatic choice, once.
-    const linkedSub = sp.get('then') ? null : sp.get('sub');
-    if (linkedSub != null && subsInitFor.current !== itemId) {
-      const idx = Number(linkedSub);
-      if (linkedSub === 'off' || subs.some((s) => s.index === idx)) {
-        subsInitFor.current = itemId;
-        setSubtitleIndex(linkedSub === 'off' ? null : idx);
-        return;
-      }
-    }
-    // The default applies to the item's first stream only: a restart (new session) keeps the viewer's choice, Off included.
-    if (subsInitFor.current !== itemId) {
-      subsInitFor.current = itemId;
-      setSubtitleIndex(pick);
-      return;
-    }
-    setSubtitleIndex((cur) => (cur != null && subs.some((s) => s.index === cur) ? cur : null));
+    if (!info || info.subtitleIndex !== undefined) return;
+    const { audio, subtitle } = olderTracks(followRef.current, info, prefs);
+    followRef.current = fileTracks(followRef.current, burned ? { audio } : { audio, subtitle });
+    setAudioIndex(audio);
+    if (!burned) setSubtitleIndex(subtitle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info?.sessionId]);
 
@@ -891,7 +1073,7 @@ export default function VideoPlayer() {
     setComforts(next);
     comfortsRef.current = next;
     const serverSide = !webFx || key === 'normalize' || info?.audio?.delivery === 'transcode' || info?.audio?.delivery === 'dts-core' || !!info?.audio?.applied.includes(key);
-    if (serverSide && info && !castingRef.current) void start({ ...optsRef.current, startMs: currentMs() });
+    if (serverSide && info && !castingRef.current) void start({ ...optsRef.current, kind: 'carry', startMs: currentMs() });
     if (!user) return;
     const audio = { ...(user.preferences.audio ?? {}), [key]: on };
     try {
@@ -914,7 +1096,6 @@ export default function VideoPlayer() {
   }, [user, setUser, toast]);
 
   // Apply subtitle track modes.
-  subtitleRef.current = subtitleIndex;
   useEffect(() => {
     if (castingRef.current && info) {
       const i = info.subtitles.findIndex((x) => x.index === subtitleIndex);
@@ -954,7 +1135,7 @@ export default function VideoPlayer() {
       if (Math.abs(v.currentTime - local) <= 2) pendingSeek.current = null;
     };
     const onTime = () => {
-      if (!shown()) return;
+      if (!shown() || endedEarly.current) return;
       // While waiting for the initial resume seek to land, don't clobber positionMs back to 0.
       if (pendingSeek.current != null && offsetRef.current + v.currentTime * 1000 < 1000) return;
       setPositionMs(offsetRef.current + v.currentTime * 1000);
@@ -962,6 +1143,8 @@ export default function VideoPlayer() {
     };
     const onPlay = () => {
       if (!shown()) return;
+      endedEarly.current = false;
+      viewerPaused.current = false;
       setPaused(false);
       setEnded(false);
       report('playing');
@@ -969,7 +1152,10 @@ export default function VideoPlayer() {
     const onPause = () => {
       if (!shown()) return;
       setPaused(true);
-      if (!v.ended) report('paused');
+      if (v.ended || endedEarly.current) return;
+      // The browser also stops the picture for an error, and the player when it takes a stream away.
+      if (attached.current && !v.error) viewerPaused.current = true;
+      report('paused');
     };
     const onWaiting = () => {
       if (shown()) setBuffering(true);
@@ -1063,10 +1249,10 @@ export default function VideoPlayer() {
       const v = videoRef.current;
       const pi = info;
       if (!v) return;
-      const media = itemRef.current?.media?.[0];
+      const media = playedFile(itemRef.current?.media, pi?.mediaId);
       const es = attached.current?.stats?.() ?? {};
       const direct = pi?.method === 'direct' || pi?.method === 'remux';
-      const aIdx = optsRef.current.audioIndex;
+      const aIdx = followRef.current.audio;
       const audio = media?.audioStreams.find((a) => a.index === aIdx) ?? media?.audioStreams.find((a) => a.default) ?? media?.audioStreams[0];
       let ahead = 0;
       for (let i = 0; i < v.buffered.length; i++) {
@@ -1104,38 +1290,64 @@ export default function VideoPlayer() {
     if (!v || !info) return;
     const target = Math.max(0, Math.min(durationMs || Infinity, ms));
     if (castingRef.current) {
-      castRef.current.seek((target - castOffsetRef.current) / 1000);
+      // While it has no stream (one is on its way, or failed) there is nothing to seek in.
+      const loading = castGoing.current?.state === 'loading';
+      const going = { ms: target, state: 'checking' as const };
+      castGoing.current = going;
+      const pi = infoRef.current ?? info;
+      void (loading ? Promise.resolve(false) : streamHas(pi, target, (signal) => fetch(pi.url, { signal }).then((r) => r.text()))).then((has) => {
+        if (castGoing.current !== going || !castingRef.current) return; // another seek or stream since
+        if (!has) return start({ ...optsRef.current, kind: 'carry', startMs: target, keepPause: true });
+        castGoing.current = { ms: target, state: 'told' };
+        castRef.current.seek((target - castOffsetRef.current) / 1000);
+      });
       setPositionMs(target);
       setEnded(false);
       if (!fromRemote) sync.broadcast('seek', target);
       return;
     }
+    endedEarly.current = false;
     const local = (target - offsetRef.current) / 1000;
     let ok = info.method === 'direct' || !info.isHls;
     if (!ok && local >= 0 && v.seekable.length) {
       const endS = v.seekable.end(v.seekable.length - 1);
       ok = local <= endS + 1;
     }
-    if (ok && local >= 0) {
+    // Nothing more is loaded: elsewhere, and after a gap, there is only what another stream brings.
+    if (allLoaded() && !hasRest(v, local, lastStream.current!.reach)) ok = false;
+    // Between two streams there is nothing to seek in: ask for the next one at this spot instead.
+    if (ok && local >= 0 && attached.current) {
       // A resume seek still waiting to land would take the playhead back there later: this seek replaces it.
       if (pendingSeek.current != null) pendingSeek.current = target;
       v.currentTime = local;
-    } else void start({ ...optsRef.current, startMs: target });
+      // The server reckons what a player of a converted film has in hand: from here on, not from the next report.
+      if (info.method === 'transcode') skips.current.skipped(() => report(videoRef.current?.paused ? 'paused' : 'playing', false, target));
+    } else void start({ ...optsRef.current, kind: 'carry', startMs: target });
     setPositionMs(target);
     if (!fromRemote) sync.broadcast('seek', target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, durationMs, start]);
+  }, [info, durationMs, start, report]);
+
+  /** Play or Pause for the Cast device. A stream on its way to it comes up as asked for last. */
+  const castPlay = (play: boolean) => {
+    castHold.current.asked(!play);
+    if (castGoing.current?.state === 'loading') setPaused(!play);
+    castRef.current.setPaused(!play);
+  };
 
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
     if (castingRef.current) {
-      const wasPaused = castRef.current.remote.isPaused;
-      castRef.current.playOrPause();
-      sync.broadcast(wasPaused ? 'play' : 'pause', currentMs());
+      const { isPaused, playerState } = castRef.current.remote;
+      // At the end of a film the device is idle, not paused.
+      const play = castGoing.current?.state === 'loading' ? pausedRef.current : isPaused || playerState === 'IDLE';
+      castPlay(play);
+      sync.broadcast(play ? 'play' : 'pause', currentMs());
       return;
     }
     if (v.paused) {
+      if (endedEarly.current) seekTo(0); // from the beginning, as a browser does after a film's end
       void v.play();
       sync.broadcast('play', currentMs());
     } else {
@@ -1143,7 +1355,7 @@ export default function VideoPlayer() {
       sync.broadcast('pause', currentMs());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentMs]);
+  }, [currentMs, seekTo]);
 
   // Pause / resume from the admin dashboard or a paired phone: handled by useRemoteTarget below.
   useEffect(() => {
@@ -1162,8 +1374,7 @@ export default function VideoPlayer() {
       if (!v) return;
       if (action === 'seek' || Math.abs(currentMs() - pos) > 1500) seekTo(pos, true);
       if (castingRef.current) {
-        const rp = castRef.current.remote.isPaused;
-        if ((action === 'play' && rp) || (action === 'pause' && !rp)) castRef.current.playOrPause();
+        if (action !== 'seek') castPlay(action === 'play');
         return;
       }
       if (action === 'play') void v.play();
@@ -1224,11 +1435,11 @@ export default function VideoPlayer() {
   const airplay = useAirPlay(getVideoEl);
   const playToRenderer = useCallback(async (r: Renderer) => {
     if (!item) return;
-    await rendererRemote.start(r, { itemId: item.id, startMs: Math.round(currentMs()), audioStreamIndex: audioIndex, subtitleStreamIndex: burned ? null : subtitleIndex });
+    await rendererRemote.start(r, { itemId: item.id, startMs: Math.round(currentMs()), audioStreamIndex: audioIndex, subtitleStreamIndex: burned ? null : subtitleIndex, tracksFrom: info?.mediaId });
     videoRef.current?.pause();
     toast.show(tr('player.playingOn', { name: r.name }));
     exit();
-  }, [item, rendererRemote, currentMs, audioIndex, burned, subtitleIndex, toast, exit]);
+  }, [item, info?.mediaId, rendererRemote, currentMs, audioIndex, burned, subtitleIndex, toast, exit]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -1254,18 +1465,23 @@ export default function VideoPlayer() {
   const selectAudio = (idx: number) => {
     setMenu(null);
     setAudioIndex(idx);
-    void start({ ...optsRef.current, startMs: currentMs(), audioIndex: idx });
+    followRef.current = fileTracks(followRef.current, { audio: idx });
+    void start({ ...optsRef.current, kind: 'carry', startMs: currentMs() });
   };
 
   const textSubs = info?.subtitles ?? [];
   // Bitmap formats our renderer can't draw (VobSub, DVB): the server burns them in — an explicit, last-resort choice.
   const burnOnly = info?.burnInSubtitles
-    ?? (item?.media?.[0]?.subtitleStreams ?? []).filter((s) => !textSubs.some((t) => t.index === s.index)).map((s) => ({ ...s, url: '' }));
+    ?? (playedFile(item?.media, info?.mediaId)?.subtitleStreams ?? []).filter((s) => !textSubs.some((t) => t.index === s.index)).map((s) => ({ ...s, url: '' }));
   const selectSubtitle = (idx: number | null, burn = false) => {
     setMenu(null);
     setSubtitleIndex(idx);
+    followRef.current = fileTracks(followRef.current, { subtitle: idx === null ? null : numberNow.current(idx) });
     if (burn) toast.show(tr('player.burnIn'));
-    if (burn || burned) void start({ ...optsRef.current, startMs: currentMs(), subtitleIndex: idx, burn });
+    const kind = subtitleRestarts(followRef.current, burn, burned, openKind.current, optsRef.current.burn);
+    if (kind) void start({ ...optsRef.current, kind, startMs: currentMs(), burn });
+    // The answer on its way is for the one before, and only the server knows which one it is in the main file: ask again.
+    else if (climbing.current?.gen === genRef.current) restartRef.current(climbing.current.kbps, 'main');
   };
   /** The track our overlay renders (null when off or burned in). */
   const activeSubTrack = !burned && subtitleIndex != null ? textSubs.find((s) => s.index === subtitleIndex) ?? null : null;
@@ -1295,15 +1511,37 @@ export default function VideoPlayer() {
     setMenu(null);
     setSubSearch(true);
   };
-  /** A subtitle was downloaded or removed: re-request playback at the current spot so the track list updates. */
-  const onSubtitlesChanged = (updated: Item) => {
-    const before = new Set((item?.media?.[0]?.subtitleStreams ?? []).map((s) => s.index));
-    const added = (updated.media?.[0]?.subtitleStreams ?? []).find((s) => !before.has(s.index));
+  /**
+   * A subtitle was downloaded or removed for the file `mediaId`: re-request playback at the current spot so the track list
+   * updates. Always called through the ref: it can be done long after it was asked for, and only what plays now counts.
+   */
+  const subtitlesChangedRef = useRef<(updated: SubtitleDownloadAnswer, mediaId?: string) => void>(() => {});
+  subtitlesChangedRef.current = (updated, mediaId) => {
+    const before = itemRef.current;
+    if (updated.id !== itemId || before?.id !== itemId) return; // another title plays by now
+    itemRef.current = updated;
     setItem(updated);
-    pendingSubPick.current = added && !burned ? added.index : null;
-    if (!added && subtitleIndex != null && !(updated.media?.[0]?.subtitleStreams ?? []).some((s) => s.index === subtitleIndex)) setSubtitleIndex(null);
-    const wasPaused = videoRef.current?.paused ?? false;
-    void start({ ...optsRef.current, startMs: currentMs() }).then(() => {
+    const change = subtitlesChanged(followRef.current, optsRef.current.burn, before.media, updated.media, mediaId, updated.addedSubtitle);
+    if (!change) return;
+    followRef.current = change.follow;
+    // The menu and AutoSync's results go by number. What is on screen stays until the answer, except a deleted one.
+    const earlier = numberNow.current;
+    numberNow.current = (index) => {
+      const n = earlier(index);
+      return n === null ? null : change.numberNow(n);
+    };
+    setSyncMaps((maps) => {
+      const moved: typeof maps = {};
+      for (const [index, map] of Object.entries(maps)) {
+        const n = change.numberNow(Number(index));
+        if (n !== null && n !== change.added) moved[n] = map;
+      }
+      return moved;
+    });
+    if (change.follow.subtitle === null) setSubtitleIndex(null);
+    // Between two streams the element is always paused.
+    const wasPaused = !!attached.current && !!videoRef.current?.paused;
+    void start({ ...optsRef.current, kind: 'carry', startMs: currentMs(), burn: change.burn }).then(() => {
       if (wasPaused) videoRef.current?.pause();
     });
   };
@@ -1313,12 +1551,12 @@ export default function VideoPlayer() {
     if (q === 'auto') {
       setAutoQuality(true);
       setMaxBitrate(null);
-      void start({ ...optsRef.current, startMs: currentMs(), maxBitrate: null, auto: true });
+      void start({ ...optsRef.current, kind: 'start', startMs: currentMs(), maxBitrate: null, auto: true });
       return;
     }
     setAutoQuality(false);
     setMaxBitrate(q);
-    void start({ ...optsRef.current, startMs: currentMs(), maxBitrate: q, auto: false });
+    void start({ ...optsRef.current, kind: 'start', startMs: currentMs(), maxBitrate: q, auto: false });
   };
 
   /* ---------------- auto-hide controls ---------------- */
@@ -1607,7 +1845,7 @@ export default function VideoPlayer() {
   const title = info?.title ?? item?.title ?? '';
   const subtitle = info?.subtitle ?? (item?.type === 'episode' ? `${item.grandparentTitle ?? ''} · S${item.parentIndex ?? '?'} E${item.index ?? '?'}` : item?.year ? String(item.year) : '');
   const qualityLabel = autoQuality ? tr('web.videoPlayer.auto', { value: adaptive.state.level ? ` · ${adaptive.state.level}` : '' }) : QUALITY_OPTIONS.find((q) => q.kbps === maxBitrate)?.label ?? tr('web.abr.original');
-  const audioStreams = info?.audioStreams ?? item?.media?.[0]?.audioStreams ?? [];
+  const audioStreams = info?.audioStreams ?? playedFile(item?.media, info?.mediaId)?.audioStreams ?? [];
   const currentAudio = audioIndex ?? audioStreams.find((a) => a.default)?.index ?? audioStreams[0]?.index;
 
   const backdrop = useMemo(() => info?.backdropUrl ?? item?.backdropUrl ?? null, [info?.backdropUrl, item?.backdropUrl]);
@@ -1620,7 +1858,7 @@ export default function VideoPlayer() {
     itemId: item.id, title, subtitle: subtitle || null, posterUrl: item.posterUrl ?? null, positionMs, durationMs: durationMs || null, paused, volume: muted ? 0 : volume,
     audioTracks: audioStreams.map((a) => ({ index: a.index, label: a.title ?? languageName(a.language) })), audioIndex: currentAudio ?? null,
     subtitleTracks: textSubs.map((t) => ({ index: t.index, label: t.title || languageName(t.language) })), subtitleIndex: subtitleIndex ?? null,
-    skip: remoteSkip, nextItemId: info?.nextItemId ?? null,
+    skip: remoteSkip, nextItemId: info?.nextItemId ?? null, mediaId: info?.mediaId ?? null,
   } : null, {
     togglePlay, seekTo, setVolume: (v) => { setVolume(v); setMuted(false); }, next: goNext, stop: exit,
     setAudio: (i) => selectAudio(i), setSubtitle: (i) => selectSubtitle(i),
@@ -1719,7 +1957,7 @@ export default function VideoPlayer() {
                 <span key={i}>{i > 0 && '; '}<a href={helpPath(helpForReason(r))} target="_blank" rel="noopener" title={tr('player.whatMeans')}>{reasonLabel(r)}</a></span>
               ))}</dd></>
             )}
-            <dt>{tr('item.audio')}</dt><dd>{(() => { const a = info?.audioStreams.find((x) => x.index === (optsRef.current.audioIndex ?? currentAudio)); return a ? <AudioBadges stream={a} channels={false} /> : null; })()} {stats.audioCodec}</dd>
+            <dt>{tr('item.audio')}</dt><dd>{(() => { const a = info?.audioStreams.find((x) => x.index === currentAudio); return a ? <AudioBadges stream={a} channels={false} /> : null; })()} {stats.audioCodec}</dd>
             {stats.audioFx && <><dt>{tr('player.stat.audioFx')}</dt><dd>{stats.audioFx}</dd></>}
             <dt>{tr('item.bitrate')}</dt><dd>{stats.bitrate}</dd>
             <dt>{tr('player.stat.network')}</dt><dd>{stats.bandwidth}</dd>
@@ -1739,10 +1977,10 @@ export default function VideoPlayer() {
           <h2>{tr('player.error')}</h2>
           <p>{error}</p>
           <div className="row-gap">
-            <button className="btn btn-primary" onClick={() => start({ ...optsRef.current, startMs: currentMs() || optsRef.current.startMs })}>
+            <button className="btn btn-primary" onClick={() => start({ ...optsRef.current, kind: 'carry', startMs: currentMs() || optsRef.current.startMs })}>
               <Icon name="refresh" size={16} /> {tr('settings.retry')}
             </button>
-            <button className="btn" onClick={() => start({ ...optsRef.current, startMs: currentMs() || optsRef.current.startMs, maxBitrate: 8000, auto: false })}>{tr('player.tryLower')}</button>
+            <button className="btn" onClick={() => start({ ...optsRef.current, kind: 'carry', startMs: currentMs() || optsRef.current.startMs, maxBitrate: 8000, auto: false })}>{tr('player.tryLower')}</button>
             <button className="btn btn-ghost" onClick={exit}>{tr('player.exit')}</button>
           </div>
         </div>
@@ -2081,7 +2319,7 @@ export default function VideoPlayer() {
         </div>
       </Popover>
       {canSearchSubtitles(item) && (
-        <SubtitleSearchModal open={subSearch} onClose={() => setSubSearch(false)} item={item} onUpdated={onSubtitlesChanged} container={shellRef.current} />
+        <SubtitleSearchModal open={subSearch} onClose={() => setSubSearch(false)} item={item} mediaId={info?.mediaId} onUpdated={(it, file) => subtitlesChangedRef.current(it, file)} container={shellRef.current} />
       )}
     </div>
   );

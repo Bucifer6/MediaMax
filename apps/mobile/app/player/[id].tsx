@@ -12,7 +12,7 @@ import { useApi, useCapabilities, useSession } from '@/state/session';
 /** A crash here shows Close (iOS full-screen modals can't be swiped away), not only Try again. */
 export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorBoundary';
 
-type Params = { id: string; start?: string; then?: string; intros?: string; nointro?: string; media?: string; thenMedia?: string; marathon?: string; engine?: string; audio?: string; sub?: string };
+type Params = { id: string; start?: string; then?: string; intros?: string; nointro?: string; media?: string; thenMedia?: string; marathon?: string; engine?: string; audio?: string; sub?: string; from?: string };
 
 /**
  * Video player route. Cinema mode: a movie started from the beginning first plays the server's intros
@@ -22,12 +22,14 @@ type Params = { id: string; start?: string; then?: string; intros?: string; noin
  * downloads still play here).
  */
 export default function PlayerRoute() {
-  const { id, start, then, intros, nointro, media, thenMedia, marathon, engine: engineParam, audio, sub } = useLocalSearchParams<Params>();
+  const { id, start, then, intros, nointro, media, thenMedia, marathon, engine: engineParam, audio, sub, from } = useLocalSearchParams<Params>();
   // Tracks chosen on the title screen (?audio= / ?sub=): only for the title itself, not an intro or trailer before it.
   const audioPick = !then && audio != null && audio !== '' && Number.isFinite(Number(audio)) ? Number(audio) : undefined;
   const subPick: number | 'off' | undefined = then || sub == null || sub === '' ? undefined : sub === 'off' ? 'off' : Number.isFinite(Number(sub)) ? Number(sub) : undefined;
+  /** The file whose tracks the title screen listed: the numbers are those of that one. */
+  const pickedFrom = audioPick != null || subPick != null ? from || media : undefined;
   /** The choice, handed along the cinema-mode intro chain to the film. */
-  const tracks = { ...(audio ? { audio } : {}), ...(sub ? { sub } : {}) };
+  const tracks = { ...(audio ? { audio } : {}), ...(sub ? { sub } : {}), ...(from ? { from } : {}) };
   const api = useApi();
   const { user } = useSession();
   const caps = useCapabilities();
@@ -83,18 +85,18 @@ export default function PlayerRoute() {
   // One object per title: this route re-renders every 500 ms while a download runs (useDownloads), and a fresh
   // target each time would recreate the player's callbacks and keep resetting its progress and Up Next timers.
   const target = useMemo<PlayerTarget>(
-    () => ({ kind: 'vod', itemId: id, startMs: parsedStart ?? (then ? 0 : undefined), mediaId: then ? undefined : media, audio: audioPick, sub: subPick }),
-    [id, parsedStart, then, media, audioPick, subPick],
+    () => ({ kind: 'vod', itemId: id, startMs: parsedStart ?? (then ? 0 : undefined), mediaId: then ? undefined : media, from: pickedFrom, audio: audioPick, sub: subPick }),
+    [id, parsedStart, then, media, pickedFrom, audioPick, subPick],
   );
 
   if (ext && external) {
-    return <ExternalPlayerScreen key={id} itemId={id} startMs={parsedStart} mediaId={media} packageName={ext.packageName} onPlayHere={() => setPlayHere(true)} />;
+    return <ExternalPlayerScreen key={id} itemId={id} startMs={parsedStart} mediaId={media} from={pickedFrom} audio={audioPick} sub={subPick} packageName={ext.packageName} onPlayHere={() => setPlayHere(true)} />;
   }
   if (!checked) {
     return <Loading style={{ flex: 1, backgroundColor: '#000' }} />;
   }
   if (vibeEngine && !intros) {
-    return <VibeEngineScreen key={id} itemId={id} startMs={parsedStart} mediaId={media} audio={audioPick} sub={subPick} />;
+    return <VibeEngineScreen key={id} itemId={id} startMs={parsedStart} mediaId={media} from={pickedFrom} audio={audioPick} sub={subPick} />;
   }
 
   let chain: IntroChain | undefined;

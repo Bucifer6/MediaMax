@@ -3,9 +3,11 @@
  *
  *  - "data" (default, the original behaviour): <data>/subtitles/<mediaId>/<lang>.<std|hi|forced>.<id>.<ext>, so
  *    read-only libraries work. Listed with index 2000+.
- *  - "sidecar": next to the video as "<Video name>.<lang>[.forced|.sdh].<ext>" (falls back to the data folder when
- *    the library is read-only). Sidecars Vibe wrote are recorded in `subtitle_downloads` and listed with index
- *    3000+ so the UI can delete them; other sidecars keep 1000+.
+ *  - "sidecar": next to the video as "<Video name>.<lang>[.forced|.sdh].<ext>", with the provider's name before the
+ *    extension when that name is taken. Falls back to the data folder when both names are taken or the library is
+ *    read-only. Sidecars Vibe wrote are recorded in `subtitle_downloads` and listed with index 3000+ so the UI can
+ *    delete them; other sidecars keep 1000+. One saved for a video with a longer name ("Film - Extended") is never
+ *    listed for "Film", though its name begins with that too.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +15,7 @@ import type { SubtitleStream } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { config } from '../../config.js';
 import { notFound } from '../../util/errors.js';
+import { stableId } from '../../util/ids.js';
 import { parseJson } from '../../util/misc.js';
 import { normLang } from '../probe.js';
 import { ext, parseSubtitleName, stripExt, SUB_EXT } from '../parser.js';
@@ -33,15 +36,21 @@ const labels = new Map<string, string>([['opensubtitles', 'OpenSubtitles'], ['su
 export const setProviderLabel = (id: string, name: string) => labels.set(id, name);
 export const providerLabel = (id: string) => labels.get(id) ?? id;
 
-interface DownloadRecord { provider: string; provider_file_id?: string | null; release?: string | null }
+interface DownloadRecord { provider: string; provider_file_id?: string | null; release?: string | null; created_at?: string }
 
 function recorded(mediaId: string): Map<string, DownloadRecord> {
   try {
-    return new Map(db.all<DownloadRecord & { path: string }>('SELECT path, provider, provider_file_id, release FROM subtitle_downloads WHERE media_id = ?', mediaId).map((r) => [r.path, r]));
+    return new Map(db.all<DownloadRecord & { path: string }>('SELECT path, provider, provider_file_id, release, created_at FROM subtitle_downloads WHERE media_id = ?', mediaId).map((r) => [r.path, r]));
   } catch {
     return new Map();
   }
 }
+
+/** Names a subtitle file for good: its number is its place in the list, which another download or delete changes. */
+export const subtitleKey = (file: string) => stableId(file);
+
+/** When each of a file's subtitles (by path) was last downloaded: a new download can replace the file of an older one. */
+export const downloadTimes = (mediaId: string) => new Map([...recorded(mediaId)].map(([file, r]) => [file, Date.parse(r.created_at ?? '') || 0]));
 
 /** Generated text tracks: whisper (AI) and OCR of a bitmap track. They sort after every real download. */
 const GENERATED = new Set(['ai-whisper', 'ocr']);
@@ -120,6 +129,25 @@ async function sidecarSubsAsync(videoPath: string, mediaId?: string, listing?: s
   return subsFromCandidates(videoPath, [...names.map((f) => path.join(dir, f)), ...inDirs.flat()], mediaId);
 }
 
+/** How saveSubtitle names a subtitle next to the video `base`, without its extension: the second one is for when the first is taken. */
+const sidecarNames = (base: string, lang: string, flag: SaveRequest['flag'], provider: string) =>
+  ['', `.${safePart(provider)}`].map((by) => `${base}.${lang}${flag === 'forced' ? '.forced' : flag === 'hi' ? '.sdh' : ''}${by}`);
+
+/**
+ * Whether Vibe saved the subtitle `p`, whose name begins with `base`, for a video whose own name goes on after it: the
+ * subtitle of "Film - Extended.mkv" is out of step with "Film.mkv". The name tells, not the record's video: that one may
+ * have been replaced or deleted since, and files that differ only in their extension share what is next to them.
+ */
+function savedForLongerName(p: string, base: string): boolean {
+  const name = stripExt(path.basename(p));
+  // "Film.en", "Film.en.forced": nothing to look up. (A scan asks this for every subtitle of every video.)
+  if (/^\.[a-z]{2,3}(\.forced|\.sdh)?$/i.test(name.slice(base.length))) return false;
+  const r = db.get<{ provider: string; language: string | null }>('SELECT provider, language FROM subtitle_downloads WHERE path = ?', p);
+  if (!r) return false;
+  const own = (['std', 'hi', 'forced'] as const).flatMap((flag) => sidecarNames(base, r.language ?? 'und', flag, r.provider));
+  return !own.some((n) => n.toLowerCase() === name.toLowerCase());
+}
+
 function subsFromCandidates(videoPath: string, candidates: string[], mediaId?: string): SubtitleStream[] {
   const dir = path.dirname(videoPath);
   const base = stripExt(path.basename(videoPath));
@@ -141,6 +169,7 @@ function subsFromCandidates(videoPath: string, candidates: string[], mediaId?: s
       out.push({ index: 3000 + own++, codec: e === 'srt' ? 'subrip' : e, language: normLang(info.language), title: providerLabel(r.provider) + (info.forced ? ' (Forced)' : /SDH/.test(info.title ?? '') ? ' (SDH)' : ''), default: info.default, forced: info.forced, external: true, path: p });
       continue;
     }
+    if (!inSubDir && savedForLongerName(p, base)) continue;
     out.push({ index: 1000 + n++, codec: e === 'srt' ? 'subrip' : e, language: normLang(info.language), title: info.title, default: info.default, forced: info.forced, external: true, path: p });
   }
   return out;
@@ -165,13 +194,23 @@ export function refreshMediaSubs(mediaId: string) {
   db.run('UPDATE media SET subs = ? WHERE id = ?', JSON.stringify([...embedded, ...externalSubs(mediaId, m.path)]), mediaId);
 }
 
+/** refreshMediaSubs, also for the title's files that differ from this one only in their extension: what is next to it is next to them. */
+export function refreshSharedSubs(mediaId: string) {
+  refreshMediaSubs(mediaId);
+  const m = db.get<{ item_id: string; path: string | null }>('SELECT item_id, path FROM media WHERE id = ?', mediaId);
+  if (!m?.path) return;
+  for (const other of db.all<{ id: string; path: string }>('SELECT id, path FROM media WHERE item_id = ? AND id != ? AND path IS NOT NULL', m.item_id, mediaId)) {
+    if (stripExt(other.path) === stripExt(m.path)) refreshMediaSubs(other.id);
+  }
+}
+
 export function deleteDownloadedSubtitle(mediaId: string, index: number) {
   const m = db.get<{ path: string | null }>('SELECT path FROM media WHERE id = ?', mediaId);
   const s = externalSubs(mediaId, m?.path ?? null).find((x) => x.index === index && x.index >= 2000) as StoredSub | undefined;
   if (!s) throw notFound('Subtitle not found');
   fs.rmSync(s.path, { force: true });
   db.run('DELETE FROM subtitle_downloads WHERE path = ?', s.path);
-  refreshMediaSubs(mediaId);
+  refreshSharedSubs(mediaId);
 }
 
 const safePart = (s: string) => s.replace(/[^\w-]+/g, '_').slice(0, 80) || 'x';
@@ -199,12 +238,15 @@ export function saveSubtitle(r: SaveRequest): string {
   if (r.mode === 'sidecar' && r.videoPath) {
     const dir = path.dirname(r.videoPath);
     const base = stripExt(path.basename(r.videoPath));
-    const tag = r.flag === 'forced' ? '.forced' : r.flag === 'hi' ? '.sdh' : '';
-    let target = path.join(dir, `${base}.${lang}${tag}.${r.ext}`);
-    const mine = (p: string) => !!db.get('SELECT 1 FROM subtitle_downloads WHERE path = ?', p);
-    // Never overwrite a sidecar the admin put there: add the provider as an extra tag instead.
-    if (fs.existsSync(target) && !mine(target)) target = path.join(dir, `${base}.${lang}${tag}.${safePart(r.provider)}.${r.ext}`);
-    try {
+    // (A record stays when its video goes: a .mp4 that took the place of an .mkv takes over the subtitle saved for that one.)
+    const mine = (p: string) => !!db.get('SELECT 1 FROM subtitle_downloads d WHERE path = ? AND (media_id = ? OR NOT EXISTS (SELECT 1 FROM media WHERE id = d.media_id))', p, r.mediaId);
+    // Never overwrite a sidecar that isn't this file's own: the admin put it there, or it was saved for a file that differs
+    // from this one only in its extension. Then the provider is an extra tag, and with that name taken too it's the data folder.
+    // Whatever the names are made of, the file stays in the video's own folder. (path.join doesn't double the separator of a drive's root.)
+    const folder = path.join(path.resolve(dir), path.sep);
+    const target = sidecarNames(base, lang, r.flag, r.provider).map((name) => path.resolve(folder, `${name}.${r.ext}`))
+      .find((p) => p.startsWith(folder) && (!fs.existsSync(p) || mine(p)));
+    if (target?.startsWith(folder)) try {
       fs.writeFileSync(target, r.data);
       file = target;
     } catch (e) {

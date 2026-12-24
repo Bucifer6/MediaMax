@@ -61,7 +61,7 @@ function report(c: JfCall, stopped: boolean) {
       subtitle = media ? jfStreamIndex(media).toVibe(sub) : undefined;
     }
   }
-  sessionProgress(c.auth, typeof sid === 'string' ? sid : '', ticksToMs(field(c.body, 'PositionTicks')) ?? 0, state, undefined, subtitle, itemId);
+  sessionProgress(c.auth, typeof sid === 'string' ? sid : '', ticksToMs(field(c.body, 'PositionTicks')), state, undefined, subtitle, itemId);
   return undefined;
 }
 

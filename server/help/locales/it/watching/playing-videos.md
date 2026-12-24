@@ -42,7 +42,7 @@ Verso la fine di un episodio, una scheda **A seguire** fa il conto alla rovescia
 ## Capitoli, edizioni e contenuti extra {#chapters-editions-and-extras}
 
 - **Capitoli**: il pulsante dei capitoli nel player elenca i capitoli del file.
-- **Edizioni**: se un film ha più versioni (per esempio una Director's Cut), scegline una nella sua pagina prima di avviarlo.
+- **Edizioni**: se un film ha più versioni (per esempio una Director's Cut), nell'app per telefono e TV puoi sceglierne una nella sua pagina prima di avviarlo.
 - **Extra**: trailer, featurette e scene eliminate compaiono nella pagina del titolo.
 
 ## Modalità cinema {#cinema-mode}

@@ -202,7 +202,7 @@ export function planChain(entries: ResolvedTarget[], load: LoadView, balancing: 
 
 const running = new Map<string, { entryId: string; physicalKey: string }>();
 
-/** Running transcodes by job id (TranscodeJob registers while its ffmpeg runs). */
+/** Running transcodes by job id (TranscodeJob registers while its ffmpeg runs, a film also between two runs: TranscodeJob.busy). */
 export const jobLoad = {
   set: (jobId: string, v: { entryId: string; physicalKey: string }) => void running.set(jobId, v),
   delete: (jobId: string) => void running.delete(jobId),

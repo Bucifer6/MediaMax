@@ -5,6 +5,7 @@
  */
 import type { AudioStream, MediaSource, Platform, SessionDetails, StreamAction, SubtitleStream } from '@mediamax/shared';
 import type { AudioPlan } from './audio.js';
+import type { NotUsed } from './fileChoice.js';
 import type { TranscodeInfo } from './transcoder.js';
 
 export interface ClientHints {
@@ -188,11 +189,29 @@ export function withJob(d: SessionDetails, info: TranscodeInfo | null | undefine
       ...(info.subtitleOverlay ? [info.subtitleOverlay === 'gpu' ? 'Subtitles burned in on the GPU' : 'Subtitles burned in on the CPU'] : []),
       ...(info.toneMap ? [`HDR → SDR tone-mapping (${info.toneMap}${info.toneMapAlgorithm ? `, ${info.toneMapAlgorithm}` : ''})`] : []),
       ...(info.hwFallback ? [info.hwFallback] : []),
+      ...(info.notes ?? []),
     ],
   } : d.video;
   const audio = d.audio && d.audio.action === 'transcode' && !d.audio.output && info.audioDetail ? { ...d.audio, output: info.audioDetail } : d.audio;
   const outputBitrate = encoding && info.bitrate ? info.bitrate + (audioOutKbps ?? 0) : null;
-  return { ...d, video, audio, stream: { ...d.stream, outputBitrate } };
+  // Sound alone has no picture to say it under.
+  const reasons = d.video ? d.stream.reasons : [...d.stream.reasons, ...(info.notes ?? [])];
+  return { ...d, video, audio, stream: { ...d.stream, reasons, outputBitrate } };
+}
+
+/** What a file of a title is called next to its others: "4K", "1080p". */
+export const versionLabel = (m: { width: number | null; height: number | null } | null | undefined): string => resolutionLabel(m?.width ?? null, m?.height ?? null) ?? 'SD';
+
+const NOT_USED: Record<Exclude<NotUsed['why'], 'length'>, string> = {
+  unread: 'could not be read', remote: 'it is not on this server', missing: 'its file is missing', edition: 'another edition', marks: 'another version by its name',
+  'no-length': 'its length is not known', audio: 'no matching sound track', subtitle: 'no matching subtitle', sound: 'fewer sound channels', size: 'smaller picture',
+  converts: 'it would need converting too', space: 'not enough space in the segment folder',
+};
+
+/** "1080p copy not used: 14 s shorter": why a film was converted although the title has another file (fileChoice.ts). */
+export function copyNotUsed(label: string, why: NotUsed): string {
+  const text = why.why === 'length' ? `${Math.abs(why.seconds)} s ${why.seconds < 0 ? 'shorter' : 'longer'}` : NOT_USED[why.why];
+  return `${label} copy not used: ${text}`;
 }
 
 /** Subtitle the player reports showing (text subtitles are delivered separately, so only the client knows). */

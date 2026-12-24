@@ -37,11 +37,11 @@ test('a top-up that found nothing more is not asked again; a real failure is, on
 test('the player wires the retry: recorded on failure, checked on status updates and the progress timer, reset with the radio', () => {
   // The provider needs React Native, so the wiring is read from its source (the decisions above are the pure helpers).
   const music = readFileSync(new URL('../src/state/music.tsx', import.meta.url), 'utf8');
-  assert.match(music, /\.catch\(\(e: unknown\) => \{\s*(\/\/[^\n]*\n\s*)*topUpFailedAtRef\.current = topUpFailedAt\(e, Date\.now\(\)\);/, 'a failed top-up is recorded');
+  assert.match(music, /\.catch\(\(e: unknown\) => \{\s*(\/\/[^\n]*\n\s*)*if \(stRef\.current\.radio === radio\) topUpFailedAtRef\.current = topUpFailedAt\(e, Date\.now\(\)\);/, 'a failed top-up of the running radio is recorded');
   assert.match(music, /topUpDue\(\{ remaining: st\.queue\.length - st\.index - 1, lowWater: RADIO_LOW_WATER,/);
   assert.match(music, /p\.addListener\('playbackStatusUpdate', \(\) => \{[^}]*topUpRetryRef\.current\(\);/, 'checked on status updates');
   assert.match(music, /report\('playing'\);\s*topUpRetryRef\.current\(\);/, 'and by the foreground progress timer');
-  assert.match(music, /\}, \[radio, queue, index, api, seedAnalyses, topUpTick\]\);/, 'a retry runs the top-up effect again');
+  assert.match(music, /\}, \[radio, queue, index, api, seedAnalyses, topUpTick, isParked\]\);/, 'a retry runs the top-up effect again');
   // A failure time from an earlier radio never carries over: reset when a radio starts, and when Play or Stop ends it.
   assert.match(music, /setRepeat\('off'\);\s*topUpFailedAtRef\.current = null;\s*setRadio\(\{ label, random \}\);/, 'radio start');
   assert.equal((music.match(/setRadio\(null\);\s*topUpFailedAtRef\.current = null;/g) ?? []).length, 2, 'Play and Stop');

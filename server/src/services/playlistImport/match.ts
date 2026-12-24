@@ -9,6 +9,7 @@
 import type { PlaylistImportMatchNote, SourceTrack, User } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
 import { accessClause } from '../items.js';
+import { PLACEHOLDER_NAMES } from '../music/placeholderArtist.js';
 import { albumTags, analyseTitle, normAlbum, normArtist, splitArtists, type VersionTag } from './normalise.js';
 import { pacer } from './pace.js';
 
@@ -47,9 +48,6 @@ const bitCount = (n: number) => {
   return c;
 };
 const compact = (s: string) => s.replace(/ /g, '');
-
-/** Album-artist placeholders that credit nobody. */
-const NOBODY = new Set(['various artists', 'various', 'va', 'unknown artist', 'unknown', '']);
 
 const SEP = '\u001f';
 
@@ -133,7 +131,7 @@ export class LibraryIndex {
       v = [];
       for (const n of split ? [name, ...splitArtists(name)] : [name]) {
         const x = normArtist(n);
-        if (!NOBODY.has(x) && !v.includes(x)) v.push(x);
+        if (!PLACEHOLDER_NAMES.has(x) && !v.includes(x)) v.push(x);
       }
       this.artistCache.set(key, v);
     }
@@ -207,7 +205,7 @@ function sourceArtists(t: SourceTrack): SourceArtist[] {
   const out: SourceArtist[] = [];
   const push = (s: string, whole: boolean) => {
     const spaced = normArtist(s);
-    if (!spaced || NOBODY.has(spaced) || out.some((x) => x.spaced === spaced)) return;
+    if (!spaced || PLACEHOLDER_NAMES.has(spaced) || out.some((x) => x.spaced === spaced)) return;
     out.push({ spaced, compact: compact(spaced), whole });
   };
   for (const a of t.artists ?? []) {

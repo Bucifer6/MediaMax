@@ -15,7 +15,8 @@ import { trimTrailingSlashes } from '../../util/misc.js';
 export type ServerToWorker =
   | { type: 'welcome'; workerId: string; name: string }
   | { type: 'job.start'; jobId: string; args: string[] }
-  | { type: 'job.signal'; jobId: string; signal: 'SIGSTOP' | 'SIGCONT' | 'SIGKILL' | 'SIGTERM' }
+  /** `atWork`: something of the run has arrived, so its source is open. Older servers don't say. */
+  | { type: 'job.signal'; jobId: string; signal: 'SIGSTOP' | 'SIGCONT' | 'SIGKILL' | 'SIGTERM'; atWork?: boolean }
   | { type: 'detect' }
   | { type: 'ping' };
 

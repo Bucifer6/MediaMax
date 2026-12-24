@@ -17,6 +17,7 @@ import { badRequest, notFound } from '../util/errors.js';
 import { parseJson, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { decodeAs, detectEncoding } from './subtitleProviders/cleanup.js';
+import { downloadTimes, subtitleKey } from './subtitleProviders/storage.js';
 import crypto from 'node:crypto';
 import { ffmpegInput, remoteInputArgs } from './untrustedMedia.js';
 import { opensOtherSources, PROBE_WINDOW } from '../util/sniff.js';
@@ -71,16 +72,20 @@ export function subtitleTrackList(tokenQuery: string, mediaId: string, subs: Sto
   const tracks: SubtitleTrack[] = [];
   const burnIn: SubtitleTrack[] = [];
   const base = `/api/v1/stream/subtitles/${mediaId}`;
+  // A number can mean another file after a download or delete, and browsers keep a subtitle for a day: `v` names the file
+  // (subtitleNumber) and changes when it is downloaded again.
+  const times = subs.some((s) => s.path) ? downloadTimes(mediaId) : null;
   for (const s of subs) {
     const format = formatForCodec(s.codec);
     if (!format) continue;
     const ext = rawExtFor(format);
     const image = isImageFormat(format);
+    const query = s.path ? `${tokenQuery}${tokenQuery ? '&' : '?'}v=${subtitleKey(s.path)}.${times?.get(s.path) ?? 0}` : tokenQuery;
     const t: SubtitleTrack = {
       index: s.index, language: s.language, title: s.title, default: s.default, forced: s.forced,
-      url: image ? (ext ? `${base}/${s.index}.${ext}${tokenQuery}` : '') : `${base}/${s.index}.vtt${tokenQuery}`,
+      url: image ? (ext ? `${base}/${s.index}.${ext}${query}` : '') : `${base}/${s.index}.vtt${query}`,
       codec: s.codec, format, isImage: image, external: !!s.external,
-      ...(ext ? { rawUrl: `${base}/${s.index}.${ext}${tokenQuery}` } : {}),
+      ...(ext ? { rawUrl: `${base}/${s.index}.${ext}${query}` } : {}),
       ...(format === 'ass' ? { fontsUrl: `${base}/fonts${tokenQuery}` } : {}),
       ...(s.ocrOf != null ? { ocrOf: s.ocrOf } : {}),
     };
@@ -204,6 +209,15 @@ function findSub(m: MediaRowLite, index: number): StoredSub {
   const s = parseJson<StoredSub[]>(m.subs, []).find((x) => x.index === index);
   if (!s) throw notFound('Subtitle not found');
   return s;
+}
+
+/** The number of the subtitle an address was made for: its `v` (subtitleTrackList) says which file, whatever has been downloaded or deleted since. */
+export function subtitleNumber(mediaId: string, index: number, v: unknown): number {
+  if (typeof v !== 'string') return index;
+  const [key] = v.split('.');
+  const s = parseJson<StoredSub[]>(mediaRow(mediaId).subs, []).find((x) => x.path && subtitleKey(x.path) === key);
+  if (!s) throw notFound('Subtitle not found');
+  return s.index;
 }
 
 /** Output codec / muxer for a raw extension. */

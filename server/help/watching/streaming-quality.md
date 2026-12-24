@@ -12,8 +12,8 @@ order: 2
 
 With **Auto**, the player measures your connection when a video starts and keeps measuring while you watch:
 
-- If the original file fits your connection, it plays as it is (**direct play**), in full quality.
-- If not, the server converts it to a quality that fits.
+- If the original file fits your connection and your device can play it, it plays as it is (**direct play**), in full quality.
+- If not, an equal copy of the title that does fit plays instead (see [Another copy of the title](help:why-transcoding#another-copy)). Without one, the server converts the video to a quality that fits.
 - When the connection gets worse, quality drops quickly so the video doesn't stop. A message says so, for example *"Lowered quality to 720p due to connection speed"*.
 - When the connection improves, quality goes back up one step at a time, and back to the original file when it fits again.
 
@@ -22,7 +22,7 @@ With **Auto**, the player measures your connection when a video starts and keeps
 - **For one video**: open the quality menu in the player and pick a level, such as *Original* or *1080p · 8 Mbps*.
 - **As your default**: **Settings → Playback → Streaming quality**.
 
-A fixed choice turns Auto off. *Original* always sends the file as it is, even on a slow connection.
+A fixed choice turns Auto off. *Original* means without converting, even on a slow connection: the best file of the title as it is or, when your device can't play that one, an equal copy. Only when neither works does the server convert the video.
 
 | Quality | Data per hour (about) |
 |---|---|

@@ -1,7 +1,7 @@
 /** "Search online…" from the player's subtitle menu: OpenSubtitles search + download. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import type { Item, RemoteSubtitle } from '@/api/types';
+import type { RemoteSubtitle, SubtitleDownloadAnswer } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Input } from '@/components/Input';
@@ -17,14 +17,17 @@ const errText = (e: unknown, fallback: string) => (e instanceof Error && e.messa
 export function OnlineSubtitlesSheet({
   visible,
   itemId,
+  mediaId,
   onClose,
   onDownloaded,
 }: {
   visible: boolean;
   itemId: string;
+  /** The file that plays: subtitles are looked for and saved for that one (without it the main file). */
+  mediaId?: string;
   onClose: () => void;
-  /** Called with the updated item and the subtitle that was fetched. */
-  onDownloaded: (item: Item, sub: RemoteSubtitle) => void;
+  /** Called with the updated item and the file it was asked for (`mediaId` can be another one by then), while the player is open. */
+  onDownloaded: (item: SubtitleDownloadAnswer, mediaId?: string) => void;
 }) {
   const t = useTheme();
   const api = useApi();
@@ -36,6 +39,17 @@ export function OnlineSubtitlesSheet({
   const [downloading, setDownloading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /** The file that plays now: what is found for the one before is for another release. */
+  const playing = useRef(mediaId);
+  playing.current = mediaId;
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
+
   const search = async (languages = lang) => {
     const langs = languages
       .split(/[,\s]+/)
@@ -45,29 +59,38 @@ export function OnlineSubtitlesSheet({
     setSearching(true);
     setError(null);
     try {
-      setResults(await api.searchSubtitles(itemId, langs));
+      const found = await api.searchSubtitles(itemId, langs, mediaId);
+      if (playing.current === mediaId) setResults(found);
     } catch (e) {
+      if (playing.current !== mediaId) return;
       setResults(null);
       setError(errText(e, tr('common.searchFailed')));
     } finally {
-      setSearching(false);
+      if (playing.current === mediaId) setSearching(false);
     }
   };
 
-  // Search straight away in the preferred language each time the sheet opens.
+  // Search straight away in the preferred language each time the sheet opens, and again for another file.
+  const foundFor = useRef(mediaId);
   useEffect(() => {
+    const another = foundFor.current !== mediaId;
+    if (another) {
+      foundFor.current = mediaId;
+      setResults(null);
+      setSearching(false);
+    }
     if (!visible) return;
     setError(null);
-    if (!results) void search();
+    if (!results || another) void search();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible]);
+  }, [visible, mediaId]);
 
   const download = async (s: RemoteSubtitle) => {
     setDownloading(s.fileId);
     setError(null);
     try {
-      const item = await api.downloadSubtitle(itemId, { fileId: s.fileId, language: s.language, hearingImpaired: s.hearingImpaired, forced: s.forced });
-      onDownloaded(item, s);
+      const item = await api.downloadSubtitle(itemId, { fileId: s.fileId, language: s.language, hearingImpaired: s.hearingImpaired, forced: s.forced, mediaId });
+      if (!closed.current) onDownloaded(item, mediaId);
     } catch (e) {
       setError(errText(e, tr('common.downloadFailed')));
     } finally {

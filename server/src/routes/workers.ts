@@ -1,16 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
 import { requireAdmin } from '../http.js';
 import { badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, workerForKey,
+  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
 import { OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { noRoom } from '../util/freeSpace.js';
+import { logger } from '../util/log.js';
 import { trimTrailingSlashes } from '../util/misc.js';
+import { confinedPath } from '../util/servablePaths.js';
+
+const log = logger('workers');
 
 /** Largest HLS file a worker may upload (a 4K segment at a high bitrate is tens of MB). */
 const MAX_UPLOAD = 512 * 1024 * 1024;
@@ -99,45 +104,81 @@ export default async function workerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  /** A job's input file, with range requests (ffmpeg seeks in it). */
-  app.get<{ Params: { token: string } }>('/workers/media/:token', async (req, reply) => {
+  /**
+   * A job's input file, with range requests (ffmpeg seeks in it). The converter there often doesn't say that an answer
+   * failed or broke off, so its run is told here. (416: it looked past the end of the file.)
+   */
+  const watchSource = async (req: FastifyRequest<{ Params: { token: string } }>, reply: FastifyReply, payload: unknown) => {
+    const job = jobAccess(req.params.token);
+    if (!job) return payload;
+    const lost = () => void (job.run.sourceLost = true);
+    // (A file outside the folders this server serves from is there all the same.)
+    if (reply.statusCode >= 400 && reply.statusCode !== 416 && confinedPath(job.input)) lost();
+    if (payload instanceof fs.ReadStream) payload.once('error', lost);
+    return payload;
+  };
+  app.get<{ Params: { token: string } }>('/workers/media/:token', { onSend: watchSource }, async (req, reply) => {
     const job = jobAccess(req.params.token);
     if (!job) throw notFound('No such job');
     return sendFileRange(req, reply, job.input, MIME[path.extname(job.input).toLowerCase()] ?? 'application/octet-stream');
   });
 
-  /** HLS output from the worker (playlist, segments, init): written atomically into the job folder. */
+  /** HLS output from the worker (playlist, segments, init): written atomically into the job folder, or thrown away. */
   const upload = async (req: { params: { token: string; file: string }; body: unknown; raw: Readable }) => {
-    const job = jobAccess(req.params.token);
+    const job = uploadAccess(req.params.token);
     if (!job) throw notFound('No such job');
     if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
-    const dest = path.join(job.outDir, req.params.file);
-    const part = `${dest}.part`;
     const body = req.body && typeof (req.body as Readable).pipe === 'function' ? (req.body as Readable) : req.raw;
+    await job.run.receive(req.params.file, body, (u) => store(u, job.outDir, job.run));
+    return { ok: true };
+  };
+  let uploads = 0;
+  const store = async (upload: Upload, dir: string, run: RemoteProcess) => {
+    const { file, body } = upload;
+    const dest = path.join(dir, file);
+    // A name of its own for each: the last run and the present one can send the same part at the same time.
+    const part = `${dest}.${++uploads}.part`;
+    run.unwanted(upload);
     // Read the whole upload at once, then write it. ffmpeg closes its connection right after the last chunk without
     // waiting for the answer; with a file stream applying backpressure the rest of the body was still unread then, and
-    // Node dropped it as "aborted" (verified with ffmpeg 6.1's HLS PUT). A segment is a few MB.
-    const chunks: Buffer[] = [];
+    // Node dropped it as "aborted" (verified with ffmpeg 6.1's HLS PUT). A segment is a few MB. One that nobody wants is
+    // read to its end like the others, but not kept.
     let size = 0;
     try {
       await new Promise<void>((resolve, reject) => {
         body.on('data', (d: Buffer) => {
+          run.heard(upload);
           size += d.length;
           if (size > MAX_UPLOAD) {
             reject(Object.assign(new Error('Upload too large'), { statusCode: 413 }));
             body.destroy();
-          } else chunks.push(d);
+          } else if (!upload.unwanted) upload.chunks.push(d);
         });
         body.on('end', () => resolve());
         body.on('error', reject);
       });
     } catch (e) {
       if ((e as { statusCode?: number }).statusCode) throw e;
-      throw badRequest(`Upload of ${req.params.file} did not finish`);
+      throw badRequest(`Upload of ${file} did not finish`);
     }
-    await fs.promises.writeFile(part, Buffer.concat(chunks, size));
-    await fs.promises.rename(part, dest);
-    return { ok: true };
+    // Asked again before each step: its run can end meanwhile, and another one can have made the part.
+    if (!run.unwanted(upload)) {
+      const content = Buffer.concat(upload.chunks, size);
+      try {
+        await fs.promises.writeFile(part, content);
+        // (The name at once after the question, or two uploads of one part could both get "it isn't there".)
+        if (!run.unwanted(upload)) fs.renameSync(part, dest);
+      } catch (e) {
+        // On a full disk the half that got there would only take up room.
+        await fs.promises.rm(part, { force: true }).catch(() => {});
+        throw noRoom(e) ? Object.assign(e as Error, { statusCode: 507 }) : e;
+      }
+      if (!upload.unwanted && file === 'ff.m3u8') run.list = content.toString();
+    }
+    if (upload.unwanted) {
+      await fs.promises.rm(part, { force: true }).catch(() => {});
+      log.debug(`${file} of run ${run.jobId} thrown away: ${upload.unwanted}`);
+    } else if (run.exited) log.debug(`${file} of run ${run.jobId} kept, although it came after the run's end`);
   };
   app.put<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', { bodyLimit: 1024 * 1024 * 1024 }, async (req) => upload(req as any));
   app.post<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', { bodyLimit: 1024 * 1024 * 1024 }, async (req) => upload(req as any));

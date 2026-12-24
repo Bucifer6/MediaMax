@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import type {
-  ManualRendererRequest, Renderer, RendererAdminView, RendererCommandRequest, RendererKind, RendererPlayRequest, RendererPlayState, RendererSettings, RendererState,
+  AudioStream, ManualRendererRequest, Renderer, RendererAdminView, RendererCommandRequest, RendererKind, RendererPlayRequest, RendererPlayState, RendererSettings, RendererState, SubtitleStream,
 } from '@mediamax/shared';
 import { db, type Row } from '../../db.js';
 import { config } from '../../config.js';
 import { getKv, getSettings, setKv } from '../settings.js';
 import { assertCanSee, getChildren, getItem } from '../items.js';
-import { countEncoders, encoderLoad, getSession, listSessions, registerSession, sessionProgress, stopSession, touchSession, type PlaySession } from '../playback.js';
+import { countEncoders, encoderLoad, getSession, listSessions, registerSession, sessionProgress, stopSession, touchSession, usualAudio, type PlaySession } from '../playback.js';
+import { matchAudio, matchSubtitle } from '../fileChoice.js';
+import { pickSubtitle } from '../playerPrefs.js';
 import type { AuthContext } from '../auth.js';
 import { HttpError, badRequest, forbidden, notFound } from '../../util/errors.js';
 import { parseJson, trimTrailingSlashes } from '../../util/misc.js';
@@ -374,6 +376,32 @@ function mediaRowFor(itemId: string, mediaId?: string): Row {
   return row;
 }
 
+/**
+ * The track numbers of a request, as numbers of the file that plays. An app that sends `tracksFrom` may have read them from
+ * another file of the title: then the like tracks are found, and for one that is missing the viewer's settings choose.
+ */
+function tracksToPlay(ctx: AuthContext, req: RendererPlayRequest): { audio: number | null; subtitle: number | null } {
+  const audio = req.audioStreamIndex != null && Number.isInteger(Number(req.audioStreamIndex)) ? Number(req.audioStreamIndex) : null;
+  const subtitle = req.subtitleStreamIndex != null ? Number(req.subtitleStreamIndex) : null;
+  if (typeof req.tracksFrom !== 'string' || req.tracksFrom === 'none' || (audio == null && subtitle == null)) return { audio, subtitle };
+  const row = mediaRowFor(req.itemId, req.mediaId);
+  if (row.id === req.tracksFrom) return { audio, subtitle };
+
+  const from = db.get('SELECT audio, subs FROM media WHERE id = ? AND item_id = ?', req.tracksFrom, req.itemId);
+  const streams = parseJson<AudioStream[]>(row.audio, []);
+  const picked = parseJson<AudioStream[]>(from?.audio, []).find((t) => t.index === audio);
+  const heard = audio == null
+    ? streams.find((t) => t.default) ?? streams[0] ?? null
+    : (picked && matchAudio(picked, streams)) ?? usualAudio(ctx, getItem(ctx.user, req.itemId, false), streams);
+  // Devices are only given text subtitles (loadMediaFor).
+  const subs = parseJson<SubtitleStream[]>(row.subs, []).filter((t) => TEXT_SUB_CODECS.has(t.codec));
+  const shown = parseJson<SubtitleStream[]>(from?.subs, []).find((t) => t.index === subtitle);
+  return {
+    audio: audio == null ? null : heard?.index ?? null,
+    subtitle: subtitle == null ? null : ((shown && matchSubtitle(shown, subs)) ?? pickSubtitle(subs, ctx.user.preferences, heard?.language))?.index ?? null,
+  };
+}
+
 function buildEntry(rs: Pick<RendererSession, 'user' | 'audioIndex'>, k: Known, sink: string, itemId: string, mediaId?: string, applyAudio = true): QueueEntry {
   const item = getItem(rs.user.user, itemId, true);
   if (item.type === 'photo' || item.type === 'show' || item.type === 'season' || item.type === 'album' || item.type === 'artist') throw badRequest(`"${item.title}" can't be played directly — choose an episode or track`);
@@ -523,9 +551,8 @@ export async function playOnRenderer(ctx: AuthContext, id: string, req: Renderer
   }
 
   const sink = await sinkFor(k);
-  const proto = {
-    user: ctx, audioIndex: req.audioStreamIndex != null && Number.isInteger(Number(req.audioStreamIndex)) ? Number(req.audioStreamIndex) : null,
-  };
+  const tracks = tracksToPlay(ctx, req);
+  const proto = { user: ctx, audioIndex: tracks.audio };
   const startIndex = ids.indexOf(req.itemId);
   const queue = ids.map((x, i) => (i === startIndex ? buildEntry(proto, k, sink, x, req.mediaId) : buildEntry(proto, k, sink, x, undefined, false)));
   assertTranscodeAllowed(ctx, queue[startIndex]);
@@ -541,7 +568,7 @@ export async function playOnRenderer(ctx: AuthContext, id: string, req: Renderer
   const startMs = Math.max(0, Math.round(req.startMs ?? userData?.position_ms ?? 0));
   const rs: RendererSession = {
     key: crypto.randomBytes(12).toString('base64url'), rendererId: id, user: ctx, ctx: rendererCtx(ctx, k), playSessionId: null, queue, index: startIndex,
-    offsetMs: 0, audioIndex: proto.audioIndex, subtitleIndex: req.subtitleStreamIndex != null ? Number(req.subtitleStreamIndex) : null, subtitleUrl: null,
+    offsetMs: 0, audioIndex: proto.audioIndex, subtitleIndex: tracks.subtitle, subtitleUrl: null,
     nativeQueue: k.kind === 'sonos' && queue.length > 1 && !!k.desc?.rinconId, state: 'buffering', positionMs: startMs, durationMs: queue[startIndex].durationMs,
     volume: null, muted: false, error: null, sawPlaying: false, loadedAt: Date.now(), failures: 0, polls: 0, lastReport: 0, timer: null, ended: false, busy: null,
   };

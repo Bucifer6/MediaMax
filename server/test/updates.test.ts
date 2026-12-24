@@ -53,6 +53,10 @@ const { updateSettings } = await import('../src/services/settings.ts');
 const { listActivity } = await import('../src/services/activity.ts');
 const { buildApp } = await import('../src/app.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
+const [{ en }, { es }, { fr }, { it }, { ro }] = await Promise.all([
+  import('../src/services/i18n/locales/en.ts'), import('../src/services/i18n/locales/es.ts'), import('../src/services/i18n/locales/fr.ts'),
+  import('../src/services/i18n/locales/it.ts'), import('../src/services/i18n/locales/ro.ts'),
+]);
 
 const app = await buildApp();
 after(async () => {
@@ -82,7 +86,7 @@ beforeEach(() => {
   failWith = 0;
   releases = [];
   updateSettings({ updates: { autoCheck: true, autoInstall: true, includePrereleases: false } });
-  updates.setUpdateEnvironment({ updaterTask: false, serviceMode: false });
+  updates.setUpdateEnvironment({ updaterTask: false, serviceMode: false, install: null });
 });
 
 test('compareSemver orders releases and pre-releases', () => {
@@ -163,6 +167,35 @@ test('a failed check keeps the error for the admin page', async () => {
   assert.equal(s.state, 'idle');
 });
 
+/* Only the five latest releases stay on GitHub (scripts/prune-releases.mjs): the one found by an old check may be gone. */
+const HOUR = 3600_000;
+
+test('update now looks again when the last check is old: that release may be gone from GitHub', async () => {
+  const later = `${major + 1}.0.5`;
+  releases = [release(NEXT)];
+  await updates.checkForUpdates();
+  releases = [release(later)];
+  assert.equal((await updates.releaseToInstall()).version, NEXT, 'a check of a moment ago is good enough');
+  const found = await updates.releaseToInstall(Date.now() + 2 * HOUR);
+  assert.equal(found.version, later);
+  assert.match(found.picked.setup.browser_download_url, new RegExp(`/v${later.replaceAll('.', '\\.')}/`));
+  assert.equal(updates.updateStatus().latest?.version, later, 'and the admin page shows the version that is installed');
+});
+
+test('update now goes on with the release it knows when GitHub does not answer the new look', async () => {
+  releases = [release(NEXT)];
+  await updates.checkForUpdates();
+  failWith = 503;
+  assert.equal((await updates.releaseToInstall(Date.now() + 2 * HOUR)).version, NEXT);
+});
+
+test('update now installs nothing when the newer release was withdrawn', async () => {
+  releases = [release(NEXT)];
+  await updates.checkForUpdates();
+  releases = [release(config.version)];
+  await assert.rejects(updates.releaseToInstall(Date.now() + 2 * HOUR), /No newer version/);
+});
+
 test('downloadVerified checks the setup program against SHA256SUMS.txt', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-upd-'));
   const picked = updates.pickWindowsAssets(release(NEXT).assets, NEXT)!;
@@ -204,6 +237,20 @@ test('admin routes: status, check now, and update now refused where the server c
   assert.match(install.json().message, /can't update itself/);
 });
 
+test('a Mac server is told that it can stay on its version, not to fetch a file that is not there', async () => {
+  releases = [release(NEXT)];
+  updates.setUpdateEnvironment({ install: 'macos' });
+  const { manualSteps } = await updates.checkForUpdates();
+  // (Server, web and app each have the text: the apps show it in the viewer's language.)
+  const steps = (catalog: typeof en) => catalog['admin.updates.steps.macos'] as string;
+  assert.equal(manualSteps, steps(en));
+  for (const [language, catalog] of Object.entries({ en, es, fr, it, ro })) {
+    const [beforeTheFile, afterIt] = steps(catalog).split('`vibe-<version>-macos-<arch>.tar.gz`');
+    assert.match(beforeTheFile, /\b1\.0\.56\b/, `${language}: the last version for a Mac comes first`);
+    assert.match(afterIt, /`\.\/install\.sh`/, `${language}: what to do when there is a file again`);
+  }
+});
+
 test('automatic updates are on by default but only run where no one has to be at the server', async () => {
   releases = [release(NEXT)];
   const s = await updates.checkForUpdates();
@@ -216,6 +263,22 @@ test('automatic updates are on by default but only run where no one has to be at
   assert.equal(updates.updateStatus().state, 'idle');
   updateSettings({ updates: { autoCheck: true, autoInstall: false, includePrereleases: false } });
   assert.equal(updates.updateStatus().autoInstall, false);
+});
+
+test('an automatic update that found a newer release than the last check, and failed, waits a day too', async () => {
+  const later = `${major + 1}.0.5`;
+  releases = [release(NEXT)];
+  await updates.checkForUpdates();
+  releases = [release(later)];
+  // The checksum file names no setup program: the install ends there, before anything is downloaded or started.
+  sums = '';
+  updates.setUpdateEnvironment({ serviceMode: true, install: 'windows-setup' });
+  const at = Date.now() + 2 * HOUR;
+  await assert.rejects(updates.maybeAutoInstall(false, at), /no checksum/);
+  assert.equal(updates.updateStatus().latest?.version, later);
+  assert.equal(updates.updateStatus().state, 'idle');
+  assert.equal(await updates.maybeAutoInstall(false, at + HOUR / 2), 'skipped');
+  await assert.rejects(updates.maybeAutoInstall(false, at + 25 * HOUR), /no checksum/);
 });
 
 test('readUpdaterResult reads what update-vibe.ps1 writes (UTF-8 with a byte order mark)', () => {

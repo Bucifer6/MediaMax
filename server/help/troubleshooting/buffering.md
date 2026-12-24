@@ -35,6 +35,18 @@ The server's upload speed limits everyone watching from outside. Choose a lower 
 
 If several people see buffering at once, the server may be overloaded by transcodes. Tell your admin; they can check **Admin → Overview** for active sessions.
 
+## A moment's wait after a skip {#after-a-skip}
+
+When the server converts the video, what it has already converted stays ready while you watch. Skipping back usually plays right away, and so does a skip of up to about 3 minutes ahead. Further ahead, the server has to start at the new place: that takes about 2 seconds or more, longer when it is converting for other people too.
+
+## "The segment disk is full" {#segment-disk-full}
+
+Admins: **Admin → Overview** shows this on a film when the disk for converted video has no room left. The film keeps what is already converted, stops to load, and carries on by itself as soon as there is room. If that takes too long, the player may show an error: play the film again.
+
+- The disk is the one with the transcode folder: `/transcode` in Docker, `transcodes` in the data folder elsewhere, or the folder set with `VIBE_TRANSCODE_DIR`.
+- In Docker that folder is often a small disk in memory. Give it more room with `size=` under `tmpfs` in `docker-compose.yml`, or put it on a real disk.
+- A converted film needs room until it is closed, for the part already watched too: about 4 GB for an hour at 8 Mbps. Close films that nobody is watching, or pick a lower quality.
+
 ## "Playback error"
 
 Choose **Try lower quality** in the error message, which asks the server to convert the video. If it keeps failing, tell your admin about the title (see [Telling your admin about a problem](help:problem-with-a-title)).

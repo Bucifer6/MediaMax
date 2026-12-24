@@ -7,7 +7,7 @@ import { attachStream } from '../src/player/engine.ts';
 class FakeMedia extends EventTarget {
   src = '';
   currentTime = 0;
-  error: { message: string } | null = null;
+  error: { message: string; code?: number } | null = null;
   pause() {}
   removeAttribute(name: string) {
     if (name === 'src') this.src = '';
@@ -57,5 +57,25 @@ test('a growing movie starts at its requested stream time, without affecting liv
     el.dispatchEvent(new Event('playing'));
     assert.equal(el.currentTime, 900);
     a.destroy();
+  }
+});
+
+test('the element says whether it could not decode the stream or not load it', async (t) => {
+  const g = globalThis as unknown as { document?: unknown };
+  const prev = g.document;
+  g.document = { createElement: () => ({ canPlayType: () => 'maybe' }) };
+  t.after(() => { if (prev === undefined) delete g.document; else g.document = prev; });
+  for (const isHls of [true, false]) {
+    const el = new FakeMedia();
+    const told: unknown[] = [];
+    await attachStream(el as unknown as HTMLMediaElement, { isHls, url: isHls ? '/film.m3u8' : '/film.mp4', mimeType: 'video/mp4' } as never,
+      { onFatal: (kind, _msg, why) => told.push([kind, why?.decode]) });
+    // MEDIA_ERR_NETWORK, MEDIA_ERR_DECODE, MEDIA_ERR_SRC_NOT_SUPPORTED (also a 404).
+    for (const code of [2, 3, 4]) {
+      el.error = { message: '', code };
+      el.dispatchEvent(new Event('error'));
+    }
+    const kind = isHls ? 'hls' : 'native';
+    assert.deepEqual(told, [[kind, false], [kind, true], [kind, false]]);
   }
 });

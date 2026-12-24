@@ -28,6 +28,6 @@ test('plugin songs keep their ref, so a remembered queue can play them again; th
 test('the music state restores paused and loads only on Play', () => {
   const src = readFileSync(new URL('../src/state/music.tsx', import.meta.url), 'utf8');
   assert.match(src, /if \(parkedRef\.current\.id === current\.id\) return;/, 'the load effect waits for Play');
-  assert.match(src, /startOverride\.current = \{ id: cur\.id, ms: resumeStartMs\(parked\.ms, cur\.durationMs\) \}/);
+  assert.match(src, /startOverride\.current = \{ id: item\.id, ms: resumeStartMs\(parked\.ms, item\.durationMs\) \}/, 'at the kept place');
   assert.match(src, /stRef\.current\.queue\.length\) return;/, 'something already playing wins over the restore');
 });

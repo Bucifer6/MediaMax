@@ -52,8 +52,8 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
   const resumable = pos > 0 && p < 0.95 && (pos > 30000 || p > 0.01);
   // Omit startMs on normal Play/Resume so the server always resumes from the authoritative DB position
   // (never overriding it with a stale cached 0); explicit "Start Over" passes restart: true.
-  const play = () => playItem(item.id, { mediaId, ...tracks });
-  const restart = resumable ? () => playItem(item.id, { restart: true, mediaId, ...tracks }) : undefined;
+  const play = () => playItem(item.id, { mediaId, ...chosenTracks() });
+  const restart = resumable ? () => playItem(item.id, { restart: true, mediaId, ...chosenTracks() }) : undefined;
 
   const showLink =
     item.type === 'episode' && item.grandparentId ? (
@@ -75,6 +75,7 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
 
   // Audio / subtitle pickers: "Automatic" names what the viewer's preferences pick, as the player would.
   const m = versions.find((x) => x.id === mediaId) ?? versions[0];
+  const chosenTracks = (): TrackChoice => (tracks.audio != null || tracks.sub != null ? { ...tracks, from: m?.id } : {});
   const prefs = user?.preferences ?? {};
   const audioName = (a: NonNullable<typeof m>['audioStreams'][number]) =>
     [a.title || languageName(a.language), a.codec.toUpperCase(), a.channels >= 6 ? (a.channels >= 8 ? '7.1' : '5.1') : a.channels === 2 ? tr('settings.audio.stereo') : null].filter(Boolean).join(' · ');

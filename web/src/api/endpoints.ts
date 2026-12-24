@@ -17,7 +17,7 @@ import type { JfQuickConnectPreview, LinkCodeResponse, LinkPollResponse, LinkPre
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
 import type { PlaylistImportInfo, PlaylistImportJob, PlaylistImportOpened, PlaylistImportSignInStart, PlaylistImportSignInState, SourcePlaylistInfo } from '@mediamax/shared';
-import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse, SubtitleOcrItemStatus, SubtitleOcrJob } from '@mediamax/shared';
+import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse, SubtitleDownloadAnswer, SubtitleOcrItemStatus, SubtitleOcrJob } from '@mediamax/shared';
 import type { DjOrderRequest, DjOrderResponse, DjTransitionsRequest, DjTransitionsResponse } from '@mediamax/shared';
 import type { PlaylistKind, PlaylistScope, UpdatePlaylistRequest } from '@mediamax/shared';
 import type { ManualRendererRequest, Renderer, RendererAction, RendererAdminView, RendererCommandRequest, RendererPlayRequest, RendererSettings, RendererState } from '@mediamax/shared';
@@ -165,17 +165,18 @@ export const api = {
     markRead: (ids?: string[]) => http.post<{ unread: number }>('/notifications/read', ids ? { ids } : {}),
   },
 
+  /** `mediaId`: the file being played, whose subtitles these are (without it the title's main file). */
   subtitles: {
-    search: (itemId: string, languages: string, signal?: AbortSignal) =>
-      http.get<RemoteSubtitle[]>(`/items/${enc(itemId)}/subtitles/search`, { languages }, signal),
-    download: (itemId: string, body: { fileId: string; language: string; provider?: string; hearingImpaired?: boolean; forced?: boolean; release?: string | null; score?: number | null }) =>
-      http.post<Item>(`/items/${enc(itemId)}/subtitles/download`, body),
-    remove: (itemId: string, index: number) => http.del<Item>(`/items/${enc(itemId)}/subtitles/${index}`),
+    search: (itemId: string, languages: string, mediaId?: string, signal?: AbortSignal) =>
+      http.get<RemoteSubtitle[]>(`/items/${enc(itemId)}/subtitles/search`, { languages, mediaId }, signal),
+    download: (itemId: string, body: { fileId: string; language: string; mediaId?: string; provider?: string; hearingImpaired?: boolean; forced?: boolean; release?: string | null; score?: number | null }) =>
+      http.post<SubtitleDownloadAnswer>(`/items/${enc(itemId)}/subtitles/download`, body),
+    remove: (itemId: string, index: number, mediaId?: string) => http.del<Item>(`/items/${enc(itemId)}/subtitles/${index}`, { mediaId }),
     /** Retime a track against a correctly timed one of the same file; the players apply the returned map in place. */
     autoSync: (itemId: string, body: AutoSyncRequest) => http.post<AutoSyncResponse>(`/items/${enc(itemId)}/subtitles/autosync`, body),
     /** Admins: the title's bitmap tracks with their OCR text copy and job; queue one (or all) for reading. */
-    ocr: (itemId: string) => http.get<SubtitleOcrItemStatus>(`/items/${enc(itemId)}/subtitles/ocr`),
-    ocrQueue: (itemId: string, index?: number) => http.post<SubtitleOcrJob[]>('/admin/subtitles/ocr/queue', { itemId, index }),
+    ocr: (itemId: string, mediaId?: string) => http.get<SubtitleOcrItemStatus>(`/items/${enc(itemId)}/subtitles/ocr`, { mediaId }),
+    ocrQueue: (itemId: string, index?: number, mediaId?: string) => http.post<SubtitleOcrJob[]>('/admin/subtitles/ocr/queue', { itemId, index, mediaId }),
   },
 
   segments: {

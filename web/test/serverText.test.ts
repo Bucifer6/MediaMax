@@ -33,6 +33,12 @@ const SESSION = [
   'English E-AC-3 5.1 (Default)', 'Unknown AAC stereo (Default)',
   'English SRT (Embedded)', 'Romanian SRT (Forced, External)', 'Unknown PGS (Embedded)', 'English AAC stereo',
   'Vibe Web', 'Vibe for iOS', 'Vibe for Android TV', 'Vibe for Apple TV',
+  '1080p copy not used: 14 s shorter', '4K copy not used: 3 s longer', '1080p copy not used: another edition', '1080p copy not used: another version by its name',
+  '1080p copy not used: no matching sound track', '1080p copy not used: no matching subtitle', '1080p copy not used: fewer sound channels',
+  '720p copy not used: smaller picture', '1080p copy not used: it would need converting too', '1080p copy not used: not enough space in the segment folder',
+  '1080p copy not used: could not be read', '1080p copy not used: its length is not known', '1080p copy not used: its file is missing',
+  '360p copy not used: it is not on this server',
+  'The segment disk is full',
 ];
 
 const IMPORT = [
@@ -52,6 +58,12 @@ test('every server form of the session breakdown is translated', async () => {
   assert.equal(sessionText('Hardware: QSV'), i18n.t('admin.sessionText.hardware' as never, { name: 'QSV' }));
   assert.match(sessionText('Romanian SRT (Forced, External)'), /^Rumano SRT \(/);
   assert.match(sessionText('English E-AC-3 5.1 (Default)'), /^Inglés E-AC-3 5\.1/);
+  // A copy's reason is translated too, not only the line around it.
+  for (const s of SESSION.filter((x) => / copy not used: /.test(x))) {
+    const [, why] = s.split(' copy not used: ');
+    assert.ok(!sessionText(s).includes(why), s);
+  }
+  assert.match(sessionText('1080p copy not used: 14 s shorter'), /1080p.*14 s/);
   // The ffmpeg message stays as it is.
   assert.match(sessionText('qsv failed, used software: Conversion failed!'), /Conversion failed!$/);
 });

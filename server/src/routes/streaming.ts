@@ -10,7 +10,7 @@ import { requireUser } from '../http.js';
 import { logger } from '../util/log.js';
 import { assertCanSee } from '../services/items.js';
 import { badRequest, HttpError, notFound } from '../util/errors.js';
-import { extractSubtitle, fontFile, listFonts, partialContent, rawMime, settle, type RawExt } from '../services/subtitles.js';
+import { extractSubtitle, fontFile, listFonts, partialContent, rawMime, settle, subtitleNumber, type RawExt } from '../services/subtitles.js';
 import { streamingSettings } from '../services/abr.js';
 import { filterAss, filterCueDocument, textFilter } from '../services/profanity.js';
 
@@ -24,11 +24,12 @@ function assertMedia(req: FastifyRequest, mediaId: string) {
 }
 
 /**
- * GET /stream/subtitles/:mediaId/:index[.vtt|.srt|.ass|.ssa|.sup][?partial=1][&filter=1]
+ * GET /stream/subtitles/:mediaId/:index[.vtt|.srt|.ass|.ssa|.sup][?partial=1][&filter=1][&v=…]
  * Without `partial` the response waits for the whole track (the legacy WebVTT behaviour). With it, the response is
  * whatever has been extracted after ~1.5 s, flagged with X-Subtitle-Complete / X-Subtitle-Progress.
  * `filter=1`: the viewer's swear-word filter and word replacements applied to text tracks, for players that load the
  * file themselves (Cast, ExoPlayer/mpv in the phone app) instead of drawing cues the app has filtered.
+ * `v`: which subtitle file the address was made for (services/subtitles.ts subtitleNumber).
  */
 const log = logger('streaming');
 
@@ -38,11 +39,11 @@ function subtitleFailed(detail: string): HttpError {
   return new HttpError(500, 'Subtitle extraction failed', 'subtitle_failed');
 }
 
-export async function serveSubtitle(req: FastifyRequest<{ Params: { mediaId: string; index: string }; Querystring: { partial?: string; filter?: string } }>, reply: FastifyReply) {
+export async function serveSubtitle(req: FastifyRequest<{ Params: { mediaId: string; index: string }; Querystring: { partial?: string; filter?: string; v?: string } }>, reply: FastifyReply) {
   assertMedia(req, req.params.mediaId);
   const m = req.params.index.match(/^(\d+)(?:\.(vtt|srt|ass|ssa|sup))?$/i);
   if (!m) throw notFound();
-  const index = parseInt(m[1], 10);
+  const index = subtitleNumber(req.params.mediaId, parseInt(m[1], 10), req.query.v);
   const ext = (m[2]?.toLowerCase() === 'ssa' ? 'ass' : m[2]?.toLowerCase() ?? 'vtt') as RawExt;
   const ex = extractSubtitle(req.params.mediaId, index, ext);
   const partial = req.query.partial === '1' || req.query.partial === 'true';

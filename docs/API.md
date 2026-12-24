@@ -187,11 +187,29 @@ children, Home rows, search, My List and similar) leave it out to keep payloads 
 | GET 🔑 | `/playback/bandwidth-test` | `?bytes=N` | `N` random (incompressible) bytes, clamped to 8 KiB…`streaming.bandwidthTestMaxBytes` (20 MB); `Cache-Control: no-store, no-transform`. Rate-limited per user (30 requests / 200 MB per minute → 429). Time the body to estimate throughput |
 | GET 🔑 | `/stream/hls/:sessionId/r<N>.m3u8`, `r<N>_seg<n>.ts\|m4s`, `r<N>_init.mp4` | | Adaptive transcodes: rendition playlists and segments referenced by `master.m3u8` |
 | GET 🔑 | `/stream/download/:itemId` | | original file as attachment (needs `allowDownloads`) |
-| GET 🛡️ | `/sessions` | | `ActiveSession[]` |
+| GET 🛡️ | `/sessions` | | `ActiveSession[]` (`transcodeInfo.notes`: what holds a converted film up, now only *"The segment disk is full"*) |
 | DELETE 🛡️ | `/sessions/:id` | `?reason=` | `{ ok: true }` |
 
 `PlaybackInfo.url` is server-relative and already contains `?token=`; prepend the server base URL.
-For seeking in a transcoded stream beyond what's generated, call `POST /playback/:itemId` again with `startMs`.
+A transcode's playlist covers the whole film, so a player seeks by asking for the segment it needs. A remux's playlist grows: to seek
+past its end, call `POST /playback/:itemId` again with `startMs`.
+
+**Several files of a title.** Without `mediaId` the main (widest) file plays. An app that can play another one sends `tracksFrom`: the id
+of the file `audioStreamIndex`, `subtitleStreamIndex` and `subtitleShown` were read from (`subtitleShown`: the subtitle on screen, null =
+off, left out = the viewer's own settings), or `'none'` when it knows no file yet. When the main file's picture would need converting,
+the server may then play an equal copy instead. The answer names the file (`mediaId`), its tracks (`audioIndex`, `subtitleIndex`; null =
+off) and `mainFile { mediaId, bitrate, speedOnly }` (`speedOnly`: only the measured connection speed was against the main file), and
+`reasons` says so first, for example *"Playing the 1080p version: the 4K file would need converting"*. Take the track numbers from this
+answer: another file has others. With `mediaId` that file always plays, and without `tracksFrom` everything is as before.
+
+**Progress reports of a converted film.** `playbackRate` (0.25 to 4) when the player isn't at normal speed. `seeked: true` as soon as the
+viewer skips within the stream: only `positionMs`, `state` and `playbackRate` count then, nothing is saved, and an unknown session
+answers `{ ok: false }`.
+
+**Segments that don't come.** For a converted film `/stream/hls/:sessionId/:segment` answers 503 `not_ready` with `Retry-After: 1` when
+the segment isn't there after 30 s (ask again), 503 `segment_disk_full` while the disk for segments is full (ask again later), 410
+`conversion_failed` when the server has given up (start again with another file or quality), and 416 `past_end` when the film ends before
+this segment (the file claims to be longer than it is).
 
 **Client-rendered subtitles.** Send `subtitleFormats` (e.g. `["srt","vtt","ass","pgs"]`) with the playback request.
 Every `SubtitleTrack` then carries `format`, `codec`, `isImage`, `rawUrl` (original format) and, for ASS, `fontsUrl`;
@@ -337,7 +355,7 @@ Phone remote: `remote.key` (`up`/`down`/`left`/`right`/`ok`/`back`/`home`/`playP
 * `GET /pair/requests` (TV: pending requests) · `POST /pair/requests/:id {accept}` (only the TV the request is for) · `GET /pair/requests/:id` (phone: status).
 * `GET /pair/pairings` · `DELETE /pair/pairings/:id` (either side) · `GET /pair/targets` (TVs this device is paired with).
 * `GET /pair/targets/:deviceId/now` → `SecondScreenInfo` (item, show, season episodes, next, trickplay via `/pair/targets/:deviceId/trickplay/:mediaId/:n.jpg`); `GET /pair/targets/:deviceId/browse?q=&parentId=`. Built as the TV's user; a guest never gets file details, progress or history.
-* `POST /pair/targets/:deviceId/identify-song` · `POST /songid/items/:id {positionMs, audioIndex?}` · `POST /songid/clip` (multipart `file`, microphone recording) → `SongIdResponse`.
+* `POST /pair/targets/:deviceId/identify-song` · `POST /songid/items/:id {positionMs, audioIndex?, mediaId?}` (`mediaId`: the file that plays; 404 when it isn't one of the title's) · `POST /songid/clip` (multipart `file`, microphone recording) → `SongIdResponse`.
 
 ## Profiles, avatars & parental controls
 * `PublicProfile.pinLength` / `User.pinLength` — PIN pads auto-submit at this length (fallback 4).
@@ -410,20 +428,24 @@ When Settings → DLNA is on, the server announces itself over SSDP and serves U
 * `GET /stats/users/:id?year=` 🛡️ → `UserStats` · `GET /stats/server?days=30` 🛡️ → `ServerStats`.
 
 ## Online subtitles (OpenSubtitles, Subs.ro, plugin providers)
-* `GET /items/:id/subtitles/search?languages=ro,en` → `RemoteSubtitle[]` from every enabled provider, merged. Each result has
+* `mediaId` in search, download, delete and OCR is the file of the title they are about (left out: the main file; 404 when it isn't one of
+  the title's). In a title's `subtitleStreams` a file next to the video or a download has a `key` that names it for good; its `index` changes
+  with the next download or delete. The addresses of such subtitles end in `&v=<key>.<time of download>`, so an old one still finds its file.
+* `GET /items/:id/subtitles/search?languages=ro,en&mediaId=` → `RemoteSubtitle[]` from every enabled provider, merged. Each result has
   `provider`/`providerName`, a release-match `score` (0-100; 100 = OpenSubtitles file-hash match, ~70-80 same group + source,
   30-40 same source) with `scoreReasons`, and `unavailableReason` when it can't be downloaded here (e.g. RAR without unrar/7z).
   Sorted by score, then provider priority, then downloads.
-* `POST /items/:id/subtitles/download` `{ fileId, provider?, language, hearingImpaired?, forced?, release?, score? }` → `Item`
-  (`provider` defaults to `opensubtitles`). Archives are unpacked (season packs: the SxxEyy file), the text is converted to
+* `POST /items/:id/subtitles/download` `{ fileId, provider?, language, hearingImpaired?, forced?, release?, score?, mediaId? }` → `Item` with
+  `addedSubtitle`, the `key` of the new one (`provider` defaults to `opensubtitles`). Archives are unpacked (season packs: the SxxEyy file), the text is converted to
   UTF-8 (Windows-1250 / ISO-8859-2 / ISO-8859-16 detected), Romanian ş/ţ become ș/ț, mojibake and advert cues are removed, and
   with `subtitles.sync` the file is re-timed with alass. Saved in the data folder or as a `Name.ro.srt` sidecar (`subtitles.saveMode`).
-* `DELETE /items/:id/subtitles/:index` 🛡️ removes a downloaded subtitle (data folder 2000+, sidecars Vibe wrote 3000+).
+* `DELETE /items/:id/subtitles/:index?mediaId=` 🛡️ removes a downloaded subtitle (data folder 2000+, sidecars Vibe wrote 3000+).
 * `GET /admin/subtitles/providers` 🛡️ → `SubtitleProviderInfo[]` (priority order) · `GET /admin/subtitles/tools?refresh=1` 🛡️ →
   `SubtitleToolsReport` (alass / unrar / 7z paths found on PATH).
 * Configure `ServerSettings.openSubtitles` (API key, optional account) and `ServerSettings.subtitles` (provider order, Subs.ro key
   and base URL, automatic languages, `minScore` for the automatic task, `sync`, `saveMode`). Plugins add providers with
   `ctx.subtitles.registerProvider` (see PLUGINS.md).
+* Subtitles from pictures (OCR): `GET /items/:id/subtitles/ocr?mediaId=` 🛡️ · `POST /admin/subtitles/ocr/queue { itemId, index?, mediaId? }` 🛡️.
 * `POST /items/:id/subtitles/autosync` `{ mediaId, subtitleIndex, referenceIndex }` → `AutoSyncResponse` (`map`, `score`, `scoreBefore`):
   lines `subtitleIndex` up with a correctly timed text track of the same file (`referenceIndex`, any language) — constant delay,
   frame-rate drift (23.976/24/25/29.97/30) and per-cue-group drift (±3 s after a long gap). Nothing is saved: players apply `map`
@@ -451,7 +473,7 @@ When Settings → DLNA is on, the server announces itself over SSDP and serves U
 * `GET /items/:id/recap?force=1` → `RecapResponse` for an episode about to play (`available`, `reason`, `episodes`, `text`,
   `bullets`, `by`, `clip`). Only episodes this user watched before it are used.
 * 🛡️ `GET /ai/status` → `AiStatus` · `POST /ai/test` · `GET /ai/subtitles` → `AutoSubtitleStatus` + `models` ·
-  `POST /ai/subtitles/queue { itemId, language }` → `AutoSubtitleJob` · `POST /ai/subtitles/run` (ignores the night window) ·
+  `POST /ai/subtitles/queue { itemId, language, mediaId? }` → `AutoSubtitleJob` · `POST /ai/subtitles/run` (ignores the night window) ·
   `POST /ai/subtitles/stop` · `DELETE /ai/subtitles/jobs/:id` · `POST /ai/subtitles/clear { status }` ·
   `POST /ai/whisper/download { what: 'binary' | 'model', model? }` · `POST /ai/embeddings/build`.
 * Scheduled tasks: `auto-subtitles` (Generate missing subtitles, every 30 min while switched on, works only inside the
@@ -810,7 +832,8 @@ library), `displayArtist` (as tagged); albums `musicBrainzId` (release), `releas
 
 ## Remote control ("Play on…")
 * `GET /remote/targets` → `RemoteTarget[]` — your other online devices and what they're playing.
-* Players send `{ type: 'remote.state', state: RemotePlayerState | null }` over the WebSocket on change and every ~10 s.
+* Players send `{ type: 'remote.state', state: RemotePlayerState | null }` over the WebSocket on change and every ~10 s (`mediaId`: the file its
+  `audioIndex` and `subtitleIndex` belong to; left out: the main one).
 * Controllers send `{ type: 'remote.command', targetDeviceId, action, itemId?, channelId?, positionMs?, volume? }`; the target device
   receives `remote.command` (with `fromDeviceName`) and applies it. Everyone gets `remote.targets` pushes when devices come and go.
   Only the same user's devices can be controlled.
@@ -821,7 +844,8 @@ The server discovers renderers on the LAN (SSDP `MediaRenderer:1` / Sonos `ZoneP
 dashboard, stream limits). Types: `Renderer`, `RendererState`, `RendererPlayRequest`, `RendererCommandRequest`, `RendererSettings`.
 * 🔑 `GET /renderers` → `Renderer[]` (cached; a stale cache starts a background search). Empty when the feature is off.
 * 🔑 `POST /renderers/discover` → `Renderer[]` — search now (SSDP + mDNS, ~3 s; at most every 10 s).
-* 🔑 `POST /renderers/:id/play` `RendererPlayRequest` → `RendererState` — `{ itemId, startMs?, mediaId?, audioStreamIndex?, subtitleStreamIndex?, queueItemIds? }`.
+* 🔑 `POST /renderers/:id/play` `RendererPlayRequest` → `RendererState` — `{ itemId, startMs?, mediaId?, audioStreamIndex?, subtitleStreamIndex?, tracksFrom?, queueItemIds? }`
+  (`tracksFrom`: the file the track numbers were read from; the like tracks are found when another file plays).
   An album / playlist / season id plays its children. `startMs` defaults to the resume point. 409 `renderer_busy` when the device is
   playing for another user; 403 when a transcode is needed and the user may not transcode; 400 for video on an audio-only device.
 * 🔑 `POST /renderers/:id/{pause|resume|stop|next|previous}`, `POST /renderers/:id/seek` `{ positionMs }`,

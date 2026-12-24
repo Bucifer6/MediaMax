@@ -42,7 +42,7 @@ Near the end of an episode an **Up Next** card counts down to the next one. Turn
 ## Chapters, editions and extras
 
 - **Chapters**: the chapter button in the player lists the file's chapters.
-- **Editions**: if a movie has several versions (for example a Director's Cut), choose one on its page before playing.
+- **Editions**: if a movie has several versions (for example a Director's Cut), you can choose one on its page in the phone and TV app before playing.
 - **Extras**: trailers, featurettes and deleted scenes appear on the title's page.
 
 ## Cinema mode

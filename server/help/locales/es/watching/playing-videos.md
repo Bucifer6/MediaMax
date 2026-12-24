@@ -42,7 +42,7 @@ Cerca del final de un episodio, una tarjeta **A continuación** hace una cuenta 
 ## Capítulos, ediciones y extras {#chapters-editions-and-extras}
 
 - **Capítulos**: el botón de capítulos del reproductor muestra los capítulos del archivo.
-- **Ediciones**: si una película tiene varias versiones (por ejemplo, un montaje del director), elige una en su página antes de reproducirla.
+- **Ediciones**: si una película tiene varias versiones (por ejemplo, un montaje del director), en la app para teléfono y TV puedes elegir una en su página antes de reproducirla.
 - **Extras**: los tráileres, los reportajes y las escenas eliminadas aparecen en la página del título.
 
 ## Modo cine {#cinema-mode}

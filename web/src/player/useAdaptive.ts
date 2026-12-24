@@ -7,7 +7,8 @@
  *  - Direct play, remux, single-variant streams: ask the player to restart the stream (`onRestart`) with the new
  *    estimate; the server then picks direct play or a fitting transcode. The player swaps streams seamlessly.
  *  - A transcode chosen only because of bandwidth (`info.bandwidthLimited`) goes back to the original when the link
- *    recovers (top virtual level), with long hold/dwell times.
+ *    recovers (top virtual level), with long hold/dwell times. In the same way a copy that plays only because the link
+ *    was too slow for the main file goes on with the main file.
  *
  * Throughput comes from hls.js fragment loads (first → last byte), from the growth of the progressive download's
  * buffer during direct play, and from the bandwidth probe at start.
@@ -15,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { PlaybackInfo } from '@mediamax/shared';
 import type { Attached } from './engine';
-import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, formatBps, restartLevels, type AbrLevel } from './abr';
+import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, formatBps, renditionLevels, restartMode, restartTooSoon, stepRefused, type StreamLevel } from './abr';
 import { measureBandwidth, rememberBandwidth } from './bandwidth';
 import { bufferAhead } from './videoPair';
 import { t as tr } from '../i18n';
@@ -36,16 +37,19 @@ interface Opts {
   info: PlaybackInfo | null;
   attached: RefObject<Attached | null>;
   video: () => HTMLVideoElement | null;
+  /** The bitrate (kbps) of the main file while Auto may go up to it from the copy that plays (mainStep.ts mainAbove). */
+  mainKbps: (info: PlaybackInfo) => number | null;
   /** Restart the stream for this bandwidth (kbps). */
-  onRestart: (measuredKbps: number, direction: 'up' | 'down') => void;
+  onRestart: (measuredKbps: number, direction: 'up' | 'down', target: AutoTarget) => void;
   notify: (text: string, kind: 'down' | 'up') => void;
 }
 
-type Level = AbrLevel & { kind: 'variant' | 'original' | 'step'; index?: number };
+/** Where a step of Auto that needs another stream leads. */
+export type AutoTarget = Exclude<StreamLevel['kind'], 'variant'>;
 
 export function useAdaptive(o: Opts) {
   const estimator = useRef(new BandwidthEstimator());
-  const ctl = useRef<{ c: AbrController; levels: Level[]; mode: AdaptiveState['mode']; key: string } | null>(null);
+  const ctl = useRef<{ c: AbrController; levels: StreamLevel[]; mode: AdaptiveState['mode']; key: string } | null>(null);
   const [state, setState] = useState<AdaptiveState>({ mode: 'off', estimate: null, level: null, lastSwitch: null });
   const live = useRef(o);
   live.current = o;
@@ -71,6 +75,11 @@ export function useAdaptive(o: Opts) {
     setState((s) => ({ ...s, level: c.levels[idx]?.label ?? s.level }));
   }, []);
 
+  /** The step up to the main file was refused in passing, and the stream stays. */
+  const refused = useCallback(() => {
+    if (ctl.current) stepRefused(ctl.current, performance.now());
+  }, []);
+
   // Rebuild the controller for each new stream.
   useEffect(() => {
     ctl.current = null;
@@ -86,7 +95,8 @@ export function useAdaptive(o: Opts) {
     if (!enabled || !info) return null;
     const att = attached.current;
     if (!att) return null;
-    const key = `${info.sessionId}:${att.engine}`;
+    const mainKbps = live.current.mainKbps(info);
+    const key = `${info.sessionId}:${att.engine}:${mainKbps ?? ''}`;
     if (ctl.current?.key === key) return ctl.current;
     const now = performance.now();
     const hlsLevels = att.levels?.() ?? [];
@@ -95,22 +105,17 @@ export function useAdaptive(o: Opts) {
       return ctl.current;
     }
     if (info.adaptiveMode === 'renditions' && hlsLevels.length > 1) {
-      const levels: Level[] = hlsLevels.map((l, i) => ({ bitrate: l.bitrate, height: l.height, label: l.height ? `${l.height}p` : tr('web.useAdaptive.kbps', { value: Math.round(l.bitrate / 1000) }), kind: 'variant', index: i }));
-      // Back to the original file when bandwidth was the only reason to transcode.
-      if (info.bandwidthLimited && info.sourceBitrate) levels.push({ bitrate: info.sourceBitrate * 1000 * 1.15, label: tr('web.abr.original'), kind: 'original' });
       const cur = Math.max(0, att.currentLevel?.() ?? 0);
-      const c = new AbrController(levels, cur, SEGMENT_ABR, now);
-      ctl.current = { c, levels: c.levels as Level[], mode: 'renditions', key };
-      setState((s) => ({ ...s, mode: 'renditions', level: (c.levels[c.current] as Level).label }));
+      const c = new AbrController(renditionLevels(hlsLevels, info, mainKbps), cur, SEGMENT_ABR, now);
+      ctl.current = { c, levels: c.levels as StreamLevel[], mode: 'renditions', key };
+      setState((s) => ({ ...s, mode: 'renditions', level: c.levels[c.current].label }));
       return ctl.current;
     }
     if (info.adaptiveMode === 'restart' && info.method !== 'live' && (info.method === 'direct' || info.method === 'remux' || hlsLevels.length <= 1)) {
-      const lv = restartLevels(info.sourceBitrate ?? null, info.maxBitrate ?? null).map((l): Level => ({ ...l, kind: l.kbps == null ? 'original' : 'step' }));
-      if (lv.length < 2) return null;
-      const est = estimator.current.estimate;
-      const cur = info.method === 'transcode' ? (est ? new AbrController(lv, 0).fit(est) : 0) : lv.length - 1;
-      const c = new AbrController(lv, cur, RESTART_ABR, now);
-      ctl.current = { c, levels: c.levels as Level[], mode: 'restart', key };
+      const m = restartMode(info, mainKbps, estimator.current.estimate);
+      if (!m) return null;
+      const c = new AbrController(m.levels, m.current, RESTART_ABR, now);
+      ctl.current = { c, levels: c.levels as StreamLevel[], mode: 'restart', key };
       setState((s) => ({ ...s, mode: 'restart', level: info.method === 'transcode' ? tr('web.useAdaptive.transcode') : tr('web.abr.original') }));
       return ctl.current;
     }
@@ -192,6 +197,7 @@ export function useAdaptive(o: Opts) {
         est = Math.min(est, (info.sourceBitrate ?? Infinity) * 1000 * 0.9);
       }
 
+      const before = c.c.current;
       const d = c.c.update({ now, bandwidth: est, bufferS: c.mode === 'restart' && stalls.current.length ? Math.min(buf, 1) : buf, droppedRatio, playing });
       debug.last = { now, est, buf, droppedRatio, playing, current: c.c.current, levels: c.levels.map((l) => l.label), decision: d };
       if (!d) return;
@@ -206,18 +212,18 @@ export function useAdaptive(o: Opts) {
         return;
       }
       // Restart-based switch (direct play ↔ transcode). Rate-limit restarts.
-      const since = now - lastRestart.current;
-      if (since < (d.direction === 'up' ? 60000 : 15000)) return;
+      if (restartTooSoon(c, before, d, now, lastRestart.current)) return;
       lastRestart.current = now;
       const kbps = Math.round((est ?? target.bitrate) / 1000);
+      const leads = target.kind as AutoTarget;
       setState((s) => ({ ...s, lastSwitch: `${d.direction} → ${label} (${d.reason})` }));
       live.current.notify(
         d.direction === 'down'
           ? tr('web.useAdaptive.loweredQualityDueTo', { value: target.kind === 'step' ? ` to ${label}` : '' })
-          : target.kind === 'original' ? tr('web.useAdaptive.connectionImprovedBackTo') : tr('web.useAdaptive.qualityRaisedTo', { label }),
+          : leads !== 'step' ? tr('web.useAdaptive.connectionImprovedBackTo') : tr('web.useAdaptive.qualityRaisedTo', { label }),
         d.direction,
       );
-      live.current.onRestart(d.direction === 'down' ? Math.min(kbps, Math.round(target.bitrate / 1000 / 0.8)) : kbps, d.direction);
+      live.current.onRestart(d.direction === 'down' ? Math.min(kbps, Math.round(target.bitrate / 1000 / 0.8)) : kbps, d.direction, leads);
     }, 1000);
     return () => window.clearInterval(iv);
   }, [o.enabled, ensureController]);
@@ -228,7 +234,7 @@ export function useAdaptive(o: Opts) {
     (window as unknown as { __mediamaxAbr?: unknown }).__mediamaxAbr = { controller: () => ctl.current, estimator: estimator.current, debug };
   }, [debug]);
 
-  return { state, seed, onFragment, onLevelSwitched, estimator, describe: () => describe(state) };
+  return { state, seed, onFragment, onLevelSwitched, refused, estimator, describe: () => describe(state) };
 }
 
 function describe(s: AdaptiveState): string {

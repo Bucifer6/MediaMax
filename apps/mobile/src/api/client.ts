@@ -98,6 +98,7 @@ import type {
   RecordingRule,
   RecordingStatus,
   RemoteSubtitle,
+  SubtitleDownloadAnswer,
   RemoteTarget,
   RequestMediaType,
   RequestOptions as MediaRequestOptions,
@@ -893,11 +894,12 @@ export class MediaMaxClient {
   trickplay(itemId: string, mediaId?: string, signal?: AbortSignal) {
     return this.get<TrickplayInfo>(`/items/${encodeURIComponent(itemId)}/trickplay`, { mediaId }, signal);
   }
-  searchSubtitles(itemId: string, languages: string[]) {
-    return this.request<RemoteSubtitle[]>('GET', `/items/${encodeURIComponent(itemId)}/subtitles/search`, { query: { languages: languages.join(',') }, timeoutMs: 30000 });
+  /** `mediaId`: the file of the title it is for (without it the main one), here and for the download. */
+  searchSubtitles(itemId: string, languages: string[], mediaId?: string) {
+    return this.request<RemoteSubtitle[]>('GET', `/items/${encodeURIComponent(itemId)}/subtitles/search`, { query: { languages: languages.join(','), mediaId }, timeoutMs: 30000 });
   }
-  downloadSubtitle(itemId: string, body: { fileId: string; language: string; hearingImpaired?: boolean; forced?: boolean }) {
-    return this.post<Item>(`/items/${encodeURIComponent(itemId)}/subtitles/download`, body, { timeoutMs: 45000 });
+  downloadSubtitle(itemId: string, body: { fileId: string; language: string; hearingImpaired?: boolean; forced?: boolean; mediaId?: string }) {
+    return this.post<SubtitleDownloadAnswer>(`/items/${encodeURIComponent(itemId)}/subtitles/download`, body, { timeoutMs: 45000 });
   }
   /** AutoSync: retime a subtitle track against another (embedded) track of the same file. */
   autoSyncSubtitles(itemId: string, body: AutoSyncRequest) {

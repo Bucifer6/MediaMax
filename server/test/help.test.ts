@@ -243,7 +243,7 @@ test("what's new: notes are written for this minor release and titled with the r
   const w = help.helpWhatsNew('Vibe');
   assert.ok(w, 'server/help/whats-new.md is missing');
   assert.equal(w.version, config.version);
-  assert.match(w.version, /^\d+\.\d+\.\d+$/);
+  assert.match(w.version, /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/); // 1.2.0-beta.1: a trial version
   const raw = help.parseFrontMatter(fs.readFileSync(path.resolve(import.meta.dirname, '../help/whats-new.md'), 'utf8'));
   assert.ok(compareVersions(raw.meta.version, config.version) <= 0, `notes (${raw.meta.version}) are newer than the server (${config.version})`);
   const minor = (v: string) => v.split('.').slice(0, 2).join('.');

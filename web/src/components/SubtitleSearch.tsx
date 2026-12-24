@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Item, RemoteSubtitle, SubtitleStream } from '@mediamax/shared';
+import type { Item, RemoteSubtitle, SubtitleDownloadAnswer, SubtitleStream } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { ApiRequestError, errorMessage } from '../api/client';
 import { useApp } from '../state/app';
@@ -7,6 +7,7 @@ import { useToast } from '../state/toast';
 import { DEFAULT_PREFERENCES } from '../theme/defaults';
 import { languageName } from '../utils/format';
 import { isVideo } from '../utils/items';
+import { playedFile } from '../player/fileFollow';
 import { Icon, type IconName } from './Icon';
 import { Badge, Modal, Spinner } from './ui';
 import { AiSubtitleOffer } from './AiSubtitleOffer';
@@ -69,15 +70,18 @@ function formatCount(n: number) {
 
 /**
  * Search the server's subtitle providers (OpenSubtitles, Subs.ro, plugins) for an item and download a track.
- * `onUpdated` receives the refreshed Item after a download or delete.
+ * `onUpdated` receives the refreshed Item after a download or delete, and the file it was asked for (`mediaId` can be
+ * another one by then).
  */
 export function SubtitleSearchModal({
-  open, onClose, item, onUpdated, container,
+  open, onClose, item, mediaId, onUpdated, container,
 }: {
   open: boolean;
   onClose: () => void;
   item: Item;
-  onUpdated: (item: Item) => void;
+  /** The file being played: its subtitles are listed, looked for and deleted (without it the main file's). */
+  mediaId?: string;
+  onUpdated: (item: SubtitleDownloadAnswer, mediaId?: string) => void;
   container?: Element | null;
 }) {
   const { user } = useApp();
@@ -101,7 +105,7 @@ export function SubtitleSearchModal({
     setProblem(null);
     try {
       const clean = langs.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean).join(',');
-      const r = await api.subtitles.search(item.id, clean || 'en', c.signal);
+      const r = await api.subtitles.search(item.id, clean || 'en', mediaId, c.signal);
       if (!c.signal.aborted) setResults(r);
     } catch (e) {
       if (c.signal.aborted || (e as Error).name === 'AbortError') return;
@@ -110,7 +114,7 @@ export function SubtitleSearchModal({
     } finally {
       if (!c.signal.aborted) setLoading(false);
     }
-  }, [item.id, isAdmin]);
+  }, [item.id, mediaId, isAdmin]);
 
   // Fresh search each time the modal opens.
   useEffect(() => {
@@ -122,7 +126,7 @@ export function SubtitleSearchModal({
     void search(defaultLang);
     return () => ctrl.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, item.id]);
+  }, [open, item.id, mediaId]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -134,11 +138,11 @@ export function SubtitleSearchModal({
     setProblem(null);
     try {
       const updated = await api.subtitles.download(item.id, {
-        fileId: s.fileId, provider: s.provider, language: s.language, hearingImpaired: s.hearingImpaired, forced: s.forced, release: s.release, score: s.score ?? null,
+        fileId: s.fileId, provider: s.provider, language: s.language, hearingImpaired: s.hearingImpaired, forced: s.forced, release: s.release, score: s.score ?? null, mediaId,
       });
       setDone((d) => new Set(d).add(resultKey(s)));
       toast.success(tr('web.subtitleSearch.valueSubtitlesAdded', { value: languageName(s.language) }));
-      onUpdated(updated);
+      onUpdated(updated, mediaId);
     } catch (e) {
       setProblem(describeError(e, isAdmin));
     } finally {
@@ -149,9 +153,9 @@ export function SubtitleSearchModal({
   const remove = async (s: SubtitleStream) => {
     setBusy(`del-${s.index}`);
     try {
-      const updated = await api.subtitles.remove(item.id, s.index);
+      const updated = await api.subtitles.remove(item.id, s.index, mediaId);
       toast.success(tr('web.subtitleSearch.subtitleRemoved'));
-      onUpdated(updated);
+      onUpdated(updated, mediaId);
     } catch (e) {
       toast.error(e);
     } finally {
@@ -160,7 +164,7 @@ export function SubtitleSearchModal({
     }
   };
 
-  const downloaded = (item.media?.[0]?.subtitleStreams ?? []).filter(isDownloadedSubtitle);
+  const downloaded = (playedFile(item.media, mediaId)?.subtitleStreams ?? []).filter(isDownloadedSubtitle);
 
   return (
     <Modal open={open} onClose={onClose} title={tr('web.subtitleSearch.findSubtitlesOnline')} size="lg" className="subsearch-modal" container={container}>
@@ -209,7 +213,8 @@ export function SubtitleSearchModal({
         </div>
       )}
 
-      {isAdmin && <OcrSubtitleOffer itemId={item.id} onUpdated={onUpdated} />}
+      {/* The key: another file's tracks are a new list, not the old one with conversions that have finished. */}
+      {isAdmin && <OcrSubtitleOffer key={mediaId ?? item.id} itemId={item.id} mediaId={mediaId} onUpdated={onUpdated} />}
 
       {problem && (
         <div className="subsearch-problem" role="alert">
@@ -264,7 +269,7 @@ export function SubtitleSearchModal({
           })}
         </ul>
       ) : null}
-      {isAdmin && (results != null || problem) && <AiSubtitleOffer itemId={item.id} languages={languages} />}
+      {isAdmin && (results != null || problem) && <AiSubtitleOffer itemId={item.id} mediaId={mediaId} languages={languages} />}
     </Modal>
   );
 }

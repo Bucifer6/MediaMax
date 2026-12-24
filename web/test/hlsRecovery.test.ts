@@ -80,3 +80,35 @@ test('the recovery budget refills after a healthy spell, so hours of playback su
   recovery.error('mediaError', 'c');
   assert.equal(calls.at(-1), 'c');
 });
+
+test('what failed for good goes along: the status of the request, or that it could not be decoded', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const told: [string, object][] = [];
+  const make = () => hlsRecovery({ media: () => {}, network: () => {}, fatal: (message, why) => told.push([message, why]) });
+  const gone = make();
+  for (let n = 1; n <= 4; n++) {
+    gone.error('networkError', 'fragLoadError', 404);
+    t.mock.timers.tick(n * 1000);
+  }
+  const broken = make();
+  for (let n = 0; n < 3; n++) broken.error('mediaError', 'bufferAppendError');
+  make().error('otherError', 'internalException');
+  assert.deepEqual(told, [
+    ['fragLoadError', { status: 404, decode: false }],
+    ['bufferAppendError', { status: undefined, decode: true }],
+    ['internalException', { status: undefined, decode: false }],
+  ]);
+});
+
+test('past the film\'s real end, or once the server has given up, nothing is tried again, also with a retry waiting', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const status of [416, 410]) {
+    const calls: unknown[] = [];
+    const recovery = hlsRecovery({ media: () => calls.push('media'), network: () => calls.push('load'), fatal: (_message, why) => calls.push(why.status) });
+    recovery.error('networkError', 'fragLoadTimeOut');
+    recovery.error('networkError', 'fragLoadError', status);
+    recovery.error('networkError', 'fragLoadError', status);
+    t.mock.timers.tick(30_000);
+    assert.deepEqual(calls, [status]);
+  }
+});

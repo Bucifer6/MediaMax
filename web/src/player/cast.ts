@@ -105,6 +105,8 @@ export interface CastMedia {
   album?: string | null;
   imageUrl?: string | null;
   startSeconds?: number;
+  /** False: loads paused. */
+  autoplay?: boolean;
   subtitles?: { url: string; language: string | null; label: string }[];
   /** Index into `subtitles` to show, or null. */
   activeSubtitle?: number | null;
@@ -145,6 +147,8 @@ export interface CastHandle {
   disconnect: () => void;
   load: (m: CastMedia) => Promise<void>;
   playOrPause: () => void;
+  /** Play or pause, whatever the device does now: `remote` can be a moment behind, as after a load. */
+  setPaused: (paused: boolean) => void;
   seek: (seconds: number) => void;
   setVolume: (v: number) => void;
   setMuted: (m: boolean) => void;
@@ -291,7 +295,7 @@ export function useCast(enabled: boolean): CastHandle {
       info.textTrackStyle = new chrome.cast.media.TextTrackStyle();
     }
     const req = new chrome.cast.media.LoadRequest(info);
-    req.autoplay = true;
+    req.autoplay = m.autoplay ?? true;
     req.currentTime = m.live ? undefined : Math.max(0, m.startSeconds ?? 0);
     req.activeTrackIds = m.activeSubtitle != null && subs[m.activeSubtitle] ? [m.activeSubtitle + 1] : [];
     const err = await session.loadMedia(req);
@@ -300,6 +304,16 @@ export function useCast(enabled: boolean): CastHandle {
 
   const playOrPause = useCallback(() => {
     if (connected) remotePlayer().controller.playOrPause();
+  }, [connected]);
+  const setPaused = useCallback((paused: boolean) => {
+    if (!connected) return;
+    try {
+      const media = ctx().getCurrentSession()?.getMediaSession();
+      if (paused) media?.pause(null, () => undefined, () => undefined);
+      else media?.play(null, () => undefined, () => undefined);
+    } catch {
+      /* ignore */
+    }
   }, [connected]);
   const seek = useCallback((seconds: number) => {
     if (!connected) return;
@@ -349,6 +363,7 @@ export function useCast(enabled: boolean): CastHandle {
     disconnect,
     load,
     playOrPause,
+    setPaused,
     seek,
     setVolume,
     setMuted,

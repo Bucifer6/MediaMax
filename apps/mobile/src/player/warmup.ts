@@ -10,14 +10,14 @@ import { videoDeviceProfile } from '@/api/profiles';
 import type { Item, PlaybackRequest, UserPreferences } from '@/api/types';
 import { isMetered } from '@/utils/connectivity';
 import { measureBandwidth } from './bandwidth';
+import { fileFields, newFollow, type FileFields } from './fileFollow';
+import { videoPlaybackBody } from './playbackBody';
 
+/** `videoPlaybackBody` with what this device plays and the viewer's sound settings. */
 export function videoPlaybackRequest(o: {
-  mediaId?: string;
-  /** Undefined: the server resumes from the saved position. */
   startMs: number | undefined;
-  audio?: number;
-  /** Bitmap subtitle to burn in. */
-  burn: number | null;
+  file: FileFields;
+  burn: boolean;
   auto: boolean;
   bitrate: number | null;
   /** Measured bandwidth (bits/s), Auto quality. */
@@ -26,20 +26,11 @@ export function videoPlaybackRequest(o: {
   /** The picture goes to another screen (AirPlay): don't limit the transcode to this one's size. */
   external?: boolean;
 }): PlaybackRequest {
-  return {
-    mediaId: o.mediaId,
-    // 0 would mean "from the beginning" and override the server's resume point.
-    startMs: o.startMs != null ? Math.round(o.startMs) : undefined,
-    audioStreamIndex: o.audio,
-    // Text subtitles are fetched and drawn by our overlay; only bitmap tracks are burned in, on request.
-    subtitleStreamIndex: o.burn ?? null,
-    ...(o.burn != null ? { burnSubtitles: true } : {}),
-    subtitleFormats: ['srt', 'vtt', 'ass'],
+  return videoPlaybackBody({
+    startMs: o.startMs, file: o.file, burn: o.burn, auto: o.auto, measuredBps: o.measuredBps,
     deviceProfile: videoDeviceProfile(o.auto ? null : o.bitrate, { external: o.external }),
-    // Night mode / dialogue boost / normalise / lip-sync: applied by the server (audio-only re-encode).
-    ...comfortRequest(deviceComforts(o.prefs)),
-    ...(o.auto ? { adaptive: true, measuredBandwidth: o.measuredBps ? Math.round(o.measuredBps / 1000) : null } : {}),
-  };
+    comforts: comfortRequest(deviceComforts(o.prefs)),
+  });
 }
 
 const recent = new Map<string, number>();
@@ -60,7 +51,7 @@ export async function prepareVideo(api: MediaMaxClient | null, item: Item | null
     const frac = d > 0 ? pos / d : 0;
     const resumable = pos > 0 && frac < 0.95 && (pos > 30000 || frac > 0.01);
     await api.preparePlayback(item.id, {
-      ...videoPlaybackRequest({ mediaId, startMs: resumable ? pos : 0, burn: null, auto, bitrate: prefs?.maxBitrate ?? null, measuredBps, prefs }),
+      ...videoPlaybackRequest({ file: fileFields(newFollow({ picked: mediaId }), 'start'), startMs: resumable ? pos : 0, burn: false, auto, bitrate: prefs?.maxBitrate ?? null, measuredBps, prefs }),
       metered: metered || undefined,
       reason: 'open',
     });

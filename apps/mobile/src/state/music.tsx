@@ -63,6 +63,8 @@ import { isStation, setStationPlayer, stationChannelId, stationItem } from '@/pl
 import { openNowPlaying } from '@/utils/nav';
 import { isPluginItem, startPluginItem } from '@/player/pluginItem';
 import { fromSaved, resumeKey, resumeStartMs, toSaved } from '@/player/musicResume';
+import { newForQueue, shuffledQueue, startCounter } from '@/player/radioQueue';
+import { radioToSave, restoredRadio, type RandomPages } from '@/player/radioResume';
 
 /** A library stream, or a radio station's live stream (Live TV, audio-only HLS). */
 function startStream(api: MediaMaxClient, item: Item, body: Parameters<MediaMaxClient['playback']>[1]): Promise<PlaybackInfo> {
@@ -149,10 +151,11 @@ interface MusicValue {
    * genres, a mood (energy band), a beat (BPM) or a decade. Plain Radio (never a Mix), topped up as it plays.
    * False when nothing matched or the request failed: a failure goes to `onError` when given (the caller shows it),
    * else to the player's `error`. Nothing matched is not a failure: the caller shows its own, translated, message.
+   * Null when something else was started before the answer came: that plays on, and there is nothing to say or open.
    */
-  startRadio: (req: DjMixRequest, label: string, opts?: { onError?: (message: string) => void }) => Promise<boolean>;
-  /** Random play: random library tracks (optionally of one library / genre), fading like any other queue. */
-  playRandom: (opts?: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void }) => Promise<boolean>;
+  startRadio: (req: DjMixRequest, label: string, opts?: { onError?: (message: string) => void }) => Promise<boolean | null>;
+  /** Random play: random library tracks (optionally of one library / genre), fading like any other queue. As startRadio. */
+  playRandom: (opts?: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void }) => Promise<boolean | null>;
   /** The radio or random play the queue is, if any (its label, and whether it is random play). */
   radio: { label: string; random: boolean } | null;
   /** BPM / beat grid / energy of a track (cached; null when it can't be analysed). Drives the visualiser. */
@@ -368,6 +371,16 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
    */
   const parkedRef = useRef<{ id: string; ms: number } | null>(null);
   const [parkedMs, setParkedMs] = useState<number | null>(null);
+  /** While it waits, nothing is asked of the server for it either: no plan, no songs kept ready, no more songs. */
+  const isParked = parkedMs != null;
+  const unpark = useCallback(() => {
+    parkedRef.current = null;
+    setParkedMs(null);
+  }, []);
+  /** The song a restored queue waited on starts at its kept place (books and podcasts use their own resume). */
+  const startWhereLeft = (parked: { id: string; ms: number } | null, item: Item) => {
+    if (parked?.id === item.id && !isStation(item) && !isSpokenAudio(item.type)) startOverride.current = { id: item.id, ms: resumeStartMs(parked.ms, item.durationMs) };
+  };
   /** Karaoke mix for the current track (kept only while that track plays). */
   const altRef = useRef<{ itemId: string; path: string } | null>(null);
   const [altSource, setAltSourceState] = useState<string | null>(null);
@@ -395,7 +408,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     api,
     // Saved through the download route, so only for accounts that may download.
     count: downloads.supported && caps.downloads ? keepReady ?? 0 : 0,
-    queue,
+    queue: isParked ? [] : queue,
     index,
     repeat,
     downloaded: (id) => downloadsRef.current.get(id)?.state === 'done',
@@ -709,7 +722,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const a = current;
     const b = nextItem;
-    if (!localJoins || !api || !a || !b || a.id === b.id || !fadeApplies(a, b) || repeat === 'one') {
+    if (isParked || !localJoins || !api || !a || !b || a.id === b.id || !fadeApplies(a, b) || repeat === 'one') {
       planRef.current = null;
       return;
     }
@@ -725,7 +738,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (planRef.current?.key === key && sbRef.current.itemId !== b.id) planRef.current = { key, join: plan() };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id, nextItem?.id, localJoins, shuffle, repeat, api, fadeSec]);
+  }, [current?.id, nextItem?.id, localJoins, shuffle, repeat, api, fadeSec, isParked]);
 
   /** Start the planned fade into the prepared standby player. */
   const startFade = useCallback(
@@ -960,8 +973,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     // Restored from last time: wait for Play (toggle), then load at the saved place.
     if (parkedRef.current) {
       if (parkedRef.current.id === current.id) return;
-      parkedRef.current = null;
-      setParkedMs(null);
+      unpark();
     }
     if (loadedId.current === current.id) return;
     loadedId.current = current.id;
@@ -1214,7 +1226,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       const cur = st.queue[st.index];
       const a = apiRef.current;
       if (!st.radio || st.radio.random || !cur || cur.type !== 'track' || !a || !netRef.current.online || spokenRef.current) return;
-      const positionMs = castModeRef.current ? castPosRef.current : Math.round(livePlayer().currentTime * 1000);
+      const positionMs = parkedRef.current?.ms ?? (castModeRef.current ? castPosRef.current : Math.round(livePlayer().currentTime * 1000));
       if (isEarlySkip(positionMs, durationMs)) a.djFeedback({ itemId: cur.id, kind: 'skip' }).catch(() => undefined);
     } catch {
       /* feedback is best effort */
@@ -1241,12 +1253,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         }
       }
       if (ni < 0) ni = queue.length - 1;
+      unpark();
       loadedId.current = null;
-      // Same index (Repeat All with one track): setIndex alone changes nothing, so force the reload as playItems does.
-      if (ni === index) setReloadTick((n) => n + 1);
+      // Same index (Repeat All with one track), or the same song object twice in a row: `current` stays the same, so
+      // force the reload as playItems does.
+      if (ni === index || queue[ni] === queue[index]) setReloadTick((n) => n + 1);
       setIndex(ni);
     },
-    [queue.length, index, repeat, livePlayer, report],
+    [queue, index, repeat, livePlayer, report, unpark],
   );
 
   // Track finished.
@@ -1400,15 +1414,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     };
   }, [sleep, livePlayer, pauseAny]);
 
+  /** Counts the starts of a queue, so an answer that comes after another start is dropped (radioQueue.ts). */
+  const newStart = useRef(startCounter()).current;
   const playQueue = useCallback(
     (items: Item[], startIndex = 0, opts: { shuffle?: boolean; startMs?: number; open?: boolean } = {}) => {
       const wanted = items[startIndex];
       const tracks = items.filter((i) => isAudioItem(i.type));
       if (!tracks.length) return;
+      newStart();
       addedRef.current.clear();
       cutFade();
-      parkedRef.current = null;
-      setParkedMs(null);
+      unpark();
       // A normal Play ends a radio.
       setRadio(null);
       topUpFailedAtRef.current = null;
@@ -1434,7 +1450,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       // Music started on this phone opens Now Playing full screen (audiobooks and podcasts keep the mini player).
       if (opts.open !== false && list.some((i) => i.type === 'track' || i.type === 'station')) openNowPlaying();
     },
-    [cutFade],
+    [newStart, cutFade, unpark],
   );
 
   // Live TV radio stations (utils/nav playChannel) play here, like music.
@@ -1446,16 +1462,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /* ---------------- Library radio and random play ---------------- */
   /** What a radio's top-ups ask for (the server's resolved request: its anchor keeps them close to the start). */
   const radioReqRef = useRef<DjMixRequest>({});
-  /** Random play: the shuffle's seed and the next page (sort=random pages never repeat or skip). */
-  const randomRef = useRef<{ query: { libraryId?: string; genre?: string }; seed: number; offset: number; done: boolean } | null>(null);
-  const radioFetching = useRef(false);
+  /** Random play: where its shuffle is. */
+  const randomRef = useRef<RandomPages | null>(null);
+  /** The radio a top-up is running for: one that has ended must not hold up the next. */
+  const radioFetching = useRef<typeof radio>(null);
   /** When the last top-up failed (null: it didn't), and a bump that runs the top-up effect again (topUpDue). */
   const topUpFailedAtRef = useRef<number | null>(null);
   const [topUpTick, setTopUpTick] = useState(0);
   topUpRetryRef.current = () => {
     const st = stRef.current;
     if (!st.radio) return;
-    if (!topUpDue({ remaining: st.queue.length - st.index - 1, lowWater: RADIO_LOW_WATER, fetching: radioFetching.current, failedAt: topUpFailedAtRef.current, now: Date.now() })) return;
+    if (!topUpDue({ remaining: st.queue.length - st.index - 1, lowWater: RADIO_LOW_WATER, fetching: radioFetching.current === st.radio, failedAt: topUpFailedAtRef.current, now: Date.now() })) return;
     topUpFailedAtRef.current = null;
     setTopUpTick((n) => n + 1);
   };
@@ -1463,6 +1480,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** Start a new queue for a radio / random play (keeps `keep` playing when it is the track already playing). */
   const startRadioQueue = (tracks: Item[], label: string, random: boolean, keep: Item | null) => {
     cutFade();
+    unpark();
     loadPaused.current = false;
     setShuffleState(false);
     setRepeat('off');
@@ -1482,12 +1500,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   };
 
   const startRadio = useCallback(
-    async (req: DjMixRequest, label: string, opts: { onError?: (message: string) => void } = {}): Promise<boolean> => {
+    async (req: DjMixRequest, label: string, opts: { onError?: (message: string) => void } = {}): Promise<boolean | null> => {
       const a = apiRef.current;
       if (!a) return false;
+      const isNewest = newStart();
       const base = radioStartRequest(req);
       try {
         const mix = await a.djMix({ ...base, count: 25 });
+        if (!isNewest()) return null;
         seedAnalyses(mix.tracks);
         const tracks = mix.tracks.map((t) => t.item).filter((i) => i.type === 'track');
         if (!tracks.length) return false;
@@ -1499,6 +1519,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         startRadioQueue(tracks, label, false, keep);
         return true;
       } catch (e) {
+        if (!isNewest()) return null;
         // Nothing matched is no failure: false, and the caller says so in the viewer's language.
         const message = radioFailure(e);
         if (message == null) return false;
@@ -1508,10 +1529,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [seedAnalyses, cutFade],
+    [newStart, seedAnalyses, cutFade],
   );
 
-  const randomPage = async (r: NonNullable<typeof randomRef.current>, limit: number): Promise<Item[]> => {
+  const randomPage = async (r: RandomPages, limit: number): Promise<Item[]> => {
     const a = apiRef.current;
     if (!a) return [];
     const page = await a.items({ type: 'track', sort: 'random', seed: r.seed, offset: r.offset, limit, ...r.query });
@@ -1521,15 +1542,18 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   };
 
   const playRandom = useCallback(
-    async (opts: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void } = {}): Promise<boolean> => {
-      const r = { query: { libraryId: opts.libraryId, genre: opts.genre }, seed: Math.floor(Math.random() * 1e9), offset: 0, done: false };
+    async (opts: { libraryId?: string; genre?: string; label?: string; onError?: (message: string) => void } = {}): Promise<boolean | null> => {
+      const isNewest = newStart();
+      const r: RandomPages = { query: { libraryId: opts.libraryId, genre: opts.genre }, seed: Math.floor(Math.random() * 1e9), offset: 0, done: false };
       try {
         const tracks = await randomPage(r, 50);
+        if (!isNewest()) return null;
         if (!tracks.length) return false;
         randomRef.current = r;
         startRadioQueue(tracks, opts.label ?? tx('app.radio.randomPlay'), true, null);
         return true;
       } catch (e) {
+        if (!isNewest()) return null;
         const message = radioFailure(e);
         if (message == null) return false;
         if (opts.onError) opts.onError(message);
@@ -1538,18 +1562,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cutFade],
+    [newStart, cutFade],
   );
 
   // Keep a radio / random play going: more when only a few tracks are left.
   useEffect(() => {
     const a = api;
-    if (!radio || !a || radioFetching.current || !queue.length) return;
+    if (!radio || !a || isParked || radioFetching.current === radio || !queue.length) return;
     if (!lowOnQueue(queue.length, index, RADIO_LOW_WATER)) return;
     const rnd = randomRef.current;
     if (radio.random && (!rnd || rnd.done)) return;
-    radioFetching.current = true;
-    const label = radio.label;
+    radioFetching.current = radio;
     const ids = queue.map((q) => q.id);
     const more: Promise<Item[]> = radio.random && rnd
       ? randomPage(rnd, 50)
@@ -1559,25 +1582,32 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         });
     more
       .then((list) => {
+        const st = stRef.current;
+        if (st.radio !== radio) return;
         topUpFailedAtRef.current = null;
-        if (stRef.current.radio?.label !== label) return;
-        const seen = new Set(stRef.current.queue.map((q) => q.id));
-        const add = list.filter((t) => t.type === 'track' && !seen.has(t.id));
-        if (add.length) setQueue((q) => [...q, ...add]);
+        const songs = list.filter((t) => t.type === 'track');
+        const seen = new Set(st.queue.map((q) => q.id));
+        // The pages of Shuffle All never repeat a song; a Radio goes round again when everything that fits was played.
+        const add = radio.random ? songs.filter((t) => !seen.has(t.id)) : newForQueue(st.queue, st.index, songs);
+        if (!add.length) return;
+        // Back as the radio's own pick: Add to queue no longer goes after it.
+        for (const t of add) addedRef.current.delete(t.id);
+        setQueue((q) => [...q, ...add]);
       })
       .catch((e: unknown) => {
         // Asked again in TOP_UP_RETRY_MS while the queue is still low (topUpRetryRef), not only on the next track;
         // "nothing matched" is not asked again every 20 s (topUpFailedAt), only once on each new track while low.
-        topUpFailedAtRef.current = topUpFailedAt(e, Date.now());
+        if (stRef.current.radio === radio) topUpFailedAtRef.current = topUpFailedAt(e, Date.now());
       })
       .finally(() => {
-        radioFetching.current = false;
+        if (radioFetching.current === radio) radioFetching.current = null;
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [radio, queue, index, api, seedAnalyses, topUpTick]);
+  }, [radio, queue, index, api, seedAnalyses, topUpTick, isParked]);
 
   /* ---------------- pick up where you left off ---------------- */
-  // The queue, song and position are kept on this phone per server and profile, and restored paused at start.
+  // The queue, song and position are kept on this phone per server and profile, and restored paused at start, with the
+  // Radio or Shuffle All it came from (radioResume.ts): that goes on after Play.
   const resumeStore = server && user ? resumeKey(server.id, user.id) : null;
   const resumeStoreRef = useRef<string | null>(null);
   const restoredFor = useRef<string | null>(null);
@@ -1593,6 +1623,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (!saved || stRef.current.queue.length) return;
       parkedRef.current = { id: saved.queue[saved.index].id, ms: saved.positionMs };
       setParkedMs(saved.positionMs);
+      const back = restoredRadio(saved.radio);
+      radioReqRef.current = back.request;
+      randomRef.current = back.random;
+      setRadio(back.radio);
       setShuffleState(saved.shuffle);
       setQueue(saved.queue);
       setIndex(saved.index);
@@ -1613,10 +1647,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         pos = 0;
       }
     }
-    const data = toSaved(st.queue, st.index, pos, st.shuffle);
+    const data = toSaved(st.queue, st.index, pos, st.shuffle, Date.now(), radioToSave({ radio: st.radio, request: radioReqRef.current, random: randomRef.current }));
     if (data) void setJSON(key, data).catch(() => undefined);
   }, [livePlayer]);
-  useEffect(() => saveResume(), [queue, index, shuffle, saveResume]);
+  useEffect(() => saveResume(), [queue, index, shuffle, radio, saveResume]);
   useEffect(() => {
     if (!playing) {
       saveResume();
@@ -1682,11 +1716,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       toggle: () => {
         const parked = parkedRef.current;
         if (parked && currentRef.current?.id === parked.id) {
-          // Play on a restored queue: load the song now, at the saved place (books and podcasts use their own resume).
+          // Play on a restored queue: load the song now, at the saved place.
           const cur = currentRef.current;
-          parkedRef.current = null;
-          setParkedMs(null);
-          if (!isStation(cur) && !isSpokenAudio(cur.type)) startOverride.current = { id: cur.id, ms: resumeStartMs(parked.ms, cur.durationMs) };
+          unpark();
+          startWhereLeft(parked, cur);
           loadedId.current = null;
           setReloadTick((n) => n + 1);
           return;
@@ -1748,14 +1781,19 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         if (!Number.isInteger(i) || i < 0 || i >= queue.length) return;
         if (i !== index) noteSkipRef.current();
         cutFade();
+        const parked = parkedRef.current;
+        unpark();
         const target = queue[i];
         if (target && startMs != null) startOverride.current = { id: target.id, ms: startMs };
+        // A tap on the song a restored queue waits on is Play.
+        else if (target && i === index) startWhereLeft(parked, target);
         loadedId.current = null;
         setIndex(i);
-        // Same entry: the load effect would not re-run, so reload it.
-        if (i === index) setReloadTick((n) => n + 1);
+        // Same entry (or the same song object in another one): the load effect would not re-run, so reload it.
+        if (i === index || target === queue[index]) setReloadTick((n) => n + 1);
       },
       stop: () => {
+        newStart();
         cutFade();
         releaseStandby();
         if (castModeRef.current) void castClientRef.current?.stop().catch(() => undefined);
@@ -1776,8 +1814,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         setRadio(null);
         topUpFailedAtRef.current = null;
         loadedId.current = null;
-        parkedRef.current = null;
-        setParkedMs(null);
+        unpark();
         if (resumeStoreRef.current) void removeJSON(resumeStoreRef.current).catch(() => undefined);
         setQueue([]);
         setIndex(0);
@@ -1787,7 +1824,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         setShuffleState(v);
         if (v && queue.length > 1) {
           const cur = queue[index];
-          setQueue([cur, ...shuffled(queue.filter((_, i) => i !== index))]);
+          setQueue(shuffledQueue(queue, index));
           setIndex(0);
           loadedId.current = cur.id;
         }
@@ -1827,7 +1864,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       analysisFor,
     }),
     [queue, index, current, status, durationMs, parkedMs, mode.longTrack, shuffle, repeat, error, spoken, rate, chapters, playQueue, livePlayer, report, advance, playing, castOn, castState, ours, cast.positionMs, cast.mediaStatus, cast.deviceName, seekAny, pauseAny, volume, sleep, sleepRemainingMs, setSleep, altSource,
-      startRadio, playRandom, radio, cutFade, completeFade, releaseStandby,
+      startRadio, playRandom, radio, cutFade, completeFade, releaseStandby, unpark,
       analysisFor],
   );
 

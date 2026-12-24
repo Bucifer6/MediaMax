@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { AiConsentRequest, AiFeatures, AiHealthResponse, AiLlmProvider, AiTtsProvider, AiProviderTestRequest, AiProviderTestResponse, AiStatus, AskRequest, AskResponse, RecapResponse, WhisperModelSize } from '@mediamax/shared';
 import { requireAdmin, requireUser } from '../http.js';
-import { badRequest, forbidden } from '../util/errors.js';
+import { HttpError, badRequest, forbidden } from '../util/errors.js';
 import { aiSettings, featureEnabled, llmAvailable, llmChat, llmConfigured, llmUsage } from '../services/ai/llm.js';
 import { ask } from '../services/ask/search.js';
 import { currentModelId, embeddingProgress, embeddingsEnabled, localEmbedError } from '../services/ask/embed.js';
@@ -76,14 +76,15 @@ export default async function aiRoutes(app: FastifyInstance) {
     return { ...autoSubtitleStatus(t), models: whisperModels(t) };
   });
 
-  app.post<{ Body: { itemId?: string; language?: string } }>('/ai/subtitles/queue', async (req) => {
+  app.post<{ Body: { itemId?: string; language?: string; mediaId?: string } }>('/ai/subtitles/queue', async (req) => {
     const { user } = requireAdmin(req);
-    const { itemId, language } = req.body ?? {};
+    const { itemId, language, mediaId } = req.body ?? {};
     if (!itemId || !language) throw badRequest('itemId and language are required');
     assertCanSee(user, itemId);
     try {
-      return enqueue(itemId, language, 'manual');
+      return enqueue(itemId, language, 'manual', typeof mediaId === 'string' ? mediaId : null);
     } catch (e) {
+      if (e instanceof HttpError) throw e;
       throw badRequest((e as Error).message);
     }
   });

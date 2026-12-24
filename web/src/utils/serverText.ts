@@ -8,9 +8,11 @@
  *    livetv/livetv.ts, transcoder.ts):
  *    - delivery: "Direct Play", "HLS (remux)", "HLS (adaptive)", "HLS" (kept), "Direct from provider", "MPEG-TS (proxied)"
  *    - live notes (stream reasons): "Restreamed through Vibe", "Remuxed to HLS, shared with other viewers of this channel"
+ *    - another file of the title (stream reasons): "1080p copy not used: why" (COPY_RULES below)
  *    - video notes: "Dolby Vision layers removed (HDR10 base layer)", "Hardware: X", "Software (CPU)",
  *      "Transcoding entry: X", "Subtitles burned in on the GPU", "Subtitles burned in on the CPU",
  *      "HDR → SDR tone-mapping (path)", "HDR → SDR tone-mapping (path, curve)",
+ *      "The segment disk is full" (among the stream reasons when there is no picture),
  *      "H264 1080p · 8.0 Mbps" (codec / resolution / bitrate: kept)
  *    - transcoder fallback notes (`fallbackReason`; the embedded ffmpeg message stays raw):
  *      "hw: enc failed the hardware test, used software", "hw: enc is not in this ffmpeg build, used software",
@@ -99,6 +101,24 @@ function streamName(label: string): string {
 
 /* ----------------------------------- sessions ---------------------------------- */
 
+/** Why another file of the title wasn't played instead of converting (sessionDetails.ts `copyNotUsed`). */
+const COPY_RULES: Rule[] = [
+  [/^(\d+) s shorter$/, 'admin.sessionText.copyNotUsed.shorter', (m) => ({ seconds: m[1] })],
+  [/^(\d+) s longer$/, 'admin.sessionText.copyNotUsed.longer', (m) => ({ seconds: m[1] })],
+  [/^another edition$/, 'admin.sessionText.copyNotUsed.edition', () => ({})],
+  [/^another version by its name$/, 'admin.sessionText.copyNotUsed.marks', () => ({})],
+  [/^no matching sound track$/, 'admin.sessionText.copyNotUsed.audio', () => ({})],
+  [/^no matching subtitle$/, 'admin.sessionText.copyNotUsed.subtitle', () => ({})],
+  [/^fewer sound channels$/, 'admin.sessionText.copyNotUsed.sound', () => ({})],
+  [/^smaller picture$/, 'admin.sessionText.copyNotUsed.size', () => ({})],
+  [/^it would need converting too$/, 'admin.sessionText.copyNotUsed.converts', () => ({})],
+  [/^not enough space in the segment folder$/, 'admin.sessionText.copyNotUsed.space', () => ({})],
+  [/^could not be read$/, 'admin.sessionText.copyNotUsed.unread', () => ({})],
+  [/^its length is not known$/, 'admin.sessionText.copyNotUsed.noLength', () => ({})],
+  [/^its file is missing$/, 'admin.sessionText.copyNotUsed.missing', () => ({})],
+  [/^it is not on this server$/, 'admin.sessionText.copyNotUsed.remote', () => ({})],
+];
+
 const ERR = '([\\s\\S]*)';
 const SESSION_RULES: Rule[] = [
   [/^Direct Play$/, 'admin.sessionText.directPlay', () => ({})],
@@ -109,9 +129,11 @@ const SESSION_RULES: Rule[] = [
   [/^Restreamed through Vibe$/, 'admin.sessionText.restreamed', () => ({})],
   [/^Remuxed to HLS, shared with other viewers of this channel$/, 'admin.sessionText.remuxedShared', () => ({})],
   [/^Dolby Vision layers removed \(HDR10 base layer\)$/, 'admin.sessionText.doviRemoved', () => ({})],
+  [/^(.+?) copy not used: (.+)$/, 'admin.sessionText.copyNotUsed', (m) => ({ copy: m[1], why: applyRules(COPY_RULES, m[2]) ?? m[2] })],
   [/^Hardware: (.+)$/, 'admin.sessionText.hardware', (m) => ({ name: m[1] })],
   [/^Software \(CPU\)$/, 'admin.sessionText.software', () => ({})],
   [/^Transcoding entry: (.+)$/, 'admin.sessionText.transcodingEntry', (m) => ({ name: m[1] })],
+  [/^The segment disk is full$/, 'admin.sessionText.segmentDiskFull', () => ({})],
   [/^Subtitles burned in on the GPU$/, 'admin.sessionText.subtitlesGpu', () => ({})],
   [/^Subtitles burned in on the CPU$/, 'admin.sessionText.subtitlesCpu', () => ({})],
   [/^HDR → SDR tone-mapping \((.+)\)$/, 'admin.sessionText.toneMapping', (m) => ({ detail: m[1] })],

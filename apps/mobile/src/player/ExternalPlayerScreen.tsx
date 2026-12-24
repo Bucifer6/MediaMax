@@ -17,6 +17,7 @@ import { languageName } from '@/utils/format';
 import { leave } from '@/utils/leave';
 import { useBackHandler } from '@/tv';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
+import { fileFields, newFollow } from './fileFollow';
 import { externalSubtitles } from './playerPrefs';
 import { externalPlayerLabel, externalPlayerProfile, externalProgress, externalSeekMs, type ExternalResult } from './external';
 import { t as tr } from '@/i18n';
@@ -26,10 +27,15 @@ const HEARTBEAT_MS = 60_000;
 
 type Phase = { kind: 'starting' } | { kind: 'playing'; label: string } | { kind: 'failed'; message: string };
 
-export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, onPlayHere }: {
+export function ExternalPlayerScreen({ itemId, startMs, mediaId, from, audio, sub, packageName, onPlayHere }: {
   itemId: string;
   startMs?: number;
   mediaId?: string;
+  /** The file that the title page listed these tracks for. */
+  from?: string;
+  /** Tracks picked on the title page: `sub` is a stream index or 'off'. */
+  audio?: number;
+  sub?: number | 'off';
   packageName: string | null;
   /** Fall back to the built-in player. */
   onPlayHere: () => void;
@@ -67,7 +73,7 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
       let pi: PlaybackInfo;
       try {
         pi = await api.playback(itemId, {
-          mediaId,
+          ...fileFields(newFollow({ picked: mediaId, from, audio, subtitle: sub === 'off' ? null : sub }), 'start'),
           startMs: startMs != null ? Math.round(startMs) : undefined,
           subtitleStreamIndex: null,
           deviceProfile: externalPlayerProfile(user?.preferences.maxBitrate ?? null),
@@ -83,6 +89,8 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
       infoRef.current = pi;
       const seekMs = externalSeekMs(pi);
       const mime = /^(video|application)\//.test(pi.mimeType ?? '') ? pi.mimeType : 'video/*';
+      // The number that the picked subtitle has in the file that plays (an older server doesn't say: it is the file asked for).
+      const picked = sub === undefined ? undefined : pi.subtitleIndex !== undefined ? pi.subtitleIndex : sub === 'off' ? null : sub;
       setPhase({ kind: 'playing', label: packageName ? externalPlayerLabel(packageName) : tr('app.externalPlayerScreen.anotherApp') });
       const ping = () => {
         const cur = infoRef.current;
@@ -94,7 +102,7 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
       try {
         result = await open({
           url: api.withAuthQuery(pi.url), title: pi.subtitle ? `${pi.title} · ${pi.subtitle}` : pi.title, positionMs: seekMs, packageName, mimeType: mime,
-          subtitles: externalSubtitles(pi.subtitles, user?.preferences ?? {}, (pi.audioStreams.find((a) => a.default) ?? pi.audioStreams[0])?.language ?? null).map((s) => ({ url: api.withAuthQuery(s.url), name: s.title || languageName(s.language) })),
+          subtitles: externalSubtitles(pi.subtitles, user?.preferences ?? {}, (pi.audioStreams.find((a) => a.index === pi.audioIndex) ?? pi.audioStreams.find((a) => a.default) ?? pi.audioStreams[0])?.language ?? null, picked).map((s) => ({ url: api.withAuthQuery(s.url), name: s.title || languageName(s.language) })),
         });
       } catch (e) {
         result = { launched: false, reason: e instanceof Error ? e.message : undefined };

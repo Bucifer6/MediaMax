@@ -101,9 +101,10 @@ export function SongMenu({ song, onClose, playing = false, hereId, extra = [], o
       case 'radio': {
         const seed = { id: s.id, title: s.title };
         // False both when nothing matched and when the request failed: a failure's own message is the reason shown.
+        // Null when something else was started meanwhile.
         let reason: string | null = null;
         void music.startRadio(radioRequest({ seed }), radioLabel({ seed }), { onError: (m) => (reason = m) }).then((ok) => {
-          if (!ok) notify(reason ?? tx('web.music.notEnoughMusicTo'));
+          if (ok === false) notify(reason ?? tx('web.music.notEnoughMusicTo'));
         });
         return;
       }

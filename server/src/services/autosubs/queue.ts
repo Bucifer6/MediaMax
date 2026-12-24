@@ -20,6 +20,7 @@ import { parseJson } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { getSettings } from '../settings.js';
 import { normLang } from '../probe.js';
+import { playedMedia } from '../playedMedia.js';
 import { aiSettings, featureEnabled, llmAvailable } from '../ai/llm.js';
 import { cleanSubtitle } from '../subtitleProviders/cleanup.js';
 import { lang2 } from '../subtitleProviders/lang.js';
@@ -82,9 +83,9 @@ function updateJob(id: string, patch: Record<string, unknown>) {
   db.run(`UPDATE ai_subtitle_jobs SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => patch[k] as never), id);
 }
 
-/** Queue one item/language (admin "Generate with AI"). Re-queues a finished or failed job. */
-export function enqueue(itemId: string, language: string, source: 'manual' | 'task' = 'manual'): AutoSubtitleJob {
-  const media = db.get<{ id: string }>('SELECT id FROM media WHERE item_id = ? AND path IS NOT NULL ORDER BY COALESCE(width,0) DESC LIMIT 1', itemId);
+/** Queue one item/language (admin "Generate with AI") for one file (`mediaId`; none: the main one). Re-queues a finished or failed job. */
+export function enqueue(itemId: string, language: string, source: 'manual' | 'task' = 'manual', mediaId?: string | null): AutoSubtitleJob {
+  const media = playedMedia(itemId, mediaId, { localOnly: true });
   if (!media) throw new Error('This title has no local media file');
   const lang = lang2(language);
   if (!/^[a-z]{2}$/.test(lang)) throw new Error('Invalid language');

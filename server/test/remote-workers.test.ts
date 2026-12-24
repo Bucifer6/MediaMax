@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const { rewriteArgsForWorker, validateWorkerArgs, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
 const { buildArgs } = await import('../src/services/transcoder.ts');
@@ -13,8 +15,9 @@ const opts = (o: any = {}) => ({
 
 test('a job command is rewritten to read and write over HTTP on this server', () => {
   updateSettings({ transcoding: { hwAccel: 'none', segmentSeconds: 4 } as any });
-  const { args } = buildArgs(opts() as any, '/data/transcodes/job1', 0, 'none');
-  const r = rewriteArgsForWorker(args, { input: opts().input, outDir: '/data/transcodes/job1', base: `${BASE}/`, token: 'TOK' });
+  const outDir = path.resolve('/data/transcodes/job1');
+  const { args } = buildArgs(opts() as any, outDir, 0, 'none');
+  const r = rewriteArgsForWorker(args, { input: opts().input, outDir, base: `${BASE}/`, token: 'TOK' });
   assert.equal(r[r.indexOf('-i') + 1], `${BASE}/api/v1/workers/media/TOK`);
   assert.equal(r[r.indexOf('-hls_segment_filename') + 1], `${BASE}/api/v1/workers/out/TOK/seg%d.ts`);
   assert.deepEqual(r.slice(-3), ['-method', 'PUT', `${BASE}/api/v1/workers/out/TOK/ff.m3u8`]);
@@ -26,8 +29,8 @@ test('a job command is rewritten to read and write over HTTP on this server', ()
 
 test('fMP4 jobs upload their init segment next to the playlist', () => {
   updateSettings({ transcoding: { hwAccel: 'none', segmentSeconds: 4 } as any });
-  const { args } = buildArgs(opts({ videoCopy: true, sourceCodec: 'hevc', mode: 'remux' }) as any, '/t/j', 0, 'none');
-  const r = rewriteArgsForWorker(args, { input: opts().input, outDir: '/t/j', base: BASE, token: 'T' });
+  const { args } = buildArgs(opts({ videoCopy: true, sourceCodec: 'hevc', mode: 'remux' }) as any, path.resolve('/t/j'), 0, 'none');
+  const r = rewriteArgsForWorker(args, { input: opts().input, outDir: path.resolve('/t/j'), base: BASE, token: 'T' });
   assert.equal(r[r.indexOf('-hls_fmp4_init_filename') + 1], 'init.mp4', 'relative to the playlist URL');
   assert.equal(validateWorkerArgs(r, BASE), null);
 });
@@ -101,15 +104,16 @@ test('every command the transcoder builds for a remote job passes the worker che
   ];
   const caps = { hasFilter: () => true, features: { openclBt2390: true, subtitlesAlpha: true } };
   const device = { vaapiDevice: '/dev/dri/renderD128', gpuIndex: 1, caps };
+  const outDir = path.resolve('/data/transcodes/j');
   for (const algorithm of ['auto', 'hable', 'bt2446a']) {
     set({ transcoding: { toneMapAlgorithm: algorithm } as any });
     for (const hw of ['none', 'vaapi', 'nvenc', 'qsv', 'amf', 'videotoolbox', 'rkmpp', 'v4l2m2m']) for (const v of variants) {
       const o = { ...opts(), ...v };
       const ctxs: any[] = [{ hw }, { hw, decode: false }, { hw, gpuOverlay: false }, { hw, device }, { hw, device, platform: 'win32' }];
-      for (const path of ['software', 'libplacebo', 'vaapi', 'opencl', 'qsv', 'cuda']) ctxs.push({ hw, device, toneMap: path });
+      for (const toneMap of ['software', 'libplacebo', 'vaapi', 'opencl', 'qsv', 'cuda']) ctxs.push({ hw, device, toneMap });
       for (const ctx of ctxs) {
-        const { args } = build(o as any, '/data/transcodes/j', 3, ctx);
-        const r = rewriteArgsForWorker(args, { input: o.input, outDir: '/data/transcodes/j', base: BASE, token: 'TOK' });
+        const { args } = build(o as any, outDir, 3, ctx);
+        const r = rewriteArgsForWorker(args, { input: o.input, outDir, base: BASE, token: 'TOK' });
         assert.equal(validateWorkerArgs(r, BASE), null, `${hw} ${JSON.stringify(v)} ${JSON.stringify(ctx)}: ${r.join(' ')}`);
       }
     }
@@ -283,8 +287,9 @@ test('worker reports are normalised: missing tests read as "did not work", unkno
 test('a job whose fallback entries may encode HEVC writes fMP4 from the start (never HEVC in MPEG-TS)', async () => {
   const { TranscodeJob } = await import('../src/services/transcoder.ts');
   updateSettings({ transcoding: { mode: 'advanced', softwareFallback: true, balancing: 'priority', allowHevcEncoding: true, targets: [
-    { id: 'A', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD128', conditions: { codecs: ['h264'] } },
-    { id: 'B', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD129' },
+    // NVENC is in every build of the converter; VA-API is only in those for Linux.
+    { id: 'A', enabled: true, hwAccel: 'nvenc', gpuIndex: 0, conditions: { codecs: ['h264'] } },
+    { id: 'B', enabled: true, hwAccel: 'nvenc', gpuIndex: 1 },
   ] } as any });
   try {
     const job = new TranscodeJob('seg-type-test', { ...opts(), videoCodec: 'hevc' } as any);
@@ -299,5 +304,558 @@ test('a job whose fallback entries may encode HEVC writes fMP4 from the start (n
     h264.stop();
   } finally {
     updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], allowHevcEncoding: false } as any });
+  }
+});
+
+/* ------------------------ the last uploads of a run ----------------------- */
+
+const { FMP4, QUOTA_USED_UP, ask, body, cleanup, listOf, play, refused, workerJob } = await import('./film-jobs.ts');
+const { sleep, until } = await import('./film-fake.ts');
+const { freeSpace } = await import('../src/util/freeSpace.ts');
+
+type Shed = Awaited<ReturnType<typeof workerJob>>;
+/** A part, list or init segment that says which run made it. */
+const by = (run: string) => `${run} `.padEnd(300, '.');
+const END = '#EXT-X-ENDLIST\n';
+const made = (w: Shed, n: number) => (w.job.segmentExists(n) ? body(w.job, n).split(' ')[0] : null);
+const inFolder = (w: Shed, name: string) => fs.readFileSync(path.join(w.job.dir, name), 'utf8').split(' ')[0];
+/** Uploads under way, or left behind. */
+const unfinished = (w: Shed) => fs.readdirSync(w.job.dir).filter((name) => !/^(seg\d+\.(ts|m4s)|ff\.m3u8|init(\.served)?\.mp4)$/.test(name));
+/** Until the end of the test: uploads are taken for so long after a run's end, instead of 5 s. */
+function graceOf(ms: number) {
+  const usual = reg.uploadGrace.ms;
+  cleanup.push(() => void (reg.uploadGrace.ms = usual));
+  reg.uploadGrace.ms = ms;
+}
+/**
+ * An upload that has begun to arrive; `finish` sends the rest and answers what the server says to it, `more` a piece, `drop`
+ * breaks it off. `cut`: the server has done that.
+ */
+async function begun(w: Shed, what: Parameters<Shed['upload']>[0], content: string, run?: number) {
+  const req = w.upload(what, run);
+  // (Or the server would wait for it at the end of a test that has failed.)
+  cleanup.push(() => req.destroy());
+  const said = w.answer(req);
+  said.catch(() => {});
+  req.write(content.slice(0, 20));
+  await sleep(50);
+  let cut = false;
+  req.on('error', () => (cut = true));
+  return { finish: () => (req.end(content.slice(20)), said), more: () => void req.write('more'), drop: () => void req.destroy(), get cut() { return cut; } };
+}
+/** A run of the job (counted from 1) for as long as something of it is still taken, and what it holds of its uploads. */
+const runOf = (w: Shed, n = w.starts().length) => reg.uploadAccess(w.starts()[n - 1].args.at(-1).match(/out\/([^/]+)/)[1])?.run;
+const held = (run: ReturnType<typeof runOf>) => [...(run as unknown as { uploads: Set<{ chunks: Buffer[] }> }).uploads].map((u) => Buffer.concat(u.chunks).length);
+/** Until the end of the test: files are written in two pieces, `ms` apart. */
+function writeSlowly(ms: number) {
+  const real = fs.promises.writeFile;
+  cleanup.push(() => void (fs.promises.writeFile = real));
+  fs.promises.writeFile = (async (file: string, data: Buffer) => {
+    fs.writeFileSync(file, data.subarray(0, 150));
+    await sleep(ms);
+    fs.appendFileSync(file, data.subarray(150));
+  }) as unknown as typeof fs.promises.writeFile;
+}
+/** Skip to a part far away, so that the run at work is ended; answers that request. */
+async function skipTo(w: Shed, n: number) {
+  const runs = w.starts().length;
+  const waiting = ask(w.job, n);
+  await until('the run after the skip', () => w.starts().length === runs + 1, 2000);
+  return waiting;
+}
+
+test('the part that is still arriving when the worker says that its run is over: the end waits for it, also after an error', async () => {
+  for (const code of [0, 1]) {
+    const w = await workerJob(`Last part shed ${code}`, { durationSec: 100 });
+    w.job.start(23);
+    await w.put(23, by('first'));
+    const last = await begun(w, 24, by('first'));
+    await w.put('list', listOf({ 23: 4, 24: 4 }) + END);
+    w.exit(code);
+    await sleep(300);
+    assert.equal(w.job.exited, false, `${code}: it is not over yet`);
+    assert.equal(await last.finish(), 200);
+    await until('the end', () => w.job.exited, 300);
+    await ask(w.job, 24);
+    await sleep(600);
+    assert.deepEqual([w.first(), w.job.failed], [[23], null], `${code}: nothing is made again`);
+  }
+});
+
+test('the end of a run waits for its last uploads only so long, and after an error only for those that have begun', async () => {
+  graceOf(600);
+  const w = await workerJob('Lost list shed');
+  w.job.start(0);
+  await w.put(0, by('first'));
+  const t = Date.now();
+  w.exit();
+  // Its list never comes. (The next run follows at once: only one part is there.)
+  await until('the next run', () => w.starts().length === 2, 2000);
+  assert.ok(Date.now() - t >= 580, `${Date.now() - t} ms`);
+  w.exit(1);
+  assert.equal(w.job.exited, true, 'at once');
+});
+
+test('a last part that takes much longer to arrive than the limit: the end waits for as long as it gets on', async () => {
+  graceOf(600);
+  for (const code of [0, 1]) {
+    const w = await workerJob(`Far shed ${code}`, { durationSec: 100 });
+    w.job.start(24);
+    const last = await begun(w, 24, by('first'));
+    await w.put('list', listOf({ 24: 4 }) + END);
+    w.exit(code);
+    for (let i = 0; i < 9; i++) {
+      await sleep(200);
+      last.more();
+    }
+    assert.deepEqual([w.job.exited, await last.finish()], [false, 200], `${code}`);
+    await until('the end', () => w.job.exited, 300);
+    await ask(w.job, 24);
+    await sleep(600);
+    const { rule } = (w.job as unknown as { film: { rule: { failing: boolean } } }).film;
+    assert.deepEqual([w.first(), made(w, 24), rule.failing, w.job.failed], [[24], 'first', false, null], `${code}: one run, and no failure`);
+  }
+});
+
+test('an upload of a run that is over: it may take as long as it likes while it gets on, and is broken off when it stands still', async () => {
+  graceOf(600);
+  // The server has ended the run.
+  const w = await workerJob('Crawling shed');
+  w.job.start(10);
+  await w.put(10, by('first'));
+  await w.put('list', listOf({ 10: 4, 11: 4, 12: 4, 13: 4, 14: 4 }));
+  const [slow, stalled] = [await begun(w, 11, by('first')), await begun(w, 12, by('first'))];
+  const skipped = skipTo(w, 200);
+  await until('the skip', () => w.starts().length === 2);
+  const run = runOf(w, 1);
+  assert.deepEqual(held(run), [20, 20]);
+  for (let i = 0; i < 9; i++) {
+    await sleep(200);
+    slow.more();
+    if (i === 1) assert.equal(stalled.cut, false, 'not yet');
+  }
+  await sleep(50);
+  assert.deepEqual([slow.cut, stalled.cut, held(run)], [false, true, [20 + 9 * 4]]);
+  assert.equal(await slow.finish(), 200);
+  assert.equal(await w.put(13, by('first'), 1), 200, 'one that begins a moment later');
+  await sleep(800);
+  assert.equal(await w.put(14, by('first'), 1), 404);
+  assert.deepEqual([[11, 12, 13, 14].map((n) => made(w, n)), unfinished(w)], [['first', null, 'first', null], []]);
+  await w.put(200, by('second'));
+  await skipped;
+
+  // Its worker has gone, or says that it is over. Two of them stand still; the end doesn't wait for one because of the other.
+  for (const gone of [true, false]) {
+    const w2 = await workerJob(`Dead shed ${gone}`);
+    w2.job.start(10);
+    await w2.put(10, by('first'));
+    await w2.put('list', listOf({ 10: 4, 11: 4, 12: 4 }) + END);
+    const [a, b] = [await begun(w2, 11, by('first')), await begun(w2, 12, by('first'))];
+    const over = runOf(w2);
+    if (gone) reg.onWorkerMessage(w2.worker.id, { type: 'job.error', jobId: w2.starts()[0].jobId, message: 'the worker disconnected' });
+    else w2.exit();
+    for (let i = 0; i < 5; i++) {
+      await sleep(200);
+      a.more();
+    }
+    assert.deepEqual([a.cut, b.cut, held(over).length], [false, true, 1], `gone: ${gone}`);
+    if (!gone) assert.equal(w2.job.exited, false);
+    await until('the other one to be broken off', () => a.cut, 1500);
+    await sleep(50);
+    assert.deepEqual([held(over), [11, 12].map((n) => made(w2, n)), unfinished(w2), runOf(w2, 1)], [[], [null, null], [], undefined], `gone: ${gone}`);
+  }
+});
+
+test('an upload that stands still when its run is ended, after longer than the limit, is broken off then', async () => {
+  graceOf(600);
+  const w = await workerJob('Sleeping shed');
+  w.job.start(10);
+  await w.put(10, by('first'));
+  await w.put('list', listOf({ 10: 4, 11: 4 }));
+  await ask(w.job, 10);
+  const stalled = await begun(w, 11, by('first'));
+  await sleep(900);
+  assert.equal(stalled.cut, false, 'not while its run is at work');
+  void skipTo(w, 200).catch(() => {});
+  await until('the skip', () => w.starts().length === 2);
+  await until('it to be broken off', () => stalled.cut, 400);
+});
+
+test('a part that nobody wants any more while it is still arriving: what has come is let go at once, and the rest isn\'t kept', async () => {
+  const w = await workerJob('Unwanted shed');
+  w.job.start(10);
+  await w.put(10, by('first'));
+  // Part 12 was cut short.
+  await w.put('list', listOf({ 10: 4, 11: 4, 12: 1.2 }));
+  const [wanted, short] = [await begun(w, 11, by('first')), await begun(w, 12, by('first'))];
+  const run = runOf(w);
+  assert.deepEqual(held(run), [20, 20]);
+  void skipTo(w, 200).catch(() => {});
+  await until('the skip', () => w.starts().length === 2);
+  await sleep(20);
+  assert.deepEqual(held(run), [20, 0]);
+  for (const u of [wanted, short]) u.more();
+  await sleep(50);
+  assert.deepEqual(held(run), [24, 0]);
+  assert.deepEqual([await wanted.finish(), await short.finish()], [200, 200]);
+  assert.deepEqual([[11, 12].map((n) => made(w, n)), unfinished(w), held(run)], [['first', null], [], []]);
+});
+
+test('parts that arrive long after the list that has them: the run isn\'t ended before they are here, and they are no gap', async () => {
+  // It has come to a finished part.
+  const w = await workerJob('Slow shed');
+  w.job.start(20);
+  for (const n of [20, 21]) await w.put(n, by('first'));
+  await w.put('list', listOf({ 20: 4, 21: 4 }));
+  await ask(w.job, 20);
+  const back = skipTo(w, 17);
+  await until('the second run', () => w.starts().length === 2);
+  await w.put(17, by('second'));
+  await back;
+  await w.put(18, by('second'));
+  const last = await begun(w, 19, by('second'));
+  await w.put('list', listOf({ 17: 4, 18: 4, 19: 4, 20: 4 }));
+  const waiting = ask(w.job, 19);
+  await sleep(1800);
+  assert.deepEqual([w.first(), w.killed()], [[20, 17], 1], 'the second run is still at work');
+  assert.equal(await last.finish(), 200);
+  await waiting;
+  await until('its end', () => w.killed() === 2, 1000);
+  await sleep(1300);
+  // (And on after the finished part.)
+  assert.deepEqual([w.first(), made(w, 19)], [[20, 17, 22], 'second']);
+
+  // It has made the film's last part. Its worker says so, or goes on because the file is longer than it says.
+  for (const exits of [true, false]) {
+    const w2 = await workerJob(`Slow end shed ${exits}`, { durationSec: 100 });
+    w2.job.start(21);
+    await w2.put(21, by('first'));
+    const [a, b] = [await begun(w2, 22, by('first')), await begun(w2, 23, by('first'))];
+    await w2.put(24, by('first'));
+    await w2.put('list', listOf({ 21: 4, 22: 4, 23: 4, 24: 4 }) + (exits ? END : ''));
+    if (exits) w2.exit();
+    const next = ask(w2.job, 22);
+    await sleep(1800);
+    assert.deepEqual([w2.first(), w2.killed(), w2.job.exited], [[21], 0, false]);
+    assert.deepEqual([await b.finish(), await a.finish()], [200, 200]);
+    await next;
+    await until('its end', () => w2.job.exited, 1000);
+    await sleep(1300);
+    assert.deepEqual([w2.first(), [22, 23].map((n) => made(w2, n))], [[21], ['first', 'first']]);
+  }
+});
+
+test('a part that stops arriving: it is waited for only so long, then it is made again; one whose upload breaks off, after a second', async () => {
+  graceOf(600);
+  for (const breaks of [false, true]) {
+    const w = await workerJob(`Stalled shed ${breaks}`);
+    w.job.start(10);
+    await w.put(10, by('first'));
+    await ask(w.job, 10);
+    const stalled = await begun(w, 11, by('first'));
+    await w.put(12, by('first'));
+    await w.put('list', listOf({ 10: 4, 11: 4, 12: 4 }));
+    // It gets on for longer than the limit, and then no more.
+    for (let i = 0; i < 4; i++) {
+      await sleep(400);
+      stalled.more();
+    }
+    const t = Date.now();
+    if (breaks) stalled.drop();
+    await until('the run that makes it again', () => w.starts().length === 2, 4000);
+    const ms = Date.now() - t;
+    // The gap lasts a second, seen by looks half a second apart; before that, the limit.
+    assert.ok(ms > (breaks ? 900 : 1500) && ms < (breaks ? 2500 : 3100), `${ms} ms`);
+    assert.deepEqual(w.first(), [10, 11]);
+  }
+});
+
+test('a film\'s run that has ended: its last parts are kept for a while, and its address is good for nothing else', async () => {
+  graceOf(700);
+  const w = await workerJob('Late shed');
+  w.job.start(10);
+  await w.put(10, by('first'));
+  await w.put('list', listOf({ 10: 4, 11: 4, 12: 4, 13: 4 }));
+  const { args } = w.starts()[0];
+  const ask1 = async (url: string, method: string) => (await (await fetch(url, { method })).json() as { message?: string }).message ?? 'done';
+  const media = () => ask1(args[args.indexOf('-i') + 1], 'GET');
+  const remove = (n: number) => ask1(args[args.indexOf('-hls_segment_filename') + 1].replace('%d', String(n)), 'DELETE');
+  assert.deepEqual([await media(), await remove(9)], ['File is missing from disk', 'done']);
+  const underWay = await begun(w, 11, by('first'));
+  const skipped = skipTo(w, 200);
+  await until('the skip', () => w.starts().length === 2);
+  assert.deepEqual([await media(), await remove(10)], ['No such job', 'No such job']);
+  assert.equal(reg.listWorkers().find((x) => x.id === w.worker.id)!.activeJobs, 1, 'only the run at work');
+  assert.equal(await underWay.finish(), 200);
+  assert.equal(await w.put(12, by('first'), 1), 200, 'begun after the end');
+  // (Looked at every tenth of the limit.)
+  await sleep(900);
+  assert.equal(await w.put(13, by('first'), 1), 404, 'too late');
+  await w.put(200, by('second'));
+  await skipped;
+  // Nothing that is there is made again.
+  await play(w.job, 10, 12);
+  assert.deepEqual([[10, 11, 12, 13].map((n) => made(w, n)), w.first()], [['first', 'first', 'first', null], [10, 200]]);
+});
+
+test('a part that is there already stays as it is, whoever sends it again', async () => {
+  const w = await workerJob('Twice shed');
+  w.job.start(20);
+  await w.put(20, by('first'));
+  await w.put('list', listOf({ 20: 4 }));
+  await ask(w.job, 20);
+  assert.equal(await w.put(20, by('again')), 200);
+  assert.equal(made(w, 20), 'first');
+
+  // The server ends the second run when it comes to part 20. The worker has gone on with that one meanwhile.
+  const waiting = skipTo(w, 17);
+  await until('the second run', () => w.starts().length === 2);
+  for (const n of [17, 18]) await w.put(n, by('second'));
+  const next = await begun(w, 20, by('second'));
+  await w.put('list', listOf({ 17: 4, 18: 4, 19: 4 }));
+  await w.put(19, by('second'));
+  await waiting;
+  await until('its end', () => w.killed() === 2, 2000);
+  assert.equal(await next.finish(), 200);
+  await sleep(100);
+  assert.deepEqual([[17, 18, 19, 20].map((n) => made(w, n)), unfinished(w)], [['second', 'second', 'second', 'first'], []]);
+});
+
+test('a late part that nobody can judge, or that was cut short, is thrown away', async () => {
+  const w = await workerJob('Doubtful shed');
+  w.job.start(10);
+  await w.put(10, by('first'));
+  await w.put('list', listOf({ 10: 4, 11: 4, 12: 1.2 }));
+  const skipped = skipTo(w, 200);
+  await until('the skip', () => w.starts().length === 2);
+  // 12 is short, 13 isn't in its list. (That would say so now, but nobody reads the list of an old run any more.)
+  assert.equal(await w.put('list', listOf({ 10: 4, 11: 4, 12: 4, 13: 4 }), 1), 200);
+  for (const n of [12, 13, 11]) assert.equal(await w.put(n, by('first'), 1), 200);
+  assert.deepEqual([[11, 12, 13].map((n) => made(w, n)), unfinished(w)], [['first', null, null], []]);
+  await w.put(200, by('second'));
+  await skipped;
+});
+
+test('the list and the init segment of a run that has ended never take the place of the present one\'s', async () => {
+  const w = await workerJob('Two lists shed', FMP4);
+  const name = (n: number) => `seg${n}.m4s`;
+  w.job.start(10);
+  await w.put('init', by('first'));
+  await w.put(10, by('first'));
+  await w.put('list', listOf({ 10: 4 }));
+  const [list, init] = [await begun(w, 'list', by('first')), await begun(w, 'init', by('first'))];
+  const skipped = skipTo(w, 200);
+  await until('the skip', () => w.starts().length === 2);
+  for (const what of ['list', 'init'] as const) assert.equal(await w.put(what, by('first'), 1), 200);
+  assert.deepEqual(fs.readdirSync(w.job.dir), [name(10)], 'nothing of the second run yet');
+  for (const what of ['list', 'init'] as const) await w.put(what, by('second'));
+  assert.deepEqual([await list.finish(), await init.finish()], [200, 200]);
+  assert.deepEqual([inFolder(w, 'ff.m3u8'), inFolder(w, 'init.mp4'), unfinished(w)], ['second', 'second', []]);
+  // The present run's are always written.
+  await w.put('list', by('third'));
+  await w.put('init', by('third'));
+  assert.deepEqual([inFolder(w, 'ff.m3u8'), inFolder(w, 'init.mp4')], ['third', 'third']);
+  await w.put(200, by('second'));
+  await skipped;
+});
+
+test('a late part of a film that has moved on to another converter is thrown away', async () => {
+  const w = await workerJob('First shed');
+  const { chain } = w.job as unknown as { chain: object[] };
+  chain.push({ ...chain[0], entryId: 'other', label: 'The other way' });
+  w.job.start(10);
+  await w.put(10, by('first'));
+  await w.put('list', listOf({ 10: 4, 11: 4, 12: 4 }));
+  const late = await begun(w, 11, by('first'));
+  // Its worker goes away in the middle of it, or so it seems.
+  reg.onWorkerMessage(w.worker.id, { type: 'job.error', jobId: w.starts()[0].jobId, message: 'the worker disconnected' });
+  await until('the run after it', () => w.starts().length === 2);
+  assert.deepEqual([await late.finish(), await w.put(12, by('first'), 1)], [200, 200]);
+  assert.deepEqual([w.first(), made(w, 11), made(w, 12), unfinished(w)], [[10, 11], null, null, []]);
+  await w.put(11, by('second'));
+  await ask(w.job, 11);
+  assert.equal(made(w, 11), 'second');
+});
+
+test('late parts of a job that was stopped: nothing is written, its folder is not made again, and nothing of its runs is left', async () => {
+  const w = await workerJob('Stopped shed');
+  w.job.start(10);
+  await w.put(10, by('first'));
+  await w.put('list', listOf({ 10: 4, 11: 4, 12: 4, 13: 4 }));
+  // (Then the run at work is no longer about to make part 11.)
+  await ask(w.job, 10);
+  const underWay = await begun(w, 12, by('first'));
+  // This one is here in full, and is being written.
+  writeSlowly(300);
+  const late = w.put(11, by('first'));
+  await until('it to be written', () => unfinished(w).length === 1);
+  const run = runOf(w);
+  w.job.stop();
+  assert.equal(runOf(w), undefined, 'its address goes at once');
+  await until('the other one to be broken off', () => underWay.cut, 1000);
+  assert.equal(await w.put(13, by('first')), 404);
+  assert.equal(await late, 200);
+  assert.deepEqual([fs.readdirSync(w.job.dir).sort(), held(run)], [['ff.m3u8', 'seg10.ts'], []]);
+  await until('the folder to go', () => !fs.existsSync(w.job.dir), 4000);
+  assert.equal(await w.put(13, by('first')), 404);
+  assert.equal(fs.existsSync(w.job.dir), false);
+
+  // The run before the last one still had its address, too.
+  const w2 = await workerJob('Stopped twice shed');
+  w2.job.start(10);
+  await w2.put(10, by('first'));
+  await w2.put('list', listOf({ 10: 4, 11: 4, 12: 4 }));
+  const uploads = [await begun(w2, 11, by('first'))];
+  void skipTo(w2, 200).catch(() => {});
+  await until('the skip', () => w2.starts().length === 2);
+  uploads.push(await begun(w2, 200, by('second')));
+  w2.job.stop();
+  assert.deepEqual([runOf(w2, 1), runOf(w2, 2)], [undefined, undefined]);
+  await until('both to be broken off', () => uploads.every((u) => u.cut), 1000);
+  assert.deepEqual([await w2.put(12, by('first'), 1), await w2.put(201, by('second'))], [404, 404]);
+
+  // A job that isn't a film.
+  const w3 = await workerJob('Stopped endless shed', { durationSec: null });
+  w3.job.start(0);
+  const other = await begun(w3, 0, by('first'));
+  w3.job.stop();
+  await until('it to be broken off', () => other.cut, 1000);
+});
+
+test('a late part in the way of the run at work is thrown away, so that the run needn\'t stop there; the one it is making is kept', async () => {
+  const w = await workerJob('Skip back shed');
+  w.job.start(100);
+  await w.put('list', listOf({ 100: 4 }));
+  const late = await begun(w, 100, by('first'));
+  const back = skipTo(w, 97);
+  await until('the skip', () => w.starts().length === 2);
+  assert.equal(await late.finish(), 200);
+  for (const n of [97, 98]) await w.put(n, by('second'));
+  await back;
+  await ask(w.job, 98);
+  await sleep(1300);
+  await w.put(99, by('second'));
+  await w.put(100, by('second'));
+  await ask(w.job, 100);
+  assert.deepEqual([w.first(), made(w, 100)], [[100, 97], 'second']);
+
+  // From 100 on once more, while that part of the second run is on its way.
+  const w2 = await workerJob('Same place shed');
+  w2.job.start(98);
+  await w2.put(98, by('first'));
+  await w2.put('list', listOf({ 98: 4, 99: 4, 100: 4 }));
+  const same = await begun(w2, 100, by('first'));
+  const away = skipTo(w2, 300);
+  await until('the skip', () => w2.starts().length === 2);
+  void away.catch(() => {});
+  await sleep(550);
+  const waiting = skipTo(w2, 100);
+  await until('the way back', () => w2.starts().length === 3);
+  assert.equal(await same.finish(), 200);
+  await waiting;
+  assert.equal(await w2.put(100, by('third')), 200);
+  await w2.put(101, by('third'));
+  await ask(w2.job, 101);
+  await sleep(1300);
+  assert.deepEqual([w2.first(), made(w2, 100), made(w2, 101)], [[98, 300, 100], 'first', 'third']);
+});
+
+test('two uploads of the same part at the same time, of the last run and the present one: the first to arrive stays, whole', async () => {
+  const w = await workerJob('Side by side shed');
+  w.job.start(10);
+  await w.put('list', listOf({ 10: 4 }));
+  const late = await begun(w, 10, by('first'));
+  const away = skipTo(w, 300);
+  void away.catch(() => {});
+  await until('the skip', () => w.starts().length === 2);
+  await sleep(550);
+  const waiting = skipTo(w, 10);
+  await until('the way back', () => w.starts().length === 3);
+  const present = await begun(w, 10, by('third'));
+  // The two are written by turns.
+  writeSlowly(100);
+  assert.deepEqual(await Promise.all([late.finish(), present.finish()]), [200, 200]);
+  await waiting;
+  assert.deepEqual([made(w, 10), fs.readFileSync(w.job.segmentPath(10)).length, unfinished(w)], ['first', 300, []]);
+});
+
+test('other jobs than films: the end waits for nothing, a later upload is refused, and a part is written again', async () => {
+  // (Without a length it isn't a film with a fixed place for each part.)
+  const w = await workerJob('Endless shed', { durationSec: null });
+  w.job.start(0);
+  await w.put(0, by('first'));
+  await w.put(0, by('again'));
+  assert.equal(made(w, 0), 'again');
+  const late = await begun(w, 1, by('first'));
+  w.exit();
+  assert.equal(w.job.exited, true, 'at once');
+  assert.equal(await w.put(2, by('first')), 404);
+  assert.equal(await late.finish(), 200);
+  assert.deepEqual([made(w, 1), made(w, 2)], ['first', null]);
+
+  // One that stands still is broken off all the same.
+  graceOf(600);
+  const w2 = await workerJob('Endless dead shed', { durationSec: null });
+  w2.job.start(0);
+  const stalled = await begun(w2, 0, by('first'));
+  w2.exit(1);
+  await until('it to be broken off', () => stalled.cut, 1500);
+  assert.deepEqual([made(w2, 0), unfinished(w2)], [null, []]);
+});
+
+test('an upload for which the disk has no room: 507, nothing is left of it, and no new run before there is room', async () => {
+  let free = 0;
+  const usual = freeSpace.bytes;
+  cleanup.push(() => void (freeSpace.bytes = usual));
+  freeSpace.bytes = () => free;
+  for (const why of [{ code: 'ENOSPC' }, QUOTA_USED_UP]) {
+    free = 0;
+    const w = await workerJob(`Full shed ${why.code}`);
+    const real = fs.promises.writeFile;
+    const again = () => void (fs.promises.writeFile = real);
+    cleanup.push(again);
+    fs.promises.writeFile = (async (file: string, data: Buffer) => {
+      fs.writeFileSync(file, data.subarray(0, 100));
+      throw Object.assign(new Error('the upload can\'t be written'), why);
+    }) as unknown as typeof fs.promises.writeFile;
+    w.job.start(5);
+    const asked = refused(w.job, 5, 503, 'segment_disk_full');
+    assert.equal(await w.put(5, by('first')), 507);
+    await asked;
+    assert.deepEqual(fs.readdirSync(w.job.dir), []);
+    await sleep(700);
+    assert.equal(w.starts().length, 1);
+    again();
+    free = 1024 ** 3;
+    const waiting = ask(w.job, 5);
+    await until('the next run', () => w.starts().length === 2, 1500);
+    assert.equal(await w.put(5, by('second')), 200);
+    await waiting;
+    assert.equal(made(w, 5), 'second');
+    w.job.stop();
+  }
+});
+
+test('a worker\'s film stays with its converter when an upload had no room, also when there seems to be room by then', async () => {
+  freeSpace.bytes = () => 1024 ** 4;
+  for (const why of [{ code: 'ENOSPC' }, QUOTA_USED_UP]) {
+    const w = await workerJob(`Quota shed ${why.code}`);
+    const job = w.job as unknown as { chain: { entryId: string }[]; entry: { entryId: string } };
+    job.chain.push({ ...job.chain[0], entryId: 'other', label: 'The other way' });
+    const real = fs.promises.writeFile;
+    const again = () => void (fs.promises.writeFile = real);
+    cleanup.push(again);
+    fs.promises.writeFile = (() => Promise.reject(Object.assign(new Error('the upload can\'t be written'), why))) as unknown as typeof fs.promises.writeFile;
+    w.job.start(5);
+    const waiting = ask(w.job, 5);
+    assert.equal(await w.put(5, by('first')), 507);
+    w.say('Error writing trailer: Input/output error');
+    w.exit(1);
+    again();
+    await until('the next run', () => w.starts().length === 2, 2500);
+    assert.equal(await w.put(5, by('second')), 200);
+    await waiting;
+    assert.deepEqual([job.entry.entryId, w.job.info!.hwFallback ?? null, w.first(), made(w, 5)], [job.chain[0].entryId, null, [5, 5], 'second']);
+    w.job.stop();
   }
 });

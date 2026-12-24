@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { requireAdmin } from '../http.js';
-import { badRequest } from '../util/errors.js';
+import { HttpError, badRequest } from '../util/errors.js';
 import { assertCanSee } from '../services/items.js';
 import { reqT } from '../services/translate.js';
 import { cancelOcrJob, clearFinishedOcr, enqueueOcr, kickOcrQueue, ocrItemStatus, ocrStatus, stopOcr } from '../services/subocr/queue.js';
@@ -12,23 +12,24 @@ export default async function subtitleOcrRoutes(app: FastifyInstance) {
     return ocrStatus(reqT(req), req.query.refresh === '1');
   });
 
-  app.get<{ Params: { id: string } }>('/items/:id/subtitles/ocr', async (req) => {
+  app.get<{ Params: { id: string }; Querystring: { mediaId?: string } }>('/items/:id/subtitles/ocr', async (req) => {
     const { user } = requireAdmin(req);
     assertCanSee(user, req.params.id);
-    return ocrItemStatus(req.params.id, reqT(req));
+    return ocrItemStatus(req.params.id, reqT(req), typeof req.query.mediaId === 'string' ? req.query.mediaId : null);
   });
 
   // Queue a title's bitmap tracks (or one, `index`) and start reading at once (one track at a time, low priority).
-  app.post<{ Body: { itemId?: string; index?: number | null } }>('/admin/subtitles/ocr/queue', async (req) => {
+  app.post<{ Body: { itemId?: string; index?: number | null; mediaId?: string } }>('/admin/subtitles/ocr/queue', async (req) => {
     const { user } = requireAdmin(req);
-    const { itemId, index } = req.body ?? {};
+    const { itemId, index, mediaId } = req.body ?? {};
     if (!itemId || typeof itemId !== 'string') throw badRequest('itemId is required');
     if (index != null && !Number.isInteger(index)) throw badRequest('index must be a whole number');
     assertCanSee(user, itemId);
     let jobs;
     try {
-      jobs = enqueueOcr(itemId, index ?? null);
+      jobs = enqueueOcr(itemId, index ?? null, typeof mediaId === 'string' ? mediaId : null);
     } catch (e) {
+      if (e instanceof HttpError) throw e;
       throw badRequest((e as Error).message);
     }
     kickOcrQueue();

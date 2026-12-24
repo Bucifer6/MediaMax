@@ -42,9 +42,18 @@ other local file: VOD transcodes, including image-subtitle (PGS, VobSub) burn-in
 (its report's encoder and filter lists: tone-mapping paths, GPU overlay, curves). `startRemoteJob` (registry.ts)
 rewrites it (`protocol.ts rewriteArgsForWorker`): the input becomes `…/workers/media/<token>` and the HLS output
 `…/workers/out/<token>/` with `-method PUT` (`temp_file` is dropped: HTTP has no rename; the server writes each upload
-to `<file>.part` and renames it). The job token is random, per job, and only valid while the job runs. A
-`RemoteProcess` stands in for the ffmpeg child process: stderr and exit come from the worker, and kill / SIGSTOP /
-SIGCONT (the throttle) are relayed (Windows workers ignore SIGSTOP/SIGCONT).
+to `<file>.<number>.part` and renames it). The job token is random and belongs to one run. A `RemoteProcess` stands in for
+the ffmpeg child process: stderr and exit come from the worker, and kill / SIGSTOP / SIGCONT (the pauses) are relayed.
+The server always sends the signals; a Windows worker, which has none, turns them into its FFmpeg's pause keys
+(`pauseControl.ts`, as the server does on Windows). This needs the FFmpeg that comes with Vibe and a worker of 1.0.57 or later;
+others run on at full speed. `job.signal` also says whether anything of the run has arrived (`atWork`): only then does an
+FFmpeg that doesn't answer the key count as one that can't be paused.
+
+The media address stops working as soon as the run ends. A film's last segments can arrive after that, so its upload
+address stays for as long as they keep coming: 5 s without anything new ends it, and an upload that stands still for
+5 s is broken off, counts as lost, and its segment is made again. A segment that is there already is never written over,
+and the server doesn't end a run while one of its segments is on its way. When the film is stopped, all its addresses go
+at once (404).
 
 Uploads are read in full before they are written: ffmpeg 6.1 closes its connection right after the last chunk without
 waiting for the answer, and with a file stream applying backpressure Node dropped the unread rest as "aborted".
@@ -56,14 +65,21 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
   with CPU fallback on) from the next segment, however far it got. The dashboard reason reads
   *"Garage PC · RTX 4070: the worker disconnected; continued on this server's CPU"*.
 - **Command fails on the worker**: the same fallback chain as a local GPU (tone-mapping, codec, decoding, next entry).
+- **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 60 s ends its
+  conversions and connects again.
+- **Segment disk full on the server**: the upload is answered with 507. The film keeps its whole segments and goes on when
+  there is room, on the same worker.
+- **Report not taken**: after Detect hardware the worker waits 30 s for the server to take the report, then goes on with a
+  warning in its log.
 
 ## Security
 
 - The worker connects with its key; a removed worker's key stops working at once (socket closed, code 4001 → the worker
   program exits and asks to be paired again).
-- The media and upload endpoints accept only a live job's token; uploads are limited to HLS output file names and
-  512 MB.
-- The worker only runs commands that pass a strict allow-list (`validateWorkerArgs`): only the options the transcoder
+- The media and upload endpoints accept only a live job's token (uploads also a film's last segments, see *How a job runs*);
+  uploads are limited to HLS output file names and 512 MB.
+- The worker only runs commands that pass a strict allow-list (`validateWorkerArgs`), checked as they came and as they will run
+  (on Windows without `-nostdin`, so that the pause keys are read): only the options the transcoder
   produces for a remote job, each with the values it can take; exactly one input (a media URL of its server's worker
   API) and one output (an upload URL there); filter graphs made only of the pipeline's filters, with no option that names
   a file. Filter graphs may not use ffmpeg's quoting or escaping (`'`, `"`, `\`), which could hide a filter from the

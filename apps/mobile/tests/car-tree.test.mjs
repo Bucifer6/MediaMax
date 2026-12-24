@@ -125,3 +125,16 @@ test('offline car folders use local art and play the saved order without calling
   assert.deepEqual(await gated.children('music:downloads'), []);
   assert.deepEqual(await gated.children(folder.id), []);
 });
+
+test('a song that is in the queue twice: its row plays that row, not the first copy', async () => {
+  const player = { currentId: 'a', index: 1, queue: [song('b'), song('a'), song('c'), song('b'), song('c')] };
+  const t = new CarTree({ api: fakeApi(), status: 'signed-in', musicEnabled: true, player: () => player, downloadedSongs: () => [] });
+  assert.deepEqual(await t.resolvePlay('q:3:b'), { kind: 'jump', index: 3 });
+  assert.deepEqual(await t.resolvePlay('q:0:b'), { kind: 'jump', index: 0 });
+  // The queue changed since the car drew its list: the copy still to come, else the one there is.
+  assert.deepEqual(await t.resolvePlay('q:1:b'), { kind: 'jump', index: 3 });
+  player.index = 4;
+  assert.deepEqual(await t.resolvePlay('q:2:b'), { kind: 'jump', index: 0 });
+  assert.deepEqual(await t.resolvePlay('q:2:gone'), { kind: 'jump', index: 2 }, 'as before: the row');
+  assert.deepEqual(await t.resolvePlay('q:9:gone'), { kind: 'none' });
+});

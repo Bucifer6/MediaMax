@@ -36,10 +36,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Does: API types; pure code copied verbatim into the other projects.
 - Key files: `types.ts` (API contract), `playerPrefs.ts` (track choice, auto-skip, SDH/RTL clean-up, HDR colours, AutoSync map),
   `profanity.ts` (subtitle text filter: swear words from small English/Romanian lists, whole words only; the viewer's
-  plain-text word replacements; ASS scripts), `lrc.ts`, `stems/`.
+  plain-text word replacements; ASS scripts), `lrc.ts`, `stems/`, `musicResume.ts` (the queue kept for next time, with its radio),
+  `radioQueue.ts` (`newForQueue`: which songs of a radio's top-up go into the queue; `shuffledQueue`, `apart`: Shuffle when a song is in it twice; `startCounter`: which of several starts is the newest),
+  `fileFollow.ts` (which file of a title a player is on, and which file its track numbers belong to), `filmStart.ts` (the answer to a film's start, and what it shows),
+  `skipReports.ts` (when a skip is told to the server), `castPause.ts` (a paused Chromecast and a skip).
 - Watch out: edit only the `shared/src` copy; `scripts/sync-types.mjs` writes `server/src/services/playerPrefs.ts`,
-  `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` (same three folders for `profanity.ts`) and
-  `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
+  `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` (same three folders for `profanity.ts`; web and app
+  only for `musicResume.ts`, `radioQueue.ts`, `fileFollow.ts`, `filmStart.ts`, `skipReports.ts` and `castPause.ts`, in the app `src/cast/pause.ts`) and `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
   mobile tests don't resolve them), so each player imports `profanity.ts` itself.
 
 ### Interface translations (`shared/src/i18n.ts`, `shared/src/locales/`)
@@ -108,7 +111,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).
 - Watch out: `normalizeSubtitleStyle` — preset fields come from fixed lists, free-form fields (scale, colours, outline …) are
   clamped; a free-form field sent as `null` is cleared. Language prefs are only checked when they change, so old stored values survive.
-- Watch out: new users and profiles get `NEW_USER_PREFS` stored (Original quality: `maxBitrate: null, autoQuality: false`), not `DEFAULT_PREFS`:
+- Watch out: new users and profiles get `NEW_USER_PREFS` stored (Original quality, which means without converting: `maxBitrate: null, autoQuality: false`), not `DEFAULT_PREFS`:
   a default changed in `DEFAULT_PREFS` also changes every existing user who never saved that field.
 - Watch out (sign-in lockout, `auth.ts` `failures`): wrong passwords lock `u:<username>@<address>` (5 tries, that client only, so nobody
   can lock the admin out from elsewhere); wrong two-step codes also add up on `u:<username>` from every client (50); PINs lock
@@ -202,7 +205,28 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 ### Transcoding entries (`server/src/services/gpuSelect.ts`)
 - Does: Basic/Advanced GPU selection: entry conditions, device keys (PCI address → current render node / adapter index), per-entry and per-GPU limits, load balancing, the fallback chain a TranscodeJob walks (`buildChain`), and the running-job registry (`jobLoad`, GET /admin/transcoding/load).
 - Uses: detect report methods (`deviceKey` from hwdetect `deviceKeyOf`), `maxEncoderSessions` for GPU session limits.
-- Watch out: everything but `jobLoad` is pure (test/gpu-select.test.ts). TranscodeJob registers in `jobLoad` while its ffmpeg runs and removes itself on exit/stop; a job only moves to an entry that produces the same codec once segments were served.
+- Watch out: everything but `jobLoad` is pure (test/gpu-select.test.ts). A film registers in `jobLoad` at its first start and keeps its place between two runs and while it is paused; it leaves it when stopped, or when no run can follow (`transcoder.ts giveUpPlace`: every part to the end is there, given up, segment disk full, the player left that quality), and takes one again with its next run. Every other TranscodeJob is registered while its ffmpeg runs. A job only moves to an entry that produces the same codec once segments were served.
+
+### Film conversions (`server/src/services/transcoder.ts` TranscodeJob, `filmRuns.ts`, `partStore.ts`, `pauseControl.ts`, `filmInHand.ts`)
+- Does: a film is cut into parts of a fixed length; a run of the converter makes them one after the other, and finished ones stay for as long as the film is open.
+  `filmRuns.ts` (pure): where the next run starts and ends (`nextRun`), which part counts as wanted (`wantedPart`), every limit in seconds of film (`partLimits`), when to try again (`RetryRule`).
+  `partStore.ts`: which parts are finished. `TranscodeJob.step()` asks them in a fixed order on every request, at the end of a run and every 500 ms. `filmTiming` holds the clock and times for tests.
+- Limits for 4 s parts: pause above 45 parts ahead (3 min), go on below 20 (80 s), a request up to 3 parts (12 s) beyond the run waits, further away a new run starts;
+  one start for a skip in 500 ms; an unanswered request gets 503 `not_ready` after 30 s; a run that is stuck is started again once; a source that is away has two minutes.
+- `pauseControl.ts`: why and how a converter is paused, also used by `worker/main.ts`. Several reasons at once (`ahead`, `prepared`, `room`; nothing sets `room` yet).
+  Signals, or on Windows the keys `p` and `u` of the FFmpeg shipped with Vibe; Live TV never; a copied (remuxed) film on Windows only waits for Play.
+- `filmInHand.ts` (pure): how much film a player has in hand, one per session (`PlaySession.hand`; `.asked`: the furthest part asked for). Fed by `playback.ts partAsked` (a request: skip or other
+  quality? `isSkip`, `atOnce` = how many parts it asks for at a time), `routes/playback.ts filmPart` / `metered` (what has gone out), `sessionProgress` and `sessionSeeked` (where the viewer is). No conversion is decided by it yet.
+- Disk: `util/freeSpace.ts` (`freeSpace`, `NO_ROOM`, `noRoom`). A full segment disk (`checkDisk`): whole parts stay, cut-off ones go, nothing starts until there is room again, never another device; note
+  `filmNotes.diskFull` in `TranscodeInfo.notes` (translated in `web/src/utils/serverText.ts`).
+- The film's real end (`lastPacketAt`, `filmEnd`): kept in memory per path and forgotten when the file's size or time changes. Past it a part answers 416.
+- Watch out: write nothing but `p` or `u` to a converter's input and never close it: every other key resumes it, `q` ends it. Whoever starts one with keys reads its error output through
+  `said()`, or the pause line ends up in logs and errors. End a paused run with `SIGKILL` only (`SIGCONT` throws on Windows).
+- Watch out: a converter that doesn't answer the key gets one `u` and its run goes on unpaused; it is written off until the server restarts only when the run had made something and it has never answered before.
+- Watch out: anything new that changes how a film is converted belongs in `TranscodeJob.way`, or a late upload of an earlier run gets into the new film.
+- Tests: `film-*.test.ts`, `pause-control.test.ts`, `pause-keys.test.ts` (needs `VIBE_PAUSE_FFMPEG`: the shipped build). `test/fake-converter.mjs` stands in for the converter (its environment is described there).
+  `VIBE_CONVERSION_TEST` (`keys`, `signals`, `no-room`) is for tests and measurements only, not for users' docs. CI's "Windows converter checks" names its test files one by one: add a new film test there; a skipped one fails it.
+  The same job first runs `scripts/windows-converter-check.mjs` on the shipped `ffmpeg.exe`: pausing and resuming with keys, ending it while paused, stopping exactly at a finished part.
 
 ### ffmpeg pipelines and hardware detection (`server/src/services/hwaccel.ts`, `hwdetect.ts`)
 - Does: hwaccel.ts builds every video ffmpeg command (device args, full GPU / hybrid / software filter chains, encoders, GPU subtitle overlay); hwdetect.ts runs real 2 s test transcodes with those same builders and writes the detect report that steers playback.
@@ -211,6 +235,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 ### Remote transcoding workers (`server/src/services/workers/`, `server/src/worker/`, `routes/workers.ts`)
 - Does: pairing keys, worker connections and RemoteProcess (registry.ts); command rewrite to HTTP input/PUT output and the worker's command check (protocol.ts); the `vibe worker` program (worker/main.ts, worker/mode.ts picks its own data folder before config loads). See docs/REMOTE_TRANSCODING.md.
 - Watch out: worker entries are only chosen for `remoteEligible` jobs (local file, VOD, no text-subtitle file); the job builds the command with the worker's detect report (`workerCaps`). Uploads are read in full before writing (ffmpeg closes without waiting for the answer).
+- Late uploads of a film: the media address ends with the run (`jobAccess`), the upload address takes a film's last parts until nothing new has come for `uploadGrace` (5 s) (`uploadAccess`,
+  `RemoteProcess.lookAfter`, `Upload.heardAt`). `RemoteProcess.unwanted` asks the film (`FilmUploads`, made in `transcoder.ts`) before each step whether a part still fits; `arriving` are the parts on their way, for `nextRun`;
+  `releaseRuns` ends all addresses of a stopped job. `routes/workers.ts watchSource` tells the run when its source couldn't be sent. Times of the worker program: `workerTiming`.
 
 ### Playback (`server/src/services/playback.ts`)
 - Does: playback decision (direct / remux / transcode), sessions, `PlaybackInfo`.
@@ -222,6 +249,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   play again; time paused is not listened (`scrobble.ts listenedMs`, `PlaySession.pausedMs`). Test: `music-plays.test.ts`.
 - Uses: `playerPrefs.pickAudio` (primary, secondary, 'original' via `items.originalLanguageOf`), `skipSegments.markersForPlayback`.
 - Watch out: the plan cache key includes the audio-language prefs; add any new decision input to it.
+- Which file of a title plays: `fileChoice.ts` (pure: `interchangeable`, `matchAudio`, `matchSubtitle`, `chooseFile` with its rules), used by `playback.ts chooseCopy`. Only for apps that send `tracksFrom` and no `mediaId`,
+  and only when the main (widest) file's picture would be converted. Track numbers belong to one file: never pass one on without the file it was read from. The wrong film must never slip in: length within 2 s, same edition, same marks in the name.
+  `MARKS` lists every word for another version, above all for those as long as the film (black and white, sing-along, burned-in subtitles): a mark too many only costs a conversion.
+  Why a copy wasn't used goes to the dashboard (`sessionDetails.ts copyNotUsed`, translated in `serverText.ts`). `util/onDisk.ts` looks for files without waiting for a disk that doesn't answer.
+- Requests about "the title" that mean one file (subtitle search, download, delete, OCR, AI subtitles, song search, trick pictures) take `mediaId`: `playedMedia.ts` (404 for a file of another title, else the main one).
 - Watch out: `transcoding.maxConcurrent` is checked against `encoderLoad()`: session transcodes plus every encoder
   registered with `countEncoders` (converted downloads, DLNA / Play To conversions, live re-encodes). A new kind of
   encoder registers there. Test: `instant-play.test.ts`, `livetv-followups.test.ts`.
@@ -282,6 +314,12 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `subocr/queue.ts` (jobs in `subtitle_ocr_jobs`, pipeline, runner), `routes/subtitleOcr.ts` (admin API). Task
   `subtitle-ocr` (off unless `ServerSettings.subtitles.ocr.scheduled`; a disk task). Web: `admin/SubtitleSettings.tsx`
   (settings + queue), `components/OcrSubtitleOffer.tsx` (per title, in the subtitle search). Tests: `server/test/subtitle-ocr.test.ts`.
+- Owns data: a subtitle saved next to the video belongs to one file (`subtitle_downloads.media_id`), also when the title has
+  another file with the same name and a different extension: only the owner replaces or deletes it. The other lists it as
+  1000+, so both lists are renewed after a download or delete (`refreshSharedSubs`). A record outlives its media row: then the
+  file that took its place replaces it. What was saved for a file with a longer name ("Film - Extended") is not listed for
+  "Film" (`savedForLongerName`, by the subtitle's name and record); what people put there is, whatever follows the name.
+  Tests: `server/test/played-media.test.ts`, `subtitle-providers.test.ts`.
 - Owns data: OCR results are saved like downloads (`subtitle_downloads`, provider `ocr`, file id `s<stream index>`, title in
   `release`); `downloadedSubs` turns them into tracks with `ocrOf`. `subtitleTrackList(…, { preferOcr })` leaves a bitmap
   track with a text copy out of `burnIn` (setting `subtitles.ocr.preferOverBurnIn`, default on).
@@ -310,8 +348,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out (Auto quality's seamless switch, `VideoPlayer.tsx seamlessRestart`): until React moves the media listeners to
   the new `<video>`, the old one still sends pause/timeupdate, so every listener checks `shown()`, and the swap sets
   `paused` itself. Its streams fail through `streamFailedRef`, like start()'s (transcode fallback, reconnect).
-- Watch out: the warm-up and the player pick the audio track with the same `warmupCore.ts preferredAudioIndex` (server
-  codes are 3 letters, 'ger' for 'de'); the server adopts a warm job only for the same audio index.
+- Watch out: the server chooses the file, sound track and subtitle and names them in its answer (`audioIndex`, `subtitleIndex`); the player keeps them with their file (`fileFollow.ts`, `filmStart.ts`). The warm-up and the player
+  build their request with the same `warmupCore.ts buildPlaybackRequest`: the server adopts a warm job only for an identical request.
+- Auto's step from a copy up to the main file and back: `mainStep.ts`. What follows a stream that failed for good (the film's end, another file, reconnect, an error): `streamFailure.ts`, `hlsRecovery.ts`.
 - Watch out: every `MediaCapabilities.decodingInfo` call goes through `capabilities.ts answerWithin` with
   `mediaCapsTiming.answerMs` (8 s, for a hung TV pipeline only: playback never waits for detection). Unanswered: video
   "not confirmed" (no HDR claim, a TV stays at 1080p); Dolby Vision keeps the MSE answer; audio unknown (null:
@@ -553,6 +592,21 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   left (`state/music.tsx RADIO_LOW_WATER`). A failed top-up is asked again after `TOP_UP_RETRY_MS` (20 s, `topUp.ts topUpDue`),
   checked on every player status update (Android background too) and the 10 s progress timer; a Radio that runs out of matches
   plays out what it has and is not asked again every 20 s (`topUpFailedAt`); each new song while the queue is low asks once; one that finds nothing at the start says "not enough music" (`radioFailure.ts`). Tests: `tests/top-up.test.mjs`, `tests/radio-plain.test.mjs`, `tests/radio-failure.test.mjs`.
+- Pick up where you left off: `musicResume.ts` (`shared/src`, synced) keeps the queue, song, position and shuffle on the device per profile
+  (web localStorage, app AsyncStorage per server and profile), and in `radio` what keeps the queue going: a Radio, a mix with Endless on (web), Shuffle
+  All (app), with the request it asks for more with, never its `history` or `count`. What goes in and how it carries on: web `radioTopUp.ts`
+  (`radioToSave`, `restoredRadio`, also the top-up requests themselves), app `radioResume.ts`. Your DJ comes back as an Endless mix (the server forgets its
+  sessions after a few hours); a big source's pages still to come are not kept. Restored paused (`parkedRef` in both `music.tsx`): until Play (or
+  another song is started) nothing loads and the server is asked for nothing: no plan or analysis, no top-up, no songs kept ready (`isParked`).
+  Watch out: whatever starts a song calls `unpark()` first, or the song the queue is parked on never plays. Tests: `web/test/music-resume.test.ts`,
+  `web/test/radio-resume.test.ts`, `apps/mobile/tests/music-resume.test.mjs`, `apps/mobile/tests/radio-resume.test.mjs`.
+- A start that waits for the server (Radio, Play as mix, Your DJ, Shuffle all, Play and Mix on an album or artist on the web) can be answered after
+  something else was started. Everything that puts a new queue in place or empties it calls `newStart()` (`radioQueue.ts startCounter`) when it is
+  pressed; after each `await` it goes on only if `isNewest()`, else it changes nothing and shows no message, also for a failure. The app's
+  `startRadio` / `playRandom` then resolve null (false = the caller shows why). Restoring the kept queue is not a start. Watch out: a new way to start
+  music needs both. Tests: `web/test/radio-queue.test.ts`, `apps/mobile/tests/radio-queue.test.mjs`.
+- A song can be in the queue twice (a small radio going round, a saved playlist): find an entry by its index, or by id from the current one on, never the first
+  with that id (`car/tree.ts resolvePlay`). In the app the two entries can even be the same object, so `current` doesn't change: `advance` and `jumpTo` force the load.
 - App song menu: `src/components/SongMenu.tsx` (+ `SongMenuButton`, the ⋮ on a row) on album / playlist rows (`MusicDetail.tsx`, with
   Move up / down on reorderable playlists), search songs, an artist's Appears on, and Now Playing's More chip. Its actions are
   `src/player/songActions.ts` (tests `tests/song-menu.test.mjs`). Play next / Add to queue start the song when nothing would
@@ -579,11 +633,37 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   - Per pick, `nearAndFresh` takes the closest ladder level that holds enough fresh songs (`narrowByLadder`'s rule, `ladderMin`), else that level's fresh songs
     topped up to `minLevel` with heard-this-week ones, least recently played first; `leastRecentFirst` also fills a start when nothing is fresh.
     It runs over the whole library on every pick, so it is one pass (a level per song, counts per level for all and fresh songs): keep it that way (`mix-scale.test.ts`).
-    Christmas songs keep first place when asked for (`carolsHeard`: every carol left was heard this week, so `pickSimilar` gives the penalty back).
+    Christmas songs keep first place when asked for (`carolsHeard`: every carol left was heard this week, so `pickSimilar` gives the penalty back; their
+    bonus also covers the most an artist can lose for its turn, so the rotation orders carols among themselves and never puts other music first).
     Mix mode's finalists score similarity at 0.1 but take the heard penalty in full (an extra 0.9 ×), so the carol give-back cancels it exactly.
   - Pool played out: when every playable song is in `history` (up to 2,000 ids), the songs played longest ago (start of `history`) come back, the oldest
     `minLevel` at a time, never one already in the answer or the seed, nor the last `min(max(artistGap, 1), P - 1)` played (P = the played-out pool), so a
-    small pool never repeats the song just played; before that, unheard and unused songs as above.
+    small pool never repeats the song just played; before that, unheard and unused songs as above. The players add them again: `radioQueue.ts newForQueue`
+    leaves out only the current song and what is still to come (they dropped every song already in the queue, so a small radio stopped after one round).
+  - No fitting tempo (mix mode, `tempoPool`): with `count` (Radio, Endless, Your DJ) the closest tempos of the same ladder level come next (`TEMPO_SLACK`), joined
+    plainly; only a set made for a length (`durationMin`, no `count`) finishes early; `/dj/order` keeps every song. It used to end the answer, so a mix stopped with
+    most of the library unplayed. Test: `radio-goes-on.test.ts`.
+  - Music without style tags (`nearAndFresh`): the ladder knows only its artists, so a level that artists alone fill is passed over unless they are at least
+    `ARTIST_ROUNDS` (3) × (`artistGap` + 1). When the seed was analysed and has no style, the ladder is not used at all, as it would follow the style of the last songs:
+    every pick comes from the songs that sound closest to the seed (`soundPool`: `SOUND_POOL` × `ladderMin`, an even share for each artist looked for in the closest
+    `SOUND_DEPTH`, within `SOUND_SHARE` of the library). There a song that isn't analysed yet ranks where its artist's analysed songs sound on average, else its
+    styles', else behind the songs that sound like the seed and before those that sound different (`soundLikeness`); everywhere else it scores the neutral 0.5
+    (`similarityScore`). Radios from a seed with a style are as before: compare lists for the same random seed after a change here.
+    Test: `radio-goes-on.test.ts`.
+  - Artist = `TrackFeatures.performer`, not the library artist: a song under "Various Artists", "Unknown Artist" and the like (`music/placeholderArtist.ts`: names in
+    many languages, MusicBrainz's special ids; also used by `playlistImport/match.ts`) is by its first credit (`track_artists`), or by nobody. Several such songs
+    as a seed name no artist. `/dj/order` keeps the library artist. `credits.ts rebuildCredits` for single songs invalidates them in the map. Test:
+    `radio-compilations.test.ts`.
+  - Artists take turns (Radio, Endless and typed Your DJ requests, 'sample'; off when `artistGap` is 0): each song an artist had among the last
+    `ARTIST_WINDOW` (30) takes `ARTIST_REPEAT` (0.06) off that artist's songs, at most 5 times, on top of `artistGap`; `TIE_BREAK` (up to 0.005 at random) keeps songs that score the same out of library order. Without them a radio went
+    round the seed's few artists until their songs ran out. Not for 'greedy' or `variety: false`. Test: `radio-artists.test.ts`.
+    Only among songs as close to the seed as each other (`ScoreCtx.step`: ladder level from the anchor alone, songs without a style last): when the pool holds
+    several steps, `pickSimilar` draws once without the rotation for the step and again with it for the song. Taken off across styles, it took a mix (where
+    similarity counts at a tenth) out of a small style after about ten songs.
+    Songs by nobody known have no artist to take turns, so they take turns together (`artistTurns`): they lose what the songs they compete with (same step, artist
+    not kept out by the gap) lose on average, and `ARTIST_REPEAT` more or less for each song they are ahead of or behind their even share, counted song by song over
+    the last 30 and never more than `NOBODY_BEHIND` (2) behind, or they would make up for a style without them in one row, nor more than `NOBODY_AHEAD` (1.5) ahead, or they would stay away for 25 songs after an album of theirs. While carols come first, the carols
+    take turns among themselves. Lists of libraries without such songs are the same as without this rule. Test: `radio-compilations.test.ts`.
   - Start: a track seed always starts (even if played yesterday); an album/artist seed starts on its best-liked song not heard this week; seedless
     ("Anything", genre, mood) starts on a random not-heard-this-week song, among favourites / rating >= 8 when there are any unless `preferFavorites` is false. The explore draw branch is gone: an "Anything" mix keeps the style it started in.
   - Pick: `pickSimilar(…, choose)`. `buildMix` ('sample'): `sample.ts sampleTop` draws among the best few, weight exp((s - best) / T): radio top `RADIO_TOP_K` 12 at T 0.05, mix top `MIX_TOP_K_SAMPLE` 6 at T 0.03 (beat-match finalists).
@@ -593,7 +673,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   - Anchor (`resolveAnchor`): `anchorIds` (top-ups) → seed's tracks → first `ANCHOR_START` (3) songs of `history` → else the radio anchors on its own first 3 picks (`selfAnchored`).
     `MixOptions { random, now, anchorOnHistory, variety }`: `dj/session.ts` always passes `anchorOnHistory: false` (the session's history is never the request's own radio), so a genre/occasion request, or one whose last track is hidden by the rules, anchors on its own songs.
     `energyPct` (0-1, `DjMixRequest` / `DjMix`, validated in `routes/dj.ts`, echoed in `request`) is the energy percentile the radio started at; top-ups send it back so a steady radio keeps its level.
-  - Clients: `web/src/player/history.ts mixHistory` (last 2,000 ids; the server takes 2,000) for Radio, DJ and endless/automix top-ups. Tests: `radio-variety.test.ts`, `web/test/history.test.ts`.
+  - Clients: `web/src/player/history.ts mixHistory` (last 2,000 ids; the server takes 2,000) for Radio, DJ and endless/automix top-ups; `radioQueue.ts newForQueue`
+    for the answers of web Radio, web Endless and app Radio (one request at a time for each radio or mix: `radioFetching` / `mixFetching` hold the one they run for,
+    so an ended one's request doesn't hold up the next), with the queue as it is when the answer arrives (Your DJ, the `/dj/order` pages and the app's
+    Shuffle All pages still never repeat a song). Tests: `radio-variety.test.ts`, `web/test/history.test.ts`, `web/test/radio-queue.test.ts`, `apps/mobile/tests/radio-queue.test.mjs`.
   - Coverage: `dj/analysis.ts analysisStatus().failed` (failed for the file as it is now), `RecognitionStatus.djAnalysed` / `djAnalysisTotal` / `djAnalysisFailed`
     (`music/recognise.ts`), a badge in `web/src/admin/MusicIdentification.tsx`. New music is analysed soon after any scan (Scan all libraries, watchers, arr webhooks, DVR):
     the scanner's `library.new` event (and the end of the `scan-libraries` task, for changed files) pokes `dj/afterScan.ts analyseAfterScans`, debounced
@@ -879,6 +962,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `tv/webosbrew-manifest.mjs`). No iOS build is attached to releases: the iPhone / iPad app ships through the App Store.
   `docker` (pushes `latest`) waits for `binaries`. Minor and patch numbers stay below 100 (app build codes,
   `versionCodeOf`): auto-tag and release.yml refuse 1.0.100. A manual run won't republish a version tagged on another commit.
+- Old releases: only the five latest stay on the releases page. `scripts/prune-releases.mjs` (tests `release-prune.test.ts`) runs as
+  release.yml's last job `prune-releases` after a full release, and by hand from Actions → Clean up releases. Git tags and Docker
+  images stay. Watch out: a page that links to one version's downloads (the Mac notes link to 1.0.56) breaks five releases later.
 - Docker installer (`deploy/install.sh`): `sudo bash scripts/test-install.sh` dry-runs install and `--upgrade` for each
   proxy kind with a stand-in for docker (CI job "Installer dry run and shell checks", with ShellCheck on every .sh).
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
@@ -962,6 +1048,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | If you change... | Also check... | Tests to run |
 |---|---|---|
 | `server/src/services/hwaccel.ts` | Admin → Transcoding → Re-run detection on a real GPU; remote worker command check (filter allow-list in `workers/protocol.ts`) | `server/test/hwaccel.test.ts`, `gpu-burn-in.test.ts`, `remote-workers.test.ts`, `gpu-select.test.ts` |
+| `pauseControl.ts`, or `throttle`, `pace`, `hold`, `release`, `stopProcess` in `transcoder.ts`, or `startJob` and `job.signal` in `worker/main.ts` | a paused film on Windows goes on, and leaves no converter behind when it is closed | `pause-control.test.ts`, `pause-keys.test.ts` (with `VIBE_PAUSE_FFMPEG`), `film-job.test.ts`, `film-job-failures.test.ts`, `instant-play.test.ts`, `remote-workers.test.ts`, `worker-socket.test.ts`, CI's Windows job |
+| `filmRuns.ts`, `partStore.ts`, `transcoder.ts` film part (`step`, `checkDisk`, `filmRunEnded`) | skip ahead, back, then to the end of the converted part; two players on one film; a film that ends sooner than its file says | `film-runs.test.ts`, `film-job.test.ts`, `film-job-failures.test.ts`, `film-requests.test.ts`, `film-cut-short.test.ts`, `film-disk-full.test.ts`, `film-source-lost.test.ts`; with a real converter `film-seam.test.ts`, `film-small-disk.test.ts` (Linux, root) |
+| `filmInHand.ts`, `partAsked`, `sessionProgress`, `sessionSeeked`, `serveHls`, `metered` | Jellyfin apps and Live TV go through `serveHls` too | `film-in-hand.test.ts`, `film-requests.test.ts`, `streaming.test.ts`, `live-hls-route.test.ts`, `jellyfin-playback.test.ts`, `jellyfin-progress.test.ts` |
+| `seekTo` or `report` in a player, `shared/src/skipReports.ts` | run sync-types | `web/test/skipReports.test.ts`, `playbackRate.test.ts`; `apps/mobile/tests/skip-reports.test.mjs`, `playback-rate.test.mjs`, `playback-stalls.test.mjs` |
+| `fileChoice.ts`, `chooseCopy`, `shared/src/fileFollow.ts`, `filmStart.ts` | run sync-types; a 4K film with a 1080p copy whose tracks have other numbers: sound and subtitle after a change of quality, a reconnect, Auto's step up; an app that doesn't send `tracksFrom` plays as before | `file-choice.test.ts`, `file-choice-play.test.ts`, `file-choice-apps.test.ts`; `web/test/fileFollow.test.ts`, `filmStart.test.ts`; `apps/mobile/tests/file-follow.test.mjs` |
+| `playedMedia.ts` or a per-title route with `mediaId` | a title with two files: the file that plays is meant, not the main one | `played-media.test.ts` |
+| `shared/src/castPause.ts`, Cast loads in a player | run sync-types; skip on a paused Chromecast: it stays paused | `web/test/castPause.test.ts`, `apps/mobile/tests/cast-pause.test.mjs` |
 | `shared/src/playerPrefs.ts` | run sync-types; web + mobile players' track choice and skip | `server/test/playback-prefs.test.ts`, web + mobile test suites |
 | `UserPreferences` / `SubtitleStyle` fields | `auth.ts mergePrefs` / `normalizeSubtitleStyle` / `normalizeTextFilter`, web Settings, mobile settings | `playback-prefs.test.ts`, `home-layout.test.ts`, `subtitle-filter.test.ts` |
 | `shared/src/profanity.ts` | run sync-types; web `prepare.ts` / `SubtitleOverlay.tsx`, mobile `VideoPlayerScreen.tsx` | `subtitle-filter.test.ts`, `web/test/subtitle-prepare.test.ts` |
@@ -997,9 +1090,12 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `metadata/index.ts` `refreshItem` / `retryMissingMusicArt` / `enrichLibrary`, `items.ts updateItem` (album or artist fields) | `parentFieldsKey` taken before the change, `invalidateChangedParents` after; never `refreshFeatureMap` for one album; a movie library's enrich leaves the music map alone | `feature-map-hooks.test.ts`, `feature-map.test.ts`, `metadata-retry.test.ts`, `music-art-retry.test.ts` |
 | `db.ts` statement cache, or SQL text built from the number of arguments | the cache stays at 2,000 statements or fewer; id lists go as one JSON parameter | `db-statement-cache.test.ts`, `your-dj.test.ts`, `sql-json-joins.test.ts` |
 | `util/watchdog.ts` hooks | WebSocket upgrades are not requests in progress; ordinary slow requests still are | `watchdog.test.ts` |
+| `dj/mix.ts` `tempoPool`, `nearAndFresh`, `soundPool`; `music/placeholderArtist.ts`, `TrackFeatures.performer` | a radio or mix plays every song of a small analysed library; music without tags goes round many artists and stays with its sound, also while it is being analysed or half tagged; a small style stays; tagged libraries give the same lists; compilation songs get their share | `radio-goes-on.test.ts`, `radio-compilations.test.ts`, `radio-artists.test.ts`, `dj-tempo.test.ts`; speed `mix-scale.test.ts` |
 | `dj/heard.ts` / `dj/sample.ts` / `dj/mix.ts` anchors, `energyPct`, `pickSimilar` `choose` | a radio leaves out songs played in the last 7 days and falls back to the least recently played; a track seed still starts; carols stay first; the same seed gives different radios in the same style; mix-mode radios draw too, `/dj/order` keeps taking the best; top-ups keep the start's style and energy; a DJ session's request anchors on its own songs; "Anything" keeps one style; `energyPct` outside 0-1 is a 400; a 2,000-id history is taken, 2,001 is a 400; an old client's top-up anchors on its history's first songs | `radio-variety.test.ts`; speed `mix-scale.test.ts` |
 | `dj/analysis.ts analysisStatus` / `afterScan.ts` / `tasks.ts requestTaskRun` / `recognitionStatus` DJ counts | failed analyses counted apart (an older file's failure is not); analysis is asked for once, a quiet minute after a burst of scans, only when new tracks wait, and waits for a running CPU-heavy task | `dj-coverage.test.ts`, `scan-scheduler.test.ts` |
 | `web/src/player/history.ts mixHistory` | the last 2,000 ids in order; a short list unchanged | `web/test/history.test.ts` |
+| `shared/src/radioQueue.ts`, the top-ups and `setShuffle` in both `music.tsx`, web `startRadio` | a radio over a few songs goes on without end and never plays one twice running; an answer with nothing new leaves the queue alone (else it asks without end); a song twice in the queue: Next, a tap, the car's list, the end of the song, Shuffle on and off; a radio or a mix of one song started while the last one still asks; a Radio started in a mix, with the Automix preference off: it blends, and Clear up next leaves nothing | `web/test/radio-queue.test.ts`, `apps/mobile/tests/radio-queue.test.mjs`, `car-tree.test.mjs` |
+| `shared/src/musicResume.ts`, web `radioTopUp.ts`, app `radioResume.ts`, `parkedRef` / `unpark` in both `music.tsx` | a radio opened again asks the same as the one that was started, and nothing before Play; Play, a radio or a tap on the very song the queue is parked on plays; after anything that ends a radio the stored session has no `radio`; sessions saved by older versions load | `web/test/music-resume.test.ts`, `radio-resume.test.ts`, `apps/mobile/tests/music-resume.test.mjs`, `radio-resume.test.mjs` |
 | `dj/mix.ts tempoTier`/`closestTempo`, `dj/session.ts rowsByTempo` | Play as mix and Your DJ keep the next track within 4/8/12 % of the last tempo (half/double counted as close) | `dj-tempo.test.ts`, `your-dj.test.ts` |
 | `livetv.ts liveQuality` / `liveMeasuredBandwidth`, the shared-live key, `joinOtherQuality`, `abr.ts bitrateCaps` | a remote phone on a slow link gets its own lower re-encode, home viewers keep 8 Mbps and the copy; the remote limit applies; provider-direct channels untouched; the own quality on any copy first, and only with no tuner or encoder left on any copy the nearest quality running on any copy, else the copy; catch-up and 360p offer no step-down; the app steps a stalling live channel down | `livetv-remote-quality.test.ts`, `livetv-client-decode.test.ts`, `livetv-followups.test.ts`; mobile `playback-stalls.test.mjs` |
 | `livetv.ts liveNeedsReencode` / `liveCapabilities` / POST `/livetv/channels/:id/play` | old apps (no capabilities) unchanged: an iPhone signed in as `ios` gets H.264 on an MPEG-2 tuner channel; iPhone / Android / Apple TV / web with capabilities; radio stays one shared remux; 400 for a malformed value | `livetv-client-decode.test.ts`, `livetv-followups.test.ts` |

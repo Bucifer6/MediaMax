@@ -197,6 +197,24 @@ compare the columns, not the numbers with a real TV.
 - Finding the newest segment resumes from the last one found instead of checking every segment file from the start
   of the run (thousands of synchronous file checks per request late in a film).
 
+### Conversions (`services/filmRuns.ts`, `services/pauseControl.ts`, `services/fileChoice.ts`)
+
+Measured on 2026-12-22 on a 4-core Linux machine without a graphics card, before the work began. Use the numbers to compare.
+
+| | Measured |
+|---|---|
+| A film starts beside three others, each 20 s ahead of its viewer, that convert at full speed | 8.5 s to the first part |
+| The same with those three paused | 1.9 s with signals, 2.6 s with the pause keys of Windows |
+| One second of film converted from a 4K HDR file | 5.7 CPU-seconds |
+| The same from its 1080p copy | 1.3 CPU-seconds |
+
+- **A conversion pauses** with more than 3 minutes ready ahead of its viewer and goes on below 80 seconds. On Windows nothing was
+  ever paused, so each conversion ran at full speed to the end of the film. What it costs there: a skip of more than
+  about 3 minutes takes about 2 seconds or more, longer beside other conversions, and the graphics card and the film's file
+  stay in use while the film is watched.
+- **A skip no longer has finished parts made a second time**: each run ends where they begin, and the next goes on after them.
+- **An equal copy plays instead of being converted**, or the one that is less work is converted.
+
 ### Web client (`web/src/`)
 
 - **Smaller first load**: the title page, library, search, login, setup and device-link pages are now route chunks;

@@ -1,7 +1,18 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.56
+version: 1.0.57
 ---
+
+**Películas más fluidas y una radio que no da vueltas · 1.0.57**
+
+- **Se reproduce otra copia en lugar de convertir.** Cuando una película tiene más de un archivo y tu dispositivo no puede reproducir el mejor tal cual, Vibe reproduce ahora una copia equivalente que sí puede: el mismo montaje, con tu idioma y tus subtítulos, y un sonido con los mismos canales. Empieza antes y al servidor apenas le cuesta. En una pantalla 4K, una copia 1080p se considera suficiente; elige 4K · 40 Mbps en el menú de calidad si quieres que se convierta el archivo 4K de todos modos.
+- **Saltar ya no hace que la conversión empiece de nuevo.** Vibe guarda, mientras ves la película, las partes que ya ha convertido. Si vuelves a una de ellas, se reproduce al momento, y la conversión sigue con la primera parte que falta.
+- **Las conversiones superan solas los problemas.** Si se desconecta otro ordenador que convierte para Vibe, una carpeta de red desaparece un par de minutos o se llena el disco del vídeo convertido, la película sigue en cuanto es posible. Administración → Resumen avisa cuando ese disco está lleno.
+- **Las conversiones también descansan en Windows.** Cuando hay unos 3 minutos listos por delante, la conversión se pausa, como ya hacía en los demás sistemas, y tu PC descansa. A cambio, un salto de más de unos 3 minutos tarda unos 2 segundos o más, y la tarjeta gráfica y el archivo de la película siguen en uso mientras la ves.
+- **La radio e Infinito ya no dan vueltas a las mismas canciones.** Los artistas se turnan ahora, así que oyes a muchos más. Cuando ya ha sonado todo lo que encaja, la música sigue con lo que oíste hace más tiempo. Y al volver a abrir el reproductor, una radio continúa cuando pulsas Reproducir.
+- **Cada copia recibe su propio subtítulo.** Cuando un título tiene más de un archivo, la tarea Descargar los subtítulos que faltan busca ahora el que corresponde a cada uno y ya no vuelve a descargar el mismo.
+- **La app del teléfono 1.0.50** reproduce otra copia del mismo modo, en teléfonos y en Android TV y Fire TV. Además, al saltar, un Chromecast en pausa sigue en pausa.
+- **Por ahora no hay descargas nuevas para Mac.** Desde esta versión, el servidor sale para Windows, Linux y Docker; la 1.0.56 queda como la última para Mac.
 
 **Menús legibles en la TV · 1.0.56**
 

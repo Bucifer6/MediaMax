@@ -45,7 +45,7 @@ export function CarBridge({ locale }: { locale: LocaleCode }) {
 function startRadioFrom(m: ReturnType<typeof useMusic>, choice: RadioChoice) {
   // A failure is logged here, not left in the player's error under the song that keeps playing.
   m.startRadio(radioRequest(choice), radioLabel(choice), { onError: (e) => console.warn('[car] could not start radio:', e) }).then(
-    (ok) => ok || console.warn('[car] not enough music for that radio'),
+    (ok) => ok === false && console.warn('[car] not enough music for that radio'),
     (e: unknown) => console.warn('[car] could not start radio:', errorMessage(e)),
   );
 }

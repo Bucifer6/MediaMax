@@ -3,22 +3,26 @@ import { clientLabel } from '../util/clientLabel.js';
 import { notePlay } from './activity.js';
 import path from 'node:path';
 import type {
-  ActiveSession, SessionDetails, AudioComforts, AudioStream, DeviceProfile, HlsRendition, MediaSource, PlayMethod, PlaybackInfo, PlaybackPrepareRequest, PlaybackPrepareResult, PlaybackRequest,
+  ActiveSession, SessionDetails, AudioComforts, AudioStream, DeviceProfile, HlsRendition, Item, MediaSource, PlayMethod, PlaybackInfo, PlaybackPrepareRequest, PlaybackPrepareResult, PlaybackRequest,
   SubtitleStream, Marker, User,
   TranscodeVideoCodec,
 } from '@mediamax/shared';
+import { config } from '../config.js';
 import { db, type Row } from '../db.js';
 import { newId } from '../util/ids.js';
 import { HttpError, badRequest, forbidden, notFound } from '../util/errors.js';
 import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
-import { TranscodeJob, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { dirBytes, freeSpace } from '../util/freeSpace.js';
+import { diskSilent, onDisk } from '../util/onDisk.js';
+import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmTiming, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
 import { assertCanSee, getItem, mediaRowToSource, nextItem, originalLanguageOf, reportProgress } from './items.js';
 import { pickAudio, pickSubtitle } from './playerPrefs.js';
+import { MAX_COPIES, chooseFile, interchangeable, matchAudio, matchSubtitle, sizeClass, type Assessed, type CopyRow, type FileChoice, type NotUsed } from './fileChoice.js';
 import { markersForPlayback } from './skipSegments.js';
 import type { AuthContext } from './auth.js';
 import { events, bus } from './events.js';
@@ -30,10 +34,12 @@ import { refreshVideoRange } from './hdrBackfill.js';
 import { extractSubtitle, prefetchSubtitle, subtitleTrackList, utf8Sidecar } from './subtitles.js';
 /** Platforms of the phone / TV app, which loads subtitle tracks as .vtt (the web player loads them in their own format). */
 const APP_PLATFORMS = new Set(['ios', 'android', 'androidtv', 'tvos']);
-import { anyComfort, decisionInfo, masterAudioFor, normalizeComforts, planAudio, refreshAudioStreams, type AudioPlan } from './audio.js';
-import { mediaDetails, stallText, withJob, withStalls, withSubtitle, type ClientHints } from './sessionDetails.js';
+import { anyComfort, copiedChannels, decisionInfo, masterAudioFor, normalizeComforts, planAudio, refreshAudioStreams, type AudioPlan } from './audio.js';
+import { copyNotUsed, mediaDetails, stallText, versionLabel, withJob, withStalls, withSubtitle, type ClientHints } from './sessionDetails.js';
 import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, streamingSettings, type RenditionManager } from './abr.js';
 import { forgetThroughput, throughputOf } from './throughput.js';
+import { FilmInHand, isSkip } from './filmInHand.js';
+import { partLimits } from './filmRuns.js';
 import { PlanCache, WarmSlots, bandwidthBucket, canWarm, stableJson, type WarmJobHandle } from './warmup.js';
 import { ffmpegInput, remoteInputArgs } from './untrustedMedia.js';
 import { assertWatchingAllowed, outsideScheduleMessage, watchingAllowed } from './parental.js';
@@ -81,7 +87,29 @@ export interface PlaySession {
   /** Time paused so far (ms), and since when it is paused now: a listen doesn't count it (scrobble.ts listenedMs). */
   pausedMs?: number;
   pausedSince?: number | null;
+  /** A film that is converted: how much of it the player has in hand. */
+  hand?: FilmInHand;
+  /** The same film: what the player has asked for (partAsked). */
+  asked?: Asked;
 }
+
+/** A part of a film's conversion, and in which of its qualities; null: it has only one. */
+export interface AskedPart { part: number; quality: number | null }
+
+/** Where a player's requests have got to: the furthest part since the last start, skip or change of quality, not the latest. */
+interface Asked extends AskedPart {
+  /** When its last request came. */
+  at: number;
+  /** How many came together with that one, itself included, and the most that ever did (up to MOST_AT_ONCE). */
+  together: number;
+  atOnce: number;
+}
+
+/**
+ * No more parts than this count as asked for at a time: about as many connections as a browser or a phone opens to one
+ * server. More of them soon after each other were ready, and fetched one by one.
+ */
+const MOST_AT_ONCE = 6;
 
 const MAX_MULTIVIEW = 4;
 
@@ -240,7 +268,30 @@ export function stopSession(id: string, reason = 'stopped', notify = true) {
   broadcastSessions();
 }
 
-export function sessionProgress(ctx: AuthContext, id: string, positionMs: number, state: 'playing' | 'paused' | 'stopped', durationMs?: number, subtitleIndex?: number | null, itemId?: string, diag: { stalls?: unknown; stallMs?: unknown } = {}) {
+/**
+ * Where the player says that the viewer is, for what it has in hand. Without a position that can be one it says nothing
+ * about that: taken for the start of the film, all that was sent would be in hand.
+ */
+function placeInHand(s: PlaySession, positionMs: unknown, state: unknown, playbackRate: unknown) {
+  if (typeof positionMs === 'number' && Number.isFinite(positionMs) && positionMs >= 0) s.hand?.position(positionMs, state !== 'paused', playbackRate, filmTiming.now());
+}
+
+/**
+ * The viewer has just skipped to here (ProgressReport.seeked). Only what the player has in hand is reckoned from there:
+ * nothing is kept or told of it, or a look at the end of a film would mark it as watched.
+ */
+export function sessionSeeked(ctx: AuthContext, id: string, r: { positionMs?: unknown; state?: unknown; playbackRate?: unknown }) {
+  const s = sessions.get(id);
+  if (!s) return { ok: false };
+  if (s.ctx.user.id !== ctx.user.id) throw forbidden();
+  s.lastActivity = Date.now();
+  placeInHand(s, r.positionMs, r.state, r.playbackRate);
+  return { ok: true };
+}
+
+/** `sentMs`: the position as the player sent it. One that can't be read is kept as 0, the start. */
+export function sessionProgress(ctx: AuthContext, id: string, sentMs: unknown, state: 'playing' | 'paused' | 'stopped', durationMs?: number, subtitleIndex?: number | null, itemId?: string, diag: { stalls?: unknown; stallMs?: unknown; playbackRate?: unknown } = {}) {
+  const positionMs = Number(sentMs) || 0;
   const s = sessions.get(id);
   if (!s) {
     // Sessions live in memory: after a server restart the player keeps reporting for a session we no longer know.
@@ -270,6 +321,7 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
     s.pausedSince = null;
   }
   s.positionMs = Math.max(0, positionMs);
+  placeInHand(s, sentMs, state, diag.playbackRate);
   // Sessions started without a known length (source-plugin streams) learn it from the player.
   if (s.durationMs == null && typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0) s.durationMs = Math.round(durationMs);
   if (state !== 'stopped') s.state = state;
@@ -282,6 +334,35 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
   if (state === 'stopped') stopSession(id);
   else broadcastSessions();
   return { ok: true };
+}
+
+/**
+ * The player of a converted film asks for a part of it. Called before the request waits for that part: a skip or another
+ * quality counts from the moment on when the viewer or the player wanted it. After a skip what the player had in hand is
+ * forgotten, with another quality only from this part on. (When the converter starts a run by itself nothing changes for
+ * the player.)
+ */
+export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
+  const { hand, asked, job } = s;
+  if (!hand || !asked || !job) return;
+  const now = filmTiming.now();
+  const l = partLimits(job.segmentSeconds);
+  // Parts that a player asks for together arrive in any order: the first of them can come after the last, also after a skip.
+  const soon = now - asked.at < l.togetherMs;
+  const near = Math.abs(part - asked.part) <= Math.max(l.waitAhead + 1, MOST_AT_ONCE);
+  const change = quality !== asked.quality ? `quality ${asked.quality} → ${quality}` : null;
+  const from = part * job.segmentSeconds * 1000;
+  // hls.js that is told to change quality throws away what it has ahead of the viewer and goes on from there: no skip.
+  const goesBack = !!change && part < asked.part && hand.reaches(from);
+  const skip = isSkip(asked.part, part, l, asked.atOnce) && !(soon && near) && !goesBack ? `skip from part ${asked.part} to ${part}` : null;
+  const why = change ? (skip ? `${change}, ${skip}` : `${change} from part ${part}`) : skip;
+  // The next ones follow the furthest of them, whichever arrived last.
+  const together = soon ? asked.together + 1 : 1;
+  s.asked = { part: why ? part : Math.max(asked.part, part), quality, at: now, together, atOnce: Math.max(asked.atOnce, Math.min(together, MOST_AT_ONCE)) };
+  if (skip) hand.started(now);
+  else if (change) hand.changed(from, now);
+  hand.asked(from);
+  if (why) log.debug(`Session ${s.id}: ${why}`);
 }
 
 /** How late a file play's stop report may arrive (sent again after a lost connection) and keep its own time. */
@@ -396,6 +477,9 @@ const DEFAULT_PROFILE: DeviceProfile & Required<Pick<DeviceProfile, 'maxBitrate'
   supportsHls: true,
 };
 
+/** The reason of a file sent as it is although the device probably can't play it. */
+const NOT_PERMITTED = 'transcoding not permitted';
+
 export interface Decision {
   method: PlayMethod;
   videoCopy: boolean;
@@ -474,7 +558,7 @@ export function decide(media: MediaSource, profile: DeviceProfile | undefined, o
   }
   if (!canTranscode) {
     // Best effort: direct play even if probably unsupported.
-    return { method: 'direct', videoCopy: true, audioCopy: true, reasons: [...reasons, 'transcoding not permitted'], range, audio: audioPlan };
+    return { method: 'direct', videoCopy: true, audioCopy: true, reasons: [...reasons, NOT_PERMITTED], range, audio: audioPlan };
   }
   // Remux when only the container (or audio) is the problem and HLS is available.
   if (!opts.forceTranscode && !opts.burnSubs && videoPlayable && bitrateOk && widthOk && p.supportsHls !== false && !opts.isAudioOnly) {
@@ -554,6 +638,8 @@ const MIME_BY_CONTAINER: Record<string, string> = {
 
 /* ------------------------------ planning ---------------------------- */
 
+type RawSub = SubtitleStream & { path?: string };
+
 /**
  * Everything startPlayback decides before it creates a session: the media, audio/subtitle choice, the playback
  * decision and the job options. Cached briefly (instant play, warmup.ts) so a prepare → start pair decides once.
@@ -564,9 +650,11 @@ export interface PlaybackPlan {
   preview: boolean;
   mediaRow: Row;
   media: MediaSource;
-  rawSubs: (SubtitleStream & { path?: string })[];
+  rawSubs: RawSub[];
   audio: AudioStream | null;
-  effectiveBurn: (SubtitleStream & { path?: string }) | null;
+  effectiveBurn: RawSub | null;
+  /** The subtitle chosen for an app that sends `tracksFrom`, burned in or drawn by the app (null: off, or an app that chooses itself). */
+  subtitleIndex: number | null;
   isAudioOnly: boolean;
   isLocal: boolean;
   caps: ReturnType<typeof bitrateCaps>;
@@ -574,9 +662,20 @@ export interface PlaybackPlan {
   bandwidthLimited: boolean;
   /** Remux / transcode job options (null for direct play). */
   opts: TranscodeOptions | null;
+  /** Set at the start (withRealEnd): where the film ends, in seconds, when that is sooner than its file says. */
+  realEnd?: number;
   /** Adaptive rendition ladder (more than one rung = multi-variant master playlist). */
   ladder: HlsRendition[];
   startRendition: number | null;
+  /** How the file was chosen (null: the request names it, or gets the main file in any case). */
+  choice: FileChoice | null;
+  /**
+   * When a file is converted: the copies that had no room for repackaging, or whose disk didn't answer (`silent`). A start
+   * a moment later may get one after all (resolvePlan).
+   */
+  leftOut: { row: Row; silent: boolean }[];
+  /** For the answer to an app that sends `tracksFrom`. */
+  mainFile: PlaybackInfo['mainFile'];
   /** For cache validation: the settings object the plan was made with, and the media row's signature. */
   settings: ReturnType<typeof getSettings>;
   mediaSig: string;
@@ -585,16 +684,22 @@ export interface PlaybackPlan {
 /** Cache key: the same user, device, item and (decision-relevant parts of the) request decide the same way. */
 function playbackPlanKey(ctx: AuthContext, itemId: string, req: PlaybackRequest, isLocal: boolean): string {
   const u = ctx.user;
+  const follows = typeof req.tracksFrom === 'string';
   return stableJson({
     u: u.id, d: ctx.deviceRowId, i: itemId, m: req.mediaId ?? null, a: req.audioStreamIndex ?? null, s: req.subtitleStreamIndex ?? null,
     b: !!req.burnSubtitles, f: !!req.forceTranscode, p: req.deviceProfile ?? null, bw: bandwidthBucket(req.measuredBandwidth), ad: !!req.adaptive,
     ap: req.audioProcessing ?? null, fap: !!req.forceAudioProcessing, sf: req.subtitleFormats ?? null, pv: !!req.preview, l: isLocal,
     ka: req.keepAudioCodecs ?? null,
+    // Where the track numbers are from says nothing without a number: a prepared start still fits Play.
+    tf: follows ? (hasTrackNumber(req) ? req.tracksFrom : 'none') : undefined, ss: req.subtitleShown, ft: follows && req.fullTimeline ? true : undefined,
     // User-level inputs of the decision: a changed preference or permission must not reuse an old plan.
     ut: u.allowTranscode, ub: u.preferences.maxBitrate ?? null, ul: u.preferences.audioLanguage ?? null,
-    ul2: u.preferences.secondaryAudioLanguage ?? null,
+    ul2: u.preferences.secondaryAudioLanguage ?? null, um: u.preferences.subtitleMode ?? null, us: u.preferences.subtitleLanguage ?? null,
+    us2: u.preferences.secondarySubtitleLanguage ?? null,
   });
 }
+
+const hasTrackNumber = (req: PlaybackRequest) => req.audioStreamIndex != null || req.subtitleStreamIndex != null || req.subtitleShown != null;
 
 const mediaSignature = (r: Row | undefined) =>
   r ? `${r.mtime ?? ''}|${r.size ?? ''}|${r.probed_at ?? ''}|${r.video_range ?? ''}|${r.audio ?? ''}|${r.subs ?? ''}` : '';
@@ -608,27 +713,16 @@ export const planCache = new PlanCache<PlaybackPlan>({
     && mediaSignature(db.get('SELECT mtime, size, probed_at, video_range, audio, subs FROM media WHERE id = ?', p.media.id)) === p.mediaSig,
 });
 
-/** Run the playback decision for a request (lazy probes included). No session, job or history: see startPlayback. */
-async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, key?: string): Promise<PlaybackPlan> {
-  const item = getItem(ctx.user, itemId, true);
-  const preview = !!req.preview;
-  if (preview && !(item.type === 'video' && item.parentId && item.extraType === 'trailer')) throw badRequest('Previews are only available for trailers');
-  if (!item.media?.length) {
-    if (item.type === 'show' || item.type === 'season') {
-      // Play the next-up/first episode of a container.
-      throw badRequest('Choose an episode to play');
-    }
-    throw notFound('No playable media for this item');
-  }
-  const mediaRow = req.mediaId
-    ? db.get('SELECT * FROM media WHERE id = ? AND item_id = ?', req.mediaId, itemId)
-    : db.get('SELECT * FROM media WHERE item_id = ? ORDER BY COALESCE(width,0) DESC LIMIT 1', itemId);
-  if (!mediaRow) throw notFound('Media not found');
-  if (item.type === 'photo') throw badRequest('Photos are not playable');
-  // Empty or unreadable local files (ffprobe failed at scan time): say so instead of handing the player a broken stream.
-  if (mediaRow.path && !mediaRow.remote_url && (mediaRow.size === 0 || (!mediaRow.probed_at && !mediaRow.video_codec && !parseJson<unknown[]>(mediaRow.audio, []).length))) {
-    throw new HttpError(422, 'This file could not be read. It may be damaged or still being copied; rescan the library once it is complete.', 'unreadable_media');
-  }
+/** What a request gets from one file of a title. */
+type FilePlan = Omit<PlaybackPlan, 'key' | 'itemId' | 'preview' | 'isLocal' | 'caps' | 'choice' | 'leftOut' | 'mainFile' | 'settings' | 'mediaSig'> & {
+  /** The wanted track this file has no match for: the viewer's settings chose another one. */
+  missing: NotUsed | null;
+  /** The decision without the measured connection speed. */
+  atFullSpeed: () => Decision;
+};
+
+/** Read what the scanner didn't store about a file, once: `row` and the database are brought up to date. */
+async function refreshProbes(item: Item, mediaRow: Row) {
   // IPTV (Xtream) films and episodes are stored without probing: probe the URL once, on first play. Without it the
   // film was taken for audio-only (its video dropped) and, with no duration, got a one-segment playlist.
   if (mediaRow.remote_url && !mediaRow.path && !mediaRow.video_codec && (item.type === 'movie' || item.type === 'episode')) {
@@ -664,27 +758,69 @@ async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackReque
       /* keep what was stored */
     }
   }
+}
+
+/** The sound track to start with: preferred languages (primary, secondary; 'original' = the title's own) → default. */
+export const usualAudio = (ctx: AuthContext, item: Item, streams: AudioStream[]): AudioStream | null =>
+  pickAudio(streams, ctx.user.preferences, originalLanguageOf(item)) ?? streams.find((a) => a.default) ?? streams[0] ?? null;
+
+/** The subtitles this app draws itself, and those it needs burned in. A bitmap track with an OCR'd text copy is shown as text (Server settings → Subtitles). */
+const subtitlesFor = (query: string, mediaId: string, rawSubs: RawSub[], req: PlaybackRequest) =>
+  subtitleTrackList(query, mediaId, rawSubs, req.subtitleFormats, { preferOcr: getSettings().subtitles?.ocr?.preferOverBurnIn !== false });
+
+/** The tracks an app that sends `tracksFrom` is to get, each with the file it was found in; other files need one like it. */
+interface WantedTracks {
+  audio: { file: string; track: AudioStream } | null;
+  /** Null: off. `burn`: the number to burn in, to be found among all subtitles of a file, not only those the app draws. */
+  subtitle: { file: string; track: Pick<SubtitleStream, 'index' | 'language' | 'title' | 'forced'>; burn: boolean } | null;
+}
+
+/** `from`: the file the request's track numbers were read from. What they don't say, the viewer's settings choose in `base`. */
+function wantedTracks(ctx: AuthContext, item: Item, req: PlaybackRequest, base: Row, from: Row | null): WantedTracks {
+  const picked = req.audioStreamIndex != null ? parseJson<AudioStream[]>(from?.audio, []).find((a) => a.index === req.audioStreamIndex) : undefined;
+  const usual = picked ? null : usualAudio(ctx, item, mediaRowToSource(base).audioStreams);
+  const audio: WantedTracks['audio'] = picked ? { file: from!.id, track: picked } : usual && { file: base.id, track: usual };
+
+  const burn = req.subtitleStreamIndex != null;
+  if (!burn && req.subtitleShown === null) return { audio, subtitle: null };
+  const number = burn ? req.subtitleStreamIndex : req.subtitleShown;
+  const shown = number != null ? parseJson<RawSub[]>(from?.subs, []).find((t) => t.index === number) : undefined;
+  if (shown) return { audio, subtitle: { file: from!.id, track: shown, burn } };
+  const rules = pickSubtitle(subtitlesFor('', base.id, parseJson<RawSub[]>(base.subs, []), req).tracks, ctx.user.preferences, audio?.track.language);
+  return { audio, subtitle: rules && { file: base.id, track: rules, burn: false } };
+}
+
+/** The wanted tracks as numbers of one file. `burn`: what `subtitleStreamIndex` means there. */
+function tracksIn(ctx: AuthContext, item: Item, media: MediaSource, rawSubs: RawSub[], wanted: WantedTracks, req: PlaybackRequest) {
+  const find = <T extends { index: number }, F extends { index: number }>(w: { file: string; track: F }, tracks: T[], match: (from: F, to: T[]) => T | null) =>
+    (w.file === media.id ? tracks.find((t) => t.index === w.track.index) : match(w.track, tracks)) ?? null;
+  const audio = wanted.audio && find(wanted.audio, media.audioStreams, matchAudio);
+  const drawn = subtitlesFor('', media.id, rawSubs, req).tracks;
+  const sub = wanted.subtitle && find(wanted.subtitle, wanted.subtitle.burn ? rawSubs : drawn, matchSubtitle<RawSub | (typeof drawn)[number]>);
+  const missing: NotUsed | null = wanted.audio && !audio ? { why: 'audio' } : wanted.subtitle && !sub ? { why: 'subtitle' } : null;
+  const heard = audio ?? usualAudio(ctx, item, media.audioStreams);
+  const shown = wanted.subtitle && !sub ? pickSubtitle(drawn, ctx.user.preferences, heard?.language) : sub;
+  return { audio: heard, burn: wanted.subtitle?.burn ? sub?.index : null, subtitleIndex: shown?.index ?? null, missing };
+}
+
+/**
+ * The playback decision and the job options for one file of a title. `wanted` null: the track numbers of the request are
+ * this file's own (apps that don't send `tracksFrom`).
+ */
+async function planFile(ctx: AuthContext, item: Item, mediaRow: Row, req: PlaybackRequest, caps: PlaybackPlan['caps'], wanted: WantedTracks | null): Promise<FilePlan> {
   const media = mediaRowToSource(mediaRow);
-  const rawSubs = parseJson<(SubtitleStream & { path?: string })[]>(mediaRow.subs, []);
+  const rawSubs = parseJson<RawSub[]>(mediaRow.subs, []);
   const prefs = ctx.user.preferences;
-
-  // Pick audio track: explicit → preferred languages (primary, secondary; 'original' = the title's own) → default.
-  let audio: AudioStream | null = null;
-  if (req.audioStreamIndex != null) audio = media.audioStreams.find((a) => a.index === req.audioStreamIndex) ?? null;
-  if (!audio) audio = pickAudio(media.audioStreams, prefs, originalLanguageOf(item));
-  if (!audio) audio = media.audioStreams.find((a) => a.default) ?? media.audioStreams[0] ?? null;
-
-  const burnSub = req.burnSubtitles && req.subtitleStreamIndex != null ? rawSubs.find((s) => s.index === req.subtitleStreamIndex) ?? null : null;
+  const preview = !!req.preview;
+  const { audio, burn, subtitleIndex, missing } = wanted ? tracksIn(ctx, item, media, rawSubs, wanted, req) : {
+    audio: (req.audioStreamIndex != null ? media.audioStreams.find((a) => a.index === req.audioStreamIndex) : null) ?? usualAudio(ctx, item, media.audioStreams),
+    burn: req.subtitleStreamIndex, subtitleIndex: null, missing: null,
+  };
   // Image-based subtitles can only be shown by burning them in.
-  const imageSubSelected = req.subtitleStreamIndex != null ? rawSubs.find((s) => s.index === req.subtitleStreamIndex && !TEXT_SUB_CODECS.has(s.codec)) ?? null : null;
-  const effectiveBurn = burnSub ?? imageSubSelected;
+  const effectiveBurn = burn != null ? rawSubs.find((s) => s.index === burn && (req.burnSubtitles || !TEXT_SUB_CODECS.has(s.codec))) ?? null : null;
 
   // A provider film that could not be probed is still a film: never drop its video for want of a codec name.
   const isAudioOnly = item.type === 'track' || (!media.videoCodec && !(mediaRow.remote_url && (item.type === 'movie' || item.type === 'episode')));
-  // Bitrate limits: device profile, user preference, the remote cap (non-LAN clients) and — for the direct-play
-  // decision only — the client's measured bandwidth (abr.ts). LAN clients are unlimited unless they measured otherwise.
-  const isLocal = !!remoteAddr && isLocalAddress(remoteAddr);
-  const caps = bitrateCaps({ profileMax: req.deviceProfile?.maxBitrate, userMax: prefs.maxBitrate, isLocal, measuredKbps: req.measuredBandwidth, remoteMax: streamingSettings().remoteMaxBitrate });
   const decideProfile = Number.isFinite(caps.decisionKbps) ? { ...(req.deviceProfile ?? {}), maxBitrate: Math.round(caps.decisionKbps) } : req.deviceProfile;
   // Real Dolby Vision through a remux depends on this FFmpeg build (checked once, ~100 ms; dovi.ts).
   if (media.videoRange?.dolbyVision && req.deviceProfile?.videoRange?.dolbyVision) await doviMuxSupported().catch(() => false);
@@ -695,9 +831,10 @@ async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackReque
     keepAudioCodecs: req.keepAudioCodecs,
   };
   const decision = decide(media, decideProfile, decideOpts);
+  const atFullSpeed = () => decide(media, Number.isFinite(caps.capKbps) ? { ...(req.deviceProfile ?? {}), maxBitrate: caps.capKbps } : req.deviceProfile, decideOpts);
   // Transcoding only because of measured bandwidth (without it: direct play or remux)? Then the client may go back up.
   const bandwidthLimited = decision.method === 'transcode' && caps.bandwidthLimited && !!media.bitrate && media.bitrate > caps.decisionKbps
-    && decide(media, Number.isFinite(caps.capKbps) ? { ...(req.deviceProfile ?? {}), maxBitrate: caps.capKbps } : req.deviceProfile, decideOpts).method !== 'transcode';
+    && atFullSpeed().method !== 'transcode';
 
   let opts: TranscodeOptions | null = null;
   let ladder: HlsRendition[] = [];
@@ -743,10 +880,202 @@ async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackReque
       : [];
     if (ladder.length > 1) startRendition = pickStartRendition(ladder, req.measuredBandwidth);
   }
-  return {
-    key: key ?? playbackPlanKey(ctx, itemId, req, isLocal), itemId, preview, mediaRow, media, rawSubs, audio, effectiveBurn, isAudioOnly, isLocal, caps,
-    decision, bandwidthLimited, opts, ladder, startRendition, settings: getSettings(), mediaSig: mediaSignature(mediaRow),
+  return { mediaRow, media, rawSubs, audio, effectiveBurn, subtitleIndex, isAudioOnly, decision, bandwidthLimited, opts, ladder, startRendition, missing, atFullSpeed };
+}
+
+const pictureOf = (d: Decision): Assessed['picture'] => (!d.videoCopy ? 'converted' : d.reasons.includes(NOT_PERMITTED) ? 'refused' : 'kept');
+
+/** The size of the picture that leaves the server: what a conversion really makes, not just the screen's limit. */
+function outputSize({ decision, media, opts, ladder }: FilePlan): { width: number | null; height: number | null } {
+  if (decision.method !== 'transcode' || !opts) return media;
+  if (ladder.length > 1) return ladder[0];
+  const height = targetHeight(opts.bitrate, media.height, opts.maxHeight);
+  return { width: height && media.width && media.height ? Math.round((height * media.width) / media.height) : null, height };
+}
+
+/** Whether the segment folder has room for a file repackaged from a position to its end. */
+type Room = (media: MediaSource, startMs: number) => boolean;
+
+/**
+ * The room for this device's next start. What that start frees doesn't count as used: it takes the prepared job over or
+ * removes it, and ends what the device is playing. A session that has just ended (a player often does so right before the
+ * next start) still has its folder for a moment.
+ */
+function roomFor(ctx: AuthContext): Room {
+  let free: number | null = null;
+  let freed: number | null = null;
+  const countFreed = () => {
+    const playing = [...replacedSessionIds(ctx.deviceRowId)].map((id) => sessions.get(id)?.job);
+    const prepared = warmSlots.entries().find((e) => e.device === ctx.deviceRowId)?.job.spawned.job;
+    const dirs = new Set([...playing, prepared].flatMap((job) => job?.dir ?? []).concat(dirsBeingRemoved()));
+    return [...dirs].reduce((n, dir) => n + dirBytes(dir), 0);
   };
+  return (media, startMs) => {
+    const needed = media.size * (media.durationMs ? Math.max(0, 1 - startMs / media.durationMs) : 1);
+    free ??= freeSpace.bytes(config.transcodeDir);
+    // Counted once, and only when it matters: a repackaged film is thousands of files.
+    return free >= needed || free + (freed ??= countFreed()) >= needed;
+  };
+}
+
+/** The facts chooseFile compares. */
+function assess(f: FilePlan, order: number, req: PlaybackRequest, startMs: number, room: Room): Assessed {
+  const { media, decision, audio } = f;
+  const picture = pictureOf(decision);
+  const out = outputSize(f);
+  const hdr = outputRange(media.videoRange, media.hdr, decision.range?.delivery ?? 'sdr') !== 'sdr';
+  return {
+    id: media.id, order, sizeClass: sizeClass(media.width, media.height), bitrate: media.bitrate ?? 0, method: decision.method as Assessed['method'], picture,
+    hdrShown: hdr && picture === 'kept' && !!req.deviceProfile?.videoRange,
+    sourceHdr: media.hdr && !(media.videoRange?.dolbyVision && media.videoRange.fallback === 'sdr'),
+    out: { sizeClass: sizeClass(out.width, out.height), hdr },
+    channels: !audio ? 0 : decision.audioCopy ? copiedChannels(audio, req.deviceProfile) : decision.audio?.channels ?? audio.channels,
+    objects: decision.audio?.objects === 'kept', tracks: f.missing,
+    space: decision.method !== 'remux' || room(media, startMs),
+  };
+}
+
+/** Why a file can't stand in for the main one, whatever the device plays (null: it can). */
+async function unusable(main: Row, row: Row): Promise<NotUsed | null> {
+  const other = interchangeable(main as CopyRow, row as CopyRow);
+  if (other) return other;
+  if (row.size === 0 || !row.video_codec) return { why: 'unread' };
+  return (await onDisk(row.path)) ? null : { why: 'missing' };
+}
+
+/** How long a start still waits for the disks of other copies when one that needs no converting is ready. */
+const OTHER_COPIES_WAIT_MS = 1000;
+
+/** The file to play when the request names none: the main one, or an equal copy that spares the server converting it (fileChoice.ts). */
+async function chooseCopy(ctx: AuthContext, item: Item, main: FilePlan, req: PlaybackRequest, caps: PlaybackPlan['caps'], wanted: WantedTracks, from: string | null): Promise<{ file: FilePlan; choice: FileChoice; leftOut: PlaybackPlan['leftOut'] }> {
+  const o = { byHand4k: !req.adaptive && (req.deviceProfile?.maxBitrate ?? 0) > 20_000, from };
+  const startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
+  const room = roomFor(ctx);
+  const self = assess(main, 0, req, startMs, room);
+  // Nothing to gain: the copies aren't even looked for on their disks.
+  if (self.picture === 'kept' && !self.tracks) return { file: main, choice: chooseFile(self, [], o), leftOut: [] };
+
+  // A main file that lacks nothing but the tracks gives way to the copy they came from, not to another one.
+  const rows = db.all('SELECT * FROM media WHERE item_id = ? AND id != ? ORDER BY COALESCE(width,0) DESC', item.id, main.media.id)
+    .filter((r) => self.picture !== 'kept' || r.id === from);
+  // A copy counts as missing until its disk has answered.
+  const looks: { ruledOut: NotUsed | null; plan: FilePlan | null }[] = rows.map(() => ({ ruledOut: { why: 'missing' }, plan: null }));
+  await new Promise<void>((done, failed) => {
+    Promise.all(rows.map(async (row, i) => {
+      const ruledOut = await unusable(main.mediaRow, row);
+      const plan = ruledOut ? null : await planFile(ctx, item, row, req, caps, wanted);
+      looks[i] = { ruledOut, plan };
+      const rule = plan && chooseFile(self, [assess(plan, i + 1, req, startMs, room)], o).rule;
+      if (rule === 'tracks') done();
+      else if (rule === 3) setTimeout(done, OTHER_COPIES_WAIT_MS).unref();
+    })).then(() => done(), failed);
+  });
+  // What answers from here on is too late for this start.
+  const ruledOut = looks.map((l) => l.ruledOut);
+  // The copy that is playing counts wherever it stands: the main file may lack its tracks.
+  const copies = looks.flatMap(({ plan }, i) => (plan ? [{ row: rows[i], order: i + 1, plan }] : [])).filter((c, n) => n < MAX_COPIES || c.row.id === from);
+  const upToDate = new Set<string>([main.media.id]);
+  for (;;) {
+    const assessed = copies.map((c) => assess(c.plan, c.order, req, startMs, room));
+    const choice = chooseFile(self, assessed, o);
+    const copy = copies.find((c) => c.plan.media.id === choice.id);
+    if (!upToDate.has(choice.id) && copy) {
+      // Decided on what the scanner stored: read the rest before playing this copy, and look again.
+      upToDate.add(choice.id);
+      await refreshProbes(item, copy.row);
+      copy.plan = await planFile(ctx, item, copy.row, req, caps, wanted);
+      continue;
+    }
+    if (choice.rule === 6) {
+      choice.notUsed = rows.flatMap((r, i) => {
+        const why = ruledOut[i] ?? choice.notUsed.find((n) => n.id === r.id)?.why;
+        return why ? [{ id: r.id as string, why }] : [];
+      });
+    }
+    const file = copy?.plan ?? main;
+    const names = [versionLabel(file.media), versionLabel(main.media)];
+    const why = choice.rule === 3 ? `Playing the ${names[0]} version: the ${names[1]} file would need converting`
+      : choice.rule === 5 ? `Converting the ${names[0]} version: the ${names[1]} file takes more work` : null;
+    if (why) file.decision = { ...file.decision, reasons: [why, ...file.decision.reasons] };
+    const leftOut = choice.rule !== 5 && choice.rule !== 6 ? [] : [
+      ...copies.filter((_, n) => !assessed[n].space).map(({ row }) => ({ row, silent: false })),
+      ...rows.filter((r, i) => ruledOut[i]?.why === 'missing' && diskSilent(r.path)).map((row) => ({ row, silent: true })),
+    ];
+    return { file, choice, leftOut };
+  }
+}
+
+/** Run the playback decision for a request (lazy probes included). No session, job or history: see startPlayback. */
+async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, key?: string): Promise<PlaybackPlan> {
+  const item = getItem(ctx.user, itemId, true);
+  const preview = !!req.preview;
+  if (preview && !(item.type === 'video' && item.parentId && item.extraType === 'trailer')) throw badRequest('Previews are only available for trailers');
+  if (!item.media?.length) {
+    if (item.type === 'show' || item.type === 'season') {
+      // Play the next-up/first episode of a container.
+      throw badRequest('Choose an episode to play');
+    }
+    throw notFound('No playable media for this item');
+  }
+  // An app that says where its track numbers are from can play another file than the main one. Every other app gets
+  // exactly the file it names, else the main (widest) one.
+  const follows = typeof req.tracksFrom === 'string' && !preview && (item.type === 'movie' || item.type === 'episode' || item.type === 'video');
+  const fileOf = (id: string | null | undefined) => (id ? db.get('SELECT * FROM media WHERE id = ? AND item_id = ?', id, itemId) : undefined);
+  const mainRow = () => db.get('SELECT * FROM media WHERE item_id = ? ORDER BY COALESCE(width,0) DESC LIMIT 1', itemId);
+  const named = fileOf(req.mediaId);
+  // A named file that is gone (rescanned, deleted): such an app carries on with what a new start would play.
+  const mediaRow = named ?? (req.mediaId && !follows ? undefined : mainRow());
+  if (!mediaRow) throw notFound('Media not found');
+  if (item.type === 'photo') throw badRequest('Photos are not playable');
+  // Empty or unreadable local files (ffprobe failed at scan time): say so instead of handing the player a broken stream.
+  if (mediaRow.path && !mediaRow.remote_url && (mediaRow.size === 0 || (!mediaRow.probed_at && !mediaRow.video_codec && !parseJson<unknown[]>(mediaRow.audio, []).length))) {
+    throw new HttpError(422, 'This file could not be read. It may be damaged or still being copied; rescan the library once it is complete.', 'unreadable_media');
+  }
+  // Bitrate limits: device profile, user preference, the remote cap (non-LAN clients) and — for the direct-play
+  // decision only — the client's measured bandwidth (abr.ts). LAN clients are unlimited unless they measured otherwise.
+  const isLocal = !!remoteAddr && isLocalAddress(remoteAddr);
+  const caps = bitrateCaps({ profileMax: req.deviceProfile?.maxBitrate, userMax: ctx.user.preferences.maxBitrate, isLocal, measuredKbps: req.measuredBandwidth, remoteMax: streamingSettings().remoteMaxBitrate });
+  await refreshProbes(item, mediaRow);
+
+  let file: FilePlan;
+  let choice: FileChoice | null = null;
+  let leftOut: PlaybackPlan['leftOut'] = [];
+  let mainFile: PlaybackInfo['mainFile'];
+  if (!follows) file = await planFile(ctx, item, mediaRow, req, caps, null);
+  else {
+    const from = hasTrackNumber(req) ? fileOf(req.tracksFrom === 'none' ? mediaRow.id : req.tracksFrom) ?? null : null;
+    const wanted = wantedTracks(ctx, item, req, mediaRow, from);
+    file = await planFile(ctx, item, mediaRow, req, caps, wanted);
+    const main = named ? mainRow()! : mediaRow;
+    const mainPlan = main.id === mediaRow.id ? file : await planFile(ctx, item, main, req, caps, wanted);
+    // A provider's file, a request that must convert and a player that seeks by itself (Jellyfin apps) keep the main file.
+    if (!named && !req.forceTranscode && !req.fullTimeline && main.path && !main.remote_url) {
+      ({ file, choice, leftOut } = await chooseCopy(ctx, item, mainPlan, req, caps, wanted, from?.id ?? null));
+    }
+    mainFile = {
+      mediaId: main.id, bitrate: mainPlan.media.bitrate,
+      speedOnly: file !== mainPlan && !mainPlan.missing && !!mainPlan.media.videoCodec && pictureOf(mainPlan.atFullSpeed()) === 'kept',
+    };
+  }
+  const { missing: _missing, atFullSpeed: _atFullSpeed, ...plan } = file;
+  return {
+    ...plan, key: key ?? playbackPlanKey(ctx, itemId, req, isLocal), itemId, preview, isLocal, caps, choice, leftOut, mainFile,
+    settings: getSettings(), mediaSig: mediaSignature(plan.mediaRow),
+  };
+}
+
+/** Where a request starts: its own position, else where the viewer left off. */
+const startOf = (ctx: AuthContext, itemId: string, req: PlaybackRequest): number =>
+  Math.max(0, req.startMs ?? db.get<{ position_ms: number }>('SELECT position_ms FROM user_data WHERE user_id = ? AND item_id = ?', ctx.user.id, itemId)?.position_ms ?? 0);
+
+/** Whether a cached choice of a file could come out differently now: the start position isn't part of the key, and disks wake up. */
+function choiceOutdated(ctx: AuthContext, plan: PlaybackPlan, req: PlaybackRequest): boolean {
+  const repackaged = plan.choice?.rule === 3 && plan.decision.method === 'remux';
+  if (!repackaged && !plan.leftOut.length) return false;
+  const room = roomFor(ctx);
+  const startMs = startOf(ctx, plan.itemId, req);
+  if (repackaged) return !room(plan.media, startMs);
+  return plan.leftOut.some(({ row, silent }) => (silent ? !diskSilent(row.path) : room(mediaRowToSource(row), startMs)));
 }
 
 /** The cached plan for this request, or a fresh one (then cached). */
@@ -754,7 +1083,7 @@ async function resolvePlan(ctx: AuthContext, itemId: string, req: PlaybackReques
   const isLocal = !!remoteAddr && isLocalAddress(remoteAddr);
   const key = playbackPlanKey(ctx, itemId, req, isLocal);
   const hit = planCache.get(key);
-  if (hit) return { plan: hit, cached: true };
+  if (hit && !choiceOutdated(ctx, hit, req)) return { plan: hit, cached: true };
   const plan = await planPlayback(ctx, itemId, req, remoteAddr, key);
   planCache.set(key, plan);
   return { plan, cached: false };
@@ -772,17 +1101,38 @@ interface SpawnedJob {
   streamStartMs: number;
 }
 
+/** Conversions outside the adaptive sessions (abr.ts counts those itself): of sessions with one quality, and prepared ones. */
+export const singleEncoders = () => [...sessions.values()].filter((x) => x.job?.busy && !x.abr && x.method !== 'direct').length + warmSlots.entries().filter((e) => !e.job.spawned.abr).length;
+
+/**
+ * A plan whose file ends sooner than it says, with the length an earlier conversion has found (filmEnd): the film then
+ * simply ends there. Any other plan as it is. (Plans are kept for a while, so not when it is made.) Can wait for the
+ * file's disk, so it comes before anything is decided on what else is playing.
+ */
+async function withRealEnd(plan: PlaybackPlan): Promise<PlaybackPlan> {
+  const end = plan.decision.method === 'transcode' && plan.opts?.durationSec ? await filmEndNow(plan.opts.input) : null;
+  return end !== null && end < plan.opts!.durationSec! ? { ...plan, opts: { ...plan.opts!, durationSec: end }, realEnd: end } : plan;
+}
+
+/** The part a conversion starts at: the one that holds the position, the last one at most. */
+function startPart(plan: PlaybackPlan, startMs: number, segmentSeconds: number): number {
+  if (plan.decision.method !== 'transcode' || startMs <= 0) return 0;
+  const last = plan.opts?.durationSec ? Math.ceil(plan.opts.durationSec / segmentSeconds) - 1 : Infinity;
+  return Math.max(0, Math.min(Math.floor(startMs / 1000 / segmentSeconds), last));
+}
+
 function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob {
   const opts = plan.opts!;
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
-    const startSegment = startMs > 0 ? Math.floor(startMs / 1000 / getSettings().transcoding.segmentSeconds) : 0;
+    const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
     const abr = createRenditionManager(id, opts, plan.ladder, plan.startRendition ?? plan.ladder[0].id, startSegment, {
-      otherEncoders: () => [...sessions.values()].filter((x) => x.job && !x.abr && x.method !== 'direct' && !x.job.exited).length + warmSlots.entries().filter((e) => !e.job.spawned.abr).length,
+      otherEncoders: singleEncoders,
       masterAudio: masterAudioFor(plan.decision.audio, plan.audio),
       onActiveChange: (j) => {
         if (!holder.s) return;
         holder.s.job = j as TranscodeJob;
+        holder.s.job.onInfoChange = broadcastSessions;
         broadcastSessions();
       },
     });
@@ -793,7 +1143,7 @@ function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob
   // to startMs fails because the EVENT playlist only has ~4-8 s at start; start ffmpeg at startMs and report streamStartMs.
   const jobOpts = isRemuxResume ? { ...opts, startSec: startMs / 1000 } : opts;
   const job = new TranscodeJob(id, jobOpts);
-  const startSegment = plan.decision.method === 'transcode' && startMs > 0 ? Math.floor(startMs / 1000 / job.segmentSeconds) : 0;
+  const startSegment = startPart(plan, startMs, job.segmentSeconds);
   job.start(startSegment);
   return { job, abr: null, holder, startSegment, streamStartMs: isRemuxResume ? startMs : 0 };
 }
@@ -807,7 +1157,7 @@ const WARM_MAX_JOBS = 2;
 /** Minimum time between two new warm jobs of one device (tests lower it). */
 export const warmTuning = { minIntervalMs: 1000 };
 const lastWarmSpawn = new Map<string, number>();
-/** Segments a warm job encodes ahead of the start position before it is paused (SIGSTOP) until adopted. */
+/** Segments a warm job encodes ahead of the start position before it is paused until adopted. */
 const WARM_AHEAD_SEGMENTS = 2;
 
 interface WarmHandle extends WarmJobHandle { spawned: SpawnedJob; release(): void }
@@ -838,6 +1188,9 @@ export const warmSlots = new WarmSlots<WarmHandle>({
   ttlMs: WARM_TTL_MS,
   onEvent: (ev, e) => log.debug(`warm ${e.kind} for item ${e.itemId}: ${ev}`),
 });
+
+/** What a warm job was made for. The same request can get another file a moment later (a copy came or went, the disk filled up). */
+const warmKey = (p: PlaybackPlan) => `${p.key}|${p.media.id}|${p.decision.method}`;
 
 /** Free transcoder capacity held by warm jobs (other devices first) before a real transcode or conversion starts. */
 export function reclaimWarmTranscodes(busyAfterStart: number, exceptDevice?: string) {
@@ -886,13 +1239,14 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   if (req.metered) return decisionOnly('metered');
   if (plan.preview) return decisionOnly('preview');
   if (plan.mediaRow.remote_url || !plan.opts) return decisionOnly('remote_source');
+  const toItsEnd = await withRealEnd(plan);
   try {
     assertCanStartSession(ctx, remoteAddr);
   } catch {
     return decisionOnly('stream_limit');
   }
   const device = ctx.deviceRowId;
-  if (warmSlots.refresh(device, plan.key)) return { method, warm: 'job', reason: null, expiresInMs: WARM_TTL_MS };
+  if (warmSlots.refresh(device, warmKey(plan))) return { method, warm: 'job', reason: null, expiresInMs: WARM_TTL_MS };
   const kind = method === 'transcode' ? 'transcode' : 'remux';
   const own = warmSlots.entries().find((e) => e.device === device);
   const room = canWarm(kind, {
@@ -907,10 +1261,8 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   if (lastWarmSpawn.size > 1000) for (const [k, t] of lastWarmSpawn) if (t < Date.now() - 60_000) lastWarmSpawn.delete(k);
   // Stop the device's previous warm job before the new encoder starts.
   warmSlots.drop(device, 'replaced');
-  const pos = db.get<{ position_ms: number }>('SELECT position_ms FROM user_data WHERE user_id = ? AND item_id = ?', ctx.user.id, itemId)?.position_ms ?? 0;
-  const startMs = Math.max(0, req.startMs ?? pos);
-  const sp = spawnJob(plan, startMs);
-  const entry = warmSlots.put({ key: plan.key, device, userId: ctx.user.id, ownerId: ctx.user.parentUserId || ctx.user.id, itemId, kind, job: warmHandle(sp), startSegment: sp.startSegment });
+  const sp = spawnJob(toItsEnd, startOf(ctx, itemId, req));
+  const entry = warmSlots.put({ key: warmKey(plan), device, userId: ctx.user.id, ownerId: ctx.user.parentUserId || ctx.user.id, itemId, kind, job: warmHandle(sp), startSegment: sp.startSegment });
   if (!entry) {
     sp.abr ? sp.abr.stop() : sp.job.stop();
     return decisionOnly('capacity');
@@ -938,13 +1290,36 @@ export async function crowdMarkers(itemId: string, local: Marker[]): Promise<Mar
   return out;
 }
 
+const couldNotStart = (e: Error) => new HttpError(500, `Could not start stream: ${e.message}`, 'stream_failed');
+
+/** A start with `tracksFrom` that hasn't answered yet. `overtaken`: a newer start came on its device. */
+interface StartTurn { overtaken: boolean }
+/** The latest of them per device. */
+const startTurns = new Map<string, StartTurn>();
+
 export async function startPlayback(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, hints?: ClientHints): Promise<PlaybackInfo> {
   assertCanSee(ctx.user, itemId);
   assertCanStartSession(ctx, remoteAddr);
+  const device = ctx.deviceRowId;
+  const turn: StartTurn = { overtaken: false };
+  // Trailer previews run beside playback.
+  if (!req.preview) {
+    const earlier = startTurns.get(device);
+    if (earlier) earlier.overtaken = true;
+    if (typeof req.tracksFrom === 'string') startTurns.set(device, turn);
+  }
+  try {
+    return await startInTurn(ctx, itemId, req, remoteAddr, hints, turn);
+  } finally {
+    if (startTurns.get(device) === turn) startTurns.delete(device);
+  }
+}
+
+async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, hints: ClientHints | undefined, turn: StartTurn): Promise<PlaybackInfo> {
   let { plan } = await resolvePlan(ctx, itemId, req, remoteAddr);
   // Fresh item (resume position, next up) even when the decision came from the cache.
   const item = getItem(ctx.user, itemId, true);
-  const startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
+  let startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
   // Direct play not allowed (Jellyfin's retry after a failed direct play): decide again without the file's
   // container, so the result is a remux, or a transcode when a remux isn't possible.
   if (req.noDirectPlay && plan.decision.method === 'direct') {
@@ -958,18 +1333,27 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   if (req.fullTimeline && plan.decision.method === 'remux') {
     plan = (await resolvePlan(ctx, itemId, { ...req, forceTranscode: true }, remoteAddr)).plan;
   }
+  plan = await withRealEnd(plan);
+  // Choosing a file can wait for a disk. What the viewer started meanwhile plays: this start ends as if it had been replaced.
+  if (turn.overtaken) throw couldNotStart(streamStopped());
   const { media, decision, rawSubs, effectiveBurn, isAudioOnly, isLocal, caps, preview } = plan;
+  const durationMs = plan.realEnd ? Math.round(plan.realEnd * 1000) : media.durationMs || item.durationMs;
+  // Past that end there is nothing: the film starts with its last part, and is over.
+  if (plan.realEnd) {
+    const seg = getSettings().transcoding.segmentSeconds;
+    startMs = Math.min(startMs, startPart(plan, plan.realEnd * 1000, seg) * seg * 1000);
+  }
   // A warm job prepared for exactly this request and start position is adopted; any mismatched warm job is discarded.
   // (Muted trailer previews run beside playback and leave the device's warm job alone.)
-  let warm = preview ? null : decision.method === 'direct' ? (warmSlots.drop(ctx.deviceRowId), null) : warmSlots.take(ctx.deviceRowId, plan.key);
+  let warm = preview ? null : decision.method === 'direct' ? (warmSlots.drop(ctx.deviceRowId), null) : warmSlots.take(ctx.deviceRowId, warmKey(plan));
   if (warm) {
-    const segSec = getSettings().transcoding.segmentSeconds;
-    const expectedSeg = decision.method === 'transcode' && startMs > 0 ? Math.floor(startMs / 1000 / segSec) : 0;
+    const expectedSeg = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
     const warmMatch = decision.method === 'remux'
       // A remux cannot seek back before its first frame. In particular,
       // Start Over must never inherit a nonzero offset from a prepared resume.
       ? (warm.job.spawned.streamStartMs ?? 0) === startMs
-      : warm.startSegment === expectedSeg;
+      // (Its real length may have come out since it was prepared.)
+      : warm.startSegment === expectedSeg && warm.job.spawned.job.opts.durationSec === plan.opts!.durationSec;
     if (!warmMatch) {
       warm.job.stop();
       warm = null;
@@ -1000,9 +1384,12 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     audio, audioPlan: decision.audio ?? null, reasons: decision.reasons, adaptive: plan.ladder.length > 1,
     burnSub: effectiveBurn || null, rangeDelivery: decision.range?.delivery ?? null,
   });
+  // For the dashboard only: why the film is converted although the title has other files.
+  const notUsed = (plan.choice?.notUsed ?? []).map((n) => copyNotUsed(versionLabel(item.media?.find((m) => m.id === n.id)), n.why));
+  details.stream.reasons.push(...notUsed);
   const base = {
     ctx, itemId, channelId: null, mediaId: media.id, title: item.title, subtitle: subtitleText, posterUrl: item.posterUrl,
-    durationMs: media.durationMs || item.durationMs, remoteAddr, positionMs: preview ? 0 : startMs, preview,
+    durationMs, remoteAddr, positionMs: preview ? 0 : startMs, preview,
     details, subs: rawSubs.map(({ index, codec, language, title, default: d, forced, external }) => ({ index, codec, language, title, default: d, forced, external })),
     audioOutKbps: decision.audioCopy ? audio?.bitrate ?? null : decision.audio?.bitrateKbps ?? ((audio?.channels ?? 2) > 2 ? 384 : 192),
   };
@@ -1027,7 +1414,14 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     const job = sp.job;
     abr = sp.abr;
     try {
-      session = registerSession({ ...base, method: decision.method, job, ...(abr ? { abr } : {}) });
+      const now = filmTiming.now();
+      session = registerSession({
+        ...base, method: decision.method, job, ...(abr ? { abr } : {}),
+        ...(isFilm(job.opts) && !isAudioOnly && !preview ? {
+          hand: new FilmInHand(job.segmentSeconds * 1000, now),
+          asked: { part: sp.startSegment, quality: abr ? abr.activeId : null, at: now, together: 0, atOnce: 0 },
+        } : {}),
+      });
     } catch (e) {
       if (abr) abr.stop();
       else job.stop();
@@ -1043,8 +1437,17 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
       try {
         await job.waitForPlaylist();
       } catch (e) {
+        // Ended on purpose while it was starting (a newer start on this device, an admin, the viewing schedule, shutdown):
+        // the copy didn't fail, and another try would end the newer playback or bring back what was stopped.
+        const failed = sessions.has(session.id) && !turn.overtaken;
         stopSession(session.id);
-        throw new HttpError(500, `Could not start stream: ${(e as Error).message}`, 'stream_failed');
+        const main = plan.mainFile?.mediaId;
+        // The app can't do this: without an answer it doesn't know that another file was chosen.
+        if (failed && main && plan.choice && plan.choice.id !== main) {
+          log.warn(`The ${versionLabel(media)} version of "${item.title}" could not start, playing the main file: ${(e as Error).message}`);
+          return startInTurn(ctx, itemId, { ...req, mediaId: main }, remoteAddr, hints, turn);
+        }
+        throw couldNotStart(e as Error);
       }
     }
     url = `/api/v1/stream/hls/${session.id}/master.m3u8${tokenQuery(ctx)}`;
@@ -1053,11 +1456,13 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     // Names the device like the live TV lines (livetv.ts logLiveStart), so a transcode can be traced to the player.
     log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}" on ${clientLabel(ctx.device)}: ${decision.reasons.join('; ')}`);
   }
-  // A bitmap track with an OCR'd text copy is shown as text rather than burned in (Server settings → Subtitles).
-  const subs = subtitleTrackList(tokenQuery(ctx), media.id, rawSubs, req.subtitleFormats, { preferOcr: getSettings().subtitles?.ocr?.preferOverBurnIn !== false });
+  if (session.asked) log.debug(`Session ${session.id}: start at part ${session.asked.part}`);
+  if (plan.choice) log.debug(`Session ${session.id}: file choice ${plan.choice.id} (${versionLabel(media)}), rule ${plan.choice.rule}${notUsed.length ? `: ${notUsed.join('; ')}` : ''}`);
+  const subs = subtitlesFor(tokenQuery(ctx), media.id, rawSubs, req);
   if (!effectiveBurn && !preview) {
     // The track this player will show (the one asked for, else the viewer's preferences): start extracting it now.
-    const want = req.subtitleStreamIndex != null ? subs.tracks.find((t) => t.index === req.subtitleStreamIndex) : pickSubtitle(subs.tracks, ctx.user.preferences, audio?.language);
+    const index = plan.mainFile ? plan.subtitleIndex : req.subtitleStreamIndex;
+    const want = plan.mainFile || index != null ? subs.tracks.find((t) => t.index === index) : pickSubtitle(subs.tracks, ctx.user.preferences, audio?.language);
     if (want) prefetchSubtitle(media.id, want, APP_PLATFORMS.has(ctx.device.platform));
   }
   const markers = await markersP;
@@ -1071,7 +1476,7 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     isHls,
     startMs: responseStart,
     streamStartMs,
-    durationMs: media.durationMs || item.durationMs,
+    durationMs,
     audioStreams: media.audioStreams,
     subtitles: effectiveBurn ? [] : subs.tracks,
     burnInSubtitles: subs.burnIn,
@@ -1085,6 +1490,7 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     markers,
     originalLanguage: originalLanguageOf(item),
     mediaId: media.id,
+    ...(plan.mainFile ? { audioIndex: audio?.index ?? null, subtitleIndex: plan.subtitleIndex, mainFile: plan.mainFile } : {}),
     videoWidth: media.width ?? null,
     videoHeight: media.height ?? null,
     nextItemId: next?.id ?? null,

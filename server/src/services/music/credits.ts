@@ -1,6 +1,8 @@
 import type { ArtistCredit } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { parseJson } from '../../util/misc.js';
+import { invalidate } from './featureMap.js';
+import { isPlaceholderArtist } from './placeholderArtist.js';
 import { parseMbTags, type MbTags } from './tags.js';
 
 /**
@@ -91,8 +93,8 @@ export function rebuildCredits(libraryId: string, onlyTracks?: string[]) {
   }
   const known = (n: string) => byName.has(n.toLowerCase());
   const only = onlyTracks ? new Set(onlyTracks) : null;
-  const tracks = db.all<{ id: string; extra: string; provider_meta: string | null; artist: string | null }>(
-    `SELECT t.id, t.extra, t.provider_meta, g.title artist FROM items t LEFT JOIN items g ON g.id = t.grandparent_id WHERE t.library_id = ? AND t.type = 'track'`, libraryId)
+  const tracks = db.all<{ id: string; extra: string; provider_meta: string | null; artist: string | null; artist_mb: string | null }>(
+    `SELECT t.id, t.extra, t.provider_meta, g.title artist, json_extract(g.external_ids, '$.musicbrainzArtist') artist_mb FROM items t LEFT JOIN items g ON g.id = t.grandparent_id WHERE t.library_id = ? AND t.type = 'track'`, libraryId)
     .filter((t) => !only || only.has(t.id));
   db.tx(() => {
     if (only) for (const t of tracks) db.run('DELETE FROM track_artists WHERE track_id = ?', t.id);
@@ -105,6 +107,9 @@ export function rebuildCredits(libraryId: string, onlyTracks?: string[]) {
       });
     }
   });
+  // A song under "Various Artists" or "Unknown Artist" has its performer in the feature map from its credits (a scan
+  // reloads the map itself).
+  if (only) invalidate(tracks.filter((t) => isPlaceholderArtist(t.artist ?? '', t.artist_mb)).map((t) => t.id));
 }
 
 /** Credits of one track row (extra + provider_meta + album artist name). */

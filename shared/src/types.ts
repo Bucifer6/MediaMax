@@ -979,6 +979,16 @@ export interface ProgressReport {
    */
   stalls?: number;
   stallMs?: number;
+  /**
+   * How fast the player plays, when that isn't normal speed (1): the server estimates how much of a converted film it has
+   * in hand. 0.25 to 4; anything else counts as 1.
+   */
+  playbackRate?: number;
+  /**
+   * The viewer has just moved here, within the stream of a converted film: sent when they skip, not when the player has got
+   * there. For the server's planning only: nothing is saved, and only `positionMs`, `state` and `playbackRate` count.
+   */
+  seeked?: boolean;
 }
 
 /**
@@ -1179,6 +1189,8 @@ export interface ActiveSession {
     audioDetail?: string | null;
     /** Output frame height when encoding video. */
     height?: number | null;
+    /** What else there is to say about the conversion now, e.g. "The segment disk is full". */
+    notes?: string[];
   } | null;
   /** Emby-style breakdown of the stream for the admin dashboard (client, stream, video, audio, subtitles). */
   details?: SessionDetails | null;
@@ -2454,6 +2466,8 @@ export interface RemotePlayerState {
   /** The Skip button currently on screen (intro, recap, credits, ad break), if any. */
   skip?: { type: string; label: string } | null;
   nextItemId?: string | null;
+  /** The file of the title that plays (`audioIndex` and `subtitleIndex` are its numbers); absent: the main one. */
+  mediaId?: string | null;
 }
 
 export interface RemoteTrack {
@@ -2629,6 +2643,17 @@ export interface RemoteSubtitle {
   /** Set when this result can't be downloaded on this server (e.g. RAR archive without unrar/7z). */
   unavailableReason?: string | null;
 }
+
+export interface SubtitleStream {
+  /**
+   * Files next to the video and downloads: names the subtitle for good. Its `index` is its place in the list, which another download
+   * or delete changes. Absent: a track of the file itself, or an older server.
+   */
+  key?: string;
+}
+
+/** The title after a download; `addedSubtitle`: the `key` of the new subtitle. */
+export type SubtitleDownloadAnswer = Item & { addedSubtitle?: string };
 
 /** One subtitle provider as listed in Admin → Server settings → Subtitles. */
 export interface SubtitleProviderInfo {
@@ -3952,7 +3977,7 @@ export interface MediaSource {
 export type VideoRangeDelivery = 'sdr' | 'passthrough' | 'base-layer' | 'strip-dovi' | 'tonemap';
 
 export interface PlaybackInfo {
-  /** Why the server remuxes or transcodes (empty for direct play). */
+  /** Why the server remuxes or transcodes, and why it plays another file of the title than the main one (else empty for direct play). */
   reasons?: string[];
   /** Source range and how it reaches the client (`base-layer`: DV/HDR10+ played as HDR10; `tonemap`: HDR → SDR). */
   videoRange?: {
@@ -4586,6 +4611,8 @@ export interface RendererPlayRequest {
   audioStreamIndex?: number;
   /** Text subtitle to show (DLNA: Samsung/LG CaptionInfo; Kodi: added as external subtitle). null = off. */
   subtitleStreamIndex?: number | null;
+  /** The file these track numbers were read from; the device may get another one (`mediaId`, else the main file), where the like tracks are found. */
+  tracksFrom?: string;
   /** Play these items in order (album / playlist). `itemId` must be one of them; playback starts there. */
   queueItemIds?: string[];
 }
@@ -7625,4 +7652,26 @@ export interface ArtworkOptionsResponse {
   options: ArtworkOption[];
   /** Why the list is empty: no artwork provider set up, the item isn't matched, or the providers have nothing. */
   reason?: 'noProviders' | 'notMatched' | 'none';
+}
+
+/* ------------------------------------------------------------------ */
+/* Several files of one title                                          */
+/* ------------------------------------------------------------------ */
+
+export interface PlaybackRequest {
+  /**
+   * The file `audioStreamIndex`, `subtitleShown` and `subtitleStreamIndex` were read from ('none': the app knows no file yet). Sent by
+   * apps that can play another file than the main one: without `mediaId`, the server may then choose an equal copy that needs no converting.
+   */
+  tracksFrom?: string;
+  /** The subtitle on screen or picked on the title page (null: off; absent: the viewer's rules). Only for choosing the file: burning in stays `subtitleStreamIndex`. */
+  subtitleShown?: number | null;
+}
+
+export interface PlaybackInfo {
+  /** The sound track and subtitle the server chose, as numbers of `mediaId` (subtitle null: off; burned in: that track). */
+  audioIndex?: number | null;
+  subtitleIndex?: number | null;
+  /** The title's main (widest) file. `speedOnly`: another file plays only because of the measured connection speed. */
+  mainFile?: { mediaId: string; bitrate: number | null; speedOnly: boolean };
 }

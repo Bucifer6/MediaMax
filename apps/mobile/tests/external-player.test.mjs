@@ -1,6 +1,7 @@
 // "Open in external player" helpers (src/player/external.ts; run: npm test in apps/mobile).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   EXTERNAL_DEFAULT, EXTERNAL_PLAYERS, externalPlayerLabel, externalPlayerProfile, externalProgress, externalSeekMs, normalizeExternalSetting,
 } from '../src/player/external.ts';
@@ -56,4 +57,21 @@ test('externalSubtitles: preferred track first (switched on), image tracks left 
   assert.deepEqual(externalSubtitles(tracks.map((t) => ({ ...t, default: false })), { subtitleMode: 'default', subtitleLanguage: 'es' }, 'spa').map((t) => t.index), [], 'Default mode, own-language audio, nothing flagged: none');
   assert.deepEqual(externalSubtitles(tracks, { subtitleMode: 'off', subtitleLanguage: 'es' }).map((t) => t.index), []);
   assert.deepEqual(externalSubtitles(tracks, { subtitleMode: 'always', subtitleLanguage: 'en', showOnlyPreferredSubtitles: true }).map((t) => t.index), [2]);
+});
+
+test('externalSubtitles: what was picked on the title page comes before the preferences', async () => {
+  const { externalSubtitles } = await import('../src/player/playerPrefs.ts');
+  const tracks = [
+    { index: 1, language: 'spa', default: false, forced: false, url: '/s/1.vtt' },
+    { index: 2, language: 'eng', default: true, forced: false, url: '/s/2.vtt' },
+    { index: 3, language: 'eng', default: false, forced: false, url: '/s/3.sup', isImage: true },
+  ];
+  const handed = (picked, prefs = { subtitleMode: 'always', subtitleLanguage: 'es' }) => externalSubtitles(tracks, prefs, 'spa', picked).map((t) => t.index);
+  assert.deepEqual(handed(2), [2, 1]);
+  assert.deepEqual(handed(2, { subtitleMode: 'off' }), [2, 1]);
+  assert.deepEqual(handed(null), [], 'off');
+  assert.deepEqual(handed(undefined), [1, 2], 'nothing picked');
+  assert.deepEqual(handed(3), [1, 2], 'a picture subtitle can\'t be handed over');
+  const screen = readFileSync(new URL('../src/player/ExternalPlayerScreen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /externalSubtitles\(pi\.subtitles, [^\n]*, picked\)/);
 });

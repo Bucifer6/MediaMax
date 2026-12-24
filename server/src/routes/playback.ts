@@ -8,7 +8,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DownloadQuality, PlaybackPrepareRequest, PlaybackRequest, ProgressReport } from '@mediamax/shared';
 import { db } from '../db.js';
 import { clientHints, requireAdmin, requireUser, remoteAddr, requireActingUser } from '../http.js';
-import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, countEncoders, encoderLoad, getSession, listSessions, sessionProgress, startPlayback, stopSession, touchSession } from '../services/playback.js';
+import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, countEncoders, encoderLoad, getSession, listSessions, partAsked, sessionProgress, sessionSeeked, startPlayback, stopSession, touchSession, type AskedPart, type PlaySession } from '../services/playback.js';
 import { revokeSourceSession, sourceHeartbeat } from '../services/sourceSessions.js';
 import { assertCanSee } from '../services/items.js';
 import { liveChannelStillAllowed, liveJobBySession } from '../services/livetv/livetv.js';
@@ -265,15 +265,43 @@ export async function serveDirect(req: FastifyRequest<{ Params: { mediaId: strin
   return proxyRemote(req, reply, m.remote_url, ua || USER_AGENT, mime, isUntrustedMedia(m.item_id));
 }
 
-/** Send a segment file, noting when it starts going out and its size (Admin → Overview's rate and connection speed). */
-function metered(sessionId: string, file: string) {
+/** A part of a converted film, and the stretch of the film in it (ms). */
+interface FilmPart extends AskedPart { from: number; until: number }
+
+/**
+ * The part of a converted film (PlaySession.hand) that a file of its stream is; null: something else, or there is no such
+ * part. Its place comes from its number and the part length this conversion was started with.
+ */
+function filmPart(s: PlaySession, file: string): FilmPart | null {
+  const m = s.hand ? file.match(/^(?:r(\d+)_)?seg(\d+)\.(ts|m4s)$/) : null;
+  if (!m || !s.job || m[3] !== s.job.segmentExt) return null;
+  const quality = m[1] === undefined ? null : Number(m[1]);
+  if (s.abr ? quality === null || !s.abr.rendition(quality) : quality !== null) return null;
+  const part = Number(m[2]);
+  const partMs = s.job.segmentSeconds * 1000;
+  const endMs = s.job.opts.durationSec! * 1000;
+  const from = part * partMs;
+  return from < endMs ? { part, quality, from, until: Math.min(from + partMs, endMs) } : null;
+}
+
+/**
+ * Send a segment file, noting when it starts going out and its size (Admin → Overview's rate and connection speed), and,
+ * for a part of a converted film, when all of it has gone out: before that the player doesn't have it in hand.
+ */
+function metered(reply: FastifyReply, s: PlaySession, file: string, part: FilmPart | null = null) {
   let bytes = 0;
   try {
     bytes = fs.statSync(file).size;
   } catch {
     /* createReadStream reports it */
   }
-  segmentSending(sessionId, bytes);
+  segmentSending(s.id, bytes);
+  // Closed half-way there is no 'finish'. Nor when the file can't be read to its end, or else another status than 200.
+  if (part) {
+    reply.raw.once('finish', () => {
+      if (reply.raw.statusCode === 200) s.hand?.sent(part.from, part.until);
+    });
+  }
   return fs.createReadStream(file);
 }
 
@@ -294,12 +322,21 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
   const file = req.params.file;
   // The next segment asked for: the previous one has downloaded (its connection-speed sample).
   if (/(^|_)seg\d+\.(ts|m4s)$/.test(file)) segmentRequested(s.id);
+  // Only GET: HEAD comes through here too, and brings the player nothing.
+  const part = req.method === 'GET' ? filmPart(s, file) : null;
+  if (part) partAsked(s, part);
   // A bearer header produces a newly timed media token on each request. HLS requires the URI
   // of an already-listed segment to stay fixed across playlist reloads (RFC 8216 §6.3.4).
   // Keep the original signed media token only for its own device. A different device on the
   // same account, or a media-only link, must keep its own credentials and expiry.
   const mediaToken = !a.viaUrlToken && a.deviceRowId === s.ctx.deviceRowId ? s.ctx.token : a.token;
   const q = `?token=${encodeURIComponent(mediaToken)}`;
+  // A player that skips or stops closes the connection of a part it still waits for: then nobody waits for it any more.
+  const gone = new AbortController();
+  if (reply.raw.destroyed) gone.abort();
+  reply.raw.on('close', () => {
+    if (!reply.raw.writableFinished) gone.abort();
+  });
   // Adaptive transcode: master playlist of renditions + per-rendition playlists/segments (abr.ts).
   if (s.abr) {
     if (s.state === 'buffering' && file.endsWith('.m3u8')) s.state = 'playing';
@@ -307,14 +344,14 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
       reply.header('Cache-Control', 'no-cache').type('application/vnd.apple.mpegurl');
       return s.abr.master(q);
     }
-    const r = await renditionRequest(s.abr, file, q);
+    const r = await renditionRequest(s.abr, file, q, gone.signal);
     if (!r) throw notFound();
     if (r.kind === 'playlist') {
       reply.header('Cache-Control', 'no-cache').type('application/vnd.apple.mpegurl');
       return r.body;
     }
     reply.type(r.type).header('Cache-Control', 'private, max-age=600');
-    return metered(s.id, r.path);
+    return metered(reply, s, r.path, part);
   }
   const job = s.job ?? liveJobBySession.get(s.id);
   if (!job) throw notFound('No stream for this session');
@@ -349,15 +386,15 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
     return job.rewrittenPlaylist(q);
   }
   if (file === 'init.mp4' && job.segmentType === 'fmp4') {
-    const initPath = await job.initSegment();
+    const initPath = await job.initSegment(undefined, gone.signal);
     reply.type('video/mp4').header('Cache-Control', 'private, max-age=600');
-    return metered(s.id, initPath);
+    return metered(reply, s, initPath);
   }
   const m = file.match(/^seg(\d+)\.(ts|m4s)$/);
   if (!m || m[2] !== job.segmentExt) throw notFound();
   const n = parseInt(m[1], 10);
   let segPath: string;
-  if (job.opts.mode === 'transcode') segPath = await job.waitForSegment(n);
+  if (job.opts.mode === 'transcode') segPath = await job.waitForSegment(n, undefined, gone.signal);
   else {
     // Remux: without this the throttle measured "ahead" from segment 0 and could pause ffmpeg for good.
     if (job.opts.mode === 'remux') job.requested(n);
@@ -370,7 +407,7 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
     if (!fs.existsSync(segPath)) throw notFound('Segment not available');
   }
   reply.type(job.segmentType === 'fmp4' ? 'video/mp4' : 'video/mp2t').header('Cache-Control', 'private, max-age=600');
-  return metered(s.id, segPath);
+  return metered(reply, s, segPath, part);
 }
 
 export default async function playbackRoutes(app: FastifyInstance) {
@@ -386,6 +423,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
   app.post<{ Params: { sessionId: string }; Body: ProgressReport }>('/playback/sessions/:sessionId/progress', async (req) => {
     const b = req.body ?? ({} as ProgressReport);
     const ctx = requireUser(req);
+    if (b.seeked === true) return sessionSeeked(ctx, req.params.sessionId, b);
     // A source-plugin stream's player (sourceSessions.ts): the token's session, registered again if it ended while the
     // stream plays on; the answer names the session to use from now on. An expired token reports as before.
     if (typeof b.sourceToken === 'string') {
@@ -398,7 +436,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
       }
     }
     const durationMs = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs) && b.durationMs > 0 ? b.durationMs : undefined;
-    return sessionProgress(ctx, req.params.sessionId, Number(b.positionMs) || 0, b.state ?? 'playing', durationMs, b.subtitleIndex, typeof b.itemId === 'string' ? b.itemId : undefined, { stalls: b.stalls, stallMs: b.stallMs });
+    return sessionProgress(ctx, req.params.sessionId, b.positionMs, b.state ?? 'playing', durationMs, b.subtitleIndex, typeof b.itemId === 'string' ? b.itemId : undefined, { stalls: b.stalls, stallMs: b.stallMs, playbackRate: b.playbackRate });
   });
 
   app.delete<{ Params: { sessionId: string } }>('/playback/sessions/:sessionId', async (req) => {

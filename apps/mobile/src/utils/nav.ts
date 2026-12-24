@@ -11,14 +11,18 @@ export function openItem(item: Pick<Item, 'id' | 'type'>) {
   router.push(itemHref(item) as never);
 }
 
-/** Tracks chosen on the title screen: an audio stream index, a subtitle index or 'off' (unset = the viewer's preferences). */
-export interface TrackChoice { audio?: number; sub?: number | 'off' }
+/**
+ * Tracks chosen on the title screen: an audio stream index, a subtitle index or 'off' (unset = the viewer's preferences).
+ * `from`: the file that lists them, as the server may play another one, where the same track can have another number.
+ */
+export interface TrackChoice { audio?: number; sub?: number | 'off'; from?: string }
 
 export function playItem(id: string, opts: { startMs?: number; restart?: boolean; mediaId?: string } & TrackChoice = {}) {
   const q = new URLSearchParams();
   if (opts.mediaId) q.set('media', opts.mediaId);
   if (opts.audio != null) q.set('audio', String(opts.audio));
   if (opts.sub != null) q.set('sub', String(opts.sub));
+  if (opts.from) q.set('from', opts.from);
   if (opts.startMs != null) q.set('start', String(Math.round(opts.startMs)));
   if (opts.restart) q.set('start', '0');
   const qs = q.toString();

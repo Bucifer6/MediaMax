@@ -122,6 +122,7 @@ export function MusicHome({ libraryId, bottom, onSeeAllPlaylists }: { libraryId:
 
   // startRadio / playRandom resolve false both when nothing matched and when the request failed (network, server): a
   // failure's own message is the real reason, so it is shown instead of "not enough music" (as app/radio.tsx does).
+  // Null: something else was started meanwhile, so there is nothing to show.
   const play = async (key: string, where: Where, choice: RadioChoice) => {
     if (busy) return;
     setFailed(null);
@@ -130,7 +131,7 @@ export function MusicHome({ libraryId, bottom, onSeeAllPlaylists }: { libraryId:
       let reason: string | null = null;
       const ok = await music.startRadio(radioRequest(choice), radioLabel(choice), { onError: (m) => (reason = m) });
       if (ok) openNowPlaying();
-      else setFailed({ where, message: reason ?? tx('web.music.notEnoughMusicTo') });
+      else if (ok === false) setFailed({ where, message: reason ?? tx('web.music.notEnoughMusicTo') });
     } finally {
       setBusy(null);
     }
@@ -144,7 +145,7 @@ export function MusicHome({ libraryId, bottom, onSeeAllPlaylists }: { libraryId:
       let reason: string | null = null;
       const ok = await music.playRandom({ libraryId, label: tx('app.musicHome.shuffleAll'), onError: (m) => (reason = m) });
       if (ok) openNowPlaying();
-      else setFailed({ where: 'shuffle', message: reason ?? tx('app.libraryItem.nothingMatches') });
+      else if (ok === false) setFailed({ where: 'shuffle', message: reason ?? tx('app.libraryItem.nothingMatches') });
     } finally {
       setBusy(null);
     }

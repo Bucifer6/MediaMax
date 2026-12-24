@@ -168,7 +168,7 @@ test('wiring: a step-down reload never starts playback the viewer paused during 
   // onTimeControlStatusChanged, VideoPlayer.kt playerStateToPlayerStatus). So the reload asks for play() only when
   // playback is moving; otherwise load() leaves the native player's own play / pause as it is.
   const step = block('maybeStepDown');
-  assert.match(step, /void load\(resumeAt\(\), \{ audio: audioIndex, measuredBps: bps, paused: !playingRef\.current \}\);/);
+  assert.match(step, /void load\(resumeAt\(\), \{ measuredBps: bps, paused: !playingRef\.current \}\);/);
   assert.doesNotMatch(step, /paused:[^}]*player\.status/);
   // load() plays only when not told to stay paused, and never pauses or stops the native player itself, so replace()
   // keeps AVPlayer.rate / ExoPlayer.playWhenReady: a stall plays on in the lower stream, a pause stays paused.
@@ -201,7 +201,7 @@ test('wiring: Auto quality steps down only on restart streams, with a fresh prob
   assert.match(step, /stepDownDue\(/);
   assert.match(step, /measureBandwidth\(api, \{ force: true \}\)/);
   assert.match(step, /stepDownBps\(/);
-  assert.match(step, /load\(resumeAt\(\), \{ audio: audioIndex, measuredBps/);
+  assert.match(step, /load\(resumeAt\(\), \{ measuredBps/);
   // The reload uses that measurement instead of the remembered figure.
   assert.match(screen, /opts\.measuredBps \?\? \(await measureBandwidth\(api\)\)/);
 });

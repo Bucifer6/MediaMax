@@ -25,6 +25,7 @@ import { formatClock, languageName } from '@/utils/format';
 import { leave } from '@/utils/leave';
 import { NativePlayerView, mpvAvailable, type NativePlayerHandle } from '../../modules/mediamax-player';
 import { usePlayerEngine } from './deviceSettings';
+import { fileFields, newFollow } from './fileFollow';
 import { sidePadding } from './playerLayout';
 import { pickAudio, pickSubtitle } from './playerPrefs';
 import { textFilterKey, withTextFilter } from './profanity';
@@ -49,7 +50,7 @@ export function vibeEngineProfile(mpv: boolean, maxBitrate: number | null): Devi
   };
 }
 
-type VibeEngineProps = { itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen. */ audio?: number; sub?: number | 'off' };
+type VibeEngineProps = { itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen, with the file that listed them. */ audio?: number; sub?: number | 'off'; from?: string };
 
 export function VibeEngineScreen(props: VibeEngineProps) {
   return (
@@ -61,7 +62,7 @@ export function VibeEngineScreen(props: VibeEngineProps) {
   );
 }
 
-function VibeEngine({ itemId, startMs, mediaId, audio, sub }: VibeEngineProps) {
+function VibeEngine({ itemId, startMs, mediaId, audio, sub, from }: VibeEngineProps) {
   const api = useApi();
   const { user } = useSession();
   const setting = usePlayerEngine();
@@ -98,9 +99,8 @@ function VibeEngine({ itemId, startMs, mediaId, audio, sub }: VibeEngineProps) {
     (async () => {
       try {
         const pi = await api.playback(itemId, {
-          mediaId,
+          ...fileFields(newFollow({ picked: mediaId, from, audio, subtitle: sub === 'off' ? null : sub }), 'start'),
           startMs: startMs != null ? Math.round(startMs) : undefined,
-          ...(audio != null ? { audioStreamIndex: audio } : {}),
           subtitleStreamIndex: null,
           deviceProfile: vibeEngineProfile(mpv, user?.preferences.maxBitrate ?? null),
           // mpv draws text and bitmap subtitles itself; ExoPlayer side-loads text ones.
@@ -116,6 +116,8 @@ function VibeEngine({ itemId, startMs, mediaId, audio, sub }: VibeEngineProps) {
           posRef.current = initPos;
           setPos(initPos);
         }
+        // The number that the picked subtitle has in the file that plays (an older server doesn't say: it is the file asked for).
+        if (typeof sub === 'number' && pi.subtitleIndex !== undefined) setSubChoice(pi.subtitleIndex ?? 'off');
         setInfo(pi);
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : tr('app.externalPlayerScreen.playbackFailed'));
@@ -221,7 +223,7 @@ function VibeEngine({ itemId, startMs, mediaId, audio, sub }: VibeEngineProps) {
   // Stable per session: the on / off button only flips `subtitlesVisible`, so it never reloads the stream.
   // With the audio's language, like the standard player: a file's forced track for another dub (Spanish forced on an
   // English soundtrack) is not switched on.
-  const audioLang = info ? (info.audioStreams.find((a) => a.index === audio) ?? pickAudio(info.audioStreams, user?.preferences ?? {}, info.originalLanguage ?? null) ?? info.audioStreams.find((a) => a.default) ?? info.audioStreams[0])?.language ?? null : null;
+  const audioLang = info ? (info.audioStreams.find((a) => a.index === (info.audioIndex ?? audio)) ?? pickAudio(info.audioStreams, user?.preferences ?? {}, info.originalLanguage ?? null) ?? info.audioStreams.find((a) => a.default) ?? info.audioStreams[0])?.language ?? null : null;
   const pick = info ? pickSubtitle(info.subtitles, user?.preferences ?? {}, audioLang) : null;
   // ExoPlayer only shows text subtitles; mpv also draws image ones (PGS, VobSub, DVB).
   const onMpv = engine === 'mpv' || (engine == null && setting.engine === 'mpv' && mpv);

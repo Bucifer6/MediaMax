@@ -77,6 +77,20 @@ Un remux nu e motiv de îngrijorare. O transcodare e normală pe dispozitive mai
 
 Subtitrările bazate pe imagini (DVD, unele transmisii) pe care playerul nu le poate desena singur sunt desenate în video de server, ceea ce necesită o transcodare. Oprește subtitrările sau alege o pistă de subtitrare text ca să eviți asta. Administratorii pot transforma o dată subtitrările-imagine în piste text, ca să nu mai trebuiască niciodată încorporate: vezi [Subtitrări din imagini (OCR)](help:admin-subtitles).
 
+## Altă copie a titlului {#another-copy}
+
+*"Se redă versiunea 1080p: fișierul 4K ar avea nevoie de conversie"*: titlul acesta are mai multe fișiere, iar dispozitivul tău nu îl poate reda pe cel mai bun așa cum este. De aceea serverul redă o copie echivalentă: același montaj, cu limba și subtitrările tale și cu un sunet cu la fel de multe canale. Pornește mai repede și serverul nu are aproape nimic de făcut.
+
+*"Se convertește versiunea 1080p: fișierul 4K cere mai multă muncă"*: niciun fișier al acestui titlu nu poate fi redat ca atare pe dispozitivul tău, așa că serverul îl convertește pe cel care cere mai puțină muncă.
+
+O copie mai mică decât imaginea pe care ar da-o conversia nu este folosită niciodată. Pe un ecran 4K, 1080p este considerat suficient; alege *4K · 40 Mbps* în meniul de calitate dacă vrei ca fișierul 4K să fie totuși convertit.
+
+În aplicația pentru telefon și TV poți alege o versiune pe pagina titlului: se redă întotdeauna aceea.
+
+Administratori: când un titlu are copii, dar este totuși convertit, **Administrare → Prezentare generală** arată de ce nu a fost folosită fiecare copie, de exemplu *"Copia 1080p nu a fost folosită: e mai scurtă cu 14 s"* (alt montaj) sau *"Copia 1080p nu a fost folosită: nu are pista audio potrivită"*.
+
 ## Prea multe transcodări? {#too-many-transcodes}
+
+O transcodare face pauză când sunt gata cam 3 minute înaintea celui care se uită și continuă din timp, înainte să se termine. Pe Windows e nevoie pentru asta de FFmpeg-ul care vine cu {{product}}, iar fișierul filmului nu poate fi mutat, înlocuit sau șters până când filmul este închis.
 
 Administratori: un GPU face transcodarea ieftină. Vezi [Transcodare hardware și detectarea hardware-ului](help:admin-transcoding).

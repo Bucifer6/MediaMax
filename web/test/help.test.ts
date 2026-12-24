@@ -106,6 +106,8 @@ test('reason → troubleshooting anchor', () => {
     ['bitrate 45000k exceeds 8000k', 'bitrate'],
     ['non-default audio track selected', 'audio-track'],
     ['transcoding not permitted', 'transcoding-not-permitted'],
+    ['Playing the 1080p version: the 4K file would need converting', 'another-copy'],
+    ['Converting the 1080p version: the 4K file takes more work', 'another-copy'],
     ['something new', 'methods'],
   ];
   for (const [reason, anchor] of cases) assert.equal(helpForReason(reason), `why-transcoding#${anchor}`, reason);

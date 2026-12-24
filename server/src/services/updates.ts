@@ -86,8 +86,9 @@ const MANUAL_STEPS: Record<Exclude<UpdateInstallKind, 'windows-setup'>, string> 
     'update the container in your NAS’s container manager, or run `sudo /opt/vibe/install.sh --upgrade` for the deploy kit.',
   linux: 'Download the new `vibe-<version>-linux-<arch>.tar.gz` from the release page, `sudo systemctl stop vibe`, ' +
     'remove the old `web` folder, copy the new files over the old ones, then `sudo systemctl start vibe`.',
-  macos: 'Download the new `vibe-<version>-macos-<arch>.tar.gz` from the release page, extract it and run `./install.sh` from the new folder: ' +
-    'it stops Vibe, replaces the app in `~/Applications/Vibe` and starts it again. Your data stays where it is.',
+  macos: 'Mac downloads are paused for now: 1.0.56 is the last version with one. If the release page has no Mac file, there is nothing to install ' +
+    'and your server stays on the version it has. Once there is a `vibe-<version>-macos-<arch>.tar.gz` again, download it, extract it and run ' +
+    '`./install.sh` from the new folder: it stops Vibe, replaces the app in `~/Applications/Vibe` and starts it again. Your data stays where it is.',
   'windows-portable': 'This copy was installed from the zip. Download and run the new `vibe-<version>-windows-x64-setup.exe` ' +
     'from the release page (it takes over this install), or extract the new zip and run `install-service.ps1` again.',
   source: 'Pull the new release tag, then `npm ci && npm run build` and restart the server.',
@@ -113,10 +114,13 @@ const KV_KEY = 'updates.lastCheck';
 const EMPTY: Saved = { latest: null, checkedAt: null, lastError: null, notifiedVersion: null, autoTried: null, resultSeen: null };
 let saved: Saved | null = null;
 let assets: Asset[] = [];
+/** When `assets` were read from GitHub. */
+let assetsAt = 0;
 let state: UpdateStatus['state'] = 'idle';
 let progress: number | null = null;
 /** Found at start-up (Windows setup installs): the "Vibe updater" task exists, and Vibe runs as the background service. */
 let updaterTask = false;
+let pretended: UpdateInstallKind | null = null;
 let serviceMode = false;
 
 function load(): Saved {
@@ -132,7 +136,7 @@ function save(patch: Partial<Saved>) {
 
 export function updateStatus(): UpdateStatus {
   const s = load();
-  const install = detectInstall();
+  const install = pretended ?? detectInstall();
   const updateAvailable = !!s.latest && compareSemver(s.latest.version, config.version) > 0;
   return {
     currentVersion: config.version,
@@ -152,7 +156,7 @@ export function updateStatus(): UpdateStatus {
 }
 
 /** Installing needs nobody at the server: the updater task, or the service (which can run setup itself). */
-function canAutoInstall(install = detectInstall()) {
+function canAutoInstall(install = pretended ?? detectInstall()) {
   return install === 'windows-setup' && (updaterTask || serviceMode);
 }
 
@@ -191,6 +195,7 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
     const newest = list.sort((a, b) => compareSemver(b.tag_name, a.tag_name))[0];
     if (!newest) throw new Error('No releases found');
     assets = newest.assets ?? [];
+    assetsAt = Date.now();
     const latest = toRelease(newest);
     save({ latest, checkedAt: new Date().toISOString(), lastError: null });
     if (compareSemver(latest.version, config.version) > 0 && load().notifiedVersion !== latest.version) {
@@ -437,16 +442,26 @@ function cleanupAfterUpdate() {
   }
 }
 
+/**
+ * What Update now installs. Looks again when only the summary is remembered (after a restart) or the last answer is
+ * over an hour old: GitHub keeps the five latest releases (scripts/prune-releases.mjs), so an older one may be gone.
+ */
+export async function releaseToInstall(now = Date.now()): Promise<{ version: string; picked: { setup: Asset; sums: Asset } }> {
+  if (!assets.length || now - assetsAt > 3600_000) await checkForUpdates();
+  const version = load().latest?.version;
+  if (!version || compareSemver(version, config.version) <= 0) throw conflict('No newer version is available. Check for updates first.');
+  const picked = pickWindowsAssets(assets, version);
+  if (!picked) throw new HttpError(502, `Release ${version} has no Windows setup program or SHA256SUMS.txt`, 'update_assets');
+  return { version, picked };
+}
+
 /** Update now (or an automatic update, with no actor): install the newest release (Windows setup installs only). */
 export async function installUpdate(actor: { id: string; displayName: string } | null): Promise<UpdateStatus> {
   const st = updateStatus();
   if (!st.canSelfUpdate) throw conflict(`This server can't update itself. ${st.manualSteps}`);
   if (state !== 'idle') throw conflict('An update check or install is already running');
   if (!st.updateAvailable || !st.latest) throw conflict('No newer version is available. Check for updates first.');
-  if (!assets.length) await checkForUpdates(); // after a restart only the summary is remembered
-  const version = load().latest?.version ?? st.latest.version;
-  const picked = pickWindowsAssets(assets, version);
-  if (!picked) throw new HttpError(502, `Release ${version} has no Windows setup program or SHA256SUMS.txt`, 'update_assets');
+  const { version, picked } = await releaseToInstall();
 
   const who = actor ? { userId: actor.id, userName: actor.displayName } : {};
   const how = actor ? '' : ' (automatic update)';
@@ -523,14 +538,18 @@ export async function maybeAutoInstall(busy: boolean, now = Date.now()): Promise
   if (!st.autoInstall || !st.canAutoInstall || !st.updateAvailable || !st.latest || state !== 'idle' || busy) return 'skipped';
   const tried = load().autoTried;
   if (tried && tried.version === st.latest.version && now - Date.parse(tried.at) < 24 * 3600_000) return 'skipped';
-  save({ autoTried: { version: st.latest.version, at: new Date(now).toISOString() } });
-  log.info(`Installing Vibe ${st.latest.version} automatically`);
+  const at = new Date(now).toISOString();
+  save({ autoTried: { version: st.latest.version, at } });
+  const { version } = await releaseToInstall(now); // a newer one when the last check was old
+  if (version !== st.latest.version) save({ autoTried: { version, at } });
+  log.info(`Installing Vibe ${version} automatically`);
   await installUpdate(null);
   return 'installed';
 }
 
-/** For tests: pretend the updater task / service mode was found at start-up. */
-export function setUpdateEnvironment(env: { updaterTask?: boolean; serviceMode?: boolean }) {
+/** For tests: pretend the updater task / service mode was found at start-up, or another kind of install. */
+export function setUpdateEnvironment(env: { updaterTask?: boolean; serviceMode?: boolean; install?: UpdateInstallKind | null }) {
+  if (env.install !== undefined) pretended = env.install;
   if (env.updaterTask !== undefined) updaterTask = env.updaterTask;
   if (env.serviceMode !== undefined) serviceMode = env.serviceMode;
 }

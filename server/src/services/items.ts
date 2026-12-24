@@ -18,6 +18,7 @@ import { getEnforced, rulesEmpty, ruleSetWhere } from './dj/rules.js';
 import { mdblistRowIds } from './mdblist.js';
 import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 import { genreMixTitle } from './music/genreMixes.js';
+import { subtitleKey } from './subtitleProviders/storage.js';
 import { chartKeyOf, chartTitle } from './music/charts.js';
 import { tagKey } from './parental.js';
 import { artistIdFor, recentMusicVideos, type MusicVideoExtra } from './musicVideos.js';
@@ -417,7 +418,7 @@ export function mediaRowToSource(m: Row): MediaSource {
     hdr: !!m.hdr,
     videoRange: parseJson<VideoRangeInfo | null>(m.video_range, null),
     audioStreams: parseJson(m.audio, []),
-    subtitleStreams: parseJson<(SubtitleStream & { path?: string })[]>(m.subs, []).map(({ path: _p, ...s }) => s),
+    subtitleStreams: parseJson<(SubtitleStream & { path?: string })[]>(m.subs, []).map(({ path, ...s }) => (path ? { ...s, key: subtitleKey(path) } : s)),
     remote: !m.path && !!m.remote_url,
     edition: m.edition ?? null,
   };
