@@ -357,3 +357,44 @@ test('saving: data folder keeps the OpenSubtitles naming; sidecars never overwri
   assert.throws(() => deleteDownloadedSubtitle('media-1', 1000), /not found/i, 'the admin’s own sidecar is not deletable');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('next to the video: a subtitle saved for a video with a longer name is left out, all others are listed', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { db } = await import('../src/db.ts');
+  const { saveSubtitle, sidecarSubs } = await import('../src/services/subtitleProviders/storage.ts');
+  const [dir, other] = [0, 1].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'mm-names-')));
+  const put = (name: string, folder = dir) => {
+    fs.mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+    fs.writeFileSync(path.join(folder, name), SRT(['theirs']));
+  };
+  /** Saved for a video that has no media row any more. */
+  const save = (video: string, o: { language?: string; flag?: 'std' | 'hi' | 'forced'; provider?: string } = {}) => path.basename(saveSubtitle({
+    mediaId: `gone ${video}`, videoPath: path.join(dir, video), data: Buffer.from(SRT([video])), ext: 'srt', language: 'en', flag: 'std', provider: 'subsro', fileId: '1',
+    release: null, score: null, synced: false, mode: 'sidecar', ...o,
+  }));
+  const listed = (video: string, folder = dir) => sidecarSubs(path.join(folder, video)).map((s) => path.relative(folder, s.path!)).sort();
+
+  // The end of a longer name can look like a language, the kind of a subtitle or a provider.
+  const longer = ['Film - 4K.mkv', 'Film.cut.mkv', 'Film.en.mkv', 'Film - Forced.mkv', 'Film.sdh.mkv', 'Film.subsro.mkv', 'Film 2.mkv'];
+  const saved = longer.map((video) => save(video));
+  assert.deepEqual(listed('Film.mkv'), []);
+  longer.forEach((video, i) => assert.ok(listed(video).includes(saved[i]), video));
+
+  // Of the same name: saved for the .mp4, all kinds, with the provider in the name because the first one is taken.
+  const shared = [save('Film.mp4'), save('Film.mp4', { flag: 'hi' }), save('Film.mp4', { language: 'ro', flag: 'forced' })];
+  put('Film.fr.srt');
+  shared.push(save('Film.mp4', { language: 'fr' }));
+  assert.deepEqual(shared, ['Film.en.srt', 'Film.en.sdh.srt', 'Film.ro.forced.srt', 'Film.fr.subsro.srt']);
+  // Put there by people, some with a name that Vibe gave to another file elsewhere.
+  const theirs = ['Film.fr.srt', 'Film - Old cut.en.srt', 'Film.Romanian.srt', path.join('Subs', saved[0]), path.join('Subs', '2_English.srt')];
+  theirs.forEach((name) => put(name));
+  assert.deepEqual(listed('Film.mkv'), [...shared, ...theirs].sort());
+  // Windows keeps the letters a file was first written with.
+  assert.deepEqual(listed('FILM.mkv'), listed('Film.mkv'));
+  saved.forEach((name) => put(name, other));
+  assert.deepEqual(listed('Film.mkv', other), [...saved].sort());
+
+  db.run("DELETE FROM subtitle_downloads WHERE media_id LIKE 'gone %'");
+  for (const d of [dir, other]) fs.rmSync(d, { recursive: true, force: true });
+});

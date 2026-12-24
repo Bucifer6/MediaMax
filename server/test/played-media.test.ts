@@ -31,6 +31,8 @@ const { setProviderHttpOptions } = await import('../src/services/metadata/http.t
 const { autoDownload, buildQuery } = await import('../src/services/subtitleProviders/index.ts');
 const { movieHash } = await import('../src/services/subtitleProviders/opensubtitles.ts');
 const { getItem } = await import('../src/services/items.ts');
+const { pickSubtitle } = await import('../src/services/playerPrefs.ts');
+const { scanLibrary } = await import('../src/services/scanner.ts');
 const pairing = await import('../src/services/pairing.ts');
 const songid = await import('../src/services/songid.ts');
 const renderers = await import('../src/services/renderers/index.ts');
@@ -364,6 +366,71 @@ test('"Download missing subtitles" fetches a subtitle that fits several files of
   assert.deepEqual([first.saved, first.searches, first.downloads.length], [1, 1, 1]);
   assert.deepEqual(fs.readdirSync(path.join(root, 'beside')).sort(), ['Beside (2020).en.srt', 'Beside (2020).mkv', 'Beside (2020).mp4']);
   assert.deepEqual(await missingSubtitles(['beside'], {}, 'sidecar'), nothing);
+});
+
+test('next to the video: a file whose name goes on after another file\'s name keeps its subtitle to itself', async (t) => {
+  const films = path.join(root, 'labels');
+  const folderOf = (name: string) => /^\w+ \(\d+\)/.exec(name)![0];
+  const put = (name: string, content: string | Buffer = Buffer.alloc(200_000, name)) => {
+    fs.mkdirSync(path.join(films, folderOf(name)), { recursive: true });
+    fs.writeFileSync(path.join(films, folderOf(name), name), content);
+  };
+  const remove = (name: string) => fs.rmSync(path.join(films, folderOf(name), name));
+  // Each with the number of the subtitle that fits it. "uhd" could be a language, and "Forced" the kind of a subtitle.
+  const fits: Record<string, number> = {
+    'Cut (2020).mkv': 61, 'Cut (2020) - Extended.mkv': 62, 'Size (2021) - 4K.mkv': 63, 'Size (2021).mkv': 64,
+    'Dots (2022).mkv': 65, 'Dots (2022).uhd.mkv': 66, 'Dots (2022) - Forced.mkv': 67,
+  };
+  for (const name of Object.keys(fits)) put(name);
+  const folders = [...new Set(Object.keys(fits).map(folderOf))];
+  db.insert('libraries', { id: 'labels-lib', name: 'Labels', type: 'movies', paths: JSON.stringify([films]), fetch_metadata: 0, created_at: now });
+  t.after(() => db.run('DELETE FROM libraries WHERE id = ?', 'labels-lib'));
+  const row = (name: string) => db.get<{ id: string; item_id: string; subs: string }>("SELECT id, item_id, subs FROM media WHERE path LIKE '%' || ?", path.sep + name)!;
+  const list = (name: string) => (JSON.parse(row(name).subs) as { index: number; path: string; language: string; title: string | null; forced: boolean; default: boolean }[]).map((s) => {
+    assert.ok(fs.existsSync(s.path), `${name} lists ${path.basename(s.path)}, which is gone`);
+    return s;
+  });
+  const names = (name: string) => list(name).map((s) => path.basename(s.path)).sort();
+  /** The number of the subtitle that an English viewer gets with this file. */
+  const plays = (name: string) => {
+    const s = pickSubtitle(list(name), { subtitleMode: 'auto', subtitleLanguage: 'en' });
+    return s && Number(/Hello from (\d+)/.exec(fs.readFileSync(s.path, 'utf8'))![1]);
+  };
+  const all = () => Object.fromEntries(Object.keys(fits).map((name) => [name, plays(name)]));
+  const run = () => missingSubtitles(folders, Object.fromEntries(Object.entries(fits).map(([name, n]) => [row(name).id, n])), 'sidecar');
+
+  await scanLibrary('labels-lib');
+  assert.equal(new Set(Object.keys(fits).map((name) => row(name).item_id)).size, 3, 'versions of three films');
+  assert.deepEqual((await run()).downloads, Object.values(fits));
+  assert.deepEqual(all(), fits, 'after the download');
+  await scanLibrary('labels-lib');
+  assert.deepEqual(all(), fits, 'after the next scan');
+  assert.deepEqual(names('Cut (2020).mkv'), ['Cut (2020).en.srt']);
+  assert.deepEqual(names('Dots (2022).mkv'), ['Dots (2022).en.srt']);
+  assert.deepEqual(await run(), nothing);
+
+  // What people put there is listed as ever, whatever stands after the film's name.
+  const theirs = ['Cut (2020) - Extended.fr.srt', 'Cut (2020) - Old.en.srt', 'Cut (2020).Romanian.srt', 'Cut (2020).de.forced.srt'];
+  for (const name of theirs) put(name, '1\n00:00:01,000 --> 00:00:02,000\nHello from 7\n');
+  await scanLibrary('labels-lib');
+  assert.deepEqual(names('Cut (2020).mkv'), [...theirs, 'Cut (2020).en.srt'].sort());
+  assert.deepEqual(names('Cut (2020) - Extended.mkv'), ['Cut (2020) - Extended.en.srt', 'Cut (2020) - Extended.fr.srt']);
+  theirs.forEach(remove);
+
+  // An .mp4 takes the place of the 4K .mkv: the subtitle is the new file's, not the plain one's.
+  remove('Size (2021) - 4K.mkv');
+  put('Size (2021) - 4K.mp4');
+  await scanLibrary('labels-lib');
+  assert.equal(row('Size (2021) - 4K.mkv'), undefined);
+  assert.deepEqual([plays('Size (2021) - 4K.mp4'), names('Size (2021).mkv')], [63, ['Size (2021).en.srt']]);
+  // Gone for good: the plain film still plays its own.
+  remove('Size (2021) - 4K.mp4');
+  await scanLibrary('labels-lib');
+  assert.deepEqual([plays('Size (2021).mkv'), names('Size (2021).mkv')], [64, ['Size (2021).en.srt']]);
+
+  const copy = row('Cut (2020) - Extended.mkv');
+  assert.equal((await call('DELETE', `/items/${copy.item_id}/subtitles/3000?mediaId=${copy.id}`)).statusCode, 200);
+  assert.deepEqual([names('Cut (2020) - Extended.mkv'), names('Cut (2020).mkv')], [[], ['Cut (2020).en.srt']]);
 });
 
 test('"Generate with AI" listens to the file that plays', async () => {
