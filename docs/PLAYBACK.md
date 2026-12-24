@@ -132,8 +132,8 @@ When a title has more than one file, the main (widest) one plays. Only when its 
 the server look at up to four other files of the title:
 
 - **An equal copy that needs no picture conversion plays instead.** Equal means: the same edition and the same marks in
-  the file name (*Extended*, *IMAX*, *3D*…), a length within 2 seconds, a sound track and subtitle like the ones you have,
-  and no fewer sound channels (Atmos and DTS:X are kept).
+  the file name (*Extended*, *IMAX*, *3D*, *Black & White*, *Sing-Along*…), a length within 2 seconds, a sound track and
+  subtitle like the ones you have, and no fewer sound channels (Atmos and DTS:X are kept).
 - **Never a smaller picture than the conversion would give**, where 1080p counts as enough. Pick *4K · 40 Mbps* to have a 4K
   file converted all the same.
 - **When no copy plays as it is**, and a file above 1080p would be converted to 1080p or less, the copy that is the least

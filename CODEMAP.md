@@ -226,6 +226,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: anything new that changes how a film is converted belongs in `TranscodeJob.way`, or a late upload of an earlier run gets into the new film.
 - Tests: `film-*.test.ts`, `pause-control.test.ts`, `pause-keys.test.ts` (needs `VIBE_PAUSE_FFMPEG`: the shipped build). `test/fake-converter.mjs` stands in for the converter (its environment is described there).
   `VIBE_CONVERSION_TEST` (`keys`, `signals`, `no-room`) is for tests and measurements only, not for users' docs. CI's "Windows converter checks" names its test files one by one: add a new film test there; a skipped one fails it.
+  The same job first runs `scripts/windows-converter-check.mjs` on the shipped `ffmpeg.exe`: pausing and resuming with keys, ending it while paused, stopping exactly at a finished part.
 
 ### ffmpeg pipelines and hardware detection (`server/src/services/hwaccel.ts`, `hwdetect.ts`)
 - Does: hwaccel.ts builds every video ffmpeg command (device args, full GPU / hybrid / software filter chains, encoders, GPU subtitle overlay); hwdetect.ts runs real 2 s test transcodes with those same builders and writes the detect report that steers playback.
@@ -250,6 +251,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: the plan cache key includes the audio-language prefs; add any new decision input to it.
 - Which file of a title plays: `fileChoice.ts` (pure: `interchangeable`, `matchAudio`, `matchSubtitle`, `chooseFile` with its rules), used by `playback.ts chooseCopy`. Only for apps that send `tracksFrom` and no `mediaId`,
   and only when the main (widest) file's picture would be converted. Track numbers belong to one file: never pass one on without the file it was read from. The wrong film must never slip in: length within 2 s, same edition, same marks in the name.
+  `MARKS` lists every word for another version, above all for those as long as the film (black and white, sing-along, burned-in subtitles): a mark too many only costs a conversion.
   Why a copy wasn't used goes to the dashboard (`sessionDetails.ts copyNotUsed`, translated in `serverText.ts`). `util/onDisk.ts` looks for files without waiting for a disk that doesn't answer.
 - Requests about "the title" that mean one file (subtitle search, download, delete, OCR, AI subtitles, song search, trick pictures) take `mediaId`: `playedMedia.ts` (404 for a file of another title, else the main one).
 - Watch out: `transcoding.maxConcurrent` is checked against `encoderLoad()`: session transcodes plus every encoder
