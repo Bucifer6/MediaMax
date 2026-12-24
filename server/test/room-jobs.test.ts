@@ -441,7 +441,7 @@ test('a job that is nobody\'s film takes no part: it neither asks nor gives', as
   const it = film(who(0));
   it.start(0);
   await sleep(0);
-  assert.deepEqual([f.runs[0].sent, roomTried(it.id, filmTiming.now()), roomTried(download.id, filmTiming.now())], [[], true, false]);
+  assert.deepEqual([f.runs[0].sent, roomTried(it.id, filmTiming.now()), roomTried(download.id, filmTiming.now())], [[], true, null]);
 });
 
 test('everything made that it can make, or a run that is over: nothing to hold', async () => {

@@ -304,10 +304,11 @@ export function joinRoom(member: RoomMember): () => void {
  * gives way right now: there is none, none has enough lead or film in hand, or none can be paused. A film that is held
  * gives way only once its converter really stands still: with keys that takes up to a second, and longer when its run has
  * just begun. So this is true for a moment, too, when a film begins to ask, and while one that could give way is left alone
- * (SETTLE_MS).
+ * (SETTLE_MS). null: it isn't asking, so nobody can tell.
  */
-export function roomTried(id: string, now: number): boolean {
+export function roomTried(id: string, now: number): boolean | null {
   const { views, plan } = survey(now);
+  if (!plan.asking.has(id)) return null;
   const standsStillForIt = (v: RoomView) => v.stillSince !== null && !!plan.hold.get(v.id)?.for.some((a) => a.id === id);
-  return plan.asking.has(id) && ![...views.values()].some(standsStillForIt);
+  return ![...views.values()].some(standsStillForIt);
 }

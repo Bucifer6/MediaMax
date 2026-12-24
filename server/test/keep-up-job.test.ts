@@ -34,6 +34,8 @@ const RUN = /: run from part/;
 
 /** The film's clock, moved by the test. It goes on from one test to the next: room.ts remembers the last minute. */
 let clock = 1e7;
+/** What converters have yet to say by it. */
+const answers: { at: number; answer: () => void }[] = [];
 /** How far the clock on the wall has jumped. */
 let jumped = 0;
 const wall = Date.now;
@@ -54,6 +56,8 @@ class Converter extends EventEmitter {
   readonly sent: string[] = [];
   /** It is gone as soon as it is ended, unless the test wants to say when. */
   lingers = false;
+  /** How long it takes until it has read its key. */
+  readsAfterMs = 0;
   /** The length of its parts. */
   readonly seconds: number;
   private readonly made: Record<number, number> = {};
@@ -64,7 +68,9 @@ class Converter extends EventEmitter {
   readonly stdin = Object.assign(new EventEmitter(), {
     write: (key: string) => {
       this.sent.push(key);
-      if (key === 'p') setImmediate(() => this.stderr.emit('data', Buffer.from('\nTranscoding is paused. Press [u] to resume.\n')));
+      const answer = () => this.stderr.emit('data', Buffer.from('\nTranscoding is paused. Press [u] to resume.\n'));
+      if (key === 'p' && this.readsAfterMs) answers.push({ at: clock + this.readsAfterMs, answer });
+      else if (key === 'p') setImmediate(answer);
       return true;
     },
   });
@@ -115,6 +121,7 @@ const allLook = () => (TranscodeJob as unknown as { stepFilms(): void }).stepFil
 function pass(ms: number, every = 500) {
   for (let left = ms; left > 0; left -= every) {
     clock += Math.min(every, left);
+    while (answers.length && answers[0].at <= clock) answers.shift()!.answer();
     allLook();
   }
 }
@@ -946,19 +953,27 @@ async function passes(seconds: number) {
     await sleep(1);
   }
 }
-/** The latest run makes parts at this speed until another one begins, or `most` of them; answers the next part. */
-async function playsOn(job: Job, runs: Converter[], first: number, speed: number, most = 40) {
+/**
+ * The latest run makes parts at this speed until another one begins, or `most` of them; answers the next part. The player
+ * asks for each once it has loaded the one before, which takes `loadMs`.
+ */
+async function playsOn(job: Job, runs: Converter[], first: number, speed: number, most = 40, loadMs = 0) {
   const before = runs.length;
   let n = first;
   for (; n < first + most; n++) {
-    const part = job.waitForSegment(n);
-    part.catch(() => {});
+    let part: Promise<string> | undefined;
+    const asks = () => {
+      part = job.waitForSegment(n);
+      part.catch(() => {});
+    };
     const run = runs.at(-1)!;
     const ms = (1000 * run.seconds) / speed;
-    for (let left = ms; left > 0 && runs.length === before; left -= 500) {
-      pass(Math.min(500, left));
+    for (let gone = 0; gone < ms && runs.length === before; gone += 500) {
+      if (!part && gone >= (n && loadMs)) asks();
+      pass(Math.min(500, ms - gone));
       await sleep(1);
     }
+    if (!part) asks();
     await settled(job);
     if (runs.length > before) return n;
     run.part(job, n);
@@ -1052,6 +1067,74 @@ for (const [what, into, expected] of [['almost done with a part: the player gets
   });
 }
 
+for (const [seconds, speed, load] of [[4, 0.9, 2.5], [4, 0.6, 2.5], [10, 0.9, 2.5], [10, 0.7, 8.5]]) {
+  test(`parts of ${seconds} s at ${speed}x that take ${load} s to reach the player, who asks for the next one only then: a smaller picture all the same`, async () => {
+    const runs = standIns();
+    const files = sharedDisk();
+    const job = midFilm(short(), { ...QUICKEST, segmentSeconds: seconds });
+    job.start(0);
+    const began = clock;
+    const at = await playsOn(job, runs, 0, speed, 40, load * 1000);
+    assert.deepEqual([sizes(runs), files.asked, job.info!.notes], [[[0, 'superfast', 0], [at, 'superfast', 720]], 1, [TO_720]]);
+    // 16 s of film are measured, after the first part; then come the 4 s, the disk, and the part that is in work by then.
+    const parts = Math.ceil(16 / seconds) + 4;
+    assert.ok(at <= parts, `from part ${at}, not ${parts}`);
+    assert.ok(clock - began <= (parts * seconds * 1000) / speed);
+    // It was decided too late in a part to give that up: the player got it first, and nothing was made in vain.
+    assert.match(fs.readFileSync(await job.waitForSegment(at - 1), 'utf8'), /superfast 0/);
+  });
+}
+
+test('a player like that which can\'t change the size now: the next film learns of it', async () => {
+  const runs = standIns();
+  const files = sharedDisk();
+  const job = midFilm(short(), { ...QUICKEST, film: filmOf(short()) });
+  job.start(0);
+  await playsOn(job, runs, 0, 0.9, 12, 2500);
+  assert.deepEqual([runs.length, files.asked, state(job).learned.height], [1, 1, 720]);
+});
+
+for (const [what, comes] of [['another film could make room by then: it comes', true], ['the viewer has gone back by then: not yet', false]] as const) {
+  test(`a smaller picture is due when the part in work is done, and ${what}`, async () => {
+    const runs = standIns();
+    const files = sharedDisk();
+    let wake = () => {};
+    files.hang = new Promise((resolve) => (wake = resolve));
+    disk.ms = 60_000;
+    conversionTest.pause = 'signals';
+    const job = midFilm(short(), QUICKEST);
+    job.start(0);
+    const hand = new Hand(20);
+    const other = watched(hand);
+    other.start(0);
+    await makes(other, runs[1], 0, 0, 8);
+    const part = async (n: number, ms: number) => {
+      pass(ms);
+      runs[0].part(job, n);
+      allLook();
+      await job.waitForSegment(n);
+    };
+    for (let n = 0; n <= 5; n++) {
+      asksFor(job, n);
+      await part(n, 5000);
+    }
+    asksFor(job, 6);
+    pass(4000);
+    wake();
+    await sleep(20);
+    pass(500);
+    assert.deepEqual([files.asked, runs.length, runs[1].sent], [1, 2, []]);
+    if (comes) hand.inHand = 60;
+    else await job.waitForSegment(2);
+    pass(500);
+    runs[0].part(job, 6);
+    allLook();
+    await sleep(20);
+    pass(500);
+    assert.deepEqual([runs[1].sent, sizes(runs).slice(2)], comes ? [['SIGSTOP'], [[7, 'superfast', 720]]] : [[], []]);
+  });
+}
+
 test('still too slow after that: once more, and then no more', async () => {
   const runs = standIns();
   const files = sharedDisk();
@@ -1060,6 +1143,7 @@ test('still too slow after that: once more, and then no more', async () => {
   const a = await playsOn(job, runs, 0, 0.9);
   const b = await playsOn(job, runs, a, 0.8);
   assert.deepEqual([sizes(runs), job.info!.notes], [[[0, 'superfast', 0], [a, 'superfast', 720], [b, 'superfast', 480]], [TO_480]]);
+  assert.equal(b - a, 6, 'five parts to measure, and the one in which the 4 s are over: all that begins again');
   await playsOn(job, runs, b, 0.7);
   assert.deepEqual([runs.length, job.info!.notes, said(job, SMALLER).length, files.asked], [3, [TO_480], 2, 1], 'the disk was found fast enough already');
 });
@@ -1152,11 +1236,13 @@ test('a film that is read too slowly: said once, no smaller picture, and asked a
   assert.deepEqual([runs.length, job.info!.notes, told, files.asked, files.open], [1, [SLOW_READING], 1, 1, 0]);
   assert.equal(said(job, line).length, 1);
   assert.match(said(job, line)[0], /reading the file is slower than playback \(0\.90x over 16 s, 0\.90x in all, \d\.\d s behind\)$/);
+  n = await playsOn(job, runs, n, 0.9, 70);
+  assert.deepEqual([runs.length, job.info!.notes, told, files.asked], [1, [SLOW_READING], 1, 2], 'as slow as before');
   files.mbps = 100;
   n = await playsOn(job, runs, n, 0.9, 45);
-  assert.deepEqual([runs.length, files.asked], [1, 1], 'not five minutes yet');
+  assert.deepEqual([runs.length, files.asked], [1, 2], 'not five minutes yet');
   n = await playsOn(job, runs, n, 0.9, 20);
-  assert.deepEqual([sizes(runs).slice(1), files.asked, job.info!.notes], [[[n, 'superfast', 720]], 2, [TO_720]], 'the share is fast again');
+  assert.deepEqual([sizes(runs).slice(1), files.asked, job.info!.notes], [[[n, 'superfast', 720]], 3, [TO_720]], 'the share is fast again');
   assert.equal(said(job, line).length, 1);
 });
 
@@ -1177,6 +1263,38 @@ test('a share that doesn\'t answer holds nothing up; a stopped film leaves nothi
   await sleep(20);
   pass(1000);
   assert.deepEqual([runs.length, job.info!.notes, files.at.length, said(job, SMALLER)], [1, notes, 1, []]);
+});
+
+test('stopped while a slow disk is asked again, which is fast by now: the note stays as it is', async () => {
+  const runs = standIns();
+  const files = sharedDisk();
+  files.mbps = 1.5;
+  const job = midFilm(short(), QUICKEST);
+  job.start(0);
+  const n = await playsOn(job, runs, 0, 0.9, 12);
+  assert.deepEqual(job.info!.notes, [SLOW_READING]);
+  files.mbps = 100;
+  disk.ms = 60_000;
+  // It has read enough to say so, and then hangs.
+  let wake = () => {};
+  const hang = new Promise<void>((resolve) => (wake = resolve));
+  const { open } = disk;
+  disk.open = async (file) => {
+    const { read, ...rest } = await open(file);
+    let pieces = 0;
+    return { ...rest, read: async (...what) => {
+      if (pieces++) await hang;
+      return read(...what);
+    } };
+  };
+  await playsOn(job, runs, n, 0.9, 70);
+  assert.deepEqual([files.asked, runs.length], [2, 1]);
+  let told = 0;
+  job.onInfoChange = () => void told++;
+  job.stop();
+  wake();
+  await until('the file to be closed', () => files.open === 0);
+  assert.deepEqual([job.info!.notes, told], [[SLOW_READING], 0]);
 });
 
 test('a film from an address has no disk to ask', async () => {
@@ -1203,6 +1321,26 @@ for (const [what, o] of [
     const lines = said(job, /smaller picture/);
     assert.equal(lines.length, 1);
     assert.match(lines[0], /: smaller picture \(720p\) from the next film on \(0\.80x over 16 s, 0\.80x in all, \d\.\d s behind\)/);
+  });
+
+  test(`${what}, and its file was read too slowly for a while: that note goes, and the one before it is back`, async () => {
+    for (const [preset, usual] of [['superfast', []], ['veryfast', [NOTE]]] as [string, string[]][]) {
+      const runs = standIns();
+      const files = sharedDisk();
+      files.mbps = 1.5;
+      const job = midFilm(short(), { ...o, preset });
+      job.start(0);
+      let n = 0;
+      if (usual.length) n = await playsOn(job, runs, n, 0.9);
+      n = await playsOn(job, runs, n, 0.9, 12);
+      assert.deepEqual([job.info!.notes, files.asked], [[SLOW_READING], 1]);
+      files.mbps = 100;
+      let told = 0;
+      job.onInfoChange = () => void told++;
+      n = await playsOn(job, runs, n, 0.9, 70);
+      assert.deepEqual([files.asked, state(job).learned.height, job.info!.notes, told], [2, 720, usual, 1], preset);
+      job.stop();
+    }
   });
 }
 
@@ -1281,6 +1419,60 @@ test('another film can still make room: that comes first, and nobody must have b
   const after = clock - at.SIGCONT;
   assert.ok(after >= 4000 && after < 6000, `${after} ms after that`);
 });
+
+test('the same when the other film only stands still while the player loads a part: that is room too', async () => {
+  const runs = standIns();
+  const files = sharedDisk();
+  conversionTest.pause = 'keys';
+  const hand = new Hand(20);
+  const other = watched(hand);
+  other.start(0);
+  await makes(other, runs[0], 0, 0, 8);
+  // It has been let go for 2 s when it is held again, and reads the key when the next part is finished.
+  runs[0].readsAfterMs = 750;
+  let heldAt = Infinity;
+  const { write } = runs[0].stdin;
+  runs[0].stdin.write = (key) => {
+    heldAt = Math.min(heldAt, clock);
+    return write(key);
+  };
+  let testedAt = 0;
+  const { open } = disk;
+  disk.open = (file) => {
+    testedAt = clock;
+    return open(file);
+  };
+  const job = midFilm(short(), QUICKEST);
+  job.start(0);
+  await plays(job, runs, 0, 3, 0.9);
+  hand.inHand = 60;
+  await playsOn(job, runs, 4, 0.9, 40, 2500);
+  assert.deepEqual([sizes(runs).slice(1).map(([, , height]) => height), files.asked], [[0, 720], 1]);
+  // Given bit by bit the 20 s of a minute never run out for long. So after a minute that has been tried.
+  const after = testedAt - heldAt;
+  assert.ok(after > 55_000 && after < 70_000, `${after} ms after the first time`);
+});
+
+for (const [what, last, asked] of [['seems to have enough for a moment: the 4 s go on', 6, 1], ['has enough for more than 30 s: they begin again', 11, 0]] as const) {
+  test(`nobody could make room, then the player ${what}`, async () => {
+    const runs = standIns();
+    const files = sharedDisk();
+    const hand = short();
+    const job = midFilm(hand, QUICKEST);
+    job.start(0);
+    await plays(job, runs, 0, 4, 0.8);
+    assert.equal(files.asked, 0, 'only now it is known to be too slow');
+    pass(500);
+    hand.inHand = 20;
+    await makes(job, runs[0], 5, last, 0.8);
+    hand.inHand = 5;
+    asksFor(job, last + 1);
+    pass(3500);
+    assert.equal(files.asked, asked);
+    pass(1000);
+    assert.equal(files.asked, 1);
+  });
+}
 
 test('4K HDR on the processor that is still too slow after two steps: that is said, once', async () => {
   const runs = standIns();

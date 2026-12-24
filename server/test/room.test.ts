@@ -494,15 +494,15 @@ test('nothing left to try: no other film there, none with enough, none that can 
   assert.equal(roomTried('try-new', clock), true, 'it isn\'t held yet');
   lookAtRoom();
   assert.equal(roomTried('try-new', clock), false, 'it is held');
-  assert.equal(roomTried('try-near', clock), false, 'it doesn\'t ask itself');
-  assert.equal(roomTried('nobody', clock), false);
+  assert.equal(roomTried('try-near', clock), null, 'it doesn\'t ask itself');
+  assert.equal(roomTried('nobody', clock), null);
   clock += 19_000;
   assert.equal(roomTried('try-new', clock), false);
   clock += 1000;
   assert.equal(roomTried('try-new', clock), true, 'used up, whether or not anybody has looked since');
   it.view.short = false;
   clock += 60_000;
-  assert.equal(roomTried('try-new', clock), false, 'it doesn\'t ask any more');
+  assert.equal(roomTried('try-new', clock), null, 'it doesn\'t ask any more');
 });
 
 test('the clock behind it runs only while a film takes part, and keeps no process alive', () => {

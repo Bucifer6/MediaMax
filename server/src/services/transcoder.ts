@@ -888,8 +888,12 @@ interface FilmState {
   heightLimit: number | null;
   /** How often the picture was made smaller. */
   stepsDown: number;
-  /** Since when nobody could make room for it, as far as that has been asked without a break (keepUp). */
-  noRoomSince: number | null;
+  /**
+   * Making room, for as long as it is too slow and asks for that (chooseStep): since when, since when nobody could (null:
+   * just now somebody did), and when it last asked. `smallerAfter`: that has been tried, and the picture gets smaller when
+   * this part is finished (keepUp).
+   */
+  room: { readonly since: number; readonly nobodySince: number | null; readonly askedAt: number; readonly smallerAfter: number | null } | null;
   /** Whether the film's file can be read fast enough (testReading): since when that is known, and what ends the test. */
   reading: { readonly is: KeepUpView['reading']; readonly at: number; readonly stop: AbortController | null };
   /** What the next film should begin with, as far as this one has found out. */
@@ -910,6 +914,16 @@ const GONE_MS = 2000;
  * film's converter has answered, or while that is left alone (room.ts roomTried).
  */
 const NO_ROOM_MS = 4000;
+/**
+ * Or when the film has gone on asking for this long and is still too slow. Others give 20 s of that at most (room.ts). When its
+ * player takes a while to load each part they give them bit by bit, and there may never be NO_ROOM_MS without anybody.
+ */
+const LONG_ROOM_MS = 60_000;
+/**
+ * A film that hasn't asked for room for up to this long still needs it: its player asks for the next part only when it has
+ * loaded the last one, and until it reports again (every 10 s) it can seem to have more in hand than it has.
+ */
+const ASKS_AGAIN_MS = 30_000;
 /** How far past a run's newest part a film's file is tested: what the converter has just read, or is about to, would come out of memory. */
 const READ_AHEAD_S = 60;
 /** A file that was read too slowly is tested again after this long at the earliest. */
@@ -1039,7 +1053,7 @@ export class TranscodeJob {
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, stoodMs: 0, heardAt: undefined, restarted: false,
       rule: new RetryRule(), short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Map(),
       speed: new DelayMeter(seconds), way: '', untimed: false, faster: !!opts.faster, heightLimit: null, stepsDown: 0,
-      noRoomSince: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
+      room: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
     } : null;
     if (opts.faster) this.film?.notes.set('speed', filmNotes.faster);
   }
@@ -2174,10 +2188,7 @@ export class TranscodeJob {
    */
   private keepUp(f: FilmState) {
     const { proc, opts: { film: who } } = this;
-    if (!who || !proc || !f.wanted || this.exited || this.pause?.paused || !conversionTest.keepUp) {
-      f.noRoomSince = null;
-      return;
-    }
+    if (!who || !proc || !f.wanted || this.exited || this.pause?.paused || !conversionTest.keepUp) return;
     const step = this.chooseStep(f, who);
     if (step.do === 'nothing') return;
     const has = (n: number) => f.parts.has(n);
@@ -2187,8 +2198,12 @@ export class TranscodeJob {
     if (next.do !== 'start' || next.from !== f.made + 1) return;
     if (firstMissing((n) => has(n) || view.waiting.includes(n), f.made + 1, f.asked) !== null) return;
     // This can be decided in the middle of a part (NO_ROOM_MS, the disk's answer). One that is more than half done is there
-    // sooner than one begun again, and its player may be standing still for it.
-    if (step.do === 'smaller' && f.partMs > (f.limits.seconds * 1000) / f.speed.averageUpTo(16)! / 2) return;
+    // sooner than one begun again, and its player may be standing still for it. The step comes right after it then: by the
+    // time that the player asks for the next one, that can be more than half done as well.
+    if (step.do === 'smaller' && f.partMs > (f.limits.seconds * 1000) / f.speed.averageUpTo(16)! / 2) {
+      if (f.room) f.room = { ...f.room, smallerAfter: f.made + 1 };
+      return;
+    }
     const over16s = `${f.speed.averageUpTo(16)?.toFixed(2)}x`;
     const measured = step.do === 'faster' || step.do === 'faster-next-film' ? `${over16s}, ${f.speed.behind(1.1).toFixed(1)} s behind`
       : `${over16s} over 16 s, ${f.speed.averageUpTo(160)?.toFixed(2)}x in all, ${f.speed.behind(1).toFixed(1)} s behind`;
@@ -2239,14 +2254,27 @@ export class TranscodeJob {
     const otherwise = { ...view, short: true, reading: view.reading === 'testing' ? 'fine' as const : view.reading };
     const depends = choose({ ...otherwise, roomTried: true }).do !== choose(otherwise).do;
     const now = filmTiming.now();
-    f.noRoomSince = depends && roomTried(this.id, now) ? f.noRoomSince ?? now : null;
-    return choose({ ...view, roomTried: f.noRoomSince !== null && now - f.noRoomSince >= NO_ROOM_MS });
+    const { room } = f;
+    const nobody = depends ? roomTried(this.id, now) : null;
+    if (nobody !== null) {
+      f.room = { since: room?.since ?? now, nobodySince: nobody ? room?.nobodySince ?? now : null, askedAt: now, smallerAfter: room?.smallerAfter ?? null };
+    } else if (!depends || (room && now - room.askedAt > ASKS_AGAIN_MS)) f.room = null;
+    const { since = now, nobodySince = null, smallerAfter = null } = f.room ?? {};
+    // The step was put off until this part is done, whether or not somebody waits for the next one then, or could make room
+    // again. (But not for a viewer who has gone back since.)
+    const due = smallerAfter !== null && f.asked >= smallerAfter;
+    const tried = now - (nobodySince ?? now) >= NO_ROOM_MS || now - since >= LONG_ROOM_MS;
+    return choose({ ...view, short: view.short || due, roomTried: tried || due });
   }
 
   /** Ask the disk whether it is fast enough for this film. The next looks go on without the answer. */
   private testReading(f: FilmState) {
     const { input, startSec, durationSec } = this.opts;
-    const known = (is: Reading) => void (f.reading = { is, at: filmTiming.now(), stop: null });
+    const known = (is: Reading) => {
+      f.reading = { is, at: filmTiming.now(), stop: null };
+      // What was said before that holds again, whatever comes now: for many players only the next film gets a smaller picture.
+      if (is === 'fine' && !this.killed && f.notes.get('speed') === filmNotes.slowReading) this.note(f, 'speed', f.faster ? filmNotes.faster : null);
+    };
     // (Another server's speed isn't known from here.)
     if (!path.isAbsolute(input)) return known('fine');
     const stop = new AbortController();
