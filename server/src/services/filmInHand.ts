@@ -66,8 +66,10 @@ export class FilmInHand {
 
 /**
  * Whether a request for part n is a skip, after one for `lastAsked` (null: the first one). A player that carries on asks
- * for the next part, for several at once in any order, or again for one it has given up.
+ * for the next part, for several at once in any order, or again for one it has given up. `atOnce`: how many it asks for
+ * at a time. Then `lastAsked` is the furthest of them: of the next ones the last can arrive first, and it may ask again
+ * for the first of these.
  */
-export function isSkip(lastAsked: number | null, n: number, l: PartLimits): boolean {
-  return lastAsked !== null && (n < lastAsked - 2 || n > lastAsked + l.waitAhead + 1);
+export function isSkip(lastAsked: number | null, n: number, l: PartLimits, atOnce = 1): boolean {
+  return lastAsked !== null && (n < lastAsked - Math.max(2, atOnce - 1) || n > lastAsked + Math.max(l.waitAhead + 1, atOnce));
 }

@@ -212,6 +212,12 @@ test('which request is a skip: more than two parts back, or more than one beyond
   // Limits are seconds of film: 12 s and one part more.
   assert.deepEqual(skips(20, [17, 18, 33, 34], partLimits(1)), [17, 34]);
   assert.deepEqual(skips(20, [17, 18, 22, 23], partLimits(10)), [17, 23]);
+  // A player that asks for several at a time: as many on, and back to the first of them. Never less than the others.
+  const at = (atOnce: number, seconds: number) => upTo(40).filter((n) => !isSkip(20, n, partLimits(seconds), atOnce));
+  assert.deepEqual(at(3, 10), [18, 19, 20, 21, 22, 23]);
+  assert.deepEqual(at(4, 10), [17, 18, 19, 20, 21, 22, 23, 24]);
+  assert.deepEqual(at(3, 4), [18, 19, 20, 21, 22, 23, 24]);
+  for (const one of [0, 1, 2]) assert.deepEqual(at(one, 10), [18, 19, 20, 21, 22]);
 });
 
 /* ---------------------------------- its films ---------------------------------- */
@@ -431,41 +437,112 @@ test('a film that is resumed starts where it is asked for', async () => {
   assert.equal(await p.pausedAt(1202), 6);
 });
 
-test('several parts asked for at once in any order, or again, are no skip; a moment later the same step back is one', async () => {
+/** Every order in which these can arrive. */
+const orders = (left: number[]): number[][] => (left.length < 2 ? [left] : left.flatMap((n) => orders(left.filter((x) => x !== n)).map((rest) => [n, ...rest])));
+/** A player of a film with parts this long. It only asks, at times that the test chooses. */
+async function asking(segmentSeconds: number) {
   fakeConverter();
+  updateSettings({ transcoding: { ...settings, segmentSeconds } as any });
   const p = await device().play(film(7200));
-  const orders = (left: number[]): number[][] => (left.length < 2 ? [left] : left.flatMap((n) => orders(left.filter((x) => x !== n)).map((rest) => [n, ...rest])));
+  const begin = p.session.asked!;
   let time = filmTiming.now();
   filmTiming.now = () => time;
-  const begun = () => p.hand.startedAt;
-  const ask = (n: number, after: number) => {
+  /** Whether this request counts as a skip, coming so long after the one before. */
+  const ask = (part: number, after = 4000) => {
     time += after;
-    partAsked(p.session, { part: n, quality: null });
+    const was = p.hand.startedAt;
+    partAsked(p.session, { part, quality: null });
+    return p.hand.startedAt !== was;
   };
-  let n = 0;
-  const first = begun();
-  for (const order of orders([1, 2, 3, 4])) {
-    for (const [i, k] of order.entries()) {
-      ask(n + k, i ? 30 : 4000);
-      assert.equal(begun(), first, `${order}`);
+  return {
+    ask,
+    /** Parts asked for at once, arriving in this order: those that count as a skip. */
+    together: (parts: number[], after = 4000) => parts.filter((n, i) => ask(n, i ? 30 : after)),
+    /** From the start of the film again, as a new session. */
+    again: () => void (p.session.asked = { ...begin, at: time }),
+  };
+}
+
+test('a player that asks for several parts at a time: burst after burst in any order is no skip, nor is one of them asked for again', async () => {
+  for (const [seconds, most] of [[4, 4], [6, 3], [10, 3]]) {
+    const p = await asking(seconds);
+    for (let k = 2; k <= most; k++) {
+      for (const a of orders(upTo(k))) {
+        for (const b of orders(upTo(k).map((n) => n + k))) {
+          p.again();
+          const what = `parts of ${seconds} s: ${a}, then ${b}`;
+          assert.deepEqual(p.together(a), [], what);
+          assert.deepEqual(p.together(b), [], what);
+          // Given up, and asked for again.
+          for (const n of b) assert.equal(p.ask(n, 30_000), false, `${what}, then ${n} again`);
+        }
+      }
     }
-    n += 4;
-    ask(n, 4000);
   }
-  // Given up, and asked for again.
-  ask(n + 1, 4000);
-  ask(n + 1, 30_000);
-  ask(n, 1000);
-  assert.equal(begun(), first);
-  ask(n + 4, 4000);
-  assert.equal(begun(), first);
-  ask(n + 1, 4000);
-  assert.equal(begun(), time);
-  // The parts it asks for together with a skip belong to the new place, not to the old one.
-  ask(n + 500, 4000);
-  assert.equal(begun(), time);
-  ask(n + 1, 30);
-  assert.equal(begun(), time);
+});
+
+test('how many a player asks for at a time stays known: after one that came late, single ones, one asked for again, and a skip', async () => {
+  const p = await asking(10);
+  assert.deepEqual(p.together([0, 1, 2]), []);
+  assert.deepEqual(p.together([5, 3]), []);
+  assert.equal(p.ask(4, 400), false);
+  assert.deepEqual(p.together([8, 6, 7]), []);
+  assert.equal(p.ask(9), false);
+  assert.equal(p.ask(10), false);
+  assert.deepEqual(p.together([13, 11, 12]), []);
+  assert.equal(p.ask(11, 30_000), false);
+  assert.deepEqual(p.together([16, 14, 15]), [], 'the next ones follow the furthest, not the one it asked for last');
+  // Those it asks for together with a skip belong to the new place, also the ones before the first that arrives.
+  assert.deepEqual(p.together([102, 100, 101]), [102]);
+  assert.deepEqual(p.together([105, 104, 103]), []);
+  assert.deepEqual(p.together([22, 20, 21]), [22]);
+  assert.deepEqual(p.together([25, 23, 24]), []);
+  // One for the old place is a skip back, however soon it comes.
+  assert.equal(p.ask(100, 30), true);
+});
+
+test('a skip further than that is still one, for a player that asks for one part at a time more than for the others', async () => {
+  const one = await asking(10);
+  for (const n of upTo(20)) assert.equal(one.ask(n), false);
+  assert.equal(one.ask(21), false);
+  assert.equal(one.ask(24), true);
+  assert.equal(one.ask(22), false);
+  assert.equal(one.ask(21), true, 'back, counted from the furthest one it has asked for');
+  // Three at a time.
+  const three = await asking(10);
+  three.together([0, 1, 2]);
+  assert.deepEqual(three.together([5, 4, 3]), []);
+  assert.equal(three.ask(9), true);
+  assert.equal(three.ask(6), true);
+  // Parts that are ready are fetched one after the other in no time. That is not asking for forty at once.
+  const quick = await asking(4);
+  for (const n of upTo(40)) assert.equal(quick.ask(n, 100), false);
+  assert.equal(quick.ask(46), true);
+  assert.equal(quick.ask(40), true);
+  assert.equal(quick.ask(47, 30), true, 'so far apart they were not asked for together, however soon it comes');
+});
+
+test('three parts at a time, the last of them first: what is in hand grows with each burst', async () => {
+  for (const segmentSeconds of [4, 10]) {
+    fakeConverter(() => ({ FAKE_PART_MS: 20 }));
+    updateSettings({ transcoding: { ...settings, segmentSeconds } as any });
+    const p = await device().play(film(7200));
+    // Made before they are asked for: from then on the clock stands still for the converter too.
+    await until('part 11', () => fs.existsSync(p.job.segmentPath(11)));
+    let time = filmTiming.now();
+    filmTiming.now = () => time;
+    const begun = p.hand.startedAt;
+    const has: (number | null)[] = [];
+    for (const burst of [[0, 1, 2], [5, 4, 3], [8, 6, 7], [11, 10, 9]]) {
+      time += 4000;
+      // Asked for at one moment, in this order.
+      await p.get(...burst);
+      has.push(await p.pausedAt(1));
+    }
+    assert.deepEqual(has, [3, 6, 9, 12].map((n) => n * segmentSeconds - 1));
+    assert.equal(p.hand.startedAt, begun);
+    filmTiming.now = clock;
+  }
 });
 
 test('another quality: counted from there on, and the player keeps on reporting', async () => {

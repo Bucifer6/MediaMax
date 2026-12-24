@@ -89,12 +89,27 @@ export interface PlaySession {
   pausedSince?: number | null;
   /** A film that is converted: how much of it the player has in hand. */
   hand?: FilmInHand;
-  /** The same film: what the player asked for last (partAsked), when, and the part before those it asked for together with it. */
-  asked?: AskedPart & { at: number; before: number };
+  /** The same film: what the player has asked for (partAsked). */
+  asked?: Asked;
 }
 
 /** A part of a film's conversion, and in which of its qualities; null: it has only one. */
 export interface AskedPart { part: number; quality: number | null }
+
+/** Where a player's requests have got to: the furthest part since the last start, skip or change of quality, not the latest. */
+interface Asked extends AskedPart {
+  /** When its last request came. */
+  at: number;
+  /** How many came together with that one, itself included, and the most that ever did (up to MOST_AT_ONCE). */
+  together: number;
+  atOnce: number;
+}
+
+/**
+ * No more parts than this count as asked for at a time: about as many connections as a browser or a phone opens to one
+ * server. More of them soon after each other were ready, and fetched one by one.
+ */
+const MOST_AT_ONCE = 6;
 
 const MAX_MULTIVIEW = 4;
 
@@ -308,11 +323,14 @@ export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
   if (!hand || !asked || !job) return;
   const now = filmTiming.now();
   const l = partLimits(job.segmentSeconds);
-  // Parts that a player asks for together arrive in any order: the first of them can come after the last.
-  const together = now - asked.at < l.togetherMs;
+  // Parts that a player asks for together arrive in any order: the first of them can come after the last, also after a skip.
+  const soon = now - asked.at < l.togetherMs;
+  const near = Math.abs(part - asked.part) <= Math.max(l.waitAhead + 1, MOST_AT_ONCE);
   const why = quality !== asked.quality ? `quality ${asked.quality} → ${quality} from part ${part}`
-    : isSkip(asked.part, part, l) && !(together && !isSkip(asked.before, part, l)) ? `skip from part ${asked.part} to ${part}` : null;
-  s.asked = { part, quality, at: now, before: why ? part : together ? asked.before : asked.part };
+    : isSkip(asked.part, part, l, asked.atOnce) && !(soon && near) ? `skip from part ${asked.part} to ${part}` : null;
+  // The next ones follow the furthest of them, whichever arrived last.
+  const together = soon ? asked.together + 1 : 1;
+  s.asked = { part: why ? part : Math.max(asked.part, part), quality, at: now, together, atOnce: Math.max(asked.atOnce, Math.min(together, MOST_AT_ONCE)) };
   if (!why) return;
   hand.started(now);
   log.debug(`Session ${s.id}: ${why}`);
@@ -1372,7 +1390,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
         ...base, method: decision.method, job, ...(abr ? { abr } : {}),
         ...(isFilm(job.opts) && !isAudioOnly && !preview ? {
           hand: new FilmInHand(job.segmentSeconds * 1000, now),
-          asked: { part: sp.startSegment, quality: abr ? abr.activeId : null, at: now, before: sp.startSegment },
+          asked: { part: sp.startSegment, quality: abr ? abr.activeId : null, at: now, together: 0, atOnce: 0 },
         } : {}),
       });
     } catch (e) {
