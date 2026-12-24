@@ -1,6 +1,6 @@
 // How much film a player has in hand (filmInHand.ts): from where the viewer is now to the end of what the player was sent.
 // First the reckoning by itself, then what a session makes of a player's requests and reports, over real HTTP.
-import { after, afterEach, test } from 'node:test';
+import { after, afterEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -20,6 +20,7 @@ const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.t
 const { getSession, partAsked, stopAllSessions } = await import('../src/services/playback.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
+const { bus, events } = await import('../src/services/events.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { buildApp } = await import('../src/app.ts');
 const { REMOVE, fakeConverter, until } = await import('./film-fake.ts');
@@ -64,6 +65,10 @@ function player(partSeconds = 4) {
     at: (position: number, now: number, rate: unknown = 1) => hand.position(position * 1000, true, rate, now * 1000),
     pausedAt: (position: number, now: number) => hand.position(position * 1000, false, 1, now * 1000),
     started: (now: number) => hand.started(now * 1000),
+    /** It asks for these parts. */
+    asks: (...parts: number[]) => parts.forEach((n) => hand.asked(n * partSeconds * 1000)),
+    /** It goes on with this part in another quality. */
+    changes: (part: number, now: number) => hand.changed(part * partSeconds * 1000, now * 1000),
     has: (now: number) => {
       const ms = hand.value(now * 1000);
       return ms === null ? null : ms / 1000;
@@ -162,6 +167,83 @@ test('a part that is still on its way is not in hand, nor is what comes after it
     p.sent(3, 8, 7, 6, 0);
     assert.equal(p.has(100), 9 * seconds);
   }
+});
+
+test('a part that is asked for again is not in hand, nor is what comes after it, until it has gone out again', () => {
+  for (const seconds of [4, 1]) {
+    const p = player(seconds);
+    p.sent(...upTo(15));
+    p.pausedAt(5 * seconds, 100);
+    assert.equal(p.has(100), 10 * seconds);
+    p.asks(8);
+    assert.equal(p.has(100), 3 * seconds);
+    // Other parts that go out in the meantime change nothing about that.
+    p.asks(15);
+    p.sent(15);
+    assert.equal(p.has(100), 3 * seconds);
+    // The first part and the last one; one that it never had.
+    p.asks(0, 15, 40);
+    p.sent(8);
+    assert.equal(p.has(100), 10 * seconds);
+    p.sent(0, 15);
+    assert.equal(p.has(100), 11 * seconds);
+    // The one that is playing.
+    p.asks(5);
+    assert.equal(p.has(100), 0);
+    // Twice at once, one of them given up: whichever goes out counts.
+    p.asks(5);
+    p.sent(5);
+    assert.equal(p.has(100), 11 * seconds);
+  }
+});
+
+test('a player that waits for the part where the viewer is has nothing in hand, also where nothing was sent before that part', () => {
+  for (const seconds of [4, 1]) {
+    // Resumed in part 300.
+    const p = player(seconds);
+    p.asks(300, 301, 302);
+    p.pausedAt(300.5 * seconds, 100);
+    assert.equal(p.has(100), 0, 'the first request of all');
+    p.sent(301, 302);
+    assert.equal(p.has(100), 0, 'of three at once the first is the last to go out');
+    p.asks(301, 300);
+    p.pausedAt(301.5 * seconds, 100);
+    assert.equal(p.has(100), 0, 'whichever of them is asked for first');
+    p.sent(301);
+    p.pausedAt(300.5 * seconds, 100);
+    p.sent(300);
+    assert.equal(p.has(100), 2.5 * seconds);
+    p.asks(300);
+    assert.equal(p.has(100), 0);
+    p.sent(300);
+    p.changes(300, 105);
+    assert.equal(p.has(105), 0, 'the same with another quality');
+    p.sent(300);
+    assert.equal(p.has(105), 0.5 * seconds);
+    // It asks for one place and says that it is in another: nobody knows.
+    p.pausedAt(20 * seconds, 106);
+    assert.equal(p.has(106), null);
+  }
+});
+
+test('another quality from a part on: that part and all after it are gone, what comes before it and the place stay', () => {
+  const p = player();
+  p.sent(...upTo(15));
+  p.at(20, 100);
+  p.changes(15, 102);
+  assert.equal(p.hand.startedAt, 102_000);
+  assert.equal(p.has(102), 38, 'on from the end');
+  p.changes(9, 105);
+  assert.equal(p.has(105), 11, 'from a part in the middle');
+  p.sent(9);
+  assert.equal(p.has(105), 15);
+  p.changes(5, 110);
+  assert.equal(p.has(110), 0, 'from before the place where the viewer is by now');
+  p.sent(5, 6);
+  assert.equal(p.has(110), 0, '28 s were sent, the viewer is at 30');
+  p.sent(7);
+  assert.equal(p.has(110), 2);
+  assert.equal(p.hand.reports, true);
 });
 
 test('stretches less than a second apart are one, whichever is sent last', () => {
@@ -372,6 +454,42 @@ test('a part whose connection is closed half-way is not in hand, nor what comes 
   assert.equal(await p.pausedAt(2), 22);
 });
 
+test('a part that is asked for again counts when either of two requests for it has gone out; one that was given up doesn\'t', async (t) => {
+  fakeConverter(() => ({ FAKE_PART_MS: 20 }));
+  const p = await device().play(film(7200));
+  await p.get(...upTo(6));
+  assert.equal(await p.pausedAt(2), 22);
+  // Too large to go out at once: one that nobody reads stays on its way.
+  const file = p.job.segmentPath(3);
+  const { size } = fs.statSync(file);
+  fs.truncateSync(file, 256 * 1024 ** 2);
+  const has = () => p.hand.value(filmTiming.now())! / 1000;
+  const { token } = issueToken(user.id, { deviceId: 'hand-again', deviceName: 'again', platform: 'web' });
+  const waiting = (t: TestContext) => new Promise<http.ClientRequest>((resolve, reject) => {
+    const req = http.get({ port, host: '127.0.0.1', path: `${p.at}/seg3.ts`, agent: false, headers: { authorization: `Bearer ${token}` } }, (res) => {
+      res.on('error', () => {}).once('readable', () => resolve(req));
+    });
+    req.on('error', reject);
+    t.after(() => req.destroy());
+  });
+  assert.equal((await p.ask('seg3.ts', 'HEAD')).status, 200);
+  assert.equal(has(), 22, 'a HEAD request brings nothing, and takes nothing away');
+  const first = await waiting(t);
+  assert.equal(has(), 10);
+  const second = await waiting(t);
+  assert.equal(has(), 10);
+  second.destroy();
+  await until('the end of one', () => answered.filter((x) => x.what === 'GET seg3.ts').length === 2);
+  assert.equal(has(), 10, 'given up');
+  // The other one still waits. A third that goes out completely counts for all.
+  fs.truncateSync(file, size);
+  await p.get(3);
+  assert.equal(has(), 22);
+  first.destroy();
+  await until('the end of the other', () => answered.filter((x) => x.what === 'GET seg3.ts').length === 4);
+  assert.equal(has(), 22);
+});
+
 test('a part whose file can\'t be read is not in hand', async () => {
   fakeConverter(() => ({ FAKE_PART_MS: 20 }));
   for (const adaptive of [false, true]) {
@@ -545,28 +663,140 @@ test('three parts at a time, the last of them first: what is in hand grows with 
   }
 });
 
-test('another quality: counted from there on, and the player keeps on reporting', async () => {
+/** A player of an adaptive film, with its two best qualities: `in1(5)` is part 5 in the one that it starts with. */
+async function choosing(o: Partial<PlaybackRequest> = {}) {
   fakeConverter(() => ({ FAKE_PART_MS: 20 }));
-  const p = await device().play(film(7200), { adaptive: true });
-  const [from, to] = [p.session.abr!.activeId, p.session.abr!.ladder.find((r) => r.id !== p.session.abr!.activeId)!.id];
-  await p.get(`r${from}.m3u8`, `r${from}_seg0.ts`, `r${from}_seg1.ts`);
-  assert.equal(await p.pausedAt(1), 7);
+  const p = await device().play(film(7200), { adaptive: true, ...o });
+  const { activeId, ladder } = p.session.abr!;
+  const other = ladder.find((r) => r.id !== activeId)!.id;
+  const has = () => {
+    const ms = p.hand.value(filmTiming.now());
+    return ms === null ? null : ms / 1000;
+  };
+  return { ...p, one: activeId, other, in1: (n: number) => `r${activeId}_seg${n}.ts`, in2: (n: number) => `r${other}_seg${n}.ts`, has };
+}
+
+test('the player goes on in another quality by itself: it keeps the parts it has, and the next ones come on top', async () => {
+  const p = await choosing();
+  await p.get(`r${p.one}.m3u8`, ...upTo(11).map(p.in1));
+  assert.equal(await p.pausedAt(21), 23);
   const begun = p.hand.startedAt;
-  await p.get(`r${to}.m3u8`);
+  // Neither the playlist of the other quality nor a part that there isn't is a change.
+  await p.get(`r${p.other}.m3u8`);
+  assert.equal((await p.ask('r9_seg11.ts')).status, 404);
   assert.equal(p.hand.startedAt, begun);
-  assert.equal(p.hand.value(filmTiming.now()), 7000);
-  assert.equal((await p.ask(`r9_seg2.ts`)).status, 404);
-  assert.equal(p.hand.startedAt, begun);
-  await p.get(`r${to}_seg2.ts`);
+  await p.get(p.in2(11));
   assert.ok(p.hand.startedAt > begun);
-  assert.equal(p.hand.value(filmTiming.now()), null);
+  assert.equal(p.has(), 27, 'without another report');
+  await p.get(p.in2(12));
+  assert.equal(p.has(), 31);
+  // A part that takes too long in one quality is asked for in the other.
+  await p.get(p.in1(12));
+  assert.equal(p.has(), 31);
   assert.equal(p.hand.reports, true);
-  // Nobody knows whether the player still has the parts of the other quality.
-  assert.equal(await p.pausedAt(3), null);
-  assert.equal(await p.pausedAt(5), 4);
-  await p.get(`r${to}_seg3.ts`);
-  assert.equal(await p.pausedAt(9), 7);
-  assert.deepEqual(said(p.session.id), ['start at part 0', `quality ${from} → ${to} from part 2`]);
+  assert.deepEqual(said(p.session.id), ['start at part 0', `quality ${p.one} → ${p.other} from part 11`, `quality ${p.other} → ${p.one} from part 12`]);
+});
+
+test('another quality from the part after the one on screen: what the player had after that is gone', async () => {
+  const p = await choosing();
+  await p.get(...upTo(21).map(p.in1));
+  assert.equal(await p.pausedAt(21), 63);
+  await p.get(p.in2(6));
+  assert.equal(p.has(), 7);
+  await p.get(p.in2(7));
+  assert.equal(p.has(), 11);
+  assert.deepEqual(said(p.session.id).slice(1), [`quality ${p.one} → ${p.other} from part 6`], 'fourteen parts back, and no skip');
+});
+
+test('another quality at once: the player has nothing left, and loads again from where the viewer is', async () => {
+  const p = await choosing();
+  await p.get(...upTo(21).map(p.in1));
+  assert.equal(await p.pausedAt(21), 63);
+  partAsked(p.session, { part: 5, quality: p.other });
+  assert.equal(p.has(), 0);
+  await p.get(p.in2(5));
+  assert.equal(p.has(), 3);
+  await p.get(p.in2(6), p.in2(7));
+  assert.equal(p.has(), 11);
+  assert.deepEqual(said(p.session.id).slice(1), [`quality ${p.one} → ${p.other} from part 5`]);
+});
+
+test('parts of the new quality that are asked for together: in hand ends before the first of them, in whatever order they come', async () => {
+  const p = await choosing();
+  const begin = p.session.asked!;
+  let time = filmTiming.now();
+  filmTiming.now = () => time;
+  const send = (n: number) => p.hand.sent(n * 4000, (n + 1) * 4000);
+  for (const first of [5, 6, 21]) {
+    for (const order of [[1, 0], ...orders(upTo(3)), ...orders(upTo(4))].map((x) => x.map((n) => first + n))) {
+      p.hand.started(time);
+      p.session.asked = { ...begin, at: time };
+      for (const n of upTo(21)) {
+        time += 4000;
+        partAsked(p.session, { part: n, quality: p.one });
+        send(n);
+      }
+      time += 4000;
+      p.hand.position(21_000, false, 1, time);
+      for (const n of order) {
+        time += 30;
+        partAsked(p.session, { part: n, quality: p.other });
+      }
+      const what = `${order} in the new quality`;
+      assert.equal(p.has(), Math.max(0, first * 4 - 21), what);
+      for (const n of [...order].reverse()) send(n);
+      assert.equal(p.has(), (first + order.length) * 4 - 21, `${what}, sent`);
+    }
+  }
+});
+
+test('what is a step back within what the player has, and what is a skip back', async () => {
+  // It has the parts 0 to 10, the viewer is in part 5, and it has asked for 11 to 20.
+  const steps = async (part: number, inAnother = true) => {
+    const p = await choosing();
+    let time = filmTiming.now();
+    filmTiming.now = () => time;
+    for (const n of upTo(21)) {
+      time += 4000;
+      partAsked(p.session, { part: n, quality: p.one });
+      if (n <= 10) p.hand.sent(n * 4000, (n + 1) * 4000);
+    }
+    p.hand.position(21_000, false, 1, time);
+    assert.equal(p.has(), 23);
+    time += 4000;
+    partAsked(p.session, { part, quality: inAnother ? p.other : p.one });
+    filmTiming.now = clock;
+    return p.has();
+  };
+  assert.equal(await steps(6), 3);
+  assert.equal(await steps(11), 23, 'the first that it doesn\'t have');
+  assert.equal(await steps(12), null, 'no part of what it has');
+  assert.equal(await steps(6, false), null, 'without another quality it is a skip, as ever');
+});
+
+test('another quality together with a skip: all is forgotten, as with any skip', async () => {
+  const p = await choosing();
+  await p.get(...upTo(21).map(p.in1));
+  assert.equal(await p.pausedAt(60), 24);
+  await p.get(p.in2(300));
+  assert.equal(p.has(), null);
+  assert.equal(await p.pausedAt(61), null, 'a report of the old place that was on its way');
+  await p.get(p.in2(301));
+  assert.equal(await p.pausedAt(1201), 7);
+  // Back to a place that the player doesn't have: the parts it had are for later, but the place it reported is another one.
+  const begun = p.hand.startedAt;
+  await p.get(p.in1(290));
+  assert.ok(p.hand.startedAt > begun);
+  await p.get(...upTo(11).map((n) => p.in1(291 + n)));
+  assert.equal(p.has(), null, 'until the next report');
+  assert.equal(await p.pausedAt(1161), 47);
+  // Back within what it has, but nobody has said yet where the viewer is.
+  await p.get(...upTo(8).map((n) => p.in1(500 + n)));
+  await p.get(p.in2(500));
+  assert.equal(await p.pausedAt(2001), 3);
+  assert.deepEqual(said(p.session.id).slice(1), [
+    `quality ${p.one} → ${p.other}, skip from part 20 to 300`, `quality ${p.other} → ${p.one}, skip from part 301 to 290`, 'skip from part 301 to 500', `quality ${p.one} → ${p.other}, skip from part 507 to 500`,
+  ]);
 });
 
 test('a run that starts by itself is no start: what is in hand stays as it is', async () => {
@@ -611,6 +841,113 @@ test('a report carries the speed of the player; without one, or with nonsense, i
   await near(speed('buffering'), 1, 'neither playing nor paused');
 });
 
+test('a report without a position that can be one says nothing about what is in hand; what is stored stays as it was', async () => {
+  fakeConverter(() => ({ FAKE_PART_MS: 20 }));
+  const p = await device().play(film(7200));
+  await p.get(...upTo(10));
+  // From the start of the film a position of 0 would be 40 s in hand.
+  assert.equal(await p.pausedAt(30), 10);
+  for (const [positionMs, stored] of [[undefined, 0], [null, 0], ['x', 0], ['', 0], [{}, 0], [[], 0], [false, 0], [-1, 0], [-5000, 0], ['12000', 12_000]] as const) {
+    await p.report(0, 'playing', { positionMs });
+    assert.equal(p.hand.value(filmTiming.now()), 10_000, `${JSON.stringify(positionMs)}: still paused at 30 s`);
+    assert.deepEqual([p.session.positionMs, p.session.state], [stored, 'playing']);
+  }
+  await p.report(0);
+  assert.equal(p.hand.value(filmTiming.now()), 40_000, 'the start of the film is a place too');
+});
+
+/** Everything that is kept or told about the film of a session. `heard`: what other parts of the server and the admins hear. */
+function watched(session: ReturnType<typeof getSession> & {}) {
+  const heard: string[] = [];
+  const names = ['playback.scrobble', 'playback.pause', 'playback.resume', 'playback.stop', 'playback.start'];
+  const on = names.map((name) => [name, () => void heard.push(name)] as const);
+  for (const [name, f] of on) bus.on(name, f);
+  const admin = { id: 'hand-admin', userId: user.id, isAdmin: true, deviceRowId: 'hand-admin', deviceName: 'admin', platform: 'web' as const, remoteState: null, send: (e: { type: string }) => void heard.push(e.type) };
+  events.add(admin);
+  return {
+    heard,
+    now: () => {
+      const { positionMs, state, durationMs, pausedMs, pausedSince, stalls, details } = session;
+      return structuredClone({ positionMs, state, durationMs, pausedMs, pausedSince, stalls, details, stored: db.all('SELECT * FROM user_data WHERE item_id = ?', session.itemId) });
+    },
+    done() {
+      for (const [name, f] of on) bus.off(name, f);
+      events.remove(admin);
+    },
+  };
+}
+
+test('the viewer skips: from that report on it counts from the new place, and nothing is kept of it', async () => {
+  fakeConverter(() => ({ FAKE_PART_MS: 20 }));
+  const p = await device().play(film(200));
+  await p.get(...upTo(15));
+  assert.equal(await p.pausedAt(10), 50);
+  // The sessions are told to the admins a moment later: that must be over.
+  await new Promise((r) => setTimeout(r, 400));
+  const w = watched(p.session);
+  try {
+    const before = w.now();
+    const skips = async (seconds: number, state = 'paused', more: Body = {}) => {
+      p.session.lastActivity = 0;
+      await p.report(seconds, state, { seeked: true, ...more });
+      assert.ok(p.session.lastActivity > 0, 'the session is in use');
+      const ms = p.hand.value(filmTiming.now());
+      return ms === null ? null : Math.round(ms / 100) / 10;
+    };
+    assert.equal(await skips(50), 10, 'inside of what it has');
+    assert.equal(await skips(62), 0, 'a little further');
+    assert.equal(await skips(66), null, 'further, but no further than a player goes on by itself');
+    await p.get(16);
+    assert.equal(p.hand.value(filmTiming.now()), 2000);
+    assert.equal(await skips(200, 'playing', { durationMs: 1, subtitleIndex: 3, stalls: 9, stallMs: 9, itemId: p.session.itemId }), null, 'the end of the film');
+    assert.equal(await skips(10), 50, 'and back');
+    // Its state and speed count as in any report.
+    await skips(10, 'playing', { playbackRate: 2 });
+    const t = filmTiming.now();
+    assert.ok(Math.abs(p.hand.value(t)! - p.hand.value(t + 5000)! - 10_000) < 1e-6);
+    // Without a place it says nothing, whatever else it says.
+    await skips(10);
+    assert.equal(await skips(0, 'playing', { positionMs: null }), 50);
+    assert.equal(await skips(20, 'stopped'), 40);
+    assert.ok(getSession(p.session.id), 'nor does it end the film');
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(w.now(), before);
+    assert.deepEqual(w.heard, []);
+    // The next ordinary report counts as always. (The control: this is what would have been kept.)
+    await p.report(199, 'playing', { seeked: false });
+    assert.notDeepEqual(w.now(), before);
+    assert.ok(w.heard.includes('playback.scrobble') && w.heard.includes('playback.resume'));
+  } finally {
+    w.done();
+  }
+});
+
+test('a skip in a session that the server doesn\'t know keeps nothing either; nobody reports one for somebody else', async () => {
+  fakeConverter(() => ({ FAKE_PART_MS: 20 }));
+  const d = device();
+  const itemId = film(7200);
+  const report = (id: string, body: Body) => d.send('POST', `/api/v1/playback/sessions/${id}/progress`, { positionMs: 600_000, state: 'playing', itemId, ...body });
+  const place = () => db.get<{ position_ms: number }>('SELECT position_ms FROM user_data WHERE item_id = ?', itemId)?.position_ms;
+  // With a token of a source plugin that is none, too.
+  for (const more of [{}, { sourceToken: 'x' }]) {
+    const r = await report('gone', { seeked: true, ...more });
+    assert.deepEqual([r.status, JSON.parse(r.body.toString()), place()], [200, { ok: false }, undefined]);
+  }
+  await report('gone', {});
+  assert.equal(place(), 600_000, 'an ordinary one is kept');
+  const p = await d.play(itemId);
+  const other = await createUser({ username: 'film-in-hand-2', password: 'pw-123456', isAdmin: true });
+  const { token } = issueToken(other.id, { deviceId: 'hand-other', deviceName: 'other', platform: 'web' });
+  const r = await app.inject({ method: 'POST', url: `/api/v1/playback/sessions/${p.session.id}/progress`, headers: { authorization: `Bearer ${token}` }, payload: { positionMs: 1000, state: 'playing', seeked: true } });
+  assert.equal(r.statusCode, 403);
+  assert.equal(p.hand.reports, false);
+  // A film that isn't converted has nothing to reckon. Its session goes on.
+  const direct = await d.start(film(7200), { deviceProfile: { videoCodecs: ['h264'], containers: ['mkv'], audioCodecs: ['dts'] } });
+  assert.equal(direct.method, 'direct');
+  assert.deepEqual(JSON.parse((await report(direct.sessionId, { seeked: true })).body.toString()), { ok: true });
+  assert.equal(getSession(direct.sessionId)!.positionMs, 0);
+});
+
 test('a Jellyfin app\'s session has one too, with its own requests and reports', async () => {
   fakeConverter(() => ({ FAKE_PART_MS: 20 }));
   const d = device();
@@ -629,8 +966,17 @@ test('a Jellyfin app\'s session has one too, with its own requests and reports',
   }
   await until('the answers', () => answered.filter((x) => /seg\d/.test(x.what)).length === 3);
   assert.equal(session.asked!.part, 1);
-  assert.equal((await d.send('POST', '/jellyfin/Sessions/Playing/Progress', { ItemId: guid, PlaySessionId: sid, PositionTicks: 30_000_000, IsPaused: true })).status, 204);
+  const report = async (more: Body) => assert.equal((await d.send('POST', '/jellyfin/Sessions/Playing/Progress', { ItemId: guid, PlaySessionId: sid, IsPaused: true, ...more })).status, 204);
+  await report({ PositionTicks: 30_000_000 });
   assert.equal(session.hand!.value(filmTiming.now()), 5000);
+  // Some reports only say that something else has changed.
+  for (const odd of [{}, { PositionTicks: null }, { PositionTicks: 'x' }, { PositionTicks: -10_000_000 }]) {
+    await report(odd);
+    assert.equal(session.hand!.value(filmTiming.now()), 5000, JSON.stringify(odd));
+    assert.equal(session.positionMs, 0, 'stored as before');
+  }
+  await report({ PositionTicks: '40000000' });
+  assert.equal(session.hand!.value(filmTiming.now()), 4000);
 });
 
 test('nothing but a converted film of known length has one', async () => {

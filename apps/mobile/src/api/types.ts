@@ -984,6 +984,11 @@ export interface ProgressReport {
    * in hand. 0.25 to 4; anything else counts as 1.
    */
   playbackRate?: number;
+  /**
+   * The viewer has just moved here, within the stream of a converted film: sent when they skip, not when the player has got
+   * there. For the server's planning only: nothing is saved, and only `positionMs`, `state` and `playbackRate` count.
+   */
+  seeked?: boolean;
 }
 
 /**

@@ -8,7 +8,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DownloadQuality, PlaybackPrepareRequest, PlaybackRequest, ProgressReport } from '@mediamax/shared';
 import { db } from '../db.js';
 import { clientHints, requireAdmin, requireUser, remoteAddr, requireActingUser } from '../http.js';
-import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, countEncoders, encoderLoad, getSession, listSessions, partAsked, sessionProgress, startPlayback, stopSession, touchSession, type AskedPart, type PlaySession } from '../services/playback.js';
+import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, countEncoders, encoderLoad, getSession, listSessions, partAsked, sessionProgress, sessionSeeked, startPlayback, stopSession, touchSession, type AskedPart, type PlaySession } from '../services/playback.js';
 import { revokeSourceSession, sourceHeartbeat } from '../services/sourceSessions.js';
 import { assertCanSee } from '../services/items.js';
 import { liveChannelStillAllowed, liveJobBySession } from '../services/livetv/livetv.js';
@@ -423,6 +423,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
   app.post<{ Params: { sessionId: string }; Body: ProgressReport }>('/playback/sessions/:sessionId/progress', async (req) => {
     const b = req.body ?? ({} as ProgressReport);
     const ctx = requireUser(req);
+    if (b.seeked === true) return sessionSeeked(ctx, req.params.sessionId, b);
     // A source-plugin stream's player (sourceSessions.ts): the token's session, registered again if it ended while the
     // stream plays on; the answer names the session to use from now on. An expired token reports as before.
     if (typeof b.sourceToken === 'string') {
@@ -435,7 +436,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
       }
     }
     const durationMs = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs) && b.durationMs > 0 ? b.durationMs : undefined;
-    return sessionProgress(ctx, req.params.sessionId, Number(b.positionMs) || 0, b.state ?? 'playing', durationMs, b.subtitleIndex, typeof b.itemId === 'string' ? b.itemId : undefined, { stalls: b.stalls, stallMs: b.stallMs, playbackRate: b.playbackRate });
+    return sessionProgress(ctx, req.params.sessionId, b.positionMs, b.state ?? 'playing', durationMs, b.subtitleIndex, typeof b.itemId === 'string' ? b.itemId : undefined, { stalls: b.stalls, stallMs: b.stallMs, playbackRate: b.playbackRate });
   });
 
   app.delete<{ Params: { sessionId: string } }>('/playback/sessions/:sessionId', async (req) => {

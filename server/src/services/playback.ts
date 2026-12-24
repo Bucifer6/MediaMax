@@ -268,7 +268,30 @@ export function stopSession(id: string, reason = 'stopped', notify = true) {
   broadcastSessions();
 }
 
-export function sessionProgress(ctx: AuthContext, id: string, positionMs: number, state: 'playing' | 'paused' | 'stopped', durationMs?: number, subtitleIndex?: number | null, itemId?: string, diag: { stalls?: unknown; stallMs?: unknown; playbackRate?: unknown } = {}) {
+/**
+ * Where the player says that the viewer is, for what it has in hand. Without a position that can be one it says nothing
+ * about that: taken for the start of the film, all that was sent would be in hand.
+ */
+function placeInHand(s: PlaySession, positionMs: unknown, state: unknown, playbackRate: unknown) {
+  if (typeof positionMs === 'number' && Number.isFinite(positionMs) && positionMs >= 0) s.hand?.position(positionMs, state !== 'paused', playbackRate, filmTiming.now());
+}
+
+/**
+ * The viewer has just skipped to here (ProgressReport.seeked). Only what the player has in hand is reckoned from there:
+ * nothing is kept or told of it, or a look at the end of a film would mark it as watched.
+ */
+export function sessionSeeked(ctx: AuthContext, id: string, r: { positionMs?: unknown; state?: unknown; playbackRate?: unknown }) {
+  const s = sessions.get(id);
+  if (!s) return { ok: false };
+  if (s.ctx.user.id !== ctx.user.id) throw forbidden();
+  s.lastActivity = Date.now();
+  placeInHand(s, r.positionMs, r.state, r.playbackRate);
+  return { ok: true };
+}
+
+/** `sentMs`: the position as the player sent it. One that can't be read is kept as 0, the start. */
+export function sessionProgress(ctx: AuthContext, id: string, sentMs: unknown, state: 'playing' | 'paused' | 'stopped', durationMs?: number, subtitleIndex?: number | null, itemId?: string, diag: { stalls?: unknown; stallMs?: unknown; playbackRate?: unknown } = {}) {
+  const positionMs = Number(sentMs) || 0;
   const s = sessions.get(id);
   if (!s) {
     // Sessions live in memory: after a server restart the player keeps reporting for a session we no longer know.
@@ -298,7 +321,7 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
     s.pausedSince = null;
   }
   s.positionMs = Math.max(0, positionMs);
-  s.hand?.position(s.positionMs, state !== 'paused', diag.playbackRate, filmTiming.now());
+  placeInHand(s, sentMs, state, diag.playbackRate);
   // Sessions started without a known length (source-plugin streams) learn it from the player.
   if (s.durationMs == null && typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0) s.durationMs = Math.round(durationMs);
   if (state !== 'stopped') s.state = state;
@@ -315,8 +338,9 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
 
 /**
  * The player of a converted film asks for a part of it. Called before the request waits for that part: a skip or another
- * quality counts from the moment on when the viewer or the player wanted it, and what the player had in hand until then is
- * forgotten. (When the converter starts a run by itself nothing changes for the player.)
+ * quality counts from the moment on when the viewer or the player wanted it. After a skip what the player had in hand is
+ * forgotten, with another quality only from this part on. (When the converter starts a run by itself nothing changes for
+ * the player.)
  */
 export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
   const { hand, asked, job } = s;
@@ -326,14 +350,19 @@ export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
   // Parts that a player asks for together arrive in any order: the first of them can come after the last, also after a skip.
   const soon = now - asked.at < l.togetherMs;
   const near = Math.abs(part - asked.part) <= Math.max(l.waitAhead + 1, MOST_AT_ONCE);
-  const why = quality !== asked.quality ? `quality ${asked.quality} → ${quality} from part ${part}`
-    : isSkip(asked.part, part, l, asked.atOnce) && !(soon && near) ? `skip from part ${asked.part} to ${part}` : null;
+  const change = quality !== asked.quality ? `quality ${asked.quality} → ${quality}` : null;
+  const from = part * job.segmentSeconds * 1000;
+  // hls.js that is told to change quality throws away what it has ahead of the viewer and goes on from there: no skip.
+  const goesBack = !!change && part < asked.part && hand.reaches(from);
+  const skip = isSkip(asked.part, part, l, asked.atOnce) && !(soon && near) && !goesBack ? `skip from part ${asked.part} to ${part}` : null;
+  const why = change ? (skip ? `${change}, ${skip}` : `${change} from part ${part}`) : skip;
   // The next ones follow the furthest of them, whichever arrived last.
   const together = soon ? asked.together + 1 : 1;
   s.asked = { part: why ? part : Math.max(asked.part, part), quality, at: now, together, atOnce: Math.max(asked.atOnce, Math.min(together, MOST_AT_ONCE)) };
-  if (!why) return;
-  hand.started(now);
-  log.debug(`Session ${s.id}: ${why}`);
+  if (skip) hand.started(now);
+  else if (change) hand.changed(from, now);
+  else hand.asked(from);
+  if (why) log.debug(`Session ${s.id}: ${why}`);
 }
 
 /** How late a file play's stop report may arrive (sent again after a lost connection) and keep its own time. */

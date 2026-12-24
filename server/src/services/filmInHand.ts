@@ -1,8 +1,8 @@
 /**
  * How much film a player has in hand: what it can still play if nothing more reaches it. No player says so; it is
  * estimated from the parts that have gone out to it and from where the viewer is now, which is the position it last
- * reported (every 10 s or so) and the time since then. One per session of a converted film. Pure: the times come from the
- * caller (filmTiming.now).
+ * reported (every 10 s or so, and when the viewer skips) and the time since then. One per session of a converted film.
+ * Pure: the times come from the caller (filmTiming.now).
  */
 import type { PartLimits } from './filmRuns.js';
 
@@ -13,7 +13,10 @@ const TOUCH_MS = 1000;
 const speedOf = (rate: unknown) => (typeof rate === 'number' && rate >= 0.25 && rate <= 4 ? rate : 1);
 
 export class FilmInHand {
-  /** The stretches of film that were sent since the last start, in the film's order. Those that touch are one. */
+  /**
+   * The stretches of film that were sent since the last start, in the film's order. Those that touch are one. A part that
+   * was asked for and hasn't gone out ends the one before it, or else is an empty one at its beginning.
+   */
   private stretches: { from: number; until: number }[] = [];
   /** What the player reported last since then, and when. */
   private place: { ms: number; playing: boolean; rate: number; at: number } | null = null;
@@ -22,11 +25,26 @@ export class FilmInHand {
   /** `partMs`: the length of the film's parts. `startedAt`: when the last start, skip or change of quality was. */
   constructor(private readonly partMs: number, public startedAt: number) {}
 
-  /** A start, a skip or a change of quality: what the player had may be thrown away, and the position it reported is another one. */
+  /** A start or a skip: what the player had may be thrown away, and the position it reported is another one. */
   started(now: number): void {
     this.startedAt = now;
     this.stretches = [];
     this.place = null;
+  }
+
+  /**
+   * The player goes on in another quality, with the part that begins here. It keeps what comes before that, and the viewer
+   * is still in the same place: a player that changes by itself goes on after its last part, and one that throws away what
+   * it had goes on from where that began.
+   */
+  changed(fromMs: number, now: number): void {
+    this.startedAt = now;
+    this.lacks(fromMs, Infinity);
+  }
+
+  /** The player asks for the part that begins here: it doesn't have it, or not any more, until it has gone out (again). */
+  asked(fromMs: number): void {
+    this.lacks(fromMs, fromMs + this.partMs);
   }
 
   /** The player reports where it is. `rate`: its speed as it sent it, if it did. */
@@ -43,17 +61,38 @@ export class FilmInHand {
     this.stretches = [...this.stretches.filter((s) => !touches(s)), one].sort((a, b) => a.from - b.from);
   }
 
+  /** Nothing between these two points is in hand, whatever was sent. */
+  private lacks(fromMs: number, untilMs: number): void {
+    this.stretches = [
+      ...this.stretches.filter((s) => s.from < fromMs).map((s) => ({ from: s.from, until: Math.min(s.until, fromMs) })),
+      ...this.stretches.filter((s) => s.from >= untilMs || s.until > untilMs).map((s) => ({ from: Math.max(s.from, untilMs), until: s.until })),
+    ];
+    this.sent(fromMs, fromMs);
+  }
+
+  /**
+   * The stretch of the position reported last. Up to one part behind a stretch counts as its end, since a player that has
+   * run dry reports the very end; up to one part before the first as its beginning.
+   */
+  private around(place: { ms: number }): { from: number; until: number } | null {
+    const s = this.stretches.findLast((x) => x.from <= place.ms) ?? this.stretches[0];
+    return s && place.ms >= s.from - this.partMs && place.ms <= s.until + this.partMs ? s : null;
+  }
+
+  /** Whether the player has the film from where it reported to be up to this point, or had it on the way there. */
+  reaches(ms: number): boolean {
+    const s = this.place && this.around(this.place);
+    return !!s && s.from <= ms && ms <= s.until;
+  }
+
   /**
    * In ms; null: unknown. It is measured in the stretch that holds the reported position, not up to the last part sent: a
-   * part in between can still be on its way, and a report that was sent just before a skip names the old place. Up to one
-   * part behind a stretch counts as its end, since a player that has run dry reports the very end; up to one part before
-   * the first as its beginning.
+   * part in between can still be on its way, and a report that was sent just before a skip names the old place.
    */
   value(now: number): number | null {
     const { place } = this;
-    if (!place) return null;
-    const s = this.stretches.findLast((x) => x.from <= place.ms) ?? this.stretches[0];
-    if (!s || place.ms < s.from - this.partMs || place.ms > s.until + this.partMs) return null;
+    const s = place && this.around(place);
+    if (!s) return null;
     const played = place.playing ? Math.max(0, now - place.at) * place.rate : 0;
     return Math.max(0, s.until - Math.max(place.ms, s.from) - played);
   }
