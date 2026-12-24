@@ -218,7 +218,8 @@ export function saveSubtitle(r: SaveRequest): string {
     const dir = path.dirname(r.videoPath);
     const base = stripExt(path.basename(r.videoPath));
     const tag = r.flag === 'forced' ? '.forced' : r.flag === 'hi' ? '.sdh' : '';
-    const mine = (p: string) => !!db.get('SELECT 1 FROM subtitle_downloads WHERE path = ? AND media_id = ?', p, r.mediaId);
+    // (A record stays when its video goes: a .mp4 that took the place of an .mkv takes over the subtitle saved for that one.)
+    const mine = (p: string) => !!db.get('SELECT 1 FROM subtitle_downloads d WHERE path = ? AND (media_id = ? OR NOT EXISTS (SELECT 1 FROM media WHERE id = d.media_id))', p, r.mediaId);
     // Never overwrite a sidecar that isn't this file's own: the admin put it there, or it was saved for a file that differs
     // from this one only in its extension. Then the provider is an extra tag, and with that name taken too it's the data folder.
     const target = ['', `.${safePart(r.provider)}`].map((by) => path.join(dir, `${base}.${lang}${tag}${by}.${r.ext}`)).find((p) => !fs.existsSync(p) || mine(p));

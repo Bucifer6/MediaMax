@@ -297,6 +297,29 @@ test('next to the video: files that differ only in their extension keep a subtit
   assert.deepEqual([uhd, hd, sd].flatMap(subtitleFiles), []);
 });
 
+test('next to the video: a file that takes the place of one with another extension takes its subtitle over with the next download', async (t) => {
+  title('upgrade', { old: { width: 1280, name: 'Upgrade (2020).mkv' }, new: { width: 1920, name: 'Upgrade (2020).mp4' } });
+  const [plain, tagged] = ['Upgrade (2020).en.srt', 'Upgrade (2020).en.opensubtitles.srt'].map((name) => path.join(root, 'upgrade', name));
+  updateSettings({ subtitles: { ...getSettings().subtitles!, saveMode: 'sidecar' } });
+  t.after(() => updateSettings({ subtitles: { ...getSettings().subtitles!, saveMode: 'data' } }));
+  const download = async (fileId: string, mediaId: string) => {
+    const r = await call('POST', '/items/upgrade/subtitles/download', { fileId, language: 'en', mediaId });
+    assert.equal(r.statusCode, 200, r.body);
+  };
+  await withOpenSubtitles(async () => {
+    await download('41', 'upgrade-old');
+    // What a scan does when the old file is gone. The subtitle stays, and so does its record.
+    fs.rmSync(pathOf('upgrade-old'));
+    db.run('DELETE FROM media WHERE id = ?', 'upgrade-old');
+    assert.deepEqual([subtitleFiles('upgrade-old'), fs.existsSync(plain)], [[plain], true]);
+    await download('42', 'upgrade-new');
+  });
+  assert.match(fs.readFileSync(plain, 'utf8'), /Hello from 42/);
+  assert.deepEqual([subtitleFiles('upgrade-new'), subtitleFiles('upgrade-old'), fs.existsSync(tagged)], [[plain], [], false], 'one subtitle, and it is the new file\'s');
+  assert.equal((await call('DELETE', '/items/upgrade/subtitles/3000')).statusCode, 200);
+  assert.equal(fs.existsSync(plain), false);
+});
+
 /** "Download missing subtitles" in English for the files of these titles. */
 async function missingSubtitles(titles: string[], numbers: Record<string, number>, saveMode: 'data' | 'sidecar' = 'data') {
   const before = getSettings().subtitles!;
