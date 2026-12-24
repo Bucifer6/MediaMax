@@ -28,7 +28,7 @@ const { authenticate, createUser, issueToken, updateMe } = await import('../src/
 const { getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { updateMusicSettings } = await import('../src/services/music/settings.ts');
 const { setProviderHttpOptions } = await import('../src/services/metadata/http.ts');
-const { buildQuery } = await import('../src/services/subtitleProviders/index.ts');
+const { autoDownload, buildQuery } = await import('../src/services/subtitleProviders/index.ts');
 const { movieHash } = await import('../src/services/subtitleProviders/opensubtitles.ts');
 const { getItem } = await import('../src/services/items.ts');
 const pairing = await import('../src/services/pairing.ts');
@@ -295,6 +295,52 @@ test('next to the video: files that differ only in their extension keep a subtit
   assert.deepEqual([uhd, hd, sd].map(listed), [[], [], [2000]]);
   assert.equal(await remove(2000, sd), 200);
   assert.deepEqual([uhd, hd, sd].flatMap(subtitleFiles), []);
+});
+
+/** "Download missing subtitles" in English for the files of these titles. */
+async function missingSubtitles(titles: string[], numbers: Record<string, number>, saveMode: 'data' | 'sidecar' = 'data') {
+  const before = getSettings().subtitles!;
+  updateSettings({ subtitles: { ...before, languages: ['en'], minScore: 0, saveMode } });
+  const byHash = new Map(Object.entries(numbers).map(([mediaId, n]) => [movieHash(pathOf(mediaId)), n]));
+  let saved = 0;
+  try {
+    const { hashes, downloads } = await withOpenSubtitles(async () => {
+      saved = await autoDownload(() => {}, (file) => titles.includes(path.basename(path.dirname(file))));
+    }, (hash) => byHash.get(hash) ?? 0);
+    return { saved, searches: hashes.length, downloads: downloads.sort() };
+  } finally {
+    updateSettings({ subtitles: before });
+  }
+}
+const nothing = { saved: 0, searches: 0, downloads: [] };
+const numbersOf = (mediaId: string) => db.all<{ n: string }>('SELECT provider_file_id n FROM subtitle_downloads WHERE media_id = ?', mediaId).map((r) => Number(r.n));
+
+test('"Download missing subtitles" gets each file its own, and nothing on the next run', async () => {
+  title('auto', { uhd: { width: 3840 }, hd: { width: 1920 } });
+  title('half', { uhd: { width: 3840, subs: [text(3, 'eng')] }, hd: { width: 1920 } });
+  title('single', { hd: { width: 1920 } });
+  const titles = ['auto', 'half', 'single'];
+  const numbers = { 'auto-uhd': 41, 'auto-hd': 42, 'half-uhd': 43, 'half-hd': 44, 'single-hd': 45 };
+  assert.deepEqual(await missingSubtitles(titles, numbers), { saved: 4, searches: 4, downloads: [41, 42, 44, 45] });
+  assert.deepEqual(['auto-uhd', 'auto-hd', 'half-uhd', 'half-hd', 'single-hd'].map(numbersOf), [[41], [42], [], [44], [45]]);
+  assert.deepEqual(await missingSubtitles(titles, numbers), nothing);
+});
+
+test('"Download missing subtitles" fetches a subtitle that fits several files of a title once', async () => {
+  for (const id of ['same-a', 'same-b']) title(id, { uhd: { width: 3840 }, hd: { width: 1920 } });
+  const files = ['same-a-uhd', 'same-a-hd', 'same-b-uhd', 'same-b-hd'];
+  const numbers = { 'same-a-uhd': 51, 'same-a-hd': 51, 'same-b-uhd': 52, 'same-b-hd': 52 };
+  assert.deepEqual(await missingSubtitles(['same-a', 'same-b'], numbers), { saved: 4, searches: 4, downloads: [51, 52] });
+  assert.deepEqual(files.map(numbersOf), [[51], [51], [52], [52]]);
+  for (const id of files) assert.match(fs.readFileSync(subtitleFiles(id)[0], 'utf8'), new RegExp(`Hello from ${numbers[id as keyof typeof numbers]}`));
+  assert.deepEqual(await missingSubtitles(['same-a', 'same-b'], numbers), nothing);
+
+  // Next to the video, one subtitle is there for both files of that name.
+  title('beside', { uhd: { width: 3840, name: 'Beside (2020).mkv' }, hd: { width: 1920, name: 'Beside (2020).mp4' } });
+  const first = await missingSubtitles(['beside'], { 'beside-uhd': 53, 'beside-hd': 54 }, 'sidecar');
+  assert.deepEqual([first.saved, first.searches, first.downloads.length], [1, 1, 1]);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'beside')).sort(), ['Beside (2020).en.srt', 'Beside (2020).mkv', 'Beside (2020).mp4']);
+  assert.deepEqual(await missingSubtitles(['beside'], {}, 'sidecar'), nothing);
 });
 
 test('"Generate with AI" listens to the file that plays', async () => {

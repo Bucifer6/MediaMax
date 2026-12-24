@@ -16,7 +16,7 @@ import { normLang } from '../probe.js';
 import { playedMedia } from '../playedMedia.js';
 import { logger } from '../../util/log.js';
 import { pluginSubtitleProviders } from '../plugins.js';
-import type { ProviderSubtitle, SubtitleProvider, SubtitleQuery } from './types.js';
+import type { DownloadedFile, ProviderSubtitle, SubtitleProvider, SubtitleQuery } from './types.js';
 import { movieHash, openSubtitlesProvider } from './opensubtitles.js';
 import { subsRoProvider } from './subsro.js';
 import { parseRelease, scoreRelease } from './release.js';
@@ -184,7 +184,7 @@ export interface ProcessedSubtitle { data: Buffer; ext: 'srt' | 'ass' | 'vtt'; f
  * Download one result and turn it into a clean UTF-8 subtitle file: archive unpacking (season packs by SxxEyy),
  * format detection, clean-up and optional alass sync. Exported for tests (no DB writes).
  */
-export async function fetchProcessed(provider: SubtitleProvider, raw: ProviderSubtitle, query: Pick<SubtitleQuery, 'season' | 'episode' | 'releaseName'> & { videoPath?: string | null; sync?: boolean }): Promise<ProcessedSubtitle> {
+export async function fetchProcessed(provider: Pick<SubtitleProvider, 'download'>, raw: ProviderSubtitle, query: Pick<SubtitleQuery, 'season' | 'episode' | 'releaseName'> & { videoPath?: string | null; sync?: boolean }): Promise<ProcessedSubtitle> {
   const file = await provider.download(raw);
   let data = file.data;
   let name = file.fileName || `${raw.id}.srt`;
@@ -233,8 +233,8 @@ export interface DownloadRequest {
   score?: number | null;
 }
 
-/** Returns the new subtitle's key (SubtitleStream). */
-export async function downloadSubtitle(itemId: string, req: DownloadRequest, mediaId?: string | null): Promise<string> {
+/** Returns the new subtitle's key (SubtitleStream). `fetched`: what the providers already sent, used again instead of downloading it twice. */
+export async function downloadSubtitle(itemId: string, req: DownloadRequest, mediaId?: string | null, fetched = new Map<string, DownloadedFile>()): Promise<string> {
   const media = playedMedia(itemId, mediaId);
   if (!media) throw notFound('No media for this item');
   const providerId = req.provider || 'opensubtitles';
@@ -242,12 +242,18 @@ export async function downloadSubtitle(itemId: string, req: DownloadRequest, med
   if (!provider) throw badRequest(`Unknown subtitle provider "${providerId}"`);
   const fileId = String(req.fileId);
   if (!/^[\w.:=-]{1,1000}$/.test(fileId)) throw badRequest('Invalid subtitle id');
-  const cached = recent.get(recentKey(providerId, fileId))?.raw;
+  const key = recentKey(providerId, fileId);
+  const cached = recent.get(key)?.raw;
   const raw: ProviderSubtitle = cached ?? { id: fileId, language: lang2(req.language), release: req.release ?? null, hearingImpaired: req.hearingImpaired, forced: req.forced };
   const lang = /^[a-z]{2,3}(-[a-z]{2})?$/i.test(req.language ?? '') ? lang2(req.language) : raw.language;
   const q = buildQuery(itemId, [lang], media.id);
   const s = getSettings().subtitles!;
-  const processed = await fetchProcessed(provider, { ...raw, language: lang }, { season: q.season, episode: q.episode, releaseName: q.releaseName, videoPath: media.path, sync: s.sync });
+  const download = async (r: ProviderSubtitle) => {
+    const file = fetched.get(key) ?? await provider.download(r);
+    fetched.set(key, file);
+    return file;
+  };
+  const processed = await fetchProcessed({ download }, { ...raw, language: lang }, { season: q.season, episode: q.episode, releaseName: q.releaseName, videoPath: media.path, sync: s.sync });
   const flag = req.forced ? 'forced' : req.hearingImpaired ? 'hi' : 'std';
   const score = req.score ?? scoreRelease(parseRelease(q.releaseName), raw.release, { hashMatch: raw.hashMatch, season: q.season, episode: q.episode }).score;
   const file = saveSubtitle({
@@ -266,23 +272,27 @@ export function autoDownloadEnabled(): boolean {
   return !!getSettings().subtitles?.languages.length && activeProviders().length > 0;
 }
 
-/** Auto-download preferred languages for media that lack them, picking the best-scoring release. */
+/** Auto-download preferred languages for media files that lack them (each file of a title its own), picking the best-scoring release. */
 export async function autoDownload(progress: (p: number) => void, filter?: (mediaPath: string) => boolean): Promise<number> {
   const s = getSettings().subtitles!;
   if (!autoDownloadEnabled()) return 0;
-  const rows = db.all(`SELECT i.id, m.id mid, m.subs, m.path FROM items i JOIN media m ON m.item_id = i.id
-    WHERE i.type IN ('movie','episode') AND m.path IS NOT NULL ORDER BY i.added_at DESC LIMIT 300`).filter((r) => !filter || filter(r.path));
+  const rows = db.all(`SELECT i.id, m.id mid, m.path FROM items i JOIN media m ON m.item_id = i.id
+    WHERE i.type IN ('movie','episode') AND m.path IS NOT NULL ORDER BY i.added_at DESC, i.id LIMIT 300`).filter((r) => !filter || filter(r.path));
   const exhausted = new Set<string>();
   const total = activeProviders().length;
+  // Several files of a title can get the same subtitle: it is downloaded once.
+  const fetched = new Map<string, DownloadedFile>();
   let n = 0;
   for (let i = 0; i < rows.length; i++) {
-    const subs = parseJson<SubtitleStream[]>(rows[i].subs, []);
+    if (rows[i].id !== rows[i - 1]?.id) fetched.clear();
+    // Read now: a subtitle just saved next to another file of the title can be this one's too.
+    const subs = parseJson<SubtitleStream[]>(db.get('SELECT subs FROM media WHERE id = ?', rows[i].mid)?.subs, []);
     for (const lang of s.languages) {
       const l3 = normLang(lang);
       if (subs.some((x) => x.language === l3 || x.language === lang)) continue;
       let results: ScoredResult[];
       try {
-        results = await searchScored(rows[i].id, [lang], exhausted);
+        results = await searchScored(rows[i].id, [lang], exhausted, rows[i].mid);
       } catch (e) {
         if ((e as HttpError).statusCode === 429) return n;
         log.debug(`Auto subtitle search failed: ${(e as Error).message}`);
@@ -292,7 +302,7 @@ export async function autoDownload(progress: (p: number) => void, filter?: (medi
       for (const c of candidates.slice(0, 3)) {
         if (exhausted.has(c.remote.provider)) continue;
         try {
-          await downloadSubtitle(rows[i].id, { provider: c.remote.provider, fileId: c.remote.fileId, language: lang, hearingImpaired: c.remote.hearingImpaired, release: c.remote.release, score: c.remote.score });
+          await downloadSubtitle(rows[i].id, { provider: c.remote.provider, fileId: c.remote.fileId, language: lang, hearingImpaired: c.remote.hearingImpaired, release: c.remote.release, score: c.remote.score }, rows[i].mid, fetched);
           n++;
           break;
         } catch (e) {
