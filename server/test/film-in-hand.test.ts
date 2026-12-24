@@ -545,6 +545,18 @@ test('a skip counts from the request on, not from its answer; until the next rep
   assert.deepEqual(said(p.session.id), ['start at part 0', 'skip from part 20 to 300', 'skip from part 301 to 20']);
 });
 
+test('after a skip a player has nothing in hand before the first part has gone out, also when the next ones went out before it', async () => {
+  fakeConverter(() => ({ FAKE_PART_MS: 20 }));
+  const p = await device().play(film(7200));
+  await p.get(0, 1);
+  for (const n of [100, 101, 102]) partAsked(p.session, { part: n, quality: null });
+  assert.equal(await p.pausedAt(401), 0);
+  for (const n of [101, 102]) p.hand.sent(n * 4000, (n + 1) * 4000);
+  assert.equal(p.hand.value(filmTiming.now()), 0);
+  p.hand.sent(400_000, 404_000);
+  assert.equal(p.hand.value(filmTiming.now()), 11_000);
+});
+
 test('a film that is resumed starts where it is asked for', async () => {
   fakeConverter(() => ({ FAKE_PART_MS: 20 }));
   const p = await device().play(film(7200), { startMs: 1_202_000 });

@@ -361,7 +361,7 @@ export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
   s.asked = { part: why ? part : Math.max(asked.part, part), quality, at: now, together, atOnce: Math.max(asked.atOnce, Math.min(together, MOST_AT_ONCE)) };
   if (skip) hand.started(now);
   else if (change) hand.changed(from, now);
-  else hand.asked(from);
+  hand.asked(from);
   if (why) log.debug(`Session ${s.id}: ${why}`);
 }
 
