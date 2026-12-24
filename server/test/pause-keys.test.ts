@@ -51,9 +51,11 @@ function source(): string {
 function paused(from = 0) {
   conversionTest.pause = 'keys';
   const runs: ChildProcess[] = [];
+  let words = '';
   converterSpawn.run = (file, args, o) => {
     assert.deepEqual([file, args.includes('-nostdin'), (o.stdio as string[])[0]], [config.ffmpeg, false, 'pipe']);
     runs.push(spawnIt(file, args, o));
+    runs.at(-1)!.stderr!.on('data', (d) => (words += d));
     return runs.at(-1)!;
   };
   const job = filmJob({ input: source(), durationSec: SECONDS, maxHeight: null, sourceHeight: 360, bitrate: 1000 });
@@ -62,6 +64,8 @@ function paused(from = 0) {
   return {
     job, runs,
     get pause() { return inside.pause; },
+    /** How many `p` it has read: it answers each of them. */
+    pauses: () => words.split('Transcoding is paused').length - 1,
     /** What the converter has written so far, unfinished parts too. */
     files: () => Object.fromEntries(fs.readdirSync(job.dir).map((name) => [name, fs.statSync(path.join(job.dir, name), { throwIfNoEntry: false })?.size])),
     /** Its answer to the key is no error, and in no log. */
@@ -128,17 +132,25 @@ test('paused and let go again in quick succession: it always goes on in the end'
   filmTiming.limits = (s) => ({ ...partLimits(s), pauseAbove: Infinity });
   const f = paused();
   await play(f.job, 0, 0);
-  // As soon as possible, about when the answer comes, and after it.
-  for (const wait of [0, 0, 0, 5, 20, 50, 90, 100, 110, 150, 200, 300]) {
-    for (let i = 0; i < 3; i++) {
+  // It reads a key every half a second, however many are waiting. The `u` comes as soon as possible, about when the `p` is
+  // read, and after that.
+  let sent = 0;
+  for (const wait of [0, 5, 100, 250, 400, 600]) {
+    for (let i = 0; i < 2; i++) {
       f.pause.set('room', true);
+      sent++;
       if (wait) await sleep(wait);
       f.pause.set('room', false);
     }
-    // Every key is read by then.
-    await sleep(700);
+    // New film proves nothing before the last `u` is read, too: an earlier one may have let it go on. That is the next key after
+    // the last `p`. And a second more, for what it would still finish if it stood still.
+    await until('every pause to be read', () => f.pauses() === sent);
+    await sleep(500 + 1000);
     await goesOn(f);
   }
+  // There is no key left to read: this is how it stays.
+  await sleep(2000);
+  await goesOn(f);
   assert.deepEqual([f.pause.works, f.pause.paused, f.runs.length], [true, false, 1]);
   f.quiet();
 });

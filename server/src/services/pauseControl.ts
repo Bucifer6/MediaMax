@@ -99,8 +99,8 @@ export class PauseLineFilter {
 }
 
 /**
- * How long a converter may take to answer the pause key (the shipped one: up to a quarter of a second), and how long after its
- * start: it reads its keys only once its source is open. Tests shorten them.
+ * How long a converter may take to answer the pause key (the shipped one reads one every half a second), and how long after
+ * its start: it reads its keys only once its source is open. Tests shorten them.
  */
 export const answerTiming = { ms: 2000, afterStartMs: 40_000 };
 /** How often it is looked whether the answer is overdue. */
