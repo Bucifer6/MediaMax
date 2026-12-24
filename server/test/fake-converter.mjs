@@ -67,7 +67,15 @@ function fitting(file, body) {
 const write = (file, whole) => {
   const body = fitting(file, whole);
   fs.writeFileSync(`${file}.tmp`, body);
-  fs.renameSync(`${file}.tmp`, file);
+  for (let tries = 0; ; tries++) {
+    try {
+      return fs.renameSync(`${file}.tmp`, file);
+    } catch (e) {
+      // Windows doesn't put a file in the place of one that somebody is just reading.
+      if (process.platform !== 'win32' || tries === 100) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
 };
 
 let paused = false;

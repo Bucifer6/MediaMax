@@ -16,8 +16,9 @@ const opts = (o: any = {}) => ({
 
 test('a job command is rewritten to read and write over HTTP on this server', () => {
   updateSettings({ transcoding: { hwAccel: 'none', segmentSeconds: 4 } as any });
-  const { args } = buildArgs(opts() as any, '/data/transcodes/job1', 0, 'none');
-  const r = rewriteArgsForWorker(args, { input: opts().input, outDir: '/data/transcodes/job1', base: `${BASE}/`, token: 'TOK' });
+  const outDir = path.resolve('/data/transcodes/job1');
+  const { args } = buildArgs(opts() as any, outDir, 0, 'none');
+  const r = rewriteArgsForWorker(args, { input: opts().input, outDir, base: `${BASE}/`, token: 'TOK' });
   assert.equal(r[r.indexOf('-i') + 1], `${BASE}/api/v1/workers/media/TOK`);
   assert.equal(r[r.indexOf('-hls_segment_filename') + 1], `${BASE}/api/v1/workers/out/TOK/seg%d.ts`);
   assert.deepEqual(r.slice(-3), ['-method', 'PUT', `${BASE}/api/v1/workers/out/TOK/ff.m3u8`]);
@@ -29,8 +30,8 @@ test('a job command is rewritten to read and write over HTTP on this server', ()
 
 test('fMP4 jobs upload their init segment next to the playlist', () => {
   updateSettings({ transcoding: { hwAccel: 'none', segmentSeconds: 4 } as any });
-  const { args } = buildArgs(opts({ videoCopy: true, sourceCodec: 'hevc', mode: 'remux' }) as any, '/t/j', 0, 'none');
-  const r = rewriteArgsForWorker(args, { input: opts().input, outDir: '/t/j', base: BASE, token: 'T' });
+  const { args } = buildArgs(opts({ videoCopy: true, sourceCodec: 'hevc', mode: 'remux' }) as any, path.resolve('/t/j'), 0, 'none');
+  const r = rewriteArgsForWorker(args, { input: opts().input, outDir: path.resolve('/t/j'), base: BASE, token: 'T' });
   assert.equal(r[r.indexOf('-hls_fmp4_init_filename') + 1], 'init.mp4', 'relative to the playlist URL');
   assert.equal(validateWorkerArgs(r, BASE), null);
 });
@@ -104,15 +105,16 @@ test('every command the transcoder builds for a remote job passes the worker che
   ];
   const caps = { hasFilter: () => true, features: { openclBt2390: true, subtitlesAlpha: true } };
   const device = { vaapiDevice: '/dev/dri/renderD128', gpuIndex: 1, caps };
+  const outDir = path.resolve('/data/transcodes/j');
   for (const algorithm of ['auto', 'hable', 'bt2446a']) {
     set({ transcoding: { toneMapAlgorithm: algorithm } as any });
     for (const hw of ['none', 'vaapi', 'nvenc', 'qsv', 'amf', 'videotoolbox', 'rkmpp', 'v4l2m2m']) for (const v of variants) {
       const o = { ...opts(), ...v };
       const ctxs: any[] = [{ hw }, { hw, decode: false }, { hw, gpuOverlay: false }, { hw, device }, { hw, device, platform: 'win32' }];
-      for (const path of ['software', 'libplacebo', 'vaapi', 'opencl', 'qsv', 'cuda']) ctxs.push({ hw, device, toneMap: path });
+      for (const toneMap of ['software', 'libplacebo', 'vaapi', 'opencl', 'qsv', 'cuda']) ctxs.push({ hw, device, toneMap });
       for (const ctx of ctxs) {
-        const { args } = build(o as any, '/data/transcodes/j', 3, ctx);
-        const r = rewriteArgsForWorker(args, { input: o.input, outDir: '/data/transcodes/j', base: BASE, token: 'TOK' });
+        const { args } = build(o as any, outDir, 3, ctx);
+        const r = rewriteArgsForWorker(args, { input: o.input, outDir, base: BASE, token: 'TOK' });
         assert.equal(validateWorkerArgs(r, BASE), null, `${hw} ${JSON.stringify(v)} ${JSON.stringify(ctx)}: ${r.join(' ')}`);
       }
     }

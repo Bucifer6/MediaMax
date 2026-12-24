@@ -19,14 +19,14 @@ const { getSettings, updateSettings } = await import('../src/services/settings.t
 const { registerSession, singleEncoders, stopSession } = await import('../src/services/playback.ts');
 const { authenticate, createUser, issueToken } = await import('../src/services/auth.ts');
 const reg = await import('../src/services/workers/registry.ts');
-const { FAKE, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
+const { FAKE, REMOVE, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-job-'));
 const cleanup: (() => void)[] = [];
 afterEach(() => {
   for (const f of cleanup.splice(0).reverse()) f();
 });
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => fs.rmSync(tmp, REMOVE));
 
 const FILM: TranscodeOptions = {
   input: path.resolve('/films/film.mkv'), startSec: 0, durationSec: 7200, mode: 'transcode', audioIndex: null, audioCopy: false, videoCopy: false,

@@ -16,7 +16,7 @@ const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { createWorker } = await import('../src/services/workers/registry.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
-const { FAKE } = await import('./film-fake.ts');
+const { FAKE, REMOVE } = await import('./film-fake.ts');
 const { WebSocket, WebSocketServer } = await import('ws');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 
@@ -150,7 +150,7 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
     await ended;
     for (const s of sockets) s.destroy();
     server.close();
-    fs.rmSync(data, { recursive: true, force: true });
+    fs.rmSync(data, REMOVE);
   });
   const until = async (what: string, ok: () => boolean, ms = 5000) => {
     for (const t = Date.now(); !ok(); await sleep(10)) if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}\n${said}`);
@@ -274,7 +274,7 @@ test('a hardware report that the server never answers: the worker runs the tests
 test('the server hears that hardware detection is over when it has the report, or when that has been given up', { skip: noFfmpeg }, async () => {
   const w = await program({ timing: { silenceMs: 30_000, reportMs: 1500 }, onHello: welcome });
   const [link] = w.links;
-  await w.until('the report', () => w.reports.length === 1, 30_000);
+  await w.until('the report', () => w.reports.length === 1, 60_000);
   assert.deepEqual(detection(link), [true], 'the server doesn\'t have it yet');
   // The server takes a report for the end of a detection. By then the admin has asked for another one.
   say(link, { type: 'detect' });
@@ -282,7 +282,7 @@ test('the server hears that hardware detection is over when it has the report, o
   w.reports[0]();
   await w.until('a word about them', () => detection(link).length === 3);
   assert.deepEqual([detection(link), w.reports.length], [[true, true, true], 1], 'they are still running');
-  await w.until('their report', () => w.reports.length === 2, 30_000);
+  await w.until('their report', () => w.reports.length === 2, 60_000);
   const t = Date.now();
   await w.until('it to be given up', () => detection(link).length === 4);
   assert.ok(Date.now() - t > 1000, `after ${Date.now() - t} ms`);

@@ -16,9 +16,10 @@ import { TranscodeJob, filmTiming, type TranscodeOptions } from '../src/services
 import * as reg from '../src/services/workers/registry.ts';
 import { freeSpace } from '../src/util/freeSpace.ts';
 import { recentLogLines } from '../src/util/log.ts';
+import { REMOVE } from './film-fake.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-jobs-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => fs.rmSync(tmp, REMOVE));
 
 const usual = { ...filmTiming };
 const realBytes = freeSpace.bytes;

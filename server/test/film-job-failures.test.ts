@@ -385,7 +385,8 @@ test('a converter that is ended from outside has not failed: it is started again
   job.start(0);
   await ask(job, 2);
   process.kill(fake.runs[0].pid, 'SIGKILL');
-  await until('the next run', () => fake.runs.length === 2, 1500);
+  // (On Windows it looks like any other that failed, which is tried again only when somebody waits for a part.)
+  if (process.platform !== 'win32') await until('the next run', () => fake.runs.length === 2, 1500);
   await play(job, 3, 12);
   assert.equal(job.failed, null);
 });

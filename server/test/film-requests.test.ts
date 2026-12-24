@@ -20,7 +20,7 @@ const { probe } = await import('../src/services/probe.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { diskCheck } = await import('../src/util/onDisk.ts');
 const { buildApp } = await import('../src/app.ts');
-const { fakeConverter, sleep, until } = await import('./film-fake.ts');
+const { REMOVE, fakeConverter, sleep, until } = await import('./film-fake.ts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-requests-'));
 const user = await createUser({ username: 'film-requests', password: 'pw-123456', isAdmin: true });
@@ -31,7 +31,7 @@ const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, REMOVE);
 });
 const usual = { ...filmTiming };
 const realBytes = freeSpace.bytes;

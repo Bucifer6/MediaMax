@@ -1,6 +1,6 @@
 // A film that is paused with the keys the FFmpeg that comes with Vibe reads, as on Windows, by that very program:
 // VIBE_PAUSE_FFMPEG names it. Any other one doesn't know them. Everything around it: pause-control.test.ts.
-import { afterEach, test } from 'node:test';
+import { after, afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -18,7 +18,7 @@ const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { converterSpawn, filmTiming } = await import('../src/services/transcoder.ts');
 const { partLimits } = await import('../src/services/filmRuns.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { sleep, until } = await import('./film-fake.ts');
+const { REMOVE, sleep, until } = await import('./film-fake.ts');
 const { filmJob, play } = await import('./film-jobs.ts');
 type Control = import('../src/services/pauseControl.ts').PauseControl;
 
@@ -30,18 +30,19 @@ afterEach(() => {
 });
 
 const SECONDS = 1800;
+let dir = '';
 let film = '';
+after(() => dir && fs.rmSync(dir, REMOVE));
 /** Half an hour of film, so that no run gets to its end by itself: made once, of 20 s that are repeated. */
 function source(): string {
   if (film) return film;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-pause-keys-'));
-  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-pause-keys-'));
   const run = (...args: string[]) => {
     const r = spawnSync(config.ffmpeg, ['-v', 'error', '-nostdin', '-y', ...args], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
   };
   const piece = path.join(dir, 'piece.mkv');
-  run('-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', '20', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '24', '-pix_fmt', 'yuv420p', '-c:a', 'aac', piece);
+  run('-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', '20', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '35', '-g', '24', '-pix_fmt', 'yuv420p', '-c:a', 'aac', piece);
   run('-stream_loop', String(SECONDS / 20 - 1), '-i', piece, '-c', 'copy', '-t', String(SECONDS), path.join(dir, 'film.mkv'));
   return (film = path.join(dir, 'film.mkv'));
 }
@@ -51,7 +52,7 @@ function paused(from = 0) {
   conversionTest.pause = 'keys';
   const runs: ChildProcess[] = [];
   converterSpawn.run = (file, args, o) => {
-    assert.deepEqual([file, args.includes('-nostdin'), (o.stdio as string[])[0]], [converter, false, 'pipe']);
+    assert.deepEqual([file, args.includes('-nostdin'), (o.stdio as string[])[0]], [config.ffmpeg, false, 'pipe']);
     runs.push(spawnIt(file, args, o));
     return runs.at(-1)!;
   };

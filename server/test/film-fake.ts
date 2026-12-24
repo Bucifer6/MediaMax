@@ -10,7 +10,9 @@ import { converterSpawn } from '../src/services/transcoder.ts';
 
 export const FAKE = fileURLToPath(new URL('./fake-converter.mjs', import.meta.url));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-fake-'));
-after(() => fs.rmSync(dir, { recursive: true, force: true }));
+/** For a test's own folder at its end. Windows doesn't remove what a program that is just ending still has open. */
+export const REMOVE = { recursive: true, force: true, maxRetries: 20, retryDelay: 100 };
+after(() => fs.rmSync(dir, REMOVE));
 const realRun = converterSpawn.run;
 afterEach(() => {
   converterSpawn.run = realRun;

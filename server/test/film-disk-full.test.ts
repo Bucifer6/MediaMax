@@ -300,10 +300,10 @@ test('a worker\'s run of which nothing could be written proves nothing, whatever
 test('a quota that is used up is a full disk too', async () => {
   let free = 0;
   freeSpace.bytes = () => free;
-  // Node has no name for it.
-  const errno = -(os.constants.errno.EDQUOT ?? 122);
+  // Node has no name for it, only the system's number. (Windows doesn't have that either.)
+  const errno = -os.constants.errno.EDQUOT;
   const w = await workerJob('Quota shed');
-  noRoomForUploads({ code: `Unknown system error ${errno}`, errno });
+  noRoomForUploads(errno ? { code: `Unknown system error ${errno}`, errno } : { code: 'EDQUOT' });
   w.job.start(20);
   const asked = refused(w.job, 20, 503, 'segment_disk_full');
   await w.put(20, 'x'.repeat(200));

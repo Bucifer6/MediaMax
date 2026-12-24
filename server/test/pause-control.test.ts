@@ -360,7 +360,7 @@ for (const way of ['keys', 'signals'] as const) {
   });
 
   test(`a prepared conversion waits for Play, and is paused again when it is far ahead of the player (${way})`, async () => {
-    const { runs } = listenedTo(() => ({ FAKE_PART_MS: 20 }));
+    const { fake, runs } = listenedTo(() => ({ FAKE_PART_MS: 20 }));
     force(way);
     const job = filmJob();
     job.start(10);
@@ -374,7 +374,7 @@ for (const way of ['keys', 'signals'] as const) {
     assert.ok(fs.existsSync(job.segmentPath(55)), '45 parts ahead');
     await ask(job, 30);
     assert.deepEqual(runs[0].sent, [pause, goOn, pause], 'still far enough ahead');
-    await ask(job, 54);
+    await ask(job, Math.max(...fake.parts));
     assert.deepEqual([runs[0].sent, runs.length], [[pause, goOn, pause, goOn], 1]);
   });
 

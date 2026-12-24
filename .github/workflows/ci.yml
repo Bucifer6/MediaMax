@@ -45,12 +45,13 @@ jobs:
       - working-directory: server
         run: node --import tsx --import ./test/setup.ts --test --test-name-pattern="Windows path checks|Windows library junctions|differs only in case" test/security-fixes-2.test.ts
 
-  # The shipped ffmpeg.exe itself: pausing with keys, ending while paused, stopping at a finished part. No npm ci: both
-  # scripts need only Node. The token is for the GitHub API's rate limit (fetch-ffmpeg.mjs).
+  # The shipped ffmpeg.exe itself: pausing with keys, ending while paused, stopping at a finished part. Then the server's
+  # tests of film conversions, which Windows pauses, ends and cleans up after in its own way. The token is for the GitHub
+  # API's rate limit (fetch-ffmpeg.mjs).
   windows-converter:
     name: Windows converter checks
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
@@ -58,8 +59,31 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
       - run: node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
       - run: node scripts/windows-converter-check.mjs --ffmpeg build/ffmpeg/ffmpeg.exe
+      - run: npm ci
+      - run: npm run build -w shared
+      # Two files at a time: most of these tests look at how long something takes. None of them may be skipped here, or
+      # nobody would notice that Windows isn't tested any more.
+      - name: Film conversions, paused with keys
+        working-directory: server
+        shell: bash
+        env:
+          VIBE_PAUSE_FFMPEG: ${{ github.workspace }}\build\ffmpeg\ffmpeg.exe
+          MEDIAMAX_FFMPEG: ${{ github.workspace }}\build\ffmpeg\ffmpeg.exe
+          MEDIAMAX_FFPROBE: ${{ github.workspace }}\build\ffmpeg\ffprobe.exe
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          node --disable-warning=ExperimentalWarning --import tsx --import ./test/setup.ts --test --test-concurrency=2 --test-reporter=tap \
+            test/{pause-control,pause-keys,film-runs,film-job,film-job-failures,film-requests,film-cut-short,film-disk-full,film-source-lost,remote-workers,worker-socket}.test.ts \
+            | tee "$RUNNER_TEMP/film-tests.txt"
+          if ! grep -Eq '^# skipped 0\s*$' "$RUNNER_TEMP/film-tests.txt"; then
+            echo "::error::Tests were skipped on Windows."
+            grep -E '# SKIP' "$RUNNER_TEMP/film-tests.txt" || true
+            exit 1
+          fi
 
   web:
     name: Web app build
