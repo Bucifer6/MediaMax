@@ -283,6 +283,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `subocr/queue.ts` (jobs in `subtitle_ocr_jobs`, pipeline, runner), `routes/subtitleOcr.ts` (admin API). Task
   `subtitle-ocr` (off unless `ServerSettings.subtitles.ocr.scheduled`; a disk task). Web: `admin/SubtitleSettings.tsx`
   (settings + queue), `components/OcrSubtitleOffer.tsx` (per title, in the subtitle search). Tests: `server/test/subtitle-ocr.test.ts`.
+- Owns data: a subtitle saved next to the video belongs to one file (`subtitle_downloads.media_id`), also when the title has
+  another file with the same name and a different extension: only the owner replaces or deletes it. The other lists it as
+  1000+, so both lists are renewed after a download or delete (`refreshSharedSubs`). Tests: `server/test/played-media.test.ts`.
 - Owns data: OCR results are saved like downloads (`subtitle_downloads`, provider `ocr`, file id `s<stream index>`, title in
   `release`); `downloadedSubs` turns them into tracks with `ocrOf`. `subtitleTrackList(…, { preferOcr })` leaves a bitmap
   track with a text copy out of `burnIn` (setting `subtitles.ocr.preferOverBurnIn`, default on).

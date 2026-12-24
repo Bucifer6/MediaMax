@@ -25,7 +25,7 @@ import { cleanSubtitle } from './cleanup.js';
 import { opensOtherSources } from '../../util/sniff.js';
 import { syncWithAlass } from './tools.js';
 import { lang2 } from './lang.js';
-import { providerLabel, refreshMediaSubs, saveSubtitle, setProviderLabel, subtitleKey } from './storage.js';
+import { providerLabel, refreshSharedSubs, saveSubtitle, setProviderLabel, subtitleKey } from './storage.js';
 
 export { deleteDownloadedSubtitle } from './storage.js';
 
@@ -255,7 +255,7 @@ export async function downloadSubtitle(itemId: string, req: DownloadRequest, med
     release: raw.release ?? null, score, synced: processed.synced, mode: s.saveMode,
   });
   log.info(`Saved ${providerLabel(providerId)} subtitle ${path.basename(file)}${processed.fixes.length ? ` (${processed.fixes.join(', ')})` : ''}${processed.synced ? ', synced with alass' : ''}`);
-  refreshMediaSubs(media.id);
+  refreshSharedSubs(media.id);
   return subtitleKey(file);
 }
 

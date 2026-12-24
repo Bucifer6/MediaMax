@@ -3,9 +3,10 @@
  *
  *  - "data" (default, the original behaviour): <data>/subtitles/<mediaId>/<lang>.<std|hi|forced>.<id>.<ext>, so
  *    read-only libraries work. Listed with index 2000+.
- *  - "sidecar": next to the video as "<Video name>.<lang>[.forced|.sdh].<ext>" (falls back to the data folder when
- *    the library is read-only). Sidecars Vibe wrote are recorded in `subtitle_downloads` and listed with index
- *    3000+ so the UI can delete them; other sidecars keep 1000+.
+ *  - "sidecar": next to the video as "<Video name>.<lang>[.forced|.sdh].<ext>", with the provider's name before the
+ *    extension when that name is taken. Falls back to the data folder when both names are taken or the library is
+ *    read-only. Sidecars Vibe wrote are recorded in `subtitle_downloads` and listed with index 3000+ so the UI can
+ *    delete them; other sidecars keep 1000+.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -172,13 +173,23 @@ export function refreshMediaSubs(mediaId: string) {
   db.run('UPDATE media SET subs = ? WHERE id = ?', JSON.stringify([...embedded, ...externalSubs(mediaId, m.path)]), mediaId);
 }
 
+/** refreshMediaSubs, also for the title's files that differ from this one only in their extension: what is next to it is next to them. */
+export function refreshSharedSubs(mediaId: string) {
+  refreshMediaSubs(mediaId);
+  const m = db.get<{ item_id: string; path: string | null }>('SELECT item_id, path FROM media WHERE id = ?', mediaId);
+  if (!m?.path) return;
+  for (const other of db.all<{ id: string; path: string }>('SELECT id, path FROM media WHERE item_id = ? AND id != ? AND path IS NOT NULL', m.item_id, mediaId)) {
+    if (stripExt(other.path) === stripExt(m.path)) refreshMediaSubs(other.id);
+  }
+}
+
 export function deleteDownloadedSubtitle(mediaId: string, index: number) {
   const m = db.get<{ path: string | null }>('SELECT path FROM media WHERE id = ?', mediaId);
   const s = externalSubs(mediaId, m?.path ?? null).find((x) => x.index === index && x.index >= 2000) as StoredSub | undefined;
   if (!s) throw notFound('Subtitle not found');
   fs.rmSync(s.path, { force: true });
   db.run('DELETE FROM subtitle_downloads WHERE path = ?', s.path);
-  refreshMediaSubs(mediaId);
+  refreshSharedSubs(mediaId);
 }
 
 const safePart = (s: string) => s.replace(/[^\w-]+/g, '_').slice(0, 80) || 'x';
@@ -207,11 +218,11 @@ export function saveSubtitle(r: SaveRequest): string {
     const dir = path.dirname(r.videoPath);
     const base = stripExt(path.basename(r.videoPath));
     const tag = r.flag === 'forced' ? '.forced' : r.flag === 'hi' ? '.sdh' : '';
-    let target = path.join(dir, `${base}.${lang}${tag}.${r.ext}`);
-    const mine = (p: string) => !!db.get('SELECT 1 FROM subtitle_downloads WHERE path = ?', p);
-    // Never overwrite a sidecar the admin put there: add the provider as an extra tag instead.
-    if (fs.existsSync(target) && !mine(target)) target = path.join(dir, `${base}.${lang}${tag}.${safePart(r.provider)}.${r.ext}`);
-    try {
+    const mine = (p: string) => !!db.get('SELECT 1 FROM subtitle_downloads WHERE path = ? AND media_id = ?', p, r.mediaId);
+    // Never overwrite a sidecar that isn't this file's own: the admin put it there, or it was saved for a file that differs
+    // from this one only in its extension. Then the provider is an extra tag, and with that name taken too it's the data folder.
+    const target = ['', `.${safePart(r.provider)}`].map((by) => path.join(dir, `${base}.${lang}${tag}${by}.${r.ext}`)).find((p) => !fs.existsSync(p) || mine(p));
+    if (target) try {
       fs.writeFileSync(target, r.data);
       file = target;
     } catch (e) {

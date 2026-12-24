@@ -48,11 +48,11 @@ const text = (index: number, language: string, o: object = {}) => ({ index, code
 const pictures = (index: number, language: string) => text(index, language, { codec: 'hdmv_pgs_subtitle' });
 
 const RELEASE: Record<string, string> = { uhd: '2160p.BluRay.x265-ONE', hd: '1080p.WEB-DL.x264-TWO' };
-/** A title whose files are `<title>-<key>`; the widest is the main file. */
-function title(id: string, files: Record<string, { width: number; audio?: object[]; subs?: object[]; url?: string }>) {
+/** A title whose files are `<title>-<key>`; the widest is the main file. `name`: the file's own name, else one after its release. */
+function title(id: string, files: Record<string, { width: number; audio?: object[]; subs?: object[]; url?: string; name?: string }>) {
   db.insert('items', { id, library_id: 'played-lib', type: 'movie', title: `Film ${id}`, sort_title: id, duration_ms: 7_200_000, added_at: now, updated_at: now });
   for (const [key, f] of Object.entries(files)) {
-    const file = f.url ? null : path.join(root, id, `Film.${id}.2020.${RELEASE[key] ?? key}.mkv`);
+    const file = f.url ? null : path.join(root, id, f.name ?? `Film.${id}.2020.${RELEASE[key] ?? key}.mkv`);
     if (file) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       // Large enough for a movie hash, and each its own.
@@ -168,24 +168,31 @@ test('the named file, else the widest; a file of another title is not found', as
 
 /* ----------------------------------- subtitles ---------------------------------- */
 
-/** OpenSubtitles, for as long as `run` takes. Returns the movie hashes searched for. */
-async function withOpenSubtitles(run: () => Promise<void>): Promise<(string | null)[]> {
+/**
+ * OpenSubtitles, for as long as `run` takes: every search finds one subtitle, with the number `found` gives for the movie
+ * hash. Returns the movie hashes searched for and the numbers of the subtitles downloaded.
+ */
+async function withOpenSubtitles(run: () => Promise<void>, found: (hash: string | null) => number = () => 11) {
   const real = globalThis.fetch;
   const hashes: (string | null)[] = [];
+  const downloads: number[] = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.host === 'files.example') return new Response('1\n00:00:01,000 --> 00:00:02,000\nHello\n');
+    if (url.host === 'files.example') return new Response(`1\n00:00:01,000 --> 00:00:02,000\nHello from ${url.pathname.slice(1)}\n`);
     if (url.host !== 'api.opensubtitles.com') return real(input, init);
-    if (url.pathname.endsWith('/download')) return Response.json({ link: 'https://files.example/1.srt' });
+    if (url.pathname.endsWith('/download')) {
+      downloads.push(JSON.parse(String(init!.body)).file_id);
+      return Response.json({ link: `https://files.example/${downloads.at(-1)}` });
+    }
     hashes.push(url.searchParams.get('moviehash'));
-    return Response.json({ data: [{ attributes: { language: 'en', release: `Film.film.2020.${RELEASE.hd}`, files: [{ file_id: 11, file_name: 'x.srt' }] } }] });
+    return Response.json({ data: [{ attributes: { language: 'en', release: `Film.film.2020.${RELEASE.hd}`, files: [{ file_id: found(hashes.at(-1)!), file_name: 'x.srt' }] } }] });
   }) as typeof fetch;
   try {
     await run();
   } finally {
     globalThis.fetch = real;
   }
-  return hashes;
+  return { hashes, downloads };
 }
 const subtitleFiles = (mediaId: string) => db.all<{ path: string }>('SELECT path FROM subtitle_downloads WHERE media_id = ?', mediaId).map((r) => r.path);
 
@@ -200,7 +207,7 @@ test('subtitle search asks for the release that plays', async () => {
   assert.deepEqual(asked(), about(UHD));
   assert.throws(() => asked(OTHER), { statusCode: 404 });
 
-  const hashes = await withOpenSubtitles(async () => {
+  const { hashes } = await withOpenSubtitles(async () => {
     const hd = await call('GET', `/items/film/subtitles/search?languages=en&mediaId=${HD}`);
     assert.equal(hd.statusCode, 200, hd.body);
     const main = await call('GET', '/items/film/subtitles/search?languages=en');
@@ -236,6 +243,58 @@ test('a subtitle is saved with, and deleted from, the file that plays', async ()
   assert.deepEqual([hdFile, uhdFile].map((f) => fs.existsSync(f)), [false, true]);
   assert.equal((await call('DELETE', '/items/film/subtitles/2000')).statusCode, 200);
   assert.equal(fs.existsSync(uhdFile), false);
+});
+
+test('next to the video: files that differ only in their extension keep a subtitle each', async (t) => {
+  title('stems', { uhd: { width: 3840, name: 'Stems (2020).mkv' }, hd: { width: 1920, name: 'Stems (2020).mp4' }, sd: { width: 640, name: 'Stems (2020).avi' } });
+  const [uhd, hd, sd] = ['stems-uhd', 'stems-hd', 'stems-sd'];
+  const beside = (name: string) => path.join(root, 'stems', name);
+  const plain = beside('Stems (2020).en.srt');
+  const tagged = beside('Stems (2020).en.opensubtitles.srt');
+  updateSettings({ subtitles: { ...getSettings().subtitles!, saveMode: 'sidecar' } });
+  t.after(() => updateSettings({ subtitles: { ...getSettings().subtitles!, saveMode: 'data' } }));
+
+  const download = async (fileId: string, mediaId?: string) => {
+    const r = await call('POST', '/items/stems/subtitles/download', { fileId, language: 'en', mediaId });
+    assert.equal(r.statusCode, 200, r.body);
+  };
+  const remove = async (index: number, mediaId?: string) => (await call('DELETE', `/items/stems/subtitles/${index}${mediaId ? `?mediaId=${mediaId}` : ''}`)).statusCode;
+  const textOf = (file: string) => /Hello from (\d+)/.exec(fs.readFileSync(file, 'utf8'))![1];
+  /** The numbers a file's list has, and that every subtitle in it is there. */
+  const listed = (mediaId: string) => (JSON.parse(db.get<{ subs: string }>('SELECT subs FROM media WHERE id = ?', mediaId)!.subs) as { index: number; path: string }[]).map((s) => {
+    assert.ok(fs.existsSync(s.path), `${mediaId} lists ${path.basename(s.path)}, which is gone`);
+    return s.index;
+  }).sort();
+
+  await withOpenSubtitles(async () => {
+    await download('31');
+    assert.deepEqual([subtitleFiles(uhd), textOf(plain)], [[plain], '31']);
+    await download('32', hd);
+    assert.deepEqual([subtitleFiles(uhd), textOf(plain)], [[plain], '31'], "the main file's subtitle is left alone");
+    assert.deepEqual([subtitleFiles(hd), textOf(tagged)], [[tagged], '32']);
+    // Both names belong to other files: the data folder.
+    await download('33', sd);
+    const [inData] = subtitleFiles(sd);
+    assert.ok(inData.startsWith(path.join(config.dataDir, 'subtitles', sd)), inData);
+    assert.deepEqual([plain, tagged, inData].map(textOf), ['31', '32', '33']);
+    // A file's own subtitle is replaced, as ever.
+    await download('34');
+    await download('35', hd);
+    assert.deepEqual([plain, tagged, inData].map(textOf), ['34', '35', '33']);
+    assert.deepEqual([uhd, hd, sd].map((id) => subtitleFiles(id).length), [1, 1, 1]);
+  });
+
+  // Each can delete its own (3000: next to the video, 2000: data folder); the others' are listed, not deletable.
+  assert.deepEqual([uhd, hd, sd].map(listed), [[1000, 3000], [1000, 3000], [1000, 1001, 2000]]);
+  assert.equal(await remove(3000), 200);
+  assert.deepEqual([plain, tagged].map((f) => fs.existsSync(f)), [false, true]);
+  assert.deepEqual([uhd, hd, sd].map(listed), [[1000], [3000], [1000, 2000]]);
+  assert.equal(await remove(3000), 404);
+  assert.equal(await remove(3000, hd), 200);
+  assert.equal(fs.existsSync(tagged), false);
+  assert.deepEqual([uhd, hd, sd].map(listed), [[], [], [2000]]);
+  assert.equal(await remove(2000, sd), 200);
+  assert.deepEqual([uhd, hd, sd].flatMap(subtitleFiles), []);
 });
 
 test('"Generate with AI" listens to the file that plays', async () => {
