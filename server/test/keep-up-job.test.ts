@@ -13,6 +13,7 @@ import type { Job } from './film-jobs.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
+const { createRenditionManager } = await import('../src/services/abr.ts');
 const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSettings } = await import('../src/services/settings.ts');
@@ -20,7 +21,7 @@ const { TranscodeJob, converterSpawn, filmNotes, filmTiming } = await import('..
 const { recentLogLines } = await import('../src/util/log.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { PAUSE_WORDS, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
-const { FMP4, ask, cleanup, filmJob, listOf, onCard, said, workerJob } = await import('./film-jobs.ts');
+const { FILM, FMP4, ask, cleanup, filmJob, listOf, onCard, said, workerJob } = await import('./film-jobs.ts');
 
 const NOTE = 'Faster setting used: this server could not keep up';
 const STEP = /faster setting from part/;
@@ -96,8 +97,8 @@ class Hand {
   value() { return this.inHand === null ? null : this.inHand * 1000; }
 }
 let viewers = 0;
-const watched = (hand: Hand, o: Partial<TranscodeOptions> = {}): Job =>
-  filmJob({ film: { viewer: `slow-${++viewers}`, handCounts: true, midFilm: false, hand } as unknown as FilmFor, ...o });
+const filmOf = (hand: Hand) => ({ viewer: `slow-${++viewers}`, handCounts: true, midFilm: false, hand }) as unknown as FilmFor;
+const watched = (hand: Hand, o: Partial<TranscodeOptions> = {}): Job => filmJob({ film: filmOf(hand), ...o });
 const short = () => new Hand(5);
 const allLook = () => (TranscodeJob as unknown as { stepFilms(): void }).stepFilms();
 /** Time passes: every film looks at its run each half second, as with the timer that they share. */
@@ -362,6 +363,82 @@ test('200 s at 1.4x, then a skip into ten parts at 0.85x, and no faster setting 
   assert.ok(meter(job).averageUpTo(160)! > 1, 'the film as a whole is manageable: what was measured before the skip still counts there');
 });
 
+/* ------------------------ only where the next run goes on ----------------------- */
+
+test('several parts asked for at once, and the last request arrives first: the step waits for the one that the player needs first', async () => {
+  const w = await slowWorker('Shuffled shed');
+  asksFor(w.job, 16);
+  assert.deepEqual([w.first(), said(w.job, STEP)], [[10], []]);
+  asksFor(w.job, 14);
+  asksFor(w.job, 15);
+  assert.deepEqual([w.first(), w.presets()], [[10, 14], ['veryfast', 'superfast']]);
+  assert.match(said(w.job, RUN)[1], /run from part 14 \(faster\)$/);
+  // The same on this server, where the next run has to wait a moment.
+  const { job, runs } = await aboutToStep();
+  for (const n of [6, 4, 5]) asksFor(job, n);
+  assert.deepEqual(runs[0].sent, ['SIGKILL']);
+  runs[0].end(null, 'SIGKILL');
+  assert.deepEqual(from(runs), [[0, 'veryfast'], [4, 'superfast']]);
+});
+
+test('two players of one quality: no step while the latest request is the other one\'s, for a finished part far away', async () => {
+  const runs = standIns();
+  const job = watched(new Hand(null, false));
+  job.start(60);
+  await makes(job, runs[0], 60, 95, 3);
+  await plays(job, runs, 10, 12, 0.9);
+  const parts = [job.waitForSegment(13), job.waitForSegment(14)];
+  await job.waitForSegment(62);
+  for (const [i, n] of [13, 14].entries()) {
+    pass(4000 / 0.9);
+    runs.at(-1)!.part(job, n);
+    allLook();
+    assert.match(fs.readFileSync(await parts[i], 'utf8'), /with veryfast/);
+  }
+  assert.deepEqual([from(runs).slice(1), said(job, STEP)], [[[10, 'veryfast']], []]);
+  // Its next request is the latest one again.
+  asksFor(job, 15);
+  await settled(job);
+  assert.deepEqual(from(runs).slice(1), [[10, 'veryfast'], [15, 'superfast']]);
+});
+
+test('the viewer has gone back to where 2 minutes are finished, and a request from before is still open: no step', async () => {
+  const runs = standIns();
+  const hand = new Hand(100);
+  const job = watched(hand);
+  job.start(0);
+  await makes(job, runs[0], 0, 34, 3);
+  await makes(job, runs[0], 35, 39, 0.8);
+  asksFor(job, 40);
+  pass(500);
+  hand.inHand = 0;
+  await job.waitForSegment(5);
+  pass(2000);
+  assert.ok(meter(job).behind(1.1) > 2);
+  assert.deepEqual([runs.length, job.exited, said(job, STEP)], [1, false, []]);
+});
+
+test('two parts got lost on their way from a worker, and somebody waits for one: that comes before any step', async () => {
+  standIns();
+  const w = await workerJob('Leaky shed', { film: filmOf(short()) });
+  w.job.start(10);
+  const parts = [10, 11, 12].map((n) => w.job.waitForSegment(n));
+  parts[2].catch(() => {});
+  for (const [n, ms] of [[10, 1000], [11, 6000], [14, 15_000]]) {
+    pass(ms);
+    await w.put(n, 'by the first run'.padEnd(300));
+    allLook();
+  }
+  await parts[1];
+  near(meter(w.job).behind(1.1), 4, 'behind');
+  // They could still be coming for a second. The next request is the first to be told that this is over.
+  pass(1000);
+  clock += 100;
+  asksFor(w.job, 15);
+  assert.deepEqual([w.first(), said(w.job, STEP)], [[10, 12], []]);
+  assert.match(said(w.job, RUN)[1], /run from part 12 to 13 \(gap\)$/);
+});
+
 /* --------------------------- from one run to the next --------------------------- */
 
 /** A film whose next request leads to the step, at part 4. Its converter is gone only when the test says so. */
@@ -430,6 +507,34 @@ test('the player skips while it waits for that: the next run begins there, with 
   assert.deepEqual(said(job, RUN).slice(1).map((l) => /run from (.*)$/.exec(l)![1]), ['part 300 (skip)', 'part 4 (next)']);
 });
 
+test('requests that arrive while it waits for that: it still begins where the run before was', async () => {
+  const { job, runs } = await aboutToStep();
+  // The first of three that belong together, and the last one; the one in between comes a moment later.
+  asksFor(job, 4);
+  asksFor(job, 6);
+  runs[0].end(null, 'SIGKILL');
+  asksFor(job, 5);
+  assert.deepEqual(from(runs), [[0, 'veryfast'], [4, 'superfast']]);
+});
+
+test('another player is given a finished part far away while it waits for that: the one who waits is not forgotten', async () => {
+  const runs = standIns();
+  const job = watched(new Hand(null, false));
+  job.start(60);
+  await makes(job, runs[0], 60, 95, 3);
+  await plays(job, runs, 10, 13, 0.9);
+  runs[1].lingers = true;
+  const part = job.waitForSegment(14);
+  await job.waitForSegment(62);
+  assert.deepEqual([runs[1].sent, runs.length], [['SIGKILL'], 2]);
+  await sleep(150);
+  runs[1].end(null, 'SIGKILL');
+  assert.deepEqual(from(runs).slice(1), [[10, 'veryfast'], [14, 'superfast']]);
+  runs[2].part(job, 14);
+  allLook();
+  assert.match(fs.readFileSync(await part, 'utf8'), /^part 14 with superfast/);
+});
+
 test('stopped while it waits for that: nothing is started any more', async () => {
   const { job, runs } = await aboutToStep();
   const part = assert.rejects(job.waitForSegment(4), { statusCode: 404 });
@@ -450,6 +555,11 @@ test('the player leaves this quality meanwhile: it keeps its place until then, a
   assert.deepEqual([runs.length, job.busy], [1, true]);
   runs[0].end(null, 'SIGKILL');
   assert.deepEqual([runs.length, job.busy], [1, false]);
+  // Back to it, one part further on: that run has nothing to do with the step.
+  job.setWanted(true);
+  asksFor(job, 5);
+  assert.deepEqual(from(runs).slice(1), [[5, 'superfast']]);
+  assert.match(said(job, RUN)[1], /run from part 5 \(skip\)$/);
 });
 
 test('no step for a quality that the player has left, while something is still waited for there', async () => {
@@ -551,6 +661,56 @@ test('a graphics card has no faster setting; what was measured there says nothin
   await settled(job);
   assert.deepEqual(from(runs).slice(2), [[far, 'veryfast'], [far + 4, 'superfast']]);
 });
+
+const LADDER = [720, 480, 360].map((height, id) => ({ id, height, width: height * 2, videoKbps: 4000 - 1500 * id, bandwidth: 5e6 - 2e6 * id, label: `${height}p` }));
+for (const why of ['the player has settled on another one', 'a third one is asked for']) {
+  test(`in Auto it stays with the quality, also when that is stopped because ${why}`, async () => {
+    const runs = standIns();
+    const m = createRenditionManager(`film-${process.pid}-auto-${++viewers}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0, { otherEncoders: () => 0 });
+    cleanup.push(() => m.stop());
+    /** The player gets these parts in this quality. */
+    const gets = async (id: number, ...parts: number[]) => {
+      for (const n of parts) {
+        const part = m.segment(id, n);
+        runs.at(-1)!.part(m.activeJob as Job, n);
+        allLook();
+        await part;
+      }
+    };
+    /** Time passes, but no film's clock: the qualities that the player has left are stopped. */
+    const settles = () => {
+      jumped += 9000;
+      m.reapIdle();
+    };
+    const first = m.activeJob as Job;
+    await plays(first, runs, 0, 3, 0.9);
+    void m.segment(0, 4).catch(() => {});
+    await settled(first);
+    assert.deepEqual([from(runs), first.info!.notes], [[[0, 'veryfast'], [4, 'superfast']], [NOTE]]);
+    await gets(0, 4);
+    await gets(1, 5, 6, 7);
+    assert.deepEqual([from(runs)[2], m.activeJob!.info!.notes], [[5, 'veryfast'], undefined], 'the other quality has its own');
+    if (why === 'a third one is asked for') await gets(2, 8);
+    else settles();
+    assert.equal(first.killed, true);
+    await gets(0, 9);
+    const again = m.activeJob as Job;
+    assert.notEqual(again, first);
+    assert.deepEqual([from(runs).at(-1), again.info!.notes, said(again, STEP)], [[9, 'superfast'], [NOTE], []]);
+    // The other one, also in a new job by now, can't keep up either.
+    await gets(1, 10, 11);
+    const lower = m.activeJob as Job;
+    await plays(lower, runs, 12, 14, 0.9);
+    void m.segment(1, 15).catch(() => {});
+    await settled(lower);
+    assert.deepEqual(from(runs).slice(-2), [[10, 'veryfast'], [15, 'superfast']]);
+    settles();
+    await gets(0, 16, 17, 18);
+    settles();
+    await gets(1, 19);
+    assert.deepEqual([again.killed, lower.killed, from(runs).slice(-2)], [true, true, [[16, 'superfast'], [19, 'superfast']]]);
+  });
+}
 
 /** A film on a worker's processor that this server's would take over, 2.4 s behind. */
 async function slowWorker(name: string, encoderProfile: 'default' | 'speed' = 'default') {

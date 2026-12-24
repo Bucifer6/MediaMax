@@ -197,6 +197,8 @@ export interface TranscodeOptions {
   /** Part length and speed setting, instead of the ones in the settings. */
   segmentSeconds?: number;
   preset?: string;
+  /** A film that begins with the faster setting: this server couldn't keep up without it (TranscodeJob.faster). */
+  faster?: boolean;
 }
 
 /** A film job (TranscodeJob.film): re-encodes a film of known length, one run of the converter after another. */
@@ -1016,8 +1018,9 @@ export class TranscodeJob {
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, stoodMs: 0, heardAt: undefined, restarted: false,
       rule: new RetryRule(), short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Map(),
-      speed: new DelayMeter(seconds), way: '', untimed: false, faster: false, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
+      speed: new DelayMeter(seconds), way: '', untimed: false, faster: !!opts.faster, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
     } : null;
+    if (opts.faster) this.film?.notes.set('speed', filmNotes.faster);
   }
 
   /** Segment length: a film's own; otherwise the setting, at most 2 s for live (liveSegmentSeconds). */
@@ -1025,6 +1028,11 @@ export class TranscodeJob {
     if (this.film) return this.film.limits.seconds;
     const s = getSettings().transcoding.segmentSeconds;
     return this.opts.mode === 'live' ? liveSegmentSeconds(s) : s;
+  }
+
+  /** A film that goes on with the faster setting (keepUp). */
+  get faster() {
+    return !!this.film?.faster;
   }
 
   /** The transcoding entry in use. */
@@ -2136,15 +2144,20 @@ export class TranscodeJob {
   /**
    * The run is slower than the film plays, and its player feels that: end it, and let the next one go on with the faster
    * setting at the first missing part (chooseRun). Not when there will be another run anyway: the player is somewhere else
-   * then, and may have more in hand in a moment. Nor for a quality it has left, or a conversion that nobody watches (a
-   * download, Play To).
+   * then, and may have more in hand in a moment. Nor when the next run would not begin right after this one's newest part:
+   * the latest request can be another player's, one of several whose first is still on its way here, or for a place that
+   * the player has left. Nor for a quality it has left, or a conversion that nobody watches (a download, Play To).
    */
   private keepUp(f: FilmState) {
     const { proc, opts: { film: who } } = this;
     if (!who || !proc || !f.wanted || this.exited || this.pause?.paused || !conversionTest.keepUp) return;
     const step = nextStep(this.keepUpView(f, who));
     if (step.do !== 'faster' && step.do !== 'faster-next-film') return;
-    if (nextRun(this.runView(f), (n) => f.parts.has(n), f.limits).do !== 'nothing') return;
+    const has = (n: number) => f.parts.has(n);
+    const view = this.runView(f);
+    if (nextRun(view, has, f.limits).do !== 'nothing') return;
+    const next = nextRun({ ...view, running: false, arriving: [] }, has, f.limits);
+    if (next.do !== 'start' || next.from !== f.made + 1) return;
     const measured = `${f.speed.averageUpTo(16)?.toFixed(2)}x, ${f.speed.behind(1.1).toFixed(1)} s behind`;
     if (step.do === 'faster-next-film') {
       f.learned.faster = true;
@@ -2186,6 +2199,8 @@ export class TranscodeJob {
       if (f.leaving !== p) return;
       f.leaving = null;
       this.step();
+      // (When nothing is to be made now, the next run has reasons of its own.)
+      f.nextWhy = null;
     };
     const late = setTimeout(() => {
       if (!this.killed) log.debug(`Conversion ${this.id}: the run before isn't gone after ${GONE_MS / 1000} s, so the next one starts all the same`);
@@ -2211,6 +2226,11 @@ export class TranscodeJob {
   private chooseRun(f: FilmState) {
     if (f.leaving) return;
     const has = (n: number) => f.parts.has(n);
+    // After a step the next run takes the place of the one before, as if that were still at work: what has been asked for
+    // while it was on its way out only counts when that run would be ended for it now.
+    if (f.nextWhy && this.awaited(f) && nextRun({ ...this.runView(f), running: true }, has, f.limits).do === 'nothing') {
+      return this.beginRun(f, f.made + 1, firstFinished(has, f.made + 1, f.total), f.nextWhy);
+    }
     for (;;) {
       const view = this.runView(f);
       const wanted = wantedPart(view, has, f.limits);
@@ -2372,7 +2392,7 @@ export class TranscodeJob {
       }
       doubtSince = null;
       // The player has moved on since, and nothing is going that could still come by here.
-      if (!this.refusal(f, n) && this.exited && Math.abs(f.asked - n) > SUPERSEDED_SEGMENTS && wantedPart(this.runView(f), (k) => f.parts.has(k), f.limits) !== n) throw noLongerAsked();
+      if (!this.refusal(f, n) && this.exited && !f.leaving && Math.abs(f.asked - n) > SUPERSEDED_SEGMENTS && wantedPart(this.runView(f), (k) => f.parts.has(k), f.limits) !== n) throw noLongerAsked();
       // It can be held back, for others that come with it (wantedPart) or after another skip (nextRun): not until the next
       // look, only until that is clear.
       if (justAsked) {
