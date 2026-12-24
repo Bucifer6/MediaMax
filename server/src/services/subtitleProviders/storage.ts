@@ -242,8 +242,11 @@ export function saveSubtitle(r: SaveRequest): string {
     const mine = (p: string) => !!db.get('SELECT 1 FROM subtitle_downloads d WHERE path = ? AND (media_id = ? OR NOT EXISTS (SELECT 1 FROM media WHERE id = d.media_id))', p, r.mediaId);
     // Never overwrite a sidecar that isn't this file's own: the admin put it there, or it was saved for a file that differs
     // from this one only in its extension. Then the provider is an extra tag, and with that name taken too it's the data folder.
-    const target = sidecarNames(base, lang, r.flag, r.provider).map((name) => path.join(dir, `${name}.${r.ext}`)).find((p) => !fs.existsSync(p) || mine(p));
-    if (target) try {
+    // Whatever the names are made of, the file stays in the video's own folder. (path.join doesn't double the separator of a drive's root.)
+    const folder = path.join(path.resolve(dir), path.sep);
+    const target = sidecarNames(base, lang, r.flag, r.provider).map((name) => path.resolve(folder, `${name}.${r.ext}`))
+      .find((p) => p.startsWith(folder) && (!fs.existsSync(p) || mine(p)));
+    if (target?.startsWith(folder)) try {
       fs.writeFileSync(target, r.data);
       file = target;
     } catch (e) {

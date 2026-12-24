@@ -358,6 +358,30 @@ test('saving: data folder keeps the OpenSubtitles naming; sidecars never overwri
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('next to the video: whatever language and provider are called, the file stays in the video\'s folder', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { db } = await import('../src/db.ts');
+  const { saveSubtitle } = await import('../src/services/subtitleProviders/storage.ts');
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-stay-'));
+  const dir = path.join(top, 'Film');
+  fs.mkdirSync(dir);
+  const save = (language: string, provider: string) => saveSubtitle({
+    mediaId: 'stay', videoPath: path.join(dir, 'Film.mkv'), data: Buffer.from(SRT(['x'])), ext: 'srt', language, flag: 'std', provider, fileId: '1',
+    release: null, score: null, synced: false, mode: 'sidecar',
+  });
+  assert.equal(save('../../x', '../../y'), path.join(dir, 'Film.und.srt'));
+  fs.writeFileSync(path.join(dir, 'Film.en.srt'), SRT(['theirs']));
+  assert.equal(path.dirname(save('en', '../../y')), dir);
+  assert.deepEqual(fs.readdirSync(top), ['Film']);
+  // A video at the root of a drive has a folder that already ends in a separator: tried with the root here, on names only.
+  assert.equal(path.join(path.resolve(path.parse(dir).root), path.sep), path.parse(dir).root);
+  assert.equal(path.win32.join(path.win32.resolve('D:/'), path.win32.sep), 'D:\\');
+  assert.ok(path.win32.resolve('D:\\Films\\', 'Film.en.srt').startsWith(path.win32.join(path.win32.resolve('D:/Films'), path.win32.sep)));
+  db.run("DELETE FROM subtitle_downloads WHERE media_id = 'stay'");
+  fs.rmSync(top, { recursive: true, force: true });
+});
+
 test('next to the video: a subtitle saved for a video with a longer name is left out, all others are listed', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
