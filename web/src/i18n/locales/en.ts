@@ -6952,6 +6952,7 @@ export const en = {
   'admin.sessionText.copyNotUsed.noLength': 'its length is not known',
   'admin.sessionText.copyNotUsed.missing': 'its file is missing',
   'admin.sessionText.copyNotUsed.remote': 'it is not on this server',
+  'admin.sessionText.segmentDiskFull': 'The segment disk is full',
   'admin.sessionText.hardware': 'Hardware: {name}',
   'admin.sessionText.software': 'Software (CPU)',
   'admin.sessionText.transcodingEntry': 'Transcoding entry: {name}',

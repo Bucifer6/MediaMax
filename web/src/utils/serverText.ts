@@ -12,6 +12,7 @@
  *    - video notes: "Dolby Vision layers removed (HDR10 base layer)", "Hardware: X", "Software (CPU)",
  *      "Transcoding entry: X", "Subtitles burned in on the GPU", "Subtitles burned in on the CPU",
  *      "HDR → SDR tone-mapping (path)", "HDR → SDR tone-mapping (path, curve)",
+ *      "The segment disk is full" (among the stream reasons when there is no picture),
  *      "H264 1080p · 8.0 Mbps" (codec / resolution / bitrate: kept)
  *    - transcoder fallback notes (`fallbackReason`; the embedded ffmpeg message stays raw):
  *      "hw: enc failed the hardware test, used software", "hw: enc is not in this ffmpeg build, used software",
@@ -132,6 +133,7 @@ const SESSION_RULES: Rule[] = [
   [/^Hardware: (.+)$/, 'admin.sessionText.hardware', (m) => ({ name: m[1] })],
   [/^Software \(CPU\)$/, 'admin.sessionText.software', () => ({})],
   [/^Transcoding entry: (.+)$/, 'admin.sessionText.transcodingEntry', (m) => ({ name: m[1] })],
+  [/^The segment disk is full$/, 'admin.sessionText.segmentDiskFull', () => ({})],
   [/^Subtitles burned in on the GPU$/, 'admin.sessionText.subtitlesGpu', () => ({})],
   [/^Subtitles burned in on the CPU$/, 'admin.sessionText.subtitlesCpu', () => ({})],
   [/^HDR → SDR tone-mapping \((.+)\)$/, 'admin.sessionText.toneMapping', (m) => ({ detail: m[1] })],

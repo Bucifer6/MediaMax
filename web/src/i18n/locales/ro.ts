@@ -6805,6 +6805,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.copyNotUsed.noLength': 'durata ei nu este cunoscută',
   'admin.sessionText.copyNotUsed.missing': 'fișierul ei lipsește',
   'admin.sessionText.copyNotUsed.remote': 'nu este pe acest server',
+  'admin.sessionText.segmentDiskFull': 'Discul pentru transcodare este plin',
   'admin.sessionText.hardware': 'Accelerare hardware: {name}',
   'admin.sessionText.software': 'Software (procesor)',
   'admin.sessionText.transcodingEntry': 'Intrare de transcodare: {name}',

@@ -6615,6 +6615,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.copyNotUsed.noLength': 'se desconoce su duración',
   'admin.sessionText.copyNotUsed.missing': 'falta su archivo',
   'admin.sessionText.copyNotUsed.remote': 'no está en este servidor',
+  'admin.sessionText.segmentDiskFull': 'El disco de transcodificación está lleno',
   'admin.sessionText.hardware': 'Aceleración por hardware: {name}',
   'admin.sessionText.software': 'Por software (CPU)',
   'admin.sessionText.transcodingEntry': 'Entrada de transcodificación: {name}',
