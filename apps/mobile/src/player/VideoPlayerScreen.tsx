@@ -389,7 +389,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       }
       const pi = infoRef.current;
       if (!pi) return;
-      api.sessionProgress(pi.sessionId, { positionMs, durationMs: durRef.current || undefined, state, sessionId: pi.sessionId, itemId: vodItemId ?? undefined, ...stalls.current.totals() }).catch(() => undefined);
+      // The speed is this player's: a Cast device plays at its own.
+      const speed = castingRef.current ? 1 : rateRef.current;
+      api.sessionProgress(pi.sessionId, { positionMs, durationMs: durRef.current || undefined, state, sessionId: pi.sessionId, itemId: vodItemId ?? undefined, ...stalls.current.totals(), ...(speed !== 1 ? { playbackRate: speed } : {}) }).catch(() => undefined);
     },
     [api, vodItemId, offlineUri],
   );

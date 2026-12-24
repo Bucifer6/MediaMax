@@ -447,7 +447,9 @@ export default function VideoPlayer() {
     if (!attached.current && state !== 'stopped') return;
     // A film that ended before the length its file claims has been watched to its end.
     const at = (endedEarly.current && durationMs) || currentMs();
-    api.playback.progress(sid, { positionMs: Math.round(at), durationMs: durationMs || undefined, state, sessionId: sid, itemId, subtitleIndex: subtitleIndexRef.current }, keepalive).catch(() => {});
+    // What it really plays at: watching together moves it a little. Of a Cast device's speed this page knows nothing.
+    const speed = castingRef.current ? 1 : videoRef.current?.playbackRate ?? 1;
+    api.playback.progress(sid, { positionMs: Math.round(at), durationMs: durationMs || undefined, state, sessionId: sid, itemId, subtitleIndex: subtitleIndexRef.current, ...(speed !== 1 ? { playbackRate: speed } : {}) }, keepalive).catch(() => {});
   }, [currentMs, durationMs, itemId]);
 
   const endSession = useCallback((keepalive = false, replacing = false) => {
