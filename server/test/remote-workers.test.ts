@@ -287,8 +287,9 @@ test('worker reports are normalised: missing tests read as "did not work", unkno
 test('a job whose fallback entries may encode HEVC writes fMP4 from the start (never HEVC in MPEG-TS)', async () => {
   const { TranscodeJob } = await import('../src/services/transcoder.ts');
   updateSettings({ transcoding: { mode: 'advanced', softwareFallback: true, balancing: 'priority', allowHevcEncoding: true, targets: [
-    { id: 'A', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD128', conditions: { codecs: ['h264'] } },
-    { id: 'B', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD129' },
+    // NVENC is in every build of the converter; VA-API is only in those for Linux.
+    { id: 'A', enabled: true, hwAccel: 'nvenc', gpuIndex: 0, conditions: { codecs: ['h264'] } },
+    { id: 'B', enabled: true, hwAccel: 'nvenc', gpuIndex: 1 },
   ] } as any });
   try {
     const job = new TranscodeJob('seg-type-test', { ...opts(), videoCodec: 'hevc' } as any);

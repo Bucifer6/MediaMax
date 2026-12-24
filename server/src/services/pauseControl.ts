@@ -64,7 +64,7 @@ export function sendPause(p: Pausable, way: PauseWay, on: boolean): void {
 const PAUSE_LINE = 'Transcoding is paused. Press [u] to resume.';
 /** As the converter writes it: with an empty line before it. */
 const WRITTEN = ['\n', '\r\n'].map((end) => end + PAUSE_LINE + end);
-const WHOLE = new RegExp(`(?:\\r?\\n)?${PAUSE_LINE.replace(/[.[\]]/g, '\\$&')}\\r?\\n`, 'g');
+const WHOLE = /(?:\r?\n)?Transcoding is paused\. Press \[u\] to resume\.\r?\n/g;
 
 /** Takes the converter's answer to the pause key out of what it says. It can come in pieces. */
 export class PauseLineFilter {
