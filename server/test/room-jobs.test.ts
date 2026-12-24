@@ -18,7 +18,7 @@ const { db } = await import('../src/db.ts');
 const { RenditionManager } = await import('../src/services/abr.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
-const { getSession, stopAllSessions, warmSlots, warmTuning } = await import('../src/services/playback.ts');
+const { getSession, partAsked, stopAllSessions, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const { lookAtRoom, roomTried } = await import('../src/services/room.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
 const { converterSpawn, filmTiming } = await import('../src/services/transcoder.ts');
@@ -367,6 +367,14 @@ test('workers: only films on the same machine make room for each other; one that
   assert.deepEqual(await there('Cellar', { platform: 'win32', version: '1.0.56' }), [[], []]);
 });
 
+/** So long after its start that a film no longer asks because of that, and with nothing used up of its viewer's 20 s. */
+const longAgo = () => {
+  putForward(20_000);
+  lookAtRoom();
+  putForward(60_000);
+  lookAtRoom();
+};
+
 /* --------------------------------- the sessions --------------------------------- */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-room-'));
@@ -451,6 +459,27 @@ test('31 s in hand and a player that asks: held for a web player in Auto and a T
   assert.deepEqual(f.runs.map((r) => r.sent), [['p'], ['p'], [], []]);
 });
 
+test('a TV in Auto that runs short asks like any other, although what it has in hand is no reason to give way', async () => {
+  const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 100 } : { FAKE_FIRST_MS: 60_000 }));
+  conversionTest.pause = 'keys';
+  await watched(5, f);
+  const d = device('androidtv');
+  const s = await d.play(title(), { adaptive: true });
+  longAgo();
+  assert.deepEqual(f.runs[0].sent, ['p', 'u']);
+  const given = new AbortController();
+  const waiting = assert.rejects(s.job!.waitForSegment(0, undefined, given.signal));
+  s.hand!.sent(0, 15_000);
+  for (const [at, held] of [[5000, false], [5001, true]] as const) {
+    s.hand!.position(at, false, 1, filmTiming.now());
+    lookAtRoom();
+    assert.equal(f.runs[0].sent.length === 3, held, `${15_000 - at} ms in hand`);
+  }
+  assert.match(room(`${s.job!.id} asks`)[1], /running short/);
+  given.abort();
+  await waiting;
+});
+
 test('a film that was prepared 30 s before Play asks like any other, and says who plays it how', async () => {
   const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 100 } : { FAKE_FIRST_MS: 1500 }));
   conversionTest.pause = 'keys';
@@ -503,6 +532,21 @@ test('a skip, and another quality, are a new start: the film asks again', async 
   await d.get(s, 'seg300.ts');
   assert.deepEqual(f.runs[0].sent.slice(0, 3), ['p', 'u', 'p']);
   assert.equal(room(`${s.job!.id} asks`).length, 2);
+});
+
+test('a skip counts from the moment on when the server hears of it, before the request waits for its part', async () => {
+  const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 100 } : { FAKE_FIRST_MS: 60_000 }));
+  conversionTest.pause = 'keys';
+  await watched(5, f);
+  const s = await device().play(title(), { adaptive: false });
+  longAgo();
+  assert.deepEqual(f.runs[0].sent, ['p', 'u']);
+  partAsked(s, { part: 1, quality: null });
+  await sleep(0);
+  assert.deepEqual(f.runs[0].sent, ['p', 'u'], 'the next part is no skip');
+  partAsked(s, { part: 300, quality: null });
+  await sleep(0);
+  assert.deepEqual(f.runs[0].sent, ['p', 'u', 'p']);
 });
 
 test('a song and a trailer preview take no part, nor does copied video', async () => {
