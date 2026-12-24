@@ -379,16 +379,26 @@ test('after giving up, a skip to somewhere else tries again', async () => {
   assert.deepEqual([job.failed, ...counted(job)], [null, true, 1]);
 });
 
-test('a converter that is ended from outside has not failed: it is started again', async () => {
-  const fake = fakeConverter();
+// Windows doesn't say that a program was ended from outside: there it looks like one that failed.
+const TOLD = process.platform !== 'win32';
+test(`a converter that is ended from outside ${TOLD ? 'has not failed: it is started again at once' : 'is started again when somebody waits for a part, as after a failure'}`, async () => {
+  let started = 0;
+  const fake = fakeConverter((run) => ((started = run) === 1 ? { FAKE_HANG_AT: 3 } : {}));
   const job = filmJob();
   job.start(0);
   await ask(job, 2);
   process.kill(fake.runs[0].pid, 'SIGKILL');
-  // (On Windows it looks like any other that failed, which is tried again only when somebody waits for a part.)
-  if (process.platform !== 'win32') await until('the next run', () => fake.runs.length === 2, 1500);
-  await play(job, 3, 12);
-  assert.equal(job.failed, null);
+  if (TOLD) await until('the next run', () => started === 2, 1500);
+  else {
+    await until('its end to be noticed', () => job.exited);
+    // Well past the time after which a run that failed may be tried again.
+    await sleep(3000);
+    assert.equal(started, 1, 'not by itself');
+  }
+  await ask(job, 3);
+  assert.deepEqual([from(fake), started], [[0, 3], 2]);
+  await play(job, 4, 12);
+  assert.deepEqual([started, job.failed], [2, null]);
 });
 
 /* --------------------------- can't even be started ------------------------ */
