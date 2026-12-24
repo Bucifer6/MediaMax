@@ -52,7 +52,10 @@ for (const [kind, kb, o] of [['MPEG-TS', 38_000, {}], ['MPEG-TS, a little later'
       return !!job.info?.notes?.length;
     }, 30_000);
     const kept = partsOf(job);
-    const whole = [...seen].filter(([, size]) => size % BLOCK).map(([n]) => n).sort((a, b) => a - b);
+    // The disk cuts off only the last ones that have anything in them (two at most), where one of its blocks ends. A whole
+    // part before those can have such a size by chance: one of MPEG-TS had exactly 517 blocks now and then.
+    const inOrder = [...seen].sort(([a], [b]) => a - b);
+    const whole = inOrder.slice(0, inOrder.findLastIndex(([, size]) => size % BLOCK) + 1).map(([n]) => n);
     assert.ok(whole.length > 5, `parts ${whole}`);
     assert.deepEqual([...kept.keys()].sort((a, b) => a - b), whole, 'every part that is whole is still there, and no other');
     await sleep(1500);
