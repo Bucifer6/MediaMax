@@ -130,12 +130,16 @@ const VERSIONS: Record<string, string[]> = {
   'black and chrome': ['Black & Chrome', 'Black and Chrome', 'Black.And.Chrome', 'BlackChrome'],
   noir: ['Noir', 'Noir Edition'],
   'justice is gray': ['Justice Is Gray', 'Justice.is.Grey'],
-  colorized: ['Colorized', 'Colourised', 'Colorised', 'COLOURIZED'],
+  colorized: ['Colorized', 'Colourised', 'Colorised', 'COLOURIZED', 'In Color', 'In Colour', 'InColor', 'Color Version', 'Colour-Version'],
+  'minus color': ['Minus Color', 'Minus Colour', 'Minus-Color'],
+  orthochromatic: ['Orthochromatic', 'Orthochromatic Edition'],
   'sing-along': ['Sing-Along', 'Sing Along', 'Singalong', 'Sing-A-Long', 'Karaoke'],
   rifftrax: ['RiffTrax', 'Riff Trax', 'Riffed'],
   commentary: ['Commentary', "Director's Commentary", 'Kommentar', 'Commentaire', 'Comentarios', 'Commento'],
-  'burned-in subtitles': ['KORSUB', 'KOR.SUB', 'KorSubs', 'HARDSUB', 'Hard-Sub', 'HardSubs', 'Hardsubbed', 'VOSTFR.HARDSUB', 'HARDCODED', 'Hard.Coded.Subs', 'HC'],
-  'cinema recording': ['CAM', 'HDCAM', 'HD-CAM', 'HQCAM', 'CAMRip', 'CAM-Rip', 'HDCAMRip', 'TELESYNC', 'Tele-Sync', 'TELECINE', 'HDTS', 'HD-TS', 'HD_TS', 'HDTC', 'HD-TC', 'TSRip', 'TS-Rip'],
+  'burned-in subtitles': ['KORSUB', 'KOR.SUB', 'KorSubs', 'KORSUBBED', 'Kor Subtitles', 'HARDSUB', 'Hard-Sub', 'HardSubs', 'Hardsubbed',
+    'HardSubtitled', 'Hard Subtitles', 'VOSTFR.HARDSUB', 'HARDCODED', 'Hard.Coded.Subs', 'HardcodedSubtitles', 'Hardcoded Subtitles', 'HC', 'HCSUB', 'HCSUBS', 'HC-SUBS', 'HC Subbed'],
+  'cinema recording': ['CAM', 'HDCAM', 'HD-CAM', 'HQCAM', 'CAMRip', 'CAM-Rip', 'HDCAMRip', 'TELESYNC', 'Tele-Sync', 'TELECINE', 'HDTS', 'HD-TS', 'HD_TS', 'HDTC', 'HD-TC', 'TSRip', 'TS-Rip',
+    'TCRip', 'TC Rip', 'HDTSRip', 'HDTCRip', 'HD-TS-Rip', 'HD.TSRip'],
   workprint: ['Workprint', 'Work Print'],
   'rough cut': ['Rough Cut', 'RoughCut'],
   'assembly cut': ['Assembly Cut', 'Assembly.Edition'],
@@ -158,6 +162,9 @@ test('marks: two files of the same version match, also when one of them says so 
     ['Mad Max Fury Road (2015) - Black & Chrome.mkv', 'Mad.Max.Fury.Road.2015.Black.and.Chrome.1080p.mp4', null],
     ['Mad Max Fury Road (2015) - Black & Chrome.mkv', 'Mad Max Fury Road (2015) {edition-Black and Chrome Edition}.mp4', 'Black and Chrome Edition'],
     ['Logan (2017) - Noir 2160p.mkv', 'Logan (2017) {edition-Noir}.mp4', 'Noir'],
+    ['Godzilla Minus One (2023) - Minus Color.mkv', 'Godzilla.Minus.One.Minus.Color.2023.1080p.mkv', null],
+    ['Shin Godzilla (2016) Orthochromatic 2160p.mkv', 'Shin Godzilla (2016) {edition-Orthochromatic}.mp4', 'Orthochromatic'],
+    ['Night of the Living Dead (1968) - In Color.mkv', 'Night of the Living Dead (1968) {edition-Color Version}.mp4', 'Color Version'],
     ['Alien 3 (1992) Assembly Cut.mkv', 'Alien 3 (1992) {edition-Assembly Cut}.mp4', 'Assembly Cut'],
   ] as const) assert.equal(interchangeable(row({ path: `/films/X/${a}` }), row({ path: `/films/X/${b}`, edition })), null, `${a} / ${b}`);
   assert.deepEqual(interchangeable(row({ path: '/films/X/X (2001) Censored.mkv' }), row({ path: '/films/X/X (2001) Uncensored.mkv' })), { why: 'marks' });
@@ -173,6 +180,12 @@ test('marks: ordinary names of one film match, also when its title, its source o
     ['Reconstruction (2003).mkv', 'Reconstruction.2003.1080p.mkv'],
     ['Camelot (1967) 2160p.mkv', 'Camelot.1967.1080p.BluRay.mkv'],
     ['Monochromatic (2010).mkv', 'Monochromatic (2010) - 1080p.mkv'],
+    ['Life in Color (2021) 2160p.mkv', 'Life.in.Color.2021.1080p.WEB-DL.x264.mkv'],
+    ['Godzilla Minus One (2023) 2160p.mkv', 'Godzilla.Minus.One.2023.1080p.BluRay.x264.mkv'],
+    ['Color of Night (1994) 2160p.mkv', 'Color.of.Night.1994.1080p.BluRay.x264.mkv'],
+    ['TC 2000 (1993).mkv', 'TC.2000.1993.1080p.BluRay.mkv'],
+    // A colour, a depth of colour or a sound track's language, not a version.
+    ['X (2001) 2160p.mkv', 'X.2001.1080p.10-bit.Color.KOR.x264.mkv'],
     ['X (2001) 2160p.mkv', 'X (2001) 1080p.ts'],
     ['X (2001) 2160p HDR.mkv', 'X.2001.HD.ts'],
     ['X.2001.2160p.UHD.HDR10.HEVC.mkv', 'X.2001.1080p.HDTV.H264.ts'],
@@ -184,7 +197,7 @@ test('marks: ordinary names of one film match, also when its title, its source o
     assert.deepEqual([interchangeable(x, y), interchangeable(y, x)], [null, null], `${a} / ${b}`);
   }
   // The title holds the word, and this copy is such a version all the same.
-  for (const [a, b] of [['Cam (2018).mkv', 'Cam.2018.1080p.HDCAM.x264.mp4'], ['Film Noir (2007).mkv', 'Film Noir (2007) - Noir.mkv'], ['Cam (2018).ts', 'Cam.2018.HD-TS.ts']])
+  for (const [a, b] of [['Life in Color (2021).mkv', 'Life in Color (2021) - In Color.mkv'], ['Cam (2018).mkv', 'Cam.2018.1080p.HDCAM.x264.mp4'], ['Film Noir (2007).mkv', 'Film Noir (2007) - Noir.mkv'], ['Cam (2018).ts', 'Cam.2018.HD-TS.ts']])
     assert.deepEqual(interchangeable(row({ path: `/films/X/${a}` }), row({ path: `/films/X/${b}` })), { why: 'marks' }, `${a} / ${b}`);
 });
 

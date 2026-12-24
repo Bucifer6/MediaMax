@@ -42,6 +42,9 @@ const THREE_D = '3[^\\p{L}\\p{N}]?d';
 /** How a 3D picture is packed. "ou" (over-under) and "tab" (top and bottom) are also words: then every copy has them in its title, equally often. */
 const PACKED = `(?:(?:h|half|f|full)${GAP})?(?:sbs|ou|tab|side${GAP}by${GAP}side|over${GAP}(?:and${GAP})?under|top${GAP}(?:and${GAP})?bottom)|mvc`;
 
+/** What may follow "kor", "hard" and "hc". */
+const SUBBED = 'sub(?:s|bed|title(?:s|d)?)?';
+
 /**
  * Words in a file name that tell one version of a film from another (lower case, accents removed). A mark too many only
  * means that the main file is converted; one that is missing plays another version, as long as the film, without a word.
@@ -62,15 +65,19 @@ const MARKS: [mark: string, re: RegExp][] = [
   ['black and chrome', words(`black${GAP}(?:(?:and|n)${GAP})?chrome`)],
   ['noir', words('noir')],
   ['justice is gray', words(`justice${GAP}is${GAP}gr[ae]y`)],
-  ['colorized', words('colou?ri[sz]ed')],
+  // Not "color" alone: titles and technical data have it.
+  ['colorized', words(`colou?ri[sz]ed|in${GAP}colou?r|colou?r${GAP}version`)],
+  // How two Godzilla films call their black-and-white versions.
+  ['minus color', words(`minus${GAP}colou?r`)],
+  ['orthochromatic', words('orthochromatic')],
   ['sing-along', words(`sing${GAP}a${GAP}long|karaoke`)],
   ['rifftrax', words(`riff${GAP}trax|riffed`)],
   // "Commentaire", "Kommentar", "Comentarios", "Commento", but not the French "comment".
   ['commentary', words('[ck]om+ent(?:a\\p{L}*|o)')],
   // Words in the picture that nobody can turn off, and a film recorded off a cinema's screen.
-  ['burned-in subtitles', words(`kor${GAP}subs?|hard${GAP}(?:coded|subs?|subbed)(?:${GAP}subs?)?|hc`)],
+  ['burned-in subtitles', words(`kor${GAP}${SUBBED}|hard${GAP}(?:coded(?:${GAP}${SUBBED})?|${SUBBED})|hc(?:${GAP}${SUBBED})?`)],
   // Not "ts" or "tc" alone, nor "hd.ts": the extension is part of the name here, and ".ts" is an ordinary file.
-  ['cinema recording', words(`(?:hd|hq)?${GAP}cam(?:${GAP}rip)?|tele${GAP}(?:sync|cine)|hd[-_ ]?t[sc]|ts${GAP}rip`)],
+  ['cinema recording', words(`(?:hd|hq)?${GAP}cam(?:${GAP}rip)?|tele${GAP}(?:sync|cine)|(?:hd[-_ ]?)?t[sc]${GAP}rip|hd[-_ ]?t[sc]`)],
   // "3DHSBS" counts as "3D HSBS" does.
   ['3d', words(THREE_D, `${PACKED}|bd|blu${GAP}ray`)],
   ['3d', words(PACKED, THREE_D)],
