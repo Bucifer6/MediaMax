@@ -1,5 +1,5 @@
 // Making room with real jobs: who takes part, what a held conversion does, and what a session tells of its player.
-// The converters are the fake one (fake-converter.mjs). The rule by itself: room.test.ts; with a real converter: pause-keys.test.ts.
+// The converters are the fake one (fake-converter.mjs). The rule by itself: room.test.ts; with a real converter: room-converter.test.ts.
 import { after, afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
