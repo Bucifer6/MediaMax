@@ -53,6 +53,10 @@ const { updateSettings } = await import('../src/services/settings.ts');
 const { listActivity } = await import('../src/services/activity.ts');
 const { buildApp } = await import('../src/app.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
+const [{ en }, { es }, { fr }, { it }, { ro }] = await Promise.all([
+  import('../src/services/i18n/locales/en.ts'), import('../src/services/i18n/locales/es.ts'), import('../src/services/i18n/locales/fr.ts'),
+  import('../src/services/i18n/locales/it.ts'), import('../src/services/i18n/locales/ro.ts'),
+]);
 
 const app = await buildApp();
 after(async () => {
@@ -231,6 +235,20 @@ test('admin routes: status, check now, and update now refused where the server c
   const install = await app.inject({ method: 'POST', url: '/api/v1/admin/updates/install', headers: auth(admin.id) });
   assert.equal(install.statusCode, 409);
   assert.match(install.json().message, /can't update itself/);
+});
+
+test('a Mac server is told that it can stay on its version, not to fetch a file that is not there', async () => {
+  releases = [release(NEXT)];
+  updates.setUpdateEnvironment({ install: 'macos' });
+  const { manualSteps } = await updates.checkForUpdates();
+  // (Server, web and app each have the text: the apps show it in the viewer's language.)
+  const steps = (catalog: typeof en) => catalog['admin.updates.steps.macos'] as string;
+  assert.equal(manualSteps, steps(en));
+  for (const [language, catalog] of Object.entries({ en, es, fr, it, ro })) {
+    const [beforeTheFile, afterIt] = steps(catalog).split('`vibe-<version>-macos-<arch>.tar.gz`');
+    assert.match(beforeTheFile, /\b1\.0\.56\b/, `${language}: the last version for a Mac comes first`);
+    assert.match(afterIt, /`\.\/install\.sh`/, `${language}: what to do when there is a file again`);
+  }
 });
 
 test('automatic updates are on by default but only run where no one has to be at the server', async () => {

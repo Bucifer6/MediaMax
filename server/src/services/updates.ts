@@ -86,8 +86,9 @@ const MANUAL_STEPS: Record<Exclude<UpdateInstallKind, 'windows-setup'>, string> 
     'update the container in your NAS’s container manager, or run `sudo /opt/vibe/install.sh --upgrade` for the deploy kit.',
   linux: 'Download the new `vibe-<version>-linux-<arch>.tar.gz` from the release page, `sudo systemctl stop vibe`, ' +
     'remove the old `web` folder, copy the new files over the old ones, then `sudo systemctl start vibe`.',
-  macos: 'Download the new `vibe-<version>-macos-<arch>.tar.gz` from the release page, extract it and run `./install.sh` from the new folder: ' +
-    'it stops Vibe, replaces the app in `~/Applications/Vibe` and starts it again. Your data stays where it is.',
+  macos: 'Mac downloads are paused for now: 1.0.56 is the last version with one. If the release page has no Mac file, there is nothing to install ' +
+    'and your server stays on the version it has. Once there is a `vibe-<version>-macos-<arch>.tar.gz` again, download it, extract it and run ' +
+    '`./install.sh` from the new folder: it stops Vibe, replaces the app in `~/Applications/Vibe` and starts it again. Your data stays where it is.',
   'windows-portable': 'This copy was installed from the zip. Download and run the new `vibe-<version>-windows-x64-setup.exe` ' +
     'from the release page (it takes over this install), or extract the new zip and run `install-service.ps1` again.',
   source: 'Pull the new release tag, then `npm ci && npm run build` and restart the server.',
