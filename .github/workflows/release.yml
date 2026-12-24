@@ -2,6 +2,7 @@ name: Release
 
 # Tag push (v1.2.3) -> standalone binaries for Windows x64 / Linux x64 / Linux arm64 with a bundled FFmpeg,
 # smoke-tested on their own OS, attached to a GitHub Release; and a multi-arch Docker image on GHCR.
+# The releases page keeps the five latest releases: the last job removes the older ones.
 # Manual runs build and test everything; they publish only when "publish" is ticked.
 on:
   push:
@@ -726,6 +727,24 @@ jobs:
             release/SHA256SUMS.txt
           # The apps are optional (no signing key → no APKs; pre-releases → no webOS package): never fail on them.
           fail_on_unmatched_files: false
+
+  prune-releases:
+    name: Keep the five latest releases
+    # Last, and only after a full release went out: a trial build or a pre-release removes nothing. A failure here
+    # leaves the release as it is; the next one removes what was left behind.
+    needs: [version, github-release]
+    if: ${{ !cancelled() && needs.github-release.result == 'success' && needs.version.outputs.prerelease == 'false' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remove the older releases (git tags stay)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: node scripts/prune-releases.mjs --published "$TAG"
 
   docker:
     name: Docker image (amd64 + arm64)

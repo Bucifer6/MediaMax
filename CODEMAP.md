@@ -924,6 +924,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `tv/webosbrew-manifest.mjs`). No iOS build is attached to releases: the iPhone / iPad app ships through the App Store.
   `docker` (pushes `latest`) waits for `binaries`. Minor and patch numbers stay below 100 (app build codes,
   `versionCodeOf`): auto-tag and release.yml refuse 1.0.100. A manual run won't republish a version tagged on another commit.
+- Old releases: only the five latest stay on the releases page. `scripts/prune-releases.mjs` (tests `release-prune.test.ts`) runs as
+  release.yml's last job `prune-releases` after a full release, and by hand from Actions → Clean up releases. Git tags and Docker
+  images stay. Watch out: a page that links to one version's downloads (the Mac notes link to 1.0.56) breaks five releases later.
 - Docker installer (`deploy/install.sh`): `sudo bash scripts/test-install.sh` dry-runs install and `--upgrade` for each
   proxy kind with a stand-in for docker (CI job "Installer dry run and shell checks", with ShellCheck on every .sh).
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
