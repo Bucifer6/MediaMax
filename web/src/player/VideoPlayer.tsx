@@ -55,6 +55,7 @@ import { fileFields, fileGone, fileShown, fileStopped, fileTracks, mainLeft, new
 import { answerOf, kindOver, linkedTracks, olderTracks, streamHas, subtitleRestarts, subtitlesChanged, tracksAfter } from './filmStart';
 import { afterRefusal, copyCutOff, fileAfter, mainAbove, stepKind, subtitleLost } from './mainStep';
 import { afterStreamFailure, hasRest, watchEnd } from './streamFailure';
+import { skipReports } from './skipReports';
 import { PAST_END, type FatalCause } from './hlsRecovery';
 
 const pictureLabel = (m: PictureMode) => tr(`player.picture.${m}` as MessageKey);
@@ -227,6 +228,8 @@ export default function VideoPlayer() {
   const allLoaded = () => lastStream.current !== null && lastStream.current.me === attached.current;
   /** The film has ended there. */
   const endedEarly = useRef(false);
+  /** The viewer's skips within the stream, on their way to the server. */
+  const skips = useRef(skipReports());
 
   const [item, setItem] = useState<Item | null>(null);
   const [info, setInfo] = useState<PlaybackInfo | null>(null);
@@ -441,15 +444,16 @@ export default function VideoPlayer() {
     return v ? offsetRef.current + v.currentTime * 1000 : 0;
   }, [castMs]);
 
-  const report = useCallback((state: 'playing' | 'paused' | 'stopped', keepalive = false) => {
+  /** `skippedTo`: the viewer has just skipped there (ProgressReport.seeked), and the player may not be there yet. */
+  const report = useCallback((state: 'playing' | 'paused' | 'stopped', keepalive = false, skippedTo?: number) => {
     const sid = sessionRef.current;
     if (!sid) return;
     if (!attached.current && state !== 'stopped') return;
     // A film that ended before the length its file claims has been watched to its end.
-    const at = (endedEarly.current && durationMs) || currentMs();
+    const at = skippedTo ?? ((endedEarly.current && durationMs) || currentMs());
     // What it really plays at: watching together moves it a little. Of a Cast device's speed this page knows nothing.
     const speed = castingRef.current ? 1 : videoRef.current?.playbackRate ?? 1;
-    api.playback.progress(sid, { positionMs: Math.round(at), durationMs: durationMs || undefined, state, sessionId: sid, itemId, subtitleIndex: subtitleIndexRef.current, ...(speed !== 1 ? { playbackRate: speed } : {}) }, keepalive).catch(() => {});
+    api.playback.progress(sid, { positionMs: Math.round(at), durationMs: durationMs || undefined, state, sessionId: sid, itemId, subtitleIndex: subtitleIndexRef.current, ...(speed !== 1 ? { playbackRate: speed } : {}), ...(skippedTo !== undefined ? { seeked: true } : {}) }, keepalive).catch(() => {});
   }, [currentMs, durationMs, itemId]);
 
   const endSession = useCallback((keepalive = false, replacing = false) => {
@@ -554,6 +558,7 @@ export default function VideoPlayer() {
 
   /* ---------------- start / restart playback ---------------- */
   const start = useCallback(async (opts: StartOpts) => {
+    skips.current.cancel();
     const v = videoRef.current;
     if (!v) return;
     if (castingRef.current) {
@@ -1315,11 +1320,13 @@ export default function VideoPlayer() {
       // A resume seek still waiting to land would take the playhead back there later: this seek replaces it.
       if (pendingSeek.current != null) pendingSeek.current = target;
       v.currentTime = local;
+      // The server reckons what a player of a converted film has in hand: from here on, not from the next report.
+      if (info.method === 'transcode') skips.current.skipped(() => report(videoRef.current?.paused ? 'paused' : 'playing', false, target));
     } else void start({ ...optsRef.current, kind: 'carry', startMs: target });
     setPositionMs(target);
     if (!fromRemote) sync.broadcast('seek', target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, durationMs, start]);
+  }, [info, durationMs, start, report]);
 
   /** Play or Pause for the Cast device. A stream on its way to it comes up as asked for last. */
   const castPlay = (play: boolean) => {

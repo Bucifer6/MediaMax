@@ -14,7 +14,7 @@ const sends = (rate, { casting = false, offlineUri = null } = {}) => {
   assert.ok(body, 'report');
   const sent = [];
   const around = {
-    state: 'playing', posRef: { current: 60_000 }, sourceReady: { current: true }, castingRef: { current: casting }, vodItemId: 'film', offlineUri,
+    state: 'playing', skippedTo: undefined, posRef: { current: 60_000 }, sourceReady: { current: true }, castingRef: { current: casting }, vodItemId: 'film', offlineUri,
     downloadsRef: { current: { updateLocalPosition: () => undefined } }, infoRef: { current: { sessionId: 's1' } }, durRef: { current: 7_200_000 },
     stalls: { current: stallLog() }, rateRef: { current: rate }, api: { sessionProgress: async (_id, b) => void sent.push(b) },
   };

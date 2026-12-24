@@ -63,6 +63,7 @@ import { ParentalGuideCard } from './ParentalGuide';
 import { TakeOverAudio } from './TakeOverAudio';
 import { PlayerGestures } from './PlayerGestures';
 import { createSeekCoalescer, seekBase, type SeekCoalescer } from './seekCoalesce';
+import { skipReports } from './skipReports';
 import { HINGE_CLEAR, bookSubtitleBox, foldLayout, rotationLockAvailable, sidePadding, skipButtonBottom, tabletopRegions } from './playerLayout';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { measureBandwidth } from './bandwidth';
@@ -342,6 +343,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEffect(
     () => () => {
       seekReload.current?.cancel();
+      skips.current.cancel();
       if (hideTimer.current) clearTimeout(hideTimer.current);
       if (osdTimer.current) clearTimeout(osdTimer.current);
       if (seekDialTimer.current) clearTimeout(seekDialTimer.current);
@@ -378,9 +380,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   // ----- progress reporting -----
   /** Stalls of the current load's session (stallAbr.ts), sent with its progress reports; each load starts a new one. */
   const stalls = useRef(stallLog());
+  /** The viewer's skips within the stream, on their way to the server. */
+  const skips = useRef(skipReports());
+  /** `skippedTo`: the viewer has just skipped there (ProgressReport.seeked), and the player may not be there yet. */
   const report = useCallback(
-    (state: ProgressReport['state']) => {
-      const positionMs = Math.round(posRef.current);
+    (state: ProgressReport['state'], skippedTo?: number) => {
+      const positionMs = Math.round(skippedTo ?? posRef.current);
       // Never overwrite a saved resume position with 0 before the source has loaded.
       if (!sourceReady.current && positionMs === 0 && !castingRef.current) return;
       if (vodItemId && offlineUri) {
@@ -391,7 +396,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (!pi) return;
       // The speed is this player's: a Cast device plays at its own.
       const speed = castingRef.current ? 1 : rateRef.current;
-      api.sessionProgress(pi.sessionId, { positionMs, durationMs: durRef.current || undefined, state, sessionId: pi.sessionId, itemId: vodItemId ?? undefined, ...stalls.current.totals(), ...(speed !== 1 ? { playbackRate: speed } : {}) }).catch(() => undefined);
+      api.sessionProgress(pi.sessionId, { positionMs, durationMs: durRef.current || undefined, state, sessionId: pi.sessionId, itemId: vodItemId ?? undefined, ...stalls.current.totals(), ...(speed !== 1 ? { playbackRate: speed } : {}), ...(skippedTo !== undefined ? { seeked: true } : {}) }).catch(() => undefined);
     },
     [api, vodItemId, offlineUri],
   );
@@ -646,6 +651,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       lastStartRef.current = startMs;
       // Any load supersedes a coalesced reload that has not run yet.
       seekReload.current?.cancel();
+      skips.current.cancel();
       if (castingRef.current) return castLoadRef.current(startMs, opts);
       // Only the newest load may attach: a slower earlier one (fast zapping, a change while Auto
       // quality measures, leaving mid-request) stops its own session instead.
@@ -1419,15 +1425,19 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       const streamS = (target - offsetRef.current) / 1000;
       const streamDur = player.duration;
       if (pi && pi.method !== 'direct' && (streamS < 0 || (isFinite(streamDur) && streamDur > 0 && streamS > streamDur - 1))) {
+        skips.current.cancel();
         restartAt(target);
       } else {
         seekReload.current?.cancel();
         player.currentTime = Math.max(0, streamS);
+        // The server reckons what a player of a converted film has in hand: from here on, not from the next report. One
+        // that is older (it names no `mainFile`) would take it for such a report, and a look at the end for a film watched.
+        if (film && pi?.method === 'transcode' && pi.mainFile) skips.current.skipped(() => report(viewerPaused.current ? 'paused' : 'playing', target));
       }
       setPos(target);
       setUpNextDismissed(false);
     },
-    [canSeek, player, restartAt],
+    [canSeek, player, restartAt, film, report],
   );
   /** A seek the user asked for: also sent to the watch-together room. */
   const userSeek = useCallback(

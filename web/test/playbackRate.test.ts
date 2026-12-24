@@ -16,7 +16,7 @@ const body = (name: string) => {
 const sends = (video: { playbackRate: number } | null, casting = false, state = 'playing') => {
   const sent: Record<string, unknown>[] = [];
   const around = {
-    state, keepalive: false, sessionRef: { current: 's1' }, attached: { current: true }, endedEarly: { current: false }, durationMs: 7_200_000,
+    state, keepalive: false, skippedTo: undefined, sessionRef: { current: 's1' }, attached: { current: true }, endedEarly: { current: false }, durationMs: 7_200_000,
     currentMs: () => 60_000, itemId: 'film', subtitleIndexRef: { current: null }, castingRef: { current: casting }, videoRef: { current: video },
     api: { playback: { progress: async (_id: string, b: Record<string, unknown>) => void sent.push(b) } },
   };
