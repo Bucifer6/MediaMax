@@ -1,0 +1,189 @@
+// Hardware detection asks small programs (nvidia-smi, vainfo, PowerShell, ffmpeg itself) what there is. However long they
+// take, everything else in the server or the worker goes on; one that doesn't end in its time is ended and leaves nothing behind.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { HwDetectReport, HwDevice } from '@mediamax/shared';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-hwdetect-'));
+const file = (name: string, text: string) => {
+  fs.writeFileSync(path.join(dir, name), text, { mode: 0o755 });
+  return path.join(dir, name);
+};
+/** The programs that detection asks, in the place of the real ones. (Windows doesn't start a script like a program.) */
+const scripts = process.platform !== 'win32';
+const tool = (name: string, answers: string) => file(name, `#!/bin/sh\nsleep "\${TOOL_TAKES:-0}"\n${answers}\n`);
+if (scripts) {
+  tool('nvidia-smi', `if [ "$1" = -L ]; then echo 'GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-1)'; echo 'GPU 1: Tesla P4 (UUID: GPU-2)'
+else echo '0, 00000000:01:00.0'; echo '1, 00000000:02:00.0'; fi`);
+  tool('powershell', '[ -z "$NO_POWERSHELL" ] || exit 1\nprintf \'%s\\r\\n\' \'NVIDIA GeForce GTX 1050|PCI\\VEN_10DE&DEV_1C81&X\\4&1\' \'Intel(R) HD Graphics 630|PCI\\VEN_8086&DEV_5912&X\\3&2\'');
+  tool('wmic', 'printf \'Name  \\r\\nAMD Radeon RX 580  \\r\\n\'');
+  // (No encoder for anything: detection has nothing to try out and is over as soon as it has asked.)
+  process.env.MEDIAMAX_FFMPEG = tool('ffmpeg', `case "$*" in
+  *-version) echo 'ffmpeg version 8.0-test Copyright';;
+  *-hwaccels) printf 'Hardware acceleration methods:\\ncuda\\n';;
+  *-encoders) echo ' A....D aac  AAC';;
+  *-filters) printf ' ... tonemap_opencl V->V x\\n ... subtitles V->V x\\n ... zscale V->V x\\n';;
+  *-pix_fmts) echo 'IO... nv12  3 12';;
+  *filter=tonemap_opencl) echo '     bt2390   8   E..V....... x';;
+  *filter=subtitles) echo '   alpha   <boolean>   E..V....... x';;
+esac`);
+  process.env.PATH = `${dir}${path.delimiter}${process.env.PATH}`;
+}
+// (Only now: this reads which ffmpeg to use.)
+const { REMOVE, until } = await import('./film-fake.ts');
+after(() => fs.rmSync(dir, REMOVE));
+const { cmd, detectHardware, detectIfChanged, findDevices } = await import('../src/services/hwdetect.ts');
+const { ffmpegFeatures, ffmpegVersionString, setDetectReport } = await import('../src/services/transcoder.ts');
+
+/**
+ * What `work` gives, while a timer goes off every 20 ms and is never more than 200 ms late. A busy machine can hold one try
+ * up; whoever waits for a slow program holds up every one. (What is only asked once, and then remembered, gets one try.)
+ */
+async function unhindered<T>(work: () => T | Promise<T>, { tries = 3, limit = 200 } = {}): Promise<T> {
+  for (let left = tries - 1; ; left--) {
+    let [last, late] = [performance.now(), 0];
+    const look = () => {
+      late = Math.max(late, performance.now() - last - 20);
+      last = performance.now();
+    };
+    const timer = setInterval(look, 20);
+    const answer = await work();
+    look();
+    clearInterval(timer);
+    if (late <= limit) return answer;
+    if (!left) assert.fail(`The timer was ${Math.round(late)} ms late`);
+  }
+}
+const running = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+const says = file('says.mjs', `setTimeout(() => { console.log('Grafikkarte ä'); console.error('and a warning'); process.exitCode = Number(process.argv[3]); }, Number(process.argv[2]));`);
+/** It doesn't end when it is asked to, and writes down its number. With an `other` it starts one more like itself. */
+const stays = file('stays.mjs', `import fs from 'node:fs'; import { spawn } from 'node:child_process';
+  const [, self, mine, other] = process.argv; process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('so far');
+  if (other) spawn(process.execPath, [self, other], { stdio: 'inherit' });
+  fs.writeFileSync(mine + '.new', String(process.pid)); fs.renameSync(mine + '.new', mine);`);
+/**
+ * A program that stays, with another one of its own. (Not on Windows, where only the program itself is ended: none of those
+ * that are asked there starts another.)
+ */
+function staying(name: string) {
+  const files = (scripts ? ['itself', 'other'] : ['itself']).map((n) => path.join(dir, `${name}-${n}`));
+  const there = () => files.filter((f) => fs.existsSync(f)).map((f) => Number(fs.readFileSync(f, 'utf8')));
+  // (Nothing else would end them when the test fails.)
+  after(() => there().filter(running).forEach((pid) => process.kill(pid, 'SIGKILL')));
+  return { args: [stays, ...files], started: () => there().length === files.length, gone: () => !there().some(running) };
+}
+
+test('a program that takes 2 s holds nothing up and says the same as a quick one', async () => {
+  const quick = await cmd(process.execPath, [says, '0', '0']);
+  assert.equal(quick, 'Grafikkarte ä\nand a warning\n');
+  assert.equal(await unhindered(() => cmd(process.execPath, [says, '2000', '0'])), quick);
+});
+
+test('a program that fails, can\'t be started or says far too much gives nothing', async () => {
+  assert.equal(await cmd(process.execPath, [says, '0', '3']), null);
+  assert.equal(await cmd(path.join(dir, 'no-such-program'), []), null);
+  assert.equal(await cmd(process.execPath, ['-e', 'console.log("x".repeat(3 << 20))']), null);
+});
+
+test('a program that waits for something to be typed gets an end at once', async () => {
+  const t = Date.now();
+  assert.equal(await cmd(process.execPath, ['-e', 'process.stdin.on("end", () => console.log("nothing typed")).resume()'], 20_000), 'nothing typed\n');
+  assert.ok(Date.now() - t < 10_000, `after ${Date.now() - t} ms`);
+});
+
+test('a program that never ends is ended at its limit and leaves nothing behind', async () => {
+  const program = staying('limit');
+  const t = Date.now();
+  assert.equal(await cmd(process.execPath, program.args, 3000), null);
+  const ms = Date.now() - t;
+  assert.ok(ms > 2900 && ms < 6000, `after ${ms} ms`);
+  assert.ok(program.started());
+  await until('all to be gone', program.gone);
+});
+
+test('a server that ends while it asks a program takes that one with it', async () => {
+  const program = staying('server');
+  const code = `const { cmd } = await import(${JSON.stringify(new URL('../src/services/hwdetect.ts', import.meta.url).href)});
+    process.on('message', () => process.exit()); void cmd(process.execPath, ${JSON.stringify(program.args)}, 60_000);`;
+  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', code], {
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: { ...process.env, MEDIAMAX_DATA: path.join(dir, 'data') },
+  });
+  await until('the program', program.started, 30_000);
+  p.send('end');
+  await once(p, 'exit');
+  await until('all to be gone', program.gone);
+});
+
+test('the scheduled look: devices may come later, and a report that has come meanwhile counts', async () => {
+  const card = (name: string): HwDevice => ({ kind: 'nvidia', path: null, name, driver: 'nvidia', vendor: 'nvidia', index: 0 });
+  const report = (d: HwDevice) => ({ methods: [], devices: [d] }) as unknown as HwDetectReport;
+  try {
+    setDetectReport(report(card('RTX 3060')));
+    assert.equal(await detectIfChanged(undefined, false, () => [card('RTX 3060')]), false);
+    assert.equal(await detectIfChanged(undefined, false, async () => [card('RTX 3060')]), false);
+    // The card has been swapped, and somebody has pressed "Detect hardware" by the time the devices are known.
+    assert.equal(await detectIfChanged(undefined, false, async () => {
+      setDetectReport(report(card('RTX 4060')));
+      return [card('RTX 4060')];
+    }), false);
+  } finally {
+    setDetectReport(null);
+  }
+});
+
+if (!scripts) {
+  test('PowerShell answers, with nothing to type', async () => {
+    assert.equal((await cmd('powershell', ['-NoProfile', '-Command', '1..2 | ForEach-Object { "$($_)|x" }'], 60_000))?.replace(/\r/g, ''), '1|x\n2|x\n');
+  });
+}
+
+if (scripts) {
+  test('looking for devices holds nothing up and finds the same, in the same order', async () => {
+    const [linux, windows] = [await findDevices('linux'), await findDevices('win32')];
+    assert.deepEqual(linux.filter((d) => d.kind === 'nvidia').map((d) => [d.index, d.name, d.pci]), [[0, 'NVIDIA GeForce RTX 3060', '0000:01:00.0'], [1, 'Tesla P4', '0000:02:00.0']]);
+    assert.deepEqual(windows.map((d) => [d.index, d.name, d.pciId]), [[0, 'NVIDIA GeForce GTX 1050', '10de:1c81'], [1, 'Intel(R) HD Graphics 630', '8086:5912']]);
+    process.env.TOOL_TAKES = '1';
+    try {
+      assert.deepEqual(await unhindered(() => findDevices('linux')), linux);
+      assert.deepEqual(await unhindered(() => findDevices('win32')), windows);
+      // Without PowerShell the older program is asked.
+      process.env.NO_POWERSHELL = '1';
+      assert.deepEqual((await unhindered(() => findDevices('win32'))).map((d) => d.name), ['AMD Radeon RX 580']);
+    } finally {
+      delete process.env.TOOL_TAKES;
+      delete process.env.NO_POWERSHELL;
+    }
+  });
+
+  test('a whole detection holds nothing up; two callers share one, and what a conversion wants to know is known afterwards', async () => {
+    ffmpegVersionString(); // (a server asks for that when it starts)
+    process.env.TOOL_TAKES = '1';
+    try {
+      const [a, b] = await unhindered(() => Promise.all([detectHardware(), detectHardware()]), { tries: 1, limit: 700 });
+      assert.equal(a, b);
+      assert.deepEqual([a.ffmpeg.version, a.ffmpeg.hwaccels, a.ffmpeg.filters], ['8.0-test', ['cuda'], ['subtitles', 'tonemap_opencl', 'zscale']]);
+      const t = Date.now();
+      const { openclBt2390, subtitlesAlpha, hasFilter } = ffmpegFeatures();
+      assert.deepEqual([openclBt2390, subtitlesAlpha, hasFilter('zscale'), hasFilter('overlay_cuda')], [true, true, true, false]);
+      assert.ok(Date.now() - t < 700, 'without asking again');
+      process.env.TOOL_TAKES = '0';
+      // Another card: it looks again.
+      assert.equal(await detectIfChanged(undefined, false, async () => []), true);
+    } finally {
+      delete process.env.TOOL_TAKES;
+      setDetectReport(null);
+    }
+  });
+}

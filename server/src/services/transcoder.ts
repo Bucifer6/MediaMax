@@ -16,6 +16,7 @@ import { HttpError, retryLater } from '../util/errors.js';
 import { NO_ROOM, freeSpace } from '../util/freeSpace.js';
 import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
+import { runTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
@@ -31,19 +32,24 @@ const log = logger('transcoder');
 let filterCache: Set<string> | null = null;
 let encoderCache: Set<string> | null = null;
 
-export function listCaps(kind: '-filters' | '-encoders' | '-pix_fmts'): Set<string> {
+type CapsKind = '-filters' | '-encoders' | '-pix_fmts';
+function parseCaps(out: string): Set<string> {
+  const set = new Set<string>();
+  for (const line of out.split('\n')) {
+    const m = line.trim().match(/^[A-Z.|]{2,8}\s+(\S+)/);
+    if (m) set.add(m[1]);
+  }
+  return set;
+}
+function listCaps(kind: CapsKind): Set<string> {
   try {
-    const r = spawnSync(config.ffmpeg, ['-hide_banner', kind], { encoding: 'utf8', timeout: 10000 });
-    const set = new Set<string>();
-    for (const line of (r.stdout ?? '').split('\n')) {
-      const m = line.trim().match(/^[A-Z.|]{2,8}\s+(\S+)/);
-      if (m) set.add(m[1]);
-    }
-    return set;
+    return parseCaps(spawnSync(config.ffmpeg, ['-hide_banner', kind], { encoding: 'utf8', timeout: 10000 }).stdout ?? '');
   } catch {
     return new Set();
   }
 }
+/** The same while everything else goes on: hardware detection asks each time it runs, also while films play. */
+export const ffmpegCaps = async (kind: CapsKind) => parseCaps((await runTool(config.ffmpeg, ['-hide_banner', kind], 10000)).stdout);
 export const hasFilter = (f: string) => (filterCache ??= listCaps('-filters')).has(f);
 export const hasEncoder = (e: string) => (encoderCache ??= listCaps('-encoders')).has(e);
 
@@ -68,6 +74,17 @@ export function ffmpegFeatures(): Required<FfmpegFeatures> {
     featureCache = { openclBt2390: parseOpenclBt2390(help('tonemap_opencl')), subtitlesAlpha: parseSubtitlesAlpha(help('subtitles')) };
   }
   return { ...featureCache, hasFilter };
+}
+/**
+ * Lets ffmpegFeatures() answer from memory: asks the same while everything else goes on. Hardware detection is often the
+ * first to need it. `filters`: what `-filters` lists.
+ */
+export async function askFeatures(filters: Set<string>): Promise<void> {
+  if (featureCache) return;
+  const help = async (filter: string) => (filters.has(filter) ? (await runTool(config.ffmpeg, ['-hide_banner', '-h', `filter=${filter}`], 10000)).stdout : '');
+  const features = { openclBt2390: parseOpenclBt2390(await help('tonemap_opencl')), subtitlesAlpha: parseSubtitlesAlpha(await help('subtitles')) };
+  filterCache ??= filters;
+  featureCache ??= features;
 }
 
 let dropCache: boolean | undefined;

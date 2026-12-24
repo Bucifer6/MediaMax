@@ -9,12 +9,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { HwAccel, HwDetectReport, HwDevice, HwMethodResult, HwTestResult, QsvWindowsApi, ToneMapPath, TranscodeVideoCodec } from '@mediamax/shared';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
+import { runTool } from '../util/tool.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
-import { ffmpegFeatures, initDetectReport, listCaps, setDetectReport, getDetectReport } from './transcoder.js';
+import { askFeatures, ffmpegCaps, ffmpegFeatures, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
 import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
 const log = logger('hwdetect');
@@ -66,14 +67,10 @@ export function errorSnippet(stderr: string): string {
   return [...new Set(lines)].slice(-4).join(' | ').slice(0, 500);
 }
 
-function cmd(bin: string, args: string[], timeout = 5000): string | null {
-  try {
-    const r = spawnSync(bin, args, { encoding: 'utf8', timeout });
-    if (r.error || r.status !== 0) return null;
-    return `${r.stdout ?? ''}${r.stderr ?? ''}`;
-  } catch {
-    return null;
-  }
+/** What a program says; null when it can't be started, fails or isn't done in time. Exported for tests. */
+export async function cmd(bin: string, args: string[], timeout = 5000): Promise<string | null> {
+  const r = await runTool(bin, args, timeout);
+  return r.status === 0 ? r.stdout + r.stderr : null;
 }
 
 const readText = (p: string) => { try { return fs.readFileSync(p, 'utf8').trim(); } catch { return null; } };
@@ -158,7 +155,7 @@ export function parseVainfo(out: string): string | null {
   return m ? m[1].trim() : null;
 }
 
-function linuxDevices(): HwDevice[] {
+async function linuxDevices(): Promise<HwDevice[]> {
   const devs: HwDevice[] = [];
   let nodes: string[] = [];
   try { nodes = fs.readdirSync('/dev/dri').filter((n) => /^renderD\d+$/.test(n)).sort(); } catch { /* none */ }
@@ -171,16 +168,16 @@ function linuxDevices(): HwDevice[] {
     let pci: string | null = null;
     try { pci = normPci(path.basename(fs.realpathSync(sys))); } catch { /* not a PCI device (ARM SoC) */ }
     const vendor = (vendorId && VENDORS[vendorId]) || (driver && DRIVER_VENDOR[driver]) || 'unknown';
-    const va = cmd('vainfo', ['--display', 'drm', '--device', `/dev/dri/${n}`]);
+    const va = await cmd('vainfo', ['--display', 'drm', '--device', `/dev/dri/${n}`]);
     const vaDriver = va ? parseVainfo(va) : null;
     devs.push({
       kind: 'dri', path: `/dev/dri/${n}`, name: vaDriver ?? `${vendor === 'unknown' ? 'GPU' : vendor.toUpperCase()} (${driver ?? 'unknown driver'})`, driver: vaDriver ? `${driver ?? '?'} / ${vaDriver}` : driver, vendor, index: null,
       pci, pciId: vendorId && deviceId ? `${vendorId.replace(/^0x/, '')}:${deviceId.replace(/^0x/, '')}` : null,
     });
   }
-  const smi = cmd('nvidia-smi', ['-L']);
+  const smi = await cmd('nvidia-smi', ['-L']);
   if (smi) {
-    const pcis = parseNvidiaPci(cmd('nvidia-smi', ['--query-gpu=index,pci.bus_id', '--format=csv,noheader']) ?? '');
+    const pcis = parseNvidiaPci((await cmd('nvidia-smi', ['--query-gpu=index,pci.bus_id', '--format=csv,noheader'])) ?? '');
     devs.push(...parseNvidiaSmi(smi).map((d) => ({ ...d, pci: pcis.get(d.index ?? -1) ?? null })));
   }
   else if (fs.existsSync('/dev/nvidia0')) devs.push({ kind: 'nvidia', path: '/dev/nvidia0', name: 'NVIDIA GPU (nvidia-smi not found)', driver: 'nvidia', vendor: 'nvidia', index: 0 });
@@ -197,16 +194,17 @@ function linuxDevices(): HwDevice[] {
   return devs;
 }
 
-function windowsDevices(): HwDevice[] {
-  const out = cmd('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name)|$($_.PNPDeviceID)" }'], 10000)
-    ?? cmd('wmic', ['path', 'win32_VideoController', 'get', 'name'], 10000);
+async function windowsDevices(): Promise<HwDevice[]> {
+  const out = (await cmd('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name)|$($_.PNPDeviceID)" }'], 10000))
+    ?? (await cmd('wmic', ['path', 'win32_VideoController', 'get', 'name'], 10000));
   return out ? parseWindowsAdapters(out) : [];
 }
 
-function findDevices(platform = process.platform): HwDevice[] {
+/** The graphics cards and other devices of this computer. Exported for tests. */
+export async function findDevices(platform = process.platform): Promise<HwDevice[]> {
   if (platform === 'linux') return linuxDevices();
   if (platform === 'win32') return windowsDevices();
-  if (platform === 'darwin') return [{ kind: 'apple', path: null, name: cmd('sysctl', ['-n', 'machdep.cpu.brand_string'])?.trim() || 'Apple VideoToolbox', driver: null, vendor: 'apple', index: null }];
+  if (platform === 'darwin') return [{ kind: 'apple', path: null, name: (await cmd('sysctl', ['-n', 'machdep.cpu.brand_string']))?.trim() || 'Apple VideoToolbox', driver: null, vendor: 'apple', index: null }];
   return [];
 }
 
@@ -518,11 +516,16 @@ function devicesFingerprint(devices: HwDevice[]): string {
  * settings changed) or the GPUs/drivers differ from the ones the report saw (a card added, removed or swapped, a driver
  * update). `force` (Run now) always re-tests. Returns whether detection ran.
  */
-export async function detectIfChanged(progress?: (p: number) => void, force = false, devices: () => HwDevice[] = () => findDevices(process.platform)): Promise<boolean> {
-  const cached = getDetectReport(false);
-  if (!force && cached && devicesFingerprint(devices()) === devicesFingerprint(cached.devices)) {
-    log.debug('Hardware unchanged since the last detection');
-    return false;
+export async function detectIfChanged(progress?: (p: number) => void, force = false, devices: () => HwDevice[] | Promise<HwDevice[]> = () => findDevices(process.platform)): Promise<boolean> {
+  let cached = getDetectReport(false);
+  if (!force && cached) {
+    const now = devicesFingerprint(await devices());
+    // (Somebody may have pressed "Detect hardware" or changed the device settings in the meantime.)
+    cached = getDetectReport(false);
+    if (cached && now === devicesFingerprint(cached.devices)) {
+      log.debug('Hardware unchanged since the last detection');
+      return false;
+    }
   }
   if (cached && !force) log.info('GPUs or drivers changed since the last hardware detection: testing again');
   await detectHardware(progress);
@@ -532,14 +535,15 @@ export async function detectIfChanged(progress?: (p: number) => void, force = fa
 async function runDetection(progress?: (p: number) => void): Promise<HwDetectReport> {
   const t0 = Date.now();
   const platform = process.platform;
-  const versionOut = cmd(config.ffmpeg, ['-hide_banner', '-version']);
+  const versionOut = await cmd(config.ffmpeg, ['-hide_banner', '-version']);
   const version = versionOut?.match(/ffmpeg version (\S+)/)?.[1] ?? null;
-  const hwaccels = parseHwaccels(cmd(config.ffmpeg, ['-hide_banner', '-hwaccels']) ?? '');
-  const encoders = listCaps('-encoders');
-  const filters = listCaps('-filters');
-  const pixFmts = listCaps('-pix_fmts');
+  const hwaccels = parseHwaccels((await cmd(config.ffmpeg, ['-hide_banner', '-hwaccels'])) ?? '');
+  const encoders = await ffmpegCaps('-encoders');
+  const filters = await ffmpegCaps('-filters');
+  const pixFmts = await ffmpegCaps('-pix_fmts');
+  await askFeatures(filters);
   const features: FfmpegFeatures = { openclBt2390: ffmpegFeatures().openclBt2390, hasFilter: (f) => filters.has(f) };
-  const devices = findDevices(platform);
+  const devices = await findDevices(platform);
   const candidates = planCandidates(platform, devices, encoders);
   const samples = versionOut ? await ensureSamples(encoders) : { h264: null, hdr: null, notes: ['ffmpeg was not found.'] };
   const methods: HwMethodResult[] = [];
