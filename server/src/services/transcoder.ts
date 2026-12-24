@@ -1887,7 +1887,7 @@ export class TranscodeJob {
       f.quietMs = 0;
     }
     // Only a part that stays is progress, and the newest one may yet turn out to have been cut short (cutShort).
-    if (!this.exited && f.rule.failing && (f.made > this.startNumber || (f.made === this.startNumber && this.newestListed(f) >= f.made && !this.shortPart(f)))) f.rule.ok();
+    if (!this.exited && f.rule.failing && (f.made > this.startNumber || (f.made === this.startNumber && this.listedAsWhole(f)))) f.rule.ok();
   }
 
   /** The run's own list so far, '' without one. A list that begins elsewhere is an earlier run's last upload. */
@@ -1931,8 +1931,14 @@ export class TranscodeJob {
   }
 
   /** The newest part in the run's own list, -1 without one. */
-  private newestListed(f: FilmState): number {
-    return Number([...this.listOf(f).matchAll(LIST_ENTRY)].at(-1)?.[2] ?? -1);
+  private newestListed(f: FilmState, list = this.listOf(f)): number {
+    return Number([...list.matchAll(LIST_ENTRY)].at(-1)?.[2] ?? -1);
+  }
+
+  /** Whether the run's own list has its newest part, and with the length it should have. */
+  private listedAsWhole(f: FilmState): boolean {
+    const list = this.listOf(f);
+    return this.newestListed(f, list) >= f.made && !this.shortPart(f, list);
   }
 
   /**
@@ -2061,8 +2067,8 @@ export class TranscodeJob {
   }
 
   /** The newest part in the run's own list, when it is shorter than planned. */
-  private shortPart(f: FilmState): { n: number; seconds: number } | null {
-    return shortLastPart(this.listOf(f), f.limits.seconds, f.total);
+  private shortPart(f: FilmState, list = this.listOf(f)): { n: number; seconds: number } | null {
+    return shortLastPart(list, f.limits.seconds, f.total);
   }
 
   /**
@@ -2528,7 +2534,9 @@ export class TranscodeJob {
   private maybeShort(f: FilmState, n: number): boolean {
     if (this.exited || n < f.made) return false;
     if (n < this.startNumber) return !f.remote && !f.whole.has(n);
-    return (!f.remote && n === f.made && this.newestListed(f) < n) || this.shortPart(f)?.n === n;
+    // (One look for both: on Windows a list can't be read while the next one takes its place, and what isn't in it is in doubt.)
+    const list = this.listOf(f);
+    return (!f.remote && n === f.made && this.newestListed(f, list) < n) || this.shortPart(f, list)?.n === n;
   }
 
   /** initSegment for a film: it comes with a run's first part, so wait for that like a request for it. One does for the whole film. */

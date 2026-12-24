@@ -156,6 +156,32 @@ test('a request that waits for a part that is cut short gets the whole one, also
   assert.ok((await ask(slow, 12)) < 3000);
 });
 
+test('a converter that writes its list at that moment doesn\'t get a part that is cut short to the player', async (t) => {
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_SHORT_AT: '12:1.2', FAKE_LINGER_MS: 400 } : {}));
+  const job = filmJob();
+  // On Windows a list can't be opened while the next one takes its place: here whoever reads it twice in one go finds that.
+  const { readFileSync } = fs;
+  let readNow = false;
+  let refusals = 0;
+  t.mock.method(fs, 'readFileSync', ((file: fs.PathOrFileDescriptor, ...rest: [never]) => {
+    const list = typeof file === 'string' && path.dirname(file) === job.dir && file.endsWith('.m3u8') && !fake.ends.length;
+    if (list && readNow) {
+      refusals++;
+      throw Object.assign(new Error(`EPERM: operation not permitted, open '${file}'`), { code: 'EPERM' });
+    }
+    const text = readFileSync(file, ...rest);
+    if (list) {
+      readNow = true;
+      queueMicrotask(() => (readNow = false));
+    }
+    return text;
+  }) as typeof fs.readFileSync);
+  job.start(11);
+  await play(job, 11, 12);
+  assert.match(body(job, 12), /of the run from 12 /, 'the whole one, from the second run');
+  assert.equal(refusals, 0, 'one look, one list');
+});
+
 test('a part before a finished stretch that is as short the second time is kept', async () => {
   const fake = fakeConverter((run) => (run === 1 ? {} : { FAKE_SHORT_AT: '19:2.5' }));
   const job = filmJob();
