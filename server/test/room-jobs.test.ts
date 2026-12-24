@@ -113,6 +113,7 @@ for (const way of ['keys', 'signals'] as const) {
     await until('the other reason', () => room(far.id).length === 2);
     assert.match(room(far.id)[1], /it stands still anyway/);
     it.stop();
+    await sleep(0);
     assert.deepEqual(f.runs[0].sent, [pause]);
     await ask(far, newest() - 10);
     assert.deepEqual(f.runs[0].sent, [pause, goOn]);
@@ -128,6 +129,7 @@ test('the film that asked is stopped, or its converter fails or can\'t be starte
   await sleep(0);
   assert.deepEqual(f.runs[0].sent, ['p']);
   stopped.stop();
+  await sleep(0);
   assert.deepEqual(f.runs[0].sent, ['p', 'u']);
   const failing = film(who(0));
   failing.start(0);
@@ -212,6 +214,7 @@ for (const held of [true, false]) {
     t.mock.method(Date, 'now', () => now() + 10_500);
     putForward(10_500);
     it.stop();
+    await sleep(0);
     assert.deepEqual(f.runs[0].sent, held ? ['p', 'u'] : []);
     await until('the end of its run', () => f.fake.ends.some((e) => e.code));
     if (held) {
@@ -411,6 +414,23 @@ test('a job takes part from its first start until it is stopped: a dropped prepa
   assert.equal(asked(), 0);
 });
 
+test('where only one converter may run for a player, the old quality ends before the new one starts: whoever is held stays so', async () => {
+  const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 100 } : { FAKE_FIRST_MS: 300, FAKE_PART_MS: 2000 }));
+  conversionTest.pause = 'keys';
+  await watched(5, f);
+  const w = who(0);
+  const abr = new RenditionManager({
+    sessionId: 'one', ladder: [0, 1].map((id) => ({ id, height: 720, width: 1280, videoKbps: 4000, bandwidth: 5e6, label: `${id}` })), startRendition: 0, startSegment: 0,
+    durationSec: FILM.durationSec!, segmentSeconds: 4, maxActive: 1, idleMs: 20_000, createJob: () => film(w),
+  });
+  cleanup.push(() => abr.stop());
+  await abr.segment(0, 0);
+  // (As partAsked notes it, before the manager hears of it.)
+  w.hand.startedAt = filmTiming.now();
+  await abr.segment(1, 1);
+  assert.deepEqual(f.runs.map((r) => r.sent), [['p'], ['SIGKILL'], []]);
+});
+
 test('a job that is nobody\'s film takes no part: it neither asks nor gives', async () => {
   const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 50 } : { FAKE_FIRST_MS: 60_000 }));
   conversionTest.pause = 'keys';
@@ -459,12 +479,14 @@ test('workers: only films on the same machine make room for each other; one that
     const signals = () => sent.filter((m) => m.type === 'job.signal').map((m) => m.signal);
     assert.deepEqual([f.runs[0].sent.at(-1), signals()], ['p', []], 'one that starts on this server');
     local.stop();
+    await sleep(0);
     assert.equal(f.runs[0].sent.at(-1), 'u');
     it.start(0);
     await sleep(0);
     assert.equal(f.runs[0].sent.at(-1), 'u');
     const during = signals();
     it.stop();
+    await sleep(0);
     return [during, signals().filter((s) => s !== 'SIGKILL')];
   };
   assert.deepEqual(await there('Attic', { platform: 'linux', version: '1.0.40' }), [['SIGSTOP'], ['SIGSTOP', 'SIGCONT']]);
@@ -668,6 +690,22 @@ test('a session is stopped while its qualities are held: they get nothing but th
   stopSession(s.id);
   await waiting;
   assert.deepEqual([f.runs.map((r) => r.sent), ended], [[['p', 'SIGKILL'], ['p', 'SIGKILL'], []], [0, 1]]);
+});
+
+test('all sessions are stopped, the one that asks first: the one that is held doesn\'t go on before its end', async () => {
+  const f = listenedTo((run) => (run === 1 ? { FAKE_FIRST_MS: 60_000 } : { FAKE_PART_MS: 100 }));
+  conversionTest.pause = 'keys';
+  const id = title();
+  await device().play(id, { adaptive: false });
+  const other = await device().play(id, { adaptive: false });
+  putForward(5000);
+  other.hand!.sent(0, 60_000);
+  other.hand!.position(1000, false, 1, filmTiming.now());
+  lookAtRoom();
+  assert.deepEqual(f.runs.map((r) => r.sent), [[], ['p']]);
+  stopAllSessions();
+  await sleep(0);
+  assert.deepEqual(f.runs.map((r) => r.sent), [['SIGKILL'], ['p', 'SIGKILL']]);
 });
 
 test('a skip, and another quality, are a new start: the film asks again', async () => {

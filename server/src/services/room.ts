@@ -45,8 +45,9 @@ const KEEP_HAND_MS = 16_000;
 const ROOM_MS = 20_000;
 const MINUTE_MS = 60_000;
 /**
- * A film that has been let go is left alone for this long: on Windows its converter reads one key every half a second, and
- * would be standing still for what was decided some keys ago. And whoever has run short goes on asking for this long.
+ * A film that has been let go is left alone for this long by those that somebody was held for already: on Windows its
+ * converter reads one key every half a second, and would be standing still for what was decided some keys ago. And whoever
+ * has run short goes on asking for this long.
  */
 const SETTLE_MS = 2_000;
 /** A film is not held while a request for a part of it has been open for longer than this, whoever asks: it gives up after 30 s. */
@@ -96,6 +97,8 @@ export interface Past {
    * more, until the player asks for the next one.
    */
   shortLately: boolean;
+  /** Somebody has been held for it since its last start. */
+  served: boolean;
   /** How long ago it was let go. Infinity: it never was held, or is held again. */
   letGoMs: number;
 }
@@ -132,7 +135,7 @@ export function planRoom(all: (RoomView & Past)[], left: (viewer: string) => num
   for (const { view: v, why } of films) {
     if (!why.length || !v.canPause || v.waitingMs >= WAIT_MS) continue;
     // The qualities of one film don't make room for each other: with one film alone nobody is ever held.
-    const others = served.filter((a) => a.machine === v.machine && a.film !== v.film && (v.letGoMs >= SETTLE_MS || a.sinceStartMs <= v.letGoMs));
+    const others = served.filter((a) => a.machine === v.machine && a.film !== v.film && (v.letGoMs >= SETTLE_MS || !a.served));
     if (others.length) hold.set(v.id, { why, for: others });
   }
   return { hold, asking: new Set(asking.map((a) => a.id)) };
@@ -179,7 +182,7 @@ export interface RoomMember {
 const LOOK_MS = 500;
 
 /** Who takes part, and what is remembered of each (Past): the time since its start at the last look, and when what was. */
-const members = new Map<RoomMember, { sinceStartMs: number; hadEnough: boolean; shortAt: number; letGoAt: number }>();
+const members = new Map<RoomMember, { sinceStartMs: number; hadEnough: boolean; shortAt: number; served: boolean; letGoAt: number }>();
 const budget = new RoomBudget();
 /** What the last look has led to: who is held, and who asks. And when that was. */
 let held = new Map<RoomMember, { id: string; why: Gives[]; for: RoomView[] }>();
@@ -209,10 +212,10 @@ function survey(now: number) {
     if (!view) continue;
     const enough = view.leadMs >= ASK_LEAD_MS;
     // (Whoever starts, skips or changes quality wakes this up: it can't be missed.)
-    if (view.sinceStartMs < past.sinceStartMs) past.hadEnough = false;
+    if (view.sinceStartMs < past.sinceStartMs) past.hadEnough = past.served = false;
     if (view.short) past.shortAt = now;
     else if (enough) past.shortAt = -Infinity;
-    views.set(member, { ...view, hadEnough: past.hadEnough, shortLately: now - past.shortAt < SETTLE_MS, letGoMs: now - past.letGoAt });
+    views.set(member, { ...view, hadEnough: past.hadEnough, shortLately: now - past.shortAt < SETTLE_MS, served: past.served, letGoMs: now - past.letGoAt });
     past.sinceStartMs = view.sinceStartMs;
     past.hadEnough = enough || (past.hadEnough && view.leadMs >= ASK_AGAIN_MS);
   }
@@ -263,9 +266,11 @@ export function lookAtRoom(now = filmTiming.now()): void {
     const old = before.get(member);
     if (!hold && old) log.debug(`Room: ${old.id} is let go, held for ${ids(old.for)} until now (${whyLetGo(view, all, left)})`);
   }
+  const served = new Set([...held.values()].flatMap((h) => h.for.map((a) => a.id)));
+  for (const [member, past] of members) if (served.has(views.get(member)?.id ?? '')) past.served = true;
 }
 
-/** The same in a moment, when whoever starts a film, or has just been asked for another part of it, is done with that. */
+/** The same in a moment, when whoever starts or stops a film, or has just been asked for another part of it, is done with that. */
 export function wakeRoom(): void {
   if (waking) return;
   waking = true;
@@ -275,9 +280,12 @@ export function wakeRoom(): void {
   });
 }
 
-/** A film job takes part from its first start on. Answers how it leaves, which lets go at once whoever was held for it. */
+/**
+ * A film job takes part from its first start on. Answers how it leaves. Whoever was held for it is let go then, unless he ends
+ * as well, or another one begins to ask, before the present turn of the event loop is over.
+ */
 export function joinRoom(member: RoomMember): () => void {
-  members.set(member, { sinceStartMs: 0, hadEnough: false, shortAt: -Infinity, letGoAt: -Infinity });
+  members.set(member, { sinceStartMs: 0, hadEnough: false, shortAt: -Infinity, served: false, letGoAt: -Infinity });
   timer ??= setInterval(() => lookAtRoom(), LOOK_MS);
   timer.unref?.();
   wakeRoom();
@@ -287,7 +295,7 @@ export function joinRoom(member: RoomMember): () => void {
       clearInterval(timer);
       timer = undefined;
     }
-    lookAtRoom();
+    wakeRoom();
   };
 }
 

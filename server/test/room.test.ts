@@ -16,7 +16,7 @@ type View = RoomView & Past;
 /** A film in the middle, on this server, that has 12 s ahead of its player: it neither asks nor gives. */
 const v = (id: string, o: Partial<View> = {}): View => ({
   id, film: { id }, machine: 'local', viewer: `viewer of ${id}`, leadMs: 12_000, handMs: null, sinceStartMs: 600_000, short: false,
-  waitedOn: false, waitingMs: 0, spare: false, held: [], stillSince: null, canPause: true, hadEnough: false, shortLately: false, letGoMs: Infinity, ...o,
+  waitedOn: false, waitingMs: 0, spare: false, held: [], stillSince: null, canPause: true, hadEnough: false, shortLately: false, served: false, letGoMs: Infinity, ...o,
 });
 /** One that has just been started. */
 const starting = (id: string, o: Partial<View> = {}) => v(id, { leadMs: 0, sinceStartMs: 1000, waitedOn: true, waitingMs: 1000, ...o });
@@ -80,10 +80,10 @@ test('running short goes on for a moment: whoever has just got a part asks for t
   assert.deepEqual([true, false].map((shortLately) => asks([v('it', { leadMs: 4000, shortLately })]).length), [1, 0]);
 });
 
-test('a film that has just been let go is left alone for 2 s, except for one that has been started since', () => {
-  const at = (letGoMs: number, sinceStartMs: number) => held([starting('new', { sinceStartMs }), v('far', { leadMs: 20_000, letGoMs })]).length > 0;
-  assert.deepEqual([[0, 5000], [1999, 5000], [2000, 5000]].map(([a, b]) => at(a, b)), [false, false, true]);
-  assert.deepEqual([[0, 0], [1500, 1500], [1500, 1501]].map(([a, b]) => at(a, b)), [true, true, false]);
+test('a film that has just been let go is left alone for 2 s, except for one that nobody has been held for since its start', () => {
+  const at = (letGoMs: number, served: boolean) => held([starting('new', { served }), v('far', { leadMs: 20_000, letGoMs })]).length > 0;
+  assert.deepEqual([0, 1999, 2000].map((ms) => at(ms, true)), [false, false, true]);
+  assert.equal(at(0, false), true);
 });
 
 test('running short: a player waits for a part, and is known to have less than 10 s in hand', () => {
@@ -171,7 +171,7 @@ afterEach(() => {
 
 /** A film that takes part, as its job would. What it is told is kept; it may be changed at any time. */
 function film(id: string, o: Partial<RoomView> = {}) {
-  const { hadEnough: _h, shortLately: _s, letGoMs: _l, sinceStartMs, ...view } = v(id, o);
+  const { hadEnough: _h, shortLately: _s, served: _v, letGoMs: _l, sinceStartMs, ...view } = v(id, o);
   // `obeys`: its converter stands still as soon as it is told to. Otherwise the test says when it does.
   const f = { view: view as Omit<RoomView, 'sinceStartMs'>, startedAt: clock - sinceStartMs, gone: false, obeys: true, told: [] as string[], leave: () => {} };
   const member: RoomMember = {
@@ -214,13 +214,14 @@ test('a film is told once that it is held, and once that it goes on; each is sai
   ]);
 });
 
-test('why somebody is let go: another quality of his own film that asks is not what he was held for', () => {
+test('why somebody is let go: another quality of his own film that asks is not what he was held for', async () => {
   const own = {};
   const far = film('own-far', { film: own, leadMs: 300_000 });
   newFilm('own-other', { film: own });
   const it = newFilm('own-new');
   lookAtRoom();
   it.leave();
+  await sleep(0);
   assert.deepEqual(far.told, ['lead', 'on']);
   assert.match(lines('own-far is let go')[0], /nobody needs room any more/);
 });
@@ -262,7 +263,7 @@ test('around 8 s ahead of its player a film doesn\'t have the others held and le
   assert.equal(far.told.at(-1), 'lead');
 });
 
-test('whoever has been let go is not held again for 2 s; for a film that starts meanwhile he is', () => {
+test('whoever has been let go is not held again for 2 s; for a film that starts meanwhile he is', async () => {
   const far = film('rest-far', { leadMs: 300_000 });
   const it = newFilm('rest-new');
   lookAtRoom();
@@ -279,7 +280,8 @@ test('whoever has been let go is not held again for 2 s; for a film that starts 
   it.view.leadMs = 0;
   lookAtRoom();
   assert.equal(far.told.length, 4);
-  const other = newFilm('rest-newer');
+  // (Its start was noted before the others were let go.)
+  const other = newFilm('rest-newer', { sinceStartMs: 1500 });
   lookAtRoom();
   assert.equal(far.told.length, 5);
   // (He is held now, so it is no matter any more who asks.)
@@ -332,11 +334,12 @@ test('a player that runs short waits for one part after the other: the others st
   assert.equal(far.told.length, 4);
 });
 
-test('whoever is held goes on at once when the one that asked is gone, or has nothing more to convert', () => {
+test('whoever is held goes on at once when the one that asked is gone, or has nothing more to convert', async () => {
   const far = film('gone-far', { leadMs: 20_000 });
   const first = newFilm('gone-1');
   lookAtRoom();
   first.leave();
+  await sleep(0);
   assert.deepEqual(far.told, ['lead', 'on']);
   first.leave();
   const second = newFilm('gone-2');
@@ -354,7 +357,21 @@ test('whoever is held goes on at once when the one that asked is gone, or has no
   assert.equal(third.told.length, 0);
 });
 
-test('after 20 s nobody is held for that viewer until the minute is over; what was used comes back as it went', () => {
+test('one film ends and another begins in one go, or all of them end: the others are told nothing in between', async () => {
+  const far = film('turn-far', { leadMs: 300_000 });
+  const first = newFilm('turn-1');
+  lookAtRoom();
+  first.leave();
+  const second = newFilm('turn-2');
+  await sleep(0);
+  assert.deepEqual(far.told, ['lead']);
+  second.leave();
+  far.leave();
+  await sleep(0);
+  assert.deepEqual(far.told, ['lead']);
+});
+
+test('after 20 s nobody is held for that viewer until the minute is over; what was used comes back as it went', async () => {
   const far = film('min-far', { leadMs: 300_000 });
   const it = newFilm('min-new', { viewer: 'somebody', short: true });
   lookAtRoom();
@@ -374,6 +391,7 @@ test('after 20 s nobody is held for that viewer until the minute is over; what w
   lookAtRoom();
   assert.deepEqual(far.told, ['lead', 'on', 'lead']);
   other.leave();
+  await sleep(0);
   assert.deepEqual(far.told, ['lead', 'on', 'lead', 'on']);
   pass(2);
   assert.equal(far.told.at(-1), 'lead', 'a minute after the first of the 20 s');
