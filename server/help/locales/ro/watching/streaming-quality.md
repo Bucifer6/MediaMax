@@ -12,8 +12,8 @@ order: 2
 
 Cu **Automat**, playerul îți măsoară conexiunea când pornește un video și continuă să măsoare cât timp te uiți:
 
-- Dacă fișierul original încape în conexiunea ta, se redă așa cum este (**Redare directă**), la calitate maximă.
-- Dacă nu, serverul îl convertește la o calitate potrivită.
+- Dacă fișierul original încape în conexiunea ta și dispozitivul tău îl poate reda, se redă așa cum este (**Redare directă**), la calitate maximă.
+- Dacă nu, se redă în locul lui o copie echivalentă a titlului care se potrivește (vezi [Altă copie a titlului](help:why-transcoding#another-copy)). Dacă nu există una, serverul convertește videoclipul la o calitate potrivită.
 - Când conexiunea se înrăutățește, calitatea scade repede ca videoclipul să nu se oprească. Un mesaj te anunță, de exemplu *„Calitatea a fost redusă la 720p din cauza vitezei conexiunii”*.
 - Când conexiunea se îmbunătățește, calitatea crește din nou, câte un pas, și revine la fișierul original când acesta încape din nou.
 
@@ -22,7 +22,7 @@ Cu **Automat**, playerul îți măsoară conexiunea când pornește un video și
 - **Pentru un singur video**: deschide meniul de calitate din player și alege un nivel, de exemplu *Original* sau *1080p · 8 Mbps*.
 - **Ca setare implicită**: **Setări → Redare → Calitatea redării**.
 
-O alegere fixă oprește Automat. *Original* trimite mereu fișierul așa cum este, chiar și pe o conexiune lentă.
+O alegere fixă oprește Automat. *Original* înseamnă fără conversie, chiar și pe o conexiune lentă: cel mai bun fișier al titlului, așa cum este, sau, când dispozitivul tău nu îl poate reda, o copie echivalentă. Serverul convertește videoclipul doar când nu merge niciuna dintre ele.
 
 | Calitate | Date pe oră (aproximativ) |
 |---|---|

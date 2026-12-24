@@ -1,7 +1,18 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.56
+version: 1.0.57
 ---
+
+**Des films plus fluides et une radio qui ne tourne plus en rond · 1.0.57**
+
+- **Une autre copie est lue au lieu d’une conversion.** Quand un film a plusieurs fichiers et que votre appareil ne peut pas lire le meilleur tel quel, Vibe lit maintenant une copie équivalente qu’il peut lire : le même montage, avec votre langue et vos sous-titres, et un son avec autant de canaux. La lecture démarre plus vite et ne coûte presque rien au serveur. Sur un écran 4K, une copie 1080p est jugée suffisante ; choisissez 4K · 40 Mbit/s dans le menu de qualité pour que le fichier 4K soit converti malgré tout.
+- **Un saut ne fait plus recommencer la conversion.** Pendant que vous regardez, Vibe garde les parties du film déjà converties. Si vous revenez à l’une d’elles, elle est lue tout de suite, et la conversion reprend à la première partie qui manque.
+- **Les conversions surmontent seules les ennuis.** Quand un autre ordinateur qui convertit pour Vibe se déconnecte, qu’un partage réseau disparaît une minute ou deux ou que le disque des vidéos converties est plein, le film reprend dès que possible. Administration → Vue d’ensemble signale quand ce disque est plein.
+- **Les conversions font aussi une pause sous Windows.** Dès qu’environ 3 minutes sont prêtes d’avance, la conversion se met en pause, comme elle le faisait déjà sur les autres systèmes, et votre PC se repose. En contrepartie, un saut de plus de 3 minutes environ prend à peu près 2 secondes ou plus, et la carte graphique et le fichier du film restent utilisés tant que vous regardez.
+- **La radio et Sans fin ne tournent plus sur les mêmes morceaux.** Les artistes passent maintenant chacun leur tour : vous en entendez bien plus. Quand tout ce qui convient a été joué, la musique continue avec ce que vous avez entendu il y a le plus longtemps. Et quand vous rouvrez le lecteur, une radio continue dès que vous appuyez sur Lecture.
+- **Chaque copie reçoit son propre sous-titre.** Quand un titre a plusieurs fichiers, la tâche Télécharger les sous-titres manquants trouve maintenant celui qui correspond à chacun, et ne télécharge plus le même une nouvelle fois.
+- **L’app du téléphone 1.0.50** lit une autre copie de la même façon, sur les téléphones, Android TV et Fire TV. De plus, après un saut, un Chromecast en pause reste en pause.
+- **Pas de nouveau téléchargement pour Mac pour le moment.** À partir de cette version, le serveur est proposé pour Windows, Linux et Docker ; la 1.0.56 reste la dernière pour Mac.
 
 **Des menus lisibles sur la TV · 1.0.56**
 

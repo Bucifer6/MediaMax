@@ -35,6 +35,18 @@ Viteza de upload a serverului îi limitează pe toți cei care se uită din afar
 
 Dacă mai multe persoane au buffering în același timp, serverul poate fi supraîncărcat de transcodări. Spune-i administratorului; poate verifica sesiunile active în **Administrare → Prezentare generală**.
 
+## O clipă de așteptare după un salt {#after-a-skip}
+
+Când serverul convertește videoclipul, ce a convertit deja rămâne pregătit cât timp te uiți. De obicei, un salt înapoi se redă imediat, la fel și unul de până la vreo 3 minute înainte. Mai departe de atât, serverul trebuie să pornească din locul nou: durează cam 2 secunde sau mai mult, și mai mult când convertește și pentru alții.
+
+## „Discul pentru transcodare este plin” {#segment-disk-full}
+
+Administratori: **Administrare → Prezentare generală** arată asta la un film când discul pentru video convertit nu mai are loc. Filmul păstrează ce este deja convertit, se oprește să se încarce și continuă singur imediat ce este loc. Dacă durează prea mult, playerul poate afișa o eroare: redă filmul din nou.
+
+- Este discul pe care se află folderul de transcodare: `/transcode` în Docker, `transcodes` în folderul de date în rest sau folderul setat cu `VIBE_TRANSCODE_DIR`.
+- În Docker, folderul acesta este adesea un disc mic în memorie. Dă-i mai mult loc cu `size=` de la `tmpfs` în `docker-compose.yml` sau pune-l pe un disc adevărat.
+- Un film convertit are nevoie de loc până când este închis, și pentru partea deja văzută: cam 4 GB pentru o oră la 8 Mbps. Închide filmele la care nu se uită nimeni sau alege o calitate mai mică.
+
 ## „Eroare de redare” {#playback-error}
 
 Alege **Încearcă o calitate mai mică** în mesajul de eroare, care îi cere serverului să convertească videoclipul. Dacă tot nu merge, spune-i administratorului despre titlu (vezi [Cum îi spui administratorului despre o problemă](help:problem-with-a-title)).

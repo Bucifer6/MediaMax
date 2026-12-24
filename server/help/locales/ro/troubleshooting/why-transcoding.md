@@ -85,8 +85,12 @@ Subtitrările bazate pe imagini (DVD, unele transmisii) pe care playerul nu le p
 
 O copie mai mică decât imaginea pe care ar da-o conversia nu este folosită niciodată. Pe un ecran 4K, 1080p este considerat suficient; alege *4K · 40 Mbps* în meniul de calitate dacă vrei ca fișierul 4K să fie totuși convertit.
 
+Versiunea pe care o alegi tu pe pagina titlului este întotdeauna cea redată.
+
 Administratori: când un titlu are copii, dar este totuși convertit, **Administrare → Prezentare generală** arată de ce nu a fost folosită fiecare copie, de exemplu *"Copia 1080p nu a fost folosită: e mai scurtă cu 14 s"* (alt montaj) sau *"Copia 1080p nu a fost folosită: nu are pista audio potrivită"*.
 
 ## Prea multe transcodări? {#too-many-transcodes}
+
+O transcodare face pauză când sunt gata cam 3 minute înaintea celui care se uită și continuă după ce au fost văzute. Pe Windows e nevoie pentru asta de FFmpeg-ul care vine cu {{product}}, iar fișierul filmului nu poate fi mutat, înlocuit sau șters până când filmul este închis.
 
 Administratori: un GPU face transcodarea ieftină. Vezi [Transcodare hardware și detectarea hardware-ului](help:admin-transcoding).

@@ -1,7 +1,18 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.56
+version: 1.0.57
 ---
+
+**Smoother films, and a radio that keeps moving · 1.0.57**
+
+- **Another copy plays instead of a conversion.** When a film has more than one file and your device can't play the best one as it is, Vibe now plays an equal copy that it can: the same cut, with your language and subtitles, and sound with as many channels. It starts faster and costs the server next to nothing. On a 4K screen a 1080p copy counts as enough; pick 4K · 40 Mbps in the quality menu to have the 4K file converted all the same.
+- **Skipping no longer starts a conversion over.** Vibe keeps the parts of a film it has already converted while you watch. Skip back to one of them and it plays right away, and the conversion carries on with the first part that is missing.
+- **Conversions get over trouble by themselves.** When another computer that converts for Vibe drops out, a network share goes away for a minute or two, or the disk for converted video is full, the film carries on as soon as it can. Admin → Overview says when that disk is full.
+- **Conversions take a break on Windows too.** Once about 3 minutes are ready ahead of you, the conversion pauses, as it already did on other systems, so your PC gets to rest. In return, a skip of more than about 3 minutes takes about 2 seconds or more, and the graphics card and the film's file stay in use for as long as you watch.
+- **Radio and Endless no longer go round the same few songs.** Artists now take turns, so you hear many more of them. When everything that fits has been played, the music goes on with what you heard longest ago. And after you open the player again, a radio carries on once you press Play.
+- **Every copy gets its own subtitle.** When a title has more than one file, Download missing subtitles now finds the subtitle that matches each of them, and no longer downloads the same one again.
+- **Phone app 1.0.50** plays another copy in the same way, on phones and on Android TV and Fire TV. A skip also leaves a paused Chromecast paused.
+- **No new Mac downloads for now.** From this version on the server comes for Windows, Linux and Docker; 1.0.56 stays the last one for Mac.
 
 **TV menus you can read · 1.0.56**
 

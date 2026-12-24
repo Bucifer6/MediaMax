@@ -1,7 +1,18 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.56
+version: 1.0.57
 ---
+
+**Filme mai fluide și un radio care nu se mai învârte în loc · 1.0.57**
+
+- **Se redă altă copie, în loc de o conversie.** Când un film are mai multe fișiere, iar dispozitivul tău nu îl poate reda pe cel mai bun așa cum este, Vibe redă acum o copie echivalentă pe care o poate reda: același montaj, cu limba și subtitrările tale și cu un sunet cu la fel de multe canale. Pornește mai repede și serverul nu are aproape nimic de făcut. Pe un ecran 4K, o copie 1080p este considerată suficientă; alege 4K · 40 Mbps în meniul de calitate dacă vrei ca fișierul 4K să fie totuși convertit.
+- **Când sari în film, conversia nu mai pornește de la capăt.** Vibe păstrează, cât timp te uiți, părțile din film pe care le-a convertit deja. Dacă te întorci la una dintre ele, se redă imediat, iar conversia continuă cu prima parte care lipsește.
+- **Conversiile trec singure peste probleme.** Când alt computer care convertește pentru Vibe se deconectează, un folder din rețea dispare un minut sau două ori discul pentru video convertit este plin, filmul continuă imediat ce se poate. Administrare → Prezentare generală îți spune când discul acela este plin.
+- **Conversiile fac pauză și pe Windows.** Când sunt gata cam 3 minute înaintea ta, conversia se oprește o vreme, cum făcea deja pe celelalte sisteme, iar PC-ul se poate odihni. În schimb, un salt de peste vreo 3 minute durează cam 2 secunde sau mai mult, iar placa video și fișierul filmului rămân ocupate cât timp te uiți.
+- **Radioul și Fără sfârșit nu se mai învârt în jurul acelorași câteva melodii.** Acum artiștii vin pe rând, așa că auzi mult mai mulți dintre ei. După ce s-a cântat tot ce se potrivește, muzica merge mai departe cu ce ai ascultat cel mai demult. Iar după ce redeschizi playerul, un radio continuă când apeși Redă.
+- **Fiecare copie primește subtitrarea ei.** Când un titlu are mai multe fișiere, sarcina „Descarcă subtitrările lipsă” găsește acum subtitrarea potrivită pentru fiecare și nu o mai descarcă din nou pe aceeași.
+- **Aplicația de telefon 1.0.50** redă și ea altă copie, în același fel, pe telefoane și pe Android TV și Fire TV. În plus, când sari în film, un Chromecast aflat pe pauză rămâne pe pauză.
+- **Deocamdată fără descărcări noi pentru Mac.** De la această versiune, serverul vine pentru Windows, Linux și Docker; 1.0.56 rămâne ultima versiune pentru Mac.
 
 **Meniuri lizibile pe TV · 1.0.56**
 

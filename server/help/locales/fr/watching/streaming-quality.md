@@ -12,8 +12,8 @@ order: 2
 
 Avec **Auto**, le lecteur mesure votre connexion au démarrage d’une vidéo et continue de la mesurer pendant que vous regardez :
 
-- Si le fichier d’origine passe sur votre connexion, il est lu tel quel (**lecture directe**), en pleine qualité.
-- Sinon, le serveur le convertit dans une qualité adaptée.
+- Si le fichier d’origine passe sur votre connexion et que votre appareil sait le lire, il est lu tel quel (**lecture directe**), en pleine qualité.
+- Sinon, une copie équivalente du titre qui convient est lue à sa place (voir [Une autre copie du titre](help:why-transcoding#another-copy)). S’il n’y en a pas, le serveur convertit la vidéo dans une qualité adaptée.
 - Quand la connexion se dégrade, la qualité baisse rapidement pour que la vidéo ne s’arrête pas. Un message l’indique, par exemple *« Qualité abaissée à 720p en raison de la vitesse de connexion »*.
 - Quand la connexion s’améliore, la qualité remonte d’un cran à la fois, jusqu’au fichier d’origine quand il passe de nouveau.
 
@@ -22,7 +22,7 @@ Avec **Auto**, le lecteur mesure votre connexion au démarrage d’une vidéo et
 - **Pour une vidéo** : ouvrez le menu de qualité dans le lecteur et choisissez un niveau, comme *Original* ou *1080p · 8 Mbit/s*.
 - **Par défaut** : **Paramètres → Lecture → Qualité de streaming**.
 
-Un choix fixe désactive Auto. *Original* envoie toujours le fichier tel quel, même sur une connexion lente.
+Un choix fixe désactive Auto. *Original* signifie sans conversion, même sur une connexion lente : le meilleur fichier du titre tel quel ou, si votre appareil ne sait pas le lire, une copie équivalente. Le serveur ne convertit la vidéo que si ni l’un ni l’autre ne convient.
 
 | Qualité | Données par heure (environ) |
 |---|---|

@@ -35,6 +35,18 @@ La vitesse d’envoi (upload) du serveur limite tous ceux qui regardent depuis l
 
 Si plusieurs personnes ont des coupures en même temps, le serveur est peut-être surchargé par des transcodages. Prévenez votre administrateur ; il peut consulter les sessions actives dans **Administration → Vue d’ensemble**.
 
+## Un instant d’attente après un saut {#after-a-skip}
+
+Quand le serveur convertit la vidéo, ce qui est déjà converti reste prêt tant que vous regardez. Un saut en arrière est en général lu tout de suite, tout comme un saut de 3 minutes environ vers l’avant. Au-delà, le serveur doit repartir du nouvel endroit : cela prend à peu près 2 secondes ou plus, et davantage quand il convertit aussi pour d’autres personnes.
+
+## « Le disque de transcodage est plein » {#segment-disk-full}
+
+Administrateurs : **Administration → Vue d’ensemble** l’affiche pour un film quand le disque des vidéos converties n’a plus de place. Le film garde ce qui est déjà converti, s’arrête pour charger et reprend tout seul dès qu’il y a de la place. Si cela dure trop longtemps, le lecteur peut afficher une erreur : relancez le film.
+
+- C’est le disque du dossier de transcodage : `/transcode` dans Docker, sinon `transcodes` dans le dossier de données, ou le dossier indiqué par `VIBE_TRANSCODE_DIR`.
+- Dans Docker, ce dossier est souvent un petit disque en mémoire. Donnez-lui plus de place avec `size=`, sous `tmpfs` dans `docker-compose.yml`, ou placez-le sur un vrai disque.
+- Un film converti a besoin de place jusqu’à sa fermeture, y compris pour la partie déjà regardée : environ 4 Go par heure à 8 Mbit/s. Fermez les films que personne ne regarde, ou choisissez une qualité plus basse.
+
 ## « Erreur de lecture » {#playback-error}
 
 Choisissez **Essayer une qualité inférieure** dans le message d’erreur : le serveur convertira alors la vidéo. Si l’échec persiste, signalez le titre à votre administrateur (voir [Signaler un problème à votre administrateur](help:problem-with-a-title)).

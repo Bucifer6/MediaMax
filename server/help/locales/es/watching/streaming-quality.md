@@ -12,8 +12,8 @@ order: 2
 
 Con **Automática**, el reproductor mide tu conexión cuando empieza un vídeo y la sigue midiendo mientras lo ves:
 
-- Si el archivo original cabe en tu conexión, se reproduce tal cual (**Reproducción directa**), con la calidad completa.
-- Si no, el servidor lo convierte a una calidad que quepa.
+- Si el archivo original cabe en tu conexión y tu dispositivo puede reproducirlo, se reproduce tal cual (**Reproducción directa**), con la calidad completa.
+- Si no, se reproduce en su lugar una copia equivalente del título que sí quepa (consulta [Otra copia del título](help:why-transcoding#another-copy)). Si no hay ninguna, el servidor convierte el vídeo a una calidad que quepa.
 - Cuando la conexión empeora, la calidad baja rápido para que el vídeo no se pare. Aparece un mensaje que lo indica, por ejemplo *"Calidad reducida a 720p por la velocidad de conexión"*.
 - Cuando la conexión mejora, la calidad vuelve a subir paso a paso, y vuelve al archivo original cuando vuelve a caber.
 
@@ -22,7 +22,7 @@ Con **Automática**, el reproductor mide tu conexión cuando empieza un vídeo y
 - **Para un solo vídeo**: abre el menú de calidad en el reproductor y elige un nivel, como *Original* o *1080p · 8 Mbps*.
 - **Como opción predeterminada**: **Ajustes → Reproducción → Calidad de streaming**.
 
-Elegir una calidad fija desactiva Automática. *Original* siempre envía el archivo tal cual, incluso con una conexión lenta.
+Elegir una calidad fija desactiva Automática. *Original* significa sin convertir, incluso con una conexión lenta: el mejor archivo del título tal cual o, si tu dispositivo no puede reproducirlo, una copia equivalente. El servidor solo convierte el vídeo cuando no sirve ninguna de las dos cosas.
 
 | Calidad | Datos por hora (aprox.) |
 |---|---|

@@ -85,8 +85,12 @@ Les sous-titres en images (DVD, certaines diffusions) que le lecteur ne sait pas
 
 Une copie plus petite que l’image obtenue par conversion n’est jamais utilisée. Sur un écran 4K, le 1080p est jugé suffisant ; choisissez *4K · 40 Mbit/s* dans le menu de qualité pour que le fichier 4K soit converti malgré tout.
 
+La version que vous choisissez vous-même sur la page du titre est toujours celle qui est lue.
+
 Administrateurs : quand un titre a des copies mais est quand même converti, **Administration → Vue d’ensemble** indique pourquoi chaque copie n’a pas été utilisée, par exemple *"Copie 1080p non utilisée : 14 s de moins"* (un autre montage) ou *"Copie 1080p non utilisée : aucune piste audio correspondante"*.
 
 ## Trop de transcodages ? {#too-many-transcodes}
+
+Un transcodage se met en pause dès qu’environ 3 minutes sont prêtes d’avance, et reprend quand elles ont été regardées. Sous Windows, il faut pour cela le FFmpeg fourni avec {{product}}, et le fichier du film ne peut être ni déplacé, ni remplacé, ni supprimé tant que le film n’est pas fermé.
 
 Administrateurs : un GPU rend le transcodage peu coûteux. Voir [Transcodage matériel et Détecter le matériel](help:admin-transcoding).

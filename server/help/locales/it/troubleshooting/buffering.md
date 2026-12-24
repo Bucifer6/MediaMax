@@ -35,6 +35,18 @@ La velocità di upload del server limita tutti quelli che guardano da fuori. Sce
 
 Se più persone hanno problemi di buffering nello stesso momento, il server potrebbe essere sovraccarico di transcodifiche. Avvisa il tuo amministratore: può controllare le sessioni attive in **Amministrazione → Panoramica**.
 
+## Un attimo di attesa dopo un salto {#after-a-skip}
+
+Quando il server converte il video, ciò che ha già convertito resta pronto finché guardi. Un salto indietro di solito parte subito, e così uno in avanti fino a circa 3 minuti. Oltre, il server deve ripartire dal nuovo punto: ci vogliono più o meno 2 secondi o di più, e ancora di più quando converte anche per altre persone.
+
+## "Il disco di transcodifica è pieno" {#segment-disk-full}
+
+Amministratori: **Amministrazione → Panoramica** lo mostra per un film quando il disco dei video convertiti non ha più spazio. Il film conserva ciò che è già convertito, si ferma a caricare e riprende da solo appena c'è spazio. Se ci vuole troppo, il player può mostrare un errore: riproduci di nuovo il film.
+
+- È il disco su cui si trova la cartella di transcodifica: `/transcode` in Docker, altrimenti `transcodes` nella cartella dei dati, oppure la cartella impostata con `VIBE_TRANSCODE_DIR`.
+- In Docker questa cartella è spesso un piccolo disco in memoria. Dalle più spazio con `size=`, sotto `tmpfs` in `docker-compose.yml`, oppure mettila su un disco vero.
+- Un film convertito ha bisogno di spazio finché non viene chiuso, anche per la parte già vista: circa 4 GB per un'ora a 8 Mbps. Chiudi i film che nessuno sta guardando o scegli una qualità più bassa.
+
 ## "Errore di riproduzione" {#playback-error}
 
 Scegli **Prova una qualità inferiore** nel messaggio di errore: chiede al server di convertire il video. Se continua a non funzionare, segnala il titolo al tuo amministratore (vedi [Segnalare un problema al tuo amministratore](help:problem-with-a-title)).
