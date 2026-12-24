@@ -446,6 +446,32 @@ test('one that stays locked goes down the fallback order after its three tries, 
   assert.equal(never.busy, false);
 });
 
+test('what a worker\'s run before left behind can\'t be deleted for a moment: the next run starts a little later', async (t) => {
+  const rmSync = fs.rmSync;
+  t.after(() => void (fs.rmSync = rmSync));
+  // "Not permitted" is said of the old list here, not of the converter: that would be the end of the film.
+  for (const code of ['EBUSY', 'EPERM', 'EACCES']) for (const held of ['ff.m3u8', 'init.mp4']) {
+    const w = await workerJob(`Held shed ${code} ${held}`);
+    w.job.start(0);
+    assert.equal(await w.put(0, 'x'.repeat(200)), 200);
+    await ask(w.job, 0);
+    let refusals = 0;
+    fs.rmSync = (file, o) => {
+      if (!refusals && path.basename(String(file)) === held) {
+        refusals++;
+        throw Object.assign(new Error(`${code}: held by something else, unlink '${file}'`), { code, syscall: 'unlink' });
+      }
+      rmSync(file, o);
+    };
+    const waiting = ask(w.job, 300);
+    await until('the next run', () => w.starts().length === 2, 3000);
+    assert.deepEqual([refusals, w.first(), w.job.failed], [1, [0, 300], null]);
+    assert.equal(await w.put(300, 'x'.repeat(200)), 200);
+    await waiting;
+    assert.equal(w.job.info!.hwFallback, null, 'the worker is not to blame');
+  }
+});
+
 /* ------------------------- what counts as at work ------------------------- */
 
 test('a quality the player has left holds no place while nothing runs and nobody waits', async () => {

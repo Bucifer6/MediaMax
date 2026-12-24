@@ -1650,19 +1650,30 @@ export class TranscodeJob {
     f.made = from - 1;
     f.remote = !!this.entry.workerId;
     f.files = runFiles(f.remote ? undefined : ++f.runs);
-    // A worker uploads under the same names every time: what an earlier run left says nothing about this one.
-    if (f.remote) for (const file of Object.values(f.files)) fs.rmSync(path.join(this.dir, file), { force: true });
     this.startNumber = from;
     this.latestKnown = from - 1;
     TranscodeJob.films.add(this);
     TranscodeJob.filmTimer ??= setInterval(TranscodeJob.stepFilms, FILM_STEP_MS);
     TranscodeJob.filmTimer.unref?.();
     try {
+      if (f.remote) this.clearFiles(f);
       this.run(from);
     } catch (e) {
       // On Windows spawn itself throws while something else holds the converter's file, or without memory. Often nobody
       // above could catch it: the end of the run before starts this one.
       this.notStarted(f, from, e as Error);
+    }
+  }
+
+  /** A worker uploads its list and init segment under the same names every time: what an earlier run left says nothing about the next. */
+  private clearFiles(f: FilmState) {
+    for (const file of Object.values(f.files)) {
+      try {
+        fs.rmSync(path.join(this.dir, file), { force: true });
+      } catch (e) {
+        // On Windows something else can hold it for a moment. Without its code: "not permitted" would mean the converter (notStarted).
+        throw new Error((e as Error).message, { cause: e });
+      }
     }
   }
 
