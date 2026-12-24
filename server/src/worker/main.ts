@@ -15,6 +15,14 @@ import { WORKER_API, trimBase, validateWorkerArgs, withInputProtocols, type Serv
 
 const log = logger('worker');
 
+/**
+ * How long the server may say nothing before the connection counts as lost. It pings every 20 s; without a network, or
+ * after this computer was asleep, nothing else would tell. (Tests shorten it.)
+ */
+export const workerTiming = { silenceMs: 60_000 };
+/** What a stopped worker leaves its connection to close in. */
+const STOP_MS = 2000;
+
 export function usage(): string {
   return 'Usage: vibe worker --server <http://server:port> --key <worker key> [--ffmpeg <path>] [--data <folder>]\n'
     + 'Pair a worker in Admin → Server settings → Transcoding → Remote workers to get its key.';
@@ -35,6 +43,7 @@ export async function runWorker(): Promise<void> {
   const sandbox = path.join(config.dataDir, 'worker-jobs');
   let ws: WebSocket | null = null;
   let backoff = 1000;
+  let reconnect: ReturnType<typeof setTimeout> | undefined;
   let detecting = false;
   let stopped = false;
 
@@ -124,40 +133,66 @@ export async function runWorker(): Promise<void> {
     const url = `${base.replace(/^http/i, 'ws')}${WORKER_API.connect}`;
     const sock = new WebSocket(url);
     ws = sock;
+    // By the clock on the wall, which goes on while the computer sleeps.
+    let heardAt = Date.now();
+    /** This connection is over, however that was found out. Only once: a socket that was given up can still close, much later. */
+    const lost = (why: string, code?: number) => {
+      clearInterval(silence);
+      if (ws !== sock) return;
+      ws = null;
+      // The server has lost these jobs: don't leave ffmpeg uploading into the void.
+      for (const p of jobs.values()) p.kill('SIGKILL');
+      jobs.clear();
+      if (stopped) return;
+      if (code === 4001) {
+        log.error('The server does not know this worker key (was the worker removed?). Pair it again and restart with the new key.');
+        process.exitCode = 3;
+        stopped = true;
+        return;
+      }
+      log.info(`Disconnected from ${base}${why ? ` (${why})` : ''}; reconnecting in ${Math.round(backoff / 1000)} s`);
+      reconnect = setTimeout(connect, backoff);
+      backoff = Math.min(backoff * 2, 30000);
+    };
+    const silence = setInterval(() => {
+      // (A clock that is set back must not give the server more time.)
+      heardAt = Math.min(heardAt, Date.now());
+      const ms = Date.now() - heardAt;
+      if (ms <= workerTiming.silenceMs) return;
+      lost(`nothing heard from it for ${Math.round(ms / 1000)} s`);
+      // Without a network onclose comes minutes later, or never.
+      sock.close();
+    }, workerTiming.silenceMs / 10);
+    // (The socket itself keeps the program going.)
+    silence.unref();
     sock.onopen = () => {
+      if (ws !== sock) return;
       backoff = 1000;
       send({ type: 'hello', key, version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: ffmpegVersionString(), serverUrl: base, detecting });
     };
     sock.onmessage = (ev) => {
+      if (ws !== sock) return;
+      heardAt = Date.now();
       try {
         onMessage(JSON.parse(String(ev.data)));
       } catch (e) {
         log.warn(`Bad message from the server: ${(e as Error).message}`);
       }
     };
-    sock.onclose = (ev) => {
-      if (ws !== sock) return;
-      // The server has lost these jobs: don't leave ffmpeg uploading into the void.
-      for (const p of jobs.values()) p.kill('SIGKILL');
-      jobs.clear();
-      if (stopped) return;
-      if (ev.code === 4001) {
-        log.error('The server does not know this worker key (was the worker removed?). Pair it again and restart with the new key.');
-        process.exitCode = 3;
-        stopped = true;
-        return;
-      }
-      log.info(`Disconnected from ${base}${ev.reason ? ` (${ev.reason})` : ''}; reconnecting in ${Math.round(backoff / 1000)} s`);
-      setTimeout(connect, backoff);
-      backoff = Math.min(backoff * 2, 30000);
-    };
+    sock.onclose = (ev) => lost(ev.reason, ev.code);
     sock.onerror = () => { /* onclose follows */ };
   };
 
   const stop = () => {
     stopped = true;
+    clearTimeout(reconnect);
     for (const p of jobs.values()) p.kill('SIGKILL');
     ws?.close();
+    // A socket on a network that is gone, this one or one that was given up, would keep the program going for minutes.
+    // (Hardware detection still ends first: it can't be stopped, and would leave its converters behind.)
+    setInterval(() => {
+      if (!detecting) process.exit();
+    }, STOP_MS).unref();
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

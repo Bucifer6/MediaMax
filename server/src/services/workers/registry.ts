@@ -215,8 +215,24 @@ export function requestDetection(id: string): boolean {
 
 /* -------------------------------- jobs -------------------------------- */
 
-/** How long the end of a run waits for its last uploads, which may have been lost. */
-const LAST_UPLOADS_MS = 2000;
+/**
+ * The last uploads of a film's run, which can arrive after the word that it is over: how long its end waits for them, and
+ * how long they are still taken after that. (Tests shorten it.)
+ */
+export const uploadGrace = { ms: 5000 };
+
+/**
+ * What a film's job says about the uploads of one of its runs. Its parts stay where they are for the whole film, so a late
+ * one still has its place. Other jobs have none of this: there a new run writes the same names again.
+ */
+export interface FilmUploads {
+  /** Everything the run made is here. */
+  complete(): boolean;
+  /** Part `n` is there, whoever made it. */
+  has(n: number): boolean;
+  /** The run has ended: why its part `n` doesn't fit into the film any more; null: it does. `list`: the run's own list. */
+  tooLate(n: number, list: string): string | null;
+}
 
 /** The worker-side ffmpeg as TranscodeJob sees it: the parts of ChildProcess the job uses. */
 export class RemoteProcess extends EventEmitter {
@@ -228,14 +244,24 @@ export class RemoteProcess extends EventEmitter {
   noRoom = false;
   /** This server could not read the film for it, or not to the end (routes/workers.ts). */
   sourceLost = false;
+  /** The converter's own list of this run's parts, as last uploaded (routes/workers.ts). */
+  list = '';
   /** Uploads of this run that are still coming in or being written. */
   private uploads = 0;
-  /**
-   * @param jobId the run id sent to the worker (job id plus a run number).
-   * @param complete whether everything the run made is here, for a job that judges a run by that.
-   */
-  constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId, private readonly complete?: () => boolean) {
+  /** @param jobId the run id sent to the worker (job id plus a run number). */
+  constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId, private readonly film?: FilmUploads) {
     super();
+  }
+
+  /** Why an uploaded file of this run is thrown away instead of written; null: it is written. */
+  unwanted(file: string): string | null {
+    if (!this.film) return null;
+    const part = /^seg(\d+)\./.exec(file);
+    // The list and the init segment have the same names in every run.
+    if (!part) return this.exited ? 'its run has ended' : null;
+    const n = Number(part[1]);
+    if (this.film.has(n)) return 'it is there already';
+    return this.exited ? this.film.tooLate(n, this.list) : null;
   }
 
   /** Keep count of an upload until it is written, or has failed. */
@@ -253,22 +279,24 @@ export class RemoteProcess extends EventEmitter {
 
   /**
    * The worker says that its ffmpeg has ended. That word can overtake the last uploads (ffmpeg doesn't wait for their
-   * answers), so a run that went well is over when everything is here (`complete`), or can't be written, or is lost.
+   * answers), so a film's run is over when none is coming in any more and, if it went well, everything is here or can't be
+   * written; or else when they must have been lost.
    */
   ended(code: number | null, signal: string | null): void {
-    if (code !== 0 || !this.complete) return this.finish(code, signal);
-    const finish = () => {
-      clearTimeout(timer);
-      this.off('received', look);
-      this.finish(code, signal);
-    };
+    const { film } = this;
+    const finish = () => this.finish(code, signal);
+    const over = () => !this.uploads && (code !== 0 || this.noRoom || film!.complete());
+    if (!film || over()) return finish();
     const look = () => {
-      if (!this.uploads && (this.noRoom || this.complete!())) finish();
+      if (over()) finish();
     };
-    const timer = setTimeout(finish, LAST_UPLOADS_MS);
+    const timer = setTimeout(finish, uploadGrace.ms);
     timer.unref();
     this.on('received', look);
-    look();
+    this.once('exit', () => {
+      clearTimeout(timer);
+      this.off('received', look);
+    });
   }
 
   /** Relay a signal to the worker. SIGKILL also ends the job here at once (the worker may be gone). */
@@ -285,21 +313,28 @@ export class RemoteProcess extends EventEmitter {
     if (this.exited) return;
     this.exited = true;
     if (error) this.stderr.emit('data', Buffer.from(`${error}\n`));
-    if (this.token) jobTokens.delete(this.token);
+    const { token } = this;
+    if (token && this.film) setTimeout(() => jobTokens.delete(token), uploadGrace.ms).unref();
+    else if (token) jobTokens.delete(token);
     remoteJobs.delete(this.jobId);
     if (currentRun.get(this.job) === this) currentRun.delete(this.job);
     this.emit('exit', code, signal);
   }
 }
 
-/** Media and upload access for a job token (routes/workers.ts). */
-export const jobAccess = (token: string) => jobTokens.get(token) ?? null;
+/** What a job token gives access to while its run is at work (routes/workers.ts). */
+export function jobAccess(token: string) {
+  const job = jobTokens.get(token);
+  return job && !job.run.exited ? job : null;
+}
+/** The same for uploads, which are also taken from a film's run that has ended a moment ago (RemoteProcess.unwanted). */
+export const uploadAccess = (token: string) => jobTokens.get(token) ?? null;
 
 /**
  * Run a job's ffmpeg command on a worker. A worker that is offline (or connected without a server URL) gives a process
- * that fails at once, so the job moves to its next transcoding entry. (`complete`: see RemoteProcess.)
+ * that fails at once, so the job moves to its next transcoding entry.
  */
-export function startRemoteJob(workerId: string, jobId: string, args: string[], o: { input: string; outDir: string; complete?: () => boolean }): RemoteProcess {
+export function startRemoteJob(workerId: string, jobId: string, args: string[], o: { input: string; outDir: string; film?: FilmUploads }): RemoteProcess {
   currentRun.get(jobId)?.kill('SIGKILL');
   const runId = `${jobId}.${++runSeq}`;
   const c = connections.get(workerId);
@@ -309,7 +344,7 @@ export function startRemoteJob(workerId: string, jobId: string, args: string[], 
     return p;
   }
   const token = crypto.randomBytes(24).toString('base64url');
-  const p = new RemoteProcess(runId, workerId, token, jobId, o.complete);
+  const p = new RemoteProcess(runId, workerId, token, jobId, o.film);
   jobTokens.set(token, { jobId, workerId, input: o.input, outDir: o.outDir, run: p });
   remoteJobs.set(runId, p);
   currentRun.set(jobId, p);

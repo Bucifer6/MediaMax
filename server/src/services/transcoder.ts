@@ -17,8 +17,8 @@ import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
-import { startRemoteJob, workerName, workerOnline, workerReport } from './workers/registry.js';
-import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
+import { startRemoteJob, workerName, workerOnline, workerReport, type FilmUploads } from './workers/registry.js';
+import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { PartStore } from './partStore.js';
 
 const log = logger('transcoder');
@@ -1031,7 +1031,7 @@ export class TranscodeJob {
     // denied, or a stream that never starts) instead of next to the segments.
     const remote = e.workerId ?? null;
     const p: ProcLike = remote
-      ? startRemoteJob(remote, this.id, args, { input: this.opts.input, outDir: this.dir, complete: film ? () => this.listOf(film).includes('#EXT-X-ENDLIST') : undefined })
+      ? startRemoteJob(remote, this.id, args, { input: this.opts.input, outDir: this.dir, film: film ? this.uploads(film) : undefined })
       : converterSpawn.run(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'], cwd: this.dir });
     this.proc = p;
     p.stderr?.on('data', (d) => {
@@ -1635,6 +1635,8 @@ export class TranscodeJob {
 
   /** The one place a film's run begins. */
   private beginRun(f: FilmState, from: number, stopBefore: number | null, why: 'first' | 'fallback' | 'skip' | 'next' | 'gap' | 'stuck' | 'retry') {
+    // (A run that ended was looked at then.)
+    if (f.begun && !this.exited) this.cutShort(f);
     this.stopProcess();
     log.debug(`Conversion ${this.id}: run from part ${from}${stopBefore !== null ? ` to ${stopBefore - 1}` : ''} (${why})`);
     f.begun = true;
@@ -1764,6 +1766,27 @@ export class TranscodeJob {
     } catch {
       return ''; // nothing finished yet
     }
+  }
+
+  /** What tryFallback can change about the converter. Parts made in different ways don't belong together. */
+  private get way(): string {
+    return [this.chainPos, this.codec, this.toneMapOverride, this.toneMapAlgorithmOverride, this.gpuOverlayOverride, this.decodeOverride].join();
+  }
+
+  /** What becomes of the uploads of a worker's run, the one that starts now (RemoteProcess.unwanted). */
+  private uploads(f: FilmState): FilmUploads {
+    const { way } = this;
+    return {
+      complete: () => this.listOf(f).includes('#EXT-X-ENDLIST'),
+      has: (n) => f.parts.has(n),
+      tooLate: (n, list) => {
+        if (this.killed) return 'the film was stopped';
+        if (this.way !== way) return 'the film is converted in another way now';
+        // The run at work gets there by itself. A finished part in its way would make it stop, and start again behind it.
+        if (!this.exited && n > f.made + 1 && (f.stopBefore === null || n < f.stopBefore)) return 'the run at work makes it';
+        return listedWhole(list, n, f.limits.seconds, f.total) ? null : 'its run\'s list doesn\'t give it as whole';
+      },
+    };
   }
 
   /** The size of a file of this job, null when it isn't there. */
@@ -1913,17 +1936,18 @@ export class TranscodeJob {
   /**
    * The run's last part, when it is shorter than planned: its source dropped out, so it is thrown away and made again
    * ('differs': not for the first time). As short as the last time means that there is no more to be had, and it stays.
+   * (A worker's can be there before the one that comes before it.)
    */
   private cutShort(f: FilmState): 'again' | 'differs' | 'kept' | null {
     const last = this.shortPart(f);
-    if (!last || last.n < this.startNumber || last.n > f.made) return null;
+    if (!last || last.n < this.startNumber || (last.n > f.made && (last.n >= (f.stopBefore ?? f.total) || !f.parts.has(last.n)))) return null;
     const before = f.short.get(last.n);
     const kept = !!before && Math.abs(before.seconds - last.seconds) < SAME_LENGTH_SECONDS;
     f.short.set(last.n, { seconds: last.seconds, kept });
     log.debug(`Conversion ${this.id}: part ${last.n} is only ${last.seconds} s long, ${kept ? 'as before: it stays' : 'made again'}`);
     if (kept) return 'kept';
     f.parts.drop(last.n);
-    f.made = last.n - 1;
+    f.made = Math.min(f.made, last.n - 1);
     return before ? 'differs' : 'again';
   }
 
@@ -2019,12 +2043,16 @@ export class TranscodeJob {
     this.beginRun(f, wanted, firstFinished(has, wanted, f.total), 'stuck');
   }
 
-  /** End the run now. The parts it has finished stay. */
+  /**
+   * End the run now. The parts it has finished stay, except the last one of a run that was over already, when that was cut
+   * short: a worker's word that it has ended can be waiting for its last uploads (RemoteProcess.ended).
+   */
   private endRun(f: FilmState, why: string) {
     log.debug(`Conversion ${this.id}: ended the run from part ${this.startNumber} after part ${f.made} (${why})`);
     this.stopProcess();
     this.exited = true;
     f.parts.refresh();
+    return this.cutShort(f);
   }
 
   /** Start the run there should be now, or end the one that is no longer of use (filmRuns.nextRun). */
@@ -2050,8 +2078,7 @@ export class TranscodeJob {
         // A run on this server was told where to stop and ends by itself. A worker's has to be ended, once its list says
         // how long its last part is.
         if (!f.remote || this.newestListed(f) < f.stopBefore! - 1) return;
-        this.endRun(f, 'it has come to a finished part');
-        const short = this.cutShort(f);
+        const short = this.endRun(f, 'it has come to a finished part');
         if (f.made >= this.startNumber) f.rule.ok();
         if (short === 'differs') this.tryLater(f, ENDS_ELSEWHERE, true);
         if (this.failed) return;
@@ -2144,13 +2171,13 @@ export class TranscodeJob {
   }
 
   /**
-   * Whether this part, the newest of the run at work, was cut short, or cut off by a full disk, or its list doesn't say yet.
+   * Whether this part, the last of the run at work, was cut short, or cut off by a full disk, or its list doesn't say yet.
    * Such a part is thrown away when the run ends, a moment later; a player that got it before would leave a hole there. (A
    * worker's list can come late, or not at all: its parts are served as they come, unless the list says that they are short.)
    */
   private maybeShort(f: FilmState, n: number): boolean {
-    if (this.exited || n !== f.made) return false;
-    return (!f.remote && this.newestListed(f) < n) || this.shortPart(f)?.n === n;
+    if (this.exited || n < f.made) return false;
+    return (!f.remote && n === f.made && this.newestListed(f) < n) || this.shortPart(f)?.n === n;
   }
 
   /** initSegment for a film: it comes with a run's first part, so wait for that like a request for it. One does for the whole film. */

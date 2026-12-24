@@ -106,11 +106,15 @@ export const said = (job: Job, what: RegExp) => recentLogLines(5000).filter((l) 
 
 /* --------------------------------- workers -------------------------------- */
 
-/** A server on a port, and a worker connected to it whose runs a test plays. */
+/** The server on a port that a file's workers are connected to. */
+let app: Awaited<ReturnType<typeof buildApp>> | null = null;
+after(() => app?.close());
+/** A worker connected to a server, whose runs a test plays. */
 export async function workerJob(name: string, o: Partial<TranscodeOptions> = {}) {
-  const app = await buildApp();
-  await app.listen({ port: 0, host: '127.0.0.1' });
-  cleanup.push(() => app.close());
+  if (!app) {
+    app = await buildApp();
+    await app.listen({ port: 0, host: '127.0.0.1' });
+  }
   const { port } = app.server.address() as AddressInfo;
   const { worker } = reg.createWorker(name);
   const sent: any[] = [];
@@ -123,18 +127,26 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {})
   const job = filmJob(o);
   Object.assign(job, { chain: [{ ...softwareTarget(), entryId: name, label: name, workerId: worker.id, physicalKey: `worker:${name}` }] });
   const starts = () => sent.filter((m) => m.type === 'job.start');
-  /** An upload of the latest run, in pieces: one of its parts, or its list. */
-  const upload = (what: number | 'list') => {
-    const { args } = starts().at(-1);
-    const url = what === 'list' ? args.at(-1) : args[args.indexOf('-hls_segment_filename') + 1].replace('%d', String(what));
+  /** An upload of a run (counted from 1; the latest one), in pieces: one of its parts, its list or its init segment. */
+  const upload = (what: number | 'list' | 'init', run = starts().length) => {
+    const { args } = starts()[run - 1];
+    const list: string = args.at(-1);
+    const url = what === 'list' ? list : what === 'init' ? list.replace('ff.m3u8', 'init.mp4') : args[args.indexOf('-hls_segment_filename') + 1].replace('%d', String(what));
     const req = http.request(url, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' } });
     req.on('error', () => {});
     return req;
   };
-  /** The whole of one; answers what the server said to it. */
-  const put = (what: number | 'list', body: string) => new Promise<number>((resolve, reject) => {
-    upload(what).on('response', (res) => resolve(res.resume().statusCode!)).on('error', reject).end(body);
+  /** What the server says to an upload. */
+  const answer = (req: http.ClientRequest) => new Promise<number>((resolve, reject) => {
+    req.on('response', (res) => resolve(res.resume().statusCode!)).on('error', reject);
   });
+  /** The whole of one; answers what the server said to it. */
+  const put = (what: number | 'list' | 'init', body: string, run?: number) => {
+    const req = upload(what, run);
+    const said = answer(req);
+    req.end(body);
+    return said;
+  };
   const say = (data: string) => reg.onWorkerMessage(worker.id, { type: 'job.stderr', jobId: starts().at(-1).jobId, data });
   /** The latest run is over, and went well (0). */
   const exit = (code = 0) => reg.onWorkerMessage(worker.id, { type: 'job.exit', jobId: starts().at(-1).jobId, code, signal: null });
@@ -146,7 +158,7 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {})
     }).on('error', reject);
   });
   const killed = () => sent.filter((m) => m.type === 'job.signal' && m.signal === 'SIGKILL').length;
-  return { job, starts, upload, put, read, say, exit, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
+  return { job, worker, starts, upload, answer, put, read, say, exit, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
 }
 /** The converter's own list of a run's parts, with their lengths. */
 export const listOf = (parts: Record<number, number>) => `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${Object.keys(parts)[0]}\n${Object.entries(parts).map(([n, s]) => `#EXTINF:${s.toFixed(6)},\nseg${n}.ts\n`).join('')}`;

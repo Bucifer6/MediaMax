@@ -247,7 +247,7 @@ test('a full disk while a worker converts: its run is ended, no other is started
   const room = noRoomForUploads();
   w.job.start(103);
   const asked = refused(w.job, 103, 503, 'segment_disk_full');
-  assert.equal(await w.put(103, 'x'.repeat(200)), 500);
+  assert.equal(await w.put(103, 'x'.repeat(200)), 507);
   await asked;
   assert.deepEqual([w.job.info!.notes, w.killed(), counted(w.job)[0]], [[filmNotes.diskFull], 1, false]);
   await sleep(700);

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  RetryRule, firstFinished, firstMissing, leadOf, nextRun, partLimits, shortLastPart, stuckAfterMs, type Has, type RunAction, type RunView,
+  RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, type Has, type RunAction, type RunView,
 } from '../src/services/filmRuns.ts';
 import { PartStore } from '../src/services/partStore.ts';
 
@@ -313,6 +313,15 @@ test('a cut-short last part: how much, fMP4, Windows line ends, an empty list', 
   assert.deepEqual(shortLastPart(list(10, 17, '3.700000'), 4, 1800), { n: 17, seconds: 3.7 });
   assert.deepEqual(shortLastPart(list(17, 17, '0.000000', 'm4s', '\r\n'), 4, 1800), { n: 17, seconds: 0 });
   for (const none of ['', '#EXTM3U\n']) assert.equal(shortLastPart(none, 4, 1800), null);
+});
+
+test('a part that arrives after its run: whole only when the list says so', () => {
+  const short = list(10, 17, '1.200000');
+  assert.deepEqual([9, 10, 16, 17, 18].map((n) => listedWhole(short, n, 4, 1800)), [false, true, true, false, false]);
+  assert.deepEqual(['3.750000', '3.700000', '4.004000'].map((last) => listedWhole(list(10, 17, last, 'm4s', '\r\n'), 17, 4, 1800)), [true, false, true]);
+  // The film's last part is as long as it is, but not empty; after it there is none.
+  assert.deepEqual([listedWhole(short, 17, 4, 18), listedWhole(list(10, 17, '0.000000'), 17, 4, 18), listedWhole(short, 16, 4, 16)], [true, false, false]);
+  assert.equal(listedWhole('', 0, 4, 1800), false);
 });
 
 /* ------------------------------- trying again ------------------------------ */

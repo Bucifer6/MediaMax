@@ -8,7 +8,8 @@ import fs from 'node:fs';
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { ffmpegAvailable, filmEnd, filmEndNow, filmTiming } = await import('../src/services/transcoder.ts');
 const { fakeConverter, sleep, until } = await import('./film-fake.ts');
-const { ask, body, filmJob, from, listOf, realFilm, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
+const { ask, body, cleanup, filmJob, from, listOf, realFilm, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
+const { uploadGrace } = await import('../src/services/workers/registry.ts');
 
 /** How far the film jobs' clock has been put forward, in ms. */
 let ahead = 0;
@@ -69,7 +70,7 @@ test('a worker\'s part that its list gives as short is held back until its run i
   for (const wait of [0, 300]) {
     const w = await workerJob(`Torn shed ${wait}`);
     w.job.start(0);
-    await w.put('list', listOf({ 0: 4, 1: 1.2 }));
+    await w.put('list', `${listOf({ 0: 4, 1: 1.2 })}#EXT-X-ENDLIST\n`);
     await w.put(0, 'whole'.padEnd(200));
     await ask(w.job, 0);
     let served = false;
@@ -82,6 +83,54 @@ test('a worker\'s part that its list gives as short is held back until its run i
     await w.put(1, 'whole'.padEnd(200));
     await waiting;
     assert.deepEqual([w.first(), body(w.job, 1)], [[0, 1], 'whole']);
+  }
+});
+
+test('a worker\'s last part that was cut short is made again, also when the one before it is late or lost, or a skip ends the run first', async () => {
+  const usual = uploadGrace.ms;
+  cleanup.push(() => void (uploadGrace.ms = usual));
+  for (const what of ['late', 'lost', 'skip'] as const) {
+    uploadGrace.ms = what === 'lost' ? 500 : usual;
+    const w = await workerJob(`Torn shed ${what}`);
+    w.job.start(0);
+    await w.put(0, 'whole'.padEnd(200));
+    await w.put('list', `${listOf({ 0: 4, 1: 4, 2: 1.2 })}#EXT-X-ENDLIST\n`);
+    await w.put(2, 'short'.padEnd(200));
+    if (what === 'skip') await w.put(1, 'whole'.padEnd(200));
+    // One of its uploads is still under way when it is over (or has been given up by the worker).
+    const last = w.upload(what === 'skip' ? 'list' : 1);
+    cleanup.push(() => last.destroy());
+    const said = w.answer(last);
+    said.catch(() => {});
+    last.write('wh');
+    await sleep(50);
+    if (what === 'lost') last.destroy();
+    w.exit();
+    assert.equal(w.job.exited, false, what);
+    if (what === 'skip') {
+      const away = ask(w.job, 200);
+      await until('the skip', () => w.starts().length === 2);
+      await w.put(200, 'whole'.padEnd(200));
+      await away;
+    } else {
+      // (Nobody gets it meanwhile.)
+      let served = false;
+      void ask(w.job, 2).then(() => void (served = true));
+      await sleep(300);
+      assert.equal(served, false, what);
+      void ask(w.job, 1).catch(() => {});
+      await until('the next run', () => w.starts().length === 2, 2500);
+      if (what === 'late') {
+        last.end('ole'.padEnd(198));
+        assert.equal(await said, 200);
+      } else await w.put(1, 'whole'.padEnd(200));
+    }
+    assert.equal(w.job.segmentExists(2), false, `${what}: the short one is gone`);
+    void ask(w.job, 2).catch(() => {});
+    await until('the run that makes it', () => w.first().some((n) => n === 2 || (what === 'lost' && n === 1)), 2500);
+    await w.put(2, 'whole'.padEnd(200));
+    await ask(w.job, 2);
+    assert.equal(body(w.job, 2), 'whole', what);
   }
 });
 

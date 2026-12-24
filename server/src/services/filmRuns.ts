@@ -188,6 +188,17 @@ export function shortLastPart(playlist: string, partSeconds: number, total: numb
   return n < total - 1 && partSeconds - seconds > SHORT_BY_SECONDS ? { n, seconds } : null;
 }
 
+/**
+ * Whether the converter's list gives part n as whole. For a part that arrives when its run is over (a worker's last
+ * upload): there is no run any more whose end would tell that it was cut short.
+ */
+export function listedWhole(playlist: string, n: number, partSeconds: number, total: number): boolean {
+  const entry = [...playlist.matchAll(LIST_ENTRY)].find((m) => Number(m[2]) === n);
+  if (!entry || n >= total) return false;
+  const seconds = Number(entry[1]);
+  return seconds > 0 && (n === total - 1 || partSeconds - seconds <= SHORT_BY_SECONDS);
+}
+
 /* ------------------------------- trying again ------------------------------ */
 
 const FIRST_WAIT_MS = 1000;
