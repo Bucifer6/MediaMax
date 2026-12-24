@@ -15,6 +15,7 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 export const KEEP = 5;
 
@@ -24,7 +25,8 @@ const VERSION = /^v(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
 export function releasesToRemove(list, { keep = KEEP, published = null } = {}) {
   if (!Number.isInteger(keep) || keep < 1) throw new Error(`The number of releases to keep must be 1 or more, not ${keep}`);
   const known = [];
-  for (const release of list) {
+  // By id: pages that shift while they are read can name a release twice, and it must count once.
+  for (const release of new Map(list.map((r) => [r.id, r])).values()) {
     const m = VERSION.exec(release.tag_name);
     if (!m || release.draft) continue;
     known.push({ release, numbers: [Number(m[1]), Number(m[2]), Number(m[3])], full: !m[4] && !release.prerelease });
@@ -63,41 +65,53 @@ export async function pruneReleases({
   const old = releasesToRemove(list, { keep, published });
   const removed = [];
   const failed = [];
+  const gone = new Set();
   let inARow = 0;
   for (const release of old) {
     const tag = release.tag_name;
     if (dryRun) {
       log(`Would remove ${tag}`);
+      gone.add(release.id);
       continue;
     }
     // GitHub asks for a second between changes, and says how long to wait when it was too fast all the same.
-    if (removed.length + failed.length > 0) await wait(1000);
-    let res = await ask(`/${release.id}`, 'DELETE');
-    const pause = Number(res.headers.get('retry-after'));
-    if ((res.status === 403 || res.status === 429) && pause > 0 && pause <= 300) {
-      await wait(pause * 1000);
-      res = await ask(`/${release.id}`, 'DELETE');
+    if (release !== old[0]) await wait(1000);
+    let problem = null;
+    try {
+      let res = await ask(`/${release.id}`, 'DELETE');
+      const pause = Number(res.headers.get('retry-after'));
+      if ((res.status === 403 || res.status === 429) && pause > 0 && pause <= 300) {
+        await wait(pause * 1000);
+        res = await ask(`/${release.id}`, 'DELETE');
+      }
+      if (res.ok) {
+        log(`Removed ${tag}`);
+        removed.push(tag);
+      } else if (res.status === 404) {
+        log(`${tag} was gone already`);
+      } else problem = `HTTP ${res.status} ${(await res.text()).slice(0, 300)}`;
+    } catch (e) {
+      problem = e.message; // no connection, or no answer in time
     }
-    if (res.ok || res.status === 404) {
-      log(`Removed ${tag}`);
-      removed.push(tag);
+    if (problem === null) {
+      gone.add(release.id);
       inARow = 0;
-    } else {
-      log(`::warning::${tag} could not be removed: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
-      failed.push(tag);
-      if (++inARow === 3) break;
+      continue;
     }
+    log(`::warning::${tag} could not be removed: ${problem}`);
+    failed.push(tag);
+    if (++inARow === 3) break;
   }
-  const gone = new Set(dryRun ? old.map((r) => r.tag_name) : removed);
-  log(`${dryRun ? 'Would stay' : 'On the releases page'}: ${list.filter((r) => !gone.has(r.tag_name)).map((r) => r.tag_name).join(', ')}`);
+  log(`${dryRun ? 'Would stay' : 'On the releases page'}: ${list.filter((r) => !gone.has(r.id)).map((r) => r.tag_name).join(', ')}`);
   return { removed, failed };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const value = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
+  // Strict: a mistyped --dry-run or --published must stop here, not remove releases.
+  const { values } = parseArgs({ options: { published: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
+  if (values.published !== undefined && !VERSION.test(values.published)) throw new Error(`--published takes a release's tag, such as v1.0.57, not "${values.published}"`);
   const { GITHUB_REPOSITORY: repo, GITHUB_TOKEN: token, GITHUB_API_URL: api } = process.env;
   if (!repo || !token) throw new Error('GITHUB_REPOSITORY and GITHUB_TOKEN are needed');
-  const { failed } = await pruneReleases({ repo, token, api: api || undefined, published: value('--published'), dryRun: args.includes('--dry-run') });
+  const { failed } = await pruneReleases({ repo, token, api: api || undefined, published: values.published, dryRun: values['dry-run'] });
   if (failed.length) process.exitCode = 1;
 }

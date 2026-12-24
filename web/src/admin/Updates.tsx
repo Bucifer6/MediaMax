@@ -101,6 +101,7 @@ export function UpdatesAdmin() {
   const install = async () => {
     const s = status.data;
     if (!s?.latest) return;
+    const known = s.latest.version;
     const ok = await confirm({
       title: tr('admin.updates.updateToVibeVersion', { version: s.latest.version }),
       message: tr('admin.updates.vibeDownloadsTheNew') +
@@ -112,10 +113,10 @@ export function UpdatesAdmin() {
     try {
       const r = await api.admin.installUpdate();
       status.setData(r);
-      setWaitFor(s.latest.version);
+      setWaitFor((r.latest ?? s.latest).version); // a newer one when the last check was old
     } catch (e) {
       // Setup may stop the server before the answer arrives.
-      if (e instanceof ApiRequestError && e.status === 0) setWaitFor(s.latest.version);
+      if (e instanceof ApiRequestError && e.status === 0) setWaitFor((v) => v ?? known);
       else toast.error(e);
     } finally {
       setBusy(null);

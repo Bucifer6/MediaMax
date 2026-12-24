@@ -113,6 +113,8 @@ const KV_KEY = 'updates.lastCheck';
 const EMPTY: Saved = { latest: null, checkedAt: null, lastError: null, notifiedVersion: null, autoTried: null, resultSeen: null };
 let saved: Saved | null = null;
 let assets: Asset[] = [];
+/** When `assets` were read from GitHub. */
+let assetsAt = 0;
 let state: UpdateStatus['state'] = 'idle';
 let progress: number | null = null;
 /** Found at start-up (Windows setup installs): the "Vibe updater" task exists, and Vibe runs as the background service. */
@@ -191,6 +193,7 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
     const newest = list.sort((a, b) => compareSemver(b.tag_name, a.tag_name))[0];
     if (!newest) throw new Error('No releases found');
     assets = newest.assets ?? [];
+    assetsAt = Date.now();
     const latest = toRelease(newest);
     save({ latest, checkedAt: new Date().toISOString(), lastError: null });
     if (compareSemver(latest.version, config.version) > 0 && load().notifiedVersion !== latest.version) {
@@ -437,16 +440,26 @@ function cleanupAfterUpdate() {
   }
 }
 
+/**
+ * What Update now installs. Looks again when only the summary is remembered (after a restart) or the last answer is
+ * over an hour old: GitHub keeps the five latest releases (scripts/prune-releases.mjs), so an older one may be gone.
+ */
+export async function releaseToInstall(now = Date.now()): Promise<{ version: string; picked: { setup: Asset; sums: Asset } }> {
+  if (!assets.length || now - assetsAt > 3600_000) await checkForUpdates();
+  const version = load().latest?.version;
+  if (!version || compareSemver(version, config.version) <= 0) throw conflict('No newer version is available. Check for updates first.');
+  const picked = pickWindowsAssets(assets, version);
+  if (!picked) throw new HttpError(502, `Release ${version} has no Windows setup program or SHA256SUMS.txt`, 'update_assets');
+  return { version, picked };
+}
+
 /** Update now (or an automatic update, with no actor): install the newest release (Windows setup installs only). */
 export async function installUpdate(actor: { id: string; displayName: string } | null): Promise<UpdateStatus> {
   const st = updateStatus();
   if (!st.canSelfUpdate) throw conflict(`This server can't update itself. ${st.manualSteps}`);
   if (state !== 'idle') throw conflict('An update check or install is already running');
   if (!st.updateAvailable || !st.latest) throw conflict('No newer version is available. Check for updates first.');
-  if (!assets.length) await checkForUpdates(); // after a restart only the summary is remembered
-  const version = load().latest?.version ?? st.latest.version;
-  const picked = pickWindowsAssets(assets, version);
-  if (!picked) throw new HttpError(502, `Release ${version} has no Windows setup program or SHA256SUMS.txt`, 'update_assets');
+  const { version, picked } = await releaseToInstall();
 
   const who = actor ? { userId: actor.id, userName: actor.displayName } : {};
   const how = actor ? '' : ' (automatic update)';

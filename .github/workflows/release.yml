@@ -704,7 +704,7 @@ jobs:
             | Windows 10/11, Server 2019+ (x64): portable zip | `vibe-${{ needs.version.outputs.version }}-windows-x64.zip` |
             | Linux x64 (glibc 2.28+) | `vibe-${{ needs.version.outputs.version }}-linux-x64.tar.gz` |
             | Linux arm64 (Raspberry Pi 4/5 64-bit, ARM servers) | `vibe-${{ needs.version.outputs.version }}-linux-arm64.tar.gz` |
-            | macOS 13+ | No new Mac download for now: [1.0.56](https://github.com/${{ github.repository }}/releases/tag/v1.0.56) is the latest one |
+            | macOS 13+ | No Mac download for now; 1.0.56 was the last version with one |
             | Android phones / tablets (sideload; updates itself) | `vibe-android-phone-${{ needs.version.outputs.version }}.apk` (when attached) |
             | Android TV / Google TV / Fire TV (sideload; updates itself) | `vibe-android-tv-${{ needs.version.outputs.version }}.apk` (when attached) |
             | LG webOS (developer mode / Homebrew Channel) | `vibe-webos-${{ needs.version.outputs.version }}.ipk`, repository manifest `vibe-webos.manifest.json` |

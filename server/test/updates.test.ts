@@ -163,6 +163,35 @@ test('a failed check keeps the error for the admin page', async () => {
   assert.equal(s.state, 'idle');
 });
 
+/* Only the five latest releases stay on GitHub (scripts/prune-releases.mjs): the one found by an old check may be gone. */
+const HOUR = 3600_000;
+
+test('update now looks again when the last check is old: that release may be gone from GitHub', async () => {
+  const later = `${major + 1}.0.5`;
+  releases = [release(NEXT)];
+  await updates.checkForUpdates();
+  releases = [release(later)];
+  assert.equal((await updates.releaseToInstall()).version, NEXT, 'a check of a moment ago is good enough');
+  const found = await updates.releaseToInstall(Date.now() + 2 * HOUR);
+  assert.equal(found.version, later);
+  assert.match(found.picked.setup.browser_download_url, new RegExp(`/v${later.replaceAll('.', '\\.')}/`));
+  assert.equal(updates.updateStatus().latest?.version, later, 'and the admin page shows the version that is installed');
+});
+
+test('update now goes on with the release it knows when GitHub does not answer the new look', async () => {
+  releases = [release(NEXT)];
+  await updates.checkForUpdates();
+  failWith = 503;
+  assert.equal((await updates.releaseToInstall(Date.now() + 2 * HOUR)).version, NEXT);
+});
+
+test('update now installs nothing when the newer release was withdrawn', async () => {
+  releases = [release(NEXT)];
+  await updates.checkForUpdates();
+  releases = [release(config.version)];
+  await assert.rejects(updates.releaseToInstall(Date.now() + 2 * HOUR), /No newer version/);
+});
+
 test('downloadVerified checks the setup program against SHA256SUMS.txt', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-upd-'));
   const picked = updates.pickWindowsAssets(release(NEXT).assets, NEXT)!;

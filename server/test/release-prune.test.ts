@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { pruneReleases, releasesToRemove } from '../../scripts/prune-releases.mjs';
 
 /* The releases page keeps the five latest full releases (owner, 2026-12-24). What is removed can't be brought back, so
@@ -35,6 +40,14 @@ test('drafts and releases that are no version of Vibe are left alone', () => {
 test('a trial version counts for none of the five, and goes once a newer full release is out', () => {
   const list = [rel('v1.0.58-beta.1', { prerelease: true }), rel('v1.0.57-beta.2', { prerelease: true }), rel('v1.0.40-beta.1'), rel('v1.0.41', { prerelease: true }), ...seven()];
   assert.deepEqual(tags(releasesToRemove(list)), ['v1.0.57-beta.2', 'v1.0.52', 'v1.0.41', 'v1.0.40-beta.1', 'v0.9.32']);
+  // Its name or GitHub's pre-release mark, one of the two is enough: neither takes the place of a full release.
+  const one = [rel('v1.0.58-beta.1'), rel('v1.0.59', { prerelease: true }), ...seven()];
+  assert.deepEqual(tags(releasesToRemove(one)), ['v1.0.52', 'v0.9.32']);
+});
+
+test('a release listed twice counts once', () => {
+  const list = seven();
+  assert.deepEqual(tags(releasesToRemove([list[0]!, ...list])), ['v1.0.52', 'v0.9.32']);
 });
 
 test('only trial versions: nothing goes', () => {
@@ -98,9 +111,11 @@ test('a dry run says what would go and removes nothing', async () => {
   assert.match(r.lines.join('\n'), /v1\.0\.52[\s\S]*v0\.9\.32/);
 });
 
-test('one that is gone already is no failure', async () => {
-  const r = await run(github([seven()], () => ({ status: 404 })));
-  assert.deepEqual(r.failed, []);
+test('one that is gone already is no failure, and is not said to be removed', async () => {
+  const list = seven();
+  const r = await run(github([list], (id) => (id === list[5]!.id ? { status: 404 } : undefined)));
+  assert.deepEqual([r.removed, r.failed], [['v0.9.32'], []]);
+  assert.ok(r.lines.some((l) => /v1\.0\.52 was gone already/.test(l)), r.lines.join('\n'));
 });
 
 test('GitHub asks to slow down: waits as long as it says, then tries that one again', async () => {
@@ -121,9 +136,70 @@ test('one that fails is named and the others still go; three failures in a row e
   assert.deepEqual(all.removed, []);
 });
 
+test('three failures that are not in a row do not end the run', async () => {
+  const many = Array.from({ length: 13 }, (_, i) => rel(`v1.0.${i}`));
+  const r = await run(github([many], (_id, nth) => (nth % 2 ? { status: 500 } : undefined)));
+  assert.deepEqual([r.removed.length, r.failed.length], [4, 4]);
+});
+
+test('a lost connection counts as a failure of that one release', async () => {
+  const list = seven();
+  const gh = github([list]);
+  const fetch = (async (url: string, init: RequestInit = {}) => {
+    if (init.method === 'DELETE' && url.endsWith(`/${list[5]!.id}`)) throw new TypeError('fetch failed');
+    return gh.fetch(url, init);
+  }) as typeof globalThis.fetch;
+  const r = await run(gh, { fetch });
+  assert.deepEqual([r.removed, r.failed], [['v0.9.32'], ['v1.0.52']]);
+  assert.ok(r.lines.some((l) => /^::warning::v1\.0\.52 .*fetch failed/.test(l)), r.lines.join('\n'));
+});
+
 test('a list that can not be read removes nothing', async () => {
   const gh = github([seven()]);
   const fetch = (async (url: string, init: RequestInit = {}) => (init.method === 'DELETE' ? gh.fetch(url, init) : new Response('{"message":"No"}', { status: 502 }))) as typeof globalThis.fetch;
   await assert.rejects(run(gh, { fetch }), /502/);
   assert.deepEqual(gh.removed(), []);
+});
+
+/* ---- the command, as the two workflows run it ---- */
+
+async function command(args: string[], removal = 204) {
+  const list = seven();
+  const gone: string[] = [];
+  const server = http.createServer((req, res) => {
+    if (req.method === 'DELETE') {
+      gone.push(list.find((r) => req.url!.endsWith(`/${r.id}`))!.tag_name);
+      res.writeHead(removal).end();
+    } else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(list));
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const env = { ...process.env, GITHUB_REPOSITORY: 'test/vibe', GITHUB_TOKEN: 'secret', GITHUB_API_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../../scripts/prune-releases.mjs', import.meta.url)), ...args], { env });
+  let said = '';
+  for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (said += d));
+  const [code] = await once(child, 'close');
+  server.closeAllConnections();
+  server.close();
+  return { code, gone, said };
+}
+
+test('the command removes, only lists with --dry-run, and keeps the release named by --published', async () => {
+  const [plain, dry, published] = await Promise.all([command([]), command(['--dry-run']), command(['--published', 'v1.0.52'])]);
+  assert.deepEqual([plain.code, plain.gone], [0, ['v1.0.52', 'v0.9.32']], plain.said);
+  assert.deepEqual([dry.code, dry.gone], [0, []], dry.said);
+  assert.match(dry.said, /Would remove v1\.0\.52/);
+  assert.deepEqual([published.code, published.gone], [0, ['v0.9.32']], published.said);
+});
+
+test('the command ends with an error when a release could not be removed', async () => {
+  const r = await command([], 500);
+  assert.equal(r.code, 1, r.said);
+  assert.match(r.said, /::warning::v1\.0\.52/);
+});
+
+test('a mistyped option removes nothing', async () => {
+  const all = [['--dry-run=true'], ['--help'], ['--dryrun'], ['--published'], ['--published', '1.0.52'], ['--published', '--dry-run'], ['v1.0.52']];
+  for (const [i, r] of (await Promise.all(all.map((args) => command(args)))).entries()) {
+    assert.deepEqual([r.code, r.gone], [1, []], `${all[i]!.join(' ')}: ${r.said}`);
+  }
 });
