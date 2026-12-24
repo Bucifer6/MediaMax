@@ -211,7 +211,7 @@ function survey(now: number) {
     const view = attempt(member, () => member.view(now));
     if (!view) continue;
     const enough = view.leadMs >= ASK_LEAD_MS;
-    // (Whoever starts, skips or changes quality wakes this up: it can't be missed.)
+    // A new start. (Each one wakes this up, so the time can't have grown past the old one again unseen.)
     if (view.sinceStartMs < past.sinceStartMs) past.hadEnough = past.served = false;
     if (view.short) past.shortAt = now;
     else if (enough) past.shortAt = -Infinity;
@@ -219,7 +219,7 @@ function survey(now: number) {
     past.sinceStartMs = view.sinceStartMs;
     past.hadEnough = enough || (past.hadEnough && view.leadMs >= ASK_AGAIN_MS);
   }
-  // Whoever is held may still be at work: his converter hasn't answered the key yet, or never will. That is room for nobody.
+  // A film that is held can still be at work: its converter hasn't answered the key yet, or never will. That is room for nobody.
   const stood = new Map<string, number>();
   for (const [member, { for: others }] of held) {
     const since = views.get(member)?.stillSince ?? null;
@@ -281,8 +281,8 @@ export function wakeRoom(): void {
 }
 
 /**
- * A film job takes part from its first start on. Answers how it leaves. Whoever was held for it is let go then, unless he ends
- * as well, or another one begins to ask, before the present turn of the event loop is over.
+ * A film job takes part from its first start on. Answers how it leaves. Those held for it are let go when the present turn of
+ * the event loop is over: by then they may have ended too, or another film may need the room.
  */
 export function joinRoom(member: RoomMember): () => void {
   members.set(member, { sinceStartMs: 0, hadEnough: false, shortAt: -Infinity, served: false, letGoAt: -Infinity });
@@ -301,8 +301,8 @@ export function joinRoom(member: RoomMember): () => void {
 
 /**
  * True while this film is asking and either its viewer's 20 s for this minute are used up, or no other film on this machine
- * gives way right now: there is none, none has enough lead or film in hand, or none can be paused. One that has been told to
- * gives way once its converter really stands still: with keys that takes up to a second, and longer when its run has only
+ * gives way right now: there is none, none has enough lead or film in hand, or none can be paused. A film that is held
+ * gives way only once its converter really stands still: with keys that takes up to a second, and longer when its run has
  * just begun. So this is true for a moment, too, when a film begins to ask, and while one that could give way is left alone
  * (SETTLE_MS).
  */
