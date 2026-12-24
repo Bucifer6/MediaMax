@@ -70,7 +70,7 @@ export interface RoomView {
   /** A player waits for a part that isn't finished, and for how long the first of them has. */
   waitedOn: boolean;
   waitingMs: number;
-  /** Prepared and not started, or a quality the player has left. */
+  /** Prepared and not started, or a quality the player has left. (One that is still waited for is not to spare.) */
   spare: boolean;
   /** What it is held for already; nothing: it isn't. */
   held: readonly Gives[];
@@ -82,7 +82,8 @@ export interface RoomView {
 function gives(v: RoomView): Gives[] {
   const enough = (why: Gives, ms: number, from: number, until: number) => ms >= from || (v.held.includes(why) && ms > until);
   const why: Gives[] = [];
-  if (v.spare) why.push('spare');
+  // (The parts of a quality that the player has left can still be waited for. When none is, its run is ended anyway.)
+  if (v.spare && !v.waitedOn) why.push('spare');
   if (!v.waitedOn && enough('lead', v.leadMs, GIVE_LEAD_MS, KEEP_LEAD_MS)) why.push('lead');
   // Also while its player waits for a part: players ask for the next one as soon as they have room for it.
   if (v.handMs !== null && enough('hand', v.handMs, GIVE_HAND_MS, KEEP_HAND_MS)) why.push('hand');
@@ -105,8 +106,8 @@ export function planRoom(all: RoomView[], left: (viewer: string) => number): Roo
   const hold: RoomPlan['hold'] = new Map();
   for (const { view: v, why } of films) {
     if (!why.length || !v.canPause || v.waitingMs >= WAIT_MS) continue;
-    // Of the qualities of one film only one that the player has left makes room for another.
-    const others = served.filter((a) => a.machine === v.machine && (a.film !== v.film || v.spare));
+    // The qualities of one film don't make room for each other: with one film alone nobody is ever held.
+    const others = served.filter((a) => a.machine === v.machine && a.film !== v.film);
     if (others.length) hold.set(v.id, { why, for: others });
   }
   return { hold, asking: new Set(asking.map((a) => a.id)) };

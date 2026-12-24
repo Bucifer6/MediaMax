@@ -281,7 +281,7 @@ test('a prepared film that has its first parts already is not held for anybody',
   assert.deepEqual([f.runs[0].sent, room(prepared.id), roomTried(it.id, filmTiming.now())], [['p'], [], true]);
 });
 
-test('a quality that the player has left makes room for the one it plays; that one doesn\'t for it', async () => {
+test('a quality that the player has left makes the parts that are still waited for, and is ended then: the one it plays never holds it', async () => {
   const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 100 } : { FAKE_FIRST_MS: 60_000 }));
   conversionTest.pause = 'keys';
   const w = who(0);
@@ -290,13 +290,30 @@ test('a quality that the player has left makes room for the one it plays; that o
   other.start(0);
   await sleep(600);
   assert.deepEqual(f.runs[0].sent, [], 'two qualities of one film');
-  // Somebody still waits for a part of the first one.
-  const waiting = one.waitForSegment(Math.max(...f.fake.parts) + 3);
+  const next = Math.max(...f.fake.parts) + 1;
+  const waiting = [next, next + 1, next + 2].map((n) => one.waitForSegment(n));
   one.setWanted(false);
-  assert.deepEqual(f.runs[0].sent, ['p']);
-  other.stop();
-  await waiting;
-  assert.deepEqual(f.runs[0].sent[1], 'u');
+  assert.deepEqual(f.runs[0].sent, []);
+  await Promise.all(waiting);
+  // Nobody waits for it any more, and its own job hasn't looked yet.
+  lookAtRoom();
+  await until('its end', () => said(one, /the player has left this quality/).length > 0);
+  assert.deepEqual([f.runs[0].sent, room(one.id).filter((l) => l.includes('held'))], [['SIGKILL'], []]);
+  assert.equal(room(`${other.id} asks`).length, 1);
+});
+
+test('another film doesn\'t hold such a quality either: it has its parts to make, and is over then', async () => {
+  const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 300 } : { FAKE_FIRST_MS: 60_000 }));
+  conversionTest.pause = 'keys';
+  const one = await watched(1, f);
+  film(who(0)).start(0);
+  const waiting = [2, 3].map((n) => one.waitForSegment(n));
+  one.setWanted(false);
+  await waiting[0];
+  assert.deepEqual(f.runs[0].sent, []);
+  await waiting[1];
+  await until('its end', () => said(one, /the player has left this quality/).length > 0);
+  assert.deepEqual([f.runs[0].sent.at(-1), f.runs[0].sent.includes('u')], ['SIGKILL', false]);
 });
 
 test('a job takes part from its first start until it is stopped: a dropped prepared one, and a quality that is not used any more', async () => {
@@ -549,6 +566,23 @@ test('all qualities of a film share what is known of it', async () => {
   await d.get(s, `r${other}_seg1.ts`);
   assert.notEqual(s.job, job);
   assert.ok(s.job!.opts.film === job!.opts.film && s.job!.opts.film!.hand === s.hand);
+});
+
+test('one player alone that has three parts open when it changes quality gets them as if nobody made room', async () => {
+  const f = listenedTo(() => ({ FAKE_FIRST_MS: 300, FAKE_PART_MS: 300 }));
+  conversionTest.pause = 'keys';
+  const d = device('ios');
+  const s = await d.play(title(), { adaptive: true });
+  const [one, other] = [s.abr!.activeId, s.abr!.ladder.find((r) => r.id !== s.abr!.activeId)!.id];
+  await d.get(s, `r${one}_seg0.ts`);
+  const open = [1, 2, 3].map((n) => d.get(s, `r${one}_seg${n}.ts`));
+  await sleep(50);
+  open.push(d.get(s, `r${other}_seg4.ts`));
+  await Promise.all(open);
+  await sleep(600);
+  const { log } = f.fake;
+  assert.deepEqual([f.runs.length, f.runs.map((r) => r.sent), log.filter((l) => l.event === 'key')], [2, [['SIGKILL'], []], []]);
+  assert.deepEqual(log.filter((l) => l.event === 'part' && l.from === 0 && l.part! <= 3).map((l) => l.part), [0, 1, 2, 3]);
 });
 
 test('a skip, and another quality, are a new start: the film asks again', async () => {

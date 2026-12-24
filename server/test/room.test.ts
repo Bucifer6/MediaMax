@@ -85,12 +85,21 @@ test('one that nobody watches is held at once, and asks for nothing', () => {
   assert.deepEqual(held([all[1]]), []);
 });
 
-test('the qualities of one film: only the one that the player has left makes room for the other', () => {
+test('a quality that the player has left makes room for another film, but not while somebody waits for a part of it', () => {
+  const at = (o: Partial<RoomView>) => planRoom([starting('new'), v('left', { leadMs: 0, spare: true, ...o })], () => 20_000).hold.get('left')?.why;
+  assert.deepEqual(at({}), ['spare']);
+  assert.equal(at({ waitedOn: true, waitingMs: 100 }), undefined);
+  assert.equal(at({ waitedOn: true, waitingMs: 100, held: ['spare'] }), undefined, 'as soon as somebody does');
+  assert.deepEqual(at({ waitedOn: true, waitingMs: 100, handMs: 40_000 }), ['hand'], 'like any other');
+});
+
+test('the qualities of one film never make room for each other, whatever they could give: a film alone is never held', () => {
   const film = {};
-  const other = v('other', { film, leadMs: 40_000 });
-  assert.deepEqual(held([starting('one', { film }), other]), []);
-  assert.deepEqual(held([starting('one', { film }), { ...other, spare: true }]), ['other']);
-  assert.deepEqual(held([starting('one', { film }), other, v('another film', { leadMs: 40_000 })]), ['another film']);
+  const one = starting('one', { film });
+  for (const o of [{ leadMs: 40_000 }, { leadMs: 40_000, spare: true }, { spare: true, waitedOn: true, waitingMs: 100 }, { spare: true, waitedOn: true, handMs: 20_000, held: ['hand'] }] as Partial<RoomView>[]) {
+    assert.deepEqual(held([one, v('other', { film, ...o })]), [], JSON.stringify(o));
+  }
+  assert.deepEqual(held([one, v('other', { film, leadMs: 40_000 }), v('another film', { leadMs: 40_000 })]), ['another film']);
 });
 
 test('four films started together hold nobody', () => {
