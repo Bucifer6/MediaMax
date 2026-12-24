@@ -119,11 +119,16 @@ test('a worker\'s last part that was cut short is made again, also when the one 
       await sleep(300);
       assert.equal(served, false, what);
       void ask(w.job, 1).catch(() => {});
-      await until('the next run', () => w.starts().length === 2, 2500);
       if (what === 'late') {
+        // It is on its way, so no other run makes it.
+        await sleep(1500);
+        assert.equal(w.starts().length, 1);
         last.end('ole'.padEnd(198));
         assert.equal(await said, 200);
-      } else await w.put(1, 'whole'.padEnd(200));
+      } else {
+        await until('the next run', () => w.starts().length === 2, 2500);
+        await w.put(1, 'whole'.padEnd(200));
+      }
     }
     assert.equal(w.job.segmentExists(2), false, `${what}: the short one is gone`);
     void ask(w.job, 2).catch(() => {});

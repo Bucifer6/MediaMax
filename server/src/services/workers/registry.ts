@@ -217,7 +217,7 @@ export function requestDetection(id: string): boolean {
 
 /**
  * The last uploads of a film's run, which can arrive after the word that it is over: how long its end waits for them, and
- * how long they are still taken after that. (Tests shorten it.)
+ * how long they are still taken after that. While it is at work: how long one may stand still. (Tests shorten it.)
  */
 export const uploadGrace = { ms: 5000 };
 
@@ -246,8 +246,8 @@ export class RemoteProcess extends EventEmitter {
   sourceLost = false;
   /** The converter's own list of this run's parts, as last uploaded (routes/workers.ts). */
   list = '';
-  /** Uploads of this run that are still coming in or being written. */
-  private uploads = 0;
+  /** Uploads of this run that are still coming in or being written, and when the last piece of each came. */
+  private readonly uploads = new Set<{ file: string; heardAt: number }>();
   /** @param jobId the run id sent to the worker (job id plus a run number). */
   constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId, private readonly film?: FilmUploads) {
     super();
@@ -264,17 +264,25 @@ export class RemoteProcess extends EventEmitter {
     return this.exited ? this.film.tooLate(n, this.list) : null;
   }
 
-  /** Keep count of an upload until it is written, or has failed. */
-  async receive(upload: Promise<void>): Promise<void> {
-    this.uploads++;
+  /** Keep an eye on an upload until it is written, or has failed. `store` does that, and says when a piece of it has come. */
+  async receive(file: string, store: (heard: () => void) => Promise<void>): Promise<void> {
+    const upload = { file, heardAt: Date.now() };
+    this.uploads.add(upload);
     try {
-      await upload;
+      await store(() => void (this.heardAt = upload.heardAt = Date.now()));
     } catch (e) {
       if (noRoom(e)) this.noRoom = true;
       throw e;
     } finally {
-      if (!--this.uploads) this.emit('received');
+      this.uploads.delete(upload);
+      if (!this.uploads.size) this.emit('received');
     }
+  }
+
+  /** The parts that are on their way: their uploads have begun and are getting on. One that stands still counts as lost. */
+  get arriving(): number[] {
+    const since = Date.now() - uploadGrace.ms;
+    return [...this.uploads].filter((u) => u.heardAt > since).flatMap((u) => /^seg(\d+)\./.exec(u.file)?.[1] ?? []).map(Number);
   }
 
   /**
@@ -285,7 +293,7 @@ export class RemoteProcess extends EventEmitter {
   ended(code: number | null, signal: string | null): void {
     const { film } = this;
     const finish = () => this.finish(code, signal);
-    const over = () => !this.uploads && (code !== 0 || this.noRoom || film!.complete());
+    const over = () => !this.uploads.size && (code !== 0 || this.noRoom || film!.complete());
     if (!film || over()) return finish();
     const look = () => {
       if (over()) finish();

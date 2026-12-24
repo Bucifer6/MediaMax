@@ -325,7 +325,7 @@ function graceOf(ms: number) {
   cleanup.push(() => void (reg.uploadGrace.ms = usual));
   reg.uploadGrace.ms = ms;
 }
-/** An upload that has begun to arrive; `finish` sends the rest and answers what the server says to it. */
+/** An upload that has begun to arrive; `finish` sends the rest and answers what the server says to it, `more` a piece, `drop` breaks it off. */
 async function begun(w: Shed, what: Parameters<Shed['upload']>[0], content: string, run?: number) {
   const req = w.upload(what, run);
   // (Or the server would wait for it at the end of a test that has failed.)
@@ -334,7 +334,7 @@ async function begun(w: Shed, what: Parameters<Shed['upload']>[0], content: stri
   said.catch(() => {});
   req.write(content.slice(0, 20));
   await sleep(50);
-  return { finish: () => (req.end(content.slice(20)), said) };
+  return { finish: () => (req.end(content.slice(20)), said), more: () => void req.write('more'), drop: () => void req.destroy() };
 }
 /** Skip to a part far away, so that the run at work is ended; answers that request. */
 async function skipTo(w: Shed, n: number) {
@@ -374,6 +374,75 @@ test('the end of a run waits for its last uploads only so long, and after an err
   assert.ok(Date.now() - t >= 580, `${Date.now() - t} ms`);
   w.exit(1);
   assert.equal(w.job.exited, true, 'at once');
+});
+
+test('parts that arrive long after the list that has them: the run isn\'t ended before they are here, and they are no gap', async () => {
+  // It has come to a finished part.
+  const w = await workerJob('Slow shed');
+  w.job.start(20);
+  for (const n of [20, 21]) await w.put(n, by('first'));
+  await w.put('list', listOf({ 20: 4, 21: 4 }));
+  await ask(w.job, 20);
+  const back = skipTo(w, 17);
+  await until('the second run', () => w.starts().length === 2);
+  await w.put(17, by('second'));
+  await back;
+  await w.put(18, by('second'));
+  const last = await begun(w, 19, by('second'));
+  await w.put('list', listOf({ 17: 4, 18: 4, 19: 4, 20: 4 }));
+  const waiting = ask(w.job, 19);
+  await sleep(1800);
+  assert.deepEqual([w.first(), w.killed()], [[20, 17], 1], 'the second run is still at work');
+  assert.equal(await last.finish(), 200);
+  await waiting;
+  await until('its end', () => w.killed() === 2, 1000);
+  await sleep(1300);
+  // (And on after the finished part.)
+  assert.deepEqual([w.first(), made(w, 19)], [[20, 17, 22], 'second']);
+
+  // It has made the film's last part. Its worker says so, or goes on because the file is longer than it says.
+  for (const exits of [true, false]) {
+    const w2 = await workerJob(`Slow end shed ${exits}`, { durationSec: 100 });
+    w2.job.start(21);
+    await w2.put(21, by('first'));
+    const [a, b] = [await begun(w2, 22, by('first')), await begun(w2, 23, by('first'))];
+    await w2.put(24, by('first'));
+    await w2.put('list', listOf({ 21: 4, 22: 4, 23: 4, 24: 4 }) + (exits ? END : ''));
+    if (exits) w2.exit();
+    const next = ask(w2.job, 22);
+    await sleep(1800);
+    assert.deepEqual([w2.first(), w2.killed(), w2.job.exited], [[21], 0, false]);
+    assert.deepEqual([await b.finish(), await a.finish()], [200, 200]);
+    await next;
+    await until('its end', () => w2.job.exited, 1000);
+    await sleep(1300);
+    assert.deepEqual([w2.first(), [22, 23].map((n) => made(w2, n))], [[21], ['first', 'first']]);
+  }
+});
+
+test('a part that stops arriving: it is waited for only so long, then it is made again; one whose upload breaks off, after a second', async () => {
+  graceOf(600);
+  for (const breaks of [false, true]) {
+    const w = await workerJob(`Stalled shed ${breaks}`);
+    w.job.start(10);
+    await w.put(10, by('first'));
+    await ask(w.job, 10);
+    const stalled = await begun(w, 11, by('first'));
+    await w.put(12, by('first'));
+    await w.put('list', listOf({ 10: 4, 11: 4, 12: 4 }));
+    // It gets on for longer than the limit, and then no more.
+    for (let i = 0; i < 4; i++) {
+      await sleep(400);
+      stalled.more();
+    }
+    const t = Date.now();
+    if (breaks) stalled.drop();
+    await until('the run that makes it again', () => w.starts().length === 2, 4000);
+    const ms = Date.now() - t;
+    // The gap lasts a second, seen by looks half a second apart; before that, the limit.
+    assert.ok(ms > (breaks ? 900 : 1500) && ms < (breaks ? 2500 : 3100), `${ms} ms`);
+    assert.deepEqual(w.first(), [10, 11]);
+  }
 });
 
 test('a film\'s run that has ended: its last parts are kept for a while, and its address is good for nothing else', async () => {

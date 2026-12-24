@@ -13,7 +13,7 @@ import { PartStore } from '../src/services/partStore.ts';
 const on = (...ranges: [number, number][]): Has => (n) => ranges.some(([a, b]) => n >= a && n <= b);
 /** A run at work from the start of a two-hour film. */
 const v = (o: Partial<RunView> = {}): RunView => ({
-  running: true, start: 0, stopBefore: null, made: -1, asked: 0, waiting: [], gapSince: null, now: 10_000, total: 1800, lastSkipAt: 0, auto: true, ...o,
+  running: true, start: 0, stopBefore: null, made: -1, asked: 0, askedAt: 0, waiting: [], arriving: [], gapSince: null, now: 10_000, total: 1800, lastSkipAt: 0, auto: true, ...o,
 });
 const L = partLimits(4);
 const nothing = (gapSince: number | null = null): RunAction => ({ do: 'nothing', gapSince });
@@ -103,6 +103,22 @@ test('a lost part counts after more than 1 s', () => {
   assert.deepEqual(nextRun(v({ ...lost, gapSince: 8_999 }), has, L), start(7, 8, 'gap'));
   assert.deepEqual(nextRun(v({ ...lost, gapSince: 8_999 }), on([0, 9]), L), nothing(), 'it came after all: the clock is cleared');
 });
+test('a worker\'s part that is still arriving is no gap, and the run isn\'t over before it is here', () => {
+  const has = on([10, 16], [18, 18], [20, 40]);
+  const reached = { start: 10, stopBefore: 20, made: 19, asked: 12, gapSince: 8_000 };
+  assert.deepEqual(nextRun(v({ ...reached, arriving: [17, 19] }), has, L), nothing());
+  assert.deepEqual(nextRun(v({ ...reached, arriving: [17, 19], waiting: [17], asked: 17 }), has, L), nothing());
+  // The player is further on, in the finished stretch.
+  assert.deepEqual(nextRun(v({ ...reached, arriving: [19], asked: 25 }), has, L), nothing());
+  // 17 was lost; 19 is on its way.
+  assert.deepEqual(nextRun(v({ ...reached, arriving: [19] }), has, L), start(17, 18, 'gap'));
+  assert.deepEqual(nextRun(v(reached), has, L), { do: 'end', why: 'reached' });
+  // Its worker has said that it is over, and they are still arriving.
+  assert.deepEqual(nextRun(v({ ...reached, running: false, arriving: [17, 19], waiting: [17], asked: 17 }), has, L), nothing());
+  assert.deepEqual(nextRun(v({ ...reached, running: false, made: 16, arriving: [17, 19], waiting: [17], asked: 17 }), on([10, 16]), L), nothing());
+  // Somebody waits for a part elsewhere.
+  assert.deepEqual(nextRun(v({ ...reached, arriving: [17, 19], waiting: [300], asked: 300 }), has, L), start(300, null, 'skip'));
+});
 test('still waited for, although later parts were asked', () => {
   const has = on([0, 6], [8, 12]);
   const waited = { start: 0, made: 12, waiting: [7], asked: 12 };
@@ -139,6 +155,44 @@ test('a request up to 8 parts from the last one still counts, on either side', (
   assert.deepEqual(nextRun(v({ waiting: [492, 500], asked: 500 }), on(), L), start(500, null, 'skip'));
   assert.deepEqual(nextRun(v({ waiting: [492, 494, 500], asked: 500 }), on([493, 493], [495, 499]), L), start(492, 493, 'skip'));
   for (const [waiting, action] of [[508, start(508, null, 'skip')], [509, nothing()]] as const) assert.deepEqual(nextRun(v({ waiting: [waiting], asked: 500 }), on(), L), action);
+});
+test('several parts asked for at once, in any order: the run that is about to make the lowest is left alone', () => {
+  const orders = (parts: number[]): number[][] => (parts.length < 2 ? [parts] : parts.flatMap((n, i) => orders(parts.toSpliced(i, 1)).map((rest) => [n, ...rest])));
+  const has = on([0, 100]); // 101 is being made
+  for (const all of [orders([101, 102, 103, 104, 105]), orders([101, 102, 103, 104, 105, 106])]) {
+    // The first of them has nothing to be compared with: one that the run doesn't reach soon is a skip.
+    for (const order of all.filter(([first]) => first <= 104)) {
+      for (let i = 1; i <= order.length; i++) {
+        const now = 10_000 + 15 * i;
+        assert.deepEqual(nextRun(v({ made: 100, asked: order[i - 1], askedAt: now, waiting: order.slice(0, i), now }), has, L), nothing(), `${order.slice(0, i)}`);
+      }
+    }
+  }
+});
+test('a skip past a part that the run is about to make, and whose request is still open: only when half a second has filled no hole', () => {
+  const skipped = { start: 100, made: 99, asked: 105, waiting: [100, 105] };
+  assert.deepEqual(nextRun(v({ ...skipped, askedAt: 9_501 }), on(), L), nothing());
+  assert.deepEqual(nextRun(v({ ...skipped, askedAt: 9_500 }), on(), L), start(105, null, 'skip'));
+  // At once when the old request is closed, or the run isn't there: it was started for a skip after that.
+  assert.deepEqual(nextRun(v({ ...skipped, askedAt: 10_000, waiting: [105] }), on(), L), start(105, null, 'skip'));
+  assert.deepEqual(nextRun(v({ start: 104, made: 103, asked: 108, askedAt: 10_000, waiting: [100, 108] }), on(), L), start(108, null, 'skip'));
+});
+test('an old request that is never closed doesn\'t take the run away from the player until that has a lead of 16 s', () => {
+  // The player has skipped from 100 to 105, or from 108 to 100, and has its first part.
+  assert.deepEqual(nextRun(v({ start: 105, made: 105, asked: 105, waiting: [100] }), on([105, 105]), L), nothing());
+  assert.deepEqual(nextRun(v({ start: 100, made: 100, asked: 100, waiting: [108] }), on([100, 100]), L), nothing());
+  // Its request was dropped, to be asked again in a moment.
+  assert.deepEqual(nextRun(v({ start: 105, made: 104, asked: 105, waiting: [100] }), on(), L), nothing());
+  const ahead = (made: number, l = L) => nextRun(v({ start: 105, made, asked: 105, waiting: [100] }), on([105, made]), l);
+  assert.deepEqual([ahead(107), ahead(108)], [nothing(), start(100, 105, 'skip')], '12 s and 16 s');
+  assert.deepEqual([ahead(105, partLimits(10)), ahead(106, partLimits(10))], [nothing(), start(100, 105, 'skip')], '10 s and 20 s');
+  // Also when the player has got on since: near is what lies up to 8 parts before the finished stretch it is in.
+  const later = (old: number, made: number) => nextRun(v({ start: 105, made, asked: 120, waiting: [old] }), on([105, made]), L);
+  assert.deepEqual([later(100, 122), later(100, 123), later(96, 123)], [nothing(), start(100, 105, 'skip'), nothing()]);
+  // The run has got to the finished stretch before that.
+  assert.deepEqual(nextRun(v({ running: false, start: 105, made: 107, asked: 105, waiting: [100] }), on([105, 140]), L), start(100, 105, 'skip'));
+  // Not in a quality the player has left: there only what is waited for is made.
+  assert.deepEqual(nextRun(v({ start: 105, made: 105, asked: 105, waiting: [100], auto: false }), on([105, 105]), L), start(100, 105, 'skip'));
 });
 test('a quality the player has left', () => {
   const has = on([0, 10]);

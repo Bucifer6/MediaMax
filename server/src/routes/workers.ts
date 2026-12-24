@@ -129,11 +129,11 @@ export default async function workerRoutes(app: FastifyInstance) {
     if (!job) throw notFound('No such job');
     if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
     const body = req.body && typeof (req.body as Readable).pipe === 'function' ? (req.body as Readable) : req.raw;
-    await job.run.receive(store(body, job.outDir, req.params.file, job.run));
+    await job.run.receive(req.params.file, (heard) => store(body, job.outDir, req.params.file, job.run, heard));
     return { ok: true };
   };
   let uploads = 0;
-  const store = async (body: Readable, dir: string, file: string, run: RemoteProcess) => {
+  const store = async (body: Readable, dir: string, file: string, run: RemoteProcess, heard: () => void) => {
     const dest = path.join(dir, file);
     // A name of its own for each: the last run and the present one can send the same part at the same time.
     const part = `${dest}.${++uploads}.part`;
@@ -147,7 +147,7 @@ export default async function workerRoutes(app: FastifyInstance) {
     try {
       await new Promise<void>((resolve, reject) => {
         body.on('data', (d: Buffer) => {
-          run.heardAt = Date.now();
+          heard();
           size += d.length;
           if (size > MAX_UPLOAD) {
             reject(Object.assign(new Error('Upload too large'), { statusCode: 413 }));

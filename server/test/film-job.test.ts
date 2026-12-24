@@ -142,6 +142,60 @@ test('skipping again and again: at most one start in half a second, and the last
   assert.ok(apart.every((ms) => ms >= 450), `starts from ${skips.map((s) => s.from)}, ${apart} ms apart`);
 });
 
+test('several parts asked for at once that arrive in any order: the run that is about to make the first of them is left alone', async () => {
+  const fake = fakeConverter(() => ({ FAKE_FIRST_MS: 500, FAKE_PART_MS: 300 }));
+  const orders = [[0, 5, 1, 2, 3, 4], [0, 4, 1, 2, 3], [1, 0, 5, 4, 2, 3], [3, 5, 2, 4, 1, 0], [2, 0, 4, 1, 3]];
+  // As a film's first requests, and while it plays.
+  await Promise.all(orders.flatMap((order) => [{ order, plays: false }, { order, plays: true }]).map(async ({ order, plays }, i) => {
+    await sleep(150 * i);
+    const at = 100 * i;
+    const job = filmJob();
+    job.start(at);
+    if (plays) await ask(job, at);
+    await Promise.all(order.map(async (n, k) => {
+      await sleep(15 * k);
+      await ask(job, at + n + (plays ? 1 : 0));
+    }));
+    assert.deepEqual(fake.runs.map((r) => r.from).filter((n) => n >= at && n < at + 100), [at], `${order}${plays ? ' while it plays' : ''}`);
+  }));
+});
+
+test('a short skip with the old request never closed, and the player plays on: the run started for it is not taken away again', async () => {
+  const fake = fakeConverter(() => ({ FAKE_FIRST_MS: 1000, FAKE_PART_MS: 300 }));
+  // On, and back.
+  await Promise.all([[150, 155], [358, 350], [554, 550]].map(async ([old, to]) => {
+    const at = old - (old % 100);
+    const job = filmJob();
+    job.start(at);
+    await ask(job, at);
+    ask(job, old).catch(() => {});
+    await sleep(700);
+    const waits: number[] = [];
+    for (let n = to; n < to + 10; n++) waits.push(await ask(job, n));
+    assert.deepEqual(fake.runs.map((r) => r.from).filter((n) => n >= at && n < at + 100), [at, old, to], `from ${old} to ${to}`);
+    assert.ok(Math.max(...waits.slice(1)) < 900, `${waits}`);
+  }));
+});
+
+test('two players a few parts apart: no fight for the converter, and the one that has to wait gets its turn', async () => {
+  const fake = fakeConverter(() => ({ FAKE_FIRST_MS: 1000, FAKE_PART_MS: 200 }));
+  const job = filmJob();
+  job.start(50);
+  await ask(job, 50);
+  const plays = async (from: number) => {
+    const waits: number[] = [];
+    for (let n = from; n < from + 10; n++) waits.push(await ask(job, n));
+    return waits;
+  };
+  const first = plays(100);
+  await sleep(300);
+  const second = plays(105);
+  // The second one's run goes on until that player has a lead of four parts, and then it is the first one's turn.
+  const waits = [await first, await second];
+  assert.deepEqual(fake.runs.map((r) => r.from).slice(0, 4), [50, 100, 105, 100], `${waits}`);
+  assert.ok(Math.max(...waits.flat()) < 8000, `${waits}`);
+});
+
 /* ------------------------------ falling back ----------------------------- */
 
 /** A graphics card this machine doesn't need to have: the fake converter takes any command. */

@@ -760,10 +760,11 @@ interface ProcLike {
   on(ev: 'exit', fn: (code: number | null, signal: string | null) => void): unknown;
   kill(signal?: NodeJS.Signals | number): boolean;
   /**
-   * A worker's: when something last arrived from it, whether something of it could not be written (the disk is full), and
-   * whether this server could not read the film for it.
+   * A worker's: when something last arrived from it, the parts whose uploads are under way, whether something of it could
+   * not be written (the disk is full), and whether this server could not read the film for it.
    */
   readonly heardAt?: number;
+  readonly arriving?: number[];
   readonly noRoom?: boolean;
   readonly sourceLost?: boolean;
 }
@@ -783,8 +784,9 @@ interface FilmState {
   /** Parts in the whole film as its file says (its playlist), and up to its real end once that is known (filmEnd). */
   readonly planned: number;
   total: number;
-  /** The part last asked for, and the requests still open. */
+  /** The part last asked for, and when; and the requests still open. */
   asked: number;
+  askedAt: number;
   readonly waiting: Set<{ n: number }>;
   /** false: a quality the player has left. */
   wanted: boolean;
@@ -952,7 +954,7 @@ export class TranscodeJob {
     this.film = isFilm(opts) ? {
       settings, limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
       planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, filmEnd(opts.input) ?? Infinity)),
-      asked: 0, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(undefined),
+      asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(undefined),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, heardAt: undefined, restarted: false,
       rule: new RetryRule(), short: new Map(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Set(),
@@ -1721,9 +1723,10 @@ export class TranscodeJob {
   }
 
   private runView(f: FilmState): RunView {
+    const mine = (n: number) => n >= this.startNumber && n < (f.stopBefore ?? f.total) && !f.parts.has(n);
     return {
-      running: !this.exited, start: this.startNumber, stopBefore: f.stopBefore, made: f.made, asked: f.asked, waiting: [...f.waiting].map((r) => r.n),
-      gapSince: f.gapSince, now: filmTiming.now(), total: Math.min(f.total, f.asking?.n ?? Infinity), lastSkipAt: f.lastSkipAt, auto: f.wanted && !f.placeUnknown,
+      running: !this.exited, start: this.startNumber, stopBefore: f.stopBefore, made: f.made, asked: f.asked, askedAt: f.askedAt, waiting: [...f.waiting].map((r) => r.n),
+      arriving: this.proc?.arriving?.filter(mine) ?? [], gapSince: f.gapSince, now: filmTiming.now(), total: Math.min(f.total, f.asking?.n ?? Infinity), lastSkipAt: f.lastSkipAt, auto: f.wanted && !f.placeUnknown,
     };
   }
 
@@ -2033,7 +2036,7 @@ export class TranscodeJob {
   private restartStuck(f: FilmState) {
     if (this.exited || f.quietMs <= stuckAfterMs(f.limits, f.made < this.startNumber, f.slowestMs)) return;
     const has = (n: number) => f.parts.has(n);
-    const wanted = wantedPart(this.runView(f), has);
+    const wanted = wantedPart(this.runView(f), has, f.limits);
     if (wanted === null || wanted <= f.made || (f.stopBefore !== null && wanted >= f.stopBefore)) return;
     this.endRun(f, `nothing new for ${Math.round(f.quietMs / 1000)} s`);
     // It got there at the last moment.
@@ -2060,14 +2063,15 @@ export class TranscodeJob {
     const has = (n: number) => f.parts.has(n);
     for (;;) {
       const view = this.runView(f);
-      const wanted = wantedPart(view, has);
+      const wanted = wantedPart(view, has, f.limits);
       if (view.running && !f.wanted && wanted === null) {
         this.endRun(f, 'the player has left this quality');
         continue;
       }
       // It has made the film's last part. It ends by itself there, unless the file is longer than it says: then it would
       // go on with parts nobody can ask for. Its own list has to say so: that part can also come from an earlier run.
-      if (view.running && f.stopBefore === null && f.made >= f.total - 1 && this.newestListed(f) >= f.total - 1) {
+      // (A worker's last parts can still be on their way.)
+      if (view.running && f.stopBefore === null && f.made >= f.total - 1 && !view.arriving.length && this.newestListed(f) >= f.total - 1) {
         this.endRun(f, 'it has made the last part');
         continue;
       }
@@ -2107,7 +2111,7 @@ export class TranscodeJob {
       if (f.made >= this.holdUntil) this.setPaused(true, 'its first parts are ready');
       return;
     }
-    const lead = leadOf(has, Math.min(f.asked, wantedPart(view, has) ?? f.asked), f.total);
+    const lead = leadOf(has, Math.min(f.asked, wantedPart(view, has, f.limits) ?? f.asked), f.total);
     if (lead > f.limits.pauseAbove) this.setPaused(true, `${lead} parts ahead`);
     else if (lead < f.limits.resumeBelow) this.setPaused(false, `${lead} parts ahead`);
   }
@@ -2149,6 +2153,7 @@ export class TranscodeJob {
     // Past the real end: the player's place stays where there is film.
     if (n >= f.total && !f.asking) throw this.refusal(f, n);
     f.asked = n;
+    const askedAt = (f.askedAt = filmTiming.now());
     f.placeUnknown = false;
     // A film that was given up stays so for the parts the last run was to make; somewhere else it gets another try.
     if (this.failed && !f.parts.has(n) && (n < this.startNumber || n > f.made + 1 + f.limits.waitAhead)) {
@@ -2156,6 +2161,7 @@ export class TranscodeJob {
       f.rule.ok();
     }
     let doubtSince: number | null = null;
+    let justAsked = true;
     return this.whileWaiting(f, { n }, timeoutMs, signal, () => {
       // (Finished since the last look: is it the run's newest?)
       if (n > f.made && f.parts.has(n)) this.step();
@@ -2165,7 +2171,12 @@ export class TranscodeJob {
       }
       doubtSince = null;
       // The player has moved on since, and nothing is going that could still come by here.
-      if (!this.refusal(f, n) && this.exited && Math.abs(f.asked - n) > SUPERSEDED_SEGMENTS && wantedPart(this.runView(f), (k) => f.parts.has(k)) !== n) throw noLongerAsked();
+      if (!this.refusal(f, n) && this.exited && Math.abs(f.asked - n) > SUPERSEDED_SEGMENTS && wantedPart(this.runView(f), (k) => f.parts.has(k), f.limits) !== n) throw noLongerAsked();
+      // It can be held back for others that come with it (wantedPart): not until the next look, only until that is clear.
+      if (justAsked) {
+        justAsked = filmTiming.now() - askedAt < f.limits.skipEveryMs;
+        this.step();
+      }
       return null;
     });
   }
