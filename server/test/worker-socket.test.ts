@@ -1,6 +1,6 @@
 // Remote worker sockets: a connection that never says hello with a valid key is dropped after the hello deadline,
 // whatever else it sends; a paired worker that answers pings stays. On the other side, the worker program gives up a
-// server that goes silent.
+// server that goes silent, and pauses its converter when the server says so.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -16,6 +16,7 @@ const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { createWorker } = await import('../src/services/workers/registry.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
+const { FAKE } = await import('./film-fake.ts');
 const { WebSocket, WebSocketServer } = await import('ws');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 
@@ -72,7 +73,7 @@ test('a paired worker that answers pings stays connected past the deadline', asy
 /* ---------------------------- a silent server ---------------------------- */
 
 const noFfmpeg = !ffmpegAvailable() && 'ffmpeg not installed';
-const main = new URL('../src/worker/main.ts', import.meta.url).href;
+const src = (file: string) => JSON.stringify(new URL(`../src/${file}`, import.meta.url).href);
 /** How long the server may be silent in these tests, and how long the worker waits before it connects again. */
 const SILENCE = 1500;
 const BACKOFF = 1000;
@@ -86,15 +87,18 @@ interface Link {
   converter: Socket | null;
   closed: boolean;
   /** What the worker has said. */
-  heard: { type: string; detecting?: boolean; running?: boolean }[];
+  heard: { type: string; detecting?: boolean; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null }[];
 }
 
 /**
  * The real worker program (in a process of its own), and a server for it that does only what the test says. `ffmpeg`: its
- * converter, if not the usual one; `timing`: its limits (workerTiming).
+ * converter, if not the usual one; `fake`: how its converters behave, which are fake ones then (fake-converter.mjs);
+ * `platform`: the system it pauses them for; `timing`: its limits (workerTiming).
  */
-async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; timing?: Partial<WorkerTiming> }) {
+async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming> }) {
   const links: Link[] = [];
+  /** How it has started its fake converters. */
+  const started: { args: string[]; stdin: string }[] = [];
   /** The hardware reports it has sent: each is answered when the test does so. */
   const reports: (() => void)[] = [];
   const server = http.createServer((req, res) => {
@@ -122,9 +126,16 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-silence-'));
+  const fakeLog = path.join(data, 'fake.jsonl');
+  const fakes = `const { spawn } = await import('node:child_process'); const { converterSpawn } = await import(${src('services/transcoder.ts')});
+    converterSpawn.run = (_file, args, o) => {
+      process.send({ args, stdin: o.stdio[0] });
+      return spawn(process.execPath, [${JSON.stringify(FAKE)}, ...args], { ...o, env: { ...process.env, ...${JSON.stringify({ FAKE_LOG: fakeLog, ...o.fake })} } });
+    };`;
   // It also takes a word from here: its clock is put forward, as after a sleep, or back.
   const code = `const real = Date.now; let ahead = 0; Date.now = () => real() + ahead; process.on('message', (ms) => { ahead += ms; });
-    const { runWorker, workerTiming } = await import(${JSON.stringify(main)}); Object.assign(workerTiming, ${JSON.stringify({ silenceMs: SILENCE, ...o.timing })}); await runWorker(); process.channel.unref();`;
+    ${o.fake ? fakes : ''}
+    const { runWorker, workerTiming } = await import(${src('worker/main.ts')}); Object.assign(workerTiming, ${JSON.stringify({ silenceMs: SILENCE, ...o.timing })}); await runWorker(${JSON.stringify(o.platform) ?? ''}); process.channel.unref();`;
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', code], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: 'vw_a-key-for-this-test', MEDIAMAX_DATA: data, ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}) },
@@ -132,6 +143,7 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
   let said = '';
   p.stdout!.on('data', (d) => (said += d));
   p.stderr!.on('data', (d) => (said += d));
+  p.on('message', (m) => void started.push(m as (typeof started)[number]));
   const ended = once(p, 'exit').then(() => Date.now());
   after(async () => {
     p.kill('SIGKILL');
@@ -144,12 +156,14 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
     for (const t = Date.now(); !ok(); await sleep(10)) if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}\n${said}`);
   };
   await until('the worker to connect', () => links.length > 0, 30_000);
-  return { links, reports, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send(ms), said: () => said, base };
+  /** The keys that its fake converters have read. */
+  const keys = () => (fs.existsSync(fakeLog) ? fs.readFileSync(fakeLog, 'utf8') : '').split('\n').flatMap((l) => (l.endsWith('}') ? JSON.parse(l) : {}).key ?? []);
+  return { links, reports, started, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send(ms), said: () => said, base };
 }
 type Program = Awaited<ReturnType<typeof program>>;
 const say = (link: Link, m: object) => link.ws!.send(JSON.stringify(m));
-const convert = (w: Pick<Program, 'base'>, link: Link, n: number) => say(link, { type: 'job.start', jobId: `job-${n}`,
-  args: ['-hide_banner', '-i', `${w.base}/api/v1/workers/media/T${n}`, '-f', 'hls', '-method', 'PUT', `${w.base}/api/v1/workers/out/T${n}/ff.m3u8`] });
+const convert = (w: Pick<Program, 'base'>, link: Link, n: number, ...more: string[]) => say(link, { type: 'job.start', jobId: `job-${n}`,
+  args: ['-hide_banner', '-nostdin', ...more, '-i', `${w.base}/api/v1/workers/media/T${n}`, '-f', 'hls', '-method', 'PUT', `${w.base}/api/v1/workers/out/T${n}/ff.m3u8`] });
 const welcome = (link: Link) => {
   pings(link);
   say(link, { type: 'welcome', name: 'Shed' });
@@ -274,4 +288,53 @@ test('the server hears that hardware detection is over when it has the report, o
   assert.ok(Date.now() - t > 1000, `after ${Date.now() - t} ms`);
   assert.equal(detection(link)[3], false);
   assert.match(w.said(), /Could not send the hardware report/);
+});
+
+/* --------------------------------- pausing ------------------------------- */
+
+/** What the worker has said about a job. */
+const about = (link: Link, n: number, type: string) => link.heard.filter((m) => m.type === type && m.jobId === `job-${n}`);
+const signal = (link: Link, n: number, name: string) => say(link, { type: 'job.signal', jobId: `job-${n}`, signal: name });
+/** It takes a second and a half until it says something and ends, not counting the time it is paused. */
+const FAILS = { FAKE_FIRST_MS: '1500', FAKE_FAIL_AT: '0', FAKE_MESSAGE: 'Error while opening encoder' };
+
+// (Windows has no signals to pause with.)
+for (const platform of process.platform === 'win32' ? ['win32'] : ['win32', 'linux']) {
+  test(`a worker on ${platform} pauses its converter when the server says so, lets it go on, and ends it while it is paused`, async () => {
+    const w = await program({ platform, fake: { ...FAILS, FAKE_HOLD_MS: '60' }, timing: { silenceMs: 60_000 } });
+    const [link] = w.links;
+    await w.until('the hello', () => link.heard.length > 0);
+    convert(w, link, 0);
+    await w.until('the converter', () => w.started.length === 1);
+    const [{ args, stdin }] = w.started;
+    assert.deepEqual([args.includes('-nostdin'), stdin], platform === 'win32' ? [false, 'pipe'] : [true, 'ignore']);
+    signal(link, 0, 'SIGSTOP');
+    signal(link, 0, 'SIGSTOP');
+    await sleep(3000);
+    assert.deepEqual([about(link, 0, 'job.exit'), about(link, 0, 'job.stderr')], [[], []], 'it stands still');
+    signal(link, 0, 'SIGCONT');
+    await w.until('its end', () => about(link, 0, 'job.exit').length === 1);
+    assert.equal(about(link, 0, 'job.stderr').map((m) => m.data).join('').trim(), 'Error while opening encoder', 'no word about the pause');
+    assert.deepEqual(w.keys(), platform === 'win32' ? ['p', 'u'] : []);
+
+    convert(w, link, 1);
+    await w.until('the second converter', () => w.started.length === 2);
+    signal(link, 1, 'SIGSTOP');
+    await sleep(1000);
+    signal(link, 1, 'SIGKILL');
+    await w.until('its end', () => about(link, 1, 'job.exit').length === 1, 1000);
+    assert.equal(about(link, 1, 'job.exit')[0].signal, 'SIGKILL');
+    assert.doesNotMatch(w.said(), /can't be paused/);
+  });
+}
+
+test('a command is refused in which -nostdin stands in the place of a value: without it, others would mean something else', async () => {
+  const w = await program({ platform: 'win32', fake: FAILS, timing: { silenceMs: 60_000 } });
+  const [link] = w.links;
+  await w.until('the hello', () => link.heard.length > 0);
+  // Each option has a value that it may have. Without -nostdin the last one is a file that is written.
+  convert(w, link, 0, '-preset', '-nostdin', '-tune', '-vstats_file', '-preset', 'x');
+  await w.until('its refusal', () => about(link, 0, 'job.error').length === 1);
+  assert.match(about(link, 0, 'job.error')[0].message!, /The worker refused the command/);
+  assert.equal(w.started.length, 0);
 });
