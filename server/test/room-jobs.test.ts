@@ -25,7 +25,7 @@ const { converterSpawn, filmTiming } = await import('../src/services/transcoder.
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { PAUSE_WORDS, REMOVE, listenedTo, sleep, until } = await import('./film-fake.ts');
-const { FILM, ask, cleanup, filmJob, said, stuckAfter, workerJob } = await import('./film-jobs.ts');
+const { FILM, ask, cleanup, filmJob, onCard, said, stuckAfter, workerJob } = await import('./film-jobs.ts');
 
 /* ---------------------------------- the jobs ---------------------------------- */
 
@@ -170,6 +170,38 @@ test('a request waits all through a hold: with 60 s in hand its player doesn\'t 
   assert.deepEqual([f.runs[0].sent.slice(0, 2), f.runs.length, other.failed, other.info!.hwFallback], [['p', 'u'], 2, null, null]);
   assert.match(room(other.id)[0], /\(\d+ s ahead, 60 s in hand, a player waits for it\)/);
 });
+
+for (const held of [true, false]) {
+  test(`a graphics card that fails after a few seconds of work: ${held ? 'the time its film was held doesn\'t count, the next way is tried at once' : 'had it worked for all that time, the same card would be tried again'}`, async (t) => {
+    const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 500, FAKE_FAIL_AT: 4 } : { FAKE_FIRST_MS: 60_000 }));
+    conversionTest.pause = 'keys';
+    const job = film(who(600, 60));
+    onCard(job);
+    job.start(0);
+    await ask(job, 0);
+    const it = film(who(0));
+    if (held) {
+      it.start(0);
+      await until('the key to be read', () => f.fake.keys.length === 1);
+      await sleep(100);
+    }
+    // 10.5 s go by: longer than the first seconds in which a failure is the card's fault.
+    const now = Date.now;
+    t.mock.method(Date, 'now', () => now() + 10_500);
+    putForward(10_500);
+    it.stop();
+    assert.deepEqual(f.runs[0].sent, held ? ['p', 'u'] : []);
+    await until('the end of its run', () => f.fake.ends.some((e) => e.code));
+    if (held) {
+      await until('the next one', () => f.fake.runs.length === 3, 2000);
+      assert.deepEqual([f.fake.runs[2].from, job.info!.hwAccel], [4, 'none']);
+      assert.match(job.info!.hwFallback ?? '', /nvenc failed, used software: Conversion failed!/);
+    } else {
+      await until('what is made of it', () => said(job, /to be tried again when somebody waits/).length === 1);
+      assert.deepEqual([f.runs.length, job.info!.hwAccel, job.info!.hwFallback], [1, 'nvenc', null]);
+    }
+  });
+}
 
 test('without film in hand a request ends the hold; so does whatever takes the film out of its player\'s hands', async () => {
   const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 100 } : { FAKE_FIRST_MS: 60_000 }));

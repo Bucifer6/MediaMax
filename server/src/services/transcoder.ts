@@ -1367,7 +1367,8 @@ export class TranscodeJob {
     // A film's folder also holds the parts of earlier runs: only what this run made counts.
     const latest = this.film ? this.film.made : this.latestSegment();
     const produced = latest >= fromSegment;
-    const early = Date.now() - this.runStartedAt < 10000;
+    // What a film's run has worked: it can have stood still for longer than that before it failed.
+    const early = Date.now() - this.runStartedAt - (this.film ? this.pause?.pausedMs() ?? 0 : 0) < 10000;
     // A remote worker that went away (or was never there): nothing is wrong with the command, so carry on with the next
     // entry from the next segment, however far the stream got.
     const workerLost = !!this.entry.workerId && /worker disconnected|is offline/.test(msg);
