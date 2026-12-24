@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 const { rewriteArgsForWorker, validateWorkerArgs, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
@@ -309,7 +308,7 @@ test('a job whose fallback entries may encode HEVC writes fMP4 from the start (n
 
 /* ------------------------ the last uploads of a run ----------------------- */
 
-const { FMP4, ask, body, cleanup, listOf, play, refused, workerJob } = await import('./film-jobs.ts');
+const { FMP4, QUOTA_USED_UP, ask, body, cleanup, listOf, play, refused, workerJob } = await import('./film-jobs.ts');
 const { sleep, until } = await import('./film-fake.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 
@@ -808,9 +807,7 @@ test('an upload for which the disk has no room: 507, nothing is left of it, and 
   const usual = freeSpace.bytes;
   cleanup.push(() => void (freeSpace.bytes = usual));
   freeSpace.bytes = () => free;
-  // (Node has no name for a quota.)
-  const quota = -(os.constants.errno.EDQUOT ?? 122);
-  for (const why of [{ code: 'ENOSPC' }, { code: `Unknown system error ${quota}`, errno: quota }]) {
+  for (const why of [{ code: 'ENOSPC' }, QUOTA_USED_UP]) {
     free = 0;
     const w = await workerJob(`Full shed ${why.code}`);
     const real = fs.promises.writeFile;
@@ -840,8 +837,7 @@ test('an upload for which the disk has no room: 507, nothing is left of it, and 
 
 test('a worker\'s film stays with its converter when an upload had no room, also when there seems to be room by then', async () => {
   freeSpace.bytes = () => 1024 ** 4;
-  const quota = -(os.constants.errno.EDQUOT ?? 122);
-  for (const why of [{ code: 'ENOSPC' }, { code: `Unknown system error ${quota}`, errno: quota }]) {
+  for (const why of [{ code: 'ENOSPC' }, QUOTA_USED_UP]) {
     const w = await workerJob(`Quota shed ${why.code}`);
     const job = w.job as unknown as { chain: { entryId: string }[]; entry: { entryId: string } };
     job.chain.push({ ...job.chain[0], entryId: 'other', label: 'The other way' });

@@ -4,7 +4,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 // The level is read once, when the server's modules load.
@@ -13,7 +12,7 @@ const { filmEnd, filmNotes } = await import('../src/services/transcoder.ts');
 const { jobLoad } = await import('../src/services/gpuSelect.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { fakeConverter, sleep, until } = await import('./film-fake.ts');
-const { FMP4, ask, body, cleanup, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
+const { FMP4, QUOTA_USED_UP, ask, body, cleanup, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
 
 test('a full disk: no new run until there is room, then on from the part that was cut off', async () => {
   let room = true;
@@ -300,10 +299,8 @@ test('a worker\'s run of which nothing could be written proves nothing, whatever
 test('a quota that is used up is a full disk too', async () => {
   let free = 0;
   freeSpace.bytes = () => free;
-  // Node has no name for it, only the system's number. (Windows doesn't have that either.)
-  const errno = -os.constants.errno.EDQUOT;
   const w = await workerJob('Quota shed');
-  noRoomForUploads(errno ? { code: `Unknown system error ${errno}`, errno } : { code: 'EDQUOT' });
+  noRoomForUploads(QUOTA_USED_UP);
   w.job.start(20);
   const asked = refused(w.job, 20, 503, 'segment_disk_full');
   await w.put(20, 'x'.repeat(200));

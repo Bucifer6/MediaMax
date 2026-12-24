@@ -76,6 +76,12 @@ export function cutOff(film: string, share: number): string {
   fs.writeFileSync(file, all.subarray(0, Math.round(all.length * share)));
   return file;
 }
+/**
+ * What a write answers when a quota is used up: Node has no name for it, only the system's number, and on Windows not even
+ * that.
+ */
+const EDQUOT = os.constants.errno.EDQUOT as number | undefined;
+export const QUOTA_USED_UP: { code: string; errno?: number } = EDQUOT ? { code: `Unknown system error ${-EDQUOT}`, errno: -EDQUOT } : { code: 'EDQUOT' };
 /** A graphics card this machine doesn't need to have: the fake converter takes any command. */
 export function onCard(job: Job) {
   const card = { ...softwareTarget(), entryId: 'card', label: 'Card', hw: 'nvenc' as const, physicalKey: 'local:card', softwareDecode: false };
