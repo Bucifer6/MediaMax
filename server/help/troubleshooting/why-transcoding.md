@@ -85,12 +85,12 @@ Picture-based subtitles (DVD, some broadcasts) that the player can't draw itself
 
 A copy that is smaller than the converted picture would be is never used. On a 4K screen, 1080p counts as enough; pick *4K · 40 Mbps* in the quality menu to have the 4K file converted all the same.
 
-A version you choose yourself on the title's page is always the one that plays.
+In the phone and TV app you can choose a version on the title's page: that one always plays.
 
 Admins: when a title has copies but is converted all the same, **Admin → Overview** says why each copy was not used, for example *"1080p copy not used: 14 s shorter"* (another cut) or *"1080p copy not used: no matching sound track"*.
 
 ## Too many transcodes?
 
-A transcode pauses once about 3 minutes are ready ahead of the viewer, and goes on when they have been watched. On Windows this needs the FFmpeg that comes with {{product}}, and the film's file can't be moved, replaced or deleted until the film is closed.
+A transcode pauses once about 3 minutes are ready ahead of the viewer, and goes on in time, before they run out. On Windows this needs the FFmpeg that comes with {{product}}, and the film's file can't be moved, replaced or deleted until the film is closed.
 
 Admins: a GPU makes transcoding cheap. See [Hardware transcoding and Detect hardware](help:admin-transcoding).

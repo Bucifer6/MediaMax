@@ -140,10 +140,10 @@ the server look at up to four other files of the title:
   work is converted: 1080p instead of 4K, SDR instead of HDR.
 - **If the chosen copy fails**, the film goes on with the main file.
 
-A version you pick yourself is always the one that plays. *Stats for nerds* and *Admin → Overview* say when another copy
-plays, and the overview also says why a copy was not used. It works on the web, in the Samsung, LG and Hisense TV apps
-and in the phone and TV apps from 1.0.50 on. Other players (Roku, the Jellyfin apps, Play to devices) and downloads take
-the main file, as before.
+A version you pick on the title's page of the phone or TV app is always the one that plays (on the web that list only
+shows each file's details). *Stats for nerds* and *Admin → Overview* say when another copy plays, and the overview also
+says why a copy was not used. It works on the web, in the Samsung, LG and Hisense TV apps and in the phone and TV apps
+from 1.0.50 on. Other players (Roku, the Jellyfin apps, Play to devices) and downloads take the main file, as before.
 
 ## Conversions
 

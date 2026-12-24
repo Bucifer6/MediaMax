@@ -42,7 +42,7 @@ Spre finalul unui episod, un card **Urmează** face numărătoarea inversă pân
 ## Capitole, ediții și materiale extra {#chapters-editions-and-extras}
 
 - **Capitole**: butonul de capitole din player listează capitolele fișierului.
-- **Ediții**: dacă un film are mai multe versiuni (de exemplu un Director's Cut), alege una pe pagina lui înainte de redare.
+- **Ediții**: dacă un film are mai multe versiuni (de exemplu un Director's Cut), în aplicația pentru telefon și TV poți alege una pe pagina lui înainte de redare.
 - **Extra**: trailerele, materialele din culise și scenele șterse apar pe pagina titlului.
 
 ## Modul cinema {#cinema-mode}

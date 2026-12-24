@@ -37,7 +37,7 @@ Si plusieurs personnes ont des coupures en même temps, le serveur est peut-êtr
 
 ## Un instant d’attente après un saut {#after-a-skip}
 
-Quand le serveur convertit la vidéo, ce qui est déjà converti reste prêt tant que vous regardez. Un saut en arrière est en général lu tout de suite, tout comme un saut de 3 minutes environ vers l’avant. Au-delà, le serveur doit repartir du nouvel endroit : cela prend à peu près 2 secondes ou plus, et davantage quand il convertit aussi pour d’autres personnes.
+Quand le serveur convertit la vidéo, ce qui est déjà converti reste prêt tant que vous regardez. Un saut en arrière est en général lu tout de suite, tout comme un saut en avant de 3 minutes environ au plus. Au-delà, le serveur doit repartir du nouvel endroit : cela prend à peu près 2 secondes ou plus, et davantage quand il convertit aussi pour d’autres personnes.
 
 ## « Le disque de transcodage est plein » {#segment-disk-full}
 

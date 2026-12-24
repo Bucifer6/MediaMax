@@ -85,12 +85,12 @@ Los subtítulos en imagen (DVD, algunas emisiones) que el reproductor no puede d
 
 Nunca se usa una copia más pequeña que la imagen que daría la conversión. En una pantalla 4K, 1080p se considera suficiente; elige *4K · 40 Mbps* en el menú de calidad si quieres que se convierta el archivo 4K de todos modos.
 
-La versión que eliges tú en la página del título es siempre la que se reproduce.
+En la app para teléfono y TV puedes elegir una versión en la página del título: siempre se reproduce esa.
 
 Administradores: cuando un título tiene copias y aun así se convierte, **Administración → Resumen** dice por qué no se usó cada una, por ejemplo *"Copia 1080p no usada: dura 14 s menos"* (otro montaje) o *"Copia 1080p no usada: no tiene la pista de audio elegida"*.
 
 ## ¿Demasiadas transcodificaciones? {#too-many-transcodes}
 
-Una transcodificación se pausa cuando hay unos 3 minutos listos por delante de quien mira, y sigue cuando ya se han visto. En Windows esto requiere el FFmpeg que viene con {{product}}, y el archivo de la película no se puede mover, sustituir ni borrar hasta que se cierre la película.
+Una transcodificación se pausa cuando hay unos 3 minutos listos por delante de quien mira, y sigue a tiempo, antes de que se agoten. En Windows esto requiere el FFmpeg que viene con {{product}}, y el archivo de la película no se puede mover, sustituir ni borrar hasta que se cierre la película.
 
 Administradores: una GPU hace que transcodificar salga barato. Consulta [Transcodificación por hardware y Detectar hardware](help:admin-transcoding).

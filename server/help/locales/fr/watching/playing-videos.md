@@ -42,7 +42,7 @@ Vers la fin d’un épisode, une carte **À suivre** lance un compte à rebours 
 ## Chapitres, éditions et bonus {#chapters-editions-and-extras}
 
 - **Chapitres** : le bouton des chapitres dans le lecteur liste les chapitres du fichier.
-- **Éditions** : si un film existe en plusieurs versions (par exemple une version Director’s Cut), choisissez-en une sur sa page avant de lancer la lecture.
+- **Éditions** : si un film existe en plusieurs versions (par exemple une version Director’s Cut), vous pouvez en choisir une sur sa page dans l’app pour téléphone et TV avant de lancer la lecture.
 - **Bonus** : les bandes-annonces, making-of et scènes coupées apparaissent sur la page du titre.
 
 ## Mode cinéma {#cinema-mode}
