@@ -979,6 +979,11 @@ export interface ProgressReport {
    */
   stalls?: number;
   stallMs?: number;
+  /**
+   * How fast the player plays, when that isn't normal speed (1): the server estimates how much of a converted film it has
+   * in hand. 0.25 to 4; anything else counts as 1.
+   */
+  playbackRate?: number;
 }
 
 /**

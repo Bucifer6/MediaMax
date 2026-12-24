@@ -172,7 +172,7 @@ export interface TranscodeOptions {
 }
 
 /** A film job (TranscodeJob.film): re-encodes a film of known length, one run of the converter after another. */
-const isFilm = (o: Pick<TranscodeOptions, 'mode' | 'durationSec'>) => o.mode === 'transcode' && !!o.durationSec;
+export const isFilm = (o: Pick<TranscodeOptions, 'mode' | 'durationSec'>) => o.mode === 'transcode' && !!o.durationSec;
 
 export interface TranscodeInfo {
   videoCodec: string;

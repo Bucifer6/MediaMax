@@ -15,7 +15,7 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, onDisk } from '../util/onDisk.js';
-import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, getDetectReport, hasEncoder, streamStopped, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmTiming, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
 import { chooseVideoCodec } from './hwaccel.js';
@@ -38,6 +38,8 @@ import { anyComfort, copiedChannels, decisionInfo, masterAudioFor, normalizeComf
 import { copyNotUsed, mediaDetails, stallText, versionLabel, withJob, withStalls, withSubtitle, type ClientHints } from './sessionDetails.js';
 import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, streamingSettings, type RenditionManager } from './abr.js';
 import { forgetThroughput, throughputOf } from './throughput.js';
+import { FilmInHand, isSkip } from './filmInHand.js';
+import { partLimits } from './filmRuns.js';
 import { PlanCache, WarmSlots, bandwidthBucket, canWarm, stableJson, type WarmJobHandle } from './warmup.js';
 import { ffmpegInput, remoteInputArgs } from './untrustedMedia.js';
 import { assertWatchingAllowed, outsideScheduleMessage, watchingAllowed } from './parental.js';
@@ -85,7 +87,14 @@ export interface PlaySession {
   /** Time paused so far (ms), and since when it is paused now: a listen doesn't count it (scrobble.ts listenedMs). */
   pausedMs?: number;
   pausedSince?: number | null;
+  /** A film that is converted: how much of it the player has in hand. */
+  hand?: FilmInHand;
+  /** The same film: what the player asked for last (partAsked), when, and the part before those it asked for together with it. */
+  asked?: AskedPart & { at: number; before: number };
 }
+
+/** A part of a film's conversion, and in which of its qualities; null: it has only one. */
+export interface AskedPart { part: number; quality: number | null }
 
 const MAX_MULTIVIEW = 4;
 
@@ -244,7 +253,7 @@ export function stopSession(id: string, reason = 'stopped', notify = true) {
   broadcastSessions();
 }
 
-export function sessionProgress(ctx: AuthContext, id: string, positionMs: number, state: 'playing' | 'paused' | 'stopped', durationMs?: number, subtitleIndex?: number | null, itemId?: string, diag: { stalls?: unknown; stallMs?: unknown } = {}) {
+export function sessionProgress(ctx: AuthContext, id: string, positionMs: number, state: 'playing' | 'paused' | 'stopped', durationMs?: number, subtitleIndex?: number | null, itemId?: string, diag: { stalls?: unknown; stallMs?: unknown; playbackRate?: unknown } = {}) {
   const s = sessions.get(id);
   if (!s) {
     // Sessions live in memory: after a server restart the player keeps reporting for a session we no longer know.
@@ -274,6 +283,7 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
     s.pausedSince = null;
   }
   s.positionMs = Math.max(0, positionMs);
+  s.hand?.position(s.positionMs, state !== 'paused', diag.playbackRate, filmTiming.now());
   // Sessions started without a known length (source-plugin streams) learn it from the player.
   if (s.durationMs == null && typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0) s.durationMs = Math.round(durationMs);
   if (state !== 'stopped') s.state = state;
@@ -286,6 +296,26 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
   if (state === 'stopped') stopSession(id);
   else broadcastSessions();
   return { ok: true };
+}
+
+/**
+ * The player of a converted film asks for a part of it. Called before the request waits for that part: a skip or another
+ * quality counts from the moment on when the viewer or the player wanted it, and what the player had in hand until then is
+ * forgotten. (When the converter starts a run by itself nothing changes for the player.)
+ */
+export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
+  const { hand, asked, job } = s;
+  if (!hand || !asked || !job) return;
+  const now = filmTiming.now();
+  const l = partLimits(job.segmentSeconds);
+  // Parts that a player asks for together arrive in any order: the first of them can come after the last.
+  const together = now - asked.at < l.togetherMs;
+  const why = quality !== asked.quality ? `quality ${asked.quality} → ${quality} from part ${part}`
+    : isSkip(asked.part, part, l) && !(together && !isSkip(asked.before, part, l)) ? `skip from part ${asked.part} to ${part}` : null;
+  s.asked = { part, quality, at: now, before: why ? part : together ? asked.before : asked.part };
+  if (!why) return;
+  hand.started(now);
+  log.debug(`Session ${s.id}: ${why}`);
 }
 
 /** How late a file play's stop report may arrive (sent again after a lost connection) and keep its own time. */
@@ -1337,7 +1367,14 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     const job = sp.job;
     abr = sp.abr;
     try {
-      session = registerSession({ ...base, method: decision.method, job, ...(abr ? { abr } : {}) });
+      const now = filmTiming.now();
+      session = registerSession({
+        ...base, method: decision.method, job, ...(abr ? { abr } : {}),
+        ...(isFilm(job.opts) && !isAudioOnly && !preview ? {
+          hand: new FilmInHand(job.segmentSeconds * 1000, now),
+          asked: { part: sp.startSegment, quality: abr ? abr.activeId : null, at: now, before: sp.startSegment },
+        } : {}),
+      });
     } catch (e) {
       if (abr) abr.stop();
       else job.stop();
@@ -1372,6 +1409,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     // Names the device like the live TV lines (livetv.ts logLiveStart), so a transcode can be traced to the player.
     log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}" on ${clientLabel(ctx.device)}: ${decision.reasons.join('; ')}`);
   }
+  if (session.asked) log.debug(`Session ${session.id}: start at part ${session.asked.part}`);
   if (plan.choice) log.debug(`Session ${session.id}: file choice ${plan.choice.id} (${versionLabel(media)}), rule ${plan.choice.rule}${notUsed.length ? `: ${notUsed.join('; ')}` : ''}`);
   const subs = subtitlesFor(tokenQuery(ctx), media.id, rawSubs, req);
   if (!effectiveBurn && !preview) {
