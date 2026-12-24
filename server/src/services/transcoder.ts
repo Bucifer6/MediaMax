@@ -1046,7 +1046,9 @@ export class TranscodeJob {
       ? startRemoteJob(remote, this.id, args, { input: this.opts.input, outDir: this.dir, film: film ? this.uploads(film) : undefined })
       : converterSpawn.run(config.ffmpeg, start.args, { stdio: [start.stdin, 'ignore', 'pipe'], cwd: this.dir });
     this.proc = p;
-    const { pause, said } = pausing(p, way, config.ffmpeg, () => filmTiming.now());
+    const { pause, said } = pausing(p, way, config.ffmpeg, () => filmTiming.now(), {
+      name: `${film ? 'Conversion' : 'Transcode'} ${this.id}`, atWork: () => this.segmentExists(fromSegment),
+    });
     this.pause = pause;
     p.stderr?.on('data', (d) => {
       const words = said(d.toString());

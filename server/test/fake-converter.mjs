@@ -7,7 +7,8 @@
 //
 // Without -nostdin it reads keys from its input as the FFmpeg that comes with Vibe does: `p` pauses it, and it says so each
 // time; every other one lets it go on, a line end and (but on Windows) the end of the input too; `q` ends it. It takes them
-// one after the other, a tenth of a second apart, once its source is open.
+// one after the other, once its source is open: here a tenth of a second apart, to keep the tests short. The real one looks at
+// its input every half a second and takes one key each time (pause-keys.test.ts).
 //
 // Environment:
 //   FAKE_PART_MS   ms per whole part (100). `100,superfast=60`: another speed with that -preset.
@@ -28,6 +29,7 @@
 //   FAKE_MESSAGE   what a run says that fails, is cut short or makes nothing
 //   FAKE_OPEN_MS   ms before it reads its keys (0)
 //   FAKE_NO_KEYS   1: another FFmpeg, which doesn't know the key for pausing
+//   FAKE_SILENT    1: it pauses without a word
 //   FAKE_HOLD_MS   its words come in two pieces, so many ms apart, when it says that it is paused (one piece)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -90,7 +92,7 @@ if (!args.includes('-nostdin')) {
     log('key', { key });
     if (key === 'q') return void end(0);
     paused = key === 'p' && !env.FAKE_NO_KEYS;
-    if (!paused) return;
+    if (!paused || env.FAKE_SILENT) return;
     const line = '\nTranscoding is paused. Press [u] to resume.\n';
     const hold = setting('FAKE_HOLD_MS');
     process.stderr.write(hold === null ? line : line.slice(0, 20));

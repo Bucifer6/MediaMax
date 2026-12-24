@@ -32,8 +32,8 @@ export const conversionTest = readConversionTest(envVar('CONVERSION_TEST'));
 if (envVar('CONVERSION_TEST')) log.warn(`VIBE_CONVERSION_TEST=${envVar('CONVERSION_TEST')}: conversions are paused in another way than usual. This is for tests only.`);
 
 /**
- * Whether a converter (by its path) knows the pause key, once a run of it has answered or ignored one. For as long as this
- * process runs. One that has answered may still be too busy to do so another time.
+ * Whether a converter (by its path) knows the pause key, once a run of it has answered one, or has ignored one while it was at
+ * work. For as long as this process runs. One that has answered may still be too busy to do so another time.
  */
 const knowsKeys = new Map<string, boolean>();
 
@@ -119,7 +119,7 @@ export class PauseControl {
   private since: number | null = null;
   private stoodMs = 0;
 
-  /** `ignored`: the converter has not answered the key in time. Called once at most. */
+  /** `ignored`: the converter has not answered the key in time. Called once, unless an answer still comes (sawPauseLine). */
   constructor(private readonly o: { send(on: boolean): void; way: PauseWay; now(): number; ignored(): void }) {
     this.startedAt = o.now();
     this.canPause = o.way !== 'none';
@@ -181,6 +181,14 @@ export class PauseControl {
       if (left > 0) return;
       clearInterval(this.overdue);
       this.canPause = false;
+      this.sent = false;
+      try {
+        // It may stand still all the same, without a word that Vibe knows, and nothing else would ever let it go on. One that
+        // hasn't read its keys yet finds this one right behind the other.
+        this.o.send(false);
+      } catch {
+        /* on its way out */
+      }
       this.o.ignored();
     }, LOOK_MS);
     this.overdue.unref?.();
@@ -192,7 +200,7 @@ export class PauseControl {
     if (this.over) return;
     if (this.sent && this.since === null) this.count(true);
     if (this.canPause) return;
-    // So late that nobody reckoned with it any more. It stands still now, and must not do so for ever.
+    // So late that nobody reckoned with it any more. The key to go on is on its way already: pause it again if it is still to.
     this.canPause = true;
     this.tell();
   }
@@ -212,15 +220,16 @@ export class PauseControl {
 
 /**
  * The pausing of a converter that has just been started by this process, as it was started (converterStart), or by a worker.
- * `said`: what it says on its error output, without its answer to the pause key.
+ * `said`: what it says on its error output, without its answer to the pause key. `run`: its name in the log, and whether it has
+ * made something, which shows that its source is open: before that no converter reads its keys, whether it knows them or not.
  */
-export function pausing(p: Pausable, way: PauseWay, converter: string, now: () => number): { pause: PauseControl; said(chunk: string): string } {
+export function pausing(p: Pausable, way: PauseWay, converter: string, now: () => number, run: { name: string; atWork(): boolean }): { pause: PauseControl; said(chunk: string): string } {
   // It can be gone by the time a key gets there.
   p.stdin?.on('error', () => {});
   const pause = new PauseControl({
     way, now, send: (on) => sendPause(p, way, on),
     ignored: () => {
-      if (knowsKeys.has(converter)) return;
+      if (knowsKeys.has(converter) || !run.atWork()) return log.debug(`${run.name}: didn't answer the pause key, so it goes on`);
       knowsKeys.set(converter, false);
       log.info(`${converter} can't be paused: it doesn't answer to the pause key as the FFmpeg that comes with Vibe does. Its conversions run on to the end of the film at full speed.`);
     },

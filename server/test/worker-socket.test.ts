@@ -93,9 +93,10 @@ interface Link {
 /**
  * The real worker program (in a process of its own), and a server for it that does only what the test says. `ffmpeg`: its
  * converter, if not the usual one; `fake`: how its converters behave, which are fake ones then (fake-converter.mjs);
- * `platform`: the system it pauses them for; `timing`: its limits (workerTiming).
+ * `platform`: the system it pauses them for; `timing`: its limits (workerTiming); `answer`: how long they may take to answer
+ * the pause key (answerTiming).
  */
-async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming> }) {
+async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number } }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -135,6 +136,7 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
   // It also takes a word from here: its clock is put forward, as after a sleep, or back.
   const code = `const real = Date.now; let ahead = 0; Date.now = () => real() + ahead; process.on('message', (ms) => { ahead += ms; });
     ${o.fake ? fakes : ''}
+    ${o.answer ? `Object.assign((await import(${src('services/pauseControl.ts')})).answerTiming, ${JSON.stringify(o.answer)});` : ''}
     const { runWorker, workerTiming } = await import(${src('worker/main.ts')}); Object.assign(workerTiming, ${JSON.stringify({ silenceMs: SILENCE, ...o.timing })}); await runWorker(${JSON.stringify(o.platform) ?? ''}); process.channel.unref();`;
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', code], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -294,7 +296,7 @@ test('the server hears that hardware detection is over when it has the report, o
 
 /** What the worker has said about a job. */
 const about = (link: Link, n: number, type: string) => link.heard.filter((m) => m.type === type && m.jobId === `job-${n}`);
-const signal = (link: Link, n: number, name: string) => say(link, { type: 'job.signal', jobId: `job-${n}`, signal: name });
+const signal = (link: Link, n: number, name: string, more = {}) => say(link, { type: 'job.signal', jobId: `job-${n}`, signal: name, ...more });
 /** It takes a second and a half until it says something and ends, not counting the time it is paused. */
 const FAILS = { FAKE_FIRST_MS: '1500', FAKE_FAIL_AT: '0', FAKE_MESSAGE: 'Error while opening encoder' };
 
@@ -327,6 +329,28 @@ for (const platform of process.platform === 'win32' ? ['win32'] : ['win32', 'lin
     assert.doesNotMatch(w.said(), /can't be paused/);
   });
 }
+
+test('a converter that doesn\'t know the pause key: the worker is sure of it only when the server says that the run was at work', async () => {
+  const w = await program({ platform: 'win32', fake: { FAKE_NO_KEYS: '1', FAKE_FIRST_MS: '60000' }, answer: { ms: 300, afterStartMs: 300 }, timing: { silenceMs: 60_000 } });
+  const [link] = w.links;
+  await w.until('the hello', () => link.heard.length > 0);
+  // Its source may not be open yet. (An older server doesn't say so.)
+  for (const [n, more] of [{}, { atWork: false }, { atWork: true }].entries()) {
+    convert(w, link, n);
+    await w.until('the converter', () => w.started.length === n + 1);
+    assert.deepEqual([w.started[n].args.includes('-nostdin'), w.started[n].stdin], [false, 'pipe'], 'it is asked');
+    assert.doesNotMatch(w.said(), /can't be paused/);
+    signal(link, n, 'SIGSTOP', more);
+    await w.until('the worker to give up', () => w.keys().length === 2 * (n + 1), 10_000);
+  }
+  await w.until('the word about it', () => /can't be paused/.test(w.said()));
+  convert(w, link, 3);
+  await w.until('the last converter', () => w.started.length === 4);
+  assert.deepEqual([w.started[3].args.includes('-nostdin'), w.started[3].stdin], [true, 'ignore']);
+  assert.deepEqual([w.keys(), w.said().split('can\'t be paused').length - 1], [['p', 'u', 'p', 'u', 'p', 'u'], 1]);
+  for (let n = 0; n < 4; n++) signal(link, n, 'SIGKILL');
+  await w.until('their ends', () => link.heard.filter((m) => m.type === 'job.exit').length === 4);
+});
 
 test('a command is refused in which -nostdin stands in the place of a value: without it, others would mean something else', async () => {
   const w = await program({ platform: 'win32', fake: FAILS, timing: { silenceMs: 60_000 } });

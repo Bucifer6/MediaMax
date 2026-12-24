@@ -4,8 +4,11 @@ import { after, afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 
@@ -14,17 +17,19 @@ process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const converter = process.env.VIBE_PAUSE_FFMPEG;
 if (converter) process.env.MEDIAMAX_FFMPEG = converter;
 const { config } = await import('../src/config.ts');
-const { conversionTest } = await import('../src/services/pauseControl.ts');
+const { answerTiming, conversionTest } = await import('../src/services/pauseControl.ts');
 const { converterSpawn, filmTiming } = await import('../src/services/transcoder.ts');
 const { partLimits } = await import('../src/services/filmRuns.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
-const { filmJob, play } = await import('./film-jobs.ts');
+const { cleanup, filmJob, play } = await import('./film-jobs.ts');
 type Control = import('../src/services/pauseControl.ts').PauseControl;
 
 const skip = !converter && 'VIBE_PAUSE_FFMPEG names no converter that has the keys';
 const spawnIt = converterSpawn.run;
+const usualAnswer = { ...answerTiming };
 afterEach(() => {
+  Object.assign(answerTiming, usualAnswer);
   conversionTest.pause = null;
   converterSpawn.run = spawnIt;
 });
@@ -47,8 +52,29 @@ function source(): string {
   return (film = path.join(dir, 'film.mkv'));
 }
 
+/** The same film on a server that takes so long to answer for the first time. */
+async function lateSource(ms: number): Promise<string> {
+  const file = source();
+  const { size } = fs.statSync(file);
+  let wait = ms;
+  const server = http.createServer((req, res) => {
+    const from = Number(/bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0);
+    setTimeout(() => {
+      res.writeHead(206, { 'content-length': size - from, 'content-range': `bytes ${from}-${size - 1}/${size}` });
+      pipeline(fs.createReadStream(file, { start: from }), res, () => {});
+    }, wait);
+    wait = 0;
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  cleanup.push(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/film.mkv`;
+}
+
 /** A film of which the converter is paused with keys, and what the test sees of it. */
-function paused(from = 0) {
+function paused(from = 0, input = source()) {
   conversionTest.pause = 'keys';
   const runs: ChildProcess[] = [];
   let words = '';
@@ -58,7 +84,7 @@ function paused(from = 0) {
     runs.at(-1)!.stderr!.on('data', (d) => (words += d));
     return runs.at(-1)!;
   };
-  const job = filmJob({ input: source(), durationSec: SECONDS, maxHeight: null, sourceHeight: 360, bitrate: 1000 });
+  const job = filmJob({ input, durationSec: SECONDS, maxHeight: null, sourceHeight: 360, bitrate: 1000 });
   job.start(from);
   const inside = job as unknown as { pause: Control; stderr: string };
   return {
@@ -125,6 +151,25 @@ test('a key sent before its source is open is obeyed once it is', { skip }, asyn
   await play(f.job, 10, 14);
   f.quiet();
   assert.equal(f.runs.length, 1);
+});
+
+test('its source opens so late that Vibe has given up: the key to go on is waiting for it then, and it ends up as it should be', { skip }, async () => {
+  // Without the 40 s from the start on, so after 2 s.
+  answerTiming.afterStartMs = 0;
+  for (const held of [true, false]) {
+    const f = paused(0, await lateSource(4000));
+    f.pause.set('room', true);
+    await until('Vibe to give up', () => !f.pause.works);
+    assert.deepEqual([f.pauses(), f.pause.paused], [0, false], 'it has read nothing yet');
+    if (!held) f.pause.set('room', false);
+    await until('its answer', () => f.pauses() > 0);
+    // Half a second after that it reads the key to go on; if it is to stand still, then the next one to pause.
+    if (held) await standsStill(f, 3000);
+    f.pause.set('room', false);
+    await play(f.job, 0, 4);
+    assert.deepEqual([f.pauses(), f.pause.works, f.pause.paused, f.runs.length], [held ? 2 : 1, true, false, 1]);
+    f.quiet();
+  }
 });
 
 test('paused and let go again in quick succession: it always goes on in the end', { skip }, async () => {

@@ -42,7 +42,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   const base = trimBase(server);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
   const { detectHardware } = await import('../services/hwdetect.js');
-  const jobs = new Map<string, { p: ChildProcess; pause: PauseControl }>();
+  /** `atWork`: something of it has arrived at the server, which alone can see that. */
+  const jobs = new Map<string, { p: ChildProcess; pause: PauseControl; atWork: boolean }>();
   const sandbox = path.join(config.dataDir, 'worker-jobs');
   let ws: WebSocket | null = null;
   let backoff = 1000;
@@ -93,8 +94,9 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     // An empty working folder: a relative name in a command (should one ever pass the check) points nowhere useful.
     fs.mkdirSync(sandbox, { recursive: true });
     const p = converterSpawn.run(config.ffmpeg, withInputProtocols(start.args), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox });
-    const { pause, said } = pausing(p, way, config.ffmpeg, () => performance.now());
-    jobs.set(jobId, { p, pause });
+    const { pause, said } = pausing(p, way, config.ffmpeg, () => performance.now(), { name: `Job ${jobId}`, atWork: () => job.atWork });
+    const job = { p, pause, atWork: false };
+    jobs.set(jobId, job);
     const mine = () => jobs.get(jobId)?.p === p;
     send({ type: 'job.started', jobId });
     p.stderr?.on('data', (d) => {
@@ -131,6 +133,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       case 'job.signal': {
         const job = jobs.get(m.jobId);
         if (!job || job.p.exitCode !== null) break;
+        if (m.atWork) job.atWork = true;
         // Why it is to pause only the server knows.
         if (m.signal === 'SIGSTOP' || m.signal === 'SIGCONT') {
           job.pause.set('ahead', m.signal === 'SIGSTOP');

@@ -36,6 +36,8 @@ export function fakeConverter(env: (run: number) => FakeEnv = () => ({})) {
     /** Every finished part, in the order they were made. */
     get parts() { return lines().filter((l) => l.event === 'part').map((l) => l.part!); },
     get ends() { return lines().filter((l) => l.event === 'end'); },
+    /** Everything, in the order in which it happened. */
+    get log() { return lines(); },
     /** Every key it has read. */
     get keys() { return lines().filter((l) => l.event === 'key').map((l) => l.key!); },
   };

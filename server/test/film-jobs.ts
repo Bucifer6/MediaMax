@@ -165,8 +165,10 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {})
     }).on('error', reject);
   });
   const signals = () => sent.filter((m) => m.type === 'job.signal').map((m) => m.signal as string);
+  /** What each of them says about whether the run has shown that it is at work. */
+  const atWork = () => sent.filter((m) => m.type === 'job.signal').map((m) => m.atWork as boolean);
   const killed = () => signals().filter((s) => s === 'SIGKILL').length;
-  return { job, worker, starts, upload, answer, put, read, say, exit, signals, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
+  return { job, worker, starts, upload, answer, put, read, say, exit, signals, atWork, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
 }
 /** The converter's own list of a run's parts, with their lengths. */
 export const listOf = (parts: Record<number, number>) => `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${Object.keys(parts)[0]}\n${Object.entries(parts).map(([n, s]) => `#EXTINF:${s.toFixed(6)},\nseg${n}.ts\n`).join('')}`;

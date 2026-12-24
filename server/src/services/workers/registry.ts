@@ -264,6 +264,8 @@ export class RemoteProcess extends EventEmitter {
   sourceLost = false;
   /** The converter's own list of this run's parts, as last uploaded (routes/workers.ts). */
   list = '';
+  /** An upload of this run has begun. */
+  private atWork = false;
   /** Uploads of this run that are still coming in or being written. */
   private readonly uploads = new Set<Upload>();
   /** How its ffmpeg ended, as the worker says. */
@@ -296,6 +298,7 @@ export class RemoteProcess extends EventEmitter {
   async receive(file: string, body: Readable, store: (upload: Upload) => Promise<void>): Promise<void> {
     const upload: Upload = { file, body, chunks: [], heardAt: 0, unwanted: null };
     this.heard(upload);
+    this.atWork = true;
     this.uploads.add(upload);
     try {
       await store(upload);
@@ -365,7 +368,7 @@ export class RemoteProcess extends EventEmitter {
   kill(signal: NodeJS.Signals | number = 'SIGTERM'): boolean {
     if (this.exited) return false;
     const sig = signal === 'SIGSTOP' || signal === 'SIGCONT' || signal === 'SIGKILL' ? signal : 'SIGTERM';
-    connections.get(this.workerId)?.send({ type: 'job.signal', jobId: this.jobId, signal: sig });
+    connections.get(this.workerId)?.send({ type: 'job.signal', jobId: this.jobId, signal: sig, atWork: this.atWork });
     if (sig === 'SIGKILL' || sig === 'SIGTERM') this.finish(null, sig);
     return true;
   }
