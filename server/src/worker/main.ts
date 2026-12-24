@@ -17,9 +17,10 @@ const log = logger('worker');
 
 /**
  * How long the server may say nothing before the connection counts as lost. It pings every 20 s; without a network, or
- * after this computer was asleep, nothing else would tell. (Tests shorten it.)
+ * after this computer was asleep, nothing else would tell. And how long it may take to answer a hardware report. (Tests
+ * shorten them.)
  */
-export const workerTiming = { silenceMs: 60_000 };
+export const workerTiming = { silenceMs: 60_000, reportMs: 30_000 };
 /** What a stopped worker leaves its connection to close in. */
 const STOP_MS = 2000;
 
@@ -44,6 +45,7 @@ export async function runWorker(): Promise<void> {
   let ws: WebSocket | null = null;
   let backoff = 1000;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
+  /** The hardware tests are running. */
   let detecting = false;
   let stopped = false;
 
@@ -53,28 +55,26 @@ export async function runWorker(): Promise<void> {
 
   const postReport = async (report: unknown) => {
     try {
-      const r = await fetch(`${base}${WORKER_API.report}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-worker-key': key }, body: JSON.stringify({ report }) });
+      const r = await fetch(`${base}${WORKER_API.report}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-worker-key': key }, body: JSON.stringify({ report }), signal: AbortSignal.timeout(workerTiming.reportMs) });
       if (!r.ok) log.warn(`The server did not take the hardware report: HTTP ${r.status}`);
     } catch (e) {
       log.warn(`Could not send the hardware report: ${(e as Error).message}`);
     }
+    // The server takes any report for the end of a detection, but another one can be running by now.
+    send({ type: 'detecting', running: detecting });
   };
 
   const detect = async () => {
     if (detecting) return;
     detecting = true;
     send({ type: 'detecting', running: true });
-    try {
-      log.info('Detecting transcoding hardware…');
-      const report = await detectHardware();
-      log.info(`Hardware detection: ${report.recommendation.reason}`);
-      await postReport(report);
-    } catch (e) {
-      log.error('Hardware detection failed', e);
-    } finally {
-      detecting = false;
-      send({ type: 'detecting', running: false });
-    }
+    log.info('Detecting transcoding hardware…');
+    const report = await detectHardware().catch((e: unknown) => log.error('Hardware detection failed', e));
+    // Over, however long the server takes for the report. (There it is over with the report: until then the old one is shown.)
+    detecting = false;
+    if (!report) return send({ type: 'detecting', running: false });
+    log.info(`Hardware detection: ${report.recommendation.reason}`);
+    await postReport(report);
   };
 
   const startJob = (jobId: string, args: string[]) => {

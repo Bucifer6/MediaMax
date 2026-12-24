@@ -142,6 +142,29 @@ test('skipping again and again: at most one start in half a second, and the last
   assert.ok(apart.every((ms) => ms >= 450), `starts from ${skips.map((s) => s.from)}, ${apart} ms apart`);
 });
 
+test('a skip right after another one: its run starts as soon as half a second is over, not at the next look', async () => {
+  fakeConverter();
+  const run = converterSpawn.run;
+  const starts: { from: number; at: number }[] = [];
+  converterSpawn.run = (file, args, o) => {
+    starts.push({ from: Number(args[args.indexOf('-start_number') + 1]), at: performance.now() });
+    return run(file, args, o);
+  };
+  // All films are looked at together, every half second: these skip at different times before that.
+  await Promise.all([0, 1, 2, 3, 4].map(async (i) => {
+    await sleep(100 * i);
+    const at = 100 * i;
+    const job = filmJob();
+    job.start(at);
+    await ask(job, at);
+    ask(job, at + 30).catch(() => {});
+    await sleep(100);
+    await ask(job, at + 60);
+    const [one, two] = [30, 60].map((n) => starts.find((s) => s.from === at + n)!.at);
+    assert.ok(two - one >= 450 && two - one < 800, `${Math.round(two - one)} ms`);
+  }));
+});
+
 test('several parts asked for at once that arrive in any order: the run that is about to make the first of them is left alone', async () => {
   const fake = fakeConverter(() => ({ FAKE_FIRST_MS: 500, FAKE_PART_MS: 300 }));
   const orders = [[0, 5, 1, 2, 3, 4], [0, 4, 1, 2, 3], [1, 0, 5, 4, 2, 3], [3, 5, 2, 4, 1, 0], [2, 0, 4, 1, 3]];
@@ -153,7 +176,7 @@ test('several parts asked for at once that arrive in any order: the run that is 
     job.start(at);
     if (plays) await ask(job, at);
     await Promise.all(order.map(async (n, k) => {
-      await sleep(15 * k);
+      await sleep(30 * k);
       await ask(job, at + n + (plays ? 1 : 0));
     }));
     assert.deepEqual(fake.runs.map((r) => r.from).filter((n) => n >= at && n < at + 100), [at], `${order}${plays ? ' while it plays' : ''}`);

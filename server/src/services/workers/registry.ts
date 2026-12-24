@@ -9,6 +9,7 @@
  */
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import type { Readable } from 'node:stream';
 import type { HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
 import { getKv, setKv } from '../settings.js';
 import { noRoom } from '../../util/freeSpace.js';
@@ -139,7 +140,7 @@ export function onWorkerMessage(id: string, m: WorkerToServer): void {
     const j = remoteJobs.get(m.jobId);
     if (!j || j.workerId !== id) return;
     if (m.type === 'job.stderr') {
-      j.heardAt = Date.now();
+      j.heardAt = performance.now();
       j.stderr.emit('data', Buffer.from(String(m.data).slice(0, 8000)));
     }
     if (m.type === 'job.exit') j.ended(m.code, m.signal);
@@ -216,8 +217,10 @@ export function requestDetection(id: string): boolean {
 /* -------------------------------- jobs -------------------------------- */
 
 /**
- * The last uploads of a film's run, which can arrive after the word that it is over: how long its end waits for them, and
- * how long they are still taken after that. While it is at work: how long one may stand still. (Tests shorten it.)
+ * The last uploads of a film's run can arrive after the word that it is over, and take their time on a slow link. So this is
+ * how long nothing new of them may come, not how long they may take in all: then the end of the run no longer waits, its
+ * address takes nothing more, and an upload that stands still is broken off. While the run is at work such an upload only
+ * counts as lost. (Tests shorten it.)
  */
 export const uploadGrace = { ms: 5000 };
 
@@ -234,27 +237,52 @@ export interface FilmUploads {
   tooLate(n: number, list: string): string | null;
 }
 
+/** An upload that is coming in or being written (routes/workers.ts). */
+export interface Upload {
+  readonly file: string;
+  readonly body: Readable;
+  /** What has come of it. */
+  readonly chunks: Buffer[];
+  /** When the last piece came. */
+  heardAt: number;
+  /** Why it is thrown away; null: it isn't, as far as is known (RemoteProcess.unwanted). */
+  unwanted: string | null;
+}
+
 /** The worker-side ffmpeg as TranscodeJob sees it: the parts of ChildProcess the job uses. */
 export class RemoteProcess extends EventEmitter {
   readonly stderr = new EventEmitter();
   exited = false;
-  /** When something of this run last arrived from the worker: a piece of a part (routes/workers.ts) or a word of ffmpeg's. */
-  heardAt = Date.now();
+  /**
+   * When something of this run last arrived from the worker: a piece of a part (routes/workers.ts) or a word of ffmpeg's.
+   * (Not by the clock on the wall, which can be set.)
+   */
+  heardAt = performance.now();
   /** Something of this run could not be written: the segment disk is full. */
   noRoom = false;
   /** This server could not read the film for it, or not to the end (routes/workers.ts). */
   sourceLost = false;
   /** The converter's own list of this run's parts, as last uploaded (routes/workers.ts). */
   list = '';
-  /** Uploads of this run that are still coming in or being written, and when the last piece of each came. */
-  private readonly uploads = new Set<{ file: string; heardAt: number }>();
+  /** Uploads of this run that are still coming in or being written. */
+  private readonly uploads = new Set<Upload>();
+  /** How its ffmpeg ended, as the worker says. */
+  private last: { code: number | null; signal: string | null } | null = null;
+  /** Looks after the uploads once its ffmpeg has ended. */
+  private watch: ReturnType<typeof setInterval> | undefined;
   /** @param jobId the run id sent to the worker (job id plus a run number). */
-  constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId, private readonly film?: FilmUploads) {
+  constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId, readonly film?: FilmUploads) {
     super();
   }
 
-  /** Why an uploaded file of this run is thrown away instead of written; null: it is written. */
-  unwanted(file: string): string | null {
+  /** Why an upload is thrown away instead of written; null: it is written. A reason stays, and what has come so far is let go. */
+  unwanted(upload: Upload): string | null {
+    upload.unwanted ??= this.whyNot(upload.file);
+    if (upload.unwanted) upload.chunks.length = 0;
+    return upload.unwanted;
+  }
+
+  private whyNot(file: string): string | null {
     if (!this.film) return null;
     const part = /^seg(\d+)\./.exec(file);
     // The list and the init segment have the same names in every run.
@@ -264,47 +292,73 @@ export class RemoteProcess extends EventEmitter {
     return this.exited ? this.film.tooLate(n, this.list) : null;
   }
 
-  /** Keep an eye on an upload until it is written, or has failed. `store` does that, and says when a piece of it has come. */
-  async receive(file: string, store: (heard: () => void) => Promise<void>): Promise<void> {
-    const upload = { file, heardAt: Date.now() };
+  /** Keep an eye on an upload until it is written, or has failed. `store` does that, and says when a piece of it has come (heard). */
+  async receive(file: string, body: Readable, store: (upload: Upload) => Promise<void>): Promise<void> {
+    const upload: Upload = { file, body, chunks: [], heardAt: 0, unwanted: null };
+    this.heard(upload);
     this.uploads.add(upload);
     try {
-      await store(() => void (this.heardAt = upload.heardAt = Date.now()));
+      await store(upload);
     } catch (e) {
       if (noRoom(e)) this.noRoom = true;
       throw e;
     } finally {
       this.uploads.delete(upload);
-      if (!this.uploads.size) this.emit('received');
+      this.finishIfOver();
     }
+  }
+
+  heard(upload: Upload): void {
+    this.heardAt = upload.heardAt = performance.now();
   }
 
   /** The parts that are on their way: their uploads have begun and are getting on. One that stands still counts as lost. */
   get arriving(): number[] {
-    const since = Date.now() - uploadGrace.ms;
+    const since = performance.now() - uploadGrace.ms;
     return [...this.uploads].filter((u) => u.heardAt > since).flatMap((u) => /^seg(\d+)\./.exec(u.file)?.[1] ?? []).map(Number);
   }
 
   /**
    * The worker says that its ffmpeg has ended. That word can overtake the last uploads (ffmpeg doesn't wait for their
    * answers), so a film's run is over when none is coming in any more and, if it went well, everything is here or can't be
-   * written; or else when they must have been lost.
+   * written; or else when they must have been lost (lookAfter).
    */
   ended(code: number | null, signal: string | null): void {
-    const { film } = this;
-    const finish = () => this.finish(code, signal);
-    const over = () => !this.uploads.size && (code !== 0 || this.noRoom || film!.complete());
-    if (!film || over()) return finish();
-    const look = () => {
-      if (over()) finish();
-    };
-    const timer = setTimeout(finish, uploadGrace.ms);
-    timer.unref();
-    this.on('received', look);
-    this.once('exit', () => {
-      clearTimeout(timer);
-      this.off('received', look);
-    });
+    this.heardAt = performance.now();
+    this.last = { code, signal };
+    this.watch ??= setInterval(this.lookAfter, uploadGrace.ms / 10).unref();
+    this.finishIfOver();
+  }
+
+  private finishIfOver() {
+    const { film, last } = this;
+    if (last && (!film || (!this.uploads.size && (last.code !== 0 || this.noRoom || film.complete())))) this.finish(last.code, last.signal);
+  }
+
+  /** Its ffmpeg has ended: what brings nothing new any more must not hold up the run's end, nor take up memory (uploadGrace). */
+  private readonly lookAfter = () => {
+    const since = performance.now() - uploadGrace.ms;
+    for (const u of this.uploads) {
+      if (this.exited) this.unwanted(u);
+      if (u.heardAt <= since) this.breakOff(u, 'it stands still');
+    }
+    if (this.heardAt > since) return;
+    if (this.last) this.finish(this.last.code, this.last.signal);
+    this.release('nothing new has come');
+  };
+
+  private breakOff(upload: Upload, why: string) {
+    // (One that has come to its end is only still being written.)
+    if (upload.body.destroyed) return;
+    log.debug(`${upload.file} of run ${this.jobId} broken off: ${why}`);
+    upload.body.destroy(new Error(why));
+  }
+
+  /** Nothing is taken of this run any more, which is over: its address goes, and the uploads under way are broken off. */
+  release(why: string): void {
+    clearInterval(this.watch);
+    if (this.token) jobTokens.delete(this.token);
+    for (const u of this.uploads) this.breakOff(u, why);
   }
 
   /** Relay a signal to the worker. SIGKILL also ends the job here at once (the worker may be gone). */
@@ -320,12 +374,17 @@ export class RemoteProcess extends EventEmitter {
   finish(code: number | null, signal: string | null, error?: string): void {
     if (this.exited) return;
     this.exited = true;
+    this.heardAt = performance.now();
     if (error) this.stderr.emit('data', Buffer.from(`${error}\n`));
-    const { token } = this;
-    if (token && this.film) setTimeout(() => jobTokens.delete(token), uploadGrace.ms).unref();
-    else if (token) jobTokens.delete(token);
     remoteJobs.delete(this.jobId);
     if (currentRun.get(this.job) === this) currentRun.delete(this.job);
+    // Only a film still takes something that begins to arrive now.
+    if (!this.film && !this.uploads.size) this.release('its run has ended');
+    else {
+      this.watch ??= setInterval(this.lookAfter, uploadGrace.ms / 10).unref();
+      // At once as well, for what nobody wants any more; but the job may be in the middle of ending this run.
+      setImmediate(this.lookAfter);
+    }
     this.emit('exit', code, signal);
   }
 }
@@ -336,7 +395,14 @@ export function jobAccess(token: string) {
   return job && !job.run.exited ? job : null;
 }
 /** The same for uploads, which are also taken from a film's run that has ended a moment ago (RemoteProcess.unwanted). */
-export const uploadAccess = (token: string) => jobTokens.get(token) ?? null;
+export function uploadAccess(token: string) {
+  const job = jobTokens.get(token);
+  return job && (!job.run.exited || job.run.film) ? job : null;
+}
+/** A job was stopped: nothing is left of its runs, the last one or those before it. */
+export function releaseRuns(jobId: string): void {
+  for (const job of jobTokens.values()) if (job.jobId === jobId) job.run.release('its job was stopped');
+}
 
 /**
  * Run a job's ffmpeg command on a worker. A worker that is offline (or connected without a server URL) gives a process

@@ -20,6 +20,8 @@ export interface PartLimits {
   gapMs: number;
   /** At most one start in this time comes from skipping. */
   skipEveryMs: number;
+  /** Requests that a player sends together arrive within this time of each other. */
+  togetherMs: number;
   stuckFloorMs: number;
   firstPartMs: number;
 }
@@ -36,6 +38,7 @@ export function partLimits(partSeconds: number): PartLimits {
     startWithin: Math.ceil(80 / partSeconds),
     gapMs: 1000,
     skipEveryMs: 500,
+    togetherMs: 200,
     stuckFloorMs: Math.max(20_000, 5 * partSeconds * 1000),
     firstPartMs: Math.max(40_000, 10 * partSeconds * 1000),
   };
@@ -112,8 +115,9 @@ const LEAVE_WITH_SECONDS = 16;
  * A near one can also be a place the player has left, when a part in between is missing and nobody waits for that: the
  * player has just skipped, and its old request is closed late, or never. This must not hold up the skip, nor take the run
  * away from the player again after every part. So such a one doesn't count
- * - while `asked` itself is waited for. Only in the first half second does it, if the run is about to make it: of several
- *   requests sent at once the last can arrive first, and those for the parts in between are still coming.
+ * - while `asked` itself is waited for. Only at the very first (togetherMs) does it, if the run is about to make it: of several
+ *   requests sent at once the last can arrive first, and those for the parts in between are still coming. (Not for longer:
+ *   the run can finish a part meanwhile, and a short skip would then be waited for instead of getting a run of its own.)
  * - while the run is about to make what the player needs next and the player's lead is under 16 s, unless the run makes it
  *   on its way. (After that it gets its turn: it can be another player's.)
  */
@@ -128,7 +132,7 @@ export function wantedPart(v: RunView, has: Has, l: PartLimits): number | null {
   if (others.length) {
     /** The run at work gets there soon, or it is a gap in its own parts (rule 3 of nextRun). */
     const onItsWay = (n: number) => v.running && n >= v.start && n <= v.made + 1 + l.waitAhead && (v.stopBefore === null || n < v.stopBefore);
-    if (open.includes(v.asked)) others = v.now - v.askedAt < l.skipEveryMs ? others.filter(onItsWay) : [];
+    if (open.includes(v.asked)) others = v.now - v.askedAt < l.togetherMs ? others.filter(onItsWay) : [];
     else {
       const next = firstMissing(has, v.asked, v.total);
       if (v.auto && next !== null && onItsWay(next) && (next - v.asked) * l.seconds < LEAVE_WITH_SECONDS) others = others.filter(onItsWay);

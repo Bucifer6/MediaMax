@@ -17,7 +17,7 @@ import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
-import { startRemoteJob, workerName, workerOnline, workerReport, type FilmUploads } from './workers/registry.js';
+import { releaseRuns, startRemoteJob, workerName, workerOnline, workerReport, type FilmUploads } from './workers/registry.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { PartStore } from './partStore.js';
 
@@ -1915,7 +1915,7 @@ export class TranscodeJob {
       const msg = redactUrl(judged ? describeInputFailure(judged) : lastLines(this.stderr) || `ffmpeg exited with ${over.code}`);
       const unread = this.entry.workerId ? !!this.proc?.sourceLost : UNREADABLE.test(this.stderr);
       // Neither the source nor the disk is the graphics card's fault.
-      if (!judged && !unread && !NO_ROOM.test(this.stderr) && this.tryFallback(from, msg)) return;
+      if (!judged && !unread && !this.proc?.noRoom && !NO_ROOM.test(this.stderr) && this.tryFallback(from, msg)) return;
       return this.tryLater(f, msg, lost || (!!upstream && upstream.kind !== 'invalid'));
     }
     // It says that all went well. The next run shows whether the film goes on where this one stopped.
@@ -2172,7 +2172,8 @@ export class TranscodeJob {
       doubtSince = null;
       // The player has moved on since, and nothing is going that could still come by here.
       if (!this.refusal(f, n) && this.exited && Math.abs(f.asked - n) > SUPERSEDED_SEGMENTS && wantedPart(this.runView(f), (k) => f.parts.has(k), f.limits) !== n) throw noLongerAsked();
-      // It can be held back for others that come with it (wantedPart): not until the next look, only until that is clear.
+      // It can be held back, for others that come with it (wantedPart) or after another skip (nextRun): not until the next
+      // look, only until that is clear.
       if (justAsked) {
         justAsked = filmTiming.now() - askedAt < f.limits.skipEveryMs;
         this.step();
@@ -2316,6 +2317,7 @@ export class TranscodeJob {
     this.clearLiveTimers();
     jobLoad.delete(this.id);
     this.stopProcess();
+    releaseRuns(this.id);
     if (this.film) this.stopAsking(this.film);
     TranscodeJob.films.delete(this);
     if (!TranscodeJob.films.size && TranscodeJob.filmTimer) {

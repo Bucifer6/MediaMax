@@ -22,7 +22,7 @@ const start = (from: number, stopBefore: number | null, why: 'skip' | 'next' | '
 /* ------------------------------ limits, lead ------------------------------ */
 
 test('limits: 4 s, and the same seconds of film at another length', () => {
-  assert.deepEqual(partLimits(4), { seconds: 4, pauseAbove: 45, resumeBelow: 20, waitAhead: 3, startWithin: 20, gapMs: 1000, skipEveryMs: 500, stuckFloorMs: 20_000, firstPartMs: 40_000 });
+  assert.deepEqual(partLimits(4), { seconds: 4, pauseAbove: 45, resumeBelow: 20, waitAhead: 3, startWithin: 20, gapMs: 1000, skipEveryMs: 500, togetherMs: 200, stuckFloorMs: 20_000, firstPartMs: 40_000 });
   const ten = partLimits(10); assert.deepEqual([ten.pauseAbove, ten.resumeBelow, ten.waitAhead, ten.stuckFloorMs, ten.firstPartMs], [18, 8, 1, 50_000, 100_000]);
   assert.equal(partLimits(1).waitAhead, 12);
 });
@@ -162,17 +162,17 @@ test('several parts asked for at once, in any order: the run that is about to ma
   for (const all of [orders([101, 102, 103, 104, 105]), orders([101, 102, 103, 104, 105, 106])]) {
     // The first of them has nothing to be compared with: one that the run doesn't reach soon is a skip.
     for (const order of all.filter(([first]) => first <= 104)) {
-      for (let i = 1; i <= order.length; i++) {
-        const now = 10_000 + 15 * i;
-        assert.deepEqual(nextRun(v({ made: 100, asked: order[i - 1], askedAt: now, waiting: order.slice(0, i), now }), has, L), nothing(), `${order.slice(0, i)}`);
+      // Also just before the next one comes, when that is the only pause in 150 ms.
+      for (let i = 1; i <= order.length; i++) for (const later of i < order.length ? [0, 150] : [0]) {
+        assert.deepEqual(nextRun(v({ made: 100, asked: order[i - 1], askedAt: 10_000 - later, waiting: order.slice(0, i) }), has, L), nothing(), `${order.slice(0, i)}, ${later} ms later`);
       }
     }
   }
 });
-test('a skip past a part that the run is about to make, and whose request is still open: only when half a second has filled no hole', () => {
+test('a skip past a part that the run is about to make, and whose request is still open: only when 200 ms have filled no hole', () => {
   const skipped = { start: 100, made: 99, asked: 105, waiting: [100, 105] };
-  assert.deepEqual(nextRun(v({ ...skipped, askedAt: 9_501 }), on(), L), nothing());
-  assert.deepEqual(nextRun(v({ ...skipped, askedAt: 9_500 }), on(), L), start(105, null, 'skip'));
+  assert.deepEqual(nextRun(v({ ...skipped, askedAt: 9_801 }), on(), L), nothing());
+  assert.deepEqual(nextRun(v({ ...skipped, askedAt: 9_800 }), on(), L), start(105, null, 'skip'));
   // At once when the old request is closed, or the run isn't there: it was started for a skip after that.
   assert.deepEqual(nextRun(v({ ...skipped, askedAt: 10_000, waiting: [105] }), on(), L), start(105, null, 'skip'));
   assert.deepEqual(nextRun(v({ start: 104, made: 103, asked: 108, askedAt: 10_000, waiting: [100, 108] }), on(), L), start(108, null, 'skip'));

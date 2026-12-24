@@ -17,6 +17,7 @@ const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { createWorker } = await import('../src/services/workers/registry.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
 const { WebSocket, WebSocketServer } = await import('ws');
+type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 
 workerSocketTiming.pingMs = 50;
 workerSocketTiming.quietMs = 400;
@@ -84,12 +85,20 @@ interface Link {
   /** The connection on which the converter there waits for its film: it is closed when that one is killed. */
   converter: Socket | null;
   closed: boolean;
+  /** What the worker has said. */
+  heard: { type: string; detecting?: boolean; running?: boolean }[];
 }
 
-/** The real worker program (in a process of its own), and a server for it that does only what the test says. */
-async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void }) {
+/**
+ * The real worker program (in a process of its own), and a server for it that does only what the test says. `ffmpeg`: its
+ * converter, if not the usual one; `timing`: its limits (workerTiming).
+ */
+async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; timing?: Partial<WorkerTiming> }) {
   const links: Link[] = [];
-  const server = http.createServer((req) => {
+  /** The hardware reports it has sent: each is answered when the test does so. */
+  const reports: (() => void)[] = [];
+  const server = http.createServer((req, res) => {
+    if (req.url!.endsWith('/workers/report')) return void req.resume().on('end', () => reports.push(() => res.end('{}')));
     // The converter asks for its film and gets no answer, so it works for as long as it is left alone.
     const n = Number(req.url!.match(/media\/T(\d+)$/)?.[1]);
     if (links[n]) links[n].converter = req.socket;
@@ -98,13 +107,16 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
   server.on('connection', (s: Socket) => void sockets.add(s));
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, raw: Socket, head) => {
-    const link: Link = { at: Date.now(), ws: null, raw, converter: null, closed: false };
+    const link: Link = { at: Date.now(), ws: null, raw, converter: null, closed: false, heard: [] };
     const n = links.push(link) - 1;
     raw.on('error', () => {}).on('close', () => (link.closed = true));
     if (o.handshake && !o.handshake(n)) return;
     wss.handleUpgrade(req, raw, head, (ws) => {
       link.ws = ws;
-      ws.on('error', () => {}).on('message', (m: Buffer) => JSON.parse(String(m)).type === 'hello' && o.onHello?.(link, n));
+      ws.on('error', () => {}).on('message', (m: Buffer) => {
+        link.heard.push(JSON.parse(String(m)));
+        if (link.heard.at(-1)!.type === 'hello') o.onHello?.(link, n);
+      });
     });
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -112,10 +124,10 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-silence-'));
   // It also takes a word from here: its clock is put forward, as after a sleep, or back.
   const code = `const real = Date.now; let ahead = 0; Date.now = () => real() + ahead; process.on('message', (ms) => { ahead += ms; });
-    const { runWorker, workerTiming } = await import(${JSON.stringify(main)}); workerTiming.silenceMs = ${SILENCE}; await runWorker(); process.channel.unref();`;
+    const { runWorker, workerTiming } = await import(${JSON.stringify(main)}); Object.assign(workerTiming, ${JSON.stringify({ silenceMs: SILENCE, ...o.timing })}); await runWorker(); process.channel.unref();`;
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', code], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: 'vw_a-key-for-this-test', MEDIAMAX_DATA: data },
+    env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: 'vw_a-key-for-this-test', MEDIAMAX_DATA: data, ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}) },
   });
   let said = '';
   p.stdout!.on('data', (d) => (said += d));
@@ -132,12 +144,18 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
     for (const t = Date.now(); !ok(); await sleep(10)) if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}\n${said}`);
   };
   await until('the worker to connect', () => links.length > 0, 30_000);
-  return { links, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send(ms), said: () => said, base };
+  return { links, reports, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send(ms), said: () => said, base };
 }
 type Program = Awaited<ReturnType<typeof program>>;
 const say = (link: Link, m: object) => link.ws!.send(JSON.stringify(m));
 const convert = (w: Pick<Program, 'base'>, link: Link, n: number) => say(link, { type: 'job.start', jobId: `job-${n}`,
   args: ['-hide_banner', '-i', `${w.base}/api/v1/workers/media/T${n}`, '-f', 'hls', '-method', 'PUT', `${w.base}/api/v1/workers/out/T${n}/ff.m3u8`] });
+const welcome = (link: Link) => {
+  pings(link);
+  say(link, { type: 'welcome', name: 'Shed' });
+};
+/** What the server has been told about hardware detection. */
+const detection = (link: Link) => link.heard.filter((m) => m.type === 'detecting').map((m) => m.running);
 const pings = (link: Link) => {
   const timer = setInterval(() => link.ws!.readyState === 1 && say(link, { type: 'ping' }), 200);
   after(() => clearInterval(timer));
@@ -221,4 +239,39 @@ test('a worker that is stopped ends, also while it waits to connect again and wi
   const t = Date.now();
   w2.stop();
   assert.ok((await within(w2.ended, 4000))! - t < 1500, 'at once when the server answers');
+});
+
+test('a hardware report that the server never answers: the worker runs the tests again when it is asked to, and can be stopped', async () => {
+  // (Without a converter the tests are over at once.)
+  const w = await program({ ffmpeg: path.join(os.tmpdir(), 'no-such-converter'), onHello: welcome });
+  await w.until('the report', () => w.reports.length === 1);
+  say(w.links[0], { type: 'detect' });
+  await w.until('the second report', () => w.reports.length === 2);
+  w.links[0].raw.destroy();
+  await w.until('its next hello', () => w.links[1]?.heard.length > 0);
+  assert.equal(w.links[1].heard[0].detecting, false, 'the tests are over');
+  await w.until('the report once more', () => w.reports.length === 3);
+  const t = Date.now();
+  w.stop();
+  const at = await within(w.ended, 5000);
+  assert.ok(at && at - t < 3000, at ? `after ${at - t} ms` : 'it still runs');
+});
+
+test('the server hears that hardware detection is over when it has the report, or when that has been given up', { skip: noFfmpeg }, async () => {
+  const w = await program({ timing: { silenceMs: 30_000, reportMs: 1500 }, onHello: welcome });
+  const [link] = w.links;
+  await w.until('the report', () => w.reports.length === 1, 30_000);
+  assert.deepEqual(detection(link), [true], 'the server doesn\'t have it yet');
+  // The server takes a report for the end of a detection. By then the admin has asked for another one.
+  say(link, { type: 'detect' });
+  await w.until('the next tests', () => detection(link).length === 2);
+  w.reports[0]();
+  await w.until('a word about them', () => detection(link).length === 3);
+  assert.deepEqual([detection(link), w.reports.length], [[true, true, true], 1], 'they are still running');
+  await w.until('their report', () => w.reports.length === 2, 30_000);
+  const t = Date.now();
+  await w.until('it to be given up', () => detection(link).length === 4);
+  assert.ok(Date.now() - t > 1000, `after ${Date.now() - t} ms`);
+  assert.equal(detection(link)[3], false);
+  assert.match(w.said(), /Could not send the hardware report/);
 });
