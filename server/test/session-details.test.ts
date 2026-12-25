@@ -70,7 +70,7 @@ test('transcode: encoder output, hardware, tone-mapping and friendly reasons are
   assert.equal(remux.stream.outputBitrate, null);
 });
 
-test('a converted picture is named like the file it comes from, by its width too, and the note about a smaller one says the same', () => {
+test('a converted picture is named by its size, that of a 16:9 picture as wide, and the note about a smaller one says the same', () => {
   const says = (width: number | null, height: number | null, before: number, after: number) => {
     const d = sd.mediaDetails({
       platform: 'web', local: true, media: media({ width, height, resolutionLabel: null }) as any, isAudioOnly: false, method: 'transcode', videoCopy: false, audioCopy: true,
@@ -81,6 +81,10 @@ test('a converted picture is named like the file it comes from, by its width too
   };
   assert.deepEqual(says(1920, 800, 800, 534), ['1080p H264', 'H264 1080p', 'H264 720p', '1080p to 720p']);
   assert.deepEqual(says(1920, 1080, 1080, 720), ['1080p H264', 'H264 1080p', 'H264 720p', '1080p to 720p']);
+  // 720p picked by hand for a wide film, and the second step of a 4K one: 1728 and 1707 wide.
+  assert.deepEqual(says(1920, 800, 720, 480), ['1080p H264', 'H264 720p', 'H264 576p', '720p to 576p']);
+  assert.deepEqual(says(3840, 2160, 1440, 960), ['4K H264', 'H264 1440p', 'H264 720p', '1440p to 720p']);
+  assert.deepEqual(says(1920, 800, 534, 356), ['1080p H264', 'H264 720p', 'H264 480p', '720p to 480p']);
   assert.deepEqual(says(720, 576, 576, 384), ['576p H264', 'H264 576p', 'H264 384p', '576p to 384p']);
   // Portrait.
   assert.deepEqual(says(1080, 1920, 1920, 1280), ['1440p H264', 'H264 1440p', 'H264 1080p', '1440p to 1080p']);

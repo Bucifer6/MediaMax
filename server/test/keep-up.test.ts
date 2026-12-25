@@ -1,7 +1,7 @@
 // Keeping up: how far a conversion falls behind its film, and what follows from that. With real jobs: keep-up-job.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DelayMeter, nextStep, smallerHeight, tooMuch, type KeepUpView, type Step } from '../src/services/keepUp.ts';
+import { DelayMeter, nextStep, pictureSize, smallerHeight, tooMuch, type KeepUpView, type Step } from '../src/services/keepUp.ts';
 
 const run = (speed: number, parts: number, m = new DelayMeter(4)) => {
   for (let i = 0; i < parts; i++) m.part(4000 / speed);
@@ -139,6 +139,18 @@ test('ten minutes at 1.05x, and no faster setting left: never a smaller picture'
 });
 
 /* ----------------------------- a smaller picture ----------------------------- */
+
+test('the size of a picture is the height of a 16:9 one as wide', () => {
+  const sizes = (width: number | null, height: number | null, ...made: number[]) => made.map((h) => pictureSize(h, { width, height }));
+  assert.deepEqual(sizes(1920, 1080, 1080, 720, 480, 360), [1080, 720, 480, 360]);
+  // A wide film: 1920, 1728, 1282 and 854 wide.
+  assert.deepEqual(sizes(1920, 800, 800, 720, 534, 356), [1080, 972, 721, 481]);
+  assert.deepEqual(sizes(3840, 1600, 1600, 960), [2160, 1296]);
+  // Narrower than 16:9: the height counts.
+  assert.deepEqual([...sizes(1440, 1080, 1080, 720), ...sizes(720, 576, 576, 384), ...sizes(1080, 1920, 1920)], [1080, 720, 576, 384, 1920]);
+  // Its width or height isn't known.
+  assert.deepEqual([...sizes(null, 800, 800), ...sizes(1920, null, 534), ...sizes(null, null, 720)], [800, 534, 720]);
+});
 
 test('a smaller picture has two thirds of the height, an even number, and never less than 360', () => {
   const down = (h: number) => {

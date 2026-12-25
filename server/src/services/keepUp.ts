@@ -124,6 +124,15 @@ const NOTHING: Step = { do: 'nothing' };
 const LEAST_HEIGHT = 360;
 const STEPS_DOWN = 2;
 
+/**
+ * The size of a picture this high that is made from a source of these dimensions: the height of a 16:9 one as wide. Wide and
+ * narrow films can be compared by it (1920x800 is 1080, and so is 1440x1080). Without the source's width or height it is
+ * the height.
+ */
+export function pictureSize(height: number, source: { width?: number | null; height?: number | null }): number {
+  return source.width && source.height ? Math.max(height, Math.round((height * source.width * 9) / (source.height * 16))) : height;
+}
+
 /** The next smaller picture: two thirds of the height, so less than half as many pixels. null: it is small enough. */
 export function smallerHeight(h: number): number | null {
   return h <= LEAST_HEIGHT ? null : Math.max(LEAST_HEIGHT, Math.round(h / 3) * 2);

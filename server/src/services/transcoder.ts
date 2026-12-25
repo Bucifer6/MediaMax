@@ -2221,7 +2221,7 @@ export class TranscodeJob {
         return say('faster setting from the next film on', ': this one can\'t change its stream header');
       case 'smaller-next-film':
         f.learned.height = step.height;
-        return say(`smaller picture (${step.height}p) from the next film on`, this.opts.adaptive ? ': this player chooses the size itself' : ': this one can\'t change its size');
+        return say(`smaller picture (${step.height}p) from the next film on`, this.opts.adaptive ? ': this player chooses the size itself' : ': not in the middle of this one');
       case 'reading-is-slow':
         say('reading the file is slower than playback');
         return this.note(f, 'speed', filmNotes.slowReading);

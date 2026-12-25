@@ -6,6 +6,7 @@
 import type { AudioStream, MediaSource, Platform, SessionDetails, StreamAction, SubtitleStream } from '@mediamax/shared';
 import type { AudioPlan } from './audio.js';
 import type { NotUsed } from './fileChoice.js';
+import { pictureSize } from './keepUp.js';
 import type { TranscodeInfo } from './transcoder.js';
 
 export interface ClientHints {
@@ -91,14 +92,8 @@ export function resolutionLabel(width: number | null, height: number | null): st
   return h ? `${h}p` : 'SD';
 }
 
-/**
- * What a converted picture of this height is called: by its width too, as the file itself is ("1080p" for 1920x800). The
- * width follows from the source's proportions; without them only the height counts.
- */
-export function convertedLabel(height: number, source: { width?: number | null; height?: number | null }): string {
-  const width = source.width && source.height ? Math.round((height * source.width) / source.height) : null;
-  return resolutionLabel(width, height) ?? `${height}p`;
-}
+/** What a converted picture of this height is called: by its size, so that 1920x800 is "1080p" and 1728x720 "720p". */
+export const convertedLabel = (height: number, source: { width?: number | null; height?: number | null }): string => resolutionLabel(null, pictureSize(height, source)) ?? `${height}p`;
 
 const channelLabel = (n: number, layout?: string | null) => {
   if (layout && /^(\d\.\d|stereo|mono)/.test(layout)) return layout.replace(/\(.*\)$/, '');

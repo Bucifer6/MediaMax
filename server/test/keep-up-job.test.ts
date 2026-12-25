@@ -1314,6 +1314,7 @@ for (const [what, o] of [
     const lines = said(job, /smaller picture/);
     assert.equal(lines.length, 1);
     assert.match(lines[0], /: smaller picture \(720p\) from the next film on \(0\.80x over 16 s, 0\.80x in all, \d\.\d s behind\)/);
+    assert.match(lines[0], o.adaptive ? /: this player chooses the size itself$/ : /: not in the middle of this one$/);
   });
 
   test(`${what}, and its file was read too slowly for a while: that note goes, and the one before it is back`, async () => {
@@ -1476,8 +1477,7 @@ test('4K HDR on the processor that is still too slow after two steps: that is sa
   const a = await playsOn(job, runs, 0, 0.5);
   assert.deepEqual(job.info!.notes, ['Picture lowered to 1440p: this server could not convert 4K as fast as it plays']);
   const b = await playsOn(job, runs, a, 0.5);
-  // (1707 x 960: "1080p" begins at a width of 1700.)
-  assert.deepEqual([runs.map((r) => r.height), job.info!.notes], [[0, 1440, 960], ['Picture lowered to 1080p: this server could not convert 1440p as fast as it plays']]);
+  assert.deepEqual([runs.map((r) => r.height), job.info!.notes], [[0, 1440, 960], ['Picture lowered to 720p: this server could not convert 1440p as fast as it plays']]);
   await playsOn(job, runs, b, 0.5, 20);
   assert.deepEqual([runs.length, job.info!.notes, files.asked], [3, [TOO_MUCH], 1]);
   assert.equal(said(job, /4K HDR is too much/).length, 1);
