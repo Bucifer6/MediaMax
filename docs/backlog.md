@@ -206,3 +206,10 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Conversions: a film in fMP4 with an encoder preset slower than `veryfast` that can't keep up shows no note on Admin → Overview, for it goes on as it is; only the next film like it shows "Faster setting used" (`transcoder.ts keepUp`, `faster-next-film`).
 - Low — Admin on the phone: how a video is converted ("Software (CPU)", what it fell back from) is English only in the app's Overview; the web translates it in `web/src/utils/serverText.ts`.
 - Low — Phone and TV app: "Starting at 720p: this server could not keep up at 1080p" stands nowhere in it. It has no Stats for nerds, and its Admin → Overview leaves out why a video is converted (`stream.reasons`), which the web's shows.
+- Low — Live TV in a browser: the Info key opens the channel list, while the help's key table says details (seen 2026-12-24, older than 1.0.58).
+- Low — Italian: `web.multiview.eachTileUsesOne` says "a meno che" without "non" (`shared/src/locales/it.ts`).
+- Low — Downloads that have to be converted use the processor only, also on a server with a graphics card (seen in a review 2026-12-25, not looked into).
+- Low — Roku: picture subtitles (PGS, DVD) that are chosen by themselves are burned in, so the film is converted, where the web app draws them itself (seen in a review 2026-12-25, not checked on a Roku).
+- Low — Music: the pause display can be wrong while Automix blends two songs (seen in a review 2026-12-24, not looked into).
+- Low — Radio and Endless: when fetching more songs fails, the next try comes only at the next song (seen in a review 2026-12-24).
+- Low — Roku starts a film again only once after a playback error (`PlayerScreen.brs onVideoError`); the second one ends it. In the Vibe Worker design (A2).
