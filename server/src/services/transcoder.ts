@@ -2003,8 +2003,8 @@ export class TranscodeJob {
    * The empty part with which a run ends past the end of the film: its list has it, 0 s long. null without one. (When the
    * disk was full the list is empty or gives the part a length, and a worker's may never have arrived.)
    */
-  private pastEnd(f: FilmState): number | null {
-    const [, seconds, n] = [...this.listOf(f).matchAll(LIST_ENTRY)].at(-1) ?? [];
+  private pastEnd(f: FilmState, list = this.listOf(f)): number | null {
+    const [, seconds, n] = [...list.matchAll(LIST_ENTRY)].at(-1) ?? [];
     return n !== undefined && Number(seconds) === 0 ? Number(n) : null;
   }
 
@@ -2017,9 +2017,12 @@ export class TranscodeJob {
   private checkDisk(f: FilmState) {
     // (The list gets its name when it is complete, so one with nothing in it had no room. When only the list had none, the part
     // before it is whole: then the next one shows what is cut off.)
-    const empty = f.parts.sawEmpty && f.parts.emptyAt !== this.pastEnd(f);
+    // (One look at the list for all of this: it can come between two.)
+    const list = f.parts.sawEmpty ? this.listOf(f) : '';
+    const empty = f.parts.sawEmpty && f.parts.emptyAt !== this.pastEnd(f, list);
+    if (!empty) f.emptySince = null;
     // (With a length in the list it isn't the end of the film.)
-    const unlisted = empty && !this.exited && !f.over && this.newestListed(f) < f.parts.emptyAt! && filmTiming.now() - (f.emptySince ??= filmTiming.now()) < LISTED_MS;
+    const unlisted = empty && !this.exited && !f.over && this.newestListed(f, list) < f.parts.emptyAt! && filmTiming.now() - (f.emptySince ??= filmTiming.now()) < LISTED_MS;
     const sign = (empty && !unlisted) || !!this.proc?.noRoom || NO_ROOM.test(this.stderr)
       || (!f.remote && ((this.sizeOf(f.files.list) === 0 && f.parts.size(f.made) % DISK_BLOCK === 0) || (f.over?.code === 0 && !this.listOf(f))));
     if (!sign && !f.full) return;

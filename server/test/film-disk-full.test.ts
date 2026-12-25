@@ -135,17 +135,33 @@ test('with room on the disk an empty part is only made again', async () => {
   assert.equal(said(job, /disk is full/).length, 0);
 });
 
-test('the end of a film on a disk with little room left: its empty part is no sign of a full disk', async () => {
-  freeSpace.bytes = () => 20 * 1024 ** 2;
-  // Somebody looks for the empty part all the time, also before the list says that it is 0 s long.
-  const fake = fakeConverter(() => ({ FAKE_SECONDS: 40, FAKE_LIST_MS: 100 }));
-  const job = filmJob({ durationSec: 100, input: sourceFile() });
-  job.start(7);
-  await play(job, 7, 9);
-  await refused(job, 10, 416, 'past_end');
-  await ask(job, 9);
-  assert.deepEqual([from(fake), said(job, /disk is full/)], [[7, 10, 10], []]);
-});
+for (const missed of [false, true]) {
+  test(`the end of a film on a disk with little room left: its empty part is no sign of a full disk${missed ? ', also when the list comes while it is looked for' : ''}`, async () => {
+    freeSpace.bytes = () => 20 * 1024 ** 2;
+    // Somebody looks for the empty part all the time, also before the list says that it is 0 s long.
+    const fake = fakeConverter(() => ({ FAKE_SECONDS: 40, FAKE_LIST_MS: 100, ...(missed ? { FAKE_LINGER_MS: 700 } : {}) }));
+    const job = filmJob({ durationSec: 100, input: sourceFile() });
+    const seen = new Set<unknown>();
+    if (missed) {
+      // The first look at each list with that part sees nothing yet, as on Windows while a list takes the place of the last one. (The
+      // run stays for longer than the half second between two looks, so there is one.)
+      const real = fs.readFileSync;
+      const overNow = () => job.exited || !!(job as unknown as { film: { over: unknown } }).film.over;
+      cleanup.push(() => void (fs.readFileSync = real));
+      fs.readFileSync = ((file: string, ...o: []) => {
+        const text = real(file, ...o);
+        if (!String(file).endsWith('.m3u8') || !String(text).includes('seg10.') || seen.has(file) || overNow()) return text;
+        seen.add(file);
+        throw Object.assign(new Error('not there yet'), { code: 'ENOENT' });
+      }) as typeof fs.readFileSync;
+    }
+    job.start(7);
+    await play(job, 7, 9);
+    await refused(job, 10, 416, 'past_end');
+    await ask(job, 9);
+    assert.deepEqual([from(fake), said(job, /disk is full/), seen.size > 0], [[7, 10, 10], [], missed]);
+  });
+}
 
 /* ---------------------------- a disk that fills up ------------------------- */
 
