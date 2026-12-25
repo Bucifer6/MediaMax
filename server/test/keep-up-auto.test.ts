@@ -276,6 +276,15 @@ test('nothing faster is left: slow with the second measured part, and in the sma
   assert.deepEqual([known(), said(it.job(), /plenty to spare/).length], [{ faster: false, height: 1080 }, 1], 'for the next films as well');
 });
 
+test('only a little too slow, at 0.95x: the player is told before that is sure; the next films learn nothing, and it may try again', async () => {
+  const files = sharedDisk();
+  const it = auto();
+  assert.deepEqual(await it.gets(0, 3, 0.95), [null, null, 'slow']);
+  assert.deepEqual(await it.gets(1, 3, 1.3), ['free', 'free', 'free']);
+  await answered();
+  assert.deepEqual([known(), files.asked], [NOTHING, 0]);
+});
+
 test('not so much to spare: the larger size stays too much', async () => {
   sharedDisk();
   const it = auto();

@@ -2494,7 +2494,7 @@ export class TranscodeJob {
     return {
       cpu: this.presetCounts, remote: f.remote || !path.isAbsolute(input), preset: this.preset, fmp4: this.segmentType === 'fmp4', faster: f.faster,
       behind11: f.speed.behind(1.1), behind10: f.speed.behind(1), average16s: f.speed.average(16), average160s: f.speed.averageUpTo(160),
-      slower: f.speed.slower,
+      seemsSlower: f.speed.seemsSlower, slower: f.speed.slower,
       helped: f.nextWhy === 'faster' || (f.faster && !this.opts.faster && f.speed.measured.film < SURE_FILM_S),
       ahead: this.lead(f) > 1, short: runningShort(waitedOn, who.hand.value(now)), asksWithoutReports: waitedOn && !who.hand.reports,
       height: info?.height ?? 0, stepsDown: f.stepsDown, learned: f.learned, adaptive: !!adaptive,

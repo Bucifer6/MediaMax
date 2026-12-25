@@ -120,6 +120,8 @@ test('slower than the film: known after 8 s of it, whatever the length of the pa
   assert.deepEqual([7, 8].map((n) => slower(0.9, 1, n)), [false, true]);
   assert.deepEqual([1, 2].map((n) => slower(0.9, 10, n)), [false, true], 'one part says nothing');
   assert.deepEqual([2, 3].map((n) => slower(0.95, 4, n)), [false, true], 'half a second behind is as exact as parts are timed');
+  assert.deepEqual([1, 2].map((n) => run(0.95, n).seemsSlower), [false, true], 'it seems so a part sooner');
+  assert.deepEqual([2, 40].map((n) => run(0.99, n).seemsSlower), [false, true]);
 });
 
 test('a converter that keeps up is never slower than the film: not timed in half seconds, nor with one stall', () => {
@@ -130,7 +132,7 @@ test('a converter that keeps up is never slower than the film: not timed in half
       const found = Math.ceil((n * 4000) / speed / 500) * 500;
       m.part(found - at + (n === 30 ? 5000 : 0));
       at = found;
-      assert.equal(m.slower, false, `${speed}x, part ${n}`);
+      assert.deepEqual([m.seemsSlower, m.slower], [false, false], `${speed}x, part ${n}`);
     }
   }
 });
@@ -154,7 +156,7 @@ test('slower than the film no more: once it has caught up, and after a skip unti
 /** A film on the processor whose player runs short, 2 s behind 1.1x. */
 const SLOW: KeepUpView = {
   cpu: true, remote: false, preset: 'veryfast', fmp4: false, faster: false, behind11: 2, behind10: 0, average16s: null, average160s: 1.05,
-  slower: false, helped: false, ahead: false, short: true, asksWithoutReports: false, roomTried: false, reading: 'untested', midFilm: false, adaptive: false, height: 1080, stepsDown: 0,
+  seemsSlower: false, slower: false, helped: false, ahead: false, short: true, asksWithoutReports: false, roomTried: false, reading: 'untested', midFilm: false, adaptive: false, height: 1080, stepsDown: 0,
   learned: { faster: false, height: null },
 };
 const step = (o: Partial<KeepUpView>): Step => nextStep({ ...SLOW, ...o });
@@ -321,26 +323,28 @@ for (const [what, view, expected] of [
 /* ------------------------------ Auto: the word and the lesson ----------------------------- */
 
 /** In Auto, slower than the film, and with the faster setting already. */
-const AUTO: KeepUpView = { ...SLOW, adaptive: true, slower: true, faster: true };
+const AUTO: KeepUpView = { ...SLOW, adaptive: true, seemsSlower: true, slower: true, faster: true };
 
 for (const [what, view, mayGrow, expected] of [
   ['nothing is faster than this', {}, true, 'slow'],
+  ['the same, not for sure yet', { slower: false }, true, 'slow'],
+  ['not for sure yet, and the faster setting is still to come', { slower: false, faster: false }, true, 'helping'],
   ['the faster setting is still to come', { faster: false }, true, 'helping'],
   ['the same in fMP4', { faster: false, fmp4: true }, true, 'helping'],
   ['only the next film can have it', { faster: false, fmp4: true, preset: 'medium' }, true, 'slow'],
   ['a graphics card', { cpu: false, faster: false }, true, 'slow'],
-  ['the faster setting has only just come', { slower: false, helped: true }, true, 'helping'],
-  ['the same, on a worker', { slower: false, helped: true, remote: true }, true, 'helping'],
+  ['the faster setting has only just come', { seemsSlower: false, slower: false, helped: true }, true, 'helping'],
+  ['the same, on a worker', { seemsSlower: false, slower: false, helped: true, remote: true }, true, 'helping'],
   ['the player has finished parts to fetch, so it doesn\'t wait for the converter', { ahead: true }, true, null],
   ['the same, with the faster setting still to come', { ahead: true, preset: 'veryfast' }, true, null],
   ['the same, with the faster setting just coming', { ahead: true, helped: true }, true, null],
-  ['the converter keeps up and is well ahead', { ahead: true, slower: false }, true, 'free'],
+  ['the converter keeps up and is well ahead', { ahead: true, seemsSlower: false, slower: false }, true, 'free'],
   ['a worker with the faster setting still to come', { faster: false, remote: true }, true, 'helping'],
   ['a worker, or an address: it can be a connection', { remote: true }, true, null],
   ['the file is read too slowly', { reading: 'slow' }, true, null],
   ['the file\'s reading hasn\'t been tested', { reading: 'untested' }, false, 'slow'],
-  ['it keeps up, and a larger size may be tried', { slower: false }, true, 'free'],
-  ['it keeps up, and a larger size was too much', { slower: false }, false, null],
+  ['it keeps up, and a larger size may be tried', { seemsSlower: false, slower: false }, true, 'free'],
+  ['it keeps up, and a larger size was too much', { seemsSlower: false, slower: false }, false, null],
 ] as [string, Partial<KeepUpView>, boolean, ConverterWord | null][]) {
   test(`the word for a player in Auto, ${what}: ${expected}`, () => assert.equal(converterWord({ ...AUTO, ...view }, mayGrow), expected));
 }
@@ -352,7 +356,8 @@ for (const [what, view, expected] of [
   ['a graphics card', { cpu: false, faster: false }, NEXT_720],
   ['the faster setting is just coming, and may be enough', { helped: true }, NOTHING],
   ['the player had finished parts to fetch, so it is the connection', { ahead: true }, NOTHING],
-  ['the converter keeps up', { slower: false }, NOTHING],
+  ['the converter keeps up', { seemsSlower: false, slower: false }, NOTHING],
+  ['the converter seems to be slower than the film, but not for sure', { slower: false }, NOTHING],
   ['the player has enough in hand', { short: false }, NOTHING],
   ['a worker, or an address', { remote: true }, NOTHING],
   ['the same with the faster setting still to come', { remote: true, faster: false }, NOTHING],

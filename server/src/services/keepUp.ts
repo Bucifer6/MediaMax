@@ -18,6 +18,8 @@ const STEP_DELAY_S = 2;
 /** To be sure that a run is slower than its film takes this much of it, and so much delay: parts are timed no more exactly. */
 export const SURE_FILM_S = 8;
 const SURE_DELAY_S = 0.5;
+/** With this much it seems so: enough for how a player in Auto changes the size, not for what the next films learn. */
+const SEEMS_DELAY_S = 0.3;
 
 export class DelayMeter {
   /** Seconds spent on each part since the last reset, the latest one last, and on all of them; and how many are the present run's. */
@@ -63,9 +65,18 @@ export class DelayMeter {
    * part, so that a single stall doesn't look like that.
    */
   get slower(): boolean {
+    return this.lost(SURE_DELAY_S);
+  }
+
+  /** The same, but it may still turn out to keep up. */
+  get seemsSlower(): boolean {
+    return this.lost(SEEMS_DELAY_S);
+  }
+
+  private lost(seconds: number): boolean {
     if (this.own < Math.max(2, this.parts(SURE_FILM_S))) return false;
     const late = this.spent.slice(-Math.min(this.own, this.parts(160))).map((s) => s - this.partSeconds);
-    return late.filter((s) => s > 0).length > 1 && late.reduce((sum, s) => sum + s, 0) >= SURE_DELAY_S && this.behind(1) >= SURE_DELAY_S;
+    return late.filter((s) => s > 0).length > 1 && late.reduce((sum, s) => sum + s, 0) >= seconds && this.behind(1) >= seconds;
   }
 
   /** How much film was made since the last reset, in seconds, and how fast that was on the whole. */
@@ -117,7 +128,8 @@ export interface KeepUpView {
   behind10: number;
   average16s: number | null;
   average160s: number | null;
-  /** DelayMeter.slower. And the faster setting has come in this film, but there aren't SURE_FILM_S with it yet. */
+  /** DelayMeter's. And the faster setting has come in this film, but there aren't SURE_FILM_S with it yet. */
+  seemsSlower: boolean;
   slower: boolean;
   helped: boolean;
   /** Finished parts lie ahead of what the player has asked for: whatever it waits for, it isn't the converter. */
@@ -233,7 +245,7 @@ export function tooMuch(v: KeepUpView): Step | { do: 'too-much' } {
  * the next larger size is none that was too much here (fits).
  */
 export function converterWord(v: KeepUpView, mayGrow: boolean): ConverterWord | null {
-  if (!v.helped && !v.slower) return mayGrow ? 'free' : null;
+  if (!v.helped && !v.seemsSlower) return mayGrow ? 'free' : null;
   if (v.ahead) return null;
   if (v.helped || (hasFaster(v) && canChange(v))) return 'helping';
   return v.remote || v.reading === 'slow' ? null : 'slow';
