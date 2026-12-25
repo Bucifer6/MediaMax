@@ -39,7 +39,7 @@ Si varias personas tienen buffering a la vez, puede que el servidor esté sobrec
 
 Cuando el servidor no puede convertir una película al ritmo al que se reproduce, hace algo al respecto por sí solo:
 
-1. **Las demás películas ceden sitio.** La conversión de las películas que ya van muy por delante descansa un momento, para que el servidor tenga más tiempo para la que está empezando o a punto de pararse. Se siguen reproduciendo con lo que ya está listo, y nadie cede más de 20 segundos por minuto.
+1. **Las demás películas ceden sitio.** La conversión de las películas que ya van muy por delante descansa un momento, para que el servidor tenga más tiempo para la que está empezando o a punto de pararse. Se siguen reproduciendo con lo que ya está listo, y su conversión descansa como máximo 20 segundos por minuto para cada espectador que necesita ese tiempo.
 2. **Un ajuste más rápido.** Si convierte el procesador, la película sigue con un ajuste más rápido. La imagen queda casi igual.
 3. **Una imagen más pequeña**, pero solo si eso no basta: consulta [Una imagen más pequeña](help:buffering#smaller-picture).
 

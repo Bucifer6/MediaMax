@@ -39,7 +39,7 @@ If several people see buffering at once, the server may be overloaded by transco
 
 When the server can't convert a film as fast as it plays, it does something about that by itself:
 
-1. **Other films make room.** Films that are converted well ahead of their viewers rest for a moment, so that the server has more time for the one that is starting or about to stop. They go on playing from what is ready, and nobody gives up more than 20 seconds in a minute.
+1. **Other films make room.** Films that are converted well ahead of their viewers rest for a moment, so that the server has more time for the one that is starting or about to stop. They go on playing from what is ready, and they rest for at most 20 seconds a minute for each viewer who needs that time.
 2. **A faster setting.** If the processor does the converting, the film goes on with a faster setting. The picture stays almost the same.
 3. **A smaller picture**, but only when that isn't enough: see [A smaller picture](help:buffering#smaller-picture).
 

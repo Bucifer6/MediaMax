@@ -39,7 +39,7 @@ Dacă mai multe persoane au buffering în același timp, serverul poate fi supra
 
 Când serverul nu poate converti un film la fel de repede cum se redă, încearcă singur să rezolve problema:
 
-1. **Celelalte filme fac loc.** Conversia filmelor care au deja un avans mare ia o scurtă pauză, ca serverul să aibă mai mult timp pentru filmul care tocmai pornește sau care e pe cale să se oprească. Filmele acelea se redau mai departe din ce este gata, iar nimeni nu cedează mai mult de 20 de secunde pe minut.
+1. **Celelalte filme fac loc.** Conversia filmelor care au deja un avans mare ia o scurtă pauză, ca serverul să aibă mai mult timp pentru filmul care tocmai pornește sau care e pe cale să se oprească. Filmele acelea se redau mai departe din ce este gata, iar conversia lor stă pe loc cel mult 20 de secunde pe minut pentru fiecare spectator care are nevoie de acest timp.
 2. **O setare mai rapidă.** Dacă procesorul face conversia, filmul continuă cu o setare mai rapidă. Imaginea rămâne aproape la fel.
 3. **O imagine mai mică**, dar numai dacă tot nu ajunge: vezi [O imagine mai mică](help:buffering#smaller-picture).
 
