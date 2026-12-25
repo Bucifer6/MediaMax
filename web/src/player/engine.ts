@@ -183,16 +183,16 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
       hls.on(Hls.Events.FRAG_LOADED, () => {
         loading = null;
       });
-      /** A part is on its way into the buffer, and the variant to go on with after it. */
-      let onItsWay = false;
+      /** The part that hls.js would give up for another variant's playlist, and the variant to go on with after it. */
+      let coming: { level: number; sn: number | 'initSegment' } | null = null;
       let after: number | null = null;
       hls.on(Hls.Events.FRAG_LOADING, (_e, data) => {
-        if (data.frag.sn !== 'initSegment') onItsWay = true;
+        if (data.frag.sn !== 'initSegment') coming = data.frag;
       });
-      hls.on(Hls.Events.FRAG_BUFFERED, (_e, data) => {
-        if (data.frag.sn === 'initSegment') return;
-        onItsWay = false;
-        // (Before that, hls.js would give up the part.)
+      // From here on the part stays. FRAG_BUFFERED is too late: hls.js has asked for the next part by the time it tells that.
+      hls.on(Hls.Events.FRAG_PARSED, (_e, data) => {
+        if (data.frag.sn !== coming?.sn || data.frag.level !== coming.level) return;
+        coming = null;
         if (after !== null) hls.loadLevel = after;
         after = null;
       });
@@ -213,7 +213,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
           // (A second step while the part before the first one still hasn't come: it won't.)
           if (how === 'now' || (how && waited)) hls.currentLevel = level;
           else if (!how) hls.nextLevel = level;
-          else if (onItsWay) after = level;
+          else if (coming) after = level;
           else hls.loadLevel = level;
         },
         currentLevel: () => hls.currentLevel,

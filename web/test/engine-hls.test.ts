@@ -70,7 +70,8 @@ async function attach(t: TestContext, opts: Partial<AttachOptions>, levels = 1) 
     el, done, fatals, attached, hls,
     error: (data: object) => tell(Hls.Events.ERROR, data),
     buffered: (sn: number, start: number) => tell(Hls.Events.FRAG_BUFFERED, { frag: { sn, start } }),
-    loading: (sn: number | 'initSegment') => tell(Hls.Events.FRAG_LOADING, { frag: { sn } }),
+    loading: (sn: number | 'initSegment', level = 2) => tell(Hls.Events.FRAG_LOADING, { frag: { sn, level } }),
+    parsed: (sn: number | 'initSegment', level = 2) => tell(Hls.Events.FRAG_PARSED, { frag: { sn, level } }),
     loaded: (sn: number | 'initSegment', level: number, networkDetails?: unknown) =>
       tell(Hls.Events.FRAG_LOADED, { frag: { sn, level, stats: { loaded: 1000, loading: { start: 0, first: 100, end: 300 } } }, networkDetails }),
     wait: (ms: number) => t.mock.timers.tick(ms),
@@ -181,15 +182,41 @@ test('another size, gently: right after the part that is on its way, which stays
   s.loading(4);
   s.attached.setLevel!(1, 'gently');
   s.loaded(4, 2);
-  assert.deepEqual(s.done, [], 'the part isn\'t in the buffer yet');
+  assert.deepEqual(s.done, [], 'hls.js would still give it up');
+  s.parsed('initSegment');
+  assert.deepEqual(s.done, [], 'that is no part');
+  s.parsed(4);
+  assert.deepEqual(s.done.splice(0), ['loadLevel 1'], 'before it asks for the next part, which it does with the end of this one');
+  s.loading(5, 1);
   s.buffered(4, 16);
-  assert.deepEqual(s.done.splice(0), ['loadLevel 1']);
-  s.loading(5);
-  s.loaded(5, 1);
+  s.parsed(5, 1);
   s.buffered(5, 20);
   assert.deepEqual(s.done, [], 'once');
   s.attached.setLevel!(0, 'gently');
   assert.deepEqual(s.done, ['loadLevel 0'], 'nothing is on its way');
+});
+
+test('hls.js asks for the next part before it tells that the last one is in the buffer: that next one is on its way', async (t) => {
+  const s = await attach(t, { film: true }, 3);
+  s.loading(4);
+  s.parsed(4);
+  s.loading(5);
+  s.buffered(4, 16);
+  s.attached.setLevel!(1, 'gently');
+  assert.deepEqual(s.done, []);
+  s.parsed(5);
+  assert.deepEqual(s.done, ['loadLevel 1']);
+});
+
+test('a part that was given up for another one, after a skip: what still comes of it changes nothing', async (t) => {
+  const s = await attach(t, { film: true }, 3);
+  s.loading(4);
+  s.loading(90);
+  s.attached.setLevel!(1, 'gently');
+  s.parsed(4);
+  assert.deepEqual(s.done, []);
+  s.parsed(90);
+  assert.deepEqual(s.done, ['loadLevel 1']);
 });
 
 test('a part that never comes: the next step doesn\'t wait for it', async (t) => {
@@ -198,7 +225,7 @@ test('a part that never comes: the next step doesn\'t wait for it', async (t) =>
   s.attached.setLevel!(1, 'gently');
   s.attached.setLevel!(0, 'gently');
   assert.deepEqual(s.done, ['currentLevel 0']);
-  s.buffered(4, 16);
+  s.parsed(4);
   assert.deepEqual(s.done, ['currentLevel 0'], 'the first one is forgotten');
 });
 
@@ -209,7 +236,7 @@ test('any other step takes the place of a gentle one', async (t) => {
       s.loading(4);
       s.attached.setLevel!(1, 'gently');
       s.attached.setLevel!(2, how);
-      s.buffered(4, 16);
+      s.parsed(4);
       assert.deepEqual(s.done, [as]);
     });
   }

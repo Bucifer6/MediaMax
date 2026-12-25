@@ -163,6 +163,8 @@ export interface AbrDecision {
 export class AbrController {
   readonly levels: AbrLevel[];
   current: number;
+  /** The level that the latest step was made from. */
+  steppedFrom: number;
   private lastSwitch = -Infinity;
   private downSince: number | null = null;
   private upSince: number | null = null;
@@ -181,7 +183,7 @@ export class AbrController {
   /** `levels` in any order; they are sorted by bitrate (index 0 = lowest). `start` is an index into the sorted list. */
   constructor(levels: AbrLevel[], start: number, readonly cfg: AbrConfig = SEGMENT_ABR, now = 0) {
     this.levels = [...levels].sort((a, b) => a.bitrate - b.bitrate);
-    this.current = Math.max(0, Math.min(this.levels.length - 1, start));
+    this.current = this.steppedFrom = Math.max(0, Math.min(this.levels.length - 1, start));
     this.lastSwitch = now;
   }
 
@@ -230,6 +232,7 @@ export class AbrController {
       this.lastFlapAt = now;
     }
     if (direction === 'up') this.lastUpAt = now;
+    this.steppedFrom = this.current;
     this.current = level;
     this.lastSwitch = now;
     this.downSince = this.upSince = this.lowSince = null;
@@ -362,23 +365,23 @@ export function renditionMode(...args: Parameters<typeof renditionLevels>): Stre
 }
 
 /**
- * Restart mode: whether a step decided now, from level `before`, comes too soon after the last restart, and isn't made.
+ * Whether a step to another stream decided now, from level `before`, comes too soon after the last restart, and isn't made.
  * With the main file on top the way there can take two steps in less than a minute: a step up that wasn't made is taken
- * back, to be decided again. Otherwise the way up would end here.
+ * back, to be decided again. Otherwise the way up would end here. And among a stream's own qualities the one that plays goes on.
  */
 export function restartTooSoon(m: { c: AbrController; levels: StreamLevel[] }, before: number, d: AbrDecision, now: number, lastRestart: number): boolean {
   const up = d.direction === 'up';
   if (now - lastRestart >= (up ? 60000 : 15000)) return false;
-  if (up && m.levels.some((l) => l.kind === 'main')) m.c.setCurrent(before, now);
+  if (up && m.levels.some((l) => l.kind === 'main' || l.kind === 'variant')) m.c.setCurrent(before, now);
   return true;
 }
 
 /**
- * The main file was refused in passing and the copy below it plays on: the step up is taken back, to be decided again after
+ * The main file was refused in passing and what played before plays on: the step up is taken back, to be decided again after
  * the same waiting time as after any other.
  */
 export function stepRefused(m: { c: AbrController; levels: StreamLevel[] }, now: number): void {
-  if (m.levels[m.c.current]?.kind === 'main') m.c.setCurrent(m.c.current - 1, now);
+  if (m.levels[m.c.current]?.kind === 'main') m.c.setCurrent(m.c.steppedFrom, now);
 }
 
 export function formatBps(bps: number | null | undefined): string {
