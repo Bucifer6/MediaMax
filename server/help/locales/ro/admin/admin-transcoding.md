@@ -67,7 +67,7 @@ Când un dispozitiv nu poate afișa singur o pistă de subtitrare, serverul o de
 {{product}} face singur tot ce poate; nu trebuie să activezi nimic. Când un film este convertit mai încet decât se redă, filmele care au un avans mare îi fac loc. Apoi primește o setare mai rapidă și, după aceea, o imagine mai mică. [Buffering și redare lentă](help:buffering#faster-setting) explică ce observă cei care se uită și ce înseamnă notele din **Administrare → Prezentare generală**.
 
 - Filmele încep cu setarea ta **Presetare encoder** (mai jos). Când procesorul nu ține pasul, *superfast* îi ia locul, dacă nu ai ales deja una la fel de rapidă.
-- Serverul ține minte de ce a avut nevoie un film. Altele de același fel (același codec de ieșire, peste 1080p sau nu, HDR sau nu, cu sau fără subtitrări încorporate în imagine) încep cu asta când se convertesc în același timp cel puțin la fel de multe filme. Când unul dintre ele arată, pe cel puțin cinci minute de film, că serverul are putere din plin, următoarele primesc înapoi o imagine mai mare sau presetarea ta.
+- Serverul ține minte de ce a avut nevoie un film. Altele de același fel (același codec de ieșire, peste 1080p sau nu, HDR sau nu, cu sau fără subtitrări încorporate în imagine) încep cu asta când rulează cel puțin la fel de multe conversii, inclusiv cele pentru TV live și descărcări. Când unul dintre ele arată, pe cel puțin cinci minute de film, că serverul are putere din plin, următoarele primesc înapoi o imagine mai mare sau presetarea ta.
 - Serverul uită toate acestea când repornește, când schimbi setările de transcodare și după un nou test al hardware-ului.
 - Și workerii la distanță primesc setarea mai rapidă, dar niciodată o imagine mai mică.
 

@@ -50,7 +50,7 @@ Amministratori: con un'impostazione più veloce, **Amministrazione → Panoramic
 Quando tutto questo non basta, il server riduce l'immagine: per esempio 720p invece di 1080p, poi 480p se serve, ma mai sotto 360p.
 
 - **In Chrome, Edge e browser simili**, con *Originale* o una qualità scelta da te, può succedere a metà film. L'immagine resta poi più piccola fino alla fine del film.
-- **Negli altri browser, sulle TV e nelle app per telefono e TV** il film mantiene la sua risoluzione e il successivo dello stesso tipo parte da una più bassa.
+- **Negli altri browser, in qualsiasi browser su iPhone o iPad, sulle TV e nelle app per telefono e TV** il film mantiene la sua risoluzione e il successivo dello stesso tipo parte da una più bassa.
 - **Con Auto** è il player a scegliere la risoluzione, ovunque tu guardi. Il film successivo dello stesso tipo ha meno risoluzioni alte tra cui scegliere.
 
 I film dello stesso tipo partono poi da una risoluzione che il server riesce a gestire, e **Motivo** in Statistiche per nerd lo dice: *"Parte a 720p: questo server non riusciva a stare al passo a 1080p"*. Quando un film mostra che il server ha margine in abbondanza, quelli dopo ripartono da una risoluzione più alta.

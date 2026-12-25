@@ -50,7 +50,7 @@ Administratori: la o setare mai rapidă, **Administrare → Prezentare generală
 Când nici asta nu ajunge, serverul micșorează imaginea: de exemplu 720p în loc de 1080p, apoi 480p dacă este nevoie, dar niciodată sub 360p.
 
 - **În Chrome, Edge și browsere asemănătoare**, cu *Original* sau cu o calitate aleasă de tine, asta se poate întâmpla în mijlocul filmului. Imaginea rămâne apoi mai mică până la sfârșitul filmului.
-- **În alte browsere, pe televizoare și în aplicațiile de telefon și TV**, filmul își păstrează rezoluția, iar următorul de același fel începe la una mai mică.
+- **În alte browsere, în orice browser de pe iPhone sau iPad, pe televizoare și în aplicațiile de telefon și TV**, filmul își păstrează rezoluția, iar următorul de același fel începe la una mai mică.
 - **Cu Automat**, playerul alege singur rezoluția, oriunde te uiți. Următorul film de același fel are mai puține rezoluții mari din care să aleagă.
 
 Filmele de același fel încep apoi la o rezoluție pe care serverul o poate duce, iar rândul **De ce** din Statistici detaliate îți spune asta: *"Începe la 720p: serverul nu a ținut pasul la 1080p"*. Când un film arată că serverul are putere din plin, cele de după el încep din nou la o rezoluție mai mare.

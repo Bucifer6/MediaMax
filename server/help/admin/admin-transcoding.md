@@ -67,7 +67,7 @@ When a device can't show a subtitle track by itself, the server draws it into th
 {{product}} does what it can by itself; there is nothing to switch on. When a film is converted more slowly than it plays, films that are well ahead make room for it. Then it gets a faster setting, and after that a smaller picture. [Buffering and slow streams](help:buffering#faster-setting) says what viewers notice and what the notes on **Admin → Overview** mean.
 
 - Films begin with your **Encoder preset** (below). When the processor can't keep up, *superfast* takes its place, unless yours is as fast already.
-- What a film needed is remembered. Others like it (the same output codec, above 1080p or not, HDR or not, with or without burned-in subtitles) begin with that when as many films or more are being converted at the same time. When one of them shows, over at least five minutes of film, that the server has plenty to spare, the next ones get a larger picture or your own preset back.
+- What a film needed is remembered. Others like it (the same output codec, above 1080p or not, HDR or not, with or without burned-in subtitles) begin with that when at least as many conversions are running, live TV and downloads included. When one of them shows, over at least five minutes of film, that the server has plenty to spare, the next ones get a larger picture or your own preset back.
 - It is forgotten when the server restarts, when you change the transcoding settings, and after a new hardware test.
 - Remote workers get the faster setting as well, but never a smaller picture.
 

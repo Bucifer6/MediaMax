@@ -50,7 +50,7 @@ Administrateurs : avec un réglage plus rapide, **Administration → Vue d’ens
 Quand tout cela ne suffit pas, le serveur réduit l’image : par exemple 720p au lieu de 1080p, puis 480p s’il le faut, mais jamais moins de 360p.
 
 - **Dans Chrome, Edge et les navigateurs similaires**, avec *Original* ou une qualité que vous avez choisie, cela peut arriver au milieu d’un film. L’image reste alors plus petite jusqu’à la fin du film.
-- **Dans les autres navigateurs, sur les téléviseurs et dans les apps pour téléphone et TV**, le film garde sa résolution et le suivant du même type démarre avec une résolution plus basse.
+- **Dans les autres navigateurs, dans tous ceux d’un iPhone ou d’un iPad, sur les téléviseurs et dans les apps pour téléphone et TV**, le film garde sa résolution et le suivant du même type démarre avec une résolution plus basse.
 - **Avec Auto**, le lecteur choisit lui-même la résolution, où que vous regardiez. Le film suivant du même type a moins de hautes résolutions parmi lesquelles choisir.
 
 Les films du même type démarrent ensuite à une résolution que le serveur peut tenir, et **Raison**, dans Statistiques pour les geeks, le dit : *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"*. Quand un film montre que le serveur a largement de la marge, ceux d’après démarrent de nouveau à une résolution plus haute.
