@@ -139,7 +139,7 @@ for (const missed of [false, true]) {
   test(`the end of a film on a disk with little room left: its empty part is no sign of a full disk${missed ? ', also when the list comes while it is looked for' : ''}`, async () => {
     freeSpace.bytes = () => 20 * 1024 ** 2;
     // Somebody looks for the empty part all the time, also before the list says that it is 0 s long.
-    const fake = fakeConverter(() => ({ FAKE_SECONDS: 40, FAKE_LIST_MS: 100, ...(missed ? { FAKE_LINGER_MS: 700 } : {}) }));
+    const fake = fakeConverter(() => ({ FAKE_SECONDS: 40, ...(missed ? { FAKE_LINGER_MS: 700 } : { FAKE_LIST_MS: 100 }) }));
     const job = filmJob({ durationSec: 100, input: sourceFile() });
     const seen = new Set<unknown>();
     if (missed) {
@@ -214,8 +214,8 @@ test('a disk without room for the list any more: the part before it is whole, an
 });
 
 // The list has a whole length for what was cut off, and for the empty part after it: nothing else shows that the disk is full.
-for (const [what, next] of [['is asked for', 5], ['is left by a skip', 100]] as const) {
-  test(`a full disk that still has room for the list: the part that was cut off ${what}, and is made again`, async () => {
+for (const [what, next] of [['is asked for', 5], ['is left by a skip', 100]] as const) for (const unread of [false, true]) {
+  test(`a full disk that still has room for the list${unread ? ', which can\'t be read just then' : ''}: the part that was cut off ${what}, and is made again`, async () => {
     let disk = (5 * 3 + 1 + 2) * BLOCK;
     freeSpace.bytes = (dir) => left(disk, dir) * 1000;
     const fake = fakeConverter(() => ({ FAKE_DISK: disk, FAKE_SMALL_FITS: 1 }));
@@ -224,6 +224,15 @@ for (const [what, next] of [['is asked for', 5], ['is left by a skip', 100]] as 
     await play(job, 0, 4);
     // (With the seventh begun, the list has the sixth, which is empty.)
     await until('two parts after it', () => fake.parts.includes(7));
+    if (unread) {
+      const real = fs.readFileSync;
+      cleanup.push(() => void (fs.readFileSync = real));
+      fs.readFileSync = ((file: string, ...o: []) => {
+        if (!String(file).endsWith('.m3u8')) return real(file, ...o);
+        fs.readFileSync = real;
+        throw Object.assign(new Error('another one takes its place'), { code: 'EBUSY' });
+      }) as typeof fs.readFileSync;
+    }
     await refused(job, next, 503, 'segment_disk_full');
     disk += 1000 * 3 * BLOCK;
     await ask(job, next);

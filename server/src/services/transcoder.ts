@@ -2021,8 +2021,8 @@ export class TranscodeJob {
     const list = f.parts.sawEmpty ? this.listOf(f) : '';
     const empty = f.parts.sawEmpty && f.parts.emptyAt !== this.pastEnd(f, list);
     if (!empty) f.emptySince = null;
-    // (With a length in the list it isn't the end of the film.)
-    const unlisted = empty && !this.exited && !f.over && this.newestListed(f, list) < f.parts.emptyAt! && filmTiming.now() - (f.emptySince ??= filmTiming.now()) < LISTED_MS;
+    // Only the first part of a run can be past the end of the film, and never with a length in the list.
+    const unlisted = empty && f.parts.emptyAt === this.startNumber && !this.exited && !f.over && this.newestListed(f, list) < f.parts.emptyAt && filmTiming.now() - (f.emptySince ??= filmTiming.now()) < LISTED_MS;
     const sign = (empty && !unlisted) || !!this.proc?.noRoom || NO_ROOM.test(this.stderr)
       || (!f.remote && ((this.sizeOf(f.files.list) === 0 && f.parts.size(f.made) % DISK_BLOCK === 0) || (f.over?.code === 0 && !this.listOf(f))));
     if (!sign && !f.full) return;
