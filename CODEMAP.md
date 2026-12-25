@@ -239,6 +239,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   converter (its environment is described there), `film-stand-in.ts` where the test plays the converter itself.
   `VIBE_CONVERSION_TEST` (a comma list: `keys` or `signals` to pause that way, `no-room`: nobody is held, `no-keep-up`: a slow film stays as it is) is for tests and measurements only, not for users' docs. CI's "Windows converter checks" names its test files one by one: add a new film test there; a skipped one fails it.
   The same job first runs `scripts/windows-converter-check.mjs` on the shipped `ffmpeg.exe`: pausing and resuming with keys, ending it while paused, stopping exactly at a finished part.
+- Measure it: `scripts/conversion-rig.mjs <check>` (`--help`) plays films as the web app does, against this checkout or an unpacked release (`--root`), and prints one line of JSON per check. It is not part of `npm test` or CI: it takes minutes and a quiet
+  machine. Results: docs/PERFORMANCE.md, "Conversions, measured".
 
 ### ffmpeg pipelines and hardware detection (`server/src/services/hwaccel.ts`, `hwdetect.ts`)
 - Does: hwaccel.ts builds every video ffmpeg command (device args, full GPU / hybrid / software filter chains, encoders, GPU subtitle overlay); hwdetect.ts runs real 2 s test transcodes with those same builders and writes the detect report that steers playback.

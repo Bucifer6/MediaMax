@@ -8,7 +8,7 @@ app, so the client numbers below are taken with the CPU slowed down 4× to stand
 
 ## Measuring it yourself
 
-All the tools live in `scripts/perf/` and use the built server (`npm run build` first).
+The tools live in `scripts/perf/`, except the last one, and use the built server (`npm run build` first).
 
 | Command | What it does |
 |---|---|
@@ -17,6 +17,7 @@ All the tools live in `scripts/perf/` and use the built server (`npm run build` 
 | `node scripts/perf/web.mjs` | Playwright and Chromium against the seeded server, CPU throttled 4×: Home first paint and time to the first rows, bytes downloaded, library grid and TV guide scroll frame rate and long tasks, Home → title → player, and in TV mode the time per D-pad press on Home and on a library grid of about 3,000 cards. |
 | `node scripts/perf/playback.mjs` | Generates short test files with ffmpeg and measures `POST /playback` → first media bytes for direct play, remux and transcode. |
 | `node scripts/perf/trace.mjs /home` | Every SQLite statement one request runs, with timings (cold, then warm). |
+| `node scripts/conversion-rig.mjs <check>` | How long viewers wait when films are converted, one alone and several at once: see [Conversions, measured](#conversions-measured). `--help` lists the checks; `--root` takes another build or an unpacked release. Needs ffmpeg and about 5 GB for its test films. |
 
 Useful options: `--label=name`, `--repo=<other checkout>` (benchmark an older build side by side, which is how the
 "before" numbers below were taken), `--scale=0.25` (smaller seed), `--quick`, `--only=home,search`.
@@ -237,6 +238,44 @@ and not shown yet, as far as the server can tell. Both are seconds of film, what
 
 A film whose speed swings strongly around real time can still be lowered: a slow stretch is enough that brings both averages below
 it while the player runs short, even if a faster one would have followed.
+
+#### Conversions, measured
+
+With `node scripts/conversion-rig.mjs` on 2026-12-25, on a shared cloud machine with 4 cores (Intel Xeon at 2.3 GHz), Linux,
+without a graphics card. The films are test pictures with noise, 1080p H.264 at 12.5 Mbit/s with AC-3 sound; this machine converts
+one of them about three times as fast as it plays. The versions ran in turn, one run at a time; 1.0.58 as it was on that day
+(3af8043). "Keys" is how conversions pause on Windows, tried here on Linux.
+
+| Check | 1.0.56 | 1.0.57 | 1.0.58 | Wanted |
+|---|---|---|---|---|
+| `start`: first part of a film beside three that are each 20 s ahead (alone: 1.6 s); the middle of 4 runs | 6.7 s (6.3–8.0) | 6.7 s (6.5–7.8) | 1.5 s (1.4–1.8) with signals, 2.1 s (1.8–2.4) with keys | under 2.5 s, 3.5 s with keys |
+| `skip`: longest wait when skipping ahead, back, to the last converted part and playing on over its end | 47.6 to 49.5 s in each of 3 rounds | 4.7 s, 3 rounds | **5.07 s**: one of 64 waits in 16 rounds was over 5 s | 5 s at most |
+| `copy`: a 4K HDR film with a 1080p copy, browser without HEVC | converts the picture: 116 CPU-seconds in 30 s | nothing converted but the sound: 0.9 | the same: 0.8 | no picture converted |
+| `skipper`: one viewer skips every 5 s beside three others, 3 minutes, twice each | | | the others never stopped, with and without making room | no longer than without |
+| `encoder-105`: a converter at 1.05 times the film's speed, 10 minutes | | | faster setting after 50 s, never a smaller picture, no stop | never a smaller picture |
+| The same without a faster setting left | | | never a smaller picture, no stop | never a smaller picture |
+| `encoder-09`: at 0.9 times, 5 minutes | | | faster setting after 19 s, no stop after that | one more stop at most |
+| The same without a faster setting left (the control) | | | 720p after 32 s, once; no stop after that | exactly one smaller picture |
+| `remember`: the next two films on that converter, quality picked by hand | | | begin at 720p, no stop, no step | the same |
+| The same in *Auto*, in the web app itself (Chromium) | | 3 stops, 11 s in all, in each film | **the same as 1.0.57**: nothing is remembered | begin smaller, no stop |
+| `together`: three viewers, one skips while another starts, 5 minutes | | | no error, nothing left, every run and pause in the log | the same |
+| `ending`: the server is stopped while a film is paused | | | no converter and no folder left | the same |
+
+- Until the first step at 0.9 times the speed the film stopped for about 0.4 s every 4 s: 3 times before the faster setting, 6 times
+  before the smaller picture. Without either (`--test no-keep-up`) it went on like that: 27 stops in the first two minutes.
+- When the converter was fast again, the next film still began at 720p. After 300 s of it had been converted (2.5 minutes here), the
+  film after that had its own size again.
+- **Skipping ahead to just beyond the converter**: up to three parts beyond the one it is making the server waits for it, since a new
+  start takes about as long on a slow computer. At three times the film's speed that is up to 5.3 s.
+- **In *Auto* the web app is quicker than the server** when the converter is only a little too slow: with less than 2.5 s in hand for
+  2 s it goes down to the next quality itself, here after 18 s. The faster setting would come after 19 s, and a smaller picture for the
+  next films after 32 s (the server wants to see at least 16 s of film first). So the server learns nothing, the next film begins at
+  1080p again, and after 66 s the app goes back up. That was so in 1.0.57 as well.
+- **On an overloaded server the others may stop earlier** than without making room, by at most the lead that they gave: about 15 s
+  each. Four of these films together don't overload this machine, so nobody stopped here.
+- While a film is held for another, its player can wait more than 10 s for the next part. hls.js then asks for it again; the picture
+  goes on, since only a film with at least 16 s in its player's hands is held for so long.
+- Not measured here: graphics cards, Windows itself, phones and TVs.
 
 ### Web client (`web/src/`)
 
