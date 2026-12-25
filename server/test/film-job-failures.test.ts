@@ -185,13 +185,26 @@ test('a converter that writes its list at that moment doesn\'t get a part that i
 test('a part that is cut short and gets its name between two looks for it doesn\'t get to the player', async (t) => {
   const fake = fakeConverter((run) => (run === 1 ? { FAKE_SHORT_AT: '12:1.2', FAKE_LINGER_MS: 400 } : {}));
   const job = filmJob();
-  // The first look comes a moment too early, and the next one, right after that, finds it. Its list doesn't have it yet then.
+  // The request's own look comes a moment too early, and the next one, right after that, finds it. Its list doesn't have it yet
+  // then. (Until that has happened step() doesn't see the part: it would take it in, and there would be nothing between two looks.)
   const { statSync, readFileSync } = fs;
+  const looks = job as unknown as { step(): void };
+  const step = looks.step.bind(job);
+  let inStep = 0;
+  looks.step = () => {
+    inStep++;
+    try {
+      step();
+    } finally {
+      inStep--;
+    }
+  };
   let missed = 0;
   let justMissed = false;
   t.mock.method(fs, 'statSync', ((file: fs.PathLike, o?: fs.StatSyncOptions) => {
     const found = statSync(file, o);
     if (!found || file !== job.segmentPath(12) || missed) return found;
+    if (inStep) return undefined;
     missed++;
     justMissed = true;
     queueMicrotask(() => (justMissed = false));
@@ -203,7 +216,7 @@ test('a part that is cut short and gets its name between two looks for it doesn\
   }) as typeof fs.readFileSync);
   job.start(11);
   await play(job, 11, 12);
-  assert.ok(missed > 0, 'a look missed it');
+  assert.equal(missed, 1, 'the request\'s look missed it');
   assert.match(body(job, 12), /of the run from 12 /);
   assert.deepEqual(from(fake), [11, 12]);
 });
