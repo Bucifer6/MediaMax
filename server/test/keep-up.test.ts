@@ -154,7 +154,7 @@ test('slower than the film no more: once it has caught up, and after a skip unti
 /** A film on the processor whose player runs short, 2 s behind 1.1x. */
 const SLOW: KeepUpView = {
   cpu: true, remote: false, preset: 'veryfast', fmp4: false, faster: false, behind11: 2, behind10: 0, average16s: null, average160s: 1.05,
-  slower: false, helped: false, short: true, asksWithoutReports: false, roomTried: false, reading: 'untested', midFilm: false, adaptive: false, height: 1080, stepsDown: 0,
+  slower: false, helped: false, ahead: false, short: true, asksWithoutReports: false, roomTried: false, reading: 'untested', midFilm: false, adaptive: false, height: 1080, stepsDown: 0,
   learned: { faster: false, height: null },
 };
 const step = (o: Partial<KeepUpView>): Step => nextStep({ ...SLOW, ...o });
@@ -331,6 +331,10 @@ for (const [what, view, mayGrow, expected] of [
   ['a graphics card', { cpu: false, faster: false }, true, 'slow'],
   ['the faster setting has only just come', { slower: false, helped: true }, true, 'helping'],
   ['the same, on a worker', { slower: false, helped: true, remote: true }, true, 'helping'],
+  ['the player has finished parts to fetch, so it doesn\'t wait for the converter', { ahead: true }, true, null],
+  ['the same, with the faster setting still to come', { ahead: true, preset: 'veryfast' }, true, null],
+  ['the same, with the faster setting just coming', { ahead: true, helped: true }, true, null],
+  ['the converter keeps up and is well ahead', { ahead: true, slower: false }, true, 'free'],
   ['a worker with the faster setting still to come', { faster: false, remote: true }, true, 'helping'],
   ['a worker, or an address: it can be a connection', { remote: true }, true, null],
   ['the file is read too slowly', { reading: 'slow' }, true, null],
@@ -347,6 +351,7 @@ for (const [what, view, expected] of [
   ['the next film has that already', { faster: false, learned: LEARNED }, NOTHING],
   ['a graphics card', { cpu: false, faster: false }, NEXT_720],
   ['the faster setting is just coming, and may be enough', { helped: true }, NOTHING],
+  ['the player had finished parts to fetch, so it is the connection', { ahead: true }, NOTHING],
   ['the converter keeps up', { slower: false }, NOTHING],
   ['the player has enough in hand', { short: false }, NOTHING],
   ['a worker, or an address', { remote: true }, NOTHING],

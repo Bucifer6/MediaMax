@@ -26,6 +26,8 @@ export interface FilmFor {
   hand: FilmInHand;
   /** One of its sizes was too much for the converter: the next films begin with a smaller one. */
   lowered?: boolean;
+  /** In Auto, once a size was too much: the largest one that its player is told to go to (as pictureSize). */
+  largest?: number;
 }
 
 /* --------------------------------- the rule -------------------------------- */

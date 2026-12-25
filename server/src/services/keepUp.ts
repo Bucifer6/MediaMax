@@ -120,6 +120,8 @@ export interface KeepUpView {
   /** DelayMeter.slower. And the faster setting has come in this film, but there aren't SURE_FILM_S with it yet. */
   slower: boolean;
   helped: boolean;
+  /** Finished parts lie ahead of what the player has asked for: whatever it waits for, it isn't the converter. */
+  ahead: boolean;
   /** The player is running short (room.ts runningShort). */
   short: boolean;
   /** A player that has never said where it is waits for a part: nobody knows whether it runs short. */
@@ -231,18 +233,22 @@ export function tooMuch(v: KeepUpView): Step | { do: 'too-much' } {
  * the next larger size is none that was too much here (fits).
  */
 export function converterWord(v: KeepUpView, mayGrow: boolean): ConverterWord | null {
-  if (v.helped || (v.slower && hasFaster(v) && canChange(v))) return 'helping';
-  if (v.slower) return v.remote || v.reading === 'slow' ? null : 'slow';
-  return mayGrow ? 'free' : null;
+  if (!v.helped && !v.slower) return mayGrow ? 'free' : null;
+  if (v.ahead) return null;
+  if (v.helped || (hasFaster(v) && canChange(v))) return 'helping';
+  return v.remote || v.reading === 'slow' ? null : 'slow';
 }
+
+/** The player in Auto goes on with a smaller size, and its converter is why. A connection only looks like that from the player's side. */
+export const wasTooMuch = (v: KeepUpView): boolean => v.slower && !v.helped && !v.ahead && v.short && !v.remote;
 
 /**
  * The player in Auto goes on with a smaller size: what the next films need if that was because of the converter. It has seen
  * less film by then than nextStep wants to, but the player has shown that it was too slow. (`short` is whether it had little in
- * hand. Others have made room by now if they could: a film asks for that from its start on.) A connection teaches nothing.
+ * hand. Others have made room by now if they could: a film asks for that from its start on.)
  */
 export function leaving(v: KeepUpView): Step {
-  if (!v.slower || v.helped || !v.short || v.remote) return NOTHING;
+  if (!wasTooMuch(v)) return NOTHING;
   if (hasFaster(v)) return v.learned.faster ? NOTHING : { do: 'faster-next-film' };
   const height = smallerLeft(v);
   return height === null ? NOTHING : { do: 'smaller-next-film', height };
@@ -261,7 +267,7 @@ const noLarger = (size: number, than: number): boolean => size <= than * SAME_SI
 /** A film of this size may begin with it, for all that is remembered (null: nothing). */
 export const fits = (size: number, remembered: number | null): boolean => remembered === null || noLarger(size, remembered);
 /** One step back from a size that was made smaller. */
-const stepBack = (size: number): number => Math.round(size * 1.5);
+export const stepBack = (size: number): number => Math.round(size * 1.5);
 
 /** What was learned with one number of conversions running. `faster`: the largest size that needed it. */
 interface Learned { faster: number | null; height: number | null }

@@ -21,6 +21,8 @@ export class FilmInHand {
   /** What the player reported last since then, and when. */
   private place: { ms: number; playing: boolean; rate: number; at: number } | null = null;
   private hasReported = false;
+  /** What it had in hand right before the latest start, skip or change of quality: it can throw most of that away with it. */
+  had: number | null = null;
 
   /** `partMs`: the length of the film's parts. `startedAt`: when the last start, skip or change of quality was. */
   constructor(private readonly partMs: number, public startedAt: number) {}
@@ -30,6 +32,7 @@ export class FilmInHand {
    * in the part the skip goes to, which begins at `toMs`: a player tells of its skip just before it asks for that part.
    */
   started(now: number, toMs = NaN): void {
+    this.had = this.value(now);
     this.startedAt = now;
     this.stretches = [];
     if (this.place && !(this.place.ms >= toMs && this.place.ms < toMs + this.partMs)) this.place = null;
@@ -41,6 +44,7 @@ export class FilmInHand {
    * it had goes on from where that began.
    */
   changed(fromMs: number, now: number): void {
+    this.had = this.value(now);
     this.startedAt = now;
     this.lacks(fromMs, Infinity);
   }

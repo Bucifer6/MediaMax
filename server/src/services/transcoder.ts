@@ -21,7 +21,7 @@ import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.j
 import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
-import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, tooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
+import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
 import { PartStore } from './partStore.js';
 import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
 import { testFilmReading, type Reading } from './readTest.js';
@@ -2320,8 +2320,9 @@ export class TranscodeJob {
     const { film: f, device, opts: { film: who, sourceWidth: width, sourceHeight: height } } = this;
     if (!f || !who || !this.info || !conversionTest.keepUp) return null;
     const mayGrow = () => {
+      const size = pictureSize(larger!, { width, height });
       const { running } = conversionsOn(device, who);
-      return fits(pictureSize(larger!, { width, height }), speedMemory.level(device, workKind(this.opts, this.hw, this.codec), running).height);
+      return fits(size, who.largest ?? null) && fits(size, speedMemory.level(device, workKind(this.opts, this.hw, this.codec), running).height);
     };
     return converterWord(this.keepUpView(f, who), larger !== null && mayGrow());
   }
@@ -2334,7 +2335,10 @@ export class TranscodeJob {
   leftForSmaller() {
     const { film: f, opts: { film: who, input, startSec, durationSec } } = this;
     if (!f || !who || !this.info || !conversionTest.keepUp) return;
-    const view = { ...this.keepUpView(f, who), short: littleInHand(who.hand.value(filmTiming.now())) };
+    const view = { ...this.keepUpView(f, who), short: littleInHand(who.hand.had) };
+    // Also when the next films learn nothing of it, or only the faster setting.
+    const { largest } = who;
+    if (wasTooMuch(view)) who.largest = smallerHeight(this.size) ?? this.size;
     const step = leaving(view);
     if (step.do !== 'faster-next-film' && step.do !== 'smaller-next-film') return;
     const { film, speed } = f.speed.measured;
@@ -2350,7 +2354,10 @@ export class TranscodeJob {
       this.remember(who, this.smallerNext(f));
     };
     if (view.reading === 'fine') return learn();
-    const slow = () => say('nothing for the next films, for reading the file is slower than playback');
+    const slow = () => {
+      who.largest = largest;
+      say('nothing for the next films, for reading the file is slower than playback');
+    };
     if (view.reading === 'slow') return slow();
     void testFilmReading(input, startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S, durationSec!).then((is) => (is === 'fine' ? learn() : slow()));
   }
@@ -2408,6 +2415,7 @@ export class TranscodeJob {
     }
     f.lent ||= lent;
     const { film, speed } = f.spare.measured;
+    if (who.largest && film >= PLENTY_S && speed >= PLENTY_FOR_SIZE) who.largest = Math.max(who.largest, stepBack(size));
     if (f.gaveBack || film < PLENTY_S || !transcodingUnchanged(f.settings)) return;
     const setting = f.faster && this.presetCounts ? plentyForSetting(this.preset) : null;
     let what: string;
@@ -2488,7 +2496,7 @@ export class TranscodeJob {
       behind11: f.speed.behind(1.1), behind10: f.speed.behind(1), average16s: f.speed.average(16), average160s: f.speed.averageUpTo(160),
       slower: f.speed.slower,
       helped: f.nextWhy === 'faster' || (f.faster && !this.opts.faster && f.speed.measured.film < SURE_FILM_S),
-      short: runningShort(waitedOn, who.hand.value(now)), asksWithoutReports: waitedOn && !who.hand.reports,
+      ahead: this.lead(f) > 1, short: runningShort(waitedOn, who.hand.value(now)), asksWithoutReports: waitedOn && !who.hand.reports,
       height: info?.height ?? 0, stepsDown: f.stepsDown, learned: f.learned, adaptive: !!adaptive,
       // (fMP4 has one stream header for the whole film, and the size is in that.)
       midFilm: who.midFilm && this.segmentType === 'mpegts',

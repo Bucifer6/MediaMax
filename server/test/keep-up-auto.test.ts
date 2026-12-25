@@ -23,7 +23,10 @@ const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSession, stopAllSessions, warmTuning } = await import('../src/services/playback.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { disk } = await import('../src/services/readTest.ts');
+const { littleInHand } = await import('../src/services/room.ts');
+const { filmTiming } = await import('../src/services/transcoder.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
+const { FilmInHand } = await import('../src/services/filmInHand.ts');
 const { FILM, FMP4, cleanup, said, sourceFile, workerJob } = await import('./film-jobs.ts');
 const { BIG, Hand, QUICKEST, allLook, filmOf, pass, settled, sharedDisk, short, sizes, standIns } = await import('./film-stand-in.ts');
 
@@ -123,6 +126,43 @@ for (const [what, o, hand, speeds, to] of [
     assert.deepEqual([known(), files.asked], [NOTHING, 0]);
   });
 }
+
+test('after a pause the converter is well ahead: a player that goes to a smaller size then teaches nothing, however slow it was', async () => {
+  const files = sharedDisk();
+  const it = auto();
+  assert.deepEqual(await it.gets(0, 3, 0.9), [null, null, 'slow']);
+  for (let n = 3; n < 12; n++) {
+    pass(4000 / 0.9);
+    it.runs.at(-1)!.part(it.job(), n);
+    allLook();
+  }
+  // Those are all finished, so its connection is what it waits for.
+  assert.deepEqual(await it.gets(0, 2, 100), [null, null]);
+  const words = it.gets(1, 1, 2);
+  await answered();
+  assert.deepEqual([known(), files.asked], [NOTHING, 0]);
+  await words;
+});
+
+test('a player with enough in hand throws most of it away for the smaller size: what it had counts, not what is left', async () => {
+  const files = sharedDisk();
+  for (const [secondsInHand, learned] of [[25, NOTHING], [6, ON_720]] as const) {
+    const hand = new FilmInHand(4000, 0);
+    const it = auto({}, hand as unknown as PlayerHand);
+    await it.gets(0, 3, 0.9);
+    const now = filmTiming.now();
+    hand.sent(0, 40_000);
+    hand.position(40_000 - secondsInHand * 1000, false, 1, now);
+    // As partAsked does with the request.
+    hand.changed(Math.max(12_000, 40_000 - secondsInHand * 1000 + 4000), now);
+    assert.equal(littleInHand(hand.value(now)), true);
+    await it.gets(1, 1, 2);
+    await answered();
+    assert.deepEqual(known(), learned, `${secondsInHand} s`);
+    it.m.stop();
+  }
+  assert.equal(files.asked, 1);
+});
 
 test('a player that never says where it is: its leaving counts', async () => {
   sharedDisk();
@@ -242,6 +282,15 @@ test('not so much to spare: the larger size stays too much', async () => {
   await it.gets(0, 3, 0.9);
   assert.deepEqual(new Set(await it.gets(1, PLENTY_S / 4 + 5, 2.2)), new Set([null]));
   assert.deepEqual(known(), ON_720);
+});
+
+test('the next films only learn the faster setting, which can\'t come in this one: the larger size stays too much all the same', async () => {
+  sharedDisk();
+  const it = auto({ ...FMP4, preset: 'medium' });
+  await it.gets(0, 3, 0.9);
+  assert.deepEqual(new Set(await it.gets(1, PLENTY_S / 4, 3)), new Set([null]));
+  assert.deepEqual(known(), { faster: true, height: null });
+  assert.equal((await it.gets(1, 2, 3)).at(-1), 'free', 'until there is plenty to spare');
 });
 
 test('the faster setting: help is on its way until it has come and 8 s are measured with it', async () => {

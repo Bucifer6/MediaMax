@@ -272,6 +272,17 @@ test('another quality from a part on: that part and all after it are gone, what 
   assert.equal(p.hand.reports, true);
 });
 
+test('what a player had right before it asked for another quality, or skipped, stays known', () => {
+  const h = new FilmInHand(4000, 0);
+  assert.equal(h.had, null);
+  for (let from = 0; from < 24_000; from += 4000) h.sent(from, from + 4000);
+  h.position(2000, true, 1, 1000);
+  h.changed(8000, 3000);
+  assert.deepEqual([h.had, h.value(3000)], [20_000, 4000], 'it throws away what it had from 8 s on');
+  h.started(4000, 600_000);
+  assert.deepEqual([h.had, h.value(4000)], [3000, null]);
+});
+
 test('stretches less than a second apart are one, whichever is sent last', () => {
   const p = player();
   p.hand.sent(0, 4000);
