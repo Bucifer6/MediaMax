@@ -974,7 +974,7 @@ const DISK_BLOCK = 4096;
 const SAME_LENGTH_SECONDS = 0.1;
 /** A part that may have been cut short is kept from the player this long: the run ends right after it, if it was. */
 const DOUBT_MS = 1000;
-/** A part gets its name just before the list that says how long it is: that long an empty one may still be the end of the film. */
+/** A part gets its name just before the list that says how long it is: an empty one may be the end of the film while it isn't in there, for this long. */
 const LISTED_MS = 500;
 /** The converter could not go on reading its file. It ends "well" all the same. */
 const SOURCE_LOST = /Error during demuxing|Read error/;
@@ -2018,7 +2018,8 @@ export class TranscodeJob {
     // (The list gets its name when it is complete, so one with nothing in it had no room. When only the list had none, the part
     // before it is whole: then the next one shows what is cut off.)
     const empty = f.parts.sawEmpty && f.parts.emptyAt !== this.pastEnd(f);
-    const unlisted = empty && !this.exited && !f.over && filmTiming.now() - (f.emptySince ??= filmTiming.now()) < LISTED_MS;
+    // (With a length in the list it isn't the end of the film.)
+    const unlisted = empty && !this.exited && !f.over && this.newestListed(f) < f.parts.emptyAt! && filmTiming.now() - (f.emptySince ??= filmTiming.now()) < LISTED_MS;
     const sign = (empty && !unlisted) || !!this.proc?.noRoom || NO_ROOM.test(this.stderr)
       || (!f.remote && ((this.sizeOf(f.files.list) === 0 && f.parts.size(f.made) % DISK_BLOCK === 0) || (f.over?.code === 0 && !this.listOf(f))));
     if (!sign && !f.full) return;

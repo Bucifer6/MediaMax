@@ -27,6 +27,7 @@
 //   FAKE_DISK      the folder has room for this many bytes, in blocks of 4096, and a part has 10,000. What doesn't fit is cut
 //                  off, without a word: the part, and the list from then on. (The list that was there makes room for another
 //                  block: the part after the one that was cut off gets that.)
+//   FAKE_SMALL_FITS  1: files under 700 bytes always fit, as in the file table of NTFS. So the list goes on, with whole lengths.
 //   FAKE_MESSAGE   what a run says that fails, is cut short or makes nothing
 //   FAKE_OPEN_MS   ms before it reads its keys (0)
 //   FAKE_NO_KEYS   1: another FFmpeg, which doesn't know the key for pausing
@@ -57,10 +58,11 @@ const log = (event, more = {}) => {
   if (env.FAKE_LOG) fs.appendFileSync(env.FAKE_LOG, `${JSON.stringify({ event, pid: process.pid, from: first, at: Date.now(), ...more })}\n`);
 };
 const disk = setting('FAKE_DISK');
+const smallFits = !!setting('FAKE_SMALL_FITS');
 const BLOCK = 4096;
 /** What fits on the disk of it. */
 function fitting(file, body) {
-  if (disk === null) return body;
+  if (disk === null || (smallFits && body.length < 700)) return body;
   const dir = path.dirname(file);
   const used = fs.readdirSync(dir).reduce((sum, name) => sum + Math.ceil(fs.statSync(path.join(dir, name)).size / BLOCK) * BLOCK, 0);
   const free = Math.max(0, Math.floor((disk - used) / BLOCK) * BLOCK);

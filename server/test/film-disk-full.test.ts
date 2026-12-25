@@ -197,6 +197,26 @@ test('a disk without room for the list any more: the part before it is whole, an
   assert.deepEqual([[...partsOf(job).keys()].sort((a, b) => a - b), from(fake)], [numbers(26), [0]]);
 });
 
+// The list has a whole length for what was cut off, and for the empty part after it: nothing else shows that the disk is full.
+for (const [what, next] of [['is asked for', 5], ['is left by a skip', 100]] as const) {
+  test(`a full disk that still has room for the list: the part that was cut off ${what}, and is made again`, async () => {
+    let disk = (5 * 3 + 1 + 2) * BLOCK;
+    freeSpace.bytes = (dir) => left(disk, dir) * 1000;
+    const fake = fakeConverter(() => ({ FAKE_DISK: disk, FAKE_SMALL_FITS: 1 }));
+    const job = filmJob();
+    job.start(0);
+    await play(job, 0, 4);
+    // (With the seventh begun, the list has the sixth, which is empty.)
+    await until('two parts after it', () => fake.parts.includes(7));
+    await refused(job, next, 503, 'segment_disk_full');
+    disk += 1000 * 3 * BLOCK;
+    await ask(job, next);
+    await ask(job, 5);
+    assert.equal(partsOf(job).get(5), 10_000);
+    assert.deepEqual(from(fake), [...new Set([0, next, 5])]);
+  });
+}
+
 test('room on a full disk alone is no reason to start: the viewer has enough film', async () => {
   let disk = (26 * 3 + 2) * BLOCK;
   freeSpace.bytes = (dir) => left(disk, dir) * 1000;
