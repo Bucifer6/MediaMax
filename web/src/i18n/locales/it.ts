@@ -6476,7 +6476,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'player.reason.deviceCantPlay': 'il dispositivo non può riprodurre {format}',
   'player.reason.playingCopy': 'Riproduzione della versione {copy}: il file {main} andrebbe convertito',
   'player.reason.convertingCopy': 'Conversione della versione {copy}: il file {main} richiede più lavoro',
-  'player.reason.startsSmaller': 'Parte a {now}: questo server non riusciva a stare al passo a {before}',
+  'player.reason.startsSmaller': 'Parte in {now}: questo server non riusciva a stare al passo in {before}',
 
   // Server-written texts shown in the admin pages (hardware report, session breakdown, import) and download status
   'admin.hwText.noHwEncoder': 'Non è stato trovato nessun encoder hardware funzionante, quindi la transcodifica resta sulla CPU.',

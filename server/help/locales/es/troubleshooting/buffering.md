@@ -53,9 +53,9 @@ Cuando todo eso no basta, el servidor reduce la imagen: por ejemplo, 720p en lug
 - **En otros navegadores, en cualquier navegador de un iPhone o iPad, en las TV y en las apps para teléfono y TV**, la película conserva su resolución y la siguiente del mismo tipo empieza con una menor.
 - **Con Automática**, el reproductor elige la resolución por sí mismo, veas donde veas. La siguiente película del mismo tipo tiene menos resoluciones altas entre las que elegir.
 
-Las películas del mismo tipo empiezan después con una resolución que el servidor puede manejar, y **Motivo**, en Estadísticas para nerds, lo dice: *"Empieza en 720p: este servidor no daba abasto con 1080p"*. Cuando una película demuestra que al servidor le sobra capacidad, las que vienen después vuelven a empezar con una resolución mayor.
+Las películas del mismo tipo empiezan después con una resolución que el servidor puede manejar, y **Motivo**, en Estadísticas para nerds, lo dice: *"Empieza en 720p: este servidor no daba abasto con 1080p"*. Lo ves en el navegador y en las apps de TV para Samsung, LG y Hisense; las demás apps no lo muestran. Cuando una película demuestra que al servidor le sobra capacidad, las que vienen después vuelven a empezar con una resolución mayor.
 
-Administradores: esto es lo que significan las notas de **Administración → Resumen**.
+Administradores: esto es lo que significan las notas de **Administración → Resumen**. La línea *Empieza en* solo está en el Resumen de la app web, no en el de la app para teléfono.
 
 | Nota | Qué significa |
 |---|---|

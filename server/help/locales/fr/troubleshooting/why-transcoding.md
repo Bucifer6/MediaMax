@@ -95,6 +95,6 @@ Administrateurs : quand un titre a des copies mais est quand même converti, **A
 
 ## Trop de transcodages ? {#too-many-transcodes}
 
-Un transcodage se met en pause dès qu’environ 3 minutes sont prêtes d’avance, et reprend à temps, avant qu’elles ne soient épuisées. Sous Windows, il faut pour cela le FFmpeg fourni avec {{product}}, et le fichier du film ne peut être ni déplacé, ni remplacé, ni supprimé tant que le film n’est pas fermé.
+Un transcodage se met en pause dès qu’environ 3 minutes sont prêtes d’avance, et reprend à temps, avant qu’elles ne soient épuisées. Sous Windows, il faut pour cela le FFmpeg fourni avec {{product}}, et tant que le film n’est pas fermé, la carte graphique qui le convertit reste utilisée et son fichier ne peut être ni déplacé, ni remplacé, ni supprimé.
 
 Administrateurs : un GPU rend le transcodage peu coûteux. Voir [Transcodage matériel et Détecter le matériel](help:admin-transcoding).

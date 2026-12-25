@@ -95,6 +95,6 @@ Administratori: când un titlu are copii, dar este totuși convertit, **Administ
 
 ## Prea multe transcodări? {#too-many-transcodes}
 
-O transcodare face pauză când sunt gata cam 3 minute înaintea celui care se uită și continuă din timp, înainte să se termine. Pe Windows e nevoie pentru asta de FFmpeg-ul care vine cu {{product}}, iar fișierul filmului nu poate fi mutat, înlocuit sau șters până când filmul este închis.
+O transcodare face pauză când sunt gata cam 3 minute înaintea celui care se uită și continuă din timp, înainte să se termine. Pe Windows e nevoie pentru asta de FFmpeg-ul care vine cu {{product}}, iar până când filmul este închis, placa video care îl convertește rămâne ocupată și fișierul lui nu poate fi mutat, înlocuit sau șters.
 
 Administratori: un GPU face transcodarea ieftină. Vezi [Transcodare hardware și detectarea hardware-ului](help:admin-transcoding).

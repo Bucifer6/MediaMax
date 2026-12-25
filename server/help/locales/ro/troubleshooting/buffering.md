@@ -53,9 +53,9 @@ Când nici asta nu ajunge, serverul micșorează imaginea: de exemplu 720p în l
 - **În alte browsere, în orice browser de pe iPhone sau iPad, pe televizoare și în aplicațiile de telefon și TV**, filmul își păstrează rezoluția, iar următorul de același fel începe la una mai mică.
 - **Cu Automat**, playerul alege singur rezoluția, oriunde te uiți. Următorul film de același fel are mai puține rezoluții mari din care să aleagă.
 
-Filmele de același fel încep apoi la o rezoluție pe care serverul o poate duce, iar rândul **De ce** din Statistici detaliate îți spune asta: *"Începe la 720p: serverul nu a ținut pasul la 1080p"*. Când un film arată că serverul are putere din plin, cele de după el încep din nou la o rezoluție mai mare.
+Filmele de același fel încep apoi la o rezoluție pe care serverul o poate duce, iar rândul **De ce** din Statistici detaliate îți spune asta: *"Începe la 720p: serverul nu a ținut pasul la 1080p"*. Vezi asta în browser și în aplicațiile TV pentru Samsung, LG și Hisense; celelalte aplicații nu o arată. Când un film arată că serverul are putere din plin, cele de după el încep din nou la o rezoluție mai mare.
 
-Administratori: iată ce înseamnă notele din **Administrare → Prezentare generală**.
+Administratori: iată ce înseamnă notele din **Administrare → Prezentare generală**. Rândul *Începe la* apare doar în Prezentarea generală din aplicația web, nu și în cea din aplicația de telefon.
 
 | Notă | Ce înseamnă |
 |---|---|

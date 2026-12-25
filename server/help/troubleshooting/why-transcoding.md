@@ -95,6 +95,6 @@ Admins: when a title has copies but is converted all the same, **Admin → Overv
 
 ## Too many transcodes?
 
-A transcode pauses once about 3 minutes are ready ahead of the viewer, and goes on in time, before they run out. On Windows this needs the FFmpeg that comes with {{product}}, and the film's file can't be moved, replaced or deleted until the film is closed.
+A transcode pauses once about 3 minutes are ready ahead of the viewer, and goes on in time, before they run out. On Windows this needs the FFmpeg that comes with {{product}}, and until the film is closed, the graphics card that converts it stays in use and its file can't be moved, replaced or deleted.
 
 Admins: a GPU makes transcoding cheap. See [Hardware transcoding and Detect hardware](help:admin-transcoding).

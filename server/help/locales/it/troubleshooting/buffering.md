@@ -53,14 +53,14 @@ Quando tutto questo non basta, il server riduce l'immagine: per esempio 720p inv
 - **Negli altri browser, in qualsiasi browser su iPhone o iPad, sulle TV e nelle app per telefono e TV** il film mantiene la sua risoluzione e il successivo dello stesso tipo parte da una più bassa.
 - **Con Auto** è il player a scegliere la risoluzione, ovunque tu guardi. Il film successivo dello stesso tipo ha meno risoluzioni alte tra cui scegliere.
 
-I film dello stesso tipo partono poi da una risoluzione che il server riesce a gestire, e **Motivo** in Statistiche per nerd lo dice: *"Parte a 720p: questo server non riusciva a stare al passo a 1080p"*. Quando un film mostra che il server ha margine in abbondanza, quelli dopo ripartono da una risoluzione più alta.
+I film dello stesso tipo partono poi da una risoluzione che il server riesce a gestire, e **Motivo** in Statistiche per nerd lo dice: *"Parte in 720p: questo server non riusciva a stare al passo in 1080p"*. Lo vedi nel browser e nelle app TV per Samsung, LG e Hisense; le altre app non lo mostrano. Quando un film mostra che il server ha margine in abbondanza, quelli dopo ripartono da una risoluzione più alta.
 
-Amministratori: ecco che cosa significano le note in **Amministrazione → Panoramica**.
+Amministratori: ecco che cosa significano le note in **Amministrazione → Panoramica**. La riga *Parte in* è solo nella Panoramica dell'app web, non in quella dell'app per telefono.
 
 | Nota | Che cosa significa |
 |---|---|
 | *"Immagine ridotta a 720p: questo server non riusciva a convertire 1080p al ritmo della riproduzione"* | Il film continua con un'immagine più piccola. |
-| *"Parte a 720p: questo server non riusciva a stare al passo a 1080p"* | Un film precedente era troppo per il server a 1080p, quindi questo è partito da una risoluzione più bassa. |
+| *"Parte in 720p: questo server non riusciva a stare al passo in 1080p"* | Un film precedente era troppo per il server in 1080p, quindi questo è partito da una risoluzione più bassa. |
 | *"Il file viene letto più lentamente di quanto viene riprodotto: controlla il disco o la condivisione di rete"* | Il file del film arriva troppo lentamente. Un'immagine più piccola non aiuterebbe, quindi la risoluzione resta la stessa. Controlla il disco, la condivisione di rete o lo spazio cloud in cui si trova. |
 | *"Il 4K HDR è troppo per il processore di questo server: attiva l'accelerazione hardware"* | Il processore è troppo lento per questo film e il server non ha altro da cambiare. Serve una GPU. |
 

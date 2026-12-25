@@ -95,6 +95,6 @@ Administradores: cuando un título tiene copias y aun así se convierte, **Admin
 
 ## ¿Demasiadas transcodificaciones? {#too-many-transcodes}
 
-Una transcodificación se pausa cuando hay unos 3 minutos listos por delante de quien mira, y sigue a tiempo, antes de que se agoten. En Windows esto requiere el FFmpeg que viene con {{product}}, y el archivo de la película no se puede mover, sustituir ni borrar hasta que se cierre la película.
+Una transcodificación se pausa cuando hay unos 3 minutos listos por delante de quien mira, y sigue a tiempo, antes de que se agoten. En Windows esto requiere el FFmpeg que viene con {{product}}, y hasta que se cierre la película, la tarjeta gráfica que la convierte sigue en uso y su archivo no se puede mover, sustituir ni borrar.
 
 Administradores: una GPU hace que transcodificar salga barato. Consulta [Transcodificación por hardware y Detectar hardware](help:admin-transcoding).

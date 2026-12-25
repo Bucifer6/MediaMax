@@ -53,13 +53,13 @@ Quand tout cela ne suffit pas, le serveur réduit l’image : par exemple 720p a
 - **Dans les autres navigateurs, dans tous ceux d’un iPhone ou d’un iPad, sur les téléviseurs et dans les apps pour téléphone et TV**, le film garde sa résolution et le suivant du même type démarre avec une résolution plus basse.
 - **Avec Auto**, le lecteur choisit lui-même la résolution, où que vous regardiez. Le film suivant du même type a moins de hautes résolutions parmi lesquelles choisir.
 
-Les films du même type démarrent ensuite à une résolution que le serveur peut tenir, et **Raison**, dans Statistiques pour les geeks, le dit : *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"*. Quand un film montre que le serveur a largement de la marge, ceux d’après démarrent de nouveau à une résolution plus haute.
+Les films du même type démarrent ensuite à une résolution que le serveur peut tenir, et **Raison**, dans Statistiques pour les geeks, le dit : *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"*. Vous le voyez dans un navigateur et dans les apps TV pour Samsung, LG et Hisense ; les autres apps ne l’affichent pas. Quand un film montre que le serveur a largement de la marge, ceux d’après démarrent de nouveau à une résolution plus haute.
 
-Administrateurs : voici ce que signifient les notes de **Administration → Vue d’ensemble**.
+Administrateurs : voici ce que signifient les notes de **Administration → Vue d’ensemble**. La ligne *Démarrage en* n’apparaît que dans la Vue d’ensemble de l’application web, pas dans celle de l’app pour téléphone.
 
 | Note | Ce qu’elle signifie |
 |---|---|
-| *"Image réduite à 720p : ce serveur n’arrivait pas à convertir le 1080p au rythme de la lecture"* | Le film continue avec une image plus petite. |
+| *"Image réduite à 720p : ce serveur n’arrivait pas à convertir en 1080p au rythme de la lecture"* | Le film continue avec une image plus petite. |
 | *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"* | Un film précédent était trop lourd pour le serveur en 1080p, donc celui-ci a démarré à une résolution plus basse. |
 | *"Le fichier arrive trop lentement pour la lecture : vérifiez le disque ou le partage réseau"* | Le fichier du film arrive trop lentement. Une image plus petite n’y changerait rien, donc la résolution reste la même. Vérifiez le disque, le partage réseau ou l’espace cloud où il se trouve. |
 | *"La 4K HDR est trop lourde pour le processeur de ce serveur : activez l’accélération matérielle"* | Le processeur est trop lent pour ce film et le serveur ne peut plus rien changer. Il faut un GPU. |

@@ -53,9 +53,9 @@ When all that isn't enough, the server makes the picture smaller: 720p instead o
 - **In other browsers, in any browser on an iPhone or iPad, on TVs and in the phone and TV apps**, a film keeps its size, and the next one like it starts smaller.
 - **With Auto** the player picks the size itself, wherever you watch. The next film like it has fewer large sizes to pick from.
 
-Films like it then start at a size that the server can manage, and **Why** in Stats for nerds says so: *"Starting at 720p: this server could not keep up at 1080p"*. When a film shows that the server has plenty to spare, the ones after it start larger again.
+Films like it then start at a size that the server can manage, and **Why** in Stats for nerds says so: *"Starting at 720p: this server could not keep up at 1080p"*. You see that in a browser and in the TV apps for Samsung, LG and Hisense; the other apps don't show it. When a film shows that the server has plenty to spare, the ones after it start larger again.
 
-Admins: this is what the notes on **Admin → Overview** mean.
+Admins: this is what the notes on **Admin → Overview** mean. The *Starting at* line is only in the web app's Overview, not in the phone app's.
 
 | Note | What it means |
 |---|---|

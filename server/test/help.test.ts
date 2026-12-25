@@ -116,6 +116,28 @@ test('what the player and the dashboard say about a slow server is quoted word f
   }
 });
 
+test('the help says where that line can be seen: not in the phone and TV app', async () => {
+  const { filmNotes } = await import('../src/services/transcoder.ts');
+  const line = filmNotes.startsSmaller({ tooMuch: 1080, size: 720 });
+  for (const { code, body, t } of await inEveryLanguage('buffering')) {
+    const lines = body.split('\n');
+    const quoted = `*"${i18nCore.translateReason(line, t)}"*`;
+    const viewers = lines.find((l) => l.includes(quoted) && !l.startsWith('|'));
+    assert.match(viewers ?? '', /Samsung, LG/, `${code}: which apps have Stats for nerds`);
+    const row = lines.findIndex((l) => l.startsWith('|') && l.includes(quoted));
+    const above = lines.slice(0, row).findLast((l) => l && !l.startsWith('|'));
+    assert.match(above ?? '', /\bweb\b/, `${code}: whose Overview has this line`);
+  }
+});
+
+test('the help says what stays in use on Windows while a film is watched: its file and the graphics card', async () => {
+  const card: Record<string, string> = { en: 'graphics card', es: 'tarjeta gráfica', fr: 'carte graphique', it: 'scheda video', ro: 'placa video' };
+  for (const { code, body } of await inEveryLanguage('why-transcoding')) {
+    const about = body.split('\n').find((l) => l.includes('Windows') && l.includes('FFmpeg'));
+    assert.ok(about?.includes(card[code]), `${code}: nothing about the graphics card in "${about}"`);
+  }
+});
+
 test('the help says with which presets the faster setting can wait until the next film', async () => {
   const { nextStep } = await import('../src/services/keepUp.ts');
   const slow = {

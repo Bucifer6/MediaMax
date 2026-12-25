@@ -91,10 +91,10 @@ Amministratori: quando un titolo ha delle copie ma viene comunque convertito, **
 
 ## Parte con un'immagine più piccola {#smaller-start}
 
-*"Parte a 720p: questo server non riusciva a stare al passo a 1080p"*: non è il motivo per cui il video viene convertito, ma quello per cui la sua immagine è più piccola di quanto ti aspetteresti. Il server non è riuscito a convertire un film precedente dello stesso tipo al ritmo della riproduzione, quindi questo parte da una risoluzione che il server riesce a gestire. Vedi [Un'immagine più piccola](help:buffering#smaller-picture).
+*"Parte in 720p: questo server non riusciva a stare al passo in 1080p"*: non è il motivo per cui il video viene convertito, ma quello per cui la sua immagine è più piccola di quanto ti aspetteresti. Il server non è riuscito a convertire un film precedente dello stesso tipo al ritmo della riproduzione, quindi questo parte da una risoluzione che il server riesce a gestire. Vedi [Un'immagine più piccola](help:buffering#smaller-picture).
 
 ## Troppe transcodifiche? {#too-many-transcodes}
 
-Una transcodifica va in pausa quando ci sono circa 3 minuti già pronti davanti a chi guarda, e riprende in tempo, prima che finiscano. Su Windows serve per questo l'FFmpeg fornito con {{product}}, e il file del film non può essere spostato, sostituito o eliminato finché il film non viene chiuso.
+Una transcodifica va in pausa quando ci sono circa 3 minuti già pronti davanti a chi guarda, e riprende in tempo, prima che finiscano. Su Windows serve per questo l'FFmpeg fornito con {{product}}, e finché il film non viene chiuso, la scheda video che lo converte resta in uso e il suo file non può essere spostato, sostituito o eliminato.
 
 Amministratori: una GPU rende la transcodifica poco costosa. Vedi [Transcodifica hardware e Rileva hardware](help:admin-transcoding).

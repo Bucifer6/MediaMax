@@ -220,20 +220,29 @@ test('transcode reasons: every form the server writes is translated; unknown tex
 test('every note a film\'s conversion can have is translated', async () => {
   const { filmNotes } = await import('../src/services/transcoder.ts');
   const { startsSmaller, smaller, ...plain } = filmNotes;
-  const notes = [...Object.values(plain), smaller(1080, 720, {}), smaller(2160, 1440, { width: 3840, height: 2160 })];
+  const from4k = smaller(2160, 1440, { width: 3840, height: 2160 });
+  const notes = [...Object.values(plain), smaller(1080, 720, {}), from4k];
+  const line = startsSmaller({ tooMuch: 1080, size: 720 });
   // (One with sizes in it needs a line of its own above.)
   assert.ok(notes.every((n) => typeof n === 'string'), 'a new note is written with values in it: add it to this test');
   const tEn = core.createTranslator('en', en, en);
   for (const [code, cat] of Object.entries(CATALOGS)) {
     const t = core.createTranslator(code, cat as core.Catalog, en);
     for (const n of notes) assert.notEqual(core.translateFilmNote(n, t), n, `${code}: "${n}" not translated`);
-    const line = startsSmaller({ tooMuch: 1080, size: 720 });
     const out = core.translateReason(line, t);
     assert.notEqual(out, line, `${code}: "${line}" not translated`);
-    assert.ok(out.includes('720p') && out.includes('1080p'), `${code}: a size is missing in "${out}"`);
+    // Every language names the new size first. The other way round it would say the opposite.
+    for (const text of [out, core.translateFilmNote(smaller(1080, 720, {}), t)]) assert.match(text, /720p.*1080p/, `${code}: a size is missing or in the wrong place`);
+    // It is "le 1080p" in French but "la 4K", and "a 1080p" in Italian but "in 4K": one text has to fit both.
+    const wrong = ({ fr: /\ble 4K/, it: /\ba 4K/ } as Partial<Record<string, RegExp>>)[code];
+    for (const text of [core.translateFilmNote(from4k, t), core.translateReason('Starting at 1440p: this server could not keep up at 4K', t)]) {
+      assert.match(text, /1440p.*4K/, `${code}: a size is missing or in the wrong place`);
+      if (wrong) assert.doesNotMatch(text, wrong, `${code}: 4K reads wrong`);
+    }
     assert.equal(core.translateFilmNote('something new', t), 'something new');
   }
   for (const n of notes) assert.equal(core.translateFilmNote(n, tEn), n, 'English reads exactly as the server wrote it');
+  assert.equal(core.translateReason(line, tEn), line, 'and so does the viewer\'s line');
 });
 
 test('the reasons the server writes are the ones translateReason knows', () => {
