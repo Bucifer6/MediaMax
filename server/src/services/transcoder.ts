@@ -2506,9 +2506,11 @@ export class TranscodeJob {
     let doubtSince: number | null = null;
     let justAsked = true;
     return this.whileWaiting(f, { n, since: askedAt }, timeoutMs, signal, () => {
-      // (Finished since the last look: is it the run's newest?)
-      if (n > f.made && f.parts.has(n)) this.step();
-      if (f.parts.has(n)) {
+      // One look says whether it is there. A part that gets its name between two of them would go out without step() having
+      // taken it in as the run's newest: nobody would ask then whether it was cut short.
+      const there = f.parts.has(n);
+      if (there && n > f.made) this.step();
+      if (there && f.parts.has(n)) {
         if (this.maybeShort(f, n) && filmTiming.now() - (doubtSince ??= filmTiming.now()) < DOUBT_MS) return null;
         return f.parts.path(n);
       }
