@@ -3,7 +3,7 @@ title: Buffering and slow streams
 summary: What to try when videos stop to load, start slowly or look blurry.
 section: troubleshooting
 audience: everyone
-keywords: buffering, loading, spinning, slow, stutter, stops, pauses, lag, blurry, low quality, wifi, bandwidth, playback error
+keywords: buffering, loading, spinning, slow, stutter, stops, pauses, lag, blurry, low quality, wifi, bandwidth, playback error, smaller picture, lower resolution, slow server
 related: streaming-quality, why-transcoding, remote-connection
 order: 2
 ---
@@ -34,6 +34,43 @@ The server's upload speed limits everyone watching from outside. Choose a lower 
 ## It happens to everyone
 
 If several people see buffering at once, the server may be overloaded by transcodes. Tell your admin; they can check **Admin → Overview** for active sessions.
+
+## When the server can't keep up: a faster setting {#faster-setting}
+
+When the server can't convert a film as fast as it plays, it does something about that by itself:
+
+1. **Other films make room.** Films that are converted well ahead of their viewers rest for a moment, so that the server has more time for the one that is starting or about to stop. They go on playing from what is ready, and they rest for at most 20 seconds a minute for each viewer who needs that time.
+2. **A faster setting.** If the processor does the converting, the film goes on with a faster setting. The picture stays almost the same. When a film can't change its setting while it plays, the next one like it begins with the faster one.
+3. **A smaller picture**, but only when that isn't enough: see [A smaller picture](help:buffering#smaller-picture).
+
+Admins: with a faster setting, **Admin → Overview** shows *"Faster setting used: this server could not keep up"* on the film. You don't have to do anything, but [hardware transcoding](help:admin-transcoding) takes this work off the processor.
+
+## A smaller picture {#smaller-picture}
+
+When all that isn't enough, the server makes the picture smaller: 720p instead of 1080p, for example, then 480p if it has to, but never below 360p.
+
+- **In Chrome, Edge and similar browsers**, with *Original* or a quality you picked yourself, this can happen in the middle of a film. The picture then stays smaller for the rest of the film.
+- **In other browsers, in any browser on an iPhone or iPad, on TVs and in the phone and TV apps**, a film keeps its size, and the next one like it starts smaller.
+- **With Auto** the player picks the size itself, wherever you watch, and that can happen before the server does anything. The next film like it has fewer large sizes to pick from, but only once the server has learned enough from this one. That can take a few minutes: from a film that you stop sooner it may learn nothing.
+
+Films like it then start at a size that the server can manage, and **Why** in Stats for nerds says so: *"Starting at 720p: this server could not keep up at 1080p"*. You see that in a browser and in the TV apps for Samsung, LG and Hisense; the other apps don't show it. When a film shows that the server has plenty to spare, the ones after it start larger again.
+
+Films from an IPTV provider are an exception: when one is slow, the picture stays as it is, in that film and in the next ones. It may be the provider that is slow, and then a smaller picture wouldn't help.
+
+Admins: this is what the notes on **Admin → Overview** mean. The *Starting at* line is only in the web app's Overview, not in the phone app's.
+
+| Note | What it means |
+|---|---|
+| *"Picture lowered to 720p: this server could not convert 1080p as fast as it plays"* | The film goes on with a smaller picture. |
+| *"Starting at 720p: this server could not keep up at 1080p"* | An earlier film was too much for the server at 1080p, so this one began smaller. |
+| *"Reading the file is slower than playback: check the disk or network share"* | The film's file comes in too slowly. A smaller picture wouldn't help, so the size stays. Check the disk, network share or cloud drive that it is on. |
+| *"4K HDR is too much for this server's processor: turn on hardware conversion"* | The processor is too slow for this film, and there is nothing left that the server could change. It takes a GPU. |
+
+What helps:
+
+- [Hardware transcoding](help:admin-transcoding): a GPU converts much faster than the processor.
+- Fewer conversions at the same time.
+- A 1080p copy beside a 4K film: many devices can play it as it is, and then nothing has to be converted (see [Another copy of the title](help:why-transcoding#another-copy)).
 
 ## A moment's wait after a skip {#after-a-skip}
 

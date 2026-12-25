@@ -1658,7 +1658,7 @@ async function playChannelOn(
     s = registerSession({
       ...base, method: 'live', job: null,
       details: reencode ? det('HLS (re-encoded)', `Video re-encoded to progressive H.264 (${sh.job.opts.maxHeight ?? 1080}p, ${sh.job.opts.bitrate} kbps) for this player, shared with other viewers who need it`) : det('HLS (remux)', 'Remuxed to HLS, shared with other viewers of this channel'),
-      onStop: release,
+      onStop: release, shared: { jobId: sh.job.id, viewers: () => sh.refs },
     });
   } catch (e) {
     // Startup failed or the session was refused: give the reference back (the job and upstream must not leak).

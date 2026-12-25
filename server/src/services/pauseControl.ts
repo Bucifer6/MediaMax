@@ -19,17 +19,18 @@ export function pauseWay(o: { platform: string; remote: boolean; mode: 'transcod
   return o.platform === 'win32' && !o.remote ? 'keys' : 'signals';
 }
 
-export function readConversionTest(words: string | undefined): { pause: PauseWay | null; room: boolean } {
+export function readConversionTest(words: string | undefined): { pause: PauseWay | null; room: boolean; keepUp: boolean } {
   const list = (words ?? '').split(',').map((w) => w.trim());
-  return { pause: list.includes('keys') ? 'keys' : list.includes('signals') ? 'signals' : null, room: !list.includes('no-room') };
+  return { pause: list.includes('keys') ? 'keys' : list.includes('signals') ? 'signals' : null, room: !list.includes('no-room'), keepUp: !list.includes('no-keep-up') };
 }
 
 /**
- * For tests and measurements only, not a setting: VIBE_CONVERSION_TEST, a comma list of `keys`, `signals` and `no-room`,
- * read once at the start. `pause` replaces pauseWay's answer for the films and remuxes that this server converts itself.
+ * For tests and measurements only, not a setting: VIBE_CONVERSION_TEST, a comma list of `keys`, `signals`, `no-room` and
+ * `no-keep-up`, read once at the start. `pause` replaces pauseWay's answer for the films and remuxes that this server converts
+ * itself. `room` and `keepUp` are false when nobody is held (room.ts), and when a slow conversion stays as it is (keepUp.ts).
  */
 export const conversionTest = readConversionTest(envVar('CONVERSION_TEST'));
-if (envVar('CONVERSION_TEST')) log.warn(`VIBE_CONVERSION_TEST=${envVar('CONVERSION_TEST')}: conversions are paused in another way than usual. This is for tests only.`);
+if (envVar('CONVERSION_TEST')) log.warn(`VIBE_CONVERSION_TEST=${envVar('CONVERSION_TEST')}: conversions don't work as they usually do. This is for tests only.`);
 
 /**
  * Whether a converter (by its path) knows the pause key, once a run of it has answered one, or has ignored one while it was at
@@ -132,6 +133,11 @@ export class PauseControl {
   /** It has been told to pause, and does so as far as is known. */
   get paused(): boolean {
     return this.sent && this.canPause && !this.over;
+  }
+
+  /** Since when it really stands still: a signal needs no answer, a key does. null: it is at work, as far as is known. */
+  get stillSince(): number | null {
+    return this.since;
   }
 
   /** false: it can't be paused, or has ignored the key. */

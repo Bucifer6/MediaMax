@@ -3,22 +3,19 @@
 // one with its keys: pause-keys.test.ts. A worker's: worker-socket.test.ts.
 import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { PauseWay } from '../src/services/pauseControl.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
-import type { FakeEnv } from './film-fake.ts';
 import type { Job } from './film-jobs.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { config } = await import('../src/config.ts');
 const { PauseControl, PauseLineFilter, answerTiming, conversionTest, converterStart, pauseWay, pausing, readConversionTest, sendPause, usableWay } = await import('../src/services/pauseControl.ts');
-const { converterSpawn } = await import('../src/services/transcoder.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { fakeConverter, sleep, until } = await import('./film-fake.ts');
+const { PAUSE_WORDS, listenedTo, sleep, until } = await import('./film-fake.ts');
 const { ask, filmJob, play, said, workerJob } = await import('./film-jobs.ts');
 type Control = InstanceType<typeof PauseControl>;
 /** What pauses a job's run. */
@@ -50,10 +47,11 @@ test('a key is sent as one letter, without a line end: that would let the conver
 });
 
 test('VIBE_CONVERSION_TEST: a list of words, and nothing without it', () => {
-  assert.deepEqual(readConversionTest(undefined), { pause: null, room: true });
-  assert.deepEqual(readConversionTest(''), { pause: null, room: true });
-  assert.deepEqual(readConversionTest('keys'), { pause: 'keys', room: true });
-  assert.deepEqual(readConversionTest(' signals , no-room'), { pause: 'signals', room: false });
+  assert.deepEqual(readConversionTest(undefined), { pause: null, room: true, keepUp: true });
+  assert.deepEqual(readConversionTest(''), { pause: null, room: true, keepUp: true });
+  assert.deepEqual(readConversionTest('keys'), { pause: 'keys', room: true, keepUp: true });
+  assert.deepEqual(readConversionTest(' signals , no-room'), { pause: 'signals', room: false, keepUp: true });
+  assert.deepEqual(readConversionTest('no-keep-up'), { pause: null, room: true, keepUp: false });
 });
 
 for (const [system, end] of [['Linux', '\n'], ['Windows', '\r\n']] as const) {
@@ -273,6 +271,30 @@ test('paused time counts from the signal, or from the converter\'s answer to the
   assert.equal(k.pause.pausedMs(), 3000);
 });
 
+test('it really stands still from the signal, or from the converter\'s answer to the key, until it may go on', () => {
+  const s = run('signals');
+  assert.equal(s.pause.stillSince, null);
+  s.pass(500);
+  s.pause.set('room', true);
+  s.pass(500);
+  assert.equal(s.pause.stillSince, 1500);
+  s.pause.set('room', false);
+  assert.equal(s.pause.stillSince, null);
+  const k = run();
+  k.pause.set('room', true);
+  k.pass(500);
+  assert.deepEqual([k.pause.paused, k.pause.stillSince], [true, null]);
+  k.pause.sawPauseLine();
+  k.pass(500);
+  assert.equal(k.pause.stillSince, 1500);
+  k.pause.end();
+  assert.equal(k.pause.stillSince, null);
+  const deaf = run();
+  deaf.pause.set('room', true);
+  deaf.pass(60_000);
+  assert.deepEqual([deaf.pause.works, deaf.pause.stillSince], [false, null]);
+});
+
 let runs = 0;
 /** A run of the converter `name` whose words and time the test plays. `atWork`: it has made something. */
 function started(name: string, atWork = true) {
@@ -344,32 +366,6 @@ test('a key for a converter that is gone harms nobody', async () => {
 
 /* ------------------------------- the jobs -------------------------------- */
 
-type Run = { args: string[]; stdin: unknown; sent: string[]; p: ChildProcess };
-/** The fake converter; `sent`: every signal and every key that a run of it gets. The signals to pause are only written down. */
-function listenedTo(env?: (run: number) => FakeEnv) {
-  const fake = fakeConverter(env);
-  const spawnIt = converterSpawn.run;
-  const runs: Run[] = [];
-  converterSpawn.run = (file, args, o) => {
-    const p = spawnIt(file, args, o);
-    const run: Run = { args, stdin: (o.stdio as unknown[])[0], sent: [], p };
-    const kill = p.kill.bind(p);
-    p.kill = (signal) => {
-      run.sent.push(String(signal));
-      return signal === 'SIGSTOP' || signal === 'SIGCONT' || kill(signal);
-    };
-    if (p.stdin) {
-      const write = p.stdin.write.bind(p.stdin) as (d: string) => boolean;
-      p.stdin.write = ((d: string) => {
-        run.sent.push(d);
-        return write(d);
-      }) as typeof p.stdin.write;
-    }
-    runs.push(run);
-    return p;
-  };
-  return { fake, runs };
-}
 /** For the rest of the test, as VIBE_CONVERSION_TEST does. */
 const force = (way: PauseWay) => {
   conversionTest.pause = way;
@@ -388,11 +384,10 @@ const ticking = (job: Job, what: string, ok: () => boolean) => until(what, () =>
   job.tick();
   return ok();
 });
-const WORDS = { signals: ['SIGSTOP', 'SIGCONT'], keys: ['p', 'u'] } as const;
 const REMUX = { mode: 'remux', videoCopy: true } as const;
 
 for (const way of ['keys', 'signals'] as const) {
-  const [pause, goOn] = WORDS[way];
+  const [pause, goOn] = PAUSE_WORDS[way];
 
   test(`a prepared remux waits for Play; ${way === 'keys' ? 'after that it is never paused' : 'after that it is paused when it is far ahead'} (${way})`, async () => {
     const { fake, runs } = listenedTo(() => ({ FAKE_PART_MS: 20 }));

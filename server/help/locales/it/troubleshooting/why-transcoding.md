@@ -8,7 +8,7 @@ related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
 order: 1
 ---
 
-Premi <kbd>I</kbd> nel player (oppure **Info** / **Blu** sul telecomando della TV) per aprire *Statistiche per nerd*. La riga **Riproduzione** mostra come ti arriva il video, e la riga **Motivo** elenca le ragioni. Ogni motivo rimanda alla sua spiegazione qui sotto.
+Premi <kbd>I</kbd> nel player (oppure **Info** / **Blu** sul telecomando, nelle app TV per Samsung, LG e Hisense) per aprire *Statistiche per nerd*. La riga **Riproduzione** mostra come ti arriva il video, e la riga **Motivo** elenca le ragioni. Ogni motivo rimanda alla sua spiegazione, quasi sempre qui sotto.
 
 ## Riproduzione diretta, remux e transcodifica {#methods}
 
@@ -89,8 +89,12 @@ Nell'app per telefono e TV puoi scegliere una versione nella pagina del titolo: 
 
 Amministratori: quando un titolo ha delle copie ma viene comunque convertito, **Amministrazione → Panoramica** dice perché ogni copia non è stata usata, per esempio *"Copia 1080p non usata: dura 14 s in meno"* (un altro montaggio) o *"Copia 1080p non usata: nessuna traccia audio corrispondente"*.
 
+## Parte con un'immagine più piccola {#smaller-start}
+
+*"Parte in 720p: questo server non riusciva a stare al passo in 1080p"*: non è il motivo per cui il video viene convertito, ma quello per cui la sua immagine è più piccola di quanto ti aspetteresti. Il server non è riuscito a convertire un film precedente dello stesso tipo al ritmo della riproduzione, quindi questo parte da una risoluzione che il server riesce a gestire. Vedi [Un'immagine più piccola](help:buffering#smaller-picture).
+
 ## Troppe transcodifiche? {#too-many-transcodes}
 
-Una transcodifica va in pausa quando ci sono circa 3 minuti già pronti davanti a chi guarda, e riprende in tempo, prima che finiscano. Su Windows serve per questo l'FFmpeg fornito con {{product}}, e il file del film non può essere spostato, sostituito o eliminato finché il film non viene chiuso.
+Una transcodifica va in pausa quando ci sono circa 3 minuti già pronti davanti a chi guarda, e riprende in tempo, prima che finiscano. Su Windows serve per questo l'FFmpeg fornito con {{product}} e, finché il film non viene chiuso, il suo file non può essere spostato, sostituito o eliminato e la scheda video che lo converte resta in uso.
 
 Amministratori: una GPU rende la transcodifica poco costosa. Vedi [Transcodifica hardware e Rileva hardware](help:admin-transcoding).

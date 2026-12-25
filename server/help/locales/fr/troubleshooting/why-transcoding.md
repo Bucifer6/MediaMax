@@ -8,7 +8,7 @@ related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
 order: 1
 ---
 
-Appuyez sur <kbd>I</kbd> dans le lecteur (ou **Infos** / **Bleu** sur une télécommande de TV) pour ouvrir *Statistiques pour les geeks*. La ligne **Lecture** indique comment la vidéo vous parvient, et la ligne **Raison** en donne les raisons. Chaque raison renvoie à son explication ci-dessous.
+Appuyez sur <kbd>I</kbd> dans le lecteur (ou **Infos** / **Bleu** sur la télécommande, dans les apps TV pour Samsung, LG et Hisense) pour ouvrir *Statistiques pour les geeks*. La ligne **Lecture** indique comment la vidéo vous parvient, et la ligne **Raison** en donne les raisons. Chaque raison renvoie à son explication, le plus souvent ci-dessous.
 
 ## Lecture directe, remux et transcodage {#methods}
 
@@ -89,8 +89,12 @@ Dans l’app pour téléphone et TV, vous pouvez choisir une version sur la page
 
 Administrateurs : quand un titre a des copies mais est quand même converti, **Administration → Vue d’ensemble** indique pourquoi chaque copie n’a pas été utilisée, par exemple *"Copie 1080p non utilisée : 14 s de moins"* (un autre montage) ou *"Copie 1080p non utilisée : aucune piste audio correspondante"*.
 
+## Démarrage avec une image plus petite {#smaller-start}
+
+*"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"* : ce n’est pas la raison pour laquelle la vidéo est convertie, mais celle pour laquelle son image est plus petite que prévu. Le serveur n’a pas pu convertir un film précédent du même type au rythme de la lecture, donc celui-ci démarre à une résolution que le serveur peut tenir. Voir [Une image plus petite](help:buffering#smaller-picture).
+
 ## Trop de transcodages ? {#too-many-transcodes}
 
-Un transcodage se met en pause dès qu’environ 3 minutes sont prêtes d’avance, et reprend à temps, avant qu’elles ne soient épuisées. Sous Windows, il faut pour cela le FFmpeg fourni avec {{product}}, et le fichier du film ne peut être ni déplacé, ni remplacé, ni supprimé tant que le film n’est pas fermé.
+Un transcodage se met en pause dès qu’environ 3 minutes sont prêtes d’avance, et reprend à temps, avant qu’elles ne soient épuisées. Sous Windows, il faut pour cela le FFmpeg fourni avec {{product}}, et tant que le film n’est pas fermé, son fichier ne peut être ni déplacé, ni remplacé, ni supprimé, et la carte graphique qui le convertit reste utilisée.
 
 Administrateurs : un GPU rend le transcodage peu coûteux. Voir [Transcodage matériel et Détecter le matériel](help:admin-transcoding).

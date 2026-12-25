@@ -62,6 +62,15 @@ Quand un appareil ne peut pas afficher une piste de sous-titres par lui-même, l
 | **Synology** | Associez `/dev/dri`. Si le test indique *permission denied*, exécutez `sudo chmod 666 /dev/dri/renderD128` (DSM le réinitialise au démarrage ; ajoutez-le comme tâche de démarrage). |
 | **Raspberry Pi 4** | `v4l2m2m`, H.264 uniquement, environ un flux 1080p. Le Pi 5 n’a pas d’encodeur matériel. |
 
+## Quand le serveur est trop lent {#too-slow}
+
+{{product}} fait de lui-même ce qu’il peut ; il n’y a rien à activer. Quand un film est converti plus lentement qu’il n’est lu, ceux qui ont beaucoup d’avance lui laissent la place. Il reçoit ensuite un réglage plus rapide, puis une image plus petite. [Mise en mémoire tampon et lecture lente](help:buffering#faster-setting) explique ce que remarquent les spectateurs et ce que signifient les notes de **Administration → Vue d’ensemble**.
+
+- Les films démarrent avec votre **Préréglage de l’encodeur** (plus bas). Quand le processeur n’arrive pas à suivre, c’est *superfast* qui est utilisé, sauf si le vôtre est déjà aussi rapide. Avec un préréglage plus lent que *veryfast*, certains films ne peuvent pas en changer pendant la lecture, souvent ceux qui ont un son surround : un tel film continue tel quel jusqu’à la fin, et le suivant du même type démarre avec *superfast*.
+- Le serveur retient ce qu’il a fallu à un film. D’autres du même type (même codec de sortie, au-dessus de 1080p ou non, HDR ou non, avec ou sans sous-titres incrustés) démarrent avec cela quand au moins autant de conversions sont en cours, TV en direct et téléchargements compris. Quand l’un d’eux montre, sur au moins cinq minutes de film, que le serveur a largement de la marge, les suivants retrouvent une image plus grande ou votre propre préréglage. Avec *Auto*, le lecteur baisse souvent lui-même la résolution avant. Le serveur peut alors avoir besoin de quelques minutes d’un film pour en apprendre quelque chose, et parfois il n’en apprend rien.
+- Le serveur l’oublie quand il redémarre, quand vous modifiez les paramètres de transcodage et après un nouveau test du matériel.
+- Les films convertis par une machine distante et ceux qui viennent d’un fournisseur IPTV reçoivent aussi le réglage plus rapide, mais leur image n’est pas réduite quand ils sont lents : rien ne distingue une connexion lente d’une conversion lente. Le serveur ne retient pas ce qu’il a fallu au film d’un fournisseur. Ce film commence en revanche avec ce qu’il a fallu aux autres films du serveur, donc parfois avec une image plus petite.
+
 ## Autres paramètres {#other-settings}
 
 | Paramètre | Ce que cela fait |
@@ -69,7 +78,7 @@ Quand un appareil ne peut pas afficher une piste de sous-titres par lui-même, l
 | **Activer le transcodage** | Si c’est désactivé, les appareils doivent lire l’original ou un remux. |
 | **Codecs de sortie préférés**, **Autoriser l’encodage HEVC**, **Autoriser l’encodage AV1** | Avec un encodeur matériel, les appareils qui lisent le HEVC ou l’AV1 le reçoivent à environ deux tiers du débit du H.264. Jamais encodé sur le CPU. |
 | **Transcodages simultanés max.** | Les transcodages supplémentaires attendent ou sont refusés. |
-| **Préréglage de l’encodeur** | Encodage CPU uniquement : les préréglages plus rapides utilisent moins de CPU mais donnent une image plus douce. |
+| **Préréglage de l’encodeur** | Encodage CPU uniquement : les préréglages plus rapides utilisent moins de CPU mais donnent une image plus douce. Quand un film n’arrive pas à suivre, ce film ou le suivant du même type reçoit un préréglage plus rapide (voir [plus haut](help:admin-transcoding#too-slow)). |
 | **Tone mapping HDR vers SDR** et **Tone mapping sur le GPU si possible** | Préserve des couleurs justes sur les écrans SDR. |
 | **Courbe de tone mapping** | La façon dont la luminosité HDR est comprimée en SDR : BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40 et ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear ou Gamma. *Automatique* conserve la valeur par défaut de chaque chaîne de traitement. libplacebo (Vulkan) dispose de toutes les courbes ; les chaînes CPU et OpenCL disposent de Hable, Reinhard, Möbius, Clip, Linear et Gamma (et de BT.2390 avec jellyfin-ffmpeg) ; VA-API et Quick Sync utilisent toujours la courbe du pilote. Une chaîne qui ne dispose pas de la courbe choisie utilise sa courbe par défaut. **Courbe par format HDR** en définit une différente pour HDR10, HDR10+, HLG ou Dolby Vision. |
 | **Tone mapping des aperçus de navigation et des miniatures** | Les films HDR ont des couleurs correctes dans les aperçus de la barre de lecture et les miniatures d’épisodes, au lieu de couleurs grises et délavées. Les aperçus créés auparavant sont recréés lors de la prochaine exécution de **Générer les aperçus de navigation**. |

@@ -6882,6 +6882,7 @@ export const en = {
   'player.reason.deviceCantPlay': 'device can’t play {format}',
   'player.reason.playingCopy': 'Playing the {copy} version: the {main} file would need converting',
   'player.reason.convertingCopy': 'Converting the {copy} version: the {main} file takes more work',
+  'player.reason.startsSmaller': 'Starting at {now}: this server could not keep up at {before}',
 
   // Server-written texts shown in the admin pages (hardware report, session breakdown, import) and download status
   'admin.hwText.noHwEncoder': 'No working hardware encoder was found, so transcoding stays on the CPU.',
@@ -6953,6 +6954,10 @@ export const en = {
   'admin.sessionText.copyNotUsed.missing': 'its file is missing',
   'admin.sessionText.copyNotUsed.remote': 'it is not on this server',
   'admin.sessionText.segmentDiskFull': 'The segment disk is full',
+  'admin.sessionText.fasterSetting': 'Faster setting used: this server could not keep up',
+  'admin.sessionText.smallerPicture': 'Picture lowered to {now}: this server could not convert {before} as fast as it plays',
+  'admin.sessionText.slowReading': 'Reading the file is slower than playback: check the disk or network share',
+  'admin.sessionText.hdrTooMuch': '4K HDR is too much for this server\'s processor: turn on hardware conversion',
   'admin.sessionText.hardware': 'Hardware: {name}',
   'admin.sessionText.software': 'Software (CPU)',
   'admin.sessionText.transcodingEntry': 'Transcoding entry: {name}',

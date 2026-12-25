@@ -58,8 +58,10 @@ order: 3                     # position within the section
   `<kbd>K</kbd>`. Other HTML is shown as text: the renderer never injects HTML.
 - Links: `[text](help:slug)` or `help:slug#anchor` for other articles, `/settings/playback` for app pages,
   `https://…` for the web. Links to admin-only articles render as plain text for non-admins.
-- Keep the anchors in `troubleshooting/why-transcoding.md` in step with `web/src/utils/helpLinks.ts`, which maps
-  the server's transcode reasons to them (the tests check both).
+- Keep the anchors in `troubleshooting/why-transcoding.md` and `buffering.md` in step with `web/src/utils/helpLinks.ts`,
+  which maps the server's transcode reasons to them (the tests check both). Notes of *Admin → Overview* are quoted in
+  `buffering.md` as they are in `shared/src/locales`, and so is the "Starting at 720p" line of "Why": change both together (a test
+  compares them).
 
 ## Checks
 
@@ -69,7 +71,7 @@ anchors, placeholders, search ranking and audiences. `npm test -w web` checks th
 ## Contextual help
 
 `<HelpLink slug="subtitles" />` (web) adds a "?" button that opens an article; admin pages pass `help="…"` to
-`AdminHeader`. The player's *Stats for nerds* links each "Why" reason to its section of *Why is it transcoding?*.
+`AdminHeader`. The player's *Stats for nerds* links each "Why" reason to the section that explains it, mostly in *Why is it transcoding?*.
 
 ## Diagnostics
 

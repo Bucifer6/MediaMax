@@ -47,15 +47,17 @@ test('articles: enough of them, valid front-matter, sections, related and links'
   assert.ok([...articles.values()].filter((a) => a.section === 'admin').every((a) => a.audience === 'admin'));
 });
 
-test('why-transcoding has an anchor for every reason the player links to', async () => {
+test('there is a section for every reason the player links to', async () => {
   const { articles } = help.loadHelp();
   const ids = new Set(articles.get('why-transcoding')!.headings.map((h) => h.id));
   for (const anchor of ['methods', 'video-codec', 'ten-bit', 'resolution', 'hdr-tone-mapping', 'dolby-vision-dual-layer', 'dolby-vision-ffmpeg', 'audio-format', 'audio-processing', 'container', 'bitrate', 'audio-track', 'transcoding-not-permitted', 'subtitles-burn-in']) {
     assert.ok(ids.has(anchor), `missing #${anchor}`);
   }
-  // The web map (reason text → anchor) only points at anchors that exist.
+  // The web map (reason text → article and anchor) only points at sections that exist.
   const map = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/utils/helpLinks.ts'), 'utf8');
-  for (const m of map.matchAll(/'why-transcoding#([\w-]+)'/g)) assert.ok(ids.has(m[1]), `web map points at missing #${m[1]}`);
+  const links = [...map.matchAll(/, '([\w-]+)#([\w-]+)'\]/g)];
+  assert.ok(links.length >= 15, `found ${links.length} links in the web map`);
+  for (const [, slug, anchor] of links) assert.ok(articles.get(slug)?.headings.some((h) => h.id === anchor), `web map points at missing ${slug}#${anchor}`);
 });
 
 test('translations: same articles, anchors, links and front-matter as English; every interface language covered', () => {
@@ -78,6 +80,74 @@ test('translations: same articles, anchors, links and front-matter as English; e
       assert.ok(!/\{\{(?!\s*(product|version)\s*\}\})/.test(a.body), `${lang}/${slug}: unknown placeholder`);
       if (lang === 'ro') assert.ok(!/[şţŞŢ]/.test(a.title + a.summary + a.body), `ro/${slug}: cedilla ş/ţ`);
     }
+  }
+});
+
+/** An article in every language, with the function that puts the server's texts into that language. */
+async function inEveryLanguage(slug: string) {
+  const { articles, locales } = help.loadHelp();
+  const { en } = await import('../src/services/i18n/locales/en.ts');
+  return Promise.all(i18nCore.LOCALES.map(async ({ code }) => {
+    const catalog = (await import(`../src/services/i18n/locales/${code}.ts`))[code];
+    const { body } = (code === 'en' ? articles : locales.get(code)!.articles).get(slug)!;
+    return { code, body, t: i18nCore.createTranslator(code, catalog, en) };
+  }));
+}
+
+test('what the player and the dashboard say about a slow server is quoted word for word, in every language', async () => {
+  const { filmNotes } = await import('../src/services/transcoder.ts');
+  const { startsSmaller, smaller, ...plain } = filmNotes;
+  const line = startsSmaller({ tooMuch: 1080, size: 720 });
+  for (const { code, body, t } of await inEveryLanguage('buffering')) {
+    for (const note of [...Object.values(plain), smaller(1080, 720, {})]) {
+      const text = i18nCore.translateFilmNote(note, t);
+      assert.ok(body.includes(text), `${code}/buffering: "${text}" is not explained`);
+    }
+  }
+  for (const slug of ['buffering', 'streaming-quality']) {
+    for (const { code, body, t } of await inEveryLanguage(slug)) assert.ok(body.includes(`*"${i18nCore.translateReason(line, t)}"*`), `${code}/${slug}: "${line}" is not quoted`);
+  }
+  // This page promises every reason of the "Why" line. The link of this one goes to the other page.
+  for (const { code, body, t } of await inEveryLanguage('why-transcoding')) {
+    const text = i18nCore.translateReason(line, t);
+    const about = body.split('\n').find((l) => l.includes(`*"${text}"*`));
+    assert.ok(about, `${code}/why-transcoding: "${text}" is not on the page`);
+    assert.ok(about.includes('(help:buffering#smaller-picture)'), `${code}/why-transcoding: no link to its explanation`);
+  }
+});
+
+test('the help says where that line can be seen: not in the phone and TV app', async () => {
+  const { filmNotes } = await import('../src/services/transcoder.ts');
+  const line = filmNotes.startsSmaller({ tooMuch: 1080, size: 720 });
+  for (const { code, body, t } of await inEveryLanguage('buffering')) {
+    const lines = body.split('\n');
+    const quoted = `*"${i18nCore.translateReason(line, t)}"*`;
+    const viewers = lines.find((l) => l.includes(quoted) && !l.startsWith('|'));
+    assert.match(viewers ?? '', /Samsung, LG/, `${code}: which apps have Stats for nerds`);
+    const row = lines.findIndex((l) => l.startsWith('|') && l.includes(quoted));
+    const above = lines.slice(0, row).findLast((l) => l && !l.startsWith('|'));
+    assert.match(above ?? '', /\bweb\b/, `${code}: whose Overview has this line`);
+  }
+});
+
+test('the help says what stays in use on Windows while a film is watched: its file and the graphics card', async () => {
+  const card: Record<string, string> = { en: 'graphics card', es: 'tarjeta gráfica', fr: 'carte graphique', it: 'scheda video', ro: 'placa video' };
+  for (const { code, body } of await inEveryLanguage('why-transcoding')) {
+    const about = body.split('\n').find((l) => l.includes('Windows') && l.includes('FFmpeg'));
+    assert.ok(about?.includes(card[code]), `${code}: nothing about the graphics card in "${about}"`);
+  }
+});
+
+test('the help says with which presets the faster setting can wait until the next film', async () => {
+  const { nextStep } = await import('../src/services/keepUp.ts');
+  const slow = {
+    cpu: true, remote: false, fmp4: true, faster: false, behind11: 30, behind10: 30, average16s: 0.5, average160s: 0.5, short: true, asksWithoutReports: false,
+    roomTried: true, reading: 'fine', midFilm: true, adaptive: false, height: 1080, stepsDown: 0, learned: { faster: false, height: null },
+  } as const;
+  assert.deepEqual(['veryfast', 'faster', 'fast', 'medium'].map((preset) => nextStep({ ...slow, preset }).do), ['faster', 'faster-next-film', 'faster-next-film', 'faster-next-film']);
+  for (const { code, body } of await inEveryLanguage('admin-transcoding')) {
+    const [, section] = body.split('{#too-slow}');
+    assert.ok(section.split('\n## ')[0].includes('*veryfast*'), `${code}: nothing about presets slower than veryfast`);
   }
 });
 

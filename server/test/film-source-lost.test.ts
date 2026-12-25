@@ -291,6 +291,8 @@ test('a worker\'s film that really is shorter ends, also when the converter ther
     w.exit();
   }
   await asked;
+  // (Written down a moment after the answer: nobody waits for that.)
+  await until('its end to be known', () => filmEnd(film41) !== null);
   const end = filmEnd(film41)!;
   assert.ok(end > 36 && end < 44, `${end} s`);
   assert.deepEqual(w.first(), [23, 23]);

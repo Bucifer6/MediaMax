@@ -3,6 +3,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
@@ -10,6 +11,8 @@ const { ffmpegAvailable, filmEnd, filmEndNow, filmTiming } = await import('../sr
 const { fakeConverter, sleep, until } = await import('./film-fake.ts');
 const { ask, body, cleanup, filmJob, from, listOf, realFilm, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
 const { uploadGrace } = await import('../src/services/workers/registry.ts');
+const { freeSpace } = await import('../src/util/freeSpace.ts');
+type Job = ReturnType<typeof filmJob>;
 
 /** How far the film jobs' clock has been put forward, in ms. */
 let ahead = 0;
@@ -156,6 +159,128 @@ test('a worker\'s part is held back for a second at most, and only when its list
   await w.put(3, 'x'.repeat(200));
   const ms = await ask(w.job, 3);
   assert.ok(ms > 800 && ms < 2000, `${ms} ms`);
+});
+
+/* ---------------------- the last part of an earlier run ------------------- */
+
+/** The list of the first run. */
+const listFile = (job: Job) => path.join(job.dir, 'ff1.m3u8');
+const listed = (job: Job, n: number) => {
+  try {
+    return fs.readFileSync(listFile(job), 'utf8').includes(`\nseg${n}.ts\n`);
+  } catch {
+    return false; // not there yet, or just being replaced (Windows)
+  }
+};
+
+/**
+ * Ahead in the film, where the first run makes parts 10 to 40 and is ended at part 41; then back to part 3, which is made up
+ * to there. Now nothing runs, and the player is too far away for the next run: that begins behind part 40 when somebody
+ * asks for it, and takes 3 s for its first part. `meanwhile`: when the first run is at part 41.
+ */
+async function thereAndBack(first: Record<string, string | number> = {}, meanwhile: (job: Job) => unknown = () => {}) {
+  const fake = fakeConverter((run) => ({ FAKE_PART_MS: 20, ...(run === 1 ? { FAKE_SLOW_AT: '41:60000', ...first } : run === 3 ? { FAKE_FIRST_MS: 3000 } : {}) }));
+  const job = filmJob();
+  job.start(10);
+  // (A part comes a moment before the list that has it. On a full disk no list has it.)
+  await until('part 40', () => fake.parts.includes(40) && ('FAKE_HALF_AT' in first || listed(job, 40)));
+  await ask(job, 30);
+  await meanwhile(job);
+  await ask(job, 3);
+  await until('the parts from 3 to 9', () => job.exited && fs.existsSync(job.segmentPath(9)));
+  return { fake, job };
+}
+
+test('a skip to the last part that an earlier run has made: it is there at once', async () => {
+  // What that run was making then is half written.
+  const { fake, job } = await thereAndBack({}, (j) => fs.writeFileSync(`${j.segmentPath(41)}.tmp`, 'half of part 41'));
+  const ms = await ask(job, 40);
+  // Not the second for which a part is held back; a slow machine may take a while to start the next run.
+  assert.ok(ms < 600, `${ms} ms`);
+  assert.match(body(job, 40), /^part 40 of the run from 10 /);
+  // The next one is made from its beginning.
+  assert.ok((await ask(job, 41)) > 1000);
+  assert.match(body(job, 41), /^part 41 of the run from 41 /);
+  assert.deepEqual(from(fake), [10, 3, 41]);
+});
+
+/** Change the list of the first run, which ends with part 40. */
+const relist = (job: Job, part40: string) => {
+  fs.writeFileSync(listFile(job), fs.readFileSync(listFile(job), 'utf8').replace(/#EXTINF:4\.0+,\nseg40\.ts\n/, part40));
+};
+/** Something happens between the last look at the first run and its end. */
+const beforeItsEnd = (job: Job, happens: () => void) => {
+  const it = job as unknown as { stopProcess: () => void };
+  const stop = it.stopProcess;
+  it.stopProcess = function (this: typeof it) {
+    it.stopProcess = stop;
+    happens();
+    stop.call(this);
+  };
+};
+for (const [what, n, how] of [
+  ['its list had that part', 40, (job) => relist(job, '')],
+  ['anybody had looked at that part', 41, (job) => beforeItsEnd(job, () => {
+    fs.writeFileSync(job.segmentPath(41), 'x'.repeat(4096));
+    relist(job, '#EXTINF:4.000000,\nseg40.ts\n#EXTINF:4.000000,\nseg41.ts\n');
+  })],
+  // (On Windows that can take a moment, also while the converter is being ended.)
+  ['that part had its name', 41, (job) => beforeItsEnd(job, () => setTimeout(() => fs.writeFileSync(job.segmentPath(41), 'half of part 41'), 30))],
+] as [string, number, (job: Job) => void][]) {
+  test(`a skip to the last part of a run that was ended before ${what}: nobody can tell, so it is held back for a second`, async () => {
+    const { fake, job } = await thereAndBack({}, how);
+    const ms = await ask(job, n);
+    assert.ok(ms > 800 && ms < 2000, `${ms} ms`);
+    assert.deepEqual(from(fake), [10, 3, n + 1]);
+  });
+}
+
+test('a skip to a part that a full disk has cut off: it is made again', async () => {
+  const { fake, job } = await thereAndBack({ FAKE_HALF_AT: 40, FAKE_EMPTY_AT: 41, FAKE_SLOW_AT: '' }, async (j) => {
+    freeSpace.bytes = () => 0;
+    await until('the full disk', () => said(j, /The segment disk is full/).length > 0);
+    freeSpace.bytes = () => 1e12;
+  });
+  assert.equal(job.segmentExists(40), false);
+  assert.ok((await ask(job, 40)) > 1000);
+  assert.deepEqual([from(fake).at(-1), body(job, 40).length > 300], [40, true]);
+});
+
+test('a skip to a worker\'s last part, whose upload is still on its way: only the whole one is sent', async () => {
+  const w = await workerJob('Slow shed');
+  w.job.start(10);
+  for (let n = 10; n < 15; n++) await w.put(n, 'whole'.padEnd(200));
+  await w.put('list', listOf({ 10: 4, 11: 4, 12: 4, 13: 4, 14: 4, 15: 4 }));
+  const last = w.upload(15);
+  const taken = w.answer(last);
+  last.write('wh');
+  const back = ask(w.job, 3);
+  await until('the way back', () => w.starts().length === 2);
+  for (let n = 3; n < 10; n++) await w.put(n, 'whole'.padEnd(200));
+  await w.put('list', listOf({ 3: 4, 4: 4, 5: 4, 6: 4, 7: 4, 8: 4, 9: 4 }));
+  await back;
+  let served = false;
+  const waiting = ask(w.job, 15).then(() => void (served = true));
+  await sleep(300);
+  assert.equal(served, false);
+  last.end('ole'.padEnd(198));
+  assert.equal(await taken, 200);
+  await waiting;
+  assert.equal(body(w.job, 15), 'whole');
+});
+
+test('a skip to a worker\'s last part, whose list has never come: it is sent as it came', async () => {
+  const w = await workerJob('Listless shed');
+  w.job.start(10);
+  for (let n = 10; n < 40; n++) await w.put(n, 'whole'.padEnd(200));
+  const back = ask(w.job, 3);
+  await until('the way back', () => w.starts().length === 2);
+  for (let n = 3; n < 10; n++) await w.put(n, 'whole'.padEnd(200));
+  await w.put('list', listOf({ 3: 4, 4: 4, 5: 4, 6: 4, 7: 4, 8: 4, 9: 4 }));
+  await back;
+  await until('the end of that run', () => w.job.exited);
+  assert.ok((await ask(w.job, 39)) < 500);
+  assert.deepEqual(w.first(), [10, 3, 40]);
 });
 
 /* ------------------------------ the known end ----------------------------- */

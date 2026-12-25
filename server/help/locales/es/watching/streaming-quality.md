@@ -39,3 +39,5 @@ Elige **720p · 3 Mbps** o menos como opción predeterminada en tu teléfono, o 
 ## ¿Por qué no se ve con la calidad completa? {#why-isn-t-it-in-full-quality}
 
 Puede que tu administrador haya puesto un límite para las reproducciones fuera de la red de casa, o que tu cuenta no tenga permiso para usar la conversión. Pulsa <kbd>I</kbd> en el reproductor: la línea *Calidad* muestra el nivel actual y el ancho de banda medido.
+
+También puede deberse al servidor. Cuando no ha podido convertir una película al ritmo al que se reproduce, las siguientes del mismo tipo pueden empezar con una imagen más pequeña, y la línea *Motivo* lo dice, por ejemplo *"Empieza en 720p: este servidor no daba abasto con 1080p"*. Con Automática, el reproductor elige la resolución por sí mismo. Consulta [Una imagen más pequeña](help:buffering#smaller-picture).

@@ -1,6 +1,6 @@
 # Smoother conversions on the server Implementation Plan
 
-Tasks 1 to 13 were released in 1.0.57; Tasks 14 to 19 follow.
+Tasks 1 to 13 were released in 1.0.57, Tasks 14 to 19 in 1.0.58.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -845,7 +845,7 @@ export function roomTried(id: string, now: number): boolean;
 Decisions:
 - A film job with `opts.film` calls `joinRoom` at its first `start()` and "leave" in its own `stop()`, so reaped qualities and dropped prepared jobs leave too. A job without it never joins.
 - `sinceStartMs` counts from Play for a prepared film (`release()`), otherwise from the last start, skip or quality change.
-- A film gives for one of two reasons. **Film in hand**: at least 30 s in hand; it stays held until 16 s, also while its player is asking (`waitedOn` doesn't matter here: players ask again as soon as their buffer isn't full). **Lead**: at least 16 s of lead and not `waitedOn`; released at 8 s of lead or as soon as a player waits for it. A film that gives for either reason doesn't ask, not even in its first 20 s. `spare` ones give at once.
+- A film gives for one of two reasons. **Film in hand**: at least 30 s in hand; it stays held until 16 s, also while its player is asking (`waitedOn` doesn't matter here: players ask again as soon as their buffer isn't full). **Lead**: at least 16 s of lead and not `waitedOn`; released at 8 s of lead or as soon as a player waits for it. A film that gives for either reason doesn't ask, not even in its first 20 s. `spare` ones give at once. *(Corrected 2026-12-25: only while nobody waits for a part of them, and never for another quality of the same film.)*
 - The coordinator works every 500 ms while anyone is a member, and at once when a film starts or skips. The 20 s per ask and per minute are one budget, spent only while somebody is actually held for this viewer. A film waiting between two runs, or paused for being far ahead, neither asks nor needs to be held. With `conversionTest.room` false nobody is held.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -945,7 +945,7 @@ test('the same seconds of film at every part length', () => {
 - Consumes: `roomTried`, `FilmFor.midFilm` (Task 14), `nextStep` (Task 15).
 - Produces: `smallerHeight(h: number): number | null` (two thirds, even, not under 360; null at 360 or less); `testReading(file: string, atByte: number, needBytesPerSec: number): Promise<'fine' | 'slow'>` (at most 64 MB or 1.5 s; fine at twice the film's bitrate); `midFilmSize`, sent by the web player only in Chromium with hls.js, never when casting or on the TV apps (`isTvPlatform`, `capabilities.ts:27`). The server combines it with `segmentType === 'mpegts'`, one variant, and a local converter.
 
-Decisions: read from about 60 s of film past the converter's position, so that the answer doesn't come from memory. Reading is tested once per film before the first smaller picture (local files only: a film from an address, or a file the test can't open, counts as 'fine'); `slow` gives the note and one debug line and no step, and is tested again after five minutes at the earliest. `average160s` is there so that one hard scene doesn't lower a film the server manages on the whole. The notes: `Picture lowered to 720p: this server could not convert 1080p as fast as it plays`; `Reading the file is slower than playback: check the disk or network share`; for a 4K HDR film on the CPU that still can't keep up `4K HDR is too much for this server's processor: turn on hardware conversion`.
+Decisions: read from about 60 s of film past the converter's position, so that the answer doesn't come from memory. Reading is tested once per film before the first smaller picture (local files only: a film from an address, or a file the test can't open, counts as 'fine'; *corrected 2026-12-25:* a film from an address isn't tested, never gets a smaller picture and teaches nothing, see docs/decisions.md); `slow` gives the note and one debug line and no step, and is tested again after five minutes at the earliest. `average160s` is there so that one hard scene doesn't lower a film the server manages on the whole. The notes: `Picture lowered to 720p: this server could not convert 1080p as fast as it plays`; `Reading the file is slower than playback: check the disk or network share`; for a 4K HDR film on the CPU that still can't keep up `4K HDR is too much for this server's processor: turn on hardware conversion`.
 
 - [ ] **Step 1: Write the failing tests.** `smallerHeight`: 1080 → 720 → 480, 2160 → 1440, 480 → 360, 360 → null. `nextStep`, base case: `cpu`, `faster` true, preset `veryfast`, `behind11` 2, `behind10` 2, `average16s` 0.9, `average160s` 0.9, `short`, `roomTried`, `reading` 'fine', not `remote`, `midFilm`, not `adaptive`, height 1080, `stepsDown` 0 → `smaller` 720. One change each:
 

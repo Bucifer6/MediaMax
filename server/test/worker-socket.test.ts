@@ -258,11 +258,11 @@ test('a worker that is stopped ends, also while it waits to connect again and wi
 });
 
 test('a hardware report that the server never answers: the worker runs the tests again when it is asked to, and can be stopped', async () => {
-  // (Without a converter the tests are over at once.)
+  // (Without a converter the tests are over at once, but not the look for devices: PowerShell can take 10 s, wmic after it too.)
   const w = await program({ ffmpeg: path.join(os.tmpdir(), 'no-such-converter'), onHello: welcome });
-  await w.until('the report', () => w.reports.length === 1);
+  await w.until('the report', () => w.reports.length === 1, 60_000);
   say(w.links[0], { type: 'detect' });
-  await w.until('the second report', () => w.reports.length === 2);
+  await w.until('the second report', () => w.reports.length === 2, 60_000);
   w.links[0].raw.destroy();
   await w.until('its next hello', () => w.links[1]?.heard.length > 0);
   assert.equal(w.links[1].heard[0].detecting, false, 'the tests are over');

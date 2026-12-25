@@ -249,6 +249,16 @@ test('rendition manager: start rendition warmed up, others encoded only when req
   assert.equal(m.runningCount(), 0);
 });
 
+test('rendition manager: at the end the renditions that the player has left are stopped first, the one it plays last', async () => {
+  const { m } = manager();
+  await m.segment(1, 10);
+  await m.segment(2, 14);
+  await m.segment(1, 15);
+  assert.equal(m.activeId, 1);
+  m.stop();
+  assert.deepEqual(FakeJob.log.filter((l) => l.startsWith('stop')), ['stop r2', 'stop r1']);
+});
+
 test('rendition manager: idle renditions are stopped, the active one is kept', async () => {
   const { m, advance } = manager();
   await m.segment(1, 10);

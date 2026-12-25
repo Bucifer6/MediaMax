@@ -302,6 +302,15 @@ export function renditionLevels(variants: { bitrate: number; height: number }[],
 }
 
 /**
+ * The same once the playlist is read, or null when there is nothing to choose from. A single quality can have those above
+ * it as well: that is what the server leaves when it can't manage more.
+ */
+export function renditionMode(...args: Parameters<typeof renditionLevels>): StreamLevel[] | null {
+  const levels = renditionLevels(...args);
+  return args[0].length && levels.length > 1 ? levels : null;
+}
+
+/**
  * Restart mode: whether a step decided now, from level `before`, comes too soon after the last restart, and isn't made.
  * With the main file on top the way there can take two steps in less than a minute: a step up that wasn't made is taken
  * back, to be decided again. Otherwise the way up would end here.

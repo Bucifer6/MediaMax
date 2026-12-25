@@ -62,6 +62,15 @@ Cuando un dispositivo no puede mostrar una pista de subtítulos por sí mismo, e
 | **Synology** | Asigna `/dev/dri`. Si la prueba dice *permission denied*, ejecuta `sudo chmod 666 /dev/dri/renderD128` (DSM lo restablece al arrancar; añádelo como tarea de arranque). |
 | **Raspberry Pi 4** | `v4l2m2m`, solo H.264, aproximadamente un stream 1080p. La Pi 5 no tiene codificador por hardware. |
 
+## Cuando el servidor es demasiado lento {#too-slow}
+
+{{product}} hace lo que puede por sí solo; no hay que activar nada. Cuando una película se convierte más despacio de lo que se reproduce, las que van muy por delante le ceden sitio. Después recibe un ajuste más rápido y, tras eso, una imagen más pequeña. [Buffering y reproducción lenta](help:buffering#faster-setting) explica qué notan los espectadores y qué significan las notas de **Administración → Resumen**.
+
+- Las películas empiezan con tu **Ajuste predefinido del codificador** (más abajo). Cuando el procesador no da abasto, se usa *superfast*, salvo que el tuyo ya sea igual de rápido. Con un ajuste más lento que *veryfast*, algunas películas no pueden cambiarlo mientras se reproducen, a menudo las que tienen sonido envolvente: una película así sigue como está hasta el final, y la siguiente del mismo tipo empieza con *superfast*.
+- El servidor recuerda lo que ha necesitado una película. Otras del mismo tipo (mismo códec de salida, por encima de 1080p o no, HDR o no, con o sin subtítulos incrustados) empiezan con eso cuando hay en marcha al menos tantas conversiones como entonces, incluidas las de TV en directo y las descargas. Cuando una de ellas demuestra, durante al menos cinco minutos de película, que al servidor le sobra capacidad, las siguientes recuperan una imagen mayor o tu propio ajuste. Con *Automática*, el reproductor suele bajar antes la resolución por sí mismo. Entonces el servidor puede necesitar unos minutos de una película para aprender de ella, y a veces no aprende nada.
+- El servidor lo olvida cuando se reinicia, cuando cambias los ajustes de transcodificación y después de una nueva prueba de hardware.
+- Las películas que convierte un worker remoto y las que vienen de un proveedor de IPTV también reciben el ajuste más rápido, pero su imagen no se reduce cuando van lentas: una conexión lenta no se distingue de una conversión lenta. El servidor no recuerda lo que ha necesitado una película de un proveedor. Eso sí, esa película empieza con lo que han necesitado las demás películas del servidor, que puede ser una imagen más pequeña.
+
 ## Otros ajustes {#other-settings}
 
 | Ajuste | Qué hace |
@@ -69,7 +78,7 @@ Cuando un dispositivo no puede mostrar una pista de subtítulos por sí mismo, e
 | **Habilitar transcodificación** | Si está desactivado, los dispositivos tienen que reproducir el original o un remux. |
 | **Códecs de salida preferidos**, **Permitir codificación HEVC**, **Permitir codificación AV1** | Con un codificador por hardware, los dispositivos que reproducen HEVC o AV1 lo reciben a unos dos tercios de la tasa de bits de H.264. Nunca se codifican en la CPU. |
 | **Máximo de transcodificaciones simultáneas** | Las transcodificaciones que pasen de ese número esperan o se rechazan. |
-| **Ajuste predefinido del codificador** | Solo codificación en la CPU: los ajustes más rápidos usan menos CPU, pero dan una imagen menos nítida. |
+| **Ajuste predefinido del codificador** | Solo codificación en la CPU: los ajustes más rápidos usan menos CPU, pero dan una imagen menos nítida. Cuando el procesador no da abasto con él, la película en curso o la siguiente del mismo tipo recibe uno más rápido (consulta [más arriba](help:admin-transcoding#too-slow)). |
 | **Mapeo de tonos de HDR a SDR** y **Mapeo de tonos en la GPU cuando sea posible** | Mantiene los colores correctos en las pantallas SDR. |
 | **Curva de mapeo de tonos** | Cómo se comprime el brillo HDR en SDR: BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40 y ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear o Gamma. *Automático* mantiene la curva predeterminada de cada vía. libplacebo (Vulkan) tiene todas las curvas; las vías de CPU y OpenCL tienen Hable, Reinhard, Möbius, Clip, Linear y Gamma (y BT.2390 con jellyfin-ffmpeg); VA-API y Quick Sync usan siempre la curva del controlador. Una vía que no tenga la curva elegida usa la suya predeterminada. **Curva por formato HDR** define una distinta para HDR10, HDR10+, HLG o Dolby Vision. |
 | **Mapeo de tonos en vistas previas y miniaturas** | Las películas HDR tienen colores correctos en las vistas previas de la barra de progreso y en las miniaturas de los episodios, en lugar de verse grises y apagadas. Las vistas previas creadas antes se vuelven a crear en la siguiente ejecución de **Generar vistas previas de búsqueda**. |

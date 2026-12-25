@@ -27,7 +27,7 @@ A few Dolby Vision files (profile 5, common in streaming downloads) have no HDR1
 
 ## Checking what your device supports
 
-**Settings → Playback → This device** lists the HDR formats your device reported. In the player, press <kbd>I</kbd> (or **Info** / **Blue** on a TV remote): the *Dynamic range* line shows the source format and how it reaches your screen.
+**Settings → Playback → This device** lists the HDR formats your device reported. In the player, press <kbd>I</kbd> (or **Info** / **Blue** on the remote, in the TV apps for Samsung, LG and Hisense): the *Dynamic range* line shows the source format and how it reaches your screen.
 
 ## LG TVs and Dolby Vision
 

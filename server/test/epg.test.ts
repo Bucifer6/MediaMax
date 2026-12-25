@@ -3,7 +3,7 @@
  * against mock servers that follow the documented APIs, priority merging, broken-guide safety, matching,
  * time shift and the admin API. Plus the fuzzy matcher on realistic IPTV channel names.
  */
-import { test, after } from 'node:test';
+import { test, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -46,6 +46,9 @@ after(() => {
 });
 
 const H = 3600000;
+// The guides here begin two hours before this full hour, and the days that Schedules Direct is asked for with today. The
+// clock stands still, so that neither an hour nor a day can begin while the tests run.
+mock.timers.enable({ apis: ['Date'], now: Date.now() });
 const hourStart = Math.floor(Date.now() / H) * H;
 const xt = (ms: number, tz = '+0000') => {
   const d = new Date(ms);

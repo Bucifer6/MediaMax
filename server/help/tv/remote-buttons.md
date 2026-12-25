@@ -60,4 +60,4 @@ In a video (not live TV), the number buttons jump to 0–90 % of the way through
 | **Android TV, Google TV, Fire TV** | Media buttons, numbers and colour buttons (where the remote has them) work. Many Fire TV remotes have no colour or number buttons: use the on-screen menus instead. |
 | **Apple TV** | Use the Siri Remote's touch surface to move, click to select, and the Back/Menu button to go back. |
 
-**Info** and **Blue** show the playback details, including why a video is being converted. See [Why is it transcoding?](help:why-transcoding).
+In a film or an episode, **Info** and **Blue** show the playback details, including why the video is being converted. That works in a browser and in the TV apps for Samsung, LG and Hisense; in the other apps these buttons only show the on-screen controls. See [Why is it transcoding?](help:why-transcoding).

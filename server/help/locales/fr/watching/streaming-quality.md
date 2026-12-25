@@ -39,3 +39,5 @@ Choisissez **720p · 3 Mbit/s** ou moins comme qualité par défaut sur votre t�
 ## Pourquoi n’est-ce pas en pleine qualité ? {#why-isn-t-it-in-full-quality}
 
 Votre administrateur a peut-être fixé une limite pour les flux hors du réseau domestique, ou votre compte n’est peut-être pas autorisé à utiliser la conversion. Appuyez sur <kbd>I</kbd> dans le lecteur : la ligne *Qualité* indique le niveau actuel et la bande passante mesurée.
+
+Cela peut aussi venir du serveur. Quand il n’a pas pu convertir un film au rythme de la lecture, les suivants du même type peuvent démarrer avec une image plus petite, et la ligne *Raison* le dit, par exemple *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"*. Avec Auto, le lecteur choisit lui-même la résolution. Voir [Une image plus petite](help:buffering#smaller-picture).

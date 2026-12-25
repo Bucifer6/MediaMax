@@ -375,6 +375,7 @@ test('a real film cut off at two thirds, skipped to near its stated end', { skip
   const s = await p.start(id, { startMs: 57_000 });
   const r = await p.get(s, 'seg14.ts');
   assert.deepEqual([r.status, r.code], [416, 'past_end']);
+  await until('its end to be known', () => filmEnd(cut) !== null);
   const next = await p.start(id, { startMs: 57_000 });
   assert.ok(Math.abs(next.durationMs! / 1000 - length) < 0.1, `${next.durationMs} ms, the last picture is at ${length} s`);
   const last = Math.floor(length / 4);

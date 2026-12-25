@@ -689,6 +689,16 @@ test('the command of a run that ends at a finished part', () => {
   assert.match(one[one.indexOf('-vf') + 1], /480/);
 });
 
+test('subtitles drawn into a picture that was made smaller keep their place in it', () => {
+  const filters = (burnSubtitle: TranscodeOptions['burnSubtitle'], name: string) => {
+    const a = buildArgs({ ...FILM, maxHeight: null, bitrate: 8000, burnSubtitle }, '/t', 11, { hw: 'none', heightLimit: 720 }).args;
+    return a[a.indexOf(name) + 1];
+  };
+  // Text is drawn for the size it comes out in; pictures of subtitles are made for the size of the film.
+  assert.match(filters({ kind: 'external', file: '/m/a.srt' }, '-vf'), /scale=-2:720.*,subtitles=/);
+  assert.match(filters({ kind: 'embedded-image', streamIndex: 3 }, '-filter_complex'), /^\[0:v:0\]\[0:3\]overlay=[^,]+,scale=-2:720/);
+});
+
 test('sound alone with an ffmpeg that can\'t leave packets out ends sooner, by more than one frame at any rate', () => {
   const out = inOwnProcess(`
     const { buildArgs } = await import('./src/services/transcoder.ts');

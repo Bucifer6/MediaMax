@@ -6,6 +6,7 @@
 import type { AudioStream, MediaSource, Platform, SessionDetails, StreamAction, SubtitleStream } from '@mediamax/shared';
 import type { AudioPlan } from './audio.js';
 import type { NotUsed } from './fileChoice.js';
+import { pictureSize } from './keepUp.js';
 import type { TranscodeInfo } from './transcoder.js';
 
 export interface ClientHints {
@@ -90,6 +91,9 @@ export function resolutionLabel(width: number | null, height: number | null): st
   if (h >= 470) return '480p';
   return h ? `${h}p` : 'SD';
 }
+
+/** What a converted picture of this height is called: by its size, so that 1920x800 is "1080p" and 1728x720 "720p". */
+export const convertedLabel = (height: number, source: { width?: number | null; height?: number | null }): string => resolutionLabel(null, pictureSize(height, source)) ?? `${height}p`;
 
 const channelLabel = (n: number, layout?: string | null) => {
   if (layout && /^(\d\.\d|stereo|mono)/.test(layout)) return layout.replace(/\(.*\)$/, '');
@@ -183,7 +187,7 @@ export function withJob(d: SessionDetails, info: TranscodeInfo | null | undefine
     action: 'transcode' as StreamAction,
     notes: [
       ...d.video.notes,
-      `${encoderCodec(info.videoCodec)}${info.height ? ` ${resolutionLabel(null, info.height) ?? `${info.height}p`}` : ''}${info.bitrate ? ` · ${fmtKbps(info.bitrate)}` : ''}`,
+      `${encoderCodec(info.videoCodec)}${info.height ? ` ${convertedLabel(info.height, d.video)}` : ''}${info.bitrate ? ` · ${fmtKbps(info.bitrate)}` : ''}`,
       info.hwAccel && info.hwAccel !== 'none' ? `Hardware: ${info.hwAccel.toUpperCase()}` : 'Software (CPU)',
       ...(info.target ? [`Transcoding entry: ${info.target}`] : []),
       ...(info.subtitleOverlay ? [info.subtitleOverlay === 'gpu' ? 'Subtitles burned in on the GPU' : 'Subtitles burned in on the CPU'] : []),

@@ -135,16 +135,33 @@ test('with room on the disk an empty part is only made again', async () => {
   assert.equal(said(job, /disk is full/).length, 0);
 });
 
-test('the end of a film on a disk with little room left: its empty part is no sign of a full disk', async () => {
-  freeSpace.bytes = () => 20 * 1024 ** 2;
-  const fake = fakeConverter(() => ({ FAKE_SECONDS: 40 }));
-  const job = filmJob({ durationSec: 100, input: sourceFile() });
-  job.start(7);
-  await play(job, 7, 9);
-  await refused(job, 10, 416, 'past_end');
-  await ask(job, 9);
-  assert.deepEqual([from(fake), said(job, /disk is full/)], [[7, 10, 10], []]);
-});
+for (const missed of [false, true]) {
+  test(`the end of a film on a disk with little room left: its empty part is no sign of a full disk${missed ? ', also when the list comes while it is looked for' : ''}`, async () => {
+    freeSpace.bytes = () => 20 * 1024 ** 2;
+    // Somebody looks for the empty part all the time, also before the list says that it is 0 s long.
+    const fake = fakeConverter(() => ({ FAKE_SECONDS: 40, ...(missed ? { FAKE_LINGER_MS: 700 } : { FAKE_LIST_MS: 100 }) }));
+    const job = filmJob({ durationSec: 100, input: sourceFile() });
+    const seen = new Set<unknown>();
+    if (missed) {
+      // The first look at each list with that part sees nothing yet, as on Windows while a list takes the place of the last one. (The
+      // run stays for longer than the half second between two looks, so there is one.)
+      const real = fs.readFileSync;
+      const overNow = () => job.exited || !!(job as unknown as { film: { over: unknown } }).film.over;
+      cleanup.push(() => void (fs.readFileSync = real));
+      fs.readFileSync = ((file: string, ...o: []) => {
+        const text = real(file, ...o);
+        if (!String(file).endsWith('.m3u8') || !String(text).includes('seg10.') || seen.has(file) || overNow()) return text;
+        seen.add(file);
+        throw Object.assign(new Error('not there yet'), { code: 'ENOENT' });
+      }) as typeof fs.readFileSync;
+    }
+    job.start(7);
+    await play(job, 7, 9);
+    await refused(job, 10, 416, 'past_end');
+    await ask(job, 9);
+    assert.deepEqual([from(fake), said(job, /disk is full/), seen.size > 0], [[7, 10, 10], [], missed]);
+  });
+}
 
 /* ---------------------------- a disk that fills up ------------------------- */
 
@@ -195,6 +212,35 @@ test('a disk without room for the list any more: the part before it is whole, an
   await refused(job, 26, 503, 'segment_disk_full');
   assert.deepEqual([[...partsOf(job).keys()].sort((a, b) => a - b), from(fake)], [numbers(26), [0]]);
 });
+
+// The list has a whole length for what was cut off, and for the empty part after it: nothing else shows that the disk is full.
+for (const [what, next] of [['is asked for', 5], ['is left by a skip', 100]] as const) for (const unread of [false, true]) {
+  test(`a full disk that still has room for the list${unread ? ', which can\'t be read just then' : ''}: the part that was cut off ${what}, and is made again`, async () => {
+    let disk = (5 * 3 + 1 + 2) * BLOCK;
+    freeSpace.bytes = (dir) => left(disk, dir) * 1000;
+    const fake = fakeConverter(() => ({ FAKE_DISK: disk, FAKE_SMALL_FITS: 1 }));
+    const job = filmJob();
+    job.start(0);
+    await play(job, 0, 4);
+    // (With the seventh begun, the list has the sixth, which is empty.)
+    await until('two parts after it', () => fake.parts.includes(7));
+    if (unread) {
+      const real = fs.readFileSync;
+      cleanup.push(() => void (fs.readFileSync = real));
+      fs.readFileSync = ((file: string, ...o: []) => {
+        if (!String(file).endsWith('.m3u8')) return real(file, ...o);
+        fs.readFileSync = real;
+        throw Object.assign(new Error('another one takes its place'), { code: 'EBUSY' });
+      }) as typeof fs.readFileSync;
+    }
+    await refused(job, next, 503, 'segment_disk_full');
+    disk += 1000 * 3 * BLOCK;
+    await ask(job, next);
+    await ask(job, 5);
+    assert.equal(partsOf(job).get(5), 10_000);
+    assert.deepEqual(from(fake), [...new Set([0, next, 5])]);
+  });
+}
 
 test('room on a full disk alone is no reason to start: the viewer has enough film', async () => {
   let disk = (26 * 3 + 2) * BLOCK;

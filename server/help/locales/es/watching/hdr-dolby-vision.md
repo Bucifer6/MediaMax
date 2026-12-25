@@ -27,7 +27,7 @@ Algunos archivos Dolby Vision (perfil 5, habitual en descargas de plataformas de
 
 ## Comprobar qué admite tu dispositivo {#checking-what-your-device-supports}
 
-**Ajustes → Reproducción → Este dispositivo** muestra los formatos HDR que ha indicado tu dispositivo. En el reproductor, pulsa <kbd>I</kbd> (o **Info** / **Azul** en el mando de una TV): la línea *Rango dinámico* muestra el formato de origen y cómo llega a tu pantalla.
+**Ajustes → Reproducción → Este dispositivo** muestra los formatos HDR que ha indicado tu dispositivo. En el reproductor, pulsa <kbd>I</kbd> (o **Info** / **Azul** en el mando, en las apps de TV para Samsung, LG y Hisense): la línea *Rango dinámico* muestra el formato de origen y cómo llega a tu pantalla.
 
 ## TV LG y Dolby Vision {#lg-tvs-and-dolby-vision}
 

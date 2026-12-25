@@ -1,7 +1,7 @@
 // What the tests of film conversions share: the fake converter (fake-converter.mjs) in place of the real one, and waiting.
 import { after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,6 +42,34 @@ export function fakeConverter(env: (run: number) => FakeEnv = () => ({})) {
     get keys() { return lines().filter((l) => l.event === 'key').map((l) => l.key!); },
   };
 }
+export type Run = { args: string[]; stdin: unknown; sent: string[]; p: ChildProcess };
+/** The fake converter; `sent`: every signal and every key that a run of it gets. The signals to pause are only written down. */
+export function listenedTo(env?: (run: number) => FakeEnv) {
+  const fake = fakeConverter(env);
+  const spawnIt = converterSpawn.run;
+  const runs: Run[] = [];
+  converterSpawn.run = (file, args, o) => {
+    const p = spawnIt(file, args, o);
+    const run: Run = { args, stdin: (o.stdio as unknown[])[0], sent: [], p };
+    const kill = p.kill.bind(p);
+    p.kill = (signal) => {
+      run.sent.push(String(signal));
+      return signal === 'SIGSTOP' || signal === 'SIGCONT' || kill(signal);
+    };
+    if (p.stdin) {
+      const write = p.stdin.write.bind(p.stdin) as (d: string) => boolean;
+      p.stdin.write = ((d: string) => {
+        run.sent.push(d);
+        return write(d);
+      }) as typeof p.stdin.write;
+    }
+    runs.push(run);
+    return p;
+  };
+  return { fake, runs };
+}
+/** What a run gets to pause and to go on. */
+export const PAUSE_WORDS = { signals: ['SIGSTOP', 'SIGCONT'], keys: ['p', 'u'] } as const;
 export const twice = (parts: number[]) => parts.filter((n, i) => parts.indexOf(n) !== i);
 export const option = (l: { args?: string[] }, name: string) => (l.args!.includes(name) ? l.args![l.args!.indexOf(name) + 1] : null);
 

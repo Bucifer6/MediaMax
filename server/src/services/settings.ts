@@ -300,6 +300,16 @@ export const isWebUrl = (u: string) => /^https?:$/.test(URL.parse(u)?.protocol ?
 /** Where plugins may come from: https, or plain http on this computer only (for testing). */
 export const isPluginRepository = (u: string) => /^https:\/\//i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(u);
 
+/** Whether these are still the transcoding settings, by their contents: each save makes a new object. (Stored ones may date from before a field existed.) */
+export function transcodingUnchanged(t: ServerSettings['transcoding'], now = getSettings().transcoding): boolean {
+  return t === now || JSON.stringify(normaliseTranscoding(t)) === JSON.stringify(normaliseTranscoding(now));
+}
+const transcodingListeners: (() => void)[] = [];
+/** Called when the transcoding settings were saved with other contents. */
+export function onTranscodingChange(fn: () => void): void {
+  transcodingListeners.push(fn);
+}
+
 export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   const cur = getSettings();
   // The settings pages send every field on each save: only new or changed values are checked, so one saved before a
@@ -406,6 +416,8 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   normaliseNumbers(next);
   setKv('server', next);
   cache = next;
+  // (The settings pages send every field on each save.)
+  if (!transcodingUnchanged(cur.transcoding)) for (const changed of transcodingListeners) changed();
   return next;
 }
 

@@ -4828,6 +4828,12 @@ export interface PlaybackRequest {
   measuredBandwidth?: number | null;
   /** The client follows a multi-variant master playlist (hls.js, AVPlayer, ExoPlayer): transcodes get a rendition ladder. */
   adaptive?: boolean;
+  /**
+   * The client can go on when the size of the picture changes in the middle of a stream with one variant, without a new
+   * playlist: the server may lower it then when it can't convert the film fast enough. Not with `adaptive`: the client
+   * stays in charge of the size, also when it gets one variant only. Decides nothing about the start.
+   */
+  midFilmSize?: boolean;
 }
 
 export interface PlaybackInfo {

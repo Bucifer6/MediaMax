@@ -15,9 +15,11 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, onDisk } from '../util/onDisk.js';
-import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmTiming, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
-import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
+import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
+import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
+import { conversionTest } from './pauseControl.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
 import { assertCanSee, getItem, mediaRowToSource, nextItem, originalLanguageOf, reportProgress } from './items.js';
@@ -39,6 +41,7 @@ import { copyNotUsed, mediaDetails, stallText, versionLabel, withJob, withStalls
 import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, streamingSettings, type RenditionManager } from './abr.js';
 import { forgetThroughput, throughputOf } from './throughput.js';
 import { FilmInHand, isSkip } from './filmInHand.js';
+import { wakeRoom, type FilmFor } from './room.js';
 import { partLimits } from './filmRuns.js';
 import { PlanCache, WarmSlots, bandwidthBucket, canWarm, stableJson, type WarmJobHandle } from './warmup.js';
 import { ffmpegInput, remoteInputArgs } from './untrustedMedia.js';
@@ -72,6 +75,8 @@ export interface PlaySession {
   historyId: number | null;
   /** Live sessions may hold an upstream provider connection. */
   onStop?: () => void;
+  /** A live channel's conversion, which others may be watching too: it ends with the last of them. */
+  shared?: { jobId: string; viewers: () => number };
   /** Live multiview tile: several may run side by side on one device. */
   multiview?: boolean;
   /** Muted trailer preview (home hero / card hover): runs beside other playback, no history, scrobbles or webhooks. */
@@ -130,6 +135,16 @@ export function deviceSession(deviceRowId: string, itemId?: string): string | un
 /** Ids of this device's sessions that a new one will replace (registerSession): previews replace previews; multiview tiles keep the other tiles. */
 export const replacedSessionIds = (deviceRowId: string, opts: { multiview?: boolean; preview?: boolean } = {}): Set<string> =>
   new Set([...sessions.values()].filter((o) => o.ctx.deviceRowId === deviceRowId && (opts.preview ? !!o.preview : !o.preview && !(opts.multiview && o.multiview))).map((o) => o.id));
+
+/** Whether a conversion (by job id) ends when these sessions do. */
+function endingWith(ids: Set<string>): (jobId: string) => boolean {
+  const leaving = [...ids].flatMap((id) => sessions.get(id) ?? []);
+  return (jobId) => {
+    if (leaving.some((s) => s.job?.id === jobId || (s.abr && jobId.startsWith(`${s.abr.o.sessionId}-r`)))) return true;
+    const watching = leaving.flatMap((s) => (s.shared?.jobId === jobId ? s.shared : []));
+    return watching.length > 0 && watching[0].viewers() <= watching.length;
+  };
+}
 
 export function touchSession(id: string) {
   const s = sessions.get(id);
@@ -256,8 +271,9 @@ export function stopSession(id: string, reason = 'stopped', notify = true) {
   if (!s) return;
   sessions.delete(id);
   forgetThroughput(id);
-  s.job?.stop();
+  // (With several qualities `job` is the one that is played, which has to be the last: RenditionManager.stop.)
   s.abr?.stop();
+  s.job?.stop();
   s.onStop?.();
   if (s.preview) return;
   if (s.historyId) db.run('UPDATE play_history SET ended_at = ?, duration_ms = ? WHERE id = ?', nowIso(), Date.now() - s.startedAt, s.historyId);
@@ -359,10 +375,13 @@ export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
   // The next ones follow the furthest of them, whichever arrived last.
   const together = soon ? asked.together + 1 : 1;
   s.asked = { part: why ? part : Math.max(asked.part, part), quality, at: now, together, atOnce: Math.max(asked.atOnce, Math.min(together, MOST_AT_ONCE)) };
-  if (skip) hand.started(now);
+  if (skip) hand.started(now, from);
   else if (change) hand.changed(from, now);
   hand.asked(from);
-  if (why) log.debug(`Session ${s.id}: ${why}`);
+  if (!why) return;
+  log.debug(`Session ${s.id}: ${why}`);
+  // Like a start: the film may need room now.
+  wakeRoom();
 }
 
 /** How late a file play's stop report may arrive (sent again after a lost connection) and keep its own time. */
@@ -1099,6 +1118,11 @@ interface SpawnedJob {
   startSegment: number;
   /** Media position (ms) that HLS timeline 0 corresponds to (non-zero for mid-file remuxes). */
   streamStartMs: number;
+  /** The qualities its player can choose from, without those that are too much for this server, and the one it starts with. */
+  ladder: HlsRendition[];
+  startRendition: number | null;
+  /** For the viewer: that it begins with a smaller picture for that reason. */
+  note: string | null;
 }
 
 /** Conversions outside the adaptive sessions (abr.ts counts those itself): of sessions with one quality, and prepared ones. */
@@ -1121,12 +1145,52 @@ function startPart(plan: PlaybackPlan, startMs: number, segmentSeconds: number):
   return Math.max(0, Math.min(Math.floor(startMs / 1000 / segmentSeconds), last));
 }
 
-function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob {
-  const opts = plan.opts!;
+/**
+ * Whose film a conversion will be. When Play takes over a prepared one, the player can be another than was thought (startInTurn).
+ * In Auto the player stays in charge of the size, also of a film in one quality: it changes that itself then, by starting again.
+ */
+const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest): FilmFor => ({
+  viewer: ctx.deviceRowId, handCounts: !req.adaptive || ctx.device.platform === 'web', midFilm: req.midFilmSize === true && !req.adaptive,
+  hand: new FilmInHand(getSettings().transcoding.segmentSeconds * 1000, filmTiming.now()),
+});
+
+/**
+ * What a film begins with, where it would be converted now and with as many running as there would be: earlier ones may have
+ * shown that this is too much for that device (keepUp.ts speedMemory). Here and not in the plan, which is kept for later
+ * starts, and by which Play finds what was prepared.
+ */
+function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string): { opts: TranscodeOptions } & Pick<SpawnedJob, 'ladder' | 'startRendition' | 'note'> {
+  const { ladder, startRendition } = plan;
+  const asPlanned = { opts, ladder, startRendition, note: null };
+  const target = opts.film && conversionTest.keepUp ? firstTarget(opts) : undefined;
+  if (!target) return asPlanned;
+  const kind = workKind(opts, target.hw, target.codec);
+  // (What this device is playing ends with this start. For a prepared one: with Play.)
+  const { running } = conversionsOn(target.physicalKey, opts.film!, endingWith(replacedSessionIds(opts.film!.viewer)));
+  const { faster: needsFaster, height } = speedMemory.level(target.physicalKey, kind, running);
+  const faster = needsFaster && !isAsFast(opts.preset ?? getSettings().transcoding.preset);
+  const source = { width: opts.sourceWidth, height: opts.sourceHeight };
+  const cut = ladder.length > 1 ? cutToSize(ladder, height, source) : null;
+  const own = ladder.length > 1 ? null : targetHeight(opts.bitrate, opts.sourceHeight, opts.maxHeight);
+  const smaller = cut ? cut.begins : own ? beginning(height, own, source) : null;
+  if (!faster && !smaller) return asPlanned;
+  log.debug(`Conversion ${id}: begins ${[faster && `with ${FASTER_PRESET}`, smaller && `no larger than ${smaller.size}`].filter(Boolean).join(' and ')} (${workText(target.physicalKey, kind, running)})`);
+  // A player in Auto whose connection only allows a smaller one begins with that, as ever, and there is nothing to say.
+  const startsLower = !!cut && !cut.ladder.some((r) => r.id === startRendition);
+  return {
+    opts: { ...opts, ...(faster ? { faster } : {}), ...(smaller ? { smaller } : {}) },
+    ladder: cut?.ladder ?? ladder, startRendition: startsLower ? cut!.ladder[0].id : startRendition,
+    note: startsLower ? filmNotes.startsSmaller(cut!.begins, [cut!.above.label, cut!.ladder[0].label]) : smaller && !cut ? filmNotes.startsSmaller(smaller) : null,
+  };
+}
+
+function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId()): SpawnedJob {
+  // (In a copy: the plan is kept for the next start. Sound alone and muted trailer previews are nobody's film.)
+  const { opts, ladder, startRendition, note } = levelFor(plan, isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!, id);
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
     const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
-    const abr = createRenditionManager(id, opts, plan.ladder, plan.startRendition ?? plan.ladder[0].id, startSegment, {
+    const abr = createRenditionManager(id, opts, ladder, startRendition ?? ladder[0].id, startSegment, {
       otherEncoders: singleEncoders,
       masterAudio: masterAudioFor(plan.decision.audio, plan.audio),
       onActiveChange: (j) => {
@@ -1136,7 +1200,7 @@ function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob
         broadcastSessions();
       },
     });
-    return { job: abr.activeJob as TranscodeJob, abr, holder, startSegment, streamStartMs: 0 };
+    return { job: abr.activeJob as TranscodeJob, abr, holder, startSegment, streamStartMs: 0, ladder, startRendition, note };
   }
   const isRemuxResume = plan.decision.method === 'remux' && startMs > 0;
   // Remux writes a growing EVENT playlist starting from ffmpeg's startSec. Seeking to 0s and letting the player jump
@@ -1145,7 +1209,7 @@ function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob
   const job = new TranscodeJob(id, jobOpts);
   const startSegment = startPart(plan, startMs, job.segmentSeconds);
   job.start(startSegment);
-  return { job, abr: null, holder, startSegment, streamStartMs: isRemuxResume ? startMs : 0 };
+  return { job, abr: null, holder, startSegment, streamStartMs: isRemuxResume ? startMs : 0, ladder, startRendition, note };
 }
 
 /* ------------------------------ warm-up ----------------------------- */
@@ -1261,7 +1325,7 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   if (lastWarmSpawn.size > 1000) for (const [k, t] of lastWarmSpawn) if (t < Date.now() - 60_000) lastWarmSpawn.delete(k);
   // Stop the device's previous warm job before the new encoder starts.
   warmSlots.drop(device, 'replaced');
-  const sp = spawnJob(toItsEnd, startOf(ctx, itemId, req));
+  const sp = spawnJob(toItsEnd, startOf(ctx, itemId, req), filmFor(ctx, req));
   const entry = warmSlots.put({ key: warmKey(plan), device, userId: ctx.user.id, ownerId: ctx.user.parentUserId || ctx.user.id, itemId, kind, job: warmHandle(sp), startSegment: sp.startSegment });
   if (!entry) {
     sp.abr ? sp.abr.stop() : sp.job.stop();
@@ -1403,24 +1467,33 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
   let abr: RenditionManager | null = null;
   let renditions: HlsRendition[] | undefined;
   let startRendition: number | null = null;
+  // (In a new list: the plan and its decision are kept for the next start.)
+  let { reasons } = decision;
   if (decision.method === 'direct') {
     session = registerSession({ ...base, method: 'direct', job: null });
     url = `/api/v1/stream/direct/${media.id}${tokenQuery(ctx, session.id)}`;
     mimeType = MIME_BY_CONTAINER[media.container ?? ''] ?? (isAudioOnly ? 'audio/mpeg' : 'video/mp4');
   } else {
-    const sp = warm ? warm.job.spawned : spawnJob(plan, startMs);
-    warm?.job.release();
-    streamStartMs = sp.streamStartMs;
+    const who = filmFor(ctx, req);
+    const sp = warm ? warm.job.spawned : spawnJob(plan, startMs, who);
     const job = sp.job;
+    const { film } = job.opts;
+    if (warm && film) {
+      Object.assign(film, { handCounts: who.handCounts, midFilm: who.midFilm });
+      // For a prepared film this is the start.
+      film.hand.started(filmTiming.now());
+    }
+    warm?.job.release();
+    if (sp.note) {
+      reasons = [...reasons, sp.note];
+      details.stream.reasons.push(sp.note);
+    }
+    streamStartMs = sp.streamStartMs;
     abr = sp.abr;
     try {
-      const now = filmTiming.now();
       session = registerSession({
         ...base, method: decision.method, job, ...(abr ? { abr } : {}),
-        ...(isFilm(job.opts) && !isAudioOnly && !preview ? {
-          hand: new FilmInHand(job.segmentSeconds * 1000, now),
-          asked: { part: sp.startSegment, quality: abr ? abr.activeId : null, at: now, together: 0, atOnce: 0 },
-        } : {}),
+        ...(film ? { hand: film.hand, asked: { part: sp.startSegment, quality: abr ? abr.activeId : null, at: filmTiming.now(), together: 0, atOnce: 0 } } : {}),
       });
     } catch (e) {
       if (abr) abr.stop();
@@ -1429,8 +1502,8 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     }
     sp.holder.s = session;
     if (abr) {
-      renditions = plan.ladder;
-      startRendition = plan.startRendition;
+      renditions = sp.ladder;
+      startRendition = sp.startRendition;
     }
     job.onInfoChange = broadcastSessions;
     if (decision.method === 'remux') {
@@ -1454,7 +1527,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     mimeType = 'application/x-mpegURL';
     isHls = true;
     // Names the device like the live TV lines (livetv.ts logLiveStart), so a transcode can be traced to the player.
-    log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}" on ${clientLabel(ctx.device)}: ${decision.reasons.join('; ')}`);
+    log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}" on ${clientLabel(ctx.device)}: ${reasons.join('; ')}`);
   }
   if (session.asked) log.debug(`Session ${session.id}: start at part ${session.asked.part}`);
   if (plan.choice) log.debug(`Session ${session.id}: file choice ${plan.choice.id} (${versionLabel(media)}), rule ${plan.choice.rule}${notUsed.length ? `: ${notUsed.join('; ')}` : ''}`);
@@ -1498,7 +1571,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     subtitle: subtitleText,
     posterUrl: item.posterUrl,
     backdropUrl: item.backdropUrl,
-    reasons: decision.reasons,
+    reasons,
     audio: decisionInfo(decision.audio ?? null, decision.method),
     videoRange: !isAudioOnly && (media.hdr || media.videoRange) && decision.range
       ? {

@@ -48,8 +48,7 @@ function mse(type: string): boolean {
   }
 }
 
-export const platformTag = (): VideoCaps['platform'] => {
-  const ua = navigator.userAgent;
+export const platformTag = (ua = navigator.userAgent): VideoCaps['platform'] => {
   if (/Tizen/i.test(ua)) return 'tizen';
   if (/Web0S|WebOS|NetCast/i.test(ua)) return 'webos';
   if (isVidaaUa(ua)) return 'vidaa';

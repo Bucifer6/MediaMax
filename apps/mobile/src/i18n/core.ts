@@ -129,6 +129,15 @@ const REASONS: ReasonRule[] = [
   [/^Dolby Vision (.+) can't be remuxed with its Dolby Vision signalling by this FFmpeg$/i, 'player.reason.doviFfmpeg', (m) => ({ profile: m[1] })],
   [/^Playing the (.+) version: the (.+) file would need converting$/i, 'player.reason.playingCopy', (m) => ({ copy: m[1], main: m[2] })],
   [/^Converting the (.+) version: the (.+) file takes more work$/i, 'player.reason.convertingCopy', (m) => ({ copy: m[1], main: m[2] })],
+  [/^Starting at (.+): this server could not keep up at (.+)$/i, 'player.reason.startsSmaller', (m) => ({ now: m[1], before: m[2] })],
+];
+/** Notes about a film's conversion, for the admin's dashboard (server/src/services/transcoder.ts `filmNotes`). */
+const FILM_NOTES: ReasonRule[] = [
+  [/^The segment disk is full$/, 'admin.sessionText.segmentDiskFull', () => ({})],
+  [/^Faster setting used: this server could not keep up$/, 'admin.sessionText.fasterSetting', () => ({})],
+  [/^Picture lowered to (.+): this server could not convert (.+) as fast as it plays$/, 'admin.sessionText.smallerPicture', (m) => ({ now: m[1], before: m[2] })],
+  [/^Reading the file is slower than playback: check the disk or network share$/, 'admin.sessionText.slowReading', () => ({})],
+  [/^4K HDR is too much for this server's processor: turn on hardware conversion$/, 'admin.sessionText.hdrTooMuch', () => ({})],
 ];
 
 function matchRule(rules: ReasonRule[], text: string, t: Translate): string | null {
@@ -142,6 +151,11 @@ function matchRule(rules: ReasonRule[], text: string, t: Translate): string | nu
 /** Why audio isn't passed through ("device can't play TrueHD"), in the viewer's language; unknown text unchanged. */
 export function translateAudioWhy(why: string, t: Translate): string {
   return matchRule(AUDIO_WHY, why.trim(), t) ?? why;
+}
+
+/** A note about a film's conversion in the viewer's language; any other text unchanged. */
+export function translateFilmNote(note: string, t: Translate): string {
+  return matchRule(FILM_NOTES, note.trim(), t) ?? note;
 }
 
 export function translateReason(reason: string, t: Translate): string {

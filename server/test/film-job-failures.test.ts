@@ -156,6 +156,71 @@ test('a request that waits for a part that is cut short gets the whole one, also
   assert.ok((await ask(slow, 12)) < 3000);
 });
 
+test('a converter that writes its list at that moment doesn\'t get a part that is cut short to the player', async (t) => {
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_SHORT_AT: '12:1.2', FAKE_LINGER_MS: 400 } : {}));
+  const job = filmJob();
+  // On Windows a list can't be opened while the next one takes its place: here whoever reads it twice in one go finds that.
+  const { readFileSync } = fs;
+  let readNow = false;
+  let refusals = 0;
+  t.mock.method(fs, 'readFileSync', ((file: fs.PathOrFileDescriptor, ...rest: [never]) => {
+    const list = typeof file === 'string' && path.dirname(file) === job.dir && file.endsWith('.m3u8') && !fake.ends.length;
+    if (list && readNow) {
+      refusals++;
+      throw Object.assign(new Error(`EPERM: operation not permitted, open '${file}'`), { code: 'EPERM' });
+    }
+    const text = readFileSync(file, ...rest);
+    if (list) {
+      readNow = true;
+      queueMicrotask(() => (readNow = false));
+    }
+    return text;
+  }) as typeof fs.readFileSync);
+  job.start(11);
+  await play(job, 11, 12);
+  assert.match(body(job, 12), /of the run from 12 /, 'the whole one, from the second run');
+  assert.equal(refusals, 0, 'one look, one list');
+});
+
+test('a part that is cut short and gets its name between two looks for it doesn\'t get to the player', async (t) => {
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_SHORT_AT: '12:1.2', FAKE_LINGER_MS: 400 } : {}));
+  const job = filmJob();
+  // The request's own look comes a moment too early, and the next one, right after that, finds it. Its list doesn't have it yet
+  // then. (Until that has happened step() doesn't see the part: it would take it in, and there would be nothing between two looks.)
+  const { statSync, readFileSync } = fs;
+  const looks = job as unknown as { step(): void };
+  const step = looks.step.bind(job);
+  let inStep = 0;
+  looks.step = () => {
+    inStep++;
+    try {
+      step();
+    } finally {
+      inStep--;
+    }
+  };
+  let missed = 0;
+  let justMissed = false;
+  t.mock.method(fs, 'statSync', ((file: fs.PathLike, o?: fs.StatSyncOptions) => {
+    const found = statSync(file, o);
+    if (!found || file !== job.segmentPath(12) || missed) return found;
+    if (inStep) return undefined;
+    missed++;
+    justMissed = true;
+    queueMicrotask(() => (justMissed = false));
+    return undefined;
+  }) as typeof fs.statSync);
+  t.mock.method(fs, 'readFileSync', ((file: fs.PathOrFileDescriptor, ...rest: [never]) => {
+    const text: unknown = readFileSync(file, ...rest);
+    return justMissed && typeof text === 'string' && String(file).endsWith('.m3u8') ? text.replace(/#EXTINF:[^\n]*\nseg12\.ts\n(#EXT-X-ENDLIST\n)?/, '') : text;
+  }) as typeof fs.readFileSync);
+  job.start(11);
+  await play(job, 11, 12);
+  assert.equal(missed, 1, 'the request\'s look missed it');
+  assert.match(body(job, 12), /of the run from 12 /);
+  assert.deepEqual(from(fake), [11, 12]);
+});
+
 test('a part before a finished stretch that is as short the second time is kept', async () => {
   const fake = fakeConverter((run) => (run === 1 ? {} : { FAKE_SHORT_AT: '19:2.5' }));
   const job = filmJob();

@@ -62,6 +62,15 @@ Quando un dispositivo non riesce a mostrare da solo una traccia di sottotitoli, 
 | **Synology** | Mappa `/dev/dri`. Se il test dice *permission denied*, esegui `sudo chmod 666 /dev/dri/renderD128` (DSM lo reimposta all'avvio; aggiungilo come attività di avvio). |
 | **Raspberry Pi 4** | `v4l2m2m`, solo H.264, circa uno stream 1080p. Il Pi 5 non ha un encoder hardware. |
 
+## Quando il server è troppo lento {#too-slow}
+
+{{product}} fa da solo quello che può; non c'è nulla da attivare. Quando un film viene convertito più lentamente di quanto viene riprodotto, quelli che sono molto avanti gli fanno posto. Poi riceve un'impostazione più veloce e, dopo, un'immagine più piccola. [Buffering e streaming lento](help:buffering#faster-setting) spiega che cosa nota chi guarda e che cosa significano le note in **Amministrazione → Panoramica**.
+
+- I film partono con la tua **Preimpostazione dell'encoder** (più sotto). Quando il processore non sta al passo, si usa *superfast*, a meno che la tua non sia già altrettanto veloce. Con una preimpostazione più lenta di *veryfast*, alcuni film non possono cambiarla durante la riproduzione, spesso quelli con audio surround: un film così continua com'è fino alla fine, e il successivo dello stesso tipo parte con *superfast*.
+- Il server ricorda che cosa è servito a un film. Altri dello stesso tipo (stesso codec di output, sopra 1080p o no, HDR o no, con o senza sottotitoli impressi) partono con quello quando sono in corso almeno altrettante conversioni, comprese quelle della TV in diretta e dei download. Quando uno di loro mostra, su almeno cinque minuti di film, che il server ha margine in abbondanza, i successivi riottengono un'immagine più grande o la tua preimpostazione. Con *Auto* spesso è il player ad abbassare prima la risoluzione. Al server possono allora servire alcuni minuti di un film per imparare qualcosa, e a volte non impara nulla.
+- Il server lo dimentica quando si riavvia, quando cambi le impostazioni di transcodifica e dopo un nuovo test dell'hardware.
+- Anche i film convertiti da un worker remoto e quelli che arrivano da un provider IPTV ricevono l'impostazione più veloce, ma la loro immagine non viene ridotta quando sono lenti: una connessione lenta non si distingue da una conversione lenta. Il server non ricorda che cosa è servito al film di un provider. Quel film inizia però con ciò che è servito agli altri film del server, che può essere un'immagine più piccola.
+
 ## Altre impostazioni {#other-settings}
 
 | Impostazione | Cosa fa |
@@ -69,7 +78,7 @@ Quando un dispositivo non riesce a mostrare da solo una traccia di sottotitoli, 
 | **Abilita la transcodifica** | Se disattivata, i dispositivi devono riprodurre l'originale o un remux. |
 | **Codec di output preferiti**, **Consenti la codifica HEVC**, **Consenti la codifica AV1** | Con un encoder hardware, i dispositivi che riproducono HEVC o AV1 li ricevono a circa due terzi del bitrate H.264. Mai codificati sulla CPU. |
 | **Transcodifiche simultanee massime** | Le transcodifiche in più restano in attesa o vengono rifiutate. |
-| **Preimpostazione dell'encoder** | Solo codifica sulla CPU: le preimpostazioni più veloci usano meno CPU ma danno un'immagine meno nitida. |
+| **Preimpostazione dell'encoder** | Solo codifica sulla CPU: le preimpostazioni più veloci usano meno CPU ma danno un'immagine meno nitida. Quando un film non sta al passo, quel film o il successivo dello stesso tipo ne riceve una più veloce (vedi [sopra](help:admin-transcoding#too-slow)). |
 | **Tone mapping da HDR a SDR** e **Tone mapping sulla GPU quando possibile** | Mantiene i colori corretti sugli schermi SDR. |
 | **Curva di tone mapping** | Come la luminosità HDR viene compressa in SDR: BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40 e ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear o Gamma. *Automatico* mantiene il valore predefinito di ogni percorso. libplacebo (Vulkan) ha tutte le curve; i percorsi CPU e OpenCL hanno Hable, Reinhard, Möbius, Clip, Linear e Gamma (e BT.2390 con jellyfin-ffmpeg); VA-API e Quick Sync usano sempre la curva del driver. Un percorso senza la curva scelta usa quella predefinita. **Curva per formato HDR** ne imposta una diversa per HDR10, HDR10+, HLG o Dolby Vision. |
 | **Tone mapping per anteprime di scorrimento e miniature** | I film HDR ottengono colori corretti nelle anteprime della barra di avanzamento e nelle miniature degli episodi, invece che grigi e slavati. Le anteprime create in precedenza vengono rigenerate alla successiva esecuzione di **Genera anteprime di scorrimento**. |

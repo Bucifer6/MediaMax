@@ -379,7 +379,10 @@ export class RenditionManager {
     if (this.stopped) return;
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
-    for (const e of this.entries.values()) e.job.stop();
+    // The one that is played last: whoever stands still for that must not go on just before its own end.
+    const { activeJob } = this;
+    for (const e of this.entries.values()) if (e.job !== activeJob) e.job.stop();
+    activeJob?.stop();
     this.entries.clear();
     managers.delete(this);
   }
@@ -422,12 +425,24 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
   const s = getSettings().transcoding;
   const st = streamingSettings();
   const durationSec = base.durationSec ?? 0;
+  /**
+   * The latest job of each rendition, also when it was stopped because the player had left it: whether it had to take the
+   * faster setting holds for the next one as well. (That would only have to fall behind first, once more.)
+   */
+  const latest = new Map<number, TranscodeJob>();
   return new RenditionManager({
     sessionId, ladder, startRendition, startSegment, durationSec, segmentSeconds: s.segmentSeconds,
     maxActive: sessionEncoderLimit(s.hwAccel),
     idleMs: Math.max(5, st.renditionIdleSeconds) * 1000,
     // The same settings for the playlists and for every rendition, also one that is started after they were changed.
-    createJob: (id, r) => new TranscodeJob(id, { ...base, bitrate: r.videoKbps, maxHeight: r.height, settings: s }),
+    createJob: (id, r) => {
+      const job = new TranscodeJob(id, {
+        ...base, bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
+        smaller: base.smaller && { ...base.smaller, height: r.height! },
+      });
+      latest.set(r.id, job);
+      return job;
+    },
     canStartExtra: () => hardwareHasRoom(hooks.otherEncoders(), s.hwAccel),
     onActiveChange: hooks.onActiveChange,
     masterAudio: hooks.masterAudio ?? null,

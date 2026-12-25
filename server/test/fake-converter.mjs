@@ -20,12 +20,14 @@
 //   FAKE_FAIL_AT   ends with an error at this part (0: at once)
 //   FAKE_SHORT_AT  `12:1.2`: part 12 is 1.2 s long and the last one, and the run ends with success (its source dropped out)
 //   FAKE_LINGER_MS  ms between such a part and the end of the run (0)
+//   FAKE_LIST_MS   ms between a part and the list that has it (0). The real one writes them one right after the other.
 //   FAKE_HALF_AT   this part has only half its bytes: the disk filled up meanwhile
 //   FAKE_EMPTY_AT  parts from this one on are empty: the disk is full. The run still ends with success, without a word. From
 //                  such a part on (a half one too) the list is empty as well: the disk has no room for that either.
 //   FAKE_DISK      the folder has room for this many bytes, in blocks of 4096, and a part has 10,000. What doesn't fit is cut
 //                  off, without a word: the part, and the list from then on. (The list that was there makes room for another
 //                  block: the part after the one that was cut off gets that.)
+//   FAKE_SMALL_FITS  1: files under 700 bytes always fit, as in the file table of NTFS. So the list goes on, with whole lengths.
 //   FAKE_MESSAGE   what a run says that fails, is cut short or makes nothing
 //   FAKE_OPEN_MS   ms before it reads its keys (0)
 //   FAKE_NO_KEYS   1: another FFmpeg, which doesn't know the key for pausing
@@ -56,10 +58,11 @@ const log = (event, more = {}) => {
   if (env.FAKE_LOG) fs.appendFileSync(env.FAKE_LOG, `${JSON.stringify({ event, pid: process.pid, from: first, at: Date.now(), ...more })}\n`);
 };
 const disk = setting('FAKE_DISK');
+const smallFits = !!setting('FAKE_SMALL_FITS');
 const BLOCK = 4096;
 /** What fits on the disk of it. */
 function fitting(file, body) {
-  if (disk === null) return body;
+  if (disk === null || (smallFits && body.length < 700)) return body;
   const dir = path.dirname(file);
   const used = fs.readdirSync(dir).reduce((sum, name) => sum + Math.ceil(fs.statSync(path.join(dir, name)).size / BLOCK) * BLOCK, 0);
   const free = Math.max(0, Math.floor((disk - used) / BLOCK) * BLOCK);
@@ -148,6 +151,7 @@ async function convert() {
     write(partFile(n), empty ? '' : half ? body.slice(0, 200) : body);
     entries.push([n, long]);
     log('part', { part: n, seconds: long, empty });
+    await work(setting('FAKE_LIST_MS') ?? 0);
     writeList(false);
     if (n === shortAt || long === 0) {
       writeList(true);

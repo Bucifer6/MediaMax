@@ -1,7 +1,17 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.57
+version: 1.0.58
 ---
+
+**Filme care merg mai departe și când serverul e ocupat · 1.0.58**
+
+- **Filmele își fac loc unul altuia.** Când un film pornește, sare la alt moment sau e pe cale să se oprească, celelalte conversii care au deja un avans mare iau o scurtă pauză. Filmul care are nevoie de server primește mai mult din puterea lui, iar celelalte se redau mai departe din ce este gata.
+- **O setare mai rapidă pentru filmele convertite prea lent.** Când procesorul nu poate converti un film la fel de repede cum se redă, Vibe continuă cu o setare mai rapidă sau începe așa următorul film de același fel. Imaginea rămâne aproape la fel și nu trebuie să activezi nimic.
+- **Apoi, o imagine mai mică.** Dacă tot nu ajunge, imaginea se micșorează, dar niciodată sub 360p. În Chrome, Edge și browsere asemănătoare, asta se poate întâmpla în mijlocul filmului, cu Original sau cu o calitate aleasă de tine; în rest, următorul film de același fel începe cu o imagine mai mică. Cu Automat, tot playerul alege rezoluția, adesea înainte să intervină serverul, iar Vibe poate avea nevoie de câteva minute dintr-un film ca să învețe ceva din el.
+- **Vibe ține minte ce poate serverul tău.** Următoarele filme de același fel încep cu ce a mers, iar De ce, din Statistici detaliate, îți spune când asta înseamnă o imagine mai mică. Când serverul are putere din plin, ele încep din nou cu o imagine mai mare. O repornire sau o schimbare a setărilor de transcodare șterge totul.
+- **Administrare → Prezentare generală spune ce merge greu.** Arată filmul care a primit o setare mai rapidă sau o imagine mai mică, discul sau partajarea de rețea prea lentă și conținutul 4K HDR prea greu pentru procesor.
+- **Detectarea hardware-ului nu mai ține serverul în loc.** Filmele se redau mai departe cât timp Vibe caută plăci video, chiar dacă unul dintre programele întrebate nu răspunde.
+- **Aplicația de telefon 1.0.51.** Administrare → Prezentare generală arată aceste note în limba ta.
 
 **Filme mai fluide și un radio care nu se mai învârte în loc · 1.0.57**
 

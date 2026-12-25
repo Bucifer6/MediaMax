@@ -10,7 +10,7 @@ import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useMusic } from './music';
 import { attachStream, preloadHls, type Attached } from './engine';
-import { profileWithBitrate, QUALITY_OPTIONS } from './deviceProfile';
+import { midFilmSize, profileWithBitrate, QUALITY_OPTIONS } from './deviceProfile';
 import { capabilitiesReady } from './capabilities';
 import { audioCaps, audioCapsReady } from './audioCaps';
 import { AudioFx, clientFx, comfortRequest, deviceComforts, fxActive } from './audioFx';
@@ -385,6 +385,7 @@ export default function VideoPlayer() {
     return buildPlaybackRequest({
       startMs: opts.startMs, file: fileFields(followRef.current, opts.kind), burn: opts.burn, maxBitrate: opts.maxBitrate ?? null,
       auto: !!opts.auto, kbps, profile: profileWithBitrate, comforts: comfortRequest(comfortsRef.current, audioCaps()?.webAudioFx ?? false),
+      midFilmSize: midFilmSize(),
     });
   };
   const filmAttachOptions = (opts: StartOpts) => ({

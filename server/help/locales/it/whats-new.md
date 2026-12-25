@@ -1,7 +1,17 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.57
+version: 1.0.58
 ---
+
+**Film che continuano anche quando il server è occupato · 1.0.58**
+
+- **I film si fanno posto a vicenda.** Quando un film parte, salta a un altro punto o sta per fermarsi, le altre conversioni che sono già molto avanti vanno in pausa per un momento. Il film che ha bisogno del server ne ha di più a disposizione, e gli altri continuano con ciò che è già pronto.
+- **Un'impostazione più veloce per i film convertiti troppo lentamente.** Quando il processore non riesce a convertire un film al ritmo della riproduzione, Vibe continua con un'impostazione più veloce, oppure fa partire così il film successivo dello stesso tipo. L'immagine resta quasi uguale e non devi attivare nulla.
+- **Poi un'immagine più piccola.** Se non basta, l'immagine viene ridotta, ma mai sotto 360p. In Chrome, Edge e browser simili può succedere a metà film, con Originale o una qualità scelta da te; altrove il film successivo dello stesso tipo parte con un'immagine più piccola. Con Auto è sempre il player a scegliere la risoluzione, spesso prima che intervenga il server, e a Vibe possono servire alcuni minuti di un film per imparare qualcosa.
+- **Vibe ricorda che cosa può fare il tuo server.** I film successivi dello stesso tipo partono con ciò che ha funzionato, e Motivo in Statistiche per nerd lo dice quando questo significa un'immagine più piccola. Quando il server ha margine in abbondanza, ripartono con un'immagine più grande. Un riavvio o una modifica delle impostazioni di transcodifica cancella tutto questo.
+- **Amministrazione → Panoramica dice che cosa è lento.** Segnala un film passato a un'impostazione più veloce o a un'immagine più piccola, un disco o una condivisione di rete troppo lenti e il 4K HDR troppo pesante per il processore.
+- **Il rilevamento dell'hardware non blocca più il server.** I film continuano mentre Vibe cerca le schede video, anche quando uno degli strumenti che interroga non risponde.
+- **App per telefono 1.0.51.** Amministrazione → Panoramica mostra queste note nella tua lingua.
 
 **Film più fluidi e una radio che non gira in tondo · 1.0.57**
 

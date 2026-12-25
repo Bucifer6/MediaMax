@@ -1,6 +1,7 @@
 /** Admin text formatting that needs the interface language. */
 import type { DateAddedSource, Library, Platform as ClientPlatform } from '@/api/types';
-import { getLocale, t as tr } from '@/i18n';
+import { getLocale, t as tr, type MessageKey } from '@/i18n';
+import { translateFilmNote } from '@/i18n/core';
 import { relativeParts, taskInterval } from './form';
 
 /** "3 hours ago", "in 2 days", "never". */
@@ -15,6 +16,9 @@ export function relativeTime(iso: string | null | undefined, now = Date.now()): 
     return new Date(iso).toLocaleString();
   }
 }
+
+/** A note about how a picture is converted: those about a film's conversion in the language of the interface, others as the server writes them. */
+export const videoNote = (note: string): string => translateFilmNote(note, (key, vars) => tr(key as MessageKey, vars));
 
 export function intervalLabel(min: number | null): string {
   const i = taskInterval(min);

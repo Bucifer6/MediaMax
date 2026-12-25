@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import type { HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
+import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
 import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
@@ -68,6 +69,16 @@ export const listWorkers = (): TranscodeWorkerInfo[] => records().map(info);
 export const workerReport = (id: string): HwDetectReport | null => normaliseReport(records().find((r) => r.id === id)?.report ?? null);
 export const workerName = (id: string): string => records().find((r) => r.id === id)?.name ?? 'Worker';
 export const workerOnline = (id: string): boolean => connections.has(id);
+/**
+ * Whether a worker can pause its converters. On Windows a worker does that with keys, and before 1.0.57 not at all. (Whether
+ * its converter knows the keys, only the worker finds out.)
+ */
+export function workerPauses(id: string): boolean {
+  const hello = connections.get(id)?.hello;
+  if (hello?.platform !== 'win32') return true;
+  const [major, minor, patch] = (/^(\d+)\.(\d+)\.(\d+)/.exec(String(hello.version)) ?? []).slice(1).map(Number);
+  return !(major < 1 || (major === 1 && minor === 0 && patch < 57));
+}
 
 /** Pair a new worker: returns its key (shown once). */
 export function createWorker(name: string): { worker: TranscodeWorkerInfo; key: string } {
@@ -200,7 +211,11 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
 }
 
 export function saveReport(id: string, report: HwDetectReport): void {
+  // (A worker sends the one it has whenever it connects.)
+  const isNew = JSON.stringify(report) !== JSON.stringify(records().find((r) => r.id === id)?.report);
   update(id, { report });
+  // Another card or driver may be in there: what films have found out about it says nothing any more.
+  if (isNew && speedMemory.clear(`worker:${id}:`)) log.debug(`What films have shown about speed on worker ${workerName(id)} is forgotten: it has sent a new report`);
   const c = connections.get(id);
   if (c) c.detecting = false;
 }

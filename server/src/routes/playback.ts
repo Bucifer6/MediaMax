@@ -23,6 +23,7 @@ import { logActivity } from '../services/activity.js';
 import { events } from '../services/events.js';
 import { renditionRequest } from '../services/abr.js';
 import { pollDelay } from '../services/transcoder.js';
+import { otherConversion } from '../services/gpuSelect.js';
 import { confinedPath } from '../util/servablePaths.js';
 import { doviMasterForJob } from '../services/dovi.js';
 import { serveSubtitle } from './streaming.js';
@@ -224,6 +225,11 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
   // A failed run (the source dropped, the process killed) breaks the transfer, or the app keeps a cut-off film.
   const out = new PassThrough();
   p.stdout.pipe(out, { end: false });
+  if (!copyVideo) {
+    // (It stands still while the app takes nothing.)
+    const over = otherConversion('local:cpu', () => !out.writableNeedDrain);
+    p.once('exit', over).once('error', over);
+  }
   p.on('close', (code, signal) => (code === 0 ? out.end() : out.destroy(new Error(`The conversion stopped (ffmpeg ${code ?? signal})`))));
   p.on('exit', release);
   p.on('error', (err) => {

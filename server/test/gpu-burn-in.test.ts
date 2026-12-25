@@ -86,6 +86,8 @@ test('buildArgs: image subtitles burned in on the GPU when the detect step saw t
   assert.equal(cpu.info.subtitleOverlay, 'cpu');
   // The job's fallback forces the CPU overlay.
   assert.equal(buildArgs(o as any, '/t', 0, { hw: 'nvenc', device: device('nvenc'), gpuOverlay: false }).info.subtitleOverlay, 'cpu');
+  // A picture that was made smaller during the film, and the subtitles with it.
+  assert.match(fc(buildArgs(o as any, '/t', 0, { hw: 'nvenc', device: device('nvenc'), heightLimit: 720 }).args), /scale_cuda=w=-2:h=720:.*\[0:5\]scale=1280:720,/);
   updateSettings({ transcoding: { hwAccel: 'none' } as any });
 });
 
@@ -97,6 +99,7 @@ test('buildArgs: text subtitles on the GPU are drawn on a transparent canvas and
   assert.match(graph, /^\[0:v:0\]format=nv12\|p010le\|vaapi,hwupload,scale_vaapi=format=nv12\[mv\];/);
   assert.match(graph, /color=c=black@0:s=1920x1080:r=24,format=rgba,setpts=PTS\+30\.000\/TB,subtitles=\/subs\/film\.srt:alpha=1,setpts=PTS-30\.000\/TB,format=bgra,hwupload\[sv\];\[mv\]\[sv\]overlay_vaapi=eof_action=pass:shortest=1\[v\]$/);
   assert.equal(r.info.subtitleOverlay, 'gpu');
+  assert.match(fc(buildArgs(o as any, '/t', 0, { hw: 'vaapi', device: device('vaapi'), heightLimit: 720 }).args), /scale_vaapi=[^;]*h=720.*color=c=black@0:s=1280x720:/, 'drawn for the smaller picture');
   // Without a GPU overlay the subtitles filter runs on CPU frames as before.
   const cpu = buildArgs(o as any, '/t', 0, { hw: 'vaapi', device: device('vaapi', false) });
   assert.ok(!cpu.args.includes('-filter_complex'));

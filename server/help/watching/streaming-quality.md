@@ -39,3 +39,5 @@ Pick **720p · 3 Mbps** or lower as your default on your phone, or download titl
 ## Why isn't it in full quality?
 
 Your admin may have set a limit for streams outside the home network, or your account may not be allowed to use conversion. Press <kbd>I</kbd> in the player: the *Quality* line shows the current level and the measured bandwidth.
+
+The server can be the reason too. When it couldn't convert a film as fast as it plays, the next ones like it can start with a smaller picture, and the *Why* line says so, for example *"Starting at 720p: this server could not keep up at 1080p"*. With Auto the player picks the size itself. See [A smaller picture](help:buffering#smaller-picture).

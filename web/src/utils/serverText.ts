@@ -12,7 +12,10 @@
  *    - video notes: "Dolby Vision layers removed (HDR10 base layer)", "Hardware: X", "Software (CPU)",
  *      "Transcoding entry: X", "Subtitles burned in on the GPU", "Subtitles burned in on the CPU",
  *      "HDR → SDR tone-mapping (path)", "HDR → SDR tone-mapping (path, curve)",
- *      "The segment disk is full" (among the stream reasons when there is no picture),
+ *      a film's own notes (translateFilmNote; among the stream reasons when there is no picture): "The segment disk is full",
+ *      "Faster setting used: this server could not keep up", "Picture lowered to 720p: this server could not convert 1080p as
+ *      fast as it plays", "Reading the file is slower than playback: check the disk or network share",
+ *      "4K HDR is too much for this server's processor: turn on hardware conversion",
  *      "H264 1080p · 8.0 Mbps" (codec / resolution / bitrate: kept)
  *    - transcoder fallback notes (`fallbackReason`; the embedded ffmpeg message stays raw):
  *      "hw: enc failed the hardware test, used software", "hw: enc is not in this ffmpeg build, used software",
@@ -38,7 +41,7 @@
  *    downloadClientUnavailable, fallback, unknown) or "N downloads".
  */
 import { formatLocale, t as tr, type MessageKey } from '../i18n';
-import { translateReason } from '../i18n/core';
+import { translateFilmNote, translateReason } from '../i18n/core';
 
 type Vars = Record<string, string | number>;
 type Rule = [RegExp, MessageKey, (m: RegExpMatchArray) => Vars];
@@ -133,7 +136,6 @@ const SESSION_RULES: Rule[] = [
   [/^Hardware: (.+)$/, 'admin.sessionText.hardware', (m) => ({ name: m[1] })],
   [/^Software \(CPU\)$/, 'admin.sessionText.software', () => ({})],
   [/^Transcoding entry: (.+)$/, 'admin.sessionText.transcodingEntry', (m) => ({ name: m[1] })],
-  [/^The segment disk is full$/, 'admin.sessionText.segmentDiskFull', () => ({})],
   [/^Subtitles burned in on the GPU$/, 'admin.sessionText.subtitlesGpu', () => ({})],
   [/^Subtitles burned in on the CPU$/, 'admin.sessionText.subtitlesCpu', () => ({})],
   [/^HDR → SDR tone-mapping \((.+)\)$/, 'admin.sessionText.toneMapping', (m) => ({ detail: m[1] })],
@@ -159,6 +161,8 @@ export function sessionText(text: string): string {
   const s = text.trim();
   const known = applyRules(SESSION_RULES, s);
   if (known) return known;
+  const note = translateFilmNote(s, (key, vars) => tr(key as MessageKey, vars));
+  if (note !== s) return note;
   // Audio output with its reason: "E-AC-3 5.1 (TrueHD Atmos 7.1 → E-AC-3 5.1: device can't play TrueHD)".
   const out = s.match(/^(.+?) \((.+ → .+: .+)\)$/);
   if (out) return `${out[1]} (${translateReason(out[2], (key, vars) => tr(key as MessageKey, vars))})`;

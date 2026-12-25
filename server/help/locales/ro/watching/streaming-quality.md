@@ -39,3 +39,5 @@ Alege **720p · 3 Mbps** sau mai puțin ca setare implicită pe telefon sau desc
 ## De ce nu e la calitate maximă? {#why-isn-t-it-in-full-quality}
 
 Administratorul poate să fi setat o limită pentru redările din afara rețelei de acasă sau contul tău poate să nu aibă voie să folosească conversia. Apasă <kbd>I</kbd> în player: rândul *Calitate* arată nivelul curent și lățimea de bandă măsurată.
+
+Și serverul poate fi motivul. Când nu a putut converti un film la fel de repede cum se redă, următoarele de același fel pot începe cu o imagine mai mică, iar rândul *De ce* spune asta, de exemplu *"Începe la 720p: serverul nu a ținut pasul la 1080p"*. Cu Automat, playerul alege singur rezoluția. Vezi [O imagine mai mică](help:buffering#smaller-picture).

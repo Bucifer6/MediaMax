@@ -8,7 +8,7 @@ related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
 order: 1
 ---
 
-Pulsa <kbd>I</kbd> en el reproductor (o **Info** / **Azul** en el mando de la TV) para abrir *Estadísticas para nerds*. La línea **Reproducción** muestra cómo te llega el vídeo, y la línea **Motivo** enumera las razones. Cada motivo enlaza con su explicación más abajo.
+Pulsa <kbd>I</kbd> en el reproductor (o **Info** / **Azul** en el mando, en las apps de TV para Samsung, LG y Hisense) para abrir *Estadísticas para nerds*. La línea **Reproducción** muestra cómo te llega el vídeo, y la línea **Motivo** enumera las razones. Cada motivo enlaza con su explicación; la mayoría están más abajo.
 
 ## Reproducción directa, remux y transcodificación {#methods}
 
@@ -89,8 +89,12 @@ En la app para teléfono y TV puedes elegir una versión en la página del títu
 
 Administradores: cuando un título tiene copias y aun así se convierte, **Administración → Resumen** dice por qué no se usó cada una, por ejemplo *"Copia 1080p no usada: dura 14 s menos"* (otro montaje) o *"Copia 1080p no usada: no tiene la pista de audio elegida"*.
 
+## Empieza con una imagen más pequeña {#smaller-start}
+
+*"Empieza en 720p: este servidor no daba abasto con 1080p"*: no es el motivo por el que se convierte el vídeo, sino el motivo por el que su imagen es más pequeña de lo que esperarías. El servidor no pudo convertir una película anterior del mismo tipo al ritmo al que se reproduce, así que esta empieza con una resolución que el servidor puede manejar. Consulta [Una imagen más pequeña](help:buffering#smaller-picture).
+
 ## ¿Demasiadas transcodificaciones? {#too-many-transcodes}
 
-Una transcodificación se pausa cuando hay unos 3 minutos listos por delante de quien mira, y sigue a tiempo, antes de que se agoten. En Windows esto requiere el FFmpeg que viene con {{product}}, y el archivo de la película no se puede mover, sustituir ni borrar hasta que se cierre la película.
+Una transcodificación se pausa cuando hay unos 3 minutos listos por delante de quien mira, y sigue a tiempo, antes de que se agoten. En Windows esto requiere el FFmpeg que viene con {{product}} y, hasta que se cierre la película, su archivo no se puede mover, sustituir ni borrar y la tarjeta gráfica que la convierte sigue en uso.
 
 Administradores: una GPU hace que transcodificar salga barato. Consulta [Transcodificación por hardware y Detectar hardware](help:admin-transcoding).
