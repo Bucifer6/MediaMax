@@ -910,8 +910,8 @@ interface FilmState {
   untimed: boolean;
   /**
    * Whether it has plenty to spare (lookForPlenty): its speed since `among` has been the same: how many are at work beside it, its
-   * own way, and the last thing that was learned there. `lent`: not for the part now being made. `gaveBack`: that something can be
-   * forgotten was found out.
+   * own way, and the last thing that was learned there. `lent`: the part now being made isn't measured, for `among` changed in the
+   * middle of it, or another film stood still for some of it. `gaveBack`: that something can be forgotten was found out.
    */
   readonly spare: DelayMeter;
   among: string;
@@ -2327,8 +2327,10 @@ export class TranscodeJob {
 
   /**
    * Whether it is so fast with what was remembered that the next films can go one step back. That only counts among as many
-   * as before, all of them at work: what another one leaves to this film while it stands still is gone when that goes on. And
-   * what it measured before something was learned there doesn't say that this is wrong.
+   * as before, all of them at work: what another one leaves to this film while it stands still is gone when that goes on, so no
+   * part made then is measured. (What was measured before it stood still stays: quick films are paused so often that they are
+   * hardly ever at work side by side for all of PLENTY_S on end.) And what it measured before something was learned there
+   * doesn't say that this is wrong.
    * One thing at a time: with both the next film would be too slow again. And only with the settings of the next ones (remember).
    */
   private lookForPlenty(f: FilmState) {
@@ -2338,11 +2340,12 @@ export class TranscodeJob {
     const kind = workKind(this.opts, this.hw, this.codec);
     const { running, lent } = conversionsOn(device, who);
     const among = [running, this.way, speedMemory.latest(device, kind)].join();
-    if (lent || f.among !== among) {
+    if (f.among !== among) {
       f.spare.reset();
-      f.lent = true;
       f.among = among;
+      f.lent = true;
     }
+    f.lent ||= lent;
     const { film, speed } = f.spare.measured;
     if (f.gaveBack || film < PLENTY_S || !transcodingUnchanged(f.settings)) return;
     const setting = f.faster && this.presetCounts ? plentyForSetting(this.preset) : null;

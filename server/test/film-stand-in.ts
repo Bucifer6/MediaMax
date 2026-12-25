@@ -133,6 +133,8 @@ export const settled = (job: Job) => until('the next run', () => !job.exited, 30
 /** Ask for a part that isn't there; it is let be when the test ends. */
 export const asksFor = (job: Job, n: number) => void job.waitForSegment(n).catch(() => {});
 export const meter = (job: Job) => (job as unknown as { film: { speed: DelayMeter } }).film.speed;
+/** The one that shows whether it has plenty to spare. */
+export const spare = (job: Job) => (job as unknown as { film: { spare: DelayMeter } }).film.spare;
 export const near = (a: number | null, b: number, what: string) => assert.ok(a !== null && Math.abs(a - b) < 0.01, `${what}: ${a}, not ${b}`);
 
 /** A 1080p film whose picture keeps its size, as long as it can, in a player that can take a smaller one at any time. */

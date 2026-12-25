@@ -9,8 +9,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { isDeepStrictEqual } from 'node:util';
 import type { HwDetectReport, PlaybackInfo, PlaybackRequest } from '@mediamax/shared';
-import { PLENTY_FOR_SIZE, PLENTY_S, SpeedMemory, beginning, cleanSize, cutToSize, pictureSize, plentyForSetting, speedMemory, type WorkKind } from '../src/services/keepUp.ts';
+import { PLENTY_FOR_SIZE, PLENTY_S, SpeedMemory, beginning, cleanSize, cutToSize, pictureSize, plentyForSetting, speedMemory, type Level, type WorkKind } from '../src/services/keepUp.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import type { Job } from './film-jobs.ts';
 import type { Converter } from './film-stand-in.ts';
@@ -33,7 +34,7 @@ const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
 const { FMP4, cleanup, onCard, said, workerJob } = await import('./film-jobs.ts');
-const { Hand, QUICKEST, allLook, asksFor, from, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sizes, standIns, watched } = await import('./film-stand-in.ts');
+const { Hand, QUICKEST, allLook, asksFor, from, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sizes, spare, standIns, watched } = await import('./film-stand-in.ts');
 
 const HD = { width: 1920, height: 1080 };
 const WIDE = { width: 1920, height: 800 };
@@ -463,6 +464,79 @@ test('a third film joins two that run at 2x: that says nothing about three', asy
   assert.equal(known(3).faster, true, 'not measured for long enough');
   await sideBySide([a, b, c], 4, 2);
   assert.equal(known(3).faster, false);
+});
+
+/**
+ * Two viewers, the second one two minutes after the first. Their players keep a minute of film in hand, so each converter is paused
+ * when it is far enough ahead of its player, and goes on when it is needed. `speed`: of each film, alone at work and with the other
+ * one. This ends when something is given back.
+ */
+async function watchedTogether(runs: Converter[], o: Partial<TranscodeOptions>, speed: [alone: number, together: number], minutes: number) {
+  const viewers: { job: Job; run: Converter; next: number; begun: number; asked: number; at: number }[] = [];
+  const before = known(2);
+  for (let sec = 0; sec < minutes * 60 && isDeepStrictEqual(known(2), before); sec += 0.5) {
+    if (sec === 0 || sec === 120) viewers.push({ ...atWork(runs, o), begun: 0, asked: 0, at: 0 });
+    const working = viewers.filter(({ run }) => run.sent.at(-1) !== 'SIGSTOP');
+    for (const v of working) {
+      v.begun += speed[working.length - 1] / 2;
+      if (v.begun < 4) continue;
+      v.begun -= 4;
+      v.run.part(v.job, v.next++);
+    }
+    pass(500);
+    for (const v of viewers) {
+      if (v.at < v.next * 4) v.at += 0.5;
+      if (v.asked <= v.next && v.asked * 4 < v.at + 60) asksFor(v.job, v.asked++);
+    }
+    await sleep(0);
+  }
+  return viewers;
+}
+
+const SMALLER = { ...QUICKEST, smaller: beginning(720, 1080, HD)! };
+for (const [what, level, o, speed, left] of [
+  ['the size, at 3x', { height: 720 }, SMALLER, [5, 3], { faster: false, height: 1080 }],
+  ['the faster setting, at 2.6x', FASTER, FASTER, [4, 2.6], NOTHING],
+  ['the size, at 2.2x but quick enough alone', { height: 720 }, SMALLER, [6, 2.2], { faster: false, height: 720 }],
+  ['the faster setting, at 1.5x but quick enough alone', FASTER, FASTER, [4, 1.5], { faster: true, height: null }],
+] as [string, Partial<Level>, Partial<TranscodeOptions>, [number, number], Level][]) {
+  const forgotten = !isDeepStrictEqual(left, { faster: false, height: null, ...level });
+  test(`two films that are paused and go on by themselves, the second one two minutes later: ${what}: ${forgotten ? 'given back' : 'still remembered'}`, async () => {
+    const runs = standIns();
+    conversionTest.pause = 'signals';
+    speedMemory.learn(CPU, KIND, level, 2, 1080);
+    const viewers = await watchedTogether(runs, o, speed, 25);
+    // They are never at work side by side for five minutes of film on end: a pause lies in between. What counts is what they
+    // made side by side, all of it together, and nothing of what one of them made alone.
+    const pauses = viewers.map(({ run }) => run.sent.filter((s) => s === 'SIGSTOP').length);
+    assert.ok(Math.min(...pauses) > 1, `paused ${pauses} times`);
+    const measured = viewers.map(({ job }) => spare(job).measured);
+    assert.ok(measured.some(({ film }) => film >= PLENTY_S), `measured ${measured.map(({ film }) => film)} s`);
+    for (const m of measured) if (m.film >= PLENTY_S) assert.equal(m.speed.toFixed(1), speed[1].toFixed(1));
+    assert.deepEqual([known(2), viewers.flatMap(({ job }) => said(job, FORGOTTEN)).length, runs.length], [left, forgotten ? 1 : 0, 2]);
+  });
+}
+
+test('a part is measured when the same ones were at work for the whole of it, not when something changed in the middle', async () => {
+  const film = atWork(standIns(), QUICKEST);
+  /** Makes a part, during which these things happen. How much film is measured then? */
+  const part = async (...happens: (() => unknown)[]) => {
+    pass(1000);
+    for (const it of happens) {
+      it();
+      pass(1000);
+    }
+    film.run.part(film.job, film.next);
+    allLook();
+    await film.job.waitForSegment(film.next++);
+    return spare(film.job).measured.film;
+  };
+  assert.deepEqual([await part(), await part(), await part()], [0, 4, 8]);
+  let [works, over] = [true, () => {}];
+  cleanup.push(() => over());
+  assert.deepEqual([await part(() => over = otherConversion(CPU, () => works)), await part()], [0, 4], 'another one begins');
+  assert.deepEqual([await part(() => works = false, () => works = true), await part()], [4, 8], 'it stands still for a moment');
+  assert.deepEqual([await part(over), await part()], [0, 4], 'it is over');
 });
 
 for (const [what, o, speed, forgotten] of [
