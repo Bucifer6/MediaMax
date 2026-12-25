@@ -140,8 +140,10 @@ export function smallerHeight(h: number): number | null {
   return h <= LEAST_HEIGHT ? null : Math.max(LEAST_HEIGHT, Math.round(h / 3) * 2);
 }
 
+/** FASTER_PRESET would make nothing faster that is converted with this setting. */
+export const isAsFast = (preset: string): boolean => preset === FASTER_PRESET || preset === 'ultrafast';
 /** Its picture could still be converted with a faster setting, in this film or the next one. */
-const hasFaster = (v: KeepUpView): boolean => v.cpu && !v.faster && ![FASTER_PRESET, 'ultrafast'].includes(v.preset);
+const hasFaster = (v: KeepUpView): boolean => v.cpu && !v.faster && !isAsFast(v.preset);
 
 /** The player can only be given a smaller picture with the next film: it can't change the size now, or chooses it itself. */
 const onlyNext = (v: KeepUpView): boolean => v.adaptive || !v.midFilm;
@@ -291,11 +293,11 @@ export interface Beginning {
   exact: boolean;
 }
 
-/** The size that a film begins with which would have had the size `own`: no more than STEPS_DOWN steps below that. */
-function sizeAtStart(remembered: number, own: number): number {
+/** The smallest size that a film may begin with which would have had the size `own`: STEPS_DOWN steps below that. */
+function leastAtStart(own: number): number {
   let least = own;
   for (let i = 0; i < STEPS_DOWN; i++) least = smallerHeight(least) ?? least;
-  return Math.max(remembered, least);
+  return least;
 }
 
 /** `height` makes a picture of the size `made`. */
@@ -312,19 +314,21 @@ function beginsWith(height: number, made: number, own: number, remembered: numbe
 export function beginning(remembered: number | null, ownHeight: number, source: Parameters<typeof pictureSize>[1]): Beginning | null {
   const own = pictureSize(ownHeight, source);
   if (remembered === null || noLarger(own, remembered)) return null;
-  const height = Math.max(LEAST_HEIGHT, Math.round((ownHeight * sizeAtStart(remembered, own)) / own / 2) * 2);
+  const size = Math.max(remembered, leastAtStart(own));
+  const height = Math.max(LEAST_HEIGHT, Math.round((ownHeight * size) / own / 2) * 2);
   return height < ownHeight ? beginsWith(height, pictureSize(height, source), own, remembered) : null;
 }
 
 /**
- * And for a film in Auto: those of its sizes that its player can still choose from, one at least. (From abr.ts buildLadder:
- * the largest first, and all with a height.)
+ * And for a film in Auto: those of its sizes that its player can still choose from. (From abr.ts buildLadder: the largest
+ * first, and all with a height.) One that is larger than what is remembered stays as well when the next smaller one is more
+ * than STEPS_DOWN steps down, or there is none: these sizes can lie further apart than steps.
  */
 export function cutToSize<R extends { height: number | null }>(ladder: R[], remembered: number | null, source: Parameters<typeof pictureSize>[1]): { ladder: R[]; begins: Beginning } | null {
   if (remembered === null || !ladder.length) return null;
   const size = (r: R) => pictureSize(r.height!, source);
   const own = size(ladder[0]);
-  const small = ladder.filter((r) => noLarger(size(r), sizeAtStart(remembered, own)));
-  const left = small.length ? small : ladder.slice(-1);
+  const mayBegin = (r?: R): boolean => !!r && noLarger(leastAtStart(own), size(r));
+  const left = ladder.filter((r, i) => noLarger(size(r), remembered) || !mayBegin(ladder[i + 1]));
   return left.length < ladder.length ? { ladder: left, begins: beginsWith(left[0].height!, size(left[0]), own, remembered) } : null;
 }

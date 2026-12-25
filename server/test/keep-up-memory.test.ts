@@ -23,6 +23,7 @@ const { conversionsOn, jobLoad, otherConversion } = await import('../src/service
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSession, registerSession, stopAllSessions, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const { getSettings, onTranscodingChange, updateSettings } = await import('../src/services/settings.ts');
+const { buildLadder } = await import('../src/services/abr.ts');
 const { loadDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
@@ -143,6 +144,37 @@ test('in Auto the larger sizes go, by the same rule; one always stays', () => {
   assert.deepEqual(cut([720, 480, 360], 720, WIDE), [[[1, 480], [2, 360]], 648, 972, 1, false]);
   assert.equal(cut([720, 480, 360], 720, HD), null);
   assert.equal(cut([480], 360, HD), null);
+  // Without a size between the remembered one and two steps down, the smallest above that stays, although it is larger.
+  const big = [2160, 1440, 1080, 720];
+  assert.deepEqual(cut(big, 1440, UHD), [[[1, 1440], [2, 1080], [3, 720]], 1440, 2160, 1, true]);
+  for (const [remembered, tooMuch] of [[960, 1440], [720, 1620], [360, 1620]]) assert.deepEqual(cut(big, remembered, UHD), [[[2, 1080], [3, 720]], 1080, tooMuch, 2, false], `4K, ${remembered}`);
+  assert.deepEqual(cut([1440, 1080, 720, 480], 640, { width: 2560, height: 1440 }), [[[2, 720], [3, 480]], 720, 960, 2, false]);
+  // 3456x1440, 2592x1080, 1728x720 and 1152x480.
+  assert.deepEqual(cut([1440, 1080, 720, 480], 720, { width: 3840, height: 1600 }), [[[2, 720], [3, 480]], 972, 1080, 2, false]);
+});
+
+test('no film begins more than two steps below its own size, whatever its shape, its sizes and what is remembered', () => {
+  const shapes = [[3840, 2160], [3840, 1600], [4096, 1716], [2560, 1440], [2560, 1080], [1920, 1080], [1920, 1038], [1920, 800], [1440, 1080], [1080, 1920], [2160, 3840], [1280, 720], [1280, 534], [720, 576]];
+  let shortened = 0;
+  for (const [width, height] of shapes) {
+    const source = { width, height };
+    for (const capKbps of [Infinity, 12_000, 5000]) {
+      const ladder = buildLadder({ sourceWidth: width, sourceHeight: height, sourceKbps: 40_000, capKbps, maxHeight: null, audioKbps: 192 });
+      for (let remembered = 360; remembered <= 2160; remembered += 12) {
+        const auto = cutToSize(ladder, remembered, source);
+        const one = beginning(remembered, ladder[0].height!, source);
+        for (const [how, it] of [['Auto', auto?.begins], ['one quality', one]] as const) {
+          if (!it) continue;
+          shortened++;
+          const what = `${how}: ${width}x${height}, ${ladder.map((r) => r.height)}, ${remembered}: ${JSON.stringify(it)}`;
+          assert.ok(it.stepsDown >= 1 && it.stepsDown <= 2, what);
+          assert.ok(it.size * 1.06 >= (it.own * 4) / 9, what);
+        }
+        if (auto) assert.deepEqual(auto.ladder, ladder.slice(-auto.ladder.length));
+      }
+    }
+  }
+  assert.ok(shortened > 1000, `${shortened}`);
 });
 
 test('plenty to spare is what going back costs: of the setting that depends on the film\'s own', () => {
@@ -456,6 +488,39 @@ test('other transcoding settings: everything is forgotten; the same ones saved a
   updateSettings({ transcoding: { ...usualTranscoding, preset: 'veryfast' } });
 });
 
+/** Other transcoding settings, until the end of the test. */
+function setting(o: object) {
+  updateSettings({ transcoding: { ...usualTranscoding, ...o } });
+  cleanup.push(() => updateSettings({ transcoding: { ...usualTranscoding, preset: 'veryfast' } }));
+}
+
+for (const [preset, learned] of [['ultrafast', NOTHING], ['veryfast', { faster: true, height: 720 }]] as const) {
+  const changed = preset !== 'veryfast';
+  test(`too slow, and the transcoding settings were ${changed ? 'changed since it began: the next films learn nothing from it' : 'only saved again: the next films learn from it as ever'}`, async () => {
+    const runs = standIns();
+    sharedDisk();
+    const job = midFilm(short());
+    job.start(0);
+    setting({ preset });
+    const n = await playsOn(job, runs, 0, 0.8);
+    await playsOn(job, runs, n, 0.8);
+    assert.deepEqual(sizes(runs).map(([, ...how]) => how), [['veryfast', 0], ['superfast', 0], ['superfast', 720]], 'for itself it does what it can');
+    assert.deepEqual([known(), said(job, LEARNED).length], [learned, changed ? 0 : 2]);
+    assert.equal(said(job, /not passed on to the next films: the transcoding settings have changed since it began/).length, changed ? 2 : 0);
+  });
+}
+
+for (const [preset, faster, height] of [['medium', true, 480], ['veryfast', false, 720]] as const) {
+  test(`plenty to spare, and the transcoding settings were ${faster ? 'changed since it began: what films with the new ones learned stays' : 'only saved again: what others learned is forgotten'}`, async () => {
+    const runs = standIns();
+    const both = [{}, { smaller: beginning(480, 1080, HD)! }].map((o) => atWork(runs, { ...FASTER, ...o }));
+    setting({ preset });
+    speedMemory.learn(CPU, KIND, { faster: true, height: 480 }, 2, 1080);
+    await sideBySide(both, 20, 3);
+    assert.deepEqual(known(2), { faster, height });
+  });
+}
+
 test('a new hardware test: everything is forgotten; one from before that is loaded: nothing', () => {
   cleanup.push(() => setDetectReport(null));
   setDetectReport(report);
@@ -555,6 +620,46 @@ test('a film alone learns, and the next one on that device, which takes its plac
   assert.match(said[0], new RegExp(`Conversion ${next.job.id}: begins with superfast and no larger than 720 \\(local:cpu, h264, 1 running\\)$`));
 });
 
+test('the transcoding settings change while a film plays: the next one begins with the new ones, and that one can teach', async () => {
+  const runs = standIns();
+  sharedDisk();
+  const before = await device().play(title(), { midFilmSize: true });
+  runsShort(before);
+  setting({ preset: 'ultrafast' });
+  await playsOn(before.job, runs, await playsOn(before.job, runs, 0, 0.8), 0.8);
+  before.job.stop();
+  const next = await device().play(title(), { midFilmSize: true });
+  assert.deepEqual([sizes(runs).at(-1), lines(next), next.job.info!.notes], [[0, 'ultrafast', 0], [[], []], undefined]);
+  runsShort(next);
+  await playsOn(next.job, runs, 0, 0.8);
+  assert.deepEqual(known(), { faster: false, height: 720 });
+});
+
+test('nor does a film in Auto teach anything then, in a size that is first made after the change', async () => {
+  const runs = standIns();
+  sharedDisk();
+  const it = await device().play(title(), { adaptive: true });
+  runsShort(it);
+  setting({ preset: 'fast' });
+  void it.session.abr!.segment(1, 0).catch(() => {});
+  const job = it.session.abr!.activeJob as Job;
+  assert.deepEqual(sizes(runs).at(-1), [0, 'veryfast', 720]);
+  const n = await playsOn(job, runs, 0, 0.8);
+  await playsOn(job, runs, n, 0.8, 14);
+  assert.deepEqual([sizes(runs).at(-1)!.slice(1), known()], [['superfast', 720], NOTHING]);
+});
+
+test('a setting that is as fast already, or faster, stays: the remembered one would only slow it down', async () => {
+  const runs = standIns();
+  for (const preset of ['superfast', 'ultrafast']) {
+    setting({ preset });
+    speedMemory.learn(CPU, KIND, { faster: true, height: 720 }, 1, 1080);
+    const it = await device().play(title());
+    assert.deepEqual([sizes(runs).at(-1), lines(it), it.job.info!.notes], [[0, preset, 720], [[LINE], [LINE]], undefined]);
+    nothingPlays();
+  }
+});
+
 test('a wide film after that begins as wide as a 16:9 one, and one that is smaller anyway as it is', async () => {
   const runs = standIns();
   const d = device();
@@ -645,6 +750,28 @@ test('in Auto the sizes above go: from the answer, the master playlist and the s
   // A player whose connection only allows less than that doesn't begin any smaller.
   const slow = await d.play(id, { adaptive: true, measuredBandwidth: 2500 });
   assert.deepEqual([slow.info.renditions!.map((r) => r.height), slow.info.startRendition, lines(slow)], [[720, 480, 360], 2, [[], []]]);
+});
+
+test('in Auto a 4K film never begins more than two steps down, and nothing smaller is learned from there', async () => {
+  const runs = standIns();
+  sharedDisk();
+  const d = device();
+  const kind = { ...KIND, above1080: true };
+  const begins: unknown[] = [];
+  for (const learned of [1440, 960, 960]) {
+    const it = await d.play(title({ ...UHD, bitrate: 40_000 }), { adaptive: true });
+    begins.push([it.info.renditions!.map((r) => r.height), it.job.opts.smaller?.stepsDown ?? 0, lines(it)[0]]);
+    runsShort(it);
+    let n = 0;
+    if (!known(1, CPU, kind).faster) n = await playsOn(it.job, runs, 0, 0.8);
+    await playsOn(it.job, runs, n, 0.8, 14);
+    assert.deepEqual(known(1, CPU, kind), { faster: true, height: learned });
+  }
+  assert.deepEqual(begins, [
+    [[2160, 1440, 1080, 720], 0, []],
+    [[1440, 1080, 720], 1, ['Starting at 1440p: this server could not keep up at 4K']],
+    [[1080, 720], 2, ['Starting at 1080p: this server could not keep up at 1440p']],
+  ]);
 });
 
 test('in Auto the running size gives the remembered one back when it is that one and the largest', async () => {

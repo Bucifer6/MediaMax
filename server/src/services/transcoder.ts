@@ -9,7 +9,7 @@ import {
 } from './hwaccel.js';
 import { doviMuxArgs, type DoviRemux } from './dovi.js';
 import { config } from '../config.js';
-import { getSettings, onTranscodingChange } from './settings.js';
+import { getSettings, onTranscodingChange, transcodingUnchanged } from './settings.js';
 import { logger } from '../util/log.js';
 import { httpReconnectArgs, sleep, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { HttpError, retryLater } from '../util/errors.js';
@@ -2302,8 +2302,13 @@ export class TranscodeJob {
     return pictureSize(this.info?.height ?? 0, { width: this.opts.sourceWidth, height: this.opts.sourceHeight });
   }
 
-  /** What this film has just shown that it needs here: the next ones begin with it. */
+  /**
+   * What this film has just shown that it needs here: the next ones begin with it. Not when the transcoding settings were
+   * changed since it began, for it goes on with its own: that forgot everything (onTranscodingChange), and what it would
+   * teach is no longer true.
+   */
   private remember(who: FilmFor, level: Partial<Level>) {
+    if (!transcodingUnchanged(this.film!.settings)) return log.debug(`Conversion ${this.id}: not passed on to the next films: the transcoding settings have changed since it began`);
     const { device, size } = this;
     const kind = workKind(this.opts, this.hw, this.codec);
     const { running } = conversionsOn(device, who);
@@ -2314,7 +2319,7 @@ export class TranscodeJob {
   /**
    * Whether it is so fast with what was remembered that the next films can go one step back. That only counts among as many
    * as before, all of them at work: what another one leaves to this film while it stands still is gone when that goes on.
-   * One thing at a time: with both the next film would be too slow again.
+   * One thing at a time: with both the next film would be too slow again. And only with the settings of the next ones (remember).
    */
   private lookForPlenty(f: FilmState) {
     const { film: who, smaller } = this.opts;
@@ -2328,7 +2333,7 @@ export class TranscodeJob {
       f.among = among;
     }
     const speed = f.gaveBack ? null : f.spare.average(PLENTY_S);
-    if (speed === null) return;
+    if (speed === null || !transcodingUnchanged(f.settings)) return;
     const kind = workKind(this.opts, this.hw, this.codec);
     // (Not one that has been lowered once more since.)
     const remembered = smaller?.exact && f.heightLimit === smaller.height ? smaller : null;

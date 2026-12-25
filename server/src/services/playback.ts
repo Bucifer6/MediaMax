@@ -18,7 +18,7 @@ import { diskSilent, onDisk } from '../util/onDisk.js';
 import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
-import { FASTER_PRESET, beginning, cutToSize, speedMemory } from './keepUp.js';
+import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
 import { conversionTest } from './pauseControl.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
@@ -1167,7 +1167,8 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string): { opt
   const kind = workKind(opts, target.hw, target.codec);
   // (What this device is playing ends with this start. For a prepared one: with Play.)
   const { running } = conversionsOn(target.physicalKey, opts.film!, endingWith(replacedSessionIds(opts.film!.viewer)));
-  const { faster, height } = speedMemory.level(target.physicalKey, kind, running);
+  const { faster: needsFaster, height } = speedMemory.level(target.physicalKey, kind, running);
+  const faster = needsFaster && !isAsFast(opts.preset ?? getSettings().transcoding.preset);
   const source = { width: opts.sourceWidth, height: opts.sourceHeight };
   const cut = ladder.length > 1 ? cutToSize(ladder, height, source) : null;
   const own = ladder.length > 1 ? null : targetHeight(opts.bitrate, opts.sourceHeight, opts.maxHeight);
