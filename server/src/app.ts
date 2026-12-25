@@ -8,6 +8,7 @@ import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
+import { CONVERTER_HEADER } from '@mediamax/shared';
 import { config } from './config.js';
 import { HttpError } from './util/errors.js';
 import { rateLimitOptions, rateLimitPerMinute } from './util/rateLimit.js';
@@ -121,7 +122,7 @@ export function webAppCsp(host?: string): string {
   ].join('; ');
 }
 
-const exposedHeaders = ['Content-Range', 'Accept-Ranges', 'Content-Length'];
+const exposedHeaders = ['Content-Range', 'Accept-Ranges', 'Content-Length', CONVERTER_HEADER];
 const methods = 'GET,HEAD,POST,PUT,PATCH,DELETE';
 /**
  * CORS (owner, 2026-12-11). The server's own address, its Public URL and Admin → Network's other websites may use the

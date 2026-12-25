@@ -24,6 +24,8 @@ export interface FilmFor {
   /** Whether the picture may get smaller in the middle of the film: the player can go on with that, and isn't in Auto. */
   midFilm: boolean;
   hand: FilmInHand;
+  /** One of its sizes was too much for the converter: the next films begin with a smaller one. */
+  lowered?: boolean;
 }
 
 /* --------------------------------- the rule -------------------------------- */
@@ -55,6 +57,9 @@ const WAIT_MS = 20_000;
 
 /** Running short: a player waits for a part that isn't finished, and has little left. Not when nobody knows how much (null). */
 export const runningShort = (waitedOn: boolean, inHandMs: number | null): boolean => waitedOn && inHandMs !== null && inHandMs < SHORT_MS;
+
+/** The player has no more than that in hand, or nobody knows how much it has. */
+export const littleInHand = (inHandMs: number | null): boolean => inHandMs === null || inHandMs < SHORT_MS;
 
 /** Why a film can do without its converter: nobody watches it, or enough of it is finished, or in its player's hands. */
 export type Gives = 'spare' | 'lead' | 'hand';

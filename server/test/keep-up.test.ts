@@ -1,7 +1,8 @@
 // Keeping up: how far a conversion falls behind its film, and what follows from that. With real jobs: keep-up-job.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DelayMeter, cleanSize, nextStep, pictureSize, smallerHeight, tooMuch, type KeepUpView, type Step } from '../src/services/keepUp.ts';
+import type { ConverterWord } from '@mediamax/shared';
+import { DelayMeter, cleanSize, converterWord, fits, leaving, nextStep, pictureSize, smallerHeight, tooMuch, type KeepUpView, type Step } from '../src/services/keepUp.ts';
 
 const run = (speed: number, parts: number, m = new DelayMeter(4)) => {
   for (let i = 0; i < parts; i++) m.part(4000 / speed);
@@ -109,12 +110,51 @@ test('all that was measured since the last step: how much film, and how fast tha
   near(m.measured.speed, 2);
 });
 
+test('slower than the film: known after 8 s of it, whatever the length of the parts', () => {
+  const slower = (speed: number, seconds: number, count: number) => {
+    const m = new DelayMeter(seconds);
+    for (let i = 0; i < count; i++) m.part((1000 * seconds) / speed);
+    return m.slower;
+  };
+  assert.deepEqual([1, 2].map((n) => slower(0.9, 4, n)), [false, true]);
+  assert.deepEqual([7, 8].map((n) => slower(0.9, 1, n)), [false, true]);
+  assert.deepEqual([1, 2].map((n) => slower(0.9, 10, n)), [false, true], 'one part says nothing');
+  assert.deepEqual([2, 3].map((n) => slower(0.95, 4, n)), [false, true], 'half a second behind is as exact as parts are timed');
+});
+
+test('a converter that keeps up is never slower than the film: not timed in half seconds, nor with one stall', () => {
+  for (const speed of [1, 1.05, 1.3, 3]) {
+    const m = new DelayMeter(4);
+    for (let n = 1, at = 0; n <= 100; n++) {
+      // A part is found at the next look, every half second.
+      const found = Math.ceil((n * 4000) / speed / 500) * 500;
+      m.part(found - at + (n === 30 ? 5000 : 0));
+      at = found;
+      assert.equal(m.slower, false, `${speed}x, part ${n}`);
+    }
+  }
+});
+
+test('slower than the film no more: once it has caught up, and after a skip until the new run has shown it', () => {
+  const m = run(0.8, 5);
+  assert.equal(m.slower, true);
+  run(3, 3, m);
+  assert.equal(m.slower, false);
+  run(0.8, 5, m);
+  m.newRun();
+  assert.equal(m.slower, false);
+  assert.equal(run(0.8, 1, m).slower, false);
+  assert.equal(run(0.8, 1, m).slower, true);
+  m.reset();
+  assert.equal(m.slower, false);
+});
+
 /* --------------------------------- the rule ------------------------------- */
 
 /** A film on the processor whose player runs short, 2 s behind 1.1x. */
 const SLOW: KeepUpView = {
   cpu: true, remote: false, preset: 'veryfast', fmp4: false, faster: false, behind11: 2, behind10: 0, average16s: null, average160s: 1.05,
-  short: true, asksWithoutReports: false, roomTried: false, reading: 'untested', midFilm: false, adaptive: false, height: 1080, stepsDown: 0,
+  slower: false, helped: false, short: true, asksWithoutReports: false, roomTried: false, reading: 'untested', midFilm: false, adaptive: false, height: 1080, stepsDown: 0,
   learned: { faster: false, height: null },
 };
 const step = (o: Partial<KeepUpView>): Step => nextStep({ ...SLOW, ...o });
@@ -277,3 +317,47 @@ for (const [what, view, expected] of [
 ] as [string, Partial<KeepUpView>, ReturnType<typeof tooMuch>][]) {
   test(`4K HDR, ${what}: ${expected.do}`, () => assert.deepEqual(tooMuch({ ...STILL_SLOW, height: 1440, ...view }), expected));
 }
+
+/* ------------------------------ Auto: the word and the lesson ----------------------------- */
+
+/** In Auto, slower than the film, and with the faster setting already. */
+const AUTO: KeepUpView = { ...SLOW, adaptive: true, slower: true, faster: true };
+
+for (const [what, view, mayGrow, expected] of [
+  ['nothing is faster than this', {}, true, 'slow'],
+  ['the faster setting is still to come', { faster: false }, true, 'helping'],
+  ['the same in fMP4', { faster: false, fmp4: true }, true, 'helping'],
+  ['only the next film can have it', { faster: false, fmp4: true, preset: 'medium' }, true, 'slow'],
+  ['a graphics card', { cpu: false, faster: false }, true, 'slow'],
+  ['the faster setting has only just come', { slower: false, helped: true }, true, 'helping'],
+  ['the same, on a worker', { slower: false, helped: true, remote: true }, true, 'helping'],
+  ['a worker with the faster setting still to come', { faster: false, remote: true }, true, 'helping'],
+  ['a worker, or an address: it can be a connection', { remote: true }, true, null],
+  ['the file is read too slowly', { reading: 'slow' }, true, null],
+  ['the file\'s reading hasn\'t been tested', { reading: 'untested' }, false, 'slow'],
+  ['it keeps up, and a larger size may be tried', { slower: false }, true, 'free'],
+  ['it keeps up, and a larger size was too much', { slower: false }, false, null],
+] as [string, Partial<KeepUpView>, boolean, ConverterWord | null][]) {
+  test(`the word for a player in Auto, ${what}: ${expected}`, () => assert.equal(converterWord({ ...AUTO, ...view }, mayGrow), expected));
+}
+
+for (const [what, view, expected] of [
+  ['nothing is faster than this', {}, NEXT_720],
+  ['the faster setting is still to come', { faster: false }, { do: 'faster-next-film' }],
+  ['the next film has that already', { faster: false, learned: LEARNED }, NOTHING],
+  ['a graphics card', { cpu: false, faster: false }, NEXT_720],
+  ['the converter keeps up', { slower: false }, NOTHING],
+  ['the player has enough in hand', { short: false }, NOTHING],
+  ['a worker, or an address', { remote: true }, NOTHING],
+  ['the same with the faster setting still to come', { remote: true, faster: false }, NOTHING],
+  ['the next film begins smaller already', { learned: ON_720 }, NOTHING],
+  ['it began two steps down', { stepsDown: 2 }, NOTHING],
+  ['it is as small as it gets', { height: 360 }, NOTHING],
+] as [string, Partial<KeepUpView>, Step][]) {
+  test(`the player leaves this size, ${what}: ${expected.do}`, () => assert.deepEqual(leaving({ ...AUTO, ...view }), expected));
+}
+
+test('a size fits what is remembered when it is no larger, or as good as the same', () => {
+  assert.deepEqual([720, 749, 960, 1080].map((size) => fits(size, 720)), [true, true, false, false]);
+  assert.equal(fits(2160, null), true, 'nothing is remembered');
+});
