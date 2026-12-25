@@ -1,6 +1,6 @@
 # Smoother conversions on the server Implementation Plan
 
-Tasks 1 to 13 were released in 1.0.57; Tasks 14 to 19 follow.
+Tasks 1 to 13 were released in 1.0.57, Tasks 14 to 19 in 1.0.58.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

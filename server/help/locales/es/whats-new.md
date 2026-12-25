@@ -1,7 +1,17 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.57
+version: 1.0.58
 ---
+
+**Películas que siguen aunque el servidor esté ocupado · 1.0.58**
+
+- **Las películas se ceden el sitio.** Cuando una película empieza, salta o está a punto de pararse, descansan un momento las demás conversiones que ya van muy por delante. La película que necesita el servidor dispone de más capacidad, y las otras se siguen reproduciendo con lo que ya está listo.
+- **Un ajuste más rápido antes de que la película se pare.** Cuando el procesador no puede convertir una película al ritmo al que se reproduce, Vibe sigue con un ajuste más rápido, o empieza con él la siguiente del mismo tipo. La imagen queda casi igual y no tienes que activar nada.
+- **Después, una imagen más pequeña.** Si eso no basta, la imagen se reduce, pero nunca por debajo de 360p. En Chrome, Edge y navegadores parecidos puede pasar en mitad de la película, con Original o una calidad que hayas elegido tú; en los demás dispositivos, la siguiente película del mismo tipo empieza con una imagen más pequeña. Con Automática, el reproductor sigue eligiendo la resolución.
+- **Vibe recuerda lo que puede hacer tu servidor.** Las siguientes películas del mismo tipo empiezan con lo que ha funcionado, y Motivo, en Estadísticas para nerds, lo dice cuando eso supone una imagen más pequeña. Cuando al servidor le sobra capacidad, vuelven a empezar con una imagen mayor. Se olvida al reiniciar o al cambiar los ajustes de transcodificación.
+- **Administración → Resumen dice qué va lento.** Señala la película que ha recibido un ajuste más rápido o una imagen más pequeña, un disco o una carpeta de red demasiado lentos y el 4K HDR que es demasiado para el procesador.
+- **Detectar el hardware ya no frena el servidor.** Las películas se siguen reproduciendo mientras Vibe busca tarjetas gráficas, aunque una de las herramientas a las que pregunta no responda.
+- **App del teléfono 1.0.51.** Administración → Resumen muestra estas notas en tu idioma.
 
 **Películas más fluidas y una radio que no da vueltas · 1.0.57**
 

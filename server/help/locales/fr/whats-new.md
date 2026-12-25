@@ -1,7 +1,17 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.57
+version: 1.0.58
 ---
+
+**Des films qui continuent même quand le serveur est occupé · 1.0.58**
+
+- **Les films se font de la place.** Quand un film démarre, saute à un autre moment ou est sur le point de s’arrêter, les autres conversions qui ont déjà beaucoup d’avance se mettent un moment en pause. Le film qui a besoin du serveur en profite davantage, et la lecture des autres continue avec ce qui est déjà prêt.
+- **Un réglage plus rapide avant que le film ne s’arrête.** Quand le processeur ne peut pas convertir un film au rythme de la lecture, Vibe continue avec un réglage plus rapide, ou démarre ainsi le film suivant du même type. L’image reste presque la même, et vous n’avez rien à activer.
+- **Ensuite, une image plus petite.** Si cela ne suffit pas, l’image est réduite, mais jamais en dessous de 360p. Dans Chrome, Edge et les navigateurs similaires, cela peut arriver au milieu d’un film, avec Original ou une qualité que vous avez choisie ; partout ailleurs, le film suivant du même type démarre avec une image plus petite. Avec Auto, c’est toujours le lecteur qui choisit la résolution.
+- **Vibe retient ce que votre serveur peut faire.** Les films suivants du même type démarrent avec ce qui a fonctionné, et Raison, dans Statistiques pour les geeks, le dit quand cela signifie une image plus petite. Quand le serveur a largement de la marge, ils démarrent de nouveau avec une image plus grande. Un redémarrage ou un changement des réglages de transcodage efface tout cela.
+- **Administration → Vue d’ensemble dit ce qui est lent.** Elle signale un film passé à un réglage plus rapide ou à une image plus petite, un disque ou un partage réseau trop lent, et la 4K HDR trop lourde pour le processeur.
+- **La détection du matériel ne bloque plus le serveur.** La lecture des films continue pendant que Vibe cherche les cartes graphiques, même quand l’un des outils interrogés ne répond pas.
+- **App du téléphone 1.0.51.** Administration → Vue d’ensemble affiche ces notes dans votre langue.
 
 **Des films plus fluides et une radio qui ne tourne plus en rond · 1.0.57**
 

@@ -1,6 +1,6 @@
 # Smoother conversions on the server: design
 
-**Out in 1.0.57: parts 1 and 2, and pausing on Windows from part 3. Making room (part 3) and keeping up (part 4) follow.**
+**Out in 1.0.57: parts 1 and 2, and pausing on Windows from part 3. Out in 1.0.58: making room (part 3) and keeping up (part 4).**
 
 Date: 2026-12-22 · Status: approved · Step 1 of 4 (server fixes, Vibe Worker app, apps and workers
 elsewhere, copies prepared ahead)
