@@ -4830,7 +4830,8 @@ export interface PlaybackRequest {
   adaptive?: boolean;
   /**
    * The client can go on when the size of the picture changes in the middle of a stream with one variant, without a new
-   * playlist: the server may lower it then when it can't convert the film fast enough. Decides nothing about the start.
+   * playlist: the server may lower it then when it can't convert the film fast enough. Not with `adaptive`: the client
+   * stays in charge of the size, also when it gets one variant only. Decides nothing about the start.
    */
   midFilmSize?: boolean;
 }

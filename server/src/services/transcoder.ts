@@ -26,7 +26,7 @@ import { PartStore } from './partStore.js';
 import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
 import { testFilmReading, type Reading } from './readTest.js';
 import { joinRoom, lookAtRoom, roomTried, runningShort, wakeRoom, type FilmFor, type Gives, type RoomView } from './room.js';
-import { resolutionLabel } from './sessionDetails.js';
+import { convertedLabel } from './sessionDetails.js';
 
 const log = logger('transcoder');
 
@@ -2237,7 +2237,7 @@ export class TranscodeJob {
         f.heightLimit = step.height;
         f.stepsDown++;
         say(`picture lowered to ${step.height}p from part ${f.made + 1} on`);
-        this.note(f, 'speed', filmNotes.smaller(this.info!.height!, step.height));
+        this.note(f, 'speed', filmNotes.smaller(this.info!.height!, step.height, { width: this.opts.sourceWidth, height: this.opts.sourceHeight }));
     }
     f.nextWhy = step.do;
     this.endRun(f, step.do === 'faster' ? 'for the faster setting' : 'for a smaller picture');
@@ -2711,8 +2711,8 @@ export const filmNotes = {
   diskFull: 'The segment disk is full',
   faster: 'Faster setting used: this server could not keep up',
   /** The heights before and after, written as the dashboard writes them beside this (sessionDetails.ts withJob). */
-  smaller: (from: number, to: number) => {
-    const [before, after] = [from, to].map((h) => resolutionLabel(null, h));
+  smaller: (from: number, to: number, source: { width?: number | null; height?: number | null }) => {
+    const [before, after] = [from, to].map((h) => convertedLabel(h, source));
     const names = before === after ? [`${from}p`, `${to}p`] : [before, after];
     return `Picture lowered to ${names[1]}: this server could not convert ${names[0]} as fast as it plays`;
   },

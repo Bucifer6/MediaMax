@@ -91,6 +91,15 @@ export function resolutionLabel(width: number | null, height: number | null): st
   return h ? `${h}p` : 'SD';
 }
 
+/**
+ * What a converted picture of this height is called: by its width too, as the file itself is ("1080p" for 1920x800). The
+ * width follows from the source's proportions; without them only the height counts.
+ */
+export function convertedLabel(height: number, source: { width?: number | null; height?: number | null }): string {
+  const width = source.width && source.height ? Math.round((height * source.width) / source.height) : null;
+  return resolutionLabel(width, height) ?? `${height}p`;
+}
+
 const channelLabel = (n: number, layout?: string | null) => {
   if (layout && /^(\d\.\d|stereo|mono)/.test(layout)) return layout.replace(/\(.*\)$/, '');
   return n >= 8 ? '7.1' : n >= 6 ? '5.1' : n === 2 ? 'stereo' : n === 1 ? 'mono' : `${n} ch`;
@@ -183,7 +192,7 @@ export function withJob(d: SessionDetails, info: TranscodeInfo | null | undefine
     action: 'transcode' as StreamAction,
     notes: [
       ...d.video.notes,
-      `${encoderCodec(info.videoCodec)}${info.height ? ` ${resolutionLabel(null, info.height) ?? `${info.height}p`}` : ''}${info.bitrate ? ` · ${fmtKbps(info.bitrate)}` : ''}`,
+      `${encoderCodec(info.videoCodec)}${info.height ? ` ${convertedLabel(info.height, d.video)}` : ''}${info.bitrate ? ` · ${fmtKbps(info.bitrate)}` : ''}`,
       info.hwAccel && info.hwAccel !== 'none' ? `Hardware: ${info.hwAccel.toUpperCase()}` : 'Software (CPU)',
       ...(info.target ? [`Transcoding entry: ${info.target}`] : []),
       ...(info.subtitleOverlay ? [info.subtitleOverlay === 'gpu' ? 'Subtitles burned in on the GPU' : 'Subtitles burned in on the CPU'] : []),

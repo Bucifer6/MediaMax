@@ -101,9 +101,9 @@ export interface KeepUpView {
   roomTried: boolean;
   /** Whether the film's file can be read fast enough. */
   reading: 'untested' | 'testing' | 'fine' | 'slow';
-  /** This player can take a smaller picture now. */
+  /** This player can take a smaller picture now, and leaves that to the server (FilmFor.midFilm). */
   midFilm: boolean;
-  /** The player chooses the size itself. */
+  /** One of several qualities: the player chooses the size itself. */
   adaptive: boolean;
   /** Of the picture now, and how often it was made smaller. */
   height: number;

@@ -946,13 +946,6 @@ const midFilm = (hand: Hand, o: Partial<TranscodeOptions> = {}): Job => filmJob(
 const QUICKEST = { preset: 'superfast' } as const;
 const sizes = (runs: Converter[]) => runs.map((r) => [r.from, r.preset, r.height]);
 const state = (job: Job) => (job as unknown as { film: { learned: { faster: boolean; height: number | null } } }).film;
-/** A second passes, and whatever was asked of the disk is answered. */
-async function passes(seconds: number) {
-  for (let i = 0; i < seconds; i++) {
-    pass(1000);
-    await sleep(1);
-  }
-}
 /**
  * The latest run makes parts at this speed until another one begins, or `most` of them; answers the next part. The player
  * asks for each once it has loaded the one before, which takes `loadMs`.
@@ -1483,15 +1476,27 @@ test('4K HDR on the processor that is still too slow after two steps: that is sa
   const a = await playsOn(job, runs, 0, 0.5);
   assert.deepEqual(job.info!.notes, ['Picture lowered to 1440p: this server could not convert 4K as fast as it plays']);
   const b = await playsOn(job, runs, a, 0.5);
-  assert.deepEqual([runs.map((r) => r.height), job.info!.notes], [[0, 1440, 960], ['Picture lowered to 720p: this server could not convert 1440p as fast as it plays']]);
+  // (1707 x 960: "1080p" begins at a width of 1700.)
+  assert.deepEqual([runs.map((r) => r.height), job.info!.notes], [[0, 1440, 960], ['Picture lowered to 1080p: this server could not convert 1440p as fast as it plays']]);
   await playsOn(job, runs, b, 0.5, 20);
   assert.deepEqual([runs.length, job.info!.notes, files.asked], [3, [TOO_MUCH], 1]);
   assert.equal(said(job, /4K HDR is too much/).length, 1);
 });
 
+test('a wide film: the note names both sizes by the width, as the dashboard does', async () => {
+  const runs = standIns();
+  sharedDisk();
+  const job = midFilm(short(), { ...QUICKEST, sourceWidth: 1920, sourceHeight: 800 });
+  job.start(0);
+  await playsOn(job, runs, 0, 0.8);
+  assert.deepEqual([runs.map((r) => r.height), job.info!.height, job.info!.notes], [[0, 534], 534, [TO_720]]);
+});
+
 test('the numbers in the note are those of the dashboard, and never the same twice', () => {
   const { smaller, slowReading, tooMuch } = filmNotes;
-  assert.deepEqual([smaller(1080, 720), smaller(720, 480), slowReading, tooMuch], [TO_720, TO_480, SLOW_READING, TOO_MUCH]);
-  const numbers = (from: number) => smaller(from, smallerHeight(from)!).match(/\d\w+/g);
+  const hd = { width: 1920, height: 1080 };
+  assert.deepEqual([smaller(1080, 720, hd), smaller(720, 480, hd), slowReading, tooMuch], [TO_720, TO_480, SLOW_READING, TOO_MUCH]);
+  // Of a source whose width isn't known. (With one: session-details.test.ts.)
+  const numbers = (from: number) => smaller(from, smallerHeight(from)!, { width: null, height: from }).match(/\d\w+/g);
   assert.deepEqual([2160, 1080, 800, 576, 4320].map(numbers), [['1440p', '4K'], ['720p', '1080p'], ['480p', '720p'], ['384p', '576p'], ['2880p', '4320p']]);
 });

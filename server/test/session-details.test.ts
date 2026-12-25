@@ -62,12 +62,34 @@ test('transcode: encoder output, hardware, tone-mapping and friendly reasons are
   assert.deepEqual(live.video?.notes, ['H264 1080p · 7.0 Mbps', 'Hardware: QSV', 'HDR → SDR tone-mapping (vpp_qsv)']);
   assert.equal(live.audio?.action, 'copy');
   // The picture was made smaller during the film (TranscodeJob.onInfoChange gives this again).
-  const smaller = sd.withJob(d, { videoCodec: 'libx264', audioCodec: 'copy', bitrate: 7000, hwAccel: 'none', height: 720, notes: [filmNotes.smaller(1080, 720)] }, 640);
+  const smaller = sd.withJob(d, { videoCodec: 'libx264', audioCodec: 'copy', bitrate: 7000, hwAccel: 'none', height: 720, notes: [filmNotes.smaller(1080, 720, { width: 3840, height: 2160 })] }, 640);
   assert.deepEqual(smaller.video?.notes, ['H264 720p · 7.0 Mbps', 'Software (CPU)', 'Picture lowered to 720p: this server could not convert 1080p as fast as it plays']);
   // Remux (copy): no encoder notes.
   const remux = sd.withJob({ ...d, video: { ...d.video!, action: 'copy' } }, { videoCodec: 'copy', audioCodec: 'aac', bitrate: null, hwAccel: 'none', audioDetail: 'AAC 5.1' }, 384);
   assert.deepEqual(remux.video?.notes, []);
   assert.equal(remux.stream.outputBitrate, null);
+});
+
+test('a converted picture is named like the file it comes from, by its width too, and the note about a smaller one says the same', () => {
+  const says = (width: number | null, height: number | null, before: number, after: number) => {
+    const d = sd.mediaDetails({
+      platform: 'web', local: true, media: media({ width, height, resolutionLabel: null }) as any, isAudioOnly: false, method: 'transcode', videoCopy: false, audioCopy: true,
+      audio: null, audioPlan: null, reasons: [], adaptive: false, burnSub: null,
+    });
+    const line = (h: number) => sd.withJob(d, { videoCodec: 'libx264', audioCodec: 'copy', bitrate: null, hwAccel: 'none', height: h }, null).video!.notes[0];
+    return [d.video!.label, line(before), line(after), filmNotes.smaller(before, after, { width, height }).match(/\d\w+/g)!.reverse().join(' to ')];
+  };
+  assert.deepEqual(says(1920, 800, 800, 534), ['1080p H264', 'H264 1080p', 'H264 720p', '1080p to 720p']);
+  assert.deepEqual(says(1920, 1080, 1080, 720), ['1080p H264', 'H264 1080p', 'H264 720p', '1080p to 720p']);
+  assert.deepEqual(says(720, 576, 576, 384), ['576p H264', 'H264 576p', 'H264 384p', '576p to 384p']);
+  // Portrait.
+  assert.deepEqual(says(1080, 1920, 1920, 1280), ['1440p H264', 'H264 1440p', 'H264 1080p', '1440p to 1080p']);
+  // Two sizes with one name: the note has the heights.
+  assert.deepEqual(says(7680, 4320, 4320, 2880), ['4K H264', 'H264 4K', 'H264 4K', '4320p to 2880p']);
+  // The source's size isn't known, or only half of it: by the height alone.
+  assert.deepEqual(says(null, null, 1080, 720), ['H264', 'H264 1080p', 'H264 720p', '1080p to 720p']);
+  assert.deepEqual(says(null, 800, 800, 534), ['720p H264', 'H264 720p', 'H264 480p', '720p to 480p']);
+  assert.deepEqual(says(3840, null, 800, 534), ['4K H264', 'H264 720p', 'H264 480p', '720p to 480p']);
 });
 
 test('subtitles: burn-in is fixed at start; text subtitles follow what the player reports', () => {

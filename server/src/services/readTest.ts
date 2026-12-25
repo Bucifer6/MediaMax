@@ -26,8 +26,8 @@ export const disk = {
 };
 
 /**
- * The folders of reads that have not come back in time. Each of them keeps one of the few threads that all files are read
- * with, so nobody is sent there again before it has.
+ * The folders of reads that have not come back in time. Each of them keeps a thread of the pool (threadpool.ts), so nobody
+ * is sent there again before it has.
  */
 const late = new Set<{ folder: string }>();
 

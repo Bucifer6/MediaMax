@@ -1126,9 +1126,12 @@ function startPart(plan: PlaybackPlan, startMs: number, segmentSeconds: number):
   return Math.max(0, Math.min(Math.floor(startMs / 1000 / segmentSeconds), last));
 }
 
-/** Whose film a conversion will be. When Play takes over a prepared one, the player can be another than was thought (startInTurn). */
+/**
+ * Whose film a conversion will be. When Play takes over a prepared one, the player can be another than was thought (startInTurn).
+ * In Auto the player stays in charge of the size, also of a film in one quality: it changes that itself then, by starting again.
+ */
 const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest): FilmFor => ({
-  viewer: ctx.deviceRowId, handCounts: !req.adaptive || ctx.device.platform === 'web', midFilm: req.midFilmSize === true,
+  viewer: ctx.deviceRowId, handCounts: !req.adaptive || ctx.device.platform === 'web', midFilm: req.midFilmSize === true && !req.adaptive,
   hand: new FilmInHand(getSettings().transcoding.segmentSeconds * 1000, filmTiming.now()),
 });
 

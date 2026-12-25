@@ -21,7 +21,7 @@ export interface FilmFor {
    * choose the size of the picture themselves, and could take the wait for a slow network.
    */
   handCounts: boolean;
-  /** Whether the player can go on with a smaller picture in the middle of the film. */
+  /** Whether the picture may get smaller in the middle of the film: the player can go on with that, and isn't in Auto. */
   midFilm: boolean;
   hand: FilmInHand;
 }

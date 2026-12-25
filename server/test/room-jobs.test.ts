@@ -642,6 +642,24 @@ test('a player says that it can take another size of the picture at any time: on
   }
 });
 
+test('in Auto the player stays in charge of the size, also when the film has one quality only: the server doesn\'t change it in the middle', async (t) => {
+  listenedTo(() => ({ FAKE_PART_MS: 50 }));
+  updateSettings({ streaming: { adaptive: false } as any });
+  t.after(() => updateSettings({ streaming: { adaptive: true } as any }));
+  const d = device();
+  const id = title();
+  for (const adaptive of [true, false]) {
+    const asks = { adaptive, midFilmSize: true };
+    const alone = await d.play(id, asks);
+    assert.deepEqual([!!alone.abr, alone.job!.opts.film!.midFilm], [false, !adaptive], `adaptive ${adaptive}`);
+    assert.equal((await d.prepare(id, asks)).warm, 'job');
+    const { job } = warmSlots.entries()[0].job.spawned;
+    const prepared = await d.play(id, asks);
+    assert.ok(prepared.job === job, 'the prepared one');
+    assert.deepEqual([!!prepared.abr, job.opts.film!.midFilm], [false, !adaptive], `adaptive ${adaptive}, prepared`);
+  }
+});
+
 test('every start has its own: nothing of it stays with the plan, which is kept for the next one', async () => {
   listenedTo(() => ({ FAKE_PART_MS: 50 }));
   const d = device();
