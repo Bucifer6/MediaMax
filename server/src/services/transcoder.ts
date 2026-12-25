@@ -900,6 +900,8 @@ interface FilmState {
   /** The segment disk is full: nothing is started. How many bytes were thrown away then. Said in the log once. */
   full: boolean;
   freed: number;
+  /** Since when there is an empty part that the run's list doesn't explain (checkDisk). */
+  emptySince: number | null;
   fullLogged: boolean;
   /** See TranscodeInfo.notes: one about each thing there is something to say about. */
   readonly notes: Map<'speed' | 'disk', string>;
@@ -972,6 +974,8 @@ const DISK_BLOCK = 4096;
 const SAME_LENGTH_SECONDS = 0.1;
 /** A part that may have been cut short is kept from the player this long: the run ends right after it, if it was. */
 const DOUBT_MS = 1000;
+/** A part gets its name just before the list that says how long it is: that long an empty one may still be the end of the film. */
+const LISTED_MS = 500;
 /** The converter could not go on reading its file. It ends "well" all the same. */
 const SOURCE_LOST = /Error during demuxing|Read error/;
 /** That, and not only something damaged in the film, which a graphics card may be less able to put up with than the processor. */
@@ -1085,7 +1089,7 @@ export class TranscodeJob {
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(undefined),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, stoodMs: 0, heardAt: undefined, restarted: false,
-      rule: new RetryRule(), short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, fullLogged: false, notes: new Map(),
+      rule: new RetryRule(), short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
       speed: new DelayMeter(seconds), way: '', untimed: false, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
       room: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
@@ -1795,7 +1799,7 @@ export class TranscodeJob {
     // The last part of the run before is whole when it was there at the last look (checkDisk) and that run's list says so. Not
     // one that has got its name since, or gets it only after this: a run that is being ended can still be at that.
     if (f.parts.has(f.made) && listedWhole(this.listOf(f), f.made, f.limits.seconds, f.total)) f.whole.add(f.made);
-    f.parts.emptyAt = null;
+    f.parts.emptyAt = f.emptySince = null;
     f.over = f.gapSince = null;
     f.partMs = f.quietMs = f.slowestMs = f.stoodMs = 0;
     f.untimed = false;
@@ -2013,7 +2017,9 @@ export class TranscodeJob {
   private checkDisk(f: FilmState) {
     // (The list gets its name when it is complete, so one with nothing in it had no room. When only the list had none, the part
     // before it is whole: then the next one shows what is cut off.)
-    const sign = (f.parts.sawEmpty && f.parts.emptyAt !== this.pastEnd(f)) || !!this.proc?.noRoom || NO_ROOM.test(this.stderr)
+    const empty = f.parts.sawEmpty && f.parts.emptyAt !== this.pastEnd(f);
+    const unlisted = empty && !this.exited && !f.over && filmTiming.now() - (f.emptySince ??= filmTiming.now()) < LISTED_MS;
+    const sign = (empty && !unlisted) || !!this.proc?.noRoom || NO_ROOM.test(this.stderr)
       || (!f.remote && ((this.sizeOf(f.files.list) === 0 && f.parts.size(f.made) % DISK_BLOCK === 0) || (f.over?.code === 0 && !this.listOf(f))));
     if (!sign && !f.full) return;
     const full = freeSpace.bytes(this.dir) < Math.max(DISK_FULL_BYTES, 4 * f.limits.seconds * (this.info?.bitrate ?? 0) * 125) + f.freed;
@@ -2034,7 +2040,7 @@ export class TranscodeJob {
       log.debug(`Conversion ${this.id}: there is room on the segment disk again`);
       this.note(f, 'disk', null);
     } else if (!full && !this.listOf(f)) this.dropCutOff(f, false); // it was full a moment ago, or the system can't tell
-    f.parts.emptyAt = null;
+    f.parts.emptyAt = f.emptySince = null;
   }
 
   /**

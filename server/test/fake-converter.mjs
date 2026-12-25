@@ -20,6 +20,7 @@
 //   FAKE_FAIL_AT   ends with an error at this part (0: at once)
 //   FAKE_SHORT_AT  `12:1.2`: part 12 is 1.2 s long and the last one, and the run ends with success (its source dropped out)
 //   FAKE_LINGER_MS  ms between such a part and the end of the run (0)
+//   FAKE_LIST_MS   ms between a part and the list that has it (0). The real one writes them one right after the other.
 //   FAKE_HALF_AT   this part has only half its bytes: the disk filled up meanwhile
 //   FAKE_EMPTY_AT  parts from this one on are empty: the disk is full. The run still ends with success, without a word. From
 //                  such a part on (a half one too) the list is empty as well: the disk has no room for that either.
@@ -148,6 +149,7 @@ async function convert() {
     write(partFile(n), empty ? '' : half ? body.slice(0, 200) : body);
     entries.push([n, long]);
     log('part', { part: n, seconds: long, empty });
+    await work(setting('FAKE_LIST_MS') ?? 0);
     writeList(false);
     if (n === shortAt || long === 0) {
       writeList(true);

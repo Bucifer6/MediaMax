@@ -137,7 +137,8 @@ test('with room on the disk an empty part is only made again', async () => {
 
 test('the end of a film on a disk with little room left: its empty part is no sign of a full disk', async () => {
   freeSpace.bytes = () => 20 * 1024 ** 2;
-  const fake = fakeConverter(() => ({ FAKE_SECONDS: 40 }));
+  // Somebody looks for the empty part all the time, also before the list says that it is 0 s long.
+  const fake = fakeConverter(() => ({ FAKE_SECONDS: 40, FAKE_LIST_MS: 100 }));
   const job = filmJob({ durationSec: 100, input: sourceFile() });
   job.start(7);
   await play(job, 7, 9);
