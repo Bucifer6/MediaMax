@@ -242,7 +242,7 @@ export function converterWord(v: KeepUpView, mayGrow: boolean): ConverterWord | 
  * hand. Others have made room by now if they could: a film asks for that from its start on.) A connection teaches nothing.
  */
 export function leaving(v: KeepUpView): Step {
-  if (!v.slower || !v.short || v.remote) return NOTHING;
+  if (!v.slower || v.helped || !v.short || v.remote) return NOTHING;
   if (hasFaster(v)) return v.learned.faster ? NOTHING : { do: 'faster-next-film' };
   const height = smallerLeft(v);
   return height === null ? NOTHING : { do: 'smaller-next-film', height };

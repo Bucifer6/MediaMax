@@ -346,6 +346,7 @@ for (const [what, view, expected] of [
   ['the faster setting is still to come', { faster: false }, { do: 'faster-next-film' }],
   ['the next film has that already', { faster: false, learned: LEARNED }, NOTHING],
   ['a graphics card', { cpu: false, faster: false }, NEXT_720],
+  ['the faster setting is just coming, and may be enough', { helped: true }, NOTHING],
   ['the converter keeps up', { slower: false }, NOTHING],
   ['the player has enough in hand', { short: false }, NOTHING],
   ['a worker, or an address', { remote: true }, NOTHING],
