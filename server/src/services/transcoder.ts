@@ -2313,10 +2313,12 @@ export class TranscodeJob {
   /**
    * What this film has just shown that it needs here: the next ones begin with it. Not when the transcoding settings were
    * changed since it began, for it goes on with its own: that forgot everything (onTranscodingChange), and what it would
-   * teach is no longer true.
+   * teach is no longer true. Nor from an address: a provider that sends its film slowly looks just like a slow converter.
    */
   private remember(who: FilmFor, level: Partial<Level>) {
-    if (!transcodingUnchanged(this.film!.settings)) return log.debug(`Conversion ${this.id}: not passed on to the next films: the transcoding settings have changed since it began`);
+    const notPassedOn = (why: string) => log.debug(`Conversion ${this.id}: not passed on to the next films: ${why}`);
+    if (!path.isAbsolute(this.opts.input)) return notPassedOn('it comes from an address, which may be what is slow');
+    if (!transcodingUnchanged(this.film!.settings)) return notPassedOn('the transcoding settings have changed since it began');
     const { device, size } = this;
     const kind = workKind(this.opts, this.hw, this.codec);
     const { running } = conversionsOn(device, who);
@@ -2411,20 +2413,18 @@ export class TranscodeJob {
       // What was said before that holds again, whatever comes now: for many players only the next film gets a smaller picture.
       if (is === 'fine' && !this.killed && f.notes.get('speed') === filmNotes.slowReading) this.note(f, 'speed', f.faster ? filmNotes.faster : null);
     };
-    // (Another server's speed isn't known from here.)
-    if (!path.isAbsolute(input)) return known('fine');
     const stop = new AbortController();
     f.reading = { is: 'testing', at: 0, stop };
     void testFilmReading(input, startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S, durationSec!, stop.signal).then(known);
   }
 
   private keepUpView(f: FilmState, who: FilmFor): KeepUpView {
-    const { info, opts: { adaptive } } = this;
+    const { info, opts: { adaptive, input } } = this;
     const waitedOn = this.open(f).length > 0;
     const now = filmTiming.now();
     const { is, at } = f.reading;
     return {
-      cpu: this.presetCounts, remote: f.remote, preset: this.preset, fmp4: this.segmentType === 'fmp4', faster: f.faster,
+      cpu: this.presetCounts, remote: f.remote || !path.isAbsolute(input), preset: this.preset, fmp4: this.segmentType === 'fmp4', faster: f.faster,
       behind11: f.speed.behind(1.1), behind10: f.speed.behind(1), average16s: f.speed.average(16), average160s: f.speed.averageUpTo(160),
       short: runningShort(waitedOn, who.hand.value(now)), asksWithoutReports: waitedOn && !who.hand.reports,
       height: info?.height ?? 0, stepsDown: f.stepsDown, learned: f.learned, adaptive: !!adaptive,

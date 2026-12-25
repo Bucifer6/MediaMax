@@ -171,10 +171,12 @@ What the server does while it converts a film:
   making room didn't help and the film's file can be read fast enough. In the middle of a film this happens only in Chrome, Edge
   and other Chromium browsers, with *Original* or a quality picked by hand, and not in an fMP4 stream. Everywhere else a film keeps
   its size and the next one starts smaller. In *Auto* the player stays in charge of the size: the next film only has fewer large
-  ones in its list. During a film the picture never gets larger again, and a remote worker's picture never gets smaller.
+  ones in its list. During a film the picture never gets larger again. It never gets smaller on a remote worker, nor when the film
+  comes from an IPTV provider: a slow connection looks just like a slow converter.
 - **What a device manages is remembered**, and the next films of the same kind begin with it. *Why* in Stats for nerds then says
   *"Starting at 720p: this server could not keep up at 1080p"*. A film with plenty to spare gives one step back to the ones after
-  it. All of it is forgotten when the server restarts, when the transcoding settings change and after a new hardware test.
+  it. What a film from an IPTV provider needed isn't remembered: the provider may have been slow. All of it is forgotten when the
+  server restarts, when the transcoding settings change and after a new hardware test.
 - *Admin → Overview* says so beside a film that got the faster setting or a smaller picture. The limits behind all this are in [PERFORMANCE.md](PERFORMANCE.md#when-a-conversion-is-too-slow).
 - **A full segment disk stops nothing for good.** The finished parts stay, and the film goes on when there is room;
   *Admin → Overview* shows *"The segment disk is full"*. The disk is the one with `VIBE_TRANSCODE_DIR`. Parts already watched

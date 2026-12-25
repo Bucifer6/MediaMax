@@ -211,9 +211,11 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
 }
 
 export function saveReport(id: string, report: HwDetectReport): void {
+  // (A worker sends the one it has whenever it connects.)
+  const isNew = JSON.stringify(report) !== JSON.stringify(records().find((r) => r.id === id)?.report);
   update(id, { report });
   // Another card or driver may be in there: what films have found out about it says nothing any more.
-  if (speedMemory.clear(`worker:${id}:`)) log.debug(`What films have shown about speed on worker ${workerName(id)} is forgotten: it has sent a new report`);
+  if (isNew && speedMemory.clear(`worker:${id}:`)) log.debug(`What films have shown about speed on worker ${workerName(id)} is forgotten: it has sent a new report`);
   const c = connections.get(id);
   if (c) c.detecting = false;
 }

@@ -827,6 +827,24 @@ test('a worker\'s new report: what is known of that worker is forgotten', () => 
   assert.deepEqual(devices.map((d) => known(1, d).faster), [true, false, true]);
 });
 
+test('a worker that connects again sends the report it has: only another one makes what is known of it old', () => {
+  const { id } = reg.createWorker('Report again').worker;
+  cleanup.push(() => reg.deleteWorker(id));
+  const device = `worker:${id}:cpu`;
+  const first = { ...report, ranAt: '2026-12-25T05:00:00.000Z' };
+  /** As it comes in from the worker. */
+  const sends = (r: object) => reg.saveReport(id, reg.normaliseReport(JSON.parse(JSON.stringify(r)))!);
+  sends(first);
+  learnAll(device);
+  const lines = cleared().length;
+  for (let i = 0; i < 3; i++) sends(first);
+  assert.deepEqual([known(1, device).faster, cleared().length], [true, lines]);
+  const another = { ...first, ranAt: '2026-12-25T06:00:00.000Z' };
+  forgets(() => sends(another), /on worker Report again is forgotten: it has sent a new report$/);
+  learnAll(device);
+  forgets(() => sends({ ...another, ffmpeg: { ...report.ffmpeg, encoders: ['h264_nvenc'] } }), /on worker Report again is forgotten: it has sent a new report$/);
+});
+
 /* ---------------------------------- prepare and Play --------------------------------- */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-memory-'));
@@ -911,6 +929,34 @@ test('a film alone learns, and the next one on that device, which takes its plac
   const said = recentLogLines(5000).filter((l) => l.includes(next.job.id) && /begins with/.test(l));
   assert.equal(said.length, 1);
   assert.match(said[0], new RegExp(`Conversion ${next.job.id}: begins with superfast and no larger than 720 \\(local:cpu, h264, 1 running\\)$`));
+});
+
+for (const adaptive of [false, true]) {
+  test(`a provider that sends its film more slowly than it plays${adaptive ? ', in Auto' : ''}: the next film from this server's own disk begins as ever`, async () => {
+    const runs = standIns();
+    const files = sharedDisk();
+    const d = device();
+    const o = adaptive ? { adaptive } : { midFilmSize: true };
+    const provided = await d.play(title({ path: null, remote_url: 'http://127.0.0.1:9/film.mkv' }), o);
+    assert.equal(provided.job.opts.input, 'http://127.0.0.1:9/film.mkv');
+    runsShort(provided);
+    const n = await playsOn(provided.job, runs, 0, 0.85);
+    await playsOn(provided.job, runs, n, 0.85, 30);
+    assert.deepEqual([runs.map((r) => r.preset), files.asked, known()], [['veryfast', 'superfast'], 0, NOTHING]);
+    assert.deepEqual([said(provided.job, LEARNED), said(provided.job, /not passed on to the next films: it comes from an address/).length], [[], 1]);
+    const own = await d.play(title(), o);
+    assert.deepEqual([sizes(runs).at(-1)!.slice(0, 2), own.job.info!.height, own.job.info!.notes, lines(own)], [[0, 'veryfast'], 1080, undefined, [[], []]]);
+    if (adaptive) assert.deepEqual(own.info.renditions!.map((r) => r.height), [1080, 720, 480, 360]);
+  });
+}
+
+test('a film from an address with plenty to spare has shown what this server manages, as any other', async () => {
+  const runs = standIns();
+  speedMemory.learn(CPU, KIND, { height: 720 }, 1, 1080);
+  const it = await device().play(title({ path: null, remote_url: 'http://127.0.0.1:9/film.mkv' }));
+  assert.deepEqual([sizes(runs).at(-1), lines(it)], [[0, 'veryfast', 720], [[LINE], [LINE]]]);
+  await playsOn(it.job, runs, 0, 3, PLENTY_S / 4 + 2);
+  assert.deepEqual([known(), said(it.job, FORGOTTEN).length], [{ faster: false, height: 1080 }, 1]);
 });
 
 test('the transcoding settings change while a film plays: the next one begins with the new ones, and that one can teach', async () => {

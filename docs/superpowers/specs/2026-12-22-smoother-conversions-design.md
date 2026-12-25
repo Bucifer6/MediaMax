@@ -316,7 +316,8 @@ setting may follow.
     share". A viewer who starts at a remembered smaller size sees it in the player's statistics.
 
 *Added 2026-12-25, as built:* point 3: the smaller picture waits for a part that is more than half done, and making room
-counts as tried when nobody could give any for 4 s on end, or after a minute of asking. Point 8: sizes are remembered as
+counts as tried when nobody could give any for 4 s on end, or after a minute of asking. A film from an address (an IPTV
+provider's) counts as one on a worker there, and teaches the next films nothing. Point 8: sizes are remembered as
 those of a 16:9 picture as wide, so that wide and narrow films can go by them; and every conversion of a picture on the
 device counts as running, live TV, downloads and Play To included.
 

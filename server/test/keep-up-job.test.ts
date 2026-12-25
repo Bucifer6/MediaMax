@@ -1109,13 +1109,48 @@ test('stopped while a slow disk is asked again, which is fast by now: the note s
   assert.deepEqual([job.info!.notes, told], [[SLOW_READING], 0]);
 });
 
-test('a film from an address has no disk to ask', async () => {
+const ADDRESS = 'http://127.0.0.1:9/film.mkv';
+
+test('a film from an address gets the faster setting, but nothing more, however slow it stays: it can be the address that is slow', async () => {
   const runs = standIns();
   const files = sharedDisk();
-  const job = midFilm(short(), { ...QUICKEST, input: 'http://127.0.0.1:9/film.mkv' });
+  const job = midFilm(short(), { input: ADDRESS });
   job.start(0);
-  const at = await playsOn(job, runs, 0, 0.9);
-  assert.deepEqual([files.asked, sizes(runs).slice(1)], [0, [[at, 'superfast', 720]]]);
+  const n = await playsOn(job, runs, 0, 0.85);
+  await playsOn(job, runs, n, 0.85, 30);
+  assert.deepEqual([sizes(runs), job.info!.height, job.info!.notes], [[[0, 'veryfast', 0], [n, 'superfast', 0]], 1080, [NOTE]]);
+  assert.deepEqual([said(job, STEP).length, said(job, SMALLER), files.asked], [1, [], 0]);
+});
+
+for (const [what, o] of [
+  ['the player can\'t take another size now', { film: filmOf(short()) }],
+  ['its parts are fMP4', FMP4],
+  ['it is one of several qualities', { adaptive: true }],
+  ['it is 4K HDR', { bitrate: 30_000, sourceHeight: 2160, sourceWidth: 3840, hdr: true, toneMap: true, maxHeight: 360 }],
+] as [string, Partial<TranscodeOptions>][]) {
+  test(`a film from an address, and ${what}: no smaller picture with the next film either, and nothing is said about it`, async () => {
+    const runs = standIns();
+    const files = sharedDisk();
+    const job = midFilm(short(), { ...QUICKEST, input: ADDRESS, ...o });
+    job.start(0);
+    await playsOn(job, runs, 0, 0.8, 30);
+    assert.ok(meter(job).behind(1) > 5);
+    assert.deepEqual([runs.length, files.asked, job.info!.notes, state(job).learned], [1, 0, undefined, { faster: false, height: null }]);
+    assert.deepEqual(said(job, /smaller picture|picture lowered|too much|next films?/), []);
+  });
+}
+
+test('a film on a network share or a mounted drive is a file: it is read to see how fast that is, and its picture gets smaller', async () => {
+  const shares = process.platform === 'win32' ? ['\\\\nas\\films\\film.mkv', '//nas/films/film.mkv', 'Z:\\films\\film.mkv'] : ['/mnt/nas/film.mkv', '/Volumes/films/film.mkv'];
+  for (const input of shares) {
+    const runs = standIns();
+    const files = sharedDisk();
+    const job = midFilm(short(), { ...QUICKEST, input });
+    job.start(0);
+    const at = await playsOn(job, runs, 0, 0.9);
+    assert.deepEqual([files.asked, sizes(runs).slice(1)], [1, [[at, 'superfast', 720]]], input);
+    job.stop();
+  }
 });
 
 for (const [what, o] of [

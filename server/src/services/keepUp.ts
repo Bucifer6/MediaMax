@@ -92,7 +92,7 @@ export type Step =
 export interface KeepUpView {
   /** A processor converts the picture, with the film's own speed setting. Else there is nothing to make faster. */
   cpu: boolean;
-  /** On a worker. */
+  /** It is converted on a worker, or comes from an address (a provider's film): a connection can be what is slow then. */
   remote: boolean;
   /** The film's speed setting. */
   preset: string;
@@ -172,8 +172,8 @@ const smallerLeft = (v: KeepUpView): number | null =>
 
 /**
  * As fast as it can be, and still slower than the film: lately, and on the whole, so that one hard scene doesn't make the
- * picture small of a film that the server manages. And its player runs short, though others have made room if they could. (A
- * worker's owner chose it: nothing is held against it.)
+ * picture small of a film that the server manages. And its player runs short, though others have made room if they could.
+ * (Never when it can be a connection that is slow: from here that looks the same, and a smaller picture wouldn't help.)
  */
 const tooSlow = (v: KeepUpView): boolean =>
   !hasFaster(v) && !v.remote && v.short && v.roomTried && v.behind10 >= STEP_DELAY_S && [v.average16s, v.average160s].every((speed) => speed !== null && speed < 1);
