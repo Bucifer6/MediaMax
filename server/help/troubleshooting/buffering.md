@@ -51,7 +51,7 @@ When all that isn't enough, the server makes the picture smaller: 720p instead o
 
 - **In Chrome, Edge and similar browsers**, with *Original* or a quality you picked yourself, this can happen in the middle of a film. The picture then stays smaller for the rest of the film.
 - **In other browsers, in any browser on an iPhone or iPad, on TVs and in the phone and TV apps**, a film keeps its size, and the next one like it starts smaller.
-- **With Auto** the player picks the size itself, wherever you watch, and that can happen before the server does anything. The next film like it has fewer large sizes to pick from, but only once the server has learned enough from this one. That can take a few minutes: from a film that you stop sooner it may learn nothing.
+- **With Auto** the player picks the size itself, wherever you watch. In a browser, and in the TV apps for Samsung, LG and Hisense, it waits for a moment when a faster setting is on its way. If nothing makes the server faster, it goes down one size and says *"Lowered quality to 720p because the server converts too slowly"*. It goes back up once the server has shown that it has plenty to spare, which takes a few minutes. The phone apps and the other TV apps can't tell a slow server from a slow connection, so there the size can change sooner. The next film like it usually starts with what the server can manage, whichever app you use.
 
 Films like it then start at a size that the server can manage, and **Why** in Stats for nerds says so: *"Starting at 720p: this server could not keep up at 1080p"*. You see that in a browser and in the TV apps for Samsung, LG and Hisense; the other apps don't show it. When a film shows that the server has plenty to spare, the ones after it start larger again.
 

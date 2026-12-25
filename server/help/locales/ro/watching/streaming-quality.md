@@ -8,13 +8,15 @@ related: buffering, why-transcoding, playing-videos
 order: 2
 ---
 
-## Automat (implicit) {#auto-the-default}
+## Automat {#auto-the-default}
+
+Conturile noi încep cu *Original*. Alege **Automat** în meniul de calitate al playerului sau setează-o ca implicită în **Setări → Redare → Calitatea redării**.
 
 Cu **Automat**, playerul îți măsoară conexiunea când pornește un video și continuă să măsoare cât timp te uiți:
 
 - Dacă fișierul original încape în conexiunea ta și dispozitivul tău îl poate reda, se redă așa cum este (**Redare directă**), la calitate maximă.
 - Dacă nu, se redă în locul lui o copie echivalentă a titlului care se potrivește (vezi [Altă copie a titlului](help:why-transcoding#another-copy)). Dacă nu există una, serverul convertește videoclipul la o calitate potrivită.
-- Când conexiunea se înrăutățește, calitatea scade repede ca videoclipul să nu se oprească. Un mesaj te anunță, de exemplu *„Calitatea a fost redusă la 720p din cauza vitezei conexiunii”*.
+- Când conexiunea se înrăutățește, calitatea scade repede ca videoclipul să nu se oprească. Un mesaj te anunță, de exemplu *„Calitatea a fost redusă la 720p din cauza vitezei conexiunii”*. Când serverul este cel lent, mesajul spune asta (vezi [O imagine mai mică](help:buffering#smaller-picture)).
 - Când conexiunea se îmbunătățește, calitatea crește din nou, câte un pas, și revine la fișierul original când acesta încape din nou.
 
 ## Alegerea unei calități fixe {#choosing-a-fixed-quality}

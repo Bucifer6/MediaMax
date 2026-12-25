@@ -185,7 +185,7 @@ children, Home rows, search, My List and similar) leave it out to keep payloads 
 | GET 🔑 | `/stream/subtitles/:mediaId/fonts` | | `SubtitleFont[]`: font attachments of the media file (MKV), for libass |
 | GET 🔑 | `/stream/subtitles/:mediaId/fonts/:name` | | the font file (`font/ttf`, `font/otf`, …) |
 | GET 🔑 | `/playback/bandwidth-test` | `?bytes=N` | `N` random (incompressible) bytes, clamped to 8 KiB…`streaming.bandwidthTestMaxBytes` (20 MB); `Cache-Control: no-store, no-transform`. Rate-limited per user (30 requests / 200 MB per minute → 429). Time the body to estimate throughput |
-| GET 🔑 | `/stream/hls/:sessionId/r<N>.m3u8`, `r<N>_seg<n>.ts\|m4s`, `r<N>_init.mp4` | | Adaptive transcodes: rendition playlists and segments referenced by `master.m3u8` |
+| GET 🔑 | `/stream/hls/:sessionId/r<N>.m3u8`, `r<N>_seg<n>.ts\|m4s`, `r<N>_init.mp4` | | Adaptive transcodes: rendition playlists and segments referenced by `master.m3u8`. A segment can come with `X-Kinora-Converter`: see *Adaptive streaming* below |
 | GET 🔑 | `/stream/download/:itemId` | | original file as attachment (needs `allowDownloads`) |
 | GET 🛡️ | `/sessions` | | `ActiveSession[]` (`transcodeInfo.notes`: what there is to say about a film's conversion, in English: *"The segment disk is full"*, *"Faster setting used: …"*, *"Picture lowered to 720p: …"*, *"Reading the file is slower than playback: …"*, *"4K HDR is too much for this server's processor: …"*) |
 | DELETE 🛡️ | `/sessions/:id` | `?reason=` | `{ ok: true }` |
@@ -235,6 +235,12 @@ playback with a new `measuredBandwidth` to change quality; `bandwidthLimited: tr
 bandwidth (the client may return to direct play when the connection recovers). `maxBitrate`, `sourceBitrate` and
 `isLocal` describe the limits that applied. Settings: `ServerSettings.streaming` (`adaptive`, `renditionIdleSeconds`,
 `remoteMaxBitrate`, `bandwidthTestMaxBytes`).
+
+A segment of a rendition can come with the header `X-Kinora-Converter`, about the server's converter at that size, since a player can't
+tell a slow converter from a slow connection. `helping`: slower than the film, but a faster setting is on its way or has only just come,
+so don't change the size yet. `slow`: slower, and nothing makes it faster at this size. `free`: nothing the server knows speaks against
+the next larger size. Without the header there is nothing to say. When a player goes on with a smaller rendition while the converter
+was slower than the film, the next films like it begin with what the server manages.
 
 ## Live TV / IPTV
 | Method | Path | Body | Returns |

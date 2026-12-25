@@ -583,11 +583,12 @@ class Player {
 
   /**
    * Auto, after the web app's abr.ts on a connection that carries every quality: then what is in hand decides, and what the server says
-   * about its converter (since 1.0.59). Down when next to nothing is left for 2 s: at once, but not for 20 s while the converter is
+   * about its converter (servers after 1.0.58). Down when next to nothing is left for 2 s: at once, but not for 20 s while the converter is
    * being helped, and gently when nothing makes it faster. Up when there is plenty for a while, and each time later once that has
    * gone wrong; after a gentle step only when the server has plenty to spare.
    * It looks once a second, also while the picture stands still. (Compared with Chromium: the first way down comes at the same
-   * moment and part. Then Chromium stands still about 3 s longer, and it goes back up about 15 s sooner.)
+   * moment and part, and after a gentle one both stand still equally long. After one at once Chromium stands still about 3 s longer,
+   * and it goes back up about 15 s sooner.)
    */
   chooseLevel(now, hand) {
     if (!this.auto || !(this.levels?.length > 1) || now - this.lookedAt < 1000) return;
@@ -1078,8 +1079,8 @@ const checks = {
         await p.close();
         await server.leftovers();
       };
-      // In Auto the app leaves 1080p before the server has seen enough of it. It tries that again after a minute, and then it
-      // depends on how long it stays: in Chromium 4 of 5 first films had taught the server something after four minutes.
+      // In Auto the app leaves 1080p by itself, and the server learns from that. Four minutes show whether it tries that size again:
+      // 1.0.58 and before did so about 50 s after each way down, and stood still again.
       await watch('first film', FILMS[0], options.auto ? 240 : 120);
       await watch('second film', FILMS[1], 60);
       await watch('third film', FILMS[2], 60);

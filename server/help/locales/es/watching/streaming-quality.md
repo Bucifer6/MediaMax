@@ -8,13 +8,15 @@ related: buffering, why-transcoding, playing-videos
 order: 2
 ---
 
-## Automática (la opción predeterminada) {#auto-the-default}
+## Automática {#auto-the-default}
+
+Las cuentas nuevas empiezan con *Original*. Elige **Automática** en el menú de calidad del reproductor, o ponla como predeterminada en **Ajustes → Reproducción → Calidad de streaming**.
 
 Con **Automática**, el reproductor mide tu conexión cuando empieza un vídeo y la sigue midiendo mientras lo ves:
 
 - Si el archivo original cabe en tu conexión y tu dispositivo puede reproducirlo, se reproduce tal cual (**Reproducción directa**), con la calidad completa.
 - Si no, se reproduce en su lugar una copia equivalente del título que sí quepa (consulta [Otra copia del título](help:why-transcoding#another-copy)). Si no hay ninguna, el servidor convierte el vídeo a una calidad que quepa.
-- Cuando la conexión empeora, la calidad baja rápido para que el vídeo no se pare. Aparece un mensaje que lo indica, por ejemplo *"Calidad reducida a 720p por la velocidad de conexión"*.
+- Cuando la conexión empeora, la calidad baja rápido para que el vídeo no se pare. Aparece un mensaje que lo indica, por ejemplo *"Calidad reducida a 720p por la velocidad de conexión"*. Si lo que va lento es el servidor, el mensaje lo dice (consulta [Una imagen más pequeña](help:buffering#smaller-picture)).
 - Cuando la conexión mejora, la calidad vuelve a subir paso a paso, y vuelve al archivo original cuando vuelve a caber.
 
 ## Elegir una calidad fija {#choosing-a-fixed-quality}
