@@ -51,7 +51,7 @@ Quando tutto questo non basta, il server riduce l'immagine: per esempio 720p inv
 
 - **In Chrome, Edge e browser simili**, con *Originale* o una qualità scelta da te, può succedere a metà film. L'immagine resta poi più piccola fino alla fine del film.
 - **Negli altri browser, in qualsiasi browser su iPhone o iPad, sulle TV e nelle app per telefono e TV** il film mantiene la sua risoluzione e il successivo dello stesso tipo parte da una più bassa.
-- **Con Auto** è il player a scegliere la risoluzione, su qualsiasi dispositivo. Il film successivo dello stesso tipo ha meno risoluzioni alte tra cui scegliere.
+- **Con Auto** è il player a scegliere la risoluzione, su qualsiasi dispositivo, e può farlo prima che il server faccia qualcosa. Il film successivo dello stesso tipo ha meno risoluzioni alte tra cui scegliere, ma solo quando il server ha imparato abbastanza da questo. Possono volerci alcuni minuti: da un film che interrompi prima potrebbe non imparare nulla.
 
 I film dello stesso tipo partono poi da una risoluzione che il server riesce a gestire, e **Motivo** in Statistiche per nerd lo dice: *"Parte in 720p: questo server non riusciva a stare al passo in 1080p"*. Lo vedi nel browser e nelle app TV per Samsung, LG e Hisense; le altre app non lo mostrano. Quando un film mostra che il server ha margine in abbondanza, quelli dopo ripartono da una risoluzione più alta.
 

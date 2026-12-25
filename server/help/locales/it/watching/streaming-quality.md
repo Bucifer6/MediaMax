@@ -40,4 +40,4 @@ Sul telefono scegli come predefinita **720p · 3 Mbps** o una qualità inferiore
 
 Il tuo amministratore potrebbe aver impostato un limite per gli stream fuori dalla rete di casa, oppure il tuo account potrebbe non essere autorizzato a usare la conversione. Premi <kbd>I</kbd> nel player: la riga *Qualità* mostra il livello attuale e la banda misurata.
 
-Il motivo può essere anche il server. Quando non è riuscito a convertire un film al ritmo della riproduzione, i successivi dello stesso tipo partono con un'immagine più piccola, e la riga *Motivo* lo dice, per esempio *"Parte in 720p: questo server non riusciva a stare al passo in 1080p"*. Con Auto è il player a scegliere la risoluzione. Vedi [Un'immagine più piccola](help:buffering#smaller-picture).
+Il motivo può essere anche il server. Quando non è riuscito a convertire un film al ritmo della riproduzione, i successivi dello stesso tipo possono partire con un'immagine più piccola, e la riga *Motivo* lo dice, per esempio *"Parte in 720p: questo server non riusciva a stare al passo in 1080p"*. Con Auto è il player a scegliere la risoluzione. Vedi [Un'immagine più piccola](help:buffering#smaller-picture).

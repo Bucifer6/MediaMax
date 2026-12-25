@@ -51,7 +51,7 @@ Cuando todo eso no basta, el servidor reduce la imagen: por ejemplo, 720p en lug
 
 - **En Chrome, Edge y navegadores parecidos**, con *Original* o una calidad que hayas elegido tú, puede pasar en mitad de la película. La imagen sigue siendo más pequeña hasta el final de la película.
 - **En otros navegadores, en cualquier navegador de un iPhone o iPad, en las TV y en las apps para teléfono y TV**, la película conserva su resolución y la siguiente del mismo tipo empieza con una menor.
-- **Con Automática**, el reproductor elige la resolución por sí mismo, en cualquier dispositivo. La siguiente película del mismo tipo tiene menos resoluciones altas entre las que elegir.
+- **Con Automática**, el reproductor elige la resolución por sí mismo, en cualquier dispositivo, y puede hacerlo antes de que el servidor haga nada. La siguiente película del mismo tipo tiene menos resoluciones altas entre las que elegir, pero solo cuando el servidor ha aprendido lo suficiente de esta. Eso puede tardar unos minutos: de una película que dejes antes puede que no aprenda nada.
 
 Las películas del mismo tipo empiezan después con una resolución que el servidor puede manejar, y **Motivo**, en Estadísticas para nerds, lo dice: *"Empieza en 720p: este servidor no daba abasto con 1080p"*. Lo ves en el navegador y en las apps de TV para Samsung, LG y Hisense; las demás apps no lo muestran. Cuando una película demuestra que al servidor le sobra capacidad, las que vienen después vuelven a empezar con una resolución mayor.
 
