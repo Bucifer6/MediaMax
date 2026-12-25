@@ -69,7 +69,7 @@ When a device can't show a subtitle track by itself, the server draws it into th
 - Films begin with your **Encoder preset** (below). When the processor can't keep up, *superfast* takes its place, unless yours is as fast already. With a preset slower than *veryfast*, some films can't change it while they play, often those with surround sound: such a film goes on as it is to its end, and the next one like it begins with *superfast*.
 - What a film needed is remembered. Others like it (the same output codec, above 1080p or not, HDR or not, with or without burned-in subtitles) begin with that when at least as many conversions are running, live TV and downloads included. When one of them shows, over at least five minutes of film, that the server has plenty to spare, the next ones get a larger picture or your own preset back.
 - It is forgotten when the server restarts, when you change the transcoding settings, and after a new hardware test.
-- Films that a remote worker converts and films from an IPTV provider get the faster setting as well, but never a smaller picture: a slow connection looks just like a slow conversion. What a provider's film needed isn't remembered.
+- Films that a remote worker converts and films from an IPTV provider get the faster setting as well, but their picture isn't made smaller when they are slow: a slow connection looks just like a slow conversion. What a provider's film needed isn't remembered. It does begin with what the server's other films have needed, which can be a smaller picture.
 
 ## Other settings
 

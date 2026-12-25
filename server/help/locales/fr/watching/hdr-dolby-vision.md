@@ -27,7 +27,7 @@ Quelques fichiers Dolby Vision (profil 5, courant dans les téléchargements iss
 
 ## Vérifier ce que votre appareil prend en charge {#checking-what-your-device-supports}
 
-**Paramètres → Lecture → Cet appareil** liste les formats HDR annoncés par votre appareil. Dans le lecteur, appuyez sur <kbd>I</kbd> (ou **Infos** / **Bleu** sur une télécommande de TV) : la ligne *Plage dynamique* indique le format source et la façon dont il arrive à votre écran.
+**Paramètres → Lecture → Cet appareil** liste les formats HDR annoncés par votre appareil. Dans le lecteur, appuyez sur <kbd>I</kbd> (ou **Infos** / **Bleu** sur la télécommande, dans les apps TV pour Samsung, LG et Hisense) : la ligne *Plage dynamique* indique le format source et la façon dont il arrive à votre écran.
 
 ## TV LG et Dolby Vision {#lg-tvs-and-dolby-vision}
 

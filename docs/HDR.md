@@ -18,8 +18,8 @@ side data of the first frame. Only one frame is decoded. It records:
 
 The item page shows **HDR10**, **HDR10+**, **HLG** or **Dolby Vision** badges with the details, for example
 "Dolby Vision 8.1 · level 6 · HDR10 fallback · 10-bit · MaxCLL 1000". The player's info overlay (press **I**, or the
-**Info** or **Blue** key on a TV remote) shows the format, how it reaches your screen, and why the server remuxes or
-transcodes.
+**Info** or **Blue** key on the remote in the TV apps for Samsung, LG and Hisense) shows the format, how it reaches your
+screen, and why the server remuxes or transcodes.
 
 Files scanned before this feature still have the plain "HDR" flag. The **Detect HDR formats** task (Admin → Tasks,
 daily) re-probes only those files. A file is also checked the first time it plays.

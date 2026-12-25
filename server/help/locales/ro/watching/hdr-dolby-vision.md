@@ -27,7 +27,7 @@ Câteva fișiere Dolby Vision (profilul 5, frecvent în descărcările de pe pla
 
 ## Verificarea a ceea ce suportă dispozitivul tău {#checking-what-your-device-supports}
 
-**Setări → Redare → Acest dispozitiv** listează formatele HDR raportate de dispozitivul tău. În player, apasă <kbd>I</kbd> (sau **Info** / **Albastru** pe telecomanda televizorului): linia *Gamă dinamică* arată formatul sursei și cum ajunge acesta pe ecranul tău.
+**Setări → Redare → Acest dispozitiv** listează formatele HDR raportate de dispozitivul tău. În player, apasă <kbd>I</kbd> (sau **Info** / **Albastru** pe telecomandă, în aplicațiile TV pentru Samsung, LG și Hisense): linia *Gamă dinamică* arată formatul sursei și cum ajunge acesta pe ecranul tău.
 
 ## Televizoarele LG și Dolby Vision {#lg-tvs-and-dolby-vision}
 

@@ -27,7 +27,7 @@ Alcuni file Dolby Vision (profilo 5, comune nei download dai servizi di streamin
 
 ## Verificare cosa supporta il tuo dispositivo {#checking-what-your-device-supports}
 
-**Impostazioni → Riproduzione → Questo dispositivo** elenca i formati HDR segnalati dal tuo dispositivo. Nel player, premi <kbd>I</kbd> (oppure **Info** / **Blu** sul telecomando della TV): la riga *Gamma dinamica* mostra il formato di origine e come arriva al tuo schermo.
+**Impostazioni → Riproduzione → Questo dispositivo** elenca i formati HDR segnalati dal tuo dispositivo. Nel player, premi <kbd>I</kbd> (oppure **Info** / **Blu** sul telecomando, nelle app TV per Samsung, LG e Hisense): la riga *Gamma dinamica* mostra il formato di origine e come arriva al tuo schermo.
 
 ## TV LG e Dolby Vision {#lg-tvs-and-dolby-vision}
 
