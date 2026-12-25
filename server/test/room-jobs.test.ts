@@ -95,7 +95,8 @@ for (const way of ['keys', 'signals'] as const) {
   test(`held, and far ahead as well: it goes on only when neither is so any more (${way})`, async () => {
     const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 10 } : { FAKE_FIRST_MS: 60_000 }));
     conversionTest.pause = way;
-    const far = await watched(50, f);
+    // (More may never come: from here on it is paused.)
+    const far = await watched(45, f);
     await until('the pause', () => f.runs[0].sent.length > 0);
     assert.equal(said(far, /paused after part/).length, 1);
     const it = film(who(0));
