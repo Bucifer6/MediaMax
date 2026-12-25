@@ -4901,6 +4901,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.segmentTools.frighteningScenes': 'Scene înfricoșătoare',
   'web.subtitleOverlay.subtitleDownloadFailed': 'Descărcarea subtitrării a eșuat ({status})',
   'web.useAdaptive.loweredQualityToDue': 'Calitatea a fost redusă la {label} din cauza vitezei conexiunii',
+  'web.useAdaptive.loweredQualityServer': 'Calitatea a fost redusă la {label} deoarece serverul convertește prea încet',
   'web.useAdaptive.qualityRaisedTo': 'Calitatea a crescut la {label}',
   'web.useAdaptive.loweredQualityDueTo': 'Calitatea a fost redusă{value} din cauza vitezei conexiunii',
   'web.useAdaptive.connectionImprovedBackTo': 'Conexiunea s-a îmbunătățit: înapoi la calitatea originală',

@@ -4735,6 +4735,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'web.segmentTools.frighteningScenes': 'Scene spaventose',
   'web.subtitleOverlay.subtitleDownloadFailed': 'Download dei sottotitoli non riuscito ({status})',
   'web.useAdaptive.loweredQualityToDue': 'Qualità ridotta a {label} per la velocità della connessione',
+  'web.useAdaptive.loweredQualityServer': 'Qualità ridotta a {label} perché il server converte troppo lentamente',
   'web.useAdaptive.qualityRaisedTo': 'Qualità aumentata a {label}',
   'web.useAdaptive.loweredQualityDueTo': 'Qualità ridotta{value} per la velocità della connessione',
   'web.useAdaptive.connectionImprovedBackTo': 'Connessione migliorata: ritorno alla qualità originale',

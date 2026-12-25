@@ -1,4 +1,4 @@
-import type { PlaybackInfo } from '@mediamax/shared';
+import { CONVERTER_HEADER, type ConverterWord, type PlaybackInfo } from '@mediamax/shared';
 import { getToken } from '../api/client';
 import { supportsMse, supportsNativeHls } from './deviceProfile';
 import { GIVEN_UP, hlsRecovery, PAST_END, type FatalCause } from './hlsRecovery';
@@ -20,8 +20,11 @@ export interface AttachOptions {
    * starts on the first variant of the master playlist (the server lists the best fit for the measured bandwidth first).
    */
   manualLevels?: boolean;
-  /** Called for each media fragment: bytes and transfer time (first → last byte, ms), for bandwidth estimation. */
-  onFragment?: (bytes: number, ms: number) => void;
+  /**
+   * Called for each media fragment: bytes and transfer time (first → last byte, ms), for bandwidth estimation; and which variant it is
+   * of, with what the server says about its converter.
+   */
+  onFragment?: (bytes: number, ms: number, about: { level: number; word: ConverterWord | null }) => void;
   /** The variant being played changed (index into `levels()`). */
   onLevelSwitched?: (level: number) => void;
   /** Seconds into the stream to start loading at (resume), so hls.js doesn't fetch fragment 0 first. */
@@ -50,8 +53,11 @@ export interface Attached {
   stats?: () => StreamStats;
   /** Variants of a multi-variant HLS stream (hls.js only), lowest bitrate first. */
   levels?: () => EngineLevel[];
-  /** Switch variant at the next fragment boundary (hls.js `nextLevel`), or at once, dropping the buffer (`immediate`). */
-  setLevel?: (level: number, immediate?: boolean) => void;
+  /**
+   * Switch variant at the next fragment boundary (hls.js `nextLevel`). `now`: at once, dropping the buffer. `gently`: after the
+   * fragment on its way, dropping nothing at all.
+   */
+  setLevel?: (level: number, how?: 'now' | 'gently') => void;
   currentLevel?: () => number;
   /** The media fragment being downloaded right now: bytes so far and ms since its first byte (null when idle). */
   inflight?: () => { bytes: number; ms: number } | null;
@@ -59,6 +65,13 @@ export interface Attached {
 
 function absolute(url: string) {
   return new URL(url, window.location.origin).href;
+}
+
+const WORDS: readonly ConverterWord[] = ['helping', 'slow', 'free'];
+/** `request`: hls.js's XMLHttpRequest for a part. */
+function converterWord(request: unknown): ConverterWord | null {
+  const word = (request as Partial<XMLHttpRequest> | null | undefined)?.getResponseHeader?.(CONVERTER_HEADER);
+  return WORDS.find((w) => w === word) ?? null;
 }
 
 function sameOrigin(url: string) {
@@ -158,7 +171,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
           const st = data.frag.stats;
           if (data.frag.sn === 'initSegment' || !st.loaded) return;
           const first = st.loading.first || st.loading.start;
-          opts.onFragment!(st.loaded, Math.max(1, st.loading.end - first));
+          opts.onFragment!(st.loaded, Math.max(1, st.loading.end - first), { level: data.frag.level, word: converterWord(data.networkDetails) });
         });
       }
       if (opts.onLevelSwitched) hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => opts.onLevelSwitched!(data.level));
@@ -170,6 +183,19 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
       hls.on(Hls.Events.FRAG_LOADED, () => {
         loading = null;
       });
+      /** A part is on its way into the buffer, and the variant to go on with after it. */
+      let onItsWay = false;
+      let after: number | null = null;
+      hls.on(Hls.Events.FRAG_LOADING, (_e, data) => {
+        if (data.frag.sn !== 'initSegment') onItsWay = true;
+      });
+      hls.on(Hls.Events.FRAG_BUFFERED, (_e, data) => {
+        if (data.frag.sn === 'initSegment') return;
+        onItsWay = false;
+        // (Before that, hls.js would give up the part.)
+        if (after !== null) hls.loadLevel = after;
+        after = null;
+      });
       hls.loadSource(url);
       hls.attachMedia(el);
       return {
@@ -180,10 +206,15 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
           hls.destroy();
         },
         levels: () => hls.levels.map((l) => ({ bitrate: l.bitrate, width: l.width, height: l.height })),
-        setLevel: (level: number, immediate?: boolean) => {
+        setLevel: (level: number, how?: 'now' | 'gently') => {
           if (level < 0 || level >= hls.levels.length) return;
-          if (immediate) hls.currentLevel = level;
-          else hls.nextLevel = level;
+          const waited = after !== null;
+          after = null;
+          // (A second step while the part before the first one still hasn't come: it won't.)
+          if (how === 'now' || (how && waited)) hls.currentLevel = level;
+          else if (!how) hls.nextLevel = level;
+          else if (onItsWay) after = level;
+          else hls.loadLevel = level;
         },
         currentLevel: () => hls.currentLevel,
         inflight: () => {
