@@ -1,6 +1,6 @@
 # Vibe Worker: other computers help convert films: design
 
-Date: 2026-12-25 · Status: waiting for the owner's approval · Step 2 of 4 (server fixes, **Vibe Worker app**, apps and
+Date: 2026-12-25 · Status: approved by the owner on 2026-12-25 · Step 2 of 4 (server fixes, **Vibe Worker app**, apps and
 workers elsewhere, copies prepared ahead)
 
 ## In short
