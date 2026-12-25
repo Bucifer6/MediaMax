@@ -11,6 +11,7 @@
 import { config } from '../../config.js';
 import { getSettings } from '../settings.js';
 import { badRequest, HttpError } from '../../util/errors.js';
+import { keyedFetch } from '../../util/net.js';
 import type { DownloadedFile, ProviderSubtitle, SubtitleProvider, SubtitleQuery } from './types.js';
 import { lang2 } from './lang.js';
 import { parseRelease } from './release.js';
@@ -98,7 +99,7 @@ export function createSubsRoProvider(cfg: () => SubsRoConfig = () => getSettings
       const url = imdb && /^tt\d+$/i.test(imdb) ? `${base()}/search/imdbid/${imdb.toLowerCase()}`
         : tmdb && /^\d+$/.test(tmdb) ? `${base()}/search/tmdbid/${tmdb}`
           : `${base()}/search/title/${encodeURIComponent(q.title)}`;
-      const res = await fetch(url, { headers: headers(), signal: AbortSignal.timeout(20000) });
+      const res = await keyedFetch(url, { headers: headers(), signal: AbortSignal.timeout(20000) });
       if (res.status === 404) return [];
       if (!res.ok) fail(res, 'search');
       const j: any = await res.json().catch(() => {
@@ -122,7 +123,7 @@ export function createSubsRoProvider(cfg: () => SubsRoConfig = () => getSettings
     },
     async download(result: ProviderSubtitle): Promise<DownloadedFile> {
       if (!/^[\w-]{1,64}$/.test(result.id)) throw badRequest('Invalid subtitle id');
-      const res = await fetch(`${base()}/subtitle/${encodeURIComponent(result.id)}/download`, { headers: { ...headers(), Accept: '*/*' }, signal: AbortSignal.timeout(30000), redirect: 'follow' });
+      const res = await keyedFetch(`${base()}/subtitle/${encodeURIComponent(result.id)}/download`, { headers: { ...headers(), Accept: '*/*' }, signal: AbortSignal.timeout(30000) }, 'dropKey');
       if (!res.ok) fail(res, 'download');
       // Some API versions answer with JSON carrying a link instead of the file.
       if (/json/i.test(res.headers.get('content-type') ?? '')) {

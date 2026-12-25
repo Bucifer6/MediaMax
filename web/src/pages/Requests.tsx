@@ -16,7 +16,7 @@ import { formatDateTime, relativeTime } from '../utils/format';
 import { canManageRequests, notifyRequestsChanged, REQUEST_STATUS_TONE, requestStatusLabel } from '../utils/requests';
 import { HelpLink } from '../components/HelpLink';
 import { t as tr } from '../i18n';
-import { downloadStatusText } from '../utils/serverText';
+import { arrErrorText, downloadStatusText } from '../utils/serverText';
 
 const STATUSES: RequestStatus[] = ['pending', 'approved', 'processing', 'available', 'declined', 'failed'];
 const TYPE_LABEL: Record<RequestMediaType, string> = { get movie() { return tr('roulette.movie'); }, show: 'TV', get artist() { return tr('item.artist'); }, get album() { return tr('web.smartListModal.album'); }, get book() { return tr('web.itemDetail.book'); } };
@@ -97,7 +97,7 @@ function RequestRow({
             {r.download.timeLeft && <span className="muted">{r.download.timeLeft.replace(/^00:/, '')}</span>}
           </div>
         )}
-        {r.error && <p className="form-error">{r.error}</p>}
+        {r.error && <p className="form-error">{arrErrorText(r.error)}</p>}
         <div className="req-meta-line muted">
           {manager && r.arr && (r.arr.instanceId || r.arr.qualityProfileId || r.arr.rootFolderPath) && <span><Icon name="settings" size={12} /> {tr('web.requests.customDownloadSettings')}</span>}
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => onOpen(r)}><Icon name="clock" size={12} /> {tr('web.requests.timeline')}{r.commentCount ? ` ${tr('web.requests.comments', { count: r.commentCount })}` : ''}</button>

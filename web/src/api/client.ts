@@ -1,6 +1,7 @@
 import type { ApiError } from '@mediamax/shared';
 import { deviceHeaders } from './device';
 import { getLocale, t as tr, type MessageKey } from '../i18n';
+import { arrErrorText } from '../utils/serverText';
 
 export const API_BASE = '/api/v1';
 const TOKEN_KEY = 'mm.token';
@@ -251,7 +252,7 @@ export function signInErrorMessage(e: unknown): string {
 }
 
 export function errorMessage(e: unknown): string {
-  if (e instanceof ApiRequestError) return e.message;
+  if (e instanceof ApiRequestError && e.code === 'arr_redirected') return arrErrorText(e.message);
   if (e instanceof Error) return e.message;
   return String(e);
 }

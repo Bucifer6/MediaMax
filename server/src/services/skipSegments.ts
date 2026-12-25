@@ -2,6 +2,7 @@ import type { Marker, ParentalGuide, ParentalSeverity, SubmitMarkerRequest, Subm
 import { db, type Row } from '../db.js';
 import { badRequest, forbidden, notFound } from '../util/errors.js';
 import { parseJson } from '../util/misc.js';
+import { keyedFetch } from '../util/net.js';
 import { logger } from '../util/log.js';
 import { getSettings } from './settings.js';
 import { baseUrl, providerFetch, userAgent } from './metadata/http.js';
@@ -190,7 +191,7 @@ async function sendToIntroDb(ids: Ids, type: SegmentType, startMs: number, endMs
   // One plain request, never retried: a retry after a timeout could submit the same timestamps twice.
   let status: number;
   try {
-    const res = await fetch(`${baseUrl('introdb')}/submit`, {
+    const res = await keyedFetch(`${baseUrl('introdb')}/submit`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': userAgent(), 'X-API-Key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000),
     });
     await res.body?.cancel().catch(() => undefined);
