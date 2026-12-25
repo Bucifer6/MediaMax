@@ -40,7 +40,7 @@ Si plusieurs personnes ont des coupures en même temps, le serveur est peut-êtr
 Quand le serveur ne peut pas convertir un film au rythme de la lecture, il réagit de lui-même :
 
 1. **Les autres films laissent la place.** La conversion des films qui ont déjà beaucoup d’avance se repose un moment, pour que le serveur ait plus de temps pour celui qui démarre ou qui est sur le point de s’arrêter. Leur lecture continue avec ce qui est déjà prêt, et leur conversion se repose au plus 20 secondes par minute pour chaque spectateur qui a besoin de ce temps.
-2. **Un réglage plus rapide.** Si c’est le processeur qui convertit, le film continue avec un réglage plus rapide. L’image reste presque la même.
+2. **Un réglage plus rapide.** Si c’est le processeur qui convertit, le film continue avec un réglage plus rapide. L’image reste presque la même. Si un film ne peut pas changer de réglage pendant la lecture, le suivant du même type démarre avec le réglage plus rapide.
 3. **Une image plus petite**, mais seulement si cela ne suffit pas : voir [Une image plus petite](help:buffering#smaller-picture).
 
 Administrateurs : avec un réglage plus rapide, **Administration → Vue d’ensemble** affiche sur le film *"Réglage plus rapide utilisé : ce serveur n’arrivait pas à suivre"*. Vous n’avez rien à faire, mais le [transcodage matériel](help:admin-transcoding) décharge le processeur de ce travail.

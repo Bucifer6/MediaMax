@@ -40,7 +40,7 @@ If several people see buffering at once, the server may be overloaded by transco
 When the server can't convert a film as fast as it plays, it does something about that by itself:
 
 1. **Other films make room.** Films that are converted well ahead of their viewers rest for a moment, so that the server has more time for the one that is starting or about to stop. They go on playing from what is ready, and they rest for at most 20 seconds a minute for each viewer who needs that time.
-2. **A faster setting.** If the processor does the converting, the film goes on with a faster setting. The picture stays almost the same.
+2. **A faster setting.** If the processor does the converting, the film goes on with a faster setting. The picture stays almost the same. When a film can't change its setting while it plays, the next one like it begins with the faster one.
 3. **A smaller picture**, but only when that isn't enough: see [A smaller picture](help:buffering#smaller-picture).
 
 Admins: with a faster setting, **Admin → Overview** shows *"Faster setting used: this server could not keep up"* on the film. You don't have to do anything, but [hardware transcoding](help:admin-transcoding) takes this work off the processor.

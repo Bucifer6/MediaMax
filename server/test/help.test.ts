@@ -83,6 +83,52 @@ test('translations: same articles, anchors, links and front-matter as English; e
   }
 });
 
+/** An article in every language, with the function that puts the server's texts into that language. */
+async function inEveryLanguage(slug: string) {
+  const { articles, locales } = help.loadHelp();
+  const { en } = await import('../src/services/i18n/locales/en.ts');
+  return Promise.all(i18nCore.LOCALES.map(async ({ code }) => {
+    const catalog = (await import(`../src/services/i18n/locales/${code}.ts`))[code];
+    const { body } = (code === 'en' ? articles : locales.get(code)!.articles).get(slug)!;
+    return { code, body, t: i18nCore.createTranslator(code, catalog, en) };
+  }));
+}
+
+test('what the player and the dashboard say about a slow server is quoted word for word, in every language', async () => {
+  const { filmNotes } = await import('../src/services/transcoder.ts');
+  const { startsSmaller, smaller, ...plain } = filmNotes;
+  const line = startsSmaller({ tooMuch: 1080, size: 720 });
+  for (const { code, body, t } of await inEveryLanguage('buffering')) {
+    for (const note of [...Object.values(plain), smaller(1080, 720, {})]) {
+      const text = i18nCore.translateFilmNote(note, t);
+      assert.ok(body.includes(text), `${code}/buffering: "${text}" is not explained`);
+    }
+  }
+  for (const slug of ['buffering', 'streaming-quality']) {
+    for (const { code, body, t } of await inEveryLanguage(slug)) assert.ok(body.includes(`*"${i18nCore.translateReason(line, t)}"*`), `${code}/${slug}: "${line}" is not quoted`);
+  }
+  // This page promises every reason of the "Why" line. The link of this one goes to the other page.
+  for (const { code, body, t } of await inEveryLanguage('why-transcoding')) {
+    const text = i18nCore.translateReason(line, t);
+    const about = body.split('\n').find((l) => l.includes(`*"${text}"*`));
+    assert.ok(about, `${code}/why-transcoding: "${text}" is not on the page`);
+    assert.ok(about.includes('(help:buffering#smaller-picture)'), `${code}/why-transcoding: no link to its explanation`);
+  }
+});
+
+test('the help says with which presets the faster setting can wait until the next film', async () => {
+  const { nextStep } = await import('../src/services/keepUp.ts');
+  const slow = {
+    cpu: true, remote: false, fmp4: true, faster: false, behind11: 30, behind10: 30, average16s: 0.5, average160s: 0.5, short: true, asksWithoutReports: false,
+    roomTried: true, reading: 'fine', midFilm: true, adaptive: false, height: 1080, stepsDown: 0, learned: { faster: false, height: null },
+  } as const;
+  assert.deepEqual(['veryfast', 'faster', 'fast', 'medium'].map((preset) => nextStep({ ...slow, preset }).do), ['faster', 'faster-next-film', 'faster-next-film', 'faster-next-film']);
+  for (const { code, body } of await inEveryLanguage('admin-transcoding')) {
+    const [, section] = body.split('{#too-slow}');
+    assert.ok(section.split('\n## ')[0].includes('*veryfast*'), `${code}: nothing about presets slower than veryfast`);
+  }
+});
+
 test('release notes: every translation matches the English notes (version, sections, one bullet per bullet)', async () => {
   const dir = path.resolve(import.meta.dirname, '../help');
   const parse = (f: string) => help.parseFrontMatter(fs.readFileSync(f, 'utf8'));

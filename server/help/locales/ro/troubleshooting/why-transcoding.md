@@ -8,7 +8,7 @@ related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
 order: 1
 ---
 
-Apasă <kbd>I</kbd> în player (sau **Info** / **Albastru** pe telecomanda TV) ca să deschizi *Statistici detaliate*. Rândul **Redare** arată cum ajunge videoclipul la tine, iar rândul **De ce** enumeră motivele. Fiecare motiv are legătură către explicația lui de mai jos.
+Apasă <kbd>I</kbd> în player (sau **Info** / **Albastru** pe telecomanda TV) ca să deschizi *Statistici detaliate*. Rândul **Redare** arată cum ajunge videoclipul la tine, iar rândul **De ce** enumeră motivele. Fiecare motiv are legătură către explicația lui, de cele mai multe ori mai jos.
 
 ## Redare directă, remux și transcodare {#methods}
 
@@ -88,6 +88,10 @@ O copie mai mică decât imaginea pe care ar da-o conversia nu este folosită ni
 În aplicația pentru telefon și TV poți alege o versiune pe pagina titlului: se redă întotdeauna aceea.
 
 Administratori: când un titlu are copii, dar este totuși convertit, **Administrare → Prezentare generală** arată de ce nu a fost folosită fiecare copie, de exemplu *"Copia 1080p nu a fost folosită: e mai scurtă cu 14 s"* (alt montaj) sau *"Copia 1080p nu a fost folosită: nu are pista audio potrivită"*.
+
+## Începe cu o imagine mai mică {#smaller-start}
+
+*"Începe la 720p: serverul nu a ținut pasul la 1080p"*: acesta nu este motivul pentru care videoclipul este convertit, ci motivul pentru care imaginea lui e mai mică decât te-ai aștepta. Serverul nu a putut converti un film anterior de același fel la fel de repede cum se redă, așa că acesta începe la o rezoluție pe care serverul o poate duce. Vezi [O imagine mai mică](help:buffering#smaller-picture).
 
 ## Prea multe transcodări? {#too-many-transcodes}
 

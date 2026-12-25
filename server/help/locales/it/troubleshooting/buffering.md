@@ -40,7 +40,7 @@ Se più persone hanno problemi di buffering nello stesso momento, il server potr
 Quando il server non riesce a convertire un film al ritmo della riproduzione, prova a rimediare da solo:
 
 1. **Gli altri film fanno posto.** La conversione dei film che sono già molto avanti si riposa un momento, così il server ha più tempo per quello che sta partendo o sta per fermarsi. La loro riproduzione continua con ciò che è già pronto, e la conversione si riposa al massimo 20 secondi al minuto per ogni spettatore che ha bisogno di quel tempo.
-2. **Un'impostazione più veloce.** Se a convertire è il processore, il film continua con un'impostazione più veloce. L'immagine resta quasi uguale.
+2. **Un'impostazione più veloce.** Se a convertire è il processore, il film continua con un'impostazione più veloce. L'immagine resta quasi uguale. Se un film non può cambiare impostazione durante la riproduzione, il successivo dello stesso tipo parte con quella più veloce.
 3. **Un'immagine più piccola**, ma solo se non basta: vedi [Un'immagine più piccola](help:buffering#smaller-picture).
 
 Amministratori: con un'impostazione più veloce, **Amministrazione → Panoramica** mostra sul film *"Impostazione più veloce in uso: questo server non riusciva a stare al passo"*. Non devi fare nulla, ma la [transcodifica hardware](help:admin-transcoding) toglie questo lavoro al processore.

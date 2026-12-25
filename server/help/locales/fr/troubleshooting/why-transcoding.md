@@ -8,7 +8,7 @@ related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
 order: 1
 ---
 
-Appuyez sur <kbd>I</kbd> dans le lecteur (ou **Infos** / **Bleu** sur une télécommande de TV) pour ouvrir *Statistiques pour les geeks*. La ligne **Lecture** indique comment la vidéo vous parvient, et la ligne **Raison** en donne les raisons. Chaque raison renvoie à son explication ci-dessous.
+Appuyez sur <kbd>I</kbd> dans le lecteur (ou **Infos** / **Bleu** sur une télécommande de TV) pour ouvrir *Statistiques pour les geeks*. La ligne **Lecture** indique comment la vidéo vous parvient, et la ligne **Raison** en donne les raisons. Chaque raison renvoie à son explication, le plus souvent ci-dessous.
 
 ## Lecture directe, remux et transcodage {#methods}
 
@@ -88,6 +88,10 @@ Une copie plus petite que l’image obtenue par conversion n’est jamais utilis
 Dans l’app pour téléphone et TV, vous pouvez choisir une version sur la page du titre : c’est toujours celle-là qui est lue.
 
 Administrateurs : quand un titre a des copies mais est quand même converti, **Administration → Vue d’ensemble** indique pourquoi chaque copie n’a pas été utilisée, par exemple *"Copie 1080p non utilisée : 14 s de moins"* (un autre montage) ou *"Copie 1080p non utilisée : aucune piste audio correspondante"*.
+
+## Démarrage avec une image plus petite {#smaller-start}
+
+*"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"* : ce n’est pas la raison pour laquelle la vidéo est convertie, mais celle pour laquelle son image est plus petite que prévu. Le serveur n’a pas pu convertir un film précédent du même type au rythme de la lecture, donc celui-ci démarre à une résolution que le serveur peut tenir. Voir [Une image plus petite](help:buffering#smaller-picture).
 
 ## Trop de transcodages ? {#too-many-transcodes}
 

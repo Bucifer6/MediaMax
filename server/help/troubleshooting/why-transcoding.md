@@ -8,7 +8,7 @@ related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
 order: 1
 ---
 
-Press <kbd>I</kbd> in the player (or **Info** / **Blue** on a TV remote) to open *Stats for nerds*. The **Playback** line shows how the video reaches you, and the **Why** line lists the reasons. Each reason links to its explanation below.
+Press <kbd>I</kbd> in the player (or **Info** / **Blue** on a TV remote) to open *Stats for nerds*. The **Playback** line shows how the video reaches you, and the **Why** line lists the reasons. Each reason links to its explanation, most of them below.
 
 ## Direct play, remux and transcode {#methods}
 
@@ -88,6 +88,10 @@ A copy that is smaller than the converted picture would be is never used. On a 4
 In the phone and TV app you can choose a version on the title's page: that one always plays.
 
 Admins: when a title has copies but is converted all the same, **Admin → Overview** says why each copy was not used, for example *"1080p copy not used: 14 s shorter"* (another cut) or *"1080p copy not used: no matching sound track"*.
+
+## Starting with a smaller picture {#smaller-start}
+
+*"Starting at 720p: this server could not keep up at 1080p"*: this is not why the video is converted, but why its picture is smaller than you might expect. The server couldn't convert an earlier film like this one as fast as it plays, so this one starts at a size that the server can manage. See [A smaller picture](help:buffering#smaller-picture).
 
 ## Too many transcodes?
 
