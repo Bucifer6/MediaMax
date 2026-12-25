@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { PlaybackInfo } from '@mediamax/shared';
 import type { Attached } from './engine';
-import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, formatBps, renditionLevels, restartMode, restartTooSoon, stepRefused, type StreamLevel } from './abr';
+import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, formatBps, renditionMode, restartMode, restartTooSoon, stepRefused, type StreamLevel } from './abr';
 import { measureBandwidth, rememberBandwidth } from './bandwidth';
 import { bufferAhead } from './videoPair';
 import { t as tr } from '../i18n';
@@ -104,9 +104,11 @@ export function useAdaptive(o: Opts) {
       ctl.current = { c: new AbrController([{ bitrate: 1, label: '' }], 0), levels: [], mode: 'native', key };
       return ctl.current;
     }
-    if (info.adaptiveMode === 'renditions' && hlsLevels.length > 1) {
+    if (info.adaptiveMode === 'renditions') {
+      const levels = renditionMode(hlsLevels, info, mainKbps);
+      if (!levels) return null;
       const cur = Math.max(0, att.currentLevel?.() ?? 0);
-      const c = new AbrController(renditionLevels(hlsLevels, info, mainKbps), cur, SEGMENT_ABR, now);
+      const c = new AbrController(levels, cur, SEGMENT_ABR, now);
       ctl.current = { c, levels: c.levels as StreamLevel[], mode: 'renditions', key };
       setState((s) => ({ ...s, mode: 'renditions', level: c.levels[c.current].label }));
       return ctl.current;

@@ -9,6 +9,7 @@ import { forbidden, notFound, HttpError } from '../util/errors.js';
 import { isLocalAddress } from '../services/dlna.js';
 import { encoderLoad, remoteInputArgs, subtitleVtt } from '../services/playback.js';
 import { hasFilter } from '../services/transcoder.js';
+import { otherConversion } from '../services/gpuSelect.js';
 import { getSettings } from '../services/settings.js';
 import { REMOTE_PROTOCOLS } from '../util/misc.js';
 import { logActivity } from '../services/activity.js';
@@ -162,6 +163,11 @@ async function deviceStream(req: FastifyRequest<{ Params: { key: string; file: s
   };
   p.on('exit', release);
   p.on('error', release);
+  if ((c.f === 'ts' || c.f === 'mp4') && !fmt.copyVideo) {
+    // (It stands still while the device takes nothing.)
+    const over = otherConversion('local:cpu', () => !reply.raw.writableNeedDrain);
+    p.once('exit', over).once('error', over);
+  }
   req.raw.on('close', () => p.kill('SIGKILL'));
   return reply.send(p.stdout);
 }

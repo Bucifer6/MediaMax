@@ -15,9 +15,11 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, onDisk } from '../util/onDisk.js';
-import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmTiming, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
-import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
+import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
+import { FASTER_PRESET, beginning, cutToSize, speedMemory } from './keepUp.js';
+import { conversionTest } from './pauseControl.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
 import { assertCanSee, getItem, mediaRowToSource, nextItem, originalLanguageOf, reportProgress } from './items.js';
@@ -73,6 +75,8 @@ export interface PlaySession {
   historyId: number | null;
   /** Live sessions may hold an upstream provider connection. */
   onStop?: () => void;
+  /** A live channel's conversion, which others may be watching too: it ends with the last of them. */
+  shared?: { jobId: string; viewers: () => number };
   /** Live multiview tile: several may run side by side on one device. */
   multiview?: boolean;
   /** Muted trailer preview (home hero / card hover): runs beside other playback, no history, scrobbles or webhooks. */
@@ -131,6 +135,16 @@ export function deviceSession(deviceRowId: string, itemId?: string): string | un
 /** Ids of this device's sessions that a new one will replace (registerSession): previews replace previews; multiview tiles keep the other tiles. */
 export const replacedSessionIds = (deviceRowId: string, opts: { multiview?: boolean; preview?: boolean } = {}): Set<string> =>
   new Set([...sessions.values()].filter((o) => o.ctx.deviceRowId === deviceRowId && (opts.preview ? !!o.preview : !o.preview && !(opts.multiview && o.multiview))).map((o) => o.id));
+
+/** Whether a conversion (by job id) ends when these sessions do. */
+function endingWith(ids: Set<string>): (jobId: string) => boolean {
+  const leaving = [...ids].flatMap((id) => sessions.get(id) ?? []);
+  return (jobId) => {
+    if (leaving.some((s) => s.job?.id === jobId || (s.abr && jobId.startsWith(`${s.abr.o.sessionId}-r`)))) return true;
+    const watching = leaving.flatMap((s) => (s.shared?.jobId === jobId ? s.shared : []));
+    return watching.length > 0 && watching[0].viewers() <= watching.length;
+  };
+}
 
 export function touchSession(id: string) {
   const s = sessions.get(id);
@@ -1104,6 +1118,11 @@ interface SpawnedJob {
   startSegment: number;
   /** Media position (ms) that HLS timeline 0 corresponds to (non-zero for mid-file remuxes). */
   streamStartMs: number;
+  /** The qualities its player can choose from, without those that are too much for this server, and the one it starts with. */
+  ladder: HlsRendition[];
+  startRendition: number | null;
+  /** For the viewer: that it begins with a smaller picture for that reason. */
+  note: string | null;
 }
 
 /** Conversions outside the adaptive sessions (abr.ts counts those itself): of sessions with one quality, and prepared ones. */
@@ -1135,13 +1154,42 @@ const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest
   hand: new FilmInHand(getSettings().transcoding.segmentSeconds * 1000, filmTiming.now()),
 });
 
+/**
+ * What a film begins with, where it would be converted now and with as many running as there would be: earlier ones may have
+ * shown that this is too much for that device (keepUp.ts speedMemory). Here and not in the plan, which is kept for later
+ * starts, and by which Play finds what was prepared.
+ */
+function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string): { opts: TranscodeOptions } & Pick<SpawnedJob, 'ladder' | 'startRendition' | 'note'> {
+  const { ladder, startRendition } = plan;
+  const asPlanned = { opts, ladder, startRendition, note: null };
+  const target = opts.film && conversionTest.keepUp ? firstTarget(opts) : undefined;
+  if (!target) return asPlanned;
+  const kind = workKind(opts, target.hw, target.codec);
+  // (What this device is playing ends with this start. For a prepared one: with Play.)
+  const { running } = conversionsOn(target.physicalKey, opts.film!, endingWith(replacedSessionIds(opts.film!.viewer)));
+  const { faster, height } = speedMemory.level(target.physicalKey, kind, running);
+  const source = { width: opts.sourceWidth, height: opts.sourceHeight };
+  const cut = ladder.length > 1 ? cutToSize(ladder, height, source) : null;
+  const own = ladder.length > 1 ? null : targetHeight(opts.bitrate, opts.sourceHeight, opts.maxHeight);
+  const smaller = cut ? cut.begins : own ? beginning(height, own, source) : null;
+  if (!faster && !smaller) return asPlanned;
+  log.debug(`Conversion ${id}: begins ${[faster && `with ${FASTER_PRESET}`, smaller && `no larger than ${smaller.size}`].filter(Boolean).join(' and ')} (${workText(target.physicalKey, kind, running)})`);
+  // A player in Auto whose connection only allows a smaller one begins with that, as ever, and there is nothing to say.
+  const startsLower = !!cut && !cut.ladder.some((r) => r.id === startRendition);
+  return {
+    opts: { ...opts, ...(faster ? { faster } : {}), ...(smaller ? { smaller } : {}) },
+    ladder: cut?.ladder ?? ladder, startRendition: startsLower ? cut!.ladder[0].id : startRendition,
+    note: smaller && (!cut || startsLower) ? filmNotes.startsSmaller(smaller) : null,
+  };
+}
+
 function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId()): SpawnedJob {
   // (In a copy: the plan is kept for the next start. Sound alone and muted trailer previews are nobody's film.)
-  const opts = isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!;
+  const { opts, ladder, startRendition, note } = levelFor(plan, isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!, id);
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
     const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
-    const abr = createRenditionManager(id, opts, plan.ladder, plan.startRendition ?? plan.ladder[0].id, startSegment, {
+    const abr = createRenditionManager(id, opts, ladder, startRendition ?? ladder[0].id, startSegment, {
       otherEncoders: singleEncoders,
       masterAudio: masterAudioFor(plan.decision.audio, plan.audio),
       onActiveChange: (j) => {
@@ -1151,7 +1199,7 @@ function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId(
         broadcastSessions();
       },
     });
-    return { job: abr.activeJob as TranscodeJob, abr, holder, startSegment, streamStartMs: 0 };
+    return { job: abr.activeJob as TranscodeJob, abr, holder, startSegment, streamStartMs: 0, ladder, startRendition, note };
   }
   const isRemuxResume = plan.decision.method === 'remux' && startMs > 0;
   // Remux writes a growing EVENT playlist starting from ffmpeg's startSec. Seeking to 0s and letting the player jump
@@ -1160,7 +1208,7 @@ function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId(
   const job = new TranscodeJob(id, jobOpts);
   const startSegment = startPart(plan, startMs, job.segmentSeconds);
   job.start(startSegment);
-  return { job, abr: null, holder, startSegment, streamStartMs: isRemuxResume ? startMs : 0 };
+  return { job, abr: null, holder, startSegment, streamStartMs: isRemuxResume ? startMs : 0, ladder, startRendition, note };
 }
 
 /* ------------------------------ warm-up ----------------------------- */
@@ -1418,6 +1466,8 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
   let abr: RenditionManager | null = null;
   let renditions: HlsRendition[] | undefined;
   let startRendition: number | null = null;
+  // (In a new list: the plan and its decision are kept for the next start.)
+  let { reasons } = decision;
   if (decision.method === 'direct') {
     session = registerSession({ ...base, method: 'direct', job: null });
     url = `/api/v1/stream/direct/${media.id}${tokenQuery(ctx, session.id)}`;
@@ -1433,6 +1483,10 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
       film.hand.started(filmTiming.now());
     }
     warm?.job.release();
+    if (sp.note) {
+      reasons = [...reasons, sp.note];
+      details.stream.reasons.push(sp.note);
+    }
     streamStartMs = sp.streamStartMs;
     abr = sp.abr;
     try {
@@ -1447,8 +1501,8 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     }
     sp.holder.s = session;
     if (abr) {
-      renditions = plan.ladder;
-      startRendition = plan.startRendition;
+      renditions = sp.ladder;
+      startRendition = sp.startRendition;
     }
     job.onInfoChange = broadcastSessions;
     if (decision.method === 'remux') {
@@ -1472,7 +1526,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     mimeType = 'application/x-mpegURL';
     isHls = true;
     // Names the device like the live TV lines (livetv.ts logLiveStart), so a transcode can be traced to the player.
-    log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}" on ${clientLabel(ctx.device)}: ${decision.reasons.join('; ')}`);
+    log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}" on ${clientLabel(ctx.device)}: ${reasons.join('; ')}`);
   }
   if (session.asked) log.debug(`Session ${session.id}: start at part ${session.asked.part}`);
   if (plan.choice) log.debug(`Session ${session.id}: file choice ${plan.choice.id} (${versionLabel(media)}), rule ${plan.choice.rule}${notUsed.length ? `: ${notUsed.join('; ')}` : ''}`);
@@ -1516,7 +1570,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     subtitle: subtitleText,
     posterUrl: item.posterUrl,
     backdropUrl: item.backdropUrl,
-    reasons: decision.reasons,
+    reasons,
     audio: decisionInfo(decision.audio ?? null, decision.method),
     videoRange: !isAudioOnly && (media.hdr || media.videoRange) && decision.range
       ? {

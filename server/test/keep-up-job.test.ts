@@ -1,16 +1,15 @@
 // A film's conversion that can't keep up, as a job: when it goes on with the faster setting or a smaller picture, where, and
-// what the player and the dashboard see of that. The converter is a stand-in here that makes a part when the test says so, by a clock that the
-// test moves, but for the first test, which runs the fake one (fake-converter.mjs). The rule by itself: keep-up.test.ts.
-import { afterEach, test } from 'node:test';
+// what the player and the dashboard see of that. The converter is a stand-in here (film-stand-in.ts), but for the first test,
+// which runs the fake one (fake-converter.mjs). The rule by itself: keep-up.test.ts.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ChildProcess } from 'node:child_process';
-import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { smallerHeight, type DelayMeter } from '../src/services/keepUp.ts';
+import { smallerHeight } from '../src/services/keepUp.ts';
 import type { FilmFor } from '../src/services/room.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import type { Job } from './film-jobs.ts';
+import type { Hand as PlayerHand } from './film-stand-in.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
@@ -19,139 +18,16 @@ const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { disk } = await import('../src/services/readTest.ts');
 const { getSettings } = await import('../src/services/settings.ts');
-const { TranscodeJob, converterSpawn, filmNotes, filmTiming } = await import('../src/services/transcoder.ts');
-const { recentLogLines } = await import('../src/util/log.ts');
+const { filmNotes, filmTiming } = await import('../src/services/transcoder.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { PAUSE_WORDS, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
-const { FILM, FMP4, ask, cleanup, filmJob, listOf, onCard, said, workerJob } = await import('./film-jobs.ts');
+const { FILM, FMP4, ask, cleanup, filmJob, onCard, said, workerJob } = await import('./film-jobs.ts');
+const { BIG, Hand, QUICKEST, allLook, asksFor, filmOf, from, makes, meter, midFilm, near, pass, plays, playsOn, settled, sharedDisk, short, sizes, standIns, state, time, watched } = await import('./film-stand-in.ts');
 
 const NOTE = 'Faster setting used: this server could not keep up';
 const STEP = /faster setting from part/;
 const SMALLER = /picture lowered/;
 const RUN = /: run from part/;
-
-/* --------------------------------- the stand-in --------------------------------- */
-
-/** The film's clock, moved by the test. It goes on from one test to the next: room.ts remembers the last minute. */
-let clock = 1e7;
-/** What converters have yet to say by it. */
-const answers: { at: number; answer: () => void }[] = [];
-/** How far the clock on the wall has jumped. */
-let jumped = 0;
-const wall = Date.now;
-Date.now = () => wall() + jumped;
-const usualDisk = { ...disk };
-afterEach(() => {
-  Object.assign(disk, usualDisk);
-  conversionTest.pause = null;
-  conversionTest.keepUp = true;
-  clock += 120_000;
-});
-
-class Converter extends EventEmitter {
-  readonly stderr = new EventEmitter();
-  exitCode: number | null = null;
-  signalCode: string | null = null;
-  /** Every signal and every key that it gets. */
-  readonly sent: string[] = [];
-  /** It is gone as soon as it is ended, unless the test wants to say when. */
-  lingers = false;
-  /** How long it takes until it has read its key. */
-  readsAfterMs = 0;
-  /** The length of its parts. */
-  readonly seconds: number;
-  private readonly made: Record<number, number> = {};
-  constructor(readonly args: string[]) {
-    super();
-    this.seconds = Number(option(this, '-hls_time'));
-  }
-  readonly stdin = Object.assign(new EventEmitter(), {
-    write: (key: string) => {
-      this.sent.push(key);
-      const answer = () => this.stderr.emit('data', Buffer.from('\nTranscoding is paused. Press [u] to resume.\n'));
-      if (key === 'p' && this.readsAfterMs) answers.push({ at: clock + this.readsAfterMs, answer });
-      else if (key === 'p') setImmediate(answer);
-      return true;
-    },
-  });
-  get from() { return Number(option(this, '-start_number')); }
-  get preset() { return option(this, '-preset'); }
-  /** The height its picture is scaled to, in one filter or another. 0: it keeps the source's. */
-  get height() { return Number(this.args.join(' ').match(/scale\w*=(?:w=)?-2:(?:h=)?(\d+)/)?.[1] ?? 0); }
-  kill(signal: string) {
-    this.sent.push(signal);
-    if (signal === 'SIGKILL' && !this.lingers) setImmediate(() => this.end(null, 'SIGKILL'));
-    return true;
-  }
-  end(code: number | null, signal: string | null = null) {
-    if (this.exitCode !== null || this.signalCode !== null) return;
-    [this.exitCode, this.signalCode] = [code, signal];
-    this.emit('exit', code, signal);
-    this.stderr.emit('close');
-  }
-  /** A part is finished: it gets its name, then the list has it. */
-  part(job: Job, n: number) {
-    fs.writeFileSync(job.segmentPath(n), `part ${n} with ${this.preset} ${this.height} `.padEnd(400, '.'));
-    this.made[n] = this.seconds;
-    fs.writeFileSync(this.args.at(-1)!, listOf(this.made));
-  }
-}
-/** Until the end of the test local converters are stand-ins, and time passes only when the test says so. */
-function standIns() {
-  filmTiming.now = () => clock;
-  const runs: Converter[] = [];
-  converterSpawn.run = (_file, args) => {
-    runs.push(new Converter(args));
-    return runs.at(-1) as unknown as ChildProcess;
-  };
-  return runs;
-}
-/** What a player says about itself. `inHand`: how many seconds of film it has left. */
-class Hand {
-  startedAt = clock;
-  constructor(public inHand: number | null, public reports = true) {}
-  value() { return this.inHand === null ? null : this.inHand * 1000; }
-}
-let viewers = 0;
-const filmOf = (hand: Hand) => ({ viewer: `slow-${++viewers}`, handCounts: true, midFilm: false, hand }) as unknown as FilmFor;
-const watched = (hand: Hand, o: Partial<TranscodeOptions> = {}): Job => filmJob({ film: filmOf(hand), ...o });
-const short = () => new Hand(5);
-const allLook = () => (TranscodeJob as unknown as { stepFilms(): void }).stepFilms();
-/** Time passes: every film looks at its run each half second, as with the timer that they share. */
-function pass(ms: number, every = 500) {
-  for (let left = ms; left > 0; left -= every) {
-    clock += Math.min(every, left);
-    while (answers.length && answers[0].at <= clock) answers.shift()!.answer();
-    allLook();
-  }
-}
-const from = (runs: Converter[]) => runs.map((r) => [r.from, r.preset]);
-/** The latest run makes these parts at so many times the film's speed. The player asks for each before it is begun, and gets it. */
-async function plays(job: Job, runs: Converter[], first: number, last: number, speed: number) {
-  for (let n = first; n <= last; n++) {
-    const part = job.waitForSegment(n);
-    await settled(job);
-    pass((1000 * runs.at(-1)!.seconds) / speed);
-    runs.at(-1)!.part(job, n);
-    allLook();
-    await part;
-  }
-}
-/** The same, but the player doesn't ask before it is there. */
-async function makes(job: Job, run: Converter, first: number, last: number, speed: number) {
-  for (let n = first; n <= last; n++) {
-    pass((1000 * run.seconds) / speed);
-    run.part(job, n);
-    allLook();
-    await job.waitForSegment(n);
-  }
-}
-/** Until a converter that has been ended is gone. */
-const settled = (job: Job) => until('the next run', () => !job.exited, 3000);
-/** Ask for a part that isn't there; it is let be when the test ends. */
-const asksFor = (job: Job, n: number) => void job.waitForSegment(n).catch(() => {});
-const meter = (job: Job) => (job as unknown as { film: { speed: DelayMeter } }).film.speed;
-const near = (a: number | null, b: number, what: string) => assert.ok(a !== null && Math.abs(a - b) < 0.01, `${what}: ${a}, not ${b}`);
 
 /* --------------------------------- the step --------------------------------- */
 
@@ -204,7 +80,7 @@ for (const [what, hand, o] of [
   ['the setting is the faster one already', short(), { preset: 'superfast' }],
   ['its picture is copied', short(), { videoCopy: true }],
   ['it has no picture', short(), { hasVideo: false }],
-] as [string, Hand, Partial<TranscodeOptions>][]) {
+] as [string, PlayerHand, Partial<TranscodeOptions>][]) {
   test(`slow, but ${what}: no step`, async () => {
     const runs = standIns();
     const job = watched(hand, o);
@@ -301,7 +177,7 @@ test('the PC slept, or the server stood still: no part counts that was made in t
     await plays(job, runs, 0, 2, 0.9);
     pass(2000);
     // The film's clock may stand still in that time, or go on. Here it does a little.
-    jumped += 60_000;
+    time.jumped += 60_000;
     if (seen) runs[0].part(job, 3);
     pass(1000);
     pass(3000);
@@ -326,7 +202,7 @@ test('looks that are less than 5 s apart leave nothing out', async () => {
   const job = watched(short());
   job.start(0);
   await plays(job, runs, 0, 2, 0.9);
-  jumped += 4500;
+  time.jumped += 4500;
   await plays(job, runs, 3, 3, 0.9);
   near(meter(job).behind(1.1), 2.42, 'behind');
 });
@@ -564,7 +440,7 @@ test('two parts got lost on their way from a worker, and somebody waits for one:
   assert.equal(meter(w.job).behind(1.1), 2);
   // They could still be coming for a second. The next request is the first to be told that this is over.
   pass(1000);
-  clock += 100;
+  time.clock += 100;
   asksFor(w.job, 15);
   assert.deepEqual([w.first(), said(w.job, STEP)], [[10, 12], []]);
   assert.match(said(w.job, RUN)[1], /run from part 12 to 13 \(gap\)$/);
@@ -793,11 +669,12 @@ test('a graphics card has no faster setting; what was measured there says nothin
   assert.deepEqual(from(runs).slice(2), [[far, 'veryfast'], [far + 4, 'superfast']]);
 });
 
+let autos = 0;
 const LADDER = [720, 480, 360].map((height, id) => ({ id, height, width: height * 2, videoKbps: 4000 - 1500 * id, bandwidth: 5e6 - 2e6 * id, label: `${height}p` }));
 for (const why of ['the player has settled on another one', 'a third one is asked for']) {
   test(`in Auto it stays with the quality, also when that is stopped because ${why}`, async () => {
     const runs = standIns();
-    const m = createRenditionManager(`film-${process.pid}-auto-${++viewers}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0, { otherEncoders: () => 0 });
+    const m = createRenditionManager(`film-${process.pid}-auto-${++autos}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0, { otherEncoders: () => 0 });
     cleanup.push(() => m.stop());
     /** The player gets these parts in this quality. */
     const gets = async (id: number, ...parts: number[]) => {
@@ -810,7 +687,7 @@ for (const why of ['the player has settled on another one', 'a third one is aske
     };
     /** Time passes, but no film's clock: the qualities that the player has left are stopped. */
     const settles = () => {
-      jumped += 9000;
+      time.jumped += 9000;
       m.reapIdle();
     };
     const first = m.activeJob as Job;
@@ -935,68 +812,10 @@ test('the settings of the moment don\'t matter: the film\'s own speed setting do
 
 /* ------------------------------ a smaller picture ------------------------------ */
 
-/** A 1080p film whose picture keeps its size, as long as it can, in a player that can take a smaller one at any time. */
-const BIG = { maxHeight: null, bitrate: 8000 } as const;
 const TO_720 = 'Picture lowered to 720p: this server could not convert 1080p as fast as it plays';
 const TO_480 = 'Picture lowered to 480p: this server could not convert 720p as fast as it plays';
 const SLOW_READING = 'Reading the file is slower than playback: check the disk or network share';
 const TOO_MUCH = '4K HDR is too much for this server\'s processor: turn on hardware conversion';
-const midFilm = (hand: Hand, o: Partial<TranscodeOptions> = {}): Job => filmJob({ film: { ...filmOf(hand), midFilm: true }, ...BIG, ...o });
-/** With nothing faster left from the start. */
-const QUICKEST = { preset: 'superfast' } as const;
-const sizes = (runs: Converter[]) => runs.map((r) => [r.from, r.preset, r.height]);
-const state = (job: Job) => (job as unknown as { film: { learned: { faster: boolean; height: number | null } } }).film;
-/**
- * The latest run makes parts at this speed until another one begins, or `most` of them; answers the next part. The player
- * asks for each once it has loaded the one before, which takes `loadMs`.
- */
-async function playsOn(job: Job, runs: Converter[], first: number, speed: number, most = 40, loadMs = 0) {
-  const before = runs.length;
-  let n = first;
-  for (; n < first + most; n++) {
-    let part: Promise<string> | undefined;
-    const asks = () => {
-      part = job.waitForSegment(n);
-      part.catch(() => {});
-    };
-    const run = runs.at(-1)!;
-    const ms = (1000 * run.seconds) / speed;
-    for (let gone = 0; gone < ms && runs.length === before; gone += 500) {
-      if (!part && gone >= (n && loadMs)) asks();
-      pass(Math.min(500, ms - gone));
-      await sleep(1);
-    }
-    if (!part) asks();
-    await settled(job);
-    if (runs.length > before) return n;
-    run.part(job, n);
-    allLook();
-    await part;
-  }
-  return n;
-}
-/** The disk in these tests: how fast it is, and how often it was asked. */
-function sharedDisk() {
-  const it = { mbps: 1000, asked: 0, open: 0, at: [] as number[], hang: null as Promise<void> | null };
-  let time = 0;
-  disk.now = () => time;
-  disk.open = async () => {
-    it.asked++;
-    it.open++;
-    return {
-      stat: async () => ({ size: 7200 * 1024 ** 2 }),
-      read: async (_into: Uint8Array, _offset: number, length: number, at: number) => {
-        if (it.hang) await it.hang;
-        it.at.push(at);
-        time += (length / 1024 ** 2 / it.mbps) * 1000;
-        return { bytesRead: length };
-      },
-      close: async () => void it.open--,
-    };
-  };
-  return it;
-}
-
 test('still at 0.9x with the faster setting: the picture goes on in 720p, once, from a missing part on', async () => {
   const runs = standIns();
   const files = sharedDisk();
@@ -1066,13 +885,13 @@ for (const [seconds, speed, load] of [[4, 0.9, 2.5], [4, 0.6, 2.5], [10, 0.9, 2.
     const files = sharedDisk();
     const job = midFilm(short(), { ...QUICKEST, segmentSeconds: seconds });
     job.start(0);
-    const began = clock;
+    const began = time.clock;
     const at = await playsOn(job, runs, 0, speed, 40, load * 1000);
     assert.deepEqual([sizes(runs), files.asked, job.info!.notes], [[[0, 'superfast', 0], [at, 'superfast', 720]], 1, [TO_720]]);
     // 16 s of film are measured, after the first part; then come the 4 s, the disk, and the part that is in work by then.
     const parts = Math.ceil(16 / seconds) + 4;
     assert.ok(at <= parts, `from part ${at}, not ${parts}`);
-    assert.ok(clock - began <= (parts * seconds * 1000) / speed);
+    assert.ok(time.clock - began <= (parts * seconds * 1000) / speed);
     // It was decided too late in a part to give that up: the player got it first, and nothing was made in vain.
     assert.match(fs.readFileSync(await job.waitForSegment(at - 1), 'utf8'), /superfast 0/);
   });
@@ -1340,7 +1159,7 @@ for (const [what, o] of [
 
 test('in Auto each quality is one of several', () => {
   const runs = standIns();
-  const m = createRenditionManager(`film-${process.pid}-auto-${++viewers}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0, { otherEncoders: () => 0 });
+  const m = createRenditionManager(`film-${process.pid}-auto-${++autos}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0, { otherEncoders: () => 0 });
   cleanup.push(() => m.stop());
   assert.deepEqual([(m.activeJob as Job).opts.adaptive, runs.length], [true, 1]);
 });
@@ -1350,7 +1169,7 @@ for (const [what, hand, o] of [
   ['the player has enough in hand', new Hand(12), {}],
   ['nobody\'s film', short(), { film: undefined }],
   ['it is small enough', short(), { maxHeight: 360 }],
-] as [string, Hand, Partial<TranscodeOptions>][]) {
+] as [string, PlayerHand, Partial<TranscodeOptions>][]) {
   test(`slow with the faster setting, but ${what}: no smaller picture, and the disk is let be`, async () => {
     const runs = standIns();
     const files = sharedDisk();
@@ -1397,7 +1216,7 @@ test('another film can still make room: that comes first, and nobody must have b
   const at: Record<string, number> = {};
   const kill = runs[0].kill.bind(runs[0]);
   runs[0].kill = (signal) => {
-    at[signal] ??= clock;
+    at[signal] ??= time.clock;
     return kill(signal);
   };
   const job = midFilm(short(), QUICKEST);
@@ -1410,7 +1229,7 @@ test('another film can still make room: that comes first, and nobody must have b
   // Of each minute others give 20 s.
   const stood = at.SIGCONT - at.SIGSTOP;
   assert.ok(stood >= 20_000 && stood < 22_000, `it stood still for ${stood} ms`);
-  const after = clock - at.SIGCONT;
+  const after = time.clock - at.SIGCONT;
   assert.ok(after >= 4000 && after < 6000, `${after} ms after that`);
 });
 
@@ -1427,13 +1246,13 @@ test('the same when the other film only stands still while the player loads a pa
   let heldAt = Infinity;
   const { write } = runs[0].stdin;
   runs[0].stdin.write = (key) => {
-    heldAt = Math.min(heldAt, clock);
+    heldAt = Math.min(heldAt, time.clock);
     return write(key);
   };
   let testedAt = 0;
   const { open } = disk;
   disk.open = (file) => {
-    testedAt = clock;
+    testedAt = time.clock;
     return open(file);
   };
   const job = midFilm(short(), QUICKEST);

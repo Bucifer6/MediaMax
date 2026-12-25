@@ -200,11 +200,13 @@ export function planChain(entries: ResolvedTarget[], load: LoadView, balancing: 
 
 /* -------------------------- running-job registry ------------------------- */
 
-const running = new Map<string, { entryId: string; physicalKey: string }>();
+/** A conversion of a picture, for conversionsOn: the film it is for, whether it only waits for Play, and whether it is at work just now. */
+interface RunningJob { entryId: string; physicalKey: string; film?: object; prepared?: () => boolean; atWork?: () => boolean }
+const running = new Map<string, RunningJob>();
 
 /** Running transcodes by job id (TranscodeJob registers while its ffmpeg runs, a film also between two runs: TranscodeJob.busy). */
 export const jobLoad = {
-  set: (jobId: string, v: { entryId: string; physicalKey: string }) => void running.set(jobId, v),
+  set: (jobId: string, v: RunningJob) => void running.set(jobId, v),
   delete: (jobId: string) => void running.delete(jobId),
   view: (): LoadView => ({
     entry: (id) => [...running.values()].filter((v) => v.entryId === id).length,
@@ -217,6 +219,33 @@ export const jobLoad = {
     return out;
   },
 };
+
+/** Conversions of a picture that no TranscodeJob makes: they hold no place on an entry, but the device has them to do. */
+const others = new Set<{ physicalKey: string; atWork: () => boolean }>();
+/** One of those begins (a converted download, Play To). Call what this answers when it is over. */
+export function otherConversion(physicalKey: string, atWork: () => boolean): () => void {
+  const it = { physicalKey, atWork };
+  others.add(it);
+  return () => void others.delete(it);
+}
+
+/**
+ * How many conversions a device has to do, whatever they are for, the asking film included: what it manages is
+ * remembered by that (keepUp.ts SpeedMemory). A film counts once, however many of its qualities are at work. Not one that was
+ * only prepared, nor those that `ending` (by job id) says will end with this start. `lent`: another one isn't at work just
+ * now, so its share of the device will soon be gone again.
+ */
+export function conversionsOn(physicalKey: string, film: object, ending: (jobId: string) => boolean = () => false): { running: number; lent: boolean } {
+  /** By film, or by itself: whether it is at work. */
+  const all = new Map<unknown, boolean>();
+  for (const [id, job] of running) {
+    if (job.physicalKey !== physicalKey || job.film === film || job.prepared?.() || ending(id)) continue;
+    const one = job.film ?? id;
+    all.set(one, !!all.get(one) || (job.atWork?.() ?? true));
+  }
+  for (const it of others) if (it.physicalKey === physicalKey) all.set(it, it.atWork());
+  return { running: all.size + 1, lent: [...all.values()].includes(false) };
+}
 
 /* ------------------------------ assembly ----------------------------- */
 

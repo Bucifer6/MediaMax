@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import type { HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
+import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
 import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
@@ -211,6 +212,8 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
 
 export function saveReport(id: string, report: HwDetectReport): void {
   update(id, { report });
+  // Another card or driver may be in there: what films have found out about it says nothing any more.
+  speedMemory.clear(`worker:${id}:`);
   const c = connections.get(id);
   if (c) c.detecting = false;
 }

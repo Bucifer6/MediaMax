@@ -77,7 +77,7 @@ jobs:
           TMP: ${{ runner.temp }}
         run: |
           node --disable-warning=ExperimentalWarning --import tsx --import ./test/setup.ts --test --test-concurrency=2 --test-reporter=tap \
-            test/{pause-control,pause-keys,film-runs,film-job,film-job-failures,film-requests,film-in-hand,film-cut-short,film-disk-full,film-source-lost,room,room-jobs,room-converter,keep-up,keep-up-job,read-test,remote-workers,worker-socket,hwdetect-tools}.test.ts \
+            test/{pause-control,pause-keys,film-runs,film-job,film-job-failures,film-requests,film-in-hand,film-cut-short,film-disk-full,film-source-lost,room,room-jobs,room-converter,keep-up,keep-up-job,keep-up-memory,read-test,remote-workers,worker-socket,hwdetect-tools}.test.ts \
             | tee "$RUNNER_TEMP/film-tests.txt"
           if ! grep -Eq '^# skipped 0\s*$' "$RUNNER_TEMP/film-tests.txt"; then
             echo "::error::Tests were skipped on Windows."

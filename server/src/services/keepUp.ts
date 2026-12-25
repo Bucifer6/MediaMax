@@ -2,9 +2,11 @@
  * Keeping up with the film. A conversion that is slower than its film plays makes the player stop again and again. How far
  * a run falls behind is measured part by part (DelayMeter), and when a player runs short because of that, the converter
  * goes on with a faster setting, and if that isn't enough with a smaller picture (nextStep). It never goes back during a
- * film: each step is a new run, and going back would bring the trouble back.
- * Pure: TranscodeJob measures the parts, gathers the facts, and acts on the answer.
+ * film: each step is a new run, and going back would bring the trouble back. What a film has shown is remembered instead
+ * (SpeedMemory), and the next ones begin with it.
+ * Pure, but for that memory: TranscodeJob measures the parts, gathers the facts, and acts on the answer.
  */
+import type { TranscodeVideoCodec } from '@mediamax/shared';
 
 /**
  * Parts that were found finished in one look count for no more delay than this, one part or several: half of what a step
@@ -182,4 +184,147 @@ export function nextStep(v: KeepUpView): Step {
 export function tooMuch(v: KeepUpView): Step | { do: 'too-much' } {
   if (!v.cpu || smallerLeft(v) !== null || !tooSlow(v)) return NOTHING;
   return readingFirst(v) ?? { do: 'too-much' };
+}
+
+/* ----------------------- what the next films begin with ----------------------- */
+
+/** Kinds of work that are remembered apart: how fast a device is at one says little about another. */
+export interface WorkKind { codec: TranscodeVideoCodec; above1080: boolean; hdr: boolean; burnIn: boolean }
+/** What a film needs to keep up: FASTER_PRESET, and a picture no larger than this size (pictureSize). null: any size will do. */
+export interface Level { faster: boolean; height: number | null }
+
+/** Sizes that are this close are the same: widths are rounded, and many films are a little wider or narrower than 16:9. */
+const SAME_SIZE = 1.05;
+const noLarger = (size: number, than: number): boolean => size <= than * SAME_SIZE;
+const sameSize = (a: number, b: number): boolean => noLarger(a, b) && noLarger(b, a);
+/** One step back from a size that was made smaller. */
+const stepBack = (size: number): number => Math.round(size * 1.5);
+
+/** What was learned with one number of conversions running. `faster`: the largest size that needed it. */
+interface Learned { faster: number | null; height: number | null }
+
+/**
+ * What devices manage, as films have found out there, by kind of work and by how many conversions ran at the time: what
+ * was too much with two is too much with three. All sizes are pictureSize's. In memory only: after a restart it is learned again.
+ */
+export class SpeedMemory {
+  private readonly known = new Map<string, Map<number, Learned>>();
+
+  /** `device`: ResolvedTarget.physicalKey. It comes first, for clear(). */
+  private static key(device: string, k: WorkKind): string {
+    return [device, k.codec, k.above1080, k.hdr, k.burnIn].join('|');
+  }
+
+  /** A film needed this. `height`: the size of its picture then. */
+  learn(device: string, kind: WorkKind, level: Partial<Level>, running: number, height: number): void {
+    const key = SpeedMemory.key(device, kind);
+    const counts = this.known.get(key) ?? new Map<number, Learned>();
+    const { faster, height: size } = counts.get(running) ?? { faster: null, height: null };
+    counts.set(running, {
+      faster: level.faster ? Math.max(faster ?? 0, height) : faster,
+      height: level.height ? Math.min(size ?? Infinity, level.height) : size,
+    });
+    this.known.set(key, counts);
+  }
+
+  /** What a film should begin with when so many run, itself included: everything that was learned with as many or fewer. */
+  level(device: string, kind: WorkKind, running: number): Level {
+    const all = [...this.known.get(SpeedMemory.key(device, kind)) ?? []].filter(([n]) => n <= running).map(([, learned]) => learned);
+    const sizes = all.flatMap(({ height }) => height ?? []);
+    return { faster: all.some(({ faster }) => faster !== null), height: sizes.length ? Math.min(...sizes) : null };
+  }
+
+  /**
+   * A film of this size had plenty to spare (plentyForSetting, PLENTY_FOR_SIZE) with so many running, so with fewer the next
+   * ones would as well. With `own` it was made this small because that was remembered, and is that large itself: the
+   * remembered size goes back one step. Without, it is FASTER_PRESET that isn't needed any more, for films up to this size.
+   * Answers whether there was anything to forget.
+   */
+  plenty(device: string, kind: WorkKind, running: number, height: number, own?: number): boolean {
+    const counts = this.known.get(SpeedMemory.key(device, kind));
+    if (!counts || (own !== undefined && this.level(device, kind, running).height !== height)) return false;
+    const back = own === undefined || noLarger(own, stepBack(height)) ? null : stepBack(height);
+    const after = (l: Learned): Learned => (own === undefined
+      ? { ...l, faster: l.faster !== null && noLarger(l.faster, height) ? null : l.faster }
+      : { ...l, height: l.height === null || back === null ? null : Math.max(l.height, back) });
+    let forgotten = false;
+    for (const [n, learned] of counts) {
+      if (n > running) continue;
+      const left = after(learned);
+      forgotten ||= left.faster !== learned.faster || left.height !== learned.height;
+      counts.set(n, left);
+    }
+    return forgotten;
+  }
+
+  /** Forget everything, or what is known of the devices whose key begins like this. */
+  clear(devices = ''): void {
+    for (const key of this.known.keys()) if (key.startsWith(devices)) this.known.delete(key);
+  }
+}
+
+export const speedMemory = new SpeedMemory();
+
+/** Whether there is plenty to spare is measured over this much film. */
+export const PLENTY_S = 40;
+/** So fast must a film be for the next ones to begin one step larger: that is 2.25 times the pixels. */
+export const PLENTY_FOR_SIZE = 2.5;
+/**
+ * And so fast with FASTER_PRESET for them to go without it: what each setting costs compared with that, and 15 % more.
+ * (Measured with FFmpeg 8.1.3 at 1080p on one core and on four; the larger of the two.)
+ */
+const SETTING_COSTS: Partial<Record<string, number>> = { veryfast: 1.6, faster: 2.4, fast: 3, medium: 3.8, slow: 6.5, slower: 7.8, veryslow: 11.8 };
+/** null: nothing to go back to. */
+export const plentyForSetting = (preset: string): number | null => SETTING_COSTS[preset] ?? null;
+
+/** How a film begins with a smaller picture than it would have had. */
+export interface Beginning {
+  /** Its picture is no taller than this, and that is so many steps down (STEPS_DOWN). */
+  height: number;
+  stepsDown: number;
+  /** The size of that picture, and the one it would have had. */
+  size: number;
+  own: number;
+  /** What was too much: one step above what is remembered, or above `size` where that is as large already. At most `own`. */
+  tooMuch: number;
+  /** `size` is the remembered one. Only such a film can show that there is no need for it any more. */
+  exact: boolean;
+}
+
+/** The size that a film begins with which would have had the size `own`: no more than STEPS_DOWN steps below that. */
+function sizeAtStart(remembered: number, own: number): number {
+  let least = own;
+  for (let i = 0; i < STEPS_DOWN; i++) least = smallerHeight(least) ?? least;
+  return Math.max(remembered, least);
+}
+
+/** `height` makes a picture of the size `made`. */
+function beginsWith(height: number, made: number, own: number, remembered: number): Beginning {
+  let stepsDown = 0;
+  for (let s: number | null = own; s !== null && !noLarger(s, made); s = smallerHeight(s)) stepsDown++;
+  const exact = sameSize(made, remembered);
+  const size = exact ? remembered : made;
+  const above = stepBack(remembered);
+  return { height, stepsDown, size, own, tooMuch: Math.min(own, noLarger(above, size) ? stepBack(size) : above), exact };
+}
+
+/** The same for a film whose picture would be this high. null: it is no larger than what is remembered anyway. */
+export function beginning(remembered: number | null, ownHeight: number, source: Parameters<typeof pictureSize>[1]): Beginning | null {
+  const own = pictureSize(ownHeight, source);
+  if (remembered === null || noLarger(own, remembered)) return null;
+  const height = Math.max(LEAST_HEIGHT, Math.round((ownHeight * sizeAtStart(remembered, own)) / own / 2) * 2);
+  return height < ownHeight ? beginsWith(height, pictureSize(height, source), own, remembered) : null;
+}
+
+/**
+ * And for a film in Auto: those of its sizes that its player can still choose from, one at least. (From abr.ts buildLadder:
+ * the largest first, and all with a height.)
+ */
+export function cutToSize<R extends { height: number | null }>(ladder: R[], remembered: number | null, source: Parameters<typeof pictureSize>[1]): { ladder: R[]; begins: Beginning } | null {
+  if (remembered === null || !ladder.length) return null;
+  const size = (r: R) => pictureSize(r.height!, source);
+  const own = size(ladder[0]);
+  const small = ladder.filter((r) => noLarger(size(r), sizeAtStart(remembered, own)));
+  const left = small.length ? small : ladder.slice(-1);
+  return left.length < ladder.length ? { ladder: left, begins: beginsWith(left[0].height!, size(left[0]), own, remembered) } : null;
 }

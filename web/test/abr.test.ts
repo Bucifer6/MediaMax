@@ -1,7 +1,7 @@
 // Unit tests for the client ABR controller and bandwidth estimator (run: npm test -w web).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AbrController, BandwidthEstimator, Ewma, RESTART_ABR, SEGMENT_ABR, renditionLevels, restartLevels, restartMode, restartTooSoon, stepRefused, type AbrLevel, type StreamLevel } from '../src/player/abr.ts';
+import { AbrController, BandwidthEstimator, Ewma, RESTART_ABR, SEGMENT_ABR, renditionLevels, renditionMode, restartLevels, restartMode, restartTooSoon, stepRefused, type AbrLevel, type StreamLevel } from '../src/player/abr.ts';
 
 const MBPS = 1e6;
 const ladder: AbrLevel[] = [
@@ -193,6 +193,16 @@ test('a stream in several qualities: the original when only the speed was agains
   assert.deepEqual(kinds(renditionLevels(variants, limited, null)), ['variant', 'variant', 'original']);
   assert.deepEqual(kinds(renditionLevels(variants, { bandwidthLimited: false, sourceBitrate: 9_000 }, 60_000)), ['variant', 'variant', 'main']);
   assert.deepEqual(renditionLevels(variants, limited, null).map((l) => l.index), [0, 1, undefined]);
+});
+
+test('a stream with a single quality left, since the server can\'t manage more: still the way up to the original and the main file', () => {
+  const one = [{ bitrate: 4.5 * MBPS, height: 720 }];
+  const [limited, fast] = [true, false].map((bandwidthLimited) => ({ bandwidthLimited, sourceBitrate: 9_000 }));
+  assert.deepEqual(kinds(renditionMode(one, limited, null)!), ['variant', 'original']);
+  assert.deepEqual(kinds(renditionMode(one, fast, 60_000)!), ['variant', 'main']);
+  assert.equal(renditionMode(one, fast, null), null, 'nothing to choose from');
+  assert.equal(renditionMode([], limited, 60_000), null, 'the playlist isn\'t read yet');
+  assert.equal(renditionMode([...one, { bitrate: 1.8 * MBPS, height: 480 }], fast, null)!.length, 2);
 });
 
 /** A step up is decided `since` ms after the last restart: whether it is dropped, and the steps decided in the minute after that. */
