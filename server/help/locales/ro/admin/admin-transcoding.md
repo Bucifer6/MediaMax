@@ -62,6 +62,15 @@ Când un dispozitiv nu poate afișa singur o pistă de subtitrare, serverul o de
 | **Synology** | Mapează `/dev/dri`. Dacă testul spune *permission denied*, rulează `sudo chmod 666 /dev/dri/renderD128` (DSM îl resetează la pornire; adaugă-l ca sarcină de pornire). |
 | **Raspberry Pi 4** | `v4l2m2m`, doar H.264, cam un flux 1080p. Pi 5 nu are encoder hardware. |
 
+## Când serverul este prea lent {#too-slow}
+
+{{product}} face singur tot ce poate; nu trebuie să activezi nimic. Când un film este convertit mai încet decât se redă, filmele care au un avans mare îi fac loc. Apoi primește o setare mai rapidă și, după aceea, o imagine mai mică. [Buffering și redare lentă](help:buffering#faster-setting) explică ce observă cei care se uită și ce înseamnă notele din **Administrare → Prezentare generală**.
+
+- Filmele încep cu setarea ta **Presetare encoder** (mai jos). Când procesorul nu ține pasul, *superfast* îi ia locul, dacă nu ai ales deja una la fel de rapidă.
+- Serverul ține minte de ce a avut nevoie un film. Altele de același fel (același codec de ieșire, peste 1080p sau nu, HDR sau nu, cu sau fără subtitrări încorporate în imagine) încep cu asta când se convertesc în același timp cel puțin la fel de multe filme. Când unul dintre ele arată, pe cel puțin cinci minute de film, că serverul are putere din plin, următoarele primesc înapoi o imagine mai mare sau presetarea ta.
+- Serverul uită toate acestea când repornește, când schimbi setările de transcodare și după un nou test al hardware-ului.
+- Și workerii la distanță primesc setarea mai rapidă, dar niciodată o imagine mai mică.
+
 ## Alte setări {#other-settings}
 
 | Setare | Ce face |
@@ -69,7 +78,7 @@ Când un dispozitiv nu poate afișa singur o pistă de subtitrare, serverul o de
 | **Activează transcodarea** | Când e dezactivată, dispozitivele trebuie să redea originalul sau un remux. |
 | **Codecuri de ieșire preferate**, **Permite codarea HEVC**, **Permite codarea AV1** | Cu un encoder hardware, dispozitivele care redau HEVC sau AV1 le primesc la aproximativ două treimi din bitrate-ul H.264. Nu se codează niciodată pe procesor. |
 | **Transcodări simultane maxime** | Transcodările în plus așteaptă sau sunt refuzate. |
-| **Presetare encoder** | Doar pentru codarea pe procesor: presetările mai rapide folosesc mai puțin procesorul, dar dau o imagine mai puțin clară. |
+| **Presetare encoder** | Doar pentru codarea pe procesor: presetările mai rapide folosesc mai puțin procesorul, dar dau o imagine mai puțin clară. Când conversia unui film nu ține pasul, continuă cu una mai rapidă (vezi [mai sus](help:admin-transcoding#too-slow)). |
 | **Tone mapping HDR la SDR** și **Tone mapping pe GPU când e posibil** | Păstrează culorile corecte pe ecranele SDR. |
 | **Curbă de tone mapping** | Cum e comprimată luminozitatea HDR în SDR: BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40 și ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear sau Gamma. *Automat* păstrează valoarea implicită a fiecărei căi. libplacebo (Vulkan) are toate curbele; căile CPU și OpenCL au Hable, Reinhard, Möbius, Clip, Linear și Gamma (și BT.2390 cu jellyfin-ffmpeg); VA-API și Quick Sync folosesc întotdeauna curba driverului. O cale care nu are curba aleasă o folosește pe cea implicită. **Curbă pentru fiecare format HDR** setează una diferită pentru HDR10, HDR10+, HLG sau Dolby Vision. |
 | **Tone mapping pentru previzualizări și miniaturi** | Filmele HDR primesc culori corecte în previzualizările din bara de derulare și în miniaturile episoadelor, în loc de culori gri, spălăcite. Previzualizările făcute înainte sunt refăcute la următoarea rulare a **Generează previzualizări pentru derulare**. |

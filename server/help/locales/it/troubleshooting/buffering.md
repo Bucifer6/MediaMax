@@ -3,7 +3,7 @@ title: Buffering e streaming lento
 summary: Cosa provare quando i video si fermano a caricare, partono lentamente o sembrano sfocati.
 section: troubleshooting
 audience: everyone
-keywords: buffering, caricamento, rotellina, lento, scatti, si blocca, si ferma, pause, lag, sfocato, bassa qualità, wifi, larghezza di banda, banda, errore di riproduzione
+keywords: buffering, caricamento, rotellina, lento, scatti, si blocca, si ferma, pause, lag, sfocato, bassa qualità, wifi, larghezza di banda, banda, errore di riproduzione, immagine più piccola, risoluzione più bassa, server lento
 related: streaming-quality, why-transcoding, remote-connection
 order: 2
 ---
@@ -34,6 +34,41 @@ La velocità di upload del server limita tutti quelli che guardano da fuori. Sce
 ## Succede a tutti {#it-happens-to-everyone}
 
 Se più persone hanno problemi di buffering nello stesso momento, il server potrebbe essere sovraccarico di transcodifiche. Avvisa il tuo amministratore: può controllare le sessioni attive in **Amministrazione → Panoramica**.
+
+## Quando il server non sta al passo: un'impostazione più veloce {#faster-setting}
+
+Quando il server non riesce a convertire un film al ritmo della riproduzione, prova a rimediare da solo:
+
+1. **Gli altri film fanno posto.** La conversione dei film che sono già molto avanti si riposa un momento, così il server ha più tempo per quello che sta partendo o sta per fermarsi. La loro riproduzione continua con ciò che è già pronto, e nessuno cede più di 20 secondi al minuto.
+2. **Un'impostazione più veloce.** Se a convertire è il processore, il film continua con un'impostazione più veloce. L'immagine resta quasi uguale.
+3. **Un'immagine più piccola**, ma solo se non basta: vedi [Un'immagine più piccola](help:buffering#smaller-picture).
+
+Amministratori: con un'impostazione più veloce, **Amministrazione → Panoramica** mostra sul film *"Impostazione più veloce in uso: questo server non riusciva a stare al passo"*. Non devi fare nulla, ma la [transcodifica hardware](help:admin-transcoding) toglie questo lavoro al processore.
+
+## Un'immagine più piccola {#smaller-picture}
+
+Quando tutto questo non basta, il server riduce l'immagine: per esempio 720p invece di 1080p, poi 480p se serve, ma mai sotto 360p.
+
+- **In Chrome, Edge e browser simili**, con *Originale* o una qualità scelta da te, può succedere a metà film. L'immagine resta poi più piccola fino alla fine del film.
+- **Negli altri browser, sulle TV e nelle app per telefono e TV** il film mantiene la sua risoluzione e il successivo dello stesso tipo parte da una più bassa.
+- **Con Auto** è il player a scegliere la risoluzione, ovunque tu guardi. Il film successivo dello stesso tipo ha meno risoluzioni alte tra cui scegliere.
+
+I film dello stesso tipo partono poi da una risoluzione che il server riesce a gestire, e **Motivo** in Statistiche per nerd lo dice: *"Parte a 720p: questo server non riusciva a stare al passo a 1080p"*. Quando un film mostra che il server ha margine in abbondanza, quelli dopo ripartono da una risoluzione più alta.
+
+Amministratori: ecco che cosa significano le note in **Amministrazione → Panoramica**.
+
+| Nota | Che cosa significa |
+|---|---|
+| *"Immagine ridotta a 720p: questo server non riusciva a convertire 1080p al ritmo della riproduzione"* | Il film continua con un'immagine più piccola. |
+| *"Parte a 720p: questo server non riusciva a stare al passo a 1080p"* | Un film precedente era troppo per il server a 1080p, quindi questo è partito da una risoluzione più bassa. |
+| *"Il file viene letto più lentamente di quanto viene riprodotto: controlla il disco o la condivisione di rete"* | Il file del film arriva troppo lentamente. Un'immagine più piccola non aiuterebbe, quindi la risoluzione resta la stessa. Controlla il disco, la condivisione di rete o lo spazio cloud in cui si trova. |
+| *"Il 4K HDR è troppo per il processore di questo server: attiva l'accelerazione hardware"* | Il processore è troppo lento per questo film e il server non ha altro da cambiare. Serve una GPU. |
+
+Che cosa aiuta:
+
+- La [transcodifica hardware](help:admin-transcoding): una GPU converte molto più in fretta del processore.
+- Meno conversioni nello stesso momento.
+- Una copia 1080p accanto a un film 4K: molti dispositivi la riproducono così com'è, e allora non c'è nulla da convertire (vedi [Un'altra copia del titolo](help:why-transcoding#another-copy)).
 
 ## Un attimo di attesa dopo un salto {#after-a-skip}
 

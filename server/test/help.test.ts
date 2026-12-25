@@ -47,15 +47,17 @@ test('articles: enough of them, valid front-matter, sections, related and links'
   assert.ok([...articles.values()].filter((a) => a.section === 'admin').every((a) => a.audience === 'admin'));
 });
 
-test('why-transcoding has an anchor for every reason the player links to', async () => {
+test('there is a section for every reason the player links to', async () => {
   const { articles } = help.loadHelp();
   const ids = new Set(articles.get('why-transcoding')!.headings.map((h) => h.id));
   for (const anchor of ['methods', 'video-codec', 'ten-bit', 'resolution', 'hdr-tone-mapping', 'dolby-vision-dual-layer', 'dolby-vision-ffmpeg', 'audio-format', 'audio-processing', 'container', 'bitrate', 'audio-track', 'transcoding-not-permitted', 'subtitles-burn-in']) {
     assert.ok(ids.has(anchor), `missing #${anchor}`);
   }
-  // The web map (reason text → anchor) only points at anchors that exist.
+  // The web map (reason text → article and anchor) only points at sections that exist.
   const map = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/utils/helpLinks.ts'), 'utf8');
-  for (const m of map.matchAll(/'why-transcoding#([\w-]+)'/g)) assert.ok(ids.has(m[1]), `web map points at missing #${m[1]}`);
+  const links = [...map.matchAll(/, '([\w-]+)#([\w-]+)'\]/g)];
+  assert.ok(links.length >= 15, `found ${links.length} links in the web map`);
+  for (const [, slug, anchor] of links) assert.ok(articles.get(slug)?.headings.some((h) => h.id === anchor), `web map points at missing ${slug}#${anchor}`);
 });
 
 test('translations: same articles, anchors, links and front-matter as English; every interface language covered', () => {

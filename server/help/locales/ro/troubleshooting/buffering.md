@@ -3,7 +3,7 @@ title: Buffering și redare lentă
 summary: Ce poți încerca atunci când videoclipurile se opresc să se încarce, pornesc greu sau arată neclar.
 section: troubleshooting
 audience: everyone
-keywords: buffering, încărcare, se încarcă, se învârte, lent, sacadat, se oprește, pauze, lag, neclar, calitate slabă, wifi, lățime de bandă, bandwidth, eroare de redare, playback error
+keywords: buffering, încărcare, se încarcă, se învârte, lent, sacadat, se oprește, pauze, lag, neclar, calitate slabă, wifi, lățime de bandă, bandwidth, eroare de redare, playback error, imagine mai mică, rezoluție mai mică, server lent
 related: streaming-quality, why-transcoding, remote-connection
 order: 2
 ---
@@ -34,6 +34,41 @@ Viteza de upload a serverului îi limitează pe toți cei care se uită din afar
 ## Se întâmplă tuturor {#it-happens-to-everyone}
 
 Dacă mai multe persoane au buffering în același timp, serverul poate fi supraîncărcat de transcodări. Spune-i administratorului; poate verifica sesiunile active în **Administrare → Prezentare generală**.
+
+## Când serverul nu ține pasul: o setare mai rapidă {#faster-setting}
+
+Când serverul nu poate converti un film la fel de repede cum se redă, încearcă singur să rezolve problema:
+
+1. **Celelalte filme fac loc.** Conversia filmelor care au deja un avans mare ia o scurtă pauză, ca serverul să aibă mai mult timp pentru filmul care tocmai pornește sau care e pe cale să se oprească. Filmele acelea se redau mai departe din ce este gata, iar nimeni nu cedează mai mult de 20 de secunde pe minut.
+2. **O setare mai rapidă.** Dacă procesorul face conversia, filmul continuă cu o setare mai rapidă. Imaginea rămâne aproape la fel.
+3. **O imagine mai mică**, dar numai dacă tot nu ajunge: vezi [O imagine mai mică](help:buffering#smaller-picture).
+
+Administratori: la o setare mai rapidă, **Administrare → Prezentare generală** arată la film *"Se folosește o setare mai rapidă: serverul nu a ținut pasul"*. Nu trebuie să faci nimic, dar [transcodarea hardware](help:admin-transcoding) scutește procesorul de munca aceasta.
+
+## O imagine mai mică {#smaller-picture}
+
+Când nici asta nu ajunge, serverul micșorează imaginea: de exemplu 720p în loc de 1080p, apoi 480p dacă este nevoie, dar niciodată sub 360p.
+
+- **În Chrome, Edge și browsere asemănătoare**, cu *Original* sau cu o calitate aleasă de tine, asta se poate întâmpla în mijlocul filmului. Imaginea rămâne apoi mai mică până la sfârșitul filmului.
+- **În alte browsere, pe televizoare și în aplicațiile de telefon și TV**, filmul își păstrează rezoluția, iar următorul de același fel începe la una mai mică.
+- **Cu Automat**, playerul alege singur rezoluția, oriunde te uiți. Următorul film de același fel are mai puține rezoluții mari din care să aleagă.
+
+Filmele de același fel încep apoi la o rezoluție pe care serverul o poate duce, iar rândul **De ce** din Statistici detaliate îți spune asta: *"Începe la 720p: serverul nu a ținut pasul la 1080p"*. Când un film arată că serverul are putere din plin, cele de după el încep din nou la o rezoluție mai mare.
+
+Administratori: iată ce înseamnă notele din **Administrare → Prezentare generală**.
+
+| Notă | Ce înseamnă |
+|---|---|
+| *"Imagine micșorată la 720p: serverul nu a putut converti 1080p în ritmul redării"* | Filmul continuă cu o imagine mai mică. |
+| *"Începe la 720p: serverul nu a ținut pasul la 1080p"* | Un film anterior a fost prea greu pentru server la 1080p, așa că acesta a început la o rezoluție mai mică. |
+| *"Fișierul se citește mai încet decât se redă: verifică discul sau partajarea de rețea"* | Fișierul filmului vine prea încet. O imagine mai mică nu ar ajuta, așa că rezoluția rămâne aceeași. Verifică discul, partajarea de rețea sau spațiul din cloud pe care se află. |
+| *"4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware"* | Procesorul este prea lent pentru filmul acesta, iar serverul nu mai are ce să schimbe. E nevoie de o placă video. |
+
+Ce ajută:
+
+- [Transcodarea hardware](help:admin-transcoding): o placă video convertește mult mai repede decât procesorul.
+- Mai puține conversii în același timp.
+- O copie 1080p lângă un film 4K: multe dispozitive o pot reda așa cum este, iar atunci nu mai e nimic de convertit (vezi [Altă copie a titlului](help:why-transcoding#another-copy)).
 
 ## O clipă de așteptare după un salt {#after-a-skip}
 

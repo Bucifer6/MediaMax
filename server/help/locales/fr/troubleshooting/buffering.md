@@ -3,7 +3,7 @@ title: Mise en mémoire tampon et lecture lente
 summary: Que faire quand les vidéos s’arrêtent pour charger, démarrent lentement ou sont floues.
 section: troubleshooting
 audience: everyone
-keywords: mise en mémoire tampon, buffering, chargement, ça tourne, lent, saccades, s’arrête, pauses, latence, lag, flou, mauvaise qualité, wifi, wi-fi, bande passante, erreur de lecture
+keywords: mise en mémoire tampon, buffering, chargement, ça tourne, lent, saccades, s’arrête, pauses, latence, lag, flou, mauvaise qualité, wifi, wi-fi, bande passante, erreur de lecture, image plus petite, résolution plus basse, serveur lent
 related: streaming-quality, why-transcoding, remote-connection
 order: 2
 ---
@@ -34,6 +34,41 @@ La vitesse d’envoi (upload) du serveur limite tous ceux qui regardent depuis l
 ## Cela arrive à tout le monde {#it-happens-to-everyone}
 
 Si plusieurs personnes ont des coupures en même temps, le serveur est peut-être surchargé par des transcodages. Prévenez votre administrateur ; il peut consulter les sessions actives dans **Administration → Vue d’ensemble**.
+
+## Quand le serveur n’arrive pas à suivre : un réglage plus rapide {#faster-setting}
+
+Quand le serveur ne peut pas convertir un film au rythme de la lecture, il réagit de lui-même :
+
+1. **Les autres films laissent la place.** La conversion des films qui ont déjà beaucoup d’avance se repose un moment, pour que le serveur ait plus de temps pour celui qui démarre ou qui est sur le point de s’arrêter. Leur lecture continue avec ce qui est déjà prêt, et personne ne cède plus de 20 secondes par minute.
+2. **Un réglage plus rapide.** Si c’est le processeur qui convertit, le film continue avec un réglage plus rapide. L’image reste presque la même.
+3. **Une image plus petite**, mais seulement si cela ne suffit pas : voir [Une image plus petite](help:buffering#smaller-picture).
+
+Administrateurs : avec un réglage plus rapide, **Administration → Vue d’ensemble** affiche sur le film *"Réglage plus rapide utilisé : ce serveur n’arrivait pas à suivre"*. Vous n’avez rien à faire, mais le [transcodage matériel](help:admin-transcoding) décharge le processeur de ce travail.
+
+## Une image plus petite {#smaller-picture}
+
+Quand tout cela ne suffit pas, le serveur réduit l’image : par exemple 720p au lieu de 1080p, puis 480p s’il le faut, mais jamais moins de 360p.
+
+- **Dans Chrome, Edge et les navigateurs similaires**, avec *Original* ou une qualité que vous avez choisie, cela peut arriver au milieu d’un film. L’image reste alors plus petite jusqu’à la fin du film.
+- **Dans les autres navigateurs, sur les téléviseurs et dans les apps pour téléphone et TV**, le film garde sa résolution et le suivant du même type démarre avec une résolution plus basse.
+- **Avec Auto**, le lecteur choisit lui-même la résolution, où que vous regardiez. Le film suivant du même type a moins de hautes résolutions parmi lesquelles choisir.
+
+Les films du même type démarrent ensuite à une résolution que le serveur peut tenir, et **Raison**, dans Statistiques pour les geeks, le dit : *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"*. Quand un film montre que le serveur a largement de la marge, ceux d’après démarrent de nouveau à une résolution plus haute.
+
+Administrateurs : voici ce que signifient les notes de **Administration → Vue d’ensemble**.
+
+| Note | Ce qu’elle signifie |
+|---|---|
+| *"Image réduite à 720p : ce serveur n’arrivait pas à convertir le 1080p au rythme de la lecture"* | Le film continue avec une image plus petite. |
+| *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"* | Un film précédent était trop lourd pour le serveur en 1080p, donc celui-ci a démarré à une résolution plus basse. |
+| *"Le fichier arrive trop lentement pour la lecture : vérifiez le disque ou le partage réseau"* | Le fichier du film arrive trop lentement. Une image plus petite n’y changerait rien, donc la résolution reste la même. Vérifiez le disque, le partage réseau ou l’espace cloud où il se trouve. |
+| *"La 4K HDR est trop lourde pour le processeur de ce serveur : activez l’accélération matérielle"* | Le processeur est trop lent pour ce film et le serveur ne peut plus rien changer. Il faut un GPU. |
+
+Ce qui aide :
+
+- Le [transcodage matériel](help:admin-transcoding) : un GPU convertit bien plus vite que le processeur.
+- Moins de conversions en même temps.
+- Une copie 1080p à côté d’un film 4K : beaucoup d’appareils peuvent la lire telle quelle, et il n’y a alors rien à convertir (voir [Une autre copie du titre](help:why-transcoding#another-copy)).
 
 ## Un instant d’attente après un saut {#after-a-skip}
 

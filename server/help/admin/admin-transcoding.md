@@ -62,6 +62,15 @@ When a device can't show a subtitle track by itself, the server draws it into th
 | **Synology** | Map `/dev/dri`. If the test says *permission denied*, run `sudo chmod 666 /dev/dri/renderD128` (DSM resets it at boot; add it as a boot-up task). |
 | **Raspberry Pi 4** | `v4l2m2m`, H.264 only, about one 1080p stream. The Pi 5 has no hardware encoder. |
 
+## When the server is too slow {#too-slow}
+
+{{product}} does what it can by itself; there is nothing to switch on. When a film is converted more slowly than it plays, films that are well ahead make room for it. Then it gets a faster setting, and after that a smaller picture. [Buffering and slow streams](help:buffering#faster-setting) says what viewers notice and what the notes on **Admin → Overview** mean.
+
+- Films begin with your **Encoder preset** (below). When the processor can't keep up, *superfast* takes its place, unless yours is as fast already.
+- What a film needed is remembered. Others like it (the same output codec, above 1080p or not, HDR or not, with or without burned-in subtitles) begin with that when as many films or more are being converted at the same time. When one of them shows, over at least five minutes of film, that the server has plenty to spare, the next ones get a larger picture or your own preset back.
+- It is forgotten when the server restarts, when you change the transcoding settings, and after a new hardware test.
+- Remote workers get the faster setting as well, but never a smaller picture.
+
 ## Other settings
 
 | Setting | What it does |
@@ -69,7 +78,7 @@ When a device can't show a subtitle track by itself, the server draws it into th
 | **Enable transcoding** | When off, devices must play the original or a remux. |
 | **Preferred output codecs**, **Allow HEVC encoding**, **Allow AV1 encoding** | With a hardware encoder, devices that play HEVC or AV1 get it at about two-thirds of the H.264 bitrate. Never encoded on the CPU. |
 | **Max concurrent transcodes** | Further transcodes wait or are refused. |
-| **Encoder preset** | CPU encoding only: faster presets use less CPU but give a softer picture. |
+| **Encoder preset** | CPU encoding only: faster presets use less CPU but give a softer picture. A film that can't keep up with it goes on with a faster one (see [above](help:admin-transcoding#too-slow)). |
 | **Tone-map HDR to SDR** and **Tone-map on the GPU when possible** | Keeps colours right on SDR screens. |
 | **Tone-mapping curve** | How HDR brightness is squeezed into SDR: BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40 and ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear or Gamma. *Automatic* keeps each path's default. libplacebo (Vulkan) has every curve; the CPU and OpenCL paths have Hable, Reinhard, Möbius, Clip, Linear and Gamma (and BT.2390 with jellyfin-ffmpeg); VA-API and Quick Sync always use the driver's curve. A path without the chosen curve uses its default. **Curve per HDR format** sets a different one for HDR10, HDR10+, HLG or Dolby Vision. |
 | **Tone-map scrub previews and thumbnails** | HDR films get correct colours in the seek-bar previews and episode thumbnails instead of grey, washed-out ones. Previews made before are made again by the next **Generate scrub previews** run. |

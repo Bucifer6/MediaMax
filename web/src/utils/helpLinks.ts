@@ -2,7 +2,7 @@ import { t as tr, type MessageKey } from '../i18n';
 import { translateReason } from '../i18n/core';
 /**
  * Help Centre links for the player's "Why" line: each transcode/remux reason the server produces
- * (server/src/services/playback.ts, hdr.ts, audio.ts) → the matching section of the troubleshooting article.
+ * (server/src/services/playback.ts, hdr.ts, audio.ts) → the section of a troubleshooting article that explains it.
  * server/test/help.test.ts checks every anchor here exists.
  */
 const RULES: [RegExp, string][] = [
@@ -20,6 +20,7 @@ const RULES: [RegExp, string][] = [
   [/non-default audio track/i, 'why-transcoding#audio-track'],
   [/transcoding not permitted/i, 'why-transcoding#transcoding-not-permitted'],
   [/^(Playing|Converting) the .+ version: /i, 'why-transcoding#another-copy'],
+  [/^Starting at .+: this server could not keep up/i, 'buffering#smaller-picture'],
 ];
 
 /** "why-transcoding#bitrate" for a reason string; the general article when nothing more specific matches. */
