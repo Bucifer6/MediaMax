@@ -47,6 +47,16 @@ async function waitFor(fn, ms, what) {
   throw new Error(`Timed out waiting for ${what}`);
 }
 
+/** Tells the server to stop and waits until it has: until then it still writes to its data folder, which is deleted next. */
+async function stop(server) {
+  if (server.exitCode !== null || server.signalCode !== null) return;
+  const gone = new Promise((r) => server.once('exit', r));
+  server.kill('SIGTERM');
+  const slow = setTimeout(() => server.kill('SIGKILL'), 15000); // it gives itself 10 s
+  await gone;
+  clearTimeout(slow);
+}
+
 /** The movie library's Sort dropdown with the remote only: OK opens the list, OK on a row picks it, Back only closes. */
 async function tvDropdown(page, url) {
   const must = (ok, what) => {
@@ -224,7 +234,7 @@ async function tvDropdownInPlayer(page, url) {
     failures.push(`setup: ${e.message}`);
   } finally {
     await browser?.close();
-    server.kill('SIGTERM');
+    await stop(server);
   }
   if (/\[ERROR\]/.test(serverLog)) failures.push('server logged errors:\n' + serverLog.split('\n').filter((l) => l.includes('[ERROR]')).slice(0, 10).join('\n'));
   fs.rmSync(tmp, { recursive: true, force: true });
