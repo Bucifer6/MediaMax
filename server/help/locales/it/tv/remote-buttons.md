@@ -60,4 +60,4 @@ In un video (non nella TV in diretta), i tasti numerici saltano tra lo 0 e il 90
 | **Android TV, Google TV, Fire TV** | Funzionano i tasti multimediali, i numeri e i tasti colorati (se il telecomando li ha). Molti telecomandi Fire TV non hanno tasti colorati né numerici: usa invece i menu sullo schermo. |
 | **Apple TV** | Usa la superficie touch del Siri Remote per spostarti, fai clic per selezionare e usa il tasto Indietro/Menu per tornare indietro. |
 
-**Info** e **Blu** mostrano i dettagli della riproduzione, compreso il motivo per cui un video viene convertito. Vedi [Perché sta transcodificando?](help:why-transcoding).
+In un film o in un episodio, **Info** e **Blu** mostrano i dettagli della riproduzione, compreso il motivo per cui il video viene convertito. Funziona nel browser e nelle app TV per Samsung, LG e Hisense; nelle altre app questi tasti mostrano solo i controlli sullo schermo. Vedi [Perché sta transcodificando?](help:why-transcoding).

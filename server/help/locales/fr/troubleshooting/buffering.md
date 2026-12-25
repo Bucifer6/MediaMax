@@ -39,11 +39,11 @@ Si plusieurs personnes ont des coupures en même temps, le serveur est peut-êtr
 
 Quand le serveur ne peut pas convertir un film au rythme de la lecture, il réagit de lui-même :
 
-1. **Les autres films laissent la place.** La conversion des films qui ont déjà beaucoup d’avance se repose un moment, pour que le serveur ait plus de temps pour celui qui démarre ou qui est sur le point de s’arrêter. Leur lecture continue avec ce qui est déjà prêt, et leur conversion se repose au plus 20 secondes par minute pour chaque spectateur qui a besoin de ce temps.
+1. **Les autres films laissent la place.** La conversion des films qui ont déjà beaucoup d’avance se met un moment en pause, pour que le serveur ait plus de temps pour celui qui démarre ou qui est sur le point de s’arrêter. Leur lecture continue avec ce qui est déjà prêt, et leur conversion reste en pause au plus 20 secondes par minute pour chaque spectateur qui a besoin de ce temps.
 2. **Un réglage plus rapide.** Si c’est le processeur qui convertit, le film continue avec un réglage plus rapide. L’image reste presque la même. Si un film ne peut pas changer de réglage pendant la lecture, le suivant du même type démarre avec le réglage plus rapide.
 3. **Une image plus petite**, mais seulement si cela ne suffit pas : voir [Une image plus petite](help:buffering#smaller-picture).
 
-Administrateurs : avec un réglage plus rapide, **Administration → Vue d’ensemble** affiche sur le film *"Réglage plus rapide utilisé : ce serveur n’arrivait pas à suivre"*. Vous n’avez rien à faire, mais le [transcodage matériel](help:admin-transcoding) décharge le processeur de ce travail.
+Administrateurs : avec un réglage plus rapide, **Administration → Vue d’ensemble** affiche pour ce film *"Réglage plus rapide utilisé : ce serveur n’arrivait pas à suivre"*. Vous n’avez rien à faire, mais le [transcodage matériel](help:admin-transcoding) décharge le processeur de ce travail.
 
 ## Une image plus petite {#smaller-picture}
 
@@ -51,9 +51,11 @@ Quand tout cela ne suffit pas, le serveur réduit l’image : par exemple 720p a
 
 - **Dans Chrome, Edge et les navigateurs similaires**, avec *Original* ou une qualité que vous avez choisie, cela peut arriver au milieu d’un film. L’image reste alors plus petite jusqu’à la fin du film.
 - **Dans les autres navigateurs, dans tous ceux d’un iPhone ou d’un iPad, sur les téléviseurs et dans les apps pour téléphone et TV**, le film garde sa résolution et le suivant du même type démarre avec une résolution plus basse.
-- **Avec Auto**, le lecteur choisit lui-même la résolution, où que vous regardiez. Le film suivant du même type a moins de hautes résolutions parmi lesquelles choisir.
+- **Avec Auto**, le lecteur choisit lui-même la résolution, quel que soit l’appareil. Le film suivant du même type a moins de hautes résolutions parmi lesquelles choisir.
 
 Les films du même type démarrent ensuite à une résolution que le serveur peut tenir, et **Raison**, dans Statistiques pour les geeks, le dit : *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"*. Vous le voyez dans un navigateur et dans les apps TV pour Samsung, LG et Hisense ; les autres apps ne l’affichent pas. Quand un film montre que le serveur a largement de la marge, ceux d’après démarrent de nouveau à une résolution plus haute.
+
+Les films qui viennent d’un fournisseur IPTV font exception : si l’un d’eux est lent, l’image ne change pas, ni dans ce film ni dans les suivants. C’est peut-être le fournisseur qui est lent, et une image plus petite n’y changerait alors rien.
 
 Administrateurs : voici ce que signifient les notes de **Administration → Vue d’ensemble**. La ligne *Démarrage en* n’apparaît que dans la Vue d’ensemble de l’application web, pas dans celle de l’app pour téléphone.
 

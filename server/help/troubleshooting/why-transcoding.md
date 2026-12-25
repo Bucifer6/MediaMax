@@ -8,7 +8,7 @@ related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
 order: 1
 ---
 
-Press <kbd>I</kbd> in the player (or **Info** / **Blue** on a TV remote) to open *Stats for nerds*. The **Playback** line shows how the video reaches you, and the **Why** line lists the reasons. Each reason links to its explanation, most of them below.
+Press <kbd>I</kbd> in the player (or **Info** / **Blue** on the remote, in the TV apps for Samsung, LG and Hisense) to open *Stats for nerds*. The **Playback** line shows how the video reaches you, and the **Why** line lists the reasons. Each reason links to its explanation, most of them below.
 
 ## Direct play, remux and transcode {#methods}
 
@@ -95,6 +95,6 @@ Admins: when a title has copies but is converted all the same, **Admin → Overv
 
 ## Too many transcodes?
 
-A transcode pauses once about 3 minutes are ready ahead of the viewer, and goes on in time, before they run out. On Windows this needs the FFmpeg that comes with {{product}}, and until the film is closed, the graphics card that converts it stays in use and its file can't be moved, replaced or deleted.
+A transcode pauses once about 3 minutes are ready ahead of the viewer, and goes on in time, before they run out. On Windows this needs the FFmpeg that comes with {{product}}, and until the film is closed, its file can't be moved, replaced or deleted, and the graphics card that converts it stays in use.
 
 Admins: a GPU makes transcoding cheap. See [Hardware transcoding and Detect hardware](help:admin-transcoding).

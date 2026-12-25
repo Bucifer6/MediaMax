@@ -8,7 +8,7 @@ related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
 order: 1
 ---
 
-Premi <kbd>I</kbd> nel player (oppure **Info** / **Blu** sul telecomando della TV) per aprire *Statistiche per nerd*. La riga **Riproduzione** mostra come ti arriva il video, e la riga **Motivo** elenca le ragioni. Ogni motivo rimanda alla sua spiegazione, quasi sempre qui sotto.
+Premi <kbd>I</kbd> nel player (oppure **Info** / **Blu** sul telecomando, nelle app TV per Samsung, LG e Hisense) per aprire *Statistiche per nerd*. La riga **Riproduzione** mostra come ti arriva il video, e la riga **Motivo** elenca le ragioni. Ogni motivo rimanda alla sua spiegazione, quasi sempre qui sotto.
 
 ## Riproduzione diretta, remux e transcodifica {#methods}
 
@@ -95,6 +95,6 @@ Amministratori: quando un titolo ha delle copie ma viene comunque convertito, **
 
 ## Troppe transcodifiche? {#too-many-transcodes}
 
-Una transcodifica va in pausa quando ci sono circa 3 minuti già pronti davanti a chi guarda, e riprende in tempo, prima che finiscano. Su Windows serve per questo l'FFmpeg fornito con {{product}}, e finché il film non viene chiuso, la scheda video che lo converte resta in uso e il suo file non può essere spostato, sostituito o eliminato.
+Una transcodifica va in pausa quando ci sono circa 3 minuti già pronti davanti a chi guarda, e riprende in tempo, prima che finiscano. Su Windows serve per questo l'FFmpeg fornito con {{product}} e, finché il film non viene chiuso, il suo file non può essere spostato, sostituito o eliminato e la scheda video che lo converte resta in uso.
 
 Amministratori: una GPU rende la transcodifica poco costosa. Vedi [Transcodifica hardware e Rileva hardware](help:admin-transcoding).

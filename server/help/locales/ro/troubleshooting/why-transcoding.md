@@ -8,7 +8,7 @@ related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
 order: 1
 ---
 
-Apasă <kbd>I</kbd> în player (sau **Info** / **Albastru** pe telecomanda TV) ca să deschizi *Statistici detaliate*. Rândul **Redare** arată cum ajunge videoclipul la tine, iar rândul **De ce** enumeră motivele. Fiecare motiv are legătură către explicația lui, de cele mai multe ori mai jos.
+Apasă <kbd>I</kbd> în player (sau **Info** / **Albastru** pe telecomandă, în aplicațiile TV pentru Samsung, LG și Hisense) ca să deschizi *Statistici detaliate*. Rândul **Redare** arată cum ajunge videoclipul la tine, iar rândul **De ce** enumeră motivele. Fiecare motiv are legătură către explicația lui, de cele mai multe ori mai jos.
 
 ## Redare directă, remux și transcodare {#methods}
 
@@ -95,6 +95,6 @@ Administratori: când un titlu are copii, dar este totuși convertit, **Administ
 
 ## Prea multe transcodări? {#too-many-transcodes}
 
-O transcodare face pauză când sunt gata cam 3 minute înaintea celui care se uită și continuă din timp, înainte să se termine. Pe Windows e nevoie pentru asta de FFmpeg-ul care vine cu {{product}}, iar până când filmul este închis, placa video care îl convertește rămâne ocupată și fișierul lui nu poate fi mutat, înlocuit sau șters.
+O transcodare face pauză când sunt gata cam 3 minute înaintea celui care se uită și continuă din timp, înainte să se termine. Pe Windows e nevoie pentru asta de FFmpeg-ul care vine cu {{product}}, iar până când filmul este închis, fișierul lui nu poate fi mutat, înlocuit sau șters și placa video care îl convertește rămâne ocupată.
 
 Administratori: un GPU face transcodarea ieftină. Vezi [Transcodare hardware și detectarea hardware-ului](help:admin-transcoding).

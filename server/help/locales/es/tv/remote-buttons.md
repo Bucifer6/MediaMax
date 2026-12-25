@@ -60,4 +60,4 @@ En un vídeo (no en TV en vivo), los botones numéricos saltan al 0–90 % del r
 | **Android TV, Google TV, Fire TV** | Funcionan los botones multimedia, los numéricos y los de colores (si el mando los tiene). Muchos mandos de Fire TV no tienen botones de colores ni numéricos: usa los menús en pantalla. |
 | **Apple TV** | Usa la superficie táctil del Siri Remote para moverte, haz clic para seleccionar y usa el botón Atrás/Menú para volver. |
 
-**Info** y **Azul** muestran los detalles de reproducción, incluido por qué se está convirtiendo un vídeo. Consulta [¿Por qué se está transcodificando?](help:why-transcoding).
+En una película o un episodio, **Info** y **Azul** muestran los detalles de reproducción, incluido por qué se está convirtiendo el vídeo. Funciona en el navegador y en las apps de TV para Samsung, LG y Hisense; en las demás apps, estos botones solo muestran los controles en pantalla. Consulta [¿Por qué se está transcodificando?](help:why-transcoding).

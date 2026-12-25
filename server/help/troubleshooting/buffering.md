@@ -55,6 +55,8 @@ When all that isn't enough, the server makes the picture smaller: 720p instead o
 
 Films like it then start at a size that the server can manage, and **Why** in Stats for nerds says so: *"Starting at 720p: this server could not keep up at 1080p"*. You see that in a browser and in the TV apps for Samsung, LG and Hisense; the other apps don't show it. When a film shows that the server has plenty to spare, the ones after it start larger again.
 
+Films from an IPTV provider are an exception: when one is slow, the picture stays as it is, in that film and in the next ones. It may be the provider that is slow, and then a smaller picture wouldn't help.
+
 Admins: this is what the notes on **Admin → Overview** mean. The *Starting at* line is only in the web app's Overview, not in the phone app's.
 
 | Note | What it means |

@@ -60,4 +60,4 @@ Dans une vidéo (hors TV en direct), les boutons numériques sautent à 0–90 %
 | **Android TV, Google TV, Fire TV** | Les boutons multimédias, les chiffres et les boutons de couleur (si la télécommande en a) fonctionnent. Beaucoup de télécommandes Fire TV n’ont ni boutons de couleur ni chiffres : utilisez plutôt les menus à l’écran. |
 | **Apple TV** | Utilisez la surface tactile de la Siri Remote pour vous déplacer, cliquez pour sélectionner, et le bouton Retour/Menu pour revenir en arrière. |
 
-**Info** et **Bleu** affichent les détails de lecture, y compris la raison pour laquelle une vidéo est convertie. Voir [Pourquoi y a-t-il un transcodage ?](help:why-transcoding).
+Dans un film ou un épisode, **Info** et **Bleu** affichent les détails de lecture, y compris la raison pour laquelle la vidéo est convertie. Cela fonctionne dans un navigateur et dans les apps TV pour Samsung, LG et Hisense ; dans les autres apps, ces boutons affichent seulement les commandes à l’écran. Voir [Pourquoi y a-t-il un transcodage ?](help:why-transcoding).

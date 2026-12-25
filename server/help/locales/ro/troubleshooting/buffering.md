@@ -51,15 +51,17 @@ Când nici asta nu ajunge, serverul micșorează imaginea: de exemplu 720p în l
 
 - **În Chrome, Edge și browsere asemănătoare**, cu *Original* sau cu o calitate aleasă de tine, asta se poate întâmpla în mijlocul filmului. Imaginea rămâne apoi mai mică până la sfârșitul filmului.
 - **În alte browsere, în orice browser de pe iPhone sau iPad, pe televizoare și în aplicațiile de telefon și TV**, filmul își păstrează rezoluția, iar următorul de același fel începe la una mai mică.
-- **Cu Automat**, playerul alege singur rezoluția, oriunde te uiți. Următorul film de același fel are mai puține rezoluții mari din care să aleagă.
+- **Cu Automat**, playerul alege singur rezoluția, pe orice dispozitiv. Următorul film de același fel are mai puține rezoluții mari din care să aleagă.
 
 Filmele de același fel încep apoi la o rezoluție pe care serverul o poate duce, iar rândul **De ce** din Statistici detaliate îți spune asta: *"Începe la 720p: serverul nu a ținut pasul la 1080p"*. Vezi asta în browser și în aplicațiile TV pentru Samsung, LG și Hisense; celelalte aplicații nu o arată. Când un film arată că serverul are putere din plin, cele de după el încep din nou la o rezoluție mai mare.
+
+Filmele care vin de la un furnizor IPTV sunt o excepție: dacă unul merge greu, imaginea nu se schimbă, nici la filmul acela, nici la următoarele. Poate că furnizorul este cel lent, iar atunci o imagine mai mică nu ar ajuta.
 
 Administratori: iată ce înseamnă notele din **Administrare → Prezentare generală**. Rândul *Începe la* apare doar în Prezentarea generală din aplicația web, nu și în cea din aplicația de telefon.
 
 | Notă | Ce înseamnă |
 |---|---|
-| *"Imagine micșorată la 720p: serverul nu a putut converti 1080p în ritmul redării"* | Filmul continuă cu o imagine mai mică. |
+| *"Imagine micșorată la 720p: serverul nu a putut converti la 1080p în ritmul redării"* | Filmul continuă cu o imagine mai mică. |
 | *"Începe la 720p: serverul nu a ținut pasul la 1080p"* | Un film anterior a fost prea greu pentru server la 1080p, așa că acesta a început la o rezoluție mai mică. |
 | *"Fișierul se citește mai încet decât se redă: verifică discul sau partajarea de rețea"* | Fișierul filmului vine prea încet. O imagine mai mică nu ar ajuta, așa că rezoluția rămâne aceeași. Verifică discul, partajarea de rețea sau spațiul din cloud pe care se află. |
 | *"4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware"* | Procesorul este prea lent pentru filmul acesta, iar serverul nu mai are ce să schimbe. E nevoie de o placă video. |

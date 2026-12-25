@@ -6618,7 +6618,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.copyNotUsed.remote': 'no está en este servidor',
   'admin.sessionText.segmentDiskFull': 'El disco de transcodificación está lleno',
   'admin.sessionText.fasterSetting': 'Se usa un ajuste más rápido: este servidor no daba abasto',
-  'admin.sessionText.smallerPicture': 'Imagen reducida a {now}: este servidor no podía convertir {before} al ritmo de la reproducción',
+  'admin.sessionText.smallerPicture': 'Imagen reducida a {now}: este servidor no podía convertir a {before} al ritmo de la reproducción',
   'admin.sessionText.slowReading': 'El archivo se lee más despacio de lo que se reproduce: revisa el disco o el recurso compartido de red',
   'admin.sessionText.hdrTooMuch': '4K HDR es demasiado para el procesador de este servidor: activa la aceleración por hardware',
   'admin.sessionText.hardware': 'Aceleración por hardware: {name}',

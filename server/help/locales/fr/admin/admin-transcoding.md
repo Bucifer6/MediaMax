@@ -66,10 +66,10 @@ Quand un appareil ne peut pas afficher une piste de sous-titres par lui-même, l
 
 {{product}} fait de lui-même ce qu’il peut ; il n’y a rien à activer. Quand un film est converti plus lentement qu’il n’est lu, ceux qui ont beaucoup d’avance lui laissent la place. Il reçoit ensuite un réglage plus rapide, puis une image plus petite. [Mise en mémoire tampon et lecture lente](help:buffering#faster-setting) explique ce que remarquent les spectateurs et ce que signifient les notes de **Administration → Vue d’ensemble**.
 
-- Les films démarrent avec votre **Préréglage de l’encodeur** (plus bas). Quand le processeur n’arrive pas à suivre, *superfast* prend sa place, sauf si le vôtre est déjà aussi rapide. Avec un préréglage plus lent que *veryfast*, certains films ne peuvent pas en changer pendant la lecture, souvent ceux qui ont un son surround : un tel film continue tel quel jusqu’à la fin, et le suivant du même type démarre avec *superfast*.
+- Les films démarrent avec votre **Préréglage de l’encodeur** (plus bas). Quand le processeur n’arrive pas à suivre, c’est *superfast* qui est utilisé, sauf si le vôtre est déjà aussi rapide. Avec un préréglage plus lent que *veryfast*, certains films ne peuvent pas en changer pendant la lecture, souvent ceux qui ont un son surround : un tel film continue tel quel jusqu’à la fin, et le suivant du même type démarre avec *superfast*.
 - Le serveur retient ce qu’il a fallu à un film. D’autres du même type (même codec de sortie, au-dessus de 1080p ou non, HDR ou non, avec ou sans sous-titres incrustés) démarrent avec cela quand au moins autant de conversions sont en cours, TV en direct et téléchargements compris. Quand l’un d’eux montre, sur au moins cinq minutes de film, que le serveur a largement de la marge, les suivants retrouvent une image plus grande ou votre propre préréglage.
 - Le serveur l’oublie quand il redémarre, quand vous modifiez les paramètres de transcodage et après un nouveau test du matériel.
-- Les machines distantes reçoivent aussi le réglage plus rapide, mais jamais une image plus petite.
+- Les films convertis par une machine distante et ceux qui viennent d’un fournisseur IPTV reçoivent aussi le réglage plus rapide, mais jamais une image plus petite : rien ne distingue une connexion lente d’une conversion lente. Le serveur ne retient pas ce qu’il a fallu au film d’un fournisseur.
 
 ## Autres paramètres {#other-settings}
 

@@ -6549,7 +6549,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.copyNotUsed.remote': 'non è su questo server',
   'admin.sessionText.segmentDiskFull': 'Il disco di transcodifica è pieno',
   'admin.sessionText.fasterSetting': 'Impostazione più veloce in uso: questo server non riusciva a stare al passo',
-  'admin.sessionText.smallerPicture': 'Immagine ridotta a {now}: questo server non riusciva a convertire {before} al ritmo della riproduzione',
+  'admin.sessionText.smallerPicture': 'Immagine ridotta a {now}: questo server non riusciva a convertire in {before} al ritmo della riproduzione',
   'admin.sessionText.slowReading': 'Il file viene letto più lentamente di quanto viene riprodotto: controlla il disco o la condivisione di rete',
   'admin.sessionText.hdrTooMuch': 'Il 4K HDR è troppo per il processore di questo server: attiva l\'accelerazione hardware',
   'admin.sessionText.hardware': 'Accelerazione hardware: {name}',

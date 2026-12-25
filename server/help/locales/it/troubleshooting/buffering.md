@@ -39,11 +39,11 @@ Se più persone hanno problemi di buffering nello stesso momento, il server potr
 
 Quando il server non riesce a convertire un film al ritmo della riproduzione, prova a rimediare da solo:
 
-1. **Gli altri film fanno posto.** La conversione dei film che sono già molto avanti si riposa un momento, così il server ha più tempo per quello che sta partendo o sta per fermarsi. La loro riproduzione continua con ciò che è già pronto, e la conversione si riposa al massimo 20 secondi al minuto per ogni spettatore che ha bisogno di quel tempo.
+1. **Gli altri film fanno posto.** La conversione dei film che sono già molto avanti va in pausa per un momento, così il server ha più tempo per quello che sta partendo o sta per fermarsi. La loro riproduzione continua con ciò che è già pronto, e la conversione resta in pausa al massimo 20 secondi al minuto per ogni spettatore che ha bisogno di quel tempo.
 2. **Un'impostazione più veloce.** Se a convertire è il processore, il film continua con un'impostazione più veloce. L'immagine resta quasi uguale. Se un film non può cambiare impostazione durante la riproduzione, il successivo dello stesso tipo parte con quella più veloce.
 3. **Un'immagine più piccola**, ma solo se non basta: vedi [Un'immagine più piccola](help:buffering#smaller-picture).
 
-Amministratori: con un'impostazione più veloce, **Amministrazione → Panoramica** mostra sul film *"Impostazione più veloce in uso: questo server non riusciva a stare al passo"*. Non devi fare nulla, ma la [transcodifica hardware](help:admin-transcoding) toglie questo lavoro al processore.
+Amministratori: con un'impostazione più veloce, **Amministrazione → Panoramica** mostra per quel film *"Impostazione più veloce in uso: questo server non riusciva a stare al passo"*. Non devi fare nulla, ma la [transcodifica hardware](help:admin-transcoding) toglie questo lavoro al processore.
 
 ## Un'immagine più piccola {#smaller-picture}
 
@@ -51,15 +51,17 @@ Quando tutto questo non basta, il server riduce l'immagine: per esempio 720p inv
 
 - **In Chrome, Edge e browser simili**, con *Originale* o una qualità scelta da te, può succedere a metà film. L'immagine resta poi più piccola fino alla fine del film.
 - **Negli altri browser, in qualsiasi browser su iPhone o iPad, sulle TV e nelle app per telefono e TV** il film mantiene la sua risoluzione e il successivo dello stesso tipo parte da una più bassa.
-- **Con Auto** è il player a scegliere la risoluzione, ovunque tu guardi. Il film successivo dello stesso tipo ha meno risoluzioni alte tra cui scegliere.
+- **Con Auto** è il player a scegliere la risoluzione, su qualsiasi dispositivo. Il film successivo dello stesso tipo ha meno risoluzioni alte tra cui scegliere.
 
 I film dello stesso tipo partono poi da una risoluzione che il server riesce a gestire, e **Motivo** in Statistiche per nerd lo dice: *"Parte in 720p: questo server non riusciva a stare al passo in 1080p"*. Lo vedi nel browser e nelle app TV per Samsung, LG e Hisense; le altre app non lo mostrano. Quando un film mostra che il server ha margine in abbondanza, quelli dopo ripartono da una risoluzione più alta.
+
+I film che arrivano da un provider IPTV fanno eccezione: se uno va a rilento, l'immagine non cambia, né in quel film né nei successivi. Forse è il provider a essere lento, e allora un'immagine più piccola non aiuterebbe.
 
 Amministratori: ecco che cosa significano le note in **Amministrazione → Panoramica**. La riga *Parte in* è solo nella Panoramica dell'app web, non in quella dell'app per telefono.
 
 | Nota | Che cosa significa |
 |---|---|
-| *"Immagine ridotta a 720p: questo server non riusciva a convertire 1080p al ritmo della riproduzione"* | Il film continua con un'immagine più piccola. |
+| *"Immagine ridotta a 720p: questo server non riusciva a convertire in 1080p al ritmo della riproduzione"* | Il film continua con un'immagine più piccola. |
 | *"Parte in 720p: questo server non riusciva a stare al passo in 1080p"* | Un film precedente era troppo per il server in 1080p, quindi questo è partito da una risoluzione più bassa. |
 | *"Il file viene letto più lentamente di quanto viene riprodotto: controlla il disco o la condivisione di rete"* | Il file del film arriva troppo lentamente. Un'immagine più piccola non aiuterebbe, quindi la risoluzione resta la stessa. Controlla il disco, la condivisione di rete o lo spazio cloud in cui si trova. |
 | *"Il 4K HDR è troppo per il processore di questo server: attiva l'accelerazione hardware"* | Il processore è troppo lento per questo film e il server non ha altro da cambiare. Serve una GPU. |

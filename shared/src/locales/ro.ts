@@ -6808,7 +6808,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.copyNotUsed.remote': 'nu este pe acest server',
   'admin.sessionText.segmentDiskFull': 'Discul pentru transcodare este plin',
   'admin.sessionText.fasterSetting': 'Se folosește o setare mai rapidă: serverul nu a ținut pasul',
-  'admin.sessionText.smallerPicture': 'Imagine micșorată la {now}: serverul nu a putut converti {before} în ritmul redării',
+  'admin.sessionText.smallerPicture': 'Imagine micșorată la {now}: serverul nu a putut converti la {before} în ritmul redării',
   'admin.sessionText.slowReading': 'Fișierul se citește mai încet decât se redă: verifică discul sau partajarea de rețea',
   'admin.sessionText.hdrTooMuch': '4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware',
   'admin.sessionText.hardware': 'Accelerare hardware: {name}',

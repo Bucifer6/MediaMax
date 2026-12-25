@@ -66,10 +66,10 @@ Quando un dispositivo non riesce a mostrare da solo una traccia di sottotitoli, 
 
 {{product}} fa da solo quello che può; non c'è nulla da attivare. Quando un film viene convertito più lentamente di quanto viene riprodotto, quelli che sono molto avanti gli fanno posto. Poi riceve un'impostazione più veloce e, dopo, un'immagine più piccola. [Buffering e streaming lento](help:buffering#faster-setting) spiega che cosa nota chi guarda e che cosa significano le note in **Amministrazione → Panoramica**.
 
-- I film partono con la tua **Preimpostazione dell'encoder** (più sotto). Quando il processore non sta al passo, *superfast* prende il suo posto, a meno che la tua sia già altrettanto veloce. Con una preimpostazione più lenta di *veryfast*, alcuni film non possono cambiarla durante la riproduzione, spesso quelli con audio surround: un film così continua com'è fino alla fine, e il successivo dello stesso tipo parte con *superfast*.
+- I film partono con la tua **Preimpostazione dell'encoder** (più sotto). Quando il processore non sta al passo, si usa *superfast*, a meno che la tua non sia già altrettanto veloce. Con una preimpostazione più lenta di *veryfast*, alcuni film non possono cambiarla durante la riproduzione, spesso quelli con audio surround: un film così continua com'è fino alla fine, e il successivo dello stesso tipo parte con *superfast*.
 - Il server ricorda che cosa è servito a un film. Altri dello stesso tipo (stesso codec di output, sopra 1080p o no, HDR o no, con o senza sottotitoli impressi) partono con quello quando sono in corso almeno altrettante conversioni, comprese quelle della TV in diretta e dei download. Quando uno di loro mostra, su almeno cinque minuti di film, che il server ha margine in abbondanza, i successivi riottengono un'immagine più grande o la tua preimpostazione.
 - Il server lo dimentica quando si riavvia, quando cambi le impostazioni di transcodifica e dopo un nuovo test dell'hardware.
-- Anche i worker remoti ricevono l'impostazione più veloce, ma mai un'immagine più piccola.
+- Anche i film convertiti da un worker remoto e quelli che arrivano da un provider IPTV ricevono l'impostazione più veloce, ma mai un'immagine più piccola: una connessione lenta non si distingue da una conversione lenta. Il server non ricorda che cosa è servito al film di un provider.
 
 ## Altre impostazioni {#other-settings}
 

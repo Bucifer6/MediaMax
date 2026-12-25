@@ -60,4 +60,4 @@ Pentru sunet, folosește butoanele de volum ale telecomenzii televizorului.
 | **Android TV, Google TV, Fire TV** | Merg butoanele media, numerele și butoanele colorate (dacă telecomanda le are). Multe telecomenzi Fire TV nu au butoane colorate sau numerice: folosește în schimb meniurile de pe ecran. |
 | **Apple TV** | Folosește suprafața tactilă a telecomenzii Siri Remote ca să te deplasezi, apasă ca să selectezi și butonul Back/Menu ca să mergi înapoi. |
 
-**Info** și **Albastru** arată detaliile redării, inclusiv de ce un video este convertit. Vezi [De ce se transcodează?](help:why-transcoding).
+La un film sau un episod, **Info** și **Albastru** arată detaliile redării, inclusiv de ce este convertit videoclipul. Asta merge în browser și în aplicațiile TV pentru Samsung, LG și Hisense; în celelalte aplicații, aceste butoane arată doar comenzile de pe ecran. Vezi [De ce se transcodează?](help:why-transcoding).

@@ -8,7 +8,7 @@ related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
 order: 1
 ---
 
-Appuyez sur <kbd>I</kbd> dans le lecteur (ou **Infos** / **Bleu** sur une télécommande de TV) pour ouvrir *Statistiques pour les geeks*. La ligne **Lecture** indique comment la vidéo vous parvient, et la ligne **Raison** en donne les raisons. Chaque raison renvoie à son explication, le plus souvent ci-dessous.
+Appuyez sur <kbd>I</kbd> dans le lecteur (ou **Infos** / **Bleu** sur la télécommande, dans les apps TV pour Samsung, LG et Hisense) pour ouvrir *Statistiques pour les geeks*. La ligne **Lecture** indique comment la vidéo vous parvient, et la ligne **Raison** en donne les raisons. Chaque raison renvoie à son explication, le plus souvent ci-dessous.
 
 ## Lecture directe, remux et transcodage {#methods}
 
@@ -95,6 +95,6 @@ Administrateurs : quand un titre a des copies mais est quand même converti, **A
 
 ## Trop de transcodages ? {#too-many-transcodes}
 
-Un transcodage se met en pause dès qu’environ 3 minutes sont prêtes d’avance, et reprend à temps, avant qu’elles ne soient épuisées. Sous Windows, il faut pour cela le FFmpeg fourni avec {{product}}, et tant que le film n’est pas fermé, la carte graphique qui le convertit reste utilisée et son fichier ne peut être ni déplacé, ni remplacé, ni supprimé.
+Un transcodage se met en pause dès qu’environ 3 minutes sont prêtes d’avance, et reprend à temps, avant qu’elles ne soient épuisées. Sous Windows, il faut pour cela le FFmpeg fourni avec {{product}}, et tant que le film n’est pas fermé, son fichier ne peut être ni déplacé, ni remplacé, ni supprimé, et la carte graphique qui le convertit reste utilisée.
 
 Administrateurs : un GPU rend le transcodage peu coûteux. Voir [Transcodage matériel et Détecter le matériel](help:admin-transcoding).
