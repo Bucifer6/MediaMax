@@ -93,8 +93,7 @@ export class Hand {
   startedAt = time.clock;
   constructor(public inHand: number | null, public reports = true) {}
   value() { return this.inHand === null ? null : this.inHand * 1000; }
-  /** Right before the change of quality that is going on. */
-  get had() { return this.value(); }
+  before() { return this.value(); }
 }
 let viewers = 0;
 export const filmOf = (hand: Hand) => ({ viewer: `slow-${++viewers}`, handCounts: true, midFilm: false, hand }) as unknown as FilmFor;

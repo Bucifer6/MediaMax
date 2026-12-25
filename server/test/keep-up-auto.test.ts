@@ -164,6 +164,38 @@ test('a player with enough in hand throws most of it away for the smaller size: 
   assert.equal(files.asked, 1);
 });
 
+test('in fMP4 the player asks for the header of the smaller size first: what it has by then counts, not what it had at its last skip', async () => {
+  sharedDisk();
+  for (const [atTheSkip, atTheEnd, learned] of [[3, 25, NOTHING], [25, 6, ON_720]] as const) {
+    const hand = new FilmInHand(4000, 0);
+    const it = auto({ ...FMP4 }, hand as unknown as PlayerHand);
+    hand.sent(0, 40_000);
+    hand.position(40_000 - atTheSkip * 1000, false, 1, filmTiming.now());
+    hand.changed(40_000, filmTiming.now());
+    await it.gets(0, 3, 0.9);
+    const left = it.job();
+    hand.sent(0, 40_000);
+    hand.position(40_000 - atTheEnd * 1000, false, 1, filmTiming.now());
+    it.m.init(1).catch(() => {});
+    assert.notEqual(it.job(), left);
+    await answered();
+    assert.deepEqual(known(), learned, `${atTheEnd} s`);
+    it.m.stop();
+  }
+});
+
+test('the size that was left had plenty to spare before the server got busy, and nobody learns anything: it stays too much', async () => {
+  sharedDisk();
+  const it = auto();
+  const { transcoding } = getSettings();
+  cleanup.push(() => updateSettings({ transcoding }));
+  updateSettings({ transcoding: { ...transcoding, preset: 'fast' } });
+  await it.gets(0, 250, 10);
+  assert.equal((await it.gets(0, 45, 0.9)).at(-1), 'slow');
+  assert.deepEqual(new Set(await it.gets(1, 3, 1.2)), new Set([null]));
+  assert.deepEqual(known(), NOTHING);
+});
+
 test('a player that never says where it is: its leaving counts', async () => {
   sharedDisk();
   const it = auto({}, new Hand(null, false));

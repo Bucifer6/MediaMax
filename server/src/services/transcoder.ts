@@ -2335,7 +2335,7 @@ export class TranscodeJob {
   leftForSmaller() {
     const { film: f, opts: { film: who, input, startSec, durationSec } } = this;
     if (!f || !who || !this.info || !conversionTest.keepUp) return;
-    const view = { ...this.keepUpView(f, who), short: littleInHand(who.hand.had) };
+    const view = { ...this.keepUpView(f, who), short: littleInHand(who.hand.before(filmTiming.now())) };
     // Also when the next films learn nothing of it, or only the faster setting.
     const { largest } = who;
     if (wasTooMuch(view)) who.largest = smallerHeight(this.size) ?? this.size;
@@ -2415,7 +2415,7 @@ export class TranscodeJob {
     }
     f.lent ||= lent;
     const { film, speed } = f.spare.measured;
-    if (who.largest && film >= PLENTY_S && speed >= PLENTY_FOR_SIZE) who.largest = Math.max(who.largest, stepBack(size));
+    if (who.largest && f.wanted && film >= PLENTY_S && speed >= PLENTY_FOR_SIZE) who.largest = Math.max(who.largest, stepBack(size));
     if (f.gaveBack || film < PLENTY_S || !transcodingUnchanged(f.settings)) return;
     const setting = f.faster && this.presetCounts ? plentyForSetting(this.preset) : null;
     let what: string;
