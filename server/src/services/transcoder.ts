@@ -21,7 +21,7 @@ import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.j
 import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
-import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, tooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
+import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, cleanSize, isAsFast, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, tooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
 import { PartStore } from './partStore.js';
 import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
 import { testFilmReading, type Reading } from './readTest.js';
@@ -359,7 +359,7 @@ export function getDetectReport(schedule = true): HwDetectReport | null {
 
 export function setDetectReport(r: HwDetectReport | null) {
   // Another card or driver may be in here: what films have found out says nothing any more.
-  speedMemory.clear();
+  forgetSpeeds('there was a new hardware test');
   reportLoaded = true;
   detectReport = r;
   detectKey = r ? detectCacheKey() : null;
@@ -726,8 +726,12 @@ export const workKind = (o: TranscodeOptions, hw: HwAccel, codec: TranscodeVideo
 export const workText = (device: string, k: WorkKind, running: number): string =>
   [device, k.codec, k.above1080 && 'above 1080p', k.hdr && 'HDR', k.burnIn && 'burned-in subtitles', `${running} running`].filter(Boolean).join(', ');
 
+/** Forget what films have found out about any device, and say so when there was something. */
+function forgetSpeeds(why: string) {
+  if (speedMemory.clear()) log.debug(`What films have shown about speed is forgotten: ${why}`);
+}
 // (What is too slow with one speed setting, or on one card, isn't with another.)
-onTranscodingChange(() => speedMemory.clear());
+onTranscodingChange(() => forgetSpeeds('the transcoding settings have changed'));
 
 /* --------------------------- input failures --------------------------- */
 
@@ -905,8 +909,9 @@ interface FilmState {
   /** The PC has slept, or the server stood still, since the part now being made was begun: how long that takes, nobody knows. */
   untimed: boolean;
   /**
-   * Whether it has plenty to spare (lookForPlenty): its speed since `among` has been the same, how many are at work beside it
-   * and its own way. `lent`: not for the part now being made. `gaveBack`: that something can be forgotten was found out.
+   * Whether it has plenty to spare (lookForPlenty): its speed since `among` has been the same: how many are at work beside it, its
+   * own way, and the last thing that was learned there. `lent`: not for the part now being made. `gaveBack`: that something can be
+   * forgotten was found out.
    */
   readonly spare: DelayMeter;
   among: string;
@@ -2263,6 +2268,9 @@ export class TranscodeJob {
     const measured = step.do === 'faster' || step.do === 'faster-next-film' ? `${over16s}, ${f.speed.behind(1.1).toFixed(1)} s behind`
       : `${over16s} over 16 s, ${f.speed.averageUpTo(160)?.toFixed(2)}x in all, ${f.speed.behind(1).toFixed(1)} s behind`;
     const say = (what: string, more = '') => log.debug(`Conversion ${this.id}: ${what} (${measured})${more}`);
+    // What the next film needs once the size is what helps: the faster setting as well, for that alone wasn't enough. (Of a picture
+    // that is hardly higher than the least one, that is the size.)
+    const smaller = { height: smallerHeight(this.size) ?? this.size, faster: f.faster && this.presetCounts && !isAsFast(this.preset) };
     switch (step.do) {
       case 'test-reading': return this.testReading(f);
       case 'faster-next-film':
@@ -2272,7 +2280,7 @@ export class TranscodeJob {
       case 'smaller-next-film':
         f.learned.height = step.height;
         say(`smaller picture (${step.height}p) from the next film on`, this.opts.adaptive ? ': this player chooses the size itself' : ': not in the middle of this one');
-        return this.remember(who, { height: smallerHeight(this.size) });
+        return this.remember(who, smaller);
       case 'reading-is-slow':
         say('reading the file is slower than playback');
         return this.note(f, 'speed', filmNotes.slowReading);
@@ -2289,7 +2297,7 @@ export class TranscodeJob {
         f.heightLimit = step.height;
         f.stepsDown++;
         say(`picture lowered to ${step.height}p from part ${f.made + 1} on`);
-        this.remember(who, { height: smallerHeight(this.size) });
+        this.remember(who, smaller);
         this.note(f, 'speed', filmNotes.smaller(this.info!.height!, step.height, { width: this.opts.sourceWidth, height: this.opts.sourceHeight }));
     }
     f.nextWhy = step.do;
@@ -2297,9 +2305,9 @@ export class TranscodeJob {
     this.waitUntilGone(f, proc);
   }
 
-  /** The size of the picture that the latest run makes (pictureSize). */
+  /** The size of the picture that the latest run makes, as it is remembered (pictureSize, cleanSize). */
   private get size(): number {
-    return pictureSize(this.info?.height ?? 0, { width: this.opts.sourceWidth, height: this.opts.sourceHeight });
+    return cleanSize(pictureSize(this.info?.height ?? 0, { width: this.opts.sourceWidth, height: this.opts.sourceHeight }));
   }
 
   /**
@@ -2313,41 +2321,43 @@ export class TranscodeJob {
     const kind = workKind(this.opts, this.hw, this.codec);
     const { running } = conversionsOn(device, who);
     speedMemory.learn(device, kind, level, running, size);
-    log.debug(`Conversion ${this.id}: remembered for the next films: ${level.faster ? `${FASTER_PRESET}, needed at ${size}` : `no larger than ${level.height}`} (${workText(device, kind, running)})`);
+    const what = [level.faster && `${FASTER_PRESET}, needed at ${size}`, level.height && `no larger than ${level.height}`].filter(Boolean).join(', and ');
+    log.debug(`Conversion ${this.id}: remembered for the next films: ${what} (${workText(device, kind, running)})`);
   }
 
   /**
    * Whether it is so fast with what was remembered that the next films can go one step back. That only counts among as many
-   * as before, all of them at work: what another one leaves to this film while it stands still is gone when that goes on.
+   * as before, all of them at work: what another one leaves to this film while it stands still is gone when that goes on. And
+   * what it measured before something was learned there doesn't say that this is wrong.
    * One thing at a time: with both the next film would be too slow again. And only with the settings of the next ones (remember).
    */
   private lookForPlenty(f: FilmState) {
     const { film: who, smaller } = this.opts;
     if (!who || !this.info || !conversionTest.keepUp) return;
-    const { device } = this;
+    const { device, size } = this;
+    const kind = workKind(this.opts, this.hw, this.codec);
     const { running, lent } = conversionsOn(device, who);
-    const among = `${running},${this.way}`;
+    const among = [running, this.way, speedMemory.latest(device, kind)].join();
     if (lent || f.among !== among) {
       f.spare.reset();
       f.lent = true;
       f.among = among;
     }
-    const speed = f.gaveBack ? null : f.spare.average(PLENTY_S);
-    if (speed === null || !transcodingUnchanged(f.settings)) return;
-    const kind = workKind(this.opts, this.hw, this.codec);
-    // (Not one that has been lowered once more since.)
-    const remembered = smaller?.exact && f.heightLimit === smaller.height ? smaller : null;
+    const { film, speed } = f.spare.measured;
+    if (f.gaveBack || film < PLENTY_S || !transcodingUnchanged(f.settings)) return;
     const setting = f.faster && this.presetCounts ? plentyForSetting(this.preset) : null;
     let what: string;
-    if (remembered && speed >= PLENTY_FOR_SIZE) {
-      if (!speedMemory.plenty(device, kind, running, remembered.size, remembered.own)) return;
-      what = `may begin larger than ${remembered.size}: ${speedMemory.level(device, kind, running).height ?? 'in their own size'}`;
+    // (Not one that has been lowered once more since.)
+    if (smaller && f.heightLimit === smaller.height && speed >= PLENTY_FOR_SIZE) {
+      const { height } = speedMemory.level(device, kind, running);
+      if (!speedMemory.plenty(device, kind, running, 'height', size)) return;
+      what = `may begin larger than ${height}: ${speedMemory.level(device, kind, running).height}`;
     } else {
-      if (setting === null || speed < setting || !speedMemory.plenty(device, kind, running, this.size)) return;
+      if (setting === null || speed < setting || !speedMemory.plenty(device, kind, running, 'faster', size)) return;
       what = `needn't begin with ${FASTER_PRESET}`;
     }
     f.gaveBack = true;
-    log.debug(`Conversion ${this.id}: plenty to spare (${speed.toFixed(2)}x over ${PLENTY_S} s), so the next films ${what} (${workText(device, kind, running)})`);
+    log.debug(`Conversion ${this.id}: plenty to spare (${speed.toFixed(2)}x over ${Math.round(film)} s), so the next films ${what} (${workText(device, kind, running)})`);
   }
 
   /** The film's own speed setting. */
@@ -2839,11 +2849,11 @@ export const filmNotes = {
     const [before, after] = twoHeights(from, to, source);
     return `Picture lowered to ${after}: this server could not convert ${before} as fast as it plays`;
   },
-  /** For the viewer as well: a film that begins smaller than it would have, since an earlier one couldn't keep up (keepUp.ts). */
-  startsSmaller: ({ tooMuch, size }: Beginning) => {
-    const [before, now] = twoHeights(tooMuch, size, {});
-    return `Starting at ${now}: this server could not keep up at ${before}`;
-  },
+  /**
+   * For the viewer as well: a film that begins smaller than it would have, since an earlier one couldn't keep up (keepUp.ts). In
+   * Auto with the names of the two sizes in its player's list (`before`, `now`).
+   */
+  startsSmaller: ({ tooMuch, size }: Beginning, [before, now] = twoHeights(tooMuch, size, {})) => `Starting at ${now}: this server could not keep up at ${before}`,
   slowReading: 'Reading the file is slower than playback: check the disk or network share',
   tooMuch: '4K HDR is too much for this server\'s processor: turn on hardware conversion',
 } as const;

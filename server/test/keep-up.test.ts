@@ -1,7 +1,7 @@
 // Keeping up: how far a conversion falls behind its film, and what follows from that. With real jobs: keep-up-job.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DelayMeter, nextStep, pictureSize, smallerHeight, tooMuch, type KeepUpView, type Step } from '../src/services/keepUp.ts';
+import { DelayMeter, cleanSize, nextStep, pictureSize, smallerHeight, tooMuch, type KeepUpView, type Step } from '../src/services/keepUp.ts';
 
 const run = (speed: number, parts: number, m = new DelayMeter(4)) => {
   for (let i = 0; i < parts; i++) m.part(4000 / speed);
@@ -94,6 +94,21 @@ test('a new run begins again, but for the average over as much as there is; a st
   assert.deepEqual([m.behind(1.1), m.average(4), m.averageUpTo(160)], [0, null, null]);
 });
 
+test('all that was measured since the last step: how much film, and how fast that was on the whole', () => {
+  const m = run(5, 12);
+  run(0.8, 48, m);
+  m.part(4000, 2);
+  const { film, speed } = m.measured;
+  assert.equal(film, 248);
+  near(speed, 248 / (12 * 0.8 + 48 * 5 + 4));
+  m.newRun();
+  assert.deepEqual(m.measured, { film, speed });
+  m.reset();
+  assert.equal(m.measured.film, 0);
+  run(2, 1, m);
+  near(m.measured.speed, 2);
+});
+
 /* --------------------------------- the rule ------------------------------- */
 
 /** A film on the processor whose player runs short, 2 s behind 1.1x. */
@@ -150,6 +165,15 @@ test('the size of a picture is the height of a 16:9 one as wide', () => {
   assert.deepEqual([...sizes(1440, 1080, 1080, 720), ...sizes(720, 576, 576, 384), ...sizes(1080, 1920, 1920)], [1080, 720, 576, 384, 1920]);
   // Its width or height isn't known.
   assert.deepEqual([...sizes(null, 800, 800), ...sizes(1920, null, 534), ...sizes(null, null, 720)], [800, 534, 720]);
+});
+
+test('sizes are remembered as the usual ones that they are as good as', () => {
+  // Rounded widths, a wide film's least height, and 1.85:1.
+  assert.deepEqual([721, 481, 1081, 486, 749, 499, 375, 2154].map(cleanSize), [720, 480, 1080, 480, 720, 480, 360, 2160]);
+  assert.deepEqual([1080, 1440, 960, 640, 360].map(cleanSize), [1080, 1440, 960, 640, 360]);
+  // Steps from those stay clean.
+  for (const size of [2160, 1440, 1080, 720]) assert.equal(cleanSize(smallerHeight(size)!), smallerHeight(size));
+  assert.deepEqual([810, 540, 405, 1215, 240, 0].map(cleanSize), [810, 540, 405, 1215, 240, 0]);
 });
 
 test('a smaller picture has two thirds of the height, an even number, and never less than 360', () => {

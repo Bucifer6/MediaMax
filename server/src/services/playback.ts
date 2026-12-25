@@ -1180,7 +1180,7 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string): { opt
   return {
     opts: { ...opts, ...(faster ? { faster } : {}), ...(smaller ? { smaller } : {}) },
     ladder: cut?.ladder ?? ladder, startRendition: startsLower ? cut!.ladder[0].id : startRendition,
-    note: smaller && (!cut || startsLower) ? filmNotes.startsSmaller(smaller) : null,
+    note: startsLower ? filmNotes.startsSmaller(cut!.begins, [cut!.above.label, cut!.ladder[0].label]) : smaller && !cut ? filmNotes.startsSmaller(smaller) : null,
   };
 }
 

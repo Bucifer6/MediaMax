@@ -213,7 +213,7 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
 export function saveReport(id: string, report: HwDetectReport): void {
   update(id, { report });
   // Another card or driver may be in there: what films have found out about it says nothing any more.
-  speedMemory.clear(`worker:${id}:`);
+  if (speedMemory.clear(`worker:${id}:`)) log.debug(`What films have shown about speed on worker ${workerName(id)} is forgotten: it has sent a new report`);
   const c = connections.get(id);
   if (c) c.detecting = false;
 }

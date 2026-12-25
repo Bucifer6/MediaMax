@@ -438,8 +438,7 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
     createJob: (id, r) => {
       const job = new TranscodeJob(id, {
         ...base, bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
-        // (Only the largest one that was left can have the remembered size.)
-        smaller: base.smaller && { ...base.smaller, height: r.height!, exact: base.smaller.exact && r === ladder[0] },
+        smaller: base.smaller && { ...base.smaller, height: r.height! },
       });
       latest.set(r.id, job);
       return job;

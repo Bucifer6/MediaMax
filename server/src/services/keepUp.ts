@@ -17,8 +17,9 @@ const PART_DELAY_S = 1;
 const STEP_DELAY_S = 2;
 
 export class DelayMeter {
-  /** Seconds spent on each part since the last reset, the latest one last, and how many of them are the present run's. */
+  /** Seconds spent on each part since the last reset, the latest one last, and on all of them; and how many are the present run's. */
   private spent: number[] = [];
+  private total = 0;
   private own = 0;
   private readonly delay = { 1: 0, 1.1: 0 };
 
@@ -32,6 +33,7 @@ export class DelayMeter {
   part(wallMs: number, count = 1): void {
     const seconds = wallMs / 1000;
     for (let i = 0; i < count; i++) this.spent.push(seconds / count);
+    this.total += seconds;
     this.own += count;
     // A part that was made faster only makes good what was lost before: an hour of them must not hide a slowdown.
     for (const speed of [1, 1.1] as const) this.delay[speed] = Math.max(0, this.delay[speed] + Math.min(PART_DELAY_S, seconds - (count * this.partSeconds) / speed));
@@ -53,6 +55,12 @@ export class DelayMeter {
     return latest.length ? (latest.length * this.partSeconds) / latest.reduce((sum, s) => sum + s, 0) : null;
   }
 
+  /** How much film was made since the last reset, in seconds, and how fast that was on the whole. */
+  get measured(): { film: number; speed: number } {
+    const film = this.spent.length * this.partSeconds;
+    return { film, speed: film / this.total };
+  }
+
   private parts(filmSeconds: number): number {
     return Math.ceil(filmSeconds / this.partSeconds);
   }
@@ -67,6 +75,7 @@ export class DelayMeter {
   reset(): void {
     this.newRun();
     this.spent = [];
+    this.total = 0;
   }
 }
 
@@ -135,6 +144,15 @@ export function pictureSize(height: number, source: { width?: number | null; hei
   return source.width && source.height ? Math.max(height, Math.round((height * source.width * 9) / (source.height * 16))) : height;
 }
 
+/** What steps make of the usual sizes. */
+const CLEAN_SIZES = [2160, 1440, 1080, 960, 720, 640, 480, 360];
+/**
+ * A size as it is remembered. Widths are rounded, and many films are a little wider than 16:9 (1332x720 has the size 749): what
+ * is as good as a usual size counts as that. (A little closer than SAME_SIZE. Else a film of this shape might never find one step
+ * up from there among its own sizes.)
+ */
+export const cleanSize = (size: number): number => CLEAN_SIZES.find((clean) => Math.abs(size / clean - 1) < 0.045) ?? size;
+
 /** The next smaller picture: two thirds of the height, so less than half as many pixels. null: it is small enough. */
 export function smallerHeight(h: number): number | null {
   return h <= LEAST_HEIGHT ? null : Math.max(LEAST_HEIGHT, Math.round(h / 3) * 2);
@@ -198,7 +216,6 @@ export interface Level { faster: boolean; height: number | null }
 /** Sizes that are this close are the same: widths are rounded, and many films are a little wider or narrower than 16:9. */
 const SAME_SIZE = 1.05;
 const noLarger = (size: number, than: number): boolean => size <= than * SAME_SIZE;
-const sameSize = (a: number, b: number): boolean => noLarger(a, b) && noLarger(b, a);
 /** One step back from a size that was made smaller. */
 const stepBack = (size: number): number => Math.round(size * 1.5);
 
@@ -207,10 +224,13 @@ interface Learned { faster: number | null; height: number | null }
 
 /**
  * What devices manage, as films have found out there, by kind of work and by how many conversions ran at the time: what
- * was too much with two is too much with three. All sizes are pictureSize's. In memory only: after a restart it is learned again.
+ * was too much with two is too much with three. All sizes are pictureSize's, and clean. In memory only: after a restart it is
+ * learned again.
  */
 export class SpeedMemory {
-  private readonly known = new Map<string, Map<number, Learned>>();
+  /** `latest`: the number of the last thing that was learned there. */
+  private readonly known = new Map<string, { latest: number; counts: Map<number, Learned> }>();
+  private lessons = 0;
 
   /** `device`: ResolvedTarget.physicalKey. It comes first, for clear(). */
   private static key(device: string, k: WorkKind): string {
@@ -220,55 +240,69 @@ export class SpeedMemory {
   /** A film needed this. `height`: the size of its picture then. */
   learn(device: string, kind: WorkKind, level: Partial<Level>, running: number, height: number): void {
     const key = SpeedMemory.key(device, kind);
-    const counts = this.known.get(key) ?? new Map<number, Learned>();
+    const counts = this.known.get(key)?.counts ?? new Map<number, Learned>();
     const { faster, height: size } = counts.get(running) ?? { faster: null, height: null };
     counts.set(running, {
       faster: level.faster ? Math.max(faster ?? 0, height) : faster,
       height: level.height ? Math.min(size ?? Infinity, level.height) : size,
     });
-    this.known.set(key, counts);
+    this.known.set(key, { latest: ++this.lessons, counts });
+  }
+
+  /**
+   * Another number with everything that is learned there about this kind of work, and never the same one again. What a film has
+   * measured before that can't undo it.
+   */
+  latest(device: string, kind: WorkKind): number {
+    return this.known.get(SpeedMemory.key(device, kind))?.latest ?? 0;
   }
 
   /** What a film should begin with when so many run, itself included: everything that was learned with as many or fewer. */
   level(device: string, kind: WorkKind, running: number): Level {
-    const all = [...this.known.get(SpeedMemory.key(device, kind)) ?? []].filter(([n]) => n <= running).map(([, learned]) => learned);
+    const all = [...this.known.get(SpeedMemory.key(device, kind))?.counts ?? []].filter(([n]) => n <= running).map(([, learned]) => learned);
     const sizes = all.flatMap(({ height }) => height ?? []);
     return { faster: all.some(({ faster }) => faster !== null), height: sizes.length ? Math.min(...sizes) : null };
   }
 
   /**
-   * A film of this size had plenty to spare (plentyForSetting, PLENTY_FOR_SIZE) with so many running, so with fewer the next
-   * ones would as well. With `own` it was made this small because that was remembered, and is that large itself: the
-   * remembered size goes back one step. Without, it is FASTER_PRESET that isn't needed any more, for films up to this size.
-   * Answers whether there was anything to forget.
+   * A film of this size had plenty to spare with so many running, so with fewer the next ones would as well. For its size
+   * (PLENTY_FOR_SIZE): then one step more is fine, whatever size is remembered. Or with FASTER_PRESET (plentyForSetting): then
+   * films up to this size don't need that any more. Answers whether that is news.
    */
-  plenty(device: string, kind: WorkKind, running: number, height: number, own?: number): boolean {
-    const counts = this.known.get(SpeedMemory.key(device, kind));
-    if (!counts || (own !== undefined && this.level(device, kind, running).height !== height)) return false;
-    const back = own === undefined || noLarger(own, stepBack(height)) ? null : stepBack(height);
-    const after = (l: Learned): Learned => (own === undefined
-      ? { ...l, faster: l.faster !== null && noLarger(l.faster, height) ? null : l.faster }
-      : { ...l, height: l.height === null || back === null ? null : Math.max(l.height, back) });
-    let forgotten = false;
+  plenty(device: string, kind: WorkKind, running: number, what: keyof Level, size: number): boolean {
+    const after = (l: Learned): Learned => (what === 'height'
+      ? { ...l, height: l.height && Math.max(l.height, stepBack(size)) }
+      : { ...l, faster: l.faster !== null && noLarger(l.faster, size) ? null : l.faster });
+    const counts = this.known.get(SpeedMemory.key(device, kind))?.counts ?? new Map<number, Learned>();
+    let news = false;
     for (const [n, learned] of counts) {
       if (n > running) continue;
       const left = after(learned);
-      forgotten ||= left.faster !== learned.faster || left.height !== learned.height;
+      news ||= left[what] !== learned[what];
       counts.set(n, left);
     }
-    return forgotten;
+    return news;
   }
 
-  /** Forget everything, or what is known of the devices whose key begins like this. */
-  clear(devices = ''): void {
-    for (const key of this.known.keys()) if (key.startsWith(devices)) this.known.delete(key);
+  /** Forget everything, or what is known of the devices whose key begins like this. Answers whether there was anything. */
+  clear(devices = ''): boolean {
+    let any = false;
+    for (const [key, { counts }] of this.known) {
+      if (!key.startsWith(devices)) continue;
+      any ||= [...counts.values()].some(({ faster, height }) => faster !== null || height !== null);
+      this.known.delete(key);
+    }
+    return any;
   }
 }
 
 export const speedMemory = new SpeedMemory();
 
-/** Whether there is plenty to spare is measured over this much film. */
-export const PLENTY_S = 40;
+/**
+ * Whether there is plenty to spare shows over this much film at least, and over all that was measured: a logo on black at its
+ * beginning, or the credits, can be converted several times as fast as the film itself.
+ */
+export const PLENTY_S = 300;
 /** So fast must a film be for the next ones to begin one step larger: that is 2.25 times the pixels. */
 export const PLENTY_FOR_SIZE = 2.5;
 /**
@@ -284,13 +318,10 @@ export interface Beginning {
   /** Its picture is no taller than this, and that is so many steps down (STEPS_DOWN). */
   height: number;
   stepsDown: number;
-  /** The size of that picture, and the one it would have had. */
+  /** The size of that picture. */
   size: number;
-  own: number;
-  /** What was too much: one step above what is remembered, or above `size` where that is as large already. At most `own`. */
+  /** What was too much: one step above what is remembered, or above `size` where that is as large already. At most its own size. */
   tooMuch: number;
-  /** `size` is the remembered one. Only such a film can show that there is no need for it any more. */
-  exact: boolean;
 }
 
 /** The smallest size that a film may begin with which would have had the size `own`: STEPS_DOWN steps below that. */
@@ -304,10 +335,9 @@ function leastAtStart(own: number): number {
 function beginsWith(height: number, made: number, own: number, remembered: number): Beginning {
   let stepsDown = 0;
   for (let s: number | null = own; s !== null && !noLarger(s, made); s = smallerHeight(s)) stepsDown++;
-  const exact = sameSize(made, remembered);
-  const size = exact ? remembered : made;
+  const size = cleanSize(made);
   const above = stepBack(remembered);
-  return { height, stepsDown, size, own, tooMuch: Math.min(own, noLarger(above, size) ? stepBack(size) : above), exact };
+  return { height, stepsDown, size, tooMuch: Math.min(own, noLarger(above, size) ? stepBack(size) : above) };
 }
 
 /** The same for a film whose picture would be this high. null: it is no larger than what is remembered anyway. */
@@ -322,13 +352,17 @@ export function beginning(remembered: number | null, ownHeight: number, source: 
 /**
  * And for a film in Auto: those of its sizes that its player can still choose from. (From abr.ts buildLadder: the largest
  * first, and all with a height.) One that is larger than what is remembered stays as well when the next smaller one is more
- * than STEPS_DOWN steps down, or there is none: these sizes can lie further apart than steps.
+ * than STEPS_DOWN steps down, or there is none: these sizes can lie further apart than steps. `above`: the one of those that go
+ * which is nearest to what was too much.
  */
-export function cutToSize<R extends { height: number | null }>(ladder: R[], remembered: number | null, source: Parameters<typeof pictureSize>[1]): { ladder: R[]; begins: Beginning } | null {
+export function cutToSize<R extends { height: number | null }>(ladder: R[], remembered: number | null, source: Parameters<typeof pictureSize>[1]): { ladder: R[]; begins: Beginning; above: R } | null {
   if (remembered === null || !ladder.length) return null;
   const size = (r: R) => pictureSize(r.height!, source);
   const own = size(ladder[0]);
   const mayBegin = (r?: R): boolean => !!r && noLarger(leastAtStart(own), size(r));
   const left = ladder.filter((r, i) => noLarger(size(r), remembered) || !mayBegin(ladder[i + 1]));
-  return left.length < ladder.length ? { ladder: left, begins: beginsWith(left[0].height!, size(left[0]), own, remembered) } : null;
+  if (left.length === ladder.length) return null;
+  const begins = beginsWith(left[0].height!, size(left[0]), own, remembered);
+  const away = (r: R): number => Math.abs(size(r) - begins.tooMuch);
+  return { ladder: left, begins, above: ladder.slice(0, -left.length).reduce((a, b) => (away(b) < away(a) ? b : a)) };
 }
