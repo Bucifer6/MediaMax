@@ -244,21 +244,27 @@ it while the player runs short, even if a faster one would have followed.
 With `node scripts/conversion-rig.mjs` on 2026-12-25, on a shared cloud machine with 4 cores (Intel Xeon at 2.3 GHz), Linux,
 without a graphics card. The films are test pictures with noise, 1080p H.264 at 12.5 Mbit/s with AC-3 sound; this machine converts
 one of them about three times as fast as it plays. The versions ran in turn, one run at a time; 1.0.58 as it was on that day
-(3af8043). "Keys" is how conversions pause on Windows, tried here on Linux.
+(3af8043). "Keys" is how conversions pause on Windows, tried here on Linux. The rows about *Auto* come from the web app itself in
+Chromium, driven by a script that isn't in the repository, with a 1080p HEVC film and the converter of `encoder-09`.
 
 | Check | 1.0.56 | 1.0.57 | 1.0.58 | Wanted |
 |---|---|---|---|---|
 | `start`: first part of a film beside three that are each 20 s ahead (alone: 1.6 s); the middle of 4 runs | 6.7 s (6.3–8.0) | 6.7 s (6.5–7.8) | 1.5 s (1.4–1.8) with signals, 2.1 s (1.8–2.4) with keys | under 2.5 s, 3.5 s with keys |
-| `skip`: longest wait when skipping ahead, back, to the last converted part and playing on over its end | 47.6 to 49.5 s in each of 3 rounds | 4.7 s, 3 rounds | **5.07 s**: one of 64 waits in 16 rounds was over 5 s | 5 s at most |
+| `skip`: longest wait after a skip four to five minutes ahead | 1.5 s (3 skips) | 1.7 s (10) | 1.8 s (20) | 5 s at most |
+| Back, to before all that is converted there | 1.5 s (3) | 1.6 s (10) | 1.8 s (20) | the same |
+| To the last converted part, and on over its end | 0.04 s (3), then the film **stood still for 42 to 44 s** each time | 1.1 s (10), no stop at the end | 0.03 s (20), no stop at the end | the same |
+| To just beyond the converter: three parts after the one it is making | 4.3 s (3) | 4.5 s (10) | **5.06 s**: one of 20 was over 5 s | the same |
 | `copy`: a 4K HDR film with a 1080p copy, browser without HEVC | converts the picture: 116 CPU-seconds in 30 s | nothing converted but the sound: 0.9 | the same: 0.8 | no picture converted |
-| `skipper`: one viewer skips every 5 s beside three others, 3 minutes, twice each | | | the others never stopped, with and without making room | no longer than without |
+| `skipper`: one viewer skips every 5 s beside three others, 3 minutes, three times each | | | the others never stopped, with and without making room. The one who skips waited 4.4 to 4.9 s as a rule (the middle of each run); in the last two runs 6 of 72 skips had no picture after 5 s | the others stop no longer than without |
 | `encoder-105`: a converter at 1.05 times the film's speed, 10 minutes | | | faster setting after 50 s, never a smaller picture, no stop | never a smaller picture |
 | The same without a faster setting left | | | never a smaller picture, no stop | never a smaller picture |
 | `encoder-09`: at 0.9 times, 5 minutes | | | faster setting after 19 s, no stop after that | one more stop at most |
 | The same without a faster setting left (the control) | | | 720p after 32 s, once; no stop after that | exactly one smaller picture |
 | `remember`: the next two films on that converter, quality picked by hand | | | begin at 720p, no stop, no step | the same |
-| The same in *Auto*, in the web app itself (Chromium) | | 3 stops, 11 s in all, in each film | **the same as 1.0.57**: nothing is remembered | begin smaller, no stop |
-| `together`: three viewers, one skips while another starts, 5 minutes | | | no error, nothing left, every run and pause in the log | the same |
+| *Auto* in Chromium: the first film, 4 minutes of it, without a faster setting left | | 6 stops, 25 s in all | tried three times: 5, 5 and 11 stops, 20 to 25 s in all | |
+| The same with the faster setting left | | | tried twice: 3 and 4 stops, 11 and 14 s in all | |
+| *Auto* in Chromium: the next film | | the same again: 5 stops, 22 s | when the first one has taught the server something (4 of those 5 did, after 1.5 to 3 minutes): **no stop**, at 720p or with the faster setting; otherwise the same again | begin smaller, no stop |
+| `together`: three viewers, one skips while another starts, 5 minutes, twice | | | no error, nothing left, every run and pause in the log. The longest wait after a skip was **6.4 s** in the first run (27 skips) and 3.6 s in the second (29) | no error, nothing left, all in the log |
 | `ending`: the server is stopped while a film is paused | | | no converter and no folder left | the same |
 
 - Until the first step at 0.9 times the speed the film stopped for about 0.4 s every 4 s: 3 times before the faster setting, 6 times
@@ -266,11 +272,16 @@ one of them about three times as fast as it plays. The versions ran in turn, one
 - When the converter was fast again, the next film still began at 720p. After 300 s of it had been converted (2.5 minutes here), the
   film after that had its own size again.
 - **Skipping ahead to just beyond the converter**: up to three parts beyond the one it is making the server waits for it, since a new
-  start takes about as long on a slow computer. At three times the film's speed that is up to 5.3 s.
+  start takes about as long on a slow computer. For a film alone, converted at three times its speed, that is up to 5.3 s by the
+  numbers. (Two runs before these, with the places closer together, had 5.07 s once, in such a skip.)
+- **Beside other films a skip takes longer, and 5.3 s is no limit there**: every new start shares the processor with them. See
+  `skipper`, where the viewer skips on after 5 s, so that the longest waits were never seen to their end, and `together`.
 - **In *Auto* the web app is quicker than the server** when the converter is only a little too slow: with less than 2.5 s in hand for
-  2 s it goes down to the next quality itself, here after 18 s. The faster setting would come after 19 s, and a smaller picture for the
-  next films after 32 s (the server wants to see at least 16 s of film first). So the server learns nothing, the next film begins at
-  1080p again, and after 66 s the app goes back up. That was so in 1.0.57 as well.
+  2 s it goes down to the next quality itself, here after 18 to 22 s, and by then and during the change the picture has stood still
+  for 11 s in all. The faster setting would come after 19 s, and a smaller picture for the next films after 32 s (the server wants to
+  see at least 16 s of film first), so the server learns nothing from that. About 50 s later the app goes back up, with more film in
+  hand, and stays there for 14 to 53 s: only when that is long enough does the server learn. After a film that was left before, the
+  next one begins in the same way. (1.0.57 has no such memory.)
 - **On an overloaded server the others may stop earlier** than without making room, by at most the lead that they gave: about 15 s
   each. Four of these films together don't overload this machine, so nobody stopped here.
 - While a film is held for another, its player can wait more than 10 s for the next part. hls.js then asks for it again; the picture
