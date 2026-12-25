@@ -159,6 +159,20 @@ What the server does while it converts a film:
   Sonarr and Radarr can replace the file once the film is closed.
 - **It gets over trouble.** A run that is stuck or cut short is made again. A network share or provider that is away has two
   minutes to come back. A worker that is lost hands over to the next entry (see [REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md)).
+- **Films make room for each other.** A film that has just started, skipped or changed quality, or whose player is about to
+  run out, gets more of the machine: other conversions there that are well ahead of their viewers stand still meanwhile. Their
+  viewers don't notice, and for one viewer others stand still for at most 20 seconds in any minute.
+- **A film that can't keep up gets a faster setting.** When a processor converts it more slowly than it plays, and its player
+  is about to run out, it goes on with `superfast` instead of the *Encoder preset* of the settings. The picture stays almost the same.
+- **Then a smaller picture**: two thirds of the height (1080p, 720p, 480p), at most twice and never below 360p, and only when
+  making room didn't help and the film's file can be read fast enough. In the middle of a film this happens only in Chrome, Edge
+  and other Chromium browsers, with *Original* or a quality picked by hand. Everywhere else a film keeps its size and the next one
+  starts smaller. In *Auto* the player stays in charge of the size: the next film only has fewer large ones in its list. During a
+  film the picture never gets larger again, and a remote worker's picture never gets smaller.
+- **What a device manages is remembered**, and the next films of the same kind begin with it. *Why* in Stats for nerds then says
+  *"Starting at 720p: this server could not keep up at 1080p"*. A film with plenty to spare gives one step back to the ones after
+  it. All of it is forgotten when the server restarts, when the transcoding settings change and after a new hardware test.
+- *Admin → Overview* says so beside a film that got the faster setting or a smaller picture. The limits behind all this are in [PERFORMANCE.md](PERFORMANCE.md#when-a-conversion-is-too-slow).
 - **A full segment disk stops nothing for good.** The finished parts stay, and the film goes on when there is room;
   *Admin → Overview* shows *"The segment disk is full"*. The disk is the one with `VIBE_TRANSCODE_DIR`. Parts already watched
   are not deleted yet, so a long film needs about 4 GB for every 65 minutes at 8 Mbps.

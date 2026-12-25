@@ -197,7 +197,7 @@ compare the columns, not the numbers with a real TV.
 - Finding the newest segment resumes from the last one found instead of checking every segment file from the start
   of the run (thousands of synchronous file checks per request late in a film).
 
-### Conversions (`services/filmRuns.ts`, `services/pauseControl.ts`, `services/fileChoice.ts`)
+### Conversions (`services/filmRuns.ts`, `services/pauseControl.ts`, `services/fileChoice.ts`, `services/room.ts`, `services/keepUp.ts`, `services/readTest.ts`)
 
 Measured on 2026-12-22 on a 4-core Linux machine without a graphics card, before the work began. Use the numbers to compare.
 
@@ -214,6 +214,29 @@ Measured on 2026-12-22 on a 4-core Linux machine without a graphics card, before
   stay in use while the film is watched.
 - **A skip no longer has finished parts made a second time**: each run ends where they begin, and the next goes on after them.
 - **An equal copy plays instead of being converted**, or the one that is less work is converted.
+- **Films make room for each other, and a film that can't keep up gets a faster setting, then a smaller picture**: see below.
+
+#### When a conversion is too slow
+
+"Ahead" is what is finished without a gap from the part that the player asked for last; "in hand" is what the player has loaded
+and not shown yet, as far as the server can tell. Both are seconds of film, whatever the length of a part.
+
+| Rule | Limits |
+|---|---|
+| A film asks for room | less than 8 s ahead in the first 20 s after a start, a skip or a change of quality (once it has had 8 s: less than 4 s), or its player runs short |
+| Running short | a player waits for a part that isn't finished and has less than 10 s in hand |
+| A film gives room | with 16 s ahead, until that is down to 8 s; or with 30 s in its player's hands, until that is down to 16 s (not in *Auto* in the phone and TV apps); one that is prepared and not started always does. Only on the same machine |
+| Limits of that | for one viewer others stand still at most 20 s in any minute, counted only while a converter really stands still; a film let go is left alone for 2 s |
+| Faster setting | processor only: 2 s behind 1.1 times the film's speed, and the player runs short (or has never said where it is). `superfast` is about 1.4 times as fast as `veryfast` at 1080p. In fMP4 only `veryfast` can change in the middle of a film; slower presets change with the next one |
+| Smaller picture | not on a remote worker; no faster setting left; the player runs short; for 4 s on end nobody could make room, or the film has asked for 60 s; 2 s behind the film's speed; and slower than the film both over its latest 16 s and over its latest 160 s (or all since the last step) |
+| Size of a step | two thirds of the height, at most two steps below the film's own size, never below 360 |
+| What counts as delay | at most 1 s for one look at the finished parts (every 0.5 s); not pauses, nor a run's first part |
+| Test of the file | before the picture gets smaller: up to 64 MB in at most 1.5 s, at a place the converter hasn't read yet; it must come twice as fast as the film plays. Tested again after 5 minutes at the earliest |
+| Remembered | for a device, a kind of work (output codec, source above 1080p, HDR, burned-in subtitles) and as many conversions at once, or more |
+| Given back | on average over at least 300 s of film: 2.5 times the film's speed gives the next films a picture half as high again. The preset comes back when the film ran with `superfast` at 1.6 times (`veryfast`), 2.4 (`faster`), 3 (`fast`), 3.8 (`medium`), up to 11.8 (`veryslow`). One thing for each film |
+
+A film whose speed swings strongly around real time can still be lowered: a slow stretch is enough that brings both averages below
+it while the player runs short, even if a faster one would have followed.
 
 ### Web client (`web/src/`)
 

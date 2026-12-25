@@ -58,6 +58,18 @@ at once (404).
 Uploads are read in full before they are written: ffmpeg 6.1 closes its connection right after the last chunk without
 waiting for the answer, and with a file stream applying backpressure Node dropped the unread rest as "aborted".
 
+## When a worker is too slow
+
+- **Films on one worker make room for each other**, as films on the server do: one that starts or runs short has the others wait that
+  are well ahead (see [PLAYBACK.md](PLAYBACK.md#conversions)). Films on another machine don't. A Windows worker takes part from 1.0.57 on.
+- **The faster setting works on a worker too**, when its CPU does the converting and the entry's *Encoder settings* don't set a
+  preset of their own.
+- **The picture never gets smaller**, in this film or the next, and no size is remembered for a worker. From the server a
+  worker on a slow connection looks just like one that converts slowly.
+- What films have shown about a worker is forgotten when it sends a new hardware report.
+- **A Windows worker with an FFmpeg of its own** that doesn't know the pause keys can't make room. The server can't tell, so a film
+  that asks for room there uses up its 20 seconds for that minute and gains nothing. The FFmpeg that comes with Vibe knows the keys.
+
 ## Failures
 
 - **Worker offline** when a job starts: the entry is skipped.

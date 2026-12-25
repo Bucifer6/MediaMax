@@ -263,6 +263,11 @@ film that is giving way doesn't ask for room. Prepared starts nobody has pressed
 left, give way at once. Otherwise nothing is held while a player is waiting for it. Live TV, downloads, Play To and
 repackaging neither ask nor give.
 
+*Corrected 2026-12-25, as built:* a quality the player has left ends by itself, and the qualities of one film never make
+room for each other, so with one film alone nothing is ever held. Once a film has had its 8 s of lead, it asks again only
+below 4 s. A film that was let go is left alone for 2 s, except by a film that nobody has been held for since its start.
+The 20 s count only while a converter really stands still.
+
 ## Part 4: keep up
 
 **Running short** means: a player is asking for a part that isn't finished, and it has less than 10 s of film left in
@@ -309,6 +314,11 @@ setting may follow.
 10. **What people see.** The dashboard shows one note per film, for example "Picture lowered to 720p: this server could
     not convert 1080p as fast as it plays", or "Reading the file is slower than playback: check the disk or network
     share". A viewer who starts at a remembered smaller size sees it in the player's statistics.
+
+*Added 2026-12-25, as built:* point 3: the smaller picture waits for a part that is more than half done, and making room
+counts as tried when nobody could give any for 4 s on end, or after a minute of asking. Point 8: sizes are remembered as
+those of a 16:9 picture as wide, so that wide and narrow films can go by them; and every conversion of a picture on the
+device counts as running, live TV, downloads and Play To included.
 
 A 4K HDR film on the CPU alone will still stop on a small server: decoding it takes most of a 4-core machine. The note
 then tells the admin to turn on hardware conversion. Part 1 avoids most of these.

@@ -187,7 +187,7 @@ children, Home rows, search, My List and similar) leave it out to keep payloads 
 | GET 🔑 | `/playback/bandwidth-test` | `?bytes=N` | `N` random (incompressible) bytes, clamped to 8 KiB…`streaming.bandwidthTestMaxBytes` (20 MB); `Cache-Control: no-store, no-transform`. Rate-limited per user (30 requests / 200 MB per minute → 429). Time the body to estimate throughput |
 | GET 🔑 | `/stream/hls/:sessionId/r<N>.m3u8`, `r<N>_seg<n>.ts\|m4s`, `r<N>_init.mp4` | | Adaptive transcodes: rendition playlists and segments referenced by `master.m3u8` |
 | GET 🔑 | `/stream/download/:itemId` | | original file as attachment (needs `allowDownloads`) |
-| GET 🛡️ | `/sessions` | | `ActiveSession[]` (`transcodeInfo.notes`: what holds a converted film up, now only *"The segment disk is full"*) |
+| GET 🛡️ | `/sessions` | | `ActiveSession[]` (`transcodeInfo.notes`: what there is to say about a film's conversion, in English: *"The segment disk is full"*, *"Faster setting used: …"*, *"Picture lowered to 720p: …"*, *"Reading the file is slower than playback: …"*, *"4K HDR is too much for this server's processor: …"*) |
 | DELETE 🛡️ | `/sessions/:id` | `?reason=` | `{ ok: true }` |
 
 `PlaybackInfo.url` is server-relative and already contains `?token=`; prepend the server base URL.
@@ -201,6 +201,11 @@ the server may then play an equal copy instead. The answer names the file (`medi
 off) and `mainFile { mediaId, bitrate, speedOnly }` (`speedOnly`: only the measured connection speed was against the main file), and
 `reasons` says so first, for example *"Playing the 1080p version: the 4K file would need converting"*. Take the track numbers from this
 answer: another file has others. With `mediaId` that file always plays, and without `tracksFrom` everything is as before.
+
+**A smaller picture.** When the server can't convert a film as fast as it plays, it may make the picture smaller. A client that can go on
+when the size changes in the middle of a stream with one variant, without a new playlist, says so with `midFilmSize: true`. Without it, and
+always with `adaptive: true`, the size of the picture is only changed by the client. The next film can start smaller for any client; `reasons` then has a line like
+*"Starting at 720p: this server could not keep up at 1080p"*.
 
 **Progress reports of a converted film.** `playbackRate` (0.25 to 4) when the player isn't at normal speed. `seeked: true` as soon as the
 viewer skips within the stream: only `positionMs`, `state` and `playbackRate` count then, nothing is saved, and an unknown session
