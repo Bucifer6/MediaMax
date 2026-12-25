@@ -254,7 +254,7 @@ Chromium, driven by a script that isn't in the repository, with a 1080p HEVC fil
 | Back, to before all that is converted there | 1.5 s (3) | 1.6 s (10) | 1.8 s (20) | the same |
 | To the last converted part, and on over its end | 0.04 s (3), then the film **stood still for 42 to 44 s** each time | 1.1 s (10), no stop at the end | 0.03 s (20), no stop at the end | the same |
 | To just beyond the converter: three parts after the one it is making | 4.3 s (3) | 4.5 s (10) | **5.06 s**: one of 20 was over 5 s | the same |
-| `copy`: a 4K HDR film with a 1080p copy, browser without HEVC | converts the picture: 116 CPU-seconds in 30 s | nothing converted but the sound: 0.9 | the same: 0.8 | no picture converted |
+| `copy`: a 4K HDR film with a 1080p copy, browser without HEVC | converts the picture: 116 CPU-seconds in 30 s | nothing converted, only repacked: 0.9 | the same: 0.8 | no picture converted |
 | `skipper`: one viewer skips every 5 s beside three others, 3 minutes, three times each | | | the others never stopped, with and without making room. The one who skips waited 4.4 to 4.9 s as a rule (the middle of each run); in the last two runs 6 of 72 skips had no picture after 5 s | the others stop no longer than without |
 | `encoder-105`: a converter at 1.05 times the film's speed, 10 minutes | | | faster setting after 50 s, never a smaller picture, no stop | never a smaller picture |
 | The same without a faster setting left | | | never a smaller picture, no stop | never a smaller picture |

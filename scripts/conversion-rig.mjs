@@ -27,11 +27,11 @@ Checks
   skip         far ahead, back, to the end of the converted part and just beyond the converter, ten times
   copy         a 4K HDR film with a 1080p copy, in a browser that only plays H.264
   skipper      one viewer skips every 5 s beside three others, with and without making room
-  encoder-105  a converter that is a little faster than the film, with and without the faster setting
-  encoder-09   a converter that is a little slower than the film, with and without the faster setting
-  remember     films one after another on a converter that is too slow, then on one that is fast again
+  encoder-105  a converter that is a little faster than the film, with and without the faster setting (not on Windows)
+  encoder-09   a converter that is a little slower than the film, with and without the faster setting (not on Windows)
+  remember     films one after another on a converter that is too slow, then on one that is fast again (not on Windows)
   together     three viewers with different qualities: one skips while another starts
-  ending       every player is closed and the server is stopped while a film is paused
+  ending       every player is closed and the server is stopped while a film is paused (not on Windows)
   all          all of them
 
 Options
@@ -52,6 +52,11 @@ Options
                         (without comparing) and together; start and skip also need --transcodes <its transcode folder>
   --help`;
 
+const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'];
+/** With these there is no faster setting left. */
+const NO_FASTER = ['ultrafast', 'superfast'];
+const TEST_WORDS = ['no-room', 'no-keep-up'];
+
 const { values: options, positionals } = readOptions({
   allowPositionals: true,
   options: {
@@ -62,11 +67,25 @@ const { values: options, positionals } = readOptions({
 
 function readOptions(known) {
   try {
-    return parseArgs(known);
+    const read = parseArgs(known);
+    checkValues(read.values);
+    return read;
   } catch (e) {
     console.error(`${e.message.split('. ')[0]}. See --help`);
     process.exit(1);
   }
+}
+
+/** Refused before anything starts: with a value like these a check would wait for ever, or pass without having measured anything. */
+function checkValues(given) {
+  for (const [name, whole] of [['minutes', false], ['rounds', true], ['pairs', true]]) {
+    if (given[name] === undefined) continue;
+    const n = Number(given[name]);
+    if (!(n > 0 && n < Infinity) || (whole && !Number.isInteger(n))) throw new Error(`--${name} takes a ${whole ? 'whole ' : ''}number above 0, not "${given[name]}"`);
+  }
+  if (given.setting !== undefined && !PRESETS.includes(given.setting)) throw new Error(`--setting takes one of ${PRESETS.join(', ')}, not "${given.setting}"`);
+  const unknown = given.test?.split(',').filter((word) => !TEST_WORDS.includes(word)) ?? [];
+  if (unknown.length) throw new Error(`--test takes ${TEST_WORDS.join(' and ')}, not "${unknown.join(',')}"`);
 }
 
 const WINDOWS = process.platform === 'win32';
@@ -321,6 +340,8 @@ class Server {
     }));
     try {
       await until(async () => (await fetch(`${s.base}/api/v1/system/info`).catch(() => null))?.ok, 60, 'the server\'s start');
+      // One that doesn't read this (before 1.0.57) would be measured as it is, and the result would say otherwise.
+      if (words.length && !s.lines(/VIBE_CONVERSION_TEST=/).length) throw new Error(`this server doesn't know VIBE_CONVERSION_TEST=${s.words}: that takes 1.0.57 or later`);
       await s.setUp(preset);
       await s.meet();
       return s;
@@ -835,7 +856,7 @@ function watchConverters(server) {
         ...stood.filter((s) => !server.log.some((l) => near(s.at, l) && (l.text.includes(`Conversion ${s.id}: paused`) || l.text.includes(`Room: ${s.id} is held`)))).map((s) => `${s.id} stood still`),
       ];
     },
-    seen: () => ({ runs: runs.size, stoodStill: LINUX ? stood.length : null }),
+    seen: () => ({ runs: runs.size, stoodStill: LINUX && !options.keys ? stood.length : null }), // (a pause by key can't be seen from outside)
   };
 }
 
@@ -871,7 +892,7 @@ async function besideSkipper(test, skips, length) {
     return {
       othersAheadS, others: { stops: sum(stops.map((s) => s.stops)), seconds: round(sum(stops.map((s) => s.seconds))), each: stops },
       skipper: skips ? { skips: waits.length, medianS: round(waits.toSorted((a, b) => a - b)[waits.length >> 1] / 1000, 2), longestS: longest(waits), noPictureIn5s: skipped.filter((w) => w.open).length } : p.stops(since),
-      held: server.lines(/Room: \S+ is held/, since).length, steps: server.lines(/faster setting from part|picture lowered/).length,
+      held: server.child ? server.lines(/Room: \S+ is held/, since).length : null, steps: server.child ? server.lines(/faster setting from part|picture lowered/).length : null,
     };
   });
 }
@@ -908,7 +929,7 @@ const checks = {
       await until(() => others.every((p) => p.madeFrom(1) >= 5), 120, 'three films that are 20 s ahead');
       const ahead = others.map((p) => p.madeFrom(1) * PART_S);
       const p = await play('last', FILMS[3], { kbps: 8000 });
-      return { firstS: round((await p.goingOn()) / 1000, 2), aloneS, othersAheadS: ahead, held: server.lines(/Room: \S+ is held/).length };
+      return { firstS: round((await p.goingOn()) / 1000, 2), aloneS, othersAheadS: ahead, held: server.child ? server.lines(/Room: \S+ is held/).length : null };
     });
     return { must: `the first part in under ${must} s`, ok: result.firstS < must && clean(result), ...result };
   },
@@ -1007,7 +1028,7 @@ const checks = {
   async 'encoder-09'() {
     const runs = [];
     for (const preset of settings()) runs.push(await slowFilm(0.9, preset, minutes(10)));
-    const good = (r) => r.stopsAfter?.stops <= 1 && clean(r) && smallerSteps(r) === (r.setting === 'superfast' ? 1 : 0);
+    const good = (r) => r.stopsAfter?.stops <= 1 && clean(r) && smallerSteps(r) === (NO_FASTER.includes(r.setting) ? 1 : 0);
     return { must: 'at most one more stop after the first step; without the faster setting exactly one smaller picture', ok: runs.every(good), runs };
   },
 
@@ -1086,14 +1107,15 @@ const checks = {
         why[what] = (why[what] ?? 0) + 1;
       }
       return {
-        calm: calm.stops(since), skips: waits.length, longestSkipS: longest(waits), skipsOver5s: waits.filter((ms) => ms > 5000).length, starts: starts.length, longestStartS: longest(starts), log: why,
-        converters: seen?.seen() ?? null, unexplained: seen?.unexplained() ?? null, warnings: server.lines(/^\[(WARN|ERROR)\]/, since).map((l) => l.text.slice(0, 200)),
+        calm: calm.stops(since), skips: waits.length, longestSkipS: longest(waits), skipsOver5s: waits.filter((ms) => ms > 5000).length, starts: starts.length, longestStartS: longest(starts), log: server.child ? why : null,
+        converters: seen?.seen() ?? null, unexplained: seen?.unexplained() ?? null, warnings: server.child ? server.lines(/^\[(WARN|ERROR)\]/, since).map((l) => l.text.slice(0, 200)) : null,
       };
     });
-    return { must: 'no error, nothing left after closing, a line in the log for every run and pause', ok: clean(result) && !result.unexplained?.length, ...result };
+    return { must: 'no error, nothing left after closing, a line in the log for every run and pause', ok: clean(result) && (result.unexplained ? !result.unexplained.length : null), ...result };
   },
 
   async ending() {
+    if (WINDOWS) throw new Error('on Windows this script can only end the server at once, without its own clearing up: this check can\'t be made there');
     const server = await Server.start();
     try {
       const p = await new Player(server, 'viewer', { kbps: 4000 }).play(FILMS[0]);
@@ -1122,7 +1144,7 @@ async function main() {
   const unknown = names.filter((n) => !checks[n]);
   if (unknown.length) throw new Error(`There is no check ${unknown.join(', ')}. Checks: ${Object.keys(checks).join(', ')}, all`);
   const own = names.filter((n) => !['start', 'skip', 'copy', 'skipper', 'together'].includes(n));
-  if (options.server && (own.length || options.keys || options.signals)) throw new Error(`Only with a server that this script starts itself: ${[...own, options.keys && '--keys', options.signals && '--signals'].filter(Boolean).join(', ')}`);
+  if (options.server && (own.length || options.keys || options.signals || options.test)) throw new Error(`Only with a server that this script starts itself: ${[...own, options.keys && '--keys', options.signals && '--signals', options.test && '--test'].filter(Boolean).join(', ')}`);
   if (options.keys && !(await knowsKeys())) throw new Error(`${converter('ffmpeg')} can't be paused with keys: use the one that comes with Vibe (--ffmpeg)`);
   fs.mkdirSync(work, { recursive: true });
   if (!options.server) {
