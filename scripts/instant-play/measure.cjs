@@ -75,6 +75,16 @@ async function waitFor(fn, ms, what) {
   throw new Error(`Timed out waiting for ${what}`);
 }
 
+/** Tells the server to stop and waits until it has: until then it still writes to its data folder, which is deleted next. */
+async function stop(server) {
+  if (server.exitCode !== null || server.signalCode !== null) return;
+  const gone = new Promise((r) => server.once('exit', r));
+  server.kill('SIGTERM');
+  const slow = setTimeout(() => server.kill('SIGKILL'), 15000); // it gives itself 10 s
+  await gone;
+  clearTimeout(slow);
+}
+
 /** What Chromium's web player sends (deviceProfile.ts, Auto quality). */
 const PROFILE = {
   videoCodecs: ['h264', 'vp9', 'vp8', 'av1'], audioCodecs: ['aac', 'mp3', 'opus', 'vorbis', 'flac'],
@@ -228,7 +238,7 @@ const median = (xs) => {
     process.exitCode = 1;
   } finally {
     await browser?.close();
-    server.kill('SIGTERM');
+    await stop(server);
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\nPlayback start latency (${LABEL}, median of ${RUNS} runs, ms)`);
