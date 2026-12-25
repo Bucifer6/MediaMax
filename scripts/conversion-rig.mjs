@@ -24,7 +24,7 @@ const HELP = `node scripts/conversion-rig.mjs <check...> [options]
 
 Checks
   start        a film starts beside three others that are each 20 s ahead of their viewers
-  skip         ahead, back, and on to the end of the converted part, ten times
+  skip         far ahead, back, to the end of the converted part and just beyond the converter, ten times
   copy         a 4K HDR film with a 1080p copy, in a browser that only plays H.264
   skipper      one viewer skips every 5 s beside three others, with and without making room
   encoder-105  a converter that is a little faster than the film, with and without the faster setting
@@ -80,6 +80,8 @@ const sum = (list) => list.reduce((a, b) => a + b, 0);
 
 /** Set when a check can't go on: a player that is open has lost its session, or a server has ended. */
 let broken = null;
+/** Set when the whole script is broken off: then `broken` stays, and no server is started any more. */
+let over = false;
 /** Waits until `test` gives something, looking often. */
 async function until(test, seconds, what) {
   const end = performance.now() + seconds * 1000;
@@ -164,7 +166,7 @@ if [ -n "$film" ] && [ -n "$speed" ]; then
     set -- "$@" "$a"
   done
 fi
-exec "${path.resolve(converter('ffmpeg'))}" "$@"
+exec "${converter('ffmpeg')}" "$@"
 `, { mode: 0o755 });
   }
 
@@ -298,6 +300,7 @@ class Server {
       VIBE_FFMPEG: slow ?? converter('ffmpeg'), VIBE_FFPROBE: converter('ffprobe'), ...(words.length ? { VIBE_CONVERSION_TEST: words.join(',') } : {}),
     });
     s.words = words.join(',');
+    if (over) throw broken;
     s.child = spawn(command, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     running.add(s);
     const file = fs.createWriteStream(path.join(work, 'server.log'), { flags: 'a' });
@@ -312,13 +315,20 @@ class Server {
     }
     s.gone = new Promise((resolve) => s.child.once('exit', (code, signal) => {
       file.end();
-      if (running.delete(s)) broken = new Error(`the server ended by itself (${signal ?? code}): see ${path.join(work, 'server.log')}`);
+      running.delete(s);
+      if (!s.stopping) broken = new Error(`the server ended by itself (${signal ?? code}): see ${path.join(work, 'server.log')}`);
       resolve();
     }));
-    await until(async () => (await fetch(`${s.base}/api/v1/system/info`).catch(() => null))?.ok, 60, 'the server\'s start');
-    await s.setUp(preset);
-    await s.meet();
-    return s;
+    try {
+      await until(async () => (await fetch(`${s.base}/api/v1/system/info`).catch(() => null))?.ok, 60, 'the server\'s start');
+      await s.setUp(preset);
+      await s.meet();
+      return s;
+    } catch (e) {
+      // Nobody else knows it yet, and the next check begins with the same data.
+      await s.stop();
+      throw e;
+    }
   }
 
   async call(method, route, body, headers = this.headers) {
@@ -385,14 +395,15 @@ class Server {
   }
 
   async stop() {
-    if (!running.delete(this)) return this.gone;
+    if (!running.has(this) || this.stopping) return this.gone;
+    this.stopping = true;
     this.child.kill('SIGTERM');
     const slow = setTimeout(() => this.child.kill('SIGKILL'), 15_000); // it gives itself 10 s
     await this.gone;
     clearTimeout(slow);
   }
 }
-/** The servers that were started here and are at work. */
+/** The servers that were started here and haven't ended yet. */
 const running = new Set();
 
 /* -------------------------------- the player -------------------------------- */
@@ -466,7 +477,7 @@ class Player {
     else this.levels = [...variants].sort((a, b) => a.bitrate - b.bitrate);
     // The server lists the best one for the connection first, and the app begins with that.
     this.level = variants.length ? this.levels.indexOf(variants[0]) : 0;
-    Object.assign(this, { switchedAt: performance.now(), wentUpAt: -Infinity, back: 0, low: null, high: null });
+    Object.assign(this, { switchedAt: null, lookedAt: performance.now(), wentUpAt: -Infinity, back: 0, low: null, high: null });
     this.read(variants.length ? await this.text(this.levels[this.level].url) : text);
   }
 
@@ -533,20 +544,27 @@ class Player {
     const hand = this.inHand();
     if (this.standing) {
       if (hand > 0.02) this.settle();
+      else if (this.standing.why === 'stop') this.chooseLevel(now, hand);
       return;
     }
+    // The app counts from the first picture: until hls.js shows one, it takes the lowest quality for the present one.
+    this.switchedAt ??= now;
     this.position += Math.min(hand, passed);
     this.watched += Math.min(hand, passed);
     if (hand <= passed && this.position < this.info.durationMs / 1000 - 0.5) this.stands('stop');
     for (const n of this.loaded.keys()) if (this.parts?.[n]?.until < this.position - BEHIND_S) this.loaded.delete(n);
-    if (this.auto && this.levels?.length > 1) this.chooseLevel(now, hand);
+    this.chooseLevel(now, hand);
   }
 
   /**
    * Auto, after the web app's abr.ts on a connection that carries every quality: then only what is in hand decides. Down
    * when next to nothing is left for 2 s, up when there is plenty for a while, and each time later once that has gone wrong.
+   * It looks once a second, also while the picture stands still. (Compared with Chromium: the first way down comes at the same
+   * moment and part. Then Chromium stands still about 3 s longer, and it goes back up about 15 s sooner.)
    */
   chooseLevel(now, hand) {
+    if (!this.auto || !(this.levels?.length > 1) || now - this.lookedAt < 1000) return;
+    this.lookedAt = now;
     const since = now - this.switchedAt;
     if (hand < 2.5 && this.level > 0) {
       this.low ??= now;
@@ -569,9 +587,11 @@ class Player {
   changeLevel(by) {
     this.level += by;
     Object.assign(this, { switchedAt: performance.now(), low: null, high: null });
-    // Down at once: what is loaded goes. Up from the next part but one on.
-    const keep = by > 0 ? this.position + PART_S : 0;
-    for (const n of this.loaded.keys()) if (this.parts[n].from > keep || by < 0) this.loaded.delete(n);
+    // Down at once: what is loaded goes. Up: hls.js keeps the part that is shown in a good second, and the one after it.
+    const keep = by > 0 ? Math.floor((this.position + 1.2) / PART_S) + 1 : -1;
+    for (const n of this.loaded.keys()) if (n > keep) this.loaded.delete(n);
+    // A picture that stands still is on the last frame of its part, and hls.js loads that part again as well.
+    if (by < 0 && this.standing) this.position -= 0.01;
     this.restart();
   }
 
@@ -691,6 +711,12 @@ class Player {
     if (this.info.method === 'transcode' && this.server.isFrom('1.0.57')) void this.report(undefined, true);
     if (!this.inHand()) this.restart();
     return this.goingOn(limit);
+  }
+
+  /** How long the first picture took, in seconds. null: there never was one. */
+  firstS() {
+    const [first] = this.waits;
+    return first && !first.open ? round(first.ms / 1000, 2) : null;
   }
 
   /** Until this much more was shown. */
@@ -838,11 +864,13 @@ async function besideSkipper(test, skips, length) {
         await Promise.all([p.skip(to, 5), wait(5)]);
       }
     }
+    p.settle(true);
     const stops = others.map((o) => o.stops(since));
-    const waits = p.waits.filter((w) => w.why === 'skip').map((w) => w.ms);
+    const skipped = p.waits.filter((w) => w.why === 'skip');
+    const waits = skipped.map((w) => w.ms);
     return {
       othersAheadS, others: { stops: sum(stops.map((s) => s.stops)), seconds: round(sum(stops.map((s) => s.seconds))), each: stops },
-      skipper: skips ? { skips: waits.length, medianS: round(waits.toSorted((a, b) => a - b)[waits.length >> 1] / 1000, 2), longestS: longest(waits) } : p.stops(since),
+      skipper: skips ? { skips: waits.length, medianS: round(waits.toSorted((a, b) => a - b)[waits.length >> 1] / 1000, 2), longestS: longest(waits), noPictureIn5s: skipped.filter((w) => w.open).length } : p.stops(since),
       held: server.lines(/Room: \S+ is held/, since).length, steps: server.lines(/faster setting from part|picture lowered/).length,
     };
   });
@@ -856,7 +884,7 @@ async function slowFilm(speed, preset, length) {
     const since = Date.now();
     const p = await play('viewer', FILMS[0], { kbps: 8000 });
     await wait(length * 60);
-    return { setting: preset, minutes: length, watchedS: round(p.watched), firstS: longest([p.waits[0].ms]), ...stepsOf(server, p, since) };
+    return { setting: preset, minutes: length, watchedS: round(p.watched), firstS: p.firstS(), ...stepsOf(server, p, since) };
   });
 }
 const settings = () => (options.setting ? [options.setting] : ['veryfast', 'superfast']);
@@ -886,30 +914,50 @@ const checks = {
   },
 
   async skip() {
+    const PER_FILM = 4;
     const result = await withServer({}, async (server, play) => {
-      const p = await play('viewer', FILMS[0], { kbps: 8000 });
-      await p.goingOn();
-      await p.watch(4);
-      const rounds = [];
-      for (let i = 0; i < Number(options.rounds ?? 10) && !p.dead; i++) {
-        const place = 20 + i * 220;
-        const r = { ahead: await p.skip(place + 80, 120) };
-        const first = Math.floor((place + 80) / PART_S);
+      const seen = { ahead: [], back: [], toLast: [], edge: [], near: [] };
+      const players = [];
+      let p = null;
+      /** Skips to a place that the player doesn't hold, and that is (`made`) or isn't converted: elsewhere nobody would wait for anything. */
+      const skip = async (kind, place, made = false) => {
+        const part = Math.floor(place / PART_S);
+        if (!p.dead && (p.inHand(place) || p.made().has(part) !== made)) throw new Error(`the skip "${kind}" would say nothing: the player has part ${part} already, or it ${made ? 'isn\'t converted yet' : 'is converted'}`);
+        seen[kind].push(round((await p.skip(place, 120)) / 1000, 2));
+      };
+      const rounds = Number(options.rounds ?? 10);
+      for (let i = 0; i < rounds && !p?.dead; i++) {
+        if (i % PER_FILM === 0) {
+          await p?.close();
+          players.push((p = await play('viewer', FILMS[(i / PER_FILM) % FILMS.length], { kbps: 8000 })));
+          await p.goingOn();
+          await p.watch(4);
+        }
+        // So far from the last round that nothing is converted there: after that one's three minutes a fast converter goes on
+        // to three minutes ahead of what the player holds.
+        const place = 260 + (i % PER_FILM) * 500;
+        await skip('ahead', place);
+        const first = place / PART_S;
         await until(() => p.madeFrom(first) >= 45 || p.dead, 240, 'three minutes that are converted');
         // Long enough there for the converter to get to where the three minutes begin.
-        r.back = await p.skip(place + 60);
+        await skip('back', place - 20);
         await p.watch(12);
-        const last = first + p.madeFrom(first) - 1;
-        r.toLast = await p.skip(last * PART_S + 0.5);
+        await skip('toLast', (first + p.madeFrom(first) - 1) * PART_S + 0.5, true);
         // Over the edge of what was converted before, with whatever it takes to get there.
         const before = p.waits.length;
         await p.watch(9);
-        r.edge = Math.max(0, ...p.waits.slice(before).map((w) => w.ms));
-        rounds.push(r);
-        say(`round ${i + 1}: ${JSON.stringify(r)}`);
+        seen.edge.push(longest(p.waits.slice(before).map((w) => w.ms)));
+        // As far beyond the part that is being made as the server still waits for instead of beginning there.
+        const here = Math.floor(p.position / PART_S);
+        await skip('near', (here + p.madeFrom(here) + 3) * PART_S);
+        say(`round ${i + 1}: ${Object.entries(seen).map(([kind, all]) => `${kind} ${all.at(-1)}`).join(', ')}`);
       }
-      const all = p.waits.slice(1).map((w) => w.ms);
-      return { rounds: rounds.length, longestS: longest(all), over5s: all.filter((ms) => ms > 5000).length, ...Object.fromEntries(['ahead', 'back', 'toLast', 'edge'].map((k) => [`${k}S`, rounds.map((r) => round(r[k] / 1000, 2))])) };
+      const { edge, ...skips } = seen;
+      const waits = players.flatMap((one) => one.waits.slice(1));
+      return {
+        rounds: edge.length, longestS: longest(waits.map((w) => w.ms)), skips: sum(Object.values(skips).map((all) => all.length)), over5s: waits.filter((w) => w.ms > 5000).length, stops: waits.filter((w) => w.why === 'stop').length,
+        ...Object.fromEntries(Object.entries(seen).map(([kind, all]) => [`${kind}S`, all])), runs: server.lines(/: run from part/).length || null,
+      };
     });
     return { must: 'no wait over 5 s, no errors', ok: result.longestS <= 5 && clean(result), ...result };
   },
@@ -925,7 +973,7 @@ const checks = {
         await wait(0.5);
       }
       const after = server.child && cpuUsed(server.child.pid);
-      return { method: p.info.method, pictures: server.transcodes ? pictures : null, converterCpuS: before && round(after.converters - before.converters), firstS: longest([p.waits[0]?.ms ?? 30_000]), ...p.stops() };
+      return { method: p.info.method, pictures: server.transcodes ? pictures : null, converterCpuS: before && round(after.converters - before.converters), firstS: p.firstS(), ...p.stops() };
     });
     return { must: 'no picture is converted', ok: result.method !== 'transcode' && !result.pictures && clean(result), ...result };
   },
@@ -981,12 +1029,14 @@ const checks = {
         const { steps, stopsBefore } = stepsOf(server, p, since);
         const { stops, seconds: stood } = p.stops();
         const back = server.lines(/plenty to spare/, since).map((l) => `after ${round((l.at - since) / 1000)} s: ${l.text.replace(/^.*plenty to spare/, 'plenty to spare')}`);
-        seen.push({ what, firstS: longest([p.waits[0].ms]), begins, ends: await height(), steps, stops, seconds: stood, ...(steps.length ? { stopsBefore } : {}), notes: (await now())?.notes ?? [], why: p.info.reasons ?? [], ...(back.length ? { back } : {}) });
+        seen.push({ what, firstS: p.firstS(), begins, ends: await height(), steps, stops, seconds: stood, ...(steps.length ? { stopsBefore } : {}), notes: (await now())?.notes ?? [], why: p.info.reasons ?? [], ...(back.length ? { back } : {}) });
         say(JSON.stringify(seen.at(-1)));
         await p.close();
         await server.leftovers();
       };
-      await watch('first film', FILMS[0], 120);
+      // In Auto the app leaves 1080p before the server has seen enough of it. It tries that again after a minute, and then it
+      // depends on how long it stays: in Chromium 4 of 5 first films had taught the server something after four minutes.
+      await watch('first film', FILMS[0], options.auto ? 240 : 120);
       await watch('second film', FILMS[1], 60);
       await watch('third film', FILMS[2], 60);
       slow.set(null);
@@ -1036,7 +1086,7 @@ const checks = {
         why[what] = (why[what] ?? 0) + 1;
       }
       return {
-        calm: calm.stops(since), skips: waits.length, longestSkipS: longest(waits), starts: starts.length, longestStartS: longest(starts), log: why,
+        calm: calm.stops(since), skips: waits.length, longestSkipS: longest(waits), skipsOver5s: waits.filter((ms) => ms > 5000).length, starts: starts.length, longestStartS: longest(starts), log: why,
         converters: seen?.seen() ?? null, unexplained: seen?.unexplained() ?? null, warnings: server.lines(/^\[(WARN|ERROR)\]/, since).map((l) => l.text.slice(0, 200)),
       };
     });
@@ -1081,6 +1131,7 @@ async function main() {
     makeFilms(films);
   }
   for (const name of names) {
+    if (over) return;
     say(`${name}: begins`);
     const begun = performance.now();
     const at = new Date().toISOString();
@@ -1099,7 +1150,7 @@ async function main() {
       result = await checks[name]();
     } catch (e) {
       result = { ok: false, failed: e.message };
-      broken = null;
+      if (!over) broken = null;
     }
     clearInterval(counting);
     const seconds = (performance.now() - begun) / 1000;
@@ -1112,12 +1163,19 @@ async function main() {
 
 /** Nothing of ours stays, also when it is broken off. */
 async function end() {
-  await Promise.all([...running].map((s) => s.stop()));
+  while (running.size) await Promise.all([...running].map((s) => s.stop()));
   if (!options.work) fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
-for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => end().finally(() => process.exit(130)));
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    over = true;
+    broken = new Error('broken off');
+    void end().finally(() => process.exit(130));
+  });
+}
 await main().catch((e) => {
   console.error(e.message);
   process.exitCode = 1;
 }).finally(end);
+if (over) process.exitCode = 130;
 process.exit();
