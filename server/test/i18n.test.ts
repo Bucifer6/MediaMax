@@ -200,6 +200,7 @@ test('transcode reasons: every form the server writes is translated; unknown tex
     "TrueHD Atmos 7.1 → E-AC-3 5.1: device can't play TrueHD", 'DTS-HD MA 7.1 → DTS core: device plays DTS but not DTS-HD',
     'AAC 2.0 → AAC 2.0: audio processing requested', 'FLAC → AAC 2.0: transcoding requested',
     'Playing the 1080p version: the 4K file would need converting', 'Converting the 1080p version: the 4K file takes more work',
+    'Starting at 720p: this server could not keep up at 1080p', 'Starting at 480p: this server could not keep up at 2160p',
   ];
   for (const [code, cat] of Object.entries(CATALOGS)) {
     const t = core.createTranslator(code, cat as core.Catalog, en);
@@ -214,6 +215,25 @@ test('transcode reasons: every form the server writes is translated; unknown tex
   const tEn = core.createTranslator('en', en, en);
   assert.equal(core.translateReason("TrueHD Atmos 7.1 → E-AC-3 5.1: device can't play TrueHD", tEn), 'TrueHD Atmos 7.1 → E-AC-3 5.1: device can’t play TrueHD');
   assert.equal(core.translateReason('bitrate 42000k exceeds 8000k', tEn), 'bitrate 42,000 kbps exceeds 8,000 kbps');
+});
+
+test('every note a film\'s conversion can have is translated', async () => {
+  const { filmNotes } = await import('../src/services/transcoder.ts');
+  const { startsSmaller, smaller, ...plain } = filmNotes;
+  const notes = [...Object.values(plain), smaller(1080, 720, {}), smaller(2160, 1440, { width: 3840, height: 2160 })];
+  // (One with sizes in it needs a line of its own above.)
+  assert.ok(notes.every((n) => typeof n === 'string'), 'a new note is written with values in it: add it to this test');
+  const tEn = core.createTranslator('en', en, en);
+  for (const [code, cat] of Object.entries(CATALOGS)) {
+    const t = core.createTranslator(code, cat as core.Catalog, en);
+    for (const n of notes) assert.notEqual(core.translateFilmNote(n, t), n, `${code}: "${n}" not translated`);
+    const line = startsSmaller({ tooMuch: 1080, size: 720 });
+    const out = core.translateReason(line, t);
+    assert.notEqual(out, line, `${code}: "${line}" not translated`);
+    assert.ok(out.includes('720p') && out.includes('1080p'), `${code}: a size is missing in "${out}"`);
+    assert.equal(core.translateFilmNote('something new', t), 'something new');
+  }
+  for (const n of notes) assert.equal(core.translateFilmNote(n, tEn), n, 'English reads exactly as the server wrote it');
 });
 
 test('the reasons the server writes are the ones translateReason knows', () => {

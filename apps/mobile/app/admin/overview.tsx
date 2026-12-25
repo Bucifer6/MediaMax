@@ -11,7 +11,7 @@ import { ProgressBar } from '@/components/ProgressBar';
 import { Sheet } from '@/components/Sheet';
 import { T } from '@/components/Text';
 import { formatBitrate, formatUptime } from '@/admin/form';
-import { platformLabel, relativeTime } from '@/admin/format';
+import { platformLabel, relativeTime, videoNote } from '@/admin/format';
 import { AdminPage, Badge, Badges, Card, confirmAction, Heading, Note, notify, showError, TextField } from '@/admin/ui';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
@@ -130,7 +130,7 @@ function SessionCard({ s, onCommand, onKill, onMessage }: { s: ActiveSession; on
           {d.video ? (
             <T variant="caption" tone="muted" style={{ fontWeight: '400' }}>
               {tr('item.video')}: {d.video.label}
-              {d.video.range ? ` ${d.video.range}` : ''} · {d.video.notes.join(' · ') || d.video.action}
+              {d.video.range ? ` ${d.video.range}` : ''} · {d.video.notes.map(videoNote).join(' · ') || d.video.action}
             </T>
           ) : null}
           {d.audio ? (

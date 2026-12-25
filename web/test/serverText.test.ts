@@ -38,7 +38,11 @@ const SESSION = [
   '720p copy not used: smaller picture', '1080p copy not used: it would need converting too', '1080p copy not used: not enough space in the segment folder',
   '1080p copy not used: could not be read', '1080p copy not used: its length is not known', '1080p copy not used: its file is missing',
   '360p copy not used: it is not on this server',
-  'The segment disk is full',
+  'The segment disk is full', 'Faster setting used: this server could not keep up',
+  ...[['720p', '1080p'], ['1080p', '4K'], ['960p', '1440p'], ['480p', '720p'], ['384p', '576p'], ['2160p', '4320p']]
+    .map(([after, before]) => `Picture lowered to ${after}: this server could not convert ${before} as fast as it plays`),
+  'Reading the file is slower than playback: check the disk or network share',
+  '4K HDR is too much for this server\'s processor: turn on hardware conversion',
 ];
 
 const IMPORT = [
@@ -64,6 +68,7 @@ test('every server form of the session breakdown is translated', async () => {
     assert.ok(!sessionText(s).includes(why), s);
   }
   assert.match(sessionText('1080p copy not used: 14 s shorter'), /1080p.*14 s/);
+  assert.match(sessionText('Picture lowered to 720p: this server could not convert 1080p as fast as it plays'), /720p.*1080p/);
   // The ffmpeg message stays as it is.
   assert.match(sessionText('qsv failed, used software: Conversion failed!'), /Conversion failed!$/);
 });
