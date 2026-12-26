@@ -10,6 +10,12 @@ version: 1.0.60
 - **La siguiente película empieza bien más a menudo.** Cuando Automática deja una resolución porque el servidor era demasiado lento, Vibe lo recuerda, y las siguientes películas del mismo tipo empiezan con lo que el servidor puede manejar, también en las apps para teléfono y TV. Una conexión lenta no cuenta.
 - **Volver a subir tarda más.** Después de un paso así, Automática espera hasta que al servidor le haya sobrado capacidad durante cinco minutos de película. En un servidor que solo alcanza la mitad de la velocidad de la película, la primera sigue parada mucho tiempo; en la siguiente las pausas son mucho más cortas.
 
+**Claves de API que se quedan en su sitio · 1.0.59**
+
+- **Una redirección ya no se lleva la clave.** Cuando la dirección de un servicio de tus ajustes redirige a otro servidor, ese servidor ya no recibe la clave de API del servicio. Vale para Radarr, Sonarr, Lidarr, Readarr, Bazarr, Gotify, Anthropic, Gemini, ElevenLabs, OpenSubtitles, Subs.ro, Schedules Direct e IntroDB. Una dirección que solo pasa de http a https, con el mismo nombre, funciona como antes.
+- **El error dice adónde lleva la dirección.** Muestra el servidor al que redirige, para que puedas introducir la dirección en la que responde directamente el servicio. Si ves este error después de actualizar, puede que ese servidor ya haya recibido la clave antes: crea una nueva en el propio servicio.
+- **Plugin de ejemplo para Jellyfin, Emby y Plex.** La misma corrección está en la versión 1.0.1 de Other media servers. No forma parte de esta actualización: si instalaste ese plugin, instala la nueva versión desde el código fuente de Vibe.
+
 **Películas que siguen aunque el servidor esté ocupado · 1.0.58**
 
 - **Las películas se ceden el sitio.** Cuando una película empieza, salta o está a punto de pararse, descansan un momento las demás conversiones que ya van muy por delante. La película que necesita el servidor dispone de más capacidad, y las otras se siguen reproduciendo con lo que ya está listo.

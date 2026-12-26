@@ -10,6 +10,12 @@ version: 1.0.60
 - **The next film starts right more often.** When Auto leaves a size because the server was too slow, Vibe remembers that, and the next films like it start with what the server can manage, in the phone and TV apps too. A slow connection doesn't count.
 - **Going back up takes longer.** After such a step Auto waits until the server has had plenty to spare for five minutes of film. On a server that is only half as fast as the film, the first film still stands still for long; in the next one the pauses are much shorter.
 
+**API keys that stay where they belong · 1.0.59**
+
+- **A redirect no longer takes your key along.** When the address of a service in your settings redirects to another server, that server no longer gets the service's API key. This covers Radarr, Sonarr, Lidarr, Readarr, Bazarr, Gotify, Anthropic, Gemini, ElevenLabs, OpenSubtitles, Subs.ro, Schedules Direct and IntroDB. An address that only goes from http to https of the same name works as before.
+- **The error says where the address leads.** It names the server it redirects to, so you can enter the address the service itself answers on. If you see this error after updating, that server may have received the key before: make a new one in the service.
+- **Example plugin for Jellyfin, Emby and Plex.** The same fix is in version 1.0.1 of Other media servers. It is not part of this update: if you installed that plugin, install the new version from Vibe's source code.
+
 **Films that keep playing on a busy server · 1.0.58**
 
 - **Films make room for each other.** When a film starts, skips or is about to stop, other conversions that are well ahead of their viewers rest for a moment. The film that needs the server gets more of it, and the others play on from what is ready.

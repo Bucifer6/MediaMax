@@ -10,6 +10,12 @@ version: 1.0.60
 - **Le film suivant démarre plus souvent comme il faut.** Quand Auto quitte une résolution parce que le serveur était trop lent, Vibe s’en souvient, et les films suivants du même type démarrent avec ce que le serveur peut tenir, y compris dans les apps pour téléphone et TV. Une connexion lente ne compte pas.
 - **Remonter prend plus de temps.** Après une telle baisse, Auto attend que le serveur ait eu largement de la marge pendant cinq minutes de film. Sur un serveur deux fois trop lent pour le film, le premier film reste encore longtemps figé ; pour le suivant, les arrêts sont bien plus courts.
 
+**Des clés API qui restent à leur place · 1.0.59**
+
+- **Une redirection n’emporte plus la clé.** Quand l’adresse d’un service de vos paramètres redirige vers un autre serveur, celui-ci ne reçoit plus la clé API du service. Cela vaut pour Radarr, Sonarr, Lidarr, Readarr, Bazarr, Gotify, Anthropic, Gemini, ElevenLabs, OpenSubtitles, Subs.ro, Schedules Direct et IntroDB. Une adresse qui passe seulement de http à https, avec le même nom, fonctionne comme avant.
+- **L’erreur dit où mène l’adresse.** Elle indique le serveur vers lequel l’adresse redirige, pour que vous puissiez saisir celle à laquelle le service répond directement. Si vous voyez cette erreur après la mise à jour, ce serveur a peut-être reçu la clé auparavant : créez-en une nouvelle dans le service concerné.
+- **Plugin d’exemple pour Jellyfin, Emby et Plex.** Le même correctif se trouve dans la version 1.0.1 d’Other media servers. Il ne fait pas partie de cette mise à jour : si vous avez installé ce plugin, installez la nouvelle version depuis le code source de Vibe.
+
 **Des films qui continuent même quand le serveur est occupé · 1.0.58**
 
 - **Les films se font de la place.** Quand un film démarre, saute à un autre moment ou est sur le point de s’arrêter, les autres conversions qui ont déjà beaucoup d’avance se mettent un moment en pause. Le film qui a besoin du serveur en profite davantage, et la lecture des autres continue avec ce qui est déjà prêt.
