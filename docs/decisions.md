@@ -311,3 +311,7 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-25 — A film begins at most two steps below its own size, in Auto as well: a 4K film that would need 960 lines begins at 1080p there, because 720p would be more than two steps down. When it is lowered, the size and the faster setting are remembered together — conversions work.
 - 2026-12-25 — Plenty to spare is an average over at least 300 seconds of film: 40 seconds of logos or credits had counted before. 2.5 times the film's speed gives the next films one step of the size back, never everything at once. The faster setting goes by a limit of its own for each preset — conversions work.
 - 2026-12-25 — Changed transcoding settings and a new hardware test forget what films have shown about speed, and a film begun before such a change teaches nothing any more. It is kept in memory only, so a restart forgets it too — conversions work.
+- 2026-12-25 — Administrators may sign in with their PIN alone; the lockout per profile and two-factor sign-in stay as they are — owner.
+- 2026-12-25 — Proxy mode keeps its default trusted list: loopback, link-local and the private ranges. Installs behind a proxy go on working unchanged — owner.
+- 2026-12-25 — The Subsonic API keeps JSONP, with its check of the callback name, for older clients — owner.
+- 2026-12-25 — A release publishes without an approval step: `release.yml` has no protected environment, and the allow rule in `.claude/settings.json` stays — owner.
