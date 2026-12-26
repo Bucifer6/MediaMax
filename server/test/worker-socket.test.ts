@@ -111,7 +111,6 @@ test('a removed worker: its line is cut, not asked to close, and no other line o
 /* ---------------------------- a silent server ---------------------------- */
 
 const noFfmpeg = !ffmpegAvailable() && 'ffmpeg not installed';
-const src = (file: string) => JSON.stringify(new URL(`../src/${file}`, import.meta.url).href);
 /** How long the server may be silent in these tests, and how long the worker waits before it connects again. */
 const SILENCE = 1500;
 const BACKOFF = 1000;
@@ -127,6 +126,44 @@ interface Link {
   /** What the worker has said. */
   heard: { type: string; detecting?: boolean; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null }[];
 }
+
+/**
+ * What the process of a worker program runs, in the server's folder. The same for every test: what a test wants of it comes in
+ * its environment, as JSON.
+ */
+const WORKER = `
+  const o = JSON.parse(process.env.WORKER_TEST);
+  // It also takes a word from the test: its clock is put forward, as after a sleep, or back.
+  const real = Date.now;
+  let ahead = 0;
+  Date.now = () => real() + ahead;
+  process.on('message', (ms) => { ahead += ms; });
+  if (o.fake) {
+    const { spawn } = await import('node:child_process');
+    const { converterSpawn } = await import('./src/services/transcoder.ts');
+    converterSpawn.run = (_file, args, options) => {
+      process.send({ args, stdin: options.stdio[0] });
+      return spawn(process.execPath, [o.converter, ...args], { ...options, env: { ...process.env, ...o.fake } });
+    };
+  }
+  if (o.answer) Object.assign((await import('./src/services/pauseControl.ts')).answerTiming, o.answer);
+  if (o.report) (await import('./src/services/transcoder.ts')).setDetectReport(o.report);
+  if (o.cards || o.hangs) {
+    const { askTool } = await import('./src/util/tool.ts');
+    const { hardwareTest } = await import('./src/services/hwdetect.ts');
+    const { run } = hardwareTest;
+    if (o.cards) hardwareTest.cards = async () => {
+      console.log('Asked for its cards');
+      await askTool(process.execPath, ['-e', 'setTimeout(() => {}, Number(process.argv[1]))', String(o.cardsMs ?? 0)], 60_000);
+      return structuredClone(o.cards);
+    };
+    if (o.hangs) hardwareTest.run = async (args) => (args.includes(o.hangs) ? { ok: false, error: 'Timed out after 20s', fps: null, timedOut: true } : run(args));
+  }
+  const { runWorker, workerTiming } = await import('./src/worker/main.ts');
+  Object.assign(workerTiming, o.timing);
+  await runWorker(o.platform);
+  process.channel.unref();
+`;
 
 /**
  * The real worker program (in a process of its own), and a server for it that does only what the test says. `ffmpeg`: its
@@ -172,27 +209,10 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-silence-'));
   const fakeLog = path.join(data, 'fake.jsonl');
-  const fakes = `const { spawn } = await import('node:child_process'); const { converterSpawn } = await import(${src('services/transcoder.ts')});
-    converterSpawn.run = (_file, args, o) => {
-      process.send({ args, stdin: o.stdio[0] });
-      return spawn(process.execPath, [${JSON.stringify(FAKE)}, ...args], { ...o, env: { ...process.env, ...${JSON.stringify({ FAKE_LOG: fakeLog, ...o.fake })} } });
-    };`;
-  // It also takes a word from here: its clock is put forward, as after a sleep, or back.
-  const code = `const real = Date.now; let ahead = 0; Date.now = () => real() + ahead; process.on('message', (ms) => { ahead += ms; });
-    ${o.fake ? fakes : ''}
-    ${o.answer ? `Object.assign((await import(${src('services/pauseControl.ts')})).answerTiming, ${JSON.stringify(o.answer)});` : ''}
-    ${o.report ? `(await import(${src('services/transcoder.ts')})).setDetectReport(${JSON.stringify(o.report)});` : ''}
-    ${o.cards ? `const { askTool } = await import(${src('util/tool.ts')}); (await import(${src('services/hwdetect.ts')})).hardwareTest.cards = async () => {
-      console.log('Asked for its cards');
-      await askTool(process.execPath, ['-e', 'setTimeout(() => {}, ${o.cardsMs ?? 0})'], 60_000);
-      return (${JSON.stringify(o.cards)});
-    };` : ''}
-    ${o.hangs ? `const { hardwareTest } = await import(${src('services/hwdetect.ts')}); const { run } = hardwareTest;
-      hardwareTest.run = async (args) => (args.includes(${JSON.stringify(o.hangs)}) ? { ok: false, error: 'Timed out after 20s', fps: null, timedOut: true } : run(args));` : ''}
-    const { runWorker, workerTiming } = await import(${src('worker/main.ts')}); Object.assign(workerTiming, ${JSON.stringify({ silenceMs: SILENCE, ...o.timing })}); await runWorker(${JSON.stringify(o.platform) ?? ''}); process.channel.unref();`;
-  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', code], {
+  const wants = { ...o, timing: { silenceMs: SILENCE, ...o.timing }, converter: FAKE, fake: o.fake && { FAKE_LOG: fakeLog, ...o.fake } };
+  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', WORKER], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: 'vw_a-key-for-this-test', MEDIAMAX_DATA: data, ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}) },
+    env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: 'vw_a-key-for-this-test', MEDIAMAX_DATA: data, WORKER_TEST: JSON.stringify(wants), ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}) },
   });
   let said = '';
   p.stdout!.on('data', (d) => (said += d));
