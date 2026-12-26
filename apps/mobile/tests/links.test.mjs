@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { sameOrigin } from '../src/api/client.ts';
-import { linkServer, passwordCheck, sameServer } from '../src/utils/links.ts';
+import { isWebLink, linkServer, passwordCheck, sameServer } from '../src/utils/links.ts';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
@@ -69,4 +69,10 @@ test('a link never changes the address of a saved server; adding it by hand does
   assert.deepEqual(other.servers.map((s) => s.url), ['https://new.example.com', 'https://home.example.com']);
 
   assert.match(read('../src/components/AccountLink.tsx'), /addServer\(target, \{ fromLink: true \}\)/);
+});
+
+test('only web addresses open from the plugin catalogue and the download managers', () => {
+  for (const url of ['https://example.com/x', 'http://192.168.1.5:7878/wiki', 'HTTPS://example.com']) assert.ok(isWebLink(url), url);
+  for (const url of ['javascript:alert(1)', 'intent://x#Intent;end', 'file:///etc/hosts', 'tel:123', 'example.com', ' https://example.com', '', null, undefined, 7]) assert.ok(!isWebLink(url), String(url));
+  for (const page of ['plugins', 'downloads']) assert.match(read(`../app/admin/${page}.tsx`), /const open = \(url: string\) => \{\n  if \(isWebLink\(url\)\) void Linking\.openURL\(url\)/, page);
 });

@@ -25,3 +25,6 @@ export function passwordCheck(password: string, confirm: string) {
   const mismatch = confirm.length > 0 && confirm !== password;
   return { tooShort, mismatch, ok: password.length >= 8 && password === confirm };
 }
+
+/** Whether an address from outside (a plugin catalogue, a download manager) is a web page: nothing else is opened. */
+export const isWebLink = (url: unknown): url is string => typeof url === 'string' && /^https?:\/\//i.test(url);
