@@ -26,3 +26,16 @@ export const HEVC_HEADER_PER_PART = false;
 export function takesHeaderPerPart(form: FilmForm, asks: boolean, hevc = HEVC_HEADER_PER_PART): boolean {
   return asks && form.segmentType === 'fmp4' && (form.codec !== 'hevc' || hevc);
 }
+
+/** The one header that the player of a film has, and what made it; null: none has gone out yet. One per film, in Auto one per quality. */
+export interface HeaderMemory { sent: { bytes: Buffer; maker: string } | null }
+
+/**
+ * Whether the parts of a run fit the header that the player already has, by the header of that run. The same maker isn't judged:
+ * it can write another one in each run (that of newly encoded FLAC differs), and its parts fit all the same.
+ */
+export function judgeHeader(sent: HeaderMemory['sent'], bytes: Buffer, maker: string): 'first' | 'same-maker' | 'same' | 'different' {
+  if (!sent) return 'first';
+  if (sent.maker === maker) return 'same-maker';
+  return sent.bytes.equals(bytes) ? 'same' : 'different';
+}

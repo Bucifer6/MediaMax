@@ -10,7 +10,7 @@ import { fakeConverter, option } from './film-fake.ts';
 import { CARD, FILM, FMP4, ask, cleanup, filmJob, workerJob } from './film-jobs.ts';
 
 const { createRenditionManager, renditionRequest } = await import('../src/services/abr.ts');
-const { formOf } = await import('../src/services/filmForm.ts');
+const { formOf, judgeHeader } = await import('../src/services/filmForm.ts');
 const { FilmInHand } = await import('../src/services/filmInHand.ts');
 const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
@@ -22,6 +22,16 @@ test('the first entry settles the form: H.264 is MPEG-TS unless its sound needs 
   assert.deepEqual(formOf({ hw: 'none', codec: 'hevc' }, false), { codec: 'h264', segmentType: 'mpegts' }, 'a processor');
   assert.deepEqual(formOf({ hw: 'nvenc', codec: 'hevc' }, false), { codec: 'hevc', segmentType: 'fmp4' });
   assert.deepEqual(formOf({ hw: 'nvenc', codec: 'h264' }, true), { codec: 'h264', segmentType: 'fmp4' });
+});
+
+test('a header is judged only when another machine made it', () => {
+  const sent = { bytes: Buffer.from('a header'), maker: 'card 1' };
+  assert.equal(judgeHeader(null, Buffer.from('a header'), 'card 1'), 'first');
+  assert.equal(judgeHeader(sent, Buffer.from('a header'), 'card 1'), 'same-maker');
+  assert.equal(judgeHeader(sent, Buffer.from('A header'), 'card 1'), 'same-maker', 'whatever is in it');
+  assert.equal(judgeHeader(sent, Buffer.from('a header'), 'card 2'), 'same');
+  assert.equal(judgeHeader(sent, Buffer.from('a headeR'), 'card 2'), 'different', 'one byte');
+  assert.equal(judgeHeader(sent, Buffer.from('a header.'), 'card 2'), 'different', 'one byte more');
 });
 
 /* ------------------------------------ films ----------------------------------- */

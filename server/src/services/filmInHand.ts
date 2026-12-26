@@ -95,6 +95,21 @@ export class FilmInHand {
     return !!s && s.from <= ms && ms <= s.until;
   }
 
+  /** Nothing has gone out since the last start or skip: the player has nothing, wherever it says that it is. */
+  get nothingSent(): boolean {
+    // (A part that was asked for leaves an empty stretch.)
+    return this.stretches.every((s) => s.from === s.until);
+  }
+
+  /**
+   * The part after the film that the player has where the viewer is, counted from the start of the film; null: unknown.
+   * (Only the film's last part can be shorter than the others.)
+   */
+  next(): number | null {
+    const s = this.place && this.around(this.place);
+    return s ? Math.ceil(s.until / this.partMs) : null;
+  }
+
   /**
    * In ms; null: unknown. It is measured in the stretch that holds the reported position, not up to the last part sent: a
    * part in between can still be on its way, and a report that was sent just before a skip names the old place.
