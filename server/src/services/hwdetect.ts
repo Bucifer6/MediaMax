@@ -706,7 +706,8 @@ export function detectHardware(progress?: Progress): Promise<HwDetectReport> {
 
 /**
  * Test these devices (their keys) with everything, and whatever has changed by then; the others keep their results. A test of
- * everything that runs or waits does it as well. Without a report to start from it becomes one.
+ * everything that runs or waits does it as well. Without a report to start from it becomes one. It fails, and leaves the report as
+ * it is, when ffmpeg doesn't say what it can do.
  */
 export function testDevices(keys: string[], progress?: Progress): Promise<HwDetectReport> {
   return whole ?? inTurn(() => runDetection(progress, keys));
@@ -817,23 +818,39 @@ async function runDetection(progress?: Progress, asked?: string[]): Promise<HwDe
   const versionOut = await cmd(config.ffmpeg, ['-hide_banner', '-version']);
   const version = versionOut?.match(/ffmpeg version (\S+)/)?.[1] ?? null;
   const hwaccels = parseHwaccels((await cmd(config.ffmpeg, ['-hide_banner', '-hwaccels'])) ?? '');
-  const encoders = await ffmpegCaps('-encoders');
-  const filters = await ffmpegCaps('-filters');
-  const pixFmts = await ffmpegCaps('-pix_fmts');
-  await askFeatures();
-  const features: FfmpegFeatures = { openclBt2390: ffmpegFeatures().openclBt2390, hasFilter: (f) => filters.has(f) };
-  const ffmpeg = { path: config.ffmpeg, version, hwaccels, encoders: [...encoders].filter((e) => RELEVANT_ENCODER.test(e)).sort(), filters: [...filters].filter((f) => RELEVANT_FILTER.test(f)).sort() };
-  // Observed build features (not part of the shared type; kept in the persisted report for diagnostics).
-  Object.assign(ffmpeg, { features: { openclBt2390: !!features.openclBt2390, subtitlesAlpha: ffmpegFeatures().subtitlesAlpha } });
+  /** The questions to which ffmpeg hasn't given a whole answer. */
+  const unsaid = versionOut === null ? ['-version'] : [];
+  const caps = async (kind: Parameters<typeof ffmpegCaps>[0]) => {
+    const answer = await ffmpegCaps(kind);
+    if (!answer.whole) unsaid.push(kind);
+    return answer.list;
+  };
+  const encoders = await caps('-encoders');
+  const filters = await caps('-filters');
+  const pixFmts = await caps('-pix_fmts');
   const list = cardList(await hardwareTest.cards());
   const last = getDetectReport(false);
   const { devices, runsIn, test, gone } = last ? compareCards(last, list) : { ...list, test: [], gone: [] };
   /** The devices to test. null: all of them. */
   const only = asked && last && !brokenOff(last) ? new Set([...asked, ...test]) : null;
+  // With half a list a card would fail for good that has only been given a new driver, and a worker's other devices would lose
+  // their films. (Programs are slow while a computer starts or a driver is being installed.)
+  if (only && unsaid.length) {
+    tellWatches(true);
+    throw new Error(`ffmpeg hasn't said what it can do (${unsaid.join(', ')}), so nothing was tested`);
+  }
+  await askFeatures();
+  const features: FfmpegFeatures = { openclBt2390: ffmpegFeatures().openclBt2390, hasFilter: (f) => filters.has(f) };
+  const said = { version, encoders: [...encoders].filter((e) => RELEVANT_ENCODER.test(e)).sort(), filters: [...filters].filter((f) => RELEVANT_FILTER.test(f)).sort() };
+  // A report is for one ffmpeg build only. So in a test of single devices the rest stays as it is: there a question that has failed
+  // looks like a no. (Observed build features: not part of the shared type; kept in the persisted report for diagnostics.)
+  const ffmpeg: HwDetectReport['ffmpeg'] = only
+    ? { ...last!.ffmpeg, ...said }
+    : Object.assign({ path: config.ffmpeg, hwaccels, ...said }, { features: { openclBt2390: !!features.openclBt2390, subtitlesAlpha: ffmpegFeatures().subtitlesAlpha } });
   const candidates = planCandidates(platform, devices, encoders);
   if (!versionOut) for (const cand of candidates) cand.unavailable = `ffmpeg not found at ${config.ffmpeg}`;
   const build: Build = { platform, encoders, filters, pixFmts, features };
-  /** The results that this test leaves as they are, whatever ffmpeg says of itself this time. */
+  /** The results that this test leaves as they are. */
   const kept = candidates.map((cand) => (only && cand.deviceKey && !only.has(cand.deviceKey) ? last!.methods.find((m) => m.hwAccel === cand.hwAccel && m.deviceKey === cand.deviceKey) : undefined));
   /** In the report's order. What hasn't been tested yet is as the last report has it. */
   const methods = candidates.map((cand, i) => (kept[i] ? asPlacedNow(kept[i], untried(cand)) : untilTested(untried(cand), last?.methods)));

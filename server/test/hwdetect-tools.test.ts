@@ -273,6 +273,36 @@ esac`);
     assert.deepEqual(await detected('FASTEST_FIRST'), [card, ['FASTEST_FIRST', 'cuda=cu:0']], 'somebody has set it otherwise');
   });
 
+  test('after a restart, a test of the cards with another driver leaves what is known of ffmpeg, also where that says less this time', async () => {
+    const own = path.join(dir, 'restart');
+    fs.mkdirSync(own);
+    const ffmpeg = tool('restart/ffmpeg', `case "$*" in
+  *-version) echo 'ffmpeg version 8.0-test Copyright';;
+  *-encoders) echo ' V....D h264_nvenc  NVIDIA';;
+  *-filters) printf ' ... tonemap_opencl V->V x\\n ... subtitles V->V x\\n';;
+  *-hwaccels) [ -z "$BUSY" ] || exit 1; printf 'Hardware acceleration methods:\\ncuda\\n';;
+  *filter=*) [ -z "$BUSY" ] || exit 1; printf '     bt2390   8   E..V....... x\\n   alpha   <boolean>   E..V....... x\\n';;
+esac`);
+    /** What a server says that has looked at its cards after its start: whether something was new, and its report. */
+    const started = async (env: NodeJS.ProcessEnv) => {
+      const p = server(`const { detectIfChanged } = await import(src + 'hwdetect.ts');
+        const { getDetectReport } = await import(src + 'transcoder.ts');
+        Object.defineProperty(process, 'platform', { value: 'linux' });
+        const found = await detectIfChanged();
+        const { ranAt, ffmpeg, methods } = getDetectReport(false);
+        process.send({ found, ranAt, ffmpeg, drivers: methods.filter((m) => m.hwAccel === 'nvenc' && m.works).map((m) => m.driverVersion) }, () => process.exit());`,
+      { MEDIAMAX_DATA: path.join(own, 'data'), MEDIAMAX_FFMPEG: ffmpeg, ...env });
+      const [said] = await once(p, 'message');
+      await once(p, 'exit');
+      return said as { found: boolean; ranAt: string; ffmpeg: HwDetectReport['ffmpeg']; drivers: string[] };
+    };
+    const first = await started({ DRIVER: '560.35.03' });
+    assert.deepEqual([first.ffmpeg.hwaccels, first.ffmpeg.encoders, first.drivers], [['cuda'], ['h264_nvenc'], ['560.35.03', '560.35.03']]);
+    assert.deepEqual((first.ffmpeg as { features?: unknown }).features, { openclBt2390: true, subtitlesAlpha: true });
+    // (Else a server would take this worker's films for those of another ffmpeg, and forget how fast its cards are.)
+    assert.deepEqual(await started({ DRIVER: '570.10', BUSY: '1' }), { ...first, drivers: ['570.10', '570.10'] });
+  });
+
   // Remembered, it would leave every film without tone mapping and drawn subtitles until the next start.
   for (const [name, list] of [['says nothing', ''], ['ends in the middle of its list', ' ... zscale V->V x']]) {
     test(`the first list of filters fails (${name}): it is asked for again, which holds nothing up either`, async () => {

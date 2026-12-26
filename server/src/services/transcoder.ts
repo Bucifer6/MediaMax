@@ -51,13 +51,16 @@ function listCaps(kind: CapsKind): Set<string> {
     return new Set();
   }
 }
-/** The same while everything else goes on: hardware detection asks each time it runs, also while films play. */
-export async function ffmpegCaps(kind: CapsKind): Promise<Set<string>> {
+/**
+ * The same while everything else goes on: hardware detection asks each time it runs, also while films play. `whole`: ffmpeg
+ * has said it all. Else it has failed or wasn't done in time, and what isn't in the list may be there all the same.
+ */
+export async function ffmpegCaps(kind: CapsKind): Promise<{ list: Set<string>; whole: boolean }> {
   const { status, stdout } = await askTool(config.ffmpeg, ['-hide_banner', kind], 10000);
-  const set = parseCaps(stdout);
+  const [list, whole] = [parseCaps(stdout), status === 0];
   // (Only a whole list is remembered: one failure would take tone mapping from every film until the next start.)
-  if (kind === '-filters' && status === 0) filterCache ??= set;
-  return set;
+  if (kind === '-filters' && whole) filterCache ??= list;
+  return { list, whole };
 }
 export const hasFilter = (f: string) => (filterCache ??= listCaps('-filters')).has(f);
 export const hasEncoder = (e: string) => (encoderCache ??= listCaps('-encoders')).has(e);
@@ -90,7 +93,7 @@ export function ffmpegFeatures(): Required<FfmpegFeatures> {
  */
 export async function askFeatures(): Promise<void> {
   if (featureCache) return;
-  const filters = filterCache ?? (await ffmpegCaps('-filters'));
+  const filters = filterCache ?? (await ffmpegCaps('-filters')).list;
   const help = async (filter: string) => (filters.has(filter) ? (await askTool(config.ffmpeg, ['-hide_banner', '-h', `filter=${filter}`], 10000)).stdout : '');
   const features = { openclBt2390: parseOpenclBt2390(await help('tonemap_opencl')), subtitlesAlpha: parseSubtitlesAlpha(await help('subtitles')) };
   filterCache ??= filters;

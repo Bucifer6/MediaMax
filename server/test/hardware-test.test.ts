@@ -723,6 +723,68 @@ if (process.platform !== 'darwin') {
     assert.deepEqual(triedOn(tried), ['processor', 'on 0', 'on 1']);
   });
 
+  /** The converter, but it fails when it is asked this. (Windows doesn't start a script like a program: there it can't be asked anything.) */
+  const failsAt = (question: string) => (scripts ? script(`fails${question}`, `case "$*" in *${question}) echo ' V....D libx264  x'; exit 1;; esac\nexec '${ffmpeg}' "$@"`) : path.join(dir, 'gone'));
+  const { ffmpeg } = config;
+
+  test('ffmpeg doesn\'t say what it can do while one card has a new driver: nothing is stored, and the next look tests that card', NVENC, async (t) => {
+    t.after(() => void (config.ffmpeg = ffmpeg));
+    computer(t, { cards: cards() });
+    const last = await detectHardware();
+    learnAll();
+    const { tried } = computer(t, { cards: cards('2') });
+    for (const question of ['-version', '-encoders', '-filters', '-pix_fmts']) {
+      config.ffmpeg = failsAt(question);
+      await assert.rejects(detectIfChanged(), /ffmpeg/, question);
+      assert.deepEqual([tried, stored()], [[], last], question);
+    }
+    // (A worker's films go by its report alone.)
+    const usable = () => [method('nvenc', 0)!, method('nvenc', 1)!, method('none')!].map((m) => workerEncoderWorks(m.hwAccel, 'h264', m, stored()));
+    assert.deepEqual([usable(), keys.map(speeds), testing], [[true, true, true], [true, true, true], false]);
+
+    config.ffmpeg = ffmpeg;
+    assert.equal(await detectIfChanged(), true);
+    assert.deepEqual([triedOn(tried), method('nvenc', 1)!.driverVersion, usable()], [['on 1'], '2', [true, true, true]]);
+    assert.deepEqual([stored()!.ffmpeg, stored()!.incomplete], [last.ffmpeg, undefined]);
+  });
+
+  test('a look that ffmpeg hasn\'t answered is made up for by a watch, whoever has looked', NVENC, async (t) => {
+    const timing = { ...watchTiming };
+    t.after(() => {
+      Object.assign(watchTiming, timing);
+      config.ffmpeg = ffmpeg;
+    });
+    computer(t, { cards: cards() });
+    await detectHardware();
+    let [driver, looks] = ['1', 0];
+    const { tried } = computer(t, { cards: [] });
+    hardwareTest.cards = async () => (looks++, cards(driver));
+    /** From now on there is another driver, and ffmpeg doesn't answer. */
+    const update = (version: string) => {
+      driver = version;
+      config.ffmpeg = failsAt('-encoders');
+    };
+    const tested = () => until('that card to be tested', () => !testing && method('nvenc', 1)!.driverVersion === driver);
+    Object.assign(watchTiming, { soonMs: 300, hourMs: 1000 });
+    t.after(watchHardware({ firstMs: 0 }));
+    await until('its first look', () => looks === 1);
+    await sleep(50);
+    // Nothing is open, so it wouldn't look again by itself. The scheduled task does.
+    update('2');
+    await assert.rejects(detectIfChanged(), /ffmpeg/);
+    config.ffmpeg = ffmpeg;
+    await tested();
+    // Now it is the watch that looks.
+    const warned = () => recentLogLines(2000).filter((l) => /\[WARN\] hwdetect: .*ffmpeg/.test(l)).length;
+    const before = warned();
+    update('3');
+    await until('its look', () => warned() > before);
+    assert.equal(method('nvenc', 1)!.driverVersion, '2');
+    config.ffmpeg = ffmpeg;
+    await tested();
+    assert.deepEqual(triedOn(tried), ['on 1']);
+  });
+
   test('hardware that works after a test of its card alone is switched on by itself', NVENC, async (t) => {
     const chosen = () => getSettings().transcoding.hwAccel;
     computer(t, { cards: cards(), run: (_, card) => (card === null ? fine : fails) });
