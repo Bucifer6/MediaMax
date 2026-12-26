@@ -7,6 +7,7 @@ import { useToast } from '../state/toast';
 import { Badge, EmptyState, ErrorState, ProgressBar, Skeleton, Spinner, Tabs } from '../components/ui';
 import { Icon, type IconName } from '../components/Icon';
 import { formatBytes, formatDate, formatDateTime, relativeTime } from '../utils/format';
+import { arrErrorText } from '../utils/serverText';
 import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
 import '../styles/arr.css';
@@ -33,7 +34,7 @@ function SectionErrors<T>({ data }: { data?: ArrListResponse<T> }) {
       {bad.map((s) => (
         <div key={s.instance.id} className="arr-error-card" role="alert">
           <Icon name="alert" size={18} />
-          <div><strong>{s.instance.name}</strong> <span className="muted">({ARR_NAME[s.instance.kind]})</span><p>{s.error}</p></div>
+          <div><strong>{s.instance.name}</strong> <span className="muted">({ARR_NAME[s.instance.kind]})</span><p>{s.error && arrErrorText(s.error)}</p></div>
         </div>
       ))}
     </div>
@@ -65,7 +66,7 @@ function HealthCard({ s }: { s: ArrHealthSection }) {
       <div className="muted arr-health-sub">
         {ARR_NAME[s.instance.kind]}{s.version ? ` ${s.version}` : ''} · <a href={s.instance.url} target="_blank" rel="noreferrer" className="link-strong">{tr('admin.plugins.open')} <Icon name="external" size={11} /></a>
       </div>
-      {!s.ok && <p className="arr-health-error">{s.error}</p>}
+      {!s.ok && <p className="arr-health-error">{s.error && arrErrorText(s.error)}</p>}
       {problems.length > 0 && (
         <ul className="arr-checks">
           {problems.slice(0, 4).map((c, i) => (

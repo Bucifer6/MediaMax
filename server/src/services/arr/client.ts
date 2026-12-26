@@ -3,13 +3,14 @@ import { getSettings, SECRET_MASK } from '../settings.js';
 import { keptSecret } from '../../util/secrets.js';
 import { badRequest, HttpError, notFound } from '../../util/errors.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
-import { fetchFailure } from '../../util/net.js';
+import { fetchFailure, keyedFetch, RedirectedElsewhereError } from '../../util/net.js';
 
 /**
  * HTTP client for Radarr/Sonarr/Lidarr/Readarr/Bazarr.
  *
  * Like the original Radarr/Sonarr integration this uses plain `fetch` (not the SSRF-guarded `safeFetch`):
  * *arr URLs are configured by an admin and are almost always on the LAN, so private addresses must work.
+ * Through `keyedFetch`: the API key never goes to another host the address redirects to.
  */
 
 export const ARR_LABEL: Record<ArrKind, string> = { radarr: 'Radarr', sonarr: 'Sonarr', lidarr: 'Lidarr', readarr: 'Readarr', bazarr: 'Bazarr' };
@@ -32,13 +33,16 @@ export async function arrFetch<T = any>(inst: Conn, path: string, init: RequestI
   const { timeoutMs, ...rest } = init;
   let res: Response;
   try {
-    res = await fetch(`${base}${apiPrefix(inst.kind)}${path}`, {
+    res = await keyedFetch(`${base}${apiPrefix(inst.kind)}${path}`, {
       ...rest,
       headers: { 'X-Api-Key': inst.apiKey, 'Content-Type': 'application/json', Accept: 'application/json', ...(rest.headers ?? {}) },
       signal: AbortSignal.timeout(timeoutMs ?? 20000),
     });
   } catch (e) {
-    throw new HttpError(502, `Can't reach ${ARR_LABEL[inst.kind]}: ${fetchFailure(e)}`, 'arr_unreachable');
+    const label = ARR_LABEL[inst.kind];
+    // The web says this one in the user's language: arrErrorText in web/src/utils/serverText.ts reads this wording.
+    if (e instanceof RedirectedElsewhereError) throw new HttpError(502, `The ${label} address redirects elsewhere, to ${e.host}. The API key was not sent there. Enter the address ${label} itself answers on.`, 'arr_redirected');
+    throw new HttpError(502, `Can't reach ${label}: ${fetchFailure(e)}`, 'arr_unreachable');
   }
   const text = await res.text();
   let body: any = null;

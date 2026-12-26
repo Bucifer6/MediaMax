@@ -12,7 +12,7 @@ import { HttpError } from './errors.js';
  * enclosures, a user's self-hosted ListenBrainz). Refuses private, loopback, link-local, CGNAT, ULA and
  * metadata addresses, re-checks every redirect hop, pins the checked address for the connection (no DNS
  * rebinding), and caps the number of redirects. Admin-configured URLs (IPTV providers, webhooks, HDHomeRun)
- * legitimately live on the LAN and use plain fetch instead.
+ * legitimately live on the LAN and use plain fetch instead (`keyedFetch` when they get a key in a header of its own).
  */
 export function isPrivateAddress(ip: string): boolean {
   const v = ip.replace(/^::ffff:/i, '');
@@ -132,11 +132,67 @@ const FETCH_FAILURES: Record<string, string> = { ECONNREFUSED: 'connection refus
 
 /** Why a fetch failed, in a few words ("connection refused", "timed out"…). Hides any scheme://… address: it may carry a token or password. */
 export function fetchFailure(e: unknown): string {
+  if (e instanceof RedirectedElsewhereError) return e.message; // Its address is only a host.
   const err = (e ?? {}) as Error & { cause?: { code?: string; message?: string; errors?: { code?: string }[] } };
   const code = err.cause?.code ?? err.cause?.errors?.[0]?.code;
   if (err.name === 'TimeoutError') return 'timed out';
   if (code) return FETCH_FAILURES[code] ?? code;
   return String(err.cause?.message ?? err.message ?? 'unknown error').replace(/[a-z][\w+.-]*:\/\/\S+/gi, '(address)');
+}
+
+/** Headers that carry a key or a sign-in: auth, cookies, custom X- headers (X-Emby-Token …) and any "…-key" or "…token". */
+const KEY_HEADER = /^(authorization|proxy-authorization|cookie|x-.*|(.*-)?(key|token))$/i;
+function withoutKeys(headers: RequestInit['headers']): Headers {
+  const hs = new Headers(headers ?? {});
+  for (const k of [...hs.keys()]) if (KEY_HEADER.test(k)) hs.delete(k);
+  return hs;
+}
+
+/** A service we send a key to answered with a redirect to another host. `host` is safe to show: never a path or query. */
+export class RedirectedElsewhereError extends HttpError {
+  constructor(readonly host: string) {
+    super(502, `The address redirects elsewhere, to ${host}. The key was not sent there.`, 'redirected_elsewhere');
+  }
+}
+
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const KEYED_REDIRECTS = 5;
+
+/** The same origin, or http → https of the same host name (a reverse proxy in front of the service does that). */
+const sameService = (from: URL, to: URL) => to.origin === from.origin || (from.protocol === 'http:' && to.protocol === 'https:' && to.hostname === from.hostname);
+
+/**
+ * Fetch from a service that gets a key in a header of its own (X-Api-Key, X-Gotify-Key, token …). `fetch` follows
+ * redirects by itself and drops only Authorization and cookies on the way to another host, so that host would get the
+ * key. Here a redirect is followed only within the service (see sameService); one that leaves it is refused with
+ * RedirectedElsewhereError, or, with 'dropKey' (files a service keeps on another host), followed without the key.
+ *
+ * The method and the body stay on every redirect but a 303, which becomes a GET. Unlike fetch, also on a 301/302: many
+ * proxies answer those for http → https, and a POST that quietly became a GET would look like it had worked.
+ */
+export async function keyedFetch(url: string, init: RequestInit = {}, elsewhere: 'refuse' | 'dropKey' = 'refuse'): Promise<Response> {
+  let current = url;
+  let req = init;
+  for (let i = 0; i <= KEYED_REDIRECTS; i++) {
+    const res = await fetch(current, { ...req, redirect: 'manual' });
+    const location = REDIRECTS.has(res.status) ? res.headers.get('location') : null;
+    if (!location) return res;
+    await res.body?.cancel().catch(() => undefined);
+    const from = new URL(current);
+    const next = new URL(location, from);
+    if (!sameService(from, next)) {
+      // The same host name on another port or scheme: only the whole origin tells what is different.
+      if (elsewhere === 'refuse') throw new RedirectedElsewhereError(next.hostname === from.hostname ? next.origin : next.host || next.protocol);
+      req = { ...req, headers: withoutKeys(req.headers) };
+    }
+    if (res.status === 303 && (req.method ?? 'GET').toUpperCase() !== 'HEAD') {
+      const headers = new Headers(req.headers ?? {});
+      headers.delete('content-type');
+      req = { ...req, method: 'GET', body: undefined, headers };
+    }
+    current = next.toString();
+  }
+  throw new HttpError(502, 'Too many redirects', 'too_many_redirects');
 }
 
 export async function safeFetch(url: string, init: RequestInit = {}, maxRedirects = 5, opts: { allowPrivate?: boolean } = {}): Promise<Response> {
@@ -149,13 +205,8 @@ export async function safeFetch(url: string, init: RequestInit = {}, maxRedirect
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       await res.body?.cancel().catch(() => undefined);
       const next = new URL(res.headers.get('location')!, current);
-      // Credentials never follow a redirect to another origin (like fetch): auth, cookies and custom X- headers
-      // (provider tokens such as X-Emby-Token / X-Plex-Token) stay with the host they were meant for.
-      if (next.origin !== new URL(current).origin) {
-        const hs = new Headers(req.headers ?? {});
-        for (const k of [...hs.keys()]) if (/^(authorization|proxy-authorization|cookie|x-.*)$/i.test(k)) hs.delete(k);
-        req = { ...req, headers: hs };
-      }
+      // Credentials never follow a redirect to another origin: they stay with the host they were meant for.
+      if (next.origin !== new URL(current).origin) req = { ...req, headers: withoutKeys(req.headers) };
       current = next.toString();
       // Like fetch: a 303 (or a 301/302 answering a POST) continues as a GET without the body.
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && (req.method ?? 'GET').toUpperCase() === 'POST')) {
