@@ -4,7 +4,8 @@ import type { ChannelQuery, CreateLiveSourceRequest, CreateRecordingRequest, Cre
 import { clientHints, requireAdmin, requireUser, remoteAddr } from '../http.js';
 import * as live from '../services/livetv/livetv.js';
 import * as dvr from '../services/dvr.js';
-import { assertRemoteAllowed, touchSession, getSession } from '../services/playback.js';
+import { assertCanStartSession, assertRemoteAllowed, touchSession, getSession } from '../services/playback.js';
+import { assertWatchingAllowed, watchingAllowed } from '../services/parental.js';
 import { forbidden, HttpError, notFound } from '../util/errors.js';
 import { toInt } from '../util/misc.js';
 import { getSettings } from '../services/settings.js';
@@ -106,10 +107,11 @@ export default async function liveRoutes(app: FastifyInstance) {
     const a = requireUser(req);
     assertRemoteAllowed(a.user, remoteAddr(req));
     const r = live.accessibleChannelRow(a.user, req.params.channelId);
-    if (req.query.session) {
-      const s = getSession(req.query.session);
-      if (s && s.ctx.user.id !== a.user.id) throw forbidden();
-    }
+    const playing = req.query.session ? getSession(req.query.session) : undefined;
+    if (playing && playing.ctx.user.id !== a.user.id) throw forbidden();
+    // A play session passed the viewing schedule and the stream limit when it started; without one, both are checked here.
+    if (playing) assertWatchingAllowed(a.user);
+    else assertCanStartSession(a, remoteAddr(req));
     if (req.query.catchupStart && !r.has_archive) throw forbidden('This channel does not support catch-up');
     const start = req.query.catchupStart ? new Date(req.query.catchupStart) : null;
     if (start && (Number.isNaN(start.getTime()) || start.getTime() > Date.now())) throw forbidden('Invalid catch-up time');
@@ -171,7 +173,11 @@ export default async function liveRoutes(app: FastifyInstance) {
       body.destroy();
       return reply;
     }
-    keepAlive = req.query.session ? setInterval(() => touchSession(req.query.session!), 20000) : null;
+    keepAlive = setInterval(() => {
+      // The viewing window has closed: the stream ends, as sessions do (stopSessionsOutsideSchedule).
+      if (!watchingAllowed(a.user)) return release();
+      if (sessionId) touchSession(sessionId);
+    }, 20000);
     body.on('end', release);
     body.on('error', release);
     reply.header('Content-Type', 'video/mp2t').header('Cache-Control', 'no-store');
