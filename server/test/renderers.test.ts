@@ -346,6 +346,12 @@ test('DLNA renderer: SSDP discovery, play with DIDL metadata, signed stream, pro
   assert.equal(state.json().volume, 25);
 
   // Other users can't control it.
+  // The device list says what plays to its owner and administrators; others see that it is in use.
+  const listed = async (tok: string) => (await app.inject({ method: 'GET', url: '/api/v1/renderers', headers: auth(tok) })).json().find((r: any) => r.id === tvDev.id).nowPlaying;
+  assert.deepEqual(await listed(aliceTok), { title: 'Tom & Jerry <Live>', userName: alice.displayName, state: 'playing' });
+  assert.deepEqual(await listed(bobTok), { title: 'In use', userName: alice.displayName, state: 'playing' });
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/renderers/discover', headers: auth(bobTok) })).json().find((r: any) => r.id === tvDev.id).nowPlaying.title, 'In use');
+  assert.equal(renderers.adminView().renderers.find((r) => r.id === tvDev.id)?.nowPlaying?.title, 'Tom & Jerry <Live>');
   assert.equal((await app.inject({ method: 'POST', url: `/api/v1/renderers/${tvDev.id}/pause`, headers: auth(bobTok) })).statusCode, 403);
   assert.equal((await app.inject({ method: 'POST', url: `/api/v1/renderers/${tvDev.id}/play`, headers: auth(bobTok), payload: { itemId: 'mov-r' } })).statusCode, 409);
 

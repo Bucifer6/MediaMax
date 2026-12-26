@@ -31,18 +31,17 @@ const procs = new Map<string, Set<ReturnType<typeof spawn>>>();
 
 export default async function rendererRoutes(app: FastifyInstance) {
   app.get('/renderers', async (req) => {
-    requireUser(req);
-    return listRenderers();
+    return listRenderers(requireUser(req).user);
   });
 
   app.post('/renderers/discover', async (req) => {
-    requireUser(req);
+    const { user } = requireUser(req);
     if (!rendererSettings().enabled) return [];
     if (Date.now() - lastDiscover > 10000) {
       lastDiscover = Date.now();
       await discover();
     }
-    return listRenderers();
+    return listRenderers(user);
   });
 
   app.get<{ Params: { id: string } }>('/renderers/:id/state', async (req) => rendererState(requireUser(req), req.params.id));
