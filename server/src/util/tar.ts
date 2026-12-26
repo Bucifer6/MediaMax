@@ -10,8 +10,9 @@ import { badRequest } from './errors.js';
  * Minimal, safe extractor for .tar.gz plugin packages.
  * Only regular files and directories are written; symlinks, hard links and device files are ignored.
  * Every path is resolved under `dest` (no absolute paths or ".."). A bad archive is a 400 (it is what was uploaded).
+ * `mode` is what the files get (a backup holds the database: 0o600).
  */
-export function extractTarGz(archive: Buffer, dest: string, limits = { maxFiles: 2000, maxBytes: 100 * 1024 * 1024 }): string[] {
+export function extractTarGz(archive: Buffer, dest: string, limits = { maxFiles: 2000, maxBytes: 100 * 1024 * 1024 }, mode = 0o644): string[] {
   let tar: Buffer;
   try {
     tar = zlib.gunzipSync(archive, { maxOutputLength: Math.min(limits.maxBytes, buffer.constants.MAX_LENGTH) });
@@ -65,7 +66,7 @@ export function extractTarGz(archive: Buffer, dest: string, limits = { maxFiles:
     total += size;
     if (written.length >= limits.maxFiles || total > limits.maxBytes) throw badRequest('Archive is too large');
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, data, { mode: 0o644 });
+    fs.writeFileSync(target, data, { mode });
     written.push(path.relative(root, target));
   }
   return written;
