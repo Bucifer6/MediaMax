@@ -98,6 +98,8 @@ const VALUE_OPTIONS: Record<string, RegExp | ((v: string) => boolean)> = {
   '-b:v': /^\d+k$/, '-maxrate': /^\d+k$/, '-bufsize': /^\d+k$/, '-b:a': /^\d+k$/,
   '-force_key_frames': /^expr:gte\(t,n_forced\*[\d.]+\)$/,
   '-sc_threshold': /^\d+$/, '-g': /^\d+$/, '-keyint_min': /^\d+$/,
+  // Copied DTS sound: its core, and no other filter.
+  '-bsf:a': /^dca_core$/,
   '-strict': /^-?\d+$/, '-copypriorss:a': /^\d$/, '-ac': /^\d+$/, '-ar': /^\d+$/,
   '-output_ts_offset': /^\d+(\.\d+)?$/, '-max_muxing_queue_size': /^\d+$/,
   '-hls_segment_options': /^movflags=\+frag_discont$/,

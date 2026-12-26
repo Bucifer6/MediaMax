@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 
 const { rewriteArgsForWorker, validateWorkerArgs, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
@@ -77,6 +78,9 @@ test('the worker refuses local paths, other servers, other protocols and file-re
     ['-y', '-init_hw_device', 'vaapi=va:card0', '-i', M, '-f', 'hls', '-method', 'PUT', O],
     ['-y', '-init_hw_device', 'vaapi=va:/dev/../x', '-i', M, '-f', 'hls', '-method', 'PUT', O],
     ['-y', '-i', M, '-hls_flags', 'independent_segments+second_level_segment_index', '-f', 'hls', '-method', 'PUT', O],
+    // Of the filters for copied sound only the one that takes the DTS core, and nothing after it.
+    ['-y', '-i', M, '-bsf:a', 'dca_core,noise=drop=1', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-bsf:a', 'noise=amount=1', '-f', 'hls', '-method', 'PUT', O],
   ]) assert.notEqual(validateWorkerArgs(bad, BASE), null, bad.join(' '));
   // The device forms the transcoder writes still pass.
   for (const dev of ['vaapi=va:/dev/dri/renderD129', 'cuda=cu:1', 'qsv=qs@va', 'd3d11va=dx11:0', 'dxva2=dx9:2']) {
@@ -100,6 +104,7 @@ test('every command the transcoder builds for a remote job passes the worker che
     { audioCopy: false, audioPlan: { codec: 'eac3', channels: 6, bitrateKbps: 640, filters: ['pan=5.1|FL=FL|FR=FR|FC=FC|LFE=LFE|BL=SL|BR=SR', 'loudnorm=I=-16:LRA=11:TP=-1.5,aresample=48000', 'alimiter=limit=0.891:attack=5:release=50:level=disabled'], codecString: 'ec-3' } },
     audio([downmixFilter(8, true), SPEECH_EQ, NIGHT_MODE, NORMALIZE, LIMITER, delayFilter(-120)]),
     audio([downmixFilter(6), centreBoostFilter(6), delayFilter(250)]),
+    { audioCopy: false, audioPlan: { codec: 'copy', delivery: 'dts-core', sourceCodec: 'dts', bsf: 'dca_core', channels: 6, bitrateKbps: 1509, filters: [], codecString: 'dtsc' } },
     { videoCodec: 'hevc', sourceCodec: 'hevc', fieldOrder: 'tt', frameRate: 25 }, { videoCodec: 'av1' },
   ];
   const caps = { hasFilter: () => true, features: { openclBt2390: true, subtitlesAlpha: true } };
@@ -309,7 +314,7 @@ test('a job whose fallback entries may encode HEVC writes fMP4 from the start (n
 
 /* ------------------------ the last uploads of a run ----------------------- */
 
-const { FMP4, QUOTA_USED_UP, ask, body, cleanup, listOf, play, refused, workerJob } = await import('./film-jobs.ts');
+const { FMP4, QUOTA_USED_UP, ask, body, cleanup, inLibrary, listOf, play, refused, sourceFile, workerJob } = await import('./film-jobs.ts');
 const { sleep, until } = await import('./film-fake.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 
@@ -720,6 +725,75 @@ test('late parts of a job that was stopped: nothing is written, its folder is no
   const other = await begun(w3, 0, by('first'));
   w3.job.stop();
   await until('it to be broken off', () => other.cut, 1000);
+});
+
+test('a computer that is removed: its line is cut, its run ends and its addresses give and take nothing more, at once', async () => {
+  const input = inLibrary(sourceFile());
+  // More than the connections hold.
+  fs.truncateSync(input, 64 * 1024 * 1024);
+  const w = await workerJob('Sold shed', { input });
+  w.job.start(0);
+  const { args } = w.starts()[0];
+  let film: http.IncomingMessage | undefined;
+  const complete = new Promise<boolean>((resolve, reject) => {
+    const req = http.get(args[args.indexOf('-i') + 1], (res) => {
+      res.on('error', () => {}).on('close', () => resolve(res.complete)).once('data', () => (film = res.pause()));
+    }).on('error', reject);
+    // (Or the server would wait for it at the end of a test that has failed.)
+    cleanup.push(() => req.destroy());
+  });
+  await until('the film to arrive there', () => !!film);
+  assert.equal(film!.statusCode, 200);
+  const underWay = await begun(w, 0, by('late'));
+  const run = runOf(w)!;
+
+  assert.equal(reg.deleteWorker(w.worker.id), true);
+  assert.deepEqual(w.closes, [true]);
+  assert.equal(reg.workerOnline(w.worker.id), false);
+  assert.equal(run.exited, true);
+  assert.deepEqual([await w.put(0, 'late', 1), await w.read()], [404, 404]);
+  film!.resume();
+  assert.equal(await complete, false, 'what is being sent then breaks off');
+  await until('what is being received to break off', () => underWay.cut, 1000);
+  assert.deepEqual([made(w, 0), held(run)], [null, []]);
+});
+
+test('a film of a computer that is removed goes on with the next machine, and with nothing else of that computer', async () => {
+  const w = await workerJob('Given away shed');
+  const next = await workerJob('Next shed');
+  const chainOf = (x: Shed) => (x.job as unknown as { chain: object[] }).chain;
+  chainOf(w).push({ ...chainOf(w)[0], entryId: 'other', label: 'Its other card' }, chainOf(next)[0]);
+  w.job.start(10);
+  await w.put(10, by('first'));
+  await w.put('list', listOf({ 10: 4 }));
+  reg.deleteWorker(w.worker.id);
+  await until('the run after it', () => next.starts().length === 1);
+  assert.deepEqual([w.first(), next.first()], [[10], [11]]);
+  await next.put(11, by('second'));
+  await ask(w.job, 11);
+  assert.equal(made(w, 11), 'second');
+});
+
+test('a film that is being opened when its computer is removed isn\'t sent', async () => {
+  const input = inLibrary(sourceFile());
+  const w = await workerJob('Slow disk shed', { input });
+  w.job.start(0);
+  assert.equal(await w.read(), 206);
+  // The disk takes its time to say that the film is there.
+  const real = fs.promises.stat;
+  cleanup.push(() => void (fs.promises.stat = real));
+  let asked = false;
+  fs.promises.stat = (async (file: string) => {
+    if (path.basename(file) === path.basename(input)) {
+      asked = true;
+      await sleep(200);
+    }
+    return real(file);
+  }) as unknown as typeof fs.promises.stat;
+  const answer = w.read();
+  await until('the disk to be asked', () => asked);
+  reg.deleteWorker(w.worker.id);
+  assert.equal(await answer, 404);
 });
 
 test('a late part in the way of the run at work is thrown away, so that the run needn\'t stop there; the one it is making is kept', async () => {

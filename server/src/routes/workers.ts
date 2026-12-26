@@ -3,11 +3,12 @@ import path from 'node:path';
 import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
-import { requireAdmin } from '../http.js';
+import { requireAdmin, requireAdminDevice } from '../http.js';
 import { badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
+import { logActivity } from '../services/activity.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, type RemoteProcess, type Upload,
+  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerPaired, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
 import { OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { noRoom } from '../util/freeSpace.js';
@@ -61,7 +62,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       }
       if (m?.type === 'hello') {
         w ??= workerForKey(typeof m.key === 'string' ? m.key : null);
-        if (!w) {
+        if (!w || !workerPaired(w.id)) {
           socket.close(4001, 'unknown worker key');
           return;
         }
@@ -70,7 +71,7 @@ export default async function workerRoutes(app: FastifyInstance) {
           return;
         }
         const { key: _key, ...hello } = m;
-        attach(w.id, { ...hello, host: String(m.host ?? '').slice(0, 120), serverUrl: trimTrailingSlashes(m.serverUrl) }, send, () => socket.close(4003, 'replaced'));
+        attach(w.id, { ...hello, host: String(m.host ?? '').slice(0, 120), serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')));
         attached = true;
         send({ type: 'welcome', workerId: w.id, name: w.name });
         return;
@@ -110,11 +111,19 @@ export default async function workerRoutes(app: FastifyInstance) {
    */
   const watchSource = async (req: FastifyRequest<{ Params: { token: string } }>, reply: FastifyReply, payload: unknown) => {
     const job = jobAccess(req.params.token);
-    if (!job) return payload;
+    if (!job) {
+      if (!(payload instanceof fs.ReadStream)) return payload;
+      // Its run has ended while the file was being opened.
+      payload.destroy();
+      throw notFound('No such job');
+    }
     const lost = () => void (job.run.sourceLost = true);
     // (A file outside the folders this server serves from is there all the same.)
     if (reply.statusCode >= 400 && reply.statusCode !== 416 && confinedPath(job.input)) lost();
-    if (payload instanceof fs.ReadStream) payload.once('error', lost);
+    if (payload instanceof fs.ReadStream) {
+      payload.once('error', lost);
+      job.run.sends(payload);
+    }
     return payload;
   };
   app.get<{ Params: { token: string } }>('/workers/media/:token', { onSend: watchSource }, async (req, reply) => {
@@ -197,10 +206,15 @@ export default async function workerRoutes(app: FastifyInstance) {
     return listWorkers();
   });
 
-  /** Pair a new worker. The key is only ever shown in this answer. */
+  /**
+   * Pair a new worker. Its key lets a computer read the films it converts, so an administrator signed in on a device makes
+   * it, and Activity says who and for which worker. The key is only ever shown in this answer.
+   */
   app.post<{ Body: { name?: string } }>('/admin/workers', async (req): Promise<CreatedTranscodeWorker> => {
-    requireAdmin(req);
-    return createWorker(String(req.body?.name ?? ''));
+    const { user } = requireAdminDevice(req);
+    const created = createWorker(String(req.body?.name ?? ''));
+    logActivity('worker.pair', `${user.displayName} paired the worker ${created.worker.name}`, { userId: user.id, userName: user.displayName, severity: 'warning' });
+    return created;
   });
 
   app.patch<{ Params: { id: string }; Body: { name?: string } }>('/admin/workers/:id', async (req): Promise<TranscodeWorkerInfo> => {

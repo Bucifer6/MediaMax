@@ -33,7 +33,8 @@ interface WorkerRecord {
 
 interface Connection {
   send: (m: ServerToWorker) => void;
-  close: () => void;
+  /** Ask the worker to close it (it has been replaced), or cut it `now`, whatever the worker does. */
+  close: (now?: boolean) => void;
   hello: Extract<WorkerToServer, { type: 'hello' }>;
   detecting: boolean;
 }
@@ -94,12 +95,28 @@ export function renameWorker(id: string, name: string): TranscodeWorkerInfo | nu
   return r ? info(r) : null;
 }
 
-/** Forget a worker: its connection is closed and its key stops working. */
+/** Whether a worker is paired: it can have been removed since it showed its key (deleteWorker). */
+export const workerPaired = (id: string): boolean => records().some((r) => r.id === id);
+
+/**
+ * Forget a worker, at once and whatever it does: its key stops working, its connection is cut, its runs end, and their
+ * addresses give and take nothing more. When its films look for their next machine it is already gone.
+ */
 export function deleteWorker(id: string): boolean {
   const before = records();
-  if (!before.some((r) => r.id === id)) return false;
-  save(before.filter((r) => r.id !== id));
-  connections.get(id)?.close();
+  const worker = before.find((r) => r.id === id);
+  if (!worker) return false;
+  save(before.filter((r) => r !== worker));
+  const c = connections.get(id);
+  connections.delete(id);
+  // (A copy: the end of a run can start the film's next one at once.)
+  for (const { workerId, run } of [...jobTokens.values()]) {
+    if (workerId !== id) continue;
+    run.finish(1, null, 'the worker disconnected');
+    run.release('its computer was removed');
+  }
+  c?.close(true);
+  if (c) log.info(`Worker ${worker.name} disconnected: it was removed`);
   return true;
 }
 
@@ -116,7 +133,7 @@ export function workerForKey(key: string | null | undefined): WorkerRecord | nul
 /* ----------------------------- connections ---------------------------- */
 
 /** A worker said hello on its socket: it can take jobs now. Replaces an older connection of the same worker. */
-export function attach(id: string, hello: Extract<WorkerToServer, { type: 'hello' }>, send: Connection['send'], close: () => void): void {
+export function attach(id: string, hello: Extract<WorkerToServer, { type: 'hello' }>, send: Connection['send'], close: Connection['close']): void {
   const old = connections.get(id);
   if (old) {
     // The worker reconnected before the old socket closed here: it killed its ffmpeg when it lost that socket, and the
@@ -283,6 +300,8 @@ export class RemoteProcess extends EventEmitter {
   private atWork = false;
   /** Uploads of this run that are still coming in or being written. */
   private readonly uploads = new Set<Upload>();
+  /** The film on its way to the converter there, once for each of its requests. */
+  private readonly sending = new Set<Readable>();
   /** How its ffmpeg ended, as the worker says. */
   private last: { code: number | null; signal: string | null } | null = null;
   /** Looks after the uploads once its ffmpeg has ended. */
@@ -372,11 +391,19 @@ export class RemoteProcess extends EventEmitter {
     upload.body.destroy(new Error(why));
   }
 
-  /** Nothing is taken of this run any more, which is over: its address goes, and the uploads under way are broken off. */
+  /** The film is being sent to the converter there: that breaks off when nothing is left of the run (release). */
+  sends(film: Readable): void {
+    this.sending.add(film);
+    film.once('close', () => this.sending.delete(film));
+  }
+
+  /** Nothing is left of this run, which is over: its address goes, and what is being received or sent breaks off. */
   release(why: string): void {
     clearInterval(this.watch);
     if (this.token) jobTokens.delete(this.token);
     for (const u of this.uploads) this.breakOff(u, why);
+    // (Without an error, which would say that the film can't be read.)
+    for (const film of this.sending) film.destroy();
   }
 
   /** Relay a signal to the worker. SIGKILL also ends the job here at once (the worker may be gone). */

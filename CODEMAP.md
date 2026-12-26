@@ -254,6 +254,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Late uploads of a film: the media address ends with the run (`jobAccess`), the upload address takes a film's last parts until nothing new has come for `uploadGrace` (5 s) (`uploadAccess`,
   `RemoteProcess.lookAfter`, `Upload.heardAt`). `RemoteProcess.unwanted` asks the film (`FilmUploads`, made in `transcoder.ts`) before each step whether a part still fits; `arriving` are the parts on their way, for `nextRun`;
   `releaseRuns` ends all addresses of a stopped job. `routes/workers.ts watchSource` tells the run when its source couldn't be sent. Times of the worker program: `workerTiming`.
+- Remove (`deleteWorker`) takes the connection out before it ends the runs, so that their films never choose that worker again. `RemoteProcess.release` also breaks off the film that is being sent (`sends`).
+  Making a key needs `requireAdminDevice` and writes a `worker.pair` line in Activity.
+- Tests: `remote-workers.test.ts`, `worker-socket.test.ts`, `film-source-lost.test.ts`, `film-job-failures.test.ts`; making a key: `security-fixes-2.test.ts`. `workerJob` in `test/film-jobs.ts` is a worker whose runs the test plays.
 - Try a broken line: `node scripts/worker-drops.mjs short` (Linux, a built server, about 4 minutes; `long` about 6, one case like `closed:2` about 1) closes or silences the line between a real server and a real worker while two
   players watch, decodes what they got and prints one line of JSON per case. It counts by the debug lines `Conversion <id>: run from part …`, `… nothing new for <s> s` and `…; continued on …`: keep their words. It is not part of `npm test` or CI.
 

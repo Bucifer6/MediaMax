@@ -39,6 +39,26 @@ test("an admin's API key can run the server but not change accounts or credentia
   assert.equal((await call(device, 'PATCH', `/users/${victim.id}`, { password: 'reset-by-admin' })).statusCode, 200);
 });
 
+test("an API key can't pair a worker, and pairing one leaves a line in Activity", async () => {
+  const admin = await auth.createUser({ username: 'sf2-pairs', displayName: 'Paula', password: 'pw-123456', isAdmin: true });
+  const lines = () => db.all<{ user_id: string; message: string; severity: string }>("SELECT * FROM activity WHERE type = 'worker.pair' ORDER BY id DESC");
+  const key = auth.createApiKey(admin.id, 'ha').key;
+  const refused = await call(key, 'POST', '/admin/workers', { name: 'Shed' });
+  assert.equal(refused.statusCode, 403, refused.body);
+  assert.equal(refused.json().error, 'api_key_not_allowed');
+  assert.deepEqual([(await call(key, 'GET', '/admin/workers')).json(), lines()], [[], []]);
+
+  const device = auth.issueToken(admin.id, { deviceId: 'sf2-p' }).token;
+  const paired = await call(device, 'POST', '/admin/workers', { name: 'Shed' });
+  assert.equal(paired.statusCode, 200, paired.body);
+  const made = paired.json();
+  assert.match(made.key, /^vw_/);
+  const [line] = lines();
+  assert.deepEqual([line.user_id, line.message, line.severity], [admin.id, 'Paula paired the worker Shed', 'warning']);
+  assert.ok(!JSON.stringify(db.all('SELECT * FROM activity')).includes(made.key), 'the key is only in the answer');
+  assert.equal((await call(key, 'DELETE', `/admin/workers/${made.worker.id}`)).statusCode, 200, 'the rest an API key can do');
+});
+
 test('media URLs carry a signed, expiring token, never the session token, and it cannot change credentials', async () => {
   const u = await auth.createUser({ username: 'sf2-url', password: 'pw-123456' });
   const session = auth.issueToken(u.id, { deviceId: 'sf2-u' }).token;

@@ -14,9 +14,9 @@ import { fileURLToPath } from 'node:url';
 
 const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
-const { createWorker } = await import('../src/services/workers/registry.ts');
+const { createWorker, deleteWorker, workerOnline } = await import('../src/services/workers/registry.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
-const { FAKE, REMOVE } = await import('./film-fake.ts');
+const { FAKE, REMOVE, until } = await import('./film-fake.ts');
 const { WebSocket, WebSocketServer } = await import('ws');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 
@@ -68,6 +68,40 @@ test('a paired worker that answers pings stays connected past the deadline', asy
   assert.equal(await within(closed, 1500), null, 'dropped');
   assert.ok(got.includes('welcome'));
   ws.close();
+});
+
+test('a removed worker: its line is cut, not asked to close, and no other line of it gets in', async (t) => {
+  // No line is to end because it was silent.
+  const usual = workerSocketTiming.quietMs;
+  t.after(() => void (workerSocketTiming.quietMs = usual));
+  workerSocketTiming.quietMs = 10_000;
+  const { worker, key } = createWorker('Removed');
+  const hello = JSON.stringify({ type: 'hello', key, version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://127.0.0.1:1' });
+  const line = async (address = url) => {
+    const ws = new WebSocket(address);
+    sockets.push(ws);
+    const heard: string[] = [];
+    ws.on('message', (m: Buffer) => void heard.push(JSON.parse(String(m)).type));
+    await once(ws, 'open');
+    return { ws, heard, code: once(ws, 'close').then(([code]) => code as number) };
+  };
+  const welcomed = async () => {
+    const l = await line();
+    l.ws.send(hello);
+    await until('the welcome', () => l.heard.includes('welcome'));
+    return l;
+  };
+  const replaced = await welcomed();
+  const present = await welcomed();
+  assert.equal(await replaced.code, 4003, 'one that is replaced is asked to close, and told why');
+  // This one has shown its key, and hasn't said hello yet.
+  const waiting = await line(`${url}?key=${key}`);
+
+  assert.equal(deleteWorker(worker.id), true);
+  assert.equal(await present.code, 1006, 'cut');
+  waiting.ws.send(hello);
+  assert.equal(await waiting.code, 4001);
+  assert.equal(workerOnline(worker.id), false);
 });
 
 /* ---------------------------- a silent server ---------------------------- */

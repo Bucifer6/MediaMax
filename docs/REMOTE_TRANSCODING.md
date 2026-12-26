@@ -36,6 +36,9 @@ other local file: VOD transcodes, including image-subtitle (PGS, VobSub) burn-in
 - remuxes (cheap; nothing to gain);
 - burn-in of text subtitles from a file or an embedded text track (the subtitles filter reads the file itself).
 
+A film whose DTS sound is copied as its core (`-bsf:a dca_core`) needs a worker of 1.0.59 or later. An older one refuses the
+command, and the film goes to its next entry.
+
 ## How a job runs
 
 `TranscodeJob` builds the command as for a local GPU, with the **worker's** detect results and ffmpeg capabilities
@@ -52,8 +55,8 @@ FFmpeg that doesn't answer the key count as one that can't be paused.
 The media address stops working as soon as the run ends. A film's last segments can arrive after that, so its upload
 address stays for as long as they keep coming: 5 s without anything new ends it, and an upload that stands still for
 5 s is broken off, counts as lost, and its segment is made again. A segment that is there already is never written over,
-and the server doesn't end a run while one of its segments is on its way. When the film is stopped, all its addresses go
-at once (404).
+and the server doesn't end a run while one of its segments is on its way. When the film is stopped or its worker is
+removed, all its addresses go at once (404), and what is being sent or received then breaks off.
 
 Uploads are read in full before they are written: ffmpeg 6.1 closes its connection right after the last chunk without
 waiting for the answer, and with a file stream applying backpressure Node dropped the unread rest as "aborted".
@@ -87,8 +90,12 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
 
 ## Security
 
-- The worker connects with its key; a removed worker's key stops working at once (socket closed, code 4001 → the worker
-  program exits and asks to be paired again).
+- Pairing a worker takes an administrator signed in on a device (an API key gets 403 `api_key_not_allowed`). Activity says
+  who paired which worker, never the key. Listing, renaming and removing workers and their hardware test need an administrator,
+  whose API key will do.
+- The worker connects with its key. **Remove** works at once, whatever the worker does: its key stops working, its connection
+  is cut, its conversions end and their addresses go. Its films look for their next entry as when a worker is lost (see
+  *Failures*). A removed worker that connects again is refused (code 4001): the program exits and asks to be paired again.
 - The media and upload endpoints accept only a live job's token (uploads also a film's last segments, see *How a job runs*);
   uploads are limited to HLS output file names and 512 MB.
 - The worker only runs commands that pass a strict allow-list (`validateWorkerArgs`), checked as they came and as they will run
