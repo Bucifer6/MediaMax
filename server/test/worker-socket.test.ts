@@ -128,9 +128,9 @@ interface Link {
  * The real worker program (in a process of its own), and a server for it that does only what the test says. `ffmpeg`: its
  * converter, if not the usual one; `fake`: how its converters behave, which are fake ones then (fake-converter.mjs);
  * `platform`: the system it pauses them for; `timing`: its limits (workerTiming); `answer`: how long they may take to answer
- * the pause key (answerTiming).
+ * the pause key (answerTiming); `report`: what its last hardware detection has found.
  */
-async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number } }) {
+async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; report?: object }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -171,6 +171,7 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
   const code = `const real = Date.now; let ahead = 0; Date.now = () => real() + ahead; process.on('message', (ms) => { ahead += ms; });
     ${o.fake ? fakes : ''}
     ${o.answer ? `Object.assign((await import(${src('services/pauseControl.ts')})).answerTiming, ${JSON.stringify(o.answer)});` : ''}
+    ${o.report ? `(await import(${src('services/transcoder.ts')})).setDetectReport(${JSON.stringify(o.report)});` : ''}
     const { runWorker, workerTiming } = await import(${src('worker/main.ts')}); Object.assign(workerTiming, ${JSON.stringify({ silenceMs: SILENCE, ...o.timing })}); await runWorker(${JSON.stringify(o.platform) ?? ''}); process.channel.unref();`;
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', code], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -384,6 +385,21 @@ test('a converter that doesn\'t know the pause key: the worker is sure of it onl
   assert.deepEqual([w.keys(), w.said().split('can\'t be paused').length - 1], [['p', 'u', 'p', 'u', 'p', 'u'], 1]);
   for (let n = 0; n < 4; n++) signal(link, n, 'SIGKILL');
   await w.until('their ends', () => link.heard.filter((m) => m.type === 'job.exit').length === 4);
+});
+
+test('a card is named by its place among all of the computer\'s: its converter gets the number that NVIDIA gives it', async () => {
+  // As on a PC whose first card is Intel's.
+  const report = { methods: [{ hwAccel: 'qsv', gpuIndex: 0 }, { hwAccel: 'nvenc', gpuIndex: 1, cudaIndex: 0 }, { hwAccel: 'nvenc', gpuIndex: 2, cudaIndex: 1 }] };
+  const w = await program({ fake: FAILS, report, timing: { silenceMs: 60_000 } });
+  const [link] = w.links;
+  await w.until('the hello', () => link.heard.length > 0);
+  // (No card is at place 3.)
+  for (const [n, [place, number]] of [[1, 0], [2, 1], [3, 3]].entries()) {
+    convert(w, link, n, '-init_hw_device', `cuda=cu:${place}`, '-filter_hw_device', 'cu');
+    await w.until('the converter', () => w.started.length === n + 1);
+    const { args } = w.started[n];
+    assert.equal(args[args.indexOf('-init_hw_device') + 1], `cuda=cu:${number}`);
+  }
 });
 
 test('a command is refused in which -nostdin stands in the place of a value: without it, others would mean something else', async () => {

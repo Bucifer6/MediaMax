@@ -1979,7 +1979,10 @@ export interface HwMethodResult {
   device: string | null;
   /** GPU/adapter index for NVENC, and QSV/AMF on Windows. */
   gpuIndex: number | null;
-  /** NVENC on Windows: the card's number among NVIDIA's cards, which FFmpeg wants. `gpuIndex` counts every graphics card. */
+  /**
+   * NVENC on Windows: the card's number among NVIDIA's cards, which FFmpeg wants. `gpuIndex` counts every graphics card. For
+   * the computer that made the report only: the server doesn't keep a worker's, which puts it into its commands itself.
+   */
   cudaIndex?: number;
   /** QSV on Windows: the graphics API the tests passed with. */
   qsvApi?: QsvWindowsApi;

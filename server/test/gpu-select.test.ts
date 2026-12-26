@@ -5,6 +5,8 @@ import type { HwDetectReport, HwMethodResult, ServerSettings, TranscodeTarget } 
 const sel = await import('../src/services/gpuSelect.ts');
 const { configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain } = sel;
 const det = await import('../src/services/hwdetect.ts');
+const { encoderWorks, hasEncoder, setDetectReport } = await import('../src/services/transcoder.ts');
+const { getSettings, normaliseTargets, updateSettings } = await import('../src/services/settings.ts');
 
 type T = ServerSettings['transcoding'];
 const base = (p: Partial<T> = {}): T => ({
@@ -61,23 +63,24 @@ test('an entry follows its device key when GPUs are renumbered', () => {
     method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:0000:01:00.0', deviceName: 'RTX 3060' }),
   ]);
   const t: TranscodeTarget = { id: 'a', enabled: true, hwAccel: 'nvenc', deviceKey: 'pci:0000:01:00.0', gpuIndex: 0 };
-  const rt = resolveTarget(t, r, base());
+  const resolve = (x: TranscodeTarget, found: HwDetectReport | null) => resolveTarget(x, found, base(), 'linux');
+  const rt = resolve(t, r);
   assert.equal(rt.gpuIndex, 1, 'the card moved from index 0 to 1');
   assert.equal(rt.method?.deviceName, 'RTX 3060');
   assert.equal(rt.physicalKey, 'local:pci:0000:01:00.0');
   assert.equal(rt.physicalLimit, 12, 'GeForce NVENC session cap');
   assert.equal(rt.label, 'RTX 3060');
   // Without a report (or a key) the stored index is used.
-  assert.equal(resolveTarget(t, null, base()).gpuIndex, 0);
+  assert.equal(resolve(t, null).gpuIndex, 0);
   // VA-API keys resolve to the current render node.
   const va = report([method({ id: 'vaapi:/dev/dri/renderD129', hwAccel: 'vaapi', device: '/dev/dri/renderD129', gpuIndex: null, deviceKey: 'pci:0000:00:02.0', deviceName: 'Intel iHD' })]);
-  const v = resolveTarget({ id: 'v', enabled: true, hwAccel: 'vaapi', deviceKey: 'pci:0000:00:02.0', vaapiDevice: '/dev/dri/renderD128' }, va, base());
+  const v = resolve({ id: 'v', enabled: true, hwAccel: 'vaapi', deviceKey: 'pci:0000:00:02.0', vaapiDevice: '/dev/dri/renderD128' }, va);
   assert.equal(v.vaapiDevice, '/dev/dri/renderD129');
   assert.equal(v.physicalLimit, null);
   // Same GPU twice: one physical key.
-  const q = resolveTarget({ id: 'q', enabled: true, hwAccel: 'qsv', deviceKey: 'pci:0000:00:02.0' }, va, base());
+  const q = resolve({ id: 'q', enabled: true, hwAccel: 'qsv', deviceKey: 'pci:0000:00:02.0' }, va);
   assert.equal(q.physicalKey, v.physicalKey);
-  assert.equal(resolveTarget({ id: 'n', enabled: true, hwAccel: 'nvenc', name: 'Live TV', gpuIndex: 0 }, null, base()).label, 'Live TV');
+  assert.equal(resolve({ id: 'n', enabled: true, hwAccel: 'nvenc', name: 'Live TV', gpuIndex: 0 }, null).label, 'Live TV');
 });
 
 test('entry codec: the wanted one when the entry allows and can encode it, else H.264', () => {
@@ -124,7 +127,7 @@ test('two GeForce cards share the PC\'s twelve films; a professional one beside 
   /** The entries for the next film when the list has only these cards, on this server or on a worker. */
   const next = (ids: string[], workerId?: string) => buildChain(
     base({ mode: 'advanced', targets: ids.map((id) => ({ id, enabled: true, hwAccel: 'nvenc', deviceKey: `pci:${id}`, workerId })) }), { ...req(), remoteOk: true },
-    { report: found, workerReport: () => found, workerOnline: () => true, codecWorks: () => true, load: jobLoad.view() },
+    { report: found, workerReport: () => found, workerOnline: () => true, codecWorks: () => true, load: jobLoad.view(), platform: 'linux' },
   ).chain;
   const films: string[] = [];
   const play = (id: string, count: number, workerId?: string) => {
@@ -214,10 +217,86 @@ test('on Windows NVIDIA\'s number counts only its own cards', () => {
   assert.deepEqual(both.map((c) => [c.deviceName, c.gpuIndex, c.cudaIndex]), [['Parsec Virtual Display Adapter', 0, 1], ['NVIDIA GeForce RTX 3060', 2, 0]]);
 });
 
+/** An NVENC method of a Windows PC. Versions that tested a card with its place among all graphics cards say no `cudaIndex`. */
+const adapter = (gpuIndex: number, deviceName: string, works: boolean, cudaIndex?: number): HwMethodResult => {
+  const m = method({ id: `nvenc:${gpuIndex}`, gpuIndex, deviceName, deviceKey: `pnp:${deviceName}`, ...(cudaIndex !== undefined ? { cudaIndex } : {}) });
+  const failed = { works: false, error: 'Cannot load the device', fps: null };
+  return works ? m : { ...m, ...failed, encode: { h264: { ...m.encode.h264, ...failed }, hevc: { ...m.encode.hevc, ...failed }, av1: m.encode.av1 } };
+};
+const DISPLAY = 'Parsec Virtual Display Adapter';
+const GEFORCE = 'NVIDIA GeForce RTX 3060';
+const BOTH = [adapter(0, DISPLAY, false, 1), adapter(1, GEFORCE, true, 0)];
+const inBasic = (gpuIndex: number) => base({ mode: 'basic', gpuIndex });
+const inAdvanced = (t: Partial<TranscodeTarget>) => base({ mode: 'advanced', targets: [{ id: 'a', enabled: true, hwAccel: 'nvenc', ...t }] });
+/** What a film is offered when hardware detection has found `methods`: on this computer, or on a worker when the entry has one. */
+const offered = (t: T, methods: HwMethodResult[], platform = 'win32', otherPlatform = platform) => {
+  const found = { ...report(methods), platform };
+  const { chain, skipped } = buildChain(t, req({ codec: 'hevc', remoteOk: true }), {
+    report: found, workerReport: () => found, workerOnline: () => true, platform: otherPlatform, codecWorks: (rt, c) => rt.method?.encode[c].works ?? true, load: load({}),
+  });
+  return { chain: chain.filter((e) => e.entryId !== SOFTWARE_ENTRY), skipped };
+};
+
+test('on Windows an NVENC choice that points to a virtual display is the NVIDIA card that passed its test', () => {
+  const [card] = offered(inBasic(0), BOTH).chain;
+  assert.deepEqual([card.label, card.gpuIndex, card.physicalKey, card.physicalLimit, card.limitKey, card.codec], [GEFORCE, 0, `local:pnp:${GEFORCE}`, 12, 'local:nvenc', 'hevc']);
+  // It is that card in everything, as if it had been chosen itself.
+  assert.deepEqual(offered(inBasic(0), BOTH), offered(inBasic(1), BOTH));
+  const byKey = (n: number) => inAdvanced({ deviceKey: BOTH[n].deviceKey });
+  assert.equal(offered(byKey(0), BOTH).chain[0]?.physicalKey, `local:pnp:${GEFORCE}`);
+  assert.deepEqual(offered(byKey(0), BOTH), offered(byKey(1), BOTH));
+  // Cards whose key isn't known go by their place.
+  const keyless = BOTH.map((m) => ({ ...m, deviceKey: null }));
+  assert.equal(offered(inAdvanced({ deviceKey: BOTH[0].deviceKey, gpuIndex: 0 }), keyless).chain[0]?.physicalKey, 'local:nvidia:1');
+  // A professional card has no limit, and the first one that passed is taken.
+  const [pro] = offered(inBasic(0), [BOTH[0], adapter(1, GEFORCE, false, 0), adapter(2, 'NVIDIA RTX A2000', true, 1)]).chain;
+  assert.deepEqual([pro.label, pro.gpuIndex, pro.physicalLimit, pro.limitKey], ['NVIDIA RTX A2000', 1, null, undefined]);
+  // On a worker it is the worker's system that counts.
+  const there = { deviceKey: BOTH[0].deviceKey, workerId: 'w1' };
+  assert.equal(offered(inAdvanced(there), BOTH, 'win32', 'linux').chain[0]?.physicalKey, `worker:w1:pnp:${GEFORCE}`);
+  assert.deepEqual(offered(inAdvanced(there), BOTH, 'linux', 'win32').chain, []);
+});
+
+test('an NVENC choice stays where it is when its own test passed, or when it is a card of its own', () => {
+  // As an older worker finds it, which tests with the places: the virtual display's is the first NVIDIA card. With two of those
+  // the next place is a card as well.
+  for (const others of [[adapter(1, GEFORCE, false)], [adapter(1, GEFORCE, true), adapter(2, 'NVIDIA GeForce GTX 1050', false)]]) {
+    const older = [adapter(0, DISPLAY, true), ...others];
+    for (const t of [inBasic(0), inAdvanced({ deviceKey: older[0].deviceKey })]) {
+      assert.deepEqual(offered(t, older).chain.map((e) => [e.label, e.gpuIndex, e.physicalKey]), [[DISPLAY, 0, `local:pnp:${DISPLAY}`]]);
+    }
+  }
+  // A card that failed says so, whatever another one can do; so does a virtual display with nothing to go to.
+  const failed = /h264_nvenc failed the hardware test/;
+  for (const methods of [[adapter(0, GEFORCE, false, 0), adapter(1, 'NVIDIA GeForce GTX 1050', true, 1)], [BOTH[0], adapter(1, GEFORCE, false, 0)], [BOTH[0]]]) {
+    const { chain, skipped } = offered(inBasic(0), methods);
+    assert.deepEqual([chain, skipped.length], [[], 1]);
+    assert.match(skipped[0], failed);
+  }
+  // On [Intel, NVIDIA] nothing stands at place 0 for NVENC, and as a number of NVIDIA's own it is the card.
+  assert.deepEqual(offered(inBasic(0), [adapter(1, GEFORCE, true, 0)]).chain.map((e) => [e.label, e.gpuIndex, e.method]), [['NVIDIA NVENC', 0, null]]);
+});
+
+test('which codecs NVENC has in Basic follows the same card', { skip: !hasEncoder('hevc_nvenc') && 'no hevc_nvenc' }, () => {
+  const before = getSettings().transcoding;
+  const { platform } = process;
+  try {
+    updateSettings({ transcoding: { ...before, mode: 'basic', hwAccel: 'nvenc', gpuIndex: 0 } });
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    setDetectReport(report(BOTH));
+    assert.equal(encoderWorks('nvenc', 'hevc'), true);
+    setDetectReport(report([BOTH[0], adapter(1, GEFORCE, false, 0)]));
+    assert.equal(encoderWorks('nvenc', 'hevc'), false);
+  } finally {
+    Object.defineProperty(process, 'platform', { value: platform });
+    setDetectReport(null);
+    updateSettings({ transcoding: before });
+  }
+});
+
 /* ------------------------------ settings ------------------------------ */
 
-test('settings keep only valid transcoding entries', async () => {
-  const { normaliseTargets, updateSettings, getSettings } = await import('../src/services/settings.ts');
+test('settings keep only valid transcoding entries', () => {
   const out = normaliseTargets([
     { id: 'a', enabled: true, hwAccel: 'nvenc', name: '  RTX  ', maxJobs: '3', encoderProfile: 'quality', onFailure: 'stop', conditions: { operations: ['live', 'bogus'], codecs: ['hevc', 'vp9'], range: 'hdr', minSourceHeight: '1600', burnIn: 'nope', userIds: ['u1', 'u1', 'bad id!'] } },
     { id: 'a', enabled: false, hwAccel: 'qsv', gpuIndex: 99, qsvApi: 'dxva2' },
@@ -248,7 +327,7 @@ test('settings keep only valid transcoding entries', async () => {
 
 test('CPU fallback off: when no entry\'s conditions match, the entries are used rather than this server\'s CPU', () => {
   const t = base({ mode: 'advanced', softwareFallback: false, targets: [{ id: 'live', enabled: true, hwAccel: 'nvenc', gpuIndex: 0, conditions: { operations: ['live'] } }] });
-  const deps = { report: null, codecWorks: () => true, load: load({}) };
+  const deps = { report: null, codecWorks: () => true, load: load({}), platform: 'linux' };
   assert.deepEqual(buildChain(t, req(), deps as any).chain.map((e) => e.entryId), ['live']);
   // With CPU fallback on, unmatched transcodes still go to the CPU.
   assert.deepEqual(buildChain({ ...t, softwareFallback: true }, req(), deps as any).chain.map((e) => e.entryId), ['software']);

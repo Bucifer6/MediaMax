@@ -1,14 +1,16 @@
 /**
  * Remote transcoding: the messages between the server and a worker (another computer running `vibe worker`), and the
- * two pure steps that make an ffmpeg command run there:
+ * pure steps that make an ffmpeg command run there:
  *  - rewriteArgsForWorker (server): the local file input becomes an authenticated HTTP URL on this server, and the HLS
  *    output (playlist, segments, init) is uploaded back with HTTP PUT into the job folder, so the worker needs no
  *    network share, path mapping or copy of the library;
  *  - validateWorkerArgs (worker): what the worker agrees to run. ffmpeg can read and write local files, so the worker only
  *    accepts commands whose inputs and outputs are URLs on its own server (and GPU device nodes), never local paths or
- *    other protocols. Defence in depth: the worker already only takes commands from the server it was paired with.
+ *    other protocols. Defence in depth: the worker already only takes commands from the server it was paired with;
+ *  - withCudaIndex and withInputProtocols (worker): what it puts into a command it has agreed to.
  */
 import path from 'node:path';
+import type { HwDetectReport } from '@mediamax/shared';
 import { trimTrailingSlashes } from '../../util/misc.js';
 
 /** Server → worker. */
@@ -182,6 +184,20 @@ export function validateWorkerArgs(args: string[], serverUrl: string): string | 
   if (inputs !== 1) return 'exactly one input expected';
   if (!ours(args[last], out)) return 'output is not on this server';
   return null;
+}
+
+/**
+ * A checked command with NVIDIA's own number for its card. The server names a card by its place among all graphics cards of
+ * the computer (gpuIndex). On Windows NVIDIA counts only its own, and the worker has tried those numbers: `report` is what
+ * its last hardware detection has found. A card that isn't in there, or has no such number, keeps the one it came with.
+ */
+export function withCudaIndex(args: string[], report: HwDetectReport | null): string[] {
+  return args.map((value, i) => {
+    const place = args[i - 1] === '-init_hw_device' ? /^cuda=cu:(\d+)$/.exec(value)?.[1] : undefined;
+    if (place === undefined) return value;
+    const card = report?.methods.find((m) => m.hwAccel === 'nvenc' && m.gpuIndex === Number(place));
+    return card?.cudaIndex === undefined ? value : `cuda=cu:${card.cudaIndex}`;
+  });
 }
 
 /**

@@ -18,7 +18,7 @@ import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
-import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
+import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, methodFor, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, cleanSize, isAsFast, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, tooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
@@ -387,13 +387,8 @@ export function placeboConfirmed(): boolean {
 
 /** The detect result for the configured accelerator/device, if detection has run (or a valid report was cached). */
 function detectedMethod(hw: HwAccel): HwMethodResult | null {
-  const detectReport = getDetectReport();
-  if (!detectReport || hw === 'none') return null;
-  const s = getSettings().transcoding;
-  const win = process.platform === 'win32';
-  return detectReport.methods.find((m) => m.hwAccel === hw && m.available && (
-    m.device ? m.device === s.vaapiDevice : m.gpuIndex == null || m.gpuIndex === s.gpuIndex || (!win && hw !== 'nvenc')
-  ) && (!m.qsvApi || m.qsvApi === (s.qsvApi ?? 'd3d11'))) ?? null;
+  const report = getDetectReport();
+  return hw === 'none' ? null : methodFor({ hwAccel: hw }, report, getSettings().transcoding);
 }
 
 /** Whether an encoder can be used: in this ffmpeg build, and not failed in the detect step. */

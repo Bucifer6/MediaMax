@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
-const { rewriteArgsForWorker, validateWorkerArgs, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
+const { rewriteArgsForWorker, validateWorkerArgs, withCudaIndex, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
 const { buildArgs } = await import('../src/services/transcoder.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 
@@ -132,6 +132,29 @@ test('the worker limits its input to HTTP(S)', () => {
   assert.deepEqual(r.slice(0, 6), ['-hide_banner', '-ss', '10', '-protocol_whitelist', 'http,https,tcp,tls,httpproxy', '-i']);
   assert.deepEqual(r.slice(6), args.slice(4));
   assert.ok(!r.join(' ').includes('file'));
+});
+
+test('the worker puts NVIDIA\'s own number into a command that names a card by its place', () => {
+  const nvenc = (gpuIndex: number, cudaIndex?: number) => ({ hwAccel: 'nvenc', gpuIndex, ...(cudaIndex !== undefined ? { cudaIndex } : {}) });
+  /** The device a command begins with after that, on a computer with these methods (null: it has no report); nothing else may change. */
+  const device = (value: string, ...methods: object[] | [null]) => {
+    const command = (d: string) => ['-y', '-init_hw_device', d, '-filter_hw_device', 'cu', '-start_number', '1', '-i', `${BASE}/api/v1/workers/media/T`];
+    const args = command(value);
+    const r = withCudaIndex(args, methods[0] === null ? null : ({ methods } as any));
+    assert.deepEqual([r, args], [command(r[2]), command(value)]);
+    return r[2];
+  };
+  // Behind an Intel card, which NVIDIA doesn't count.
+  assert.equal(device('cuda=cu:1', { hwAccel: 'qsv', gpuIndex: 1, cudaIndex: 7 }, nvenc(1, 0)), 'cuda=cu:0');
+  // Two of them: the number that is put in is the other one's place, and stays.
+  assert.deepEqual(['cuda=cu:1', 'cuda=cu:2'].map((d) => device(d, nvenc(1, 0), nvenc(2, 1))), ['cuda=cu:0', 'cuda=cu:1']);
+  assert.deepEqual(['cuda=cu:0', 'cuda=cu:1'].map((d) => device(d, nvenc(0, 1), nvenc(1, 0))), ['cuda=cu:1', 'cuda=cu:0']);
+  // Nothing is known, no such card, or a system on which the place is NVIDIA's number.
+  assert.equal(device('cuda=cu:1', null), 'cuda=cu:1');
+  assert.equal(device('cuda=cu:1', nvenc(2, 0)), 'cuda=cu:1');
+  assert.equal(device('cuda=cu:1', nvenc(1)), 'cuda=cu:1');
+  // Only NVIDIA counts in its own way.
+  for (const other of ['d3d11va=dx11:1', 'dxva2=dx9:1', 'qsv=qs@dx11', 'vaapi=va:/dev/dri/renderD128']) assert.equal(device(other, nvenc(1, 0)), other);
 });
 
 test('uploads are limited to HLS output names', () => {
@@ -289,20 +312,47 @@ test('worker reports are normalised: missing tests read as "did not work", unkno
   assert.equal(reg.normaliseReport(null), null);
 });
 
-test('an old Windows worker\'s NVIDIA cards are numbered among themselves', () => {
-  const card = (gpuIndex: number, deviceName: string, more: object = {}) => ({ hwAccel: 'nvenc', gpuIndex, deviceName, ...more });
-  const numbers = (platform: string, ...methods: object[]) => reg.normaliseReport({ platform, ffmpeg: {}, methods })!.methods.map((m) => [m.hwAccel, m.gpuIndex, m.cudaIndex]);
-  const DISPLAY = 'Parsec Virtual Display Adapter';
-  // What it knows is the place among all graphics cards. The virtual display is offered for everything: its maker isn't known.
-  assert.deepEqual(numbers('win32',
-    card(1, DISPLAY), card(2, 'NVIDIA GeForce RTX 3060'), card(3, 'NVIDIA GeForce GTX 1050'),
-    { hwAccel: 'qsv', gpuIndex: 0, deviceName: 'Intel(R) UHD Graphics 770' }, { hwAccel: 'qsv', gpuIndex: 1, deviceName: DISPLAY },
-  ), [['nvenc', 1, 2], ['nvenc', 2, 0], ['nvenc', 3, 1], ['qsv', 0, undefined], ['qsv', 1, undefined]]);
-  // A newer worker says it itself.
-  assert.deepEqual(numbers('win32', card(1, 'NVIDIA GeForce RTX 3060', { cudaIndex: 1 }), card(2, 'NVIDIA GeForce GTX 1050', { cudaIndex: 0 })), [['nvenc', 1, 1], ['nvenc', 2, 0]]);
-  // Without an NVIDIA card there is nothing to number, and on Linux the number is NVIDIA's own already.
-  assert.deepEqual(numbers('win32', { hwAccel: 'nvenc', deviceName: null }), [['nvenc', null, undefined]]);
-  assert.deepEqual(numbers('linux', card(1, 'NVIDIA GeForce RTX 3060')), [['nvenc', 1, undefined]]);
+test('the server names a Windows worker\'s card by its place among all graphics cards, whatever version the worker is', async () => {
+  const { TranscodeJob } = await import('../src/services/transcoder.ts');
+  const card = (gpuIndex: number, deviceName: string, works: boolean, more: object = {}) => {
+    const test = { works, error: null, fps: null };
+    return {
+      id: `nvenc:${gpuIndex}`, hwAccel: 'nvenc', label: 'NVIDIA NVENC', device: null, gpuIndex, deviceName, deviceKey: `pnp:${gpuIndex}`, ...more, available: true, works, error: null,
+      encode: { h264: { ...test, encoder: 'h264_nvenc' }, hevc: { ...test, encoder: 'hevc_nvenc' }, av1: { ...test, encoder: null } },
+      decode: null, tenBit: null, overlay: null, toneMapping: { path: null, tried: [] }, fps: null, recommended: false, notes: [],
+    };
+  };
+  /** The command that a worker with these cards gets for a film on the one at `place`. */
+  const sentTo = (place: number, ...methods: object[]): string[] => {
+    const { worker } = reg.createWorker('Windows PC');
+    const sent: any[] = [];
+    const send = (m: any) => void sent.push(m);
+    reg.saveReport(worker.id, reg.normaliseReport({ platform: 'win32', ffmpeg: { encoders: ['h264_nvenc', 'hevc_nvenc'] }, methods })!);
+    updateSettings({ transcoding: { mode: 'advanced', softwareFallback: false, targets: [{ id: 'pc', enabled: true, hwAccel: 'nvenc', workerId: worker.id, deviceKey: `pnp:${place}` }] } as any });
+    reg.attach(worker.id, { type: 'hello', version: 't', host: 'pc', platform: 'win32', arch: 'x64', ffmpegVersion: null, serverUrl: BASE }, send, () => {});
+    const job = new TranscodeJob(`place-${worker.id}`, opts() as any);
+    try {
+      job.start(0);
+      return sent.find((m) => m.type === 'job.start').args;
+    } finally {
+      job.stop();
+      reg.detach(worker.id, send);
+      reg.deleteWorker(worker.id);
+      updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], softwareFallback: true } as any });
+    }
+  };
+  const device = (args: string[]) => args[args.indexOf('-init_hw_device') + 1];
+  const GEFORCE = 'NVIDIA GeForce RTX 3060';
+  // An older worker tested each with its place. The virtual display's happened to be the NVIDIA card, whose own is no card.
+  const older = [card(0, 'Parsec Virtual Display Adapter', true), card(1, GEFORCE, false)];
+  assert.equal(device(sentTo(0, ...older)), 'cuda=cu:0');
+  assert.deepEqual(reg.normaliseReport({ platform: 'win32', ffmpeg: {}, methods: older })!.methods, older, 'its report stays as it is');
+  assert.equal(device(sentTo(1, card(0, GEFORCE, true), card(1, 'NVIDIA GeForce GTX 1050', true))), 'cuda=cu:1');
+  // A newer one also says NVIDIA's own number, which it puts in itself.
+  const newer = [card(1, GEFORCE, true, { cudaIndex: 0 })];
+  const args = sentTo(1, ...newer);
+  assert.equal(device(args), 'cuda=cu:1');
+  assert.equal(device(withCudaIndex(args, { methods: newer } as any)), 'cuda=cu:0');
 });
 
 test('a job whose fallback entries may encode HEVC writes fMP4 from the start (never HEVC in MPEG-TS)', async () => {

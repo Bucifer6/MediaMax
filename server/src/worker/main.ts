@@ -12,7 +12,7 @@ import { config } from '../config.js';
 import { logger } from '../util/log.js';
 import { workerOption } from './mode.js';
 import { converterStart, pauseWay, pausing, usableWay, type PauseControl } from '../services/pauseControl.js';
-import { WORKER_API, trimBase, validateWorkerArgs, withInputProtocols, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { WORKER_API, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 
 const log = logger('worker');
 
@@ -93,7 +93,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     jobs.get(jobId)?.p.kill('SIGKILL');
     // An empty working folder: a relative name in a command (should one ever pass the check) points nowhere useful.
     fs.mkdirSync(sandbox, { recursive: true });
-    const p = converterSpawn.run(config.ffmpeg, withInputProtocols(start.args), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox });
+    const p = converterSpawn.run(config.ffmpeg, withInputProtocols(withCudaIndex(start.args, getDetectReport(false))), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox });
     const { pause, said } = pausing(p, way, config.ffmpeg, () => performance.now(), { name: `Job ${jobId}`, atWork: () => job.atWork });
     const job = { p, pause, atWork: false };
     jobs.set(jobId, job);

@@ -19,7 +19,7 @@ import type {
   EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, TranscodeBalancing, TranscodeOperation, TranscodeTarget,
   TranscodeTargetConditions, TranscodeVideoCodec,
 } from '@mediamax/shared';
-import { HW_LABELS, encoderFor, maxEncoderSessions } from './hwaccel.js';
+import { HW_LABELS, encoderFor, maxEncoderSessions, vendorFromName } from './hwaccel.js';
 
 type Transcoding = ServerSettings['transcoding'];
 
@@ -49,7 +49,10 @@ export interface ResolvedTarget {
   label: string;
   hw: HwAccel;
   vaapiDevice: string;
-  /** The number for the command: on Windows NVIDIA counts only its own cards (HwMethodResult.cudaIndex). */
+  /**
+   * The number for the command: on this server under Windows NVIDIA's own (HwMethodResult.cudaIndex), for a worker the card's
+   * place among all of its graphics cards (it puts NVIDIA's number in itself: workers/protocol.ts withCudaIndex).
+   */
   gpuIndex: number;
   qsvApi?: QsvWindowsApi;
   /** Remote worker that runs it (null: this server). */
@@ -105,8 +108,11 @@ export function conditionsMatch(c: TranscodeTargetConditions | undefined, r: Sel
   return true;
 }
 
-/** The detect result of an entry's device: by device key first (it follows the card when it is renumbered), else by node/index. */
-function methodFor(t: Pick<TranscodeTarget, 'hwAccel' | 'deviceKey' | 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, report: HwDetectReport | null, s: Pick<Transcoding, 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, platform: string = process.platform): HwMethodResult | null {
+type Choice = Pick<TranscodeTarget, 'hwAccel' | 'deviceKey' | 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>;
+type Defaults = Pick<Transcoding, 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>;
+
+/** The detect result of the device a choice names: by device key first (it follows the card when it is renumbered), else by node/index. */
+function namedMethod(t: Choice, report: HwDetectReport | null, s: Defaults, platform: string): HwMethodResult | null {
   if (!report || t.hwAccel === 'none') return report?.methods.find((m) => m.hwAccel === 'none') ?? null;
   const same = report.methods.filter((m) => m.hwAccel === t.hwAccel && m.available);
   if (t.deviceKey) {
@@ -119,6 +125,19 @@ function methodFor(t: Pick<TranscodeTarget, 'hwAccel' | 'deviceKey' | 'vaapiDevi
   const api = t.qsvApi ?? s.qsvApi ?? 'd3d11';
   const win = platform === 'win32';
   return same.find((m) => (m.device ? m.device === dev : m.gpuIndex == null || m.gpuIndex === idx || (!win && t.hwAccel !== 'nvenc')) && (!m.qsvApi || m.qsvApi === api)) ?? null;
+}
+
+/**
+ * The detect result of the device a choice stands for, on a computer with this system: the one it names, but for one case. On
+ * Windows a virtual display is offered for NVENC as well, since its maker isn't known, and as long as a card's place was taken
+ * for NVIDIA's number it could be the entry that worked. When its own test fails, the choice is the first NVIDIA card that
+ * passed: settings from then go on working as they are.
+ */
+export function methodFor(t: Choice, report: HwDetectReport | null, s: Defaults, platform: string = process.platform): HwMethodResult | null {
+  const named = namedMethod(t, report, s, platform);
+  const vendor = (m: HwMethodResult) => vendorFromName(m.deviceName ?? '');
+  if (platform !== 'win32' || t.hwAccel !== 'nvenc' || !named || named.works || vendor(named) !== 'unknown') return named;
+  return report!.methods.find((m) => m.hwAccel === 'nvenc' && m.works && vendor(m) === 'nvidia') ?? named;
 }
 
 /** Physical identity of a device that has no device key: where it is now. */
@@ -135,13 +154,15 @@ function fallbackDeviceKey(hw: HwAccel, dev: string, idx: number, platform: stri
 }
 
 /** Resolve an entry to the device it uses now (render node / adapter index from its device key) and its limits. */
-export function resolveTarget(t: TranscodeTarget, report: HwDetectReport | null, s: Pick<Transcoding, 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, platform: string = process.platform): Omit<ResolvedTarget, 'codec'> {
+export function resolveTarget(t: TranscodeTarget, report: HwDetectReport | null, s: Defaults, platform: string = process.platform): Omit<ResolvedTarget, 'codec'> {
   const m = methodFor(t, report, s, platform);
   const vaapiDevice = m?.device ?? t.vaapiDevice ?? s.vaapiDevice;
   /** Its place among all graphics cards, which is what settings and device keys go by. */
   const place = m?.gpuIndex ?? t.gpuIndex ?? s.gpuIndex ?? 0;
   const qsvApi = t.qsvApi ?? m?.qsvApi ?? s.qsvApi;
-  const key = t.deviceKey ?? m?.deviceKey ?? fallbackDeviceKey(t.hwAccel, vaapiDevice, place, platform);
+  // (An entry that stands for another card than it names has the key of the wrong one.)
+  const ownKey = m === namedMethod(t, report, s, platform) ? t.deviceKey : null;
+  const key = ownKey ?? m?.deviceKey ?? fallbackDeviceKey(t.hwAccel, vaapiDevice, place, platform);
   const computer = t.workerId ? `worker:${t.workerId}` : 'local';
   const physicalLimit = maxEncoderSessions(t.hwAccel, m?.deviceName ?? null);
   return {

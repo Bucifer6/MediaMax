@@ -20,7 +20,10 @@ export interface HwTarget {
   platform: NodeJS.Platform | string;
   /** Linux render node for VA-API / QSV. */
   vaapiDevice: string;
-  /** GPU / adapter index for NVENC, and QSV / AMF on Windows. */
+  /**
+   * GPU / adapter index for NVENC, and QSV / AMF on Windows. For NVENC on Windows it is NVIDIA's own number, which counts only
+   * its cards (HwMethodResult.cudaIndex), except in a command for a worker: that names the card's place among all of them.
+   */
   gpuIndex: number;
   /** QSV on Windows: the graphics API under it (default d3d11). */
   qsvApi?: QsvWindowsApi;
@@ -673,7 +676,8 @@ export function vendorFromName(name: string): HwDevice['vendor'] {
 
 /**
  * The numbers FFmpeg wants for NVENC on Windows (`cuda=cu:<n>`), for the cards it is offered on, in Windows' order. NVIDIA
- * counts only its own cards. Those of unknown vendor (virtual displays) come after them.
+ * counts only its own cards. Those of unknown vendor (virtual displays) come after them. Each computer, a worker too, works
+ * this out for its own cards when it tests them.
  */
 export function cudaIndexes(vendors: HwDevice['vendor'][]): number[] {
   let own = 0;
