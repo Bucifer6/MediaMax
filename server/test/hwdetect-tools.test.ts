@@ -18,10 +18,12 @@ const file = (name: string, text: string) => {
 const scripts = process.platform !== 'win32';
 const tool = (name: string, answers: string) => file(name, `#!/bin/sh\nsleep "\${TOOL_TAKES:-0}"\n${answers}\n`);
 if (scripts) {
-  tool('nvidia-smi', `if [ "$1" = -L ]; then echo 'GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-1)'; echo 'GPU 1: Tesla P4 (UUID: GPU-2)'
-else echo '0, 00000000:01:00.0'; echo '1, 00000000:02:00.0'; fi`);
+  tool('nvidia-smi', `[ -z "$NO_CARDS" ] || exit 9
+if [ "$1" = -L ]; then echo 'GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-1)'; echo 'GPU 1: Tesla P4 (UUID: GPU-2)'
+else case "$1$DRIVER" in *driver_version*refused) echo 'Field "driver_version" is not a valid field to query.'; exit 2;; *driver_version*) more="\${DRIVER:+, $DRIVER}";; esac
+  echo "0, 00000000:01:00.0$more"; echo "1, 00000000:02:00.0$more"; fi`);
   tool('powershell', '[ -z "$NO_POWERSHELL" ] || exit 1\nprintf \'%s\\r\\n\' \'NVIDIA GeForce GTX 1050|PCI\\VEN_10DE&DEV_1C81&X\\4&1\' \'Intel(R) HD Graphics 630|PCI\\VEN_8086&DEV_5912&X\\3&2\'');
-  tool('wmic', 'printf \'Name  \\r\\nAMD Radeon RX 580  \\r\\n\'');
+  tool('wmic', '[ -z "$NO_CARDS" ] || exit 1\nprintf \'Name  \\r\\nAMD Radeon RX 580  \\r\\n\'');
   // (No encoder for anything: detection has nothing to try out and is over as soon as it has asked.)
   // With FAILED (a file it writes) its first list of filters is LIST and fails; the next one takes a second and is whole.
   process.env.MEDIAMAX_FFMPEG = tool('ffmpeg', `case "$*" in
@@ -39,7 +41,7 @@ esac`);
 // (Only now: this reads which ffmpeg to use.)
 const { REMOVE, until } = await import('./film-fake.ts');
 after(() => fs.rmSync(dir, REMOVE));
-const { cmd, detectHardware, detectIfChanged, findDevices } = await import('../src/services/hwdetect.ts');
+const { askCards, cmd, detectHardware, detectIfChanged, findDevices, windowsQuestion } = await import('../src/services/hwdetect.ts');
 const { ffmpegFeatures, ffmpegVersionString, setDetectReport } = await import('../src/services/transcoder.ts');
 
 /**
@@ -161,6 +163,15 @@ if (!scripts) {
   test('PowerShell answers, with nothing to type', async () => {
     assert.equal((await cmd('powershell', ['-NoProfile', '-Command', '1..2 | ForEach-Object { "$($_)|x" }'], 60_000))?.replace(/\r/g, ''), '1|x\n2|x\n');
   });
+
+  test('Windows says which cards there are and how Vibe runs; a question that fails gives no answer', async () => {
+    assert.match((await cmd('powershell', windowsQuestion(), 60_000)) ?? '', /^session\|\d+/);
+    assert.equal(await cmd('powershell', windowsQuestion('Win32_NoSuchClass'), 60_000), null, 'else it would look like a computer without cards');
+    const { devices, unanswered, runsIn } = await askCards();
+    assert.deepEqual(unanswered, []);
+    assert.ok(runsIn === 'background' || runsIn === 'desktop', `${runsIn}`);
+    assert.ok(devices.every((d) => d.name !== 'session'));
+  });
 }
 
 if (scripts) {
@@ -178,6 +189,40 @@ if (scripts) {
     } finally {
       delete process.env.TOOL_TAKES;
       delete process.env.NO_POWERSHELL;
+    }
+  });
+
+  test('programs that aren\'t done in time have not said that there is no card', async () => {
+    // Nobody can be asked, so there is an answer: none.
+    process.env.NO_CARDS = '1';
+    process.env.NO_POWERSHELL = '1';
+    try {
+      assert.deepEqual((await askCards('linux')).unanswered, []);
+      assert.deepEqual(await askCards('win32'), { devices: [], unanswered: ['windows-gpu'], runsIn: null }, 'but Windows always has one');
+    } finally {
+      delete process.env.NO_CARDS;
+      delete process.env.NO_POWERSHELL;
+    }
+    process.env.TOOL_TAKES = '30';
+    try {
+      const [linux, windows] = await Promise.all([askCards('linux'), askCards('win32')]);
+      assert.deepEqual([linux.unanswered, linux.runsIn], [['nvidia'], null]);
+      assert.deepEqual(windows, { devices: [], unanswered: ['windows-gpu'], runsIn: null });
+    } finally {
+      delete process.env.TOOL_TAKES;
+    }
+  });
+
+  test('NVIDIA\'s driver is asked for with the address, and the address alone where that is refused', async () => {
+    const versions = async () => (await askCards('linux')).devices.filter((d) => d.kind === 'nvidia').map((d) => [d.pci, d.driverVersion]);
+    assert.deepEqual(await versions(), [['0000:01:00.0', null], ['0000:02:00.0', null]]);
+    process.env.DRIVER = '560.35.03';
+    try {
+      assert.deepEqual(await versions(), [['0000:01:00.0', '560.35.03'], ['0000:02:00.0', '560.35.03']]);
+      process.env.DRIVER = 'refused';
+      assert.deepEqual(await versions(), [['0000:01:00.0', null], ['0000:02:00.0', null]]);
+    } finally {
+      delete process.env.DRIVER;
     }
   });
 

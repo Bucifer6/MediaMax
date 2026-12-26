@@ -387,7 +387,12 @@ hardware decoding, 10-bit HEVC decoding and HDR → SDR tone mapping. Each card 
 or shows FFmpeg's error. Press **Use this** on the recommended card and **Save changes**. Results are saved
 (`<data>/cache/hwdetect/report.json`) and reused after a restart as long as the transcoding device settings and the
 FFmpeg build (`ffmpeg -version`) are unchanged; otherwise detection re-runs by itself in the background shortly after
-start-up (set `VIBE_NO_HWDETECT=1` to turn that off). Press **Re-run detection** after changing drivers or devices.
+start-up. At every start, and every 6 hours after that, Vibe also compares the graphics cards and their drivers with those
+of the last test, and tests only what is new or has another driver. On Windows it tests all cards again when Vibe runs in
+another way than before: at start-up before anybody signs in, or on somebody's desktop. If something was different, wasn't
+tested to the end, or the system gave no answer, it looks again after 10 minutes and then every hour. Set
+`VIBE_NO_HWDETECT=1` to turn all this off for the server; a worker always looks. **Re-run detection** tests everything at
+any time.
 
 The decode tests only pass when the GPU itself decoded (frames must come out of the hardware decoder), so
 "Hardware decoding failed" on a card is real, not a guess. Intel GPUs that only have the low-power encoder (Jasper

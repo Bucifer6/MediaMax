@@ -133,9 +133,10 @@ interface Link {
  * converter, if not the usual one; `fake`: how its converters behave, which are fake ones then (fake-converter.mjs);
  * `platform`: the system it pauses them for; `timing`: its limits (workerTiming); `answer`: how long they may take to answer
  * the pause key (answerTiming); `report`: what its last hardware detection has found; `cards`: its graphics cards, if not
- * those of this computer; `reportTo`: where the server sends such a report on to; `hangs`: the encoder at which they hang.
+ * those of this computer (it says each time that it asks for them), and `cardsMs`: how long that takes a program; `reportTo`: where
+ * the server sends such a report on to; `hangs`: the encoder at which they hang.
  */
-async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; report?: object; cards?: HwDevice[]; reportTo?: string; hangs?: string }) {
+async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -181,7 +182,11 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
     ${o.fake ? fakes : ''}
     ${o.answer ? `Object.assign((await import(${src('services/pauseControl.ts')})).answerTiming, ${JSON.stringify(o.answer)});` : ''}
     ${o.report ? `(await import(${src('services/transcoder.ts')})).setDetectReport(${JSON.stringify(o.report)});` : ''}
-    ${o.cards ? `(await import(${src('services/hwdetect.ts')})).hardwareTest.cards = async () => (${JSON.stringify(o.cards)});` : ''}
+    ${o.cards ? `const { askTool } = await import(${src('util/tool.ts')}); (await import(${src('services/hwdetect.ts')})).hardwareTest.cards = async () => {
+      console.log('Asked for its cards');
+      await askTool(process.execPath, ['-e', 'setTimeout(() => {}, ${o.cardsMs ?? 0})'], 60_000);
+      return (${JSON.stringify(o.cards)});
+    };` : ''}
     ${o.hangs ? `const { hardwareTest } = await import(${src('services/hwdetect.ts')}); const { run } = hardwareTest;
       hardwareTest.run = async (args) => (args.includes(${JSON.stringify(o.hangs)}) ? { ok: false, error: 'Timed out after 20s', fps: null, timedOut: true } : run(args));` : ''}
     const { runWorker, workerTiming } = await import(${src('worker/main.ts')}); Object.assign(workerTiming, ${JSON.stringify({ silenceMs: SILENCE, ...o.timing })}); await runWorker(${JSON.stringify(o.platform) ?? ''}); process.channel.unref();`;
@@ -460,6 +465,75 @@ test('such a server also gets the last report of a test in which a card has hung
   w.links[0].raw.destroy();
   await w.until('the report once more', () => w.reports.length === 2, 60_000);
   assert.deepEqual([w.reports[1].report.ranAt, detection(w.links[1])], [report.ranAt, []]);
+});
+
+/** A hardware report about two cards, tested with this driver. */
+const tested = (driverVersion: string) => {
+  const passed = { works: true, error: null, fps: 100 };
+  const method = (more: object) => ({ available: true, works: true, encode: { h264: passed, hevc: passed, av1: passed }, toneMapping: { path: null, tried: [] }, notes: [], ...more });
+  return { ranAt: '2026-12-25T05:00:00.000Z', durationMs: 1, ffmpeg: {}, devices: CARDS.map((d) => ({ ...d, driverVersion })),
+    methods: [...CARDS.map((d, i) => method({ id: `nvenc:${i}`, hwAccel: 'nvenc', gpuIndex: i, deviceKey: `${d.kind === 'windows-gpu' ? 'pnp' : 'pci'}:${d.pci}`, driverVersion })), method({ id: 'none:default', hwAccel: 'none', deviceKey: 'cpu' })] };
+};
+const askedForCards = (w: Program) => w.said().split('Asked for its cards').length - 1;
+
+test('a worker with a stored report compares its cards once, not at each connection', async () => {
+  const report = tested('1');
+  const w = await program({ report, cards: report.devices, timing: { silenceMs: 60_000 } });
+  await w.until('the hello', () => w.links[0].heard.length > 0);
+  await sleep(300);
+  assert.equal(askedForCards(w), 0, 'not before the server has let it in');
+  welcome(w.links[0]);
+  await w.until('the report', () => w.reports.length === 1);
+  await w.until('the look', () => askedForCards(w) === 1);
+  w.reports[0]();
+  w.links[0].raw.destroy();
+  await w.until('its next hello', () => w.links[1]?.heard.length > 0);
+  welcome(w.links[1]);
+  await w.until('the report once more', () => w.reports.length === 2);
+  await sleep(500);
+  assert.deepEqual([askedForCards(w), w.links.flatMap(detection).includes(true)], [1, false], 'and nothing was tested');
+});
+
+const noCards = noFfmpeg || (process.platform === 'darwin' && 'macOS has no cards to choose from') || lacking('h264_nvenc');
+
+test('a worker whose card has another driver tests that one by itself; an older server gets the last report of that', { skip: noCards }, async () => {
+  const report = tested('1');
+  const cards = report.devices.map((d, i) => (i ? { ...d, driverVersion: '2' } : d));
+  const w = await program({ report, cards, timing: { silenceMs: 60_000 }, onHello: welcome });
+  await w.until('the report it has', () => w.reports.length === 1);
+  w.reports[0]();
+  await w.until('the next one', () => w.reports.length === 2, 60_000);
+  const now = w.reports[1].report;
+  assert.deepEqual([now.ranAt, now.incomplete, now.part], [report.ranAt, undefined, undefined]);
+  const [kept, again] = now.methods.filter((m) => m.hwAccel === 'nvenc');
+  assert.deepEqual([kept.driverVersion, again.driverVersion], ['1', '2']);
+  assert.deepEqual([kept.encode.h264.fps, again.encode.h264.fps === 100], [100, false], 'the other one keeps its result');
+  w.reports[1]();
+  await w.until('the word that it is over', () => detection(w.links[0]).at(-1) === false && detection(w.links[0]).includes(true));
+  assert.equal(w.reports.length, 2, 'nothing from the middle of it');
+});
+
+test('a server that asks for a hardware test during such a one gets a whole one', { skip: noCards }, async () => {
+  const report = tested('1');
+  const cards = report.devices.map((d, i) => (i ? { ...d, driverVersion: '2' } : d));
+  const w = await program({ report, cards, timing: { silenceMs: 60_000 }, onHello: welcome });
+  const [link] = w.links;
+  await w.until('the test of its card', () => detection(link).includes(true), 60_000);
+  say(link, { type: 'detect' });
+  await w.until('the report it had', () => w.reports.length === 1);
+  w.reports[0]();
+  await w.until('its next report', () => w.reports.length === 2, 60_000);
+  assert.notEqual(w.reports[1].report.ranAt, report.ranAt);
+});
+
+test('a worker that is stopped while it asks for its cards ends at once', async () => {
+  const w = await program({ report: tested('1'), cards: [], cardsMs: 30_000, timing: { silenceMs: 60_000 }, onHello: welcome });
+  await w.until('the question', () => askedForCards(w) === 1, 30_000);
+  await sleep(300);
+  const t = Date.now();
+  w.stop();
+  const at = await within(w.ended, 5000);
+  assert.ok(at && at - t < 1500, at ? `after ${at - t} ms` : 'it still runs');
 });
 
 /* --------------------------------- pausing ------------------------------- */

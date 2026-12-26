@@ -1,6 +1,7 @@
 // Hardware tests let the converter work for a moment on each card. Such a test is over when its time is up, whatever its program
 // does: one that hangs in a driver must hold up neither the tests after it nor whoever waits for them. The processor comes first, and
-// what has been found is stored at once: until a card's turn comes, what is known of it still holds.
+// what has been found is stored at once: until a card's turn comes, what is known of it still holds. At every start Vibe compares the
+// cards with those of its last test, and tests only what has changed.
 import { test, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -9,13 +10,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { HwDetectReport, HwDevice } from '@mediamax/shared';
-import type { RunResult } from '../src/services/hwdetect.ts';
+import type { CardList, RunResult } from '../src/services/hwdetect.ts';
 import type { WorkKind } from '../src/services/keepUp.ts';
 
-const { REMOVE, lacking, until } = await import('./film-fake.ts');
+const { REMOVE, lacking, sleep, until } = await import('./film-fake.ts');
 const { config } = await import('../src/config.ts');
 const { untested } = await import('../src/services/gpuSelect.ts');
-const { detectHardware, deviceKeyOf, hardwareTest, initHardwareDetection, onHardwareTest, runFfmpeg } = await import('../src/services/hwdetect.ts');
+const { compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, onHardwareTest, runFfmpeg, testDevices, watchHardware, watchTiming } = await import('../src/services/hwdetect.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { getDetectReport, hasEncoder, hasFilter, pickToneMap, setDetectReport, workerEncoderWorks } = await import('../src/services/transcoder.ts');
@@ -88,7 +89,7 @@ const nvidia = (n: number, index = n, windows = process.platform === 'win32'): H
  * "libplacebo", "clip" when a test clip is made …) and on which NVIDIA card. The first thing on card `waits` goes on only after
  * letGo(). Gives what has been tried, in order.
  */
-function computer(t: TestContext, o: { cards: HwDevice[]; waits?: number; platform?: string; run?: (what: string, card: number | null, args: string[]) => RunResult }) {
+function computer(t: TestContext, o: { cards: HwDevice[] | CardList; waits?: number; platform?: string; run?: (what: string, card: number | null, args: string[]) => RunResult }) {
   const tried: string[] = [];
   let letGo = () => {};
   const waiting = new Promise<void>((r) => (letGo = r));
@@ -453,6 +454,18 @@ if (process.platform === 'linux') {
     assert.deepEqual(method('qsv'), { ...before, recommended: false, incomplete: true }, 'what is known of it still holds');
   });
 
+  test('nor by a test of another card after that', INTEL, async (t) => {
+    const [first, second] = [0, 1].map((n) => deviceKeyOf(intel(n))!);
+    const works = (card: number) => (card === 0 ? fine : fails);
+    await intels(t, works);
+    await intels(t, (card, encoder) => (encoder === 'h264_vaapi' && card === 0 ? late() : works(card)));
+    assert.deepEqual([method('qsv')!.works, method('qsv')!.incomplete, stored()!.recommendation.id], [true, true, 'none:default']);
+    assert.equal((await testDevices([second])).recommendation.id, 'none:default');
+    // It is when it has been tested itself. (Now it doesn't hang.)
+    computer(t, { cards: [intel(0), intel(1)] });
+    assert.equal((await testDevices([first])).recommendation.id, 'qsv:/dev/dri/renderD128');
+  });
+
   test('a program that has just been ended and takes a moment to go doesn\'t keep its card from the next test', INTEL, async (t) => {
     // It is gone a second after it was given up.
     let ended = 0;
@@ -515,5 +528,324 @@ if (process.platform === 'linux') {
 
     there = false;
     assert.deepEqual((await detected(() => fine, () => fine)).own, ['libx264', 'libplacebo']);
+  });
+}
+
+/* ------------------------------- what has changed ------------------------------ */
+
+/** An answer to the question which cards there are. */
+const answer = (more: Partial<CardList>): CardList => ({ devices: [], unanswered: [], runsIn: null, ...more });
+/** A card as Windows lists it, with this driver. */
+const rtx = (driverVersion: string | null, index = 0): HwDevice => ({ ...nvidia(0, index, true), driverVersion });
+const KEY = deviceKeyOf(rtx(null))!;
+
+test('compareCards', () => {
+  const diff = (before: HwDevice[], now: HwDevice[] | Partial<CardList>) => {
+    const { test, gone } = compareCards({ devices: before }, answer(Array.isArray(now) ? { devices: now } : now));
+    return { test, gone };
+  };
+  assert.deepEqual(diff([rtx('1')], [rtx('1')]), { test: [], gone: [] });
+  assert.deepEqual(diff([rtx('1')], [rtx('2')]).test, [KEY], 'another driver');
+  assert.deepEqual(diff([rtx(null)], [rtx('2')]).test, [], 'it wasn\'t known before');
+  assert.deepEqual(diff([rtx('1')], { devices: [], unanswered: ['windows-gpu'] }), { test: [], gone: [] }, 'no answer');
+  assert.deepEqual(diff([rtx('1')], []).gone, [KEY], 'the answer is that there is none');
+  assert.deepEqual(diff([rtx('1')], [{ ...rtx('1'), pci: null }]), { test: [], gone: [] }, 'names only');
+  assert.deepEqual(diff([rtx('1')], [{ ...rtx('1'), name: 'NVIDIA GeForce RTX 3060 Ti' }]), { test: [], gone: [] }, 'only its name');
+  assert.deepEqual(diff([rtx('1')], [nvidia(1, 0, true), rtx('1', 1)]), { test: [deviceKeyOf(nvidia(1, 0, true))], gone: [] }, 'a second one');
+  assert.deepEqual(diff([rtx('1')], [nvidia(1, 0, true)]), { test: [deviceKeyOf(nvidia(1, 0, true))], gone: [KEY] }, 'another one in its place');
+});
+
+test('what nobody has said of a card this time is as it was', () => {
+  const now = (before: HwDevice[], more: Partial<CardList>) => compareCards({ devices: before }, answer(more)).devices;
+  // Only its name and its place: two of the same kind are still two.
+  const twins = [rtx('1'), { ...nvidia(1, 1, true), name: rtx(null).name, driverVersion: '1' }];
+  const names = (...cards: HwDevice[]) => cards.map((d, index) => ({ ...d, index, pci: null, pciId: null, driverVersion: null }));
+  assert.deepEqual(now(twins, { devices: names(...twins) }).map((d) => [d.index, d.pci, d.driverVersion]), twins.map((d, i) => [i, d.pci, '1']));
+  // On Linux the name of an Intel or AMD card is what its driver says of itself.
+  const intel: HwDevice = { kind: 'dri', path: '/dev/dri/renderD128', name: 'Intel iHD driver 24.1', driver: 'i915 / Intel iHD driver 24.1', vendor: 'intel', index: null, pci: '0000:00:02.0', pciId: '8086:4680', driverVersion: 'Intel iHD driver 24.1' };
+  assert.deepEqual(now([intel], { devices: [{ ...intel, name: 'INTEL (i915)', driver: 'i915', driverVersion: null }] }), [intel]);
+  // Each question by itself: nvidia-smi hasn't answered, and an Intel card has been put in.
+  assert.deepEqual(now([nvidia(0, 0, false)], { devices: [intel], unanswered: ['nvidia'] }), [intel, nvidia(0, 0, false)]);
+  assert.deepEqual(now([nvidia(0, 0, false)], { devices: [intel] }), [intel]);
+  // An NVIDIA card is there twice on Linux, under one address. Each of the two has a driver of its own.
+  const twice = [{ ...intel, vendor: 'nvidia' as const, pci: '0000:01:00.0' }, { ...nvidia(0, 0, false), pci: '0000:01:00.0', driverVersion: '560.35' }];
+  assert.deepEqual(compareCards({ devices: twice }, answer({ devices: twice })), { devices: twice, runsIn: null, test: [], gone: [] });
+});
+
+// (macOS has no cards to choose from.)
+if (process.platform !== 'darwin') {
+  /** Two cards; the second one has this driver. */
+  const cards = (driverVersion: string | null = '1') => [{ ...nvidia(0), driverVersion: '1' }, { ...nvidia(1), driverVersion }];
+  const keys = ['cpu', ...cards().map((d) => deviceKeyOf(d)!)];
+  /** Films have shown how fast each of these devices is. */
+  const learnAll = () => keys.forEach((key) => speedMemory.learn(`local:${key}`, FILM, { faster: true }, 1, 1080));
+  /** On which cards something was tried, and whether anything of the processor's own was. */
+  const triedOn = (tried: string[]) => [...new Set(tried.map((x) => (x === 'libx264' ? 'processor' : x.match(/ on \d$/)?.[0].trim())).filter(Boolean))];
+  const devices = () => stored()!.devices;
+
+  test('another way of running tests every card, not the processor', NVENC, async (t) => {
+    const runs = (runsIn: CardList['runsIn']) => computer(t, { cards: answer({ devices: cards(), runsIn }) });
+    runs('background');
+    await detectHardware();
+    assert.equal(stored()!.runsIn, 'background');
+    assert.deepEqual([await detectIfChanged(), stored()!.runsIn], [false, 'background']);
+    const { tried } = runs('desktop');
+    assert.equal(await detectIfChanged(), true);
+    assert.deepEqual([triedOn(tried), stored()!.runsIn], [['on 0', 'on 1'], 'desktop']);
+    // Nobody has said how: it is still as it was.
+    const again = runs(null);
+    assert.deepEqual([await detectIfChanged(), again.tried, stored()!.runsIn], [false, [], 'desktop']);
+  });
+
+  test('a new driver: only that card is tested, the other\'s result and figures stay', NVENC, async (t) => {
+    computer(t, { cards: cards() });
+    const last = await detectHardware();
+    learnAll();
+    const { tried } = computer(t, { cards: cards('2'), run: () => ({ ...fine, fps: 50 }) });
+    assert.equal(await detectIfChanged(), true);
+    assert.deepEqual(triedOn(tried), ['on 1']);
+    assert.ok(tried.includes('hevc_nvenc on 1') && tried.includes('decode on 1'), 'with everything');
+    const now = stored()!;
+    assert.deepEqual([now.ranAt, now.durationMs, now.incomplete, now.part, now.devices], [last.ranAt, last.durationMs, undefined, undefined, cards('2')]);
+    assert.deepEqual([method('nvenc', 0), method('none')], [last.methods.find((m) => m.hwAccel === 'nvenc'), last.methods.at(-1)]);
+    assert.deepEqual([method('nvenc', 1)!.fps, method('nvenc', 1)!.driverVersion, method('nvenc', 0)!.driverVersion], [50, '2', '1']);
+    assert.deepEqual(keys.map(speeds), [true, true, false]);
+    tried.length = 0;
+    assert.deepEqual([await detectIfChanged(), tried], [false, []], 'that was all');
+  });
+
+  test('while it is tested its last result counts, and one that is broken off there is made up for by a whole one', NVENC, async (t) => {
+    computer(t, { cards: cards() });
+    const last = await detectHardware();
+    const { tried, letGo } = computer(t, { cards: cards('2'), waits: 1 });
+    const reports: HwDetectReport[] = [];
+    t.after(onHardwareTest({ stored: (r) => void reports.push(r) }));
+    const look = detectIfChanged();
+    await until('the card\'s turn', () => tried.includes('h264_nvenc on 1'));
+    assert.deepEqual([method('nvenc', 1), stored()!.incomplete, stored()!.part, stored()!.devices], [last.methods.filter((m) => m.hwAccel === 'nvenc')[1], true, true, cards()]);
+    letGo();
+    await look;
+    assert.deepEqual(reports.map((r) => r.part), [true, undefined]);
+    // As when Vibe has been stopped in the middle of it and starts again.
+    setDetectReport(reports[0]);
+    tried.length = 0;
+    assert.equal(await detectIfChanged(), true);
+    assert.deepEqual([triedOn(tried), stored()!.incomplete, stored()!.ranAt === last.ranAt], [['processor', 'on 0', 'on 1'], undefined, false]);
+  });
+
+  test('a second card takes number 0: the first keeps its result under its new number', NVENC, async (t) => {
+    // (Windows counts all cards and NVIDIA its own. With only these in it, that is the same.)
+    const added = nvidia(1, 0, true);
+    const on = (list: HwDevice[], waits?: number) => computer(t, { platform: 'win32', cards: list, waits });
+    const numbers = (n = 0) => (({ id, gpuIndex, cudaIndex }) => [id, gpuIndex, cudaIndex])(method('nvenc', n)!);
+    on([rtx('1')]);
+    await detectHardware();
+    const before = method('nvenc')!;
+    speedMemory.learn(`local:${KEY}`, FILM, { faster: true }, 1, 1080);
+    assert.deepEqual(numbers(), ['nvenc:0', 0, 0]);
+
+    const two = on([added, rtx('1', 1)], 0);
+    const look = detectIfChanged();
+    await until('the new one\'s turn', () => two.tried.includes('h264_nvenc on 0'));
+    assert.deepEqual(numbers(1), ['nvenc:1', 1, 1], 'at once');
+    assert.deepEqual(withCudaIndex(['-init_hw_device', 'cuda=cu:1'], stored()), ['-init_hw_device', 'cuda=cu:1']);
+    two.letGo();
+    assert.equal(await look, true);
+    assert.deepEqual([triedOn(two.tried), numbers(0), method('nvenc', 0)!.works], [['on 0'], ['nvenc:0', 0, 0], true]);
+    assert.deepEqual({ ...method('nvenc', 1), recommended: true }, { ...before, id: 'nvenc:1', gpuIndex: 1, cudaIndex: 1 });
+
+    // And back when that card is gone.
+    speedMemory.learn(`local:${deviceKeyOf(added)}`, FILM, { faster: true }, 1, 1080);
+    const one = on([rtx('1')]);
+    assert.equal(await detectIfChanged(), true);
+    assert.deepEqual([one.tried, method('nvenc'), method('nvenc', 1), devices()], [[], before, undefined, [rtx('1')]]);
+    assert.deepEqual([KEY, deviceKeyOf(added)!].map(speeds), [true, false]);
+    assert.equal(await detectIfChanged(), false);
+  });
+
+  test('a version that is learned later is stored without a test', NVENC, async (t) => {
+    computer(t, { cards: cards(null) });
+    await detectHardware();
+    learnAll();
+    assert.equal('driverVersion' in method('nvenc', 1)!, false);
+    const { tried } = computer(t, { cards: cards('1') });
+    assert.deepEqual([await detectIfChanged(), tried], [false, []]);
+    assert.deepEqual([devices(), method('nvenc', 1)!.driverVersion], [cards('1'), '1']);
+    assert.deepEqual(keys.map(speeds), [true, true, true]);
+    assert.deepEqual([stored()!.incomplete, stored()!.part], [undefined, undefined]);
+    // From now on another one is news.
+    const next = computer(t, { cards: cards('2') });
+    assert.deepEqual([await detectIfChanged(), triedOn(next.tried)], [true, ['on 1']]);
+  });
+
+  test('no answer is no "none": the last list still holds, in a whole test too', NVENC, async (t) => {
+    computer(t, { cards: cards() });
+    await detectHardware();
+    const { tried } = computer(t, { cards: answer({ unanswered: [nvidia(0).kind] }) });
+    assert.deepEqual([await detectIfChanged(), tried, devices()], [false, [], cards()]);
+    await detectHardware();
+    assert.deepEqual([triedOn(tried), devices(), method('nvenc', 1)!.works], [['processor', 'on 0', 'on 1'], cards(), true]);
+  });
+
+  test('somebody presses Detect during such a test: a whole one follows', NVENC, async (t) => {
+    computer(t, { cards: cards() });
+    const last = await detectHardware();
+    const { tried, letGo } = computer(t, { cards: cards('2'), waits: 1 });
+    const heard: boolean[] = [];
+    t.after(onHardwareTest({ running: (on) => void heard.push(on) }));
+    const look = detectIfChanged();
+    await until('the card\'s turn', () => tried.includes('h264_nvenc on 1'));
+    const whole = detectHardware();
+    assert.equal(detectHardware(), whole, 'whoever else presses it shares that one');
+    assert.equal(testDevices([keys[1]]), whole, 'and so does a test of single cards: they are all in it');
+    await sleep(50);
+    assert.deepEqual([triedOn(tried), heard], [['on 1'], [true]], 'one after the other');
+    letGo();
+    assert.equal(await look, true);
+    tried.length = 0;
+    const report = await whole;
+    assert.deepEqual([triedOn(tried), report.ranAt === last.ranAt, stored()], [['processor', 'on 0', 'on 1'], false, report]);
+    assert.deepEqual(heard, [true, false], 'until the last of them is over');
+  });
+
+  test('a test of single cards tests those, and a card that is left out on purpose still counts', NVENC, async (t) => {
+    computer(t, { cards: cards(), run: (_, card) => ({ ...fine, fps: card === 0 ? 200 : 100 }) });
+    await detectHardware();
+    // It hangs: its result from before doesn't count now, but that of the other one does.
+    const { tried } = computer(t, { cards: cards(), run: () => late() });
+    const report = await testDevices([keys[2]]);
+    assert.deepEqual([tried, report.incomplete, report.recommendation.id], [['h264_nvenc on 1'], true, 'nvenc:0']);
+    assert.deepEqual([method('nvenc', 1)!.works, method('nvenc', 1)!.incomplete, method('nvenc', 0)!.works], [false, true, true]);
+    // Without a report there is nothing to keep.
+    setDetectReport(null);
+    tried.length = 0;
+    await testDevices([keys[2]]);
+    assert.deepEqual(triedOn(tried), ['processor', 'on 0', 'on 1']);
+  });
+
+  test('hardware that works after a test of its card alone is switched on by itself', NVENC, async (t) => {
+    const chosen = () => getSettings().transcoding.hwAccel;
+    computer(t, { cards: cards(), run: (_, card) => (card === null ? fine : fails) });
+    await detectHardware();
+    assert.equal(chosen(), 'none');
+    const { tried, letGo } = computer(t, { cards: cards('2'), waits: 1 });
+    const look = detectIfChanged();
+    await until('its turn', () => tried.includes('h264_nvenc on 1'));
+    assert.equal(chosen(), 'none');
+    letGo();
+    await look;
+    assert.deepEqual([chosen(), getSettings().transcoding.gpuIndex], ['nvenc', 1]);
+  });
+
+  test('what is incomplete is tested again at the next look, not at the one that has waited for its test', NVENC, async (t) => {
+    const { tried } = computer(t, { cards: cards(), run: (_, card) => (card === 1 ? late() : fine) });
+    const whole = detectHardware();
+    assert.equal(await detectIfChanged(), false);
+    assert.equal(stored(), await whole);
+    assert.equal(tried.filter((x) => x.endsWith('on 1')).length, 1);
+    const next = computer(t, { cards: cards() });
+    assert.deepEqual([await detectIfChanged(), triedOn(next.tried), stored()!.incomplete, method('nvenc', 1)!.works], [true, ['on 1'], undefined, true]);
+    // The processor can be, too.
+    setDetectReport({ ...stored()!, incomplete: true, methods: stored()!.methods.map((m) => (m.hwAccel === 'none' ? { ...m, incomplete: true } : m)) });
+    next.tried.length = 0;
+    assert.deepEqual([await detectIfChanged(), triedOn(next.tried), stored()!.incomplete], [true, ['processor'], undefined]);
+  });
+
+  test('a look that meets a test waits for it, and goes by what that has found', NVENC, async (t) => {
+    computer(t, { cards: cards() });
+    await detectHardware();
+    // The new driver is in, and somebody has pressed Detect.
+    const { tried, letGo } = computer(t, { cards: cards('2'), waits: 0 });
+    const whole = detectHardware();
+    let asked = 0;
+    const look = detectIfChanged(undefined, false, () => (asked++, cards('2')));
+    await until('the first card\'s turn', () => tried.includes('h264_nvenc on 0'));
+    letGo();
+    await whole;
+    tried.length = 0;
+    assert.deepEqual([await look, asked, tried], [false, 1, []]);
+  });
+
+  test('what is stuck on a card that has gone keeps no other one from its test', NVENC, async (t) => {
+    // Two programs that can't be ended: on the first card, and the processor's on whichever card Vulkan has picked.
+    const stuck = late(() => true);
+    computer(t, { cards: cards(), run: (what, card) => (card === 0 || (card === null && what === 'libplacebo') ? stuck : fine) });
+    await detectHardware();
+    const placebo = hasFilter('libplacebo') ? ['libplacebo'] : [];
+    const own = (tried: string[]) => tried.filter((x) => x === 'libplacebo');
+    const while0 = computer(t, { cards: cards() });
+    await detectHardware();
+    assert.deepEqual([own(while0.tried), triedOn(while0.tried)], [[], ['processor', 'on 1']], 'as long as it is there');
+
+    const without = computer(t, { cards: [cards()[1]] });
+    await detectIfChanged();
+    assert.deepEqual(own(without.tried), placebo);
+    const back = computer(t, { cards: cards() });
+    assert.equal(await detectIfChanged(), true);
+    assert.deepEqual([triedOn(back.tried), method('nvenc', 0)!.works], [['on 0'], true], 'also when it is the same one again');
+  });
+
+  test('looking again: after 10 minutes and then every hour, for as long as something is open; then as often as asked', NVENC, async (t) => {
+    const timing = { ...watchTiming };
+    t.after(() => Object.assign(watchTiming, timing));
+    assert.deepEqual(timing, { firstMs: 5000, soonMs: 600_000, hourMs: 3_600_000 });
+    computer(t, { cards: cards() });
+    await detectHardware();
+    const { tried } = computer(t, { cards: cards() });
+    const looks: number[] = [];
+    /** What is answered, one after the other; the last one for ever. */
+    const says = [answer({ unanswered: [nvidia(0).kind] }), answer({ unanswered: [nvidia(0).kind] }), cards('2'), cards('2')];
+    hardwareTest.cards = async () => says[Math.min(looks.push(performance.now()) - 1, says.length - 1)];
+    Object.assign(watchTiming, { firstMs: 100, soonMs: 200, hourMs: 2000 });
+    const from = performance.now();
+    const end = watchHardware({ restMs: 600 });
+    t.after(end);
+    // (The third look finds another driver, and the test asks once more.)
+    await until('six looks', () => looks.length >= 7, 20_000);
+    const pauses = looks.map((at, i) => Math.round(at - (i ? looks[i - 1] : from)));
+    const [first, soon, hour, , still, rest, more] = pauses;
+    assert.ok(first > 95 && soon > 195 && hour > 1995 && still > 1995 && rest > 595 && more > 595, `${pauses}`);
+    assert.ok([first, soon, rest, more].every((ms) => ms < 1900), `${pauses}`);
+    assert.deepEqual(triedOn(tried), ['on 1']);
+    end();
+    const { length } = looks;
+    await sleep(900);
+    assert.equal(looks.length, length, 'nobody looks any more');
+  });
+
+  test('without a pause of its own a watch is over when nothing is open, until a test leaves something', NVENC, async (t) => {
+    const timing = { ...watchTiming };
+    t.after(() => Object.assign(watchTiming, timing));
+    let hangs = false;
+    const { tried } = computer(t, { cards: cards(), run: (_, card) => (hangs && card === 1 ? late() : fine) });
+    await detectHardware();
+    let looks = 0;
+    hardwareTest.cards = async () => (looks++, cards());
+    Object.assign(watchTiming, { firstMs: 1, soonMs: 300, hourMs: 300 });
+    t.after(watchHardware());
+    await until('the first look', () => looks === 1);
+    await sleep(700);
+    assert.equal(looks, 1);
+    // Somebody presses Detect, and a card hangs.
+    hangs = true;
+    await detectHardware();
+    hangs = false;
+    tried.length = 0;
+    await until('that card to be tested again', () => stored()?.incomplete === undefined && method('nvenc', 1)!.works);
+    assert.deepEqual(triedOn(tried), ['on 1']);
+  });
+
+  test('a watch that is ended while it asks for the cards tests nothing', NVENC, async (t) => {
+    computer(t, { cards: cards() });
+    await detectHardware();
+    const { tried } = computer(t, { cards: cards('2') });
+    let say: ((list: HwDevice[]) => void) | undefined;
+    hardwareTest.cards = () => new Promise((r) => (say = r));
+    const end = watchHardware({ firstMs: 0 });
+    await until('the question', () => !!say);
+    end();
+    say!(cards('2'));
+    await sleep(100);
+    assert.deepEqual([tried, testing, devices()], [[], false, cards()]);
   });
 }

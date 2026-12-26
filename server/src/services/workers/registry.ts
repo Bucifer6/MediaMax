@@ -217,6 +217,7 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
     return [{
       id: str(m.id) ?? m.hwAccel, hwAccel: m.hwAccel, label: str(m.label) ?? m.hwAccel, device: str(m.device),
       gpuIndex: Number.isInteger(m.gpuIndex) ? m.gpuIndex : null, deviceName: str(m.deviceName), deviceKey: str(m.deviceKey),
+      ...(str(m.driverVersion) ? { driverVersion: str(m.driverVersion) } : {}),
       ...(m.qsvApi === 'dxva2' || m.qsvApi === 'd3d11' ? { qsvApi: m.qsvApi } : {}),
       available: m.available === true, works: m.works === true && encode.h264.works, error: str(m.error), encode,
       decode: optTest(m.decode), tenBit: optTest(m.tenBit), overlay: optTest(m.overlay),
@@ -233,19 +234,23 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
     platform: str(r.platform) ?? 'unknown', arch: str(r.arch) ?? 'unknown',
     ffmpeg: Object.assign({ path: str(f.path) ?? 'ffmpeg', version: str(f.version), hwaccels: strs(f.hwaccels), encoders: strs(f.encoders), filters: strs(f.filters) },
       { features: { openclBt2390: feats.openclBt2390 === true, subtitlesAlpha: feats.subtitlesAlpha === true } }),
-    devices: [], methods,
+    devices: [], ...(r.runsIn === 'background' || r.runsIn === 'desktop' ? { runsIn: r.runsIn } : {}), methods,
     recommendation: { id: str(rec.id) ?? 'none', hwAccel: HW.includes(rec.hwAccel as string) ? (rec.hwAccel as HwDetectReport['recommendation']['hwAccel']) : 'none', device: str(rec.device), gpuIndex: Number.isInteger(rec.gpuIndex) ? (rec.gpuIndex as number) : null, reason: str(rec.reason) ?? '' },
     ...(r.incomplete === true ? { incomplete: true } : {}),
   };
 }
 
-/** By device: what a report says it can do, but not where it is, which number it has or whether another one is better. */
-function resultsByDevice(r: HwDetectReport): Map<string, object[]> {
+/**
+ * By device: what a report says it can do, but not where it is, which number it has or whether another one is better. Its driver,
+ * where one isn't known, is that of the `other` report: to learn it is no new result.
+ */
+function resultsByDevice(r: HwDetectReport, other: HwDetectReport): Map<string, object[]> {
+  const drivers = new Map(other.methods.map((m) => [methodDeviceKey(m, other.platform), m.driverVersion]));
   const out = new Map<string, object[]>();
   for (const m of r.methods.filter((x) => x.available)) {
-    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, ...result }: HwMethodResult = m;
+    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, driverVersion, ...result }: HwMethodResult = m;
     const key = methodDeviceKey(m, r.platform);
-    out.set(key, [...(out.get(key) ?? []), result]);
+    out.set(key, [...(out.get(key) ?? []), { ...result, driver: driverVersion ?? drivers.get(key) }]);
   }
   return out;
 }
@@ -260,7 +265,7 @@ export function saveReport(id: string, sent: HwDetectReport): void {
   if (!before || before.ranAt !== report.ranAt || !isDeepStrictEqual(before.ffmpeg, report.ffmpeg)) {
     if (speedMemory.clear(`worker:${id}:`)) log.debug(`What films have shown about speed on worker ${workerName(id)} is forgotten: it has sent a new report`);
   } else {
-    const [old, now] = [resultsByDevice(before), resultsByDevice(report)];
+    const [old, now] = [resultsByDevice(before, report), resultsByDevice(report, before)];
     for (const key of new Set([...old.keys(), ...now.keys()])) {
       if (isDeepStrictEqual(old.get(key), now.get(key))) continue;
       if (speedMemory.clear(`worker:${id}:${key}|`)) log.debug(`What films have shown about speed on worker ${workerName(id)} (${key}) is forgotten: it has a new test result`);

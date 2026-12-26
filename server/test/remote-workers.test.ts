@@ -336,6 +336,15 @@ test('a worker\'s report from the middle of a test: what hasn\'t been tried yet 
   assert.equal('incomplete' in reg.normaliseReport({ ffmpeg: {}, methods: [] })!, false);
 });
 
+test('a worker\'s report says which drivers it was tested with and how the worker runs, and still not NVIDIA\'s own numbers', () => {
+  const r = reg.normaliseReport({ ffmpeg: {}, runsIn: 'background', devices: [{ kind: 'nvidia' }], methods: [
+    { hwAccel: 'nvenc', driverVersion: '32.0.15.6094', cudaIndex: 0, encode: {} }, { hwAccel: 'qsv', driverVersion: { not: 'text' }, encode: {} },
+  ] })!;
+  assert.deepEqual([r.runsIn, r.devices, r.methods.map((m) => m.driverVersion)], ['background', [], ['32.0.15.6094', undefined]]);
+  assert.ok(!('cudaIndex' in r.methods[0]) && !('driverVersion' in r.methods[1]));
+  assert.equal('runsIn' in reg.normaliseReport({ ffmpeg: {}, methods: [], runsIn: 'the cellar' })!, false);
+});
+
 test('while a worker is in the middle of a hardware test, its reports don\'t end it', () => {
   const { worker } = reg.createWorker('Tests');
   const send = () => {};

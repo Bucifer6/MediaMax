@@ -24,6 +24,9 @@ server ── WebSocket (worker connects out) ── worker
 3. The worker connects, runs **Detect hardware** on its own GPUs and sends the report. Its working methods appear in
    the entry's **GPU / method** list as `<worker name>: <method>`. Add one as an entry like a local GPU (conditions,
    limits, encoder settings and fallbacks all apply).
+   Once each time it is started, and then every 6 hours, a worker of 1.0.62 or later compares its graphics cards with those
+   of its last test, as the server does with its own (see *Hardware transcoding* in INSTALL.md). It tests only those that are
+   new or have another driver, and sends the new report. Connecting again doesn't start a test.
 
 The worker keeps its own data folder, so it never opens the database of a Vibe server on the same computer.
 

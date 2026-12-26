@@ -118,9 +118,17 @@ export const untested = (m: Pick<HwMethodResult, 'incomplete' | 'encode'>): bool
 export function untilTested(m: HwMethodResult, before: HwMethodResult[] = []): HwMethodResult {
   if (!untested(m)) return m;
   const known = before.find((b) => b.hwAccel === m.hwAccel && b.available && !untested(b) && (m.deviceKey ? b.deviceKey === m.deviceKey : b.id === m.id));
-  if (!known) return m;
+  return known ? asPlacedNow(known, m) : m;
+}
+
+/** What is known of a device, with where it is and its numbers as in `now`. (Its driver is the one it was tested with, if that is known.) */
+export function asPlacedNow(known: HwMethodResult, now: HwMethodResult): HwMethodResult {
   const { cudaIndex: _cudaIndex, ...rest } = known;
-  return { ...rest, id: m.id, device: m.device, gpuIndex: m.gpuIndex, deviceName: m.deviceName, ...(m.cudaIndex !== undefined ? { cudaIndex: m.cudaIndex } : {}) };
+  const driverVersion = known.driverVersion ?? now.driverVersion;
+  return {
+    ...rest, id: now.id, device: now.device, gpuIndex: now.gpuIndex, deviceName: now.deviceName,
+    ...(now.cudaIndex !== undefined ? { cudaIndex: now.cudaIndex } : {}), ...(driverVersion ? { driverVersion } : {}),
+  };
 }
 
 type Choice = Pick<TranscodeTarget, 'hwAccel' | 'deviceKey' | 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>;

@@ -200,6 +200,18 @@ test('PCI addresses and Windows adapters are parsed into stable device keys', ()
   assert.equal(c.find((x) => x.hwAccel === 'none')?.deviceKey, 'cpu');
 });
 
+test('a card\'s driver is read beside its address, and on Windows how Vibe runs', () => {
+  const three = '0, 00000000:01:00.0, 560.35.03\n1, 00000000:02:00.0, [N/A]\n';
+  assert.deepEqual([...det.parseNvidiaPci(three)], [[0, '0000:01:00.0'], [1, '0000:02:00.0']]);
+  assert.deepEqual([...det.parseNvidiaDrivers(three)], [[0, '560.35.03']], 'only what is known');
+  assert.deepEqual([...det.parseNvidiaDrivers('0, 00000000:01:00.0\n')], []);
+
+  const [NVIDIA, INTEL] = ['PCI\\VEN_10DE&DEV_2504&SUBSYS_397D1462&REV_A1\\4&2283F6E1&0&0008', 'PCI\\VEN_8086&DEV_4680&SUBSYS_00000000&REV_0C\\3&11583659&0&10'];
+  const said = `session|0\r\nNVIDIA GeForce RTX 3060|${NVIDIA}|32.0.15.6094\r\nIntel(R) UHD Graphics 770|${INTEL}|\r\n`;
+  assert.deepEqual(det.parseWindowsAdapters(said).map((d) => [d.index, d.name, d.pci, d.driverVersion]), [[0, 'NVIDIA GeForce RTX 3060', NVIDIA, '32.0.15.6094'], [1, 'Intel(R) UHD Graphics 770', INTEL, null]]);
+  assert.deepEqual([said, said.replace('|0', '|2'), 'NVIDIA GeForce GTX 1050|x'].map(det.parseRunsIn), ['background', 'desktop', null]);
+});
+
 test('on Windows NVIDIA\'s number counts only its own cards', () => {
   const INTEL = 'Intel(R) UHD Graphics 770|PCI\\VEN_8086&DEV_4680&SUBSYS_00000000&REV_0C\\3&11583659&0&10';
   const NVIDIA = 'NVIDIA GeForce RTX 3060|PCI\\VEN_10DE&DEV_2504&SUBSYS_397D1462&REV_A1\\4&2283F6E1&0&0008';

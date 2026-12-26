@@ -880,6 +880,15 @@ test('a worker\'s report that differs in one card: only that card\'s figures go'
   assert.deepEqual(w.faster(), [false, false, true]);
 });
 
+test('a worker\'s card with another driver is another one, but not when its driver only wasn\'t known before', () => {
+  const w = workerWith('Drivers', card('nvidia:1'), card('nvidia:10', true, { driverVersion: '1' }));
+  w.sends(card('nvidia:1', true, { driverVersion: '1' }), card('nvidia:10', true, { driverVersion: '1' }));
+  assert.deepEqual([w.faster(), w.methods().map((m) => m.driverVersion)], [[true, true, true], ['1', '1']]);
+  // (Everything else that its test says is the same.)
+  w.sends(card('nvidia:1', true, { driverVersion: '1' }), card('nvidia:10', true, { driverVersion: '2' }));
+  assert.deepEqual(w.faster(), [true, false, true]);
+});
+
 test('a card that a worker hasn\'t tried yet keeps its result', () => {
   const w = workerWith('Waits', card('nvidia:1'), card('nvidia:10', false));
   const before = w.methods();

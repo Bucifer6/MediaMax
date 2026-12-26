@@ -1970,6 +1970,8 @@ export interface HwDevice {
   pci?: string | null;
   /** PCI vendor:device ids, e.g. "10de:2504". */
   pciId?: string | null;
+  /** The version of its driver, or what the driver says of itself (VA-API). null: not known. */
+  driverVersion?: string | null;
 }
 
 export interface HwTestResult {
@@ -2001,6 +2003,8 @@ export interface HwMethodResult {
   deviceName: string | null;
   /** Stable identity of the physical device (TranscodeTarget.deviceKey), e.g. "pci:0000:01:00.0", "apple", "cpu". */
   deviceKey?: string | null;
+  /** The version of the driver with which it was tested (HwDevice.driverVersion). */
+  driverVersion?: string | null;
   /** The device/driver/encoder this method needs is present (a test was run). */
   available: boolean;
   /** H.264 hardware encoding works. */
@@ -2028,12 +2032,15 @@ export interface HwMethodResult {
 }
 
 export interface HwDetectReport {
+  /** When everything was last tested. (A test of single devices doesn't change it.) */
   ranAt: string;
   durationMs: number;
   platform: string;
   arch: string;
   ffmpeg: { path: string; version: string | null; hwaccels: string[]; encoders: string[]; filters: string[] };
   devices: HwDevice[];
+  /** Windows: before anybody signs in, or on somebody's desktop. null: not known. */
+  runsIn?: 'background' | 'desktop' | null;
   methods: HwMethodResult[];
   recommendation: { id: string; hwAccel: HwAccel; device: string | null; gpuIndex: number | null; qsvApi?: QsvWindowsApi; reason: string };
   /** Something in it is incomplete: a method, or the test itself, which isn't over yet or was broken off. */

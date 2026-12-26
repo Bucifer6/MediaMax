@@ -24,6 +24,8 @@ const log = logger('worker');
  * shorten them.)
  */
 export const workerTiming = { silenceMs: 60_000, reportMs: 30_000 };
+/** How often it looks at its graphics cards (hwdetect.ts watchHardware), as the server's scheduled task does at its own. */
+const LOOK_MS = 6 * 3_600_000;
 /** What a stopped worker leaves its connection to close in. */
 const STOP_MS = 2000;
 
@@ -43,15 +45,19 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   }
   const base = trimBase(server);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
-  const { detectHardware, onHardwareTest } = await import('../services/hwdetect.js');
+  const { detectHardware, onHardwareTest, watchHardware } = await import('../services/hwdetect.js');
   /** `atWork`: something of it has arrived at the server, which alone can see that. */
   const jobs = new Map<string, { p: ChildProcess; pause: PauseControl; atWork: boolean }>();
   const sandbox = path.join(config.dataDir, 'worker-jobs');
   let ws: WebSocket | null = null;
   let backoff = 1000;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
-  /** The hardware tests are running. */
+  /** Hardware tests are running: all of them, or those of single cards. */
   let detecting = false;
+  /** All of them have been asked for here, and that isn't over yet. */
+  let asked = false;
+  /** Ends the look at its graphics cards. It begins when the server has let this worker in, and not again with each connection. */
+  let endWatch: (() => void) | null = null;
   /** Whether the server takes reports from the middle of a test, as its welcome says. null: there is no connection. */
   let partReports: boolean | null = null;
   /** Hardware reports are on their way, one after the other. Aborted: they went to a connection that is lost. */
@@ -100,9 +106,11 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   });
 
   const detect = async () => {
-    if (detecting) return;
+    if (asked) return;
+    asked = true;
     log.info('Detecting transcoding hardware…');
     const report = await detectHardware().catch((e: unknown) => log.error('Hardware detection failed', e));
+    asked = false;
     if (report) log.info(`Hardware detection: ${report.recommendation.reason}`);
   };
 
@@ -152,7 +160,9 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         const cached = getDetectReport(false);
         // An older server would take a card that waits for its turn for a broken one: it gets the report of a whole test only.
         if (cached && (partReports || !(detecting || cached.part))) void postReport(cached);
-        else void detect();
+        // (A test that is running sends its report when it is over.)
+        else if (!detecting) void detect();
+        endWatch ??= watchHardware({ firstMs: 0, restMs: LOOK_MS });
         break;
       }
       case 'ping': send({ type: 'pong' }); break;
@@ -193,11 +203,12 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       // The server has lost these jobs: don't leave ffmpeg uploading into the void.
       for (const { p } of jobs.values()) p.kill('SIGKILL');
       jobs.clear();
-      if (stopped) return;
+      if (stopped) process.exit();
       if (code === 4001) {
         log.error('The server does not know this worker key (was the worker removed?). Pair it again and restart with the new key.');
         process.exitCode = 3;
         stopped = true;
+        endWatch?.();
         return;
       }
       log.info(`Disconnected from ${base}${why ? ` (${why})` : ''}; reconnecting in ${Math.round(backoff / 1000)} s`);
@@ -236,10 +247,12 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   const stop = () => {
     stopped = true;
     clearTimeout(reconnect);
+    endWatch?.();
     for (const { p } of jobs.values()) p.kill('SIGKILL');
-    ws?.close();
+    // Nothing else is waited for: a hardware test, or a program that is being asked for the graphics cards, ends with this one.
+    if (!ws) process.exit();
+    ws.close();
     // A socket on a network that is gone, this one or one that was given up, would keep the program going for minutes.
-    // (A hardware test that is running ends with it.)
     setTimeout(() => process.exit(), STOP_MS).unref();
   };
   process.on('SIGINT', stop);
