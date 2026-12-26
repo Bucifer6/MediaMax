@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { caddyfile, DEFAULT_NETWORK, findCaddy } from '../src/services/network.js';
@@ -50,4 +52,43 @@ test('caddyfile passes `caddy validate`', { skip: !caddy && 'no caddy binary' },
       env: { ...process.env, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir }, stdio: 'pipe',
     });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Caddy itself hides the credentials in its access log', { skip: !caddy && 'no caddy binary', timeout: 30000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-caddy-log-'));
+  const listen = async (s: net.Server) => { await new Promise<void>((r) => s.listen(0, '127.0.0.1', () => r())); return (s.address() as net.AddressInfo).port; };
+  const upstream = http.createServer((_req, res) => res.end('ok'));
+  const upstreamPort = await listen(upstream);
+  const probe = net.createServer();
+  const port = await listen(probe);
+  await new Promise((r) => probe.close(r));
+  const accessLog = path.join(dir, 'access.log');
+  // The generated site, on plain HTTP and a free port (no certificate).
+  const file = path.join(dir, 'Caddyfile');
+  fs.writeFileSync(file, caddyfile(settings({ httpPort: port, email: null, hsts: false }), upstreamPort, accessLog).replace(/^media\.example\.com \{$/m, `http://127.0.0.1:${port} {`));
+  const child = spawn(caddy!, ['run', '--config', file, '--adapter', 'caddyfile'], { env: { ...process.env, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir }, stdio: 'ignore' });
+  try {
+    const query = ['token', 'api_key', 'apiKey', 'ApiKey', 'pollToken', 'key', 'secret', 'tag', 'p', 't', 's'];
+    const headers = ['X-Api-Key', 'X-Emby-Token', 'X-Emby-Authorization', 'X-MediaBrowser-Token', 'X-Worker-Key', 'Authorization'];
+    const url = `http://127.0.0.1:${port}/x?${query.map((k) => `${k}=hidden-${k}`).join('&')}&sort=shown`;
+    let ok = false;
+    for (let i = 0; i < 100 && !ok; i++) {
+      ok = await fetch(url, { headers: Object.fromEntries(headers.map((h) => [h, `hidden-${h}`])) }).then((r) => r.ok, () => false);
+      if (!ok) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(ok, 'Caddy answered');
+    let text = '';
+    for (let i = 0; i < 50 && !text; i++) {
+      text = fs.existsSync(accessLog) ? fs.readFileSync(accessLog, 'utf8') : '';
+      if (!text) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.match(text, /sort=shown/);
+    assert.deepEqual(text.match(/hidden-[\w-]+/g) ?? [], []);
+  } finally {
+    child.kill();
+    await new Promise((r) => child.once('close', r));
+    upstream.close();
+    upstream.closeAllConnections();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

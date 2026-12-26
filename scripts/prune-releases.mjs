@@ -7,6 +7,7 @@
  * Runs by itself as the last job of a published release (.github/workflows/release.yml), and by hand from
  * Actions → Clean up releases. A removed release can't be brought back, so whatever isn't clearly an old release stays:
  *  - drafts, and releases whose tag isn't a version (v1.2.3);
+ *  - 1.0.56, which has the last Mac downloads (owner, 2026-12-26);
  *  - git tags, always: the code of every version stays on GitHub;
  *  - --published: the release that was just made, also when it is an old version published again.
  * A trial version (1.2.0-beta.1) counts for none of the five and goes once a newer full release is out.
@@ -18,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 export const KEEP = 5;
+/** Stay whatever their age, beside the five latest: README.md and docs/INSTALL.md link to the Mac downloads of 1.0.56. */
+const ALWAYS_KEPT = ['v1.0.56'];
 
 const VERSION = /^v(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
 
@@ -36,7 +39,7 @@ export function releasesToRemove(list, { keep = KEEP, published = null } = {}) {
   let newer = 0; // full releases newer than the one looked at
   const remove = [];
   for (const { release, full } of known) {
-    if (newer >= (full ? keep : 1) && release.tag_name !== published) remove.push(release);
+    if (newer >= (full ? keep : 1) && release.tag_name !== published && !ALWAYS_KEPT.includes(release.tag_name)) remove.push(release);
     if (full) newer++;
   }
   return remove;

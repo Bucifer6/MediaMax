@@ -10,6 +10,7 @@ import { getSettings } from '../settings.js';
 import { DEFAULT_AI } from './settings.js';
 import { logger } from '../../util/log.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
+import { keyedFetch } from '../../util/net.js';
 import { allowedProviders, hostedAllowed, isLocalEndpoint } from './hosted.js';
 
 export { trimTrailingSlashes };
@@ -99,7 +100,9 @@ export async function chatOnce(p: AiLlmProvider, system: string, user: string, o
   const temperature = opts.temperature ?? 0.7;
   const maxTokens = opts.maxTokens ?? 300;
   const headers: Record<string, string> = { 'content-type': 'application/json' };
-  const post = async (url: string, body: unknown) => checkResponse(await fetch(url, { method: 'POST', headers, signal, body: JSON.stringify(body) }));
+  // Anthropic and Gemini take the key in a header of their own, which fetch would pass on to another host.
+  const send = p.kind === 'anthropic' || p.kind === 'gemini' ? keyedFetch : fetch;
+  const post = async (url: string, body: unknown) => checkResponse(await send(url, { method: 'POST', headers, signal, body: JSON.stringify(body) }));
   let text: string | undefined;
   if (p.kind === 'anthropic') {
     if (p.apiKey) headers['x-api-key'] = p.apiKey;

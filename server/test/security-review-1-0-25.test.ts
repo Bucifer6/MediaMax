@@ -188,6 +188,8 @@ test('the error log line hides secrets in the address', () => {
     ['/api/v1/arr/webhook/hook-token', '/api/v1/arr/webhook/***'],
     ['/api/v1/sources/play/src-token?token=t', '/api/v1/sources/play/***?token=***'],
     ['/api/v1/items/1?api_key=mmk_x&sort=name', '/api/v1/items/1?api_key=***&sort=name'],
+    ['/jellyfin/QuickConnect/Connect?Secret=AB12&x=1', '/jellyfin/QuickConnect/Connect?Secret=***&x=1'],
+    ['/jellyfin/Items/1/Images/Primary?tag=signed&maxWidth=300', '/jellyfin/Items/1/Images/Primary?tag=***&maxWidth=300'],
   ];
   for (const [url, expected] of cases) assert.equal(logSafeUrl(url), expected);
 });

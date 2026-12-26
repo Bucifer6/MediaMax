@@ -1,15 +1,17 @@
 // Subsonic lists that clients can't page (getArtists / getIndexes / a library's getMusicDirectory) hold every artist;
 // getAlbumList2 byYear filters before paging, by artist sorts by artist, recent / frequent use the tracks' plays;
 // conversions per account are limited; unknown method names are refused.
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const { db } = await import('../src/db.ts');
 const { config } = await import('../src/config.ts');
 const { createUser } = await import('../src/services/auth.ts');
+const { _subsonicAuthCache } = await import('../src/routes/subsonic.ts');
 const { buildApp } = await import('../src/app.ts');
 
 const now = new Date().toISOString();
@@ -90,4 +92,65 @@ test('names inherited from Object are not Subsonic methods', async () => {
     assert.equal(b.status, 'failed', m);
     assert.match(b.error.message, /not supported/, m);
   }
+});
+
+const ping = async (u: string, p: string, remoteAddress: string) => {
+  const r = await app.inject({ method: 'GET', url: `/rest/ping.view?u=${u}&p=${p}&f=json&v=1.16.1&c=test`, remoteAddress });
+  return r.json()['subsonic-response'] as { status: string; error?: { message: string } };
+};
+
+test('wrong passwords count per account and address: another address still signs in', async () => {
+  _subsonicAuthCache.clear();
+  for (let i = 0; i < 10; i++) assert.match((await ping('ssl-user', 'wrong', '10.30.0.1')).error!.message, /Wrong username or password/);
+  assert.match((await ping('ssl-user', 'pass1234', '10.30.0.1')).error!.message, /Too many failed attempts/);
+  assert.equal((await ping('ssl-user', 'pass1234', '10.30.0.2')).status, 'ok');
+  // One IPv6 home (/64) counts as one address, for the account and in all.
+  for (let i = 0; i < 10; i++) await ping('ssl-user', 'wrong', `2001:db8:30:1::${i + 1}`);
+  assert.match((await ping('ssl-user', 'pass1234', '2001:db8:30:1::99')).error!.message, /Too many failed attempts/);
+  for (let i = 0; i < _subsonicAuthCache.ipMax; i++) await ping(`nobody-${i}`, 'wrong', `2001:db8:30:2::${i + 1}`);
+  assert.match((await ping('ssl-user', 'pass1234', '2001:db8:30:2::99')).error!.message, /Too many failed attempts/);
+  assert.equal((await ping('ssl-user', 'pass1234', '2001:db8:30:3::1')).status, 'ok');
+  _subsonicAuthCache.clear();
+});
+
+test('a failed sign-in costs one password check, whether the account exists or not', async () => {
+  await createUser({ username: 'ssl-nopass' });
+  const scrypt = mock.method(crypto, 'scrypt');
+  try {
+    await ping('ssl-nobody', 'wrong', '10.30.1.1'); // the stand-in hash is made on first use
+    for (const u of ['ssl-user', 'ssl-nobody', 'ssl-nopass']) {
+      scrypt.mock.resetCalls();
+      assert.equal((await ping(u, 'wrong', '10.30.1.1')).status, 'failed');
+      assert.equal(scrypt.mock.callCount(), 1, u);
+    }
+  } finally {
+    scrypt.mock.restore();
+    _subsonicAuthCache.clear();
+  }
+});
+
+test("getGenres and getScanStatus count only what the account may see", async () => {
+  await createUser({ username: 'ssl-limited', password: 'pass1234', blockedTags: ['Barred'] } as never);
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'ssl-other', 'Other', 'music', '[]', now);
+  await createUser({ username: 'ssl-one-lib', password: 'pass1234', libraryIds: ['ssl-lib'] });
+  mk('ssl-g-1', 'track', { genres: JSON.stringify(['Barred', 'Only Barred']) });
+  mk('ssl-g-2', 'track', { genres: JSON.stringify(['Open']) });
+  mk('ssl-g-3', 'track', { library_id: 'ssl-other', genres: JSON.stringify(['Elsewhere']) });
+  const as = async (u: string, method: string) => (await app.inject({ url: `/rest/${method}.view?u=${u}&p=pass1234&f=json&v=1.16.1&c=test` })).json()['subsonic-response'];
+  const genres = async (u: string) => ((await as(u, 'getGenres')).genres.genre as { value: string; songCount: number }[]).map((g) => [g.value, g.songCount]);
+  assert.deepEqual(await genres('ssl-user'), [['Barred', 1], ['Elsewhere', 1], ['Only Barred', 1], ['Open', 1]]);
+  assert.deepEqual(await genres('ssl-limited'), [['Elsewhere', 1], ['Open', 1]]);
+  assert.deepEqual(await genres('ssl-one-lib'), [['Barred', 1], ['Only Barred', 1], ['Open', 1]]);
+  const count = async (u: string) => (await as(u, 'getScanStatus')).scanStatus.count as number;
+  const all = db.get<{ n: number }>("SELECT COUNT(*) n FROM items WHERE type = 'track'")!.n;
+  assert.deepEqual([await count('ssl-user'), await count('ssl-limited'), await count('ssl-one-lib')], [all, all - 1, all - 1]);
+});
+
+test('updatePlaylist keeps a name to 200 characters, as the Vibe apps do', async () => {
+  const made = await body('createPlaylist', '&name=Mine');
+  const id = made.playlist.id as string;
+  assert.equal((await body('updatePlaylist', `&playlistId=${id}&name=${'n'.repeat(500)}`)).status, 'ok');
+  assert.equal(db.get<{ title: string }>('SELECT title FROM items WHERE id = ?', id)!.title, 'n'.repeat(200));
+  await body('updatePlaylist', `&playlistId=${id}&name=%20Road%20trip%20`);
+  assert.equal((await body('getPlaylist', `&id=${id}`)).playlist.name, 'Road trip');
 });

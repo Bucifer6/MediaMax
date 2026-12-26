@@ -36,7 +36,7 @@ other local file: VOD transcodes, including image-subtitle (PGS, VobSub) burn-in
 - remuxes (cheap; nothing to gain);
 - burn-in of text subtitles from a file or an embedded text track (the subtitles filter reads the file itself).
 
-A film whose DTS sound is copied as its core (`-bsf:a dca_core`) needs a worker of 1.0.59 or later. An older one refuses the
+A film whose DTS sound is copied as its core (`-bsf:a dca_core`) needs a worker of 1.0.62 or later. An older one refuses the
 command, and the film goes to its next entry.
 
 ## How a job runs

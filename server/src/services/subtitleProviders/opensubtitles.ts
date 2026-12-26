@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { config } from '../../config.js';
 import { getSettings } from '../settings.js';
 import { badRequest, HttpError } from '../../util/errors.js';
+import { keyedFetch } from '../../util/net.js';
 import { logger } from '../../util/log.js';
 import type { ProviderSubtitle, SubtitleProvider, SubtitleQuery } from './types.js';
 import { lang2 } from './lang.js';
@@ -27,7 +28,7 @@ async function login(): Promise<void> {
   const s = getSettings().openSubtitles;
   if (!s.username || !s.password) return;
   if (token && Date.now() - token.at < 12 * 3600000) return;
-  const res = await fetch(`${API}/login`, { method: 'POST', headers: headers(), body: JSON.stringify({ username: s.username, password: s.password }), signal: AbortSignal.timeout(15000) });
+  const res = await keyedFetch(`${API}/login`, { method: 'POST', headers: headers(), body: JSON.stringify({ username: s.username, password: s.password }), signal: AbortSignal.timeout(15000) });
   if (!res.ok) {
     log.warn(`OpenSubtitles login failed: HTTP ${res.status}`);
     return;
@@ -80,7 +81,7 @@ export const openSubtitlesProvider: SubtitleProvider = {
   name: 'OpenSubtitles',
   configured: () => !!getSettings().openSubtitles.apiKey,
   async search(q) {
-    const res = await fetch(`${API}/subtitles?${openSubtitlesParams(q)}`, { headers: headers(), signal: AbortSignal.timeout(20000) });
+    const res = await keyedFetch(`${API}/subtitles?${openSubtitlesParams(q)}`, { headers: headers(), signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw new HttpError(502, `OpenSubtitles search failed (HTTP ${res.status})`, 'provider_error');
     const j: any = await res.json();
     const out: ProviderSubtitle[] = [];
@@ -99,7 +100,7 @@ export const openSubtitlesProvider: SubtitleProvider = {
   async download(result) {
     if (!/^\d+$/.test(result.id)) throw badRequest('Invalid subtitle id');
     await login();
-    const res = await fetch(`${token?.base ?? API}/download`, { method: 'POST', headers: headers(true), body: JSON.stringify({ file_id: Number(result.id), sub_format: 'srt' }), signal: AbortSignal.timeout(20000) });
+    const res = await keyedFetch(`${token?.base ?? API}/download`, { method: 'POST', headers: headers(true), body: JSON.stringify({ file_id: Number(result.id), sub_format: 'srt' }), signal: AbortSignal.timeout(20000) });
     if (res.status === 406 || res.status === 429) throw new HttpError(429, 'OpenSubtitles download quota reached. Add an OpenSubtitles account in settings for more downloads.', 'quota');
     if (!res.ok) throw new HttpError(502, `OpenSubtitles download failed (HTTP ${res.status})`, 'provider_error');
     const j: any = await res.json();

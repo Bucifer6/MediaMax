@@ -1,7 +1,30 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.58
+version: 1.0.61
 ---
+
+**Mejoras de seguridad · 1.0.61**
+
+- **Correcciones tras una revisión completa del código de Vibe.** Te recomendamos actualizar. Estos son los cambios que puedes notar.
+- **Subtítulos, letras y descripciones de libros junto a tus archivos.** Vibe los lee solo de las carpetas que sirve. Si un archivo es en realidad un enlace a los datos de Vibe o a archivos del sistema, se ignora.
+- **Inicio de sesión.** Las solicitudes de inicio de sesión tienen un límite de tamaño. En las apps de Subsonic, las contraseñas incorrectas desde una dirección ya no te bloquean en todas partes. Una aprobación de Quick Connect que aún no se ha usado termina cuando cambias la contraseña.
+- **TV en directo.** Una emisión directa respeta el horario de visualización y el límite de emisiones, y se detiene cuando acaba el horario. La dirección de la guía incluida en una lista debe ser una dirección web, y se rechazan las listas de más de 256 MB y las guías de más de 2 GB.
+- **Descubrir** muestra un título como disponible solo si puedes abrirlo. Los perfiles infantiles que no pueden solicitar nada ya no tienen Descubrir.
+- **Reproducir en tus dispositivos.** Solo quien está viendo algo y los administradores ven qué se reproduce en un televisor o altavoz. Los demás ven que está en uso.
+- **App para teléfono 1.0.52.** Un enlace ya no puede cambiar la dirección de un servidor guardado en la app. Si tu servidor se ha mudado, añade tú la nueva dirección.
+
+**Automática se para menos con un servidor lento · 1.0.60**
+
+- **Automática sabe cuándo el lento es el servidor.** Cuando el servidor convertía una película un poco más despacio de lo que se reproduce, Automática culpaba a tu conexión, tiraba lo que ya estaba cargado y cambiaba de resolución una y otra vez. Ahora espera un momento cuando un ajuste más rápido está en camino. Si nada hace más rápido al servidor, baja un paso y conserva lo que ya está cargado. En nuestra prueba la imagen estuvo parada 1,3 segundos en los primeros cuatro minutos, en lugar de entre 11 y 25. Funciona en el navegador y en las apps de TV para Samsung, LG y Hisense.
+- **El mensaje dice por qué.** Por ejemplo, *"Calidad reducida a 720p porque el servidor convierte demasiado despacio"*. Antes decía siempre que era la conexión.
+- **La siguiente película empieza bien más a menudo.** Cuando Automática deja una resolución porque el servidor era demasiado lento, Vibe lo recuerda, y las siguientes películas del mismo tipo empiezan con lo que el servidor puede manejar, también en las apps para teléfono y TV. Una conexión lenta no cuenta.
+- **Volver a subir tarda más.** Después de un paso así, Automática espera hasta que al servidor le haya sobrado capacidad durante cinco minutos de película. En un servidor que solo alcanza la mitad de la velocidad de la película, la primera sigue parada mucho tiempo; en la siguiente las pausas son mucho más cortas.
+
+**Claves de API que se quedan en su sitio · 1.0.59**
+
+- **Una redirección ya no se lleva la clave.** Cuando la dirección de un servicio de tus ajustes redirige a otro servidor, ese servidor ya no recibe la clave de API del servicio. Vale para Radarr, Sonarr, Lidarr, Readarr, Bazarr, Gotify, Anthropic, Gemini, ElevenLabs, OpenSubtitles, Subs.ro, Schedules Direct e IntroDB. Una dirección que solo pasa de http a https, con el mismo nombre, funciona como antes.
+- **El error dice adónde lleva la dirección.** Muestra el servidor al que redirige, para que puedas introducir la dirección en la que responde directamente el servicio. Si ves este error después de actualizar, puede que ese servidor ya haya recibido la clave antes: crea una nueva en el propio servicio.
+- **Plugin de ejemplo para Jellyfin, Emby y Plex.** La misma corrección está en la versión 1.0.1 de Other media servers. No forma parte de esta actualización: si instalaste ese plugin, instala la nueva versión desde el código fuente de Vibe.
 
 **Películas que siguen aunque el servidor esté ocupado · 1.0.58**
 

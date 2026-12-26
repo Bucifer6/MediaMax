@@ -8,6 +8,7 @@ import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
+import { CONVERTER_HEADER } from '@mediamax/shared';
 import { config } from './config.js';
 import { HttpError } from './util/errors.js';
 import { rateLimitOptions, rateLimitPerMinute } from './util/rateLimit.js';
@@ -40,12 +41,12 @@ import metadataRoutes from './routes/metadata.js';
 const log = logger('http');
 
 /**
- * A request address as the error log writes it: secrets in the query (tokens, tickets, keys, the Subsonic password `p`
- * and token `t`) and the secret path part of one-time links, webhooks and worker transfers become `***`.
+ * A request address as the error log writes it: secrets in the query (tokens, tickets, keys, signed image tags, the Subsonic
+ * password `p` and token `t`) and the secret path part of one-time links, webhooks and worker transfers become `***`.
  */
 export const logSafeUrl = (url: string) =>
   url
-    .replace(/([?&](token|api_key|apikey|password|ticket|polltoken|key|p|t)=)[^&#]+/gi, '$1***')
+    .replace(/([?&](token|api_key|apikey|password|ticket|polltoken|key|secret|tag|p|t)=)[^&#]+/gi, '$1***')
     .replace(/(\/(sources\/play|auth\/password-link|invites|arr\/webhook|workers\/media|workers\/out)\/)[^/?#]+/gi, '$1***');
 
 const brotli = promisify(zlib.brotliCompress);
@@ -121,7 +122,7 @@ export function webAppCsp(host?: string): string {
   ].join('; ');
 }
 
-const exposedHeaders = ['Content-Range', 'Accept-Ranges', 'Content-Length'];
+const exposedHeaders = ['Content-Range', 'Accept-Ranges', 'Content-Length', CONVERTER_HEADER];
 const methods = 'GET,HEAD,POST,PUT,PATCH,DELETE';
 /**
  * CORS (owner, 2026-12-11). The server's own address, its Public URL and Admin → Network's other websites may use the

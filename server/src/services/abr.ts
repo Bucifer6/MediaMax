@@ -14,7 +14,7 @@
  * players because segment numbering and timing don't change.
  */
 import fs from 'node:fs';
-import type { HlsRendition, StreamingSettings, TranscodeVideoCodec } from '@mediamax/shared';
+import type { ConverterWord, HlsRendition, StreamingSettings, TranscodeVideoCodec } from '@mediamax/shared';
 import { getSettings } from './settings.js';
 import { TranscodeJob, targetHeight, type TranscodeOptions } from './transcoder.js';
 import { maxEncoderSessions } from './hwaccel.js';
@@ -198,6 +198,10 @@ export interface RenditionJob {
   tick(): void;
   /** Whether this is the rendition the player is on. */
   setWanted?(on: boolean): void;
+  /** What the player is told of its converter, for it chooses the size itself. `larger`: the height of the next larger rendition. */
+  converterWord?(larger: number | null): ConverterWord | null;
+  /** The player goes on with a smaller rendition. This one may be stopped next. */
+  leftForSmaller?(): void;
   /** `ms`: the longest wait; `signal`: the player has given the request up. */
   waitForSegment(n: number, ms?: number, signal?: AbortSignal): Promise<string>;
   initSegment(ms?: number, signal?: AbortSignal): Promise<string>;
@@ -282,6 +286,7 @@ export class RenditionManager {
   private ensure(id: number, segment: number): Entry {
     const r = this.rendition(id);
     if (!r) throw notFound(`Unknown rendition ${id}`);
+    if ((r.height ?? 0) < (this.rendition(this.activeId)?.height ?? 0)) this.activeJob?.leftForSmaller?.();
     let e = this.entries.get(id);
     if (!e) {
       // Budget: stop least-recently-used renditions first.
@@ -349,6 +354,13 @@ export class RenditionManager {
     // A switch to another rendition: encode from where the player is, not from the start of the film.
     const e = this.ensure(id, this.lastSegment);
     return e.job.initSegment(undefined, signal);
+  }
+
+  /** The word that goes with a part of this rendition (TranscodeJob.converterWord). */
+  converterWord(id: number): ConverterWord | null {
+    const height = this.rendition(id)?.height ?? Infinity;
+    const larger = Math.min(...this.o.ladder.map((r) => r.height ?? 0).filter((h) => h > height));
+    return this.entries.get(id)?.job.converterWord?.(Number.isFinite(larger) ? larger : null) ?? null;
   }
 
   tick() {

@@ -99,8 +99,9 @@ function ruleSql(r: SmartRule): { sql: string; params: Param[] } {
       throw badRequest('Use is / is not / contains for title');
     }
     case 'resolution': {
-      const min = RESOLUTION_MIN_HEIGHT[str(r.value).toLowerCase()];
-      if (min === undefined) throw badRequest('Resolution must be 4K, 1080p, 720p, 480p or SD');
+      const name = str(r.value).toLowerCase();
+      const min = RESOLUTION_MIN_HEIGHT[name];
+      if (!Object.hasOwn(RESOLUTION_MIN_HEIGHT, name)) throw badRequest('Resolution must be 4K, 1080p, 720p, 480p or SD');
       // For shows/seasons, look at their episodes' files.
       const has = `EXISTS (SELECT 1 FROM media m JOIN items x ON x.id = m.item_id WHERE (x.id = i.id OR x.parent_id = i.id OR x.grandparent_id = i.id) AND COALESCE(m.height, 0) >= ?)`;
       return r.op === 'isNot' ? { sql: `NOT ${has}`, params: [min] } : { sql: has, params: [min] };

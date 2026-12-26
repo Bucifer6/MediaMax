@@ -35,6 +35,8 @@ interface Pending {
   createdAt: number;
   expiresAt: number;
   approvedUserId?: string;
+  /** The account `approvedUserId` belongs to (its owner for a profile). */
+  approvedAccountId?: string;
 }
 
 const TTL_MS = 10 * 60000;
@@ -151,7 +153,13 @@ export function qcPreview(ctx: AuthContext, code: string, ip: string | null) {
 export function qcApprove(ctx: AuthContext, code: string, ip: string | null): { deviceName: string } {
   const p = waiting(ctx, code, ip);
   p.approvedUserId = ctx.user.id;
+  p.approvedAccountId = ctx.user.parentUserId || ctx.user.id;
   return { deviceName: p.device.deviceName ?? '' };
+}
+
+/** An account (its profiles included) or one profile was signed out everywhere: approvals not yet used end too. */
+export function qcRevoke(userId: string) {
+  for (const [k, p] of pending) if (p.approvedUserId === userId || p.approvedAccountId === userId) pending.delete(k);
 }
 
 /** Once, after approval: the app's session. */

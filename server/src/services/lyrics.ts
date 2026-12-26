@@ -24,6 +24,7 @@ import { buildLrc, normalizeLines, parseLrc as parseLrcText, plainToLines, type 
 import { readId3Lyrics, syltToLines } from './id3.js';
 import { getSettings } from './settings.js';
 import { badRequest } from '../util/errors.js';
+import { confinedPath, confinedPathAsync } from '../util/servablePaths.js';
 
 const log = logger('lyrics');
 
@@ -77,7 +78,7 @@ async function readSidecar(file: string): Promise<Found | null> {
     let buf: Buffer;
     try {
       const st = await fs.promises.stat(c.file);
-      if (!st.isFile() || st.size > 2 * 1024 * 1024) continue;
+      if (!st.isFile() || st.size > 2 * 1024 * 1024 || !(await confinedPathAsync(c.file))) continue;
       buf = await fs.promises.readFile(c.file);
     } catch {
       continue;
@@ -205,6 +206,7 @@ export function saveEdit(itemId: string, body: { lrc?: string; lines?: unknown; 
       else {
         const target = m.path.replace(/\.[^./\\]+$/, '') + '.lrc';
         try {
+          if (!confinedPath(target)) throw new Error('it links to a file outside the library');
           fs.writeFileSync(target, lrc, 'utf8');
           wroteSidecar = target;
         } catch (e) {

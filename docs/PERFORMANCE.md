@@ -238,6 +238,10 @@ and not shown yet, as far as the server can tell. Both are seconds of film, what
 | Size of a step | two thirds of the height, at most two steps below the film's own size, never below 360 |
 | What counts as delay | at most 1 s for one look at the finished parts (every 0.5 s); not pauses, nor a run's first part |
 | Test of the file | before the picture gets smaller: up to 64 MB in at most 1.5 s, at a place the converter hasn't read yet; it must come twice as fast as the film plays. A file that was too slow is tested again after 5 minutes at the earliest; one that was fast enough isn't tested again by the same conversion (another quality is another conversion) |
+| Slower than the film, in *Auto* | this run has made at least 8 s of film that could be timed, at least two of its parts took longer than they play, and it is behind: by 0.3 s for what the player is told, by half a second for what the next films learn |
+| What a player in *Auto* is told | with each part: *helping* when it is slower than the film and the faster setting is still to come in this film, or came less than 8 s of film ago; *slow* when nothing is left that would make it faster at this size (never on a remote worker or for a film from an IPTV provider); *free* when nothing is remembered against the next larger size, and it wasn't too much in this film. Nothing while it is slower but two or more finished parts lie ahead of the player: then it waits for something else |
+| What the web app does with that | when it would go down because of an empty buffer: with *helping* it waits, 20 s at most; with *slow* it goes down one size after the part on its way, keeps what is loaded, and goes back up only with *free*. An estimate that is too low for the size, or a part that is coming in too slowly, counts as the connection, and nothing of this holds |
+| Learned from a size that is left | in *Auto*, when the player goes to a smaller size while the converter is slower than the film, no more than one finished part lies ahead, and it had less than 10 s in hand before that, or nobody knows how much: the faster setting if that was still to come, else one step smaller, after the test of the file. In this film a larger size than that is *free* again once there is plenty to spare |
 | Remembered | for a device, a kind of work (output codec, source above 1080p, HDR, burned-in subtitles) and as many conversions at once, or more; not what a film from an IPTV provider needed |
 | Given back | on average over at least 300 s of film: 2.5 times the film's speed gives the next films a picture half as high again. The preset comes back when the film ran with `superfast` at 1.6 times (`veryfast`), 2.4 (`faster`), 3 (`fast`), 3.8 (`medium`), up to 11.8 (`veryslow`). One thing for each film |
 
@@ -248,29 +252,30 @@ it while the player runs short, even if a faster one would have followed.
 
 With `node scripts/conversion-rig.mjs` on 2026-12-25, on a shared cloud machine with 4 cores (Intel Xeon at 2.3 GHz), Linux,
 without a graphics card. The films are test pictures with noise, 1080p H.264 at 12.5 Mbit/s with AC-3 sound; this machine converts
-one of them about three times as fast as it plays. The versions ran in turn, one run at a time; 1.0.58 as it was on that day
-(3af8043). "Keys" is how conversions pause on Windows, tried here on Linux. The rows about *Auto* come from the web app itself in
-Chromium, driven by a script that isn't in the repository, with a 1080p HEVC film and the converter of `encoder-09`.
+one of them about three times as fast as it plays. The versions up to 1.0.58 (3af8043) ran in turn, one run at a time,
+1.0.60 later on the same day. "Keys" is how conversions pause on Windows,
+tried here on Linux. The rows about *Auto* come from the web app itself in Chromium, driven by a script that isn't in the
+repository, with a 1080p HEVC film and the converter of `encoder-09`.
 
-| Check | 1.0.56 | 1.0.57 | 1.0.58 | Wanted |
-|---|---|---|---|---|
-| `start`: first part of a film beside three that are each 20 s ahead (alone: 1.6 s); the middle of 4 runs | 6.7 s (6.3–8.0) | 6.7 s (6.5–7.8) | 1.5 s (1.4–1.8) with signals, 2.1 s (1.8–2.4) with keys | under 2.5 s, 3.5 s with keys |
-| `skip`: longest wait after a skip four to five minutes ahead | 1.5 s (3 skips) | 1.7 s (10) | 1.8 s (20) | 5 s at most |
-| Back, to before all that is converted there | 1.5 s (3) | 1.6 s (10) | 1.8 s (20) | the same |
-| To the last converted part, and on over its end | 0.04 s (3), then the film **stood still for 42 to 44 s** each time | 1.1 s (10), no stop at the end | 0.03 s (20), no stop at the end | the same |
-| To just beyond the converter: three parts after the one it is making | 4.3 s (3) | 4.5 s (10) | **5.06 s**: one of 20 was over 5 s | the same |
-| `copy`: a 4K HDR film with a 1080p copy, browser without HEVC (measured with the 4K film without its HDR mark) | converts the picture: 116 CPU-seconds in 30 s | nothing converted, only repacked: 0.9 | the same: 0.8 | no picture converted |
-| `skipper`: one viewer skips every 5 s beside three others, 3 minutes, three times each | | | the others never stopped, with and without making room. The one who skips waited 4.4 to 4.9 s as a rule (the middle of each run); in the last two runs 6 of 72 skips had no picture after 5 s | the others stop no longer than without |
-| `encoder-105`: a converter at 1.05 times the film's speed, 10 minutes | | | faster setting after 50 s, never a smaller picture, no stop | never a smaller picture |
-| The same without a faster setting left | | | never a smaller picture, no stop | never a smaller picture |
-| `encoder-09`: at 0.9 times, 5 minutes | | | faster setting after 19 s, no stop after that | one more stop at most |
-| The same without a faster setting left (the control) | | | 720p after 32 s, once; no stop after that | exactly one smaller picture |
-| `remember`: the next two films on that converter, quality picked by hand | | | begin at 720p, no stop, no step | the same |
-| *Auto* in Chromium: the first film, 4 minutes of it, without a faster setting left | | 6 stops, 25 s in all | tried three times: 5, 5 and 11 stops, 20 to 25 s in all | |
-| The same with the faster setting left | | | tried twice: 3 and 4 stops, 11 and 14 s in all | |
-| *Auto* in Chromium: the next film | | the same again: 5 stops, 22 s | when the first one has taught the server something (4 of those 5 did, after 1.5 to 3 minutes): **no stop**, at 720p or with the faster setting; otherwise the same again | begin smaller, no stop |
-| `together`: three viewers, one skips while another starts, 5 minutes, twice | | | no error, nothing left, every run and pause in the log. The longest wait after a skip was **6.4 s** in the first run (27 skips) and 3.6 s in the second (29) | no error, nothing left, all in the log |
-| `ending`: the server is stopped while a film is paused | | | no converter and no folder left | the same |
+| Check | 1.0.56 | 1.0.57 | 1.0.58 | 1.0.60 | Wanted |
+|---|---|---|---|---|---|
+| `start`: first part of a film beside three that are each 20 s ahead (alone: 1.6 s); the middle of 4 runs | 6.7 s (6.3–8.0) | 6.7 s (6.5–7.8) | 1.5 s (1.4–1.8) with signals, 2.1 s (1.8–2.4) with keys | 1.5 s with signals (1 run) | under 2.5 s, 3.5 s with keys |
+| `skip`: longest wait after a skip four to five minutes ahead | 1.5 s (3 skips) | 1.7 s (10) | 1.8 s (20) | 1.7 s (7) | 5 s at most |
+| Back, to before all that is converted there | 1.5 s (3) | 1.6 s (10) | 1.8 s (20) | 1.9 s (7) | the same |
+| To the last converted part, and on over its end | 0.04 s (3), then the film **stood still for 42 to 44 s** each time | 1.1 s (10), no stop at the end | 0.03 s (20), no stop at the end | 0.03 s (7), no stop at the end | the same |
+| To just beyond the converter: three parts after the one it is making | 4.3 s (3) | 4.5 s (10) | **5.06 s**: one of 20 was over 5 s | 4.0 s (7) | the same |
+| `copy`: a 4K HDR film with a 1080p copy, browser without HEVC (measured with the 4K film without its HDR mark) | converts the picture: 116 CPU-seconds in 30 s | nothing converted, only repacked: 0.9 | the same: 0.8 | the same: 0.9 | no picture converted |
+| `skipper`: one viewer skips every 5 s beside three others, 3 minutes, three times each | | | the others never stopped, with and without making room. The one who skips waited 4.4 to 4.9 s as a rule (the middle of each run); in the last two runs 6 of 72 skips had no picture after 5 s | the others never stopped; 4.0 s in the middle, 4.5 s at most (48 skips, 2 minutes, once with and once without making room) | the others stop no longer than without |
+| `encoder-105`: a converter at 1.05 times the film's speed, 10 minutes | | | faster setting after 50 s, never a smaller picture, no stop | the same after 50 s (3 minutes) | never a smaller picture |
+| The same without a faster setting left | | | never a smaller picture, no stop | the same (3 minutes) | never a smaller picture |
+| `encoder-09`: at 0.9 times, 5 minutes | | | faster setting after 19 s, no stop after that | the same after 19 s (3 minutes) | one more stop at most |
+| The same without a faster setting left (the control) | | | 720p after 32 s, once; no stop after that | the same after 32 s (3 minutes) | exactly one smaller picture |
+| `remember`: the next two films on that converter, quality picked by hand | | | begin at 720p, no stop, no step | the same | the same |
+| *Auto* in Chromium: the first film, 4 minutes of it, without a faster setting left | | 6 stops, 25 s in all | tried three times: 5, 5 and 11 stops, 20 to 25 s in all | tried twice: 3 stops, 1.3 s in all, each time; 720p after 18 s, and it stays there | |
+| The same with the faster setting left | | | tried twice: 3 and 4 stops, 11 and 14 s in all | tried twice: 3 stops, 1.3 s in all, each time; the faster setting after 19 s, and 1080p all along | |
+| *Auto* in Chromium: the next film | | the same again: 5 stops, 22 s | when the first one has taught the server something (4 of those 5 did, after 1.5 to 3 minutes): **no stop**, at 720p or with the faster setting; otherwise the same again | after each of those 4: **no stop**, at 720p or with the faster setting | begin smaller, no stop |
+| `together`: three viewers, one skips while another starts, 5 minutes, twice | | | no error, nothing left, every run and pause in the log. The longest wait after a skip was **6.4 s** in the first run (27 skips) and 3.6 s in the second (29) | no error, nothing left, all in the log; the longest wait after a skip was 3.2 s (12 skips, 2 minutes, once) | no error, nothing left, all in the log |
+| `ending`: the server is stopped while a film is paused | | | no converter and no folder left | the same | the same |
 
 - Until the first step at 0.9 times the speed the film stopped for about 0.4 s every 4 s: 3 times before the faster setting, 6 times
   before the smaller picture. Without either (`--test no-keep-up`) it went on like that: 27 stops in the first two minutes.
@@ -281,12 +286,21 @@ Chromium, driven by a script that isn't in the repository, with a 1080p HEVC fil
   numbers. (Two runs before these, with the places closer together, had 5.07 s once, in such a skip.)
 - **Beside other films a skip takes longer, and 5.3 s is no limit there**: every new start shares the processor with them. See
   `skipper`, where the viewer skips on after 5 s, so that the longest waits were never seen to their end, and `together`.
-- **In *Auto* the web app is quicker than the server** when the converter is only a little too slow: with less than 2.5 s in hand for
-  2 s it goes down to the next quality itself, here after 18 to 22 s, and by then and during the change the picture has stood still
-  for 11 s in all. The faster setting would come after 19 s, and a smaller picture for the next films after 32 s (the server wants to
-  see at least 16 s of film first), so the server learns nothing from that. About 50 s later the app goes back up, with more film in
-  hand, and stays there for 14 to 53 s: only when that is long enough does the server learn. After a film that was left before, the
-  next one begins in the same way. (1.0.57 has no such memory.)
+- **In *Auto* the web app decides before the server does** when the converter is only a little too slow: with less than 2.5 s in hand
+  for 2 s, here after 18 s. Up to 1.0.58 it took that for a slow connection. It threw away what it had, stood still for about 10 s,
+  went back up some 50 s later and down again, and the server learned from it only when it happened to stay up for long enough. Now
+  the server tells it that the converter is slow. It waits for the faster setting, which comes a second later here, or goes down
+  after the part that is on its way, and stays there. What is left are the short stops until then: three times 0.4 s.
+- At other speeds, in Chromium (1.0.58 in brackets): at 0.95 times the first 90 s had 1 stop of 0.3 s (2 stops, 10 s; one run each),
+  and the next film none. At 0.8 times with the faster setting left the first 40 to 60 s had 2 or 3 stops, 1.8 to 2.4 s in all in 5
+  runs (4 runs: 2 s twice, 13 s twice). At 1.05 times, and with a converter that isn't slowed down, nothing happens, as before: no
+  stop and no step.
+- **At half the film's speed the first film gains next to nothing**: 33 s of standstill in 100 s (36 s). The app leaves two sizes before
+  the server has timed enough of either. The next film does: 1.3 s in 40 s (12.3 s).
+- **A slow connection goes as before**: with 5 Mbit/s from second 15 on and a fast converter both versions go from 1080p to 480p
+  after 21 and 22 s without a stop, say that it is the connection, and the server learns nothing.
+- After a slowdown that passes, *Auto* stays at the smaller size until 300 s of film were made at 2.5 times its speed. 1.0.58 tried the
+  larger one again after about 50 s.
 - **On an overloaded server the others may stop earlier** than without making room, by at most the lead that they gave: about 15 s
   each. Four of these films together don't overload this machine, so nobody stopped here.
 - While a film is held for another, its player can wait more than 10 s for the next part. hls.js then asks for it again; the picture

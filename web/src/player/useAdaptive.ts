@@ -10,13 +10,16 @@
  *    recovers (top virtual level), with long hold/dwell times. In the same way a copy that plays only because the link
  *    was too slow for the main file goes on with the main file.
  *
+ * With each part of a multi-rendition transcode the server says how its converter is doing, for a film that runs short because of that
+ * looks like one on a slow connection from here.
+ *
  * Throughput comes from hls.js fragment loads (first → last byte), from the growth of the progressive download's
  * buffer during direct play, and from the bandwidth probe at start.
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import type { PlaybackInfo } from '@mediamax/shared';
+import type { ConverterWord, PlaybackInfo } from '@mediamax/shared';
 import type { Attached } from './engine';
-import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, formatBps, renditionMode, restartMode, restartTooSoon, stepRefused, type StreamLevel } from './abr';
+import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, converterNews, formatBps, renditionMode, restartMode, restartTooSoon, stepRefused, type StreamLevel } from './abr';
 import { measureBandwidth, rememberBandwidth } from './bandwidth';
 import { bufferAhead } from './videoPair';
 import { t as tr } from '../i18n';
@@ -57,6 +60,8 @@ export function useAdaptive(o: Opts) {
   const stalls = useRef<number[]>([]);
   const lastBuffered = useRef<{ t: number; end: number } | null>(null);
   const lastQuality = useRef<{ dropped: number; total: number }[]>([]);
+  /** What the server said with the latest part (ConverterWord), and which variant that was of. */
+  const said = useRef<{ level: number; word: ConverterWord | null } | null>(null);
 
   /** Seed with the start-up probe / remembered value (bits/s). */
   const seed = useCallback((bps: number | null) => {
@@ -65,7 +70,10 @@ export function useAdaptive(o: Opts) {
   }, []);
 
   /** hls.js fragment loaded. */
-  const onFragment = useCallback((bytes: number, ms: number) => estimator.current.add(bytes, ms), []);
+  const onFragment = useCallback((bytes: number, ms: number, about: { level: number; word: ConverterWord | null }) => {
+    estimator.current.add(bytes, ms);
+    said.current = about;
+  }, []);
 
   const onLevelSwitched = useCallback((level: number) => {
     const c = ctl.current;
@@ -86,6 +94,7 @@ export function useAdaptive(o: Opts) {
     stalls.current = [];
     lastBuffered.current = null;
     lastQuality.current = [];
+    said.current = null;
     setState((s) => ({ ...s, mode: o.enabled && o.info ? s.mode : 'off', level: null }));
   }, [o.info?.sessionId, o.enabled]);
 
@@ -200,17 +209,19 @@ export function useAdaptive(o: Opts) {
       }
 
       const before = c.c.current;
-      const d = c.c.update({ now, bandwidth: est, bufferS: c.mode === 'restart' && stalls.current.length ? Math.min(buf, 1) : buf, droppedRatio, playing });
-      debug.last = { now, est, buf, droppedRatio, playing, current: c.c.current, levels: c.levels.map((l) => l.label), decision: d };
+      const converter = c.mode === 'renditions' ? converterNews(said.current, c.levels[before], fl ?? null) : null;
+      const d = c.c.update({ now, bandwidth: est, bufferS: c.mode === 'restart' && stalls.current.length ? Math.min(buf, 1) : buf, droppedRatio, playing, converter });
+      debug.last = { now, est, buf, droppedRatio, playing, converter, current: c.c.current, levels: c.levels.map((l) => l.label), decision: d };
       if (!d) return;
       // Measure dropped frames afresh at the new level.
       lastQuality.current = [];
       const target = c.levels[d.level];
       const label = target.label;
       if (c.mode === 'renditions' && target.kind === 'variant') {
-        attached.current?.setLevel?.(target.index!, d.immediate);
+        attached.current?.setLevel?.(target.index!, d.immediate ? 'now' : d.reason === 'converter' ? 'gently' : undefined);
         setState((s) => ({ ...s, level: label, lastSwitch: `${d.direction} → ${label} (${d.reason})` }));
-        live.current.notify(d.direction === 'down' ? tr('web.useAdaptive.loweredQualityToDue', { label }) : tr('web.useAdaptive.qualityRaisedTo', { label }), d.direction);
+        const down = d.reason === 'converter' ? 'web.useAdaptive.loweredQualityServer' : 'web.useAdaptive.loweredQualityToDue';
+        live.current.notify(tr(d.direction === 'down' ? down : 'web.useAdaptive.qualityRaisedTo', { label }), d.direction);
         return;
       }
       // Restart-based switch (direct play ↔ transcode). Rate-limit restarts.

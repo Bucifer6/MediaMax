@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { authenticatePluginPage, pluginPageTokens } from '../services/auth.js';
-import { requireAdmin, requireAdminDevice, extractToken, requireUser } from '../http.js';
+import { requireActingUser, requireAdmin, requireAdminDevice, extractToken, requireUser } from '../http.js';
 import * as plugins from '../services/plugins.js';
 import { notFound, badRequest } from '../util/errors.js';
 import { mimeFor } from '../services/images.js';
@@ -66,9 +66,11 @@ export default async function pluginRoutes(app: FastifyInstance) {
     req.auth ??= authenticatePluginPage(extractToken(req), req.params.id);
     if (route.auth === 'admin') requireAdmin(req);
     else if (route.auth !== 'public') requireUser(req);
+    // Behind a media token an administrator is an ordinary user to the plugin too.
+    const auth = req.auth && (route.auth === 'admin' ? req.auth : requireActingUser(req));
     const result = await route.handler({
       method: req.method, path: req.params['*'] ?? '', params: route.params, query: (req.query ?? {}) as Record<string, string>,
-      body: req.body, user: req.auth?.user ?? null, headers: req.headers,
+      body: req.body, user: auth?.user ?? null, headers: req.headers,
     });
     if (result === undefined) return reply.status(204).send();
     return result;

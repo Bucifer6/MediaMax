@@ -58,6 +58,11 @@ test('the release just published stays, also when it is an old version published
   assert.deepEqual(tags(releasesToRemove(seven(), { published: 'v1.0.52' })), ['v0.9.32']);
 });
 
+test('1.0.56 stays, with the last Mac downloads, and takes no place of the five', () => {
+  const list = ['v1.0.63', 'v1.0.62', 'v1.0.61', 'v1.0.60', 'v1.0.59', 'v1.0.58', 'v1.0.57', 'v1.0.56', 'v1.0.55'].map((t) => rel(t));
+  assert.deepEqual(tags(releasesToRemove(list)), ['v1.0.58', 'v1.0.57', 'v1.0.55']);
+});
+
 test('a number to keep that makes no sense is refused', () => {
   for (const keep of [0, -1, 1.5, Number.NaN]) assert.throws(() => releasesToRemove(seven(), { keep }), /keep/);
 });

@@ -1,11 +1,10 @@
 import { USER_AGENT } from '../util/userAgent.js';
 import { clientReport, type ClientReport } from '../services/clientLog.js';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { DownloadQuality, PlaybackPrepareRequest, PlaybackRequest, ProgressReport } from '@mediamax/shared';
+import { CONVERTER_HEADER, type DownloadQuality, type PlaybackPrepareRequest, type PlaybackRequest, type ProgressReport } from '@mediamax/shared';
 import { db } from '../db.js';
 import { clientHints, requireAdmin, requireUser, remoteAddr, requireActingUser } from '../http.js';
 import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, countEncoders, encoderLoad, getSession, listSessions, partAsked, sessionProgress, sessionSeeked, startPlayback, stopSession, touchSession, type AskedPart, type PlaySession } from '../services/playback.js';
@@ -178,8 +177,15 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
   if (isAudio) {
     // Fragmented MP4 (empty_moov, duration=0) fails or stalls local file:// AVPlayer playback on iOS when offline.
     // Songs encode quickly and are small, so write a standard faststart M4A with real duration and Content-Length.
-    const tmp = path.join(os.tmpdir(), `mediamax-dl-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.m4a`);
-    const cleanup = () => fs.rm(tmp, { force: true }, () => {});
+    let work: string;
+    try {
+      work = fs.mkdtempSync(path.join(config.cacheDir, 'download-'));
+    } catch (err) {
+      release();
+      throw err;
+    }
+    const tmp = path.join(work, 'song.m4a');
+    const cleanup = () => fs.rm(work, { recursive: true, force: true }, () => {});
     args.push('-y', '-c:a', 'aac', '-ac', '2', '-b:a', '160k', '-movflags', '+faststart', '-f', 'ipod', tmp);
     try {
       await new Promise<void>((resolve, reject) => {
@@ -357,6 +363,9 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
       return r.body;
     }
     reply.type(r.type).header('Cache-Control', 'private, max-age=600');
+    // The player chooses the size. It sees that it runs short, but only from here whether that is because of the converter.
+    const word = part && s.abr.converterWord(part.quality!);
+    if (word) reply.header(CONVERTER_HEADER, word);
     return metered(reply, s, r.path, part);
   }
   const job = s.job ?? liveJobBySession.get(s.id);

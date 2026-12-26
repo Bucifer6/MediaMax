@@ -3,7 +3,8 @@ import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 
-const { createUser, issueToken, createApiKey, deviceUrlToken, authenticate, requestLinkCode, pollLinkCode, _resetLinks } = await import('../src/services/auth.ts');
+const { createUser, updateUser, updateMe, deleteUser, issueToken, createApiKey, deviceUrlToken, authenticate, requestLinkCode, pollLinkCode, _resetLinks } = await import('../src/services/auth.ts');
+const { createPasswordLink, usePasswordLink } = await import('../src/services/passwordLinks.ts');
 const { createProfile } = await import('../src/services/profiles.ts');
 const { updateBranding } = await import('../src/services/branding.ts');
 const { buildApp } = await import('../src/app.ts');
@@ -269,4 +270,34 @@ test('Authorize with the token in the query is refused', async () => {
   const r = await jf('POST', `/QuickConnect/Authorize?code=${init.Code}&ApiKey=${u.token}`, {}, {});
   assert.equal(r.statusCode, 403);
   assert.equal((await jf('GET', `/QuickConnect/Connect?secret=${init.Secret}`)).json().Authenticated, false);
+});
+
+test('an approval ends with the sessions of its account: password change, reset, set-password link, disable, delete', async () => {
+  const redeem = async (secret: string) => (await jf('POST', '/Users/AuthenticateWithQuickConnect', { Secret: secret })).statusCode;
+  const approved = async (token: string, ip: string) => {
+    const init = await initiate(ip);
+    assert.equal((await approve(token, init.Code)).statusCode, 200);
+    return init.Secret as string;
+  };
+  const bystander = await signedIn('qc-bystander');
+  const kept = await approved(bystander.token, '192.168.1.60');
+  const ends: [string, (id: string) => Promise<unknown>][] = [
+    ['own password change', (id) => updateMe(id, { password: 'new-pass-1', currentPassword: 'pass1234' })],
+    ['admin reset', (id) => updateUser(id, { password: 'new-pass-1' }, admin.id)],
+    ['set-password link', (id) => usePasswordLink(createPasswordLink(id, 'test', admin.id).token, { password: 'new-pass-1', deviceId: 'd', deviceName: 'D', platform: 'web' } as never)],
+    ['disabled, then enabled', async (id) => {
+      await updateUser(id, { disabled: true }, admin.id);
+      await updateUser(id, { disabled: false }, admin.id);
+    }],
+    ['deleted', async (id) => deleteUser(id, admin.id)],
+  ];
+  for (const [i, [name, end]] of ends.entries()) {
+    const owner = await signedIn(`qc-ends-${i}`);
+    const profile = await createProfile(owner.user, owner.user.id, { displayName: 'Kid' });
+    const profileTok = issueToken(profile.id, { deviceId: `qc-ends-kid-${i}`, deviceName: 'Tablet', platform: 'ios' }).token;
+    const secrets = [await approved(owner.token, `192.168.1.${70 + i}`), await approved(profileTok, `192.168.1.${70 + i}`)];
+    await end(owner.user.id);
+    assert.deepEqual([await redeem(secrets[0]), await redeem(secrets[1])], [404, 404], name);
+  }
+  assert.equal(await redeem(kept), 200, "someone else's approval is not touched");
 });

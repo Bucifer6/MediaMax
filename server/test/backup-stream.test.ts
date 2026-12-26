@@ -37,6 +37,24 @@ test('a backup with a lot of artwork lets the server keep answering, and holds e
   fs.rmSync(out, { recursive: true, force: true });
 });
 
+test('checking a backup before a restore keeps what it unpacks to the server\'s own account', { skip: process.platform === 'win32' && 'POSIX modes' }, async (t) => {
+  const { stageRestore } = await import('../src/services/backup.ts');
+  const { createUser } = await import('../src/services/auth.ts');
+  const admin = await createUser({ username: 'restore-modes', password: 'pass1234', isAdmin: true });
+  const made = await createBackup('manual');
+  const check = path.join(config.dataDir, '.restore-check');
+  const modes = new Set<string>();
+  const real = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (file: any, ...rest: any[]) => {
+    (real as any)(file, ...rest);
+    if (String(file).startsWith(check + path.sep)) modes.add(`${(fs.statSync(check).mode & 0o777).toString(8)} ${(fs.statSync(file).mode & 0o777).toString(8)}`);
+  });
+  await stageRestore(fs.readFileSync(backupPath(made.id)), admin);
+  assert.deepEqual([...modes], ['700 600']);
+  assert.equal(fs.existsSync(check), false);
+  fs.rmSync(path.join(config.dataDir, 'restore-pending.tar.gz'));
+});
+
 test('a destination that fails (disk full) ends the archive with its error instead of hanging', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-bk-fail-'));
   const entries = Array.from({ length: 5 }, (_, i) => {

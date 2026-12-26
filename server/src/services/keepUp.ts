@@ -6,7 +6,7 @@
  * (SpeedMemory), and the next ones begin with it.
  * Pure, but for that memory: TranscodeJob measures the parts, gathers the facts, and acts on the answer.
  */
-import type { TranscodeVideoCodec } from '@mediamax/shared';
+import type { ConverterWord, TranscodeVideoCodec } from '@mediamax/shared';
 
 /**
  * Parts that were found finished in one look count for no more delay than this, one part or several: half of what a step
@@ -15,6 +15,11 @@ import type { TranscodeVideoCodec } from '@mediamax/shared';
 const PART_DELAY_S = 1;
 /** A step needs this much delay. */
 const STEP_DELAY_S = 2;
+/** To be sure that a run is slower than its film takes this much of it, and so much delay: parts are timed no more exactly. */
+export const SURE_FILM_S = 8;
+const SURE_DELAY_S = 0.5;
+/** With this much it seems so: enough for how a player in Auto changes the size, not for what the next films learn. */
+const SEEMS_DELAY_S = 0.3;
 
 export class DelayMeter {
   /** Seconds spent on each part since the last reset, the latest one last, and on all of them; and how many are the present run's. */
@@ -53,6 +58,25 @@ export class DelayMeter {
   averageUpTo(filmSeconds: number): number | null {
     const latest = this.spent.slice(-this.parts(filmSeconds));
     return latest.length ? (latest.length * this.partSeconds) / latest.reduce((sum, s) => sum + s, 0) : null;
+  }
+
+  /**
+   * This run is slower than the film, for sure, though it may not have fallen far behind yet: lately, now, and with more than one
+   * part, so that a single stall doesn't look like that.
+   */
+  get slower(): boolean {
+    return this.lost(SURE_DELAY_S);
+  }
+
+  /** The same, but it may still turn out to keep up. */
+  get seemsSlower(): boolean {
+    return this.lost(SEEMS_DELAY_S);
+  }
+
+  private lost(seconds: number): boolean {
+    if (this.own < Math.max(2, this.parts(SURE_FILM_S))) return false;
+    const late = this.spent.slice(-Math.min(this.own, this.parts(160))).map((s) => s - this.partSeconds);
+    return late.filter((s) => s > 0).length > 1 && late.reduce((sum, s) => sum + s, 0) >= seconds && this.behind(1) >= seconds;
   }
 
   /** How much film was made since the last reset, in seconds, and how fast that was on the whole. */
@@ -104,6 +128,12 @@ export interface KeepUpView {
   behind10: number;
   average16s: number | null;
   average160s: number | null;
+  /** DelayMeter's. And the faster setting has come in this film, but there aren't SURE_FILM_S with it yet. */
+  seemsSlower: boolean;
+  slower: boolean;
+  helped: boolean;
+  /** Finished parts lie ahead of what the player has asked for: whatever it waits for, it isn't the converter. */
+  ahead: boolean;
   /** The player is running short (room.ts runningShort). */
   short: boolean;
   /** A player that has never said where it is waits for a part: nobody knows whether it runs short. */
@@ -184,11 +214,14 @@ function readingFirst(v: KeepUpView): Step | null {
   return v.reading === 'testing' ? NOTHING : { do: v.reading === 'slow' ? 'reading-is-slow' : 'test-reading' };
 }
 
+/** The film can go on with the faster setting, not just the next one. */
+const canChange = (v: KeepUpView): boolean => !v.fmp4 || v.preset === SAME_HEADER;
+
 /** What to do about a conversion that doesn't keep up. */
 export function nextStep(v: KeepUpView): Step {
   if (hasFaster(v)) {
     if (!(v.short || v.asksWithoutReports) || v.behind11 < STEP_DELAY_S) return NOTHING;
-    if (!v.fmp4 || v.preset === SAME_HEADER) return { do: 'faster' };
+    if (canChange(v)) return { do: 'faster' };
     // (Nothing more in this film: first of all the next one shows how far that gets.)
     return v.learned.faster ? NOTHING : { do: 'faster-next-film' };
   }
@@ -206,6 +239,33 @@ export function tooMuch(v: KeepUpView): Step | { do: 'too-much' } {
   return readingFirst(v) ?? { do: 'too-much' };
 }
 
+/**
+ * What a player in Auto is told of its converter with each part, for it chooses the size itself and can't see why it runs short.
+ * Not `slow` when it can be a connection, or when the file is read too slowly: a smaller size wouldn't help then. `mayGrow`:
+ * the next larger size is none that was too much here (fits).
+ */
+export function converterWord(v: KeepUpView, mayGrow: boolean): ConverterWord | null {
+  if (!v.helped && !v.seemsSlower) return mayGrow ? 'free' : null;
+  if (v.ahead) return null;
+  if (v.helped || (hasFaster(v) && canChange(v))) return 'helping';
+  return v.remote || v.reading === 'slow' ? null : 'slow';
+}
+
+/** The player in Auto goes on with a smaller size, and its converter is why. A connection only looks like that from the player's side. */
+export const wasTooMuch = (v: KeepUpView): boolean => v.slower && !v.helped && !v.ahead && v.short && !v.remote;
+
+/**
+ * The player in Auto goes on with a smaller size: what the next films need if that was because of the converter. It has seen
+ * less film by then than nextStep wants to, but the player has shown that it was too slow. (`short` is whether it had little in
+ * hand. Others have made room by now if they could: a film asks for that from its start on.)
+ */
+export function leaving(v: KeepUpView): Step {
+  if (!wasTooMuch(v)) return NOTHING;
+  if (hasFaster(v)) return v.learned.faster ? NOTHING : { do: 'faster-next-film' };
+  const height = smallerLeft(v);
+  return height === null ? NOTHING : { do: 'smaller-next-film', height };
+}
+
 /* ----------------------- what the next films begin with ----------------------- */
 
 /** Kinds of work that are remembered apart: how fast a device is at one says little about another. */
@@ -216,8 +276,10 @@ export interface Level { faster: boolean; height: number | null }
 /** Sizes that are this close are the same: widths are rounded, and many films are a little wider or narrower than 16:9. */
 const SAME_SIZE = 1.05;
 const noLarger = (size: number, than: number): boolean => size <= than * SAME_SIZE;
+/** A film of this size may begin with it, for all that is remembered (null: nothing). */
+export const fits = (size: number, remembered: number | null): boolean => remembered === null || noLarger(size, remembered);
 /** One step back from a size that was made smaller. */
-const stepBack = (size: number): number => Math.round(size * 1.5);
+export const stepBack = (size: number): number => Math.round(size * 1.5);
 
 /** What was learned with one number of conversions running. `faster`: the largest size that needed it. */
 interface Learned { faster: number | null; height: number | null }

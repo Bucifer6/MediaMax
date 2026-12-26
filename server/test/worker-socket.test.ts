@@ -128,15 +128,17 @@ interface Link {
  * The real worker program (in a process of its own), and a server for it that does only what the test says. `ffmpeg`: its
  * converter, if not the usual one; `fake`: how its converters behave, which are fake ones then (fake-converter.mjs);
  * `platform`: the system it pauses them for; `timing`: its limits (workerTiming); `answer`: how long they may take to answer
- * the pause key (answerTiming).
+ * the pause key (answerTiming); `report`: the hardware test it has already done; `reportTo`: where the server sends such a
+ * report on to.
  */
-async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number } }) {
+async function program(o: { report?: object; reportTo?: string; handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number } }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
   /** The hardware reports it has sent: each is answered when the test does so. */
   const reports: (() => void)[] = [];
   const server = http.createServer((req, res) => {
+    if (req.url!.endsWith('/workers/report') && o.reportTo) return void res.writeHead(307, { location: o.reportTo }).end();
     if (req.url!.endsWith('/workers/report')) return void req.resume().on('end', () => reports.push(() => res.end('{}')));
     // The converter asks for its film and gets no answer, so it works for as long as it is left alone.
     const n = Number(req.url!.match(/media\/T(\d+)$/)?.[1]);
@@ -170,6 +172,7 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
   // It also takes a word from here: its clock is put forward, as after a sleep, or back.
   const code = `const real = Date.now; let ahead = 0; Date.now = () => real() + ahead; process.on('message', (ms) => { ahead += ms; });
     ${o.fake ? fakes : ''}
+    ${o.report ? `(await import(${src('services/transcoder.ts')})).setDetectReport(${JSON.stringify(o.report)});` : ''}
     ${o.answer ? `Object.assign((await import(${src('services/pauseControl.ts')})).answerTiming, ${JSON.stringify(o.answer)});` : ''}
     const { runWorker, workerTiming } = await import(${src('worker/main.ts')}); Object.assign(workerTiming, ${JSON.stringify({ silenceMs: SILENCE, ...o.timing })}); await runWorker(${JSON.stringify(o.platform) ?? ''}); process.channel.unref();`;
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', code], {
@@ -246,6 +249,23 @@ test('a server that goes silent: the worker ends its converter and connects agai
   w.links[0].raw.destroy();
   await sleep(BACKOFF + SILENCE);
   assert.deepEqual([w.links.length, w.links[1].closed, w.links[1].converter!.destroyed, w.links[0].converter], [2, false, false, null]);
+});
+
+test('a server address that redirects to another host doesn\'t get the worker\'s key', async () => {
+  const seen: http.IncomingHttpHeaders[] = [];
+  const other = http.createServer((req, res) => {
+    seen.push(req.headers);
+    res.end('{}');
+  });
+  await new Promise<void>((r) => other.listen(0, '127.0.0.1', r));
+  try {
+    const w = await program({ report: { methods: [] }, reportTo: `http://127.0.0.1:${(other.address() as AddressInfo).port}/`, onHello: welcome });
+    await w.until('the report to be over', () => detection(w.links[0]).length > 0);
+    assert.deepEqual(seen, []);
+    assert.match(w.said(), /Could not send the hardware report: The address redirects elsewhere/);
+  } finally {
+    other.close();
+  }
 });
 
 test('a connection that never gets through its handshake is given up as well', async () => {

@@ -1,7 +1,30 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.58
+version: 1.0.61
 ---
+
+**Remedieri de securitate · 1.0.61**
+
+- **Remedieri în urma unei verificări complete a codului Vibe.** Îți recomandăm să actualizezi. Iată ce ai putea observa.
+- **Subtitrări, versuri și descrieri de cărți de lângă fișierele tale.** Vibe le citește doar din folderele pe care le servește. Un fișier care este de fapt o legătură către datele Vibe sau către fișiere de sistem este ignorat.
+- **Conectarea.** Cererile de conectare au o limită de mărime. În aplicațiile Subsonic, parolele greșite trimise de la o adresă nu te mai blochează peste tot. O aprobare Quick Connect care nu a fost încă folosită se încheie când îți schimbi parola.
+- **TV live.** Un flux direct respectă programul de vizionare și limita de fluxuri și se oprește când se încheie programul. Adresa ghidului dintr-o listă de canale trebuie să fie o adresă web, iar listele de peste 256 MB și ghidurile de peste 2 GB sunt refuzate.
+- **Descoperă** arată un titlu ca disponibil doar dacă îl poți deschide. Profilurile pentru copii care nu au voie să ceară nimic nu mai au Descoperă.
+- **Redarea pe dispozitivele tale.** Doar cel care se uită și administratorii văd ce se redă pe un televizor sau o boxă. Ceilalți văd că este în uz.
+- **Aplicația de telefon 1.0.52.** Un link nu mai poate schimba adresa unui server salvat în aplicație. Dacă serverul tău s-a mutat, adaugă tu adresa nouă.
+
+**Automat se oprește mai rar pe un server lent · 1.0.60**
+
+- **Automat știe când serverul e cel lent.** Când serverul convertea un film puțin mai încet decât se redă, Automat dădea vina pe conexiunea ta, arunca ce era deja încărcat și schimba rezoluția iar și iar. Acum așteaptă o clipă când urmează o setare mai rapidă. Dacă nimic nu face serverul mai rapid, coboară un pas și păstrează ce e deja încărcat. În testul nostru, imaginea a stat pe loc 1,3 secunde în primele patru minute, în loc de 11 până la 25. Funcționează în browser și în aplicațiile TV pentru Samsung, LG și Hisense.
+- **Mesajul spune de ce.** De exemplu, *"Calitatea a fost redusă la 720p deoarece serverul convertește prea încet"*. Înainte spunea mereu că e de vină conexiunea.
+- **Următorul film începe mai des cum trebuie.** Când Automat părăsește o rezoluție pentru că serverul era prea lent, Vibe ține minte, iar următoarele filme de același fel încep cu ce poate duce serverul, și în aplicațiile de telefon și TV. O conexiune lentă nu contează.
+- **Revenirea la o rezoluție mai mare durează mai mult.** După un astfel de pas, Automat așteaptă până când serverul a avut putere din plin timp de cinci minute de film. Pe un server care ajunge doar la jumătate din viteza filmului, primul film stă în continuare mult timp pe loc; la următorul, pauzele sunt mult mai scurte.
+
+**Chei API care rămân la locul lor · 1.0.59**
+
+- **O redirecționare nu mai ia cheia cu ea.** Când adresa unui serviciu din setările tale redirecționează către alt server, acel server nu mai primește cheia API a serviciului. Este valabil pentru Radarr, Sonarr, Lidarr, Readarr, Bazarr, Gotify, Anthropic, Gemini, ElevenLabs, OpenSubtitles, Subs.ro, Schedules Direct și IntroDB. O adresă care trece doar de la http la https, cu același nume, merge ca înainte.
+- **Eroarea spune unde duce adresa.** Arată serverul către care redirecționează, ca să poți introduce adresa la care răspunde direct serviciul. Dacă vezi eroarea după actualizare, e posibil ca acel server să fi primit cheia înainte: creează una nouă în serviciul respectiv.
+- **Pluginul exemplu pentru Jellyfin, Emby și Plex.** Aceeași remediere este în versiunea 1.0.1 a pluginului Other media servers. Nu face parte din această actualizare: dacă ai instalat pluginul, instalează versiunea nouă din codul sursă Vibe.
 
 **Filme care merg mai departe și când serverul e ocupat · 1.0.58**
 

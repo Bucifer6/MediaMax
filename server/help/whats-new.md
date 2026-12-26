@@ -1,7 +1,30 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.58
+version: 1.0.61
 ---
+
+**Security fixes · 1.0.61**
+
+- **Fixes from a full check of Vibe's code.** We recommend that you update. The points below are what you may notice.
+- **Subtitles, lyrics and book descriptions beside your files.** Vibe reads them only from the folders it serves. A file that is really a link to Vibe's own data or to system files is ignored.
+- **Signing in.** Sign-in requests have a size limit. In Subsonic apps, wrong passwords from one address no longer lock you out everywhere. A Quick Connect approval that hasn't been used yet ends when you change your password.
+- **Live TV.** A direct stream follows the viewing schedule and the stream limit, and ends when the schedule does. The guide address inside a playlist must be a web address, and playlists over 256 MB or guides over 2 GB are refused.
+- **Discover** shows a title as available only when you can open it. Kids profiles that aren't allowed to request anything no longer have Discover.
+- **Playing on your devices.** Only the person watching and administrators see what a TV or speaker is playing. Everyone else sees that it is in use.
+- **Phone app 1.0.52.** A link can no longer change the address of a server saved in the app. If your server has moved, add its new address yourself.
+
+**Auto that stops less on a slow server · 1.0.60**
+
+- **Auto knows when it is the server that is slow.** When the server converts a film a little more slowly than it plays, Auto used to blame your connection, throw away what was loaded and change size again and again. Now it waits for a moment when a faster setting is on its way. If nothing makes the server faster, it goes down one size and keeps what is loaded. In our test the picture stood still for 1.3 seconds in the first four minutes, instead of 11 to 25. This works in a browser and in the TV apps for Samsung, LG and Hisense.
+- **The message says why.** For example *"Lowered quality to 720p because the server converts too slowly"*. Before, it always said that it was the connection.
+- **The next film starts right more often.** When Auto leaves a size because the server was too slow, Vibe remembers that, and the next films like it start with what the server can manage, in the phone and TV apps too. A slow connection doesn't count.
+- **Going back up takes longer.** After such a step Auto waits until the server has had plenty to spare for five minutes of film. On a server that is only half as fast as the film, the first film still stands still for long; in the next one the pauses are much shorter.
+
+**API keys that stay where they belong · 1.0.59**
+
+- **A redirect no longer takes your key along.** When the address of a service in your settings redirects to another server, that server no longer gets the service's API key. This covers Radarr, Sonarr, Lidarr, Readarr, Bazarr, Gotify, Anthropic, Gemini, ElevenLabs, OpenSubtitles, Subs.ro, Schedules Direct and IntroDB. An address that only goes from http to https of the same name works as before.
+- **The error says where the address leads.** It names the server it redirects to, so you can enter the address the service itself answers on. If you see this error after updating, that server may have received the key before: make a new one in the service.
+- **Example plugin for Jellyfin, Emby and Plex.** The same fix is in version 1.0.1 of Other media servers. It is not part of this update: if you installed that plugin, install the new version from Vibe's source code.
 
 **Films that keep playing on a busy server · 1.0.58**
 

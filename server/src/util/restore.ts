@@ -61,6 +61,7 @@ export function applyPendingRestore(data: string, database: string, databaseName
   fs.writeFileSync(journalPath + '.tmp', JSON.stringify(journal), { mode: 0o600 });
   fs.renameSync(journalPath + '.tmp', journalPath);
   try {
+    fs.mkdirSync(staging, { mode: 0o700 });
     extractTarGz(fs.readFileSync(pending), staging, { maxFiles: 200000, maxBytes: 8 * 1024 * 1024 * 1024 });
     const inside = databaseNames.map(name => path.join(staging, name)).find(file => fs.existsSync(file));
     if (!inside) throw new Error('Backup has no database');

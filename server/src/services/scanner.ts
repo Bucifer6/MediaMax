@@ -12,6 +12,7 @@ import { logger } from '../util/log.js';
 import { withTimeout } from '../util/timeout.js';
 import { probeRoot } from '../util/rootProbe.js';
 import { displayName, isIgnoredName, isValidUtf8Name } from '../util/fsnames.js';
+import { confinedPathAsync } from '../util/servablePaths.js';
 import { probe, type ProbeResult } from './probe.js';
 import { registerImage } from './images.js';
 import { readNfoAsync, type NfoData } from './metadata/nfo.js';
@@ -1033,7 +1034,7 @@ async function scanAudiobooks(ctx: ScanCtx, files: FileEntry[]) {
       if (fs.existsSync(dest) || (await extractCover(first.path, dest))) cover = dest;
     }
     const descFile = findFile(dir, ['desc.txt', 'description.txt']);
-    const desc = descFile ? await scanCall(descFile, () => fs.promises.readFile(descFile, 'utf8').catch(() => null)) : null;
+    const desc = descFile ? await scanCall(descFile, async () => ((await confinedPathAsync(descFile)) ? fs.promises.readFile(descFile, 'utf8').catch(() => null) : null)) : null;
     const people = [{ name: author, role: 'Author', kind: 'writer' }, ...(narrator ? [{ name: narrator, role: 'Narrator', kind: 'actor' }] : [])];
     ensureItem({
       id: bookId, library_id: ctx.lib.id, type: 'audiobook', title, year, path: key, poster: registerImage(cover),

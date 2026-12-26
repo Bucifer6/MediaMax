@@ -10,7 +10,8 @@ const store = new Map<string, string>();
 };
 
 const i18n = await import('../src/i18n/index.ts');
-const { sessionText, importPhaseText, downloadStatusText } = await import('../src/utils/serverText.ts');
+const { sessionText, importPhaseText, downloadStatusText, arrErrorText } = await import('../src/utils/serverText.ts');
+const { ApiRequestError, errorMessage } = await import('../src/api/client.ts');
 
 const SESSION = [
   'Direct Play', 'HLS (remux)', 'HLS (adaptive)', 'Direct from provider', 'MPEG-TS (proxied)',
@@ -84,6 +85,24 @@ test('every download status is translated', async () => {
   i18n.syncLocale('es');
   await i18n.ensureLocale('es');
   for (const s of DOWNLOADS) assert.notEqual(downloadStatusText(s), s, s);
+});
+
+test('an *arr address that redirects elsewhere is explained in every language, with the app and the host', async () => {
+  const text = 'The Radarr address redirects elsewhere, to login.example.com. The API key was not sent there. Enter the address Radarr itself answers on.';
+  for (const code of ['es', 'fr', 'it', 'ro']) {
+    i18n.syncLocale(code);
+    await i18n.ensureLocale(code as never);
+    const out = arrErrorText(text);
+    assert.equal(out, i18n.t('admin.arrText.redirected' as never, { app: 'Radarr', host: 'login.example.com' }), code);
+    assert.ok(!/redirects|API key|Enter/.test(out), `${code}: ${out}`);
+    // As the error of a request, and inside the reasons a request to several apps failed for.
+    assert.equal(errorMessage(new ApiRequestError(502, 'arr_redirected', text)), out);
+    const two = arrErrorText(`Radarr 4K: Can't reach Radarr: timed out; Films: ${text.replace('login.example.com', 'http://nas:8080')}`);
+    assert.equal(two, `Radarr 4K: Can't reach Radarr: timed out; Films: ${out.replace('login.example.com', 'http://nas:8080')}`);
+  }
+  i18n.syncLocale('en');
+  assert.equal(arrErrorText(text), text);
+  assert.equal(arrErrorText('Radarr rejected the API key'), 'Radarr rejected the API key');
 });
 
 test('unknown text and technical labels pass through', () => {

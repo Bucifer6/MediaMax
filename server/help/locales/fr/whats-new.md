@@ -1,7 +1,30 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.58
+version: 1.0.61
 ---
+
+**Correctifs de sécurité · 1.0.61**
+
+- **Des corrections issues d’une vérification complète du code de Vibe.** Nous vous recommandons de faire la mise à jour. Voici ce que vous pouvez remarquer.
+- **Sous-titres, paroles et descriptions de livres à côté de vos fichiers.** Vibe les lit uniquement dans les dossiers qu’il sert. Un fichier qui est en réalité un lien vers les données de Vibe ou vers des fichiers du système est ignoré.
+- **Connexion.** Les demandes de connexion ont une taille limite. Dans les applications Subsonic, des mots de passe erronés envoyés depuis une adresse ne vous bloquent plus partout. Une approbation Quick Connect pas encore utilisée prend fin quand vous changez de mot de passe.
+- **TV en direct.** Un flux direct respecte les horaires de visionnage et la limite de flux, et s’arrête à la fin des horaires. L’adresse du guide indiquée dans une playlist doit être une adresse web, et les playlists de plus de 256 Mo ou les guides de plus de 2 Go sont refusés.
+- **Découvrir** n’indique un titre comme disponible que si vous pouvez l’ouvrir. Les profils enfants qui ne peuvent rien demander n’ont plus Découvrir.
+- **Lecture sur vos appareils.** Seuls la personne qui regarde et les administrateurs voient ce que lit un téléviseur ou une enceinte. Les autres voient que l’appareil est utilisé.
+- **Application pour téléphone 1.0.52.** Un lien ne peut plus changer l’adresse d’un serveur enregistré dans l’application. Si votre serveur a changé d’adresse, ajoutez vous-même la nouvelle.
+
+**Auto s’arrête moins souvent sur un serveur lent · 1.0.60**
+
+- **Auto sait quand c’est le serveur qui est lent.** Quand le serveur convertissait un film un peu plus lentement que la lecture, Auto accusait votre connexion, jetait ce qui était déjà chargé et changeait sans cesse de résolution. Désormais, il attend un moment quand un réglage plus rapide est sur le point d’arriver. Si rien ne rend le serveur plus rapide, il baisse d’un cran et garde ce qui est chargé. Dans notre test, l’image est restée figée 1,3 seconde pendant les quatre premières minutes, au lieu de 11 à 25. Cela fonctionne dans un navigateur et dans les apps TV pour Samsung, LG et Hisense.
+- **Le message dit pourquoi.** Par exemple *"Qualité abaissée à 720p car le serveur convertit trop lentement"*. Avant, il accusait toujours la connexion.
+- **Le film suivant démarre plus souvent comme il faut.** Quand Auto quitte une résolution parce que le serveur était trop lent, Vibe s’en souvient, et les films suivants du même type démarrent avec ce que le serveur peut tenir, y compris dans les apps pour téléphone et TV. Une connexion lente ne compte pas.
+- **Remonter prend plus de temps.** Après une telle baisse, Auto attend que le serveur ait eu largement de la marge pendant cinq minutes de film. Sur un serveur deux fois trop lent pour le film, le premier film reste encore longtemps figé ; pour le suivant, les arrêts sont bien plus courts.
+
+**Des clés API qui restent à leur place · 1.0.59**
+
+- **Une redirection n’emporte plus la clé.** Quand l’adresse d’un service de vos paramètres redirige vers un autre serveur, celui-ci ne reçoit plus la clé API du service. Cela vaut pour Radarr, Sonarr, Lidarr, Readarr, Bazarr, Gotify, Anthropic, Gemini, ElevenLabs, OpenSubtitles, Subs.ro, Schedules Direct et IntroDB. Une adresse qui passe seulement de http à https, avec le même nom, fonctionne comme avant.
+- **L’erreur dit où mène l’adresse.** Elle indique le serveur vers lequel l’adresse redirige, pour que vous puissiez saisir celle à laquelle le service répond directement. Si vous voyez cette erreur après la mise à jour, ce serveur a peut-être reçu la clé auparavant : créez-en une nouvelle dans le service concerné.
+- **Plugin d’exemple pour Jellyfin, Emby et Plex.** Le même correctif se trouve dans la version 1.0.1 d’Other media servers. Il ne fait pas partie de cette mise à jour : si vous avez installé ce plugin, installez la nouvelle version depuis le code source de Vibe.
 
 **Des films qui continuent même quand le serveur est occupé · 1.0.58**
 

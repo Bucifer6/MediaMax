@@ -69,6 +69,23 @@ test('a converted download whose ffmpeg run fails part-way breaks the transfer i
   assert.ok(r.status !== 200 || !r.complete, `the app must not see a finished file (status ${r.status}, ${r.body.length} bytes, complete ${r.complete})`);
 });
 
+test('a converted song is written in a folder of its own under the cache, which goes with the download', async () => {
+  const said = path.join(work, 'song-out');
+  const f = path.join(work, 'ffmpeg-song.sh');
+  fs.writeFileSync(f, `#!/bin/sh\nfor a; do last="$a"; done\necho "$last" > ${said}\nstat -c %a "$(dirname "$last")" >> ${said}\nprintf song > "$last"\n`, { mode: 0o755 });
+  config.ffmpeg = f;
+  db.insert('libraries', { id: 'cdl-tmp', name: 'Music', type: 'music', paths: JSON.stringify([work]), created_at: now });
+  db.insert('items', { id: 'cdl-tmp-song', library_id: 'cdl-tmp', type: 'track', title: 'Song', sort_title: 'song', added_at: now, updated_at: now });
+  db.insert('media', { id: 'cdl-tmp-m', item_id: 'cdl-tmp-song', path: path.join(work, 'tmp-song.flac'), container: 'flac', duration_ms: 2000 });
+  const res = await fetch(`http://127.0.0.1:${port}/api/v1/stream/download/cdl-tmp-song?quality=720p`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(await res.text(), 'song');
+  const [out, mode] = fs.readFileSync(said, 'utf8').trim().split('\n');
+  assert.equal(path.dirname(path.dirname(out)), config.cacheDir);
+  assert.equal(mode, '700');
+  for (const end = Date.now() + 2000; Date.now() < end && fs.existsSync(path.dirname(out)); ) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fs.existsSync(path.dirname(out)), false);
+});
+
 test('a song with an embedded cover converts to audio only (the cover made every converted song fail)', async () => {
   config.ffmpeg = real;
   const { execFileSync } = await import('node:child_process');

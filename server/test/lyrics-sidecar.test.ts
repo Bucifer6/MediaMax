@@ -11,7 +11,7 @@ const { getLyrics } = await import('../src/services/lyrics.ts');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lys-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const now = new Date().toISOString();
-db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'lys-lib', 'Music', 'music', '[]', now);
+db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'lys-lib', 'Music', 'music', JSON.stringify([dir]), now);
 db.insert('items', { id: 'lys-t', library_id: 'lys-lib', type: 'track', title: 'Song', sort_title: 'song', added_at: now, updated_at: now });
 db.insert('media', { id: 'lys-m', item_id: 'lys-t', path: path.join(dir, 'Song.mp3') });
 fs.writeFileSync(path.join(dir, 'Song.mp3'), Buffer.alloc(16));

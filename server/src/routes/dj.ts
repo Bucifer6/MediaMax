@@ -1,9 +1,9 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { BeatModelStatus, DjBreakRequest, DjBreakResponse, DjFeedback, DjHostRequest, DjRules, DjRulesResponse, DjSessionNextRequest, DjSessionRequestBody, DjSessionStartRequest, DjSuggestions, DjMixRequest, DjOrderRequest, DjOrderResponse, DjStatus, DjTransition, DjTransitionsRequest, DjTransitionsResponse, TrackAnalysis } from '@mediamax/shared';
 import { db } from '../db.js';
+import { config } from '../config.js';
 import { remoteAddr, requireAdmin, requireUser } from '../http.js';
 import { assertRemoteAllowed } from '../services/playback.js';
 import { accessClause, assertCanSee, itemsByIds } from '../services/items.js';
@@ -327,8 +327,9 @@ export default async function djRoutes(app: FastifyInstance) {
     const fb = file(to);
     // Each preview is a ~25 s ffmpeg render read into memory: a few at once, server-wide.
     if (previews >= MAX_PREVIEWS) throw retryLater(503, 'The server is busy rendering other previews. Try again shortly.', 'busy', 5);
+    const work = fs.mkdtempSync(path.join(config.cacheDir, 'dj-preview-'));
+    const out = path.join(work, 'preview.mp3');
     previews++;
-    const out = path.join(os.tmpdir(), `mediamax-djprev-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`);
     // A listener who skips on stops the render, freeing its place.
     const ctrl = new AbortController();
     req.raw.on('close', () => ctrl.abort());
@@ -355,7 +356,7 @@ export default async function djRoutes(app: FastifyInstance) {
       return reply.send(buf);
     } finally {
       previews--;
-      fs.rm(out, { force: true }, () => {});
+      fs.rm(work, { recursive: true, force: true }, () => {});
     }
   });
 

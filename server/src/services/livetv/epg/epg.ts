@@ -314,9 +314,14 @@ async function loadDriverGuide(g: Row, w: GuideWriter, warnings: string[], drive
   await fn(src, w, warnings);
 }
 
-/** Ensure the provider-guide row for a live source exists (or is removed when the provider has none). */
+const isWebUrl = (u: unknown) => typeof u === 'string' && /^https?:\/\//i.test(u);
+
+/**
+ * Ensure the provider-guide row for a live source exists (or is removed when the provider has none). Only web addresses:
+ * a playlist's header can say anything, and a guide in a file is one the admin adds with its path.
+ */
 function ensureProviderGuide(liveSourceId: string, input: string[] | { driver: string }): Row | null {
-  const urls = Array.isArray(input) ? input : [];
+  const urls = Array.isArray(input) ? input.filter(isWebUrl) : [];
   const cfg = Array.isArray(input) ? { urls } : { driver: input.driver };
   const src = db.get('SELECT * FROM live_sources WHERE id = ?', liveSourceId);
   const ex = db.get("SELECT * FROM epg_sources WHERE owner_source_id = ? AND managed_by = 'provider'", liveSourceId);
@@ -646,7 +651,8 @@ async function doRefresh(id: string, opts: RefreshOpts) {
 
 async function loadXmltv(g: Row, w: GuideWriter, warnings: string[], ua: string | null) {
   const c = parseJson<Record<string, any>>(g.config, {});
-  const inputs: string[] = c.urls ?? [c.url ?? c.path].filter(Boolean);
+  const web: string[] = (c.urls ?? [c.url]).filter(isWebUrl);
+  const inputs = web.length || c.urls || !c.path ? web : [c.path as string];
   if (!inputs.length) throw new Error('No guide URL configured');
   let ok = 0;
   let lastErr = '';

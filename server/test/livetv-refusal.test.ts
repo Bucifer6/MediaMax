@@ -5,7 +5,7 @@
  * are given up and the device asked once more. A refresh stores each channel's video codec and the device's tuner
  * count (kept when the limit was set by hand), without waiting long for a device that doesn't answer.
  */
-import { test, after } from 'node:test';
+import { test, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -19,7 +19,8 @@ const { db } = await import('../src/db.ts');
 const { config } = await import('../src/config.ts');
 const live = await import('../src/services/livetv/livetv.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
-const { createUser, issueToken, authenticate } = await import('../src/services/auth.ts');
+const { createUser, updateUser, issueToken, authenticate } = await import('../src/services/auth.ts');
+const { _setParentalClock } = await import('../src/services/parental.ts');
 const { stopSession } = await import('../src/services/playback.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { buildApp } = await import('../src/app.ts');
@@ -250,6 +251,56 @@ test('the restream (MPEG-TS) reads X-HDHomeRun-Error too: no signal on one devic
     A.state.error = null;
     B.state.error = null;
     B.state.hold = true;
+  }
+});
+
+test('the restream keeps to the viewing schedule and the stream limit, with and without a session', { timeout: 30000 }, async () => {
+  const viewer = await createUser({ username: 'refviewer', password: 'pw-123456', displayName: 'Viewer' });
+  const token = (deviceId: string) => issueToken(viewer.id, { deviceId, deviceName: deviceId, platform: 'web' }).token;
+  const [t1, t2] = [token('rv-1'), token('rv-2')];
+  const app = await buildApp();
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const port = (app.server.address() as AddressInfo).port;
+  const path = `/api/v1/livetv/stream/${channelId('Pro TV')}`;
+  const refused = async (url: string, tok: string) => {
+    const r = await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${tok}` } });
+    return [r.statusCode, r.json().error];
+  };
+  const open = (url: string, tok: string) => new Promise<http.IncomingMessage>((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: url, headers: { authorization: `Bearer ${tok}` } }, resolve).on('error', reject);
+  });
+  mock.timers.enable({ apis: ['setInterval'] });
+  try {
+    await updateUser(viewer.id, { viewingSchedule: [{ days: [1], start: '08:00', end: '09:00' }], maxStreams: 1 } as any, admin.id);
+    _setParentalClock(() => new Date('2026-01-05T08:30:00')); // a Monday
+    const pi = await live.playChannel(authenticate(t1)!, channelId('Pro TV'), { deviceProfile: { containers: ['ts'] } } as any, '127.0.0.1');
+    sessions.push(pi.sessionId);
+    const mine = `${path}?session=${pi.sessionId}`;
+    // One stream allowed and one playing: a second device is refused, also when it names a session that doesn't exist.
+    assert.deepEqual(await refused(path, t2), [429, 'stream_limit']);
+    assert.deepEqual(await refused(`${path}?session=none`, t2), [429, 'stream_limit']);
+    const withSession = await open(mine, t1);
+    assert.equal(withSession.statusCode, 200);
+    await updateUser(viewer.id, { maxStreams: null } as any, admin.id);
+    const alone = await open(path, t2);
+    assert.equal(alone.statusCode, 200);
+
+    // Still inside the window: both go on. The window closes: both end.
+    const ended = [withSession, alone].map((r) => new Promise<void>((resolve) => r.on('error', () => undefined).on('close', () => resolve()).resume()));
+    mock.timers.tick(20000);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual([withSession.destroyed, alone.destroyed], [false, false]);
+    _setParentalClock(() => new Date('2026-01-05T09:00:00'));
+    assert.deepEqual(await refused(path, t2), [403, 'outside_viewing_hours']);
+    assert.deepEqual(await refused(mine, t1), [403, 'outside_viewing_hours']);
+    mock.timers.tick(20000);
+    assert.equal(await Promise.race([Promise.all(ended).then(() => 'ended'), new Promise((r) => setTimeout(r, 3000, 'still open'))]), 'ended');
+    await until(() => A.state.open === 0 && B.state.open === 0, 3000);
+  } finally {
+    mock.timers.reset();
+    _setParentalClock(null);
+    app.server.closeAllConnections();
+    await app.close();
   }
 });
 

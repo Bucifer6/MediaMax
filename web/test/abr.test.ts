@@ -1,7 +1,7 @@
 // Unit tests for the client ABR controller and bandwidth estimator (run: npm test -w web).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AbrController, BandwidthEstimator, Ewma, RESTART_ABR, SEGMENT_ABR, renditionLevels, renditionMode, restartLevels, restartMode, restartTooSoon, stepRefused, type AbrLevel, type StreamLevel } from '../src/player/abr.ts';
+import { AbrController, BandwidthEstimator, Ewma, HELP_MS, RESTART_ABR, SEGMENT_ABR, converterNews, renditionLevels, renditionMode, restartLevels, restartMode, restartTooSoon, stepRefused, type AbrLevel, type ConverterNews, type StreamLevel } from '../src/player/abr.ts';
 
 const MBPS = 1e6;
 const ladder: AbrLevel[] = [
@@ -269,4 +269,101 @@ test('a step down waits 15 s after the last restart and is never put back', () =
   const d = { level: 0, direction: 'down' as const, reason: 'bandwidth' as const };
   assert.deepEqual([14_000, 15_000].map((since) => restartTooSoon({ c, levels: m.levels }, 4, d, 60_000, 60_000 - since)), [true, false]);
   assert.equal(c.current, 0);
+});
+
+/* A stream that the server converts while it plays: what it says about its converter with each part (ConverterWord). */
+const converted = (o = { bandwidthLimited: false, sourceBitrate: 12_000 }) =>
+  renditionLevels([...ladder].reverse().map((l) => ({ bitrate: l.bitrate, height: Number.parseInt(l.label, 10) })), o, null);
+/** Once a second from `from` (s) on, on a fast connection: `said` and `buf` at each second. The steps, up to `secs` later. */
+function told(c: AbrController, from: number, secs: number, said: (t: number) => ConverterNews, buf: (t: number) => number, bw = 60) {
+  const out: [number, string, string, boolean][] = [];
+  for (let t = from; t < from + secs; t++) {
+    const d = c.update({ now: t * 1000, bandwidth: bw * MBPS, bufferS: buf(t), playing: true, converter: said(t) });
+    if (d) out.push([t, c.levels[d.level].label, d.reason, !!d.immediate]);
+  }
+  return out;
+}
+
+test('help is on its way: the size stays for 20 s with an almost empty buffer, then it goes down as ever', () => {
+  const c = new AbrController(converted(), 3);
+  // Almost empty from second 20 on; the step would come 2 s later.
+  assert.deepEqual(told(c, 0, 60, () => 'helping', (t) => (t < 20 ? 10 : 1)), [[22 + HELP_MS / 1000, '720p', 'buffer', true]]);
+  assert.deepEqual(told(new AbrController(converted(), 3), 0, 23, () => null, (t) => (t < 20 ? 10 : 1)), [[22, '720p', 'buffer', true]], 'without a word');
+});
+
+test('the help has come, and the buffer needs a moment to fill: nothing more is said, and the size stays all the same', () => {
+  const c = new AbrController(converted(), 3);
+  assert.deepEqual(told(c, 0, 80, (t) => (t < 30 ? 'helping' : null), (t) => (t < 20 ? 10 : t < 38 ? 1 : 12)), []);
+  // Long after that nobody helps any more.
+  assert.deepEqual(told(c, 80, 10, () => null, () => 1), [[82, '720p', 'buffer', true]]);
+});
+
+test('help that comes later in the film gets its 20 s as well, but not again and again while the buffer stays low', () => {
+  const c = new AbrController(converted(), 3);
+  const low = (t: number) => (t % 100 >= 20 && t % 100 < 35 ? 1 : 10);
+  assert.deepEqual(told(c, 0, 300, () => 'helping', low), []);
+  const thin = new AbrController(converted(), 3);
+  // Two seconds with next to nothing at second 26, 32 and so on.
+  assert.deepEqual(told(thin, 0, 60, () => 'helping', (t) => (t < 20 ? 10 : t % 6 < 3 ? 1 : 4)), [[50, '720p', 'buffer', true]], 'never more than 4 s in hand');
+});
+
+test('it is slow and nothing makes it faster: one size down, without throwing away what is loaded, though it was helped before', () => {
+  const c = new AbrController(converted(), 3);
+  assert.deepEqual(told(c, 0, 40, (t) => (t < 25 ? 'helping' : 'slow'), (t) => (t < 20 ? 10 : 1)).slice(0, 1), [[25, '720p', 'converter', false]]);
+});
+
+test('then no larger size until the server has plenty to spare; the original needs no converter', () => {
+  const c = new AbrController(converted(), 3);
+  assert.equal(told(c, 0, 23, () => 'slow', (t) => (t < 20 ? 10 : 1)).length, 1);
+  assert.deepEqual(told(c, 23, 600, () => null, () => 30), []);
+  assert.deepEqual(told(c, 623, 30, () => 'free', () => 30).map(([, label]) => label), ['1080p']);
+  const original = new AbrController(converted({ bandwidthLimited: true, sourceBitrate: 12_000 }), 3);
+  assert.equal(told(original, 0, 23, () => 'slow', (t) => (t < 20 ? 10 : 1)).length, 1);
+  assert.deepEqual(told(original, 23, 300, () => null, () => 30).map(([, , reason]) => (original.levels[original.current] as StreamLevel).kind + reason), ['originalbandwidth']);
+  assert.deepEqual(told(new AbrController(converted(), 2), 0, 60, () => null, () => 30).map(([, label]) => label), ['1080p'], 'a size it has gone down to because of the connection');
+});
+
+test('from a small size straight to the original: a step that can\'t be made leaves Auto where it was, to be decided again', () => {
+  // (The larger sizes in between need the server's word.)
+  const up = (o: Parameters<typeof renditionLevels>[1], mainKbps: number | null) => {
+    const levels = renditionLevels([...ladder].reverse().map((l) => ({ bitrate: l.bitrate, height: Number.parseInt(l.label, 10) })), o, mainKbps);
+    const c = new AbrController(levels, 3);
+    assert.equal(told(c, 0, 23, () => 'slow', (t) => (t < 20 ? 10 : 1)).length, 1);
+    const before = c.current;
+    let now = 23_000;
+    let d = null;
+    for (; !d && now < 600_000; now += 1000) d = c.update({ now, bandwidth: 120 * MBPS, bufferS: 30, playing: true });
+    assert.deepEqual([levels[before].label, d?.level], ['720p', levels.length - 1]);
+    return { c, levels, before, now, d: d! };
+  };
+  const soon = up({ bandwidthLimited: true, sourceBitrate: 12_000 }, null);
+  assert.equal(restartTooSoon(soon, soon.before, soon.d, soon.now, soon.now - 30_000), true);
+  assert.equal(soon.c.current, soon.before);
+  assert.equal(told(soon.c, soon.now / 1000, 60, () => null, () => 30).length, 1);
+  const refused = up({ bandwidthLimited: false, sourceBitrate: 12_000 }, 60_000);
+  stepRefused(refused, refused.now);
+  assert.equal(refused.c.current, refused.before);
+});
+
+test('a slow connection goes as ever, whatever the converter does', () => {
+  for (const said of ['helping', 'slow', 'free', null] as const) {
+    const c = new AbrController(converted(), 3);
+    const d = c.update({ now: 11_000, bandwidth: 1.5 * MBPS, bufferS: 1, playing: true, converter: said });
+    assert.deepEqual([c.levels[d!.level].label, d!.reason, d!.immediate], ['360p', 'buffer', true], `${said}`);
+  }
+  // A part is coming in slowly, but the estimate doesn't know that yet.
+  const c = new AbrController(converted(), 3);
+  assert.deepEqual(told(c, 0, 30, (t) => (t < 21 ? 'helping' : 'connection'), (t) => (t < 20 ? 10 : 1)), [[22, '720p', 'buffer', true]]);
+  assert.equal(told(c, 30, 60, () => null, () => 30).length, 1, 'and up again without a word');
+});
+
+test('what the server says counts for the size that it is about, and not when the connection holds the part up', () => {
+  const [level, original] = [converted()[3], converted({ bandwidthLimited: true, sourceBitrate: 12_000 }).at(-1)!];
+  assert.equal(level.index, 3);
+  const news = (l: number, inflight: { bytes: number; ms: number } | null = null, now = level) => converterNews({ level: l, word: 'helping' }, now, inflight);
+  assert.deepEqual([news(3), news(2), news(3, null, original)], ['helping', null, null]);
+  assert.deepEqual([converterNews(null, level, null), converterNews({ level: 3, word: 'slow' }, undefined, null)], [null, null]);
+  // 9.2 Mbps are needed.
+  const at = (mbps: number, ms: number) => news(3, { bytes: (mbps * MBPS * ms) / 8000, ms });
+  assert.deepEqual([at(5, 900), at(5, 1500), at(20, 1500), at(0, 1500)], ['helping', 'connection', 'helping', 'connection']);
 });
