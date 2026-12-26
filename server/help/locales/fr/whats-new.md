@@ -1,7 +1,17 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.60
+version: 1.0.61
 ---
+
+**Correctifs de sécurité · 1.0.61**
+
+- **Des corrections issues d’une vérification complète du code de Vibe.** Nous vous recommandons de faire la mise à jour. Voici ce que vous pouvez remarquer.
+- **Sous-titres, paroles et descriptions de livres à côté de vos fichiers.** Vibe les lit uniquement dans les dossiers qu’il sert. Un fichier qui est en réalité un lien vers les données de Vibe ou vers des fichiers du système est ignoré.
+- **Connexion.** Les demandes de connexion ont une taille limite. Dans les applications Subsonic, des mots de passe erronés envoyés depuis une adresse ne vous bloquent plus partout. Une approbation Quick Connect pas encore utilisée prend fin quand vous changez de mot de passe.
+- **TV en direct.** Un flux direct respecte les horaires de visionnage et la limite de flux, et s’arrête à la fin des horaires. L’adresse du guide indiquée dans une playlist doit être une adresse web, et les playlists de plus de 256 Mo ou les guides de plus de 2 Go sont refusés.
+- **Découvrir** n’indique un titre comme disponible que si vous pouvez l’ouvrir. Les profils enfants qui ne peuvent rien demander n’ont plus Découvrir.
+- **Lecture sur vos appareils.** Seuls la personne qui regarde et les administrateurs voient ce que lit un téléviseur ou une enceinte. Les autres voient que l’appareil est utilisé.
+- **Application pour téléphone 1.0.52.** Un lien ne peut plus changer l’adresse d’un serveur enregistré dans l’application. Si votre serveur a changé d’adresse, ajoutez vous-même la nouvelle.
 
 **Auto s’arrête moins souvent sur un serveur lent · 1.0.60**
 

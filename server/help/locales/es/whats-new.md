@@ -1,7 +1,17 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.60
+version: 1.0.61
 ---
+
+**Mejoras de seguridad · 1.0.61**
+
+- **Correcciones tras una revisión completa del código de Vibe.** Te recomendamos actualizar. Estos son los cambios que puedes notar.
+- **Subtítulos, letras y descripciones de libros junto a tus archivos.** Vibe los lee solo de las carpetas que sirve. Si un archivo es en realidad un enlace a los datos de Vibe o a archivos del sistema, se ignora.
+- **Inicio de sesión.** Las solicitudes de inicio de sesión tienen un límite de tamaño. En las apps de Subsonic, las contraseñas incorrectas desde una dirección ya no te bloquean en todas partes. Una aprobación de Quick Connect que aún no se ha usado termina cuando cambias la contraseña.
+- **TV en directo.** Una emisión directa respeta el horario de visualización y el límite de emisiones, y se detiene cuando acaba el horario. La dirección de la guía incluida en una lista debe ser una dirección web, y se rechazan las listas de más de 256 MB y las guías de más de 2 GB.
+- **Descubrir** muestra un título como disponible solo si puedes abrirlo. Los perfiles infantiles que no pueden solicitar nada ya no tienen Descubrir.
+- **Reproducir en tus dispositivos.** Solo quien está viendo algo y los administradores ven qué se reproduce en un televisor o altavoz. Los demás ven que está en uso.
+- **App para teléfono 1.0.52.** Un enlace ya no puede cambiar la dirección de un servidor guardado en la app. Si tu servidor se ha mudado, añade tú la nueva dirección.
 
 **Automática se para menos con un servidor lento · 1.0.60**
 
