@@ -53,6 +53,14 @@ test('smart list rules compile to bound parameters only', async () => {
   assert.throws(() => normaliseFilter({ match: 'all', rules: [], sort: 'title', order: 'asc', limit: null } as any) && buildSmartWhere({ match: 'all', rules: [{ field: 'bogus' as any, op: 'is', value: 1 }], sort: 'title', order: 'asc', limit: null }));
 });
 
+test('a smart rule with a resolution that is no resolution is refused, whatever the word', async () => {
+  const { buildSmartWhere } = await import('../src/services/smart.ts');
+  const rule = (value: string) => () => buildSmartWhere({ match: 'all', rules: [{ field: 'resolution', op: 'is', value }], sort: 'title', order: 'asc', limit: null } as any);
+  for (const word of ['constructor', 'toString', '__proto__', '8k']) assert.throws(rule(word), /Resolution must be/, word);
+  assert.doesNotThrow(rule('4K'));
+  assert.doesNotThrow(rule('SD'));
+});
+
 test('smart lists never include collections or playlists', async () => {
   const { buildSmartWhere, normaliseFilter } = await import('../src/services/smart.ts');
   const w = buildSmartWhere(normaliseFilter({ match: 'any', rules: [{ field: 'type', op: 'is', value: 'track' }, { field: 'year', op: 'gte', value: 2000 }], sort: 'title', order: 'asc', limit: null }));
