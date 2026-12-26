@@ -15,7 +15,7 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, onDisk } from '../util/onDisk.js';
-import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, settleForm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
@@ -1125,9 +1125,6 @@ interface SpawnedJob {
   note: string | null;
 }
 
-/** Conversions outside the adaptive sessions (abr.ts counts those itself): of sessions with one quality, and prepared ones. */
-export const singleEncoders = () => [...sessions.values()].filter((x) => x.job?.busy && !x.abr && x.method !== 'direct').length + warmSlots.entries().filter((e) => !e.job.spawned.abr).length;
-
 /**
  * A plan whose file ends sooner than it says, with the length an earlier conversion has found (filmEnd): the film then
  * simply ends there. Any other plan as it is. (Plans are kept for a while, so not when it is made.) Can wait for the
@@ -1186,12 +1183,14 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string): { opt
 
 function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId()): SpawnedJob {
   // (In a copy: the plan is kept for the next start. Sound alone and muted trailer previews are nobody's film.)
-  const { opts, ladder, startRendition, note } = levelFor(plan, isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!, id);
+  const planned = isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!;
+  // Its form comes first, so that levelFor looks up what is remembered of the machine that gets the film.
+  const settled = plan.decision.method === 'transcode' && !plan.isAudioOnly ? { ...planned, form: settleForm(planned) } : planned;
+  const { opts, ladder, startRendition, note } = levelFor(plan, settled, id);
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
     const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
     const abr = createRenditionManager(id, opts, ladder, startRendition ?? ladder[0].id, startSegment, {
-      otherEncoders: singleEncoders,
       masterAudio: masterAudioFor(plan.decision.audio, plan.audio),
       onActiveChange: (j) => {
         if (!holder.s) return;

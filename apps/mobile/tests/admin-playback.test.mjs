@@ -7,8 +7,10 @@ import {
   conditionCount,
   etaText,
   healthTone,
+  hwBadge,
   hwLabel,
   hwText,
+  hwToneMapping,
   isCurrentMethod,
   isLocalUrl,
   llmPresets,
@@ -47,6 +49,29 @@ test('hwText translates known detection texts and keeps unknown ones', () => {
   syncLocale('en');
   assert.notEqual(hwLabel('Software (CPU)'), '', 'CPU label translated');
   assert.equal(hwLabel('NVIDIA NVENC'), 'NVIDIA NVENC');
+});
+
+test('without a card that works a computer converts with its processor, whichever version says so', () => {
+  const sentences = ['Converts with its processor.', 'No working hardware encoder was found, so transcoding stays on the CPU.'];
+  const says = { en: 'Converts with its processor.', es: 'Convierte con su procesador.', fr: 'Convertit avec son processeur.', it: 'Converte con il suo processore.', ro: 'Convertește cu procesorul său.' };
+  for (const [locale, text] of Object.entries(says)) {
+    syncLocale(locale);
+    assert.deepEqual(sentences.map(hwText), [text, text]);
+  }
+  syncLocale('en');
+});
+
+test('a card whose turn in the hardware test has not come yet is not called broken', () => {
+  const waits = { works: false, skipped: true };
+  assert.deepEqual(hwBadge(method({ works: false, incomplete: true, encode: { h264: waits } })), { tone: 'muted', text: 'not tested' });
+  assert.deepEqual(hwBadge(method({ works: false, incomplete: true, encode: { h264: { works: false } } })), { tone: 'danger', text: 'Failed' });
+  assert.deepEqual(hwBadge(method({ works: false, encode: { h264: waits } })), { tone: 'danger', text: 'Failed' });
+  assert.deepEqual(hwBadge(method({ incomplete: true, encode: { h264: { works: true } } })), { tone: 'success', text: 'Works' });
+  assert.deepEqual(hwBadge(method({ available: false, works: false, encode: { h264: waits } })), { tone: 'muted', text: 'Not available' });
+  // Its line for tone mapping doesn't either.
+  assert.deepEqual(hwToneMapping({ path: null, tried: [] }), { tone: 'muted', text: 'not tested' });
+  assert.deepEqual(hwToneMapping({ path: null, tried: [{ path: 'opencl', works: false }] }), { tone: 'danger', text: 'none works' });
+  assert.deepEqual(hwToneMapping({ path: 'vaapi', tried: [{ path: 'vaapi', works: true }] }), { tone: 'success', text: 'vaapi' });
 });
 
 test('isCurrentMethod matches the basic setting and the advanced entries', () => {

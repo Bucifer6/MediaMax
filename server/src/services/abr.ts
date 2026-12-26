@@ -9,15 +9,15 @@
  * time and players switch seamlessly. Idle rendition encoders are stopped after `renditionIdleSeconds`, or two segments'
  * time once the player has settled on another rendition (see reapIdle).
  *
- * With a single hardware encoder session (maxEncoderSessions = 1) only one rendition runs at a time: a switch stops the
- * old encoder and restarts at the new bitrate from the current segment — the "restart" fallback, still seamless for
- * players because segment numbering and timing don't change.
+ * When the machine that converts has no place for a second one (gpuSelect.ts hasRoom) only one rendition runs at a time: a
+ * switch stops the old encoder and restarts at the new bitrate from the current segment — the "restart" fallback, still
+ * seamless for players because segment numbering and timing don't change.
  */
 import fs from 'node:fs';
 import type { ConverterWord, HlsRendition, StreamingSettings, TranscodeVideoCodec } from '@mediamax/shared';
 import { getSettings } from './settings.js';
-import { TranscodeJob, targetHeight, type TranscodeOptions } from './transcoder.js';
-import { maxEncoderSessions } from './hwaccel.js';
+import { TranscodeJob, settleForm, targetHeight, type TranscodeOptions } from './transcoder.js';
+import { hasRoom, jobLoad } from './gpuSelect.js';
 import { logger } from '../util/log.js';
 import { HttpError, notFound } from '../util/errors.js';
 
@@ -218,7 +218,7 @@ export interface RenditionManagerOptions {
   maxActive: number;
   idleMs: number;
   createJob: (id: string, r: HlsRendition) => RenditionJob;
-  /** May one more encoder start now (hardware session limit across the server)? */
+  /** May one more encoder start now, beside those at work? Asked while the manager is being made, too. */
   canStartExtra?: () => boolean;
   codecs?: (r: HlsRendition) => string | null;
   /** EXT-X-MEDIA description of the muxed audio (E-AC-3 / Atmos), see MasterAudio. */
@@ -233,9 +233,6 @@ interface Entry { job: RenditionJob; lastUsed: number; started: boolean; served:
 const SETTLED_SEGMENTS = 2;
 
 let incarnation = 0;
-const managers = new Set<RenditionManager>();
-/** Encoders running for adaptive sessions across the server. */
-const adaptiveEncoderCount = () => [...managers].reduce((a, m) => a + m.runningCount(), 0);
 
 export class RenditionManager {
   private readonly entries = new Map<number, Entry>();
@@ -250,7 +247,6 @@ export class RenditionManager {
 
   constructor(readonly o: RenditionManagerOptions) {
     this.activeId = o.startRendition;
-    managers.add(this);
     // Warm up the expected first rendition so the first segment is ready sooner.
     this.ensure(o.startRendition, o.startSegment);
     this.timer = setInterval(() => this.reapIdle(), Math.min(5000, Math.max(250, o.idleMs / 4)));
@@ -330,7 +326,7 @@ export class RenditionManager {
   media(id: number, query: string): string {
     const r = this.rendition(id);
     if (!r) throw notFound(`Unknown rendition ${id}`);
-    // Segment container is decided by codec, identical for every rendition; ask any job (or create the entry lazily).
+    // Every rendition has the same container (TranscodeOptions.form): ask any job.
     const sample = this.entries.get(id)?.job ?? this.activeJob ?? [...this.entries.values()][0]?.job;
     const ext = sample?.segmentExt ?? 'ts';
     return renditionPlaylist(`r${id}_`, this.o.durationSec, this.o.segmentSeconds, ext, sample?.segmentType === 'fmp4', query);
@@ -396,7 +392,6 @@ export class RenditionManager {
     for (const e of this.entries.values()) if (e.job !== activeJob) e.job.stop();
     activeJob?.stop();
     this.entries.clear();
-    managers.delete(this);
   }
 }
 
@@ -420,23 +415,11 @@ export async function renditionRequest(m: RenditionManager, file: string, query:
 
 /* ------------------------- wiring for playback.ts ------------------------- */
 
-/** Encoders one adaptive session may run at once: 2 (old + new during a switch), 1 with a single hardware session. */
-export function sessionEncoderLimit(hw = getSettings().transcoding.hwAccel): number {
-  const limit = maxEncoderSessions(hw);
-  return limit != null && limit < 2 ? 1 : 2;
-}
-
-/** Whether another encoder may start, given the hardware's session limit and encoders already running elsewhere. */
-export function hardwareHasRoom(otherEncoders: number, hw = getSettings().transcoding.hwAccel): boolean {
-  const limit = maxEncoderSessions(hw);
-  if (limit == null) return true;
-  return otherEncoders + adaptiveEncoderCount() + 1 <= limit;
-}
-
-export function createRenditionManager(sessionId: string, base: TranscodeOptions, ladder: HlsRendition[], startRendition: number, startSegment: number, hooks: { otherEncoders: () => number; onActiveChange?: (job: RenditionJob) => void; masterAudio?: MasterAudio | null }): RenditionManager {
+export function createRenditionManager(sessionId: string, base: TranscodeOptions, ladder: HlsRendition[], startRendition: number, startSegment: number, hooks: { onActiveChange?: (job: RenditionJob) => void; masterAudio?: MasterAudio | null } = {}): RenditionManager {
   const s = getSettings().transcoding;
   const st = streamingSettings();
   const durationSec = base.durationSec ?? 0;
+  const form = base.form ?? settleForm(base);
   /**
    * The latest job of each rendition, also when it was stopped because the player had left it: whether it had to take the
    * faster setting holds for the next one as well. (That would only have to fall behind first, once more.)
@@ -444,18 +427,22 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
   const latest = new Map<number, TranscodeJob>();
   return new RenditionManager({
     sessionId, ladder, startRendition, startSegment, durationSec, segmentSeconds: s.segmentSeconds,
-    maxActive: sessionEncoderLimit(s.hwAccel),
+    // The old quality and the new one, while the player changes over.
+    maxActive: 2,
     idleMs: Math.max(5, st.renditionIdleSeconds) * 1000,
     // The same settings for the playlists and for every rendition, also one that is started after they were changed.
     createJob: (id, r) => {
       const job = new TranscodeJob(id, {
-        ...base, bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
+        ...base, form, bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
         smaller: base.smaller && { ...base.smaller, height: r.height! },
       });
       latest.set(r.id, job);
       return job;
     },
-    canStartExtra: () => hardwareHasRoom(hooks.otherEncoders(), s.hwAccel),
+    canStartExtra: () => {
+      const load = jobLoad.view();
+      return [...latest.values()].filter((job) => job.busy).every((job) => hasRoom(job.entry, load));
+    },
     onActiveChange: hooks.onActiveChange,
     masterAudio: hooks.masterAudio ?? null,
   });

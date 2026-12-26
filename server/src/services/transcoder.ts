@@ -18,8 +18,9 @@ import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
-import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
+import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, methodFor, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
+import { formOf, type FilmForm } from './filmForm.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
 import { PartStore } from './partStore.js';
@@ -51,13 +52,16 @@ function listCaps(kind: CapsKind): Set<string> {
     return new Set();
   }
 }
-/** The same while everything else goes on: hardware detection asks each time it runs, also while films play. */
-export async function ffmpegCaps(kind: CapsKind): Promise<Set<string>> {
+/**
+ * The same while everything else goes on: hardware detection asks each time it runs, also while films play. `whole`: ffmpeg
+ * has said it all. Else it has failed or wasn't done in time, and what isn't in the list may be there all the same.
+ */
+export async function ffmpegCaps(kind: CapsKind): Promise<{ list: Set<string>; whole: boolean }> {
   const { status, stdout } = await askTool(config.ffmpeg, ['-hide_banner', kind], 10000);
-  const set = parseCaps(stdout);
+  const [list, whole] = [parseCaps(stdout), status === 0];
   // (Only a whole list is remembered: one failure would take tone mapping from every film until the next start.)
-  if (kind === '-filters' && status === 0) filterCache ??= set;
-  return set;
+  if (kind === '-filters' && whole) filterCache ??= list;
+  return { list, whole };
 }
 export const hasFilter = (f: string) => (filterCache ??= listCaps('-filters')).has(f);
 export const hasEncoder = (e: string) => (encoderCache ??= listCaps('-encoders')).has(e);
@@ -90,7 +94,7 @@ export function ffmpegFeatures(): Required<FfmpegFeatures> {
  */
 export async function askFeatures(): Promise<void> {
   if (featureCache) return;
-  const filters = filterCache ?? (await ffmpegCaps('-filters'));
+  const filters = filterCache ?? (await ffmpegCaps('-filters')).list;
   const help = async (filter: string) => (filters.has(filter) ? (await askTool(config.ffmpeg, ['-hide_banner', '-h', `filter=${filter}`], 10000)).stdout : '');
   const features = { openclBt2390: parseOpenclBt2390(await help('tonemap_opencl')), subtitlesAlpha: parseSubtitlesAlpha(await help('subtitles')) };
   filterCache ??= filters;
@@ -166,6 +170,8 @@ export interface TranscodeOptions {
   hasVideo: boolean;
   /** Preferred output codec (chosen from the client's device profile); H.264 when omitted. */
   videoCodec?: TranscodeVideoCodec;
+  /** Settled once per film, before its first part (settleForm); missing: the job settles it itself. */
+  form?: FilmForm;
   /**
    * HDR → SDR tone-mapping decision from the HDR/client-capability logic (source is PQ/HLG/DV and the client
    * can't display it). When omitted, falls back to `hdr && settings.toneMapHdr`. See shouldToneMap().
@@ -312,8 +318,9 @@ export function detectCacheKey(): string {
   // Not keyed on hwAccel: detection tests every method whichever one is selected, so switching between them must not
   // throw the report away and re-run a minute of test transcodes. `v` changes when detection itself learns something new
   // (v2: Windows QSV falls back to DXVA2; v3: GPU subtitle-overlay test and PCI device keys; v4: the QSV overlay shares one
-  // QSV device, and Windows decode tests download 10-bit frames as p010le), so reports made by an older version are re-run once after an upgrade.
-  return JSON.stringify({ v: 4, vaapiDevice: s.vaapiDevice, gpuIndex: s.gpuIndex ?? 0, ffmpeg: ffmpegVersionString() });
+  // QSV device, and Windows decode tests download 10-bit frames as p010le; v5: NVIDIA's own card numbers on Windows), so
+  // reports made by an older version are re-run once after an upgrade.
+  return JSON.stringify({ v: 5, vaapiDevice: s.vaapiDevice, gpuIndex: s.gpuIndex ?? 0, ffmpeg: ffmpegVersionString() });
 }
 
 /** Background detection is skipped under `node --test`, with KINORA_NO_HWDETECT=1 (MEDIAMAX_ alias), and without ffmpeg. */
@@ -358,9 +365,11 @@ export function getDetectReport(schedule = true): HwDetectReport | null {
   return detectReport;
 }
 
-export function setDetectReport(r: HwDetectReport | null) {
+/** `forget`: the keys of the devices whose speeds are no longer true. Left out: all of them, those of workers too. */
+export function setDetectReport(r: HwDetectReport | null, forget?: string[]) {
   // Another card or driver may be in here: what films have found out says nothing any more.
-  forgetSpeeds('there was a new hardware test');
+  if (!forget) forgetSpeeds('there was a new hardware test');
+  for (const deviceKey of forget ?? []) forgetSpeeds('there was a new hardware test', deviceKey);
   reportLoaded = true;
   detectReport = r;
   detectKey = r ? detectCacheKey() : null;
@@ -387,13 +396,8 @@ export function placeboConfirmed(): boolean {
 
 /** The detect result for the configured accelerator/device, if detection has run (or a valid report was cached). */
 function detectedMethod(hw: HwAccel): HwMethodResult | null {
-  const detectReport = getDetectReport();
-  if (!detectReport || hw === 'none') return null;
-  const s = getSettings().transcoding;
-  const win = process.platform === 'win32';
-  return detectReport.methods.find((m) => m.hwAccel === hw && m.available && (
-    m.device ? m.device === s.vaapiDevice : m.gpuIndex == null || m.gpuIndex === s.gpuIndex || (!win && hw !== 'nvenc')
-  ) && (!m.qsvApi || m.qsvApi === (s.qsvApi ?? 'd3d11'))) ?? null;
+  const report = getDetectReport();
+  return hw === 'none' ? null : methodFor({ hwAccel: hw }, report, getSettings().transcoding);
 }
 
 /** Whether an encoder can be used: in this ffmpeg build, and not failed in the detect step. */
@@ -680,11 +684,16 @@ export function remoteEligible(o: Pick<TranscodeOptions, 'input' | 'mode' | 'bur
   return path.isAbsolute(o.input) && o.mode === 'transcode' && o.hasVideo && !o.videoCopy && (!o.burnSubtitle || o.burnSubtitle.kind === 'embedded-image');
 }
 
-/** An encoder on a worker: in its ffmpeg build (its report lists the encoders) and not failed in its detect step. */
+/**
+ * An encoder on a worker: in its ffmpeg build (its report lists the encoders) and seen to work in its detect step. Its CPU
+ * is offered without that test as well, only not when it has failed it.
+ */
 export function workerEncoderWorks(hw: HwAccel, codec: TranscodeVideoCodec, m: HwMethodResult | null, report: HwDetectReport | null): boolean {
   const enc = encoderFor(hw, codec);
   if (!enc || !report?.ffmpeg.encoders.includes(enc)) return false;
-  return m ? m.encode[codec].works : false;
+  const test = m?.encode[codec];
+  if (hw === 'none' && codec === 'h264' && (!test || test.skipped)) return true;
+  return !!test?.works;
 }
 
 /** The ffmpeg build of a worker, from its detect report (filters it lists, features it recorded). */
@@ -695,14 +704,15 @@ function workerCaps(report: HwDetectReport | null): NonNullable<NonNullable<Buil
 }
 
 /**
- * The transcoding entries to try for a job, best first (gpuSelect.buildChain with this server's detect results and load).
+ * The transcoding entries to try for a job, best first (gpuSelect.buildChain with this server's detect results and load). When
+ * its form is settled as H.264, all of them make that; as HEVC or AV1, those for that codec and those for H.264 stay in it.
  * `say`: write to the log which ones are left out.
  */
 function selectChain(o: TranscodeOptions, say = true): ResolvedTarget[] {
   const t = getSettings().transcoding;
   const { chain, skipped } = buildChain(t, {
     operation: o.selection?.operation ?? (o.mode === 'live' ? 'live' : 'playback'),
-    codec: o.videoCodec ?? 'h264', hdr: o.hdr, sourceHeight: o.sourceHeight, burnIn: !!o.burnSubtitle,
+    codec: o.form?.codec ?? o.videoCodec ?? 'h264', hdr: o.hdr, sourceHeight: o.sourceHeight, burnIn: !!o.burnSubtitle,
     userId: o.selection?.userId ?? null, libraryId: o.selection?.libraryId ?? null,
     sourceCodec: o.sourceCodec, tenBit: (o.videoRange?.bitDepth ?? 8) > 8,
     remoteOk: remoteEligible(o),
@@ -719,6 +729,11 @@ function selectChain(o: TranscodeOptions, say = true): ResolvedTarget[] {
 /** Where a job with these options would be converted, if it were made now. */
 export const firstTarget = (o: TranscodeOptions): ResolvedTarget => selectChain(o, false)[0];
 
+/** The form of a film whose picture is encoded, by the machine that it would go to now: for all its qualities and later machines. */
+export function settleForm(o: TranscodeOptions): FilmForm {
+  return formOf(firstTarget(o), planWantsFmp4(o));
+}
+
 /** What kind of work a film is for a device that encodes it like this, as far as speedMemory tells them apart. */
 export const workKind = (o: TranscodeOptions, hw: HwAccel, codec: TranscodeVideoCodec): WorkKind => ({
   codec: hw === 'none' ? 'h264' : codec, above1080: (o.sourceHeight ?? 0) > 1080 || (o.sourceWidth ?? 0) > 1920, hdr: o.hdr, burnIn: !!o.burnSubtitle,
@@ -727,9 +742,10 @@ export const workKind = (o: TranscodeOptions, hw: HwAccel, codec: TranscodeVideo
 export const workText = (device: string, k: WorkKind, running: number): string =>
   [device, k.codec, k.above1080 && 'above 1080p', k.hdr && 'HDR', k.burnIn && 'burned-in subtitles', `${running} running`].filter(Boolean).join(', ');
 
-/** Forget what films have found out about any device, and say so when there was something. */
-function forgetSpeeds(why: string) {
-  if (speedMemory.clear()) log.debug(`What films have shown about speed is forgotten: ${why}`);
+/** Forget what films have found out about any device, or about this one of this server, and say so when there was something. */
+function forgetSpeeds(why: string, deviceKey?: string) {
+  // (With the bar that ends a device's key: "nvidia:1" is not "nvidia:10".)
+  if (speedMemory.clear(deviceKey === undefined ? '' : `local:${deviceKey}|`)) log.debug(`What films have shown about speed${deviceKey === undefined ? '' : ` on ${deviceKey}`} is forgotten: ${why}`);
 }
 // (What is too slow with one speed setting, or on one card, isn't with another.)
 onTranscodingChange(() => forgetSpeeds('the transcoding settings have changed'));
@@ -1066,7 +1082,9 @@ export class TranscodeJob {
     fs.mkdirSync(this.dir, { recursive: true });
     const t = getSettings().transcoding;
     const encodes = opts.hasVideo && !opts.videoCopy;
-    this.chain = encodes ? selectChain(opts) : [softwareTarget()];
+    // (Live TV is always MPEG-TS, and a copied picture stays what it is.)
+    const form = encodes && opts.mode !== 'live' ? opts.form ?? settleForm(opts) : undefined;
+    this.chain = encodes ? selectChain({ ...opts, form }) : [softwareTarget()];
     const first = this.chain[0];
     if (encodes && t.mode !== 'advanced' && t.hwAccel !== 'none' && first.entryId === SOFTWARE_ENTRY) {
       const enc = encoderFor(t.hwAccel, 'h264');
@@ -1076,10 +1094,7 @@ export class TranscodeJob {
     this.hw = first.hw;
     this.codec = encodes && first.hw !== 'none' ? first.codec : 'h264';
     if (first.cpuDecode) this.decodeOverride = false;
-    // fMP4 when any entry the job may fall back to encodes HEVC/AV1 (the chain only has those when the client asked for
-    // them), so a fallback never has to put them in MPEG-TS segments.
-    const laterFmp4 = encodes && this.chain.some((e) => e.hw !== 'none' && needsFmp4(e.codec));
-    this.segmentType = opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : encodes ? this.codec : null) || laterFmp4 || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts';
+    this.segmentType = form?.segmentType ?? (opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : null) || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts');
     // Saving the settings makes a new object, so this one stays as it is.
     const settings = opts.settings ?? t;
     const seconds = opts.segmentSeconds ?? settings.segmentSeconds;
@@ -1123,6 +1138,12 @@ export class TranscodeJob {
   /** The device that has the work, whichever entries it stands in. */
   private get device(): string {
     return this.onCpuHere ? 'local:cpu' : this.entry.physicalKey;
+  }
+
+  /** The system of the computer that has the work: a worker says its own in its hardware report. */
+  private get platform(): string {
+    const { workerId } = this.entry;
+    return (workerId ? workerReport(workerId)?.platform : null) ?? process.platform;
   }
 
   get segmentExt() {
@@ -1171,7 +1192,7 @@ export class TranscodeJob {
           vaapiDevice: e.vaapiDevice, gpuIndex: e.gpuIndex, qsvApi: e.qsvApi, method: e.method, encoderProfile: e.encoderProfile,
           ...(e.workerId ? { caps: workerCaps(workerReport(e.workerId)) } : {}),
         },
-        ...(e.workerId ? { platform: workerReport(e.workerId)?.platform ?? process.platform } : {}),
+        platform: this.platform,
       } : {}),
     });
     this.usedHwDecode = args.includes('-hwaccel');
@@ -1180,7 +1201,7 @@ export class TranscodeJob {
     if (changed) this.onInfoChange?.();
     if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) {
       jobLoad.set(this.id, {
-        entryId: this.onCpuHere ? SOFTWARE_ENTRY : e.entryId, physicalKey: this.device,
+        entryId: this.onCpuHere && e.hw !== 'none' ? SOFTWARE_ENTRY : e.entryId, physicalKey: this.device, limitKey: this.onCpuHere ? undefined : e.limitKey,
         film: this.opts.film, prepared: () => this.holdUntil !== null, atWork: () => !this.exited && !this.pause?.paused,
       });
     }
@@ -1498,13 +1519,15 @@ export class TranscodeJob {
   }
 
   /**
-   * Hardware transcodes that fail to start (or die in the first seconds) are retried, one step at a time, staying on
-   * the hardware as long as possible:
+   * Transcodes that fail to start (or die in the first seconds) are retried, one step at a time, staying on the hardware
+   * as long as possible:
    *  0. a chosen tone-mapping curve → the path's default curve (also for CPU transcodes);
-   *  1. GPU tone-mapping → CPU tone-mapping;
-   *  2. HEVC/AV1 → H.264 on the same hardware (only while nothing of the stream has been served);
+   *  1. subtitles burned in on the GPU → on the CPU;
+   *  2. GPU tone-mapping → CPU tone-mapping;
    *  3. hardware decoding → CPU decoding with the same hardware encoder (same codec, so also after segments were served);
-   *  4. fully in software (H.264 on the CPU).
+   *  4. HEVC/AV1 → H.264 on the same hardware (only while nothing of the stream has been served), with its own decoder
+   *     again, so that step 3 can follow once more;
+   *  5. the next entry of the list (moveOn).
    * Returns true when restarted.
    */
   private tryFallback(fromSegment: number, msg: string): boolean {
@@ -1530,64 +1553,83 @@ export class TranscodeJob {
       this.toneMapAlgorithmOverride = 'auto';
       return retry(`${this.info.toneMap} tone-mapping curve ${this.info.toneMapAlgorithm ?? ''} failed, used the default curve`);
     }
-    // The CPU on this server is the last entry; a worker's CPU entry can still hand over to the next one.
-    if ((this.hw === 'none' || this.info.hwAccel === 'none') && !this.entry.workerId) return false;
-    if (!workerLost && this.info.subtitleOverlay === 'gpu' && this.gpuOverlayOverride === undefined) {
+    // Switching codec mid-stream would not match segments/init the player already has.
+    const codecSwitchOk = !produced && !this.initServed;
+    // The other ways are a graphics card's. A CPU has none of them, and a worker that is gone can't try any.
+    if (workerLost || this.hw === 'none' || this.info.hwAccel === 'none') return this.moveOn(resumeAt, msg, codecSwitchOk);
+    if (this.info.subtitleOverlay === 'gpu' && this.gpuOverlayOverride === undefined) {
       this.gpuOverlayOverride = false;
       return retry(`${this.hw} subtitle overlay failed, burned in on the CPU`);
     }
-    const gpuToneMap = !workerLost && isHwToneMap((this.info.toneMap ?? null) as ToneMapPath | null, this.hw, process.platform);
+    const gpuToneMap = isHwToneMap((this.info.toneMap ?? null) as ToneMapPath | null, this.hw, this.platform);
     if (gpuToneMap && this.toneMapOverride === 'auto') {
       this.toneMapOverride = 'software';
       return retry(`${this.hw} ${this.info.toneMap} tone-mapping failed, used CPU tone-mapping`);
     }
-    // Switching codec mid-stream would not match segments/init the player already has.
-    const codecSwitchOk = !produced && !this.initServed;
-    if (!workerLost && this.codec !== 'h264' && codecSwitchOk && encoderWorks(this.hw, 'h264')) {
-      const failedCodec = this.codec;
-      this.codec = 'h264';
-      fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
-      return retry(`${this.hw} ${failedCodec.toUpperCase()} encoding failed, used ${this.hw} H.264`);
-    }
-    if (!workerLost && this.usedHwDecode && this.decodeOverride !== false && this.entry.softwareDecode) {
+    if (this.usedHwDecode && this.decodeOverride !== false && this.entry.softwareDecode) {
       this.decodeOverride = false;
       return retry(`${this.hw} hardware decoding failed, decoded on the CPU and encoded with ${this.hw}`);
     }
-    // Next transcoding entry (another GPU, the same GPU with other settings, or the CPU), unless this one says stop.
+    // (Every card that makes HEVC or AV1 makes H.264.) It may have been the codec alone that failed, so the card's own decoder
+    // gets another try: otherwise the CPU would read the whole film. Tone mapping and subtitles stay as they were found.
+    if (this.codec !== 'h264' && codecSwitchOk) {
+      const failedCodec = this.codec;
+      this.codec = 'h264';
+      this.decodeOverride = this.entry.cpuDecode ? false : undefined;
+      fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
+      return retry(`${this.hw} ${failedCodec.toUpperCase()} encoding failed, used ${this.hw} H.264`);
+    }
+    return this.moveOn(resumeAt, msg, codecSwitchOk);
+  }
+
+  /** On to the next transcoding entry (another GPU, the same GPU with other settings, or a CPU), unless this one says stop. */
+  private moveOn(resumeAt: number, msg: string, codecSwitchOk: boolean): boolean {
     if (this.entry.onFailure === 'stop') return false;
     const nextPos = this.nextEntry(codecSwitchOk);
     if (nextPos < 0) return false;
     const from = this.entry;
     const next = this.chain[nextPos];
-    const nextCodec: TranscodeVideoCodec = next.hw === 'none' ? 'h264' : next.codec;
-    if (from.workerId) {
-      this.fallbackReason = `${from.label}: ${msg.trim()}; continued on ${next.workerId || next.hw !== 'none' ? next.label : "this server's CPU"}`.slice(0, 300);
+    const toOwnCpu = next.hw === 'none' && !next.workerId;
+    if (from.workerId || from.hw === 'none' || (next.workerId && next.hw === 'none')) {
+      // (When it is too long, the failure's words are cut, not where the job went on.)
+      const goesOn = `; continued on ${toOwnCpu ? "this server's CPU" : next.label}`;
+      this.fallbackReason = `${from.label}: ${msg.trim()}`.slice(0, 300 - goesOn.length) + goesOn;
       log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
-    } else if (next.hw === 'none') {
+    } else if (toOwnCpu) {
       log.warn(`Hardware transcode (${this.hw}) of ${this.logName} failed, retrying in software: ${msg}`);
       this.fallbackReason = `${this.hw} failed, used software: ${msg}`.slice(0, 300);
     } else {
       this.fallbackReason = `${from.label} (${this.hw}) failed, used ${next.label} (${next.hw}): ${msg}`.slice(0, 300);
       log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
     }
-    this.chainPos = nextPos;
-    this.hw = next.hw;
-    if (nextCodec !== this.codec && !this.initServed) fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
-    else if (next.hw === 'none' && !this.initServed) fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
-    this.codec = nextCodec;
-    this.toneMapOverride = 'auto';
-    this.decodeOverride = next.cpuDecode ? false : undefined;
+    this.switchTo(nextPos);
     this.start(resumeAt);
     return true;
   }
 
+  /** Go on with this entry of the list: device and codec, and nothing left of the ways tried on the last one. Starts nothing. */
+  private switchTo(pos: number): void {
+    const { hw, codec, cpuDecode } = this.chain[pos];
+    const nextCodec: TranscodeVideoCodec = hw === 'none' ? 'h264' : codec;
+    if ((nextCodec !== this.codec || hw === 'none') && !this.initServed) fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
+    this.chainPos = pos;
+    this.hw = hw;
+    this.codec = nextCodec;
+    this.toneMapOverride = 'auto';
+    this.toneMapAlgorithmOverride = undefined;
+    this.gpuOverlayOverride = undefined;
+    this.decodeOverride = cpuDecode ? false : undefined;
+    if (this.film) this.film.restarted = false;
+  }
+
   /**
    * The next entry the job may move to after a failure: one producing the same codec (or any codec while nothing of the
-   * stream was served). Never HEVC/AV1 into MPEG-TS segments: the segment type is fixed when the job starts. -1 when
-   * there is none.
+   * stream was served). Never HEVC/AV1 into MPEG-TS segments: the segment type is fixed when the job starts. Nor the last
+   * resort after this server's CPU as an entry of its own: that is the same one again. -1 when there is none.
    */
   private nextEntry(codecSwitchOk: boolean): number {
     for (let i = this.chainPos + 1; i < this.chain.length; i++) {
+      if (this.chain[i].entryId === SOFTWARE_ENTRY && this.entry.physicalKey === 'local:cpu') continue;
       const c = this.chain[i].hw === 'none' ? 'h264' : this.chain[i].codec;
       if (this.segmentType === 'mpegts' && needsFmp4(c)) continue;
       if (codecSwitchOk || c === this.codec) return i;

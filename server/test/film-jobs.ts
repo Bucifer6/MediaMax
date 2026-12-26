@@ -10,12 +10,14 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { buildApp } from '../src/app.ts';
 import { config } from '../src/config.ts';
+import { db } from '../src/db.ts';
 import { partLimits } from '../src/services/filmRuns.ts';
 import { jobLoad, softwareTarget, SOFTWARE_ENTRY } from '../src/services/gpuSelect.ts';
 import { TranscodeJob, filmTiming, type TranscodeOptions } from '../src/services/transcoder.ts';
 import * as reg from '../src/services/workers/registry.ts';
 import { freeSpace } from '../src/util/freeSpace.ts';
 import { recentLogLines } from '../src/util/log.ts';
+import { nowIso } from '../src/util/misc.ts';
 import { REMOVE } from './film-fake.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-jobs-'));
@@ -61,6 +63,12 @@ export function sourceFile(): string {
   fs.writeFileSync(file, 'a film');
   return file;
 }
+const library = `films-${process.pid}`;
+/** The folder a film lies in is one the server serves from, as a library's is. */
+export function inLibrary(file: string): string {
+  if (!db.get('SELECT id FROM libraries WHERE id = ?', library)) db.insert('libraries', { id: library, name: 'Films', type: 'movies', paths: JSON.stringify([path.dirname(file)]), created_at: nowIso() });
+  return file;
+}
 /** A film that can be read: small pictures and a tone, with a keyframe every second. */
 export function realFilm(seconds: number, name = 'film.mkv'): string {
   const file = path.join(tmp, `real-${++files}-${name}`);
@@ -83,9 +91,10 @@ export function cutOff(film: string, share: number): string {
 const EDQUOT = os.constants.errno.EDQUOT as number | undefined;
 export const QUOTA_USED_UP: { code: string; errno?: number } = EDQUOT ? { code: `Unknown system error ${-EDQUOT}`, errno: -EDQUOT } : { code: 'EDQUOT' };
 /** A graphics card this machine doesn't need to have: the fake converter takes any command. */
+export const CARD = { ...softwareTarget(), entryId: 'card', label: 'Card', hw: 'nvenc' as const, physicalKey: 'local:card', softwareDecode: false };
+/** Put a job on it, with this server's processor as the last resort. */
 export function onCard(job: Job) {
-  const card = { ...softwareTarget(), entryId: 'card', label: 'Card', hw: 'nvenc' as const, physicalKey: 'local:card', softwareDecode: false };
-  Object.assign(job, { chain: [card, softwareTarget()], hw: 'nvenc' });
+  Object.assign(job, { chain: [CARD, softwareTarget()], hw: 'nvenc' });
 }
 /** Ask for a part as a player does, again after each "not ready yet"; answers how long it took. */
 export async function ask(job: Job, n: number, ms = 15_000): Promise<number> {
@@ -126,7 +135,9 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {})
   const { worker } = reg.createWorker(name);
   const sent: any[] = [];
   const send = (m: any) => void sent.push(m);
-  reg.attach(worker.id, { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: `http://127.0.0.1:${port}` }, send, () => {});
+  /** How the server has closed its connection each time: true is cut, undefined asked to close. */
+  const closes: (boolean | undefined)[] = [];
+  reg.attach(worker.id, { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: `http://127.0.0.1:${port}` }, send, (now) => void closes.push(now));
   cleanup.push(() => {
     reg.detach(worker.id, send);
     reg.deleteWorker(worker.id);
@@ -168,7 +179,7 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {})
   /** What each of them says about whether the run has shown that it is at work. */
   const atWork = () => sent.filter((m) => m.type === 'job.signal').map((m) => m.atWork as boolean);
   const killed = () => signals().filter((s) => s === 'SIGKILL').length;
-  return { job, worker, starts, upload, answer, put, read, say, exit, signals, atWork, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
+  return { job, worker, closes, starts, upload, answer, put, read, say, exit, signals, atWork, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
 }
 /** The converter's own list of a run's parts, with their lengths. */
 export const listOf = (parts: Record<number, number>) => `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${Object.keys(parts)[0]}\n${Object.entries(parts).map(([n, s]) => `#EXTINF:${s.toFixed(6)},\nseg${n}.ts\n`).join('')}`;

@@ -206,8 +206,13 @@ Measured on 2026-12-22 on a 4-core Linux machine without a graphics card, before
 |---|---|
 | A film starts beside three others, each 20 s ahead of its viewer, that convert at full speed | 8.5 s to the first part |
 | The same with those three paused | 1.9 s with signals, 2.6 s with the pause keys of Windows |
-| One second of film converted from a 4K HDR file | 5.7 CPU-seconds |
-| The same from its 1080p copy | 1.3 CPU-seconds |
+| One second of film converted from a 4K HDR file | 3.2 and 2.4 CPU-seconds, measured again (on 2026-12-22: 5.7) |
+| The same from its 1080p copy | 0.9 and 0.7 CPU-seconds, measured again (on 2026-12-22: 1.3) |
+
+The last two rows were measured again with the shipped converter on two shared cloud machines with 4 cores, otherwise idle: the
+first figure on 2026-12-25 (Intel Xeon at 2.3 GHz), the second on 2026-12-26 (Intel Xeon at 2.1 GHz). Each is 12 s of the film of
+`scripts/conversion-rig.mjs`, converted as the server does it (`veryfast`, 1080p, 8 Mbit/s, 4 s parts), two runs: the converter's
+CPU time divided by 12. Which film the figures of 2026-12-22 come from wasn't recorded, so they can't be set beside these.
 
 - **A conversion pauses** with more than 3 minutes ready ahead of its viewer and goes on below 80 seconds. On Windows nothing was
   ever paused, so each conversion ran at full speed to the end of the film. What it costs there: a skip of more than
@@ -259,7 +264,7 @@ repository, with a 1080p HEVC film and the converter of `encoder-09`.
 | Back, to before all that is converted there | 1.5 s (3) | 1.6 s (10) | 1.8 s (20) | 1.9 s (7) | the same |
 | To the last converted part, and on over its end | 0.04 s (3), then the film **stood still for 42 to 44 s** each time | 1.1 s (10), no stop at the end | 0.03 s (20), no stop at the end | 0.03 s (7), no stop at the end | the same |
 | To just beyond the converter: three parts after the one it is making | 4.3 s (3) | 4.5 s (10) | **5.06 s**: one of 20 was over 5 s | 4.0 s (7) | the same |
-| `copy`: a 4K HDR film with a 1080p copy, browser without HEVC | converts the picture: 116 CPU-seconds in 30 s | nothing converted, only repacked: 0.9 | the same: 0.8 | the same: 0.9 | no picture converted |
+| `copy`: a 4K HDR film with a 1080p copy, browser without HEVC (measured with the 4K film without its HDR mark) | converts the picture: 116 CPU-seconds in 30 s | nothing converted, only repacked: 0.9 | the same: 0.8 | the same: 0.9 | no picture converted |
 | `skipper`: one viewer skips every 5 s beside three others, 3 minutes, three times each | | | the others never stopped, with and without making room. The one who skips waited 4.4 to 4.9 s as a rule (the middle of each run); in the last two runs 6 of 72 skips had no picture after 5 s | the others never stopped; 4.0 s in the middle, 4.5 s at most (48 skips, 2 minutes, once with and once without making room) | the others stop no longer than without |
 | `encoder-105`: a converter at 1.05 times the film's speed, 10 minutes | | | faster setting after 50 s, never a smaller picture, no stop | the same after 50 s (3 minutes) | never a smaller picture |
 | The same without a faster setting left | | | never a smaller picture, no stop | the same (3 minutes) | never a smaller picture |

@@ -1,19 +1,23 @@
 /**
  * Remote transcoding: the messages between the server and a worker (another computer running `vibe worker`), and the
- * two pure steps that make an ffmpeg command run there:
+ * pure steps that make an ffmpeg command run there:
  *  - rewriteArgsForWorker (server): the local file input becomes an authenticated HTTP URL on this server, and the HLS
  *    output (playlist, segments, init) is uploaded back with HTTP PUT into the job folder, so the worker needs no
  *    network share, path mapping or copy of the library;
  *  - validateWorkerArgs (worker): what the worker agrees to run. ffmpeg can read and write local files, so the worker only
  *    accepts commands whose inputs and outputs are URLs on its own server (and GPU device nodes), never local paths or
- *    other protocols. Defence in depth: the worker already only takes commands from the server it was paired with.
+ *    other protocols. Defence in depth: the worker already only takes commands from the server it was paired with;
+ *  - withCudaIndex and withInputProtocols (worker): what it puts into a command it has agreed to.
  */
 import path from 'node:path';
+import type { HwDetectReport } from '@mediamax/shared';
 import { trimTrailingSlashes } from '../../util/misc.js';
+import { vendorFromName } from '../hwaccel.js';
 
 /** Server → worker. */
 export type ServerToWorker =
-  | { type: 'welcome'; workerId: string; name: string }
+  /** `partReports`: this server takes reports from the middle of a hardware test. Older ones don't say, and don't. */
+  | { type: 'welcome'; workerId: string; name: string; partReports?: true }
   | { type: 'job.start'; jobId: string; args: string[] }
   /** `atWork`: something of the run has arrived, so its source is open. Older servers don't say. */
   | { type: 'job.signal'; jobId: string; signal: 'SIGSTOP' | 'SIGCONT' | 'SIGKILL' | 'SIGTERM'; atWork?: boolean }
@@ -98,6 +102,8 @@ const VALUE_OPTIONS: Record<string, RegExp | ((v: string) => boolean)> = {
   '-b:v': /^\d+k$/, '-maxrate': /^\d+k$/, '-bufsize': /^\d+k$/, '-b:a': /^\d+k$/,
   '-force_key_frames': /^expr:gte\(t,n_forced\*[\d.]+\)$/,
   '-sc_threshold': /^\d+$/, '-g': /^\d+$/, '-keyint_min': /^\d+$/,
+  // Copied DTS sound: its core, and no other filter.
+  '-bsf:a': /^dca_core$/,
   '-strict': /^-?\d+$/, '-copypriorss:a': /^\d$/, '-ac': /^\d+$/, '-ar': /^\d+$/,
   '-output_ts_offset': /^\d+(\.\d+)?$/, '-max_muxing_queue_size': /^\d+$/,
   '-hls_segment_options': /^movflags=\+frag_discont$/,
@@ -180,6 +186,22 @@ export function validateWorkerArgs(args: string[], serverUrl: string): string | 
   if (inputs !== 1) return 'exactly one input expected';
   if (!ours(args[last], out)) return 'output is not on this server';
   return null;
+}
+
+/**
+ * A checked command with NVIDIA's own number for its card. The server names a card by its place among all graphics cards of
+ * the computer (gpuIndex). On Windows NVIDIA counts only its own, and the worker has tried those numbers: `report` is what
+ * its last hardware detection has found. A card that isn't in there, or has no such number, keeps the one it came with. So
+ * does a virtual display (a card of unknown maker that didn't pass): the number it was tried with is no card of NVIDIA's.
+ */
+export function withCudaIndex(args: string[], report: HwDetectReport | null): string[] {
+  return args.map((value, i) => {
+    const place = args[i - 1] === '-init_hw_device' ? /^cuda=cu:(\d+)$/.exec(value)?.[1] : undefined;
+    if (place === undefined) return value;
+    const card = report?.methods.find((m) => m.hwAccel === 'nvenc' && m.gpuIndex === Number(place));
+    if (card?.cudaIndex === undefined || (!card.works && vendorFromName(card.deviceName ?? '') === 'unknown')) return value;
+    return `cuda=cu:${card.cudaIndex}`;
+  });
 }
 
 /**

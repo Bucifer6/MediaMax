@@ -14,6 +14,7 @@ const { TranscodeJob, liveTiming, inputFailure, hasEncoder, hasFilter } = await 
 const { redactUrl, REDACTED } = await import('../src/util/redact.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
+const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 
 const INPUT = 'http://p.example/live/u/p/1.ts';
 
@@ -86,9 +87,10 @@ after(() => {
  * A stand-in ffmpeg for channel runs (any other call goes to the real one). By `behaviour` (read on each run):
  *  - refuse: says what ffmpeg 6.1 says when the source answers 503 and exits 8;
  *  - once-then-refuse: the first run makes two segments and ends (the provider ended it), later runs are refused;
- *  - gpu-fails: a run with VA-API in its command fails in the encoder, naming the input URL; others make segments and run on.
+ *  - gpu-fails: a run with VA-API in its command fails in the encoder, naming the input URL; others make segments and run on;
+ *  - cpu-fails: a run on the processor fails in the encoder; the second run makes segments and ends, later ones run on.
  */
-function fakeFfmpeg(t: { after: (fn: () => void) => void }, behaviour: 'refuse' | 'once-then-refuse' | 'gpu-fails') {
+function fakeFfmpeg(t: { after: (fn: () => void) => void }, behaviour: 'refuse' | 'once-then-refuse' | 'gpu-fails' | 'cpu-fails') {
   const dir = fs.mkdtempSync(path.join(work, 'run-'));
   const log = path.join(dir, 'runs.log');
   const fake = path.join(dir, 'ffmpeg');
@@ -120,6 +122,10 @@ case "${behaviour}" in
       exit 1 ;;
     esac
     segments; exec sleep 600 ;;
+  cpu-fails)
+    case "$*" in *libx264*) echo "[libx264 @ 0x1] Error while opening encoder" >&2; exit 1 ;; esac
+    segments; [ "$runs" -eq 2 ] && exit 0
+    exec sleep 600 ;;
 esac
 `);
   fs.chmodSync(fake, 0o755);
@@ -215,6 +221,22 @@ test('a copied channel refused after it ran gives up after refusedGiveUpMs too (
   await until(() => job.ended, 6000);
   assert.ok(runs().length >= 2);
   assert.match(job.failed ?? '', /refused the stream \(HTTP 5XX\)/);
+});
+
+test('a processor in the list that fails: the channel goes on at the next entry, and reconnects there when its source breaks off', async (t) => {
+  const runs = fakeFfmpeg(t, 'cpu-fails');
+  const job = liveJob({ videoCopy: false });
+  t.after(() => job.stop());
+  const processor = { ...softwareTarget(), entryId: 'cpu', label: 'My processor' };
+  const card = { ...softwareTarget(), entryId: 'card', label: 'Card', hw: 'nvenc' as const, physicalKey: 'local:card', softwareDecode: false };
+  Object.assign(job, { chain: [processor, card] });
+  job.start(0);
+  // (Two segments of each run on the card. The fake lists them a moment after it has made them.)
+  await until(() => job.rewrittenPlaylist('').includes('seg3.ts'));
+  assert.deepEqual(runs().map((r) => r.match(/-c:v (\S+)/)?.[1]), ['libx264', 'h264_nvenc', 'h264_nvenc']);
+  assert.deepEqual([job.entry.entryId, job.restarts, job.ended], ['card', 1, false]);
+  assert.match(job.info?.hwFallback ?? '', /^My processor: .*; continued on Card$/);
+  assert.match(job.rewrittenPlaylist(''), /seg0\.ts[\s\S]*seg1\.ts[\s\S]*#EXT-X-DISCONTINUITY\n[\s\S]*seg2\.ts[\s\S]*seg3\.ts/);
 });
 
 test('ffmpeg words that name the input URL are redacted in the fallback reason and the log', { skip: !VAAPI && 'this ffmpeg has no VA-API H.264 encoder' }, async (t) => {

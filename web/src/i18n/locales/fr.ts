@@ -6505,7 +6505,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'player.reason.startsSmaller': 'Démarrage en {now} : ce serveur n’arrivait pas à suivre en {before}',
 
   // Server-written texts shown in the admin pages (hardware report, session breakdown, import) and download status
-  'admin.hwText.noHwEncoder': 'Aucun encodeur matériel fonctionnel n’a été trouvé : le transcodage reste sur le CPU.',
+  'admin.hwText.noHwEncoder': 'Convertit avec son processeur.',
   'admin.hwText.methodOnDevice': '{method} sur {device}',
   'admin.hwText.encodes': '{method} encode en {codecs}.',
   'admin.hwText.encodesFps': '{method} encode en {codecs} à {fps} fps.',

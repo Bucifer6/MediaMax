@@ -11,10 +11,11 @@ const store = new Map<string, string>();
 };
 
 const i18n = await import('../src/i18n/index.ts');
-const { hwText } = await import('../src/utils/hwText.ts');
+const { hwBadge, hwText, hwToneMapping } = await import('../src/utils/hwText.ts');
 
 const FORMS = [
-  // recommendation.reason
+  // recommendation.reason (older servers and workers say the second)
+  'Converts with its processor.',
   'No working hardware encoder was found, so transcoding stays on the CPU.',
   'Intel Quick Sync on Intel iHD driver for Intel(R) Gen Graphics - 24.1.0 () encodes H.264 and HEVC and AV1 at 412 fps. HDR tone-mapping: vaapi.',
   'NVIDIA NVENC on NVIDIA GeForce RTX 3060 encodes H.264 and HEVC at 900 fps.',
@@ -77,6 +78,31 @@ test('every server form comes back in Spanish', async () => {
     assert.doesNotMatch(out, /admin\.(hwText|hardwareDetect|plugins)\./, `missing key for: ${s}`);
   }
   i18n.syncLocale('en');
+});
+
+test('without a card that works a computer converts with its processor, whichever version says so', async () => {
+  const says = { en: 'Converts with its processor.', es: 'Convierte con su procesador.', fr: 'Convertit avec son processeur.', it: 'Converte con il suo processore.', ro: 'Convertește cu procesorul său.' } as const;
+  for (const [locale, text] of Object.entries(says)) {
+    i18n.syncLocale(locale as keyof typeof says);
+    await i18n.ensureLocale(locale as keyof typeof says);
+    assert.deepEqual(FORMS.slice(0, 2).map(hwText), [text, text]);
+  }
+  i18n.syncLocale('en');
+});
+
+test('a card whose turn in the hardware test hasn\'t come yet is not called broken', () => {
+  const method = (h264: object, more: object = {}) => ({ available: true, works: false, encode: { h264 }, ...more }) as unknown as Parameters<typeof hwBadge>[0];
+  const waits = { works: false, skipped: true };
+  assert.deepEqual(hwBadge(method(waits, { incomplete: true })), { tone: 'muted', text: 'not tested' });
+  assert.deepEqual(hwBadge(method({ works: false }, { incomplete: true })), { tone: 'danger', text: 'Failed' });
+  assert.deepEqual(hwBadge(method(waits)), { tone: 'danger', text: 'Failed' });
+  assert.deepEqual(hwBadge(method({ works: true }, { works: true, incomplete: true })), { tone: 'success', text: 'Works' });
+  assert.deepEqual(hwBadge(method(waits, { available: false })), { tone: 'muted', text: 'Not available' });
+  // Its line for tone mapping doesn't either.
+  assert.deepEqual(hwToneMapping({ path: null, tried: [] }), { tone: 'muted', text: 'not tested' });
+  const failed = { path: 'opencl' as const, works: false, error: 'no', fps: null };
+  assert.deepEqual(hwToneMapping({ path: null, tried: [failed] }), { tone: 'danger', text: 'none works' });
+  assert.deepEqual(hwToneMapping({ path: 'vaapi', tried: [failed, { ...failed, path: 'vaapi', works: true, error: null }] }), { tone: 'success', text: 'vaapi' });
 });
 
 test('raw tool output and names inside a text are kept', async () => {

@@ -16,8 +16,6 @@ const { TranscodeJob, buildArgs, converterSpawn, ffmpegAvailable } = await impor
 const { RenditionManager, createRenditionManager } = await import('../src/services/abr.ts');
 const { jobLoad, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
-const { registerSession, singleEncoders, stopSession } = await import('../src/services/playback.ts');
-const { authenticate, createUser, issueToken } = await import('../src/services/auth.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { FAKE, REMOVE, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
 
@@ -222,8 +220,8 @@ test('two players a few parts apart: no fight for the converter, and the one tha
 /* ------------------------------ falling back ----------------------------- */
 
 /** A graphics card this machine doesn't need to have: the fake converter takes any command. */
-function onCard(job: InstanceType<typeof TranscodeJob>) {
-  const card = { ...softwareTarget(), entryId: 'card', label: 'Card', hw: 'nvenc' as const, physicalKey: 'local:card', softwareDecode: false };
+function onCard(job: InstanceType<typeof TranscodeJob>, more: object = {}) {
+  const card = { ...softwareTarget(), entryId: 'card', label: 'Card', hw: 'nvenc' as const, physicalKey: 'local:card', softwareDecode: false, ...more };
   Object.assign(job, { chain: [card, softwareTarget()], hw: 'nvenc' });
 }
 
@@ -366,7 +364,7 @@ const LADDER: HlsRendition[] = [
   { id: 1, height: 480, width: 854, videoKbps: 1500, bandwidth: 1_800_000, label: '480p' },
 ];
 function qualities(startSegment = 0) {
-  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, FILM, LADDER, 0, startSegment, { otherEncoders: () => 0 });
+  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, FILM, LADDER, 0, startSegment);
   cleanup.push(() => m.stop());
   return m;
 }
@@ -408,7 +406,7 @@ test('a film that is finished from the player\'s place to its end counts no more
   assert.equal(fake.runs.length, 2, 'parts 0 to 2 are behind the player');
 
   // The same for a film in several qualities.
-  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, { ...FILM, durationSec: 80 }, LADDER, 0, 0, { otherEncoders: () => 0 });
+  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, { ...FILM, durationSec: 80 }, LADDER, 0, 0);
   cleanup.push(() => m.stop());
   const high = m.activeJob as InstanceType<typeof TranscodeJob>;
   assert.equal(m.runningCount(), 1);
@@ -422,27 +420,40 @@ test('a film that is finished from the player\'s place to its end counts no more
   assert.equal(high.busy, false, 'nothing to make there');
 });
 
-test('the count of sessions with one encoder: a film between two runs is in it, a finished remux is not', async () => {
-  const user = await createUser({ username: 'film-job', password: 'test-password', allowRemote: true });
-  const session = (job: InstanceType<typeof TranscodeJob>, device: string, method: 'transcode' | 'remux') => {
-    const ctx = authenticate(issueToken(user.id, { deviceId: device, deviceName: device, platform: 'web' }).token)!;
-    const s = registerSession({ ctx, method, job, itemId: null, channelId: null, mediaId: null, title: device, subtitle: null, posterUrl: null, durationMs: null, remoteAddr: '127.0.0.1' });
-    cleanup.push(() => stopSession(s.id));
+test('Auto quality: the old quality is stopped first when its machine has no second place, and only then', async () => {
+  fakeConverter();
+  const before = getSettings().transcoding;
+  cleanup.push(() => updateSettings({ transcoding: before }));
+  /** The quality that the player has left, and the entry the new one is on. */
+  const switched = async (transcoding: object) => {
+    updateSettings({ transcoding: transcoding as any });
+    const m = qualities();
+    const old = m.activeJob as InstanceType<typeof TranscodeJob>;
+    await m.segment(0, 0);
+    await m.segment(1, 1);
+    const now = m.activeJob as InstanceType<typeof TranscodeJob>;
+    assert.notEqual(now, old);
+    const seen = { stopped: old.killed, entry: now.entry.entryId };
+    m.stop();
+    return seen;
   };
-  const fake = fakeConverter((run) => (run === 1 ? { FAKE_SECONDS: 80 } : {}));
-  const remux = filmJob({ mode: 'remux', videoCopy: true });
-  remux.start(0);
-  session(remux, 'remux', 'remux');
-  assert.equal(singleEncoders(), 1, 'while it runs');
-  await until('the remux to end', () => remux.exited);
-  assert.equal(singleEncoders(), 0);
-  const film = filmJob();
-  film.start(10);
-  session(film, 'film', 'transcode');
-  await until('parts 10 to 35', () => onDisk(film, 10, 35));
-  await ask(film, 5);
-  await until('the run to end', () => film.exited);
-  assert.deepEqual([singleEncoders(), fake.runs.length], [1, 3]);
+  const processor = { id: 'cpu', enabled: true, hwAccel: 'none' };
+  assert.deepEqual(await switched({ mode: 'advanced', hwAccel: 'none', targets: [{ ...processor, maxJobs: 1 }] }), { stopped: true, entry: 'cpu' });
+  assert.deepEqual(await switched({ mode: 'advanced', hwAccel: 'none', targets: [{ ...processor, maxJobs: 2 }] }), { stopped: false, entry: 'cpu' });
+  // What was chosen in Basic before converts nothing here, so its limit doesn't count.
+  assert.deepEqual(await switched({ mode: 'advanced', hwAccel: 'v4l2m2m', targets: [processor] }), { stopped: false, entry: 'cpu' });
+});
+
+test('a film on an NVIDIA card counts among those of the whole PC, until the processor has it', async () => {
+  fakeConverter((run) => (run === 2 ? { FAKE_FAIL_AT: 14, FAKE_MESSAGE: 'OpenEncodeSessionEx failed: out of memory (10)' } : {}));
+  const job = filmJob();
+  onCard(job, { limitKey: 'local:nvenc' });
+  const count = () => ['local:nvenc', 'local:card', 'local:cpu'].map((key) => jobLoad.view().physical(key));
+  job.start(20);
+  await until('parts 20 to 30', () => onDisk(job, 20, 30));
+  assert.deepEqual(count(), [1, 1, 0]);
+  await ask(job, 14);
+  assert.deepEqual(count(), [0, 0, 1]);
 });
 
 test('the film is over before its stated end: the converter is not started again and again', async () => {
@@ -467,7 +478,7 @@ test('a start at or past the end of the film makes its last part, and the player
     assert.deepEqual(fake.runs.slice(runs).map((r) => r.from), [24, 0]);
     job.stop();
   }
-  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, { ...FILM, durationSec: 100 }, LADDER, 0, 25, { otherEncoders: () => 0 });
+  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, { ...FILM, durationSec: 100 }, LADDER, 0, 25);
   cleanup.push(() => m.stop());
   const t = Date.now();
   await m.segment(0, 0);
@@ -626,7 +637,7 @@ test('nothing that is changed in the transcoding settings touches a film that is
   const fake = fakeConverter();
   const hdr = { hdr: true, sourceCodec: 'hevc' };
   const single = filmJob(hdr);
-  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, { ...FILM, ...hdr }, LADDER, 0, 0, { otherEncoders: () => 0 });
+  const m = createRenditionManager(`film-${process.pid}-m${++jobs}`, { ...FILM, ...hdr }, LADDER, 0, 0);
   cleanup.push(() => m.stop());
   single.start(0);
   await ask(single, 0);

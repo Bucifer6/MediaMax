@@ -13,14 +13,17 @@
  *            surfaces → hardware encode. Used for burn-in, CPU tone-mapping, and for accelerators that take
  *            system-memory frames anyway (VideoToolbox, AMF, V4L2 M2M).
  */
-import type { EncoderProfile, HwAccel, QsvWindowsApi, ToneMapAlgorithm, ToneMapFormat, ToneMapPath, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
+import type { EncoderProfile, HwAccel, HwDevice, QsvWindowsApi, ToneMapAlgorithm, ToneMapFormat, ToneMapPath, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 
 export interface HwTarget {
   hw: HwAccel;
   platform: NodeJS.Platform | string;
   /** Linux render node for VA-API / QSV. */
   vaapiDevice: string;
-  /** GPU / adapter index for NVENC, and QSV / AMF on Windows. */
+  /**
+   * GPU / adapter index for NVENC, and QSV / AMF on Windows. For NVENC on Windows it is NVIDIA's own number, which counts only
+   * its cards (HwMethodResult.cudaIndex), except in a command for a worker: that names the card's place among all of them.
+   */
   gpuIndex: number;
   /** QSV on Windows: the graphics API under it (default d3d11). */
   qsvApi?: QsvWindowsApi;
@@ -662,14 +665,34 @@ export function buildRenditionVideoArgs(r: RenditionInput): { inputArgs: string[
   return { inputArgs: pipe.inputArgs, filters: pipe.filters, videoArgs, encoder: pipe.encoder, bitrateKbps: kbps, toneMap: pipe.toneMap };
 }
 
+/** Who has made a graphics card, by the name its driver gives it. */
+export function vendorFromName(name: string): HwDevice['vendor'] {
+  if (/nvidia|geforce|quadro|tesla|rtx/i.test(name)) return 'nvidia';
+  if (/amd|radeon|ati /i.test(name)) return 'amd';
+  if (/intel|arc|uhd|iris/i.test(name)) return 'intel';
+  if (/apple/i.test(name)) return 'apple';
+  return 'unknown';
+}
+
 /**
- * Concurrent hardware encode sessions the device allows, or null when the driver sets no fixed limit
- * (VA-API, QSV, AMF, VideoToolbox: bounded by throughput instead). NVIDIA GeForce/consumer cards are capped by
- * the driver (8 sessions since driver 551.x, 5 before, 3 on very old drivers); Quadro/RTX A/Tesla/data-centre cards are not.
- * This is the documented driver policy, not a measured value.
+ * The numbers FFmpeg wants for NVENC on Windows (`cuda=cu:<n>`), for the cards it is offered on, in Windows' order. NVIDIA
+ * counts only its own cards. Those of unknown vendor (virtual displays) come after them. Each computer, a worker too, works
+ * this out for its own cards when it tests them.
+ */
+export function cudaIndexes(vendors: HwDevice['vendor'][]): number[] {
+  let own = 0;
+  let others = vendors.filter((v) => v === 'nvidia').length;
+  return vendors.map((v) => (v === 'nvidia' ? own++ : others++));
+}
+
+/**
+ * Concurrent hardware encode sessions the driver allows, or null when it sets no fixed limit (VA-API, QSV, AMF,
+ * VideoToolbox: bounded by throughput instead). NVIDIA GeForce/consumer cards are capped: 12 sessions, over all of them in
+ * the PC together (older drivers allow 8, 5 or 3); Quadro/RTX A/Tesla/data-centre cards are not.
+ * This is the documented driver policy (checked on 2026-12-25), not a measured value.
  */
 export function maxEncoderSessions(hw: HwAccel, deviceName: string | null = null): number | null {
-  if (hw === 'nvenc') return deviceName && /quadro|tesla|rtx a\d|rtx \d000 ada|\b[ahlt]\d{1,3}\b|grid/i.test(deviceName) ? null : 8;
+  if (hw === 'nvenc') return deviceName && /quadro|tesla|rtx a\d|rtx \d000 ada|\b[ahlt]\d{1,3}\b|grid/i.test(deviceName) ? null : 12;
   if (hw === 'v4l2m2m') return 1; // Raspberry Pi 4 bcm2835 encoder: effectively one 1080p30 stream
   if (hw === 'rkmpp') return null;
   return null;

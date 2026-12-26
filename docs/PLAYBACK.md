@@ -169,8 +169,8 @@ What the server does while it converts a film:
   viewers don't notice, and for one viewer others stand still for at most 20 seconds in any minute.
 - **A film that can't keep up gets a faster setting.** When a processor converts it more slowly than it plays, and its player
   is about to run out, it goes on with `superfast` instead of the *Encoder preset* of the settings. The picture stays almost the same.
-  Where the stream is fMP4 (its sound isn't AAC or MP3, as surround sound often isn't, or one of the entries that the film can use
-  makes HEVC or AV1), only `veryfast` can change in the middle of a film. With a slower preset such a film keeps that to its end and
+  Where the stream is fMP4 (its sound isn't AAC or MP3, as surround sound often isn't, or the film was started in HEVC or AV1),
+  only `veryfast` can change in the middle of a film. With a slower preset such a film keeps that to its end and
   its picture isn't lowered either; the next one like it begins with `superfast`.
 - **Then a smaller picture**: two thirds of the height (1080p, 720p, 480p), at most twice and never below 360p, and only when
   making room didn't help and the film's file can be read fast enough. In the middle of a film this happens only in Chrome, Edge

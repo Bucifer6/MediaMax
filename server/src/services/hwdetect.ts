@@ -5,18 +5,28 @@
  * POST /api/v1/admin/transcoding/detect runs it; the last report is persisted (transcoder.ts setDetectReport: JSON in
  * <cacheDir>/hwdetect/report.json, valid for the device settings and ffmpeg build it ran with), re-run in the background
  * at startup when there is no valid one, and steers playback (failed encoders and tone-mappers are skipped).
+ *
+ * At every start and every 6 hours the graphics cards, their drivers and the way Vibe runs are compared with those of the last
+ * report (compareCards). Only what has changed is tested, and what was left incomplete (watchHardware, testDevices). All tests
+ * stand in one queue.
+ *
+ * The processor comes first, then one card after the other, and each result is stored at once: a card that hangs keeps
+ * nobody from using what works. Until its turn comes, a card keeps what the last report says of it. One that has hung isn't
+ * tested any more, whatever other methods it has; the next test begins with those.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { HwAccel, HwDetectReport, HwDevice, HwMethodResult, HwTestResult, QsvWindowsApi, ToneMapPath, TranscodeVideoCodec } from '@mediamax/shared';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
 import { askTool } from '../util/tool.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
-import { askFeatures, ffmpegCaps, ffmpegFeatures, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
-import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
+import { asPlacedNow, untilTested } from './gpuSelect.js';
+import { askFeatures, autoDetectEnabled, ffmpegCaps, ffmpegFeatures, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
+import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
 const log = logger('hwdetect');
 const CODECS: TranscodeVideoCodec[] = ['h264', 'hevc', 'av1'];
@@ -24,42 +34,36 @@ const TEST_TIMEOUT_MS = 20000;
 
 /* ------------------------------ helpers ------------------------------ */
 
-export interface RunResult { ok: boolean; error: string | null; fps: number | null; timedOut: boolean }
+export interface RunResult { ok: boolean; error: string | null; fps: number | null; timedOut: boolean; stillThere?: () => boolean }
 
 /** Run ffmpeg with a timeout; parse -progress output for the frame rate. */
-export function runFfmpeg(args: string[], timeoutMs = TEST_TIMEOUT_MS, bin = config.ffmpeg): Promise<RunResult> {
-  return new Promise((resolve) => {
-    const t0 = Date.now();
-    let out = '';
-    let err = '';
-    let timedOut = false;
-    let p: ReturnType<typeof spawn>;
-    try {
-      p = spawn(bin, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1', '-nostats', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (e) {
-      resolve({ ok: false, error: (e as Error).message, fps: null, timedOut: false });
-      return;
-    }
-    const timer = setTimeout(() => {
-      timedOut = true;
-      p.kill('SIGKILL');
-    }, timeoutMs);
-    p.stdout?.on('data', (d) => (out = (out + d).slice(-4000)));
-    p.stderr?.on('data', (d) => (err = (err + d).slice(-8000)));
-    p.on('error', (e) => {
-      clearTimeout(timer);
-      resolve({ ok: false, error: e.message, fps: null, timedOut });
-    });
-    p.on('close', (code) => {
-      clearTimeout(timer);
-      const frames = [...out.matchAll(/^frame=(\d+)/gm)].pop()?.[1];
-      const secs = (Date.now() - t0) / 1000;
-      const fps = frames && Number(frames) > 0 ? Math.round((Number(frames) / Math.max(secs, 0.05)) * 10) / 10 : null;
-      if (code === 0 && !timedOut) resolve({ ok: true, error: null, fps, timedOut });
-      else resolve({ ok: false, error: timedOut ? `Timed out after ${Math.round(timeoutMs / 1000)}s` : errorSnippet(err) || `ffmpeg exited with code ${code}`, fps: null, timedOut });
-    });
-  });
+export async function runFfmpeg(args: string[], timeoutMs = TEST_TIMEOUT_MS, bin = config.ffmpeg): Promise<RunResult> {
+  const t0 = Date.now();
+  // (Some drivers say a great deal, which `-loglevel` doesn't change, and work all the same.)
+  const r = await askTool(bin, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1', '-nostats', ...args], timeoutMs, 8000);
+  const ended = { timedOut: r.timedOut, ...(r.stillThere ? { stillThere: r.stillThere } : {}) };
+  if (r.status !== 0) {
+    const error = r.failed ?? (r.timedOut ? `Timed out after ${Math.round(timeoutMs / 1000)}s` : errorSnippet(r.stderr) || `ffmpeg exited with code ${r.status}`);
+    return { ok: false, error, fps: null, ...ended };
+  }
+  const frames = Number([...r.stdout.matchAll(/^frame=(\d+)/gm)].pop()?.[1] ?? 0);
+  const secs = (Date.now() - t0) / 1000;
+  return { ok: true, error: null, fps: frames > 0 ? Math.round((frames / Math.max(secs, 0.05)) * 10) / 10 : null, ...ended };
 }
+
+/** The answer to the question which cards there are. */
+export interface CardList {
+  devices: HwDevice[];
+  /** Kinds nobody answered for: that is no "none". */
+  unanswered: HwDevice['kind'][];
+  /** Windows: before anybody signs in, or on somebody's desktop. null: not known. */
+  runsIn: 'background' | 'desktop' | null;
+}
+type Cards = HwDevice[] | CardList | Promise<HwDevice[] | CardList>;
+const cardList = (cards: HwDevice[] | CardList): CardList => (Array.isArray(cards) ? { devices: cards, unanswered: [], runsIn: null } : cards);
+
+/** What the hardware tests run, and the devices they are for (tests give others). */
+export const hardwareTest = { run: runFfmpeg, cards: (): Cards => askCards() };
 
 /** The useful part of ffmpeg's error output: the last few distinct lines. */
 export function errorSnippet(stderr: string): string {
@@ -87,14 +91,6 @@ const RELEVANT_FILTER = /^(scale_(vaapi|cuda|qsv|rkrga|vt|npp)|vpp_qsv|tonemap(_
 const VENDORS: Record<string, HwDevice['vendor']> = { '0x8086': 'intel', '0x1002': 'amd', '0x1022': 'amd', '0x10de': 'nvidia' };
 const DRIVER_VENDOR: Record<string, HwDevice['vendor']> = { i915: 'intel', xe: 'intel', amdgpu: 'amd', radeon: 'amd', nouveau: 'nvidia', nvidia: 'nvidia', v3d: 'broadcom', vc4: 'broadcom', rockchip: 'rockchip', panfrost: 'rockchip', panthor: 'rockchip' };
 
-export function vendorFromName(name: string): HwDevice['vendor'] {
-  if (/nvidia|geforce|quadro|tesla|rtx/i.test(name)) return 'nvidia';
-  if (/amd|radeon|ati /i.test(name)) return 'amd';
-  if (/intel|arc|uhd|iris/i.test(name)) return 'intel';
-  if (/apple/i.test(name)) return 'apple';
-  return 'unknown';
-}
-
 /** Parse `nvidia-smi -L`: "GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-…)". */
 export function parseNvidiaSmi(out: string): HwDevice[] {
   return [...out.matchAll(/^GPU (\d+):\s*(.+?)(?:\s*\(UUID.*)?$/gm)].map((m) => ({
@@ -108,29 +104,33 @@ export function normPci(addr: string | null | undefined): string | null {
   return m ? `${m[1].padStart(4, '0')}:${m[2]}:${m[3]}.${m[4]}` : null;
 }
 
-/** Parse `nvidia-smi --query-gpu=index,pci.bus_id --format=csv,noheader`: GPU index → PCI address. */
-export function parseNvidiaPci(out: string): Map<number, string> {
-  const map = new Map<number, string>();
-  for (const m of out.matchAll(/^\s*(\d+)\s*,\s*(\S+)\s*$/gm)) {
-    const pci = normPci(m[2]);
-    if (pci) map.set(Number(m[1]), pci);
-  }
-  return map;
+/** The lines of `nvidia-smi --query-gpu=index,pci.bus_id,driver_version --format=csv,noheader`, with or without the last column. */
+const nvidiaLines = (out: string) => [...out.matchAll(/^\s*(\d+)\s*,\s*([^\s,]+)\s*(?:,\s*(.*?)\s*)?$/gm)].map((m) => ({ index: Number(m[1]), pci: normPci(m[2]), driver: m[3] ?? '' }));
+/** GPU index → PCI address. */
+export const parseNvidiaPci = (out: string) => new Map(nvidiaLines(out).flatMap((l) => (l.pci ? [[l.index, l.pci] as const] : [])));
+/** GPU index → version of its driver, where that is known. (Else it says something like "[N/A]".) */
+export const parseNvidiaDrivers = (out: string) => new Map(nvidiaLines(out).flatMap((l) => (/^\d/.test(l.driver) ? [[l.index, l.driver] as const] : [])));
+
+/** The line of windowsQuestion that says in which session Vibe runs: 0 is the one of services, where nobody is signed in. */
+const SESSION = /^session\|(\d+)$/;
+export function parseRunsIn(out: string): CardList['runsIn'] {
+  const session = out.split(/\r?\n/).flatMap((l) => l.trim().match(SESSION)?.[1] ?? [])[0];
+  return session === undefined ? null : Number(session) === 0 ? 'background' : 'desktop';
 }
 
 /**
- * Windows adapters from PowerShell ("Name|PNPDeviceID" per line) or wmic (names only). The PNP id
+ * Windows adapters from PowerShell (windowsQuestion: "Name|PNPDeviceID|DriverVersion" per line) or wmic (names only). The PNP id
  * ("PCI\VEN_10DE&DEV_2504&…\4&2283F6E1&0&0008") names the card and its slot, so it survives adapter reordering.
  */
 export function parseWindowsAdapters(out: string): HwDevice[] {
-  return out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l.toLowerCase() !== 'name')
-    .map((l) => { const [name, pnp] = l.split('|').map((x) => x.trim()); return { name, pnp: pnp || null }; })
+  return out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l.toLowerCase() !== 'name' && !SESSION.test(l))
+    .map((l) => { const [name, pnp, version] = l.split('|').map((x) => x.trim()); return { name, pnp: pnp || null, version: version || null }; })
     .filter((a) => a.name && !/basic display|remote display/i.test(a.name))
     .map((a, index) => {
       const ids = a.pnp?.match(/VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})/i);
       return {
         kind: 'windows-gpu' as const, path: null, name: a.name, driver: null, vendor: vendorFromName(a.name), index,
-        pci: a.pnp ? a.pnp.toUpperCase() : null, pciId: ids ? `${ids[1]}:${ids[2]}`.toLowerCase() : null,
+        pci: a.pnp ? a.pnp.toUpperCase() : null, pciId: ids ? `${ids[1]}:${ids[2]}`.toLowerCase() : null, driverVersion: a.version,
       };
     });
 }
@@ -155,8 +155,9 @@ export function parseVainfo(out: string): string | null {
   return m ? m[1].trim() : null;
 }
 
-async function linuxDevices(): Promise<HwDevice[]> {
+async function linuxDevices(): Promise<CardList> {
   const devs: HwDevice[] = [];
+  const unanswered: HwDevice['kind'][] = [];
   let nodes: string[] = [];
   try { nodes = fs.readdirSync('/dev/dri').filter((n) => /^renderD\d+$/.test(n)).sort(); } catch { /* none */ }
   for (const n of nodes) {
@@ -172,13 +173,20 @@ async function linuxDevices(): Promise<HwDevice[]> {
     const vaDriver = va ? parseVainfo(va) : null;
     devs.push({
       kind: 'dri', path: `/dev/dri/${n}`, name: vaDriver ?? `${vendor === 'unknown' ? 'GPU' : vendor.toUpperCase()} (${driver ?? 'unknown driver'})`, driver: vaDriver ? `${driver ?? '?'} / ${vaDriver}` : driver, vendor, index: null,
-      pci, pciId: vendorId && deviceId ? `${vendorId.replace(/^0x/, '')}:${deviceId.replace(/^0x/, '')}` : null,
+      // (That the card is there is known without vainfo.)
+      pci, pciId: vendorId && deviceId ? `${vendorId.replace(/^0x/, '')}:${deviceId.replace(/^0x/, '')}` : null, driverVersion: vaDriver,
     });
   }
-  const smi = await cmd('nvidia-smi', ['-L']);
-  if (smi) {
-    const pcis = parseNvidiaPci((await cmd('nvidia-smi', ['--query-gpu=index,pci.bus_id', '--format=csv,noheader'])) ?? '');
-    devs.push(...parseNvidiaSmi(smi).map((d) => ({ ...d, pci: pcis.get(d.index ?? -1) ?? null })));
+  const smi = await askTool('nvidia-smi', ['-L'], 5000);
+  if (smi.timedOut) unanswered.push('nvidia');
+  if (smi.status === 0 && smi.stdout) {
+    const ask = (fields: string) => askTool('nvidia-smi', [`--query-gpu=${fields}`, '--format=csv,noheader'], 5000);
+    let more = await ask('index,pci.bus_id,driver_version');
+    // (A version that this driver doesn't tell must not cost the address.)
+    if (!more.timedOut && !parseNvidiaPci(more.stdout).size) more = await ask('index,pci.bus_id');
+    if (more.timedOut) unanswered.push('nvidia');
+    const [pcis, drivers] = [parseNvidiaPci(more.stdout), parseNvidiaDrivers(more.stdout)];
+    devs.push(...parseNvidiaSmi(smi.stdout).map((d) => ({ ...d, pci: pcis.get(d.index!) ?? null, driverVersion: drivers.get(d.index!) ?? null })));
   }
   else if (fs.existsSync('/dev/nvidia0')) devs.push({ kind: 'nvidia', path: '/dev/nvidia0', name: 'NVIDIA GPU (nvidia-smi not found)', driver: 'nvidia', vendor: 'nvidia', index: 0 });
   // V4L2 memory-to-memory encoders (Raspberry Pi 4 and other ARM boards).
@@ -191,21 +199,75 @@ async function linuxDevices(): Promise<HwDevice[]> {
   const compat = readText('/proc/device-tree/compatible')?.replace(/\0/g, ' ') ?? '';
   const rk = compat.match(/rockchip,(rk\d+)/);
   if (rk || fs.existsSync('/dev/mpp_service')) devs.push({ kind: 'rockchip', path: fs.existsSync('/dev/mpp_service') ? '/dev/mpp_service' : null, name: `Rockchip ${rk?.[1]?.toUpperCase() ?? 'SoC'}`, driver: 'rkmpp', vendor: 'rockchip', index: null });
-  return devs;
+  return { devices: devs, unanswered, runsIn: null };
 }
 
-async function windowsDevices(): Promise<HwDevice[]> {
-  const out = (await cmd('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name)|$($_.PNPDeviceID)" }'], 10000))
-    ?? (await cmd('wmic', ['path', 'win32_VideoController', 'get', 'name'], 10000));
-  return out ? parseWindowsAdapters(out) : [];
+/**
+ * What PowerShell is to run: it says in which session Vibe runs, and which graphics cards there are. With `Stop` a question that goes
+ * wrong makes it fail; else the answer would be that of a computer without cards. Exported for tests (they ask for another class).
+ */
+export const windowsQuestion = (cards = 'Win32_VideoController') => ['-NoProfile', '-Command',
+  `$ErrorActionPreference='Stop'; "session|$([Diagnostics.Process]::GetCurrentProcess().SessionId)"; Get-CimInstance ${cards} | ForEach-Object { "$($_.Name)|$($_.PNPDeviceID)|$($_.DriverVersion)" }`];
+
+async function windowsDevices(): Promise<CardList> {
+  const out = await cmd('powershell', windowsQuestion(), 10000);
+  // (The older program knows their names only.)
+  const names = out ?? (await cmd('wmic', ['path', 'win32_VideoController', 'get', 'name'], 10000));
+  if (!names?.trim()) return { devices: [], unanswered: ['windows-gpu'], runsIn: null };
+  return { devices: parseWindowsAdapters(names), unanswered: [], runsIn: parseRunsIn(names) };
 }
 
-/** The graphics cards and other devices of this computer. Exported for tests. */
-export async function findDevices(platform = process.platform): Promise<HwDevice[]> {
+/** Asks for the graphics cards and other devices of this computer, and on Windows how Vibe runs. */
+export async function askCards(platform = process.platform): Promise<CardList> {
   if (platform === 'linux') return linuxDevices();
   if (platform === 'win32') return windowsDevices();
-  if (platform === 'darwin') return [{ kind: 'apple', path: null, name: (await cmd('sysctl', ['-n', 'machdep.cpu.brand_string']))?.trim() || 'Apple VideoToolbox', driver: null, vendor: 'apple', index: null }];
-  return [];
+  if (platform === 'darwin') return cardList([{ kind: 'apple', path: null, name: (await cmd('sysctl', ['-n', 'machdep.cpu.brand_string']))?.trim() || 'Apple VideoToolbox', driver: null, vendor: 'apple', index: null }]);
+  return cardList([]);
+}
+export const findDevices = async (platform = process.platform): Promise<HwDevice[]> => (await askCards(platform)).devices;
+
+/** A device as it is now. What nobody has said of it this time is as it was. */
+const stillKnown = (now: HwDevice, before: HwDevice): HwDevice => ({
+  ...now,
+  ...(!now.pci && before.pci ? { pci: before.pci, ...(before.pciId ? { pciId: before.pciId } : {}) } : {}),
+  // (On Linux the name of an Intel or AMD card is what its driver says of itself.)
+  ...(!now.driverVersion && before.driverVersion ? { name: before.name, driver: before.driver, driverVersion: before.driverVersion } : {}),
+});
+
+/**
+ * What is different now from the cards that a report is about. `devices` and `runsIn`: what is known now, the new answers with those
+ * from before where there is none. `test`: a card that wasn't there, or has another driver; all of them when Vibe runs in another
+ * way, in which Windows may keep them from it. Its name alone says nothing. Pure.
+ */
+export function compareCards(before: Pick<HwDetectReport, 'devices' | 'runsIn'>, now: CardList): {
+  devices: HwDevice[]; runsIn: CardList['runsIn'];
+  /** Device keys. */
+  test: string[]; gone: string[];
+} {
+  const answered = (d: HwDevice) => !now.unanswered.includes(d.kind);
+  const last = before.devices ?? [];
+  /** Those from before that haven't been found again. */
+  const left = last.filter(answered);
+  const take = (same: (b: HwDevice) => boolean) => {
+    const i = left.findIndex(same);
+    return i < 0 ? undefined : left.splice(i, 1)[0];
+  };
+  const here = now.devices.filter(answered);
+  // (With the kind: on Linux an NVIDIA card can be there twice under one address.)
+  const known = new Map(here.map((d) => [d, take((b) => b.kind === d.kind && deviceKeyOf(b) === deviceKeyOf(d))]));
+  // One of which only the name was said this time.
+  for (const d of here) if (!known.get(d) && !d.pci) known.set(d, take((b) => b.kind === d.kind && !!b.pci && b.name === d.name));
+
+  const changed: HwDevice[] = [];
+  const devices = here.map((d) => {
+    const b = known.get(d);
+    if (!b || (b.driverVersion && d.driverVersion && b.driverVersion !== d.driverVersion)) changed.push(d);
+    return b ? stillKnown(d, b) : d;
+  });
+  devices.push(...last.filter((d) => !answered(d)));
+  const otherWay = !!before.runsIn && !!now.runsIn && before.runsIn !== now.runsIn;
+  const keys = (list: HwDevice[]) => [...new Set(list.flatMap((d) => deviceKeyOf(d) ?? []))];
+  return { devices, runsIn: now.runsIn ?? before.runsIn ?? null, test: keys(otherWay ? devices : changed), gone: keys(left) };
 }
 
 /* ------------------------------ methods ------------------------------ */
@@ -216,11 +278,14 @@ export interface Candidate {
   label: string;
   device: string | null;
   gpuIndex: number | null;
+  /** NVENC on Windows: the card's number among NVIDIA's cards (HwMethodResult.cudaIndex). */
+  cudaIndex?: number;
   deviceName: string | null;
   /** QSV on Windows: the graphics API to test on. */
   qsvApi?: QsvWindowsApi;
   /** Stable device identity (deviceKeyOf). */
   deviceKey?: string | null;
+  driverVersion?: string | null;
   /** Why it can't be tested here (null = test it). */
   unavailable: string | null;
 }
@@ -231,24 +296,25 @@ export function planCandidates(platform: string, devices: HwDevice[], encoders: 
   const has = (e: string) => encoders.has(e);
   const missingEnc = (hw: HwAccel) => (has(encoderFor(hw, 'h264')!) ? null : `This ffmpeg build has no ${encoderFor(hw, 'h264')} encoder.`);
   const c = (hw: HwAccel, d: Partial<Candidate>): Candidate => ({ hwAccel: hw, label: HW_LABELS[hw], device: null, gpuIndex: null, deviceName: null, unavailable: null, ...d });
+  const of = (d: HwDevice) => ({ deviceName: d.name, deviceKey: deviceKeyOf(d), ...(d.driverVersion ? { driverVersion: d.driverVersion } : {}) });
   if (platform === 'linux') {
     const dri = devices.filter((d) => d.kind === 'dri' && d.vendor !== 'nvidia');
     if (!dri.length) out.push(c('vaapi', { unavailable: 'No /dev/dri/renderD* device found. In Docker, pass --device /dev/dri (and add the render group).' }));
     for (const d of dri) {
       const amd = d.vendor === 'amd';
-      out.push(c('vaapi', { label: amd ? 'VA-API (AMD Radeon)' : d.vendor === 'intel' ? 'VA-API (Intel)' : HW_LABELS.vaapi, device: d.path, deviceName: d.name, deviceKey: deviceKeyOf(d), unavailable: missingEnc('vaapi') }));
+      out.push(c('vaapi', { label: amd ? 'VA-API (AMD Radeon)' : d.vendor === 'intel' ? 'VA-API (Intel)' : HW_LABELS.vaapi, device: d.path, ...of(d), unavailable: missingEnc('vaapi') }));
     }
     const intel = dri.filter((d) => d.vendor === 'intel');
     if (!intel.length) out.push(c('qsv', { unavailable: dri.length ? 'No Intel GPU found (Quick Sync needs an Intel iGPU or Arc card).' : 'No /dev/dri render device found.' }));
-    for (const d of intel) out.push(c('qsv', { device: d.path, deviceName: d.name, deviceKey: deviceKeyOf(d), unavailable: missingEnc('qsv') }));
+    for (const d of intel) out.push(c('qsv', { device: d.path, ...of(d), unavailable: missingEnc('qsv') }));
     const nv = devices.filter((d) => d.kind === 'nvidia');
     if (!nv.length) out.push(c('nvenc', { unavailable: 'No NVIDIA GPU found (nvidia-smi not available). In Docker, use the NVIDIA Container Toolkit (--gpus all).' }));
-    for (const d of nv) out.push(c('nvenc', { gpuIndex: d.index ?? 0, deviceName: d.name, deviceKey: deviceKeyOf(d), unavailable: missingEnc('nvenc') }));
+    for (const d of nv) out.push(c('nvenc', { gpuIndex: d.index ?? 0, ...of(d), unavailable: missingEnc('nvenc') }));
     const v4l = devices.filter((d) => d.kind === 'v4l2');
-    out.push(c('v4l2m2m', v4l.length ? { device: v4l[0].path, deviceName: v4l[0].name, deviceKey: deviceKeyOf(v4l[0]), unavailable: missingEnc('v4l2m2m') } : { unavailable: 'No V4L2 memory-to-memory encoder found (/dev/video*). Raspberry Pi 5 has no hardware H.264 encoder.' }));
+    out.push(c('v4l2m2m', v4l.length ? { device: v4l[0].path, ...of(v4l[0]), unavailable: missingEnc('v4l2m2m') } : { unavailable: 'No V4L2 memory-to-memory encoder found (/dev/video*). Raspberry Pi 5 has no hardware H.264 encoder.' }));
     const rk = devices.find((d) => d.kind === 'rockchip');
     out.push(c('rkmpp', rk
-      ? { deviceName: rk.name, device: rk.path, deviceKey: deviceKeyOf(rk), unavailable: has('h264_rkmpp') ? null : `${rk.name} detected, but this ffmpeg build has no rkmpp encoders — use an ffmpeg-rockchip / jellyfin-ffmpeg build.` }
+      ? { device: rk.path, ...of(rk), unavailable: has('h264_rkmpp') ? null : `${rk.name} detected, but this ffmpeg build has no rkmpp encoders — use an ffmpeg-rockchip / jellyfin-ffmpeg build.` }
       : { unavailable: has('h264_rkmpp') ? 'No Rockchip MPP device (/dev/mpp_service) found.' : 'Not a Rockchip device (and this ffmpeg build has no rkmpp encoders).' }));
   } else if (platform === 'win32') {
     const gpus = devices.filter((d) => d.kind === 'windows-gpu');
@@ -256,7 +322,8 @@ export function planCandidates(platform: string, devices: HwDevice[], encoders: 
     const add = (hw: HwAccel, vendor: HwDevice['vendor'], none: string) => {
       const list = pick(vendor);
       if (!list.length) out.push(c(hw, { unavailable: none }));
-      for (const g of list) out.push(c(hw, { gpuIndex: g.index ?? 0, deviceName: g.name, deviceKey: deviceKeyOf(g), unavailable: missingEnc(hw), ...(hw === 'qsv' ? { qsvApi: 'd3d11' as const } : {}) }));
+      const numbers = hw === 'nvenc' ? cudaIndexes(list.map((g) => g.vendor)) : null;
+      for (const [i, g] of list.entries()) out.push(c(hw, { gpuIndex: g.index ?? 0, ...(numbers ? { cudaIndex: numbers[i] } : {}), ...of(g), unavailable: missingEnc(hw), ...(hw === 'qsv' ? { qsvApi: 'd3d11' as const } : {}) }));
     };
     add('nvenc', 'nvidia', 'No NVIDIA GPU found.');
     add('qsv', 'intel', 'No Intel GPU found.');
@@ -277,7 +344,7 @@ export function recommend(methods: HwMethodResult[]): HwDetectReport['recommenda
   const best = ok[0];
   if (!best) {
     const sw = methods.find((m) => m.hwAccel === 'none');
-    return { id: sw?.id ?? 'none', hwAccel: 'none', device: null, gpuIndex: null, reason: 'No working hardware encoder was found, so transcoding stays on the CPU.' };
+    return { id: sw?.id ?? 'none', hwAccel: 'none', device: null, gpuIndex: null, reason: 'Converts with its processor.' };
   }
   const extras = [best.encode.hevc.works && 'HEVC', best.encode.av1.works && 'AV1'].filter(Boolean).join(' and ');
   const tm = best.toneMapping.path ? ` HDR tone-mapping: ${best.toneMapping.path}.` : '';
@@ -300,12 +367,12 @@ async function ensureSamples(encoders: Set<string>): Promise<{ h264: string | nu
   const h264 = path.join(dir, 'sample-h264.mp4');
   const hdr = path.join(dir, 'sample-hdr10.mp4');
   if (!fs.existsSync(h264) && encoders.has('libx264')) {
-    const r = await runFfmpeg(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', h264 + '.tmp.mp4']);
+    const r = await hardwareTest.run(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', h264 + '.tmp.mp4']);
     if (r.ok) fs.renameSync(h264 + '.tmp.mp4', h264);
     else notes.push(`Could not create the H.264 test clip: ${r.error}`);
   }
   if (!fs.existsSync(hdr) && encoders.has('libx265')) {
-    const r = await runFfmpeg(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '2', '-pix_fmt', 'yuv420p10le',
+    const r = await hardwareTest.run(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '2', '-pix_fmt', 'yuv420p10le',
       '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):max-cll=1000,400',
       '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', '-tag:v', 'hvc1', hdr + '.tmp.mp4'], 60000);
     if (r.ok) fs.renameSync(hdr + '.tmp.mp4', hdr);
@@ -359,30 +426,113 @@ export function decodeTestArgs(t: HwTarget, input: string, swFormats: string[] =
  */
 const LOW_POWER_RETRY: Partial<Record<HwAccel, true>> = { vaapi: true, qsv: true };
 
-async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Set<string>; filters: Set<string>; pixFmts: Set<string>; features: FfmpegFeatures; samples: { h264: string | null; hdr: string | null } }): Promise<HwMethodResult> {
-  const id = `${cand.hwAccel}:${cand.device ?? cand.gpuIndex ?? 'default'}`;
-  const emptyEncode = Object.fromEntries(CODECS.map((c) => [c, { ...skipped('not tested'), encoder: encoderFor(cand.hwAccel, c) }])) as HwMethodResult['encode'];
-  const base: HwMethodResult = {
-    id, hwAccel: cand.hwAccel, label: cand.label, device: cand.device, gpuIndex: cand.gpuIndex, deviceName: cand.deviceName,
-    ...(cand.qsvApi ? { qsvApi: cand.qsvApi } : {}), ...(cand.deviceKey ? { deviceKey: cand.deviceKey } : {}),
-    available: !cand.unavailable, works: false, error: cand.unavailable, encode: emptyEncode, decode: null, tenBit: null,
-    toneMapping: { path: null, tried: [] }, fps: null, recommended: false, notes: [],
-  };
-  if (cand.unavailable) return base;
-  const target: HwTarget = { hw: cand.hwAccel, platform: ctx.platform, vaapiDevice: cand.device ?? getSettings().transcoding.vaapiDevice, gpuIndex: cand.gpuIndex ?? 0, qsvApi: cand.qsvApi };
-  const sw = cand.hwAccel === 'none';
+/** A test that had to be given up: what it was for, and when that was. `told`: the log says that its program is stuck. */
+interface GivenUp { result: RunResult; cand: Candidate; at: number; told?: boolean }
+/** By device key: the last one on each card. */
+const givenUp = new Map<string, GivenUp>();
+/** In place of a device key, for a test on whichever card Vulkan picks. */
+const ANY_CARD = 'vulkan';
+/** What a program that has been ended gets to be gone. */
+const GOING_MS = 2000;
 
+/**
+ * The test whose program is stuck in a card's driver: it can't be ended, and is still there after the time it gets to be gone. No
+ * other one joins it, or each new test would leave one more behind. On `ANY_CARD` that goes for a program on any of them: a
+ * test could join it.
+ */
+async function stuckOn(card: string): Promise<GivenUp | undefined> {
+  const there = () => (card === ANY_CARD ? [...givenUp.values()] : [givenUp.get(card)]).flatMap((g) => (g?.result.stillThere?.() ? [g] : []));
+  while (there().some((g) => performance.now() - g.at < GOING_MS)) await sleep(50);
+  const [stuck] = there();
+  if (stuck && !stuck.told) {
+    stuck.told = true;
+    // (Nobody knows which card Vulkan has picked for the processor's.)
+    const name = stuck.cand.hwAccel === 'none' ? 'a graphics card (tone mapping with libplacebo)' : stuck.cand.deviceName ?? stuck.cand.label;
+    log.warn(`The last test program on ${name} is stuck and can't be ended, so a new test was left out. Restarting the computer helps.`);
+  }
+  return stuck;
+}
+
+/** One test on one card. While the program of an earlier one is stuck there, the answer is the same as before. */
+async function testOn(card: string, args: string[], cand: Candidate): Promise<RunResult> {
+  const stuck = await stuckOn(card);
+  if (stuck) return stuck.result;
+  givenUp.delete(card);
+  const result = await hardwareTest.run(args);
+  if (result.stillThere) givenUp.set(card, { result, cand, at: performance.now() });
+  return result;
+}
+
+const NOT_TESTED = 'not tested';
+const methodId = (cand: Candidate) => `${cand.hwAccel}:${cand.device ?? cand.gpuIndex ?? 'default'}`;
+/** The card a method is for: some have more than one (Intel: VA-API and Quick Sync). */
+const cardOf = (cand: Candidate) => cand.deviceKey ?? methodId(cand);
+
+/** What there is to say about a method before its test: it waits for its turn, or it can't be tested here. */
+function untried(cand: Candidate): HwMethodResult {
+  const encode = Object.fromEntries(CODECS.map((c) => [c, { ...skipped(NOT_TESTED), encoder: encoderFor(cand.hwAccel, c) }])) as HwMethodResult['encode'];
+  return {
+    id: methodId(cand), hwAccel: cand.hwAccel, label: cand.label, device: cand.device, gpuIndex: cand.gpuIndex, deviceName: cand.deviceName,
+    ...(cand.cudaIndex !== undefined ? { cudaIndex: cand.cudaIndex } : {}), ...(cand.qsvApi ? { qsvApi: cand.qsvApi } : {}), ...(cand.deviceKey ? { deviceKey: cand.deviceKey } : {}),
+    ...(cand.driverVersion ? { driverVersion: cand.driverVersion } : {}),
+    available: !cand.unavailable, works: false, error: cand.unavailable ?? NOT_TESTED, encode, decode: null, tenBit: null,
+    toneMapping: { path: null, tried: [] }, fps: null, recommended: false, notes: [], ...(cand.unavailable ? {} : { incomplete: true }),
+  };
+}
+
+/** A result of which a test ran into its time limit. */
+const timedOut = (m: HwMethodResult, at = new Date().toISOString()) => Object.assign(m, { incomplete: true, timedOutAt: at });
+
+/** What this converter can do. */
+interface Build { platform: string; encoders: Set<string>; filters: Set<string>; pixFmts: Set<string>; features: FfmpegFeatures }
+interface Samples { h264: string | null; hdr: string | null }
+
+/** The tests of one method. */
+class MethodTests {
+  readonly sw: boolean;
+  readonly target: HwTarget;
+  /** One of them wasn't done in time. */
+  late = false;
+
+  constructor(readonly cand: Candidate, readonly build: Build) {
+    this.sw = cand.hwAccel === 'none';
+    this.target = { hw: cand.hwAccel, platform: build.platform, vaapiDevice: cand.device ?? getSettings().transcoding.vaapiDevice, gpuIndex: cand.cudaIndex ?? cand.gpuIndex ?? 0, qsvApi: cand.qsvApi };
+  }
+
+  /**
+   * No more of them: a card that has hung once would hang again, and each time cost the whole time limit. (The processor goes on:
+   * one that is late with libplacebo has waited for a card.)
+   */
+  get over(): boolean {
+    return this.late && !this.sw;
+  }
+
+  async run(args: string[], toneMap: ToneMapPath | null = null): Promise<RunResult> {
+    // The processor's own tests always run: what is stuck in a card's driver says nothing about it. Only its tone mapping with
+    // libplacebo (Vulkan) runs on a card.
+    const r = await (!this.sw ? testOn(cardOf(this.cand), args, this.cand) : toneMap === 'libplacebo' ? testOn(ANY_CARD, args, this.cand) : hardwareTest.run(args));
+    this.late ||= r.timedOut;
+    return r;
+  }
+}
+
+/** A method's first tests, which need no test clip: what it encodes. */
+async function testEncoders(tests: MethodTests): Promise<HwMethodResult> {
+  const { cand, build, target, sw } = tests;
+  const base: HwMethodResult = { ...untried(cand), error: null };
+  delete base.incomplete;
   // 1) Encode: testsrc2 → scale → encode, per codec. Software only tests H.264 (HEVC/AV1 are hardware-only at runtime).
   for (const codec of CODECS) {
     const enc = encoderFor(cand.hwAccel, codec);
     if (!enc) { base.encode[codec] = { ...skipped(`${cand.label} has no ${codec.toUpperCase()} encoder`), encoder: null }; continue; }
     if (sw && codec !== 'h264') { base.encode[codec] = { ...skipped('HEVC/AV1 are only encoded with hardware'), encoder: enc }; continue; }
-    if (!ctx.encoders.has(enc)) { base.encode[codec] = { ...skipped(`${enc} is not in this ffmpeg build`), encoder: enc }; continue; }
+    if (!build.encoders.has(enc)) { base.encode[codec] = { ...skipped(`${enc} is not in this ffmpeg build`), encoder: enc }; continue; }
     if (codec !== 'h264' && !base.encode.h264.works) { base.encode[codec] = { ...skipped('H.264 encoding failed, so this was not tried'), encoder: enc }; continue; }
-    let r = await runFfmpeg(testArgs(target, { codec, input: 'testsrc', toneMap: null, decode: false, features: ctx.features }));
+    if (tests.over) continue;
+    let r = await tests.run(testArgs(target, { codec, input: 'testsrc', toneMap: null, decode: false, features: build.features }));
     let lowPower = false;
-    if (!r.ok && LOW_POWER_RETRY[cand.hwAccel]) {
-      const lp = await runFfmpeg(testArgs(target, { codec, input: 'testsrc', toneMap: null, decode: false, lowPower: true, features: ctx.features }));
+    if (!r.ok && !tests.over && LOW_POWER_RETRY[cand.hwAccel]) {
+      const lp = await tests.run(testArgs(target, { codec, input: 'testsrc', toneMap: null, decode: false, lowPower: true, features: build.features }));
       if (lp.ok) { r = lp; lowPower = true; }
     }
     base.encode[codec] = { ...fromRun(r), encoder: enc };
@@ -394,79 +544,96 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
   }
   base.works = base.encode.h264.works;
   base.fps = base.encode.h264.fps;
-  if (!base.works) {
-    base.error = base.encode.h264.error;
-    return base;
-  }
+  if (!base.works) base.error = base.encode.h264.error;
+  return tests.late ? timedOut(base) : base;
+}
+
+/** Its other tests, when it encodes H.264: what it decodes, tone mapping and subtitles. */
+async function testRest(encoded: HwMethodResult, tests: MethodTests, samples: Samples): Promise<HwMethodResult> {
+  if (!encoded.works) return encoded;
+  const { cand, build, target } = tests;
+  const base: HwMethodResult = { ...encoded, toneMapping: { path: null, tried: [] }, notes: [...encoded.notes] };
   const h264LowPower = !!(base.encode.h264 as { lowPower?: boolean }).lowPower;
 
   // 2) Hardware decode of H.264 (decode-only: the frames must come out of the GPU decoder, see decodeTestArgs).
-  const swFormats = ctx.pixFmts.has('nv15') ? ['nv15'] : [];
+  const swFormats = build.pixFmts.has('nv15') ? ['nv15'] : [];
   const decodeTest = async (input: string | null, missing: string, tenBit = false) => {
+    // (First of all: what decodes on the CPU has no such test, with a clip or without one.)
+    const a = decodeTestArgs(target, input ?? '', swFormats, tenBit);
+    if (!a) return skipped(`${cand.label} decodes on the CPU`);
     if (!input) return skipped(missing);
-    const a = decodeTestArgs(target, input, swFormats, tenBit);
-    return a ? fromRun(await runFfmpeg(a)) : skipped(`${cand.label} decodes on the CPU`);
+    return tests.over ? skipped(NOT_TESTED) : fromRun(await tests.run(a));
   };
-  base.decode = await decodeTest(ctx.samples.h264, 'No H.264 test clip');
+  base.decode = await decodeTest(samples.h264, 'No H.264 test clip');
   // 3) 10-bit HEVC decode.
-  base.tenBit = await decodeTest(ctx.samples.hdr, 'No 10-bit test clip (needs libx265)', true);
+  base.tenBit = await decodeTest(samples.hdr, 'No 10-bit test clip (needs libx265)', true);
   // 4) HDR → SDR tone-mapping: the first path that works is the default. libplacebo is still tested after a GPU path
   //    won, because Dolby Vision profile 5 sources prefer it (only it applies the RPU reshaping).
-  for (const path of toneMapCandidates(cand.hwAccel, ctx.platform)) {
+  for (const path of toneMapCandidates(cand.hwAccel, build.platform)) {
+    if (tests.over) break;
     if (base.toneMapping.path && path !== 'libplacebo') continue;
-    const missing = TONEMAP_FILTERS[path].filter((f) => !ctx.filters.has(f));
+    const missing = TONEMAP_FILTERS[path].filter((f) => !build.filters.has(f));
     if (missing.length) { base.toneMapping.tried.push({ path, ...skipped(`ffmpeg has no ${missing.join(', ')} filter`) }); continue; }
-    if (!ctx.samples.hdr) { base.toneMapping.tried.push({ path, ...skipped('No HDR test clip (needs libx265)') }); continue; }
-    const r = fromRun(await runFfmpeg(testArgs(target, { codec: 'h264', input: ctx.samples.hdr, toneMap: path, decode: true, lowPower: h264LowPower, features: ctx.features })));
+    if (!samples.hdr) { base.toneMapping.tried.push({ path, ...skipped('No HDR test clip (needs libx265)') }); continue; }
+    const r = fromRun(await tests.run(testArgs(target, { codec: 'h264', input: samples.hdr, toneMap: path, decode: true, lowPower: h264LowPower, features: build.features }), path));
     base.toneMapping.tried.push({ path, ...r });
     if (r.works && !base.toneMapping.path) base.toneMapping.path = path;
   }
+  const noToneMapping = !base.toneMapping.path && !tests.over;
   // 5) Subtitle burn-in on the GPU: hardware decode → overlay of a translucent RGBA picture (what an image subtitle or a
   //    libass canvas becomes) → encode. Playback only overlays on the GPU after this passed.
   const ovFilter = GPU_OVERLAY_FILTER[cand.hwAccel];
   if (ovFilter) {
-    const a = ctx.samples.h264 ? overlayTestArgs(target, ctx.samples.h264, h264LowPower, ctx.features) : null;
-    base.overlay = !ctx.filters.has(ovFilter) ? skipped(`ffmpeg has no ${ovFilter} filter`) : !a ? skipped('No H.264 test clip') : fromRun(await runFfmpeg(a));
+    const a = samples.h264 ? overlayTestArgs(target, samples.h264, h264LowPower, build.features) : null;
+    base.overlay = !build.filters.has(ovFilter) ? skipped(`ffmpeg has no ${ovFilter} filter`) : !a ? skipped('No H.264 test clip') : tests.over ? skipped(NOT_TESTED) : fromRun(await tests.run(a));
     if (base.overlay && !base.overlay.works && !base.overlay.skipped) base.notes.push('Subtitles are burned in on the CPU: the GPU overlay test failed.');
   }
   if (base.decode && !base.decode.works && !base.decode.skipped) base.notes.push('Hardware decoding failed; encoding still works (frames are decoded on the CPU).');
   if (base.tenBit && !base.tenBit.works && !base.tenBit.skipped) base.notes.push('10-bit HEVC could not be decoded on this device.');
   if (cand.hwAccel === 'vaapi' && /amd|radeon|radeonsi/i.test(`${cand.deviceName}`)) base.notes.push('AMD on Linux uses VA-API through Mesa (radeonsi).');
-  if (!base.toneMapping.path) base.notes.push('No HDR tone-mapping path works; HDR sources would look washed out on SDR screens.');
-  return base;
+  if (noToneMapping) base.notes.push('No HDR tone-mapping path works; HDR sources would look washed out on SDR screens.');
+  return tests.late ? timedOut(base) : base;
+}
+
+/** All tests of a method. */
+async function testMethod(cand: Candidate, build: Build, samples: Samples): Promise<HwMethodResult> {
+  const tests = new MethodTests(cand, build);
+  return testRest(await testEncoders(tests), tests, samples);
 }
 
 /**
  * QSV on Windows: when it fails over D3D11, test it again over DXVA2. Intel's older runtime (6th–10th gen iGPUs) can't
- * use D3D11 texture arrays, which the upload and decode paths need, but works through DXVA2. Exported for tests.
+ * use D3D11 texture arrays, which the upload and decode paths need, but works through DXVA2. One that hangs over D3D11 is
+ * left alone. Exported for tests.
  */
 export async function withQsvFallback(first: HwMethodResult, cand: Candidate, test: (c: Candidate) => Promise<HwMethodResult>): Promise<HwMethodResult> {
-  if (cand.hwAccel !== 'qsv' || cand.qsvApi !== 'd3d11' || !first.available || first.works) return first;
+  if (cand.hwAccel !== 'qsv' || cand.qsvApi !== 'd3d11' || !first.available || first.works || first.incomplete) return first;
   const second = await test({ ...cand, qsvApi: 'dxva2' });
   if (second.works) {
     second.notes.unshift(`Runs over DXVA2: the D3D11 test failed (${first.error ?? 'unknown error'}). This is normal for 6th–10th gen Intel graphics.`);
     return second;
   }
   first.notes.push(`Also tried over DXVA2: ${second.error ?? 'failed'}.`);
-  return first;
+  return second.incomplete ? timedOut(first, second.timedOutAt) : first;
 }
 
 /* ------------------------------ public ------------------------------- */
-
-let inflight: Promise<HwDetectReport> | null = null;
 
 export const cachedReport = () => getDetectReport();
 
 /**
  * Startup hook: load the persisted report and, when none is valid for the current settings and ffmpeg build, run
  * detection in the background (skipped under `node --test`, with MEDIAMAX_NO_HWDETECT=1, and without ffmpeg).
- * Never blocks; transcoder.ts also does this lazily on the first playback decision.
+ * Never blocks; transcoder.ts also does this lazily on the first playback decision. Under the same conditions it also looks whether
+ * the graphics cards are still those of the report (the scheduled task does so later on).
  */
 export function initHardwareDetection(): void {
   try {
     initDetectReport();
     const cached = getDetectReport();
-    if (cached) autoApplyRecommendation(cached);
+    // (A test that was broken off hasn't seen all cards. One that got to its end has switched on what it recommends itself.)
+    if (cached && !cached.incomplete) autoApplyRecommendation(cached);
+    if (autoDetectEnabled()) watchHardware();
   } catch (e) {
     log.warn(`Hardware detect cache: ${(e as Error).message}`);
   }
@@ -500,72 +667,267 @@ export function autoApplyRecommendation(report: HwDetectReport, env: NodeJS.Proc
   return true;
 }
 
-/** Run detection (concurrent callers share one run; `progress` gets 0–100 from the caller that started it). */
-export function detectHardware(progress?: (p: number) => void): Promise<HwDetectReport> {
-  inflight ??= runDetection(progress).finally(() => { inflight = null; });
-  return inflight;
+interface TestListener { running?: (on: boolean) => void; stored?: (r: HwDetectReport) => void }
+const listeners = new Set<TestListener>();
+
+/**
+ * Hear when tests begin and when none is left to do, and each report they store: only the last one of a test has no `part`. Call
+ * what this answers to hear no more.
+ */
+export function onHardwareTest(l: TestListener): () => void {
+  listeners.add(l);
+  return () => void listeners.delete(l);
 }
 
-/** Identity of the GPUs/adapters and their drivers (VA-API driver strings carry the version), for change detection. */
-function devicesFingerprint(devices: HwDevice[]): string {
-  return JSON.stringify(devices.map((d) => [d.kind, d.path, d.index, d.vendor, d.name, d.driver].join('|')).sort());
+type Progress = (p: number) => void;
+
+/** How many tests run or wait, and the end of the last of them: they go one after the other. */
+let inLine = 0;
+let line: Promise<unknown> = Promise.resolve();
+/** The test of everything, while it runs or waits. */
+let whole: Promise<HwDetectReport> | null = null;
+
+function inTurn(test: () => Promise<HwDetectReport>): Promise<HwDetectReport> {
+  if (!inLine++) for (const l of listeners) l.running?.(true);
+  const turn = line.then(test).finally(() => {
+    if (!--inLine) for (const l of listeners) l.running?.(false);
+  });
+  line = turn.catch(() => {});
+  return turn;
+}
+
+/** Test everything (concurrent callers share one test; `progress` gets 0–100 from the caller that asked first). */
+export function detectHardware(progress?: Progress): Promise<HwDetectReport> {
+  whole ??= inTurn(() => runDetection(progress).finally(() => {
+    whole = null;
+  }));
+  return whole;
 }
 
 /**
- * The scheduled "Detect transcoding hardware" task: re-test only when there is no valid report (ffmpeg build or device
- * settings changed) or the GPUs/drivers differ from the ones the report saw (a card added, removed or swapped, a driver
- * update). `force` (Run now) always re-tests. Returns whether detection ran.
+ * Test these devices (their keys) with everything, and whatever has changed by then; the others keep their results. A test of
+ * everything that runs or waits does it as well. Without a report to start from it becomes one. It fails, and leaves the report as
+ * it is, when ffmpeg doesn't say what it can do.
  */
-export async function detectIfChanged(progress?: (p: number) => void, force = false, devices: () => HwDevice[] | Promise<HwDevice[]> = () => findDevices(process.platform)): Promise<boolean> {
-  let cached = getDetectReport(false);
-  if (!force && cached) {
-    const now = devicesFingerprint(await devices());
-    // (Somebody may have pressed "Detect hardware" or changed the device settings in the meantime.)
-    cached = getDetectReport(false);
-    if (cached && now === devicesFingerprint(cached.devices)) {
-      log.debug('Hardware unchanged since the last detection');
-      return false;
-    }
+export function testDevices(keys: string[], progress?: Progress): Promise<HwDetectReport> {
+  return whole ?? inTurn(() => runDetection(progress, keys));
+}
+
+/** Its test was broken off, by a restart or because something went wrong. (A card that hangs doesn't do that: it has an incomplete method.) */
+const brokenOff = (r: HwDetectReport) => !!r.part || (!!r.incomplete && !r.methods.some((m) => m.incomplete));
+
+/** The part of a report that says what it is about. */
+const listed = ({ devices, runsIn }: Pick<HwDetectReport, 'devices' | 'runsIn'>) => ({ devices, ...(runsIn ? { runsIn } : {}) });
+
+/** When the cards are looked at again while something is open: first after `soonMs`, then every `hourMs`. (Tests shorten them.) */
+export const watchTiming = { firstMs: 5000, soonMs: 600_000, hourMs: 3_600_000 };
+/** Watches hear after each look and each test, whoever wanted it, whether something is open. */
+const watches = new Set<(open: boolean) => void>();
+const tellWatches = (open: boolean) => {
+  for (const hear of watches) hear(open);
+};
+
+/**
+ * Look at the cards after `firstMs`, and again for as long as something was different, nobody answered or something is incomplete:
+ * Windows may still be starting, or in the middle of installing a driver. `restMs`: and then this often. Call what this answers to
+ * end it.
+ */
+export function watchHardware({ firstMs = watchTiming.firstMs, restMs }: { firstMs?: number; restMs?: number } = {}): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  let ended = false;
+  /** It has looked again since something is open. */
+  let again = false;
+  const lookIn = (ms: number, open: boolean) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      again = open;
+      lookAtCards({ wanted: () => !ended }).catch((e) => {
+        log.warn(`Could not look at the graphics cards: ${(e as Error).message}`);
+        if (!ended) hear(true);
+      });
+    }, ms).unref();
+  };
+  const hear = (open: boolean) => {
+    if (open) return lookIn(again ? watchTiming.hourMs : watchTiming.soonMs, true);
+    again = false;
+    clearTimeout(timer);
+    if (restMs !== undefined) lookIn(restMs, false);
+  };
+  watches.add(hear);
+  lookIn(firstMs, false);
+  return () => {
+    ended = true;
+    watches.delete(hear);
+    clearTimeout(timer);
+  };
+}
+
+/**
+ * Compares the graphics cards with those of the last report, and tests what has changed or was left incomplete (everything when
+ * there is no valid report: another ffmpeg build or other device settings). Answers whether there was something. `wanted`: whether
+ * whoever looks is still there once the cards are known.
+ */
+async function lookAtCards({ progress, cards = () => hardwareTest.cards(), wanted = () => true }: { progress?: Progress; cards?: () => Cards; wanted?: () => boolean }): Promise<boolean> {
+  /** It has met a test: what that has left incomplete is for the next look. */
+  let met = false;
+  const untilNoTest = async () => {
+    for (; inLine; met = true) await line;
+  };
+  await untilNoTest();
+  const now = cardList(await cards());
+  // (Somebody may have pressed "Detect hardware" or changed the device settings in the meantime.)
+  await untilNoTest();
+  if (!wanted()) return false;
+  const last = getDetectReport(false);
+  let found = true;
+  if (!last || (!met && brokenOff(last))) {
+    log.info(`${last ? 'The last hardware test was broken off' : 'There is no valid hardware test'}: testing everything`);
+    await detectHardware(progress);
+  } else {
+    const { devices, runsIn, test, gone } = compareCards(last, now);
+    const before = last.devices ?? [];
+    const incomplete = met ? [] : last.methods.filter((m) => m.incomplete).map((m) => m.deviceKey ?? m.id);
+    const names = (keys: string[]) => keys.map((key) => [...devices, ...before].find((d) => deviceKeyOf(d) === key)?.name ?? key).join(', ');
+    if (test.length) log.info(`New, with another driver or run in another way since the last hardware test: ${names(test)}`);
+    if (gone.length) log.info(`Gone since the last hardware test: ${names(gone)}`);
+    if (incomplete.length) log.info(`Not completely tested in the last hardware test: ${names(incomplete)}`);
+    found = test.length + gone.length + incomplete.length > 0;
+    // (A version that wasn't known before, or another number for a card, is only stored.)
+    if (found || !isDeepStrictEqual(devices, before) || runsIn !== (last.runsIn ?? null)) await testDevices([...test, ...incomplete], progress);
+    else log.debug('Hardware unchanged since the last hardware test');
   }
-  if (cached && !force) log.info('GPUs or drivers changed since the last hardware detection: testing again');
+  if (now.unanswered.length) log.info(`Nobody has said which graphics cards there are (${now.unanswered.join(', ')}): the last list still holds`);
+  tellWatches(found || now.unanswered.length > 0 || !!getDetectReport(false)?.incomplete);
+  return found;
+}
+
+/**
+ * The scheduled "Detect transcoding hardware" task: a look at the cards (lookAtCards). `force` (Run now) always tests everything.
+ * Returns whether there was something to do.
+ */
+export async function detectIfChanged(progress?: Progress, force = false, cards?: () => Cards): Promise<boolean> {
+  if (!force) return lookAtCards({ progress, cards });
   await detectHardware(progress);
   return true;
 }
 
-async function runDetection(progress?: (p: number) => void): Promise<HwDetectReport> {
+/** `asked`: only the devices with these keys. */
+async function runDetection(progress?: Progress, asked?: string[]): Promise<HwDetectReport> {
   const t0 = Date.now();
   const platform = process.platform;
   const versionOut = await cmd(config.ffmpeg, ['-hide_banner', '-version']);
   const version = versionOut?.match(/ffmpeg version (\S+)/)?.[1] ?? null;
   const hwaccels = parseHwaccels((await cmd(config.ffmpeg, ['-hide_banner', '-hwaccels'])) ?? '');
-  const encoders = await ffmpegCaps('-encoders');
-  const filters = await ffmpegCaps('-filters');
-  const pixFmts = await ffmpegCaps('-pix_fmts');
+  /** The questions to which ffmpeg hasn't given a whole answer. */
+  const unsaid = versionOut === null ? ['-version'] : [];
+  const caps = async (kind: Parameters<typeof ffmpegCaps>[0]) => {
+    const answer = await ffmpegCaps(kind);
+    if (!answer.whole) unsaid.push(kind);
+    return answer.list;
+  };
+  const encoders = await caps('-encoders');
+  const filters = await caps('-filters');
+  const pixFmts = await caps('-pix_fmts');
+  const list = cardList(await hardwareTest.cards());
+  const last = getDetectReport(false);
+  const { devices, runsIn, test, gone } = last ? compareCards(last, list) : { ...list, test: [], gone: [] };
+  /** The devices to test. null: all of them. */
+  const only = asked && last && !brokenOff(last) ? new Set([...asked, ...test]) : null;
+  // With half a list a card would fail for good that has only been given a new driver, and a worker's other devices would lose
+  // their films. (Programs are slow while a computer starts or a driver is being installed.)
+  if (only && unsaid.length) {
+    tellWatches(true);
+    throw new Error(`ffmpeg hasn't said what it can do (${unsaid.join(', ')}), so nothing was tested`);
+  }
   await askFeatures();
   const features: FfmpegFeatures = { openclBt2390: ffmpegFeatures().openclBt2390, hasFilter: (f) => filters.has(f) };
-  const devices = await findDevices(platform);
+  const said = { version, encoders: [...encoders].filter((e) => RELEVANT_ENCODER.test(e)).sort(), filters: [...filters].filter((f) => RELEVANT_FILTER.test(f)).sort() };
+  // A report is for one ffmpeg build only. So in a test of single devices the rest stays as it is: there a question that has failed
+  // looks like a no. (Observed build features: not part of the shared type; kept in the persisted report for diagnostics.)
+  const ffmpeg: HwDetectReport['ffmpeg'] = only
+    ? { ...last!.ffmpeg, ...said }
+    : Object.assign({ path: config.ffmpeg, hwaccels, ...said }, { features: { openclBt2390: !!features.openclBt2390, subtitlesAlpha: ffmpegFeatures().subtitlesAlpha } });
   const candidates = planCandidates(platform, devices, encoders);
-  const samples = versionOut ? await ensureSamples(encoders) : { h264: null, hdr: null, notes: ['ffmpeg was not found.'] };
-  const methods: HwMethodResult[] = [];
-  progress?.(5);
-  for (const [i, cand] of candidates.entries()) {
-    if (!versionOut) cand.unavailable = `ffmpeg not found at ${config.ffmpeg}`;
-    const ctx = { platform, encoders, filters, pixFmts, features, samples };
-    methods.push(await withQsvFallback(await testMethod(cand, ctx), cand, (c) => testMethod(c, ctx)));
-    progress?.(Math.round(5 + ((i + 1) / candidates.length) * 95));
-  }
-  const recommendation = recommend(methods);
-  for (const m of methods) m.recommended = m.id === recommendation.id;
-  if (samples.notes.length) methods.find((m) => m.hwAccel === 'none')?.notes.push(...samples.notes);
-  const report: HwDetectReport = {
-    ranAt: new Date().toISOString(), durationMs: Date.now() - t0, platform, arch: process.arch,
-    ffmpeg: { path: config.ffmpeg, version, hwaccels, encoders: [...encoders].filter((e) => RELEVANT_ENCODER.test(e)).sort(), filters: [...filters].filter((f) => RELEVANT_FILTER.test(f)).sort() },
-    devices, methods, recommendation,
+  if (!versionOut) for (const cand of candidates) cand.unavailable = `ffmpeg not found at ${config.ffmpeg}`;
+  const build: Build = { platform, encoders, filters, pixFmts, features };
+  /** The results that this test leaves as they are. */
+  const kept = candidates.map((cand) => (only && cand.deviceKey && !only.has(cand.deviceKey) ? last!.methods.find((m) => m.hwAccel === cand.hwAccel && m.deviceKey === cand.deviceKey) : undefined));
+  /** In the report's order. What hasn't been tested yet is as the last report has it. */
+  const methods = candidates.map((cand, i) => (kept[i] ? asPlacedNow(kept[i], untried(cand)) : untilTested(untried(cand), last?.methods)));
+  const keys = candidates.map(cardOf);
+  // What is stuck on a card that has gone keeps no other one from its test. (On which card a program of Vulkan's is nobody knows:
+  // it can have been that one.)
+  for (const card of givenUp.keys()) if (card === ANY_CARD ? gone.length : !keys.includes(card)) givenUp.delete(card);
+  /**
+   * Those that this test, or the last one of their card, has left out because their card hangs. What is known of them still holds,
+   * but isn't complete.
+   */
+  const leftOut = new Set(kept.flatMap((m, i) => (m?.incomplete && !m.timedOutAt ? [i] : [])));
+  const reportOf = (more: Pick<HwDetectReport, 'ranAt' | 'durationMs' | 'devices' | 'runsIn' | 'incomplete' | 'part'>): HwDetectReport => {
+    // (A card that hangs isn't recommended, or switched on, for what it could do in an earlier test.)
+    const recommendation = recommend(methods.filter((_, i) => !leftOut.has(i)));
+    return { ...more, platform, arch: process.arch, ffmpeg, methods: methods.map((m) => ({ ...m, recommended: m.id === recommendation.id })), recommendation };
   };
-  // Observed build features (not part of the shared type; kept in the persisted report for diagnostics).
-  Object.assign(report.ffmpeg, { features: { openclBt2390: !!features.openclBt2390, subtitlesAlpha: ffmpegFeatures().subtitlesAlpha } });
-  setDetectReport(report);
+  const store = (report: HwDetectReport, forget?: string[]) => {
+    setDetectReport(report, forget);
+    for (const l of listeners) l.stored?.(report);
+  };
+  /**
+   * What is known by now, also for the next start if this one ends before the test does. It is as old as the last test, and has
+   * that one's devices: another card or driver is still news after that.
+   */
+  const storeSoFar = () => store(reportOf({ ranAt: last?.ranAt ?? new Date(t0).toISOString(), durationMs: last?.durationMs ?? 0, ...listed(last ?? { devices, runsIn }), incomplete: true, part: true }), []);
+  progress?.(5);
+
+  const cpu = candidates.findIndex((cand) => cand.hwAccel === 'none');
+  const processor = new MethodTests(candidates[cpu], build);
+  let encoded = untried(candidates[cpu]);
+  if (!kept[cpu] && encoded.available) {
+    // This one needs no test clip, and making those takes a while. (Of its other tests the last report tells until then.)
+    encoded = await testEncoders(processor);
+    const before = methods[cpu];
+    methods[cpu] = !encoded.works ? encoded : before.works ? { ...before, encode: encoded.encode, fps: encoded.fps } : { ...encoded, incomplete: true };
+    storeSoFar();
+  }
+  const timedOutAt = methods.map((m) => (m.timedOutAt ? Date.parse(m.timedOutAt) : 0));
+  /**
+   * The methods of the cards, one card after the other. On each card the one at which it has hung comes last (of several the one
+   * that did so last): it ends the test of its card if it does so again, and the others would never get their turn.
+   */
+  const cards = candidates.flatMap((cand, i) => (i === cpu || cand.unavailable || kept[i] ? [] : [i])).sort((a, b) => keys.indexOf(keys[a]) - keys.indexOf(keys[b]) || timedOutAt[a] - timedOutAt[b]);
+  const samples = versionOut && (cards.length || !kept[cpu]) ? await ensureSamples(encoders) : { h264: null, hdr: null, notes: ['ffmpeg was not found.'] };
+  if (!kept[cpu]) {
+    const tested = await testRest(encoded, processor, samples);
+    methods[cpu] = { ...tested, notes: [...tested.notes, ...samples.notes] };
+  }
+  /** Cards that have hung in this test. */
+  const hung = new Set<string>();
+  /** Whether the card hangs, now or since an earlier test that was for another method. */
+  const hangs = async (i: number) => {
+    if (hung.has(keys[i])) return true;
+    const stuck = await stuckOn(keys[i]);
+    return !!stuck && stuck.cand.hwAccel !== candidates[i].hwAccel;
+  };
+  const progressAfter = (done: number) => progress?.(Math.round(5 + (done / (1 + cards.length)) * 95));
+  progressAfter(1);
+  for (const [done, i] of cards.entries()) {
+    if (await hangs(i)) {
+      methods[i] = { ...methods[i], incomplete: true };
+      leftOut.add(i);
+    } else {
+      storeSoFar();
+      methods[i] = await withQsvFallback(await testMethod(candidates[i], build, samples), candidates[i], (c) => testMethod(c, build, samples));
+      if (methods[i].incomplete) hung.add(keys[i]);
+    }
+    progressAfter(2 + done);
+  }
+  const durationMs = Date.now() - t0;
+  // (How old the results of a report are goes by its last test of everything.)
+  const when = only ? { ranAt: last!.ranAt, durationMs: last!.durationMs } : { ranAt: new Date().toISOString(), durationMs };
+  const report = reportOf({ ...when, ...listed({ devices, runsIn }), ...(methods.some((m) => m.incomplete) ? { incomplete: true } : {}) });
+  store(report, only ? [...only, ...gone] : undefined);
   autoApplyRecommendation(report);
-  log.info(`Hardware detection: ${methods.filter((m) => m.works).map((m) => m.id).join(', ') || 'nothing works'} — recommend ${recommendation.hwAccel} (${report.durationMs} ms)`);
+  log.info(`Hardware detection: ${methods.filter((m) => m.works).map((m) => m.id).join(', ') || 'nothing works'} — recommend ${report.recommendation.hwAccel} (${durationMs} ms)`);
+  if (report.incomplete || list.unanswered.length) tellWatches(true);
   return report;
 }

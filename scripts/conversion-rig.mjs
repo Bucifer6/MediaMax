@@ -18,7 +18,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { freePort, sleep } from './screenshots/lib/server.mjs';
+import { cleanEnv, findProgram, halt, pids, round, running, runScript, say, stat, until, VibeServer, wait } from './lib/programs.mjs';
+import { sleep } from './screenshots/lib/server.mjs';
 
 const HELP = `node scripts/conversion-rig.mjs <check...> [options]
 
@@ -90,53 +91,17 @@ function checkValues(given) {
 
 const WINDOWS = process.platform === 'win32';
 const LINUX = process.platform === 'linux';
-const EXE = WINDOWS ? '.exe' : '';
 /** The length of a part with the server's own settings. */
 const PART_S = 4;
-const say = (text) => console.error(`${new Date().toISOString().slice(11, 19)}  ${text}`);
-const round = (n, digits = 1) => Number(n.toFixed(digits));
 const sum = (list) => list.reduce((a, b) => a + b, 0);
-
-/** Set when a check can't go on: a player that is open has lost its session, or a server has ended. */
-let broken = null;
-/** Set when the whole script is broken off: then `broken` stays, and no server is started any more. */
-let over = false;
-/** Waits until `test` gives something, looking often. */
-async function until(test, seconds, what) {
-  const end = performance.now() + seconds * 1000;
-  for (;;) {
-    if (broken) throw broken;
-    const it = await test();
-    if (it) return it;
-    if (performance.now() > end) throw new Error(`${what}: not within ${seconds} s`);
-    await sleep(25);
-  }
-}
-const wait = (seconds) => {
-  const end = performance.now() + seconds * 1000;
-  return until(() => performance.now() >= end, seconds + 60, 'waiting');
-};
 
 /* ------------------------------ the converters ------------------------------ */
 
 const root = path.resolve(options.root ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
 
 /** How the server in --root is started, and where its converters are. */
-function program() {
-  const built = path.join(root, 'server/dist/index.js');
-  const packed = path.join(root, `vibe${EXE}`);
-  const folder = options.ffmpeg && path.resolve(options.ffmpeg);
-  if (fs.existsSync(built)) {
-    const shipped = path.join(root, 'build/ffmpeg');
-    return { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', built], folder: folder ?? (fs.existsSync(path.join(shipped, `ffmpeg${EXE}`)) ? shipped : null) };
-  }
-  if (fs.existsSync(packed)) return { command: packed, args: [], folder: folder ?? root };
-  throw new Error(`${root} is neither a checkout that was built (npm run build) nor an unpacked release`);
-}
-const converter = (name) => {
-  const { folder } = program();
-  return folder ? path.join(folder, name + EXE) : name;
-};
+const program = () => findProgram(root, options.ffmpeg);
+const converter = (name) => program().converter(name);
 
 function run(command, args) {
   const r = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 1 << 26 });
@@ -208,18 +173,29 @@ exec "${converter('ffmpeg')}" "$@"
 const FILMS = ['Rig Alpha', 'Rig Bravo', 'Rig Charlie', 'Rig Delta'];
 const FILM_MINUTES = 40;
 const TWO_COPIES = 'Rig Echo';
+/** Goes up when the films are made another way, so that a folder of --films that was made before is made again. */
+const FILMS_VERSION = 2;
+
+/** Vibe takes a film for HDR only by these marks, and some converters leave them out of the file they write. */
+function checkHdr(file) {
+  const [picture] = JSON.parse(run(converter('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_transfer,color_primaries', '-of', 'json', file])).streams;
+  for (const [field, wanted] of [['color_transfer', 'smpte2084'], ['color_primaries', 'bt2020']]) {
+    if (picture[field] !== wanted) throw new Error(`the 4K film has no HDR mark (${field} ${picture[field] ?? 'unknown'})`);
+  }
+}
 
 function makeFilms(folder) {
   const file = (title, more = '') => path.join(folder, `${title} (2001)`, `${title} (2001)${more}.mkv`);
   const done = path.join(folder, 'made.txt');
-  if (fs.existsSync(done)) return;
+  const made = `Films for scripts/conversion-rig.mjs, version ${FILMS_VERSION}. Test pictures, nothing else.\n`;
+  if (fs.existsSync(done) && fs.readFileSync(done, 'utf8') === made) return;
   say(`Making the films in ${folder}`);
   for (const title of [...FILMS, TWO_COPIES]) fs.mkdirSync(path.dirname(file(title)), { recursive: true });
   const ffmpeg = (...args) => run(converter('ffmpeg'), ['-hide_banner', '-v', 'error', '-nostdin', '-y', ...args]);
   const stretch = path.join(folder, 'stretch.mkv');
-  /** A short stretch is encoded and then repeated without encoding it again. */
-  const film = (minutes, out, size, noise, video, sound) => {
-    ffmpeg('-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=24,noise=alls=${noise}:allf=t`, '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000', '-t', '20', ...video, '-g', '48', ...sound, stretch);
+  /** A short stretch is encoded and then repeated without encoding it again. `marks`: a filter that is added to the picture's. */
+  const film = (minutes, out, size, noise, video, sound, marks = '') => {
+    ffmpeg('-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=24,noise=alls=${noise}:allf=t${marks && `,${marks}`}`, '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000', '-t', '20', ...video, '-g', '48', ...sound, stretch);
     ffmpeg('-stream_loop', String(minutes * 3 - 1), '-i', stretch, '-map', '0', '-c', 'copy', out);
   };
   const h264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-b:v', '12M', '-maxrate', '14M', '-bufsize', '24M'];
@@ -235,32 +211,23 @@ function makeFilms(folder) {
   }
   const hdr = ['-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', '25M', '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
     '-x265-params', 'log-level=error:keyint=48:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400'];
-  film(5, file(TWO_COPIES, ' - 2160p'), '3840x2160', 4, hdr, surround);
+  // The shipped converter keeps the encoder's colour options only when the pictures it is given say the same.
+  film(5, file(TWO_COPIES, ' - 2160p'), '3840x2160', 4, hdr, surround, 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc');
+  checkHdr(file(TWO_COPIES, ' - 2160p'));
   film(5, file(TWO_COPIES, ' - 1080p'), '1920x1080', 4, h264, ['-c:a', 'aac', '-ac', '2', '-b:a', '192k']);
   fs.rmSync(stretch);
-  fs.writeFileSync(done, 'Films for scripts/conversion-rig.mjs. Test pictures, nothing else.\n');
+  fs.writeFileSync(done, made);
 }
 
 /* -------------------------------- processes -------------------------------- */
-
-/** Of /proc/<pid>/stat: its parent, its state, and the CPU seconds that it and its ended children have used. */
-function stat(pid) {
-  try {
-    const all = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    const f = all.slice(all.lastIndexOf(')') + 2).split(' ');
-    return { parent: Number(f[1]), state: f[0], cpu: (Number(f[11]) + Number(f[12])) / 100, ended: (Number(f[13]) + Number(f[14])) / 100 };
-  } catch {
-    return null;
-  }
-}
 
 /** The converters that write into this folder: { pid, args, still }. `still`: it is stopped by a signal (null: can't be seen here). */
 function converters(folder) {
   let all = [];
   if (LINUX) {
-    for (const pid of fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
+    for (const pid of pids()) {
       try {
-        all.push({ pid: Number(pid), args: fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' '), still: stat(pid)?.state === 'T' });
+        all.push({ pid, args: fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' '), still: stat(pid)?.state === 'T' });
       } catch { /* it has just ended */ }
     }
   } else if (WINDOWS) {
@@ -277,7 +244,7 @@ const convertsPicture = (p) => / -c:v (?!copy)\S+/.test(p.args);
 function cpuUsed(pid) {
   const own = LINUX && stat(pid);
   if (!own) return null;
-  const children = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map(stat).filter((s) => s?.parent === pid);
+  const children = pids().map(stat).filter((s) => s?.parent === pid);
   return { server: own.cpu, converters: own.ended + sum(children.map((c) => c.cpu + c.ended)) };
 }
 const cpuOfMachine = () => sum(os.cpus().map(({ times }) => times.user + times.nice + times.sys + times.irq)) / 1000;
@@ -290,7 +257,7 @@ const films = path.resolve(options.films ?? path.join(work, 'films'));
 const ADMIN = { username: 'admin', password: 'conversion-rig-1' };
 
 /** `log`: the lines the server has written, with their times. Of a server that runs already there are none. */
-class Server {
+class Server extends VibeServer {
   log = [];
   items = {};
 
@@ -305,41 +272,15 @@ class Server {
       return s;
     }
     s.account = ADMIN;
-    s.transcodes = path.join(work, 'transcodes');
-    const data = path.join(work, 'data');
-    for (const d of [s.transcodes, data]) fs.mkdirSync(d, { recursive: true });
-    const { command, args } = program();
-    const port = await freePort();
-    s.base = `http://127.0.0.1:${port}`;
     const words = [...(options.keys ? ['keys'] : []), ...(options.signals ? ['signals'] : []), ...(options.test?.split(',') ?? []), ...test];
-    // Nothing of another Vibe on this computer, and no scheduled tasks: they ask services on the internet, and take their time.
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(VIBE|KINORA|MEDIAMAX)_/i.test(name)));
-    Object.assign(env, {
-      NODE_ENV: 'production', VIBE_DATA: data, VIBE_PORT: String(port), VIBE_HOST: '127.0.0.1', VIBE_TRANSCODE_DIR: s.transcodes, VIBE_LOG_LEVEL: 'debug', VIBE_NO_HWDETECT: '1', VIBE_NO_WATCH: '1', VIBE_NO_SCHEDULER: '1',
-      VIBE_FFMPEG: slow ?? converter('ffmpeg'), VIBE_FFPROBE: converter('ffprobe'), ...(words.length ? { VIBE_CONVERSION_TEST: words.join(',') } : {}),
-    });
     s.words = words.join(',');
-    if (over) throw broken;
-    s.child = spawn(command, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    running.add(s);
-    const file = fs.createWriteStream(path.join(work, 'server.log'), { flags: 'a' });
-    for (const stream of [s.child.stdout, s.child.stderr]) {
-      let rest = '';
-      stream.setEncoding('utf8').on('data', (d) => {
-        file.write(d);
-        const lines = (rest + d).split('\n');
-        rest = lines.pop();
-        for (const line of lines) s.log.push({ at: Date.parse(line.slice(0, 24)) || Date.now(), text: line.slice(25) });
-      });
-    }
-    s.gone = new Promise((resolve) => s.child.once('exit', (code, signal) => {
-      file.end();
-      running.delete(s);
-      if (!s.stopping) broken = new Error(`the server ended by itself (${signal ?? code}): see ${path.join(work, 'server.log')}`);
-      resolve();
-    }));
+    await s.launch(program(), {
+      data: path.join(work, 'data'), transcodes: path.join(work, 'transcodes'), log: path.join(work, 'server.log'),
+      env: { ...cleanEnv(), ...(slow ? { VIBE_FFMPEG: slow } : {}), ...(words.length ? { VIBE_CONVERSION_TEST: s.words } : {}) },
+      onLine: (line) => s.log.push({ at: Date.parse(line.slice(0, 24)) || Date.now(), text: line.slice(25) }),
+      onDeath: (e) => (halt.why = e),
+    });
     try {
-      await until(async () => (await fetch(`${s.base}/api/v1/system/info`).catch(() => null))?.ok, 60, 'the server\'s start');
       // One that doesn't read this (before 1.0.57) would be measured as it is, and the result would say otherwise.
       if (words.length && !s.lines(/VIBE_CONVERSION_TEST=/).length) throw new Error(`this server doesn't know VIBE_CONVERSION_TEST=${s.words}: that takes 1.0.57 or later`);
       await s.setUp(preset);
@@ -352,18 +293,8 @@ class Server {
     }
   }
 
-  async call(method, route, body, headers = this.headers) {
-    const r = await fetch(`${this.base}/api/v1${route}`, { method, headers: { ...headers, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
-    const text = await r.text();
-    if (!r.ok) throw Object.assign(new Error(`${method} ${route}: ${r.status} ${text.slice(0, 200)}`), { status: r.status, text });
-    return text ? JSON.parse(text) : null;
-  }
-
-  /** Signs in as this device. Every player does so by itself: the server keeps one playback for each device. */
-  async signIn(device) {
-    const about = { 'X-Kinora-Device-Id': device, 'X-Kinora-Device-Name': `Conversion rig, ${device}`, 'X-Kinora-Platform': 'web', 'X-Kinora-Version': '0.1.0', 'Accept-Language': 'en' };
-    const { token } = await this.call('POST', '/auth/login', { ...this.account, deviceId: device, deviceName: about['X-Kinora-Device-Name'], platform: 'web' }, about);
-    return { ...about, Authorization: `Bearer ${token}` };
+  signIn(device) {
+    return super.signIn(device, `Conversion rig, ${device}`);
   }
 
   /** The first time: an administrator and a library with the films. Always: the settings that are measured. */
@@ -414,18 +345,7 @@ class Server {
     await until(() => !left().converters && !left().folders, 10, 'gone').catch(() => {});
     return left();
   }
-
-  async stop() {
-    if (!running.has(this) || this.stopping) return this.gone;
-    this.stopping = true;
-    this.child.kill('SIGTERM');
-    const slow = setTimeout(() => this.child.kill('SIGKILL'), 15_000); // it gives itself 10 s
-    await this.gone;
-    clearTimeout(slow);
-  }
 }
-/** The servers that were started here and haven't ended yet. */
-const running = new Set();
 
 /* -------------------------------- the player -------------------------------- */
 
@@ -532,8 +452,8 @@ class Player {
   /** A session that is gone while its player is open: nothing that is measured after that would be true. */
   lost(status, text) {
     if (status !== 404 || this.closed || !text.includes('session_ended')) return null;
-    broken ??= new Error(`${this.name}: the server ended a session whose player is open`);
-    return broken;
+    halt.why ??= new Error(`${this.name}: the server ended a session whose player is open`);
+    return halt.why;
   }
 
   /** Seconds of film from this place on that are loaded without a gap. */
@@ -690,7 +610,7 @@ class Player {
         }
       }
     } catch (e) {
-      if (!stale() && !broken) this.error(e.message);
+      if (!stale() && !halt.why) this.error(e.message);
     }
   }
 
@@ -745,7 +665,7 @@ class Player {
   /** How long the present wait takes, in ms. A viewer who gives up after `limit` seconds is told at least that. */
   async goingOn(limit = 120) {
     await until(() => !this.standing || this.dead, limit, 'the picture').catch((e) => {
-      if (broken) throw e;
+      if (halt.why) throw e;
     });
     return this.standing ? Math.round(performance.now() - this.standing.from) : this.waits.at(-1).ms;
   }
@@ -1177,7 +1097,7 @@ async function main() {
     makeFilms(films);
   }
   for (const name of names) {
-    if (over) return;
+    if (halt.forGood) return;
     say(`${name}: begins`);
     const begun = performance.now();
     const at = new Date().toISOString();
@@ -1196,7 +1116,7 @@ async function main() {
       result = await checks[name]();
     } catch (e) {
       result = { ok: false, failed: e.message };
-      if (!over) broken = null;
+      if (!halt.forGood) halt.why = null;
     }
     clearInterval(counting);
     const seconds = (performance.now() - begun) / 1000;
@@ -1207,21 +1127,6 @@ async function main() {
   }
 }
 
-/** Nothing of ours stays, also when it is broken off. */
-async function end() {
-  while (running.size) await Promise.all([...running].map((s) => s.stop()));
+await runScript(main, () => {
   if (!options.work) fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
-}
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.once(signal, () => {
-    over = true;
-    broken = new Error('broken off');
-    void end().finally(() => process.exit(130));
-  });
-}
-await main().catch((e) => {
-  console.error(e.message);
-  process.exitCode = 1;
-}).finally(end);
-if (over) process.exitCode = 130;
-process.exit();
+});

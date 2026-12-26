@@ -24,6 +24,9 @@ server ── WebSocket (worker connects out) ── worker
 3. The worker connects, runs **Detect hardware** on its own GPUs and sends the report. Its working methods appear in
    the entry's **GPU / method** list as `<worker name>: <method>`. Add one as an entry like a local GPU (conditions,
    limits, encoder settings and fallbacks all apply).
+   Once each time it is started, and then every 6 hours, a worker of 1.0.62 or later compares its graphics cards with those
+   of its last test, as the server does with its own (see *Hardware transcoding* in INSTALL.md). It tests only those that are
+   new or have another driver, and sends the new report. Connecting again doesn't start a test.
 
 The worker keeps its own data folder, so it never opens the database of a Vibe server on the same computer.
 
@@ -35,6 +38,9 @@ other local file: VOD transcodes, including image-subtitle (PGS, VobSub) burn-in
 - Live TV and remote-URL sources (the input is not a library file);
 - remuxes (cheap; nothing to gain);
 - burn-in of text subtitles from a file or an embedded text track (the subtitles filter reads the file itself).
+
+A film whose DTS sound is copied as its core (`-bsf:a dca_core`) needs a worker of 1.0.62 or later. An older one refuses the
+command, and the film goes to its next entry.
 
 ## How a job runs
 
@@ -52,8 +58,8 @@ FFmpeg that doesn't answer the key count as one that can't be paused.
 The media address stops working as soon as the run ends. A film's last segments can arrive after that, so its upload
 address stays for as long as they keep coming: 5 s without anything new ends it, and an upload that stands still for
 5 s is broken off, counts as lost, and its segment is made again. A segment that is there already is never written over,
-and the server doesn't end a run while one of its segments is on its way. When the film is stopped, all its addresses go
-at once (404).
+and the server doesn't end a run while one of its segments is on its way. When the film is stopped or its worker is
+removed, all its addresses go at once (404), and what is being sent or received then breaks off.
 
 Uploads are read in full before they are written: ffmpeg 6.1 closes its connection right after the last chunk without
 waiting for the answer, and with a file stream applying backpressure Node dropped the unread rest as "aborted".
@@ -67,7 +73,8 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
 - **The picture never gets smaller**, in this film or the next, and no size is remembered for a worker. From the server a
   worker on a slow connection looks just like one that converts slowly.
 - What films have shown about a worker is forgotten when it has run a new hardware test, not when it only connects again: it sends
-  the report it has then.
+  the report it has then. While the test runs it sends what it has found so far, first about its processor, then card by card. A
+  card whose turn hasn't come yet keeps its last result and speeds. (Servers before 1.0.62 get the report at the end only.)
 - **A Windows worker with an FFmpeg of its own** that doesn't know the pause keys can't make room. The server can't tell, so a film
   that asks for room there uses up its 20 seconds for that minute and gains nothing. The FFmpeg that comes with Vibe knows the keys.
 
@@ -77,7 +84,8 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
 - **Worker lost during a job** (disconnect, crash, network): the job continues on the next entry (or this server's CPU
   with CPU fallback on) from the next segment, however far it got. The dashboard reason reads
   *"Garage PC · RTX 4070: the worker disconnected; continued on this server's CPU"*.
-- **Command fails on the worker**: the same fallback chain as a local GPU (tone-mapping, codec, decoding, next entry).
+- **Command fails on the worker**: the same steps as on a GPU of this server (tone-mapping curve, subtitles, tone-mapping
+  and decoding on the CPU, then H.264 with the GPU's decoder again), then the next entry. A CPU has only the first of them.
 - **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 60 s ends its
   conversions and connects again.
 - **Segment disk full on the server**: the upload is answered with 507. The film keeps its whole segments and goes on when
@@ -87,8 +95,12 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
 
 ## Security
 
-- The worker connects with its key; a removed worker's key stops working at once (socket closed, code 4001 → the worker
-  program exits and asks to be paired again).
+- Pairing a worker takes an administrator signed in on a device (an API key gets 403 `api_key_not_allowed`). Activity says
+  who paired which worker, never the key. Listing, renaming and removing workers and their hardware test need an administrator,
+  whose API key will do.
+- The worker connects with its key. **Remove** works at once, whatever the worker does: its key stops working, its connection
+  is cut, its conversions end and their addresses go. Its films look for their next entry as when a worker is lost (see
+  *Failures*). A removed worker that connects again is refused (code 4001): the program exits and asks to be paired again.
 - The media and upload endpoints accept only a live job's token (uploads also a film's last segments, see *How a job runs*);
   uploads are limited to HLS output file names and 512 MB.
 - The worker only runs commands that pass a strict allow-list (`validateWorkerArgs`), checked as they came and as they will run
