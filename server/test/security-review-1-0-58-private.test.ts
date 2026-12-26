@@ -243,11 +243,12 @@ test('sign-in: only small bodies, on every route that is open without signing in
 
 test('Subsonic sign-in: a name longer than any account has is not kept, nor the request it came in', async () => {
   const answer = async (r: Promise<{ json(): any }>) => (await r).json()['subsonic-response'].error?.message;
-  // From a new address each time: only the name itself could lock.
-  for (let i = 1; i <= 12; i++) assert.match(await answer(subsonic('x'.repeat(5000), 'wrong', `10.58.3.${i}`)), /Wrong username or password/, `try ${i}`);
-  // An ordinary name still locks after ten.
-  for (let i = 1; i <= 10; i++) assert.match(await answer(subsonic('sr58-nobody', 'wrong', `10.58.4.${i}`)), /Wrong username or password/);
-  assert.match(await answer(subsonic('sr58-nobody', 'wrong', '10.58.4.11')), /Too many failed attempts/);
+  // From one address: a name that is kept would lock after ten.
+  for (let i = 1; i <= 12; i++) assert.match(await answer(subsonic('x'.repeat(5000), 'wrong', '10.58.3.1')), /Wrong username or password/, `try ${i}`);
+  // An ordinary name still locks after ten, for the address they came from only.
+  for (let i = 1; i <= 10; i++) assert.match(await answer(subsonic('sr58-nobody', 'wrong', '10.58.4.1')), /Wrong username or password/);
+  assert.match(await answer(subsonic('sr58-nobody', 'wrong', '10.58.4.1')), /Too many failed attempts/);
+  assert.match(await answer(subsonic('sr58-nobody', 'wrong', '10.58.4.2')), /Wrong username or password/);
 
   v8.setFlagsFromString('--expose-gc');
   const gc = vm.runInNewContext('gc') as () => void;
