@@ -558,7 +558,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
             }
             sb.session = info;
             uri = a.absolute(info.url);
-            headers = a.headers(false);
+            headers = a.headersFor(info.url);
           } catch {
             // Plays normally once the current track ends (the regular load retries it).
             if (token === sb.token) sb.state = 'failed';

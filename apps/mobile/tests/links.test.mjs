@@ -76,3 +76,9 @@ test('only web addresses open from the plugin catalogue and the download manager
   for (const url of ['javascript:alert(1)', 'intent://x#Intent;end', 'file:///etc/hosts', 'tel:123', 'example.com', ' https://example.com', '', null, undefined, 7]) assert.ok(!isWebLink(url), String(url));
   for (const page of ['plugins', 'downloads']) assert.match(read(`../app/admin/${page}.tsx`), /const open = \(url: string\) => \{\n  if \(isWebLink\(url\)\) void Linking\.openURL\(url\)/, page);
 });
+
+test('music sends the sign-in only to the server itself, on every way a song is loaded', () => {
+  const src = read('../src/state/music.tsx');
+  assert.doesNotMatch(src, /\.headers\(false\)/);
+  assert.equal(src.match(/headersFor\(/g).length, 2);
+});
