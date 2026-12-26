@@ -11,7 +11,8 @@ process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { PartStore } = await import('../src/services/partStore.ts');
 const { uploadGrace } = await import('../src/services/workers/registry.ts');
 const { fakeConverter, option, sleep, until } = await import('./film-fake.ts');
-const { FMP4, ask, body, cleanup, filmJob, from, hurry, listOf, play, refused, said, workerJob } = await import('./film-jobs.ts');
+const { filmTiming } = await import('../src/services/transcoder.ts');
+const { FMP4, ask, body, cleanup, filmJob, from, hurry, inLibrary, listOf, play, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
 const { standIns } = await import('./film-stand-in.ts');
 type Job = ReturnType<typeof filmJob>;
 type Shed = Awaited<ReturnType<typeof workerJob>>;
@@ -28,6 +29,15 @@ function graceOf(ms: number) {
   const usual = uploadGrace.ms;
   cleanup.push(() => void (uploadGrace.ms = usual));
   uploadGrace.ms = ms;
+}
+/** Until the end of the test, while `fails()` says so, nothing can be found out about this file of a job: too many files are open. */
+function noLookAt(job: Job, name: string, fails: () => boolean) {
+  const { statSync } = fs;
+  cleanup.push(() => void (fs.statSync = statSync));
+  fs.statSync = ((file: string, o: object) => {
+    if (file === path.join(job.dir, name) && fails()) throw Object.assign(new Error('EMFILE: too many open files, stat'), { code: 'EMFILE' });
+    return statSync(file, o);
+  }) as unknown as typeof fs.statSync;
 }
 /** Skip to a part far away, so that the run at work is ended; answers that request. */
 async function skipTo(w: Shed, n: number) {
@@ -175,18 +185,52 @@ test('MPEG-TS parts wait for no header', async () => {
   assert.deepEqual([w.first(), w.killed(), makers(w.job, 0), madeIn(w.job, 0)], [[0], 0, [1], 'first']);
 });
 
+test('a header that has been here is not lost because one look at it fails, or because it is away for a moment', async () => {
+  const fake = fakeConverter(() => ({ FAKE_PART_MS: 10, FAKE_SECONDS: 100 }));
+  const job = filmJob({ ...FMP4, durationSec: 100 });
+  job.start(0);
+  await play(job, 0, 24);
+  await until('its end', () => job.exited);
+  let failed = 0;
+  noLookAt(job, 'init1.mp4', () => !failed++);
+  await sleep(700);
+  const [header, away] = ['init1.mp4', 'away'].map((name) => path.join(job.dir, name));
+  fs.renameSync(header, away);
+  await sleep(700);
+  fs.renameSync(away, header);
+  await play(job, 0, 24);
+  assert.deepEqual([from(fake), makers(job, 0, 24), said(job, /is lost/)], [[0], [1, 1], []]);
+});
+
+test('whether a header is here can\'t be told for a while: its parts wait, and nothing is thrown away', async () => {
+  graceOf(300);
+  const w = await workerJob('Crowded shed', { ...FMP4, durationSec: 100 });
+  let failing = true;
+  noLookAt(w.job, 'init1.mp4', () => failing);
+  w.job.start(23);
+  for (const what of ['init', 23, 24] as const) await w.put(what, by('first'));
+  await w.put('list', listOf({ 23: 4, 24: 4 }) + END);
+  w.exit();
+  let served = false;
+  const waiting = ask(w.job, 23).then(() => void (served = true));
+  // Nothing more of the run is taken by then, so its header would be lost if it weren't here.
+  await sleep(1500);
+  assert.deepEqual([served, w.first(), madeIn(w.job, 23), madeIn(w.job, 24)], [false, [23], 'first', 'first']);
+  failing = false;
+  await waiting;
+  await ask(w.job, 24);
+  assert.deepEqual([w.first(), makers(w.job, 23, 24)], [[23], [1, 1]]);
+});
+
 /* -------------------------------- it is lost ------------------------------ */
 
 test('a run that ended without its header: one new run makes its parts again', async () => {
   // Here: it has nothing in it. (A film of 20 s, so that the run comes to its end.)
-  const fake = fakeConverter(() => ({ FAKE_PART_MS: 20 }));
+  const fake = fakeConverter((run) => ({ FAKE_PART_MS: 20, FAKE_SECONDS: 20, ...(run === 1 ? { FAKE_HEADER: '' } : {}) }));
   const job = filmJob({ ...FMP4, durationSec: 20 });
   job.start(0);
-  await until('its end', () => job.exited);
-  assert.deepEqual(makers(job, 0, 4), [1, 1]);
-  fs.truncateSync(path.join(job.dir, 'init1.mp4'));
   await play(job, 0, 4);
-  assert.deepEqual([from(fake), makers(job, 0, 4), job.failed], [[0, 0], [2, 2], null]);
+  assert.deepEqual([from(fake), fake.parts, makers(job, 0, 4), job.failed], [[0, 0], [0, 1, 2, 3, 4, 0, 1, 2, 3, 4], [2, 2], null]);
 
   // On a worker: it never came. That is known when nothing of the run can come any more.
   graceOf(600);
@@ -264,5 +308,30 @@ for (const ends of [false, true]) {
     }
     await waiting;
     assert.deepEqual([w.first(), w.killed(), madeIn(w.job, 22)], [[22, 22, 22, 22], ends ? 0 : 4, null]);
+  });
+}
+
+for (const source of [false, true]) {
+  test(`a run that fails and has lost its header as well has failed once: the film is given up after as many tries as without that${source ? ' (its film can\'t be read)' : ''}`, async () => {
+    graceOf(200);
+    let later = 0;
+    filmTiming.now = () => performance.now() * 5 + later;
+    const input = inLibrary(sourceFile());
+    const w = await workerJob(`Failing shed ${source}`, { ...FMP4, durationSec: 100, input });
+    if (source) fs.rmSync(input);
+    w.job.start(22);
+    const waiting = assert.rejects(ask(w.job, 22), { statusCode: 410, code: 'conversion_failed' });
+    for (let run = 1; run <= 3; run++) {
+      await until(`run ${run}`, () => w.starts().length === run, 5000);
+      // A source gets two minutes to come back.
+      if (source && run > 1) later += 65_000;
+      for (const n of [22, 23]) await w.put(n, by(`run-${run}`));
+      if (source) assert.equal(await w.read(), 404);
+      w.say(source ? 'Error during demuxing: Input/output error\n' : 'Conversion failed!\n');
+      w.exit(1);
+    }
+    await until('it to be given up', () => !!w.job.failed, 3000);
+    await waiting;
+    assert.deepEqual([w.first(), headers(w.job)], [[22, 22, 22], {}]);
   });
 }

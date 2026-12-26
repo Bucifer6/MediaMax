@@ -896,7 +896,9 @@ interface FilmState {
   /** The run is a worker's. */
   remote: boolean;
   files: { list: string; init: string };
-  /** fMP4: the workers' runs, by number, whose stream header isn't here but can still come (lookForHeaders). */
+  /** fMP4: the runs, by number, whose stream header has been seen here. It stays, so nobody looks for it again (hasHeader). */
+  readonly headers: Set<number>;
+  /** The workers' runs whose header isn't here but can still come (lookForHeaders). */
   readonly headerToCome: Map<number, ProcLike>;
   /** The run whose header went out first: that one does for the whole film. */
   headerOf: number | null;
@@ -925,6 +927,8 @@ interface FilmState {
   headerMissed: boolean;
   /** Whether to try again after failed runs. */
   readonly rule: RetryRule;
+  /** The last run that counts as failed (tryLater). One that has lost its header as well hasn't failed twice. */
+  failedRun: number;
   /** Parts that were cut short: how long they were the last time, and whether they have stayed (cutShort). */
   readonly short: Map<number, { seconds: number; kept: boolean }>;
   /** Last parts of earlier runs that are known to be whole (beginRun). Of any other nobody can tell any more. */
@@ -1125,10 +1129,10 @@ export class TranscodeJob {
       settings, limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
       planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, filmEnd(opts.input) ?? Infinity)),
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(),
-      headerToCome: new Map(), headerOf: null, headerMissed: false,
+      headers: new Set(), headerToCome: new Map(), headerOf: null, headerMissed: false,
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, stoodMs: 0, heardAt: undefined, restarted: false,
-      rule: new RetryRule(), short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
+      rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
       speed: new DelayMeter(seconds), way: '', untimed: false, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
       room: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
@@ -2054,18 +2058,21 @@ export class TranscodeJob {
     };
   }
 
-  /** The size of a file of this job, null when it isn't there. */
-  private sizeOf(name: string): number | null {
+  /** The size of a file of this job, null when it isn't there. undefined: that can't be told now (too many open files, a disk that is away). */
+  private sizeOf(name: string): number | null | undefined {
     try {
-      return fs.statSync(path.join(this.dir, name)).size;
+      return fs.statSync(path.join(this.dir, name), { throwIfNoEntry: false })?.size ?? null;
     } catch {
-      return null;
+      return undefined;
     }
   }
 
-  /** Whether the stream header of a run is here. (MPEG-TS has none; an empty one had no room on the disk.) */
-  private hasHeader(run: number): boolean {
-    return this.segmentType !== 'fmp4' || !!this.sizeOf(runFiles(run).init);
+  /** Whether the stream header of a run is here; null: that can't be told now. (MPEG-TS has none; an empty one had no room on the disk.) */
+  private hasHeader(run: number): boolean | null {
+    if (this.segmentType !== 'fmp4' || this.film?.headers.has(run)) return true;
+    const size = this.sizeOf(runFiles(run).init);
+    if (size) this.film?.headers.add(run);
+    return size === undefined ? null : !!size;
   }
 
   /** The newest part in the run's own list, -1 without one. */
@@ -2281,6 +2288,7 @@ export class TranscodeJob {
   /** A run failed: the next try is for a request that waits (chooseRun), unless it has failed too often in the same way. */
   private tryLater(f: FilmState, msg: string, source = false) {
     const now = filmTiming.now();
+    f.failedRun = f.runs;
     f.rule.failed(msg, now, source);
     if (f.rule.state(now) === 'given-up') return this.giveUp(msg);
     log.debug(`Conversion ${this.id}: the run from part ${this.startNumber} failed, to be tried again when somebody waits for a part (${msg})`);
@@ -2312,17 +2320,21 @@ export class TranscodeJob {
   /**
    * fMP4: a part is of no use without the stream header of its run, and that can get lost on its way from a worker, or come out
    * empty. When it won't come any more, everything the run has made is thrown away, and the next run (chooseRun) begins at the
-   * part that is asked for, on the same machine. The second run in a row to lose its header has failed.
+   * part that is asked for, on the same machine. The second run in a row to lose its header has failed, unless it counts as that
+   * already: twice, in other words each time, would begin a new row of failures with every run, and there would be no end to it.
    */
   private lookForHeaders(f: FilmState) {
     if (this.segmentType !== 'fmp4') return;
     for (const run of f.parts.runs()) {
       const latest = run === f.runs;
-      if (this.hasHeader(run)) {
+      const here = this.hasHeader(run);
+      if (here) {
         f.headerToCome.delete(run);
         if (latest) f.headerMissed = false;
         continue;
       }
+      // It can't be told now: the next look will show it.
+      if (here === null) continue;
       const worker = f.headerToCome.get(run);
       if (worker ? !worker.headerLost : latest && !this.exited) continue;
       if (latest && !this.exited) this.endRun(f, 'its header has not come');
@@ -2332,7 +2344,7 @@ export class TranscodeJob {
       while (f.made >= this.startNumber && !f.parts.has(f.made)) f.made--;
       if (parts.length) log.debug(`Conversion ${this.id}: the header of run ${run} is lost, so what it has made is made again (parts ${parts[0]} to ${parts.at(-1)})`);
       if (!latest) continue;
-      if (f.headerMissed) this.tryLater(f, 'the header of its parts was lost');
+      if (f.headerMissed && f.failedRun !== run) this.tryLater(f, 'the header of its parts was lost');
       f.headerMissed = true;
     }
   }
