@@ -371,20 +371,28 @@ test('the header of an earlier run is lost: only its parts are made again, when 
 // (Parts without a header are no progress, whether the run goes on after them or has made the film's last one.)
 for (const ends of [false, true]) {
   test(`one run after the other without its header${ends ? ', each to the end of the film' : ''}: from the second on they have failed, and the film is given up`, async () => {
-    graceOf(200);
+    graceOf(60_000);
     hurry();
     const w = await workerJob(`Hopeless shed ${ends}`, { ...FMP4, durationSec: 100 });
     w.job.start(22);
-    const waiting = refused(w.job, 22, 410, 'conversion_failed');
+    const waiting = assert.rejects(ask(w.job, 22), { statusCode: 410, code: 'conversion_failed' });
     for (let run = 1; run <= 4; run++) {
       await until(`run ${run}`, () => w.starts().length === run);
+      // The header is due when all of this has arrived, and not a moment before: how long that takes here is no matter.
+      uploadGrace.ms = 60_000;
       for (const n of ends ? [22, 23, 24] : [22, 23]) await w.put(n, by(`run-${run}`));
-      if (!ends) continue;
-      await w.put('list', listOf({ 22: 4, 23: 4, 24: 4 }) + END);
-      w.exit();
+      if (ends) {
+        await w.put('list', listOf({ 22: 4, 23: 4, 24: 4 }) + END);
+        w.exit();
+        await until(`the end of run ${run}`, () => w.job.exited);
+      }
+      uploadGrace.ms = 0;
     }
     await waiting;
-    assert.deepEqual([w.first(), w.killed(), madeIn(w.job, 22)], [[22, 22, 22, 22], ends ? 0 : 4, null]);
+    assert.deepEqual([w.first(), madeIn(w.job, 22)], [[22, 22, 22, 22], null]);
+    // (With `ends` the server may end a run too, but only because it has the film's last part, right before the run is over by itself.)
+    assert.equal(said(w.job, /ended the run .*its header has not come/).length, ends ? 0 : 4);
+    if (!ends) assert.equal(w.killed(), 4);
   });
 }
 

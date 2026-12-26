@@ -167,11 +167,21 @@ test('a background job waits longer for a held service than a request someone is
 
 test('after a hold the gap between requests is doubled for a while', async () => {
   setProviderHttpOptions('mmslow', { base, minIntervalMs: 60, holdMs: 20 });
-  hits.length = 0;
   slowRefusals = 1;
-  await providerFetch('mmslow', `${base}/slow/a`, { ttlHours: 0 });
-  await Promise.all(['b', 'c', 'd'].map((k) => providerFetch('mmslow', `${base}/slow/${k}`, { ttlHours: 0 })));
-  const gaps = gapsOf(timesOf('/slow/')).slice(1); // the first gap is the hold itself
+  // When each request is let go, not when it arrives: one that is a little late on its way makes the gap after it look too short.
+  const sent: number[] = [];
+  const { fetch } = globalThis;
+  globalThis.fetch = (...request) => {
+    sent.push(Date.now());
+    return fetch(...request);
+  };
+  try {
+    await providerFetch('mmslow', `${base}/slow/a`, { ttlHours: 0 });
+    await Promise.all(['b', 'c', 'd'].map((k) => providerFetch('mmslow', `${base}/slow/${k}`, { ttlHours: 0 })));
+  } finally {
+    globalThis.fetch = fetch;
+  }
+  const gaps = gapsOf(sent).slice(1); // the first gap is the hold itself
   assert.equal(gaps.length, 3);
   assert.ok(gaps.every((g) => g >= 115), `gaps ${gaps} after the hold, expected twice the 60 ms minimum`);
   setProviderHttpOptions('mmslow', null);

@@ -339,6 +339,8 @@ test('nothing sent since the start or a skip, and the part that comes after what
   h.started(0, 400_000);
   h.asked(400_000);
   assert.deepEqual(now(), [true, null]);
+  h.position(5000, true, 1, 0);
+  assert.deepEqual(now(), [true, null], 'a report from before the skip, which names the old place');
   h.position(401_000, true, 1, 0);
   assert.deepEqual(now(), [true, 100], 'the one that it waits for');
   // The film ends one second after its last part has begun.

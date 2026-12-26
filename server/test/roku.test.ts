@@ -1,6 +1,6 @@
 // The native Roku channel (apps/roku): its device headers, the link-code sign-in it uses, and how decide() treats the
 // device profiles it builds at runtime (components/common/DeviceProfile.brs). What its player does is only read from the
-// source: nothing here can run BrightScript.
+// source: no BrightScript runner is set up in this repository.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -129,7 +129,7 @@ test('Roku: starting again is for a film whose conversion has shown a picture, 5
   // Live TV has the one try it had: its errors never come to the new rule.
   inOrder(body('onVideoState'), 'if state = "playing"', 'if not isLive() and getOr(m.info, "method", "") = "transcode" then m.convertedShown = true', 'else if state = "paused"');
   const may = body('mayStartAgain');
-  inOrder(may, 'nowSeconds()', '< 600', '>= 5 then return false', 'return true');
+  inOrder(may, 'nowSeconds()', '< 600', 'm.startsAgain = recent', '>= 5 then return false', 'm.startsAgain.Push(now)', 'return true');
   // Another film, or another sound track or burned-in subtitle, is another conversion. The 5 times are not given back.
   for (const name of ['playNext', 'restartAtCurrentPosition']) {
     inOrder(body(name), 'm.convertedShown = false', 'requestPlayback(');
