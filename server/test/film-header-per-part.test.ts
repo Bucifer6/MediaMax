@@ -16,7 +16,7 @@ import type { Job } from './film-jobs.ts';
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { buildApp } = await import('../src/app.ts');
 const { db } = await import('../src/db.ts');
-const { RenditionManager } = await import('../src/services/abr.ts');
+const { RenditionManager, segmentName } = await import('../src/services/abr.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
 const { HEVC_HEADER_PER_PART, takesHeaderPerPart } = await import('../src/services/filmForm.ts');
 const { FilmInHand } = await import('../src/services/filmInHand.ts');
@@ -40,6 +40,19 @@ test('AV1 and H.264 in fMP4 have a header with each part for a player that asks 
     for (const codec of ['av1', 'h264', 'hevc'] as const) assert.equal(takes(codec, false, hevc), false, `${codec}, not asked for`);
     assert.equal(takesHeaderPerPart({ codec: 'h264', segmentType: 'mpegts' }, true, hevc), false);
   }
+});
+
+test('what the name of a segment says, or of the header of one; other files have none of that', () => {
+  const said = (...names: string[]) => names.map((name) => {
+    const { quality, n, kind } = segmentName(name) ?? {};
+    return kind && [quality, n, kind];
+  });
+  assert.deepEqual(said('seg0.ts', 'seg12.m4s', 'seg7_init.mp4'), [[null, 0, 'ts'], [null, 12, 'm4s'], [null, 7, 'header']]);
+  assert.deepEqual(said('r0_seg0.ts', 'r12_seg3.m4s', 'r1_seg7_init.mp4'), [[0, 0, 'ts'], [12, 3, 'm4s'], [1, 7, 'header']]);
+  // No quality has such a name, so there is no such segment.
+  assert.deepEqual(said('r_seg1.ts', 'x_seg1.m4s', '_seg1.ts', 'r1_x_seg7_init.mp4', 'xr1_seg1.ts'), [[NaN, 1, 'ts'], [NaN, 1, 'm4s'], [NaN, 1, 'ts'], [NaN, 7, 'header'], [NaN, 1, 'ts']]);
+  const others = ['init.mp4', 'r0_init.mp4', 'master.m3u8', 'r0.m3u8', 'seg.ts', 'seg1.mp4', 'seg1.ts.tmp', 'seg1_init.m4s', 'xseg1.ts', 'seg1_seg2', 'seg-1.ts', 'seg1.ts\n', ''];
+  assert.deepEqual(said(...others), others.map(() => undefined));
 });
 
 /* ------------------------------------- the job ----------------------------------- */
@@ -324,6 +337,7 @@ test('only parts give a speed sample, from one part to the request for the next,
   await p.take(head(0), part(0), head(1), part(1), part(2), head(2));
   await sleep(100);
   await p.take(head(3));
+  assert.equal((await p.get(head(3), 'HEAD')).status, 200);
   assert.equal(speed(), null);
   await p.take(part(3));
   // 1 MB in a tenth of a second and a little.

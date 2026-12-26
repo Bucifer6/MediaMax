@@ -410,6 +410,22 @@ export class RenditionManager {
   }
 }
 
+/** What the name of a segment says, or that of the header that goes with one segment (segmentName). */
+export interface SegmentName {
+  /** The quality it is of. null: the name gives none; NaN: what stands there is none, so there is no such segment. */
+  quality: number | null;
+  n: number;
+  /** The kind of segment, or the header of one. */
+  kind: 'ts' | 'm4s' | 'header';
+}
+
+/** `seg5.m4s` or its header `seg5_init.mp4`, and in Auto `r0_seg5.m4s` and `r0_seg5_init.mp4`. null: another file's name. */
+export function segmentName(file: string): SegmentName | null {
+  const m = /^(?:([^]*)_)?seg(\d+)(?:\.(ts|m4s)|_init\.mp4)$/.exec(file);
+  if (!m) return null;
+  return { quality: m[1] === undefined ? null : Number(/^r(\d+)$/.exec(m[1])?.[1]), n: Number(m[2]), kind: (m[3] as 'ts' | 'm4s' | undefined) ?? 'header' };
+}
+
 /**
  * Handle a rendition request inside a session's HLS directory: `r<id>.m3u8`, `r<id>_seg<n>.<ts|m4s>`, `r<id>_init.mp4`,
  * `r<id>_seg<n>_init.mp4`.
@@ -418,17 +434,15 @@ export class RenditionManager {
 export async function renditionRequest(m: RenditionManager, file: string, query: string, signal?: AbortSignal): Promise<{ kind: 'playlist'; body: string } | { kind: 'file'; path: string; type: string } | null> {
   let x = file.match(/^r(\d+)\.m3u8$/);
   if (x) return { kind: 'playlist', body: m.media(Number(x[1]), query) };
-  x = file.match(/^r(\d+)_seg(\d+)\.(ts|m4s)$/);
-  if (x) {
-    const p = await m.segment(Number(x[1]), Number(x[2]), x[3], signal);
-    if (!fs.existsSync(p)) throw new HttpError(404, 'Segment not available', 'not_found');
-    return { kind: 'file', path: p, type: x[3] === 'm4s' ? 'video/mp4' : 'video/mp2t' };
-  }
-  x = file.match(/^r(\d+)_seg(\d+)_init\.mp4$/);
-  if (x) return { kind: 'file', path: await m.partHeader(Number(x[1]), Number(x[2]), signal), type: 'video/mp4' };
   x = file.match(/^r(\d+)_init\.mp4$/);
   if (x) return { kind: 'file', path: await m.init(Number(x[1]), signal), type: 'video/mp4' };
-  return null;
+  const name = segmentName(file);
+  if (!name || name.quality === null || Number.isNaN(name.quality)) return null;
+  const { quality, n, kind } = name;
+  if (kind === 'header') return { kind: 'file', path: await m.partHeader(quality, n, signal), type: 'video/mp4' };
+  const p = await m.segment(quality, n, kind, signal);
+  if (!fs.existsSync(p)) throw new HttpError(404, 'Segment not available', 'not_found');
+  return { kind: 'file', path: p, type: kind === 'm4s' ? 'video/mp4' : 'video/mp2t' };
 }
 
 /* ------------------------- wiring for playback.ts ------------------------- */

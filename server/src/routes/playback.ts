@@ -20,7 +20,7 @@ import { assertPublicUrl, safeFetch } from '../util/net.js';
 import { REMOTE_PROTOCOLS, parseJson } from '../util/misc.js';
 import { logActivity } from '../services/activity.js';
 import { events } from '../services/events.js';
-import { renditionRequest } from '../services/abr.js';
+import { renditionRequest, segmentName, type SegmentName } from '../services/abr.js';
 import { pollDelay } from '../services/transcoder.js';
 import { otherConversion } from '../services/gpuSelect.js';
 import { confinedPath } from '../util/servablePaths.js';
@@ -281,17 +281,14 @@ export async function serveDirect(req: FastifyRequest<{ Params: { mediaId: strin
 interface FilmPart extends AskedPart { from: number; until: number; header: boolean }
 
 /**
- * The part of a converted film (PlaySession.hand) that a file of its stream is, or is the header of; null: something else,
- * or there is no such part. Its place comes from its number and the part length this conversion was started with.
+ * The part of a converted film (PlaySession.hand) that a file of its stream is, or is the header of; null: there is no such
+ * part. Its place comes from its number and the part length this conversion was started with.
  */
-function filmPart(s: PlaySession, file: string): FilmPart | null {
-  const m = s.hand ? file.match(/^(?:r(\d+)_)?seg(\d+)(?:\.(ts|m4s)|_init\.mp4)$/) : null;
-  if (!m || !s.job) return null;
-  const header = m[3] === undefined;
-  if (header ? !s.job.headerPerPart : m[3] !== s.job.segmentExt) return null;
-  const quality = m[1] === undefined ? null : Number(m[1]);
+function filmPart(s: PlaySession, { quality, n: part, kind }: SegmentName): FilmPart | null {
+  if (!s.hand || !s.job) return null;
+  const header = kind === 'header';
+  if (header ? !s.job.headerPerPart : kind !== s.job.segmentExt) return null;
   if (s.abr ? quality === null || !s.abr.rendition(quality) : quality !== null) return null;
-  const part = Number(m[2]);
   const partMs = s.job.segmentSeconds * 1000;
   const endMs = s.job.opts.durationSec! * 1000;
   const from = part * partMs;
@@ -300,20 +297,20 @@ function filmPart(s: PlaySession, file: string): FilmPart | null {
 
 /**
  * Send a segment file, noting when it starts going out and its size (Admin → Overview's rate and connection speed), and,
- * for a part of a converted film, when all of it has gone out: before that the player doesn't have it in hand. `header`: it is
- * the header of one part. That is no film, and says nothing about the speed: its part is on its way beside it.
+ * for a part of a converted film, when all of it has gone out: before that the player doesn't have it in hand. `name`: what it
+ * was asked for as. The header of one part is no film, and says nothing about the speed: its part is on its way beside it.
  */
-function metered(reply: FastifyReply, s: PlaySession, file: string, part: FilmPart | null = null, header = false) {
+function metered(reply: FastifyReply, s: PlaySession, file: string, name: SegmentName | null = null, part: FilmPart | null = null) {
   let bytes = 0;
   try {
     bytes = fs.statSync(file).size;
   } catch {
     /* createReadStream reports it */
   }
-  if (header) recordSent(s.id, bytes);
+  if (name?.kind === 'header') recordSent(s.id, bytes);
   else segmentSending(s.id, bytes);
   // Closed half-way there is no 'finish'. Nor when the file can't be read to its end, or else another status than 200.
-  if (part && !header) {
+  if (part && !part.header) {
     reply.raw.once('finish', () => {
       if (reply.raw.statusCode === 200) s.hand?.sent(part.from, part.until);
     });
@@ -338,10 +335,10 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
   const file = req.params.file;
   // The next segment asked for: the previous one has downloaded (its connection-speed sample). Not the header of one: that can
   // also come right after its segment, which has only just begun to go out then.
-  if (/(^|_)seg\d+\.(ts|m4s)$/.test(file)) segmentRequested(s.id);
-  const header = /(^|_)seg\d+_init\.mp4$/.test(file);
+  const name = segmentName(file);
+  if (name && name.kind !== 'header') segmentRequested(s.id);
   // Only GET: HEAD comes through here too, and brings the player nothing.
-  const part = req.method === 'GET' ? filmPart(s, file) : null;
+  const part = name && req.method === 'GET' ? filmPart(s, name) : null;
   if (part) partAsked(s, part);
   // A bearer header produces a newly timed media token on each request. HLS requires the URI
   // of an already-listed segment to stay fixed across playlist reloads (RFC 8216 §6.3.4).
@@ -370,9 +367,9 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
     }
     reply.type(r.type).header('Cache-Control', 'private, max-age=600');
     // The player chooses the size. It sees that it runs short, but only from here whether that is because of the converter.
-    const word = part && !header && s.abr.converterWord(part.quality!);
+    const word = part && !part.header && s.abr.converterWord(part.quality!);
     if (word) reply.header(CONVERTER_HEADER, word);
-    return metered(reply, s, r.path, part, header);
+    return metered(reply, s, r.path, name, part);
   }
   const job = s.job ?? liveJobBySession.get(s.id);
   if (!job) throw notFound('No stream for this session');
@@ -411,15 +408,14 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
     reply.type('video/mp4').header('Cache-Control', 'private, max-age=600');
     return metered(reply, s, initPath);
   }
-  const h = file.match(/^seg(\d+)_init\.mp4$/);
-  if (h) {
-    const headerPath = await job.partHeader(Number(h[1]), undefined, gone.signal);
+  if (!name || name.quality !== null) throw notFound();
+  const { n, kind } = name;
+  if (kind === 'header') {
+    const headerPath = await job.partHeader(n, undefined, gone.signal);
     reply.type('video/mp4').header('Cache-Control', 'private, max-age=600');
-    return metered(reply, s, headerPath, part, true);
+    return metered(reply, s, headerPath, name, part);
   }
-  const m = file.match(/^seg(\d+)\.(ts|m4s)$/);
-  if (!m || m[2] !== job.segmentExt) throw notFound();
-  const n = parseInt(m[1], 10);
+  if (kind !== job.segmentExt) throw notFound();
   let segPath: string;
   if (job.opts.mode === 'transcode') segPath = await job.waitForSegment(n, undefined, gone.signal);
   else {
@@ -434,7 +430,7 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
     if (!fs.existsSync(segPath)) throw notFound('Segment not available');
   }
   reply.type(job.segmentType === 'fmp4' ? 'video/mp4' : 'video/mp2t').header('Cache-Control', 'private, max-age=600');
-  return metered(reply, s, segPath, part);
+  return metered(reply, s, segPath, name, part);
 }
 
 export default async function playbackRoutes(app: FastifyInstance) {
