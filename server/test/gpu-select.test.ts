@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { HwDetectReport, HwMethodResult, ServerSettings, TranscodeTarget } from '@mediamax/shared';
+import type { HwDetectReport, HwMethodResult, ServerSettings, TranscodeTarget, TranscodeVideoCodec } from '@mediamax/shared';
 
 const sel = await import('../src/services/gpuSelect.ts');
 const { configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain } = sel;
@@ -92,6 +92,18 @@ test('entry codec: the wanted one when the entry allows and can encode it, else 
   assert.equal(entryCodec('nvenc', 'h264', works, ['hevc']), null, 'only HEVC allowed, H.264 wanted');
   assert.equal(entryCodec('nvenc', 'h264', () => false), null, 'H.264 failed the hardware test');
   assert.equal(entryCodec('v4l2m2m', 'av1', () => true), 'h264', 'no AV1 encoder on V4L2');
+});
+
+test('an entry says when it may not or can\'t make H.264, for films that go down to that on their way', () => {
+  const targets = [{}, { codecs: ['av1'] }, { codecs: ['h264', 'av1'] }].map((conditions, n) => ({ id: `${n}`, enabled: true, hwAccel: 'nvenc', conditions }) as TranscodeTarget);
+  const list = (codec: TranscodeVideoCodec, works: (c: string) => boolean) => buildChain(
+    base({ mode: 'advanced', targets }), { ...req(), codec },
+    { report: null, codecWorks: (_, c) => works(c), load: jobLoad.view(), platform: 'linux' },
+  ).chain.map((e) => [e.entryId, e.codec, e.noH264]);
+  const last = [SOFTWARE_ENTRY, 'h264', undefined];
+  assert.deepEqual(list('av1', () => true), [['0', 'av1', undefined], ['1', 'av1', true], ['2', 'av1', undefined], last]);
+  assert.deepEqual(list('av1', (c) => c !== 'h264'), [['0', 'av1', true], ['1', 'av1', true], ['2', 'av1', true], last], 'it has failed the hardware test');
+  assert.deepEqual(list('h264', () => true), [['0', 'h264', undefined], ['2', 'h264', undefined], last]);
 });
 
 /* ------------------------------ balancing ----------------------------- */

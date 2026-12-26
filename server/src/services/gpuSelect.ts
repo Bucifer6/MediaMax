@@ -69,6 +69,11 @@ export interface ResolvedTarget {
   onFailure: 'next' | 'stop';
   /** Output codec this entry produces for the request. */
   codec: TranscodeVideoCodec;
+  /**
+   * It is there for HEVC or AV1 alone: its settings leave H.264 out, or that has failed the hardware test. For films that go down
+   * to H.264 on their way (TranscodeJob.nextEntry).
+   */
+  noH264?: boolean;
   /** Decode on the CPU from the start (the GPU's decoder failed this kind of source in the detect step). */
   cpuDecode?: boolean;
   /** Detect result for this device (null: not detected). */
@@ -351,7 +356,8 @@ function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, s
     const report = target.workerId ? deps.workerReport?.(target.workerId) ?? null : deps.report;
     const rt = resolveTarget(target, report, t, target.workerId ? report?.platform ?? deps.platform : deps.platform);
     if (target.workerId) rt.label = `${deps.workerName?.(target.workerId) ?? 'Remote worker'} · ${rt.label}`;
-    const codec = entryCodec(rt.hw, r.codec, (c) => deps.codecWorks(rt, c), target.conditions?.codecs);
+    const codecFor = (wanted: TranscodeVideoCodec) => entryCodec(rt.hw, wanted, (c) => deps.codecWorks(rt, c), target.conditions?.codecs);
+    const codec = codecFor(r.codec);
     if (!codec) {
       skipped.push(`${rt.label}: ${encoderFor(rt.hw, 'h264')} ${deps.codecWorks(rt, 'h264') ? 'is not allowed for this stream' : 'failed the hardware test or is not in this ffmpeg build'}`);
       continue;
@@ -361,7 +367,7 @@ function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, s
       skipped.push(`${rt.label}: can't decode this source`);
       continue;
     }
-    entries.push({ ...rt, codec, ...(cpuDecode ? { cpuDecode } : {}) });
+    entries.push({ ...rt, codec, ...(codecFor('h264') ? {} : { noH264: true }), ...(cpuDecode ? { cpuDecode } : {}) });
   }
   return entries;
 }

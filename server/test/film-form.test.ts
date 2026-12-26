@@ -7,13 +7,15 @@ import fs from 'node:fs';
 import type { HlsRendition, HwDetectReport, HwMethodResult, TranscodeVideoCodec } from '@mediamax/shared';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import { fakeConverter, option } from './film-fake.ts';
-import { FILM, FMP4, ask, cleanup, filmJob } from './film-jobs.ts';
+import { CARD, FILM, FMP4, ask, cleanup, filmJob, workerJob } from './film-jobs.ts';
 
 const { createRenditionManager, renditionRequest } = await import('../src/services/abr.ts');
 const { formOf } = await import('../src/services/filmForm.ts');
 const { FilmInHand } = await import('../src/services/filmInHand.ts');
+const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { setDetectReport } = await import('../src/services/transcoder.ts');
+const reg = await import('../src/services/workers/registry.ts');
 
 test('the first entry settles the form: H.264 is MPEG-TS unless its sound needs fMP4', () => {
   assert.deepEqual(formOf({ hw: 'nvenc', codec: 'h264' }, false), { codec: 'h264', segmentType: 'mpegts' });
@@ -50,11 +52,18 @@ function cards(...methods: HwMethodResult[]) {
   } });
   tested(...methods);
 }
+/** Until the end of the test the admin's list lets this card make these only. */
+function limit(place: number, ...codecs: TranscodeVideoCodec[]) {
+  const { transcoding } = getSettings();
+  updateSettings({ transcoding: { ...transcoding, targets: transcoding.targets.map((t) => (t.gpuIndex === place ? { ...t, conditions: { codecs } } : t)) } });
+}
 /** What its player would like best. */
 const HEVC = { videoCodec: 'hevc' } as const;
 /** For a player that takes a header with each part. */
 const headers = () => ({ film: { viewer: 'header-per-part', handCounts: false, midFilm: false, headerPerPart: true, hand: new FilmInHand(4000, 0) } });
 const encoders = (fake: ReturnType<typeof fakeConverter>) => fake.runs.map((run) => option(run, '-c:v'));
+/** And on which card. */
+const makers = (fake: ReturnType<typeof fakeConverter>) => fake.runs.map((run) => [option(run, '-c:v'), option(run, '-init_hw_device')]);
 
 for (const [sound, o, segmentType] of [['AAC', {}, 'mpegts'], ['E-AC-3', FMP4, 'fmp4']] as const) {
   test(`a HEVC card further down the list changes nothing about an H.264 film with ${sound} sound`, async () => {
@@ -98,6 +107,45 @@ test('with a header for each part a film can go on in H.264 after parts have gon
   // The next card is there for AV1, and goes on in H.264 as well.
   assert.deepEqual([job.entry.physicalKey, encoders(fake)], ['local:pci:2', ['av1_nvenc', 'h264_nvenc', 'h264_nvenc', 'h264_nvenc']]);
   assert.equal(job.headerPerPart, true, 'settled with its first codec');
+});
+
+for (const [why, limited, ...makes] of [['its settings leave that out', true, 'h264', 'av1'], ['that has failed the hardware test', false, 'av1']] as const) {
+  test(`with a header for each part: once a film is in H.264, a card that is in the list for AV1 only is passed over (${why})`, async () => {
+    cards(card(1, 'h264', 'av1'), card(2, ...makes), card(3, 'h264', 'av1'));
+    if (limited) limit(2, 'av1');
+    // Card 1 fails in AV1 at part 1, and in H.264 at part 2.
+    const fake = fakeConverter((run) => (run < 3 ? { FAKE_FAIL_AT: run } : {}));
+    const job = filmJob({ videoCodec: 'av1', ...headers() });
+    job.start(0);
+    for (const n of [0, 1, 2]) await ask(job, n);
+    assert.deepEqual(makers(fake), [['av1_nvenc', 'cuda=cu:1'], ['h264_nvenc', 'cuda=cu:1'], ['h264_nvenc', 'cuda=cu:3']]);
+  });
+}
+
+test('with one header for all parts a film begins anew on such a card, in AV1, as long as nothing has gone out', async () => {
+  cards(card(1, 'h264', 'av1'), card(2, 'h264', 'av1'));
+  limit(2, 'av1');
+  const fake = fakeConverter((run) => (run < 3 ? { FAKE_FAIL_AT: 0 } : {}));
+  const job = filmJob({ videoCodec: 'av1' });
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual(makers(fake), [['av1_nvenc', 'cuda=cu:1'], ['h264_nvenc', 'cuda=cu:1'], ['av1_nvenc', 'cuda=cu:2']]);
+});
+
+test('with a header for each part: a quality whose PC is gone passes over such a card too when another quality has gone down to H.264', async () => {
+  const fake = fakeConverter();
+  let down = false;
+  const w = await workerJob('Gone shed', { ...headers(), form: { codec: 'av1', segmentType: 'fmp4' }, filmStaysH264: () => down });
+  const onlyAv1 = { ...CARD, codec: 'av1' as const, noH264: true };
+  Object.assign(w.job, { chain: [{ ...w.job.entry, hw: 'nvenc', codec: 'av1' }, onlyAv1, softwareTarget()], hw: 'nvenc', codec: 'av1' });
+  w.job.start(0);
+  for (const what of ['init', 0] as const) await w.put(what, 'by the worker '.padEnd(300, '.'));
+  await ask(w.job, 0);
+  assert.equal(option(w.starts()[0], '-c:v'), 'av1_nvenc');
+  down = true;
+  reg.onWorkerMessage(w.worker.id, { type: 'job.error', jobId: w.starts()[0].jobId, message: 'the worker disconnected' });
+  await ask(w.job, 1);
+  assert.deepEqual([w.job.entry.entryId, encoders(fake)], ['software', ['libx264']]);
 });
 
 const LADDER: HlsRendition[] = [
@@ -166,13 +214,12 @@ test('Auto, with a header for each part: when one quality has gone down to H.264
 
 test('Auto, with a header for each part: after that a quality goes to a card that may make H.264', async () => {
   cards(card(1, 'h264', 'av1'), card(2, 'h264', 'av1'));
-  const { transcoding } = getSettings();
-  updateSettings({ transcoding: { ...transcoding, targets: transcoding.targets.map((t, i) => (i === 0 ? { ...t, conditions: { codecs: ['av1'] } } : t)) } });
+  limit(1, 'av1');
   const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 1 } : {}));
   const part = inAuto({ videoCodec: 'av1', ...headers() });
   for (const n of [0, 1]) await part(0, n);
   await part(1, 2);
-  assert.deepEqual(fake.runs.map((run) => [option(run, '-c:v'), option(run, '-init_hw_device')]), [['av1_nvenc', 'cuda=cu:1'], ['h264_nvenc', 'cuda=cu:1'], ['h264_nvenc', 'cuda=cu:2']]);
+  assert.deepEqual(makers(fake), [['av1_nvenc', 'cuda=cu:1'], ['h264_nvenc', 'cuda=cu:1'], ['h264_nvenc', 'cuda=cu:2']]);
 });
 
 test('Auto, with a header for each part: a quality that began in AV1 goes on in H.264 when another one has gone down to it meanwhile', async () => {

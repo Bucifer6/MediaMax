@@ -1164,6 +1164,11 @@ export class TranscodeJob {
     return this.headerPerPart && this.codec === 'h264';
   }
 
+  /** So the film goes on in H.264 whatever comes next: this quality has gone down to it, or another one has. */
+  private get filmStaysH264(): boolean {
+    return this.staysH264 || (this.headerPerPart && !!this.opts.filmStaysH264?.());
+  }
+
   /** A film that goes on with the faster setting (keepUp). */
   get faster() {
     return !!this.film?.faster;
@@ -1614,8 +1619,9 @@ export class TranscodeJob {
       this.decodeOverride = false;
       return retry(`${this.hw} hardware decoding failed, decoded on the CPU and encoded with ${this.hw}`);
     }
-    // (Every card that makes HEVC or AV1 makes H.264.) It may have been the codec alone that failed, so the card's own decoder
-    // gets another try: otherwise the CPU would read the whole film. Tone mapping and subtitles stay as they were found.
+    // (Every card that makes HEVC or AV1 makes H.264, so that is tried also where the entry's settings leave it out.) It may have
+    // been the codec alone that failed, so the card's own decoder gets another try: otherwise the CPU would read the whole film.
+    // Tone mapping and subtitles stay as they were found.
     if (this.codec !== 'h264' && codecSwitchOk) {
       const failedCodec = this.codec;
       this.codec = 'h264';
@@ -1666,20 +1672,22 @@ export class TranscodeJob {
     if (this.film) this.film.restarted = this.film.headerMissed = false;
   }
 
-  /** What an entry of the list would go on in. (Every card that makes HEVC or AV1 makes H.264.) */
+  /** What an entry of the list would go on in. (Not every one may and can make H.264: nextEntry.) */
   private codecAt({ hw, codec }: ResolvedTarget): TranscodeVideoCodec {
-    return hw === 'none' || this.staysH264 ? 'h264' : codec;
+    return hw === 'none' || this.filmStaysH264 ? 'h264' : codec;
   }
 
   /**
    * The next entry the job may move to after a failure: one producing the same codec (or any codec while nothing of the
    * stream was served, or with a header for each part). Never HEVC/AV1 into MPEG-TS segments: the segment type is fixed
-   * when the job starts. Nor the last resort after this server's CPU as an entry of its own: that is the same one again.
-   * -1 when there is none.
+   * when the job starts. Nor one that is there for HEVC or AV1 alone, for a film that stays in H.264; nor the last resort
+   * after this server's CPU as an entry of its own: that is the same one again. -1 when there is none.
    */
   private nextEntry(codecSwitchOk: boolean): number {
+    const onlyH264 = this.filmStaysH264;
     for (let i = this.chainPos + 1; i < this.chain.length; i++) {
       if (this.chain[i].entryId === SOFTWARE_ENTRY && this.entry.physicalKey === 'local:cpu') continue;
+      if (onlyH264 && this.chain[i].noH264) continue;
       const c = this.codecAt(this.chain[i]);
       if (this.segmentType === 'mpegts' && needsFmp4(c)) continue;
       if (codecSwitchOk || c === this.codec) return i;
@@ -1882,7 +1890,7 @@ export class TranscodeJob {
     if (f.begun && !this.exited) this.cutShort(f);
     this.stopProcess();
     // The player is back at this quality, and the film went down to H.264 in another one meanwhile.
-    if (this.headerPerPart && this.opts.filmStaysH264?.()) this.codec = 'h264';
+    if (this.filmStaysH264) this.codec = 'h264';
     log.debug(`Conversion ${this.id}: run from part ${from}${stopBefore !== null ? ` to ${stopBefore - 1}` : ''} (${why})`);
     f.begun = true;
     f.done = false;
