@@ -190,7 +190,12 @@ test('the first test of a server, which begins by itself, stores nothing when ff
     const { hardwareTest, initHardwareDetection, onHardwareTest, watchTiming } = await import(src + 'hwdetect.ts');
     const { getDetectReport } = await import(src + 'transcoder.ts');
     hardwareTest.cards = async () => [];
-    hardwareTest.run = async () => ({ ok: true, error: null, fps: 1, timedOut: false });
+    // (An ffmpeg with encoders is asked for its test clips first, and then they have to be there.)
+    const { writeFileSync } = await import('node:fs');
+    hardwareTest.run = async (args) => {
+      if (args.at(-1).endsWith('.mp4')) writeFileSync(args.at(-1), '');
+      return { ok: true, error: null, fps: 1, timedOut: false };
+    };
     /** What is stored after each test. */
     const reports = [];
     const say = () => process.send(reports, () => process.exit());
