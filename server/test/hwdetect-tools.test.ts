@@ -201,6 +201,33 @@ if (scripts) {
     }
   });
 
+  test('on Windows an NVIDIA card is tested with NVIDIA\'s own number, and the report says it', async () => {
+    const own = path.join(dir, 'two-cards');
+    fs.mkdirSync(own);
+    tool('two-cards/powershell', 'printf \'%s\\r\\n\' \'Intel(R) HD Graphics 630|PCI\\VEN_8086&DEV_5912&X\\3&2\' \'NVIDIA GeForce GTX 1050|PCI\\VEN_10DE&DEV_1C81&X\\4&1\'');
+    const ffmpeg = tool('two-cards/ffmpeg', `case "$*" in
+  *-version) echo 'ffmpeg version 8.0-test Copyright';;
+  *-encoders) echo ' V....D h264_nvenc  NVIDIA';;
+  *testsrc2*) echo "$CUDA_DEVICE_ORDER $*" >> "$0.tests";;
+esac`);
+    /** What the report says about the card, and in which order FFmpeg was told to count and which number it got. */
+    const detected = async (order?: string) => {
+      fs.rmSync(`${ffmpeg}.tests`, { force: true });
+      const p = server(`const { detectHardware } = await import(src + 'hwdetect.ts');
+        Object.defineProperty(process, 'platform', { value: 'win32' });
+        const { methods } = await detectHardware();
+        const card = methods.find((m) => m.hwAccel === 'nvenc');
+        process.send([card.id, card.gpuIndex, card.cudaIndex, card.works], () => process.exit());`,
+      { MEDIAMAX_DATA: path.join(own, 'data'), MEDIAMAX_FFMPEG: ffmpeg, PATH: `${own}${path.delimiter}${process.env.PATH}`, CUDA_DEVICE_ORDER: order });
+      const [said] = await once(p, 'message');
+      await once(p, 'exit');
+      return [said, fs.readFileSync(`${ffmpeg}.tests`, 'utf8').match(/^\S+|cuda=\S+/gm)];
+    };
+    const card = ['nvenc:1', 1, 0, true];
+    assert.deepEqual(await detected(), [card, ['PCI_BUS_ID', 'cuda=cu:0']]);
+    assert.deepEqual(await detected('FASTEST_FIRST'), [card, ['FASTEST_FIRST', 'cuda=cu:0']], 'somebody has set it otherwise');
+  });
+
   // Remembered, it would leave every film without tone mapping and drawn subtitles until the next start.
   for (const [name, list] of [['says nothing', ''], ['ends in the middle of its list', ' ... zscale V->V x']]) {
     test(`the first list of filters fails (${name}): it is asked for again, which holds nothing up either`, async () => {

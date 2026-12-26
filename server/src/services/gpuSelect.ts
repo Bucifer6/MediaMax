@@ -5,7 +5,7 @@
  * For each new transcode, buildChain() returns the entries that may run it, in the order to try them:
  *   1. entries whose conditions match (operation, output codec, HDR, source height, burn-in, user, library) and that can
  *      encode H.264 or the wanted codec (detect results), and, with softwareDecode off, can decode the source;
- *   2. entries with room (own maxJobs and the physical GPU's session limit, shared by every entry on that GPU), ordered
+ *   2. entries with room (own maxJobs and the session limit of the GPU, or of the PC for NVIDIA's; see hasRoom), ordered
  *      by the balancing mode: priority (fill in list order), least-busy (fewest running jobs), proportional (lowest
  *      share of its limit);
  *   3. the CPU when software fallback is allowed (always in Basic mode); without it, full entries come last instead of
@@ -49,14 +49,17 @@ export interface ResolvedTarget {
   label: string;
   hw: HwAccel;
   vaapiDevice: string;
+  /** The number for the command: on Windows NVIDIA counts only its own cards (HwMethodResult.cudaIndex). */
   gpuIndex: number;
   qsvApi?: QsvWindowsApi;
   /** Remote worker that runs it (null: this server). */
   workerId: string | null;
   /** Identity of the physical device; entries sharing a GPU share its session limit. */
   physicalKey: string;
-  /** Concurrent encode sessions the physical device allows (null: no fixed limit). */
+  /** Concurrent encode sessions the driver allows (null: no fixed limit). */
   physicalLimit: number | null;
+  /** What `physicalLimit` is counted over, when that isn't this card alone: 'local:nvenc', 'worker:<id>:nvenc'. */
+  limitKey?: string;
   maxJobs: number | null;
   encoderProfile: EncoderProfile;
   softwareDecode: boolean;
@@ -69,10 +72,10 @@ export interface ResolvedTarget {
   method: HwMethodResult | null;
 }
 
-/** Running jobs per entry and per physical device. */
+/** Running jobs per entry, and per physical device or whatever else a limit is counted over (`limitKey`). */
 export interface LoadView {
   entry: (entryId: string) => number;
-  physical: (physicalKey: string) => number;
+  physical: (key: string) => number;
 }
 
 /* ------------------------------ entries ------------------------------ */
@@ -135,16 +138,21 @@ function fallbackDeviceKey(hw: HwAccel, dev: string, idx: number, platform: stri
 export function resolveTarget(t: TranscodeTarget, report: HwDetectReport | null, s: Pick<Transcoding, 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, platform: string = process.platform): Omit<ResolvedTarget, 'codec'> {
   const m = methodFor(t, report, s, platform);
   const vaapiDevice = m?.device ?? t.vaapiDevice ?? s.vaapiDevice;
-  const gpuIndex = m?.gpuIndex ?? t.gpuIndex ?? s.gpuIndex ?? 0;
+  /** Its place among all graphics cards, which is what settings and device keys go by. */
+  const place = m?.gpuIndex ?? t.gpuIndex ?? s.gpuIndex ?? 0;
   const qsvApi = t.qsvApi ?? m?.qsvApi ?? s.qsvApi;
-  const key = t.deviceKey ?? m?.deviceKey ?? fallbackDeviceKey(t.hwAccel, vaapiDevice, gpuIndex, platform);
+  const key = t.deviceKey ?? m?.deviceKey ?? fallbackDeviceKey(t.hwAccel, vaapiDevice, place, platform);
+  const computer = t.workerId ? `worker:${t.workerId}` : 'local';
+  const physicalLimit = maxEncoderSessions(t.hwAccel, m?.deviceName ?? null);
   return {
     entryId: t.id,
     label: t.name?.trim() || m?.deviceName || HW_LABELS[t.hwAccel],
-    hw: t.hwAccel, vaapiDevice, gpuIndex, ...(t.hwAccel === 'qsv' ? { qsvApi } : {}),
+    hw: t.hwAccel, vaapiDevice, gpuIndex: m?.cudaIndex ?? place, ...(t.hwAccel === 'qsv' ? { qsvApi } : {}),
     workerId: t.workerId ?? null,
-    physicalKey: `${t.workerId ? `worker:${t.workerId}` : 'local'}:${key}`,
-    physicalLimit: maxEncoderSessions(t.hwAccel, m?.deviceName ?? null),
+    physicalKey: `${computer}:${key}`,
+    physicalLimit,
+    // NVIDIA's driver counts over all its cards in the PC together.
+    ...(t.hwAccel === 'nvenc' && physicalLimit !== null ? { limitKey: `${computer}:nvenc` } : {}),
     maxJobs: t.maxJobs != null && t.maxJobs > 0 ? t.maxJobs : null,
     encoderProfile: t.encoderProfile ?? 'default',
     softwareDecode: t.softwareDecode !== false,
@@ -182,14 +190,18 @@ function decodeFails(m: HwMethodResult | null, r: Pick<SelectionRequest, 'source
 
 /* ------------------------------ balancing ----------------------------- */
 
+/** Whether an entry can take one more: by its own limit, and by that of its card or of the PC's cards together. */
+export function hasRoom(e: ResolvedTarget, load: LoadView): boolean {
+  return (e.maxJobs == null || load.entry(e.entryId) < e.maxJobs) && (e.physicalLimit == null || load.physical(e.limitKey ?? e.physicalKey) < e.physicalLimit);
+}
+
 /**
  * Order the matching entries for a new transcode (see the module comment). `software` is the CPU entry, or null when
  * software fallback is off. `defaultCapacity` is the share base for entries without any limit (proportional mode).
  */
 export function planChain(entries: ResolvedTarget[], load: LoadView, balancing: TranscodeBalancing, software: ResolvedTarget | null, defaultCapacity = 4): ResolvedTarget[] {
-  const hasRoom = (e: ResolvedTarget) => (e.maxJobs == null || load.entry(e.entryId) < e.maxJobs) && (e.physicalLimit == null || load.physical(e.physicalKey) < e.physicalLimit);
-  const open = entries.filter(hasRoom);
-  const full = entries.filter((e) => !hasRoom(e));
+  const open = entries.filter((e) => hasRoom(e, load));
+  const full = entries.filter((e) => !hasRoom(e, load));
   const pos = new Map(entries.map((e, i) => [e.entryId, i]));
   const byOrder = (a: ResolvedTarget, b: ResolvedTarget) => pos.get(a.entryId)! - pos.get(b.entryId)!;
   const share = (e: ResolvedTarget) => load.entry(e.entryId) / Math.max(1, e.maxJobs ?? e.physicalLimit ?? defaultCapacity);
@@ -201,7 +213,7 @@ export function planChain(entries: ResolvedTarget[], load: LoadView, balancing: 
 /* -------------------------- running-job registry ------------------------- */
 
 /** A conversion of a picture, for conversionsOn: the film it is for, whether it only waits for Play, and whether it is at work just now. */
-interface RunningJob { entryId: string; physicalKey: string; film?: object; prepared?: () => boolean; atWork?: () => boolean }
+interface RunningJob { entryId: string; physicalKey: string; limitKey?: string; film?: object; prepared?: () => boolean; atWork?: () => boolean }
 const running = new Map<string, RunningJob>();
 
 /** Running transcodes by job id (TranscodeJob registers while its ffmpeg runs, a film also between two runs: TranscodeJob.busy). */
@@ -210,7 +222,7 @@ export const jobLoad = {
   delete: (jobId: string) => void running.delete(jobId),
   view: (): LoadView => ({
     entry: (id) => [...running.values()].filter((v) => v.entryId === id).length,
-    physical: (k) => [...running.values()].filter((v) => v.physicalKey === k).length,
+    physical: (k) => [...running.values()].filter((v) => v.physicalKey === k || v.limitKey === k).length,
   }),
   /** Running jobs per entry id (admin dashboard). */
   counts: (): Record<string, number> => {

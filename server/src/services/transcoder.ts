@@ -311,8 +311,9 @@ export function detectCacheKey(): string {
   // Not keyed on hwAccel: detection tests every method whichever one is selected, so switching between them must not
   // throw the report away and re-run a minute of test transcodes. `v` changes when detection itself learns something new
   // (v2: Windows QSV falls back to DXVA2; v3: GPU subtitle-overlay test and PCI device keys; v4: the QSV overlay shares one
-  // QSV device, and Windows decode tests download 10-bit frames as p010le), so reports made by an older version are re-run once after an upgrade.
-  return JSON.stringify({ v: 4, vaapiDevice: s.vaapiDevice, gpuIndex: s.gpuIndex ?? 0, ffmpeg: ffmpegVersionString() });
+  // QSV device, and Windows decode tests download 10-bit frames as p010le; v5: NVIDIA's own card numbers on Windows), so
+  // reports made by an older version are re-run once after an upgrade.
+  return JSON.stringify({ v: 5, vaapiDevice: s.vaapiDevice, gpuIndex: s.gpuIndex ?? 0, ffmpeg: ffmpegVersionString() });
 }
 
 /** Background detection is skipped under `node --test`, with KINORA_NO_HWDETECT=1 (MEDIAMAX_ alias), and without ffmpeg. */
@@ -1190,7 +1191,7 @@ export class TranscodeJob {
     if (changed) this.onInfoChange?.();
     if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) {
       jobLoad.set(this.id, {
-        entryId: this.onCpuHere && e.hw !== 'none' ? SOFTWARE_ENTRY : e.entryId, physicalKey: this.device,
+        entryId: this.onCpuHere && e.hw !== 'none' ? SOFTWARE_ENTRY : e.entryId, physicalKey: this.device, limitKey: this.onCpuHere ? undefined : e.limitKey,
         film: this.opts.film, prepared: () => this.holdUntil !== null, atWork: () => !this.exited && !this.pause?.paused,
       });
     }

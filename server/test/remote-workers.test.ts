@@ -289,6 +289,22 @@ test('worker reports are normalised: missing tests read as "did not work", unkno
   assert.equal(reg.normaliseReport(null), null);
 });
 
+test('an old Windows worker\'s NVIDIA cards are numbered among themselves', () => {
+  const card = (gpuIndex: number, deviceName: string, more: object = {}) => ({ hwAccel: 'nvenc', gpuIndex, deviceName, ...more });
+  const numbers = (platform: string, ...methods: object[]) => reg.normaliseReport({ platform, ffmpeg: {}, methods })!.methods.map((m) => [m.hwAccel, m.gpuIndex, m.cudaIndex]);
+  const DISPLAY = 'Parsec Virtual Display Adapter';
+  // What it knows is the place among all graphics cards. The virtual display is offered for everything: its maker isn't known.
+  assert.deepEqual(numbers('win32',
+    card(1, DISPLAY), card(2, 'NVIDIA GeForce RTX 3060'), card(3, 'NVIDIA GeForce GTX 1050'),
+    { hwAccel: 'qsv', gpuIndex: 0, deviceName: 'Intel(R) UHD Graphics 770' }, { hwAccel: 'qsv', gpuIndex: 1, deviceName: DISPLAY },
+  ), [['nvenc', 1, 2], ['nvenc', 2, 0], ['nvenc', 3, 1], ['qsv', 0, undefined], ['qsv', 1, undefined]]);
+  // A newer worker says it itself.
+  assert.deepEqual(numbers('win32', card(1, 'NVIDIA GeForce RTX 3060', { cudaIndex: 1 }), card(2, 'NVIDIA GeForce GTX 1050', { cudaIndex: 0 })), [['nvenc', 1, 1], ['nvenc', 2, 0]]);
+  // Without an NVIDIA card there is nothing to number, and on Linux the number is NVIDIA's own already.
+  assert.deepEqual(numbers('win32', { hwAccel: 'nvenc', deviceName: null }), [['nvenc', null, undefined]]);
+  assert.deepEqual(numbers('linux', card(1, 'NVIDIA GeForce RTX 3060')), [['nvenc', 1, undefined]]);
+});
+
 test('a job whose fallback entries may encode HEVC writes fMP4 from the start (never HEVC in MPEG-TS)', async () => {
   const { TranscodeJob } = await import('../src/services/transcoder.ts');
   updateSettings({ transcoding: { mode: 'advanced', softwareFallback: true, balancing: 'priority', allowHevcEncoding: true, targets: [

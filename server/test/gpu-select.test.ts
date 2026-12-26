@@ -65,7 +65,7 @@ test('an entry follows its device key when GPUs are renumbered', () => {
   assert.equal(rt.gpuIndex, 1, 'the card moved from index 0 to 1');
   assert.equal(rt.method?.deviceName, 'RTX 3060');
   assert.equal(rt.physicalKey, 'local:pci:0000:01:00.0');
-  assert.equal(rt.physicalLimit, 8, 'GeForce NVENC session cap');
+  assert.equal(rt.physicalLimit, 12, 'GeForce NVENC session cap');
   assert.equal(rt.label, 'RTX 3060');
   // Without a report (or a key) the stored index is used.
   assert.equal(resolveTarget(t, null, base()).gpuIndex, 0);
@@ -118,6 +118,43 @@ test('a physical GPU limit is shared by every entry on that GPU', () => {
   assert.deepEqual(planChain([a, b], load({}, { 'local:pci:1': 7 }), 'priority', SW).map((x) => x.entryId), ['a', 'b', 'software']);
 });
 
+test('two GeForce cards share the PC\'s twelve films; a professional one beside them doesn\'t count', () => {
+  const cards = [['one', 'NVIDIA GeForce RTX 3060'], ['two', 'NVIDIA GeForce RTX 4070'], ['pro', 'NVIDIA RTX A2000']];
+  const found = report(cards.map(([id, deviceName], gpuIndex) => method({ id: `nvenc:${gpuIndex}`, gpuIndex, deviceName, deviceKey: `pci:${id}` })));
+  /** The entries for the next film when the list has only these cards, on this server or on a worker. */
+  const next = (ids: string[], workerId?: string) => buildChain(
+    base({ mode: 'advanced', targets: ids.map((id) => ({ id, enabled: true, hwAccel: 'nvenc', deviceKey: `pci:${id}`, workerId })) }), { ...req(), remoteOk: true },
+    { report: found, workerReport: () => found, workerOnline: () => true, codecWorks: () => true, load: jobLoad.view() },
+  ).chain;
+  const films: string[] = [];
+  const play = (id: string, count: number, workerId?: string) => {
+    for (let n = 0; n < count; n++) {
+      const { entryId, physicalKey, limitKey } = next([id], workerId)[0];
+      assert.equal(entryId, id);
+      films.push(`film-${films.length}`);
+      jobLoad.set(films.at(-1)!, { entryId, physicalKey, limitKey });
+    }
+  };
+  const names = (...of: Parameters<typeof next>) => next(...of).map((e) => e.entryId);
+  try {
+    play('pro', 13);
+    play('one', 6);
+    play('two', 5);
+    assert.deepEqual(names(['one', 'two']), ['one', 'two', 'software'], 'one place is left, on either card');
+    play('two', 1);
+    assert.deepEqual(names(['one', 'two']), ['software']);
+    assert.deepEqual(names(['one', 'two', 'pro']), ['pro', 'software']);
+    // Another PC has twelve of its own.
+    assert.deepEqual(names(['one', 'two'], 'w1'), ['one', 'two', 'software']);
+    play('one', 6, 'w1');
+    play('two', 6, 'w1');
+    assert.deepEqual(names(['one', 'two'], 'w1'), ['software']);
+    assert.deepEqual(names(['one', 'two'], 'w2'), ['one', 'two', 'software']);
+  } finally {
+    films.forEach((id) => jobLoad.delete(id));
+  }
+});
+
 test('least-busy and proportional balancing', () => {
   const a = E('a', { maxJobs: 10 });
   const b = E('b', { maxJobs: 2 });
@@ -158,6 +195,23 @@ test('PCI addresses and Windows adapters are parsed into stable device keys', ()
   const c = det.planCandidates('linux', [{ kind: 'nvidia', path: null, name: 'RTX 3060', driver: 'nvidia', vendor: 'nvidia', index: 0, pci: '0000:01:00.0' }], new Set(['h264_nvenc', 'libx264']));
   assert.equal(c.find((x) => x.hwAccel === 'nvenc')?.deviceKey, 'pci:0000:01:00.0');
   assert.equal(c.find((x) => x.hwAccel === 'none')?.deviceKey, 'cpu');
+});
+
+test('on Windows NVIDIA\'s number counts only its own cards', () => {
+  const INTEL = 'Intel(R) UHD Graphics 770|PCI\\VEN_8086&DEV_4680&SUBSYS_00000000&REV_0C\\3&11583659&0&10';
+  const NVIDIA = 'NVIDIA GeForce RTX 3060|PCI\\VEN_10DE&DEV_2504&SUBSYS_397D1462&REV_A1\\4&2283F6E1&0&0008';
+  const numbers = (...adapters: string[]) => det.planCandidates('win32', det.parseWindowsAdapters(adapters.join('\r\n')), new Set(['h264_nvenc'])).filter((c) => c.hwAccel === 'nvenc');
+  const [nv, ...more] = numbers(INTEL, NVIDIA);
+  assert.deepEqual([nv.gpuIndex, nv.cudaIndex, more.length], [1, 0, 0]);
+  // What is stored keeps its meaning: the place among all graphics cards. Only the command gets the other number.
+  const n: TranscodeTarget = { id: 'n', enabled: true, hwAccel: 'nvenc', gpuIndex: 1 };
+  const found = method({ id: 'nvenc:1', gpuIndex: nv.gpuIndex, cudaIndex: nv.cudaIndex, deviceKey: nv.deviceKey });
+  const rt = resolveTarget(n, report([found]), base(), 'win32');
+  assert.deepEqual([rt.gpuIndex, rt.physicalKey], [0, `local:${nv.deviceKey}`]);
+  assert.equal(resolveTarget(n, report([{ ...found, deviceKey: null }]), base(), 'win32').physicalKey, 'local:nvidia:1');
+  // A virtual display is offered as well, since its maker isn't known: after NVIDIA's own.
+  const both = numbers('Parsec Virtual Display Adapter|ROOT\\DISPLAY\\0000', INTEL, NVIDIA);
+  assert.deepEqual(both.map((c) => [c.deviceName, c.gpuIndex, c.cudaIndex]), [['Parsec Virtual Display Adapter', 0, 1], ['NVIDIA GeForce RTX 3060', 2, 0]]);
 });
 
 /* ------------------------------ settings ------------------------------ */

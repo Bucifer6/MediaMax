@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import type { HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
+import { cudaIndexes, vendorFromName } from '../hwaccel.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
 import { noRoom } from '../../util/freeSpace.js';
@@ -200,7 +201,8 @@ const optTest = (v: unknown) => (v && typeof v === 'object' ? test(v) : null);
 export function normaliseReport(raw: unknown): HwDetectReport | null {
   const r = (raw && typeof raw === 'object' ? raw : null) as Record<string, any> | null;
   if (!r || !Array.isArray(r.methods) || !r.ffmpeg || typeof r.ffmpeg !== 'object') return null;
-  const methods = (r.methods as unknown[]).slice(0, 64).flatMap((x) => {
+  const platform = str(r.platform) ?? 'unknown';
+  const methods = (r.methods as unknown[]).slice(0, 64).flatMap((x): HwDetectReport['methods'] => {
     const m = (x && typeof x === 'object' ? x : null) as Record<string, any> | null;
     if (!m || !HW.includes(m.hwAccel)) return [];
     const enc = (m.encode && typeof m.encode === 'object' ? m.encode : {}) as Record<string, unknown>;
@@ -213,6 +215,7 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
     return [{
       id: str(m.id) ?? m.hwAccel, hwAccel: m.hwAccel, label: str(m.label) ?? m.hwAccel, device: str(m.device),
       gpuIndex: Number.isInteger(m.gpuIndex) ? m.gpuIndex : null, deviceName: str(m.deviceName), deviceKey: str(m.deviceKey),
+      ...(Number.isInteger(m.cudaIndex) ? { cudaIndex: m.cudaIndex } : {}),
       ...(m.qsvApi === 'dxva2' || m.qsvApi === 'd3d11' ? { qsvApi: m.qsvApi } : {}),
       available: m.available === true, works: m.works === true && encode.h264.works, error: str(m.error), encode,
       decode: optTest(m.decode), tenBit: optTest(m.tenBit), overlay: optTest(m.overlay),
@@ -220,12 +223,18 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
       fps: typeof m.fps === 'number' ? m.fps : null, recommended: m.recommended === true, notes: strs(m.notes, 20),
     }];
   });
+  if (platform === 'win32') {
+    // An older worker only says a card's place among all graphics cards.
+    const cards = methods.filter((m) => m.hwAccel === 'nvenc' && m.gpuIndex !== null);
+    const numbers = cudaIndexes(cards.map((m) => vendorFromName(m.deviceName ?? '')));
+    for (const [i, m] of cards.entries()) m.cudaIndex ??= numbers[i];
+  }
   const f = r.ffmpeg as Record<string, unknown>;
   const feats = (f.features && typeof f.features === 'object' ? f.features : {}) as Record<string, unknown>;
   const rec = (r.recommendation && typeof r.recommendation === 'object' ? r.recommendation : {}) as Record<string, unknown>;
   return {
     ranAt: str(r.ranAt) ?? new Date().toISOString(), durationMs: typeof r.durationMs === 'number' ? r.durationMs : 0,
-    platform: str(r.platform) ?? 'unknown', arch: str(r.arch) ?? 'unknown',
+    platform, arch: str(r.arch) ?? 'unknown',
     ffmpeg: Object.assign({ path: str(f.path) ?? 'ffmpeg', version: str(f.version), hwaccels: strs(f.hwaccels), encoders: strs(f.encoders), filters: strs(f.filters) },
       { features: { openclBt2390: feats.openclBt2390 === true, subtitlesAlpha: feats.subtitlesAlpha === true } }),
     devices: [], methods,

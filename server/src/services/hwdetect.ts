@@ -16,7 +16,7 @@ import { logger } from '../util/log.js';
 import { askTool } from '../util/tool.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
 import { askFeatures, ffmpegCaps, ffmpegFeatures, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
-import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
+import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
 const log = logger('hwdetect');
 const CODECS: TranscodeVideoCodec[] = ['h264', 'hevc', 'av1'];
@@ -86,14 +86,6 @@ const RELEVANT_FILTER = /^(scale_(vaapi|cuda|qsv|rkrga|vt|npp)|vpp_qsv|tonemap(_
 
 const VENDORS: Record<string, HwDevice['vendor']> = { '0x8086': 'intel', '0x1002': 'amd', '0x1022': 'amd', '0x10de': 'nvidia' };
 const DRIVER_VENDOR: Record<string, HwDevice['vendor']> = { i915: 'intel', xe: 'intel', amdgpu: 'amd', radeon: 'amd', nouveau: 'nvidia', nvidia: 'nvidia', v3d: 'broadcom', vc4: 'broadcom', rockchip: 'rockchip', panfrost: 'rockchip', panthor: 'rockchip' };
-
-export function vendorFromName(name: string): HwDevice['vendor'] {
-  if (/nvidia|geforce|quadro|tesla|rtx/i.test(name)) return 'nvidia';
-  if (/amd|radeon|ati /i.test(name)) return 'amd';
-  if (/intel|arc|uhd|iris/i.test(name)) return 'intel';
-  if (/apple/i.test(name)) return 'apple';
-  return 'unknown';
-}
 
 /** Parse `nvidia-smi -L`: "GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-…)". */
 export function parseNvidiaSmi(out: string): HwDevice[] {
@@ -216,6 +208,8 @@ export interface Candidate {
   label: string;
   device: string | null;
   gpuIndex: number | null;
+  /** NVENC on Windows: the card's number among NVIDIA's cards (HwMethodResult.cudaIndex). */
+  cudaIndex?: number;
   deviceName: string | null;
   /** QSV on Windows: the graphics API to test on. */
   qsvApi?: QsvWindowsApi;
@@ -256,7 +250,8 @@ export function planCandidates(platform: string, devices: HwDevice[], encoders: 
     const add = (hw: HwAccel, vendor: HwDevice['vendor'], none: string) => {
       const list = pick(vendor);
       if (!list.length) out.push(c(hw, { unavailable: none }));
-      for (const g of list) out.push(c(hw, { gpuIndex: g.index ?? 0, deviceName: g.name, deviceKey: deviceKeyOf(g), unavailable: missingEnc(hw), ...(hw === 'qsv' ? { qsvApi: 'd3d11' as const } : {}) }));
+      const numbers = hw === 'nvenc' ? cudaIndexes(list.map((g) => g.vendor)) : null;
+      for (const [i, g] of list.entries()) out.push(c(hw, { gpuIndex: g.index ?? 0, ...(numbers ? { cudaIndex: numbers[i] } : {}), deviceName: g.name, deviceKey: deviceKeyOf(g), unavailable: missingEnc(hw), ...(hw === 'qsv' ? { qsvApi: 'd3d11' as const } : {}) }));
     };
     add('nvenc', 'nvidia', 'No NVIDIA GPU found.');
     add('qsv', 'intel', 'No Intel GPU found.');
@@ -364,12 +359,12 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
   const emptyEncode = Object.fromEntries(CODECS.map((c) => [c, { ...skipped('not tested'), encoder: encoderFor(cand.hwAccel, c) }])) as HwMethodResult['encode'];
   const base: HwMethodResult = {
     id, hwAccel: cand.hwAccel, label: cand.label, device: cand.device, gpuIndex: cand.gpuIndex, deviceName: cand.deviceName,
-    ...(cand.qsvApi ? { qsvApi: cand.qsvApi } : {}), ...(cand.deviceKey ? { deviceKey: cand.deviceKey } : {}),
+    ...(cand.cudaIndex !== undefined ? { cudaIndex: cand.cudaIndex } : {}), ...(cand.qsvApi ? { qsvApi: cand.qsvApi } : {}), ...(cand.deviceKey ? { deviceKey: cand.deviceKey } : {}),
     available: !cand.unavailable, works: false, error: cand.unavailable, encode: emptyEncode, decode: null, tenBit: null,
     toneMapping: { path: null, tried: [] }, fps: null, recommended: false, notes: [],
   };
   if (cand.unavailable) return base;
-  const target: HwTarget = { hw: cand.hwAccel, platform: ctx.platform, vaapiDevice: cand.device ?? getSettings().transcoding.vaapiDevice, gpuIndex: cand.gpuIndex ?? 0, qsvApi: cand.qsvApi };
+  const target: HwTarget = { hw: cand.hwAccel, platform: ctx.platform, vaapiDevice: cand.device ?? getSettings().transcoding.vaapiDevice, gpuIndex: cand.cudaIndex ?? cand.gpuIndex ?? 0, qsvApi: cand.qsvApi };
   const sw = cand.hwAccel === 'none';
 
   // 1) Encode: testsrc2 → scale → encode, per codec. Software only tests H.264 (HEVC/AV1 are hardware-only at runtime).

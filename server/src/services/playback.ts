@@ -1125,9 +1125,6 @@ interface SpawnedJob {
   note: string | null;
 }
 
-/** Conversions outside the adaptive sessions (abr.ts counts those itself): of sessions with one quality, and prepared ones. */
-export const singleEncoders = () => [...sessions.values()].filter((x) => x.job?.busy && !x.abr && x.method !== 'direct').length + warmSlots.entries().filter((e) => !e.job.spawned.abr).length;
-
 /**
  * A plan whose file ends sooner than it says, with the length an earlier conversion has found (filmEnd): the film then
  * simply ends there. Any other plan as it is. (Plans are kept for a while, so not when it is made.) Can wait for the
@@ -1191,7 +1188,6 @@ function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId(
   if (plan.ladder.length > 1) {
     const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
     const abr = createRenditionManager(id, opts, ladder, startRendition ?? ladder[0].id, startSegment, {
-      otherEncoders: singleEncoders,
       masterAudio: masterAudioFor(plan.decision.audio, plan.audio),
       onActiveChange: (j) => {
         if (!holder.s) return;
