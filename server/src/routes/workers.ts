@@ -42,7 +42,8 @@ export default async function workerRoutes(app: FastifyInstance) {
    * The worker's socket. It authenticates with its pairing key in its first message (hello), not in the URL, so the key
    * never lands in proxy access logs; \`?key=\` is still accepted from 0.9.0/0.9.1 workers. A worker that sends nothing
    * (not even the pong to our ping) for 60 s is dropped, which hands its running jobs to the next entry. One that keeps its runs
-   * is dropped after 10 s, and its films are away then (registry.ts).
+   * is dropped after 10 s, and its films are away then (registry.ts). After a goodbye the line has that time left to close, whatever
+   * still comes on it.
    */
   app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
     let w = req.query.key ? workerForKey(req.query.key) : null;
@@ -50,8 +51,10 @@ export default async function workerRoutes(app: FastifyInstance) {
       socket.close(4001, 'unknown worker key');
       return;
     }
+    /** It has said goodbye: it is told and asked nothing more, and what it still says doesn't keep the line open. */
+    let leaving = false;
     const send = (m: ServerToWorker) => {
-      if (socket.readyState === 1) socket.send(JSON.stringify(m));
+      if (!leaving && socket.readyState === 1) socket.send(JSON.stringify(m));
     };
     let attached = false;
     /** How long it has said nothing; before its hello, how long it has been open, whatever else it sent. */
@@ -78,7 +81,7 @@ export default async function workerRoutes(app: FastifyInstance) {
     };
     watch(workerSocketTiming);
     socket.on('message', (raw: Buffer) => {
-      if (attached) heard();
+      if (attached && !leaving) heard();
       let m: WorkerToServer;
       try {
         m = JSON.parse(String(raw));
@@ -102,7 +105,10 @@ export default async function workerRoutes(app: FastifyInstance) {
         watch(keepsRuns ? workerSocketTiming.keeps : workerSocketTiming);
         return;
       }
-      if (attached && w && m && typeof m.type === 'string') onWorkerMessage(w.id, m, send);
+      if (attached && w && m && typeof m.type === 'string') {
+        if (m.type === 'goodbye') leaving = true;
+        onWorkerMessage(w.id, m, send);
+      }
     });
     socket.on('close', () => {
       clearInterval(looks);

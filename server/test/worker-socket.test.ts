@@ -172,6 +172,27 @@ test('a new line of a worker takes the place of its old one: its run goes on, an
   run.kill('SIGKILL');
 });
 
+test('after a goodbye nothing more is said on the line, and one that is left open is cut, whatever still comes on it', async (t) => {
+  timing(t, { keeps: { pingMs: 50, quietMs: 200 } });
+  const { worker, key } = createWorker('Hangs while it closes');
+  const line = await welcomed({ key, runs: [], answers: true });
+  await until('a ping', () => line.asked() > 0);
+  // It goes on as if it were there.
+  const chatter = setInterval(() => line.ws.readyState === 1 && line.ws.send(JSON.stringify({ type: 'pong' })), 20);
+  t.after(() => clearInterval(chatter));
+  const at = Date.now();
+  line.ws.send(JSON.stringify({ type: 'goodbye' }));
+  await until('the goodbye to arrive', () => !workerOnline(worker.id));
+  // What was said before that is here when this is answered.
+  line.ws.ping();
+  await once(line.ws, 'pong');
+  const { length } = line.heard;
+  const cut = await within(line.closed, 3000);
+  assert.deepEqual(line.heard.slice(length), []);
+  assert.ok(cut, 'still open 3 s later');
+  assert.ok(cut - at >= 190, `closed after ${cut - at} ms`);
+});
+
 /* ---------------------------- a silent server ---------------------------- */
 
 const noFfmpeg = !ffmpegAvailable() && 'ffmpeg not installed';

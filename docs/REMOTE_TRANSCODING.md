@@ -83,6 +83,7 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   and doesn't know it). One that the worker doesn't name is over: well when all of it is on the server, else it is lost, which
   counts as nobody's failure.
 - **A worker that leaves on purpose** says `goodbye`. Nothing new is started there from then on, and its films are away at once.
+  The server says nothing more on that line, and cuts it when the worker hasn't closed it 10 s later.
 - A list of more than 1000 names, or with a name of more than 200 characters, is not taken: that worker counts as an older one.
 
 ## When a worker is too slow

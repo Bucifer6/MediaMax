@@ -44,7 +44,7 @@ interface Connection {
   detecting: boolean;
   /** Its hello says which runs it has: they go on there while the line is gone. */
   keepsRuns: boolean;
-  /** It has said goodbye: the line is about to close, and nothing more is said on it (but for the pings, as long as it is open). */
+  /** It has said goodbye: the line is about to close, and nothing more is said on it. (One that stays open is cut: routes/workers.ts.) */
   leaving: boolean;
 }
 
