@@ -7,7 +7,7 @@
  *
  * Forms covered (hwdetect.ts):
  *  recommendation.reason (recommend)
- *   - "Converts with its processor."  (before 1.0.59 "No working hardware encoder was found, so transcoding stays on the CPU.")
+ *   - "Converts with its processor."  (older servers and workers: "No working hardware encoder was found, so transcoding stays on the CPU.")
  *   - "${label}[ on ${deviceName}] encodes H.264[ and HEVC| and AV1| and HEVC and AV1][ at N fps].[ HDR tone-mapping: ${path}.]"
  *  method.error when unavailable (planCandidates, runDetection)
  *   - "This ffmpeg build has no ${encoder} encoder."  (also "… no libx264 encoder.")
@@ -61,7 +61,7 @@ const none = () => ({});
 const RULES: Rule[] = [
   // Recommendation
   [/^Converts with its processor\.$/, 'admin.hwText.noHwEncoder', none],
-  // (As servers and workers before 1.0.59 say it.)
+  // (As older servers and workers say it.)
   [/^No working hardware encoder was found, so transcoding stays on the CPU\.$/, 'admin.hwText.noHwEncoder', none],
   // Unavailable methods
   [/^This ffmpeg build has no (\S+) encoder\.$/, 'admin.hwText.noEncoderInBuild', (m) => ({ encoder: m[1] })],
@@ -132,6 +132,12 @@ export function hwBadge(m: Pick<HwMethodResult, 'works' | 'available' | 'incompl
   if (!m.available) return { tone: 'muted', text: tr('admin.hardwareDetect.notAvailable') };
   if (hwWaits(m)) return { tone: 'muted', text: tr('admin.hardwareDetect.notTested') };
   return { tone: 'danger', text: tr('admin.serverImport.failed') };
+}
+
+/** What a result's card says about HDR tone mapping: the way that works, that none of those tried does, or that none was tried. */
+export function hwToneMapping({ path, tried }: HwMethodResult['toneMapping']): { tone: 'success' | 'danger' | 'muted'; text: string } {
+  if (path) return { tone: 'success', text: path };
+  return tried.length ? { tone: 'danger', text: tr('admin.hardwareDetect.noneWorks') } : { tone: 'muted', text: tr('admin.hardwareDetect.notTested') };
 }
 
 export function hwText(text: string): string {

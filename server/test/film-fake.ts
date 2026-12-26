@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { converterSpawn } from '../src/services/transcoder.ts';
+import { converterSpawn, hasEncoder } from '../src/services/transcoder.ts';
 
 export const FAKE = fileURLToPath(new URL('./fake-converter.mjs', import.meta.url));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-fake-'));
@@ -72,6 +72,9 @@ export function listenedTo(env?: (run: number) => FakeEnv) {
 export const PAUSE_WORDS = { signals: ['SIGSTOP', 'SIGCONT'], keys: ['p', 'u'] } as const;
 export const twice = (parts: number[]) => parts.filter((n, i) => parts.indexOf(n) !== i);
 export const option = (l: { args?: string[] }, name: string) => (l.args!.includes(name) ? l.args![l.args!.indexOf(name) + 1] : null);
+
+/** Why a test that needs these encoders is left out: the converter here lacks one. (The one that comes with Vibe has them all.) */
+export const lacking = (...encoders: string[]): string | false => encoders.filter((e) => !hasEncoder(e)).map((e) => `no ${e}`)[0] ?? false;
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function until(what: string, ok: () => boolean, ms = 10_000) {

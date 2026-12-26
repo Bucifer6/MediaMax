@@ -11,10 +11,10 @@ const store = new Map<string, string>();
 };
 
 const i18n = await import('../src/i18n/index.ts');
-const { hwBadge, hwText } = await import('../src/utils/hwText.ts');
+const { hwBadge, hwText, hwToneMapping } = await import('../src/utils/hwText.ts');
 
 const FORMS = [
-  // recommendation.reason (servers and workers before 1.0.59 say the second)
+  // recommendation.reason (older servers and workers say the second)
   'Converts with its processor.',
   'No working hardware encoder was found, so transcoding stays on the CPU.',
   'Intel Quick Sync on Intel iHD driver for Intel(R) Gen Graphics - 24.1.0 () encodes H.264 and HEVC and AV1 at 412 fps. HDR tone-mapping: vaapi.',
@@ -98,6 +98,11 @@ test('a card whose turn in the hardware test hasn\'t come yet is not called brok
   assert.deepEqual(hwBadge(method(waits)), { tone: 'danger', text: 'Failed' });
   assert.deepEqual(hwBadge(method({ works: true }, { works: true, incomplete: true })), { tone: 'success', text: 'Works' });
   assert.deepEqual(hwBadge(method(waits, { available: false })), { tone: 'muted', text: 'Not available' });
+  // Its line for tone mapping doesn't either.
+  assert.deepEqual(hwToneMapping({ path: null, tried: [] }), { tone: 'muted', text: 'not tested' });
+  const failed = { path: 'opencl' as const, works: false, error: 'no', fps: null };
+  assert.deepEqual(hwToneMapping({ path: null, tried: [failed] }), { tone: 'danger', text: 'none works' });
+  assert.deepEqual(hwToneMapping({ path: 'vaapi', tried: [failed, { ...failed, path: 'vaapi', works: true, error: null }] }), { tone: 'success', text: 'vaapi' });
 });
 
 test('raw tool output and names inside a text are kept', async () => {

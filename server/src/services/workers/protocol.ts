@@ -12,6 +12,7 @@
 import path from 'node:path';
 import type { HwDetectReport } from '@mediamax/shared';
 import { trimTrailingSlashes } from '../../util/misc.js';
+import { vendorFromName } from '../hwaccel.js';
 
 /** Server → worker. */
 export type ServerToWorker =
@@ -190,14 +191,16 @@ export function validateWorkerArgs(args: string[], serverUrl: string): string | 
 /**
  * A checked command with NVIDIA's own number for its card. The server names a card by its place among all graphics cards of
  * the computer (gpuIndex). On Windows NVIDIA counts only its own, and the worker has tried those numbers: `report` is what
- * its last hardware detection has found. A card that isn't in there, or has no such number, keeps the one it came with.
+ * its last hardware detection has found. A card that isn't in there, or has no such number, keeps the one it came with. So
+ * does a virtual display (a card of unknown maker that didn't pass): the number it was tried with is no card of NVIDIA's.
  */
 export function withCudaIndex(args: string[], report: HwDetectReport | null): string[] {
   return args.map((value, i) => {
     const place = args[i - 1] === '-init_hw_device' ? /^cuda=cu:(\d+)$/.exec(value)?.[1] : undefined;
     if (place === undefined) return value;
     const card = report?.methods.find((m) => m.hwAccel === 'nvenc' && m.gpuIndex === Number(place));
-    return card?.cudaIndex === undefined ? value : `cuda=cu:${card.cudaIndex}`;
+    if (card?.cudaIndex === undefined || (!card.works && vendorFromName(card.deviceName ?? '') === 'unknown')) return value;
+    return `cuda=cu:${card.cudaIndex}`;
   });
 }
 

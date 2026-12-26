@@ -17,7 +17,7 @@ const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { createWorker, deleteWorker, workerOnline } = await import('../src/services/workers/registry.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
-const { FAKE, REMOVE, until } = await import('./film-fake.ts');
+const { FAKE, REMOVE, lacking, until } = await import('./film-fake.ts');
 const { WebSocket, WebSocketServer } = await import('ws');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 
@@ -390,12 +390,12 @@ test('the server hears that hardware detection is over when it has the report, o
   assert.match(w.said(), /Could not send the hardware report/);
 });
 
-/** Two cards that this computer doesn't have, so their tests fail at once. */
+/** Two cards. (Where this computer has some, those are tried: no test here may go by whether they work.) */
 const CARDS: HwDevice[] = [0, 1].map((index) => ({
   kind: process.platform === 'win32' ? 'windows-gpu' : 'nvidia', path: null, name: `NVIDIA GeForce RTX 306${index}`, driver: null, vendor: 'nvidia', index, pci: `0000:0${index}:00.0`,
 }));
 
-test('a worker sends its results one after the other, the newest last', { skip: noFfmpeg || (process.platform === 'darwin' && 'macOS has no cards to choose from') }, async () => {
+test('a worker sends its results one after the other, the newest last', { skip: noFfmpeg || (process.platform === 'darwin' && 'macOS has no cards to choose from') || lacking('h264_nvenc') }, async () => {
   // (So much time for a report that the tests are over first, also on a slow computer.)
   const w = await program({ cards: CARDS, timing: { silenceMs: 60_000, reportMs: 120_000 }, onHello: (link) => {
     pings(link);
@@ -405,7 +405,7 @@ test('a worker sends its results one after the other, the newest last', { skip: 
   await w.until('the first result', () => w.reports.length === 1, 60_000);
   const works = (n: number) => w.reports[n].report.methods.filter((m) => m.works).map((m) => m.hwAccel);
   assert.deepEqual([w.reports[0].report.incomplete, works(0)], [true, ['none']], 'the processor\'s');
-  await w.until('the end of the tests', () => /Hardware detection: Converts with its processor/.test(w.said()), 60_000);
+  await w.until('the end of the tests', () => /Hardware detection: /.test(w.said()), 60_000);
   await sleep(300);
   assert.equal(w.reports.length, 1, 'the others wait while it is on its way');
   w.reports[0]();
@@ -444,7 +444,7 @@ test('a server that takes no reports from the middle of a test gets only the las
   assert.deepEqual([w.reports[1].report.incomplete, w.reports[1].report.ranAt !== w.reports[0].report.ranAt], [undefined, true]);
 });
 
-test('such a server also gets the last report of a test in which a card has hung, and that is no reason for a new test', { skip: noFfmpeg || (process.platform === 'darwin' && 'macOS has no cards to choose from') }, async () => {
+test('such a server also gets the last report of a test in which a card has hung, and that is no reason for a new test', { skip: noFfmpeg || (process.platform === 'darwin' && 'macOS has no cards to choose from') || lacking('h264_qsv', process.platform === 'win32' ? 'h264_nvenc' : 'h264_vaapi') }, async () => {
   // A card with more than one method: the others aren't tested then. (On Windows one whose maker isn't known.)
   const windows = process.platform === 'win32';
   const card: HwDevice = windows ? { kind: 'windows-gpu', path: null, name: 'Some display', driver: null, vendor: 'unknown', index: 0, pci: 'PCI\\VEN_0000&DEV_0000\\1' }
@@ -524,7 +524,8 @@ test('a converter that doesn\'t know the pause key: the worker is sure of it onl
 
 test('a card is named by its place among all of the computer\'s: its converter gets the number that NVIDIA gives it', async () => {
   // As on a PC whose first card is Intel's.
-  const report = { methods: [{ hwAccel: 'qsv', gpuIndex: 0 }, { hwAccel: 'nvenc', gpuIndex: 1, cudaIndex: 0 }, { hwAccel: 'nvenc', gpuIndex: 2, cudaIndex: 1 }] };
+  const nvidia = (gpuIndex: number, cudaIndex: number) => ({ hwAccel: 'nvenc', gpuIndex, cudaIndex, deviceName: `NVIDIA GeForce RTX 306${gpuIndex}` });
+  const report = { methods: [{ hwAccel: 'qsv', gpuIndex: 0 }, nvidia(1, 0), nvidia(2, 1)] };
   const w = await program({ fake: FAILS, report, timing: { silenceMs: 60_000 } });
   const [link] = w.links;
   await w.until('the hello', () => link.heard.length > 0);
@@ -535,6 +536,9 @@ test('a card is named by its place among all of the computer\'s: its converter g
     const { args } = w.started[n];
     assert.equal(args[args.indexOf('-init_hw_device') + 1], `cuda=cu:${number}`);
   }
+  // (They outlive a worker that is killed, and write into the folder that is removed after the test.)
+  for (let n = 0; n < 3; n++) signal(link, n, 'SIGKILL');
+  await w.until('their ends', () => link.heard.filter((m) => m.type === 'job.exit').length === 3);
 });
 
 test('a command is refused in which -nostdin stands in the place of a value: without it, others would mean something else', async () => {

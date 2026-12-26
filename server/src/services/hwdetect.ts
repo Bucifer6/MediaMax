@@ -8,7 +8,7 @@
  *
  * The processor comes first, then one card after the other, and each result is stored at once: a card that hangs keeps
  * nobody from using what works. Until its turn comes, a card keeps what the last report says of it. One that has hung isn't
- * tested any more, whatever other methods it has.
+ * tested any more, whatever other methods it has; the next test begins with those.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -342,27 +342,41 @@ export function decodeTestArgs(t: HwTarget, input: string, swFormats: string[] =
  */
 const LOW_POWER_RETRY: Partial<Record<HwAccel, true>> = { vaapi: true, qsv: true };
 
-/** By device key: the last test on a card that had to be given up. */
-const givenUp = new Map<string, RunResult>();
+/** A test that had to be given up: what it was for, and when that was. `told`: the log says that its program is stuck. */
+interface GivenUp { result: RunResult; cand: Candidate; at: number; told?: boolean }
+/** By device key: the last one on each card. */
+const givenUp = new Map<string, GivenUp>();
 /** In place of a device key, for a test on whichever card Vulkan picks. */
 const ANY_CARD = 'vulkan';
 /** What a program that has been ended gets to be gone. */
 const GOING_MS = 2000;
 
 /**
- * One test on one card. A program that is stuck in the card's driver can't be ended: while it is still there no other one
- * joins it, or each new test would leave one more behind, and the answer is the same as before. On `ANY_CARD` that goes for
- * a program on any of them: the test could join it.
+ * The test whose program is stuck in a card's driver: it can't be ended, and is still there after the time it gets to be gone. No
+ * other one joins it, or each new test would leave one more behind. On `ANY_CARD` that goes for a program on any of them: a
+ * test could join it.
  */
-async function testOn(card: string, args: string[]): Promise<RunResult> {
-  const stuck = () => (card === ANY_CARD ? [...givenUp.values()] : [givenUp.get(card)]).find((r) => r?.stillThere?.());
-  for (let ms = 0; ms < GOING_MS && stuck(); ms += 50) await sleep(50);
-  const last = stuck();
-  if (last) return last;
+async function stuckOn(card: string): Promise<GivenUp | undefined> {
+  const there = () => (card === ANY_CARD ? [...givenUp.values()] : [givenUp.get(card)]).flatMap((g) => (g?.result.stillThere?.() ? [g] : []));
+  while (there().some((g) => performance.now() - g.at < GOING_MS)) await sleep(50);
+  const [stuck] = there();
+  if (stuck && !stuck.told) {
+    stuck.told = true;
+    // (Nobody knows which card Vulkan has picked for the processor's.)
+    const name = stuck.cand.hwAccel === 'none' ? 'a graphics card (tone mapping with libplacebo)' : stuck.cand.deviceName ?? stuck.cand.label;
+    log.warn(`The last test program on ${name} is stuck and can't be ended, so a new test was left out. Restarting the computer helps.`);
+  }
+  return stuck;
+}
+
+/** One test on one card. While the program of an earlier one is stuck there, the answer is the same as before. */
+async function testOn(card: string, args: string[], cand: Candidate): Promise<RunResult> {
+  const stuck = await stuckOn(card);
+  if (stuck) return stuck.result;
   givenUp.delete(card);
-  const r = await hardwareTest.run(args);
-  if (r.stillThere) givenUp.set(card, r);
-  return r;
+  const result = await hardwareTest.run(args);
+  if (result.stillThere) givenUp.set(card, { result, cand, at: performance.now() });
+  return result;
 }
 
 const NOT_TESTED = 'not tested';
@@ -380,6 +394,9 @@ function untried(cand: Candidate): HwMethodResult {
     toneMapping: { path: null, tried: [] }, fps: null, recommended: false, notes: [], ...(cand.unavailable ? {} : { incomplete: true }),
   };
 }
+
+/** A result of which a test ran into its time limit. */
+const timedOut = (m: HwMethodResult, at = new Date().toISOString()) => Object.assign(m, { incomplete: true, timedOutAt: at });
 
 /** What this converter can do. */
 interface Build { platform: string; encoders: Set<string>; filters: Set<string>; pixFmts: Set<string>; features: FfmpegFeatures }
@@ -408,7 +425,7 @@ class MethodTests {
   async run(args: string[], toneMap: ToneMapPath | null = null): Promise<RunResult> {
     // The processor's own tests always run: what is stuck in a card's driver says nothing about it. Only its tone mapping with
     // libplacebo (Vulkan) runs on a card.
-    const r = await (!this.sw ? testOn(cardOf(this.cand), args) : toneMap === 'libplacebo' ? testOn(ANY_CARD, args) : hardwareTest.run(args));
+    const r = await (!this.sw ? testOn(cardOf(this.cand), args, this.cand) : toneMap === 'libplacebo' ? testOn(ANY_CARD, args, this.cand) : hardwareTest.run(args));
     this.late ||= r.timedOut;
     return r;
   }
@@ -443,8 +460,7 @@ async function testEncoders(tests: MethodTests): Promise<HwMethodResult> {
   base.works = base.encode.h264.works;
   base.fps = base.encode.h264.fps;
   if (!base.works) base.error = base.encode.h264.error;
-  if (tests.late) base.incomplete = true;
-  return base;
+  return tests.late ? timedOut(base) : base;
 }
 
 /** Its other tests, when it encodes H.264: what it decodes, tone mapping and subtitles. */
@@ -491,8 +507,7 @@ async function testRest(encoded: HwMethodResult, tests: MethodTests, samples: Sa
   if (base.tenBit && !base.tenBit.works && !base.tenBit.skipped) base.notes.push('10-bit HEVC could not be decoded on this device.');
   if (cand.hwAccel === 'vaapi' && /amd|radeon|radeonsi/i.test(`${cand.deviceName}`)) base.notes.push('AMD on Linux uses VA-API through Mesa (radeonsi).');
   if (noToneMapping) base.notes.push('No HDR tone-mapping path works; HDR sources would look washed out on SDR screens.');
-  if (tests.late) base.incomplete = true;
-  return base;
+  return tests.late ? timedOut(base) : base;
 }
 
 /** All tests of a method. */
@@ -514,8 +529,7 @@ export async function withQsvFallback(first: HwMethodResult, cand: Candidate, te
     return second;
   }
   first.notes.push(`Also tried over DXVA2: ${second.error ?? 'failed'}.`);
-  if (second.incomplete) first.incomplete = true;
-  return first;
+  return second.incomplete ? timedOut(first, second.timedOutAt) : first;
 }
 
 /* ------------------------------ public ------------------------------- */
@@ -638,8 +652,11 @@ async function runDetection(progress?: (p: number) => void): Promise<HwDetectRep
   const last = getDetectReport(false);
   /** In the report's order. What hasn't been tested yet is as the last report has it. */
   const methods = candidates.map((cand) => untilTested(untried(cand), last?.methods));
+  /** Those that this test has left out because their card hangs. What is known of them still holds, but isn't complete. */
+  const leftOut = new Set<number>();
   const reportOf = (more: Pick<HwDetectReport, 'ranAt' | 'durationMs' | 'devices' | 'incomplete' | 'part'>): HwDetectReport => {
-    const recommendation = recommend(methods);
+    // (A card that hangs isn't recommended, or switched on, for what it could do in an earlier test.)
+    const recommendation = recommend(methods.filter((_, i) => !leftOut.has(i)));
     return { ...more, platform, arch: process.arch, ffmpeg, methods: methods.map((m) => ({ ...m, recommended: m.id === recommendation.id })), recommendation };
   };
   const store = (report: HwDetectReport, forget?: string[]) => {
@@ -667,15 +684,27 @@ async function runDetection(progress?: (p: number) => void): Promise<HwDetectRep
   const tested = await testRest(encoded, processor, samples);
   methods[cpu] = { ...tested, notes: [...tested.notes, ...samples.notes] };
   const keys = candidates.map(cardOf);
-  /** The methods of the cards, one card after the other. */
-  const cards = candidates.flatMap((cand, i) => (i === cpu || cand.unavailable ? [] : [i])).sort((a, b) => keys.indexOf(keys[a]) - keys.indexOf(keys[b]));
-  /** Cards that have hung. Their other methods aren't tested: what is known of those still holds, but isn't complete. */
+  const timedOutAt = methods.map((m) => (m.timedOutAt ? Date.parse(m.timedOutAt) : 0));
+  /**
+   * The methods of the cards, one card after the other. On each card the one at which it has hung comes last (of several the one
+   * that did so last): it ends the test of its card if it does so again, and the others would never get their turn.
+   */
+  const cards = candidates.flatMap((cand, i) => (i === cpu || cand.unavailable ? [] : [i])).sort((a, b) => keys.indexOf(keys[a]) - keys.indexOf(keys[b]) || timedOutAt[a] - timedOutAt[b]);
+  /** Cards that have hung in this test. */
   const hung = new Set<string>();
+  /** Whether the card hangs, now or since an earlier test that was for another method. */
+  const hangs = async (i: number) => {
+    if (hung.has(keys[i])) return true;
+    const stuck = await stuckOn(keys[i]);
+    return !!stuck && stuck.cand.hwAccel !== candidates[i].hwAccel;
+  };
   const progressAfter = (done: number) => progress?.(Math.round(5 + (done / (1 + cards.length)) * 95));
   progressAfter(1);
   for (const [done, i] of cards.entries()) {
-    if (hung.has(keys[i])) methods[i] = { ...methods[i], incomplete: true };
-    else {
+    if (await hangs(i)) {
+      methods[i] = { ...methods[i], incomplete: true };
+      leftOut.add(i);
+    } else {
       storeSoFar();
       methods[i] = await withQsvFallback(await testMethod(candidates[i], build, samples), candidates[i], (c) => testMethod(c, build, samples));
       if (methods[i].incomplete) hung.add(keys[i]);

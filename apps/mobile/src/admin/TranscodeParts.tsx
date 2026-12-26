@@ -27,7 +27,7 @@ import { Icon } from '@/components/Icon';
 import { SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { moveItem } from './form';
-import { conditionCount, deviceFromMethod, hwBadge, hwLabel, hwText, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
+import { conditionCount, deviceFromMethod, hwBadge, hwLabel, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
 import { Actions, Badge, Badges, Card, confirmAction, Heading, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
 import { useTheme } from '@/theme';
 import { t as tr, type MessageKey } from '@/i18n';
@@ -56,7 +56,7 @@ function TestLine({ label, r }: { label: string; r: HwTestResult | null | undefi
 
 function MethodCard({ m, current, advanced, onUse }: { m: HwMethodResult; current: boolean; advanced: boolean; onUse: () => void }) {
   const t = useTheme();
-  const tm = m.toneMapping;
+  const tm = hwToneMapping(m.toneMapping);
   const badge = hwBadge(m);
   const where = [m.deviceName, m.device, m.gpuIndex != null ? `GPU ${m.gpuIndex}` : null, m.qsvApi === 'dxva2' ? 'DXVA2' : null].filter(Boolean).join(' · ');
   return (
@@ -81,10 +81,10 @@ function MethodCard({ m, current, advanced, onUse }: { m: HwMethodResult; curren
           <TestLine label={tr('admin.hardwareDetect.10BitHevcDecode')} r={m.tenBit} />
           <TestLine label={tr('admin.hardwareDetect.gpuBurnIn')} r={m.overlay ?? null} />
           <View style={{ flexDirection: 'row', gap: 6 }}>
-            <Icon name={tm.path ? 'checkmark' : 'close'} size={15} color={tm.path ? t.colors.success : t.colors.danger} />
+            <Icon name={tm.tone === 'success' ? 'checkmark' : tm.tone === 'muted' ? 'remove' : 'close'} size={15} color={tm.tone === 'success' ? t.colors.success : tm.tone === 'muted' ? t.colors.textMuted : t.colors.danger} />
             <T variant="small" style={{ flex: 1 }}>
               {tr('admin.hardwareDetect.hdrSdrToneMapping')}
-              <T variant="small" tone="muted">{`  ${tm.path ?? (tm.tried.length ? tr('admin.hardwareDetect.noneWorks') : tr('admin.hardwareDetect.notTested'))}`}</T>
+              <T variant="small" tone="muted">{`  ${tm.text}`}</T>
             </T>
           </View>
         </View>

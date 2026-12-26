@@ -12,7 +12,7 @@ import type { HwDetectReport, HwDevice } from '@mediamax/shared';
 import type { RunResult } from '../src/services/hwdetect.ts';
 import type { WorkKind } from '../src/services/keepUp.ts';
 
-const { REMOVE, until } = await import('./film-fake.ts');
+const { REMOVE, lacking, until } = await import('./film-fake.ts');
 const { config } = await import('../src/config.ts');
 const { untested } = await import('../src/services/gpuSelect.ts');
 const { detectHardware, deviceKeyOf, hardwareTest, initHardwareDetection, onHardwareTest, runFfmpeg } = await import('../src/services/hwdetect.ts');
@@ -20,6 +20,7 @@ const { speedMemory } = await import('../src/services/keepUp.ts');
 const { getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { getDetectReport, hasEncoder, hasFilter, pickToneMap, setDetectReport, workerEncoderWorks } = await import('../src/services/transcoder.ts');
 const { withCudaIndex } = await import('../src/services/workers/protocol.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-hardware-test-'));
 after(() => fs.rmSync(dir, REMOVE));
@@ -127,6 +128,9 @@ const { platform } = process;
 let testing = false;
 after(onHardwareTest({ running: (on) => void (testing = on) }));
 
+/** A test whose cards are NVIDIA's. */
+const NVENC = { skip: lacking('h264_nvenc', 'hevc_nvenc', 'av1_nvenc') };
+
 const stored = () => getDetectReport(false);
 /** What the stored report says about a method's n-th device. */
 const method = (hw: string, n = 0) => stored()?.methods.filter((m) => m.hwAccel === hw)[n];
@@ -135,7 +139,7 @@ const FILM: WorkKind = { codec: 'h264', above1080: false, hdr: false, burnIn: fa
 
 // (macOS has no cards to choose from.)
 if (process.platform !== 'darwin') {
-  test('the processor is first, and its result counts while a card is still being tested', async (t) => {
+  test('the processor is first, and its result counts while a card is still being tested', NVENC, async (t) => {
     for (const clip of ['sample-h264.mp4', 'sample-hdr10.mp4']) fs.rmSync(path.join(config.cacheDir, 'hwdetect', clip), { force: true });
     const { tried, letGo } = computer(t, { cards: [nvidia(0)], waits: 0 });
     const whole = detectHardware();
@@ -152,7 +156,7 @@ if (process.platform !== 'darwin') {
     assert.deepEqual(method('nvenc')!.works, true);
   });
 
-  test('each result is stored at once, and only the last report has a time of its own', async (t) => {
+  test('each result is stored at once, and only the last report has a time of its own', NVENC, async (t) => {
     const { tried } = computer(t, { cards: [nvidia(0), nvidia(1)] });
     const heard: unknown[] = [];
     const times: string[] = [];
@@ -176,7 +180,7 @@ if (process.platform !== 'darwin') {
     assert.deepEqual([tried.length > 0, heard.length], [true, 6], 'nobody listens any more');
   });
 
-  test('a card that hangs costs one time limit; the next card is tested', async (t) => {
+  test('a card that hangs costs one time limit; the next card is tested', NVENC, async (t) => {
     const { tried } = computer(t, { cards: [nvidia(0), nvidia(1)], run: (_, card) => (card === 0 ? late() : fine) });
     const r = await detectHardware();
     assert.deepEqual(tried.filter((x) => x.endsWith('on 0')), ['h264_nvenc on 0']);
@@ -185,7 +189,7 @@ if (process.platform !== 'darwin') {
     assert.deepEqual([untested(method('nvenc')!), method('nvenc')!.error], [false, 'Timed out after 20s'], 'it was tried, and that is a no');
   });
 
-  test('a card that hangs later keeps what it has shown until then, and the rest of it isn\'t tested', async (t) => {
+  test('a card that hangs later keeps what it has shown until then, and the rest of it isn\'t tested', NVENC, async (t) => {
     const { tried } = computer(t, { cards: [nvidia(0)], run: (what) => (what === 'hevc_nvenc' ? late() : fine) });
     const r = await detectHardware();
     assert.deepEqual(tried.filter((x) => x.endsWith('on 0')), ['h264_nvenc on 0', 'hevc_nvenc on 0']);
@@ -196,7 +200,7 @@ if (process.platform !== 'darwin') {
     assert.equal(r.recommendation.hwAccel, 'nvenc');
   });
 
-  test('until its turn comes a card keeps what the last test found, and films their speeds', async (t) => {
+  test('until its turn comes a card keeps what the last test found, and films their speeds', NVENC, async (t) => {
     const before = computer(t, { cards: [nvidia(0), nvidia(1)], run: (_, card) => (card === 1 ? fails : fine) });
     before.letGo();
     const last = await detectHardware();
@@ -225,7 +229,7 @@ if (process.platform !== 'darwin') {
     assert.deepEqual(devices.map(speeds), [false, false, false]);
   });
 
-  test('a card that waits for its turn has its number, also when it has another one than at the last test', async (t) => {
+  test('a card that waits for its turn has its number, also when it has another one than at the last test', NVENC, async (t) => {
     // Windows counts all cards, NVIDIA only its own.
     const intel: HwDevice = { kind: 'windows-gpu', path: null, name: 'Intel(R) UHD Graphics 770', driver: null, vendor: 'intel', index: 0, pci: 'PCI\\VEN_8086&DEV_4680\\3&11' };
     const card = (n: number, index: number) => nvidia(n, index, true);
@@ -248,7 +252,7 @@ if (process.platform !== 'darwin') {
     await both;
   });
 
-  test('nothing is switched on from half a test', async (t) => {
+  test('nothing is switched on from half a test', NVENC, async (t) => {
     const chosen = () => getSettings().transcoding.hwAccel;
     // The first test ever, and one after a test in which nothing worked: there every card has a result all the time.
     for (const last of ['none', 'nothing worked']) {
@@ -270,7 +274,7 @@ if (process.platform !== 'darwin') {
     }
   });
 
-  test('Quick Sync on Windows that hangs over D3D11 isn\'t tried again, neither in low-power mode nor over DXVA2', async (t) => {
+  test('Quick Sync on Windows that hangs over D3D11 isn\'t tried again, neither in low-power mode nor over DXVA2', { skip: lacking('h264_qsv') }, async (t) => {
     const intel: HwDevice = { kind: 'windows-gpu', path: null, name: 'Intel(R) HD Graphics 630', driver: null, vendor: 'intel', index: 0, pci: 'PCI\\VEN_8086&DEV_5912\\3&11' };
     const over = (args: string[]) => (args.join(' ').includes('dxva2') ? 'DXVA2' : 'D3D11');
     const tested = async (d3d11: RunResult, dxva2: RunResult) => {
@@ -328,7 +332,7 @@ if (process.platform === 'linux') {
       Object.assign(hardwareTest, usual);
     }
   };
-  test('while a card\'s last program is still there, no new test starts on that card', async () => {
+  test('while a card\'s last program is still there, no new test starts on that card', NVENC, async () => {
     let there = true;
     const hangs = (card: number) => (card === 0 ? late(() => there) : fine);
     const first = await detected(hangs);
@@ -344,6 +348,7 @@ if (process.platform === 'linux') {
   });
 
   // An Intel card has two methods: VA-API and Quick Sync.
+  const INTEL = { skip: lacking('h264_vaapi', 'hevc_vaapi', 'h264_qsv', 'hevc_qsv') };
   const intel = (n: number): HwDevice => ({ kind: 'dri', path: `/dev/dri/renderD12${8 + n}`, name: 'Intel iHD driver', driver: 'i915', vendor: 'intel', index: null, pci: `0000:0${n}:02.0` });
   /** Tests two of them, on which `run` stands for the converter: it gets the card's number and the encoder. Gives what was tried. */
   const intels = async (t: TestContext, run: (card: number, encoder: string) => RunResult) => {
@@ -360,13 +365,13 @@ if (process.platform === 'linux') {
   /** Each method once, in the order in which they were tested. */
   const order = (tried: string[]) => [...new Set(tried.map((x) => x.replace(/^\w+_/, '')))];
 
-  test('an Intel card is tested whole, for VA-API and for Quick Sync, before the next one', async (t) => {
+  test('an Intel card is tested whole, for VA-API and for Quick Sync, before the next one', INTEL, async (t) => {
     assert.deepEqual(order(await intels(t, () => fine)), ['vaapi on 0', 'qsv on 0', 'vaapi on 1', 'qsv on 1']);
     const listed = stored()!.methods.filter((m) => m.device).map((m) => m.id);
     assert.deepEqual(listed, ['vaapi:/dev/dri/renderD128', 'vaapi:/dev/dri/renderD129', 'qsv:/dev/dri/renderD128', 'qsv:/dev/dri/renderD129'], 'the report keeps its order');
   });
 
-  test('it costs one time limit as well when it hangs: then it isn\'t tested for Quick Sync, and the next card is tested', async (t) => {
+  test('it costs one time limit as well when it hangs: then it isn\'t tested for Quick Sync, and the next card is tested', INTEL, async (t) => {
     const tried = await intels(t, (card) => (card === 0 ? late() : fine));
     assert.deepEqual(tried.filter((x) => x.endsWith('on 0')), ['h264_vaapi on 0']);
     assert.deepEqual(order(tried), ['vaapi on 0', 'vaapi on 1', 'qsv on 1']);
@@ -376,29 +381,108 @@ if (process.platform === 'linux') {
     assert.deepEqual([stored()!.incomplete, stored()!.part], [true, undefined], 'the test is over all the same');
   });
 
-  test('when it hangs later on, what the last test found for Quick Sync still holds, and isn\'t complete', async (t) => {
+  test('when it hangs later on, what the last test found for Quick Sync still holds, and isn\'t complete', INTEL, async (t) => {
     await intels(t, () => fine);
     const before = [method('qsv', 0)!, method('qsv', 1)!];
     const tried = await intels(t, (card, encoder) => (card === 0 && encoder === 'hevc_vaapi' ? late() : { ...fine, fps: 50 }));
     assert.deepEqual(tried.filter((x) => x.endsWith('on 0')), ['h264_vaapi on 0', 'hevc_vaapi on 0']);
     assert.deepEqual([method('vaapi')!.works, method('vaapi')!.fps, method('vaapi')!.incomplete], [true, 50, true]);
-    assert.deepEqual(method('qsv', 0), { ...before[0], incomplete: true });
+    assert.deepEqual(method('qsv', 0), { ...before[0], recommended: false, incomplete: true });
     assert.deepEqual([before[1].fps, method('qsv', 1)!.fps], [100, 50]);
-    // The next test begins with it again.
+    // The next test has a result for both, and the one after that is as the first.
+    assert.deepEqual(order(await intels(t, () => fine)), ['qsv on 0', 'vaapi on 0', 'vaapi on 1', 'qsv on 1']);
+    assert.deepEqual([method('vaapi')!.incomplete, method('qsv')!.incomplete, stored()!.incomplete], [undefined, undefined, undefined]);
     assert.deepEqual(order(await intels(t, () => fine)), ['vaapi on 0', 'qsv on 0', 'vaapi on 1', 'qsv on 1']);
-    assert.deepEqual([method('qsv')!.incomplete, stored()!.incomplete], [undefined, undefined]);
   });
 
-  test('a program that has just been ended and takes a moment to go doesn\'t keep its card from the next test', async (t) => {
-    // It is gone 300 ms after somebody has looked for it.
-    let looked = 0;
-    computer(t, { cards: [intel(0)], run: (what) => (what === 'h264_vaapi' ? late(() => Date.now() - (looked ||= Date.now()) < 300) : fine) });
+  /** The tests of the first card, in their order. */
+  const onFirst = (tried: string[]) => order(tried).filter((x) => x.endsWith('on 0'));
+
+  test('the method at which a card hung last time comes last on it: one that always hangs over VA-API is tested for Quick Sync at the next look', INTEL, async (t) => {
+    const hangs = (...encoders: string[]) => (card: number, encoder: string) => (card === 0 && encoders.includes(encoder) ? late() : fine);
+    const results = () => [method('vaapi')!, method('qsv')!].map((m) => [m.works, !!m.incomplete]);
+    assert.deepEqual(onFirst(await intels(t, hangs('h264_vaapi'))), ['vaapi on 0']);
+    assert.deepEqual(results(), [[false, true], [false, true]]);
+    const ids = () => stored()!.methods.map((m) => m.id);
+    const listed = ids();
+    for (const look of ['the next look', 'the one after that']) {
+      const tried = await intels(t, hangs('h264_vaapi'));
+      assert.deepEqual(order(tried), ['qsv on 0', 'vaapi on 0', 'vaapi on 1', 'qsv on 1'], look);
+      assert.equal(tried.filter((x) => x === 'h264_vaapi on 0').length, 1, 'and still costs one time limit');
+      assert.deepEqual(results(), [[false, true], [true, false]], look);
+      assert.deepEqual([ids(), stored()!.recommendation.id], [listed, 'qsv:/dev/dri/renderD128'], look);
+    }
+    // When it hangs at both, they take turns.
+    const both = hangs('h264_vaapi', 'hevc_qsv');
+    assert.deepEqual([onFirst(await intels(t, both)), onFirst(await intels(t, both)), onFirst(await intels(t, both))], [['qsv on 0'], ['vaapi on 0'], ['qsv on 0']]);
+  });
+
+  test('while the program at which it hung is still there, nothing is tested on the card, and what is known of its other method still holds', INTEL, async (t) => {
+    let there = true;
+    t.after(() => void (there = false));
+    await intels(t, () => fine);
+    const before = method('qsv')!;
+    const hangs = (card: number, encoder: string) => (card === 0 && encoder === 'h264_vaapi' ? late(() => there) : fine);
+    assert.deepEqual(onFirst(await intels(t, hangs)), ['vaapi on 0']);
+    assert.deepEqual(onFirst(await intels(t, hangs)), []);
+    assert.deepEqual([method('vaapi')!.error, method('qsv')], ['Timed out after 20s', { ...before, recommended: false, incomplete: true }]);
+    assert.equal(stored()!.recommendation.device, '/dev/dri/renderD129');
+    there = false;
+    assert.deepEqual(onFirst(await intels(t, hangs)), ['qsv on 0', 'vaapi on 0']);
+  });
+
+  test('a card that hangs isn\'t recommended for what this test hasn\'t tried on it', INTEL, async (t) => {
+    const amd: HwDevice = { ...intel(1), name: 'Mesa Gallium driver for AMD Radeon RX 6600', driver: 'amdgpu', vendor: 'amd' };
+    const cards = [intel(0), amd];
+    // The first test ever is broken off when the Intel card is done.
+    computer(t, { cards });
+    const reports: HwDetectReport[] = [];
+    const stop = onHardwareTest({ stored: (r) => void reports.push(r) });
     await detectHardware();
-    assert.deepEqual([method('vaapi')!.error, looked], ['Timed out after 20s', 0]);
+    stop();
+    asNew();
+    setDetectReport(reports.at(-2)!);
+    assert.deepEqual([method('vaapi')!.works, method('qsv')!.works, untested(method('vaapi', 1)!)], [true, true, true]);
+    const before = method('qsv')!;
+
+    computer(t, { cards, run: (what, _, args) => (what === 'h264_vaapi' && args.join(' ').includes('renderD128') ? late() : fine) });
+    const { recommendation } = await detectHardware();
+    assert.deepEqual([recommendation.id, method('vaapi', 1)!.recommended], ['vaapi:/dev/dri/renderD129', true]);
+    const { hwAccel, vaapiDevice } = getSettings().transcoding;
+    assert.deepEqual([hwAccel, vaapiDevice], ['vaapi', '/dev/dri/renderD129'], 'and that is what is switched on');
+    assert.deepEqual(method('qsv'), { ...before, recommended: false, incomplete: true }, 'what is known of it still holds');
+  });
+
+  test('a program that has just been ended and takes a moment to go doesn\'t keep its card from the next test', INTEL, async (t) => {
+    // It is gone a second after it was given up.
+    let ended = 0;
+    computer(t, { cards: [intel(0)], run: (what) => (what === 'h264_vaapi' ? ((ended = Date.now()), late(() => Date.now() - ended < 1000)) : fine) });
+    await detectHardware();
+    assert.equal(method('vaapi')!.error, 'Timed out after 20s');
     const { tried } = computer(t, { cards: [intel(0)] });
     await detectHardware();
-    assert.ok(looked > 0 && tried.includes('h264_vaapi'));
+    assert.ok(tried.includes('h264_vaapi'));
     assert.deepEqual([method('vaapi')!.works, method('qsv')!.works], [true, true]);
+  });
+
+  test('one that stays is waited for only once, and the log says once on which card it is', NVENC, async (t) => {
+    let [looks, there] = [0, true];
+    t.after(() => void (there = false));
+    const cards = [{ ...nvidia(0), name: 'NVIDIA Stuck' }, nvidia(1)];
+    const said = () => recentLogLines(2000).filter((l) => l.includes('[WARN] hwdetect: ') && l.includes('NVIDIA Stuck'));
+    const hangs = () => computer(t, { cards, run: (_, card) => (card === 0 ? late(() => there && !!++looks) : fine) });
+    hangs();
+    await detectHardware();
+    assert.deepEqual(said(), [], 'every test of this one was run');
+    // (The next one waits for what is left of the 2 s in which it may go.)
+    for (const look of ['the next test', 'the one after that']) {
+      looks = 0;
+      const { tried } = hangs();
+      await detectHardware();
+      assert.deepEqual([tried.filter((x) => x.endsWith('on 0')), said().length], [[], 1], look);
+    }
+    assert.ok(looks < 10, `looked for it ${looks} times`);
+    assert.match(said()[0], /can't be ended.*[Rr]estarting the computer helps/);
   });
 
   // One of the processor's tests runs on a graphics card: tone mapping with libplacebo, on the card that Vulkan picks.
@@ -422,7 +506,7 @@ if (process.platform === 'linux') {
     assert.deepEqual([third.own, third.processor.toneMapping.path], [['libx264', 'libplacebo'], 'libplacebo']);
   });
 
-  test('while any card\'s last program is still there, the processor\'s tests start none on a card either', { skip }, async () => {
+  test('while any card\'s last program is still there, the processor\'s tests start none on a card either', { skip: skip || NVENC.skip }, async () => {
     let there = true;
     const hangs = (card: number) => (card === 1 ? late(() => there) : fine);
     await detected(hangs, () => fine);

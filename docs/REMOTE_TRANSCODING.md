@@ -71,7 +71,7 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
   worker on a slow connection looks just like one that converts slowly.
 - What films have shown about a worker is forgotten when it has run a new hardware test, not when it only connects again: it sends
   the report it has then. While the test runs it sends what it has found so far, first about its processor, then card by card. A
-  card whose turn hasn't come yet keeps its last result and speeds. (Servers before 1.0.59 get the report at the end only.)
+  card whose turn hasn't come yet keeps its last result and speeds. (Servers before 1.0.62 get the report at the end only.)
 - **A Windows worker with an FFmpeg of its own** that doesn't know the pause keys can't make room. The server can't tell, so a film
   that asks for room there uses up its 20 seconds for that minute and gains nothing. The FFmpeg that comes with Vibe knows the keys.
 

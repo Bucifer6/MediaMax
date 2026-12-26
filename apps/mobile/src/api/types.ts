@@ -2023,6 +2023,8 @@ export interface HwMethodResult {
   notes: string[];
   /** Its test took too long or hasn't run yet. This computer tests it again by itself. */
   incomplete?: boolean;
+  /** When one of its tests last ran into its time limit. The next test of the same card begins with its other methods. */
+  timedOutAt?: string;
 }
 
 export interface HwDetectReport {

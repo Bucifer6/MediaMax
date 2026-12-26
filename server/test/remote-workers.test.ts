@@ -135,7 +135,7 @@ test('the worker limits its input to HTTP(S)', () => {
 });
 
 test('the worker puts NVIDIA\'s own number into a command that names a card by its place', () => {
-  const nvenc = (gpuIndex: number, cudaIndex?: number) => ({ hwAccel: 'nvenc', gpuIndex, ...(cudaIndex !== undefined ? { cudaIndex } : {}) });
+  const nvenc = (gpuIndex: number, cudaIndex?: number, deviceName = 'NVIDIA GeForce RTX 3060', works = true) => ({ hwAccel: 'nvenc', gpuIndex, deviceName, works, ...(cudaIndex !== undefined ? { cudaIndex } : {}) });
   /** The device a command begins with after that, on a computer with these methods (null: it has no report); nothing else may change. */
   const device = (value: string, ...methods: object[] | [null]) => {
     const command = (d: string) => ['-y', '-init_hw_device', d, '-filter_hw_device', 'cu', '-start_number', '1', '-i', `${BASE}/api/v1/workers/media/T`];
@@ -149,6 +149,14 @@ test('the worker puts NVIDIA\'s own number into a command that names a card by i
   // Two of them: the number that is put in is the other one's place, and stays.
   assert.deepEqual(['cuda=cu:1', 'cuda=cu:2'].map((d) => device(d, nvenc(1, 0), nvenc(2, 1))), ['cuda=cu:0', 'cuda=cu:1']);
   assert.deepEqual(['cuda=cu:0', 'cuda=cu:1'].map((d) => device(d, nvenc(0, 1), nvenc(1, 0))), ['cuda=cu:1', 'cuda=cu:0']);
+  // A virtual display that is listed before the card: the number it was tried with is no card. A film that began there while its
+  // place was still taken for NVIDIA's number goes on with that.
+  const display = nvenc(0, 1, 'Parsec Virtual Display Adapter', false);
+  assert.deepEqual(['cuda=cu:0', 'cuda=cu:1'].map((d) => device(d, display, nvenc(1, 0))), ['cuda=cu:0', 'cuda=cu:0']);
+  // A card whose name says nothing, but which passed with its number, is NVIDIA's.
+  assert.equal(device('cuda=cu:1', nvenc(1, 0, 'Display adapter')), 'cuda=cu:0');
+  // An NVIDIA card that failed has its own number all the same.
+  assert.equal(device('cuda=cu:1', nvenc(1, 0, undefined, false)), 'cuda=cu:0');
   // Nothing is known, no such card, or a system on which the place is NVIDIA's number.
   assert.equal(device('cuda=cu:1', null), 'cuda=cu:1');
   assert.equal(device('cuda=cu:1', nvenc(2, 0)), 'cuda=cu:1');

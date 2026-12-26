@@ -10,6 +10,7 @@ import {
   hwBadge,
   hwLabel,
   hwText,
+  hwToneMapping,
   isCurrentMethod,
   isLocalUrl,
   llmPresets,
@@ -67,6 +68,10 @@ test('a card whose turn in the hardware test has not come yet is not called brok
   assert.deepEqual(hwBadge(method({ works: false, encode: { h264: waits } })), { tone: 'danger', text: 'Failed' });
   assert.deepEqual(hwBadge(method({ incomplete: true, encode: { h264: { works: true } } })), { tone: 'success', text: 'Works' });
   assert.deepEqual(hwBadge(method({ available: false, works: false, encode: { h264: waits } })), { tone: 'muted', text: 'Not available' });
+  // Its line for tone mapping doesn't either.
+  assert.deepEqual(hwToneMapping({ path: null, tried: [] }), { tone: 'muted', text: 'not tested' });
+  assert.deepEqual(hwToneMapping({ path: null, tried: [{ path: 'opencl', works: false }] }), { tone: 'danger', text: 'none works' });
+  assert.deepEqual(hwToneMapping({ path: 'vaapi', tried: [{ path: 'vaapi', works: true }] }), { tone: 'success', text: 'vaapi' });
 });
 
 test('isCurrentMethod matches the basic setting and the advanced entries', () => {
