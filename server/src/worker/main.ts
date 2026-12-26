@@ -13,7 +13,6 @@ import { config } from '../config.js';
 import { logger } from '../util/log.js';
 import { keyedFetch } from '../util/net.js';
 import { workerOption } from './mode.js';
-import { untested } from '../services/gpuSelect.js';
 import { converterStart, pauseWay, pausing, usableWay, type PauseControl } from '../services/pauseControl.js';
 import { WORKER_API, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 
@@ -92,7 +91,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       if (on) return send({ type: 'detecting', running: true });
       const report = getDetectReport(false);
       // (A server that takes them all has been sent the last one as well.)
-      if (partReports === false && report && !report.methods.some(untested)) void postReport(report);
+      if (partReports === false && report && !report.part) void postReport(report);
       else if (!posting) send({ type: 'detecting', running: false });
     },
     stored: (report) => {
@@ -152,7 +151,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         partReports = m.partReports === true;
         const cached = getDetectReport(false);
         // An older server would take a card that waits for its turn for a broken one: it gets the report of a whole test only.
-        if (cached && (partReports || (!detecting && !cached.methods.some(untested)))) void postReport(cached);
+        if (cached && (partReports || !(detecting || cached.part))) void postReport(cached);
         else void detect();
         break;
       }

@@ -2036,6 +2036,8 @@ export interface HwDetectReport {
   recommendation: { id: string; hwAccel: HwAccel; device: string | null; gpuIndex: number | null; qsvApi?: QsvWindowsApi; reason: string };
   /** Something in it is incomplete: a method, or the test itself, which isn't over yet or was broken off. */
   incomplete?: boolean;
+  /** It is from the middle of a test, not its last one. That can have an incomplete method too: when a card has hung. */
+  part?: boolean;
 }
 
 /**

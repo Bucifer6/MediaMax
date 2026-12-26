@@ -7,7 +7,8 @@
  * at startup when there is no valid one, and steers playback (failed encoders and tone-mappers are skipped).
  *
  * The processor comes first, then one card after the other, and each result is stored at once: a card that hangs keeps
- * nobody from using what works. Until its turn comes, a card keeps what the last report says of it.
+ * nobody from using what works. Until its turn comes, a card keeps what the last report says of it. One that has hung isn't
+ * tested any more, whatever other methods it has.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -366,6 +367,8 @@ async function testOn(card: string, args: string[]): Promise<RunResult> {
 
 const NOT_TESTED = 'not tested';
 const methodId = (cand: Candidate) => `${cand.hwAccel}:${cand.device ?? cand.gpuIndex ?? 'default'}`;
+/** The card a method is for: some have more than one (Intel: VA-API and Quick Sync). */
+const cardOf = (cand: Candidate) => cand.deviceKey ?? methodId(cand);
 
 /** What there is to say about a method before its test: it waits for its turn, or it can't be tested here. */
 function untried(cand: Candidate): HwMethodResult {
@@ -405,7 +408,7 @@ class MethodTests {
   async run(args: string[], toneMap: ToneMapPath | null = null): Promise<RunResult> {
     // The processor's own tests always run: what is stuck in a card's driver says nothing about it. Only its tone mapping with
     // libplacebo (Vulkan) runs on a card.
-    const r = await (!this.sw ? testOn(this.cand.deviceKey ?? methodId(this.cand), args) : toneMap === 'libplacebo' ? testOn(ANY_CARD, args) : hardwareTest.run(args));
+    const r = await (!this.sw ? testOn(cardOf(this.cand), args) : toneMap === 'libplacebo' ? testOn(ANY_CARD, args) : hardwareTest.run(args));
     this.late ||= r.timedOut;
     return r;
   }
@@ -492,7 +495,7 @@ async function testRest(encoded: HwMethodResult, tests: MethodTests, samples: Sa
   return base;
 }
 
-/** All tests of a card. */
+/** All tests of a method. */
 async function testMethod(cand: Candidate, build: Build, samples: Samples): Promise<HwMethodResult> {
   const tests = new MethodTests(cand, build);
   return testRest(await testEncoders(tests), tests, samples);
@@ -500,10 +503,11 @@ async function testMethod(cand: Candidate, build: Build, samples: Samples): Prom
 
 /**
  * QSV on Windows: when it fails over D3D11, test it again over DXVA2. Intel's older runtime (6th–10th gen iGPUs) can't
- * use D3D11 texture arrays, which the upload and decode paths need, but works through DXVA2. Exported for tests.
+ * use D3D11 texture arrays, which the upload and decode paths need, but works through DXVA2. One that hangs over D3D11 is
+ * left alone. Exported for tests.
  */
 export async function withQsvFallback(first: HwMethodResult, cand: Candidate, test: (c: Candidate) => Promise<HwMethodResult>): Promise<HwMethodResult> {
-  if (cand.hwAccel !== 'qsv' || cand.qsvApi !== 'd3d11' || !first.available || first.works) return first;
+  if (cand.hwAccel !== 'qsv' || cand.qsvApi !== 'd3d11' || !first.available || first.works || first.incomplete) return first;
   const second = await test({ ...cand, qsvApi: 'dxva2' });
   if (second.works) {
     second.notes.unshift(`Runs over DXVA2: the D3D11 test failed (${first.error ?? 'unknown error'}). This is normal for 6th–10th gen Intel graphics.`);
@@ -634,7 +638,7 @@ async function runDetection(progress?: (p: number) => void): Promise<HwDetectRep
   const last = getDetectReport(false);
   /** In the report's order. What hasn't been tested yet is as the last report has it. */
   const methods = candidates.map((cand) => untilTested(untried(cand), last?.methods));
-  const reportOf = (more: Pick<HwDetectReport, 'ranAt' | 'durationMs' | 'devices' | 'incomplete'>): HwDetectReport => {
+  const reportOf = (more: Pick<HwDetectReport, 'ranAt' | 'durationMs' | 'devices' | 'incomplete' | 'part'>): HwDetectReport => {
     const recommendation = recommend(methods);
     return { ...more, platform, arch: process.arch, ffmpeg, methods: methods.map((m) => ({ ...m, recommended: m.id === recommendation.id })), recommendation };
   };
@@ -646,7 +650,7 @@ async function runDetection(progress?: (p: number) => void): Promise<HwDetectRep
    * What is known by now, also for the next start if this one ends before the test does. It is as old as the last test, and has
    * that one's devices: another card or driver is still news after that.
    */
-  const storeSoFar = () => store(reportOf({ ranAt: last?.ranAt ?? new Date(t0).toISOString(), durationMs: last?.durationMs ?? 0, devices: last?.devices ?? devices, incomplete: true }), []);
+  const storeSoFar = () => store(reportOf({ ranAt: last?.ranAt ?? new Date(t0).toISOString(), durationMs: last?.durationMs ?? 0, devices: last?.devices ?? devices, incomplete: true, part: true }), []);
   progress?.(5);
 
   const cpu = candidates.findIndex((cand) => cand.hwAccel === 'none');
@@ -662,12 +666,20 @@ async function runDetection(progress?: (p: number) => void): Promise<HwDetectRep
   const samples = versionOut ? await ensureSamples(encoders) : { h264: null, hdr: null, notes: ['ffmpeg was not found.'] };
   const tested = await testRest(encoded, processor, samples);
   methods[cpu] = { ...tested, notes: [...tested.notes, ...samples.notes] };
-  const cards = candidates.flatMap((cand, i) => (i === cpu || cand.unavailable ? [] : [i]));
+  const keys = candidates.map(cardOf);
+  /** The methods of the cards, one card after the other. */
+  const cards = candidates.flatMap((cand, i) => (i === cpu || cand.unavailable ? [] : [i])).sort((a, b) => keys.indexOf(keys[a]) - keys.indexOf(keys[b]));
+  /** Cards that have hung. Their other methods aren't tested: what is known of those still holds, but isn't complete. */
+  const hung = new Set<string>();
   const progressAfter = (done: number) => progress?.(Math.round(5 + (done / (1 + cards.length)) * 95));
   progressAfter(1);
   for (const [done, i] of cards.entries()) {
-    storeSoFar();
-    methods[i] = await withQsvFallback(await testMethod(candidates[i], build, samples), candidates[i], (c) => testMethod(c, build, samples));
+    if (hung.has(keys[i])) methods[i] = { ...methods[i], incomplete: true };
+    else {
+      storeSoFar();
+      methods[i] = await withQsvFallback(await testMethod(candidates[i], build, samples), candidates[i], (c) => testMethod(c, build, samples));
+      if (methods[i].incomplete) hung.add(keys[i]);
+    }
     progressAfter(2 + done);
   }
   const report = reportOf({ ranAt: new Date().toISOString(), durationMs: Date.now() - t0, devices, ...(methods.some((m) => m.incomplete) ? { incomplete: true } : {}) });
