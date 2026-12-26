@@ -25,7 +25,7 @@ import { logger } from '../util/log.js';
 import { askTool } from '../util/tool.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
 import { asPlacedNow, untilTested } from './gpuSelect.js';
-import { askFeatures, autoDetectEnabled, ffmpegCaps, ffmpegFeatures, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
+import { askFeatures, autoDetectEnabled, ffmpegCaps, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
 import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
 const log = logger('hwdetect');
@@ -879,14 +879,16 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   // (A test of single devices leaves what is known from -hwaccels, and about the filters, as it is.)
   const needed = only ? unsaid.filter((question) => question !== '-hwaccels') : unsaid;
   if (needed.length && !goesOn()) throw noAnswer(needed);
-  if (!(await askFeatures(() => !!only || goesOn()))) throw noAnswer(['-h filter']);
-  const features: FfmpegFeatures = { openclBt2390: ffmpegFeatures().openclBt2390, hasFilter: (f) => filters.has(f) };
+  // (Nor does it remember a no for the films when ffmpeg hasn't said what its filters can do: they ask that again.)
+  const { openclBt2390, subtitlesAlpha, known } = await askFeatures(goesOn);
+  if (!known && !only) throw noAnswer(['-h filter']);
+  const features: FfmpegFeatures = { openclBt2390, hasFilter: (f) => filters.has(f) };
   const said = { version, encoders: [...encoders].filter((e) => RELEVANT_ENCODER.test(e)).sort(), filters: [...filters].filter((f) => RELEVANT_FILTER.test(f)).sort() };
   // A report is for one ffmpeg build only. So in a test of single devices the rest stays as it is: there a question that has failed
   // looks like a no. (Observed build features: not part of the shared type; kept in the persisted report for diagnostics.)
   const ffmpeg: HwDetectReport['ffmpeg'] = only
     ? { ...last!.ffmpeg, ...said }
-    : Object.assign({ path: config.ffmpeg, hwaccels, ...said }, { features: { openclBt2390: !!features.openclBt2390, subtitlesAlpha: ffmpegFeatures().subtitlesAlpha } });
+    : Object.assign({ path: config.ffmpeg, hwaccels, ...said }, { features: { openclBt2390, subtitlesAlpha } });
   const candidates = planCandidates(platform, devices, encoders);
   if (!versionOut) for (const cand of candidates) cand.unavailable = `ffmpeg not found at ${config.ffmpeg}`;
   const build: Build = { platform, encoders, filters, pixFmts, features };

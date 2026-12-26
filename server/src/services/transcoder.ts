@@ -91,11 +91,11 @@ export function ffmpegFeatures(): Required<FfmpegFeatures> {
 }
 /**
  * Lets ffmpegFeatures() answer from memory: asks the same while everything else goes on. Hardware detection is often the
- * first to need it. The list of filters is asked for again when detection's own look at it failed. When ffmpeg hasn't said it all,
- * that counts as a no if `anyway` says so; else nothing is remembered, and the answer is false.
+ * first to need it. The list of filters is asked for again when detection's own look at it failed. What ffmpeg hasn't said counts
+ * as a no in the answer; it is only remembered as one if `anyway` says so. `known`: ffmpegFeatures() does answer from memory now.
  */
-export async function askFeatures(anyway: () => boolean): Promise<boolean> {
-  if (featureCache) return true;
+export async function askFeatures(anyway: () => boolean): Promise<{ openclBt2390: boolean; subtitlesAlpha: boolean; known: boolean }> {
+  if (featureCache) return { ...featureCache, known: true };
   const { list: filters, whole } = filterCache ? { list: filterCache, whole: true } : await ffmpegCaps('-filters');
   let said = whole;
   const help = async (filter: string) => {
@@ -105,10 +105,11 @@ export async function askFeatures(anyway: () => boolean): Promise<boolean> {
     return stdout;
   };
   const features = { openclBt2390: parseOpenclBt2390(await help('tonemap_opencl')), subtitlesAlpha: parseSubtitlesAlpha(await help('subtitles')) };
-  if (!said && !anyway()) return false;
-  filterCache ??= filters;
-  featureCache ??= features;
-  return true;
+  if (said || anyway()) {
+    filterCache ??= filters;
+    featureCache ??= features;
+  }
+  return { ...(featureCache ?? features), known: !!featureCache };
 }
 
 let dropCache: boolean | undefined;

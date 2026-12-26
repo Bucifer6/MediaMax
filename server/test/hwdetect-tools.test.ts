@@ -325,7 +325,7 @@ esac`);
     assert.deepEqual(await detected('FASTEST_FIRST'), [card, ['FASTEST_FIRST', 'cuda=cu:0']], 'somebody has set it otherwise');
   });
 
-  test('after a restart, a test of the cards with another driver leaves what is known of ffmpeg, also where that says less this time', async () => {
+  test('after a restart, a test of the cards with another driver leaves what is known of ffmpeg, also where that says less this time; films ask it again', async () => {
     const own = path.join(dir, 'restart');
     fs.mkdirSync(own);
     const ffmpeg = tool('restart/ffmpeg', `case "$*" in
@@ -333,24 +333,34 @@ esac`);
   *-encoders) echo ' V....D h264_nvenc  NVIDIA';;
   *-filters) printf ' ... tonemap_opencl V->V x\\n ... subtitles V->V x\\n';;
   *-hwaccels) [ -z "$BUSY" ] || exit 1; printf 'Hardware acceleration methods:\\ncuda\\n';;
-  *filter=*) [ -z "$BUSY" ] || exit 1; printf '     bt2390   8   E..V....... x\\n   alpha   <boolean>   E..V....... x\\n';;
+  *filter=*) [ -z "$BUSY" ] || { sleep 1; exit 1; }; printf '     bt2390   8   E..V....... x\\n   alpha   <boolean>   E..V....... x\\n';;
 esac`);
-    /** What a server says that has looked at its cards after its start: whether something was new, and its report. */
+    /**
+     * What a server says that has looked at its cards after its start: whether something was new, its report, and what its films know
+     * of ffmpeg's filters once that is no longer busy. And how late a timer was during the look.
+     */
     const started = async (env: NodeJS.ProcessEnv) => {
       const p = server(`const { detectIfChanged } = await import(src + 'hwdetect.ts');
-        const { getDetectReport } = await import(src + 'transcoder.ts');
+        const { ffmpegFeatures, getDetectReport } = await import(src + 'transcoder.ts');
         Object.defineProperty(process, 'platform', { value: 'linux' });
+        let [last, late] = [performance.now(), 0];
+        const look = () => { late = Math.max(late, performance.now() - last - 20); last = performance.now(); };
+        setInterval(look, 20);
         const found = await detectIfChanged();
+        look();
         const { ranAt, ffmpeg, methods } = getDetectReport(false);
-        process.send({ found, ranAt, ffmpeg, drivers: methods.filter((m) => m.hwAccel === 'nvenc' && m.works).map((m) => m.driverVersion) }, () => process.exit());`,
+        delete process.env.BUSY;
+        const { openclBt2390, subtitlesAlpha } = ffmpegFeatures();
+        process.send([{ found, ranAt, ffmpeg, films: { openclBt2390, subtitlesAlpha }, drivers: methods.filter((m) => m.hwAccel === 'nvenc' && m.works).map((m) => m.driverVersion) }, late], () => process.exit());`,
       { MEDIAMAX_DATA: path.join(own, 'data'), MEDIAMAX_FFMPEG: ffmpeg, ...env });
-      const [said] = await once(p, 'message');
+      const [[said, late]] = await once(p, 'message');
       await once(p, 'exit');
-      return said as { found: boolean; ranAt: string; ffmpeg: HwDetectReport['ffmpeg']; drivers: string[] };
+      assert.ok(late < 700, `The timer was ${Math.round(late)} ms late`);
+      return said as { found: boolean; ranAt: string; ffmpeg: HwDetectReport['ffmpeg']; films: object; drivers: string[] };
     };
     const first = await started({ DRIVER: '560.35.03' });
     assert.deepEqual([first.ffmpeg.hwaccels, first.ffmpeg.encoders, first.drivers], [['cuda'], ['h264_nvenc'], ['560.35.03', '560.35.03']]);
-    assert.deepEqual((first.ffmpeg as { features?: unknown }).features, { openclBt2390: true, subtitlesAlpha: true });
+    assert.deepEqual([(first.ffmpeg as { features?: unknown }).features, first.films], Array(2).fill({ openclBt2390: true, subtitlesAlpha: true }));
     // (Else a server would take this worker's films for those of another ffmpeg, and forget how fast its cards are.)
     assert.deepEqual(await started({ DRIVER: '570.10', BUSY: '1' }), { ...first, drivers: ['570.10', '570.10'] });
   });
