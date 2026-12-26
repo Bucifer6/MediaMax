@@ -26,6 +26,12 @@ sub init()
     m.subtitleLang = ""
     m.burn = false
     m.retried = false
+    ' The last request asked for a conversion.
+    m.forced = false
+    ' A conversion of this film has shown a picture, in any load.
+    m.convertedShown = false
+    ' When films were started again after that (seconds).
+    m.startsAgain = []
     m.stopped = false
     m.exited = false
     m.started = false
@@ -92,6 +98,7 @@ end function
 
 sub requestPlayback(startMs as integer, forceTranscode as boolean)
     showStatus(i18n("roku.loading", "Loading..."))
+    m.forced = forceTranscode
     m.started = false
     m.lastReported = ""
     if isLive()
@@ -225,6 +232,7 @@ sub onVideoState()
     if state = "playing"
         if not m.started
             m.started = true
+            if not isLive() and getOr(m.info, "method", "") = "transcode" then m.convertedShown = true
             applySubtitleSelection()
         end if
         if m.lastReported <> "playing" then report("playing")
@@ -335,12 +343,22 @@ sub onFinished()
     end if
 end sub
 
-' One retry: direct play / remux the Roku couldn't handle → force a transcode at the same position.
+' A conversion that has shown a picture and stops (its machine may be gone): the same again at the same position.
+' Anything else: one retry. Direct play / remux the Roku couldn't handle → force a transcode at the same position.
 sub onVideoError()
+    ' This stream is given up already, and the next one isn't here yet.
+    if m.sessionId = "" then return
     errorText = m.video.errorMsg
-    if not m.retried
+    resumeAt = m.lastPositionMs
+    if m.convertedShown
+        if mayStartAgain()
+            m.video.control = "stop"
+            stopSession()
+            requestPlayback(resumeAt, m.forced)
+            return
+        end if
+    else if not m.retried
         m.retried = true
-        resumeAt = m.lastPositionMs
         m.video.control = "stop"
         stopSession()
         showToast(i18n("roku.switchingStream", "Switching to a compatible stream..."))
@@ -349,6 +367,19 @@ sub onVideoError()
     end if
     fatal(i18n("roku.playbackFailed", "Playback failed: {error}", { error: errorText }))
 end sub
+
+' At most 5 times in 10 minutes, the phone app's rule (apps/mobile/src/player/reconnect.ts).
+function mayStartAgain() as boolean
+    now = nowSeconds()
+    recent = []
+    for each time in m.startsAgain
+        if now - time < 600 then recent.Push(time)
+    end for
+    m.startsAgain = recent
+    if recent.Count() >= 5 then return false
+    m.startsAgain.Push(now)
+    return true
+end function
 
 sub fatal(text as string)
     if m.stopped then return
@@ -534,6 +565,7 @@ sub playNext()
     if m.subtitleLang <> "" and not m.burn then m.subtitleIndex = -2 else m.subtitleIndex = -1
     m.burn = false
     m.retried = false
+    m.convertedShown = false
     m.autoSkipped = {}
     requestPlayback(0, false)
 end sub
@@ -623,6 +655,7 @@ sub restartAtCurrentPosition()
     m.video.control = "stop"
     stopSession()
     m.retried = false
+    m.convertedShown = false
     requestPlayback(resumeAt, false)
 end sub
 

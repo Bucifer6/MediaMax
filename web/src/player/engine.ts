@@ -1,7 +1,7 @@
 import { CONVERTER_HEADER, type ConverterWord, type PlaybackInfo } from '@mediamax/shared';
 import { getToken } from '../api/client';
 import { supportsMse, supportsNativeHls } from './deviceProfile';
-import { GIVEN_UP, hlsRecovery, PAST_END, type FatalCause } from './hlsRecovery';
+import { answerCode, GIVEN_UP, hlsRecovery, PAST_END, START_AGAIN, type FatalCause } from './hlsRecovery';
 import { t as tr } from '../i18n';
 
 export interface AttachOptions {
@@ -137,6 +137,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
       });
       hls.on(Hls.Events.ERROR, (_e, data) => {
         const status = opts.film ? data.response?.code : undefined;
+        const again = status === GIVEN_UP && answerCode(data.networkDetails) === START_AGAIN;
         if (status === PAST_END) {
           // hls.js would ask its other qualities for the same place first.
           hls.stopLoad();
@@ -144,7 +145,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
           if (data.frag) reach = last?.sn === Number(data.frag.sn) - 1 ? last.start : data.frag.start;
         } else if (status === GIVEN_UP) hls.stopLoad();
         else if (!data.fatal) return;
-        recovery.error(data.type, data.details || 'Playback error', status);
+        recovery.error(data.type, data.details || 'Playback error', status, again);
       });
       hls.on(Hls.Events.FRAG_BUFFERED, (_e, data) => {
         const { sn, start } = data.frag;

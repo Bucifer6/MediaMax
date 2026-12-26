@@ -399,7 +399,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `paused` itself. Its streams fail through `streamFailedRef`, like start()'s (transcode fallback, reconnect).
 - Watch out: the server chooses the file, sound track and subtitle and names them in its answer (`audioIndex`, `subtitleIndex`); the player keeps them with their file (`fileFollow.ts`, `filmStart.ts`). The warm-up and the player
   build their request with the same `warmupCore.ts buildPlaybackRequest`: the server adopts a warm job only for an identical request.
-- Auto's step from a copy up to the main file and back: `mainStep.ts`. What follows a stream that failed for good (the film's end, another file, reconnect, an error): `streamFailure.ts`, `hlsRecovery.ts`.
+- Auto's step from a copy up to the main file and back: `mainStep.ts`. What follows a stream that failed for good (the film's end, another file, reconnect, an error): `streamFailure.ts`, `hlsRecovery.ts`. A 410 with the code `start_again` (`answerCode`, `FatalCause.again`) is a reconnect
+  also before the first picture and never counts against the file. Watch out: `answerCode` reads `response`, never `responseText`: the browser throws there for a part.
 - Watch out: every `MediaCapabilities.decodingInfo` call goes through `capabilities.ts answerWithin` with
   `mediaCapsTiming.answerMs` (8 s, for a hung TV pipeline only: playback never waits for detection). Unanswered: video
   "not confirmed" (no HDR claim, a TV stays at 1080p); Dolby Vision keeps the MSE answer; audio unknown (null:
@@ -1033,6 +1034,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   was taken for and never fall back to the current one. Roku lint (`bsc`) is not in CI: run `npm run lint` in `apps/roku`.
   `common/Utils.brs isLocalHost` (typed address without a scheme: http only on the home network) is the same rule as the
   phone's `isLocalHost` and `tv/shared/start.js isLocal`: change the three together.
+  After an error of the player (`PlayerScreen.brs onVideoError`) a film whose conversion has shown a picture starts again as it was
+  (`m.convertedShown`, `m.forced`, `mayStartAgain`: 5 times in 10 minutes); anything else is converted once. A Roku can't see `start_again`.
 - Watch out: app version comes from `VIBE_APP_VERSION` in release builds (`app.config.ts versionCodeOf`); deep links are
   `<scheme>://player/<id>`; artwork in Play Next uses public image URLs (no token leaves the app).
 
@@ -1183,7 +1186,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `routes/ws.ts` (WebSocket sign-in) | web and phone remote control and live updates (they ask POST `/auth/ws-ticket` first); a ticket works once | `security-audit.test.ts`, `pairing.test.ts` |
 | `apps/mobile/src/state/session.tsx addServer` / `client.ts originOf` | the same server found at a new address asks for sign-in again; the same address keeps it | `apps/mobile/tests/connect-https.test.mjs` |
 | `apps/roku/components/tasks/ApiTask.brs tokenFor` | the sign-in goes only to the saved server: checking a new address sends none; background requests keep their own server | `npm run lint` in `apps/roku` (no BrightScript test runner here) |
+| `apps/roku/components/screens/PlayerScreen.brs onVideoError`, `mayStartAgain` | on a Roku: a film that is being converted, its converter's machine unplugged twice; a file the Roku can't play is still converted once; a live channel that stops | `roku.test.ts` (reads the source), `npm run lint` in `apps/roku` |
 | `tv/shared/start.js candidates` / `isLocal` | Samsung/LG/Hisense start page: internet addresses over https only unless http:// is typed; home-network ones over http on :8484 | `web/test/tvLauncher.test.ts`, `node tv/build.mjs` |
+| `web/src/player/hlsRecovery.ts`, `streamFailure.ts`, `streamFailedRef` in `VideoPlayer.tsx`, the error listener in `engine.ts` | a film whose stream is refused with 410 `start_again` goes on at the same place with the same file; with `conversion_failed` before a picture another file is next; previews, music and Live TV are left to hls.js | `web/test/hlsRecovery.test.ts`, `engine-hls.test.ts`, `streamFailure.test.ts`, `fileFollow.test.ts` |
 | `web/src/player/engine.ts loadHls` (`loadOnce`) | a failed hls.js download is tried again at the next play, no reload needed | `web/test/loadOnce.test.ts` |
 | `web/src/player/deviceProfile.ts`, phone `api/profiles.ts staticVideoProfile` / `decodeFloor.ts`, any client's `maxWidth`·`maxHeight` | a 1080p MKV is remuxed (not transcoded) for a TV browser, a 1366×768 laptop, iPhone Safari and Expo Go on a small phone; the screen only caps transcode output | `server/test/qa-playback.test.ts`, `web/test/deviceProfile.test.ts`, `apps/mobile/tests/leave.test.mjs`, `profiles.test.mjs` |
 | `web/src/player/capabilities.ts` / `audioCaps.ts` (MediaCapabilities) | a hung `decodingInfo` doesn't hold the profile back; a late answer re-runs the detection once (HDR10 / 2160p / Atmos kept, profile rebuilt); video caps used while audio caps are late; This device on a TV still shows 2160p / HDR | `web/test/deviceProfile.test.ts`, `audioCaps.test.ts`, `audioCapsLate.test.ts`, `capabilities.test.ts` |

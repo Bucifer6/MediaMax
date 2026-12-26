@@ -107,6 +107,31 @@ test('a part the server has given up on: the stream has failed at once; any othe
   }
 });
 
+test('a film that has to be started again: the stream ends at once and says so, for a part, a level and the manifest', async (t) => {
+  const answer = (error: string) => JSON.stringify({ error, message: 'x', statusCode: 410 });
+  // hls.js asks for parts as bytes, and the browser throws when their answer is read as text. Playlists are text.
+  const bytes = (body: string) => ({
+    response: new TextEncoder().encode(body).buffer,
+    get responseText(): string { throw new Error('InvalidStateError'); },
+  });
+  const text = (body: string) => ({ response: body, responseText: body });
+  for (const [details, xhr] of [['fragLoadError', bytes], ['levelLoadError', text], ['manifestLoadError', text]] as const) {
+    for (const [error, cause] of [['start_again', { status: 410, decode: false, again: true }], ['conversion_failed', { status: 410, decode: false }]] as const) {
+      await t.test(`${details}, ${error}`, async (u) => {
+        const s = await attach(u, { film: true });
+        const refusal = { type: 'networkError', details, fatal: false, response: { code: 410 }, networkDetails: xhr(answer(error)) };
+        s.error(refusal);
+        assert.deepEqual(s.done.splice(0), ['stopLoad']);
+        // A part and its header are asked for together, so a second refusal can still come.
+        s.error(refusal);
+        s.wait(30_000);
+        assert.deepEqual(s.fatals, [['hls', details, cause]]);
+        assert.deepEqual(s.done, ['stopLoad'], 'nothing is asked for again');
+      });
+    }
+  }
+});
+
 test('without its playlist a film asks for that again; with it, for the parts', async (t) => {
   for (const [levels, again] of [[0, 'loadSource'], [1, 'startLoad']] as const) {
     await t.test(again, async (u) => {

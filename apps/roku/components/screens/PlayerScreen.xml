@@ -3,7 +3,8 @@
   Playback through the Video node.
   VOD: POST /playback/:itemId with the runtime Roku DeviceProfile → direct play / remux / (adaptive) HLS transcode,
   WebVTT subtitles side-loaded as subtitleTracks, progress every 10 s and on pause/stop, skip intro/recap/credits from
-  `markers`, up-next / autoplay of `nextItemId`, a single transcode retry when the player fails.
+  `markers`, up-next / autoplay of `nextItemId`, a single transcode retry when the player fails; a transcode that has
+  played starts again at the same position, at most 5 times in 10 minutes.
   Live TV: POST /livetv/channels/:id/play with forceHls.
 -->
 <component name="PlayerScreen" extends="BaseScreen">

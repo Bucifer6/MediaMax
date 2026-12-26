@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hlsRecovery } from '../src/player/hlsRecovery.ts';
+import { answerCode, hlsRecovery } from '../src/player/hlsRecovery.ts';
 
 function fixture() {
   const calls: string[] = [];
@@ -111,4 +111,30 @@ test('past the film\'s real end, or once the server has given up, nothing is tri
     t.mock.timers.tick(30_000);
     assert.deepEqual(calls, [status]);
   }
+});
+
+test('told to start again: final at once, and it says so; any other 410 as before', () => {
+  const told: [string, object][] = [];
+  const make = () => hlsRecovery({ media: () => {}, network: () => {}, fatal: (message, why) => told.push([message, why]) });
+  make().error('networkError', 'fragLoadError', 410, true);
+  make().error('networkError', 'fragLoadError', 410);
+  make().error('networkError', 'fragLoadError', 410, false);
+  assert.deepEqual(told, [
+    ['fragLoadError', { status: 410, decode: false, again: true }],
+    ['fragLoadError', { status: 410, decode: false }],
+    ['fragLoadError', { status: 410, decode: false }],
+  ]);
+});
+
+test('the code in an answer: from bytes or from text; anything else is no code', () => {
+  const body = JSON.stringify({ error: 'start_again', message: 'x', statusCode: 410 });
+  const asBytes = {
+    responseType: 'arraybuffer',
+    response: new TextEncoder().encode(body).buffer,
+    get responseText(): string { throw new Error('InvalidStateError'); }, // as in the browser
+  };
+  assert.equal(answerCode(asBytes), 'start_again');
+  assert.equal(answerCode({ responseType: 'text', response: body, responseText: body }), 'start_again');
+  const rubbish = [undefined, null, {}, { response: null }, { response: '' }, { response: new ArrayBuffer(0) }, { response: '<html>' }, { response: 'null' }, { response: '{"error":5}' }];
+  assert.deepEqual(rubbish.map(answerCode), rubbish.map(() => undefined));
 });

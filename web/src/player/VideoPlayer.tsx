@@ -689,8 +689,9 @@ export default function VideoPlayer() {
     // A stream that was already replaced (seamless switch) may fail as its session ends: not an error.
     if (me && (attached.current !== me || retiringRef.current === me)) return;
     const startMs = currentMs() || optsRef.current.startMs;
-    if (cause?.status !== PAST_END) followRef.current = fileStopped(followRef.current);
-    // 'reconnect': the session ended (long pause, server restart) or the network dropped for longer than hls.js retries.
+    if (cause?.status !== PAST_END && !cause?.again) followRef.current = fileStopped(followRef.current);
+    // 'reconnect': the session ended (long pause, server restart), the server asks for a new one, or the network dropped for
+    // longer than hls.js retries.
     // Pick up where it was with a fresh session instead of ending on an error.
     const next = afterStreamFailure({ ...cause, shown: hasShown(pi.mediaId), gone: fileGone(followRef.current), canReconnect: reconnects.current.take });
     if (next === 'end') playOut(me, cause?.reach ?? 0, msg);

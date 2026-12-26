@@ -213,4 +213,3 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Roku: picture subtitles (PGS, DVD) that are chosen by themselves are burned in, so the film is converted, where the web app draws them itself (seen in a review 2026-12-25, not checked on a Roku).
 - Low — Music: the pause display can be wrong while Automix blends two songs (seen in a review 2026-12-24, not looked into).
 - Low — Radio and Endless: when fetching more songs fails, the next try comes only at the next song (seen in a review 2026-12-24).
-- Low — Roku starts a film again only once after a playback error (`PlayerScreen.brs onVideoError`); the second one ends it. In the Vibe Worker design (A2).

@@ -54,6 +54,9 @@ its sessions and devices as **Roku**.
   `skipIntros` preference is on. At the credits marker (or 25 s before the end) an **Up next** card appears and the next
   episode (`nextItemId`) starts after 15 s when autoplay is on.
 * If the Roku fails to play a direct / remuxed stream, the channel retries once with `forceTranscode` at the same position.
+  A film that is being converted and stops after it has played starts again as it was, at the same position, at most
+  5 times in 10 minutes: the computer that converted it may be gone. (The server says so with 410 `start_again`, but
+  Roku documents no way for a channel to see that.)
 * If the server answers a progress report with `{ ok: false }` (an admin stopped the stream, or the session was
   replaced), playback stops with a message.
 

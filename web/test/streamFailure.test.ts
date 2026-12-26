@@ -1,7 +1,9 @@
 // A film's stream that failed for good (src/player/streamFailure.ts): over, another file, the same one again, or an error.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { afterStreamFailure, hasRest, watchEnd } from '../src/player/streamFailure.ts';
+import { PAST_END, type FatalCause } from '../src/player/hlsRecovery.ts';
 import { reconnectBudget } from '../src/player/reconnect.ts';
 
 /** A <video> with these parts of the film loaded (seconds). */
@@ -20,6 +22,24 @@ test('past the real end the film is over, whatever else is true; every other sta
   // A copy that is gone has had its reconnects; past the end it is over all the same.
   const gone = (status: number) => afterStreamFailure({ status, shown: true, gone: true, canReconnect: () => assert.fail('no reconnect is used up') });
   assert.deepEqual([gone(404), gone(416)], ['file', 'end']);
+});
+
+test('told to start again: the same file once more, with or without a picture, while the budget lasts', () => {
+  const budget = reconnectBudget(3);
+  const again = (o: { shown: boolean; gone?: boolean }) => afterStreamFailure({ status: 410, decode: false, again: true, ...o, canReconnect: budget.take });
+  assert.deepEqual([again({ shown: false }), again({ shown: true }), again({ shown: true, gone: true })], ['reconnect', 'reconnect', 'reconnect']);
+  assert.deepEqual([again({ shown: false }), again({ shown: true, gone: true })], ['error', 'error'], 'never another file');
+  // Any other 410 before a picture is about the file, as before.
+  assert.equal(afterStreamFailure({ status: 410, decode: false, shown: false, canReconnect: () => assert.fail('no reconnect is used up') }), 'file');
+});
+
+test('told to start again: VideoPlayer.tsx doesn\'t hold it against the file', () => {
+  const player = readFileSync(new URL('../src/player/VideoPlayer.tsx', import.meta.url), 'utf8');
+  const counted = player.match(/if \((.*)\) followRef\.current = fileStopped\(followRef\.current\);/);
+  assert.ok(counted);
+  const counts = new Function('cause', 'PAST_END', `return ${counted[1]};`) as (cause: FatalCause | undefined, pastEnd: number) => boolean;
+  assert.equal(counts({ status: 410, decode: false, again: true }, PAST_END), false);
+  assert.deepEqual([undefined, { status: 410, decode: false }, { status: 416 }].map((cause) => counts(cause, PAST_END)), [true, true, false], 'the others as before');
 });
 
 test('416 with 25 s loaded: they are played first, then the film ends, once', (t) => {

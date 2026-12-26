@@ -2,12 +2,29 @@
 export const PAST_END = 416;
 /** The status of a part the server has given up on. hls.js would ask for it for minutes; a new session can still play it. */
 export const GIVEN_UP = 410;
+/** The code of a 410 that says nothing against the file: the film can't go on in this session, a new one plays it on from the same place. */
+export const START_AGAIN = 'start_again';
 
 /**
  * `status`: the HTTP status of the request that failed for good. `decode`: the browser can't decode the stream. `reach`
- * (with PAST_END): what is loaded without a gap up to this place (seconds of the stream) has the film to its end.
+ * (with PAST_END): what is loaded without a gap up to this place (seconds of the stream) has the film to its end. `again`
+ * (with GIVEN_UP): the server said START_AGAIN.
  */
-export interface FatalCause { status?: number; decode?: boolean; reach?: number }
+export interface FatalCause { status?: number; decode?: boolean; reach?: number; again?: true }
+
+/**
+ * The code in the server's answer to a request of hls.js (its XMLHttpRequest); undefined: there is none. Only `response` is
+ * read: hls.js asks for parts as bytes, and the browser throws when the answer to such a request is read as text.
+ */
+export function answerCode(xhr: unknown): string | undefined {
+  const answer = (xhr as Partial<XMLHttpRequest> | null | undefined)?.response as unknown;
+  try {
+    const code = JSON.parse(answer instanceof ArrayBuffer ? new TextDecoder().decode(answer) : String(answer))?.error;
+    return typeof code === 'string' ? code : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Bounded application recovery after hls.js exhausts its own request retries. The budget is per bad patch, not per
@@ -30,12 +47,13 @@ export function hlsRecovery(actions: {
     timer = undefined;
   };
   return {
-    error(type: string, message: string, status?: number) {
+    /** `again`: see FatalCause. */
+    error(type: string, message: string, status?: number, again?: boolean) {
       if (ended) return;
       if (status === PAST_END || status === GIVEN_UP) {
         ended = true;
         cancel();
-        actions.fatal(message, { status, decode: false });
+        actions.fatal(message, { status, decode: false, ...(again ? { again } : {}) });
         return;
       }
       // Duplicate errors while waiting must not schedule extra loads or consume the retry budget.
