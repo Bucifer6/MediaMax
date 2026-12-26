@@ -1079,6 +1079,34 @@ test('a wide film after that begins as wide as a 16:9 one, and one that is small
   assert.equal(runs.at(-1)!.height === 720, false);
 });
 
+test('the remembered speed is looked up for the machine that gets the film', async () => {
+  const card = (place: number, hevc: boolean) => {
+    const encode = (works: boolean) => ({ works, error: null, fps: 200, encoder: null });
+    return { id: `nvenc:${place}`, hwAccel: 'nvenc', gpuIndex: place, deviceName: 'NVIDIA GeForce RTX 4070', deviceKey: `pci:${place}`, available: true, works: true, encode: { h264: encode(true), hevc: encode(hevc), av1: encode(false) }, toneMapping: { path: null, tried: [] } };
+  };
+  cleanup.push(() => {
+    setDetectReport(null);
+    updateSettings({ transcoding: { ...usualTranscoding, mode: 'basic', targets: [], preferredCodecs: ['h264'], allowHevcEncoding: false } });
+  });
+  updateSettings({ transcoding: {
+    ...usualTranscoding, mode: 'advanced', balancing: 'priority', softwareFallback: true, preferredCodecs: ['hevc', 'h264'], allowHevcEncoding: true,
+    targets: [1, 2].map((place) => ({ id: `card-${place}`, enabled: true, hwAccel: 'nvenc', deviceKey: `pci:${place}`, gpuIndex: place })),
+  } });
+  // The first one makes no HEVC. So the film is in H.264, although its player and the second card could do better.
+  setDetectReport({ ...report, methods: [card(1, false), card(2, true)] } as unknown as HwDetectReport);
+  const hevc = { ...KIND, codec: 'hevc' } as const;
+  speedMemory.learn('local:pci:1', KIND, { height: 720 }, 1, 1080);
+  for (const [device, kind] of [['local:pci:1', hevc], ['local:pci:2', hevc], ['local:pci:2', KIND], [CPU, KIND]] as const) speedMemory.learn(device, kind, { height: 480 }, 1, 720);
+  const runs = standIns();
+  for (const adaptive of [false, true]) {
+    const it = await device().play(title(), { adaptive, deviceProfile: { ...deviceProfile, videoCodecs: ['hevc'] } });
+    const { entry, info, opts } = it.job;
+    assert.deepEqual([entry.physicalKey, info!.videoCodec, runs.at(-1)!.height, lines(it)], ['local:pci:1', 'h264_nvenc', 720, [[LINE], [LINE]]], `Auto: ${adaptive}`);
+    assert.deepEqual(opts.form, { codec: 'h264', segmentType: 'mpegts' });
+    nothingPlays();
+  }
+});
+
 test('fMP4 with a slower setting, which can\'t change in the middle of a film: the next film begins with the faster one', async () => {
   updateSettings({ transcoding: { ...usualTranscoding, preset: 'medium' } });
   cleanup.push(() => updateSettings({ transcoding: { ...usualTranscoding, preset: 'veryfast' } }));

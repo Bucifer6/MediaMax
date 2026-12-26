@@ -406,7 +406,7 @@ test('the server names a Windows worker\'s card by its place among all graphics 
   assert.equal(device(withCudaIndex(args, { methods: newer } as any)), 'cuda=cu:0');
 });
 
-test('a job whose fallback entries may encode HEVC writes fMP4 from the start (never HEVC in MPEG-TS)', async () => {
+test('a film that its first entry makes in H.264 is MPEG-TS and stays H.264 on every other one (never HEVC in MPEG-TS)', async () => {
   const { TranscodeJob } = await import('../src/services/transcoder.ts');
   updateSettings({ transcoding: { mode: 'advanced', softwareFallback: true, balancing: 'priority', allowHevcEncoding: true, targets: [
     // NVENC is in every build of the converter; VA-API is only in those for Linux.
@@ -415,10 +415,11 @@ test('a job whose fallback entries may encode HEVC writes fMP4 from the start (n
   ] } as any });
   try {
     const job = new TranscodeJob('seg-type-test', { ...opts(), videoCodec: 'hevc' } as any);
-    assert.deepEqual((job as any).chain.map((e: any) => `${e.entryId}:${e.codec}`), ['A:h264', 'B:hevc', 'software:h264']);
-    assert.equal(job.segmentType, 'fmp4');
-    // And a job already on MPEG-TS never moves to an HEVC entry.
-    (job as any).segmentType = 'mpegts';
+    const { chain } = job as any;
+    assert.deepEqual(chain.map((e: any) => `${e.entryId}:${e.codec}`), ['A:h264', 'B:h264', 'software:h264']);
+    assert.equal(job.segmentType, 'mpegts');
+    // Nor would it move to a HEVC entry if its list had one.
+    chain[1] = { ...chain[1], codec: 'hevc' };
     assert.equal((job as any).nextEntry(true), 2, 'skips B (HEVC), takes the CPU');
     job.stop();
     const h264 = new TranscodeJob('seg-type-test2', opts() as any);

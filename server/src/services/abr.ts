@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import type { ConverterWord, HlsRendition, StreamingSettings, TranscodeVideoCodec } from '@mediamax/shared';
 import { getSettings } from './settings.js';
-import { TranscodeJob, targetHeight, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, settleForm, targetHeight, type TranscodeOptions } from './transcoder.js';
 import { hasRoom, jobLoad } from './gpuSelect.js';
 import { logger } from '../util/log.js';
 import { HttpError, notFound } from '../util/errors.js';
@@ -326,7 +326,7 @@ export class RenditionManager {
   media(id: number, query: string): string {
     const r = this.rendition(id);
     if (!r) throw notFound(`Unknown rendition ${id}`);
-    // Segment container is decided by codec, identical for every rendition; ask any job (or create the entry lazily).
+    // Every rendition has the same container (TranscodeOptions.form): ask any job.
     const sample = this.entries.get(id)?.job ?? this.activeJob ?? [...this.entries.values()][0]?.job;
     const ext = sample?.segmentExt ?? 'ts';
     return renditionPlaylist(`r${id}_`, this.o.durationSec, this.o.segmentSeconds, ext, sample?.segmentType === 'fmp4', query);
@@ -419,6 +419,7 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
   const s = getSettings().transcoding;
   const st = streamingSettings();
   const durationSec = base.durationSec ?? 0;
+  const form = base.form ?? settleForm(base);
   /**
    * The latest job of each rendition, also when it was stopped because the player had left it: whether it had to take the
    * faster setting holds for the next one as well. (That would only have to fall behind first, once more.)
@@ -432,7 +433,7 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
     // The same settings for the playlists and for every rendition, also one that is started after they were changed.
     createJob: (id, r) => {
       const job = new TranscodeJob(id, {
-        ...base, bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
+        ...base, form, bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
         smaller: base.smaller && { ...base.smaller, height: r.height! },
       });
       latest.set(r.id, job);

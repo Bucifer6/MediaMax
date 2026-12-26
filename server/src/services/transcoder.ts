@@ -20,6 +20,7 @@ import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, methodFor, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
+import { formOf, type FilmForm } from './filmForm.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
 import { PartStore } from './partStore.js';
@@ -169,6 +170,8 @@ export interface TranscodeOptions {
   hasVideo: boolean;
   /** Preferred output codec (chosen from the client's device profile); H.264 when omitted. */
   videoCodec?: TranscodeVideoCodec;
+  /** Settled once per film, before its first part (settleForm); missing: the job settles it itself. */
+  form?: FilmForm;
   /**
    * HDR → SDR tone-mapping decision from the HDR/client-capability logic (source is PQ/HLG/DV and the client
    * can't display it). When omitted, falls back to `hdr && settings.toneMapHdr`. See shouldToneMap().
@@ -701,14 +704,15 @@ function workerCaps(report: HwDetectReport | null): NonNullable<NonNullable<Buil
 }
 
 /**
- * The transcoding entries to try for a job, best first (gpuSelect.buildChain with this server's detect results and load).
+ * The transcoding entries to try for a job, best first (gpuSelect.buildChain with this server's detect results and load). When
+ * its form is settled as H.264, all of them make that; as HEVC or AV1, those for that codec and those for H.264 stay in it.
  * `say`: write to the log which ones are left out.
  */
 function selectChain(o: TranscodeOptions, say = true): ResolvedTarget[] {
   const t = getSettings().transcoding;
   const { chain, skipped } = buildChain(t, {
     operation: o.selection?.operation ?? (o.mode === 'live' ? 'live' : 'playback'),
-    codec: o.videoCodec ?? 'h264', hdr: o.hdr, sourceHeight: o.sourceHeight, burnIn: !!o.burnSubtitle,
+    codec: o.form?.codec ?? o.videoCodec ?? 'h264', hdr: o.hdr, sourceHeight: o.sourceHeight, burnIn: !!o.burnSubtitle,
     userId: o.selection?.userId ?? null, libraryId: o.selection?.libraryId ?? null,
     sourceCodec: o.sourceCodec, tenBit: (o.videoRange?.bitDepth ?? 8) > 8,
     remoteOk: remoteEligible(o),
@@ -724,6 +728,11 @@ function selectChain(o: TranscodeOptions, say = true): ResolvedTarget[] {
 
 /** Where a job with these options would be converted, if it were made now. */
 export const firstTarget = (o: TranscodeOptions): ResolvedTarget => selectChain(o, false)[0];
+
+/** The form of a film whose picture is encoded, by the machine that it would go to now: for all its qualities and later machines. */
+export function settleForm(o: TranscodeOptions): FilmForm {
+  return formOf(firstTarget(o), planWantsFmp4(o));
+}
 
 /** What kind of work a film is for a device that encodes it like this, as far as speedMemory tells them apart. */
 export const workKind = (o: TranscodeOptions, hw: HwAccel, codec: TranscodeVideoCodec): WorkKind => ({
@@ -1073,7 +1082,9 @@ export class TranscodeJob {
     fs.mkdirSync(this.dir, { recursive: true });
     const t = getSettings().transcoding;
     const encodes = opts.hasVideo && !opts.videoCopy;
-    this.chain = encodes ? selectChain(opts) : [softwareTarget()];
+    // (Live TV is always MPEG-TS, and a copied picture stays what it is.)
+    const form = encodes && opts.mode !== 'live' ? opts.form ?? settleForm(opts) : undefined;
+    this.chain = encodes ? selectChain({ ...opts, form }) : [softwareTarget()];
     const first = this.chain[0];
     if (encodes && t.mode !== 'advanced' && t.hwAccel !== 'none' && first.entryId === SOFTWARE_ENTRY) {
       const enc = encoderFor(t.hwAccel, 'h264');
@@ -1083,10 +1094,7 @@ export class TranscodeJob {
     this.hw = first.hw;
     this.codec = encodes && first.hw !== 'none' ? first.codec : 'h264';
     if (first.cpuDecode) this.decodeOverride = false;
-    // fMP4 when any entry the job may fall back to encodes HEVC/AV1 (the chain only has those when the client asked for
-    // them), so a fallback never has to put them in MPEG-TS segments.
-    const laterFmp4 = encodes && this.chain.some((e) => e.hw !== 'none' && needsFmp4(e.codec));
-    this.segmentType = opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : encodes ? this.codec : null) || laterFmp4 || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts';
+    this.segmentType = form?.segmentType ?? (opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : null) || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts');
     // Saving the settings makes a new object, so this one stays as it is.
     const settings = opts.settings ?? t;
     const seconds = opts.segmentSeconds ?? settings.segmentSeconds;

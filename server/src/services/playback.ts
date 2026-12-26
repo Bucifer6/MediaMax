@@ -15,7 +15,7 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, onDisk } from '../util/onDisk.js';
-import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, settleForm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
@@ -1183,7 +1183,10 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string): { opt
 
 function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId()): SpawnedJob {
   // (In a copy: the plan is kept for the next start. Sound alone and muted trailer previews are nobody's film.)
-  const { opts, ladder, startRendition, note } = levelFor(plan, isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!, id);
+  const planned = isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!;
+  // Its form comes first, so that levelFor looks up what is remembered of the machine that gets the film.
+  const settled = plan.decision.method === 'transcode' && !plan.isAudioOnly ? { ...planned, form: settleForm(planned) } : planned;
+  const { opts, ladder, startRendition, note } = levelFor(plan, settled, id);
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
     const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);

@@ -1,0 +1,128 @@
+// The form of a film, its codec and its container, is settled once, before its first part: by the first entry of the list. All its
+// qualities and every later machine keep to it. The rule by itself, then films that the fake converter (film-fake.ts) makes on
+// graphics cards that only a made-up hardware test knows. What a film begins with on the machine that gets it: keep-up-memory.test.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import type { HlsRendition, HwDetectReport, HwMethodResult, TranscodeVideoCodec } from '@mediamax/shared';
+import { fakeConverter, option } from './film-fake.ts';
+import { FILM, FMP4, ask, cleanup, filmJob } from './film-jobs.ts';
+
+const { createRenditionManager, renditionRequest } = await import('../src/services/abr.ts');
+const { formOf } = await import('../src/services/filmForm.ts');
+const { getSettings, updateSettings } = await import('../src/services/settings.ts');
+const { setDetectReport } = await import('../src/services/transcoder.ts');
+
+test('the first entry settles the form: H.264 is MPEG-TS unless its sound needs fMP4', () => {
+  assert.deepEqual(formOf({ hw: 'nvenc', codec: 'h264' }, false), { codec: 'h264', segmentType: 'mpegts' });
+  assert.deepEqual(formOf({ hw: 'none', codec: 'hevc' }, false), { codec: 'h264', segmentType: 'mpegts' }, 'a processor');
+  assert.deepEqual(formOf({ hw: 'nvenc', codec: 'hevc' }, false), { codec: 'hevc', segmentType: 'fmp4' });
+  assert.deepEqual(formOf({ hw: 'nvenc', codec: 'h264' }, true), { codec: 'h264', segmentType: 'fmp4' });
+});
+
+/* ------------------------------------ films ----------------------------------- */
+
+/** A graphics card, by its place, and what the hardware test says that it makes. */
+function card(place: number, ...makes: TranscodeVideoCodec[]): HwMethodResult {
+  const encode = (codec: TranscodeVideoCodec) => ({ works: makes.includes(codec), error: null, fps: 200, encoder: `${codec}_nvenc` });
+  return {
+    id: `nvenc:${place}`, hwAccel: 'nvenc', label: 'NVENC', device: null, gpuIndex: place, deviceName: 'NVIDIA GeForce RTX 4070', deviceKey: `pci:${place}`, available: true, works: makes.includes('h264'), error: null,
+    encode: { h264: encode('h264'), hevc: encode('hevc'), av1: encode('av1') }, decode: null, tenBit: null, toneMapping: { path: null, tried: [] }, fps: 200, recommended: false, notes: [],
+  };
+}
+/** There was a new hardware test, and these are the cards. */
+const tested = (...methods: HwMethodResult[]) => setDetectReport({
+  ranAt: '', durationMs: 0, platform: process.platform, arch: 'x64', ffmpeg: { path: '', version: null, hwaccels: [], encoders: [], filters: [] }, devices: [], methods,
+  recommendation: { id: '', hwAccel: 'none', device: null, gpuIndex: null, reason: '' },
+} satisfies HwDetectReport);
+/** Until the end of the test this server has these cards. A film goes to the first one, then to the next, and last to the processor. */
+function cards(...methods: HwMethodResult[]) {
+  const { transcoding } = getSettings();
+  cleanup.push(() => {
+    setDetectReport(null);
+    updateSettings({ transcoding });
+  });
+  updateSettings({ transcoding: {
+    ...transcoding, mode: 'advanced', balancing: 'priority', softwareFallback: true,
+    targets: methods.map(({ deviceKey, gpuIndex }) => ({ id: `card-${gpuIndex}`, enabled: true, hwAccel: 'nvenc', deviceKey: deviceKey!, gpuIndex: gpuIndex!, softwareDecode: false })),
+  } });
+  tested(...methods);
+}
+/** What its player would like best. */
+const HEVC = { videoCodec: 'hevc' } as const;
+const encoders = (fake: ReturnType<typeof fakeConverter>) => fake.runs.map((run) => option(run, '-c:v'));
+
+for (const [sound, o, segmentType] of [['AAC', {}, 'mpegts'], ['E-AC-3', FMP4, 'fmp4']] as const) {
+  test(`a HEVC card further down the list changes nothing about an H.264 film with ${sound} sound`, async () => {
+    cards(card(1, 'h264'), card(2, 'h264', 'hevc'));
+    const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 0 } : {}));
+    const job = filmJob({ ...HEVC, ...o });
+    assert.equal(job.segmentType, segmentType);
+    job.start(0);
+    await ask(job, 0);
+    assert.deepEqual([job.entry.physicalKey, encoders(fake)], ['local:pci:2', ['h264_nvenc', 'h264_nvenc']]);
+  });
+}
+
+test('a HEVC film that has gone on in H.264 stays in it, although the next card makes HEVC', async () => {
+  cards(card(1, 'h264', 'hevc'), card(2, 'h264', 'hevc'));
+  // HEVC fails at once. Later on this card doesn't make H.264 any more either.
+  const fake = fakeConverter((run) => (run === 1 || run === 3 ? { FAKE_FAIL_AT: 0 } : {}));
+  const job = filmJob(HEVC);
+  assert.equal(job.segmentType, 'fmp4');
+  job.start(0);
+  await job.initSegment();
+  await ask(job, 0);
+  await ask(job, 300);
+  assert.equal(encoders(fake)[0], 'hevc_nvenc');
+  assert.ok(fake.runs.length > 3 && !encoders(fake).slice(1).includes('hevc_nvenc'), encoders(fake).join());
+});
+
+const LADDER: HlsRendition[] = [
+  { id: 0, height: 720, width: 1280, videoKbps: 4000, bandwidth: 4_500_000, label: '720p' },
+  { id: 1, height: 480, width: 854, videoKbps: 1500, bandwidth: 1_800_000, label: '480p' },
+];
+let films = 0;
+/** A film in Auto: ask for a part of one of its qualities as a player does, by the name in that quality's list. Answers the name. */
+function inAuto() {
+  const m = createRenditionManager(`film-${process.pid}-form-${++films}`, { ...FILM, ...HEVC }, LADDER, 0, 0);
+  cleanup.push(() => m.stop());
+  return async (quality: number, n: number) => {
+    const list = await renditionRequest(m, `r${quality}.m3u8`, '');
+    const name = list?.kind === 'playlist' && list.body.split('\n').find((line) => line.startsWith(`r${quality}_seg${n}.`));
+    assert.ok(name, `part ${n} is in the list`);
+    const part = await renditionRequest(m, name, '');
+    assert.ok(part?.kind === 'file' && fs.statSync(part.path).size > 0, `${name} has something in it`);
+    return name;
+  };
+}
+
+test('Auto: the card is gone between two qualities, and the second one has the names its list gives', async () => {
+  cards(card(1, 'h264', 'hevc'));
+  const fake = fakeConverter();
+  const part = inAuto();
+  assert.equal(await part(0, 0), 'r0_seg0.m4s');
+  tested(card(1));
+  assert.equal(await part(1, 3), 'r1_seg3.m4s');
+  assert.deepEqual(encoders(fake), ['hevc_nvenc', 'libx264']);
+});
+
+test('Auto: a card that comes back doesn\'t turn an H.264 film into HEVC', async () => {
+  cards(card(1));
+  const fake = fakeConverter();
+  const part = inAuto();
+  assert.equal(await part(0, 0), 'r0_seg0.ts');
+  tested(card(1, 'h264', 'hevc'));
+  assert.equal(await part(1, 3), 'r1_seg3.ts');
+  assert.deepEqual(encoders(fake), ['libx264', 'h264_nvenc']);
+});
+
+test('Basic mode: a card that makes only HEVC gives an H.264 film to the processor, and the dashboard says why', async () => {
+  cards(card(0, 'hevc'));
+  updateSettings({ transcoding: { ...getSettings().transcoding, mode: 'basic', hwAccel: 'nvenc' } });
+  const fake = fakeConverter();
+  const job = filmJob({ ...HEVC, form: { codec: 'h264', segmentType: 'mpegts' } });
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual([encoders(fake), job.info!.hwFallback], [['libx264'], 'nvenc: h264_nvenc failed the hardware test, used software']);
+});
