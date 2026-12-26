@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { HwAccel, HwDetectReport, HwDevice, HwMethodResult, HwTestResult, QsvWindowsApi, ToneMapPath, TranscodeVideoCodec } from '@mediamax/shared';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
@@ -24,42 +24,25 @@ const TEST_TIMEOUT_MS = 20000;
 
 /* ------------------------------ helpers ------------------------------ */
 
-export interface RunResult { ok: boolean; error: string | null; fps: number | null; timedOut: boolean }
+export interface RunResult { ok: boolean; error: string | null; fps: number | null; timedOut: boolean; stillThere?: () => boolean }
 
 /** Run ffmpeg with a timeout; parse -progress output for the frame rate. */
-export function runFfmpeg(args: string[], timeoutMs = TEST_TIMEOUT_MS, bin = config.ffmpeg): Promise<RunResult> {
-  return new Promise((resolve) => {
-    const t0 = Date.now();
-    let out = '';
-    let err = '';
-    let timedOut = false;
-    let p: ReturnType<typeof spawn>;
-    try {
-      p = spawn(bin, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1', '-nostats', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (e) {
-      resolve({ ok: false, error: (e as Error).message, fps: null, timedOut: false });
-      return;
-    }
-    const timer = setTimeout(() => {
-      timedOut = true;
-      p.kill('SIGKILL');
-    }, timeoutMs);
-    p.stdout?.on('data', (d) => (out = (out + d).slice(-4000)));
-    p.stderr?.on('data', (d) => (err = (err + d).slice(-8000)));
-    p.on('error', (e) => {
-      clearTimeout(timer);
-      resolve({ ok: false, error: e.message, fps: null, timedOut });
-    });
-    p.on('close', (code) => {
-      clearTimeout(timer);
-      const frames = [...out.matchAll(/^frame=(\d+)/gm)].pop()?.[1];
-      const secs = (Date.now() - t0) / 1000;
-      const fps = frames && Number(frames) > 0 ? Math.round((Number(frames) / Math.max(secs, 0.05)) * 10) / 10 : null;
-      if (code === 0 && !timedOut) resolve({ ok: true, error: null, fps, timedOut });
-      else resolve({ ok: false, error: timedOut ? `Timed out after ${Math.round(timeoutMs / 1000)}s` : errorSnippet(err) || `ffmpeg exited with code ${code}`, fps: null, timedOut });
-    });
-  });
+export async function runFfmpeg(args: string[], timeoutMs = TEST_TIMEOUT_MS, bin = config.ffmpeg): Promise<RunResult> {
+  const t0 = Date.now();
+  // (Some drivers say a great deal, which `-loglevel` doesn't change, and work all the same.)
+  const r = await askTool(bin, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1', '-nostats', ...args], timeoutMs, 8000);
+  const ended = { timedOut: r.timedOut, ...(r.stillThere ? { stillThere: r.stillThere } : {}) };
+  if (r.status !== 0) {
+    const error = r.failed ?? (r.timedOut ? `Timed out after ${Math.round(timeoutMs / 1000)}s` : errorSnippet(r.stderr) || `ffmpeg exited with code ${r.status}`);
+    return { ok: false, error, fps: null, ...ended };
+  }
+  const frames = Number([...r.stdout.matchAll(/^frame=(\d+)/gm)].pop()?.[1] ?? 0);
+  const secs = (Date.now() - t0) / 1000;
+  return { ok: true, error: null, fps: frames > 0 ? Math.round((frames / Math.max(secs, 0.05)) * 10) / 10 : null, ...ended };
 }
+
+/** What the hardware tests run (tests give another one). */
+export const hardwareTest = { run: runFfmpeg };
 
 /** The useful part of ffmpeg's error output: the last few distinct lines. */
 export function errorSnippet(stderr: string): string {
@@ -295,12 +278,12 @@ async function ensureSamples(encoders: Set<string>): Promise<{ h264: string | nu
   const h264 = path.join(dir, 'sample-h264.mp4');
   const hdr = path.join(dir, 'sample-hdr10.mp4');
   if (!fs.existsSync(h264) && encoders.has('libx264')) {
-    const r = await runFfmpeg(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', h264 + '.tmp.mp4']);
+    const r = await hardwareTest.run(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', h264 + '.tmp.mp4']);
     if (r.ok) fs.renameSync(h264 + '.tmp.mp4', h264);
     else notes.push(`Could not create the H.264 test clip: ${r.error}`);
   }
   if (!fs.existsSync(hdr) && encoders.has('libx265')) {
-    const r = await runFfmpeg(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '2', '-pix_fmt', 'yuv420p10le',
+    const r = await hardwareTest.run(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '2', '-pix_fmt', 'yuv420p10le',
       '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):max-cll=1000,400',
       '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', '-tag:v', 'hvc1', hdr + '.tmp.mp4'], 60000);
     if (r.ok) fs.renameSync(hdr + '.tmp.mp4', hdr);
@@ -354,6 +337,25 @@ export function decodeTestArgs(t: HwTarget, input: string, swFormats: string[] =
  */
 const LOW_POWER_RETRY: Partial<Record<HwAccel, true>> = { vaapi: true, qsv: true };
 
+/** By device key: the last test on a card that had to be given up. */
+const givenUp = new Map<string, RunResult>();
+/** What a program that has been ended gets to be gone. */
+const GOING_MS = 2000;
+
+/**
+ * One test on one card. A program that is stuck in the card's driver can't be ended: while it is still there no other one
+ * joins it, or each new test would leave one more behind, and the answer is the same as before.
+ */
+async function testOn(card: string, args: string[]): Promise<RunResult> {
+  const last = givenUp.get(card);
+  for (let ms = 0; ms < GOING_MS && last?.stillThere?.(); ms += 50) await sleep(50);
+  if (last?.stillThere?.()) return last;
+  givenUp.delete(card);
+  const r = await hardwareTest.run(args);
+  if (r.stillThere) givenUp.set(card, r);
+  return r;
+}
+
 async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Set<string>; filters: Set<string>; pixFmts: Set<string>; features: FfmpegFeatures; samples: { h264: string | null; hdr: string | null } }): Promise<HwMethodResult> {
   const id = `${cand.hwAccel}:${cand.device ?? cand.gpuIndex ?? 'default'}`;
   const emptyEncode = Object.fromEntries(CODECS.map((c) => [c, { ...skipped('not tested'), encoder: encoderFor(cand.hwAccel, c) }])) as HwMethodResult['encode'];
@@ -366,6 +368,7 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
   if (cand.unavailable) return base;
   const target: HwTarget = { hw: cand.hwAccel, platform: ctx.platform, vaapiDevice: cand.device ?? getSettings().transcoding.vaapiDevice, gpuIndex: cand.cudaIndex ?? cand.gpuIndex ?? 0, qsvApi: cand.qsvApi };
   const sw = cand.hwAccel === 'none';
+  const run = (args: string[]) => testOn(cand.deviceKey ?? id, args);
 
   // 1) Encode: testsrc2 → scale → encode, per codec. Software only tests H.264 (HEVC/AV1 are hardware-only at runtime).
   for (const codec of CODECS) {
@@ -374,10 +377,10 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
     if (sw && codec !== 'h264') { base.encode[codec] = { ...skipped('HEVC/AV1 are only encoded with hardware'), encoder: enc }; continue; }
     if (!ctx.encoders.has(enc)) { base.encode[codec] = { ...skipped(`${enc} is not in this ffmpeg build`), encoder: enc }; continue; }
     if (codec !== 'h264' && !base.encode.h264.works) { base.encode[codec] = { ...skipped('H.264 encoding failed, so this was not tried'), encoder: enc }; continue; }
-    let r = await runFfmpeg(testArgs(target, { codec, input: 'testsrc', toneMap: null, decode: false, features: ctx.features }));
+    let r = await run(testArgs(target, { codec, input: 'testsrc', toneMap: null, decode: false, features: ctx.features }));
     let lowPower = false;
     if (!r.ok && LOW_POWER_RETRY[cand.hwAccel]) {
-      const lp = await runFfmpeg(testArgs(target, { codec, input: 'testsrc', toneMap: null, decode: false, lowPower: true, features: ctx.features }));
+      const lp = await run(testArgs(target, { codec, input: 'testsrc', toneMap: null, decode: false, lowPower: true, features: ctx.features }));
       if (lp.ok) { r = lp; lowPower = true; }
     }
     base.encode[codec] = { ...fromRun(r), encoder: enc };
@@ -400,7 +403,7 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
   const decodeTest = async (input: string | null, missing: string, tenBit = false) => {
     if (!input) return skipped(missing);
     const a = decodeTestArgs(target, input, swFormats, tenBit);
-    return a ? fromRun(await runFfmpeg(a)) : skipped(`${cand.label} decodes on the CPU`);
+    return a ? fromRun(await run(a)) : skipped(`${cand.label} decodes on the CPU`);
   };
   base.decode = await decodeTest(ctx.samples.h264, 'No H.264 test clip');
   // 3) 10-bit HEVC decode.
@@ -412,7 +415,7 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
     const missing = TONEMAP_FILTERS[path].filter((f) => !ctx.filters.has(f));
     if (missing.length) { base.toneMapping.tried.push({ path, ...skipped(`ffmpeg has no ${missing.join(', ')} filter`) }); continue; }
     if (!ctx.samples.hdr) { base.toneMapping.tried.push({ path, ...skipped('No HDR test clip (needs libx265)') }); continue; }
-    const r = fromRun(await runFfmpeg(testArgs(target, { codec: 'h264', input: ctx.samples.hdr, toneMap: path, decode: true, lowPower: h264LowPower, features: ctx.features })));
+    const r = fromRun(await run(testArgs(target, { codec: 'h264', input: ctx.samples.hdr, toneMap: path, decode: true, lowPower: h264LowPower, features: ctx.features })));
     base.toneMapping.tried.push({ path, ...r });
     if (r.works && !base.toneMapping.path) base.toneMapping.path = path;
   }
@@ -421,7 +424,7 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
   const ovFilter = GPU_OVERLAY_FILTER[cand.hwAccel];
   if (ovFilter) {
     const a = ctx.samples.h264 ? overlayTestArgs(target, ctx.samples.h264, h264LowPower, ctx.features) : null;
-    base.overlay = !ctx.filters.has(ovFilter) ? skipped(`ffmpeg has no ${ovFilter} filter`) : !a ? skipped('No H.264 test clip') : fromRun(await runFfmpeg(a));
+    base.overlay = !ctx.filters.has(ovFilter) ? skipped(`ffmpeg has no ${ovFilter} filter`) : !a ? skipped('No H.264 test clip') : fromRun(await run(a));
     if (base.overlay && !base.overlay.works && !base.overlay.skipped) base.notes.push('Subtitles are burned in on the CPU: the GPU overlay test failed.');
   }
   if (base.decode && !base.decode.works && !base.decode.skipped) base.notes.push('Hardware decoding failed; encoding still works (frames are decoded on the CPU).');

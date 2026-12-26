@@ -308,6 +308,40 @@ test('a hardware report that the server never answers: the worker runs the tests
   assert.ok(at && at - t < 3000, at ? `after ${at - t} ms` : 'it still runs');
 });
 
+// (Windows ends a program at once, without asking it, and doesn't start a script like one.)
+if (process.platform !== 'win32') {
+  test('a worker that is stopped while a hardware test hangs ends at once and takes the converter with it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-hangs-'));
+    const [ffmpeg, number] = ['ffmpeg', 'number'].map((name) => path.join(dir, name));
+    fs.writeFileSync(ffmpeg, `#!/bin/sh
+case "$*" in
+  *-version) echo 'ffmpeg version 8.0-test Copyright';;
+  *-encoders) echo ' V....D libx264  H.264';;
+  *testsrc2*) echo $$ > '${number}.new'; mv '${number}.new' '${number}'; exec sleep 60;;
+esac
+`, { mode: 0o755 });
+    const converter = () => Number(fs.readFileSync(number, 'utf8'));
+    const there = () => {
+      try {
+        return process.kill(converter(), 0);
+      } catch {
+        return false;
+      }
+    };
+    after(() => {
+      // (Nothing else would end it when the test fails.)
+      if (there()) process.kill(converter(), 'SIGKILL');
+      fs.rmSync(dir, REMOVE);
+    });
+    const w = await program({ ffmpeg, onHello: welcome });
+    await w.until('the hardware test', () => fs.existsSync(number), 30_000);
+    assert.ok(there());
+    w.stop();
+    assert.ok(await within(w.ended, 4000), 'it still runs');
+    await until('the converter to be gone', () => !there());
+  });
+}
+
 test('the server hears that hardware detection is over when it has the report, or when that has been given up', { skip: noFfmpeg }, async () => {
   const w = await program({ timing: { silenceMs: 30_000, reportMs: 1500 }, onHello: welcome });
   const [link] = w.links;

@@ -208,10 +208,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     for (const { p } of jobs.values()) p.kill('SIGKILL');
     ws?.close();
     // A socket on a network that is gone, this one or one that was given up, would keep the program going for minutes.
-    // (Hardware detection still ends first: it can't be stopped, and would leave its converters behind.)
-    setInterval(() => {
-      if (!detecting) process.exit();
-    }, STOP_MS).unref();
+    // (A hardware test that is running ends with it.)
+    setTimeout(() => process.exit(), STOP_MS).unref();
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
