@@ -363,24 +363,33 @@ test('a quota that is used up is a full disk too', async () => {
   assert.deepEqual([job.info!.hwFallback, job.failed, fake.runs.length], [null, null, 1]);
 });
 
-test('the init segment when there is no room for the copy that is served, and when it is empty itself', async () => {
-  const real = fs.copyFileSync;
-  cleanup.push(() => void (fs.copyFileSync = real));
-  fs.copyFileSync = (_from, to) => {
-    fs.writeFileSync(to, 'init of');
-    throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC' });
-  };
+test('the header of a film on a full disk is one file, which is served as it is; one with nothing in it is not: 503', async () => {
   freeSpace.bytes = () => 0;
   fakeConverter(() => ({ FAKE_PART_MS: 20, FAKE_EMPTY_AT: 6 }));
   const job = filmJob(FMP4);
   job.start(3);
   assert.match(fs.readFileSync(await job.initSegment(), 'utf8'), /^init of the run from 3 .*\.$/);
   const inits = () => fs.readdirSync(job.dir).filter((name) => name.includes('init'));
-  assert.equal(inits().length, 1, 'nothing is left of the copy');
+  assert.deepEqual(inits(), ['init1.mp4']);
   await refused(job, 6, 503, 'segment_disk_full');
   await ask(job, 3);
   fs.truncateSync(path.join(job.dir, inits()[0]));
   await assert.rejects(job.initSegment(), { statusCode: 503, code: 'segment_disk_full' });
+});
+
+test('a remux serves a copy of its header: when there is no room for that, no half of it goes out, and once there is room the whole one does', async () => {
+  const real = fs.copyFileSync;
+  cleanup.push(() => void (fs.copyFileSync = real));
+  fs.copyFileSync = (_from, to) => {
+    fs.writeFileSync(to, 'init of');
+    throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC' });
+  };
+  fakeConverter(() => ({ FAKE_PART_MS: 20 }));
+  const job = filmJob({ ...FMP4, mode: 'remux', videoCopy: true });
+  job.start(0);
+  for (let i = 0; i < 2; i++) await assert.rejects(job.initSegment(), { code: 'ENOSPC' });
   fs.copyFileSync = real;
-  await assert.rejects(job.initSegment(), { statusCode: 503, code: 'segment_disk_full' });
+  const served = await job.initSegment();
+  assert.equal(path.basename(served), 'init.served.mp4');
+  assert.match(fs.readFileSync(served, 'utf8'), /^init of the run from 0 .*\.$/);
 });
