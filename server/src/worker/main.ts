@@ -8,12 +8,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
+import type { HwDetectReport } from '@mediamax/shared';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
 import { keyedFetch } from '../util/net.js';
 import { workerOption } from './mode.js';
+import { untested } from '../services/gpuSelect.js';
 import { converterStart, pauseWay, pausing, usableWay, type PauseControl } from '../services/pauseControl.js';
-import { WORKER_API, trimBase, validateWorkerArgs, withInputProtocols, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { WORKER_API, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 
 const log = logger('worker');
 
@@ -42,7 +44,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   }
   const base = trimBase(server);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
-  const { detectHardware } = await import('../services/hwdetect.js');
+  const { detectHardware, onHardwareTest } = await import('../services/hwdetect.js');
   /** `atWork`: something of it has arrived at the server, which alone can see that. */
   const jobs = new Map<string, { p: ChildProcess; pause: PauseControl; atWork: boolean }>();
   const sandbox = path.join(config.dataDir, 'worker-jobs');
@@ -51,34 +53,58 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   /** The hardware tests are running. */
   let detecting = false;
+  /** Whether the server takes reports from the middle of a test, as its welcome says. null: there is no connection. */
+  let partReports: boolean | null = null;
+  /** Hardware reports are on their way, one after the other. Aborted: they went to a connection that is lost. */
+  let posting: AbortController | null = null;
+  /** The one to go out next. Only the newest: it has all that is in those before it. */
+  let waiting: HwDetectReport | null = null;
   let stopped = false;
 
   const send = (m: WorkerToServer) => {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
   };
 
-  const postReport = async (report: unknown) => {
-    try {
-      const r = await keyedFetch(`${base}${WORKER_API.report}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-worker-key': key }, body: JSON.stringify({ report }), signal: AbortSignal.timeout(workerTiming.reportMs) });
-      if (!r.ok) log.warn(`The server did not take the hardware report: HTTP ${r.status}`);
-    } catch (e) {
-      log.warn(`Could not send the hardware report: ${(e as Error).message}`);
+  const postReport = async (newest: HwDetectReport) => {
+    waiting = newest;
+    if (posting) return;
+    const { signal } = (posting = new AbortController());
+    while (waiting) {
+      const report = waiting;
+      waiting = null;
+      try {
+        const r = await keyedFetch(`${base}${WORKER_API.report}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-worker-key': key }, body: JSON.stringify({ report }), signal: AbortSignal.any([signal, AbortSignal.timeout(workerTiming.reportMs)]) });
+        if (!r.ok) log.warn(`The server did not take the hardware report: HTTP ${r.status}`);
+      } catch (e) {
+        if (!signal.aborted) log.warn(`Could not send the hardware report: ${(e as Error).message}`);
+      }
+      if (signal.aborted) return;
+      // Older servers take any report for the end of a detection, but another one can be running by now. Newer ones wait for
+      // this word. (It is over there once the last report has come: until then the old one is shown.)
+      send({ type: 'detecting', running: detecting || !!waiting });
     }
-    // The server takes any report for the end of a detection, but another one can be running by now.
-    send({ type: 'detecting', running: detecting });
+    posting = null;
   };
+
+  onHardwareTest({
+    running: (on) => {
+      detecting = on;
+      if (on) return send({ type: 'detecting', running: true });
+      const report = getDetectReport(false);
+      // (A server that takes them all has been sent the last one as well.)
+      if (partReports === false && report && !report.methods.some(untested)) void postReport(report);
+      else if (!posting) send({ type: 'detecting', running: false });
+    },
+    stored: (report) => {
+      if (partReports) void postReport(report);
+    },
+  });
 
   const detect = async () => {
     if (detecting) return;
-    detecting = true;
-    send({ type: 'detecting', running: true });
     log.info('Detecting transcoding hardware…');
     const report = await detectHardware().catch((e: unknown) => log.error('Hardware detection failed', e));
-    // Over, however long the server takes for the report. (There it is over with the report: until then the old one is shown.)
-    detecting = false;
-    if (!report) return send({ type: 'detecting', running: false });
-    log.info(`Hardware detection: ${report.recommendation.reason}`);
-    await postReport(report);
+    if (report) log.info(`Hardware detection: ${report.recommendation.reason}`);
   };
 
   const startJob = (jobId: string, args: string[]) => {
@@ -94,7 +120,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     jobs.get(jobId)?.p.kill('SIGKILL');
     // An empty working folder: a relative name in a command (should one ever pass the check) points nowhere useful.
     fs.mkdirSync(sandbox, { recursive: true });
-    const p = converterSpawn.run(config.ffmpeg, withInputProtocols(start.args), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox });
+    const p = converterSpawn.run(config.ffmpeg, withInputProtocols(withCudaIndex(start.args, getDetectReport(false))), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox });
     const { pause, said } = pausing(p, way, config.ffmpeg, () => performance.now(), { name: `Job ${jobId}`, atWork: () => job.atWork });
     const job = { p, pause, atWork: false };
     jobs.set(jobId, job);
@@ -123,8 +149,10 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     switch (m.type) {
       case 'welcome': {
         log.info(`Paired with ${base} as "${m.name}"`);
+        partReports = m.partReports === true;
         const cached = getDetectReport(false);
-        if (cached) void postReport(cached);
+        // An older server would take a card that waits for its turn for a broken one: it gets the report of a whole test only.
+        if (cached && (partReports || (!detecting && !cached.methods.some(untested)))) void postReport(cached);
         else void detect();
         break;
       }
@@ -160,6 +188,9 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       clearInterval(silence);
       if (ws !== sock) return;
       ws = null;
+      // (The next connection begins with the newest report.)
+      posting?.abort();
+      posting = waiting = partReports = null;
       // The server has lost these jobs: don't leave ffmpeg uploading into the void.
       for (const { p } of jobs.values()) p.kill('SIGKILL');
       jobs.clear();
@@ -209,10 +240,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     for (const { p } of jobs.values()) p.kill('SIGKILL');
     ws?.close();
     // A socket on a network that is gone, this one or one that was given up, would keep the program going for minutes.
-    // (Hardware detection still ends first: it can't be stopped, and would leave its converters behind.)
-    setInterval(() => {
-      if (!detecting) process.exit();
-    }, STOP_MS).unref();
+    // (A hardware test that is running ends with it.)
+    setTimeout(() => process.exit(), STOP_MS).unref();
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

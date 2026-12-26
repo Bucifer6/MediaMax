@@ -282,10 +282,6 @@ test('rendition manager: one encoder session (or no hardware room) → restart-s
   await full.segment(3, 12);
   assert.deepEqual(FakeJob.log, ['start r1@10', 'stop r1', 'start r3@12']);
   full.stop();
-  assert.equal(abr.sessionEncoderLimit('v4l2m2m'), 1);
-  assert.equal(abr.sessionEncoderLimit('vaapi'), 2);
-  assert.equal(abr.hardwareHasRoom(7, 'nvenc'), true);
-  assert.equal(abr.hardwareHasRoom(8, 'nvenc'), false);
 });
 
 test('rendition requests: file names map to playlists, segments and init', async () => {

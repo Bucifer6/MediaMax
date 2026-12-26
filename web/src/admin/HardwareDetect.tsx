@@ -7,7 +7,7 @@ import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
 import '../styles/hwdetect.css';
 import { deviceFromMethod } from './TranscodeTargets';
-import { hwLabel, hwText } from '../utils/hwText';
+import { hwBadge, hwLabel, hwText, hwWaits } from '../utils/hwText';
 
 type T = ServerSettings['transcoding'];
 
@@ -37,6 +37,7 @@ function Test({ label, r }: { label: string; r: HwTestResult | null }) {
 
 function Card({ m, current, onUse, advanced }: { m: HwMethodResult; current: boolean; onUse: () => void; advanced?: boolean }) {
   const tm = m.toneMapping;
+  const badge = hwBadge(m);
   return (
     <div className={`hwd-card${m.works ? '' : ' hwd-card-off'}${m.recommended ? ' hwd-card-rec' : ''}`}>
       <div className="hwd-head">
@@ -47,7 +48,7 @@ function Card({ m, current, onUse, advanced }: { m: HwMethodResult; current: boo
         <div className="hwd-badges">
           {m.recommended && <Badge tone="primary">{tr('admin.hardwareDetect.recommended')}</Badge>}
           {current && <Badge tone="accent">{advanced ? tr('admin.hardwareDetect.inList') : tr('admin.hardwareDetect.inUse')}</Badge>}
-          <Badge tone={m.works ? 'success' : m.available ? 'danger' : 'muted'}>{m.works ? tr('admin.hardwareDetect.works') : m.available ? tr('admin.serverImport.failed') : tr('admin.hardwareDetect.notAvailable')}</Badge>
+          <Badge tone={badge.tone}>{badge.text}</Badge>
         </div>
       </div>
       {m.available ? (
@@ -65,7 +66,7 @@ function Card({ m, current, onUse, advanced }: { m: HwMethodResult; current: boo
           </li>
         </ul>
       ) : null}
-      {m.error && !m.works && <p className="hwd-error">{hwText(m.error)}</p>}
+      {m.error && !m.works && !hwWaits(m) && <p className="hwd-error">{hwText(m.error)}</p>}
       {m.notes.map((n) => <p key={n} className="muted hwd-note">{hwText(n)}</p>)}
       {m.works && !current && (
         <button type="button" className="btn btn-sm hwd-use" onClick={onUse}><Icon name={advanced ? 'plus' : 'check'} size={14} /> {advanced ? tr('admin.hardwareDetect.addToList') : tr('admin.hardwareDetect.useThis')}</button>

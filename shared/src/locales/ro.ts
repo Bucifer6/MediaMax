@@ -6742,7 +6742,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'player.reason.startsSmaller': 'Începe la {now}: serverul nu a ținut pasul la {before}',
 
   // Server-written texts shown in the admin pages (hardware report, session breakdown, import) and download status
-  'admin.hwText.noHwEncoder': 'Nu s-a găsit niciun encoder hardware funcțional, așa că transcodarea rămâne pe procesor.',
+  'admin.hwText.noHwEncoder': 'Convertește cu procesorul său.',
   'admin.hwText.methodOnDevice': '{method} pe {device}',
   'admin.hwText.encodes': '{method} codează {codecs}.',
   'admin.hwText.encodesFps': '{method} codează {codecs} la {fps} fps.',

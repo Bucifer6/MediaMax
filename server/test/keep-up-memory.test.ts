@@ -845,6 +845,62 @@ test('a worker that connects again sends the report it has: only another one mak
   forgets(() => sends({ ...another, ffmpeg: { ...report.ffmpeg, encoders: ['h264_nvenc'] } }), /on worker Report again is forgotten: it has sent a new report$/);
 });
 
+/** What a hardware test says about a card. `hevc`: null when its turn hasn't come yet. */
+const card = (deviceKey: string, hevc: boolean | null = true, more: object = {}) => {
+  const waits = hevc === null;
+  const test = (works: boolean) => (waits ? { works: false, error: 'not tested', fps: null, skipped: true } : { works, error: null, fps: 200 });
+  return {
+    id: deviceKey, hwAccel: 'nvenc', label: 'NVIDIA NVENC', device: null, gpuIndex: Number(deviceKey.split(':')[1]), deviceName: 'RTX 3060', deviceKey, available: true, works: !waits, error: waits ? 'not tested' : null,
+    encode: { h264: { ...test(true), encoder: 'h264_nvenc' }, hevc: { ...test(!!hevc), encoder: 'hevc_nvenc' }, av1: { ...test(false), encoder: 'av1_nvenc' } },
+    decode: null, tenBit: null, overlay: null, toneMapping: { path: null, tried: [] }, fps: waits ? null : 200, recommended: false, notes: [], ...(waits ? { incomplete: true } : {}), ...more,
+  };
+};
+/** A worker with these cards, and films that have shown how fast they are. `sends`: a report of the same hardware test comes in. */
+function workerWith(name: string, ...cards: object[]) {
+  const { id } = reg.createWorker(name).worker;
+  cleanup.push(() => reg.deleteWorker(id));
+  const sends = (...methods: object[]) => reg.saveReport(id, reg.normaliseReport(JSON.parse(JSON.stringify({ ...report, ranAt: '2026-12-25T05:00:00.000Z', methods })))!);
+  sends(...cards);
+  const keys = ['nvidia:1', 'nvidia:10', 'cpu'];
+  learnAll(...keys.map((key) => `worker:${id}:${key}`));
+  return { sends, methods: () => reg.workerReport(id)!.methods, faster: () => keys.map((key) => known(1, `worker:${id}:${key}`).faster) };
+}
+
+test('a worker\'s report that differs in one card: only that card\'s figures go', () => {
+  const w = workerWith('One card', card('nvidia:1'), card('nvidia:10'));
+  // Another card may be the recommended one now, and have another number.
+  w.sends(card('nvidia:1', true, { recommended: true }), card('nvidia:10', true, { id: 'nvenc:2', gpuIndex: 2 }));
+  assert.deepEqual(w.faster(), [true, true, true]);
+  forgets(() => w.sends(card('nvidia:1', false), card('nvidia:10')), /What films have shown about speed on worker One card \(nvidia:1\) is forgotten: it has a new test result$/);
+  assert.deepEqual(w.faster(), [false, true, true]);
+  // Its key isn't always known. Then it goes by its number, as films do.
+  w.sends(card('nvidia:1', false), card('nvidia:10', true, { deviceKey: null }));
+  assert.deepEqual(w.faster(), [false, true, true]);
+  w.sends(card('nvidia:1', false), card('nvidia:10', false, { deviceKey: null }));
+  assert.deepEqual(w.faster(), [false, false, true]);
+});
+
+test('a card that a worker hasn\'t tried yet keeps its result', () => {
+  const w = workerWith('Waits', card('nvidia:1'), card('nvidia:10', false));
+  const before = w.methods();
+  w.sends(card('nvidia:1', null), card('nvidia:10', null), card('nvidia:3', null));
+  assert.deepEqual(w.methods().slice(0, 2), before);
+  assert.deepEqual([w.methods()[2].works, w.methods()[2].incomplete], [false, true], 'nothing is known of a new one');
+  assert.deepEqual(w.faster(), [true, true, true]);
+  // It has another number by now.
+  w.sends(card('nvidia:1', null, { id: 'nvenc:2', gpuIndex: 2 }));
+  assert.deepEqual(w.methods(), [{ ...before[0], id: 'nvenc:2', gpuIndex: 2 }]);
+});
+
+test('a new test of one card on this server: only what is known of that card is forgotten', () => {
+  cleanup.push(() => setDetectReport(null));
+  const keys = ['nvidia:1', 'nvidia:10', 'cpu'];
+  learnAll(...keys.map((key) => `local:${key}`), 'worker:a:nvidia:1');
+  setDetectReport(report, []);
+  forgets(() => setDetectReport(report, ['nvidia:1']), /What films have shown about speed on nvidia:1 is forgotten: there was a new hardware test$/);
+  assert.deepEqual([...keys.map((key) => known(1, `local:${key}`).faster), known(1, 'worker:a:nvidia:1').faster], [false, true, true, true]);
+});
+
 /* ---------------------------------- prepare and Play --------------------------------- */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-memory-'));

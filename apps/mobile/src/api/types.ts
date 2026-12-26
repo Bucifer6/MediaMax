@@ -1991,6 +1991,11 @@ export interface HwMethodResult {
   device: string | null;
   /** GPU/adapter index for NVENC, and QSV/AMF on Windows. */
   gpuIndex: number | null;
+  /**
+   * NVENC on Windows: the card's number among NVIDIA's cards, which FFmpeg wants. `gpuIndex` counts every graphics card. For
+   * the computer that made the report only: the server doesn't keep a worker's, which puts it into its commands itself.
+   */
+  cudaIndex?: number;
   /** QSV on Windows: the graphics API the tests passed with. */
   qsvApi?: QsvWindowsApi;
   deviceName: string | null;
@@ -2016,6 +2021,8 @@ export interface HwMethodResult {
   fps: number | null;
   recommended: boolean;
   notes: string[];
+  /** Its test took too long or hasn't run yet. This computer tests it again by itself. */
+  incomplete?: boolean;
 }
 
 export interface HwDetectReport {
@@ -2027,6 +2034,8 @@ export interface HwDetectReport {
   devices: HwDevice[];
   methods: HwMethodResult[];
   recommendation: { id: string; hwAccel: HwAccel; device: string | null; gpuIndex: number | null; qsvApi?: QsvWindowsApi; reason: string };
+  /** Something in it is incomplete: a method, or the test itself, which isn't over yet or was broken off. */
+  incomplete?: boolean;
 }
 
 /**

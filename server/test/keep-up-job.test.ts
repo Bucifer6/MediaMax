@@ -674,7 +674,7 @@ const LADDER = [720, 480, 360].map((height, id) => ({ id, height, width: height 
 for (const why of ['the player has settled on another one', 'a third one is asked for']) {
   test(`in Auto it stays with the quality, also when that is stopped because ${why}`, async () => {
     const runs = standIns();
-    const m = createRenditionManager(`film-${process.pid}-auto-${++autos}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0, { otherEncoders: () => 0 });
+    const m = createRenditionManager(`film-${process.pid}-auto-${++autos}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0);
     cleanup.push(() => m.stop());
     /** The player gets these parts in this quality. */
     const gets = async (id: number, ...parts: number[]) => {
@@ -1194,7 +1194,7 @@ for (const [what, o] of [
 
 test('in Auto each quality is one of several', () => {
   const runs = standIns();
-  const m = createRenditionManager(`film-${process.pid}-auto-${++autos}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0, { otherEncoders: () => 0 });
+  const m = createRenditionManager(`film-${process.pid}-auto-${++autos}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0);
   cleanup.push(() => m.stop());
   assert.deepEqual([(m.activeJob as Job).opts.adaptive, runs.length], [true, 1]);
 });

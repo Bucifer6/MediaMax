@@ -7,7 +7,7 @@
  *
  * Forms covered (hwdetect.ts):
  *  recommendation.reason (recommend)
- *   - "No working hardware encoder was found, so transcoding stays on the CPU."
+ *   - "Converts with its processor."  (before 1.0.59 "No working hardware encoder was found, so transcoding stays on the CPU.")
  *   - "${label}[ on ${deviceName}] encodes H.264[ and HEVC| and AV1| and HEVC and AV1][ at N fps].[ HDR tone-mapping: ${path}.]"
  *  method.error when unavailable (planCandidates, runDetection)
  *   - "This ffmpeg build has no ${encoder} encoder."  (also "… no libx264 encoder.")
@@ -47,6 +47,7 @@
  *   - "ffmpeg was not found."
  *  Nested ${error} values are translated with the same table.
  */
+import type { HwMethodResult } from '@mediamax/shared';
 import { t as tr, type MessageKey } from '../i18n';
 
 type Vars = Record<string, string | number>;
@@ -59,6 +60,8 @@ const none = () => ({});
 
 const RULES: Rule[] = [
   // Recommendation
+  [/^Converts with its processor\.$/, 'admin.hwText.noHwEncoder', none],
+  // (As servers and workers before 1.0.59 say it.)
   [/^No working hardware encoder was found, so transcoding stays on the CPU\.$/, 'admin.hwText.noHwEncoder', none],
   // Unavailable methods
   [/^This ffmpeg build has no (\S+) encoder\.$/, 'admin.hwText.noEncoderInBuild', (m) => ({ encoder: m[1] })],
@@ -118,6 +121,17 @@ function recommendation(m: RegExpMatchArray): string {
 /** A method's label: product names as they are; the CPU entry ("Software (CPU)") in the viewer's language. */
 export function hwLabel(label: string): string {
   return label === 'Software (CPU)' ? tr('admin.sessionText.software') : label;
+}
+
+/** Whether a card's turn in the hardware test hasn't come yet: nobody knows whether it works. */
+export const hwWaits = (m: Pick<HwMethodResult, 'incomplete' | 'encode'>) => !!m.incomplete && !!m.encode.h264.skipped;
+
+/** The word on a result's card that says how the test went. */
+export function hwBadge(m: Pick<HwMethodResult, 'works' | 'available' | 'incomplete' | 'encode'>): { tone: 'success' | 'danger' | 'muted'; text: string } {
+  if (m.works) return { tone: 'success', text: tr('admin.hardwareDetect.works') };
+  if (!m.available) return { tone: 'muted', text: tr('admin.hardwareDetect.notAvailable') };
+  if (hwWaits(m)) return { tone: 'muted', text: tr('admin.hardwareDetect.notTested') };
+  return { tone: 'danger', text: tr('admin.serverImport.failed') };
 }
 
 export function hwText(text: string): string {

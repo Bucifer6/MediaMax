@@ -374,9 +374,9 @@ test('parsers: hwaccels, nvidia-smi, vainfo, vendor names', () => {
   assert.deepEqual(det.parseHwaccels('Hardware acceleration methods:\nvdpau\ncuda\nvaapi\n\n'), ['vdpau', 'cuda', 'vaapi']);
   assert.deepEqual(det.parseNvidiaSmi('GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-abc)\nGPU 1: Tesla T4 (UUID: GPU-def)\n').map((d) => [d.index, d.name]), [[0, 'NVIDIA GeForce RTX 3060'], [1, 'Tesla T4']]);
   assert.equal(det.parseVainfo('vainfo: VA-API version: 1.20 (libva 2.12.0)\nvainfo: Driver version: Intel iHD driver for Intel(R) Gen Graphics - 24.1.0 ()\n'), 'Intel iHD driver for Intel(R) Gen Graphics - 24.1.0 ()');
-  assert.equal(det.vendorFromName('AMD Radeon RX 7600'), 'amd');
-  assert.equal(det.vendorFromName('Intel(R) UHD Graphics 770'), 'intel');
-  assert.equal(det.vendorFromName('NVIDIA GeForce GTX 1660'), 'nvidia');
+  assert.equal(hwa.vendorFromName('AMD Radeon RX 7600'), 'amd');
+  assert.equal(hwa.vendorFromName('Intel(R) UHD Graphics 770'), 'intel');
+  assert.equal(hwa.vendorFromName('NVIDIA GeForce GTX 1660'), 'nvidia');
   assert.match(det.errorSnippet('a\nb\nb\nc\nd\ne\n'), /^b \| c \| d \| e$/);
 });
 
@@ -422,6 +422,7 @@ const method = (o: Partial<HwMethodResult>): HwMethodResult => {
 
 test('recommend: highest-priority working method, else software', () => {
   assert.equal(det.recommend([method({ id: 'none:default' })]).hwAccel, 'none');
+  assert.equal(det.recommend([]).reason, 'Converts with its processor.');
   const r = det.recommend([
     method({ id: 'none:default' }),
     method({ id: 'vaapi:/dev/dri/renderD128', hwAccel: 'vaapi', device: '/dev/dri/renderD128' }),
@@ -632,7 +633,7 @@ test('per-rendition video args (adaptive streaming) and encoder session limits',
   assert.deepEqual(r.filters, ['format=nv12|p010le|cuda', 'hwupload', 'scale_cuda=w=-2:h=720:format=nv12']);
   assert.deepEqual(r.videoArgs, ['-c:v', 'hevc_nvenc', '-preset', 'p4', '-forced-idr', '1', '-tag:v', 'hvc1', '-b:v', '2600k', '-maxrate', '2600k', '-bufsize', '5200k', '-force_key_frames', 'expr:gte(t,n_forced*4)', '-sc_threshold', '0']);
   assert.equal(r.bitrateKbps, 2600);
-  assert.equal(hwa.maxEncoderSessions('nvenc', 'NVIDIA GeForce RTX 3060'), 8);
+  assert.equal(hwa.maxEncoderSessions('nvenc', 'NVIDIA GeForce RTX 3060'), 12);
   assert.equal(hwa.maxEncoderSessions('nvenc', 'Quadro P2000'), null);
   assert.equal(hwa.maxEncoderSessions('vaapi'), null);
 });
@@ -725,6 +726,9 @@ test('detect report is persisted, keyed on device settings + ffmpeg build, and n
     fs.writeFileSync(file, JSON.stringify({ key: saved.key.replace(/ffmpeg version [^"]*/, 'ffmpeg version 0.0'), report: r }));
     loadDetectReport();
     assert.equal(getDetectReport(), null); // other ffmpeg build → stale
+    fs.writeFileSync(file, JSON.stringify({ key: saved.key.replace('"v":5', '"v":4'), report: r }));
+    loadDetectReport();
+    assert.equal(getDetectReport(), null); // tested with another number for NVIDIA's cards → stale
   } finally {
     setDetectReport(null);
     updateSettings({ transcoding: { hwAccel: 'none' } as any });

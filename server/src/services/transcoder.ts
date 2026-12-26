@@ -18,7 +18,7 @@ import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
-import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
+import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, methodFor, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
@@ -312,8 +312,9 @@ export function detectCacheKey(): string {
   // Not keyed on hwAccel: detection tests every method whichever one is selected, so switching between them must not
   // throw the report away and re-run a minute of test transcodes. `v` changes when detection itself learns something new
   // (v2: Windows QSV falls back to DXVA2; v3: GPU subtitle-overlay test and PCI device keys; v4: the QSV overlay shares one
-  // QSV device, and Windows decode tests download 10-bit frames as p010le), so reports made by an older version are re-run once after an upgrade.
-  return JSON.stringify({ v: 4, vaapiDevice: s.vaapiDevice, gpuIndex: s.gpuIndex ?? 0, ffmpeg: ffmpegVersionString() });
+  // QSV device, and Windows decode tests download 10-bit frames as p010le; v5: NVIDIA's own card numbers on Windows), so
+  // reports made by an older version are re-run once after an upgrade.
+  return JSON.stringify({ v: 5, vaapiDevice: s.vaapiDevice, gpuIndex: s.gpuIndex ?? 0, ffmpeg: ffmpegVersionString() });
 }
 
 /** Background detection is skipped under `node --test`, with KINORA_NO_HWDETECT=1 (MEDIAMAX_ alias), and without ffmpeg. */
@@ -358,9 +359,11 @@ export function getDetectReport(schedule = true): HwDetectReport | null {
   return detectReport;
 }
 
-export function setDetectReport(r: HwDetectReport | null) {
+/** `forget`: the keys of the devices whose speeds are no longer true. Left out: all of them, those of workers too. */
+export function setDetectReport(r: HwDetectReport | null, forget?: string[]) {
   // Another card or driver may be in here: what films have found out says nothing any more.
-  forgetSpeeds('there was a new hardware test');
+  if (!forget) forgetSpeeds('there was a new hardware test');
+  for (const deviceKey of forget ?? []) forgetSpeeds('there was a new hardware test', deviceKey);
   reportLoaded = true;
   detectReport = r;
   detectKey = r ? detectCacheKey() : null;
@@ -387,13 +390,8 @@ export function placeboConfirmed(): boolean {
 
 /** The detect result for the configured accelerator/device, if detection has run (or a valid report was cached). */
 function detectedMethod(hw: HwAccel): HwMethodResult | null {
-  const detectReport = getDetectReport();
-  if (!detectReport || hw === 'none') return null;
-  const s = getSettings().transcoding;
-  const win = process.platform === 'win32';
-  return detectReport.methods.find((m) => m.hwAccel === hw && m.available && (
-    m.device ? m.device === s.vaapiDevice : m.gpuIndex == null || m.gpuIndex === s.gpuIndex || (!win && hw !== 'nvenc')
-  ) && (!m.qsvApi || m.qsvApi === (s.qsvApi ?? 'd3d11'))) ?? null;
+  const report = getDetectReport();
+  return hw === 'none' ? null : methodFor({ hwAccel: hw }, report, getSettings().transcoding);
 }
 
 /** Whether an encoder can be used: in this ffmpeg build, and not failed in the detect step. */
@@ -732,9 +730,10 @@ export const workKind = (o: TranscodeOptions, hw: HwAccel, codec: TranscodeVideo
 export const workText = (device: string, k: WorkKind, running: number): string =>
   [device, k.codec, k.above1080 && 'above 1080p', k.hdr && 'HDR', k.burnIn && 'burned-in subtitles', `${running} running`].filter(Boolean).join(', ');
 
-/** Forget what films have found out about any device, and say so when there was something. */
-function forgetSpeeds(why: string) {
-  if (speedMemory.clear()) log.debug(`What films have shown about speed is forgotten: ${why}`);
+/** Forget what films have found out about any device, or about this one of this server, and say so when there was something. */
+function forgetSpeeds(why: string, deviceKey?: string) {
+  // (With the bar that ends a device's key: "nvidia:1" is not "nvidia:10".)
+  if (speedMemory.clear(deviceKey === undefined ? '' : `local:${deviceKey}|`)) log.debug(`What films have shown about speed${deviceKey === undefined ? '' : ` on ${deviceKey}`} is forgotten: ${why}`);
 }
 // (What is too slow with one speed setting, or on one card, isn't with another.)
 onTranscodingChange(() => forgetSpeeds('the transcoding settings have changed'));
@@ -1191,7 +1190,7 @@ export class TranscodeJob {
     if (changed) this.onInfoChange?.();
     if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) {
       jobLoad.set(this.id, {
-        entryId: this.onCpuHere && e.hw !== 'none' ? SOFTWARE_ENTRY : e.entryId, physicalKey: this.device,
+        entryId: this.onCpuHere && e.hw !== 'none' ? SOFTWARE_ENTRY : e.entryId, physicalKey: this.device, limitKey: this.onCpuHere ? undefined : e.limitKey,
         film: this.opts.film, prepared: () => this.holdUntil !== null, atWork: () => !this.exited && !this.pause?.paused,
       });
     }
