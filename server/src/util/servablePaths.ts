@@ -61,8 +61,9 @@ export function forgetServableRoots() {
 /**
  * `p` resolved to an absolute path when it lies inside one of the folders `load()` lists (or `extraRoots`), else null.
  * Exact prefix match on the resolved path (no `..` escapes; a sibling such as D:\Movies2 never matches D:\Movies).
+ * `known`: where `p` really is, when the caller has looked already (confinedPathAsync).
  */
-export function confinedPath(p: string, extraRoots: string[] = []): string | null {
+export function confinedPath(p: string, extraRoots: string[] = [], known?: string): string | null {
   const resolved = path.resolve(p);
   const roots = [...load(), ...extraRoots.map(toRoot)];
   if (!roots.some((r) => under(resolved, r.prefix))) return null;
@@ -70,7 +71,7 @@ export function confinedPath(p: string, extraRoots: string[] = []): string | nul
   // (the database, keys, backups): those are only served from where they really are, through their own routes.
   let real = resolved;
   try {
-    real = fs.realpathSync.native(resolved);
+    real = known ?? fs.realpathSync.native(resolved);
   } catch {
     return resolved; // missing file: the caller answers 404
   }
@@ -88,6 +89,12 @@ export function confinedPath(p: string, extraRoots: string[] = []): string | nul
   // another drive, but its target must be inside a library or not in a system folder or a hidden folder.
   if (!prefixes.some((prefix) => under(real, prefix)) && isSystemPath(real)) return null;
   return resolved;
+}
+
+/** `confinedPath` with the links followed off the main thread, for scans and other reads that must not wait on a slow network share. */
+export async function confinedPathAsync(p: string): Promise<string | null> {
+  const resolved = path.resolve(p);
+  return confinedPath(p, [], await fs.promises.realpath(resolved).catch(() => resolved));
 }
 
 const POSIX_SYSTEM = ['/etc/', '/proc/', '/sys/', '/dev/', '/root/', '/boot/', '/run/', '/var/lib/', '/var/log/', '/usr/', '/bin/', '/sbin/', '/lib/', '/lib64/'];

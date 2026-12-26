@@ -18,6 +18,7 @@ import { config } from '../../config.js';
 import { newId } from '../../util/ids.js';
 import { parseJson } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
+import { confinedPath } from '../../util/servablePaths.js';
 import { getSettings } from '../settings.js';
 import { lang2 } from '../playerPrefs.js';
 import { playedMedia } from '../playedMedia.js';
@@ -223,7 +224,7 @@ export async function processOcrJob(jobId: string, deps: OcrDeps = defaultOcrDep
     const subs = parseJson<Sub[]>(media.subs, []);
     const track = subs.find((s) => s.index === job.stream_index);
     if (!track || !isImageFormat(formatForCodec(track.codec))) throw new SkipJob('The bitmap subtitle track is gone');
-    const input = track.external ? track.path : media.path;
+    const input = track.external ? track.path && confinedPath(track.path) : media.path;
     if (!input || !fs.existsSync(input)) throw new SkipJob('The subtitle file is missing');
     if (track.external) {
       try {

@@ -11,6 +11,7 @@ const { extractSubtitle, sidecarStamp } = await import('../src/services/subtitle
 const { pruneSubtitleCache } = await import('../src/services/tasks.ts');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-subfu-'));
+db.run("INSERT INTO libraries (id, name, type, paths, created_at) VALUES ('subfu-files', 'Films', 'movies', ?, '2026')", JSON.stringify([dir]));
 const srt = (text: string) => `1\n00:00:01,000 --> 00:00:02,000\n${text}\n\n`;
 let n = 0;
 function media(sidecar: string, mtime = 1700): string {
