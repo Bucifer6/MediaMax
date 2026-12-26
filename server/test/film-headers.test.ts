@@ -13,7 +13,8 @@ const { uploadGrace } = await import('../src/services/workers/registry.ts');
 const { fakeConverter, option, sleep, until } = await import('./film-fake.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
 const { FMP4, ask, body, cleanup, filmJob, from, hurry, inLibrary, listOf, play, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
-const { standIns } = await import('./film-stand-in.ts');
+const { conversionTest } = await import('../src/services/pauseControl.ts');
+const { pass, standIns } = await import('./film-stand-in.ts');
 type Job = ReturnType<typeof filmJob>;
 type Shed = Awaited<ReturnType<typeof workerJob>>;
 
@@ -275,6 +276,82 @@ test('a worker\'s header is lost while its run goes on: the run is ended after 5
   assert.deepEqual(said(w.job, /Conversion .*header/).map((l) => l.replace(/^.*Conversion \S+: /, '')), ['ended the run from part 0 after part 0 (its header has not come)', 'the header of run 1 is lost, so what it has made is made again (parts 0 to 0)']);
 });
 
+/** A run on this server (a stand-in) makes these parts, and its header has so far come out empty. */
+function headless(job: Job, run: ReturnType<typeof standIns>[number], ...parts: number[]) {
+  for (const n of parts) run.part(job, n);
+  fs.writeFileSync(path.join(job.dir, 'init1.mp4'), '');
+}
+
+test('the same on this server, with a header that has nothing in it, while the run goes on and on', async () => {
+  const runs = standIns();
+  const job = filmJob(FMP4);
+  job.start(0);
+  const waiting = ask(job, 1);
+  // Nothing can be said about its header while it hasn't made a part.
+  pass(20_000);
+  headless(job, runs[0], 0);
+  pass(4500);
+  runs[0].part(job, 1);
+  assert.deepEqual(runs.map((r) => r.from), [0]);
+  pass(1000);
+  assert.deepEqual([runs.map((r) => r.from), runs[0].sent, madeIn(job, 0), madeIn(job, 1)], [[0, 1], ['SIGKILL'], null, null]);
+  runs[1].part(job, 1);
+  await waiting;
+  pass(10_000);
+  assert.deepEqual([runs.length, makers(job, 1), headers(job)], [2, [2], { 'init1.mp4': '', 'init2.mp4': 'header' }]);
+  assert.deepEqual(said(job, /Conversion .*header/).map((l) => l.replace(/^.*Conversion \S+: /, '')), ['ended the run from part 0 after part 1 (its header has not come)', 'the header of run 1 is lost, so what it has made is made again (parts 0 to 1)']);
+});
+
+test('a header on this server that is written in those 5 s is the run\'s', async () => {
+  const runs = standIns();
+  const job = filmJob(FMP4);
+  job.start(0);
+  const waiting = ask(job, 0);
+  headless(job, runs[0], 0);
+  pass(4500);
+  fs.writeFileSync(path.join(job.dir, 'init1.mp4'), by('late'));
+  await waiting;
+  pass(10_000);
+  assert.deepEqual([runs.length, makers(job, 0), headers(job)], [1, [1], { 'init1.mp4': 'late' }]);
+});
+
+test('time in which a run on this server stands still doesn\'t count for its header', async () => {
+  const runs = standIns();
+  conversionTest.pause = 'signals';
+  const job = filmJob(FMP4);
+  job.start(0);
+  job.hold(1);
+  headless(job, runs[0], 0, 1);
+  pass(2000);
+  assert.deepEqual(runs[0].sent, ['SIGSTOP']);
+  pass(60_000);
+  assert.equal(runs.length, 1);
+  // Play.
+  const waiting = ask(job, 0);
+  assert.deepEqual(runs[0].sent, ['SIGSTOP', 'SIGCONT']);
+  pass(3000);
+  assert.equal(runs.length, 1);
+  pass(3000);
+  assert.deepEqual(runs.map((r) => r.from), [0, 0]);
+  runs[1].part(job, 0);
+  await waiting;
+});
+
+test('parts without a header are none in hand: a fast run isn\'t paused with them while the player waits, so its header is found to be lost', async () => {
+  const runs = standIns();
+  conversionTest.pause = 'signals';
+  const job = filmJob(FMP4);
+  job.start(0);
+  const waiting = ask(job, 0);
+  headless(job, runs[0], ...Array(60).keys());
+  pass(4500);
+  assert.deepEqual([runs[0].sent, runs.length], [[], 1]);
+  pass(1000);
+  assert.deepEqual(runs.map((r) => r.from), [0, 0]);
+  runs[1].part(job, 0);
+  await waiting;
+});
+
 test('the header of an earlier run is lost: only its parts are made again, when the player comes back to them', async () => {
   graceOf(500);
   const w = await workerJob('Forgetful shed', FMP4);
@@ -310,6 +387,31 @@ for (const ends of [false, true]) {
     assert.deepEqual([w.first(), w.killed(), madeIn(w.job, 22)], [[22, 22, 22, 22], ends ? 0 : 4, null]);
   });
 }
+
+test('a film that was given up gets another try at parts that are there without a header, too', async () => {
+  // Nothing is known about the header until long after that.
+  graceOf(60_000);
+  hurry();
+  const w = await workerJob('Returning shed', FMP4);
+  w.job.start(10);
+  for (const n of [10, 11]) await w.put(n, by('first'));
+  const waiting = refused(w.job, 200, 410, 'conversion_failed');
+  for (let run = 2; run <= 4; run++) {
+    await until(`run ${run}`, () => w.starts().length === run);
+    w.say('Conversion failed!\n');
+    w.exit(1);
+  }
+  await waiting;
+  // Still not where the last run failed.
+  await refused(w.job, 200, 410, 'conversion_failed');
+  assert.deepEqual([w.first(), madeIn(w.job, 10), madeIn(w.job, 11)], [[10, 200, 200, 200], 'first', 'first']);
+  const back = ask(w.job, 10);
+  uploadGrace.ms = 0;
+  await until('the run that makes them again', () => w.starts().length === 5);
+  for (const what of ['init', 10] as const) await w.put(what, by('fifth'));
+  await back;
+  assert.deepEqual([w.first().at(-1), makers(w.job, 10), w.job.failed], [10, [5], null]);
+});
 
 for (const source of [false, true]) {
   test(`a run that fails and has lost its header as well has failed once: the film is given up after as many tries as without that${source ? ' (its film can\'t be read)' : ''}`, async () => {

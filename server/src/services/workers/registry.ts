@@ -292,6 +292,9 @@ export function requestDetection(id: string): boolean {
  * how long nothing new of them may come, not how long they may take in all: then the end of the run no longer waits, its
  * address takes nothing more, and an upload that stands still is broken off. While the run is at work such an upload only
  * counts as lost. (Tests shorten it.)
+ *
+ * A run's header is lost when it isn't here this long after the first part, on a worker (RemoteProcess.headerLost) as well as on
+ * this server (transcoder.ts lookForHeaders).
  */
 export const uploadGrace = { ms: 5000 };
 

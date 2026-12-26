@@ -19,7 +19,7 @@ import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, methodFor, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
-import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
+import { releaseRuns, startRemoteJob, uploadGrace, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { formOf, takesHeaderPerPart, type FilmForm } from './filmForm.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
@@ -857,7 +857,7 @@ interface ProcLike {
   /**
    * A worker's: when something last arrived from it, the parts whose uploads are under way, whether something of it could
    * not be written (the disk is full), whether this server could not read the film for it, and whether its header won't come
-   * any more, when that isn't here.
+   * any more, when that isn't here. (Of a run on this server lookForHeaders knows that by itself.)
    */
   readonly heardAt?: number;
   readonly arriving?: number[];
@@ -920,6 +920,8 @@ interface FilmState {
   quietMs: number;
   slowestMs: number;
   lookedAt: number;
+  /** How long it has worked since its first part was here, without paused time: by then its header is due (lookForHeaders). */
+  sinceFirstMs: number;
   /** How long the run had stood still by then (PauseControl.pausedMs). */
   stoodMs: number;
   heardAt: number | undefined;
@@ -1135,7 +1137,7 @@ export class TranscodeJob {
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(),
       headers: new Set(), headerToCome: new Map(), headerOf: null, headerMissed: false,
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
-      partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, stoodMs: 0, heardAt: undefined, restarted: false,
+      partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, sinceFirstMs: 0, stoodMs: 0, heardAt: undefined, restarted: false,
       rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
       speed: new DelayMeter(seconds), way: '', untimed: false, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
@@ -1904,7 +1906,7 @@ export class TranscodeJob {
     if (f.parts.has(f.made) && listedWhole(this.listOf(f), f.made, f.limits.seconds, f.total)) f.whole.add(f.made);
     f.parts.emptyAt = f.emptySince = null;
     f.over = f.gapSince = null;
-    f.partMs = f.quietMs = f.slowestMs = f.stoodMs = 0;
+    f.partMs = f.quietMs = f.slowestMs = f.sinceFirstMs = f.stoodMs = 0;
     f.untimed = false;
     f.nextWhy = null;
     // How fast it was on another device, or with another setting, says nothing about this run.
@@ -2017,6 +2019,7 @@ export class TranscodeJob {
     f.stoodMs = stood;
     f.partMs += worked;
     f.quietMs += worked;
+    if (f.made >= this.startNumber) f.sinceFirstMs += worked;
     const stoodStill = Date.now() - TranscodeJob.tickedAt > STOOD_STILL_MS;
     f.untimed ||= stoodStill;
     if (f.over) f.parts.refresh();
@@ -2352,9 +2355,11 @@ export class TranscodeJob {
 
   /**
    * fMP4: a part is of no use without the stream header of its run, and that can get lost on its way from a worker, or come out
-   * empty. When it won't come any more, everything the run has made is thrown away, and the next run (chooseRun) begins at the
-   * part that is asked for, on the same machine. The second run in a row to lose its header has failed, unless it counts as that
-   * already: twice, in other words each time, would begin a new row of failures with every run, and there would be no end to it.
+   * empty. Each converter writes it before its first part, so one rule holds for all of them: when that part has been here for
+   * 5 s (uploadGrace) and the header hasn't, it is lost; a run on this server that is over writes nothing more at all. Then
+   * everything the run has made is thrown away, and the next run (chooseRun) begins at the part that is asked for, on the same
+   * machine. The second run in a row to lose its header has failed, unless it counts as that already: twice, in other words
+   * each time, would begin a new row of failures with every run, and there would be no end to it.
    */
   private lookForHeaders(f: FilmState) {
     if (this.segmentType !== 'fmp4') return;
@@ -2369,7 +2374,7 @@ export class TranscodeJob {
       // It can't be told now: the next look will show it.
       if (here === null) continue;
       const worker = f.headerToCome.get(run);
-      if (worker ? !worker.headerLost : latest && !this.exited) continue;
+      if (worker ? !worker.headerLost : latest && !this.exited && f.sinceFirstMs < uploadGrace.ms) continue;
       if (latest && !this.exited) this.endRun(f, 'its header has not come');
       f.headerToCome.delete(run);
       const parts = f.parts.dropRun(run);
@@ -2754,6 +2759,8 @@ export class TranscodeJob {
       if (f.made >= this.holdUntil) this.setHold('prepared', true, 'its first parts are ready');
       return;
     }
+    // Parts without a header are none in hand, and only while the run goes on is that found to be lost (lookForHeaders).
+    if (f.made >= this.startNumber && this.hasHeader(f.runs) === false) return this.goOn('its header isn\'t here yet', ['ahead']);
     const lead = this.lead(f);
     if (lead < f.limits.resumeBelow) this.setHold('ahead', false, `${lead} parts ahead`);
     else if (lead > f.limits.pauseAbove) {
@@ -2860,8 +2867,10 @@ export class TranscodeJob {
     f.asked = n;
     const askedAt = (f.askedAt = filmTiming.now());
     f.placeUnknown = false;
-    // A film that was given up stays so for the parts the last run was to make; somewhere else it gets another try.
-    if (this.failed && !f.parts.has(n) && (n < this.startNumber || n > f.made + 1 + f.limits.waitAhead)) {
+    // A film that was given up stays so for the parts the last run was to make; somewhere else it gets another try. (Also when
+    // the part is there without the header of its run: nobody looks whether that is lost while the film is given up.)
+    const ready = () => f.parts.has(n) && this.hasHeader(f.parts.madeBy(n)!);
+    if (this.failed && !ready() && (n < this.startNumber || n > f.made + 1 + f.limits.waitAhead)) {
       this.failed = null;
       f.rule.ok();
     }
