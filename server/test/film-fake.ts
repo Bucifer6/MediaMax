@@ -24,12 +24,12 @@ export interface Line { event: 'start' | 'part' | 'end' | 'key'; key?: string; p
 export type FakeEnv = Record<string, string | number>;
 
 let logs = 0;
-/** Until the end of the test local converters are fake ones. `env`: how each run behaves, counted from 1. */
-export function fakeConverter(env: (run: number) => FakeEnv = () => ({})) {
+/** Until the end of the test local converters are fake ones. `env`: how each run behaves, counted from 1, or by its command. */
+export function fakeConverter(env: (run: number, args: string[]) => FakeEnv = () => ({})) {
   const file = path.join(dir, `log-${++logs}.jsonl`);
   fs.writeFileSync(file, '');
   let run = 0;
-  converterSpawn.run = (_file, args, o) => spawn(process.execPath, [FAKE, ...args], { ...o, env: { ...process.env, FAKE_LOG: file, ...Object.fromEntries(Object.entries(env(++run)).map(([k, v]) => [k, String(v)])) } });
+  converterSpawn.run = (_file, args, o) => spawn(process.execPath, [FAKE, ...args], { ...o, env: { ...process.env, FAKE_LOG: file, ...Object.fromEntries(Object.entries(env(++run, args)).map(([k, v]) => [k, String(v)])) } });
   const lines = () => fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.endsWith('}')).map((l) => JSON.parse(l) as Line);
   return {
     get runs() { return lines().filter((l) => l.event === 'start'); },

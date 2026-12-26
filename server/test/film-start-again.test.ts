@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import type { HlsRendition } from '@mediamax/shared';
+import type { HlsRendition, HwDetectReport, HwMethodResult, TranscodeBalancing, TranscodeVideoCodec } from '@mediamax/shared';
 import type { FilmFor } from '../src/services/room.ts';
 import type { Job } from './film-jobs.ts';
 
@@ -12,8 +12,9 @@ import type { Job } from './film-jobs.ts';
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { createRenditionManager } = await import('../src/services/abr.ts');
 const { FilmInHand } = await import('../src/services/filmInHand.ts');
-const { softwareTarget } = await import('../src/services/gpuSelect.ts');
-const { ffmpegVersionString, filmTiming } = await import('../src/services/transcoder.ts');
+const { jobLoad, softwareTarget } = await import('../src/services/gpuSelect.ts');
+const { getSettings, updateSettings } = await import('../src/services/settings.ts');
+const { ffmpegVersionString, filmTiming, setDetectReport } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { fakeConverter, option, sleep, until } = await import('./film-fake.ts');
 const { CARD, FILM, FMP4, ask, body, cleanup, filmJob, from, hurry, listOf, onCard, pass, refused, said, workerJob } = await import('./film-jobs.ts');
@@ -380,12 +381,14 @@ test('a computer that writes another header: its run is ended, and nothing that 
   assert.deepEqual([from(fake), pc.first(), pc.killed()], [[0], [4], 1]);
 });
 
+const LADDER: HlsRendition[] = [720, 480, 360].map((height, id) => ({ id, height, width: Math.round((height * 16) / 9), videoKbps: 4000 - id * 1500, bandwidth: 4_500_000 - id * 1_500_000, label: `${height}p` }));
+const encoders = (fake: ReturnType<typeof fakeConverter>) => fake.runs.map((run) => option(run, '-c:v'));
+
 test('Auto: a quality that is made again on another machine is compared with what the player has', async () => {
-  const ladder: HlsRendition[] = [720, 480, 360].map((height, id) => ({ id, height, width: Math.round((height * 16) / 9), videoKbps: 4000 - id * 1500, bandwidth: 4_500_000 - id * 1_500_000, label: `${height}p` }));
   for (const same of [true, false]) {
     const fake = fakeConverter((run) => (run < 4 || same ? HEADER : OTHER));
     const who = player();
-    const m = createRenditionManager(`film-${process.pid}-again-${same}`, { ...FILM, ...FMP4, film: who }, ladder, 0, 0);
+    const m = createRenditionManager(`film-${process.pid}-again-${same}`, { ...FILM, ...FMP4, film: who }, LADDER, 0, 0);
     cleanup.push(() => m.stop());
     // Only two are there at a time: the third one ends the first, which is made anew then, and its header isn't asked for again.
     for (const quality of [0, 1, 2]) {
@@ -393,13 +396,106 @@ test('Auto: a quality that is made again on another machine is compared with wha
       await m.segment(quality, quality);
       who.hand.sent(quality * 4000, (quality + 1) * 4000);
     }
+    // The machine that wrote the header isn't in the list any more, nor one like it.
     const { createJob } = m.o;
-    Object.assign(m.o, { createJob: (...o: Parameters<typeof createJob>) => Object.assign(createJob(...o), { chain: [TWIN, softwareTarget()], hw: 'nvenc' }) });
+    Object.assign(m.o, { createJob: (...o: Parameters<typeof createJob>) => Object.assign(createJob(...o), { chain: [TWIN], hw: 'nvenc' }) });
     left(who, 3, 0.9);
     const asked = m.segment(0, 3);
     if (same) assert.match(fs.readFileSync(await asked, 'utf8'), /^part 3 of the run from 3 /);
     else await assert.rejects(asked, { statusCode: 410, code: 'start_again' });
-    assert.deepEqual(fake.runs.map((run) => option(run, '-c:v')), ['libx264', 'libx264', 'libx264', 'h264_nvenc']);
+    assert.deepEqual(encoders(fake), ['libx264', 'libx264', 'libx264', 'h264_nvenc']);
+  }
+});
+
+/** Which of NVIDIA's cards made each run. */
+const places = (fake: ReturnType<typeof fakeConverter>) => fake.runs.map((run) => option(run, '-init_hw_device'));
+/** Every kind of encoder writes a header of its own. */
+const byEncoder = (_run: number, args: string[]) => ({ FAKE_HEADER: `the header of ${option({ args }, '-c:v')}` });
+/** A graphics card that has passed the hardware test, by its place in the computer. */
+function card(place: number, hw: 'nvenc' | 'qsv'): HwMethodResult {
+  const encode = (codec: TranscodeVideoCodec) => ({ works: codec === 'h264', error: null, fps: 200, encoder: `${codec}_${hw}` });
+  return {
+    id: `${hw}:${place}`, hwAccel: hw, label: hw, device: null, gpuIndex: place, deviceName: hw === 'nvenc' ? 'NVIDIA GeForce RTX 4070' : 'Intel UHD Graphics 770', deviceKey: `pci:${place}`, available: true, works: true, error: null,
+    encode: { h264: encode('h264'), hevc: encode('hevc'), av1: encode('av1') }, decode: null, tenBit: null, toneMapping: { path: null, tried: [] }, fps: 200, recommended: false, notes: [],
+  };
+}
+/** Until the end of the test this server has these cards, in the admin's list in this order, each for no more than `maxJobs` conversions. Its processor converts nothing. */
+function cards(balancing: TranscodeBalancing, methods: HwMethodResult[], maxJobs?: number) {
+  const { transcoding } = getSettings();
+  cleanup.push(() => {
+    setDetectReport(null);
+    updateSettings({ transcoding });
+  });
+  updateSettings({ transcoding: {
+    ...transcoding, mode: 'advanced', balancing, softwareFallback: false,
+    targets: methods.map(({ hwAccel, deviceKey, gpuIndex }) => ({ id: `card-${gpuIndex}`, enabled: true, hwAccel, deviceKey: deviceKey!, gpuIndex: gpuIndex!, softwareDecode: false, maxJobs })),
+  } });
+  setDetectReport({
+    ranAt: '', durationMs: 0, platform: process.platform, arch: 'x64', ffmpeg: { path: '', version: null, hwaccels: [], encoders: [], filters: [] }, devices: [], methods,
+    recommendation: { id: '', hwAccel: 'none', device: null, gpuIndex: null, reason: '' },
+  } satisfies HwDetectReport);
+}
+let films = 0;
+/** A film in Auto. Its player has next to nothing in hand, and asks for the next part in one quality after the other, each time with its header. */
+function inAuto() {
+  const who = player();
+  const m = createRenditionManager(`film-${process.pid}-cards-${++films}`, { ...FILM, ...FMP4, film: who }, LADDER, 0, 0);
+  cleanup.push(() => m.stop());
+  let n = 0;
+  return async (...qualities: number[]) => {
+    for (const quality of qualities) {
+      left(who, n, 0.9);
+      await m.init(quality);
+      await m.segment(quality, n);
+      who.hand.sent(n * 4000, (n + 1) * 4000);
+      n++;
+    }
+  };
+}
+
+for (const balancing of ['priority', 'least-busy', 'proportional'] as const) {
+  test(`Auto, two unlike cards, ${balancing}: a quality that is made again begins at the card that wrote its header`, async () => {
+    cards(balancing, [card(1, 'nvenc'), card(2, 'qsv')]);
+    const fake = fakeConverter(byEncoder);
+    // Only two are there at a time, so each is made again when its turn comes. By load the other card would then be next.
+    await inAuto()(0, 1, 2, 0, 1, 2);
+    const second = balancing === 'priority' ? 'h264_nvenc' : 'h264_qsv';
+    assert.deepEqual(encoders(fake), ['h264_nvenc', second, 'h264_nvenc', 'h264_nvenc', second, 'h264_nvenc']);
+  });
+}
+
+test('Auto: the first card had no room when the film began, and has it again: what the second one began it goes on with', async () => {
+  cards('priority', [card(1, 'nvenc'), card(2, 'qsv')], 2);
+  const fake = fakeConverter(byEncoder);
+  cleanup.push(() => ['a', 'b'].forEach(jobLoad.delete));
+  for (const other of ['a', 'b']) jobLoad.set(other, { entryId: 'card-1', physicalKey: 'local:pci:1' });
+  const play = inAuto();
+  await play(0);
+  for (const other of ['a', 'b']) jobLoad.delete(other);
+  await play(1, 2, 0);
+  assert.deepEqual(encoders(fake), ['h264_qsv', 'h264_nvenc', 'h264_nvenc', 'h264_qsv']);
+});
+
+test('Auto: the card that wrote the header is gone, and a quality that is made again begins at the next one of its kind', async () => {
+  cards('priority', [card(1, 'nvenc'), card(2, 'qsv'), card(3, 'nvenc')]);
+  const fake = fakeConverter(byEncoder);
+  const play = inAuto();
+  await play(0, 1, 2);
+  cards('priority', [card(2, 'qsv'), card(3, 'nvenc')]);
+  await play(0);
+  assert.deepEqual(places(fake), ['cuda=cu:1', 'cuda=cu:1', 'cuda=cu:1', 'cuda=cu:3']);
+});
+
+test('Auto: the card that wrote the header fails when its quality is made again, and the one that the list began with still counts', async () => {
+  for (const kind of ['qsv', 'nvenc'] as const) {
+    cards('least-busy', [card(1, 'nvenc'), card(2, kind)]);
+    const fake = fakeConverter((run, args) => ({ ...byEncoder(run, args), ...(run === 4 ? { FAKE_FAIL_AT: 0 } : {}) }));
+    const play = inAuto();
+    await play(0, 1, 2);
+    // A new session can use the other card, whatever that writes; and one of the same kind goes on with the film.
+    if (kind === 'qsv') await assert.rejects(play(0), { statusCode: 410, code: 'start_again' });
+    else await play(0);
+    assert.deepEqual(places(fake).slice(3), kind === 'qsv' ? ['cuda=cu:1'] : ['cuda=cu:1', 'cuda=cu:2']);
   }
 });
 

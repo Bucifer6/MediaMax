@@ -1163,6 +1163,7 @@ export class TranscodeJob {
       gone: null, trying: null, lastWords: '', startAgain: false,
     } : null;
     if (opts.faster) this.film?.notes.set('speed', filmNotes.faster);
+    this.fittingFirst();
   }
 
   /** Segment length: a film's own; otherwise the setting, at most 2 s for live (liveSegmentSeconds). */
@@ -1191,14 +1192,14 @@ export class TranscodeJob {
   }
 
   /**
-   * The encoder that wrote the one header which the player has, and the FFmpeg that it is part of. null: it has none yet. (In Auto
-   * that is asked of this quality, not of this job: the player keeps the header of an earlier one.)
+   * The encoder that wrote the one header which the player has, the FFmpeg that it is part of, and the entry of the list. null: it
+   * has none yet. (In Auto that is asked of this quality, not of this job: the player keeps the header of an earlier one.)
    */
-  private get sentBy(): { encoder: string | null; version: string | null } | null {
+  private get sentBy(): { encoder: string | null; version: string | null; entryId: string | null } | null {
     const { sent } = this.headerMemory;
     if (!sent) return null;
-    const [encoder, version] = JSON.parse(sent.maker) as (string | null)[];
-    return { encoder, version };
+    const [encoder, version, , entryId] = JSON.parse(sent.maker) as (string | null)[];
+    return { encoder, version, entryId };
   }
 
   /**
@@ -1230,9 +1231,9 @@ export class TranscodeJob {
   }
 
   /**
-   * Who makes the run that has just begun, as far as its stream header can depend on that: the encoder and its FFmpeg (first: see
-   * sentBy), the machine and its entry in the list, the size, and the ways round what has failed there. Not the faster setting,
-   * which changes nothing about the header.
+   * Who makes the run that has just begun, as far as its stream header can depend on that: the encoder and its FFmpeg, the machine
+   * and its entry in the list (in this order: see sentBy), the size, and the ways round what has failed there. Not the faster
+   * setting, which changes nothing about the header.
    */
   private get maker(): string {
     const { entry: { entryId, workerId }, info, film } = this;
@@ -1797,6 +1798,24 @@ export class TranscodeJob {
     if (!this.oneHeader || !sentBy) return 'yes';
     const version = t.workerId ? workerFfmpegVersion(t.workerId) : ffmpegVersionString();
     return encoderFor(t.hw, this.codecAt(t)) === sentBy.encoder && (!version || !sentBy.version || version === sentBy.version) ? 'compare' : 'no';
+  }
+
+  /**
+   * In Auto the player comes back to a quality whose header it already has, and the list of the new job is in the order of now: by
+   * load, or a card has room again. So the machine that wrote the header is put first, or without it the first one that may write
+   * the same. Any other would only end in a start again, though nothing has failed. The rest stays behind it in its order, for when
+   * it fails (nextMachine looks further down only). When none seems to fit, the list stays as it is.
+   */
+  private fittingFirst(): void {
+    const { sentBy } = this;
+    if (!this.oneHeader || !sentBy) return;
+    const fitting = this.chain.filter((t) => this.goesOnAt(t) !== 'no');
+    const wroteIt = fitting.find((t) => t.entryId === sentBy.entryId);
+    const first = wroteIt ?? fitting[0];
+    if (!first || first === this.entry) return;
+    log.debug(`Conversion ${this.id}: begins at ${first.label}, which ${wroteIt ? 'wrote the header that its player has' : 'may write the header that its player has'}, not at ${this.entry.label}`);
+    this.chain = [first, ...this.chain.filter((t) => t !== first)];
+    this.switchTo(0);
   }
 
   /**

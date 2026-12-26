@@ -11,7 +11,8 @@
  *   3. the CPU when software fallback is allowed (always in Basic mode); without it, full entries come last instead of
  *      refusing the stream.
  * The job (transcoder.ts) starts on the first entry and, when it fails to start, moves along the chain unless the
- * entry says onFailure: 'stop'.
+ * entry says onFailure: 'stop'. (A quality in Auto whose player already has a stream header for it: on the entry that wrote
+ * that, TranscodeJob.fittingFirst.)
  *
  * Everything except jobLoad (the running-job registry) is pure and unit tested (test/gpu-select.test.ts).
  */
