@@ -14,6 +14,7 @@ import { badRequest, conflict, forbidden, HttpError, notFound } from '../util/er
 import { nowIso, parseJson } from '../util/misc.js';
 import { getSettings } from './settings.js';
 import { getBranding } from './branding.js';
+import { accessClause } from './items.js';
 import { registerImage, registerRemoteImage, imageUrl, imageIdFromUrl } from './images.js';
 import { bus, events } from './events.js';
 import { logActivity } from './activity.js';
@@ -101,24 +102,31 @@ function libraryEpisodes(showId: string | null): Map<number, number> {
   return new Map(db.all<{ s: number; n: number }>(`SELECT parent_idx s, COUNT(*) n FROM items WHERE type = 'episode' AND grandparent_id = ? AND parent_idx IS NOT NULL GROUP BY parent_idx`, showId).map((x) => [x.s, x.n]));
 }
 
-/** Library item matching a request: by TMDB id for movies/shows, by name for music and books. */
-export function findAvailable(id: string, type: RequestMediaType, names: { title?: string; subtitle?: string | null } = {}): string | null {
+/** What `accessClause` gives for a viewer; without one, every item counts (the request workflow itself). */
+type Access = ReturnType<typeof accessClause>;
+const EVERYTHING: Access = { sql: '1', params: [] };
+
+/**
+ * Library item matching a request: by TMDB id for movies/shows, by name for music and books. What a viewer is shown
+ * passes their access, so a title they can't open reads as not available.
+ */
+export function findAvailable(id: string, type: RequestMediaType, names: { title?: string; subtitle?: string | null } = {}, acc: Access = EVERYTHING): string | null {
   if (type === 'movie' || type === 'show') {
-    return db.get<{ id: string }>(`SELECT id FROM items WHERE type = ? AND json_extract(external_ids, '$.tmdb') = ? LIMIT 1`, type === 'movie' ? 'movie' : 'show', String(id))?.id ?? null;
+    return db.get<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = ? AND json_extract(i.external_ids, '$.tmdb') = ? AND ${acc.sql} LIMIT 1`, type === 'movie' ? 'movie' : 'show', String(id), ...acc.params)?.id ?? null;
   }
   // Lidarr's foreign ids are MusicBrainz ids (artist / release group): an exact match when the library has them.
   if (type === 'artist' || type === 'album') {
-    const hit = db.get<{ id: string }>(`SELECT id FROM items WHERE type = ? AND json_extract(external_ids, ?) = ? LIMIT 1`, type, type === 'artist' ? '$.musicbrainzArtist' : '$.musicbrainzReleaseGroup', String(id));
+    const hit = db.get<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = ? AND json_extract(i.external_ids, ?) = ? AND ${acc.sql} LIMIT 1`, type, type === 'artist' ? '$.musicbrainzArtist' : '$.musicbrainzReleaseGroup', String(id), ...acc.params);
     if (hit) return hit.id;
   }
   if (!names.title) return null;
-  if (type === 'artist') return db.get<{ id: string }>(`SELECT id FROM items WHERE type = 'artist' AND title = ? COLLATE NOCASE LIMIT 1`, names.title)?.id ?? null;
+  if (type === 'artist') return db.get<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = 'artist' AND i.title = ? COLLATE NOCASE AND ${acc.sql} LIMIT 1`, names.title, ...acc.params)?.id ?? null;
   if (type === 'album') {
     return db.get<{ id: string }>(
-      `SELECT a.id FROM items a LEFT JOIN items p ON p.id = a.parent_id WHERE a.type = 'album' AND a.title = ? COLLATE NOCASE AND (? IS NULL OR p.title = ? COLLATE NOCASE) LIMIT 1`,
-      names.title, names.subtitle ?? null, names.subtitle ?? null)?.id ?? null;
+      `SELECT i.id FROM items i LEFT JOIN items p ON p.id = i.parent_id WHERE i.type = 'album' AND i.title = ? COLLATE NOCASE AND (? IS NULL OR p.title = ? COLLATE NOCASE) AND ${acc.sql} LIMIT 1`,
+      names.title, names.subtitle ?? null, names.subtitle ?? null, ...acc.params)?.id ?? null;
   }
-  return db.get<{ id: string }>(`SELECT id FROM items WHERE type IN ('audiobook','book') AND title = ? COLLATE NOCASE LIMIT 1`, names.title)?.id ?? null;
+  return db.get<{ id: string }>(`SELECT i.id FROM items i WHERE i.type IN ('audiobook','book') AND i.title = ? COLLATE NOCASE AND ${acc.sql} LIMIT 1`, names.title, ...acc.params)?.id ?? null;
 }
 
 /** Seasons covered by open (pending/approved/processing) requests for a show; null in the set = "all seasons". */
@@ -138,12 +146,12 @@ function requestedSeasons(tmdbId: string, excludeId?: string): { seasons: Set<nu
 }
 
 /** GET /requests/tv/:tmdbId: seasons with library/request status for the request dialog. */
-export async function tvInfo(tmdbId: string): Promise<RequestTvInfo> {
+export async function tvInfo(tmdbId: string, user?: User): Promise<RequestTvInfo> {
   assertEnabled();
   if (!/^\d+$/.test(tmdbId)) throw badRequest('Invalid TMDB id');
   const t = await tmdb.tvSeasons(tmdbId);
   if (!t) throw notFound('Show not found on TMDB');
-  const itemId = showItemFor(tmdbId);
+  const itemId = findAvailable(tmdbId, 'show', {}, user && accessClause(user));
   const lib = libraryEpisodes(itemId);
   const req = requestedSeasons(tmdbId);
   const seasons: RequestSeasonInfo[] = t.seasons.filter((s) => s.seasonNumber > 0).map((s) => {
@@ -205,6 +213,9 @@ function openRequests() {
   return new Map(db.all("SELECT id, tmdb_id, media_type, status FROM media_requests WHERE status != 'declined' ORDER BY requested_at").map((x) => [`${x.media_type}:${x.tmdb_id}`, x]));
 }
 
+/** The request to show on a card: a delivered one only where the viewer can open what it delivered. */
+const shownRequest = (req: Row | undefined, availableItemId: string | null) => (req?.status === 'available' && !availableItemId ? undefined : req);
+
 /**
  * Turn TMDB list results into Discover cards for a viewer: library/request status, blacklist (hidden unless the viewer
  * manages requests), the viewer's watchlist, and optionally hide titles already in the library.
@@ -214,12 +225,13 @@ export function decorate(user: User, list: tmdb.TmdbListResult[], opts: { hideAv
   const bl = blacklistSet();
   const manager = canManageRequests(user);
   const wl = new Set(db.all('SELECT media_type, external_id FROM discover_watchlist WHERE user_id = ?', user.id).map((r) => `${r.media_type}:${r.external_id}`));
+  const acc = accessClause(user);
   const outList: DiscoverResult[] = [];
   for (const m of list) {
     const blacklisted = bl.has(blKey(m.mediaType, m.id));
     if (blacklisted && !manager) continue;
-    const req = open.get(`${m.mediaType}:${m.id}`);
-    const availableItemId = findAvailable(m.id, m.mediaType);
+    const availableItemId = findAvailable(m.id, m.mediaType, {}, acc);
+    const req = shownRequest(open.get(`${m.mediaType}:${m.id}`), availableItemId);
     if (opts.hideAvailable && availableItemId) continue;
     outList.push({
       tmdbId: m.id, externalId: m.id, mediaType: m.mediaType, title: m.title, year: m.year, overview: m.overview, rating: m.rating,
@@ -289,13 +301,15 @@ export async function discoverArr(user: User, kind: 'music' | 'books', q: string
   const open = openRequests();
   const bl = blacklistSet();
   const manager = canManageRequests(user);
+  const acc = accessClause(user);
   return {
     page: 1, totalPages: 1,
     results: found.filter((x): x is NonNullable<typeof x> => !!x).flatMap((m) => {
       const blacklisted = bl.has(blKey(m.mediaType, m.externalId));
       if (blacklisted && !manager) return [];
-      const req = open.get(`${m.mediaType}:${m.externalId}`);
-      return [{ ...m, availableItemId: findAvailable(m.externalId, m.mediaType, m), requestId: req?.id ?? null, requestStatus: (req?.status as RequestStatus) ?? null, blacklisted }];
+      const availableItemId = findAvailable(m.externalId, m.mediaType, m, acc);
+      const req = shownRequest(open.get(`${m.mediaType}:${m.externalId}`), availableItemId);
+      return [{ ...m, availableItemId, requestId: req?.id ?? null, requestStatus: (req?.status as RequestStatus) ?? null, blacklisted }];
     }),
   };
 }
@@ -704,12 +718,16 @@ export async function bulkRequests(user: User, b: BulkRequestAction): Promise<Bu
 /** Recently requested titles (Discover row). */
 export function recentlyRequested(user: User, limit = 20): DiscoverResult[] {
   const bl = blacklistSet();
+  const acc = accessClause(user);
+  const visible = (id: string | null) => (id && db.get(`SELECT 1 FROM items i WHERE i.id = ? AND ${acc.sql}`, id, ...acc.params) ? id : null);
   return db.all("SELECT * FROM media_requests WHERE media_type IN ('movie','show') AND status != 'declined' ORDER BY requested_at DESC LIMIT ?", limit * 2)
     .filter((r, i, a) => a.findIndex((x) => x.media_type === r.media_type && x.tmdb_id === r.tmdb_id) === i && !bl.has(blKey(r.media_type, r.tmdb_id)))
+    .map((r) => ({ r, availableItemId: visible(r.item_id) ?? findAvailable(r.tmdb_id, r.media_type, {}, acc) }))
+    .filter(({ r, availableItemId }) => shownRequest(r, availableItemId))
     .slice(0, limit)
-    .map((r) => ({
+    .map(({ r, availableItemId }) => ({
       tmdbId: r.tmdb_id, externalId: r.tmdb_id, mediaType: r.media_type, title: r.title, year: r.year ?? null, overview: null, rating: null,
-      posterUrl: imageUrl(r.poster), backdropUrl: null, availableItemId: r.item_id ?? findAvailable(r.tmdb_id, r.media_type), requestId: r.id, requestStatus: r.status,
+      posterUrl: imageUrl(r.poster), backdropUrl: null, availableItemId, requestId: r.id, requestStatus: r.status,
       onWatchlist: !!db.get('SELECT 1 FROM discover_watchlist WHERE user_id = ? AND media_type = ? AND external_id = ?', user.id, r.media_type, r.tmdb_id),
     }));
 }

@@ -136,9 +136,10 @@ export async function searchPeople(q: string) {
 /* ------------------------------ watchlist ------------------------------ */
 
 export function watchlist(user: User): DiscoverWatchlistEntry[] {
+  const acc = accessClause(user);
   return db.all('SELECT w.*, r.status req_status FROM discover_watchlist w LEFT JOIN media_requests r ON r.id = w.request_id WHERE w.user_id = ? ORDER BY w.added_at DESC', user.id).map((r) => ({
     mediaType: r.media_type, externalId: r.external_id, title: r.title, year: r.year ?? null, posterUrl: imageUrl(r.poster), addedAt: r.added_at,
-    requestId: r.request_id ?? null, autoRequestError: r.auto_error ?? null, availableItemId: findAvailable(r.external_id, r.media_type),
+    requestId: r.request_id ?? null, autoRequestError: r.auto_error ?? null, availableItemId: findAvailable(r.external_id, r.media_type, {}, acc),
   }));
 }
 

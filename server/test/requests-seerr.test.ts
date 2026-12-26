@@ -442,6 +442,49 @@ test('bulk user permissions and watchlist auto-request', async () => {
   assert.equal((await call(viewer, 'GET', '/discover/watchlist')).json().length, 1);
 });
 
+test('Discover: availability is what the viewer may see; Kids profiles without request permissions are refused', async () => {
+  db.insert('libraries', { id: 'lib-private', name: 'Private', type: 'movies', paths: JSON.stringify(['/private']), created_at: now });
+  const item = (id: string, library: string, type: 'movie' | 'show', tmdb: string, extra = {}) =>
+    db.insert('items', { id, library_id: library, type, title: id, sort_title: id, external_ids: JSON.stringify({ tmdb }), added_at: now, updated_at: now, ...extra });
+  item('hidden-501', 'lib-private', 'movie', '501');
+  item('hidden-810', 'lib-private', 'show', '810');
+  db.insert('items', { id: 'hidden-810-e1', library_id: 'lib-private', type: 'episode', title: 'E1', sort_title: 'e1', grandparent_id: 'hidden-810', parent_idx: 1, added_at: now, updated_at: now });
+  db.insert('media_requests', { id: 'req-hidden', tmdb_id: '501', media_type: 'movie', title: 'Trending Movie', status: 'available', item_id: 'hidden-501', requested_by: admin.id, requested_at: now, updated_at: now });
+  const u = auth.getUser((await auth.createUser({ username: 'disc-viewer', password: 'pass1234', libraryIds: ['lib-movies', 'lib-tv'] })).id)!;
+  const find = async (who: User) => (await call(who, 'GET', '/discover')).json().results.find((x: any) => x.tmdbId === '501');
+  const recent = async (who: User) => (await call(who, 'GET', '/discover/sliders')).json().find((s: any) => s.key === 'recently-requested')?.results.find((x: any) => x.tmdbId === '501');
+
+  assert.equal((await find(admin)).availableItemId, 'hidden-501');
+  assert.equal((await find(admin)).requestStatus, 'available');
+  assert.equal((await recent(admin)).availableItemId, 'hidden-501');
+  assert.equal((await find(u)).availableItemId, null);
+  assert.equal((await find(u)).requestStatus, null);
+  assert.equal(await recent(u), undefined);
+  // Hiding what is available leaves it in the list too.
+  assert.ok((await call(u, 'GET', '/discover?hideAvailable=true')).json().results.some((x: any) => x.tmdbId === '501'));
+  await call(u, 'POST', '/discover/watchlist', { mediaType: 'movie', tmdbId: '501' });
+  assert.equal((await call(u, 'GET', '/discover/watchlist')).json()[0].availableItemId, null);
+
+  const tv = async (who: User) => (await call(who, 'GET', '/requests/tv/810')).json();
+  assert.equal((await tv(admin)).itemId, 'hidden-810');
+  assert.equal((await tv(u)).itemId, null);
+  assert.equal((await tv(u)).seasons[0].libraryEpisodes, 0);
+
+  // A second copy the viewer can open is the one they get.
+  item('open-501', 'lib-movies', 'movie', '501');
+  assert.equal((await find(u)).availableItemId, 'open-501');
+
+  const { createProfile } = await import('../src/services/profiles.ts');
+  const kid = auth.getUser((await createProfile(auth.getUser(u.id), u.id, { displayName: 'Kid', isKids: true })).id);
+  for (const url of ['/discover', '/discover/sliders', '/discover/list/trending', '/discover/genres', '/discover/person/1', '/discover/people?q=a', '/discover/trailer/movie/901', '/discover/watchlist']) {
+    assert.equal((await call(kid, 'GET', url)).statusCode, 403, url);
+  }
+  assert.equal((await call(kid, 'POST', '/discover/watchlist', { mediaType: 'movie', tmdbId: '501' })).statusCode, 403);
+  // A Kids profile that was given a request permission has Discover, as in the apps.
+  db.update('users', kid.id, { request_perms: JSON.stringify({ ...perms.NO_REQUEST_PERMISSIONS, movie: 'request' }) });
+  assert.equal((await call(auth.getUser(kid.id), 'GET', '/discover')).statusCode, 200);
+});
+
 test('Discover trailers: best YouTube trailer from TMDB, null when there is none', async () => {
   const { trailerOf } = await import('../src/services/metadata/tmdb.ts');
   assert.equal(await trailerOf('movie', '901'), 'https://www.youtube.com/watch?v=trailer1234');

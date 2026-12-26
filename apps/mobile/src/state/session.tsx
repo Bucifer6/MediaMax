@@ -613,6 +613,8 @@ export function useCapabilities() {
   return useMemo(
     () => {
       const requests = !!features.requests && status === 'signed-in' && !offline;
+      // Kids profiles without any request permission have no Discover (the server refuses it), as in the web app.
+      const kidsNoRequests = !!user?.isKids && !!user.requestPermissions && (['movie', 'show', 'music', 'book'] as const).every((k) => user.requestPermissions![k] === 'none');
       // What plugins find, when this user may use them (never Kids profiles, never store builds): Discover's Music
       // (songs), Movies (films) and TV (episodes) tabs.
       const pluginsOn = !STORE_BUILD && status === 'signed-in' && !offline && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
@@ -629,7 +631,7 @@ export function useCapabilities() {
       pluginMusic,
       pluginKinds,
       /** Discover has something to show: requests, or plugins' tabs. */
-      discover: requests || pluginKinds.length > 0,
+      discover: (requests && !kidsNoRequests) || pluginKinds.length > 0,
       syncPlay: features.syncPlay && status === 'signed-in' && !offline,
       profilePicker: features.profilePicker,
       offline,
