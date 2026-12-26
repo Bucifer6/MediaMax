@@ -548,9 +548,9 @@ test('job: VA-API without a device falls back to software and reports why', asyn
     assert.match(job.info!.hwFallback ?? '', /vaapi failed, used software/);
     assert.ok(changed >= 1);
     if (hasEncoder('hevc_vaapi')) {
-      // HEVC → H.264 on VA-API → VA-API encode with CPU decode → software.
-      assert.match(reasons[1], /vaapi HEVC encoding failed, used vaapi H\.264/);
-      assert.match(reasons[2], /vaapi hardware decoding failed, decoded on the CPU and encoded with vaapi/);
+      // HEVC on VA-API → the same with CPU decode → H.264 on VA-API → software.
+      assert.match(reasons[1], /vaapi hardware decoding failed, decoded on the CPU and encoded with vaapi/);
+      assert.match(reasons[2], /vaapi HEVC encoding failed, used vaapi H\.264/);
       assert.match(reasons[3], /vaapi failed, used software/);
       // HEVC was requested, so segments are fMP4 — the software H.264 fallback keeps that container.
       assert.equal(job.segmentType, 'fmp4');

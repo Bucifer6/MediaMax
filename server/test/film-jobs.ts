@@ -91,9 +91,10 @@ export function cutOff(film: string, share: number): string {
 const EDQUOT = os.constants.errno.EDQUOT as number | undefined;
 export const QUOTA_USED_UP: { code: string; errno?: number } = EDQUOT ? { code: `Unknown system error ${-EDQUOT}`, errno: -EDQUOT } : { code: 'EDQUOT' };
 /** A graphics card this machine doesn't need to have: the fake converter takes any command. */
+export const CARD = { ...softwareTarget(), entryId: 'card', label: 'Card', hw: 'nvenc' as const, physicalKey: 'local:card', softwareDecode: false };
+/** Put a job on it, with this server's processor as the last resort. */
 export function onCard(job: Job) {
-  const card = { ...softwareTarget(), entryId: 'card', label: 'Card', hw: 'nvenc' as const, physicalKey: 'local:card', softwareDecode: false };
-  Object.assign(job, { chain: [card, softwareTarget()], hw: 'nvenc' });
+  Object.assign(job, { chain: [CARD, softwareTarget()], hw: 'nvenc' });
 }
 /** Ask for a part as a player does, again after each "not ready yet"; answers how long it took. */
 export async function ask(job: Job, n: number, ms = 15_000): Promise<number> {

@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const { rewriteArgsForWorker, validateWorkerArgs, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
 const { buildArgs } = await import('../src/services/transcoder.ts');
-const { updateSettings } = await import('../src/services/settings.ts');
+const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 
 const BASE = 'http://192.168.1.10:8096';
 const opts = (o: any = {}) => ({
@@ -309,6 +309,34 @@ test('a job whose fallback entries may encode HEVC writes fMP4 from the start (n
     h264.stop();
   } finally {
     updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], allowHevcEncoding: false } as any });
+  }
+});
+
+test('a worker\'s processor is offered without its test, but not when it failed it', async () => {
+  const { TranscodeJob, workerEncoderWorks } = await import('../src/services/transcoder.ts');
+  const { worker } = reg.createWorker('Old laptop');
+  const send = () => {};
+  reg.attach(worker.id, { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: BASE }, send, () => {});
+  updateSettings({ transcoding: { mode: 'advanced', softwareFallback: true, targets: [{ id: 'laptop', enabled: true, hwAccel: 'none', deviceKey: 'cpu', workerId: worker.id }] } as any });
+  /** The entry a film begins on once the worker has sent this. */
+  const begins = (encoders: string[], methods: object[]) => {
+    reg.saveReport(worker.id, reg.normaliseReport({ ffmpeg: { encoders }, methods })!);
+    const job = new TranscodeJob('laptop-test', opts() as any);
+    job.stop();
+    return job.entry.entryId;
+  };
+  const processor = (h264: object) => ({ hwAccel: 'none', deviceKey: 'cpu', available: true, encode: { h264 } });
+  try {
+    assert.equal(workerEncoderWorks('none', 'h264', null, null), false, 'nothing is known of it yet');
+    assert.equal(begins(['libx264'], []), 'laptop', 'not tested yet');
+    assert.equal(begins(['libx264'], [processor({ works: false, skipped: true, error: 'not tested' })]), 'laptop', 'left out of the test');
+    assert.equal(begins(['libx264'], [processor({ works: true })]), 'laptop');
+    assert.equal(begins(['libx264'], [processor({ works: false, error: 'Illegal instruction' })]), 'software', 'failed');
+    assert.equal(begins(['h264_nvenc'], []), 'software', 'its converter can\'t do it');
+  } finally {
+    reg.detach(worker.id, send);
+    reg.deleteWorker(worker.id);
+    updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [] } as any });
   }
 });
 
@@ -851,6 +879,65 @@ test('two uploads of the same part at the same time, of the last run and the pre
   assert.deepEqual(await Promise.all([late.finish(), present.finish()]), [200, 200]);
   await waiting;
   assert.deepEqual([made(w, 10), fs.readFileSync(w.job.segmentPath(10)).length, unfinished(w)], ['first', 300, []]);
+});
+
+/** Put a worker's film on these cards there, in this order. */
+function onCards(w: Shed, ...cards: { hw: string; codec: string; [more: string]: unknown }[]) {
+  const job = w.job as unknown as { chain: object[] };
+  const [processor] = job.chain;
+  const [{ hw, codec }] = cards;
+  Object.assign(job, { chain: cards.map((card) => ({ ...processor, ...card })), hw, codec });
+}
+/** The runs of a worker, each one failing, until there have been so many: what `of` says about each. */
+async function failing<T>(w: Shed, runs: number, of: (args: string[]) => T): Promise<T[]> {
+  const seen: T[] = [];
+  for (let run = 1; run <= runs; run++) {
+    await until(`run ${run}`, () => w.starts().length === run);
+    seen.push(of(w.starts()[run - 1].args));
+    w.say('Error while opening encoder\n');
+    w.exit(1);
+  }
+  return seen;
+}
+const encoderOf = (args: string[]) => args[args.indexOf('-c:v') + 1];
+
+test('HEVC that fails on a worker is made in H.264 there, whatever this server can make', async () => {
+  const w = await workerJob('Mac shed', { ...FMP4, videoCodec: 'hevc' });
+  onCards(w, { hw: 'videotoolbox', codec: 'hevc' });
+  w.job.start(0);
+  const encoders = await failing(w, 2, encoderOf);
+  await until('the third run', () => w.starts().length === 3);
+  encoders.push(encoderOf(w.starts()[2].args));
+  // (The second one reads the film with the processor.)
+  assert.deepEqual(encoders, ['hevc_videotoolbox', 'hevc_videotoolbox', 'h264_videotoolbox']);
+  const waiting = ask(w.job, 0);
+  await w.put('init', by('third'));
+  await w.put(0, by('third'));
+  await waiting;
+  assert.equal(w.job.info!.videoCodec, 'h264_videotoolbox');
+});
+
+test('the ways that are tried on one card, and all of them again on the next one', async () => {
+  const usual = getSettings().transcoding.toneMapAlgorithm;
+  cleanup.push(() => updateSettings({ transcoding: { toneMapAlgorithm: usual } as any }));
+  updateSettings({ transcoding: { toneMapAlgorithm: 'reinhard' } as any });
+  const w = await workerJob('Workshop', { ...FMP4, videoCodec: 'hevc', sourceCodec: 'hevc', hdr: true, toneMap: true, sourceWidth: 1920, burnSubtitle: { kind: 'embedded-image', streamIndex: 3 } });
+  reg.saveReport(w.worker.id, reg.normaliseReport({ ffmpeg: { filters: ['overlay_cuda', 'tonemap_cuda', 'zscale', 'tonemap'] }, methods: [] })!);
+  const works = { works: true, error: null, fps: 100 };
+  const card = { hw: 'nvenc', codec: 'hevc', method: { encode: { h264: works, hevc: works }, overlay: works, toneMapping: { path: 'cuda', tried: [] } } };
+  onCards(w, { ...card, entryId: 'one', label: 'Card one' }, { ...card, entryId: 'two', label: 'Card two' });
+  w.job.start(0);
+  const ways = await failing(w, 10, (args) => {
+    const { toneMap, toneMapAlgorithm, subtitleOverlay } = w.job.info!;
+    return [w.job.entry.entryId, encoderOf(args), `${toneMap} ${toneMapAlgorithm}`, `subtitles ${subtitleOverlay}`, `decoding ${args.includes('-hwaccel') ? 'gpu' : 'cpu'}`].join(', ');
+  });
+  assert.deepEqual(ways, ['one', 'two'].flatMap((name) => [
+    `${name}, hevc_nvenc, cuda reinhard, subtitles gpu, decoding gpu`,
+    `${name}, hevc_nvenc, cuda bt2390, subtitles gpu, decoding gpu`,
+    `${name}, hevc_nvenc, software hable, subtitles cpu, decoding gpu`,
+    `${name}, hevc_nvenc, software hable, subtitles cpu, decoding cpu`,
+    `${name}, h264_nvenc, software hable, subtitles cpu, decoding cpu`,
+  ]));
 });
 
 test('other jobs than films: the end waits for nothing, a later upload is refused, and a part is written again', async () => {

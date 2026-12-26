@@ -80,7 +80,8 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
 - **Worker lost during a job** (disconnect, crash, network): the job continues on the next entry (or this server's CPU
   with CPU fallback on) from the next segment, however far it got. The dashboard reason reads
   *"Garage PC · RTX 4070: the worker disconnected; continued on this server's CPU"*.
-- **Command fails on the worker**: the same fallback chain as a local GPU (tone-mapping, codec, decoding, next entry).
+- **Command fails on the worker**: the same steps as on a GPU of this server (tone-mapping curve, subtitles, tone-mapping
+  and decoding on the CPU, then H.264), then the next entry. A CPU has only the first of them.
 - **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 60 s ends its
   conversions and connects again.
 - **Segment disk full on the server**: the upload is answered with 507. The film keeps its whole segments and goes on when

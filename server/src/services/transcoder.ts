@@ -679,11 +679,16 @@ export function remoteEligible(o: Pick<TranscodeOptions, 'input' | 'mode' | 'bur
   return path.isAbsolute(o.input) && o.mode === 'transcode' && o.hasVideo && !o.videoCopy && (!o.burnSubtitle || o.burnSubtitle.kind === 'embedded-image');
 }
 
-/** An encoder on a worker: in its ffmpeg build (its report lists the encoders) and not failed in its detect step. */
+/**
+ * An encoder on a worker: in its ffmpeg build (its report lists the encoders) and seen to work in its detect step. Its CPU
+ * is offered without that test as well, only not when it has failed it.
+ */
 export function workerEncoderWorks(hw: HwAccel, codec: TranscodeVideoCodec, m: HwMethodResult | null, report: HwDetectReport | null): boolean {
   const enc = encoderFor(hw, codec);
   if (!enc || !report?.ffmpeg.encoders.includes(enc)) return false;
-  return m ? m.encode[codec].works : false;
+  const test = m?.encode[codec];
+  if (hw === 'none' && codec === 'h264' && (!test || test.skipped)) return true;
+  return !!test?.works;
 }
 
 /** The ffmpeg build of a worker, from its detect report (filters it lists, features it recorded). */
@@ -1179,7 +1184,7 @@ export class TranscodeJob {
     if (changed) this.onInfoChange?.();
     if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) {
       jobLoad.set(this.id, {
-        entryId: this.onCpuHere ? SOFTWARE_ENTRY : e.entryId, physicalKey: this.device,
+        entryId: this.onCpuHere && e.hw !== 'none' ? SOFTWARE_ENTRY : e.entryId, physicalKey: this.device,
         film: this.opts.film, prepared: () => this.holdUntil !== null, atWork: () => !this.exited && !this.pause?.paused,
       });
     }
@@ -1497,13 +1502,14 @@ export class TranscodeJob {
   }
 
   /**
-   * Hardware transcodes that fail to start (or die in the first seconds) are retried, one step at a time, staying on
-   * the hardware as long as possible:
+   * Transcodes that fail to start (or die in the first seconds) are retried, one step at a time, staying on the hardware
+   * as long as possible:
    *  0. a chosen tone-mapping curve → the path's default curve (also for CPU transcodes);
-   *  1. GPU tone-mapping → CPU tone-mapping;
-   *  2. HEVC/AV1 → H.264 on the same hardware (only while nothing of the stream has been served);
+   *  1. subtitles burned in on the GPU → on the CPU;
+   *  2. GPU tone-mapping → CPU tone-mapping;
    *  3. hardware decoding → CPU decoding with the same hardware encoder (same codec, so also after segments were served);
-   *  4. fully in software (H.264 on the CPU).
+   *  4. HEVC/AV1 → H.264 on the same hardware (only while nothing of the stream has been served);
+   *  5. the next entry of the list (moveOn).
    * Returns true when restarted.
    */
   private tryFallback(fromSegment: number, msg: string): boolean {
@@ -1529,38 +1535,44 @@ export class TranscodeJob {
       this.toneMapAlgorithmOverride = 'auto';
       return retry(`${this.info.toneMap} tone-mapping curve ${this.info.toneMapAlgorithm ?? ''} failed, used the default curve`);
     }
-    // The CPU on this server is the last entry; a worker's CPU entry can still hand over to the next one.
-    if ((this.hw === 'none' || this.info.hwAccel === 'none') && !this.entry.workerId) return false;
-    if (!workerLost && this.info.subtitleOverlay === 'gpu' && this.gpuOverlayOverride === undefined) {
+    // Switching codec mid-stream would not match segments/init the player already has.
+    const codecSwitchOk = !produced && !this.initServed;
+    // The other ways are a graphics card's. A CPU has none of them, and a worker that is gone can't try any.
+    if (workerLost || this.hw === 'none' || this.info.hwAccel === 'none') return this.moveOn(resumeAt, msg, codecSwitchOk);
+    if (this.info.subtitleOverlay === 'gpu' && this.gpuOverlayOverride === undefined) {
       this.gpuOverlayOverride = false;
       return retry(`${this.hw} subtitle overlay failed, burned in on the CPU`);
     }
-    const gpuToneMap = !workerLost && isHwToneMap((this.info.toneMap ?? null) as ToneMapPath | null, this.hw, process.platform);
+    const gpuToneMap = isHwToneMap((this.info.toneMap ?? null) as ToneMapPath | null, this.hw, process.platform);
     if (gpuToneMap && this.toneMapOverride === 'auto') {
       this.toneMapOverride = 'software';
       return retry(`${this.hw} ${this.info.toneMap} tone-mapping failed, used CPU tone-mapping`);
     }
-    // Switching codec mid-stream would not match segments/init the player already has.
-    const codecSwitchOk = !produced && !this.initServed;
-    if (!workerLost && this.codec !== 'h264' && codecSwitchOk && encoderWorks(this.hw, 'h264')) {
+    if (this.usedHwDecode && this.decodeOverride !== false && this.entry.softwareDecode) {
+      this.decodeOverride = false;
+      return retry(`${this.hw} hardware decoding failed, decoded on the CPU and encoded with ${this.hw}`);
+    }
+    // (Every card that makes HEVC or AV1 makes H.264.)
+    if (this.codec !== 'h264' && codecSwitchOk) {
       const failedCodec = this.codec;
       this.codec = 'h264';
       fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
       return retry(`${this.hw} ${failedCodec.toUpperCase()} encoding failed, used ${this.hw} H.264`);
     }
-    if (!workerLost && this.usedHwDecode && this.decodeOverride !== false && this.entry.softwareDecode) {
-      this.decodeOverride = false;
-      return retry(`${this.hw} hardware decoding failed, decoded on the CPU and encoded with ${this.hw}`);
-    }
-    // Next transcoding entry (another GPU, the same GPU with other settings, or the CPU), unless this one says stop.
+    return this.moveOn(resumeAt, msg, codecSwitchOk);
+  }
+
+  /** On to the next transcoding entry (another GPU, the same GPU with other settings, or a CPU), unless this one says stop. */
+  private moveOn(resumeAt: number, msg: string, codecSwitchOk: boolean): boolean {
     if (this.entry.onFailure === 'stop') return false;
     const nextPos = this.nextEntry(codecSwitchOk);
     if (nextPos < 0) return false;
     const from = this.entry;
     const next = this.chain[nextPos];
-    const nextCodec: TranscodeVideoCodec = next.hw === 'none' ? 'h264' : next.codec;
-    if (from.workerId) {
-      this.fallbackReason = `${from.label}: ${msg.trim()}; continued on ${next.workerId || next.hw !== 'none' ? next.label : "this server's CPU"}`.slice(0, 300);
+    if (from.workerId || from.hw === 'none') {
+      // (When it is too long, the failure's words are cut, not where the job went on.)
+      const goesOn = `; continued on ${next.workerId || next.hw !== 'none' ? next.label : "this server's CPU"}`;
+      this.fallbackReason = `${from.label}: ${msg.trim()}`.slice(0, 300 - goesOn.length) + goesOn;
       log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
     } else if (next.hw === 'none') {
       log.warn(`Hardware transcode (${this.hw}) of ${this.logName} failed, retrying in software: ${msg}`);
@@ -1569,24 +1581,34 @@ export class TranscodeJob {
       this.fallbackReason = `${from.label} (${this.hw}) failed, used ${next.label} (${next.hw}): ${msg}`.slice(0, 300);
       log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
     }
-    this.chainPos = nextPos;
-    this.hw = next.hw;
-    if (nextCodec !== this.codec && !this.initServed) fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
-    else if (next.hw === 'none' && !this.initServed) fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
-    this.codec = nextCodec;
-    this.toneMapOverride = 'auto';
-    this.decodeOverride = next.cpuDecode ? false : undefined;
+    this.switchTo(nextPos);
     this.start(resumeAt);
     return true;
   }
 
+  /** Go on with this entry of the list: device and codec, and nothing left of the ways tried on the last one. Starts nothing. */
+  private switchTo(pos: number): void {
+    const { hw, codec, cpuDecode } = this.chain[pos];
+    const nextCodec: TranscodeVideoCodec = hw === 'none' ? 'h264' : codec;
+    if ((nextCodec !== this.codec || hw === 'none') && !this.initServed) fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
+    this.chainPos = pos;
+    this.hw = hw;
+    this.codec = nextCodec;
+    this.toneMapOverride = 'auto';
+    this.toneMapAlgorithmOverride = undefined;
+    this.gpuOverlayOverride = undefined;
+    this.decodeOverride = cpuDecode ? false : undefined;
+    if (this.film) this.film.restarted = false;
+  }
+
   /**
    * The next entry the job may move to after a failure: one producing the same codec (or any codec while nothing of the
-   * stream was served). Never HEVC/AV1 into MPEG-TS segments: the segment type is fixed when the job starts. -1 when
-   * there is none.
+   * stream was served). Never HEVC/AV1 into MPEG-TS segments: the segment type is fixed when the job starts. Nor the last
+   * resort after this server's CPU as an entry of its own: that is the same one again. -1 when there is none.
    */
   private nextEntry(codecSwitchOk: boolean): number {
     for (let i = this.chainPos + 1; i < this.chain.length; i++) {
+      if (this.chain[i].entryId === SOFTWARE_ENTRY && this.entry.physicalKey === 'local:cpu') continue;
       const c = this.chain[i].hw === 'none' ? 'h264' : this.chain[i].codec;
       if (this.segmentType === 'mpegts' && needsFmp4(c)) continue;
       if (codecSwitchOk || c === this.codec) return i;

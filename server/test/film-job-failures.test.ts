@@ -10,9 +10,9 @@ import path from 'node:path';
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { converterSpawn, filmEnd, filmEndNow, filmTiming } = await import('../src/services/transcoder.ts');
-const { jobLoad } = await import('../src/services/gpuSelect.ts');
+const { SOFTWARE_ENTRY, jobLoad, softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
-const { FILM, FMP4, ask, body, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, stuckAfter, workerJob } = await import('./film-jobs.ts');
+const { CARD, FILM, FMP4, ask, body, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, stuckAfter, workerJob } = await import('./film-jobs.ts');
 
 /** How far the film jobs' clock has been put forward, in ms. */
 let ahead = 0;
@@ -464,6 +464,52 @@ test(`a converter that is ended from outside ${TOLD ? 'has not failed: it is sta
   assert.deepEqual([from(fake), started], [[0, 3], 2]);
   await play(job, 4, 12);
   assert.deepEqual([started, job.failed], [2, null]);
+});
+
+/* ----------------------------- the next machine --------------------------- */
+
+/** This server's processor, as an entry of the list. */
+const PROCESSOR = { ...softwareTarget(), entryId: 'cpu', label: 'My processor' };
+
+test('a processor that stands in the list counts at its entry', async () => {
+  fakeConverter();
+  const job = filmJob();
+  Object.assign(job, { chain: [PROCESSOR] });
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual([jobLoad.view().entry('cpu'), jobLoad.view().entry(SOFTWARE_ENTRY)], [1, 0]);
+});
+
+test('after this server\'s processor the next machine in the list is tried', async () => {
+  // (The converter can say more than fits; where the film went on is said all the same.)
+  const words = ['[libx264 @ 0x55d4c0] ', '[vost#0:0/libx264 @ 0x55d4c1] ', '[out#0/hls @ 0x55d4c2] '].map((who) => who + 'it would not open '.repeat(6)).join('\n');
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 0, FAKE_MESSAGE: words } : {}));
+  const job = filmJob();
+  Object.assign(job, { chain: [PROCESSOR, CARD] });
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual([job.entry.entryId, fake.runs.length], ['card', 2]);
+  assert.match(job.info!.hwFallback!, /^My processor: .*; continued on Card$/);
+});
+
+test('the last resort is no other machine than the listed processor of this server', async () => {
+  hurry();
+  const fake = fakeConverter(() => ({ FAKE_FAIL_AT: 0, FAKE_MESSAGE: 'Error while opening encoder' }));
+  const job = filmJob();
+  Object.assign(job, { chain: [PROCESSOR, softwareTarget()] });
+  job.start(0);
+  await refused(job, 0, 410, 'conversion_failed');
+  assert.deepEqual([fake.runs.length, job.entry.entryId], [3, 'cpu']);
+});
+
+test('the next machine gets a restart of its own when it hangs', async () => {
+  stuckAfter(1500);
+  fakeConverter((run) => (run === 1 || run === 3 ? { FAKE_HANG_AT: 0 } : run === 2 ? { FAKE_FAIL_AT: 0 } : {}));
+  const job = filmJob();
+  onCard(job);
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual(said(job, /: run from part/).map((l) => l.match(/\((\w+)\)$/)?.[1]), ['first', 'stuck', 'fallback', 'stuck']);
 });
 
 /* --------------------------- can't even be started ------------------------ */
