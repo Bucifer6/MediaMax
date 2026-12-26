@@ -208,18 +208,29 @@ exec "${converter('ffmpeg')}" "$@"
 const FILMS = ['Rig Alpha', 'Rig Bravo', 'Rig Charlie', 'Rig Delta'];
 const FILM_MINUTES = 40;
 const TWO_COPIES = 'Rig Echo';
+/** Goes up when the films are made another way, so that a folder of --films that was made before is made again. */
+const FILMS_VERSION = 2;
+
+/** Vibe takes a film for HDR only by these marks, and some converters leave them out of the file they write. */
+function checkHdr(file) {
+  const [picture] = JSON.parse(run(converter('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_transfer,color_primaries', '-of', 'json', file])).streams;
+  for (const [field, wanted] of [['color_transfer', 'smpte2084'], ['color_primaries', 'bt2020']]) {
+    if (picture[field] !== wanted) throw new Error(`the 4K film has no HDR mark (${field} ${picture[field] ?? 'unknown'})`);
+  }
+}
 
 function makeFilms(folder) {
   const file = (title, more = '') => path.join(folder, `${title} (2001)`, `${title} (2001)${more}.mkv`);
   const done = path.join(folder, 'made.txt');
-  if (fs.existsSync(done)) return;
+  const made = `Films for scripts/conversion-rig.mjs, version ${FILMS_VERSION}. Test pictures, nothing else.\n`;
+  if (fs.existsSync(done) && fs.readFileSync(done, 'utf8') === made) return;
   say(`Making the films in ${folder}`);
   for (const title of [...FILMS, TWO_COPIES]) fs.mkdirSync(path.dirname(file(title)), { recursive: true });
   const ffmpeg = (...args) => run(converter('ffmpeg'), ['-hide_banner', '-v', 'error', '-nostdin', '-y', ...args]);
   const stretch = path.join(folder, 'stretch.mkv');
-  /** A short stretch is encoded and then repeated without encoding it again. */
-  const film = (minutes, out, size, noise, video, sound) => {
-    ffmpeg('-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=24,noise=alls=${noise}:allf=t`, '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000', '-t', '20', ...video, '-g', '48', ...sound, stretch);
+  /** A short stretch is encoded and then repeated without encoding it again. `marks`: a filter that is added to the picture's. */
+  const film = (minutes, out, size, noise, video, sound, marks = '') => {
+    ffmpeg('-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=24,noise=alls=${noise}:allf=t${marks && `,${marks}`}`, '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000', '-t', '20', ...video, '-g', '48', ...sound, stretch);
     ffmpeg('-stream_loop', String(minutes * 3 - 1), '-i', stretch, '-map', '0', '-c', 'copy', out);
   };
   const h264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-b:v', '12M', '-maxrate', '14M', '-bufsize', '24M'];
@@ -235,10 +246,12 @@ function makeFilms(folder) {
   }
   const hdr = ['-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', '25M', '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
     '-x265-params', 'log-level=error:keyint=48:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400'];
-  film(5, file(TWO_COPIES, ' - 2160p'), '3840x2160', 4, hdr, surround);
+  // The shipped converter keeps the encoder's colour options only when the pictures it is given say the same.
+  film(5, file(TWO_COPIES, ' - 2160p'), '3840x2160', 4, hdr, surround, 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc');
+  checkHdr(file(TWO_COPIES, ' - 2160p'));
   film(5, file(TWO_COPIES, ' - 1080p'), '1920x1080', 4, h264, ['-c:a', 'aac', '-ac', '2', '-b:a', '192k']);
   fs.rmSync(stretch);
-  fs.writeFileSync(done, 'Films for scripts/conversion-rig.mjs. Test pictures, nothing else.\n');
+  fs.writeFileSync(done, made);
 }
 
 /* -------------------------------- processes -------------------------------- */
