@@ -1,9 +1,9 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.59
+version: 1.0.60
 ---
 
-**Auto that stops less on a slow server · 1.0.59**
+**Auto that stops less on a slow server · 1.0.60**
 
 - **Auto knows when it is the server that is slow.** When the server converts a film a little more slowly than it plays, Auto used to blame your connection, throw away what was loaded and change size again and again. Now it waits for a moment when a faster setting is on its way. If nothing makes the server faster, it goes down one size and keeps what is loaded. In our test the picture stood still for 1.3 seconds in the first four minutes, instead of 11 to 25. This works in a browser and in the TV apps for Samsung, LG and Hisense.
 - **The message says why.** For example *"Lowered quality to 720p because the server converts too slowly"*. Before, it always said that it was the connection.

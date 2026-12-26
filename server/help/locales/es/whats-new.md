@@ -1,9 +1,9 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.59
+version: 1.0.60
 ---
 
-**Automática se para menos con un servidor lento · 1.0.59**
+**Automática se para menos con un servidor lento · 1.0.60**
 
 - **Automática sabe cuándo el lento es el servidor.** Cuando el servidor convertía una película un poco más despacio de lo que se reproduce, Automática culpaba a tu conexión, tiraba lo que ya estaba cargado y cambiaba de resolución una y otra vez. Ahora espera un momento cuando un ajuste más rápido está en camino. Si nada hace más rápido al servidor, baja un paso y conserva lo que ya está cargado. En nuestra prueba la imagen estuvo parada 1,3 segundos en los primeros cuatro minutos, en lugar de entre 11 y 25. Funciona en el navegador y en las apps de TV para Samsung, LG y Hisense.
 - **El mensaje dice por qué.** Por ejemplo, *"Calidad reducida a 720p porque el servidor convierte demasiado despacio"*. Antes decía siempre que era la conexión.

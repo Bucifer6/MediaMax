@@ -583,7 +583,7 @@ class Player {
 
   /**
    * Auto, after the web app's abr.ts on a connection that carries every quality: then what is in hand decides, and what the server says
-   * about its converter (servers from 1.0.59 on). Down when next to nothing is left for 2 s: at once, but not for 20 s while the converter is
+   * about its converter (servers from 1.0.60 on). Down when next to nothing is left for 2 s: at once, but not for 20 s while the converter is
    * being helped, and gently when nothing makes it faster. Up when there is plenty for a while, and each time later once that has
    * gone wrong; after a gentle step only when the server has plenty to spare.
    * It looks once a second, also while the picture stands still. (Compared with Chromium: the first way down comes at the same

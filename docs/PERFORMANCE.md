@@ -248,11 +248,11 @@ it while the player runs short, even if a faster one would have followed.
 With `node scripts/conversion-rig.mjs` on 2026-12-25, on a shared cloud machine with 4 cores (Intel Xeon at 2.3 GHz), Linux,
 without a graphics card. The films are test pictures with noise, 1080p H.264 at 12.5 Mbit/s with AC-3 sound; this machine converts
 one of them about three times as fast as it plays. The versions up to 1.0.58 (3af8043) ran in turn, one run at a time,
-1.0.59 later on the same day. "Keys" is how conversions pause on Windows,
+1.0.60 later on the same day. "Keys" is how conversions pause on Windows,
 tried here on Linux. The rows about *Auto* come from the web app itself in Chromium, driven by a script that isn't in the
 repository, with a 1080p HEVC film and the converter of `encoder-09`.
 
-| Check | 1.0.56 | 1.0.57 | 1.0.58 | 1.0.59 | Wanted |
+| Check | 1.0.56 | 1.0.57 | 1.0.58 | 1.0.60 | Wanted |
 |---|---|---|---|---|---|
 | `start`: first part of a film beside three that are each 20 s ahead (alone: 1.6 s); the middle of 4 runs | 6.7 s (6.3–8.0) | 6.7 s (6.5–7.8) | 1.5 s (1.4–1.8) with signals, 2.1 s (1.8–2.4) with keys | 1.5 s with signals (1 run) | under 2.5 s, 3.5 s with keys |
 | `skip`: longest wait after a skip four to five minutes ahead | 1.5 s (3 skips) | 1.7 s (10) | 1.8 s (20) | 1.7 s (7) | 5 s at most |

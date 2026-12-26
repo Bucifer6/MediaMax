@@ -1,9 +1,9 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.59
+version: 1.0.60
 ---
 
-**Auto si ferma meno con un server lento · 1.0.59**
+**Auto si ferma meno con un server lento · 1.0.60**
 
 - **Auto sa quando a essere lento è il server.** Quando il server convertiva un film un po' più lentamente della riproduzione, Auto dava la colpa alla tua connessione, buttava via quello che era già caricato e cambiava risoluzione di continuo. Ora aspetta un momento quando un'impostazione più veloce è in arrivo. Se niente rende più veloce il server, scende di un livello e tiene quello che è già caricato. Nella nostra prova l'immagine è rimasta ferma 1,3 secondi nei primi quattro minuti, invece di 11-25. Funziona nel browser e nelle app TV per Samsung, LG e Hisense.
 - **Il messaggio dice perché.** Per esempio *"Qualità ridotta a 720p perché il server converte troppo lentamente"*. Prima diceva sempre che era la connessione.

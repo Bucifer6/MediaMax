@@ -1,9 +1,9 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.59
+version: 1.0.60
 ---
 
-**Automat se oprește mai rar pe un server lent · 1.0.59**
+**Automat se oprește mai rar pe un server lent · 1.0.60**
 
 - **Automat știe când serverul e cel lent.** Când serverul convertea un film puțin mai încet decât se redă, Automat dădea vina pe conexiunea ta, arunca ce era deja încărcat și schimba rezoluția iar și iar. Acum așteaptă o clipă când urmează o setare mai rapidă. Dacă nimic nu face serverul mai rapid, coboară un pas și păstrează ce e deja încărcat. În testul nostru, imaginea a stat pe loc 1,3 secunde în primele patru minute, în loc de 11 până la 25. Funcționează în browser și în aplicațiile TV pentru Samsung, LG și Hisense.
 - **Mesajul spune de ce.** De exemplu, *"Calitatea a fost redusă la 720p deoarece serverul convertește prea încet"*. Înainte spunea mereu că e de vină conexiunea.
