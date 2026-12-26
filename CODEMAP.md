@@ -242,7 +242,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   The same job first runs `scripts/windows-converter-check.mjs` on the shipped `ffmpeg.exe`: pausing and resuming with keys, ending it while paused, stopping exactly at a finished part.
 - Measure it: `scripts/conversion-rig.mjs <check>` (`--help`) plays films as the web app does, against this checkout or an unpacked release (`--root`), and prints one line of JSON per check. It is not part of `npm test` or CI: it takes minutes and a quiet
   machine. Results: docs/PERFORMANCE.md, "Conversions, measured".
-  What it shares with `scripts/worker-drops.mjs` is in `scripts/lib/programs.mjs`: finding and starting Vibe, its API, waiting, and ending everything also when the script crashes. After a change there run `conversion-rig.mjs copy` and `worker-drops.mjs silent:2`.
+  What it shares with `scripts/worker-drops.mjs` is in `scripts/lib/programs.mjs`: finding and starting Vibe, its API, waiting, and ending everything also when the script crashes or its terminal is closed. After a change there run `conversion-rig.mjs copy` and `worker-drops.mjs silent:2`.
 
 ### ffmpeg pipelines and hardware detection (`server/src/services/hwaccel.ts`, `hwdetect.ts`)
 - Does: hwaccel.ts builds every video ffmpeg command (device args, full GPU / hybrid / software filter chains, encoders, GPU subtitle overlay); hwdetect.ts runs real 2 s test transcodes with those same builders and writes the detect report that steers playback.

@@ -182,7 +182,13 @@ export async function runScript(main, cleanUp) {
     exitCode ??= code;
     void end().finally(() => process.exit(exitCode));
   };
-  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => breakOff(new Error('broken off'), 130));
+  const brokenOff = () => breakOff(new Error('broken off'), 130);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, brokenOff);
+  // A terminal that is closed says so to this script only, not to what runs in a group of its own. It can say it twice (the
+  // system, and the shell), and the second time mustn't end the script while it is still ending everything. Nor can anything
+  // be written there any more: taken for a crash, that would be written there as well, and so on without end.
+  process.on('SIGHUP', () => halt.forGood || brokenOff());
+  process.stderr.on('error', () => {});
   for (const crash of ['uncaughtException', 'unhandledRejection']) {
     process.on(crash, (e) => {
       console.error(e);
