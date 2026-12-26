@@ -306,7 +306,17 @@ export interface FilmUploads {
   has(n: number): boolean;
   /** The run has ended: why its part `n` doesn't fit into the film any more; null: it does. `list`: the run's own list. */
   tooLate(n: number, list: string): string | null;
+  /** The name under which a file of this run is kept: every run sends its header as init.mp4, and all of them are needed. */
+  nameFor(file: string): string;
+  /** Part `n` of this run has got its name. */
+  arrived(n: number): void;
 }
+
+/** The number of the part that a file is, null for the list and the header (init.mp4). */
+const partIn = (file: string): number | null => {
+  const part = /^seg(\d+)\./.exec(file);
+  return part && Number(part[1]);
+};
 
 /** An upload that is coming in or being written (routes/workers.ts). */
 export interface Upload {
@@ -337,6 +347,10 @@ export class RemoteProcess extends EventEmitter {
   list = '';
   /** An upload of this run has begun. */
   private atWork = false;
+  /** When its first part had arrived. */
+  private firstPartAt: number | null = null;
+  /** Nothing of it is taken any more (release). */
+  private released = false;
   /** Uploads of this run that are still coming in or being written. */
   private readonly uploads = new Set<Upload>();
   /** The film on its way to the converter there, once for each of its requests. */
@@ -359,10 +373,12 @@ export class RemoteProcess extends EventEmitter {
 
   private whyNot(file: string): string | null {
     if (!this.film) return null;
-    const part = /^seg(\d+)\./.exec(file);
-    // The list and the init segment have the same names in every run.
-    if (!part) return this.exited ? 'its run has ended' : null;
-    const n = Number(part[1]);
+    const n = partIn(file);
+    if (n === null) {
+      // The header has a name of its own for each run, and a late part needs it. The list has the same one in every run.
+      if (file === 'init.mp4') return this.released ? 'nothing of its run is taken any more' : null;
+      return this.exited ? 'its run has ended' : null;
+    }
     if (this.film.has(n)) return 'it is there already';
     return this.exited ? this.film.tooLate(n, this.list) : null;
   }
@@ -388,10 +404,32 @@ export class RemoteProcess extends EventEmitter {
     this.heardAt = upload.heardAt = performance.now();
   }
 
-  /** The parts that are on their way: their uploads have begun and are getting on. One that stands still counts as lost. */
-  get arriving(): number[] {
+  /** An upload has got its name in the job's folder. */
+  arrived(upload: Upload): void {
+    const n = partIn(upload.file);
+    if (n === null) return;
+    this.firstPartAt ??= performance.now();
+    this.film?.arrived(n);
+  }
+
+  /** The files that are on their way: their uploads have begun and are getting on. One that stands still counts as lost. */
+  private get underWay(): string[] {
     const since = performance.now() - uploadGrace.ms;
-    return [...this.uploads].filter((u) => u.heardAt > since).flatMap((u) => /^seg(\d+)\./.exec(u.file)?.[1] ?? []).map(Number);
+    return [...this.uploads].filter((u) => u.heardAt > since).map((u) => u.file);
+  }
+
+  /** The parts among them. */
+  get arriving(): number[] {
+    return this.underWay.map(partIn).filter((n) => n !== null);
+  }
+
+  /**
+   * Asked when this run's header (init.mp4) isn't here: whether it will still come. The converter sends it before the first
+   * part, so it is lost when it hasn't even begun to arrive for some time after that, or when nothing more is taken.
+   */
+  get headerLost(): boolean {
+    if (this.released) return true;
+    return this.firstPartAt !== null && performance.now() - this.firstPartAt >= uploadGrace.ms && !this.underWay.includes('init.mp4');
   }
 
   /**
@@ -438,6 +476,7 @@ export class RemoteProcess extends EventEmitter {
 
   /** Nothing is left of this run, which is over: its address goes, and what is being received or sent breaks off. */
   release(why: string): void {
+    this.released = true;
     clearInterval(this.watch);
     if (this.token) jobTokens.delete(this.token);
     for (const u of this.uploads) this.breakOff(u, why);

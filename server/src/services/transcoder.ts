@@ -284,8 +284,11 @@ export interface BuildContext {
   run?: number;
 }
 
-/** What a run calls its list of parts and its fMP4 init segment. */
-const runFiles = (run: number | undefined) => (run === undefined ? { list: 'ff.m3u8', init: 'init.mp4' } : { list: `ff${run}.m3u8`, init: `init${run}.mp4` });
+/**
+ * What a run's list of parts and its stream header (the fMP4 init segment) are called here. A worker sends both under the same
+ * names every time (`remote`): the header is kept under the run's number, because its parts need it for as long as they are here.
+ */
+const runFiles = (run?: number, remote = false) => ({ list: run === undefined || remote ? 'ff.m3u8' : `ff${run}.m3u8`, init: run === undefined ? 'init.mp4' : `init${run}.mp4` });
 /** Sound alone (see buildArgs): how much longer than its parts a run goes on, a few frames of sound at any rate. */
 const SOUND_GOES_ON = 0.5;
 /** The same with an ffmpeg that can't leave packets out: how much sooner it ends, more than a frame at the lowest rate (7350 Hz). */
@@ -851,12 +854,14 @@ interface ProcLike {
   readonly stdin?: Writable | null;
   /**
    * A worker's: when something last arrived from it, the parts whose uploads are under way, whether something of it could
-   * not be written (the disk is full), and whether this server could not read the film for it.
+   * not be written (the disk is full), whether this server could not read the film for it, and whether its header won't come
+   * any more, when that isn't here.
    */
   readonly heardAt?: number;
   readonly arriving?: number[];
   readonly noRoom?: boolean;
   readonly sourceLost?: boolean;
+  readonly headerLost?: boolean;
 }
 
 /** Starts every local converter. Tests replace `run` to start the fake one (test/fake-converter.mjs) with process.execPath. */
@@ -886,10 +891,15 @@ interface FilmState {
   begun: boolean;
   /** No run can follow for now, so it has left its place to others (see giveUpPlace). */
   done: boolean;
+  /** How many runs it has had: the number of the one at work, or of the last one. */
   runs: number;
   /** The run is a worker's. */
   remote: boolean;
   files: { list: string; init: string };
+  /** fMP4: the workers' runs, by number, whose stream header isn't here but can still come (lookForHeaders). */
+  readonly headerToCome: Map<number, ProcLike>;
+  /** The run whose header went out first: that one does for the whole film. */
+  headerOf: number | null;
   /** The finished part it stops before, and the newest one it has made (the one before its first until then). */
   stopBefore: number | null;
   made: number;
@@ -911,6 +921,8 @@ interface FilmState {
   heardAt: number | undefined;
   /** A run that got stuck was started again, and no part has been finished since. */
   restarted: boolean;
+  /** What a run without its header had made is made again, and no run has had one since. */
+  headerMissed: boolean;
   /** Whether to try again after failed runs. */
   readonly rule: RetryRule;
   /** Parts that were cut short: how long they were the last time, and whether they have stayed (cutShort). */
@@ -1112,7 +1124,8 @@ export class TranscodeJob {
     this.film = isFilm(opts) ? {
       settings, limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
       planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, filmEnd(opts.input) ?? Infinity)),
-      asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(undefined),
+      asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(),
+      headerToCome: new Map(), headerOf: null, headerMissed: false,
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, stoodMs: 0, heardAt: undefined, restarted: false,
       rule: new RetryRule(), short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
@@ -1629,7 +1642,7 @@ export class TranscodeJob {
     this.toneMapAlgorithmOverride = undefined;
     this.gpuOverlayOverride = undefined;
     this.decodeOverride = cpuDecode ? false : undefined;
-    if (this.film) this.film.restarted = false;
+    if (this.film) this.film.restarted = this.film.headerMissed = false;
   }
 
   /**
@@ -1681,11 +1694,11 @@ export class TranscodeJob {
 
   /**
    * fMP4 init segment. ffmpeg rewrites init.mp4 on every (re)start, so once the first media segment of a run
-   * exists (the init is complete by then) it is copied to a stable file that later requests get.
+   * exists (the init is complete by then) it is copied to a stable file that later requests get. (A film's runs have one each.)
    */
   async initSegment(ms?: number, signal?: AbortSignal): Promise<string> {
+    if (this.film) return this.filmInit(this.film, ms ?? filmTiming.requestMs, signal);
     const stable = path.join(this.dir, 'init.served.mp4');
-    if (this.film) return this.filmInit(this.film, stable, ms ?? filmTiming.requestMs, signal);
     const timeoutMs = ms ?? 45000;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -1848,7 +1861,7 @@ export class TranscodeJob {
     if (why === 'skip') f.lastSkipAt = f.lookedAt;
     // A provider may allow one connection at a time.
     if (!path.isAbsolute(this.opts.input)) this.stopAsking(f);
-    f.parts.refresh();
+    f.parts.begin(++f.runs, from, stopBefore);
     // The last part of the run before is whole when it was there at the last look (checkDisk) and that run's list says so. Not
     // one that has got its name since, or gets it only after this: a run that is being ended can still be at that.
     if (f.parts.has(f.made) && listedWhole(this.listOf(f), f.made, f.limits.seconds, f.total)) f.whole.add(f.made);
@@ -1864,7 +1877,7 @@ export class TranscodeJob {
     f.stopBefore = stopBefore;
     f.made = from - 1;
     f.remote = !!this.entry.workerId;
-    f.files = runFiles(f.remote ? undefined : ++f.runs);
+    f.files = runFiles(f.runs, f.remote);
     this.startNumber = from;
     this.latestKnown = from - 1;
     TranscodeJob.films.add(this);
@@ -1872,8 +1885,9 @@ export class TranscodeJob {
     TranscodeJob.filmTimer ??= setInterval(TranscodeJob.stepFilms, FILM_STEP_MS);
     TranscodeJob.filmTimer.unref?.();
     try {
-      if (f.remote) this.clearFiles(f);
+      if (f.remote) this.clearList(f);
       this.run(from);
+      if (f.remote && this.segmentType === 'fmp4') f.headerToCome.set(f.runs, this.proc!);
     } catch (e) {
       // On Windows spawn itself throws while something else holds the converter's file, or without memory. Often nobody
       // above could catch it: the end of the run before starts this one.
@@ -1881,15 +1895,13 @@ export class TranscodeJob {
     }
   }
 
-  /** A worker uploads its list and init segment under the same names every time: what an earlier run left says nothing about the next. */
-  private clearFiles(f: FilmState) {
-    for (const file of Object.values(f.files)) {
-      try {
-        fs.rmSync(path.join(this.dir, file), { force: true });
-      } catch (e) {
-        // On Windows something else can hold it for a moment. Without its code: "not permitted" would mean the converter (notStarted).
-        throw new Error((e as Error).message, { cause: e });
-      }
+  /** A worker's list has the same name every time: what an earlier run left says nothing about the next. */
+  private clearList(f: FilmState) {
+    try {
+      fs.rmSync(path.join(this.dir, f.files.list), { force: true });
+    } catch (e) {
+      // On Windows something else can hold it for a moment. Without its code: "not permitted" would mean the converter (notStarted).
+      throw new Error((e as Error).message, { cause: e });
     }
   }
 
@@ -1909,8 +1921,8 @@ export class TranscodeJob {
   /**
    * A film's converter: everything about it is decided here, on every request, when a run ends and every 500 ms, in this
    * order: which parts are new; whether it has plenty to spare; whether the disk is full; what the end of a run means;
-   * whether the run is stuck; whether it keeps up with the film; which run there should be; who makes room for whom (that is
-   * decided for all films at once); whether it should pause.
+   * whether a run has lost its header; whether the run is stuck; whether it keeps up with the film; which run there should be;
+   * who makes room for whom (that is decided for all films at once); whether it should pause.
    */
   private step() {
     const f = this.film;
@@ -1921,6 +1933,7 @@ export class TranscodeJob {
     if (f.over) this.filmRunEnded(f, f.over);
     // Given up: until the player asks for a part somewhere else (filmPart). A full disk: until there is room.
     if (!this.failed && !f.full) {
+      this.lookForHeaders(f);
       this.restartStuck(f);
       this.keepUp(f);
       this.chooseRun(f);
@@ -1998,7 +2011,12 @@ export class TranscodeJob {
       f.quietMs = 0;
     }
     // Only a part that stays is progress, and the newest one may yet turn out to have been cut short (cutShort).
-    if (!this.exited && f.rule.failing && (f.made > this.startNumber || (f.made === this.startNumber && this.listedAsWhole(f)))) f.rule.ok();
+    if (!this.exited && f.rule.failing && (f.made > this.startNumber || (f.made === this.startNumber && this.listedAsWhole(f)))) this.progress(f);
+  }
+
+  /** The run has finished a part, so a row of failures is over; but not with one whose header isn't here (lookForHeaders). */
+  private progress(f: FilmState) {
+    if (this.hasHeader(f.runs)) f.rule.ok();
   }
 
   /** The run's own list so far, '' without one. A list that begins elsewhere is an earlier run's last upload. */
@@ -2019,12 +2037,16 @@ export class TranscodeJob {
   /** What becomes of the uploads of a worker's run, the one that starts now (RemoteProcess.unwanted). */
   private uploads(f: FilmState): FilmUploads {
     const { way } = this;
+    const { runs: run, files } = f;
     return {
       complete: () => this.listOf(f).includes('#EXT-X-ENDLIST'),
       has: (n) => f.parts.has(n),
+      nameFor: (file) => (file === 'init.mp4' ? files.init : file),
+      arrived: (n) => f.parts.arrived(n, run),
       tooLate: (n, list) => {
         if (this.killed) return 'the film was stopped';
         if (this.way !== way) return 'the film is converted in another way now';
+        if (!this.hasHeader(run) && !f.headerToCome.has(run)) return 'its run has lost its header';
         // The run at work gets there by itself. A finished part in its way would make it stop, and start again behind it.
         if (!this.exited && n > f.made + 1 && (f.stopBefore === null || n < f.stopBefore)) return 'the run at work makes it';
         return listedWhole(list, n, f.limits.seconds, f.total) ? null : 'its run\'s list doesn\'t give it as whole';
@@ -2039,6 +2061,11 @@ export class TranscodeJob {
     } catch {
       return null;
     }
+  }
+
+  /** Whether the stream header of a run is here. (MPEG-TS has none; an empty one had no room on the disk.) */
+  private hasHeader(run: number): boolean {
+    return this.segmentType !== 'fmp4' || !!this.sizeOf(runFiles(run).init);
   }
 
   /** The newest part in the run's own list, -1 without one. */
@@ -2146,7 +2173,7 @@ export class TranscodeJob {
     const nothingBefore = f.nothingFrom;
     f.nothingFrom = null;
     const short = this.cutShort(f);
-    if (f.made >= from) f.rule.ok();
+    if (f.made >= from) this.progress(f);
     // With all its parts there, what the converter says on its way out doesn't matter.
     if (f.made >= (f.stopBefore ?? f.total) - 1) return;
 
@@ -2280,6 +2307,34 @@ export class TranscodeJob {
     if (f.rule.state(now) !== 'given-up') return log.debug(`Conversion ${this.id}: the converter could not be started, to be tried again (${e.message})`);
     f.rule.ok();
     if (!this.tryFallback(from, e.message)) this.giveUp(e.message);
+  }
+
+  /**
+   * fMP4: a part is of no use without the stream header of its run, and that can get lost on its way from a worker, or come out
+   * empty. When it won't come any more, everything the run has made is thrown away, and the next run (chooseRun) begins at the
+   * part that is asked for, on the same machine. The second run in a row to lose its header has failed.
+   */
+  private lookForHeaders(f: FilmState) {
+    if (this.segmentType !== 'fmp4') return;
+    for (const run of f.parts.runs()) {
+      const latest = run === f.runs;
+      if (this.hasHeader(run)) {
+        f.headerToCome.delete(run);
+        if (latest) f.headerMissed = false;
+        continue;
+      }
+      const worker = f.headerToCome.get(run);
+      if (worker ? !worker.headerLost : latest && !this.exited) continue;
+      if (latest && !this.exited) this.endRun(f, 'its header has not come');
+      f.headerToCome.delete(run);
+      const parts = f.parts.dropRun(run);
+      for (const n of parts) f.whole.delete(n);
+      while (f.made >= this.startNumber && !f.parts.has(f.made)) f.made--;
+      if (parts.length) log.debug(`Conversion ${this.id}: the header of run ${run} is lost, so what it has made is made again (parts ${parts[0]} to ${parts.at(-1)})`);
+      if (!latest) continue;
+      if (f.headerMissed) this.tryLater(f, 'the header of its parts was lost');
+      f.headerMissed = true;
+    }
   }
 
   /**
@@ -2627,7 +2682,7 @@ export class TranscodeJob {
         // how long its last part is.
         if (!f.remote || this.newestListed(f) < f.stopBefore! - 1) return;
         const short = this.endRun(f, 'it has come to a finished part');
-        if (f.made >= this.startNumber) f.rule.ok();
+        if (f.made >= this.startNumber) this.progress(f);
         if (short === 'differs') this.tryLater(f, ENDS_ELSEWHERE, true);
         if (this.failed) return;
         continue;
@@ -2764,7 +2819,8 @@ export class TranscodeJob {
       if (there && n > f.made) this.step();
       if (there && f.parts.has(n)) {
         if (this.maybeShort(f, n) && filmTiming.now() - (doubtSince ??= filmTiming.now()) < DOUBT_MS) return null;
-        return f.parts.path(n);
+        // (A worker's part can arrive before its header: lookForHeaders.)
+        return this.hasHeader(f.parts.madeBy(n)!) ? f.parts.path(n) : null;
       }
       doubtSince = null;
       // The player has moved on since, and nothing is going that could still come by here.
@@ -2793,33 +2849,26 @@ export class TranscodeJob {
     return (!f.remote && n === f.made && this.newestListed(f, list) < n) || this.shortPart(f, list)?.n === n;
   }
 
-  /** initSegment for a film: it comes with a run's first part, so wait for that like a request for it. One does for the whole film. */
-  private async filmInit(f: FilmState, stable: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+  /**
+   * initSegment for a film: it comes with a run's first part, so wait for that like a request for it. The one that goes out first
+   * does for the whole film.
+   */
+  private async filmInit(f: FilmState, timeoutMs: number, signal?: AbortSignal): Promise<string> {
     const request = { n: this.startNumber, since: filmTiming.now() };
     const served = () => {
       if (this.killed) throw streamStopped();
-      return fs.existsSync(stable) && (this.initServed = true);
+      const init = f.headerOf !== null && runFiles(f.headerOf).init;
+      return init && this.sizeOf(init) ? path.join(this.dir, init) : null;
     };
-    if (served()) return stable;
-    return this.whileWaiting(f, request, timeoutMs, signal, () => {
-      if (served()) return stable;
+    return served() ?? this.whileWaiting(f, request, timeoutMs, signal, () => {
       // (An empty one had no room on the disk.)
-      if (f.parts.has(this.startNumber) && this.sizeOf(f.files.init)) {
-        const own = path.join(this.dir, f.files.init);
+      if (f.headerOf === null && f.parts.has(this.startNumber) && this.sizeOf(f.files.init)) {
+        f.headerOf = f.runs;
         this.initServed = true;
-        try {
-          fs.copyFileSync(own, `${stable}.tmp`);
-          fs.renameSync(`${stable}.tmp`, stable);
-          return stable;
-        } catch {
-          // No room for a second one: the run's own is as good, only not there for as long.
-          fs.rmSync(`${stable}.tmp`, { force: true });
-          return own;
-        }
       }
       // A skip meanwhile: the new run's first part is the one that counts.
       request.n = this.startNumber;
-      return null;
+      return served();
     });
   }
 

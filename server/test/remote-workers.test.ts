@@ -474,7 +474,7 @@ const END = '#EXT-X-ENDLIST\n';
 const made = (w: Shed, n: number) => (w.job.segmentExists(n) ? body(w.job, n).split(' ')[0] : null);
 const inFolder = (w: Shed, name: string) => fs.readFileSync(path.join(w.job.dir, name), 'utf8').split(' ')[0];
 /** Uploads under way, or left behind. */
-const unfinished = (w: Shed) => fs.readdirSync(w.job.dir).filter((name) => !/^(seg\d+\.(ts|m4s)|ff\.m3u8|init(\.served)?\.mp4)$/.test(name));
+const unfinished = (w: Shed) => fs.readdirSync(w.job.dir).filter((name) => !/^(seg\d+\.(ts|m4s)|ff\.m3u8|init\d+\.mp4)$/.test(name));
 /** Until the end of the test: uploads are taken for so long after a run's end, instead of 5 s. */
 function graceOf(ms: number) {
   const usual = reg.uploadGrace.ms;
@@ -801,14 +801,14 @@ test('the list and the init segment of a run that has ended never take the place
   const skipped = skipTo(w, 200);
   await until('the skip', () => w.starts().length === 2);
   for (const what of ['list', 'init'] as const) assert.equal(await w.put(what, by('first'), 1), 200);
-  assert.deepEqual(fs.readdirSync(w.job.dir), [name(10)], 'nothing of the second run yet');
+  assert.deepEqual(fs.readdirSync(w.job.dir).sort(), ['init1.mp4', name(10)], 'nothing of the second run yet');
   for (const what of ['list', 'init'] as const) await w.put(what, by('second'));
   assert.deepEqual([await list.finish(), await init.finish()], [200, 200]);
-  assert.deepEqual([inFolder(w, 'ff.m3u8'), inFolder(w, 'init.mp4'), unfinished(w)], ['second', 'second', []]);
+  assert.deepEqual([inFolder(w, 'ff.m3u8'), inFolder(w, 'init1.mp4'), inFolder(w, 'init2.mp4'), unfinished(w)], ['second', 'first', 'second', []]);
   // The present run's are always written.
   await w.put('list', by('third'));
   await w.put('init', by('third'));
-  assert.deepEqual([inFolder(w, 'ff.m3u8'), inFolder(w, 'init.mp4')], ['third', 'third']);
+  assert.deepEqual([inFolder(w, 'ff.m3u8'), inFolder(w, 'init2.mp4')], ['third', 'third']);
   await w.put(200, by('second'));
   await skipped;
 });

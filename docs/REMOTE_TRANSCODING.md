@@ -61,6 +61,11 @@ address stays for as long as they keep coming: 5 s without anything new ends it,
 and the server doesn't end a run while one of its segments is on its way. When the film is stopped or its worker is
 removed, all its addresses go at once (404), and what is being sent or received then breaks off.
 
+In fMP4 every run begins with a stream header, which its segments can't be played without. FFmpeg always uploads it as
+`init.mp4`; the server keeps it under the run's number (`init3.mp4`), so that a later run doesn't replace it. A segment that
+arrives before its header waits for it. When the header hasn't even begun to arrive 5 s after the first segment, or the run is
+over without it, the run's segments are thrown away and made again.
+
 Uploads are read in full before they are written: ffmpeg 6.1 closes its connection right after the last chunk without
 waiting for the answer, and with a file stream applying backpressure Node dropped the unread rest as "aborted".
 

@@ -144,7 +144,7 @@ export default async function workerRoutes(app: FastifyInstance) {
   let uploads = 0;
   const store = async (upload: Upload, dir: string, run: RemoteProcess) => {
     const { file, body } = upload;
-    const dest = path.join(dir, file);
+    const dest = path.join(dir, run.film?.nameFor(file) ?? file);
     // A name of its own for each: the last run and the present one can send the same part at the same time.
     const part = `${dest}.${++uploads}.part`;
     run.unwanted(upload);
@@ -176,7 +176,10 @@ export default async function workerRoutes(app: FastifyInstance) {
       try {
         await fs.promises.writeFile(part, content);
         // (The name at once after the question, or two uploads of one part could both get "it isn't there".)
-        if (!run.unwanted(upload)) fs.renameSync(part, dest);
+        if (!run.unwanted(upload)) {
+          fs.renameSync(part, dest);
+          run.arrived(upload);
+        }
       } catch (e) {
         // On a full disk the half that got there would only take up room.
         await fs.promises.rm(part, { force: true }).catch(() => {});
@@ -195,7 +198,7 @@ export default async function workerRoutes(app: FastifyInstance) {
     const job = jobAccess(req.params.token);
     if (!job) throw notFound('No such job');
     if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
-    await fs.promises.rm(path.join(job.outDir, req.params.file), { force: true });
+    await fs.promises.rm(path.join(job.outDir, job.run.film?.nameFor(req.params.file) ?? req.params.file), { force: true });
     return { ok: true };
   });
 

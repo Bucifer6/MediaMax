@@ -581,14 +581,14 @@ test('what a worker\'s run before left behind can\'t be deleted for a moment: th
   const rmSync = fs.rmSync;
   t.after(() => void (fs.rmSync = rmSync));
   // "Not permitted" is said of the old list here, not of the converter: that would be the end of the film.
-  for (const code of ['EBUSY', 'EPERM', 'EACCES']) for (const held of ['ff.m3u8', 'init.mp4']) {
-    const w = await workerJob(`Held shed ${code} ${held}`);
+  for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+    const w = await workerJob(`Held shed ${code}`);
     w.job.start(0);
     assert.equal(await w.put(0, 'x'.repeat(200)), 200);
     await ask(w.job, 0);
     let refusals = 0;
     fs.rmSync = (file, o) => {
-      if (!refusals && path.basename(String(file)) === held) {
+      if (!refusals && path.basename(String(file)) === 'ff.m3u8') {
         refusals++;
         throw Object.assign(new Error(`${code}: held by something else, unlink '${file}'`), { code, syscall: 'unlink' });
       }

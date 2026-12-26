@@ -28,6 +28,7 @@
 //                  off, without a word: the part, and the list from then on. (The list that was there makes room for another
 //                  block: the part after the one that was cut off gets that.)
 //   FAKE_SMALL_FITS  1: files under 700 bytes always fit, as in the file table of NTFS. So the list goes on, with whole lengths.
+//   FAKE_HEADER    the text of the init segment (fMP4), instead of one that says where the run began
 //   FAKE_MESSAGE   what a run says that fails, is cut short or makes nothing
 //   FAKE_OPEN_MS   ms before it reads its keys (0)
 //   FAKE_NO_KEYS   1: another FFmpeg, which doesn't know the key for pausing
@@ -145,7 +146,7 @@ async function convert() {
     const half = n === setting('FAKE_HALF_AT');
     const empty = long === 0 || noRoom;
     diskFull ||= noRoom || half;
-    if (n === first && option('-hls_segment_type') === 'fmp4') write(path.join(path.dirname(list), option('-hls_fmp4_init_filename', 'init.mp4')), `init of the run from ${first} `.padEnd(200, '.'));
+    if (n === first && option('-hls_segment_type') === 'fmp4') write(path.join(path.dirname(list), option('-hls_fmp4_init_filename', 'init.mp4')), env.FAKE_HEADER ?? `init of the run from ${first} `.padEnd(200, '.'));
     // Says which run made it.
     const body = `part ${n} of the run from ${first} by ${process.pid} `.padEnd(disk === null ? 400 : 10_000, '.');
     write(partFile(n), empty ? '' : half ? body.slice(0, 200) : body);
