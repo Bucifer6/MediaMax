@@ -26,6 +26,7 @@ import { limitAddress, Pending, sweepExpired, type Failure } from '../util/locko
 import { invalidateAllowed } from './music/allowed.js';
 import { clearLastJob } from './playlistImport/store.js';
 import { combineTags, parentalPatch, storedParental } from './parental.js';
+import { qcRevoke } from './jellyfin/quickConnect.js';
 
 /* ----------------------------- hashing ----------------------------- */
 
@@ -519,6 +520,7 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
     db.run('DELETE FROM devices WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', id, id);
     // API keys too: a key made from a stolen session must not outlive the reset.
     db.run('DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', id, id);
+    qcRevoke(id);
   }
   return getUser(id);
 }
@@ -598,6 +600,7 @@ function removeAccount(id: string) {
     db.run('DELETE FROM users WHERE parent_user_id = ?', id);
     db.run('DELETE FROM users WHERE id = ?', id);
   });
+  qcRevoke(id);
 }
 
 /** Cap on a user's stored preferences (serialized JSON, characters). */
@@ -701,6 +704,7 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
     // so a stolen session doesn't outlive the password change.
     db.run('DELETE FROM devices WHERE id != ? AND user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', keepDeviceRowId ?? '', userId, userId);
     db.run('DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', userId, userId);
+    qcRevoke(userId);
     logActivity('user.password', `${cur.display_name} changed their password; other devices were signed out and API keys revoked`, { userId });
   }
   return getUser(userId);
