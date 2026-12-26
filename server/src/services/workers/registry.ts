@@ -112,8 +112,14 @@ export function deleteWorker(id: string): boolean {
   // (A copy: the end of a run can start the film's next one at once.)
   for (const { workerId, run } of [...jobTokens.values()]) {
     if (workerId !== id) continue;
-    run.finish(1, null, 'the worker disconnected');
-    run.release('its computer was removed');
+    // (What goes wrong when a film starts its next run is that film's own affair: all the others end here as well.)
+    try {
+      run.finish(1, null, 'the worker disconnected');
+    } catch (e) {
+      log.warn(`Worker ${worker.name} was removed, and conversion ${run.job} could not go on: ${(e as Error).message}`);
+    } finally {
+      run.release('its computer was removed');
+    }
   }
   c?.close(true);
   if (c) log.info(`Worker ${worker.name} disconnected: it was removed`);

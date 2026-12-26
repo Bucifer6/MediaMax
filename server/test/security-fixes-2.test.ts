@@ -53,6 +53,7 @@ test("an API key can't pair a worker, and pairing one leaves a line in Activity"
   assert.equal(paired.statusCode, 200, paired.body);
   const made = paired.json();
   assert.match(made.key, /^vw_/);
+  assert.equal(lines().length, 1);
   const [line] = lines();
   assert.deepEqual([line.user_id, line.message, line.severity], [admin.id, 'Paula paired the worker Shed', 'warning']);
   assert.ok(!JSON.stringify(db.all('SELECT * FROM activity')).includes(made.key), 'the key is only in the answer');

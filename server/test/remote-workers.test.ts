@@ -342,9 +342,12 @@ test('a worker\'s processor is offered without its test, but not when it failed 
 
 /* ------------------------ the last uploads of a run ----------------------- */
 
-const { FMP4, QUOTA_USED_UP, ask, body, cleanup, inLibrary, listOf, play, refused, sourceFile, workerJob } = await import('./film-jobs.ts');
+const { FMP4, QUOTA_USED_UP, ask, body, cleanup, filmJob, inLibrary, listOf, play, refused, sourceFile, workerJob } = await import('./film-jobs.ts');
 const { sleep, until } = await import('./film-fake.ts');
+const { converterSpawn } = await import('../src/services/transcoder.ts');
+const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
 
 type Shed = Awaited<ReturnType<typeof workerJob>>;
 /** A part, list or init segment that says which run made it. */
@@ -782,6 +785,7 @@ test('a computer that is removed: its line is cut, its run ends and its addresse
   assert.deepEqual([await w.put(0, 'late', 1), await w.read()], [404, 404]);
   film!.resume();
   assert.equal(await complete, false, 'what is being sent then breaks off');
+  assert.equal(run.sourceLost, false, 'and nothing is wrong with the film');
   await until('what is being received to break off', () => underWay.cut, 1000);
   assert.deepEqual([made(w, 0), held(run)], [null, []]);
 });
@@ -800,6 +804,29 @@ test('a film of a computer that is removed goes on with the next machine, and wi
   await next.put(11, by('second'));
   await ask(w.job, 11);
   assert.equal(made(w, 11), 'second');
+});
+
+test('a computer is removed as a whole, also when one of its conversions can\'t go on elsewhere because of an error', async () => {
+  // (Without a length it isn't a film with a fixed place for each part: that one doesn't go on when a converter can't be started.)
+  const w = await workerJob('Moved out shed', { durationSec: null });
+  const second = filmJob();
+  const { chain } = w.job as unknown as { chain: object[] };
+  Object.assign(second, { chain: [...chain] });
+  chain.push(softwareTarget());
+  converterSpawn.run = () => {
+    throw Object.assign(new Error('spawn EBUSY'), { code: 'EBUSY' });
+  };
+  w.job.start(0);
+  second.start(0);
+  const underWay = [await begun(w, 0, by('late'), 1), await begun(w, 0, by('late'), 2)];
+  const runs = [runOf(w, 1)!, runOf(w, 2)!];
+
+  assert.equal(reg.deleteWorker(w.worker.id), true);
+  assert.deepEqual([w.closes, reg.workerOnline(w.worker.id)], [[true], false]);
+  assert.deepEqual(runs.map((run) => run.exited), [true, true]);
+  assert.deepEqual([await w.put(1, 'late', 1), await w.put(1, 'late', 2)], [404, 404]);
+  await until('what is being received to break off', () => underWay.every((u) => u.cut), 1000);
+  assert.equal(recentLogLines(50).filter((l) => /Moved out shed.*spawn EBUSY/.test(l)).length, 1, 'the error is in the log');
 });
 
 test('a film that is being opened when its computer is removed isn\'t sent', async () => {
