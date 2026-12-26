@@ -1,7 +1,7 @@
 {
   "id": "io.mediamax.external-mediaserver",
   "name": "Other media servers",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Offers copies on your Jellyfin, Emby or Plex server in the stream picker (matched by IMDb id), played through Vibe so the other server's token never reaches viewers' devices. Read-only.",
   "author": "Vibe",
   "main": "index.js",

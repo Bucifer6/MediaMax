@@ -324,6 +324,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: never return a provider's URL or headers to a client. Remote URLs must go through `safeFetch`; only providers
   that set `allowPrivateUrls` (admin's own servers) may reach the LAN. Never build a RegExp from user input (auto-play words
   are plain text). Plugin unload calls `unregisterSources`.
+- Watch out: a plugin can't import the server's helpers and `ctx.net.safeFetch` refuses the LAN, so the example has a small
+  `keyedFetch` of its own: its key never follows a redirect to another host. Test: `plugin-key-redirects.test.ts`.
 
 ### Subtitles (`server/src/services/subtitles.ts`, `autosync.ts`, `subtitleProviders/`, `subocr/`)
 - Does: extraction/conversion and serving of tracks; online search/download; AutoSync (`autosync.ts`, pure alignment + route glue);

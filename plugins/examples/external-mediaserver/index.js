@@ -10,8 +10,29 @@
  *                     stream: <server><Part.key> (X-Plex-Token header)
  */
 
+/**
+ * fetch (GET) for a server that gets a key in a header of its own. Plain fetch follows redirects by itself and drops only
+ * Authorization and cookies on the way to another host, so that host would get X-Emby-Token / X-Plex-Token. Here a redirect
+ * is followed only within the same origin, or from http to https of the same host name.
+ */
+const keyedFetch = async (url, init) => {
+  for (let redirects = 0; redirects <= 5; redirects++) {
+    const res = await fetch(url, { ...init, redirect: 'manual' });
+    const location = [301, 302, 303, 307, 308].includes(res.status) && res.headers.get('location');
+    if (!location) return res;
+    await res.body?.cancel();
+    const from = new URL(url);
+    const to = new URL(location, from);
+    const toHttps = from.protocol === 'http:' && to.protocol === 'https:' && to.hostname === from.hostname;
+    // Only the origin is named: the path and query may hold a token.
+    if (to.origin !== from.origin && !toHttps) throw new Error(`The other server's address redirects elsewhere, to ${to.origin}. The key was not sent there.`);
+    url = to.href;
+  }
+  throw new Error('Too many redirects');
+};
+
 const json = async (url, headers) => {
-  const res = await fetch(url, { headers: { Accept: 'application/json', ...headers }, signal: AbortSignal.timeout(10000) });
+  const res = await keyedFetch(url, { headers: { Accept: 'application/json', ...headers }, signal: AbortSignal.timeout(10000) });
   if (res.status === 401) throw new Error('The other server refused the key');
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
