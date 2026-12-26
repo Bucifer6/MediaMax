@@ -11,6 +11,7 @@ import type { RunResult } from '../src/services/hwdetect.ts';
 
 const { REMOVE, until } = await import('./film-fake.ts');
 const { detectHardware, hardwareTest, runFfmpeg } = await import('../src/services/hwdetect.ts');
+const { hasEncoder, hasFilter, pickToneMap, workerEncoderWorks } = await import('../src/services/transcoder.ts');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-hardware-test-'));
 after(() => fs.rmSync(dir, REMOVE));
@@ -66,25 +67,38 @@ test('a program that says a great deal, as some drivers do, passes or fails as a
 if (process.platform === 'linux') {
   /**
    * A hardware detection on a computer with two NVIDIA cards, on which `run` stands for the converter: it gets the card's number
-   * and the encoder. Gives what was tried on each card, and what the report says about the two.
+   * and the encoder. Gives what was tried on each card, and what the report says about the two. With `processor`, which stands
+   * for the converter in the processor's own tests, the same for the processor.
    */
-  const detected = async (run: (card: number, encoder: string) => RunResult) => {
+  const detected = async (run: (card: number, encoder: string) => RunResult, processor?: (what: string) => RunResult) => {
     const tried: string[][] = [[], []];
+    const own: string[] = [];
     const [usual, usualPath] = [hardwareTest.run, process.env.PATH];
     script('nvidia-smi', `if [ "$1" = -L ]; then echo 'GPU 0: NVIDIA One (UUID: GPU-1)'; echo 'GPU 1: NVIDIA Two (UUID: GPU-2)'
 else echo '0, 00000000:01:00.0'; echo '1, 00000000:02:00.0'; fi`);
     process.env.PATH = `${dir}${path.delimiter}${usualPath}`;
     hardwareTest.run = async (args) => {
       const card = args.join(' ').match(/cuda=cu:(\d)/)?.[1];
-      // (Neither test clips nor the processor: this is about the cards.)
-      if (!card) return { ok: false, error: 'not here', fps: null, timedOut: false };
+      if (!card) {
+        // (Without `processor` neither test clips nor the processor: that is about the cards.)
+        if (!processor) return { ok: false, error: 'not here', fps: null, timedOut: false };
+        const clip = args.at(-1)!;
+        if (clip.endsWith('.mp4')) {
+          fs.writeFileSync(clip, '');
+          return fine;
+        }
+        const what = args.join(' ').match(/libplacebo|tonemap/)?.[0] ?? args[args.indexOf('-c:v') + 1];
+        own.push(what);
+        return processor(what);
+      }
       const encoder = args[args.indexOf('-c:v') + 1];
       tried[Number(card)].push(encoder);
       return run(Number(card), encoder);
     };
     try {
-      const { methods } = await detectHardware();
-      return { tried, cards: methods.filter((m) => m.hwAccel === 'nvenc') };
+      const report = await detectHardware();
+      const by = (hw: string) => report.methods.filter((m) => m.hwAccel === hw);
+      return { tried, cards: by('nvenc'), own, processor: by('none')[0], report };
     } finally {
       hardwareTest.run = usual;
       process.env.PATH = usualPath;
@@ -115,5 +129,37 @@ else echo '0, 00000000:01:00.0'; echo '1, 00000000:02:00.0'; fi`);
     });
     assert.deepEqual(tried[0].slice(0, 3), ['h264_nvenc', 'hevc_nvenc', 'av1_nvenc']);
     assert.deepEqual([cards[0].encode.hevc.error, cards[0].encode.av1.works], ['Timed out after 20s', true]);
+  });
+
+  // One of the processor's tests runs on a graphics card: tone mapping with libplacebo, on the card that Vulkan picks.
+  const lacks = [...['libplacebo', 'zscale', 'tonemap'].filter((f) => !hasFilter(f)), ...['libx264', 'libx265'].filter((e) => !hasEncoder(e))][0];
+  const skip = !!lacks && `no ${lacks}`;
+
+  test('a program that is stuck on a graphics card doesn\'t count against the processor', { skip }, async () => {
+    let there = true;
+    const hangs = (what: string) => (what === 'libplacebo' ? late(() => there) : fine);
+    const first = await detected(() => fine, hangs);
+    assert.deepEqual(first.own, ['libx264', 'libplacebo', 'tonemap'], 'its own tone mapping is tried as well');
+    assert.deepEqual([first.processor.toneMapping.path, pickToneMap('none', 'linux', false)], ['software', 'software']);
+
+    const second = await detected(() => fine, hangs);
+    assert.deepEqual(second.own, ['libx264', 'tonemap'], 'tested again, only no other program joins the one that is stuck');
+    assert.deepEqual(second.processor.toneMapping.tried.map((t) => [t.path, t.error]), [['libplacebo', 'Timed out after 20s'], ['software', null]]);
+    assert.deepEqual([second.processor.works, workerEncoderWorks('none', 'h264', second.processor, second.report)], [true, true]);
+
+    there = false;
+    const third = await detected(() => fine, () => fine);
+    assert.deepEqual([third.own, third.processor.toneMapping.path], [['libx264', 'libplacebo'], 'libplacebo']);
+  });
+
+  test('while any card\'s last program is still there, the processor\'s tests start none on a card either', { skip }, async () => {
+    let there = true;
+    const hangs = (card: number) => (card === 1 ? late(() => there) : fine);
+    await detected(hangs, () => fine);
+    const { own, processor } = await detected(hangs, () => fine);
+    assert.deepEqual([own, processor.works, processor.toneMapping.path], [['libx264', 'tonemap'], true, 'software']);
+
+    there = false;
+    assert.deepEqual((await detected(() => fine, () => fine)).own, ['libx264', 'libplacebo']);
   });
 }

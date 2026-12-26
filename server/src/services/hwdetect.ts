@@ -339,17 +339,21 @@ const LOW_POWER_RETRY: Partial<Record<HwAccel, true>> = { vaapi: true, qsv: true
 
 /** By device key: the last test on a card that had to be given up. */
 const givenUp = new Map<string, RunResult>();
+/** In place of a device key, for a test on whichever card Vulkan picks. */
+const ANY_CARD = 'vulkan';
 /** What a program that has been ended gets to be gone. */
 const GOING_MS = 2000;
 
 /**
  * One test on one card. A program that is stuck in the card's driver can't be ended: while it is still there no other one
- * joins it, or each new test would leave one more behind, and the answer is the same as before.
+ * joins it, or each new test would leave one more behind, and the answer is the same as before. On `ANY_CARD` that goes for
+ * a program on any of them: the test could join it.
  */
 async function testOn(card: string, args: string[]): Promise<RunResult> {
-  const last = givenUp.get(card);
-  for (let ms = 0; ms < GOING_MS && last?.stillThere?.(); ms += 50) await sleep(50);
-  if (last?.stillThere?.()) return last;
+  const stuck = () => (card === ANY_CARD ? [...givenUp.values()] : [givenUp.get(card)]).find((r) => r?.stillThere?.());
+  for (let ms = 0; ms < GOING_MS && stuck(); ms += 50) await sleep(50);
+  const last = stuck();
+  if (last) return last;
   givenUp.delete(card);
   const r = await hardwareTest.run(args);
   if (r.stillThere) givenUp.set(card, r);
@@ -368,7 +372,10 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
   if (cand.unavailable) return base;
   const target: HwTarget = { hw: cand.hwAccel, platform: ctx.platform, vaapiDevice: cand.device ?? getSettings().transcoding.vaapiDevice, gpuIndex: cand.cudaIndex ?? cand.gpuIndex ?? 0, qsvApi: cand.qsvApi };
   const sw = cand.hwAccel === 'none';
-  const run = (args: string[]) => testOn(cand.deviceKey ?? id, args);
+  // The processor's own tests always run: what is stuck in a card's driver says nothing about it. Only its tone mapping with
+  // libplacebo (Vulkan) runs on a card.
+  const run = (args: string[], toneMap: ToneMapPath | null = null) =>
+    !sw ? testOn(cand.deviceKey ?? id, args) : toneMap === 'libplacebo' ? testOn(ANY_CARD, args) : hardwareTest.run(args);
 
   // 1) Encode: testsrc2 → scale → encode, per codec. Software only tests H.264 (HEVC/AV1 are hardware-only at runtime).
   for (const codec of CODECS) {
@@ -415,7 +422,7 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
     const missing = TONEMAP_FILTERS[path].filter((f) => !ctx.filters.has(f));
     if (missing.length) { base.toneMapping.tried.push({ path, ...skipped(`ffmpeg has no ${missing.join(', ')} filter`) }); continue; }
     if (!ctx.samples.hdr) { base.toneMapping.tried.push({ path, ...skipped('No HDR test clip (needs libx265)') }); continue; }
-    const r = fromRun(await run(testArgs(target, { codec: 'h264', input: ctx.samples.hdr, toneMap: path, decode: true, lowPower: h264LowPower, features: ctx.features })));
+    const r = fromRun(await run(testArgs(target, { codec: 'h264', input: ctx.samples.hdr, toneMap: path, decode: true, lowPower: h264LowPower, features: ctx.features }), path));
     base.toneMapping.tried.push({ path, ...r });
     if (r.works && !base.toneMapping.path) base.toneMapping.path = path;
   }
