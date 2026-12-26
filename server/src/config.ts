@@ -114,7 +114,7 @@ export function macTool(name: string, exists: (p: string) => boolean): string | 
 const dataDir = path.resolve(process.env.MEDIAMAX_DATA ?? defaultDataDir());
 
 export const config = {
-  version: '1.0.58',
+  version: '1.0.59',
   port: Number(process.env.MEDIAMAX_PORT ?? process.env.PORT ?? 8484),
   host: process.env.MEDIAMAX_HOST ?? '0.0.0.0',
   dataDir: dir(dataDir),

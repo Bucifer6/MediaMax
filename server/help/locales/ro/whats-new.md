@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.58
+version: 1.0.59
 ---
+
+**Chei API care rămân la locul lor · 1.0.59**
+
+- **O redirecționare nu mai ia cheia cu ea.** Când adresa unui serviciu din setările tale redirecționează către alt server, acel server nu mai primește cheia API a serviciului. Este valabil pentru Radarr, Sonarr, Lidarr, Readarr, Bazarr, Gotify, Anthropic, Gemini, ElevenLabs, OpenSubtitles, Subs.ro, Schedules Direct și IntroDB. O adresă care trece doar de la http la https, cu același nume, merge ca înainte.
+- **Eroarea spune unde duce adresa.** Arată serverul către care redirecționează, ca să poți introduce adresa la care răspunde direct serviciul. Dacă vezi eroarea după actualizare, e posibil ca acel server să fi primit cheia înainte: creează una nouă în serviciul respectiv.
+- **Pluginul exemplu pentru Jellyfin, Emby și Plex.** Aceeași remediere este în versiunea 1.0.1 a pluginului Other media servers. Nu face parte din această actualizare: dacă ai instalat pluginul, instalează versiunea nouă din codul sursă Vibe.
 
 **Filme care merg mai departe și când serverul e ocupat · 1.0.58**
 
