@@ -1,7 +1,14 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.58
+version: 1.0.59
 ---
+
+**Automat se oprește mai rar pe un server lent · 1.0.59**
+
+- **Automat știe când serverul e cel lent.** Când serverul convertea un film puțin mai încet decât se redă, Automat dădea vina pe conexiunea ta, arunca ce era deja încărcat și schimba rezoluția iar și iar. Acum așteaptă o clipă când urmează o setare mai rapidă. Dacă nimic nu face serverul mai rapid, coboară un pas și păstrează ce e deja încărcat. În testul nostru, imaginea a stat pe loc 1,3 secunde în primele patru minute, în loc de 11 până la 25. Funcționează în browser și în aplicațiile TV pentru Samsung, LG și Hisense.
+- **Mesajul spune de ce.** De exemplu, *"Calitatea a fost redusă la 720p deoarece serverul convertește prea încet"*. Înainte spunea mereu că e de vină conexiunea.
+- **Următorul film începe mai des cum trebuie.** Când Automat părăsește o rezoluție pentru că serverul era prea lent, Vibe ține minte, iar următoarele filme de același fel încep cu ce poate duce serverul, și în aplicațiile de telefon și TV. O conexiune lentă nu contează.
+- **Revenirea la o rezoluție mai mare durează mai mult.** După un astfel de pas, Automat așteaptă până când serverul a avut putere din plin timp de cinci minute de film. Pe un server care ajunge doar la jumătate din viteza filmului, primul film stă în continuare mult timp pe loc; la următorul, pauzele sunt mult mai scurte.
 
 **Filme care merg mai departe și când serverul e ocupat · 1.0.58**
 
