@@ -133,9 +133,9 @@ interface Link {
  * converter, if not the usual one; `fake`: how its converters behave, which are fake ones then (fake-converter.mjs);
  * `platform`: the system it pauses them for; `timing`: its limits (workerTiming); `answer`: how long they may take to answer
  * the pause key (answerTiming); `report`: what its last hardware detection has found; `cards`: its graphics cards, if not
- * those of this computer.
+ * those of this computer; `hangs`: the encoder at which they hang.
  */
-async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; report?: object; cards?: HwDevice[] }) {
+async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; report?: object; cards?: HwDevice[]; hangs?: string }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -181,6 +181,8 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
     ${o.answer ? `Object.assign((await import(${src('services/pauseControl.ts')})).answerTiming, ${JSON.stringify(o.answer)});` : ''}
     ${o.report ? `(await import(${src('services/transcoder.ts')})).setDetectReport(${JSON.stringify(o.report)});` : ''}
     ${o.cards ? `(await import(${src('services/hwdetect.ts')})).hardwareTest.cards = async () => (${JSON.stringify(o.cards)});` : ''}
+    ${o.hangs ? `const { hardwareTest } = await import(${src('services/hwdetect.ts')}); const { run } = hardwareTest;
+      hardwareTest.run = async (args) => (args.includes(${JSON.stringify(o.hangs)}) ? { ok: false, error: 'Timed out after 20s', fps: null, timedOut: true } : run(args));` : ''}
     const { runWorker, workerTiming } = await import(${src('worker/main.ts')}); Object.assign(workerTiming, ${JSON.stringify({ silenceMs: SILENCE, ...o.timing })}); await runWorker(${JSON.stringify(o.platform) ?? ''}); process.channel.unref();`;
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', code], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -407,10 +409,10 @@ test('a worker sends its results one after the other, the newest last', { skip: 
 });
 
 test('a server that takes no reports from the middle of a test gets only the last one, also when the worker connects', { skip: noFfmpeg }, async () => {
-  // Its last test was broken off before a card's turn came.
-  const none = { works: false, error: 'not tested', fps: null, skipped: true };
-  const card = { id: 'nvenc:0', hwAccel: 'nvenc', gpuIndex: 0, deviceKey: 'pci:0000:00:00.0', available: true, works: false, incomplete: true, encode: { h264: none, hevc: none, av1: none }, toneMapping: { path: null, tried: [] }, notes: [] };
-  const w = await program({ report: { incomplete: true, methods: [card] }, cards: CARDS, timing: { silenceMs: 60_000 }, onHello: welcome });
+  // Its last test was broken off before a card's turn came: that one still has its result from the test before.
+  const passed = { works: true, error: null, fps: 100 };
+  const card = { id: 'nvenc:0', hwAccel: 'nvenc', gpuIndex: 0, deviceKey: 'pci:0000:00:00.0', available: true, works: true, encode: { h264: passed, hevc: passed, av1: passed }, toneMapping: { path: null, tried: [] }, notes: [] };
+  const w = await program({ report: { incomplete: true, part: true, methods: [card] }, cards: CARDS, timing: { silenceMs: 60_000 }, onHello: welcome });
   await w.until('its report', () => w.reports.length === 1, 60_000);
   assert.deepEqual([w.reports[0].report.incomplete, w.reports[0].report.methods.some((m) => m.incomplete)], [undefined, false]);
   assert.deepEqual(detection(w.links[0]), [true]);
@@ -422,6 +424,24 @@ test('a server that takes no reports from the middle of a test gets only the las
   w.links[0].raw.destroy();
   await w.until('the next report', () => w.reports.length === 2, 60_000);
   assert.deepEqual([w.reports[1].report.incomplete, w.reports[1].report.ranAt !== w.reports[0].report.ranAt], [undefined, true]);
+});
+
+test('such a server also gets the last report of a test in which a card has hung, and that is no reason for a new test', { skip: noFfmpeg || (process.platform === 'darwin' && 'macOS has no cards to choose from') }, async () => {
+  // A card with more than one method: the others aren't tested then. (On Windows one whose maker isn't known.)
+  const windows = process.platform === 'win32';
+  const card: HwDevice = windows ? { kind: 'windows-gpu', path: null, name: 'Some display', driver: null, vendor: 'unknown', index: 0, pci: 'PCI\\VEN_0000&DEV_0000\\1' }
+    : { kind: 'dri', path: '/dev/dri/renderD128', name: 'Intel iHD driver', driver: 'i915', vendor: 'intel', index: null, pci: '0000:00:02.0' };
+  const w = await program({ cards: [card], hangs: windows ? 'h264_nvenc' : 'h264_vaapi', timing: { silenceMs: 60_000 }, onHello: welcome });
+  await w.until('its report', () => w.reports.length === 1, 60_000);
+  const { report } = w.reports[0];
+  assert.deepEqual(report.methods.filter((m) => m.available && m.hwAccel !== 'none').map((m) => m.error).slice(0, 2), ['Timed out after 20s', 'not tested']);
+  w.reports[0]();
+  await w.until('the word that it is over', () => detection(w.links[0]).length === 2);
+  assert.deepEqual(detection(w.links[0]), [true, false]);
+
+  w.links[0].raw.destroy();
+  await w.until('the report once more', () => w.reports.length === 2, 60_000);
+  assert.deepEqual([w.reports[1].report.ranAt, detection(w.links[1])], [report.ranAt, []]);
 });
 
 /* --------------------------------- pausing ------------------------------- */

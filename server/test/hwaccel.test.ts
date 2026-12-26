@@ -486,8 +486,9 @@ test('withQsvFallback: retries Windows QSV over DXVA2 only when D3D11 fails', as
   const f = await det.withQsvFallback(method({ hwAccel: 'qsv', qsvApi: 'd3d11', works: false, error: 'd3d11 failed', notes: [] }), cand, bad);
   assert.equal(f.qsvApi, 'd3d11');
   assert.match(f.notes.at(-1)!, /Also tried over DXVA2: dxva2 failed/);
-  // Not tested at all (unavailable), or not Windows QSV → untouched.
+  // Not tested at all (unavailable), not done in time, or not Windows QSV → untouched.
   calls.length = 0;
+  await det.withQsvFallback(method({ hwAccel: 'qsv', qsvApi: 'd3d11', works: false, error: 'Timed out after 20s', incomplete: true }), cand, ok);
   await det.withQsvFallback(method({ hwAccel: 'qsv', available: false, works: false }), cand, ok);
   await det.withQsvFallback(method({ hwAccel: 'vaapi', works: false }), { ...cand, hwAccel: 'vaapi' as any, qsvApi: undefined as any }, ok);
   assert.deepEqual(calls, []);
