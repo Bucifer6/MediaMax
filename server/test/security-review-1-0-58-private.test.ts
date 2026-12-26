@@ -262,3 +262,57 @@ test('Subsonic sign-in: a name longer than any account has is not kept, nor the 
   const kept = (await heap()) - before;
   assert.ok(kept < 100, `eight refused sign-ins keep ${kept.toFixed(0)} MB`);
 });
+
+/* ------------------------------ TV guides ------------------------------ */
+
+test("a playlist's guide address is used only when it is http(s); a guide file is only what an admin set as one", async (t) => {
+  const live = await import('../src/services/livetv/livetv.ts');
+  const epg = await import('../src/services/livetv/epg/epg.ts');
+  const http = await import('node:http');
+  const xmltv = (id: string) => `<?xml version="1.0"?><tv><channel id="${id}"><display-name>${id}</display-name></channel></tv>`;
+  const guideFile = path.join(root, 'guide.xml');
+  fs.writeFileSync(guideFile, xmltv('from-a-file'));
+  let header = '';
+  const srv = http.createServer((req, res) =>
+    res.end(req.url === '/guide.xml' ? xmltv('from-the-web') : `#EXTM3U ${header}\n#EXTINF:-1 tvg-id="one",One\nhttp://127.0.0.1:9/one.ts\n`));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  t.after(() => srv.close());
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  const src = live.createSource({ name: 'Playlist', type: 'm3u', url: `${base}/list.m3u` });
+  await live.refreshSource(src.id); // the refresh createSource started
+  const provider = () => db.get<{ id: string; config: string }>("SELECT id, config FROM epg_sources WHERE owner_source_id = ? AND managed_by = 'provider'", src.id);
+  const channels = (id: string) => db.all<{ id: string }>('SELECT id FROM epg_channels WHERE epg_source_id = ?', id).map((r) => r.id);
+  const error = () => live.listSources().find((s) => s.id === src.id)!.lastError;
+  const stored = (urls: string[]) => db.insert('epg_sources', {
+    id: 'sr58-stored', name: 'Stored', kind: 'provider', config: JSON.stringify({ urls }), state: '{}', priority: 0, enabled: 1,
+    owner_source_id: src.id, managed_by: 'provider', refresh_hours: 12, created_at: now,
+  });
+
+  for (const local of [guideFile, `file://${guideFile}`, '\\\\host\\share\\g.xml', 'C:\\guides\\g.xml']) {
+    header = `url-tvg="${local}"`;
+    await live.refreshSource(src.id);
+    assert.equal(provider(), undefined, local);
+    assert.equal(error(), null, local);
+  }
+  // One an earlier version stored: read by neither kind of refresh nor on its own, and gone after the next one.
+  for (const epgOnly of [true, false]) {
+    stored([guideFile]);
+    await epg.refreshEpgSource('sr58-stored');
+    assert.deepEqual(channels('sr58-stored'), []);
+    await live.refreshSource(src.id, { epgOnly });
+    assert.equal(provider(), undefined, `epgOnly ${epgOnly}`);
+    assert.equal(error(), null);
+  }
+
+  header = `x-tvg-url="${base}/guide.xml"`;
+  for (const epgOnly of [false, true]) {
+    await live.refreshSource(src.id, { epgOnly });
+    assert.deepEqual(channels(provider()!.id), ['from-the-web'], `epgOnly ${epgOnly}`);
+  }
+  // The admin's own guide file, as a path and as a file: address.
+  for (const file of [guideFile, `file://${guideFile}`]) {
+    const g = await epg.createEpgSource({ name: 'My file', kind: 'xmltv', config: { path: file } });
+    await epg.refreshEpgSource(g.id);
+    assert.deepEqual(channels(g.id), ['from-a-file'], file);
+  }
+});
