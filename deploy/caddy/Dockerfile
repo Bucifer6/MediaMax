@@ -1,11 +1,11 @@
 # Caddy with the CrowdSec bouncer module (github.com/hslatman/caddy-crowdsec-bouncer), built with xcaddy.
 # The installer builds this image only when you pick Caddy + CrowdSec (`docker compose build caddy`), and
 # rebuilds it on `install.sh --upgrade`.
-# Pin versions with build args, e.g.  --build-arg CADDY_VERSION=2.11 --build-arg BOUNCER_VERSION=v0.15.0
-ARG CADDY_VERSION=2
+# Both versions are pinned: move them here (another one: --build-arg CADDY_VERSION=… --build-arg BOUNCER_VERSION=…).
+ARG CADDY_VERSION=2.11.9
 
 FROM caddy:${CADDY_VERSION}-builder AS builder
-ARG BOUNCER_VERSION=latest
+ARG BOUNCER_VERSION=v0.15.2
 # Let Go fetch a newer toolchain if the module needs one (the builder image pins GOTOOLCHAIN=local).
 ENV GOTOOLCHAIN=auto
 RUN xcaddy build \
