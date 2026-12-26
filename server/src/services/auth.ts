@@ -927,12 +927,18 @@ const dummyHash = () => (dummy ??= hashSecret(crypto.randomBytes(16).toString('h
 
 const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash && !r.pin_hash && !r.is_admin && !r.oidc_sub && getSettings().allowPasswordlessProfiles;
 
+/** The longest name an account can have (createUserHashed, updateUser). */
+export const MAX_USERNAME = 64;
+
 export async function login(username: string, password: string, device: Partial<DeviceInfo>, remoteAddr?: string, totpCode?: string, lanTrusted = true): Promise<AuthResponse> {
   // Request bodies are untyped JSON: anything but a string is a malformed request, not a failed sign-in.
   if ((username != null && typeof username !== 'string') || (password != null && typeof password !== 'string') || (totpCode != null && typeof totpCode !== 'string')) {
     throw badRequest('username and password must be strings');
   }
-  const account = `u:${String(username ?? '').trim().toLowerCase()}`;
+  const given = String(username ?? '').trim();
+  // Longer than any account's name: refused like every unknown name, but not kept as a lockout key or logged whole.
+  const name = given.length > MAX_USERNAME ? '' : given;
+  const account = `u:${name.toLowerCase()}`;
   // Wrong passwords lock the account only for the client that sent them (5 tries; the per-address limit in
   // routes/auth.ts covers every account), so someone else can't keep the real owner locked out (owner, 2026-12-11).
   // Wrong two-step codes, which need the right password, still add up across clients (checkSecondFactor).
@@ -940,14 +946,14 @@ export async function login(username: string, password: string, device: Partial<
   assertNotLocked(key, remoteAddr);
   assertNotLocked(account, remoteAddr, undefined, ACCOUNT_WIDE_FAILURES);
   const row = await pending.run(key, async () => {
-    const row = db.get('SELECT * FROM users WHERE username = ?', (username ?? '').trim());
+    const row = db.get('SELECT * FROM users WHERE username = ?', name);
     // Passwordless accounts are home-network profiles: from anywhere else they can't be entered with no secret.
     // Constant-ish time: always run exactly one hash compare (an unknown user must not take twice as long).
     const ok = row ? (row.password_hash ? await verifySecret(password ?? '', row.password_hash) : !password && passwordlessAllowed(row) && lanTrusted && isLocalAddress(remoteAddr)) : await verifySecret(password ?? '', await dummyHash());
     if (!row || !ok) {
-      recordFailure(key);
-      logActivity('user.login.failed', `Failed sign-in for "${username}" from ${remoteAddr ?? 'unknown'}`, { severity: 'warning' });
-      securityEvent('AUTH_FAIL', remoteAddr, { user: String(username ?? ''), reason: 'password' });
+      if (name === given) recordFailure(key);
+      logActivity('user.login.failed', `Failed sign-in for "${given.slice(0, MAX_USERNAME)}" from ${remoteAddr ?? 'unknown'}`, { severity: 'warning' });
+      securityEvent('AUTH_FAIL', remoteAddr, { user: given, reason: 'password' });
       // Own code so clients can say it in the user's language (the message stays English, like every server error).
       throw new HttpError(401, 'Invalid username or password', 'invalid_credentials');
     }

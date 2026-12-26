@@ -6,7 +6,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ArtistCredit, Item, Paged, User } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { config } from '../config.js';
-import { authenticateApiKey, getUser, verifySecret } from '../services/auth.js';
+import { authenticateApiKey, getUser, MAX_USERNAME, verifySecret } from '../services/auth.js';
 import { assertPlaylistTakes, assertWritablePlaylist, getItem, getChildren, itemsByIds, queryItems, queryWhere, selectItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, deletePlaylistRow, removeFromContainer, listContainers } from '../services/items.js';
 import { imageIdFromUrl, resolveImage } from '../services/images.js';
 import { isLocalAddress } from '../services/dlna.js';
@@ -149,7 +149,15 @@ async function authenticate(req: FastifyRequest): Promise<User> {
   if (param(req, 't')) throw new SubsonicError(41, 'Token authentication is not supported. Use your password (or an API key with the apiKey parameter).');
   let p = param(req, 'p');
   if (!u || p == null) throw new SubsonicError(10, 'Required parameter is missing');
-  const key = `s:${u.toLowerCase()}`;
+  // Longer than any account's name: refused like every unknown name, but not kept as a lockout key.
+  if (u.length > MAX_USERNAME) {
+    checkIp(req);
+    recordIpFailure(req);
+    securityEvent('AUTH_FAIL', req.ip, { user: u, reason: 'subsonic' });
+    throw new SubsonicError(40, 'Wrong username or password');
+  }
+  // Hashed: a piece of a form body keeps the whole body in memory for as long as it is used as a key.
+  const key = `s:${sha256(u.toLowerCase())}`;
   const f = failures.get(key);
   if ((f && f.until > Date.now() ? f.n : 0) + pending.count(key) >= 10) throw new SubsonicError(40, 'Too many failed attempts, try later');
   checkIp(req);

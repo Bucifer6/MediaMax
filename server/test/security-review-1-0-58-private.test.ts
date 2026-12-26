@@ -1,9 +1,13 @@
-// Sidecar files next to media: what a link in a library may lead to, on every way one is read.
+// Sidecar files next to media (what a link in a library may lead to, on every way one is read), what the server keeps of a
+// refused sign-in, and which guide addresses a playlist may name.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 
 const { db } = await import('../src/db.ts');
 const { config } = await import('../src/config.ts');
@@ -172,4 +176,89 @@ test('audiobook description: a linked file outside the library is not read into 
   await scanLibrary('sr58-books');
   const overview = Object.fromEntries(db.all<{ title: string; overview: string | null }>("SELECT title, overview FROM items WHERE library_id = 'sr58-books' AND type = 'audiobook'").map((r) => [r.title, r.overview]));
   assert.deepEqual(overview, { Plain: 'An ordinary description.', Drive: 'A description on another drive.', Data: null, System: null });
+});
+
+/* ------------------------------ sign-in ------------------------------ */
+
+const LONGEST = 'sr58-'.padEnd(64, 'n'); // the longest name an account can have
+await auth.createUser({ username: LONGEST, password: 'pw-123456' });
+const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
+setJellyfinEnabled(true, admin);
+
+const signIn = (username: string, password: string, remoteAddress: string) =>
+  app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { username, password, deviceId: 'sr58-d' }, remoteAddress });
+const jfSignIn = (Username: string, Pw: string, remoteAddress: string, url = '/jellyfin/Users/AuthenticateByName') =>
+  app.inject({ method: 'POST', url, remoteAddress, headers: { authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="sr58-tv", Version="1"' }, payload: { Username, Pw } });
+const subsonic = (u: string, p: string, remoteAddress: string, more = '') =>
+  app.inject({ method: 'POST', url: '/rest/ping.view', remoteAddress, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: `f=json&u=${encodeURIComponent(u)}&p=${encodeURIComponent(p)}${more}` });
+const failedRows = () => db.all<{ message: string }>("SELECT message FROM activity WHERE type = 'user.login.failed'").map((r) => r.message);
+
+test('sign-in: a name longer than any account has is refused as usual and not kept', async (t) => {
+  const long = 'x'.repeat(5000);
+  for (const [send, ip] of [[signIn, '10.58.0.1'], [jfSignIn, '10.58.0.2']] as const) {
+    auth._resetSignInLockouts();
+    db.run('DELETE FROM activity');
+    const compares = t.mock.method(crypto, 'scrypt');
+    for (let i = 0; i < 10; i++) {
+      const r = await send(long, 'wrong', ip);
+      // No lockout for the name itself (its key would hold the name), only the address counts.
+      assert.equal(r.statusCode, 401, `try ${i + 1}: ${r.body}`);
+      assert.match(r.body, /Invalid username or password/);
+    }
+    assert.ok(compares.mock.callCount() >= 10 && compares.mock.callCount() <= 11, `one compare a try, as for any unknown name (${compares.mock.callCount()})`);
+    compares.mock.restore();
+    assert.equal((await send(long, 'wrong', ip)).statusCode, 429, 'the address is limited after ten');
+    assert.equal(failedRows().length, 10);
+    assert.ok(failedRows().every((m) => m.length < 150 && m.includes('x'.repeat(64))), failedRows()[0].slice(0, 200));
+  }
+  auth._resetSignInLockouts();
+});
+
+test('sign-in: ordinary names work and lock as before, up to the longest one', async () => {
+  auth._resetSignInLockouts();
+  assert.equal((await signIn(`  ${LONGEST} `, 'pw-123456', '10.58.1.1')).statusCode, 200);
+  assert.equal((await jfSignIn(LONGEST, 'pw-123456', '10.58.1.1')).statusCode, 200);
+  assert.equal((await subsonic(LONGEST, 'pw-123456', '10.58.1.1')).json()['subsonic-response'].status, 'ok');
+  for (let i = 0; i < 5; i++) assert.equal((await signIn(LONGEST, 'wrong', '10.58.1.2')).json().error, 'invalid_credentials');
+  assert.equal((await signIn(LONGEST, 'pw-123456', '10.58.1.2')).json().error, 'account_locked');
+  auth._resetSignInLockouts();
+});
+
+test('sign-in: only small bodies, on every route that is open without signing in', async () => {
+  const big = 'x'.repeat(1024 * 1024);
+  assert.equal((await signIn(big, 'wrong', '10.58.2.1')).statusCode, 413);
+  for (const url of ['/jellyfin/Users/AuthenticateByName', '/Jellyfin/users/authenticatebyname/', '/jellyfin/Users/AuthenticateByName?x=1']) {
+    assert.equal((await jfSignIn(big, 'wrong', '10.58.2.2', url)).statusCode, 413, url);
+  }
+  for (const url of ['/auth/profile-login', '/auth/oidc/exchange', '/auth/link/request']) {
+    const r = await app.inject({ method: 'POST', url: `/api/v1${url}`, payload: { deviceName: big }, remoteAddress: '10.58.2.3' });
+    assert.equal(r.statusCode, 413, `${url}: ${r.statusCode}`);
+  }
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/auth/link/request', payload: { deviceName: 'TV' }, remoteAddress: '10.58.2.3' })).statusCode, 200);
+  // Other Jellyfin calls keep the ordinary limit.
+  const jf = (await jfSignIn(LONGEST, 'pw-123456', '10.58.2.4')).json().AccessToken;
+  const prefs = await app.inject({ method: 'POST', url: '/jellyfin/DisplayPreferences/usersettings?client=emby', headers: { 'x-emby-token': jf }, payload: { CustomPrefs: { note: 'y'.repeat(30000) } } });
+  assert.notEqual(prefs.statusCode, 413, prefs.body);
+});
+
+test('Subsonic sign-in: a name longer than any account has is not kept, nor the request it came in', async () => {
+  const answer = async (r: Promise<{ json(): any }>) => (await r).json()['subsonic-response'].error?.message;
+  // From a new address each time: only the name itself could lock.
+  for (let i = 1; i <= 12; i++) assert.match(await answer(subsonic('x'.repeat(5000), 'wrong', `10.58.3.${i}`)), /Wrong username or password/, `try ${i}`);
+  // An ordinary name still locks after ten.
+  for (let i = 1; i <= 10; i++) assert.match(await answer(subsonic('sr58-nobody', 'wrong', `10.58.4.${i}`)), /Wrong username or password/);
+  assert.match(await answer(subsonic('sr58-nobody', 'wrong', '10.58.4.11')), /Too many failed attempts/);
+
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc') as () => void;
+  const heap = async () => {
+    await new Promise((r) => setTimeout(r, 200)); // the last request is let go
+    gc();
+    gc();
+    return process.memoryUsage().heapUsed / 1e6;
+  };
+  const before = await heap();
+  for (let i = 0; i < 8; i++) await subsonic(`sr58-somebody-unknown-${i}`, 'wrong', `10.58.5.${i + 1}`, `&x=${'z'.repeat(20e6)}`);
+  const kept = (await heap()) - before;
+  assert.ok(kept < 100, `eight refused sign-ins keep ${kept.toFixed(0)} MB`);
 });
