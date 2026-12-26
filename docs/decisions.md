@@ -319,3 +319,4 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-25 — Proxy mode keeps its default trusted list: loopback, link-local and the private ranges. Installs behind a proxy go on working unchanged — owner.
 - 2026-12-25 — The Subsonic API keeps JSONP, with its check of the callback name, for older clients — owner.
 - 2026-12-25 — A release publishes without an approval step: `release.yml` has no protected environment, and the allow rule in `.claude/settings.json` stays — owner.
+- 2026-12-26 — Release 1.0.56 stays on the releases page beside the five latest, because it has the last Mac downloads and README.md and docs/INSTALL.md link to it — owner.

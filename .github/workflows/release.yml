@@ -2,7 +2,7 @@ name: Release
 
 # Tag push (v1.2.3) -> standalone binaries for Windows x64 / Linux x64 / Linux arm64 with a bundled FFmpeg,
 # smoke-tested on their own OS, attached to a GitHub Release; and a multi-arch Docker image on GHCR.
-# The releases page keeps the five latest releases: the last job removes the older ones.
+# The releases page keeps the five latest releases and 1.0.56 (Mac downloads): the last job removes the other older ones.
 # Manual runs build and test everything; they publish only when "publish" is ticked.
 on:
   push:
