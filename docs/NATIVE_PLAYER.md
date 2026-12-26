@@ -36,5 +36,6 @@ offering the corresponding source (this repo + the libraries' sources). iOS must
    (`AudioDeviceCallback`), tunneled playback; buffer budgets and an on-disk VOD cache (`SimpleCache`).
 5. **iOS / tvOS**: MPVKit (LGPL build) behind the same JS interface; report `ass` / `pgs` in the device profile.
 
-Every step is checked by CI (`.github/workflows/apps.yml` builds Android phone, Android TV, iOS and tvOS); none of it
-can be run on a device from the build machine.
+Every step is checked by CI (`.github/workflows/apps.yml` builds Android phone, Android TV, iOS and tvOS for a pull
+request and on `main`; a branch without a pull request only when the workflow is started by hand); none of it can be run
+on a device from the build machine.

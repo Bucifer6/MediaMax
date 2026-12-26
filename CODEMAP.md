@@ -977,6 +977,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Android TV Play Next: `apps/mobile/modules/mediamax-media/.../WatchNext.kt` (androidx.tvprovider) ← `src/player/watchNext.ts`
   (+ pure `watchNextEntries.ts`), called from the TV/phone Home screen after each Home load.
 - App updates: server `services/updates.ts latestAppBuild` + `GET /apps/latest` (routes/system.ts); app `components/AppUpdate.tsx`.
+- App builds in CI: `.github/workflows/apps.yml` ("Native apps") compiles Android phone, Android TV / Fire TV, iPhone / iPad
+  and Apple TV, and keeps the test APKs and simulator apps for 14 days. It runs for pull requests that change `apps/mobile`,
+  `shared/src`, `scripts/sync-types.mjs` or the workflow, and for such pushes to main. Watch out: a branch without a pull
+  request isn't built (start it by hand: Actions → Native apps → Run workflow), and GitHub starts neither this nor `ci.yml`
+  for a pull request with a merge conflict until that is solved.
 - Releasing: merge a version bump into main (package.json, the workspaces and `server/src/config.ts` together); `.github/workflows/auto-tag.yml`
   tags `v<version>` when that tag is missing and starts `release.yml` on it (a tag pushed by a workflow starts nothing by itself).
 - Release jobs: `.github/workflows/release.yml` `android-apps` (needs signing secrets), `webos` (`tv/webos-version.mjs`,

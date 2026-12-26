@@ -4,10 +4,12 @@ name: Native apps
 # iPhone/iPad (simulator) and Apple TV (simulator). Android builds produce installable APKs (signed with
 # the debug key — for testing, not for the stores). Store builds are made with Xcode / Gradle (see apps/mobile/README.md, "Store builds"); the simulator builds here are store builds too.
 # shared/src reaches the apps through scripts/sync-types.mjs, so changes there rebuild them too.
+# Runs once per push to a pull request, and on main. Work branches aren't listed under push: with a pull request open,
+# a push that changes the apps built all four twice. A branch without one: Actions > Native apps > Run workflow.
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'claude/**']
+    branches: [main]
     paths: ['apps/mobile/**', 'shared/src/**', 'scripts/sync-types.mjs', '.github/workflows/apps.yml']
   pull_request:
     paths: ['apps/mobile/**', 'shared/src/**', 'scripts/sync-types.mjs', '.github/workflows/apps.yml']
