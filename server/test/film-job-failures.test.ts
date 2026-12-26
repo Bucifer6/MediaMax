@@ -11,7 +11,7 @@ import path from 'node:path';
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { converterSpawn, filmEnd, filmEndNow, filmTiming } = await import('../src/services/transcoder.ts');
 const { SOFTWARE_ENTRY, jobLoad, softwareTarget } = await import('../src/services/gpuSelect.ts');
-const { fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
+const { begins, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
 const { CARD, FILM, FMP4, ask, body, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, stuckAfter, workerJob } = await import('./film-jobs.ts');
 
 /** How far the film jobs' clock has been put forward, in ms. */
@@ -135,7 +135,7 @@ test('a part that is cut short is made again', async () => {
   const job = filmJob();
   job.start(10);
   await until('the first run to end', () => fake.ends.length === 1);
-  await until('the next one', () => fake.runs.length === 2, 1500);
+  await begins('the next one', fake, 2, 1500);
   await play(job, 10, 16);
   assert.deepEqual(from(fake), [10, 12]);
   assert.match(body(job, 12), /^part 12 of the run from 12 /);

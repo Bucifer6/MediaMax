@@ -11,7 +11,7 @@ process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { filmEnd, filmNotes } = await import('../src/services/transcoder.ts');
 const { jobLoad } = await import('../src/services/gpuSelect.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
-const { fakeConverter, sleep, until } = await import('./film-fake.ts');
+const { begins, fakeConverter, sleep, until } = await import('./film-fake.ts');
 const { FMP4, QUOTA_USED_UP, ask, body, cleanup, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
 
 test('a full disk: no new run until there is room, then on from the part that was cut off', async () => {
@@ -255,7 +255,7 @@ test('room on a full disk alone is no reason to start: the viewer has enough fil
   await sleep(1200);
   assert.equal(fake.runs.length, 1);
   await ask(job, 7);
-  await until('the next run', () => fake.runs.length === 2, 1500);
+  await begins('the next run', fake, 2, 1500);
   assert.deepEqual(from(fake), [0, 26]);
 });
 

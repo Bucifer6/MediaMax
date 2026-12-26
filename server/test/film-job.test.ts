@@ -17,7 +17,7 @@ const { RenditionManager, createRenditionManager } = await import('../src/servic
 const { jobLoad, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const reg = await import('../src/services/workers/registry.ts');
-const { FAKE, REMOVE, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
+const { FAKE, REMOVE, begins, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-job-'));
 const cleanup: (() => void)[] = [];
@@ -258,7 +258,7 @@ test('a run that fails after its last part has not failed', async () => {
   await until('the run to end', () => fake.ends.length === 1);
   assert.deepEqual([fake.ends[0].from, fake.ends[0].code], [15, 1]);
   assert.ok(onDisk(job, 15, 19));
-  await until('the next run, after the finished stretch', () => fake.runs.length === 3, 2000);
+  await begins('the next run, after the finished stretch', fake, 3, 2000);
   assert.deepEqual([job.failed, job.info!.hwFallback], [null, null]);
 });
 
@@ -555,8 +555,11 @@ test('a quality the player has left makes nothing more, except what somebody sti
   job.setWanted(true);
   await sleep(700);
   assert.equal(fake.runs.length, 2);
+  // (One more than that has been begun: the run from part 0 was over before its program was there.)
+  const { begun } = fake;
   await ask(job, next);
-  await until('the next run', () => fake.runs.length === 3, 2000);
+  await until('the next run', () => fake.begun === begun + 1, 2000);
+  await until('its program', () => fake.runs.length === 3);
   assert.deepEqual(twice(fake.parts), []);
 });
 
