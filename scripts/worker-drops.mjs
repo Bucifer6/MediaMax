@@ -8,7 +8,10 @@
  * Everything between a worker and its server goes through a go-between in this program, which can close the line or let it
  * fall silent. Two players watch the film at once: `movable` can't play its AC-3 sound and gets `.ts` parts, each of which
  * can come from another machine; `fixed` can, and gets `.m4s` parts, which all need one header. Every film is decoded at the
- * end: a film with the wrong header has all its pictures, and none of them can be shown.
+ * end: a film with the wrong header has all its parts, and hardly a picture in them can be shown.
+ *
+ * In a case's line, `line` says how many connections the break found open and how many bytes got through it, and `askedAgain`
+ * which requests got nothing within 10 s. `pictures` is what the decoder gives, `packets` what it was given.
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -18,7 +21,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { freePort, sleep } from './screenshots/lib/server.mjs';
+import { cleanEnv, findProgram, halt, pids, Program, round, running, runScript, say, stat, until, VibeServer, wait } from './lib/programs.mjs';
+import { sleep } from './screenshots/lib/server.mjs';
 
 const USAGE = `node scripts/worker-drops.mjs <short|long|<how>:<seconds>[:<film>]> [options]
 
@@ -55,6 +59,8 @@ const FILM_MINUTES = 15;
 const FILM_BITS = 2_000_000 + 448_000;
 /** What passes the go-between from the server, for each connection: four times the film's rate. */
 const PASSES_BYTES = (FILM_BITS / 8) * 4;
+/** With little ready, until the line breaks: so slow that after 20 s of playing there is as much ready as `LITTLE_S` says. */
+const PASSES_LITTLE_BYTES = (FILM_BITS / 8) * 1.8;
 /** The length of a part with the server's own settings, and its pictures (24 in a second). */
 const PART_S = 4;
 const PART_PICTURES = 96;
@@ -68,7 +74,9 @@ const READY_S = 60;
 const PLAYED_S = 20;
 /** With little ready: more than this, and up to two parts more. */
 const LITTLE_S = 18;
-/** Watched after the line is back: at least so long, and until each player has so many parts from after the change. */
+/** So long a worker may take to come back when the line is mended: it can be 30 s from one try to the next. */
+const BACK_S = 40;
+/** Watched after the worker is back: at least so long, and until each player has so many parts from after the change. */
 const AFTER_S = 26;
 const AFTER_PARTS = 3;
 /** So long after the line broke the worker must have ended its converters. */
@@ -76,25 +84,6 @@ const CONVERTERS_GONE_S = 130;
 /** "Start again": the server counts by the player's reports, so it can be this early; then the picture is back within 10 s. */
 const USED_UP_S = 1;
 const PLAYING_AGAIN_S = 10;
-
-const say = (text) => console.error(`${new Date().toISOString().slice(11, 19)}  ${text}`);
-const round = (n) => Number(n.toFixed(1));
-
-/** Set when the script is broken off: then nothing goes on waiting, and nothing is started any more. */
-let over = null;
-/** Waits until `test` gives something, looking often. */
-async function until(test, seconds, what) {
-  const end = performance.now() + seconds * 1000;
-  for (;;) {
-    if (over) throw over;
-    const it = await test();
-    if (it) return it;
-    if (performance.now() > end) throw new Error(`${what}: not within ${seconds} s`);
-    await sleep(50);
-  }
-}
-/** Until so many seconds after `since` (performance.now). */
-const wait = (seconds, since) => until(() => performance.now() >= since + seconds * 1000, seconds + 60, 'waiting');
 
 /* ------------------------------ what is tried ------------------------------ */
 
@@ -122,88 +111,43 @@ function readCase(text) {
 const { options, wanted } = readArguments();
 const root = path.resolve(options.root ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
 
-/** How Vibe in --root is started, and where its converters are. */
-function findProgram() {
-  const built = path.join(root, 'server/dist/index.js');
-  const packed = path.join(root, 'vibe');
-  const shipped = path.join(root, 'build/ffmpeg');
-  const folder = options.ffmpeg && path.resolve(options.ffmpeg);
-  if (fs.existsSync(built)) return { command: process.execPath, before: ['--disable-warning=ExperimentalWarning', built], folder: folder ?? (fs.existsSync(path.join(shipped, 'ffmpeg')) ? shipped : null) };
-  if (fs.existsSync(packed)) return { command: packed, before: [], folder: folder ?? root };
-  throw new Error(`${root} is neither a checkout that was built (npm run build) nor an unpacked release`);
-}
-
 /* -------------------------------- processes -------------------------------- */
 
-/** What was started here and hasn't ended yet. */
-const running = new Set();
-/** Nothing of another Vibe on this computer, and no proxy: everything here talks to this computer only. */
-const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(VIBE|KINORA|MEDIAMAX)_/i.test(name) && !/_proxy$/i.test(name)));
+/** No proxy: everything here talks to this computer only. */
+const env = cleanEnv(/_proxy$/i);
 
-/** A server or a worker. `lines`: what it has written so far. */
-class Program {
-  lines = [];
-
-  constructor(args, env, log) {
-    if (over) throw over;
-    this.child = spawn(program.command, [...program.before, ...args], { cwd: root, env: { ...cleanEnv, NODE_ENV: 'production', VIBE_LOG_LEVEL: 'debug', VIBE_FFPROBE: converter('ffprobe'), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-    running.add(this);
-    const file = fs.createWriteStream(log);
-    for (const stream of [this.child.stdout, this.child.stderr]) {
-      let rest = '';
-      stream.setEncoding('utf8').on('data', (text) => {
-        file.write(text);
-        const lines = (rest + text).split('\n');
-        rest = lines.pop();
-        this.lines.push(...lines);
-      });
+/** How many converters a server or a worker has. They are in its group, also when they have outlived it. */
+function converters({ child }) {
+  return pids().filter((pid) => {
+    const seen = stat(pid);
+    if (seen?.group !== child.pid || seen.state === 'Z') return false;
+    try {
+      return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('\0-f\0hls\0');
+    } catch {
+      return false; // it has just ended
     }
-    this.gone = once(this.child, 'exit').then(() => {
-      file.end();
-      running.delete(this);
-    });
-  }
-
-  /** Its converters, by process id. */
-  converters() {
-    return fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map(Number).filter((pid) => {
-      try {
-        const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-        const [state, parent] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-        return Number(parent) === this.child.pid && state !== 'Z' && fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('\0-f\0hls\0');
-      } catch {
-        return false; // it has just ended
-      }
-    });
-  }
-
-  async stop() {
-    const left = this.converters();
-    this.child.kill('SIGTERM');
-    const slow = setTimeout(() => this.child.kill('SIGKILL'), 15_000); // a server gives itself 10 s
-    await this.gone;
-    clearTimeout(slow);
-    for (const pid of left) {
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch { /* it has ended with its program, as it should */ }
-    }
-  }
+  }).length;
 }
 
 /** Runs ffmpeg or ffprobe to its end, without holding up the players of the other cases. */
 async function convert(name, args) {
-  if (over) throw over;
-  const child = spawn(converter(name), ['-v', 'error', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  if (halt.forGood) throw halt.why;
+  const child = spawn(converter(name), ['-v', 'error', ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const said = { out: '', err: '' };
   child.stdout.setEncoding('utf8').on('data', (d) => (said.out += d));
   child.stderr.setEncoding('utf8').on('data', (d) => (said.err += d));
   const closed = once(child, 'close');
-  const job = { stop: () => child.kill('SIGKILL') && closed };
+  const job = {
+    // (It can have ended before, with its output still open: that has to be waited for as well.)
+    stop: () => {
+      child.kill('SIGKILL');
+      return closed.catch(() => {});
+    },
+  };
   running.add(job);
   try {
-    const [code] = await closed;
-    return { code, ...said };
+    const [code, signal] = await closed;
+    return { ended: signal ?? code, ...said };
   } finally {
     running.delete(job);
   }
@@ -217,11 +161,18 @@ const NEVER = new Promise(() => {});
 /** Stands between a worker and its server. All of their connections go through here, and can be broken here. */
 class GoBetween {
   lines = new Set();
+  /** How many lines have been opened so far. */
+  opened = 0;
   /** While the line is silent: a promise that comes when it is mended. */
   silence = null;
+  /** The line is broken, in whatever way. */
+  broken = false;
+  /** Of the break: how many lines were open then, and how many bytes got through all the same. */
+  drop = { open: 0, passed: 0 };
 
-  constructor(serverPort) {
-    this.serverPort = serverPort;
+  /** `bytesPerSecond`: what passes from the server until the line breaks. From then on it is `PASSES_BYTES`. */
+  constructor(serverPort, bytesPerSecond) {
+    Object.assign(this, { serverPort, bytesPerSecond });
   }
 
   async listen(port = 0) {
@@ -238,7 +189,8 @@ class GoBetween {
     await this.open(line);
     line.server = net.connect({ port: this.serverPort, host: '127.0.0.1', allowHalfOpen: true });
     line.server.setNoDelay(true).on('error', () => {});
-    await Promise.all([this.pass(line, worker, line.server, Infinity), this.pass(line, line.server, worker, PASSES_BYTES)]);
+    this.opened++;
+    await Promise.all([this.pass(line, worker, line.server, () => Infinity), this.pass(line, line.server, worker, () => this.bytesPerSecond)]);
     this.lines.delete(line);
   }
 
@@ -249,13 +201,14 @@ class GoBetween {
   }
 
   /** Whatever one side does, also closing its end, reaches the other only while the line is open. */
-  async pass(line, from, to, bytesPerSecond) {
+  async pass(line, from, to, rate) {
     let free = performance.now();
     try {
       for await (const data of from) {
         await this.open(line);
+        if (this.broken && !to.destroyed) this.drop.passed += data.length;
         if (!to.write(data)) await once(to, 'drain');
-        free = Math.max(free, performance.now() - 100) + (data.length / bytesPerSecond) * 1000;
+        free = Math.max(free, performance.now() - 100) + (data.length / rate()) * 1000;
         const early = free - performance.now();
         if (early > 0) await sleep(early);
       }
@@ -269,6 +222,9 @@ class GoBetween {
   }
 
   break(how) {
+    this.broken = true;
+    this.drop.open = [...this.lines].filter(({ worker, server }) => server && !worker.destroyed && !server.destroyed).length;
+    this.bytesPerSecond = PASSES_BYTES;
     if (how === 'silent') {
       this.silence = new Promise((mended) => (this.mended = mended));
       return;
@@ -282,6 +238,7 @@ class GoBetween {
   }
 
   async mend() {
+    this.broken = false;
     if (!this.silence) return this.listen(this.port);
     this.silence = null;
     this.mended();
@@ -300,31 +257,16 @@ class GoBetween {
 
 const ADMIN = { username: 'admin', password: 'worker-drops-1' };
 
-class Server extends Program {
+/** `lines`: what it has written so far. */
+class Server extends VibeServer {
+  lines = [];
+  account = ADMIN;
+
   static async start(folder) {
-    const port = await freePort();
-    const transcodes = path.join(folder, 'transcodes');
-    fs.mkdirSync(transcodes, { recursive: true });
-    const server = new Server([], {
-      VIBE_DATA: path.join(folder, 'data'), VIBE_PORT: String(port), VIBE_HOST: '127.0.0.1', VIBE_TRANSCODE_DIR: transcodes, VIBE_FFMPEG: converter('ffmpeg'), VIBE_NO_HWDETECT: '1', VIBE_NO_WATCH: '1', VIBE_NO_SCHEDULER: '1',
-    }, path.join(folder, 'server.log'));
-    Object.assign(server, { port, transcodes, base: `http://127.0.0.1:${port}` });
-    await until(async () => (await fetch(`${server.base}/api/v1/system/info`).catch(() => null))?.ok, 60, 'the server\'s start');
+    const server = new Server();
+    const onLine = (line) => server.lines.push(line);
+    await server.launch(program, { data: path.join(folder, 'data'), transcodes: path.join(folder, 'transcodes'), env, log: path.join(folder, 'server.log'), onLine, ownGroup: true });
     return server;
-  }
-
-  async call(method, route, body, headers = this.headers) {
-    const r = await fetch(`${this.base}/api/v1${route}`, { method, headers: { ...headers, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
-    const text = await r.text();
-    if (!r.ok) throw new Error(`${method} ${route}: ${r.status} ${text.slice(0, 200)}`);
-    return text ? JSON.parse(text) : null;
-  }
-
-  /** Every player signs in as a device of its own: the server keeps one playback for each. */
-  async signIn(device) {
-    const about = { 'X-Kinora-Device-Id': device, 'X-Kinora-Device-Name': device, 'X-Kinora-Platform': 'web', 'X-Kinora-Version': '0.1.0', 'Accept-Language': 'en' };
-    const { token } = await this.call('POST', '/auth/login', { ...ADMIN, deviceId: device, deviceName: device, platform: 'web' }, about);
-    return { ...about, Authorization: `Bearer ${token}` };
   }
 
   worker() {
@@ -350,7 +292,9 @@ class Server extends Program {
   }
 }
 
-const startWorker = (folder, port, key) => new Program(['worker', '--server', `http://127.0.0.1:${port}`, '--key', key, '--ffmpeg', converter('ffmpeg'), '--data', path.join(folder, 'worker')], {}, path.join(folder, 'worker.log'));
+const startWorker = (folder, port, key) => new Program(program, ['worker', '--server', `http://127.0.0.1:${port}`, '--key', key, '--ffmpeg', converter('ffmpeg'), '--data', path.join(folder, 'worker')], {
+  name: 'the worker', env: { ...env, NODE_ENV: 'production', VIBE_LOG_LEVEL: 'debug', VIBE_FFPROBE: converter('ffprobe') }, log: path.join(folder, 'worker.log'), onLine: () => {}, ownGroup: true,
+});
 
 /* -------------------------------- the player -------------------------------- */
 
@@ -369,6 +313,8 @@ class Viewer {
   stops = [];
   /** The answers "start again": where the player was, what it still had, and where the new session began. */
   startedAgain = [];
+  /** Requests that got nothing within 10 s, and how much film the player still had. The web app asks again, as this one does. */
+  askedAgain = [];
   errors = [];
   position = 0;
   /** The film is being opened: there is no session yet that could show something, or that its place could be reported to. */
@@ -391,6 +337,8 @@ class Viewer {
   async open(from) {
     const body = { startMs: Math.round(from * 1000), tracksFrom: 'none', midFilmSize: true, deviceProfile: deviceProfile(this.surround), subtitleFormats: ['srt'] };
     const { info, conversion } = await this.server.play(this.item, body, this.headers);
+    this.openId = info.sessionId;
+    if (this.closed) return this.leave(); // while the film was being opened
     let url = new URL(info.url, this.server.base).href;
     let list = await this.text(url);
     const variant = list.split('\n').findIndex((line) => line.startsWith('#EXT-X-STREAM-INF'));
@@ -508,7 +456,6 @@ class Viewer {
   async loadPart(n) {
     const { parts, urls } = this.session;
     const request = (this.request = new AbortController());
-    const alreadyStood = this.standing;
     let late = false;
     const timer = setTimeout(() => {
       late = true;
@@ -521,13 +468,19 @@ class Viewer {
       if (!bytes.length) throw new Error('it is empty');
       parts.set(n, bytes);
     } catch (e) {
-      // The web app asks again. That is only a fault when the picture stood still all the while (a stop is noted anyway).
-      if (late && !alreadyStood) return;
-      if (!e.startAgain) throw new Error(`part ${n}: ${late ? `nothing within ${FIRST_BYTE_MS / 1000} s` : e.message}`);
-      await this.startAgain();
+      if (late) this.nothingCame(n);
+      else if (e.startAgain) await this.startAgain();
+      else throw new Error(`part ${n}: ${e.message}`);
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** No error yet: whether that may happen depends on the case. */
+  nothingCame(part) {
+    const inHandS = round(this.inHand());
+    this.askedAgain.push({ part, inHandS });
+    say(`${this.server.title}: ${this.name}: part ${part}: nothing within ${FIRST_BYTE_MS / 1000} s, with ${inHandS} s in hand`);
   }
 
   async startAgain() {
@@ -546,22 +499,32 @@ class Viewer {
     this.timers?.forEach(clearInterval);
     this.request?.abort();
     if (this.standing) this.goesOn({ open: true });
-    if (this.session) await this.server.call('DELETE', `/playback/sessions/${this.session.id}`, undefined, this.headers).catch(() => {});
+    await this.leave();
   }
 
-  /** What was loaded, each session with its own header: how many pictures it has, and how often the decoder complains. */
+  /** Ends the session that was opened last. */
+  async leave() {
+    if (this.openId) await this.server.call('DELETE', `/playback/sessions/${this.openId}`, undefined, this.headers).catch(() => {});
+  }
+
+  /**
+   * What was loaded, each session with its own header: how many pictures the decoder gives (and how many `packets` it was
+   * given: it can leave some out without a word), and how often it complains. `broke`: programs that didn't get to the end.
+   */
   async decode(folder) {
-    const all = { parts: 0, pictures: 0, decoderErrors: 0 };
+    const all = { parts: 0, pictures: 0, packets: 0, decoderErrors: 0, broke: [] };
     for (const [i, { init, parts }] of this.sessions.entries()) {
       if (!parts.size) continue;
       const file = path.join(folder, `${this.name}-${i + 1}.${init ? 'mp4' : 'ts'}`);
       fs.writeFileSync(file, Buffer.concat([...(init ? [init] : []), ...[...parts.keys()].sort((a, b) => a - b).map((n) => parts.get(n))]));
-      const { out } = await convert('ffprobe', ['-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]);
-      const { err } = await convert('ffmpeg', ['-nostdin', '-i', file, '-map', '0:v:0', '-f', 'null', '-']);
+      const given = await convert('ffprobe', ['-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]);
+      const decoded = await convert('ffmpeg', ['-nostdin', '-i', file, '-map', '0:v:0', '-fps_mode', 'passthrough', '-f', 'null', '-progress', 'pipe:1', '-']);
       all.parts += parts.size;
-      all.pictures += parseInt(out, 10) || 0;
+      all.packets += parseInt(given.out, 10) || 0;
+      all.pictures += Number([...decoded.out.matchAll(/^frame=\s*(\d+)$/gm)].at(-1)?.[1] ?? 0);
       // (Where two runs meet, the output can say "non monotonically increasing dts": that is no fault of the film.)
-      all.decoderErrors += err.split('\n').filter((line) => /^\[[^\]]*h264/.test(line)).length;
+      all.decoderErrors += decoded.err.split('\n').filter((line) => /^\[[^\]]*h264/.test(line)).length;
+      for (const [what, { ended }] of [['ffprobe', given], ['the decoder', decoded]]) if (ended !== 0) all.broke.push(`${what} ended with ${ended}`);
     }
     return all;
   }
@@ -574,8 +537,8 @@ async function prepare(folder) {
   const films = path.join(folder, 'films', 'Drops Film (2001)');
   fs.mkdirSync(films, { recursive: true });
   const ffmpeg = async (...args) => {
-    const { code, err } = await convert('ffmpeg', ['-nostdin', '-y', ...args]);
-    if (code !== 0) throw new Error(`the film could not be made: ${err.slice(-500)}`);
+    const { ended, err } = await convert('ffmpeg', ['-nostdin', '-y', ...args]);
+    if (ended !== 0) throw new Error(`the film could not be made: ${err.slice(-500)}`);
   };
   // A short stretch is encoded, and then repeated without encoding it again.
   const stretch = path.join(folder, 'stretch.mkv');
@@ -605,6 +568,12 @@ function expected({ seconds, film }, name) {
   return name === 'fixed' && film?.endsWith('other') ? 'starts again' : 'moves';
 }
 
+/**
+ * How many requests may get nothing within 10 s. The film that is ready when the line breaks is used first: one that moves does so
+ * while there is still some of it, one that starts again only when it is used up.
+ */
+const MAY_ASK_AGAIN = { stays: 0, moves: 1, 'starts again': Infinity };
+
 /** What is wrong with a film: `was` is what goes to the output, `server` what its log said of the film from the drop on. */
 function faults(viewer, was, should, server) {
   const wrong = [];
@@ -627,6 +596,7 @@ function faults(viewer, was, should, server) {
     if (!(Math.abs(from - at) <= PART_S)) wrong.push(`started again at ${from} s instead of ${round(at)} s`);
   }
   count('errors', was.errors.length, 0);
+  if (was.askedAgain.length > MAY_ASK_AGAIN[should]) wrong.push(`requests that got nothing within ${FIRST_BYTE_MS / 1000} s: ${was.askedAgain.length} instead of at most ${MAY_ASK_AGAIN[should]}`);
   count('pictures', was.pictures, was.wanted);
   count('decoder errors', was.decoderErrors, 0);
   return wrong.length ? [`${was.name}: ${wrong.join(', ')}`] : [];
@@ -647,9 +617,10 @@ async function breakLine(base, one) {
   try {
     const server = await Server.start(folder);
     server.title = title;
-    programs.push(server);
+    programs.push(server.program);
     server.headers = await server.signIn('drops-admin');
-    between = new GoBetween(server.port);
+    const little = film?.startsWith('little');
+    between = new GoBetween(server.port, little ? PASSES_LITTLE_BYTES : PASSES_BYTES);
     await between.listen();
     const worker = startWorker(folder, between.port, base.key);
     programs.unshift(worker);
@@ -662,94 +633,86 @@ async function breakLine(base, one) {
       viewers.push(new Viewer(server, base.item, player));
       await viewers.at(-1).start();
     }
-    const little = film?.startsWith('little');
     const ready = () => viewers.map((v) => round(v.ready()));
-    await until(() => ready().every((s) => s >= (little ? LITTLE_S : READY_S)) && (little || viewers.every((v) => v.position >= PLAYED_S)), 60, 'enough film');
+    await until(() => ready().every((s) => s >= (little ? LITTLE_S : READY_S)) && viewers.every((v) => v.position >= PLAYED_S), 60, 'enough film');
     // Without these the case would show nothing: both films come from the worker, and with little ready it isn't too much.
-    const at = [worker, server].map((p) => p.converters().length);
+    const at = [worker, server].map(converters);
     if (at[0] !== 2 || at[1] !== 0) throw new Error(`the worker has ${at[0]} converters and the server ${at[1]}, instead of 2 and 0`);
     if (little && Math.max(...ready()) > LITTLE_S + 2 * PART_S) throw new Error(`more than a little film is ready: ${ready().join(' and ')} s`);
 
-    say(`${title}: the line breaks, with ${ready().join(' and ')} s ready`);
+    say(`${title}: the line breaks after ${viewers.map((v) => round(v.position)).join(' and ')} s, with ${ready().join(' and ')} s ready`);
     const change = viewers.map((v) => v.nextToMake());
     const known = server.lines.length;
     const broken = performance.now();
+    const { opened } = between;
     between.break(how);
     if (seconds > CONVERTERS_GONE_S) {
       await wait(CONVERTERS_GONE_S, broken);
-      const still = worker.converters().length;
+      const still = converters(worker);
       if (still) why.push(`the worker still has ${still} converters ${CONVERTERS_GONE_S} s after the line broke`);
     }
     await wait(seconds, broken);
-    // (One part can have been on its way.) Without this a line that wasn't broken at all would look like a film that stayed.
+    // Without these a line that wasn't broken at all would look like a film that stayed. (One part can have been on its way.)
+    const { drop } = between;
+    if (!drop.open || drop.passed) why.push(`the line wasn't broken: ${drop.open} connections were open, and ${drop.passed} bytes got through afterwards`);
     if (viewers.some((v, i) => v.runs() === 1 && v.nextToMake() > change[i] + 1)) why.push('the worker\'s parts still arrived while the line was broken');
     await between.mend();
-    const mended = performance.now();
     say(`${title}: the line is back, with ${ready().join(' and ')} s ready`);
-    await wait(AFTER_S, mended);
+    // A worker that is gone for good does nothing wrong any more, so it has to be back. (Where only its own side was closed, its
+    // server can still take it for connected: there it has to have opened a new line as well.)
+    const isBack = async () => worker.died || ((how === 'silent' || between.opened > opened) && (await server.worker()).online);
+    await until(isBack, BACK_S, 'the worker is connected again').catch((e) => why.push(e.message));
+    await wait(AFTER_S);
     const beyond = () => viewers.every((v, i) => v.session.parts.has(change[i] + AFTER_PARTS - 1));
     await until(beyond, 60, 'the film after the change').catch((e) => why.push(e.message));
-    if (seconds > CONVERTERS_GONE_S && worker.converters().length) why.push(`the worker converts again after ${seconds} s without a server`);
+    if (seconds > CONVERTERS_GONE_S && converters(worker)) why.push(`the worker converts again after ${seconds} s without a server`);
 
     films = viewers.map((v) => ({ name: v.name, sessions: v.sessions.length, startAgain: v.startedAgain.length, runs: v.runs() }));
     const words = viewers.map((v) => server.lines.slice(known).filter((line) => v.sessions.some((s) => line.includes(s.conversion)))
       .map((line) => line.match(/(run from part|the run from part|ended the run|[^:]*; continued on).*$/)?.[0].trim()).filter(Boolean));
     await Promise.all(viewers.map((v) => v.close()));
-    const left = () => programs.flatMap((p) => p.converters()).length;
+    const left = () => programs.reduce((sum, p) => sum + converters(p), 0);
     await until(() => !left(), 10, 'the end of the converters').catch(() => {});
     convertersLeft = left();
     if (convertersLeft) why.push(`${convertersLeft} converters are left`);
 
     for (const [i, v] of viewers.entries()) {
-      const { parts, pictures, decoderErrors } = await v.decode(folder);
-      Object.assign(films[i], { stops: v.stops, errors: v.errors, parts, pictures, wanted: parts * PART_PICTURES, decoderErrors });
-      why.push(...faults(v, films[i], expected(one, v.name), words[i]));
+      const { parts, pictures, packets, decoderErrors, broke } = await v.decode(folder);
+      Object.assign(films[i], { stops: v.stops, errors: v.errors, askedAgain: v.askedAgain, parts, pictures, wanted: parts * PART_PICTURES, packets, decoderErrors });
+      why.push(...faults(v, films[i], expected(one, v.name), words[i]), ...broke.map((what) => `${v.name}: ${what}`));
     }
   } catch (e) {
     why.push(e.message);
   } finally {
     await Promise.all(viewers.map((v) => v.close()));
+    why.push(...programs.filter((p) => p.died).map((p) => p.died.message));
     for (const p of programs) await p.stop();
     between?.close();
   }
-  if (over) return;
+  if (halt.forGood) return;
   if (why.length) process.exitCode = 1;
-  console.log(JSON.stringify({ how, seconds, film, films, convertersLeft, ok: !why.length, why: why.join('; ') }));
+  console.log(JSON.stringify({ how, seconds, film, line: between?.drop, films, convertersLeft, ok: !why.length, why: why.join('; ') }));
 }
 
 /* ------------------------------------- */
 
 let program;
 let work;
-const converter = (name) => (program.folder ? path.join(program.folder, name) : name);
+const converter = (name) => program.converter(name);
 
 async function main() {
   if (process.platform !== 'linux') throw new Error('This script finds converters through /proc, so it runs on Linux only');
-  program = findProgram();
+  program = findProgram(root, options.ffmpeg);
   if (options.work) fs.mkdirSync(options.work, { recursive: true });
   work = fs.mkdtempSync(path.join(path.resolve(options.work ?? os.tmpdir()), 'worker-drops-'));
   say(`Making the film and pairing a worker in ${work}`);
   const base = await prepare(path.join(work, 'base'));
   const waiting = [...wanted];
   await Promise.all(Array.from({ length: SIDE_BY_SIDE }, async () => {
-    while (waiting.length && !over) await breakLine(base, waiting.shift());
+    while (waiting.length && !halt.forGood) await breakLine(base, waiting.shift());
   }));
 }
 
-/** Nothing of ours stays, also when it is broken off. */
-async function end() {
-  while (running.size) await Promise.all([...running].map((p) => p.stop()));
+await runScript(main, () => {
   if (work && !options.work) fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
-}
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.once(signal, () => {
-    over = new Error('broken off');
-    void end().finally(() => process.exit(130));
-  });
-}
-await main().catch((e) => {
-  console.error(e.message);
-  process.exitCode = 1;
-}).finally(end);
-if (over) process.exitCode = 130;
-process.exit();
+});
