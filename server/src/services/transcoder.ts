@@ -182,6 +182,8 @@ export interface TranscodeOptions {
   videoCodec?: TranscodeVideoCodec;
   /** Settled once per film, before its first part (settleForm); missing: the job settles it itself. */
   form?: FilmForm;
+  /** Auto: whether one of the film's qualities stays in H.264 (TranscodeJob.staysH264). Then the others go on in that as well. */
+  filmStaysH264?: () => boolean;
   /**
    * HDR → SDR tone-mapping decision from the HDR/client-capability logic (source is PQ/HLG/DV and the client
    * can't display it). When omitted, falls back to `hdr && settings.toneMapHdr`. See shouldToneMap().
@@ -1154,6 +1156,14 @@ export class TranscodeJob {
     return !!this.form && takesHeaderPerPart(this.form, !!this.opts.film?.headerPerPart);
   }
 
+  /**
+   * With a header for each part the codec can change at any time, but only down: once such a film is in H.264 it stays in that,
+   * on every machine (codecAt) and in all its qualities (abr.ts createRenditionManager).
+   */
+  get staysH264(): boolean {
+    return this.headerPerPart && this.codec === 'h264';
+  }
+
   /** A film that goes on with the faster setting (keepUp). */
   get faster() {
     return !!this.film?.faster;
@@ -1656,12 +1666,9 @@ export class TranscodeJob {
     if (this.film) this.film.restarted = this.film.headerMissed = false;
   }
 
-  /**
-   * What an entry of the list would go on in. With a header for each part the codec can change at any time, but only down:
-   * once the film is in H.264 every card goes on in that. (Every card that makes HEVC or AV1 makes H.264.)
-   */
+  /** What an entry of the list would go on in. (Every card that makes HEVC or AV1 makes H.264.) */
   private codecAt({ hw, codec }: ResolvedTarget): TranscodeVideoCodec {
-    return hw === 'none' || (this.headerPerPart && this.codec === 'h264') ? 'h264' : codec;
+    return hw === 'none' || this.staysH264 ? 'h264' : codec;
   }
 
   /**
@@ -1874,6 +1881,8 @@ export class TranscodeJob {
     // (A run that ended was looked at then.)
     if (f.begun && !this.exited) this.cutShort(f);
     this.stopProcess();
+    // The player is back at this quality, and the film went down to H.264 in another one meanwhile.
+    if (this.headerPerPart && this.opts.filmStaysH264?.()) this.codec = 'h264';
     log.debug(`Conversion ${this.id}: run from part ${from}${stopBefore !== null ? ` to ${stopBefore - 1}` : ''} (${why})`);
     f.begun = true;
     f.done = false;

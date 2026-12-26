@@ -443,6 +443,11 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
    * faster setting holds for the next one as well. (That would only have to fall behind first, once more.)
    */
   const latest = new Map<number, TranscodeJob>();
+  /**
+   * Whether the film has gone down to H.264, which holds for all its qualities: a card whose AV1 has failed would otherwise fail
+   * once more at every change of quality. Only with a header for each part: other films keep the form that their lists go by.
+   */
+  const filmStaysH264 = () => [...latest.values()].some((job) => job.staysH264);
   return new RenditionManager({
     sessionId, ladder, startRendition, startSegment, durationSec, segmentSeconds: s.segmentSeconds,
     // The old quality and the new one, while the player changes over.
@@ -451,7 +456,8 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
     // The same settings for the playlists and for every rendition, also one that is started after they were changed.
     createJob: (id, r) => {
       const job = new TranscodeJob(id, {
-        ...base, form, bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
+        ...base, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264,
+        bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
         smaller: base.smaller && { ...base.smaller, height: r.height! },
       });
       latest.set(r.id, job);

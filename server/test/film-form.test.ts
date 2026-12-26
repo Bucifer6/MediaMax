@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { HlsRendition, HwDetectReport, HwMethodResult, TranscodeVideoCodec } from '@mediamax/shared';
+import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import { fakeConverter, option } from './film-fake.ts';
 import { FILM, FMP4, ask, cleanup, filmJob } from './film-jobs.ts';
 
@@ -51,6 +52,8 @@ function cards(...methods: HwMethodResult[]) {
 }
 /** What its player would like best. */
 const HEVC = { videoCodec: 'hevc' } as const;
+/** For a player that takes a header with each part. */
+const headers = () => ({ film: { viewer: 'header-per-part', handCounts: false, midFilm: false, headerPerPart: true, hand: new FilmInHand(4000, 0) } });
 const encoders = (fake: ReturnType<typeof fakeConverter>) => fake.runs.map((run) => option(run, '-c:v'));
 
 for (const [sound, o, segmentType] of [['AAC', {}, 'mpegts'], ['E-AC-3', FMP4, 'fmp4']] as const) {
@@ -83,7 +86,7 @@ test('with a header for each part a film can go on in H.264 after parts have gon
   cards(card(1, 'h264', 'av1'), card(2, 'h264', 'av1'));
   // AV1 fails at part 3. Later on this card doesn't make H.264 any more either.
   const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 3 } : run === 3 ? { FAKE_FAIL_AT: 0 } : {}));
-  const job = filmJob({ videoCodec: 'av1', film: { viewer: 'header-per-part', handCounts: false, midFilm: false, headerPerPart: true, hand: new FilmInHand(4000, 0) } });
+  const job = filmJob({ videoCodec: 'av1', ...headers() });
   assert.deepEqual([job.segmentType, job.headerPerPart], ['fmp4', true]);
   job.start(0);
   for (const n of [0, 1, 2, 3]) {
@@ -100,19 +103,31 @@ test('with a header for each part a film can go on in H.264 after parts have gon
 const LADDER: HlsRendition[] = [
   { id: 0, height: 720, width: 1280, videoKbps: 4000, bandwidth: 4_500_000, label: '720p' },
   { id: 1, height: 480, width: 854, videoKbps: 1500, bandwidth: 1_800_000, label: '480p' },
+  { id: 2, height: 360, width: 640, videoKbps: 700, bandwidth: 900_000, label: '360p' },
 ];
 let films = 0;
-/** A film in Auto: ask for a part of one of its qualities as a player does, by the name in that quality's list. Answers the name. */
-function inAuto() {
-  const m = createRenditionManager(`film-${process.pid}-form-${++films}`, { ...FILM, ...HEVC }, LADDER, 0, 0);
+/**
+ * A film in Auto: ask for a part of one of its qualities as a player does, by the name in that quality's list. Answers the name.
+ * If the list has a header with that part, it is asked for too, and has to be that of the run that made the part.
+ */
+function inAuto(o: Partial<TranscodeOptions> = HEVC) {
+  const m = createRenditionManager(`film-${process.pid}-form-${++films}`, { ...FILM, ...o }, LADDER, 0, 0);
   cleanup.push(() => m.stop());
+  const read = async (name: string) => {
+    const file = await renditionRequest(m, name, '');
+    assert.ok(file?.kind === 'file' && fs.statSync(file.path).size > 0, `${name} has something in it`);
+    return fs.readFileSync(file.path, 'utf8');
+  };
   return async (quality: number, n: number) => {
     const list = await renditionRequest(m, `r${quality}.m3u8`, '');
-    const name = list?.kind === 'playlist' && list.body.split('\n').find((line) => line.startsWith(`r${quality}_seg${n}.`));
-    assert.ok(name, `part ${n} is in the list`);
-    const part = await renditionRequest(m, name, '');
-    assert.ok(part?.kind === 'file' && fs.statSync(part.path).size > 0, `${name} has something in it`);
-    return name;
+    const lines = list?.kind === 'playlist' ? list.body.split('\n') : [];
+    const at = lines.findIndex((line) => line.startsWith(`r${quality}_seg${n}.`));
+    assert.ok(at > 0, `part ${n} is in the list`);
+    const own = lines[at - 2].match(/^#EXT-X-MAP:URI="(r\d+_seg\d+_init\.mp4)"$/)?.[1];
+    assert.equal(!!own, !!o.film?.headerPerPart && o.videoCodec === 'av1', 'a header with each part');
+    const [part, header] = await Promise.all([read(lines[at]), own ? read(own) : null]);
+    if (header) assert.equal(header.match(/run from \d+/)![0], part.match(/run from \d+/)![0]);
+    return lines[at];
   };
 }
 
@@ -134,6 +149,53 @@ test('Auto: a card that comes back doesn\'t turn an H.264 film into HEVC', async
   tested(card(1, 'h264', 'hevc'));
   assert.equal(await part(1, 3), 'r1_seg3.ts');
   assert.deepEqual(encoders(fake), ['libx264', 'h264_nvenc']);
+});
+
+test('Auto, with a header for each part: when one quality has gone down to H.264, the others begin in that', async () => {
+  cards(card(1, 'h264', 'av1'));
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 3 } : {}));
+  const part = inAuto({ videoCodec: 'av1', ...headers() });
+  for (const n of [0, 1, 2, 3, 4]) await part(0, n);
+  assert.deepEqual(encoders(fake), ['av1_nvenc', 'h264_nvenc']);
+  assert.equal(await part(1, 5), 'r1_seg5.m4s');
+  // Only two are there at a time: the third one ends the first, which is then made anew.
+  await part(2, 6);
+  await part(0, 7);
+  assert.deepEqual([encoders(fake), fake.runs.map((run) => run.from)], [['av1_nvenc', 'h264_nvenc', 'h264_nvenc', 'h264_nvenc', 'h264_nvenc'], [0, 3, 5, 6, 7]]);
+});
+
+test('Auto, with a header for each part: after that a quality goes to a card that may make H.264', async () => {
+  cards(card(1, 'h264', 'av1'), card(2, 'h264', 'av1'));
+  const { transcoding } = getSettings();
+  updateSettings({ transcoding: { ...transcoding, targets: transcoding.targets.map((t, i) => (i === 0 ? { ...t, conditions: { codecs: ['av1'] } } : t)) } });
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 1 } : {}));
+  const part = inAuto({ videoCodec: 'av1', ...headers() });
+  for (const n of [0, 1]) await part(0, n);
+  await part(1, 2);
+  assert.deepEqual(fake.runs.map((run) => [option(run, '-c:v'), option(run, '-init_hw_device')]), [['av1_nvenc', 'cuda=cu:1'], ['h264_nvenc', 'cuda=cu:1'], ['h264_nvenc', 'cuda=cu:2']]);
+});
+
+test('Auto, with a header for each part: a quality that began in AV1 goes on in H.264 when another one has gone down to it meanwhile', async () => {
+  cards(card(1, 'h264', 'av1'));
+  const fake = fakeConverter((run) => (run === 2 ? { FAKE_FAIL_AT: 2 } : {}));
+  const part = inAuto({ videoCodec: 'av1', ...headers() });
+  await part(0, 0);
+  await part(1, 2);
+  assert.deepEqual(encoders(fake), ['av1_nvenc', 'av1_nvenc', 'h264_nvenc']);
+  await part(0, 300);
+  assert.deepEqual(encoders(fake), ['av1_nvenc', 'av1_nvenc', 'h264_nvenc', 'h264_nvenc']);
+  // What it has made in AV1 stays, with its header.
+  await part(0, 0);
+  assert.equal(fake.parts.filter((n) => n === 0).length, 1);
+});
+
+test('Auto: a HEVC film has one header for all its parts, and each of its qualities begins in HEVC', async () => {
+  cards(card(1, 'h264', 'hevc'));
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 0 } : {}));
+  const part = inAuto({ ...HEVC, ...headers() });
+  await part(0, 0);
+  assert.equal(await part(1, 3), 'r1_seg3.m4s');
+  assert.deepEqual(encoders(fake), ['hevc_nvenc', 'h264_nvenc', 'hevc_nvenc']);
 });
 
 test('Basic mode: a card that makes only HEVC gives an H.264 film to the processor, and the dashboard says why', async () => {
