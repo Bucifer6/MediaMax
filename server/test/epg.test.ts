@@ -22,11 +22,17 @@ process.env.MEDIAMAX_DATA = path.join(tmp, 'data');
 
 type Handler = (req: http.IncomingMessage, body: string, url: URL) => { status?: number; type?: string; body: string | Buffer } | Promise<{ status?: number; type?: string; body: string | Buffer }>;
 const servers: http.Server[] = [];
+/** Paths answered with an announced size of 4 GB (nothing much is sent). */
+const oversized = new Set<string>();
 async function serve(h: Handler): Promise<string> {
   const s = http.createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
     const url = new URL(req.url ?? '/', 'http://x');
+    if (oversized.has(url.pathname)) {
+      res.writeHead(200, { 'Content-Length': 4 * 1024 ** 3 });
+      return res.write(' ');
+    }
     try {
       const r = await h(req, body, url);
       res.writeHead(r.status ?? 200, { 'Content-Type': r.type ?? 'application/json' });
@@ -41,7 +47,10 @@ async function serve(h: Handler): Promise<string> {
   return `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
 }
 after(() => {
-  for (const s of servers) s.close();
+  for (const s of servers) {
+    s.close();
+    s.closeAllConnections();
+  }
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -259,7 +268,7 @@ const { db } = await import('../src/db.ts');
 const live = await import('../src/services/livetv/livetv.ts');
 const epg = await import('../src/services/livetv/epg/epg.ts');
 const { GuideIndex, normalizeName, jaroWinkler, AUTO_THRESHOLD, SUGGEST_THRESHOLD } = await import('../src/services/livetv/epg/matcher.ts');
-const { parseXmltvTime, zonedToUtc } = await import('../src/services/livetv/xmltv.ts');
+const { openXmltv, parseXmltvTime, zonedToUtc } = await import('../src/services/livetv/xmltv.ts');
 const { SdClient } = await import('../src/services/livetv/epg/schedulesdirect.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
 const { buildApp } = await import('../src/app.ts');
@@ -382,6 +391,41 @@ test('a broken guide never empties the EPG', async () => {
   const bbc = ch(iptvId, 'UK: BBC One HD');
   assert.ok(progTitles(bbc.id).length > 10 && progTitles(bbc.id).every((t) => t.startsWith('G1 ')));
   assert.equal(live.listSources().find((s) => s.id === iptvId)!.lastError, null, 'source is fine while another guide loads');
+});
+
+test('a playlist or guide past the size limit is refused, and what is there stays', { timeout: 20000 }, async () => {
+  const channels = () => db.get('SELECT COUNT(*) n FROM channels WHERE source_id = ?', iptvId)!.n;
+  const before = { channels: channels(), programmes: epg.listEpgSources().find((g) => g.managedBy === 'epgUrl')!.report.programmes };
+  oversized.add('/playlist.m3u').add('/guide1.xml');
+  try {
+    await live.refreshSource(iptvId, { epgOnly: true });
+    const g1 = epg.listEpgSources().find((g) => g.managedBy === 'epgUrl')!;
+    assert.match(g1.lastError ?? '', /larger than \d+ MB/);
+    assert.equal(g1.report.programmes, before.programmes);
+    await live.refreshSource(iptvId);
+    assert.match(live.listSources().find((s) => s.id === iptvId)!.lastError ?? '', /larger than \d+ MB/);
+    assert.equal(channels(), before.channels);
+    const tested = await live.testSource({ name: 'x', type: 'm3u', url: `${iptv}/playlist.m3u` });
+    assert.equal(tested.ok, false);
+    assert.match(tested.message, /larger than \d+ MB/);
+  } finally {
+    oversized.clear();
+  }
+  await live.refreshSource(iptvId);
+  assert.equal(live.listSources().find((s) => s.id === iptvId)!.lastError, null);
+});
+
+test('the limit of a guide counts its size after decompression', async () => {
+  const read = async (maxBytes?: number) => {
+    let n = 0;
+    for await (const c of await openXmltv(`${iptv}/provider.xml.gz`, { maxBytes })) n += c.length;
+    return n;
+  };
+  const size = await read();
+  const packed = zlib.gzipSync(xmltv(PROVIDER, 'PROV')).length;
+  assert.ok(packed < size / 2);
+  await assert.rejects(read(size - 1), /larger than/);
+  assert.equal(await read(size), size);
 });
 
 let g2Id = '';

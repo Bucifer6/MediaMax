@@ -4,6 +4,12 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createGunzip } from 'node:zlib';
 import { PassThrough, Readable, pipeline } from 'node:stream';
+import { byteLimit, TooLargeError } from '../../util/net.js';
+
+/** Largest downloaded guide that is read, after decompression. */
+const MAX_GUIDE_BYTES = 2 * 1024 ** 3;
+/** Longest text of one element; the rest is cut. */
+const MAX_ELEMENT_CHARS = 65536;
 
 export interface XmltvChannel {
   id: string;
@@ -116,13 +122,19 @@ export async function autoDecompress(src: Readable): Promise<Readable> {
 }
 
 /** Open an XMLTV guide from an http(s) URL or a local file path, decompressing gzip/xz. */
-export async function openXmltv(input: string, opts: { userAgent?: string | null; timeoutMs?: number } = {}): Promise<Readable> {
+export async function openXmltv(input: string, opts: { userAgent?: string | null; timeoutMs?: number; maxBytes?: number } = {}): Promise<Readable> {
+  const max = opts.maxBytes ?? MAX_GUIDE_BYTES;
   if (/^https?:\/\//i.test(input)) {
     const res = await fetch(input, { headers: { 'User-Agent': opts.userAgent || USER_AGENT, 'Accept-Encoding': 'gzip' }, signal: AbortSignal.timeout(opts.timeoutMs ?? 300000) }).catch((e: any) => {
       throw new Error(`Could not download the guide: ${e?.cause?.code ?? e?.cause?.message ?? e?.message ?? e}`);
     });
     if (!res.ok || !res.body) throw new Error(`EPG download failed: HTTP ${res.status}`);
-    return autoDecompress(Readable.fromWeb(res.body as any));
+    if (Number(res.headers.get('content-length') ?? 0) > max) {
+      await res.body.cancel().catch(() => undefined);
+      throw new TooLargeError(max);
+    }
+    const body = Readable.fromWeb(res.body as any);
+    return pipeline(await autoDecompress(body), byteLimit(max), (e) => e && body.destroy());
   }
   const file = input.replace(/^file:\/\//i, '');
   const st = await fs.promises.stat(file).catch(() => null);
@@ -162,10 +174,10 @@ export async function parseXmltvReadable(stream: NodeJS.ReadableStream, opts: { 
     }
   };
   parser.ontext = (t) => {
-    if (textTarget) text += t;
+    if (textTarget && text.length < MAX_ELEMENT_CHARS) text += t.slice(0, MAX_ELEMENT_CHARS - text.length);
   };
   parser.oncdata = (t) => {
-    if (textTarget) text += t;
+    if (textTarget && text.length < MAX_ELEMENT_CHARS) text += t.slice(0, MAX_ELEMENT_CHARS - text.length);
   };
   parser.onclosetag = (name) => {
     if (textTarget && (name === textTarget || (name === 'episode-num' && textTarget.startsWith('episode:')))) {
