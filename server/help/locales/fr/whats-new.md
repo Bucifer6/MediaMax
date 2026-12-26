@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.58
+version: 1.0.59
 ---
+
+**Des clés API qui restent à leur place · 1.0.59**
+
+- **Une redirection n’emporte plus la clé.** Quand l’adresse d’un service de vos paramètres redirige vers un autre serveur, celui-ci ne reçoit plus la clé API du service. Cela vaut pour Radarr, Sonarr, Lidarr, Readarr, Bazarr, Gotify, Anthropic, Gemini, ElevenLabs, OpenSubtitles, Subs.ro, Schedules Direct et IntroDB. Une adresse qui passe seulement de http à https, avec le même nom, fonctionne comme avant.
+- **L’erreur dit où mène l’adresse.** Elle indique le serveur vers lequel l’adresse redirige, pour que vous puissiez saisir celle à laquelle le service répond directement. Si vous voyez cette erreur après la mise à jour, ce serveur a peut-être reçu la clé auparavant : créez-en une nouvelle dans le service concerné.
+- **Plugin d’exemple pour Jellyfin, Emby et Plex.** Le même correctif se trouve dans la version 1.0.1 d’Other media servers. Il ne fait pas partie de cette mise à jour : si vous avez installé ce plugin, installez la nouvelle version depuis le code source de Vibe.
 
 **Des films qui continuent même quand le serveur est occupé · 1.0.58**
 
