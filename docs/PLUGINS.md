@@ -108,6 +108,12 @@ Vibe is a library server and ships no outside sources. Plugins can add them:
 - `ctx.sources.registerCatalogProvider({ id, name, rows() })` — rows of titles (titles in the library link to it).
 - `ctx.net.safeFetch(url)` — fetch for URLs that come from remote content (refuses private / LAN addresses).
 
+**When your plugin sends a key** in a header of its own (`X-Api-Key`, `X-Emby-Token`, `X-Plex-Token` …), don't use plain
+`fetch`: it follows redirects by itself and drops only `Authorization` and cookies on the way to another host, so that host
+would get the key. Follow redirects yourself (`redirect: 'manual'`, a few at most), only within the same origin or from http
+to https of the same host name. Refuse any other with an error that names the host, never the path or query (they may hold a
+token). For GET requests, copy `keyedFetch` from **external-mediaserver** (below).
+
 What Vibe enforces for every source plugin:
 - Only users an admin allows (**Users → External sources**), never Kids profiles.
 - Clients get opaque tokens bound to the user (6 h); URLs and headers stay on the server. Playback goes through
@@ -121,7 +127,8 @@ What Vibe enforces for every source plugin:
 - Resolving is limited to 30 per user per 10 minutes, speed tests to 6. Tokens stop working when their plugin is disabled.
 - Profiles: external sources follow the profile row (admin-set in Users), never Kids, and only when the account owner may use them.
 
-Example in `plugins/examples/`: **external-mediaserver** (copies of a title on your own Jellyfin, Emby or Plex server).
+Example in `plugins/examples/`: **external-mediaserver** (copies of a title on your own Jellyfin, Emby or Plex server). Its
+key stays with that server when the address redirects to another host.
 Only add sources you have the rights to play.
 
 ## Publishing a repository
