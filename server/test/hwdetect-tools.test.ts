@@ -42,7 +42,7 @@ esac`);
 const { REMOVE, until } = await import('./film-fake.ts');
 after(() => fs.rmSync(dir, REMOVE));
 const { askCards, cmd, detectHardware, detectIfChanged, findDevices, windowsQuestion } = await import('../src/services/hwdetect.ts');
-const { ffmpegFeatures, ffmpegVersionString, setDetectReport } = await import('../src/services/transcoder.ts');
+const { ffmpegAvailable, ffmpegFeatures, ffmpegVersionString, setDetectReport } = await import('../src/services/transcoder.ts');
 
 /**
  * What `work` gives, while a timer goes off every 20 ms and is never more than 200 ms late. A busy machine can hold one try
@@ -157,6 +157,58 @@ test('the scheduled look: devices may come later, and a report that has come mea
   } finally {
     setDetectReport(null);
   }
+});
+
+/** (With its own ffmpeg this computer's server looks at its cards by itself, unless it is one that is being tested.) */
+const asUsual = (name: string, env: NodeJS.ProcessEnv = {}) => ({ NODE_TEST_CONTEXT: undefined, MEDIAMAX_DATA: path.join(dir, name), ...env });
+const noFfmpeg = { skip: !ffmpegAvailable() && 'ffmpeg not installed' };
+
+test('a server asks for its cards when it has started, and VIBE_NO_HWDETECT=1 switches off only that', noFfmpeg, async () => {
+  /** How often it has asked by itself, and how often once somebody has pressed "Detect hardware". */
+  const started = async (name: string, env?: NodeJS.ProcessEnv) => {
+    const p = server(`const { detectHardware, hardwareTest, initHardwareDetection, watchTiming } = await import(src + 'hwdetect.ts');
+      const { setDetectReport } = await import(src + 'transcoder.ts');
+      let asked = 0;
+      hardwareTest.cards = async () => (asked++, []);
+      hardwareTest.run = async () => ({ ok: false, error: 'not here', fps: null, timedOut: false });
+      setDetectReport({ methods: [], devices: [] });
+      watchTiming.firstMs = 100;
+      initHardwareDetection();
+      for (const t = Date.now(); !asked && Date.now() - t < 4000;) await new Promise((r) => setTimeout(r, 20));
+      const byItself = asked;
+      await detectHardware();
+      process.send([byItself, asked - byItself], () => process.exit());`, asUsual(name, env));
+    const [said] = await once(p, 'message');
+    await once(p, 'exit');
+    return said;
+  };
+  assert.deepEqual(await Promise.all([started('looks'), started('looks not', { VIBE_NO_HWDETECT: '1' })]), [[1, 1], [0, 1]]);
+});
+
+test('the first test of a server, which begins by itself, stores nothing when ffmpeg doesn\'t say what it can do, and is made up for', noFfmpeg, async () => {
+  const p = server(`const { config } = await import(src + '../config.ts');
+    const { hardwareTest, initHardwareDetection, onHardwareTest, watchTiming } = await import(src + 'hwdetect.ts');
+    const { getDetectReport } = await import(src + 'transcoder.ts');
+    hardwareTest.cards = async () => [];
+    hardwareTest.run = async () => ({ ok: true, error: null, fps: 1, timedOut: false });
+    /** What is stored after each test. */
+    const reports = [];
+    const say = () => process.send(reports, () => process.exit());
+    onHardwareTest({ running: (on) => {
+      if (on) return;
+      config.ffmpeg = ffmpeg;
+      if (reports.push(getDetectReport(false)) === 2) say();
+    } });
+    // (No look comes in between: it would begin such a test as well.)
+    Object.assign(watchTiming, { firstMs: 60_000, soonMs: 1000 });
+    initHardwareDetection();
+    // This one starts, and knows none of the questions.
+    const { ffmpeg } = config;
+    config.ffmpeg = process.execPath;
+    setTimeout(say, 20_000);`, asUsual('first test'));
+  const [reports] = (await once(p, 'message')) as [(HwDetectReport | null)[]];
+  await once(p, 'exit');
+  assert.deepEqual(reports.map((r) => r && [!!r.ffmpeg.version, !!r.incomplete]), [null, [true, false]]);
 });
 
 if (!scripts) {
@@ -301,6 +353,27 @@ esac`);
     assert.deepEqual((first.ffmpeg as { features?: unknown }).features, { openclBt2390: true, subtitlesAlpha: true });
     // (Else a server would take this worker's films for those of another ffmpeg, and forget how fast its cards are.)
     assert.deepEqual(await started({ DRIVER: '570.10', BUSY: '1' }), { ...first, drivers: ['570.10', '570.10'] });
+  });
+
+  test('a test that nobody asked for also fails when ffmpeg doesn\'t say what its filters can do, and remembers nothing of that', async () => {
+    const own = path.join(dir, 'filters');
+    fs.mkdirSync(own);
+    const ffmpeg = tool('filters/ffmpeg', `case "$*" in
+  *-version) echo 'ffmpeg version 8.0-test Copyright';;
+  *-filters) printf ' ... tonemap_opencl V->V x\\n ... subtitles V->V x\\n';;
+  *filter=subtitles) [ -z "$BUSY" ] || exit 1; echo '   alpha   <boolean>   E..V....... x';;
+  *filter=*) echo '     bt2390   8   E..V....... x';;
+esac`);
+    const p = server(`const { detectHardware } = await import(src + 'hwdetect.ts');
+      const { getDetectReport } = await import(src + 'transcoder.ts');
+      const alone = () => detectHardware(undefined, { asked: false }).then(() => 'passed', (e) => e.message);
+      const first = [await alone(), getDetectReport(false)];
+      delete process.env.BUSY;
+      process.send([...first, await alone(), getDetectReport(false).ffmpeg.features], () => process.exit());`, { MEDIAMAX_DATA: path.join(own, 'data'), MEDIAMAX_FFMPEG: ffmpeg, BUSY: '1' });
+    const [[failed, report, passed, features]] = await once(p, 'message');
+    await once(p, 'exit');
+    assert.match(failed, /ffmpeg hasn't said what it can do/);
+    assert.deepEqual([report, passed, features], [null, 'passed', { openclBt2390: true, subtitlesAlpha: true }]);
   });
 
   // Remembered, it would leave every film without tone mapping and drawn subtitles until the next start.

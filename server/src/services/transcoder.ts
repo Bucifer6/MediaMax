@@ -54,14 +54,15 @@ function listCaps(kind: CapsKind): Set<string> {
 }
 /**
  * The same while everything else goes on: hardware detection asks each time it runs, also while films play. `whole`: ffmpeg
- * has said it all. Else it has failed or wasn't done in time, and what isn't in the list may be there all the same.
+ * has said it all. Else it has failed or wasn't done in time, and what isn't in the list may be there all the same. `started`: it
+ * is there at all.
  */
-export async function ffmpegCaps(kind: CapsKind): Promise<{ list: Set<string>; whole: boolean }> {
-  const { status, stdout } = await askTool(config.ffmpeg, ['-hide_banner', kind], 10000);
+export async function ffmpegCaps(kind: CapsKind): Promise<{ list: Set<string>; whole: boolean; started: boolean }> {
+  const { status, stdout, failed } = await askTool(config.ffmpeg, ['-hide_banner', kind], 10000);
   const [list, whole] = [parseCaps(stdout), status === 0];
   // (Only a whole list is remembered: one failure would take tone mapping from every film until the next start.)
   if (kind === '-filters' && whole) filterCache ??= list;
-  return { list, whole };
+  return { list, whole, started: failed === null };
 }
 export const hasFilter = (f: string) => (filterCache ??= listCaps('-filters')).has(f);
 export const hasEncoder = (e: string) => (encoderCache ??= listCaps('-encoders')).has(e);
@@ -90,15 +91,24 @@ export function ffmpegFeatures(): Required<FfmpegFeatures> {
 }
 /**
  * Lets ffmpegFeatures() answer from memory: asks the same while everything else goes on. Hardware detection is often the
- * first to need it. The list of filters is asked for again when detection's own look at it failed.
+ * first to need it. The list of filters is asked for again when detection's own look at it failed. When ffmpeg hasn't said it all,
+ * that counts as a no if `anyway` says so; else nothing is remembered, and the answer is false.
  */
-export async function askFeatures(): Promise<void> {
-  if (featureCache) return;
-  const filters = filterCache ?? (await ffmpegCaps('-filters')).list;
-  const help = async (filter: string) => (filters.has(filter) ? (await askTool(config.ffmpeg, ['-hide_banner', '-h', `filter=${filter}`], 10000)).stdout : '');
+export async function askFeatures(anyway: () => boolean): Promise<boolean> {
+  if (featureCache) return true;
+  const { list: filters, whole } = filterCache ? { list: filterCache, whole: true } : await ffmpegCaps('-filters');
+  let said = whole;
+  const help = async (filter: string) => {
+    if (!filters.has(filter)) return '';
+    const { status, stdout } = await askTool(config.ffmpeg, ['-hide_banner', '-h', `filter=${filter}`], 10000);
+    said &&= status === 0;
+    return stdout;
+  };
   const features = { openclBt2390: parseOpenclBt2390(await help('tonemap_opencl')), subtitlesAlpha: parseSubtitlesAlpha(await help('subtitles')) };
+  if (!said && !anyway()) return false;
   filterCache ??= filters;
   featureCache ??= features;
+  return true;
 }
 
 let dropCache: boolean | undefined;
@@ -331,7 +341,7 @@ function scheduleDetection(key: string, why: string) {
   autoDetectFor = key;
   log.info(`Hardware detection will run in the background (${why})`);
   setTimeout(() => {
-    import('./hwdetect.js').then((m) => m.detectHardware()).catch((e) => log.warn(`Background hardware detection failed: ${(e as Error).message}`));
+    import('./hwdetect.js').then((m) => m.detectHardware(undefined, { asked: false })).catch((e) => log.warn(`Background hardware detection failed: ${(e as Error).message}`));
   }, 5000).unref();
 }
 

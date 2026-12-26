@@ -261,8 +261,9 @@ export function compareCards(before: Pick<HwDetectReport, 'devices' | 'runsIn'>,
   const changed: HwDevice[] = [];
   const devices = here.map((d) => {
     const b = known.get(d);
-    if (!b || (b.driverVersion && d.driverVersion && b.driverVersion !== d.driverVersion)) changed.push(d);
-    return b ? stillKnown(d, b) : d;
+    const card = b ? stillKnown(d, b) : d;
+    if (!b || (b.driverVersion && d.driverVersion && b.driverVersion !== d.driverVersion)) changed.push(card);
+    return card;
   });
   devices.push(...last.filter((d) => !answered(d)));
   const otherWay = !!before.runsIn && !!now.runsIn && before.runsIn !== now.runsIn;
@@ -681,36 +682,53 @@ export function onHardwareTest(l: TestListener): () => void {
 
 type Progress = (p: number) => void;
 
-/** How many tests run or wait, and the end of the last of them: they go one after the other. */
+/** ffmpeg is there and hasn't said what it can do, so a test has left everything as it was. */
+class NoAnswer extends Error {}
+
+/** How many tests run or wait, and the end of the last of them: they go one after the other. It says whether that one got a NoAnswer. */
 let inLine = 0;
-let line: Promise<unknown> = Promise.resolve();
-/** The test of everything, while it runs or waits. */
-let whole: Promise<HwDetectReport> | null = null;
+let line: Promise<boolean> = Promise.resolve(false);
+/** A test of everything. `asked`: somebody has asked for it. */
+interface WholeTest { report: Promise<HwDetectReport>; begun: boolean; asked: boolean }
+/** The one that runs or waits. */
+let whole: WholeTest | null = null;
 
 function inTurn(test: () => Promise<HwDetectReport>): Promise<HwDetectReport> {
   if (!inLine++) for (const l of listeners) l.running?.(true);
   const turn = line.then(test).finally(() => {
     if (!--inLine) for (const l of listeners) l.running?.(false);
   });
-  line = turn.catch(() => {});
+  line = turn.then(() => false, (e) => e instanceof NoAnswer);
   return turn;
 }
 
-/** Test everything (concurrent callers share one test; `progress` gets 0–100 from the caller that asked first). */
-export function detectHardware(progress?: Progress): Promise<HwDetectReport> {
-  whole ??= inTurn(() => runDetection(progress).finally(() => {
-    whole = null;
-  }));
-  return whole;
+/**
+ * Test everything (concurrent callers share one test; `progress` gets 0–100 from the caller that asked first). `asked`: false for
+ * a test that begins by itself. That one fails, and leaves everything as it is, when ffmpeg is there and doesn't say what it can do.
+ * One that somebody has asked for, if only while it was running, goes on with what has been said.
+ */
+export function detectHardware(progress?: Progress, { asked = true }: { asked?: boolean } = {}): Promise<HwDetectReport> {
+  if (!whole) {
+    const mine: WholeTest = { begun: false, asked, report: inTurn(() => {
+      mine.begun = true;
+      return runDetection(progress, { asked: () => mine.asked }).finally(() => {
+        whole = null;
+      });
+    }) };
+    whole = mine;
+  }
+  whole.asked ||= asked;
+  return whole.report;
 }
 
 /**
  * Test these devices (their keys) with everything, and whatever has changed by then; the others keep their results. A test of
- * everything that runs or waits does it as well. Without a report to start from it becomes one. It fails, and leaves the report as
- * it is, when ffmpeg doesn't say what it can do.
+ * everything that waits for its turn does it as well. One that has begun can be past them, so this one comes after it. (A look at the
+ * cards that meets a test goes by the report that is stored then, and needs no other one.) Without a report to start from it becomes
+ * a test of everything. It fails, and leaves the report as it is, when ffmpeg doesn't say what it can do.
  */
 export function testDevices(keys: string[], progress?: Progress): Promise<HwDetectReport> {
-  return whole ?? inTurn(() => runDetection(progress, keys));
+  return whole && !whole.begun ? whole.report : inTurn(() => runDetection(progress, { these: keys }));
 }
 
 /** Its test was broken off, by a restart or because something went wrong. (A card that hangs doesn't do that: it has an incomplete method.) */
@@ -764,40 +782,46 @@ export function watchHardware({ firstMs = watchTiming.firstMs, restMs }: { first
 
 /**
  * Compares the graphics cards with those of the last report, and tests what has changed or was left incomplete (everything when
- * there is no valid report: another ffmpeg build or other device settings). Answers whether there was something. `wanted`: whether
- * whoever looks is still there once the cards are known.
+ * there is no valid report: another ffmpeg build or other device settings). Answers whether there was something. That ffmpeg hasn't
+ * said what it can do is no failure, as with the programs that know the cards: there will be another look. `wanted`: whether whoever
+ * looks is still there once the cards are known.
  */
 async function lookAtCards({ progress, cards = () => hardwareTest.cards(), wanted = () => true }: { progress?: Progress; cards?: () => Cards; wanted?: () => boolean }): Promise<boolean> {
-  /** It has met a test: what that has left incomplete is for the next look. */
-  let met = false;
-  const untilNoTest = async () => {
-    for (; inLine; met = true) await line;
-  };
-  await untilNoTest();
+  /** It has met a test: what that has left is for the next look. `silent`: ffmpeg hasn't answered that one. */
+  let [met, silent] = [false, false];
+  while (inLine) [met, silent] = [true, await line];
   const now = cardList(await cards());
-  // (Somebody may have pressed "Detect hardware" or changed the device settings in the meantime.)
-  await untilNoTest();
-  if (!wanted()) return false;
+  // Somebody may have pressed "Detect hardware" or changed the device settings in the meantime. (Nothing is waited for between this
+  // and its own test: of two looks that have waited for the same one, the second is to meet that of the first.)
+  while (inLine) [met, silent] = [true, await line];
+  if (!wanted() || silent) return false;
   const last = getDetectReport(false);
   let found = true;
-  if (!last || (!met && brokenOff(last))) {
-    log.info(`${last ? 'The last hardware test was broken off' : 'There is no valid hardware test'}: testing everything`);
-    await detectHardware(progress);
-  } else {
-    const { devices, runsIn, test, gone } = compareCards(last, now);
-    const before = last.devices ?? [];
-    const incomplete = met ? [] : last.methods.filter((m) => m.incomplete).map((m) => m.deviceKey ?? m.id);
-    const names = (keys: string[]) => keys.map((key) => [...devices, ...before].find((d) => deviceKeyOf(d) === key)?.name ?? key).join(', ');
-    if (test.length) log.info(`New, with another driver or run in another way since the last hardware test: ${names(test)}`);
-    if (gone.length) log.info(`Gone since the last hardware test: ${names(gone)}`);
-    if (incomplete.length) log.info(`Not completely tested in the last hardware test: ${names(incomplete)}`);
-    found = test.length + gone.length + incomplete.length > 0;
-    // (A version that wasn't known before, or another number for a card, is only stored.)
-    if (found || !isDeepStrictEqual(devices, before) || runsIn !== (last.runsIn ?? null)) await testDevices([...test, ...incomplete], progress);
-    else log.debug('Hardware unchanged since the last hardware test');
+  let open = now.unanswered.length > 0;
+  try {
+    if (!last || (!met && brokenOff(last))) {
+      log.info(`${last ? 'The last hardware test was broken off' : 'There is no valid hardware test'}: testing everything`);
+      await detectHardware(progress, { asked: false });
+    } else {
+      const { devices, runsIn, test, gone } = compareCards(last, now);
+      const before = last.devices ?? [];
+      const incomplete = met ? [] : last.methods.filter((m) => m.incomplete).map((m) => m.deviceKey ?? m.id);
+      const names = (keys: string[]) => keys.map((key) => [...devices, ...before].find((d) => deviceKeyOf(d) === key)?.name ?? key).join(', ');
+      if (test.length) log.info(`New, with another driver or run in another way since the last hardware test: ${names(test)}`);
+      if (gone.length) log.info(`Gone since the last hardware test: ${names(gone)}`);
+      if (incomplete.length) log.info(`Not completely tested in the last hardware test: ${names(incomplete)}`);
+      found = test.length + gone.length + incomplete.length > 0;
+      // (A version that wasn't known before, or another number for a card, is only stored.)
+      if (found || !isDeepStrictEqual(devices, before) || runsIn !== (last.runsIn ?? null)) await testDevices([...test, ...incomplete], progress);
+      else log.debug('Hardware unchanged since the last hardware test');
+    }
+  } catch (e) {
+    if (!(e instanceof NoAnswer)) throw e;
+    log.warn(e.message);
+    open = true;
   }
   if (now.unanswered.length) log.info(`Nobody has said which graphics cards there are (${now.unanswered.join(', ')}): the last list still holds`);
-  tellWatches(found || now.unanswered.length > 0 || !!getDetectReport(false)?.incomplete);
+  tellWatches(found || open || !!getDetectReport(false)?.incomplete);
   return found;
 }
 
@@ -811,19 +835,30 @@ export async function detectIfChanged(progress?: Progress, force = false, cards?
   return true;
 }
 
-/** `asked`: only the devices with these keys. */
-async function runDetection(progress?: Progress, asked?: string[]): Promise<HwDetectReport> {
+/** `these`: only the devices with these keys. `asked`: whether somebody has asked for it by now. */
+async function runDetection(progress?: Progress, { these, asked = () => false }: { these?: string[]; asked?: () => boolean } = {}): Promise<HwDetectReport> {
   const t0 = Date.now();
   const platform = process.platform;
-  const versionOut = await cmd(config.ffmpeg, ['-hide_banner', '-version']);
-  const version = versionOut?.match(/ffmpeg version (\S+)/)?.[1] ?? null;
-  const hwaccels = parseHwaccels((await cmd(config.ffmpeg, ['-hide_banner', '-hwaccels'])) ?? '');
   /** The questions to which ffmpeg hasn't given a whole answer. */
-  const unsaid = versionOut === null ? ['-version'] : [];
+  const unsaid: string[] = [];
+  /** It could be started for one of them. If not, that is an answer too: there is none. */
+  let there = false;
+  const heard = (question: string, whole: boolean, started: boolean) => {
+    if (!whole) unsaid.push(question);
+    there ||= started;
+  };
+  const says = async (question: string) => {
+    const { status, stdout, stderr, failed } = await askTool(config.ffmpeg, ['-hide_banner', question], 5000);
+    heard(question, status === 0, failed === null);
+    return status === 0 ? stdout + stderr : null;
+  };
+  const versionOut = await says('-version');
+  const version = versionOut?.match(/ffmpeg version (\S+)/)?.[1] ?? null;
+  const hwaccels = parseHwaccels((await says('-hwaccels')) ?? '');
   const caps = async (kind: Parameters<typeof ffmpegCaps>[0]) => {
-    const answer = await ffmpegCaps(kind);
-    if (!answer.whole) unsaid.push(kind);
-    return answer.list;
+    const { list, whole, started } = await ffmpegCaps(kind);
+    heard(kind, whole, started);
+    return list;
   };
   const encoders = await caps('-encoders');
   const filters = await caps('-filters');
@@ -832,14 +867,19 @@ async function runDetection(progress?: Progress, asked?: string[]): Promise<HwDe
   const last = getDetectReport(false);
   const { devices, runsIn, test, gone } = last ? compareCards(last, list) : { ...list, test: [], gone: [] };
   /** The devices to test. null: all of them. */
-  const only = asked && last && !brokenOff(last) ? new Set([...asked, ...test]) : null;
+  const only = these && last && !brokenOff(last) ? new Set([...these, ...test]) : null;
   // With half a list a card would fail for good that has only been given a new driver, and a worker's other devices would lose
-  // their films. (Programs are slow while a computer starts or a driver is being installed.)
-  if (only && unsaid.length) {
+  // their films. (Programs are slow while a computer starts or a driver is being installed.) Somebody who asks for a test gets one
+  // all the same.
+  const goesOn = () => !only && (asked() || !there);
+  const noAnswer = (questions: string[]) => {
     tellWatches(true);
-    throw new Error(`ffmpeg hasn't said what it can do (${unsaid.join(', ')}), so nothing was tested`);
-  }
-  await askFeatures();
+    return new NoAnswer(`ffmpeg hasn't said what it can do (${questions.join(', ')}), so nothing was tested`);
+  };
+  // (A test of single devices leaves what is known from -hwaccels, and about the filters, as it is.)
+  const needed = only ? unsaid.filter((question) => question !== '-hwaccels') : unsaid;
+  if (needed.length && !goesOn()) throw noAnswer(needed);
+  if (!(await askFeatures(() => !!only || goesOn()))) throw noAnswer(['-h filter']);
   const features: FfmpegFeatures = { openclBt2390: ffmpegFeatures().openclBt2390, hasFilter: (f) => filters.has(f) };
   const said = { version, encoders: [...encoders].filter((e) => RELEVANT_ENCODER.test(e)).sort(), filters: [...filters].filter((f) => RELEVANT_FILTER.test(f)).sort() };
   // A report is for one ffmpeg build only. So in a test of single devices the rest stays as it is: there a question that has failed

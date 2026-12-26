@@ -546,6 +546,27 @@ test('a server that asks for a hardware test during such a one gets a whole one'
   assert.notEqual(w.reports[1].report.ranAt, report.ranAt);
 });
 
+// (Node stands for an ffmpeg that is there and doesn't say what it can do: every system starts it, and it knows none of the questions.)
+test('a worker whose ffmpeg doesn\'t say what it can do has no report from its first test, and doesn\'t test again at once; it does when the server asks', async () => {
+  const w = await program({ ffmpeg: process.execPath, cards: [], timing: { silenceMs: 60_000 }, onHello: welcome });
+  const [link] = w.links;
+  await w.until('the end of its first test', () => detection(link).length === 2, 30_000);
+  await w.until('the look that has waited for it', () => askedForCards(w) === 2);
+  await sleep(500);
+  assert.deepEqual([detection(link), askedForCards(w), w.reports.length], [[true, false], 2, 0]);
+  assert.match(w.said(), /Hardware detection failed: ffmpeg hasn't said what it can do/);
+  say(link, { type: 'detect' });
+  await w.until('its report', () => w.reports.length === 1, 30_000);
+  assert.deepEqual(w.reports[0].report.methods.filter((m) => m.works), []);
+});
+
+test('a server that asks for a hardware test while that first one is at it gets a report as well', async () => {
+  const w = await program({ ffmpeg: process.execPath, cards: [], cardsMs: 1500, timing: { silenceMs: 60_000 }, onHello: welcome });
+  await w.until('the last question of its first test', () => askedForCards(w) === 1, 30_000);
+  say(w.links[0], { type: 'detect' });
+  await w.until('its report', () => w.reports.length === 1, 30_000);
+});
+
 test('a worker that is stopped while it asks for its cards ends at once', async () => {
   const w = await program({ report: tested('1'), cards: [], cardsMs: 30_000, timing: { silenceMs: 60_000 }, onHello: welcome });
   await w.until('the question', () => askedForCards(w) === 1, 30_000);

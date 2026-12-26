@@ -553,6 +553,9 @@ test('compareCards', () => {
   assert.deepEqual(diff([rtx('1')], [{ ...rtx('1'), name: 'NVIDIA GeForce RTX 3060 Ti' }]), { test: [], gone: [] }, 'only its name');
   assert.deepEqual(diff([rtx('1')], [nvidia(1, 0, true), rtx('1', 1)]), { test: [deviceKeyOf(nvidia(1, 0, true))], gone: [] }, 'a second one');
   assert.deepEqual(diff([rtx('1')], [nvidia(1, 0, true)]), { test: [deviceKeyOf(nvidia(1, 0, true))], gone: [KEY] }, 'another one in its place');
+  // Another driver, and this time nobody has said the address: it is to be tested under the key that the list has.
+  const { test, devices } = compareCards({ devices: [rtx('1')] }, answer({ devices: [{ ...rtx('2'), pci: null }] }));
+  assert.deepEqual([test, devices], [[KEY], [rtx('2')]]);
 });
 
 test('what nobody has said of a card this time is as it was', () => {
@@ -708,6 +711,41 @@ if (process.platform !== 'darwin') {
     assert.deepEqual(heard, [true, false], 'until the last of them is over');
   });
 
+  test('a test of single cards shares one of everything only until that has begun: it can be past those cards', NVENC, async (t) => {
+    const { tried, letGo } = computer(t, { cards: cards(), waits: 1 });
+    const whole = detectHardware();
+    await until('the second card\'s turn', () => tried.includes('h264_nvenc on 1'));
+    const again = testDevices([keys[1]]);
+    assert.equal(detectHardware(), whole, 'whoever presses Detect still shares it');
+    letGo();
+    const { ranAt } = await whole;
+    tried.length = 0;
+    assert.deepEqual([(await again).ranAt, triedOn(tried)], [ranAt, ['on 0']]);
+  });
+
+  test('two looks at once: what has changed is tested once, also when both have waited for another test', NVENC, async (t) => {
+    computer(t, { cards: cards() });
+    await detectHardware();
+    const { tried } = computer(t, { cards: cards('2') });
+    const times = (list: string[]) => list.filter((x) => x === 'hevc_nvenc on 1').length;
+    assert.deepEqual([await Promise.all([detectIfChanged(), detectIfChanged()]), times(tried)], [[true, false], 1]);
+
+    // Both know the cards already, and wait for a test that hasn't seen the next driver.
+    const first = computer(t, { cards: cards('2'), waits: 0 });
+    let say = () => {};
+    const list = new Promise<HwDevice[]>((r) => (say = () => r(cards('3'))));
+    const looks = Promise.all([1, 2].map(() => detectIfChanged(undefined, false, () => list)));
+    await sleep(10);
+    const other = testDevices([keys[1]]);
+    await until('its turn', () => first.tried.includes('h264_nvenc on 0'));
+    say();
+    await sleep(10);
+    hardwareTest.cards = async () => cards('3');
+    first.letGo();
+    await other;
+    assert.deepEqual([await looks, times(first.tried), method('nvenc', 1)!.driverVersion], [[true, false], 1, '3']);
+  });
+
   test('a test of single cards tests those, and a card that is left out on purpose still counts', NVENC, async (t) => {
     computer(t, { cards: cards(), run: (_, card) => ({ ...fine, fps: card === 0 ? 200 : 100 }) });
     await detectHardware();
@@ -723,9 +761,15 @@ if (process.platform !== 'darwin') {
     assert.deepEqual(triedOn(tried), ['processor', 'on 0', 'on 1']);
   });
 
-  /** The converter, but it fails when it is asked this. (Windows doesn't start a script like a program: there it can't be asked anything.) */
-  const failsAt = (question: string) => (scripts ? script(`fails${question}`, `case "$*" in *${question}) echo ' V....D libx264  x'; exit 1;; esac\nexec '${ffmpeg}' "$@"`) : path.join(dir, 'gone'));
+  /** The converter, but it fails when it is asked this. (Windows doesn't start a script like a program: there it is one that knows none of the questions.) */
+  const failsAt = (question: string) => (scripts ? script(`fails${question}`, `case "$*" in *${question}) echo ' V....D libx264  x'; exit 1;; esac\nexec '${ffmpeg}' "$@"`) : process.execPath);
+  /** (That one fails at all of them each time.) */
+  const each = (...questions: string[]) => (scripts ? questions : questions.slice(0, 1));
   const { ffmpeg } = config;
+  /** How often the log has said that a look found an ffmpeg that didn't answer. */
+  const unsaid = () => recentLogLines(2000).filter((l) => /\[WARN\] hwdetect: .*ffmpeg hasn't said/.test(l)).length;
+  /** The last report as it is when its test was broken off: the next look makes up for that with a whole one. */
+  const brokenOff = (r: HwDetectReport): HwDetectReport => ({ ...r, incomplete: true, part: true });
 
   test('ffmpeg doesn\'t say what it can do while one card has a new driver: nothing is stored, and the next look tests that card', NVENC, async (t) => {
     t.after(() => void (config.ffmpeg = ffmpeg));
@@ -733,10 +777,14 @@ if (process.platform !== 'darwin') {
     const last = await detectHardware();
     learnAll();
     const { tried } = computer(t, { cards: cards('2') });
-    for (const question of ['-version', '-encoders', '-filters', '-pix_fmts']) {
+    for (const question of each('-version', '-encoders', '-filters', '-pix_fmts')) {
       config.ffmpeg = failsAt(question);
-      await assert.rejects(detectIfChanged(), /ffmpeg/, question);
-      assert.deepEqual([tried, stored()], [[], last], question);
+      const lines = unsaid();
+      // (Nothing has gone wrong with the look: it says so in the log, and there will be another one.)
+      assert.equal(await detectIfChanged(), true, question);
+      assert.deepEqual([tried, stored(), unsaid() - lines], [[], last, 1], question);
+      await assert.rejects(testDevices([keys[2]]), /ffmpeg hasn't said/, question);
+      assert.deepEqual([tried, stored(), unsaid() - lines], [[], last, 1], question);
     }
     // (A worker's films go by its report alone.)
     const usable = () => [method('nvenc', 0)!, method('nvenc', 1)!, method('none')!].map((m) => workerEncoderWorks(m.hwAccel, 'h264', m, stored()));
@@ -746,6 +794,72 @@ if (process.platform !== 'darwin') {
     assert.equal(await detectIfChanged(), true);
     assert.deepEqual([triedOn(tried), method('nvenc', 1)!.driverVersion, usable()], [['on 1'], '2', [true, true, true]]);
     assert.deepEqual([stored()!.ffmpeg, stored()!.incomplete], [last.ffmpeg, undefined]);
+
+    // Whatever else goes wrong is a failure.
+    computer(t, { cards: cards('3'), run: () => {
+      throw new Error('no more room');
+    } });
+    await assert.rejects(detectIfChanged(), /no more room/);
+  });
+
+  test('nor does a test of everything that nobody has asked for store half a list, with an earlier report or without one; the next look makes up for it', NVENC, async (t) => {
+    t.after(() => void (config.ffmpeg = ffmpeg));
+    computer(t, { cards: cards() });
+    const last = await detectHardware();
+    for (const before of [brokenOff(last), null]) {
+      const { tried } = computer(t, { cards: cards() });
+      setDetectReport(before);
+      learnAll();
+      for (const question of each('-version', '-hwaccels', '-encoders', '-filters', '-pix_fmts')) {
+        config.ffmpeg = failsAt(question);
+        const lines = unsaid();
+        assert.equal(await detectIfChanged(), true, question);
+        await assert.rejects(detectHardware(undefined, { asked: false }), /ffmpeg hasn't said/, question);
+        assert.deepEqual([tried, stored(), keys.map(speeds), unsaid() - lines], [[], before, [true, true, true], 1], question);
+      }
+      config.ffmpeg = ffmpeg;
+      assert.equal(await detectIfChanged(), true);
+      assert.deepEqual([triedOn(tried), stored()!.incomplete, stored()!.ffmpeg, stored()!.methods.filter((m) => m.works).length], [['processor', 'on 0', 'on 1'], undefined, last.ffmpeg, 3]);
+    }
+  });
+
+  test('somebody who presses Detect gets a test with what ffmpeg has said, also while one that nobody asked for is at it', NVENC, async (t) => {
+    t.after(() => void (config.ffmpeg = ffmpeg));
+    computer(t, { cards: cards() });
+    const last = await detectHardware();
+    config.ffmpeg = failsAt('-encoders');
+    /** The new report, which knows of no encoder for the cards. */
+    const half = (r: HwDetectReport | null) => [r === stored(), r!.ranAt !== last.ranAt, r!.ffmpeg.encoders.includes('h264_nvenc'), !!method('nvenc')!.works, r!.incomplete];
+    const goesOn = [true, true, false, false, undefined];
+    assert.deepEqual(half(await detectHardware()), goesOn, 'as ever');
+    setDetectReport(last);
+    assert.deepEqual([await detectIfChanged(undefined, true), half(stored())], [true, goesOn], 'and with Run now');
+    for (const before of [brokenOff(last), null]) {
+      setDetectReport(before);
+      let say: (() => void) | undefined;
+      hardwareTest.cards = () => new Promise((r) => (say = () => r(cards())));
+      const look = detectIfChanged(undefined, false, () => cards());
+      await until('the last question of its test', () => !!say);
+      const pressed = detectHardware();
+      say!();
+      assert.deepEqual([half(await pressed), await look], [goesOn, true]);
+    }
+  });
+
+  test('an ffmpeg that isn\'t there is an answer: also a test that nobody asked for says so', NVENC, async (t) => {
+    t.after(() => void (config.ffmpeg = ffmpeg));
+    const { tried } = computer(t, { cards: cards() });
+    const last = await detectHardware();
+    tried.length = 0;
+    config.ffmpeg = path.join(dir, 'gone');
+    for (const before of [brokenOff(last), null]) {
+      setDetectReport(before);
+      assert.equal(await detectIfChanged(), true);
+      const { methods, incomplete, ffmpeg: { version, encoders } } = stored()!;
+      assert.deepEqual([tried, incomplete, version, encoders], [[], undefined, null, []]);
+      assert.deepEqual(methods.filter((m) => m.deviceKey).map((m) => [m.available, m.error]), Array(3).fill([false, `ffmpeg not found at ${config.ffmpeg}`]));
+      assert.equal(await detectIfChanged(), false, 'that was all');
+    }
   });
 
   test('a look that ffmpeg hasn\'t answered is made up for by a watch, whoever has looked', NVENC, async (t) => {
@@ -771,18 +885,44 @@ if (process.platform !== 'darwin') {
     await sleep(50);
     // Nothing is open, so it wouldn't look again by itself. The scheduled task does.
     update('2');
-    await assert.rejects(detectIfChanged(), /ffmpeg/);
+    const [last, lines] = [stored(), unsaid()];
+    assert.equal(await detectIfChanged(), true);
+    assert.deepEqual([stored(), unsaid() - lines], [last, 1]);
     config.ffmpeg = ffmpeg;
     await tested();
     // Now it is the watch that looks.
-    const warned = () => recentLogLines(2000).filter((l) => /\[WARN\] hwdetect: .*ffmpeg/.test(l)).length;
-    const before = warned();
+    const before = unsaid();
     update('3');
-    await until('its look', () => warned() > before);
+    await until('its look', () => unsaid() > before);
     assert.equal(method('nvenc', 1)!.driverVersion, '2');
     config.ffmpeg = ffmpeg;
     await tested();
     assert.deepEqual(triedOn(tried), ['on 1']);
+  });
+
+  test('so is a test of everything, and not at once by a look that has only waited for it', NVENC, async (t) => {
+    const timing = { ...watchTiming };
+    t.after(() => {
+      Object.assign(watchTiming, timing);
+      config.ffmpeg = ffmpeg;
+    });
+    const { tried } = computer(t, { cards: cards() });
+    let asked = 0;
+    hardwareTest.cards = async () => (asked++, cards());
+    Object.assign(watchTiming, { soonMs: 1500, hourMs: 60_000 });
+    config.ffmpeg = failsAt('-encoders');
+    // As at a start without a report: a test begins by itself, and the watch looks for the first time.
+    const alone = detectHardware(undefined, { asked: false });
+    t.after(watchHardware({ firstMs: 0 }));
+    await assert.rejects(alone, /ffmpeg hasn't said/);
+    const from = performance.now();
+    await sleep(700);
+    assert.deepEqual([asked, testing, stored()], [2, false, null], 'once for the test, once for the look');
+    config.ffmpeg = ffmpeg;
+    await until('its next look', () => !testing && stored()?.incomplete === undefined && !!method('nvenc', 1)?.works);
+    const ms = performance.now() - from;
+    assert.ok(ms > 1400, `after ${ms} ms`);
+    assert.deepEqual(triedOn(tried), ['processor', 'on 0', 'on 1']);
   });
 
   test('hardware that works after a test of its card alone is switched on by itself', NVENC, async (t) => {

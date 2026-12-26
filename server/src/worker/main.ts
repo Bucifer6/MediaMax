@@ -54,7 +54,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   /** Hardware tests are running: all of them, or those of single cards. */
   let detecting = false;
-  /** All of them have been asked for here, and that isn't over yet. */
+  /** The server has asked for all of them, and that isn't over yet. */
   let asked = false;
   /** Ends the look at its graphics cards. It begins when the server has let this worker in, and not again with each connection. */
   let endWatch: (() => void) | null = null;
@@ -105,12 +105,14 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     },
   });
 
-  const detect = async () => {
+  /** Test everything. `wanted`: the server says so, which it does when somebody there has pressed "Detect hardware". */
+  const detect = async (wanted: boolean) => {
     if (asked) return;
-    asked = true;
+    asked = wanted;
     log.info('Detecting transcoding hardware…');
-    const report = await detectHardware().catch((e: unknown) => log.error('Hardware detection failed', e));
-    asked = false;
+    // (One that begins by itself fails when ffmpeg doesn't answer, and the watch makes up for it.)
+    const report = await detectHardware(undefined, { asked: wanted }).catch((e: unknown) => (wanted ? log.error('Hardware detection failed', e) : log.warn(`Hardware detection failed: ${(e as Error).message}`)));
+    if (wanted) asked = false;
     if (report) log.info(`Hardware detection: ${report.recommendation.reason}`);
   };
 
@@ -161,12 +163,12 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         // An older server would take a card that waits for its turn for a broken one: it gets the report of a whole test only.
         if (cached && (partReports || !(detecting || cached.part))) void postReport(cached);
         // (A test that is running sends its report when it is over.)
-        else if (!detecting) void detect();
+        else if (!detecting) void detect(false);
         endWatch ??= watchHardware({ firstMs: 0, restMs: LOOK_MS });
         break;
       }
       case 'ping': send({ type: 'pong' }); break;
-      case 'detect': void detect(); break;
+      case 'detect': void detect(true); break;
       case 'job.start': if (Array.isArray(m.args)) startJob(m.jobId, m.args); break;
       case 'job.signal': {
         const job = jobs.get(m.jobId);
