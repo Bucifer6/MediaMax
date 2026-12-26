@@ -5,7 +5,7 @@ import type { SourceQuery, SourceSearchKind, SourceStartRequest, SourceStartResp
 import type { AuthContext } from '../services/auth.js';
 import { remoteAddr, requireUser } from '../http.js';
 import { badRequest, HttpError, notFound } from '../util/errors.js';
-import { safeFetch } from '../util/net.js';
+import { keyedFetch, safeFetch } from '../util/net.js';
 import { assertCanStartSession, assertRemoteAllowed } from '../services/playback.js';
 import {
   autoPick, catalogRows, findStreams, hlsIndex, hlsUrl, isHlsToken, playFor, queryForItem, resolveToken, resultInfo, rewritePlaylist,
@@ -84,7 +84,8 @@ async function relay(req: FastifyRequest, reply: FastifyReply, ctx: AuthContext,
 }
 
 /**
- * Opens the source: through the SSRF guard unless the plugin declared home-network URLs. Gives up when no response
+ * Opens the source: through the SSRF guard unless the plugin declared home-network URLs. Either way a redirect to
+ * another host is followed without the plugin's key headers. Gives up when no response
  * headers arrive within 15 s; once they have, the body streams for as long as `signal` allows.
  */
 async function fetchSource(r: ResolvedStream, headers: Record<string, string>, signal: AbortSignal, ms = 15000): Promise<Response> {
@@ -97,7 +98,7 @@ async function fetchSource(r: ResolvedStream, headers: Record<string, string>, s
     ctrl.abort();
   }, ms);
   try {
-    return r.allowPrivate ? await fetch(r.url, { headers, signal: ctrl.signal, redirect: 'follow' }) : await safeFetch(r.url, { headers, signal: ctrl.signal });
+    return r.allowPrivate ? await keyedFetch(r.url, { headers, signal: ctrl.signal }, 'dropKey') : await safeFetch(r.url, { headers, signal: ctrl.signal });
   } catch (e) {
     if (timedOut) throw new HttpError(504, 'The source did not answer in time', 'source_timeout');
     throw e;

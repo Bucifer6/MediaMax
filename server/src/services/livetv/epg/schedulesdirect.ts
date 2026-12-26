@@ -12,6 +12,7 @@
 import { CONTACT_USER_AGENT } from '../../../util/userAgent.js';
 import crypto from 'node:crypto';
 import { trimTrailingSlashes } from '../../../util/misc.js';
+import { keyedFetch } from '../../../util/net.js';
 
 const SD_DEFAULT_BASE = 'https://json.schedulesdirect.org/20141201';
 /** Overridable for tests and self-hosted mirrors. */
@@ -110,7 +111,7 @@ export class SdClient {
 
   private async raw<T>(method: string, path: string, body: unknown, token: string | null): Promise<T> {
     this.requests++;
-    const res = await fetch(this.base + path, {
+    const res = await keyedFetch(this.base + path, {
       method,
       headers: { 'User-Agent': SD_USER_AGENT, Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { token } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,

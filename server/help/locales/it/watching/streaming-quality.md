@@ -8,13 +8,15 @@ related: buffering, why-transcoding, playing-videos
 order: 2
 ---
 
-## Auto (l'impostazione predefinita) {#auto-the-default}
+## Auto {#auto-the-default}
+
+I nuovi account partono con *Originale*. Scegli **Auto** nel menu della qualità del player, oppure impostala come predefinita in **Impostazioni → Riproduzione → Qualità dello streaming**.
 
 Con **Auto**, il player misura la tua connessione quando parte un video e continua a misurarla mentre guardi:
 
 - Se il file originale è adatto alla tua connessione e il tuo dispositivo può riprodurlo, viene riprodotto così com'è (**Riproduzione diretta**), alla massima qualità.
 - Altrimenti, al suo posto parte una copia equivalente del titolo che sia adatta (vedi [Un'altra copia del titolo](help:why-transcoding#another-copy)). Se non ce n'è una, il server converte il video in una qualità adatta.
-- Quando la connessione peggiora, la qualità scende rapidamente così il video non si ferma. Un messaggio te lo segnala, per esempio *"Qualità ridotta a 720p per la velocità della connessione"*.
+- Quando la connessione peggiora, la qualità scende rapidamente così il video non si ferma. Un messaggio te lo segnala, per esempio *"Qualità ridotta a 720p per la velocità della connessione"*. Quando è il server a essere lento, il messaggio lo dice (vedi [Un'immagine più piccola](help:buffering#smaller-picture)).
 - Quando la connessione migliora, la qualità risale un livello alla volta, fino a tornare al file originale quando è di nuovo adatto.
 
 ## Scegliere una qualità fissa {#choosing-a-fixed-quality}

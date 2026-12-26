@@ -4901,6 +4901,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.segmentTools.frighteningScenes': 'Scene înfricoșătoare',
   'web.subtitleOverlay.subtitleDownloadFailed': 'Descărcarea subtitrării a eșuat ({status})',
   'web.useAdaptive.loweredQualityToDue': 'Calitatea a fost redusă la {label} din cauza vitezei conexiunii',
+  'web.useAdaptive.loweredQualityServer': 'Calitatea a fost redusă la {label} deoarece serverul convertește prea încet',
   'web.useAdaptive.qualityRaisedTo': 'Calitatea a crescut la {label}',
   'web.useAdaptive.loweredQualityDueTo': 'Calitatea a fost redusă{value} din cauza vitezei conexiunii',
   'web.useAdaptive.connectionImprovedBackTo': 'Conexiunea s-a îmbunătățit: înapoi la calitatea originală',
@@ -6855,6 +6856,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.importText.readingPlexMetadata': 'Se citesc metadatele Plex: {name} ({n} din {total})',
   'admin.importText.applyingMetadata': 'Se aplică metadatele ({n} din {total})',
   'admin.importText.downloadingArtwork': 'Se descarcă imaginile ({n} din {total})',
+  'admin.arrText.redirected': 'Adresa {app} redirecționează în altă parte, către {host}. Cheia API nu a fost trimisă acolo. Introdu adresa la care răspunde direct {app}.',
   // Phone app: server administration (app.admin.*).
   'app.admin.serverAdmin': 'Administrare server',
   'app.admin.serverAdminDetail': 'Utilizatori, biblioteci, setări',

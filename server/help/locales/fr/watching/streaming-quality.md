@@ -8,13 +8,15 @@ related: buffering, why-transcoding, playing-videos
 order: 2
 ---
 
-## Auto (par défaut) {#auto-the-default}
+## Auto {#auto-the-default}
+
+Les nouveaux comptes commencent avec *Original*. Choisissez **Auto** dans le menu de qualité du lecteur, ou définissez-la par défaut dans **Paramètres → Lecture → Qualité de streaming**.
 
 Avec **Auto**, le lecteur mesure votre connexion au démarrage d’une vidéo et continue de la mesurer pendant que vous regardez :
 
 - Si le fichier d’origine passe sur votre connexion et que votre appareil sait le lire, il est lu tel quel (**lecture directe**), en pleine qualité.
 - Sinon, une copie équivalente du titre qui convient est lue à sa place (voir [Une autre copie du titre](help:why-transcoding#another-copy)). S’il n’y en a pas, le serveur convertit la vidéo dans une qualité adaptée.
-- Quand la connexion se dégrade, la qualité baisse rapidement pour que la vidéo ne s’arrête pas. Un message l’indique, par exemple *« Qualité abaissée à 720p en raison de la vitesse de connexion »*.
+- Quand la connexion se dégrade, la qualité baisse rapidement pour que la vidéo ne s’arrête pas. Un message l’indique, par exemple *« Qualité abaissée à 720p en raison de la vitesse de connexion »*. Quand c’est le serveur qui est lent, le message le dit (voir [Une image plus petite](help:buffering#smaller-picture)).
 - Quand la connexion s’améliore, la qualité remonte d’un cran à la fois, jusqu’au fichier d’origine quand il passe de nouveau.
 
 ## Choisir une qualité fixe {#choosing-a-fixed-quality}

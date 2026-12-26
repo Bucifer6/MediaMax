@@ -32,6 +32,18 @@ export const LEGACY_APP_SCHEME = 'mediamax';
 export const HEADER_PREFIX = 'X-Kinora-';
 export const LEGACY_HEADER_PREFIX = 'X-MediaMax-';
 
+/**
+ * Sent with each part of a film in Auto whose picture is converted: a ConverterWord about the size that the part has. Without it
+ * there is nothing to say (or the server is an older one).
+ */
+export const CONVERTER_HEADER = 'X-Kinora-Converter';
+/**
+ * `helping`: the converter is slower than the film, but a faster setting is still to come, or has only just come: a smaller size
+ * isn't needed yet. `slow`: it is, and nothing makes it faster at this size. `free`: nothing the server knows speaks against
+ * the next larger size.
+ */
+export type ConverterWord = 'helping' | 'slow' | 'free';
+
 export interface ApiError {
   /**
    * Stable code clients map to translated text (the message stays English). Sign-in ones: `invalid_credentials`,

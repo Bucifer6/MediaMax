@@ -39,6 +39,11 @@
  * 3. `downloadStatusText` — Requests, the download tooltip (`r.download.status`, server/src/services/requests.ts and
  *    arr/dashboard.ts): the *arr queue status (queued, paused, downloading, completed, failed, warning, delay,
  *    downloadClientUnavailable, fallback, unknown) or "N downloads".
+ *
+ * 4. `arrErrorText` — wherever an *arr error is shown (Admin → Media automation and Downloads, Requests, toasts through
+ *    `errorMessage`; server/src/services/arr/client.ts), also in the middle of other errors ("Films: …; Films 4K: …"):
+ *    "The Radarr address redirects elsewhere, to host. The API key was not sent there. Enter the address Radarr itself
+ *    answers on." Every other *arr error is kept (much of them is the app's own words).
  */
 import { formatLocale, t as tr, type MessageKey } from '../i18n';
 import { translateFilmNote, translateReason } from '../i18n/core';
@@ -225,4 +230,13 @@ const DOWNLOAD_RULES: Rule[] = [
 /** A download's *arr queue status (Requests tooltip) in the viewer's language. */
 export function downloadStatusText(text: string): string {
   return applyRules(DOWNLOAD_RULES, text.trim()) ?? text;
+}
+
+/* -------------------------------- *arr errors -------------------------------- */
+
+const ARR_REDIRECTED = /The (\S+) address redirects elsewhere, to (\S+)\. The API key was not sent there\. Enter the address \1 itself answers on\./g;
+
+/** An *arr error in the viewer's language, where it is one of ours. */
+export function arrErrorText(text: string): string {
+  return text.replace(ARR_REDIRECTED, (_all, app: string, host: string) => tr('admin.arrText.redirected', { app, host }));
 }

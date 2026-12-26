@@ -14,6 +14,7 @@ import { getSettings } from '../settings.js';
 import { checkResponse, ProviderError, runChain } from './chain.js';
 import { openaiUrl, trimTrailingSlashes } from './llm.js';
 import { warnIgnoredProgramSetting } from '../../util/programSettings.js';
+import { keyedFetch } from '../../util/net.js';
 import { allowedProviders } from './hosted.js';
 
 const voiceDir = () => {
@@ -100,7 +101,7 @@ async function renderOnce(p: AiTtsProvider, text: string, out: string): Promise<
     const b = trimTrailingSlashes(p.url || 'https://api.elevenlabs.io').replace(/\/v1$/, '');
     const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'audio/mpeg' };
     if (p.apiKey) headers['xi-api-key'] = p.apiKey;
-    res = await fetch(`${b}/v1/text-to-speech/${encodeURIComponent(p.voice!)}?output_format=mp3_44100_128`, {
+    res = await keyedFetch(`${b}/v1/text-to-speech/${encodeURIComponent(p.voice!)}?output_format=mp3_44100_128`, {
       method: 'POST', headers, signal, body: JSON.stringify({ text: input, model_id: p.model || 'eleven_flash_v2_5' }),
     });
   } else {

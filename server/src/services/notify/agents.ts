@@ -9,7 +9,7 @@ import { getKv, getSettings } from '../settings.js';
 import { logger } from '../../util/log.js';
 import { sendMail } from './smtp.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
-import { fetchFailure } from '../../util/net.js';
+import { fetchFailure, keyedFetch } from '../../util/net.js';
 import { AGENT_KINDS } from './kinds.js';
 
 const log = logger('notify');
@@ -28,8 +28,8 @@ export interface NotifyMessage {
 
 const UA = () => USER_AGENT;
 
-async function post(url: string, body: unknown, headers: Record<string, string> = {}) {
-  const res = await fetch(url, {
+async function post(url: string, body: unknown, headers: Record<string, string> = {}, send: (url: string, init: RequestInit) => Promise<Response> = fetch) {
+  const res = await send(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'User-Agent': UA(), ...headers },
     body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -86,7 +86,7 @@ async function sendWith(agent: NotificationAgent, m: NotifyMessage): Promise<voi
       return post(server, { topic: c.topic, title: m.title, message: plain(m), ...(m.url ? { click: m.url } : {}), tags: [m.event.split('.')[0]] }, c.token ? { Authorization: `Bearer ${c.token}` } : {});
     }
     case 'gotify':
-      return post(`${trimTrailingSlashes(c.server)}/message`, { title: m.title, message: plain(m), priority: Number(c.priority) || 5 }, { 'X-Gotify-Key': c.token });
+      return post(`${trimTrailingSlashes(c.server)}/message`, { title: m.title, message: plain(m), priority: Number(c.priority) || 5 }, { 'X-Gotify-Key': c.token }, keyedFetch);
     case 'pushover':
       return post('https://api.pushover.net/1/messages.json', { token: c.token, user: c.userKey, title: m.title, message: plain(m), ...(m.url ? { url: m.url } : {}) });
     case 'email': {

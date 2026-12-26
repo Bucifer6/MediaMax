@@ -9,6 +9,9 @@ import type { PartLimits } from './filmRuns.js';
 /** Parts closer together than this follow each other. Not "up to": a part can be one second long, and one that is missing is a gap. */
 const TOUCH_MS = 1000;
 
+/** Whatever comes sooner than this after a start, a skip or a change of quality belongs to the same request. */
+const SAME_REQUEST_MS = 50;
+
 /** The speed that a player says it plays at. Anything it can't be, or nothing at all, counts as the normal one. */
 const speedOf = (rate: unknown) => (typeof rate === 'number' && rate >= 0.25 && rate <= 4 ? rate : 1);
 
@@ -21,6 +24,8 @@ export class FilmInHand {
   /** What the player reported last since then, and when. */
   private place: { ms: number; playing: boolean; rate: number; at: number } | null = null;
   private hasReported = false;
+  /** The value right before the latest start, skip or change of quality. */
+  private had: number | null = null;
 
   /** `partMs`: the length of the film's parts. `startedAt`: when the last start, skip or change of quality was. */
   constructor(private readonly partMs: number, public startedAt: number) {}
@@ -30,6 +35,7 @@ export class FilmInHand {
    * in the part the skip goes to, which begins at `toMs`: a player tells of its skip just before it asks for that part.
    */
   started(now: number, toMs = NaN): void {
+    this.had = this.value(now);
     this.startedAt = now;
     this.stretches = [];
     if (this.place && !(this.place.ms >= toMs && this.place.ms < toMs + this.partMs)) this.place = null;
@@ -41,6 +47,7 @@ export class FilmInHand {
    * it had goes on from where that began.
    */
   changed(fromMs: number, now: number): void {
+    this.had = this.value(now);
     this.startedAt = now;
     this.lacks(fromMs, Infinity);
   }
@@ -98,6 +105,14 @@ export class FilmInHand {
     if (!s) return null;
     const played = place.playing ? Math.max(0, now - place.at) * place.rate : 0;
     return Math.max(0, s.until - Math.max(place.ms, s.from) - played);
+  }
+
+  /**
+   * The value before the start, skip or change of quality that is going on now, for the player can throw most of it away with that.
+   * (Of a change that begins with the stream header of the new quality it is the value itself: only parts are told of here.)
+   */
+  before(now: number): number | null {
+    return now - this.startedAt < SAME_REQUEST_MS ? this.had : this.value(now);
   }
 
   /** Whether this player has ever reported a position. */

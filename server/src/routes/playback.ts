@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { DownloadQuality, PlaybackPrepareRequest, PlaybackRequest, ProgressReport } from '@mediamax/shared';
+import { CONVERTER_HEADER, type DownloadQuality, type PlaybackPrepareRequest, type PlaybackRequest, type ProgressReport } from '@mediamax/shared';
 import { db } from '../db.js';
 import { clientHints, requireAdmin, requireUser, remoteAddr, requireActingUser } from '../http.js';
 import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, countEncoders, encoderLoad, getSession, listSessions, partAsked, sessionProgress, sessionSeeked, startPlayback, stopSession, touchSession, type AskedPart, type PlaySession } from '../services/playback.js';
@@ -363,6 +363,9 @@ export async function serveHls(req: FastifyRequest<{ Params: { sessionId: string
       return r.body;
     }
     reply.type(r.type).header('Cache-Control', 'private, max-age=600');
+    // The player chooses the size. It sees that it runs short, but only from here whether that is because of the converter.
+    const word = part && s.abr.converterWord(part.quality!);
+    if (word) reply.header(CONVERTER_HEADER, word);
     return metered(reply, s, r.path, part);
   }
   const job = s.job ?? liveJobBySession.get(s.id);

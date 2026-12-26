@@ -1,7 +1,20 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.58
+version: 1.0.60
 ---
+
+**Auto si ferma meno con un server lento · 1.0.60**
+
+- **Auto sa quando a essere lento è il server.** Quando il server convertiva un film un po' più lentamente della riproduzione, Auto dava la colpa alla tua connessione, buttava via quello che era già caricato e cambiava risoluzione di continuo. Ora aspetta un momento quando un'impostazione più veloce è in arrivo. Se niente rende più veloce il server, scende di un livello e tiene quello che è già caricato. Nella nostra prova l'immagine è rimasta ferma 1,3 secondi nei primi quattro minuti, invece di 11-25. Funziona nel browser e nelle app TV per Samsung, LG e Hisense.
+- **Il messaggio dice perché.** Per esempio *"Qualità ridotta a 720p perché il server converte troppo lentamente"*. Prima diceva sempre che era la connessione.
+- **Il film successivo parte bene più spesso.** Quando Auto lascia una risoluzione perché il server era troppo lento, Vibe se lo ricorda, e i film successivi dello stesso tipo partono con quello che il server riesce a gestire, anche nelle app per telefono e TV. Una connessione lenta non conta.
+- **Per risalire ci vuole di più.** Dopo un passo del genere Auto aspetta che il server abbia avuto margine in abbondanza per cinque minuti di film. Su un server che arriva solo a metà della velocità del film, il primo film resta ancora fermo a lungo; in quello successivo le pause sono molto più brevi.
+
+**Chiavi API che restano al loro posto · 1.0.59**
+
+- **Un reindirizzamento non porta più con sé la chiave.** Quando l'indirizzo di un servizio nelle tue impostazioni reindirizza a un altro server, quel server non riceve più la chiave API del servizio. Vale per Radarr, Sonarr, Lidarr, Readarr, Bazarr, Gotify, Anthropic, Gemini, ElevenLabs, OpenSubtitles, Subs.ro, Schedules Direct e IntroDB. Un indirizzo che passa solo da http a https, con lo stesso nome, funziona come prima.
+- **L'errore dice dove porta l'indirizzo.** Mostra il server a cui reindirizza, così puoi inserire l'indirizzo a cui il servizio risponde direttamente. Se vedi questo errore dopo l'aggiornamento, quel server potrebbe aver già ricevuto la chiave in passato: creane una nuova nel servizio stesso.
+- **Plugin di esempio per Jellyfin, Emby e Plex.** La stessa correzione è nella versione 1.0.1 di Other media servers. Non fa parte di questo aggiornamento: se hai installato il plugin, installa la nuova versione dal codice sorgente di Vibe.
 
 **Film che continuano anche quando il server è occupato · 1.0.58**
 

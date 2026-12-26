@@ -4799,6 +4799,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'web.segmentTools.frighteningScenes': 'Escenas aterradoras',
   'web.subtitleOverlay.subtitleDownloadFailed': 'Error al descargar los subtítulos ({status})',
   'web.useAdaptive.loweredQualityToDue': 'Calidad reducida a {label} por la velocidad de conexión',
+  'web.useAdaptive.loweredQualityServer': 'Calidad reducida a {label} porque el servidor convierte demasiado despacio',
   'web.useAdaptive.qualityRaisedTo': 'Calidad aumentada a {label}',
   'web.useAdaptive.loweredQualityDueTo': 'Calidad reducida{value} por la velocidad de conexión',
   'web.useAdaptive.connectionImprovedBackTo': 'La conexión mejoró: de vuelta a la calidad original',
@@ -6665,6 +6666,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.importText.readingPlexMetadata': 'Leyendo metadatos de Plex: {name} ({n} de {total})',
   'admin.importText.applyingMetadata': 'Aplicando metadatos ({n} de {total})',
   'admin.importText.downloadingArtwork': 'Descargando imágenes ({n} de {total})',
+  'admin.arrText.redirected': 'La dirección de {app} redirige a otro sitio: {host}. No se ha enviado allí la clave de API. Introduce la dirección en la que responde directamente {app}.',
   // Phone app: server administration (app.admin.*).
   'app.admin.serverAdmin': 'Administración del servidor',
   'app.admin.serverAdminDetail': 'Usuarios, bibliotecas, ajustes',

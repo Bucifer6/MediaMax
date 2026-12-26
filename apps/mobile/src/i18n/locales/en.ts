@@ -5044,6 +5044,7 @@ export const en = {
   'web.segmentTools.frighteningScenes': 'Frightening scenes',
   'web.subtitleOverlay.subtitleDownloadFailed': 'Subtitle download failed ({status})',
   'web.useAdaptive.loweredQualityToDue': 'Lowered quality to {label} due to connection speed',
+  'web.useAdaptive.loweredQualityServer': 'Lowered quality to {label} because the server converts too slowly',
   'web.useAdaptive.qualityRaisedTo': 'Quality raised to {label}',
   'web.useAdaptive.loweredQualityDueTo': 'Lowered quality{value} due to connection speed',
   'web.useAdaptive.connectionImprovedBackTo': 'Connection improved: back to original quality',
@@ -7002,6 +7003,7 @@ export const en = {
   'admin.importText.readingPlexMetadata': 'Reading Plex metadata: {name} ({n} of {total})',
   'admin.importText.applyingMetadata': 'Applying metadata ({n} of {total})',
   'admin.importText.downloadingArtwork': 'Downloading artwork ({n} of {total})',
+  'admin.arrText.redirected': 'The {app} address redirects elsewhere, to {host}. The API key was not sent there. Enter the address {app} itself answers on.',
   // Phone app: server administration (app.admin.*).
   'app.admin.serverAdmin': 'Server admin',
   'app.admin.serverAdminDetail': 'Users, libraries, settings',
