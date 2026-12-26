@@ -10,13 +10,14 @@
  * out keeps its place in the deck (see Session.gone): members page through the deck by position, so positions never
  * move during a session.
  */
+import crypto from 'node:crypto';
 import type { Item, MatchDeckResponse, MatchMember, MatchResult, MatchSessionState, MatchSettings, MatchVote, CreateMatchRequest, User } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
 import { itemsByIds } from '../items.js';
 import { imageUrl } from '../images.js';
 import { events } from '../events.js';
 import { getUser } from '../auth.js';
-import { badRequest, conflict, forbidden, notFound } from '../../util/errors.js';
+import { badRequest, conflict, forbidden, notFound, retryLater } from '../../util/errors.js';
 import { newId } from '../../util/ids.js';
 import { parseJson } from '../../util/misc.js';
 import { clampList, groupAccess, numOrNull, rngFor, shuffle } from './common.js';
@@ -29,6 +30,9 @@ const MAX_SESSIONS = 200;
 const MAX_PER_HOST = 3;
 const MAX_MEMBERS = 12;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** Wrong join codes a person gets per window (as for watch-together rooms). */
+const JOIN_MISS_LIMIT = 10;
+const JOIN_MISS_WINDOW_MS = 10 * 60_000;
 
 interface MemberRec {
   userId: string;
@@ -63,10 +67,12 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>();
+const joinMisses = new Map<string, number[]>();
 let timer: NodeJS.Timeout | null = null;
 
 export function _resetMatches() {
   sessions.clear();
+  joinMisses.clear();
 }
 
 /* ------------------------------- rules ------------------------------- */
@@ -226,7 +232,7 @@ const memberUsers = (s: Session): User[] => [...s.members.keys()].map((id) => {
 function newCode(): string {
   for (;;) {
     let c = '';
-    for (let i = 0; i < 6; i++) c += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    for (let i = 0; i < 6; i++) c += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
     if (![...sessions.values()].some((s) => s.code === c)) return c;
   }
 }
@@ -400,9 +406,16 @@ function announce(s: Session, found: MatchResult[]) {
 }
 
 export function joinMatch(user: User, code: string): MatchSessionState {
+  const now = Date.now();
+  const misses = (joinMisses.get(user.id) ?? []).filter((t) => now - t < JOIN_MISS_WINDOW_MS);
+  if (misses.length >= JOIN_MISS_LIMIT) throw retryLater(429, 'Too many wrong codes. Wait a few minutes and try again.', 'rate_limited', (misses[0] + JOIN_MISS_WINDOW_MS - now) / 1000);
   const c = String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const s = [...sessions.values()].find((x) => x.code === c && !x.ended);
-  if (!s) throw notFound('No match session with that code');
+  if (!s) {
+    if (joinMisses.size > 10_000) joinMisses.clear();
+    joinMisses.set(user.id, [...misses, now]);
+    throw notFound('No match session with that code');
+  }
   getSession(s.id);
   s.touchedAt = Date.now();
   if (!s.members.has(user.id)) {
