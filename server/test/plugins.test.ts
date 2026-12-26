@@ -126,6 +126,37 @@ test('plugin route parameters arrive decoded once: a literal % is a value, not a
   assert.deepEqual((await echo('caf%C3%A9')).json(), { v: 'café' });
 });
 
+test('plugin routes see an administrator behind a media token as an ordinary user', async t => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser, issueToken } = await import('../src/services/auth.ts');
+  const { pluginsDir, loadAll } = await import('../src/services/plugins.ts');
+  const app = await buildApp();
+  t.after(() => app.close());
+  const admin = await createUser({ username: 'plugin-acting', password: 'password123', isAdmin: true });
+  const session = { authorization: 'Bearer ' + issueToken(admin.id, { deviceId: 'plugin-acting-device' }).token };
+  const id = 'example.acting';
+  const dir = path.join(pluginsDir(), id);
+  fs.mkdirSync(path.join(dir, 'ui'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'ui/index.html'), 'Plugin page');
+  fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ id, name: id, version: '1', main: 'index.cjs', adminPage: 'ui/index.html', capabilities: ['routes', 'adminPage'] }));
+  fs.writeFileSync(path.join(dir, 'index.cjs'), `exports.activate = ctx => {
+    for (const auth of ['user', 'public', 'admin']) ctx.http.route('GET', '/' + auth, (r) => (r.user ? r.user.username + ' ' + r.user.isAdmin : 'nobody'), { auth });
+  };`);
+  await loadAll();
+  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/plugins/${id}/enable`, headers: session })).statusCode, 200);
+  const get = (route: string, headers = {}) => app.inject({ url: `/api/v1/plugins/${id}/${route}`, headers });
+  const media = (await app.inject({ url: '/api/v1/auth/url-token', headers: session })).json().token;
+  for (const route of ['user', 'public', 'admin']) assert.equal((await get(route, session)).body, 'plugin-acting true', route);
+  assert.equal((await get('public')).body, 'nobody');
+  assert.equal((await get(`user?token=${media}`)).body, 'plugin-acting false');
+  assert.equal((await get(`public?token=${media}`)).body, 'plugin-acting false');
+  assert.equal((await get(`admin?token=${media}`)).statusCode, 403);
+  // The page token of the plugin's own admin page keeps its administrator.
+  const list = await app.inject({ url: '/api/v1/admin/plugins', headers: session });
+  const page = new URL(list.json().find((p: { manifest: { id: string } }) => p.manifest.id === id).adminPageUrl, 'http://localhost').search;
+  for (const route of ['user', 'admin']) assert.equal((await get(route + page)).body, 'plugin-acting true', route);
+});
+
 test('uninstalling a plugin keeps the stored data of a plugin whose id differs only where the first has "_"', async () => {
   const { uninstall, pluginsDir } = await import('../src/services/plugins.ts');
   const { getKv, setKv } = await import('../src/services/settings.ts');
