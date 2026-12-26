@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo, Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import type { HwDetectReport, HwDevice } from '@mediamax/shared';
 
 const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
@@ -59,14 +60,17 @@ test('a paired worker that answers pings stays connected past the deadline', asy
   const { key } = createWorker('Socket test');
   const { ws, closed } = await open();
   const got: string[] = [];
+  let takes: unknown;
   ws.on('message', (m: Buffer) => {
     const msg = JSON.parse(String(m));
     got.push(msg.type);
+    if (msg.type === 'welcome') takes = msg.partReports;
     if (msg.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
   });
   ws.send(JSON.stringify({ type: 'hello', key, version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://127.0.0.1:1' }));
   assert.equal(await within(closed, 1500), null, 'dropped');
   assert.ok(got.includes('welcome'));
+  assert.equal(takes, true, 'it takes reports from the middle of a hardware test');
   ws.close();
 });
 
@@ -128,16 +132,20 @@ interface Link {
  * The real worker program (in a process of its own), and a server for it that does only what the test says. `ffmpeg`: its
  * converter, if not the usual one; `fake`: how its converters behave, which are fake ones then (fake-converter.mjs);
  * `platform`: the system it pauses them for; `timing`: its limits (workerTiming); `answer`: how long they may take to answer
- * the pause key (answerTiming); `report`: what its last hardware detection has found.
+ * the pause key (answerTiming); `report`: what its last hardware detection has found; `cards`: its graphics cards, if not
+ * those of this computer.
  */
-async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; report?: object }) {
+async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; report?: object; cards?: HwDevice[] }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
-  /** The hardware reports it has sent: each is answered when the test does so. */
-  const reports: (() => void)[] = [];
+  /** The hardware reports it has sent: each is answered when the test does so (by calling it). */
+  const reports: ((() => void) & { report: HwDetectReport })[] = [];
   const server = http.createServer((req, res) => {
-    if (req.url!.endsWith('/workers/report')) return void req.resume().on('end', () => reports.push(() => res.end('{}')));
+    if (req.url!.endsWith('/workers/report')) {
+      let body = '';
+      return void req.on('data', (d) => (body += d)).on('end', () => reports.push(Object.assign(() => void res.end('{}'), JSON.parse(body))));
+    }
     // The converter asks for its film and gets no answer, so it works for as long as it is left alone.
     const n = Number(req.url!.match(/media\/T(\d+)$/)?.[1]);
     if (links[n]) links[n].converter = req.socket;
@@ -172,6 +180,7 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
     ${o.fake ? fakes : ''}
     ${o.answer ? `Object.assign((await import(${src('services/pauseControl.ts')})).answerTiming, ${JSON.stringify(o.answer)});` : ''}
     ${o.report ? `(await import(${src('services/transcoder.ts')})).setDetectReport(${JSON.stringify(o.report)});` : ''}
+    ${o.cards ? `(await import(${src('services/hwdetect.ts')})).hardwareTest.cards = async () => (${JSON.stringify(o.cards)});` : ''}
     const { runWorker, workerTiming } = await import(${src('worker/main.ts')}); Object.assign(workerTiming, ${JSON.stringify({ silenceMs: SILENCE, ...o.timing })}); await runWorker(${JSON.stringify(o.platform) ?? ''}); process.channel.unref();`;
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', code], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -293,8 +302,8 @@ test('a worker that is stopped ends, also while it waits to connect again and wi
 });
 
 test('a hardware report that the server never answers: the worker runs the tests again when it is asked to, and can be stopped', async () => {
-  // (Without a converter the tests are over at once, but not the look for devices: PowerShell can take 10 s, wmic after it too.)
-  const w = await program({ ffmpeg: path.join(os.tmpdir(), 'no-such-converter'), onHello: welcome });
+  // (Without a converter the tests are over at once. The second report waits until the first one is given up.)
+  const w = await program({ ffmpeg: path.join(os.tmpdir(), 'no-such-converter'), cards: [], timing: { reportMs: 3000 }, onHello: welcome });
   await w.until('the report', () => w.reports.length === 1, 60_000);
   say(w.links[0], { type: 'detect' });
   await w.until('the second report', () => w.reports.length === 2, 60_000);
@@ -343,7 +352,7 @@ esac
 }
 
 test('the server hears that hardware detection is over when it has the report, or when that has been given up', { skip: noFfmpeg }, async () => {
-  const w = await program({ timing: { silenceMs: 30_000, reportMs: 1500 }, onHello: welcome });
+  const w = await program({ cards: [], timing: { silenceMs: 30_000, reportMs: 1500 }, onHello: welcome });
   const [link] = w.links;
   await w.until('the report', () => w.reports.length === 1, 60_000);
   assert.deepEqual(detection(link), [true], 'the server doesn\'t have it yet');
@@ -359,6 +368,60 @@ test('the server hears that hardware detection is over when it has the report, o
   assert.ok(Date.now() - t > 1000, `after ${Date.now() - t} ms`);
   assert.equal(detection(link)[3], false);
   assert.match(w.said(), /Could not send the hardware report/);
+});
+
+/** Two cards that this computer doesn't have, so their tests fail at once. */
+const CARDS: HwDevice[] = [0, 1].map((index) => ({
+  kind: process.platform === 'win32' ? 'windows-gpu' : 'nvidia', path: null, name: `NVIDIA GeForce RTX 306${index}`, driver: null, vendor: 'nvidia', index, pci: `0000:0${index}:00.0`,
+}));
+
+test('a worker sends its results one after the other, the newest last', { skip: noFfmpeg || (process.platform === 'darwin' && 'macOS has no cards to choose from') }, async () => {
+  // (So much time for a report that the tests are over first, also on a slow computer.)
+  const w = await program({ cards: CARDS, timing: { silenceMs: 60_000, reportMs: 120_000 }, onHello: (link) => {
+    pings(link);
+    say(link, { type: 'welcome', name: 'Shed', partReports: true });
+  } });
+  const [link] = w.links;
+  await w.until('the first result', () => w.reports.length === 1, 60_000);
+  const works = (n: number) => w.reports[n].report.methods.filter((m) => m.works).map((m) => m.hwAccel);
+  assert.deepEqual([w.reports[0].report.incomplete, works(0)], [true, ['none']], 'the processor\'s');
+  await w.until('the end of the tests', () => /Hardware detection: Converts with its processor/.test(w.said()), 60_000);
+  await sleep(300);
+  assert.equal(w.reports.length, 1, 'the others wait while it is on its way');
+  w.reports[0]();
+  await w.until('the last one', () => w.reports.length === 2);
+  const { report } = w.reports[1];
+  assert.deepEqual([report.incomplete, report.methods.filter((m) => m.hwAccel === 'nvenc').map((m) => [m.available, m.incomplete])], [undefined, [[true, undefined], [true, undefined]]]);
+  assert.deepEqual(detection(link), [true, true], 'the server doesn\'t have it yet');
+  w.reports[1]();
+  await w.until('the word that it is over', () => detection(link).length === 3);
+  await sleep(300);
+  assert.deepEqual([detection(link)[2], w.reports.length], [false, 2], 'those in between are out of date');
+
+  // The connection is lost while a report is on its way: on the next one the newest goes out at once.
+  say(link, { type: 'detect' });
+  await w.until('the next first result', () => w.reports.length === 3, 60_000);
+  link.raw.destroy();
+  await w.until('the newest', () => w.reports.length === 4, 20_000);
+  assert.equal(w.links.length, 2);
+});
+
+test('a server that takes no reports from the middle of a test gets only the last one, also when the worker connects', { skip: noFfmpeg }, async () => {
+  // Its last test was broken off before a card's turn came.
+  const none = { works: false, error: 'not tested', fps: null, skipped: true };
+  const card = { id: 'nvenc:0', hwAccel: 'nvenc', gpuIndex: 0, deviceKey: 'pci:0000:00:00.0', available: true, works: false, incomplete: true, encode: { h264: none, hevc: none, av1: none }, toneMapping: { path: null, tried: [] }, notes: [] };
+  const w = await program({ report: { incomplete: true, methods: [card] }, cards: CARDS, timing: { silenceMs: 60_000 }, onHello: welcome });
+  await w.until('its report', () => w.reports.length === 1, 60_000);
+  assert.deepEqual([w.reports[0].report.incomplete, w.reports[0].report.methods.some((m) => m.incomplete)], [undefined, false]);
+  assert.deepEqual(detection(w.links[0]), [true]);
+  // While it tests again, the connection is lost: nothing until the test is over.
+  w.reports[0]();
+  await w.until('the word that it is over', () => detection(w.links[0]).length === 2);
+  say(w.links[0], { type: 'detect' });
+  await w.until('the next test', () => detection(w.links[0]).length === 3);
+  w.links[0].raw.destroy();
+  await w.until('the next report', () => w.reports.length === 2, 60_000);
+  assert.deepEqual([w.reports[1].report.incomplete, w.reports[1].report.ranAt !== w.reports[0].report.ranAt], [undefined, true]);
 });
 
 /* --------------------------------- pausing ------------------------------- */

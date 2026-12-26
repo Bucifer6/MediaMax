@@ -15,7 +15,8 @@ import { trimTrailingSlashes } from '../../util/misc.js';
 
 /** Server → worker. */
 export type ServerToWorker =
-  | { type: 'welcome'; workerId: string; name: string }
+  /** `partReports`: this server takes reports from the middle of a hardware test. Older ones don't say, and don't. */
+  | { type: 'welcome'; workerId: string; name: string; partReports?: true }
   | { type: 'job.start'; jobId: string; args: string[] }
   /** `atWork`: something of the run has arrived, so its source is open. Older servers don't say. */
   | { type: 'job.signal'; jobId: string; signal: 'SIGSTOP' | 'SIGCONT' | 'SIGKILL' | 'SIGTERM'; atWork?: boolean }

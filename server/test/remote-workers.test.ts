@@ -312,6 +312,40 @@ test('worker reports are normalised: missing tests read as "did not work", unkno
   assert.equal(reg.normaliseReport(null), null);
 });
 
+test('a worker\'s report from the middle of a test: what hasn\'t been tried yet hasn\'t failed', async () => {
+  const { untested } = await import('../src/services/gpuSelect.ts');
+  const { workerEncoderWorks } = await import('../src/services/transcoder.ts');
+  const waits = { works: false, error: 'not tested', fps: null, skipped: true };
+  const r = reg.normaliseReport({ incomplete: true, ffmpeg: { encoders: ['h264_nvenc', 'libx264'] }, methods: [
+    { hwAccel: 'nvenc', incomplete: true, encode: { h264: waits } },
+    // Its result isn't even mentioned.
+    { hwAccel: 'none', incomplete: true, encode: {} },
+    { hwAccel: 'none', encode: {} },
+    { hwAccel: 'nvenc', incomplete: true, encode: { h264: { works: false, error: 'Timed out after 20s' } } },
+  ] })!;
+  assert.deepEqual([r.incomplete, r.methods.map((m) => [!!m.incomplete, untested(m)])], [true, [[true, true], [true, true], [false, false], [true, false]]]);
+  assert.deepEqual([1, 2].map((n) => workerEncoderWorks('none', 'h264', r.methods[n], r)), [true, false], 'the processor is offered until it has failed');
+  assert.equal('incomplete' in reg.normaliseReport({ ffmpeg: {}, methods: [] })!, false);
+});
+
+test('while a worker is in the middle of a hardware test, its reports don\'t end it', () => {
+  const { worker } = reg.createWorker('Tests');
+  const send = () => {};
+  const detecting = () => reg.listWorkers().find((w) => w.id === worker.id)!.detecting;
+  const report = (more: object) => reg.saveReport(worker.id, reg.normaliseReport({ ffmpeg: {}, methods: [], ...more })!);
+  try {
+    reg.attach(worker.id, { type: 'hello', version: 't', host: 'pc', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: BASE }, send, () => {});
+    reg.requestDetection(worker.id);
+    report({ incomplete: true });
+    assert.equal(detecting(), true);
+    report({});
+    assert.equal(detecting(), false);
+  } finally {
+    reg.detach(worker.id, send);
+    reg.deleteWorker(worker.id);
+  }
+});
+
 test('the server names a Windows worker\'s card by its place among all graphics cards, whatever version the worker is', async () => {
   const { TranscodeJob } = await import('../src/services/transcoder.ts');
   const card = (gpuIndex: number, deviceName: string, works: boolean, more: object = {}) => {

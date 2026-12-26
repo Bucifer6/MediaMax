@@ -6479,7 +6479,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'player.reason.startsSmaller': 'Parte in {now}: questo server non riusciva a stare al passo in {before}',
 
   // Server-written texts shown in the admin pages (hardware report, session breakdown, import) and download status
-  'admin.hwText.noHwEncoder': 'Non è stato trovato nessun encoder hardware funzionante, quindi la transcodifica resta sulla CPU.',
+  'admin.hwText.noHwEncoder': 'Converte con il suo processore.',
   'admin.hwText.methodOnDevice': '{method} su {device}',
   'admin.hwText.encodes': '{method} codifica {codecs}.',
   'admin.hwText.encodesFps': '{method} codifica {codecs} a {fps} fps.',

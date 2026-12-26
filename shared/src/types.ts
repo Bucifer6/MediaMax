@@ -2009,6 +2009,8 @@ export interface HwMethodResult {
   fps: number | null;
   recommended: boolean;
   notes: string[];
+  /** Its test took too long or hasn't run yet. This computer tests it again by itself. */
+  incomplete?: boolean;
 }
 
 export interface HwDetectReport {
@@ -2020,6 +2022,8 @@ export interface HwDetectReport {
   devices: HwDevice[];
   methods: HwMethodResult[];
   recommendation: { id: string; hwAccel: HwAccel; device: string | null; gpuIndex: number | null; qsvApi?: QsvWindowsApi; reason: string };
+  /** Something in it is incomplete: a method, or the test itself, which isn't over yet or was broken off. */
+  incomplete?: boolean;
 }
 
 /**

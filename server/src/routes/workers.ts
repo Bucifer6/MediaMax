@@ -73,7 +73,7 @@ export default async function workerRoutes(app: FastifyInstance) {
         const { key: _key, ...hello } = m;
         attach(w.id, { ...hello, host: String(m.host ?? '').slice(0, 120), serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')));
         attached = true;
-        send({ type: 'welcome', workerId: w.id, name: w.name });
+        send({ type: 'welcome', workerId: w.id, name: w.name, partReports: true });
         return;
       }
       if (attached && w && m && typeof m.type === 'string') onWorkerMessage(w.id, m);

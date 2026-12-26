@@ -28,6 +28,8 @@ const k = (key: string, vars?: Vars) => tr(key as MessageKey, vars);
 type Rule = [RegExp, string, (m: RegExpMatchArray) => Vars];
 const none = () => ({});
 const RULES: Rule[] = [
+  [/^Converts with its processor\.$/, 'admin.hwText.noHwEncoder', none],
+  // (As servers and workers before 1.0.59 say it.)
   [/^No working hardware encoder was found, so transcoding stays on the CPU\.$/, 'admin.hwText.noHwEncoder', none],
   [/^This ffmpeg build has no (\S+) encoder\.$/, 'admin.hwText.noEncoderInBuild', (m) => ({ encoder: m[1] })],
   [/^No \/dev\/dri\/renderD\* device found\. In Docker, pass --device \/dev\/dri \(and add the render group\)\.$/, 'admin.hwText.noRenderDeviceDocker', none],
@@ -91,6 +93,17 @@ export function hwText(text: string): string {
 
 /** A method's label: product names as they are; the CPU entry in the interface language. */
 export const hwLabel = (label: string) => (label === 'Software (CPU)' ? tr('admin.sessionText.software') : label);
+
+/** Whether a card's turn in the hardware test hasn't come yet: nobody knows whether it works. */
+export const hwWaits = (m: Pick<HwMethodResult, 'incomplete' | 'encode'>) => !!m.incomplete && !!m.encode.h264.skipped;
+
+/** The word on a result's card that says how the test went. */
+export function hwBadge(m: Pick<HwMethodResult, 'works' | 'available' | 'incomplete' | 'encode'>): { tone: 'success' | 'danger' | 'muted'; text: string } {
+  if (m.works) return { tone: 'success', text: tr('admin.hardwareDetect.works') };
+  if (!m.available) return { tone: 'muted', text: tr('admin.hardwareDetect.notAvailable') };
+  if (hwWaits(m)) return { tone: 'muted', text: tr('admin.hardwareDetect.notTested') };
+  return { tone: 'danger', text: tr('admin.serverImport.failed') };
+}
 
 /* ------------------------------------------------------------------ */
 /* Transcoding                                                         */

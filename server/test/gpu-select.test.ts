@@ -277,6 +277,48 @@ test('an NVENC choice stays where it is when its own test passed, or when it is 
   assert.deepEqual(offered(inBasic(0), [adapter(1, GEFORCE, true, 0)]).chain.map((e) => [e.label, e.gpuIndex, e.method]), [['NVIDIA NVENC', 0, null]]);
 });
 
+/** The same card before its turn in a hardware test has come. */
+const waits = (m: HwMethodResult): HwMethodResult => {
+  const none = { works: false, error: 'not tested', fps: null, skipped: true };
+  return { ...m, works: false, error: 'not tested', incomplete: true, encode: { h264: { ...m.encode.h264, ...none }, hevc: { ...m.encode.hevc, ...none }, av1: { ...m.encode.av1, ...none } } };
+};
+
+test('a card that hasn\'t been tried yet has no result', () => {
+  const card = method({ deviceKey: 'pci:0000:01:00.0' });
+  const entry: TranscodeTarget = { id: 'a', enabled: true, hwAccel: 'nvenc', deviceKey: card.deviceKey, gpuIndex: 0 };
+  const as = (m: HwMethodResult[] | null, platform = 'linux', t = entry) => resolveTarget(t, m && report(m), base(), platform);
+  assert.equal(as([waits(card)]).method, null);
+  assert.deepEqual(as([waits(card)]), as(null), 'as without a report');
+  assert.equal(as([waits(card)]).physicalKey, 'local:pci:0000:01:00.0');
+  // One that was tried and hung has failed; one that hung later works.
+  const hung = { ...card, works: false, incomplete: true, encode: { ...card.encode, h264: { ...card.encode.h264, works: false, error: 'Timed out after 20s' } } };
+  assert.equal(as([hung]).method, hung);
+  const half = { ...card, incomplete: true };
+  assert.equal(as([half]).method, half);
+
+  // On Windows a choice goes from a virtual display to the NVIDIA card when the one has failed and the other has passed.
+  const display: TranscodeTarget = { id: 'a', enabled: true, hwAccel: 'nvenc', deviceKey: BOTH[0].deviceKey, gpuIndex: 0 };
+  const there = (methods: HwMethodResult[]) => as(methods, 'win32', display);
+  assert.deepEqual([there(BOTH).label, there([{ ...BOTH[0], incomplete: true }, BOTH[1]]).label], [GEFORCE, GEFORCE]);
+  assert.deepEqual(there([waits(BOTH[0]), BOTH[1]]), as(null, 'win32', display), 'the display has not failed');
+  assert.equal(there([BOTH[0], waits(BOTH[1])]).method, BOTH[0], 'the card has not passed');
+});
+
+test('in Basic too', { skip: !hasEncoder('hevc_nvenc') && 'no hevc_nvenc' }, () => {
+  const before = getSettings().transcoding;
+  const failed = { ...method({}), works: false, encode: { ...method({}).encode, hevc: { works: false, error: 'no', fps: null, encoder: 'hevc_nvenc' } } };
+  try {
+    updateSettings({ transcoding: { ...before, mode: 'basic', hwAccel: 'nvenc', gpuIndex: 0 } });
+    setDetectReport(report([failed]));
+    assert.equal(encoderWorks('nvenc', 'hevc'), false);
+    setDetectReport(report([waits(method({}))]));
+    assert.equal(encoderWorks('nvenc', 'hevc'), true, 'nobody knows better yet, so it is tried');
+  } finally {
+    setDetectReport(null);
+    updateSettings({ transcoding: before });
+  }
+});
+
 test('which codecs NVENC has in Basic follows the same card', { skip: !hasEncoder('hevc_nvenc') && 'no hevc_nvenc' }, () => {
   const before = getSettings().transcoding;
   const { platform } = process;

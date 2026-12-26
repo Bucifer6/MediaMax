@@ -10,7 +10,9 @@
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
-import type { HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
+import { isDeepStrictEqual } from 'node:util';
+import type { HwDetectReport, HwMethodResult, TranscodeWorkerInfo } from '@mediamax/shared';
+import { methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
 import { noRoom } from '../../util/freeSpace.js';
@@ -195,7 +197,8 @@ const optTest = (v: unknown) => (v && typeof v === 'object' ? test(v) : null);
 /**
  * A worker's Detect hardware report in the shape the selection code reads, whatever the worker sent (an older version,
  * a bug, tampering): every method gets all encode/decode/tone-mapping fields, unknown accelerators are dropped, and a
- * missing or malformed test counts as "did not work". null when it isn't a report at all.
+ * missing or malformed test counts as "did not work", or in a method that isn't tested to its end as not tested. null when it
+ * isn't a report at all.
  */
 export function normaliseReport(raw: unknown): HwDetectReport | null {
   const r = (raw && typeof raw === 'object' ? raw : null) as Record<string, any> | null;
@@ -204,8 +207,9 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
     const m = (x && typeof x === 'object' ? x : null) as Record<string, any> | null;
     if (!m || !HW.includes(m.hwAccel)) return [];
     const enc = (m.encode && typeof m.encode === 'object' ? m.encode : {}) as Record<string, unknown>;
+    const incomplete = m.incomplete === true;
     const encode = Object.fromEntries((['h264', 'hevc', 'av1'] as const).map((c) => {
-      const e = (enc[c] && typeof enc[c] === 'object' ? enc[c] : {}) as Record<string, unknown>;
+      const e = (enc[c] && typeof enc[c] === 'object' ? enc[c] : incomplete ? { error: 'not tested', skipped: true } : {}) as Record<string, unknown>;
       return [c, { ...test(e), encoder: str(e.encoder), ...(e.lowPower === true ? { lowPower: true } : {}) }];
     })) as HwDetectReport['methods'][number]['encode'];
     const tm = (m.toneMapping && typeof m.toneMapping === 'object' ? m.toneMapping : {}) as Record<string, unknown>;
@@ -218,6 +222,7 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
       decode: optTest(m.decode), tenBit: optTest(m.tenBit), overlay: optTest(m.overlay),
       toneMapping: { path: TONEMAP_PATHS.includes(tm.path as string) ? (tm.path as HwDetectReport['methods'][number]['toneMapping']['path']) : null, tried },
       fps: typeof m.fps === 'number' ? m.fps : null, recommended: m.recommended === true, notes: strs(m.notes, 20),
+      ...(incomplete ? { incomplete } : {}),
     }];
   });
   const f = r.ffmpeg as Record<string, unknown>;
@@ -230,17 +235,40 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
       { features: { openclBt2390: feats.openclBt2390 === true, subtitlesAlpha: feats.subtitlesAlpha === true } }),
     devices: [], methods,
     recommendation: { id: str(rec.id) ?? 'none', hwAccel: HW.includes(rec.hwAccel as string) ? (rec.hwAccel as HwDetectReport['recommendation']['hwAccel']) : 'none', device: str(rec.device), gpuIndex: Number.isInteger(rec.gpuIndex) ? (rec.gpuIndex as number) : null, reason: str(rec.reason) ?? '' },
+    ...(r.incomplete === true ? { incomplete: true } : {}),
   };
 }
 
-export function saveReport(id: string, report: HwDetectReport): void {
-  // (A worker sends the one it has whenever it connects.)
-  const isNew = JSON.stringify(report) !== JSON.stringify(records().find((r) => r.id === id)?.report);
+/** By device: what a report says it can do, but not where it is, which number it has or whether another one is better. */
+function resultsByDevice(r: HwDetectReport): Map<string, object[]> {
+  const out = new Map<string, object[]>();
+  for (const m of r.methods.filter((x) => x.available)) {
+    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, ...result }: HwMethodResult = m;
+    const key = methodDeviceKey(m, r.platform);
+    out.set(key, [...(out.get(key) ?? []), result]);
+  }
+  return out;
+}
+
+/** A worker's report (normaliseReport). A device that it hasn't tried yet keeps the result it has here. */
+export function saveReport(id: string, sent: HwDetectReport): void {
+  const before = workerReport(id);
+  const report = { ...sent, methods: sent.methods.map((m) => untilTested(m, before?.methods)) };
   update(id, { report });
-  // Another card or driver may be in there: what films have found out about it says nothing any more.
-  if (isNew && speedMemory.clear(`worker:${id}:`)) log.debug(`What films have shown about speed on worker ${workerName(id)} is forgotten: it has sent a new report`);
+  // Another card or driver may be in there: what films have found out about it says nothing any more. (A worker sends the
+  // report it has whenever it connects, and several in the course of one test: those tell of some of its devices only.)
+  if (!before || before.ranAt !== report.ranAt || !isDeepStrictEqual(before.ffmpeg, report.ffmpeg)) {
+    if (speedMemory.clear(`worker:${id}:`)) log.debug(`What films have shown about speed on worker ${workerName(id)} is forgotten: it has sent a new report`);
+  } else {
+    const [old, now] = [resultsByDevice(before), resultsByDevice(report)];
+    for (const key of new Set([...old.keys(), ...now.keys()])) {
+      if (isDeepStrictEqual(old.get(key), now.get(key))) continue;
+      if (speedMemory.clear(`worker:${id}:${key}|`)) log.debug(`What films have shown about speed on worker ${workerName(id)} (${key}) is forgotten: it has a new test result`);
+    }
+  }
   const c = connections.get(id);
-  if (c) c.detecting = false;
+  // (From the middle of a test: it goes on. The worker says when it is over.)
+  if (c && !report.incomplete) c.detecting = false;
 }
 
 /** Ask a connected worker to run Detect hardware; false when it is offline. */

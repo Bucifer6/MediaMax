@@ -358,9 +358,11 @@ export function getDetectReport(schedule = true): HwDetectReport | null {
   return detectReport;
 }
 
-export function setDetectReport(r: HwDetectReport | null) {
+/** `forget`: the keys of the devices whose speeds are no longer true. Left out: all of them, those of workers too. */
+export function setDetectReport(r: HwDetectReport | null, forget?: string[]) {
   // Another card or driver may be in here: what films have found out says nothing any more.
-  forgetSpeeds('there was a new hardware test');
+  if (!forget) forgetSpeeds('there was a new hardware test');
+  for (const deviceKey of forget ?? []) forgetSpeeds('there was a new hardware test', deviceKey);
   reportLoaded = true;
   detectReport = r;
   detectKey = r ? detectCacheKey() : null;
@@ -727,9 +729,10 @@ export const workKind = (o: TranscodeOptions, hw: HwAccel, codec: TranscodeVideo
 export const workText = (device: string, k: WorkKind, running: number): string =>
   [device, k.codec, k.above1080 && 'above 1080p', k.hdr && 'HDR', k.burnIn && 'burned-in subtitles', `${running} running`].filter(Boolean).join(', ');
 
-/** Forget what films have found out about any device, and say so when there was something. */
-function forgetSpeeds(why: string) {
-  if (speedMemory.clear()) log.debug(`What films have shown about speed is forgotten: ${why}`);
+/** Forget what films have found out about any device, or about this one of this server, and say so when there was something. */
+function forgetSpeeds(why: string, deviceKey?: string) {
+  // (With the bar that ends a device's key: "nvidia:1" is not "nvidia:10".)
+  if (speedMemory.clear(deviceKey === undefined ? '' : `local:${deviceKey}|`)) log.debug(`What films have shown about speed${deviceKey === undefined ? '' : ` on ${deviceKey}`} is forgotten: ${why}`);
 }
 // (What is too slow with one speed setting, or on one card, isn't with another.)
 onTranscodingChange(() => forgetSpeeds('the transcoding settings have changed'));

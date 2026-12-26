@@ -6885,7 +6885,7 @@ export const en = {
   'player.reason.startsSmaller': 'Starting at {now}: this server could not keep up at {before}',
 
   // Server-written texts shown in the admin pages (hardware report, session breakdown, import) and download status
-  'admin.hwText.noHwEncoder': 'No working hardware encoder was found, so transcoding stays on the CPU.',
+  'admin.hwText.noHwEncoder': 'Converts with its processor.',
   'admin.hwText.methodOnDevice': '{method} on {device}',
   'admin.hwText.encodes': '{method} encodes {codecs}.',
   'admin.hwText.encodesFps': '{method} encodes {codecs} at {fps} fps.',

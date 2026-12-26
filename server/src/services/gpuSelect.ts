@@ -108,6 +108,21 @@ export function conditionsMatch(c: TranscodeTargetConditions | undefined, r: Sel
   return true;
 }
 
+/** Not tried yet: neither a yes nor a no. (One that was tried and took too long is a no.) */
+export const untested = (m: Pick<HwMethodResult, 'incomplete' | 'encode'>): boolean => !!m.incomplete && !!m.encode.h264.skipped;
+
+/**
+ * A method in a new report. One that hasn't been tried yet keeps what is known of its device from `before`, but where it is and
+ * its numbers are those of now.
+ */
+export function untilTested(m: HwMethodResult, before: HwMethodResult[] = []): HwMethodResult {
+  if (!untested(m)) return m;
+  const known = before.find((b) => b.hwAccel === m.hwAccel && b.available && !untested(b) && (m.deviceKey ? b.deviceKey === m.deviceKey : b.id === m.id));
+  if (!known) return m;
+  const { cudaIndex: _cudaIndex, ...rest } = known;
+  return { ...rest, id: m.id, device: m.device, gpuIndex: m.gpuIndex, deviceName: m.deviceName, ...(m.cudaIndex !== undefined ? { cudaIndex: m.cudaIndex } : {}) };
+}
+
 type Choice = Pick<TranscodeTarget, 'hwAccel' | 'deviceKey' | 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>;
 type Defaults = Pick<Transcoding, 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>;
 
@@ -131,14 +146,18 @@ function namedMethod(t: Choice, report: HwDetectReport | null, s: Defaults, plat
  * The detect result of the device a choice stands for, on a computer with this system: the one it names, but for one case. On
  * Windows a virtual display is offered for NVENC as well, since its maker isn't known, and as long as a card's place was taken
  * for NVIDIA's number it could be the entry that worked. When its own test fails, the choice is the first NVIDIA card that
- * passed: settings from then go on working as they are.
+ * passed: settings from then go on working as they are. A device that hasn't been tried yet has no result.
  */
 export function methodFor(t: Choice, report: HwDetectReport | null, s: Defaults, platform: string = process.platform): HwMethodResult | null {
   const named = namedMethod(t, report, s, platform);
+  if (named && untested(named)) return null;
   const vendor = (m: HwMethodResult) => vendorFromName(m.deviceName ?? '');
   if (platform !== 'win32' || t.hwAccel !== 'nvenc' || !named || named.works || vendor(named) !== 'unknown') return named;
   return report!.methods.find((m) => m.hwAccel === 'nvenc' && m.works && vendor(m) === 'nvidia') ?? named;
 }
+
+/** The key of the device that a test result is about, on a computer with this system. */
+export const methodDeviceKey = (m: HwMethodResult, platform: string): string => m.deviceKey ?? fallbackDeviceKey(m.hwAccel, m.device ?? '', m.gpuIndex ?? 0, platform);
 
 /** Physical identity of a device that has no device key: where it is now. */
 function fallbackDeviceKey(hw: HwAccel, dev: string, idx: number, platform: string): string {
@@ -161,7 +180,7 @@ export function resolveTarget(t: TranscodeTarget, report: HwDetectReport | null,
   const place = m?.gpuIndex ?? t.gpuIndex ?? s.gpuIndex ?? 0;
   const qsvApi = t.qsvApi ?? m?.qsvApi ?? s.qsvApi;
   // (An entry that stands for another card than it names has the key of the wrong one.)
-  const ownKey = m === namedMethod(t, report, s, platform) ? t.deviceKey : null;
+  const ownKey = !m || m === namedMethod(t, report, s, platform) ? t.deviceKey : null;
   const key = ownKey ?? m?.deviceKey ?? fallbackDeviceKey(t.hwAccel, vaapiDevice, place, platform);
   const computer = t.workerId ? `worker:${t.workerId}` : 'local';
   const physicalLimit = maxEncoderSessions(t.hwAccel, m?.deviceName ?? null);

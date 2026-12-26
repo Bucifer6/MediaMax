@@ -27,7 +27,7 @@ import { Icon } from '@/components/Icon';
 import { SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { moveItem } from './form';
-import { conditionCount, deviceFromMethod, hwLabel, hwText, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
+import { conditionCount, deviceFromMethod, hwBadge, hwLabel, hwText, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
 import { Actions, Badge, Badges, Card, confirmAction, Heading, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
 import { useTheme } from '@/theme';
 import { t as tr, type MessageKey } from '@/i18n';
@@ -57,6 +57,7 @@ function TestLine({ label, r }: { label: string; r: HwTestResult | null | undefi
 function MethodCard({ m, current, advanced, onUse }: { m: HwMethodResult; current: boolean; advanced: boolean; onUse: () => void }) {
   const t = useTheme();
   const tm = m.toneMapping;
+  const badge = hwBadge(m);
   const where = [m.deviceName, m.device, m.gpuIndex != null ? `GPU ${m.gpuIndex}` : null, m.qsvApi === 'dxva2' ? 'DXVA2' : null].filter(Boolean).join(' · ');
   return (
     <Card style={{ opacity: m.works ? 1 : 0.75, borderWidth: m.recommended ? 1.5 : 0, borderColor: t.colors.primary }}>
@@ -69,7 +70,7 @@ function MethodCard({ m, current, advanced, onUse }: { m: HwMethodResult; curren
       <Badges>
         {m.recommended ? <Badge label={tr('admin.hardwareDetect.recommended')} tone="primary" /> : null}
         {current ? <Badge label={advanced ? tr('admin.hardwareDetect.inList') : tr('admin.hardwareDetect.inUse')} tone="primary" /> : null}
-        <Badge label={m.works ? tr('admin.hardwareDetect.works') : m.available ? tr('admin.serverImport.failed') : tr('admin.hardwareDetect.notAvailable')} tone={m.works ? 'success' : m.available ? 'danger' : 'muted'} />
+        <Badge label={badge.text} tone={badge.tone} />
       </Badges>
       {m.available ? (
         <View style={{ gap: 3 }}>
@@ -88,7 +89,7 @@ function MethodCard({ m, current, advanced, onUse }: { m: HwMethodResult; curren
           </View>
         </View>
       ) : null}
-      {m.error && !m.works ? (
+      {m.error && !m.works && !hwWaits(m) ? (
         <T variant="small" tone="danger">
           {hwText(m.error)}
         </T>

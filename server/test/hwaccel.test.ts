@@ -422,6 +422,7 @@ const method = (o: Partial<HwMethodResult>): HwMethodResult => {
 
 test('recommend: highest-priority working method, else software', () => {
   assert.equal(det.recommend([method({ id: 'none:default' })]).hwAccel, 'none');
+  assert.equal(det.recommend([]).reason, 'Converts with its processor.');
   const r = det.recommend([
     method({ id: 'none:default' }),
     method({ id: 'vaapi:/dev/dri/renderD128', hwAccel: 'vaapi', device: '/dev/dri/renderD128' }),
