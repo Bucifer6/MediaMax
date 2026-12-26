@@ -25,8 +25,9 @@ const auth = `Bearer ${issueToken(user.id, { deviceId: 'dpa', deviceName: 'test'
 // anything else (decoding for analysis) fails at once.
 const pidFile = path.join(dir, 'pid');
 const delayFile = path.join(dir, 'delay');
+const outFile = path.join(dir, 'out');
 const fake = path.join(dir, 'ffmpeg.sh');
-fs.writeFileSync(fake, `#!/bin/sh\nfor a; do last="$a"; done\ncase "$last" in *.mp3) echo $$ > ${pidFile}; [ "$(cat ${delayFile})" = long ] && exec sleep 20; sleep 0.3; printf mp3 > "$last";; *) exit 1;; esac\n`, { mode: 0o755 });
+fs.writeFileSync(fake, `#!/bin/sh\nfor a; do last="$a"; done\ncase "$last" in *.mp3) echo "$last" > ${outFile}; echo $$ > ${pidFile}; [ "$(cat ${delayFile})" = long ] && exec sleep 20; sleep 0.3; printf mp3 > "$last";; *) exit 1;; esac\n`, { mode: 0o755 });
 const real = config.ffmpeg;
 config.ffmpeg = fake;
 const app = await buildApp();
@@ -71,5 +72,9 @@ test('a preview that finishes still arrives', { skip: process.platform === 'win3
     const res = await fetch(url, { headers: { authorization: auth } });
     assert.equal(res.status, 200, 'its place was freed');
     assert.equal(await res.text(), 'mp3');
+    // Rendered in a folder of its own under the cache, gone afterwards.
+    const out = fs.readFileSync(outFile, 'utf8').trim();
+    assert.equal(path.dirname(path.dirname(out)), config.cacheDir);
+    assert.ok(await until(() => !fs.existsSync(path.dirname(out)), 2000));
   }
 });

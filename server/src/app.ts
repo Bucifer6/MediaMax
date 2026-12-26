@@ -41,12 +41,12 @@ import metadataRoutes from './routes/metadata.js';
 const log = logger('http');
 
 /**
- * A request address as the error log writes it: secrets in the query (tokens, tickets, keys, the Subsonic password `p`
- * and token `t`) and the secret path part of one-time links, webhooks and worker transfers become `***`.
+ * A request address as the error log writes it: secrets in the query (tokens, tickets, keys, signed image tags, the Subsonic
+ * password `p` and token `t`) and the secret path part of one-time links, webhooks and worker transfers become `***`.
  */
 export const logSafeUrl = (url: string) =>
   url
-    .replace(/([?&](token|api_key|apikey|password|ticket|polltoken|key|p|t)=)[^&#]+/gi, '$1***')
+    .replace(/([?&](token|api_key|apikey|password|ticket|polltoken|key|secret|tag|p|t)=)[^&#]+/gi, '$1***')
     .replace(/(\/(sources\/play|auth\/password-link|invites|arr\/webhook|workers\/media|workers\/out)\/)[^/?#]+/gi, '$1***');
 
 const brotli = promisify(zlib.brotliCompress);

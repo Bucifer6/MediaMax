@@ -85,6 +85,23 @@ test('deck: "unwatched by everyone", disliked titles, filters, size and determin
   assert.ok(!more.some((id) => sixty.includes(id)), 'extensions never repeat a card');
 });
 
+test('join codes: drawn at random, six characters; each person gets ten wrong ones per ten minutes', (t) => {
+  match._resetMatches();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.method(Math, 'random', () => 0);
+  const st = match.createMatch(auth.getUser(host.id), null, { kind: 'movies', unwatchedByAll: false, seed: 7 } as any);
+  assert.match(st.code, /^[A-Z2-9]{6}$/);
+  assert.notEqual(st.code, 'AAAAAA', 'the code does not come from Math.random');
+  const wrong = st.code === 'ZZZZZZ' ? 'YYYYYY' : 'ZZZZZZ';
+  const f = auth.getUser(friend.id);
+  for (let i = 0; i < 10; i++) assert.throws(() => match.joinMatch(f, wrong), { statusCode: 404 });
+  assert.throws(() => match.joinMatch(f, wrong), (e: any) => e.statusCode === 429 && e.retryAfter > 0);
+  assert.throws(() => match.joinMatch(f, st.code), { statusCode: 429 });
+  assert.equal(match.joinMatch(auth.getUser(third.id), st.code).members.length, 2, 'only for the person who guessed');
+  t.mock.timers.tick(10 * 60_000 + 1);
+  assert.equal(match.joinMatch(f, st.code).members.length, 3);
+});
+
 test('match rules: all, majority, super likes', () => {
   assert.equal(match.isMatch('all', 1, ['yes']), false, 'a group of one never matches');
   assert.equal(match.isMatch('all', 2, ['yes']), false);

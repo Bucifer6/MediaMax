@@ -133,11 +133,13 @@ const caddyDir = () => {
 const builtinAccessLog = () => path.join(config.logDir, 'caddy-access.log');
 
 /**
- * Credentials that can appear in a request URL: session token, API key (?api_key=, OpenSubsonic ?apiKey=), Subsonic
- * password / token / salt (p, t, s) and the device-link poll token. Access logs replace their values.
+ * Credentials that can appear in a request URL: session token, API key (?api_key=, OpenSubsonic ?apiKey=, Jellyfin
+ * ?ApiKey=), worker key, Quick Connect secret, signed image tag, Subsonic password / token / salt (p, t, s) and the
+ * device-link poll token. Access logs replace their values. Caddy matches a query name exactly as written, and header
+ * names in Go's spelling (X-MediaBrowser-Token is X-Mediabrowser-Token). deploy/caddy/Caddyfile has the same lists.
  */
-const LOG_REDACT_QUERY = ['token', 'api_key', 'apiKey', 'pollToken', 'p', 't', 's'];
-const LOG_REDACT_HEADERS = ['X-Api-Key', 'X-Kinora-Token', 'X-Mediamax-Token'];
+const LOG_REDACT_QUERY = ['token', 'api_key', 'apiKey', 'ApiKey', 'pollToken', 'key', 'secret', 'tag', 'p', 't', 's'];
+const LOG_REDACT_HEADERS = ['X-Api-Key', 'X-Kinora-Token', 'X-Mediamax-Token', 'X-Emby-Token', 'X-Emby-Authorization', 'X-Mediabrowser-Token', 'X-Worker-Key'];
 
 /** The Caddyfile Vibe generates for built-in HTTPS (exported for tests). */
 export function caddyfile(s: NetworkSettings, upstreamPort = config.port, accessLog = builtinAccessLog()): string {

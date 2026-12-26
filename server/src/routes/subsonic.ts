@@ -6,8 +6,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ArtistCredit, Item, Paged, User } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { config } from '../config.js';
-import { authenticateApiKey, getUser, verifySecret } from '../services/auth.js';
-import { assertPlaylistTakes, assertWritablePlaylist, getItem, getChildren, itemsByIds, queryItems, queryWhere, selectItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, deletePlaylistRow, removeFromContainer, listContainers } from '../services/items.js';
+import { authenticateApiKey, dummyHash, getUser, MAX_USERNAME, verifySecret } from '../services/auth.js';
+import { accessClause, assertPlaylistTakes, assertWritablePlaylist, getItem, getChildren, itemsByIds, queryItems, queryWhere, selectItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, deletePlaylistRow, removeFromContainer, listContainers } from '../services/items.js';
 import { imageIdFromUrl, resolveImage } from '../services/images.js';
 import { isLocalAddress } from '../services/dlna.js';
 import { getLyrics } from '../services/lyrics.js';
@@ -19,7 +19,7 @@ import { outsideScheduleMessage, watchingAllowed } from '../services/parental.js
 import { parseJson, toInt } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { sha256 } from '../util/ids.js';
-import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
+import { limitAddress, Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { fileExists } from '../util/fileAsync.js';
 
 /**
@@ -90,14 +90,14 @@ const failures = new Map<string, Failure>();
 const pending = new Pending();
 
 /**
- * Per-IP limit on failed sign-ins (wrong password, unknown user, invalid API key), on top of the per-account lockout:
- * one address can't spray guesses across many usernames. Only failures count, so a client syncing thousands of
+ * Per-IP limit on failed sign-ins (wrong password, unknown user, invalid API key), on top of the lockout per account
+ * and address: one address can't spray guesses across many usernames. Only failures count, so a client syncing thousands of
  * covers and streams with valid credentials is never slowed down.
  */
 const IP_MAX_FAILURES = 30;
 const IP_WINDOW_MS = 15 * 60000;
 const ipFailures = new Map<string, Failure>();
-const ipKey = (req: FastifyRequest) => `ip:${req.ip ?? 'unknown'}`;
+const ipKey = (req: FastifyRequest) => `ip:${limitAddress(req.ip)}`;
 function checkIp(req: FastifyRequest) {
   const k = ipKey(req);
   const f = ipFailures.get(k);
@@ -149,7 +149,16 @@ async function authenticate(req: FastifyRequest): Promise<User> {
   if (param(req, 't')) throw new SubsonicError(41, 'Token authentication is not supported. Use your password (or an API key with the apiKey parameter).');
   let p = param(req, 'p');
   if (!u || p == null) throw new SubsonicError(10, 'Required parameter is missing');
-  const key = `s:${u.toLowerCase()}`;
+  // Longer than any account's name: refused like every unknown name, but not kept as a lockout key.
+  if (u.length > MAX_USERNAME) {
+    checkIp(req);
+    recordIpFailure(req);
+    securityEvent('AUTH_FAIL', req.ip, { user: u, reason: 'subsonic' });
+    throw new SubsonicError(40, 'Wrong username or password');
+  }
+  // Per account and address, as in auth.ts login: someone else's wrong passwords never lock the owner out.
+  // Hashed: a piece of a form body keeps the whole body in memory for as long as it is used as a key.
+  const key = `s:${sha256(u.toLowerCase())}@${limitAddress(req.ip)}`;
   const f = failures.get(key);
   if ((f && f.until > Date.now() ? f.n : 0) + pending.count(key) >= 10) throw new SubsonicError(40, 'Too many failed attempts, try later');
   checkIp(req);
@@ -157,8 +166,11 @@ async function authenticate(req: FastifyRequest): Promise<User> {
   const secret = p;
   const row = await pending.run(key, () => pending.run(ipKey(req), async () => {
     const row = db.get('SELECT * FROM users WHERE username = ? AND disabled = 0', u);
-    const passwordOk = !!row?.password_hash && (await verifyCached(row.id, secret, row.password_hash));
-    if (!passwordOk || row!.totp_enabled) {
+    // Always one hash compare: a name nobody has (or an account without a password) must not answer faster.
+    let passwordOk = false;
+    if (row?.password_hash) passwordOk = await verifyCached(row.id, secret, row.password_hash);
+    else await verifySecret(secret, await dummyHash());
+    if (!row || !passwordOk || row.totp_enabled) {
       const cur = failures.get(key);
       if (!cur || cur.until < Date.now()) sweepExpired(failures);
       failures.set(key, !cur || cur.until < Date.now() ? { n: 1, until: Date.now() + 15 * 60000 } : { ...cur, n: cur.n + 1 });
@@ -360,8 +372,9 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     getGenres: (_r, _p, u) => {
       const libs = musicLibraries(u).map((l) => l.id);
       if (!libs.length) return { genres: {} };
+      const a = accessClause(u);
       const rows = db.all(`SELECT j.value g, SUM(CASE WHEN i.type = 'track' THEN 1 ELSE 0 END) songs, SUM(CASE WHEN i.type = 'album' THEN 1 ELSE 0 END) albums
-        FROM items i, json_each(i.genres) j WHERE i.library_id IN (${libs.map(() => '?').join(',')}) GROUP BY j.value ORDER BY j.value`, ...libs);
+        FROM items i, json_each(i.genres) j WHERE i.library_id IN (${libs.map(() => '?').join(',')}) AND ${a.sql} GROUP BY j.value ORDER BY j.value`, ...libs, ...a.params);
       return { genres: { genre: rows.map((r) => ({ value: r.g, songCount: r.songs, albumCount: r.albums })) } };
     },
     getArtists: (req, _p, u) => {
@@ -538,7 +551,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     },
     updatePlaylist: (req, _p, u) => {
       const p = writablePlaylist(u, param(req, 'playlistId'));
-      const name = param(req, 'name');
+      const name = param(req, 'name')?.trim().slice(0, 200);
       if (name) db.run('UPDATE items SET title = ? WHERE id = ?', name, p.id);
       const idx = params(req, 'songIndexToRemove').map(Number).sort((a, b) => b - a);
       if (idx.length) {
@@ -566,7 +579,10 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       return { lyrics: { artist: hit?.grandparentTitle ?? undefined, title: hit?.title, value: l ? l.lines.map((x) => x.text).join('\n') : '' } };
     },
     getNowPlaying: () => ({ nowPlaying: {} }),
-    getScanStatus: () => ({ scanStatus: { scanning: false, count: db.get<{ n: number }>("SELECT COUNT(*) n FROM items WHERE type = 'track'")!.n } }),
+    getScanStatus: (_r, _p, u) => {
+      const a = accessClause(u);
+      return { scanStatus: { scanning: false, count: db.get<{ n: number }>(`SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND ${a.sql}`, ...a.params)!.n } };
+    },
   };
 
   // Binary endpoints

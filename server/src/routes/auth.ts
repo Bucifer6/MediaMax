@@ -77,8 +77,12 @@ export async function signInLimited<T>(ip: string | null, fn: () => Promise<T>):
   });
 }
 
+/** Request size for the sign-in routes: they answer anyone, so not the server-wide upload limit. */
+export const SIGN_IN_BODY_LIMIT = 16 * 1024;
+
 export default async function authRoutes(app: FastifyInstance) {
-  app.post<{ Body: LoginRequest }>('/auth/login', async (req) => {
+  const small = { bodyLimit: SIGN_IN_BODY_LIMIT };
+  app.post<{ Body: LoginRequest }>('/auth/login', small, async (req) => {
     const ip = remoteAddr(req);
     // Passwordless profiles trust the home network: never on behalf of another website a LAN visitor has open.
     const lanTrusted = isLanTrustedRequest(req);
@@ -91,7 +95,7 @@ export default async function authRoutes(app: FastifyInstance) {
     return auth.publicProfiles(remoteAddr(req));
   });
 
-  app.post<{ Body: PinLoginRequest }>('/auth/profile-login', async (req) => {
+  app.post<{ Body: PinLoginRequest }>('/auth/profile-login', small, async (req) => {
     const ip = remoteAddr(req);
     rateLimit(ip);
     if (!isLanTrustedRequest(req)) throw forbidden('Not available to other websites');
@@ -133,12 +137,12 @@ export default async function authRoutes(app: FastifyInstance) {
   });
 
   // Apps finish single sign-on here: the one-time code from `#code=` plus the PKCE verifier give the session token.
-  app.post<{ Body: { code?: string; codeVerifier?: string } }>('/auth/oidc/exchange', async (req) => {
+  app.post<{ Body: { code?: string; codeVerifier?: string } }>('/auth/oidc/exchange', small, async (req) => {
     const ip = remoteAddr(req);
     return signInLimited(ip, async () => oidc.exchangeAppCode(req.body?.code, req.body?.codeVerifier));
   });
 
-  app.post('/auth/link/request', async (req) => auth.requestLinkCode(deviceFromRequest(req, (req.body ?? {}) as any), remoteAddr(req)));
+  app.post('/auth/link/request', small, async (req) => auth.requestLinkCode(deviceFromRequest(req, (req.body ?? {}) as any), remoteAddr(req)));
   app.get<{ Querystring: { pollToken: string } }>('/auth/link/poll', async (req, reply) => {
     noCache(reply);
     return auth.pollLinkCode(req.query.pollToken);

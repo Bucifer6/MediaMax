@@ -408,7 +408,7 @@ test('ffmpeg filter paths: quotes, commas, colons and brackets in file names sta
   assert.equal(escapeFilterPath('C:\\Media\\a.srt', true), 'C\\\\:/Media/a.srt');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mm-sub-"));
   try {
-    const names = ["it's.srt", "x',drawbox=t=fill,'.srt", 'a:b[c],d;e.srt', 'back\\slash.srt'];
+    const names = ['a=b.srt', "it's.srt", "x',drawbox=t=fill,'.srt", 'a:b[c],d;e.srt', 'back\\slash.srt'];
     const probe = spawnSync('ffmpeg', ['-version']);
     if (probe.status !== 0) return; // no ffmpeg here: the string checks above still ran
     for (const n of names) {
@@ -451,13 +451,22 @@ test('settings: client secrets, passwords and API keys are write-only', () => {
 
 test('built-in HTTPS access log redacts every credential that can appear in a URL or header', () => {
   const c = caddyfile({ ...DEFAULT_NETWORK, mode: 'builtin', builtinHttps: { ...DEFAULT_NETWORK.builtinHttps, domain: 'media.example.com' } }, 8484, '/x.log');
-  for (const k of ['token', 'api_key', 'apiKey', 'pollToken', 'p', 't', 's']) assert.match(c, new RegExp(`replace ${k} REDACTED`));
+  // Caddy matches a query name exactly as written, and header names in Go's spelling ("X-Mediabrowser-Token").
+  const query = ['token', 'api_key', 'apiKey', 'ApiKey', 'pollToken', 'key', 'secret', 'tag', 'p', 't', 's'];
+  const headers = ['X-Api-Key', 'X-Kinora-Token', 'X-Mediamax-Token', 'X-Emby-Token', 'X-Emby-Authorization', 'X-Mediabrowser-Token', 'X-Worker-Key'];
+  for (const k of query) assert.match(c, new RegExp(`replace ${k} REDACTED`));
+  for (const h of headers) assert.match(c, new RegExp(`request>headers>${h} delete`));
   assert.match(c, /request>headers>X-Api-Key delete/);
   assert.match(c, /request>headers>X-Mediamax-Token delete/);
   const deploy = fs.readFileSync(new URL('../../deploy/caddy/Caddyfile', import.meta.url), 'utf8');
   assert.match(deploy, /replace apiKey REDACTED/);
+  for (const k of query) assert.match(deploy, new RegExp(`replace ${k} REDACTED`));
+  for (const h of headers) assert.match(deploy, new RegExp(`request>headers>${h} delete`));
   const nginx = fs.readFileSync(new URL('../../deploy/nginx/mediamax-common.conf', import.meta.url), 'utf8');
   assert.match(nginx, /token\|api_key\|apiKey\|pollToken/);
+  // Each pass redacts one name, in any case: as many passes as there are names.
+  const names = 'token|api_key|apiKey|pollToken|key|secret|tag';
+  assert.equal(nginx.split(`'~*^(?<a>.*?[?&](?:${names})=)`).length - 1, new Set(names.toLowerCase().split('|')).size);
 });
 
 test('SSO: an ID token without the issuer claim is refused', async () => {

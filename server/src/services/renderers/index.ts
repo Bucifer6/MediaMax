@@ -191,20 +191,24 @@ function visible(): Known[] {
   return [...devices.values()].filter((d) => !(d.kind === 'dlna' && kodiHosts.has(d.host) && /kodi|xbmc/i.test(`${d.manufacturer} ${d.model} ${d.name}`)));
 }
 
-function toRenderer(k: Known): Renderer {
+/** Who gets to read what a device plays: the one it plays for, and administrators. Others see "In use". */
+type Viewer = Pick<AuthContext['user'], 'id' | 'isAdmin'>;
+const seesPlaying = (rs: RendererSession, viewer?: Viewer) => !!viewer && (viewer.isAdmin || rs.user.user.id === viewer.id);
+
+function toRenderer(k: Known, viewer?: Viewer): Renderer {
   const rs = active.get(k.id);
   return {
     id: k.id, kind: k.kind, name: k.name, manufacturer: k.manufacturer, model: k.model, host: k.host,
     iconUrl: k.deviceIcon ? `/api/v1/renderers/${k.id}/icon` : null, supportsVideo: k.supportsVideo, manual: k.manual,
     online: Date.now() - k.lastSeen < 20 * 60000 || k.manual, lastSeenAt: new Date(k.lastSeen).toISOString(),
-    nowPlaying: rs && rs.state !== 'stopped' ? { title: rs.queue[rs.index]?.title ?? '', userName: rs.user.user.displayName, state: rs.state } : null,
+    nowPlaying: rs && rs.state !== 'stopped' ? { title: seesPlaying(rs, viewer) ? rs.queue[rs.index]?.title ?? '' : 'In use', userName: rs.user.user.displayName, state: rs.state } : null,
   };
 }
 
-export function listRenderers(): Renderer[] {
+export function listRenderers(viewer?: Viewer): Renderer[] {
   if (!rendererSettings().enabled) return [];
   if (Date.now() - lastDiscovery > 2 * 60000) void discover();
-  return visible().map(toRenderer).sort((a, b) => a.name.localeCompare(b.name));
+  return visible().map((k) => toRenderer(k, viewer)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const lastDiscoveryAt = () => (lastDiscovery ? new Date(lastDiscovery).toISOString() : null);
@@ -234,7 +238,7 @@ export function adminView(): RendererAdminView {
   return {
     settings: rendererSettings(),
     manual: manualEntries().map((m) => ({ id: m.id, kind: m.kind, name: m.name, host: m.host, port: m.port, username: m.username, hasPassword: !!m.password, descriptionUrl: m.descriptionUrl })),
-    renderers: rendererSettings().enabled ? visible().map(toRenderer) : [],
+    renderers: rendererSettings().enabled ? visible().map((k) => toRenderer(k, { id: '', isAdmin: true })) : [],
     lastDiscoveryAt: lastDiscoveryAt(),
   };
 }
@@ -519,7 +523,7 @@ export async function rendererState(ctx: AuthContext, id: string): Promise<Rende
     return { ...stateOf(undefined, k), volume: v.volume, muted: v.muted };
   }
   const st = stateOf(rs, k);
-  if (rs.user.user.id !== ctx.user.id && !ctx.user.isAdmin) return { ...st, itemId: null, title: 'In use', subtitle: rs.user.user.displayName, posterUrl: null };
+  if (!seesPlaying(rs, ctx.user)) return { ...st, itemId: null, title: 'In use', subtitle: rs.user.user.displayName, posterUrl: null };
   return st;
 }
 

@@ -277,11 +277,12 @@ const SOUND_ENDS_EARLY = 0.15;
 
 /**
  * A file name as a filter option value inside a filtergraph (e.g. `subtitles=<this>`). ffmpeg unescapes twice: first
- * the filtergraph (\ ' [ ] , ;), then the option value (\ ' :), so both levels are escaped, in that order reversed.
+ * the filtergraph (\ ' [ ] , ;), then the option value (\ ' :), so both levels are escaped, in that order reversed. A = is
+ * escaped with the value: without it "a=b.srt" reads as an option called "a".
  * Quoting with '…' is not enough: a ' in a (downloaded) file name would end the quote. Windows paths use / instead of \.
  */
 export function escapeFilterPath(p: string, win = process.platform === 'win32'): string {
-  const value = (win ? p.replace(/\\/g, '/') : p).replace(/[\\':]/g, '\\$&');
+  const value = (win ? p.replace(/\\/g, '/') : p).replace(/[\\':=]/g, '\\$&');
   return value.replace(/[\\'[\],;]/g, '\\$&');
 }
 const normCodec = (c: string | null) => (c ?? '').toLowerCase().replace('h265', 'hevc').replace('avc', 'h264');

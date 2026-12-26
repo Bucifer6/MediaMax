@@ -3,7 +3,8 @@
  * getting onto the server the link is for. A link carries that server as `?s=` (`kinora://invite/<code>?s=<server>`):
  * unless that is the server the app is already on, the app shows the address and asks before connecting, signed in
  * or not: a link is outside content, and connecting silently would let a crafted link put a look-alike server in
- * front of the sign-in form. Without `?s=` the link is for the server the app is on.
+ * front of the sign-in form. It says when the address is none of the saved servers', and a link never changes the address
+ * of a saved server (session.tsx addServer). Without `?s=` the link is for the server the app is on.
  */
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -41,7 +42,7 @@ export function AccountLinkFrame({ title, children }: { title: string; children:
  */
 export function LinkServerGate({ param, children }: { param: string | string[] | undefined; children: React.ReactNode }) {
   const t = useTheme();
-  const { server, api, status, addServer } = useSession();
+  const { servers, server, api, status, addServer } = useSession();
   const target = linkServer(param);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,13 +50,14 @@ export function LinkServerGate({ param, children }: { param: string | string[] |
   const elsewhere = !!target && !tried.current && (!server || !sameServer(server.url, target));
   // Always confirm a server named by a link (see the file comment).
   const ask = elsewhere && status !== 'booting';
+  const unknown = servers.length > 0 && !servers.some((s) => sameServer(s.url, target));
 
   const connect = async () => {
     tried.current = true;
     setBusy(true);
     setError(null);
     try {
-      await addServer(target);
+      await addServer(target, { fromLink: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : tr('app.connect.couldNotConnect'));
     } finally {
@@ -69,10 +71,11 @@ export function LinkServerGate({ param, children }: { param: string | string[] |
   if (ask && !busy)
     return (
       <View style={{ gap: t.space.md }}>
-        <T variant="heading">{tr('app.connect.connectToYourServer')}</T>
+        <T variant="heading">{tr(unknown ? 'app.connect.linkOtherAddress' : 'app.connect.connectToYourServer')}</T>
         <T tone="muted" selectable>
           {target}
         </T>
+        {unknown ? <T tone="muted">{tr('app.connect.linkOtherAddressHint')}</T> : null}
         <Button label={tr('app.connect.connect')} icon="swap-horizontal" onPress={() => void connect()} hasTVPreferredFocus />
       </View>
     );

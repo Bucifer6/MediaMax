@@ -1,7 +1,17 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.60
+version: 1.0.61
 ---
+
+**Remedieri de securitate · 1.0.61**
+
+- **Remedieri în urma unei verificări complete a codului Vibe.** Îți recomandăm să actualizezi. Iată ce ai putea observa.
+- **Subtitrări, versuri și descrieri de cărți de lângă fișierele tale.** Vibe le citește doar din folderele pe care le servește. Un fișier care este de fapt o legătură către datele Vibe sau către fișiere de sistem este ignorat.
+- **Conectarea.** Cererile de conectare au o limită de mărime. În aplicațiile Subsonic, parolele greșite trimise de la o adresă nu te mai blochează peste tot. O aprobare Quick Connect care nu a fost încă folosită se încheie când îți schimbi parola.
+- **TV live.** Un flux direct respectă programul de vizionare și limita de fluxuri și se oprește când se încheie programul. Adresa ghidului dintr-o listă de canale trebuie să fie o adresă web, iar listele de peste 256 MB și ghidurile de peste 2 GB sunt refuzate.
+- **Descoperă** arată un titlu ca disponibil doar dacă îl poți deschide. Profilurile pentru copii care nu au voie să ceară nimic nu mai au Descoperă.
+- **Redarea pe dispozitivele tale.** Doar cel care se uită și administratorii văd ce se redă pe un televizor sau o boxă. Ceilalți văd că este în uz.
+- **Aplicația de telefon 1.0.52.** Un link nu mai poate schimba adresa unui server salvat în aplicație. Dacă serverul tău s-a mutat, adaugă tu adresa nouă.
 
 **Automat se oprește mai rar pe un server lent · 1.0.60**
 

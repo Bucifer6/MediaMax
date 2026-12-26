@@ -21,6 +21,7 @@ import { downloadTimes, subtitleKey } from './subtitleProviders/storage.js';
 import crypto from 'node:crypto';
 import { ffmpegInput, remoteInputArgs } from './untrustedMedia.js';
 import { opensOtherSources, PROBE_WINDOW } from '../util/sniff.js';
+import { confinedPath } from '../util/servablePaths.js';
 
 const log = logger('subtitles');
 
@@ -117,9 +118,11 @@ const TEXT_SIDECAR = /\.(srt|vtt|ass|ssa|sub|txt)$/i;
 /**
  * A text sidecar as UTF-8: the file itself when it already is, otherwise a converted copy in the cache (keyed by path,
  * size and mtime). ffmpeg reads subtitles as UTF-8 and silently drops cues it can't decode, so a Windows-1252 or
- * ISO-8859 .srt lost every line with an accented letter, and that truncated result was cached.
+ * ISO-8859 .srt lost every line with an accented letter, and that truncated result was cached. A path that leads out of
+ * the folders the server reads from (servablePaths) is no subtitle.
  */
 export function utf8Sidecar(file: string, language: string | null = null): string {
+  if (!confinedPath(file)) throw notFound('Subtitle not found');
   assertPlainSidecar(file);
   if (!TEXT_SIDECAR.test(file)) return file;
   try {
@@ -266,6 +269,8 @@ export function extractSubtitle(mediaId: string, index: number, ext: RawExt): Ex
   if (!allowedExts(format).includes(ext)) {
     throw badRequest(isImageFormat(format) ? `${s.codec} subtitles can't be served as .${ext}${format === 'pgs' ? ' (use .sup)' : ' — they must be burned in'}` : `Unsupported subtitle conversion to .${ext}`);
   }
+  // Before the cache is looked at: a copy converted earlier is no way around it either.
+  if (s.external && !(s.path && confinedPath(s.path))) throw notFound('Subtitle not found');
   const dir = cacheDir();
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, subtitleCacheName(m.id, index, m.mtime, sidecarStamp(s), ext));

@@ -1,7 +1,17 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.60
+version: 1.0.61
 ---
+
+**Security fixes · 1.0.61**
+
+- **Fixes from a full check of Vibe's code.** We recommend that you update. The points below are what you may notice.
+- **Subtitles, lyrics and book descriptions beside your files.** Vibe reads them only from the folders it serves. A file that is really a link to Vibe's own data or to system files is ignored.
+- **Signing in.** Sign-in requests have a size limit. In Subsonic apps, wrong passwords from one address no longer lock you out everywhere. A Quick Connect approval that hasn't been used yet ends when you change your password.
+- **Live TV.** A direct stream follows the viewing schedule and the stream limit, and ends when the schedule does. The guide address inside a playlist must be a web address, and playlists over 256 MB or guides over 2 GB are refused.
+- **Discover** shows a title as available only when you can open it. Kids profiles that aren't allowed to request anything no longer have Discover.
+- **Playing on your devices.** Only the person watching and administrators see what a TV or speaker is playing. Everyone else sees that it is in use.
+- **Phone app 1.0.52.** A link can no longer change the address of a server saved in the app. If your server has moved, add its new address yourself.
 
 **Auto that stops less on a slow server · 1.0.60**
 

@@ -983,9 +983,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `tv/webosbrew-manifest.mjs`). No iOS build is attached to releases: the iPhone / iPad app ships through the App Store.
   `docker` (pushes `latest`) waits for `binaries`. Minor and patch numbers stay below 100 (app build codes,
   `versionCodeOf`): auto-tag and release.yml refuse 1.0.100. A manual run won't republish a version tagged on another commit.
-- Old releases: only the five latest stay on the releases page. `scripts/prune-releases.mjs` (tests `release-prune.test.ts`) runs as
+- Old releases: only the five latest stay on the releases page, and 1.0.56 (`ALWAYS_KEPT`: the last Mac downloads). `scripts/prune-releases.mjs` (tests `release-prune.test.ts`) runs as
   release.yml's last job `prune-releases` after a full release, and by hand from Actions → Clean up releases. Git tags and Docker
-  images stay. Watch out: a page that links to one version's downloads (the Mac notes link to 1.0.56) breaks five releases later.
+  images stay. Watch out: a page that links to one version's downloads breaks five releases later, unless that version is in `ALWAYS_KEPT` (the Mac notes link to 1.0.56).
 - Docker installer (`deploy/install.sh`): `sudo bash scripts/test-install.sh` dry-runs install and `--upgrade` for each
   proxy kind with a stand-in for docker (CI job "Installer dry run and shell checks", with ShellCheck on every .sh).
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
@@ -1105,6 +1105,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `music/recognise.ts` / `acoustid.ts` identify loops / `artistSimilarity.ts` | busy vs failed per source in the summary line; AcoustID refusals not stored as 'error'; the identification state | `recognise-music.test.ts`, `artist-similarity.test.ts`, `recording-tags.test.ts` |
 | `scanner.ts ITEM_ROWS` / `carryOver*`, a new table with an item id | the rows follow a re-keyed, moved or renamed item (movies, episodes, music, audiobooks) | `scanner-renames.test.ts`, `movie-folder-dots.test.ts` |
 | `routes/library.ts` library folders (`folderClash`) | equal or nested folders of two libraries of the same kind are refused; renaming a library that already overlaps still works | `library-folders.test.ts`, `date-added.test.ts`, `qa-nas-routes.test.ts` |
+| what the logs leave out: `app.ts logSafeUrl`, `network.ts LOG_REDACT_*`, `deploy/caddy/Caddyfile`, `deploy/nginx/mediamax-common.conf` | all four name the same query keys and headers; Caddy matches the exact spelling (headers in Go's canonical form) | `security-audit.test.ts`, `security-review-1-0-25.test.ts`, `network.test.ts` (with `MEDIAMAX_CADDY`) |
+| `requests.ts findAvailable` / `decorate` | what a viewer is shown passes their `accessClause`; the request workflow itself counts every item | `requests-seerr.test.ts`, `arr.test.ts` |
 | `backup.ts createBackup` / `util/tar.ts writeTarGz` | `createBackup` is async and runs one at a time; the archive gets its name only when complete; a failed destination ends it with the error (no hang); a restore still reads it whole (8 GB cap) | `backup-stream.test.ts`, `restore-transaction.test.ts`, `rebranding.test.ts`, `security-review-1-0-14.test.ts` |
 | `services/import/` (Emby / Jellyfin / Plex / Vibe server import) | playlists and collections are made only when something in them matched (`common.ts upsertContainer` returns null), re-runs add no duplicates | `emby-import.test.ts`, `jellyfin-import.test.ts`, `plex-import.test.ts`, `self-import.test.ts` |
 | `dj/phrases.ts bestMixPoints` / `dj/mix.ts planTransition` / the web's `automix.ts planAutomix` | mixes start in A's last quarter and land in B's first quarter (`lastQuarterStart`/`firstQuarterEnd`), phrase-aligned when there is a grid; the server and web copies stay identical | `dj-phrases.test.ts`, `dj.test.ts`, `web/test/djAutomix.test.ts` |

@@ -7,6 +7,7 @@ import { getSettings } from './settings.js';
 import { getBranding } from './branding.js';
 import { hashSecret, issueToken } from './auth.js';
 import { logActivity } from './activity.js';
+import { qcRevoke } from './jellyfin/quickConnect.js';
 
 /**
  * One-time "choose your password" links for accounts an admin created without a password the user knows (e.g. users
@@ -65,6 +66,7 @@ export async function usePasswordLink(token: string, req: UsePasswordLinkRequest
     db.run('DELETE FROM devices WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', user!.id, user!.id);
     db.run('DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', user!.id, user!.id);
   });
+  qcRevoke(user!.id);
   logActivity('user.password', `${user!.display_name} chose a password with a set-password link`, { userId: user!.id, userName: user!.display_name });
   return issueToken(user!.id, req, remoteAddr);
 }

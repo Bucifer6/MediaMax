@@ -99,7 +99,8 @@ export async function stageRestore(archive: Buffer, actor: User): Promise<{ rest
   const check = path.join(config.dataDir, '.restore-check');
   fs.rmSync(check, { recursive: true, force: true });
   try {
-    extractTarGz(archive, check, { maxFiles: 200000, maxBytes: 8 * 1024 * 1024 * 1024 });
+    fs.mkdirSync(check, { mode: 0o700 });
+    extractTarGz(archive, check, { maxFiles: 200000, maxBytes: 8 * 1024 * 1024 * 1024 }, 0o600);
     const mf = path.join(check, 'backup.json');
     const snapshot = [DB_FILE, ...LEGACY_DB_FILES].map(f => path.join(check, f)).find(f => fs.existsSync(f));
     if (!fs.existsSync(mf) || !snapshot) throw badRequest('That file is not a Vibe backup');

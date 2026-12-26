@@ -31,6 +31,7 @@ test('a sidecar that is a manifest never reaches FFmpeg, and text sidecars are r
   const video = path.join(dir, 'Movie.2010.mkv');
   fs.writeFileSync(video, '');
   fs.writeFileSync(path.join(dir, 'Movie.2010.en.srt'), manifest(`http://127.0.0.1:${(srv.address() as { port: number }).port}/internal`));
+  db.run("INSERT INTO libraries (id, name, type, paths, created_at) VALUES ('sr14-lib', 'Films', 'movies', ?, '2026')", JSON.stringify([dir]));
   db.run("INSERT INTO items (id, type, title, sort_title, added_at, updated_at) VALUES ('sr14-item', 'movie', 'M', 'm', '2026', '2026')");
   db.run("INSERT INTO media (id, item_id, path, mtime, subs) VALUES ('sr14-media', 'sr14-item', ?, 1, '[]')", video);
   refreshMediaSubs('sr14-media');

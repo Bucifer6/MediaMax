@@ -2,19 +2,19 @@
  * Requests (Overseerr/Jellyseerr parity): Discover, requests with permissions/quotas and the approval workflow,
  * blacklist, issues, notification agents and bulk user permissions.
  */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type {
   BulkRequestAction, BulkUpdateUsersRequest, CreateIssueRequest, CreateMediaRequest, EditMediaRequest, NotificationAgent, RequestListQuery, RequestMediaType, User,
 } from '@mediamax/shared';
 import { requireAdmin, requireActingUser } from '../http.js';
-import { badRequest, notFound } from '../util/errors.js';
+import { badRequest, forbidden, notFound } from '../util/errors.js';
 import { toInt } from '../util/misc.js';
 import { db } from '../db.js';
 import * as requests from '../services/requests.js';
 import * as discoverPlus from '../services/discoverPlus.js';
 import { trailerOf } from '../services/metadata/tmdb.js';
 import * as issues from '../services/issues.js';
-import { allQuotaStatus, capProfilesToOwner, ownerPermissions } from '../services/requestPerms.js';
+import { allQuotaStatus, capProfilesToOwner, effectivePermissions, ownerPermissions } from '../services/requestPerms.js';
 import { getUser, getUserRow, requestPermsPatch } from '../services/auth.js';
 import { getSettings } from '../services/settings.js';
 import { AGENT_KINDS, mergeAgents } from '../services/notify/kinds.js';
@@ -24,35 +24,43 @@ import { newId } from '../util/ids.js';
 
 const bool = (v: unknown) => (v === 'true' || v === '1' ? true : v === 'false' || v === '0' ? false : undefined);
 
+/** The viewer of a Discover route. A Kids profile without any request permission has no Discover, as in the apps. */
+function discoverUser(req: FastifyRequest): User {
+  const { user } = requireActingUser(req);
+  const p = effectivePermissions(user);
+  if (user.isKids && [p.movie, p.show, p.music, p.book].every((l) => l === 'none')) throw forbidden('Discover is not available on this profile');
+  return user;
+}
+
 export default async function requestRoutes(app: FastifyInstance) {
   initRequestNotifications();
 
   /* ------------------------------ Discover ------------------------------ */
   app.get<{ Querystring: { q?: string; type?: 'movie' | 'show' | 'all'; page?: string; hideAvailable?: string } }>('/discover', async (req) =>
-    requests.discover(requireActingUser(req).user, req.query.q ?? '', req.query.type ?? 'all', toInt(req.query.page, 1, 1, 50), { hideAvailable: bool(req.query.hideAvailable) }));
-  app.get<{ Querystring: { hideAvailable?: string } }>('/discover/sliders', async (req) => discoverPlus.sliders(requireActingUser(req).user, bool(req.query.hideAvailable)));
+    requests.discover(discoverUser(req), req.query.q ?? '', req.query.type ?? 'all', toInt(req.query.page, 1, 1, 50), { hideAvailable: bool(req.query.hideAvailable) }));
+  app.get<{ Querystring: { hideAvailable?: string } }>('/discover/sliders', async (req) => discoverPlus.sliders(discoverUser(req), bool(req.query.hideAvailable)));
   app.get<{ Params: { key: string }; Querystring: { page?: string; hideAvailable?: string } }>('/discover/list/:key', async (req) =>
-    discoverPlus.listPage(requireActingUser(req).user, req.params.key, toInt(req.query.page, 1, 1, 50), bool(req.query.hideAvailable)));
+    discoverPlus.listPage(discoverUser(req), req.params.key, toInt(req.query.page, 1, 1, 50), bool(req.query.hideAvailable)));
   app.get('/discover/genres', async (req) => {
-    requireActingUser(req);
+    discoverUser(req);
     return discoverPlus.genres();
   });
-  app.get<{ Params: { id: string } }>('/discover/person/:id', async (req) => discoverPlus.personPage(requireActingUser(req).user, req.params.id));
+  app.get<{ Params: { id: string } }>('/discover/person/:id', async (req) => discoverPlus.personPage(discoverUser(req), req.params.id));
   app.get<{ Querystring: { q?: string } }>('/discover/people', async (req) => {
-    requireActingUser(req);
+    discoverUser(req);
     return discoverPlus.searchPeople(String(req.query.q ?? '').slice(0, 200));
   });
   // Trailer of a Discover title (not in the library yet): a YouTube link from TMDB, or null.
   app.get<{ Params: { type: string; tmdbId: string } }>('/discover/trailer/:type/:tmdbId', async (req) => {
-    requireActingUser(req);
+    discoverUser(req);
     const { type, tmdbId } = req.params;
     if ((type !== 'movie' && type !== 'show') || !/^\d{1,10}$/.test(tmdbId)) throw badRequest('Unknown title');
     return { url: await trailerOf(type, tmdbId) };
   });
-  app.get('/discover/watchlist', async (req) => discoverPlus.watchlist(requireActingUser(req).user));
-  app.post<{ Body: { mediaType: 'movie' | 'show'; tmdbId: string } }>('/discover/watchlist', async (req) => discoverPlus.addToWatchlist(requireActingUser(req).user, req.body));
+  app.get('/discover/watchlist', async (req) => discoverPlus.watchlist(discoverUser(req)));
+  app.post<{ Body: { mediaType: 'movie' | 'show'; tmdbId: string } }>('/discover/watchlist', async (req) => discoverPlus.addToWatchlist(discoverUser(req), req.body));
   app.delete<{ Params: { type: string; id: string } }>('/discover/watchlist/:type/:id', async (req) => {
-    discoverPlus.removeFromWatchlist(requireActingUser(req).user, req.params.type, req.params.id);
+    discoverPlus.removeFromWatchlist(discoverUser(req), req.params.type, req.params.id);
     return { ok: true };
   });
 
@@ -67,8 +75,8 @@ export default async function requestRoutes(app: FastifyInstance) {
   });
   app.get('/requests/quota', async (req) => allQuotaStatus(requireActingUser(req).user));
   app.get<{ Params: { tmdbId: string } }>('/requests/tv/:tmdbId', async (req) => {
-    requireActingUser(req);
-    return requests.tvInfo(req.params.tmdbId);
+    const { user } = requireActingUser(req);
+    return requests.tvInfo(req.params.tmdbId, user);
   });
   app.post<{ Body: CreateMediaRequest }>('/requests', async (req) => requests.createRequest(requireActingUser(req).user, req.body ?? ({} as CreateMediaRequest)));
   app.post<{ Body: BulkRequestAction }>('/requests/bulk', async (req) => requests.bulkRequests(requireActingUser(req).user, req.body ?? ({} as BulkRequestAction)));

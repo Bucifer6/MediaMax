@@ -16,6 +16,7 @@ import { catalogState, hostOf, isRepositoryUrl, PLUGIN_SECRET_MASK, pluginInitia
 import { matchesQuery } from '@/admin/form';
 import { relativeTime } from '@/admin/format';
 import { Actions, AdminPage, Badge, Badges, Card, confirmAction, Note, notify, SelectField, showError, SwitchField, TextField, type Tone } from '@/admin/ui';
+import { isWebLink } from '@/utils/links';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 import { STORE_BUILD } from '@/storeBuild';
@@ -39,7 +40,9 @@ const capLabel = (c: NonNullable<PluginManifest['capabilities']>[number]) =>
     sources: tr('admin.plugins.streamsCatalogsExternalSources'),
   })[c] ?? c;
 
-const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
+const open = (url: string) => {
+  if (isWebLink(url)) void Linking.openURL(url).catch(() => undefined);
+};
 
 function Capabilities({ caps }: { caps?: PluginManifest['capabilities'] }) {
   if (!caps?.length) return null;

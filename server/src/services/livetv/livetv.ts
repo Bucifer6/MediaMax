@@ -11,7 +11,7 @@ import { keptSecret } from '../../util/secrets.js';
 import { nowIso, parseJson, sortTitle, toInt, isSafeRemoteUrl, sleep, trimTrailingSlashes } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { registerRemoteImage, imageUrl } from '../images.js';
-import { isPrivateAddress } from '../../util/net.js';
+import { isPrivateAddress, textLimited } from '../../util/net.js';
 import net from 'node:net';
 import { getBranding } from '../branding.js';
 import { getSettings } from '../settings.js';
@@ -31,6 +31,8 @@ import * as tuners from './tuners/index.js';
 import { Readable } from 'node:stream';
 
 const log = logger('livetv');
+/** Largest M3U playlist that is read. */
+const MAX_PLAYLIST_BYTES = 256 * 1024 * 1024;
 
 /* ------------------------------ mapping ----------------------------- */
 
@@ -523,7 +525,7 @@ export async function testSource(req: CreateLiveSourceRequest): Promise<TestSour
     }
     const res = await fetch(req.url, { headers: { 'User-Agent': req.userAgent || USER_AGENT }, signal: AbortSignal.timeout(60000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const pl = parseM3u(await res.text());
+    const pl = parseM3u(await textLimited(res, MAX_PLAYLIST_BYTES));
     if (!pl.entries.length) throw new Error('No channels found in playlist');
     return { ok: true, message: `Found ${pl.entries.length} channels.${pl.epgUrl ? ' Playlist includes an EPG URL.' : ''}`, liveCount: pl.entries.length };
   } catch (e) {
@@ -653,7 +655,7 @@ async function doRefresh(id: string, opts: { epgOnly?: boolean }) {
       } else if (src.type === 'm3u') {
         const res = await fetch(src.url, { headers: { 'User-Agent': src.user_agent || USER_AGENT }, signal: AbortSignal.timeout(120000) });
         if (!res.ok) throw new Error(`Playlist download failed: HTTP ${res.status}`);
-        const pl = parseM3u(await res.text());
+        const pl = parseM3u(await textLimited(res, MAX_PLAYLIST_BYTES));
         const groups = [...new Set(pl.entries.map((e) => e.group).filter(Boolean))] as string[];
         // A tvg-id identifies a channel only when it's unique in the playlist (counted once: playlists can be huge).
         const idCount = new Map<string, number>();

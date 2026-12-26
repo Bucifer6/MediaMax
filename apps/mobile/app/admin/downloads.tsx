@@ -13,6 +13,7 @@ import { T } from '@/components/Text';
 import { formatTimeLeft } from '@/admin/extras';
 import { relativeTime } from '@/admin/format';
 import { Actions, AdminPage, Badge, Badges, Card, Heading, notify, showError, type Tone } from '@/admin/ui';
+import { isWebLink } from '@/utils/links';
 import { useTheme } from '@/theme';
 import { formatBytes, formatDate, formatDay, formatTime } from '@/utils/format';
 import { t as tr } from '@/i18n';
@@ -23,7 +24,9 @@ type Tab = 'queue' | 'calendar' | 'wanted';
 const ARR_ICON: Record<ArrKind, IconName> = { radarr: 'film-outline', sonarr: 'tv-outline', lidarr: 'musical-notes-outline', readarr: 'book-outline', bazarr: 'chatbox-ellipses-outline' };
 const ARR_NAME: Record<ArrKind, string> = { radarr: 'Radarr', sonarr: 'Sonarr', lidarr: 'Lidarr', readarr: 'Readarr', bazarr: 'Bazarr' };
 
-const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
+const open = (url: string) => {
+  if (isWebLink(url)) void Linking.openURL(url).catch(() => undefined);
+};
 
 function queueStatusLabel(status: string): string {
   switch (status.toLowerCase()) {

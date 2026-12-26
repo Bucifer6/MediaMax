@@ -48,6 +48,15 @@ test('xmltv parsing', async () => {
   assert.equal(progs[0].isNew, true);
 });
 
+test('xmltv: a very long text is cut, the programme stays', async () => {
+  const progs: any[] = [];
+  const chunk = 'a'.repeat(100000);
+  const xml = Readable.from(['<tv><programme start="20240101120000 +0000" stop="20240101130000 +0000" channel="c1"><title>News</title><desc>', chunk, chunk, chunk, '</desc></programme></tv>']);
+  await parseXmltvReadable(xml, { onChannel: () => {}, onProgramme: (p) => progs.push(p) });
+  assert.equal(progs[0].title, 'News');
+  assert.equal(progs[0].description, 'a'.repeat(65536));
+});
+
 test('xtream helpers', () => {
   assert.equal(normalizeBase('provider.tv:8080/player_api.php?username=x'), 'http://provider.tv:8080');
   assert.equal(liveUrl({ url: 'http://p:80/', username: 'u', password: 'p w' }, 5), 'http://p:80/live/u/p%20w/5.ts');

@@ -50,7 +50,7 @@ interface SessionValue {
   features: FeatureFlags;
   lockServer: boolean;
   error: string | null;
-  addServer: (input: string, opts?: { allowHttp?: boolean }) => Promise<SavedServer>;
+  addServer: (input: string, opts?: { allowHttp?: boolean; fromLink?: boolean }) => Promise<SavedServer>;
   selectServer: (id: string) => Promise<void>;
   removeServer: (id: string) => Promise<void>;
   completeLogin: (auth: AuthResponse) => Promise<void>;
@@ -378,7 +378,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [refreshBranding]);
 
   const addServer = useCallback(
-    async (input: string, opts: { allowHttp?: boolean } = {}) => {
+    async (input: string, opts: { allowHttp?: boolean; fromLink?: boolean } = {}) => {
       const dev = device ?? (await getDeviceInfo());
       // iOS and tvOS (react-native-tvos reports 'ios') allow plain HTTP to fewer local names (appleAllowsHttp).
       const { baseUrl, info: sys } = await probeServer(input, { ...opts, apple: Platform.OS === 'ios' });
@@ -387,6 +387,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // Any address can answer with a saved server's id, so the sign-in saved for one address never goes to another:
       // the same server at a new address is signed in to again (QA, 2026-12-11).
       const moved = !!existing && !sameOrigin(existing.url, baseUrl);
+      // A link never changes a saved server's address: a server that moved is added by hand.
+      if (moved && opts.fromLink) throw new Error(tr('app.connect.linkSavedServer', { name: existing.name, address: existing.url }));
       if (moved) await Promise.all([secureRemove(tokenKey(existing.id)), setJSON(userKey(existing.id), null), forgetRecentSearches(existing.id)]);
       const srv: SavedServer = existing
         ? { ...existing, url: baseUrl, name: sys.name, lastUsedAt: now, ...(moved ? { userName: null } : {}) }
@@ -613,6 +615,8 @@ export function useCapabilities() {
   return useMemo(
     () => {
       const requests = !!features.requests && status === 'signed-in' && !offline;
+      // Kids profiles without any request permission have no Discover (the server refuses it), as in the web app.
+      const kidsNoRequests = !!user?.isKids && !!user.requestPermissions && (['movie', 'show', 'music', 'book'] as const).every((k) => user.requestPermissions![k] === 'none');
       // What plugins find, when this user may use them (never Kids profiles, never store builds): Discover's Music
       // (songs), Movies (films) and TV (episodes) tabs.
       const pluginsOn = !STORE_BUILD && status === 'signed-in' && !offline && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
@@ -629,7 +633,7 @@ export function useCapabilities() {
       pluginMusic,
       pluginKinds,
       /** Discover has something to show: requests, or plugins' tabs. */
-      discover: requests || pluginKinds.length > 0,
+      discover: (requests && !kidsNoRequests) || pluginKinds.length > 0,
       syncPlay: features.syncPlay && status === 'signed-in' && !offline,
       profilePicker: features.profilePicker,
       offline,
