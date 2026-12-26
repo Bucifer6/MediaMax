@@ -43,6 +43,12 @@ export const takesAnotherSize = (ua: string, hlsJs: boolean, tvMode: boolean): b
   hlsJs && !tvMode && !isTvPlatform(platformTag(ua)) && /Chrom(e|ium)\/\d/.test(ua) && !/ Edge\//.test(ua);
 export const midFilmSize = (): boolean => takesAnotherSize(navigator.userAgent, supportsMse(), document.documentElement.classList.contains('tv'));
 
+/**
+ * Whether each part of a film may bring its own stream header here, also one from another encoder or codec
+ * (PlaybackRequest.headerPerPart). Today in the same players. It is said for every codec: which films get that, the server decides.
+ */
+export const headerPerPart = (): boolean => midFilmSize();
+
 /** Standard picture heights; a screen's own height is rounded up to one of these (as the app's outputHeight.ts does). */
 const OUTPUT_HEIGHTS = [720, 1080, 1440, 2160];
 

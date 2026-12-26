@@ -179,13 +179,13 @@ children, Home rows, search, My List and similar) leave it out to keep payloads 
 | DELETE 🔑 | `/playback/sessions/:sessionId` | | `{ ok: true }` (stop, kills transcode) |
 | GET 🔑 | `/stream/direct/:mediaId` | Range supported | file bytes |
 | GET 🔑 | `/stream/hls/:sessionId/master.m3u8` | | HLS playlist |
-| GET 🔑 | `/stream/hls/:sessionId/:segment` | | `segN.ts` (H.264, MPEG-TS) or `segN.m4s` + `init.mp4` (HEVC/AV1, fMP4; the playlist has `#EXT-X-MAP`) |
+| GET 🔑 | `/stream/hls/:sessionId/:segment` | | `segN.ts` (H.264, MPEG-TS) or `segN.m4s` + `init.mp4` (HEVC/AV1, fMP4; the playlist has `#EXT-X-MAP`), or a `segN_init.mp4` for each segment: see *A header with each part* below |
 | GET 🔑 | `/stream/subtitles/:mediaId/:index.vtt` | | WebVTT (also without extension) |
 | GET 🔑 | `/stream/subtitles/:mediaId/:index.{srt,ass,ssa,sup}` | `?partial=1` | The track in its original format for client-side renderers (SSA is served as ASS; `.sup` = raw PGS). Only the selected stream is extracted (cached per file version). With `partial=1` the response returns after ≤1.5 s with what has been read so far, cut at the last complete cue, plus `X-Subtitle-Complete: 0\|1` and `X-Subtitle-Progress: 0..1`; poll until complete. Bitmap tracks can't be converted to text (400) |
 | GET 🔑 | `/stream/subtitles/:mediaId/fonts` | | `SubtitleFont[]`: font attachments of the media file (MKV), for libass |
 | GET 🔑 | `/stream/subtitles/:mediaId/fonts/:name` | | the font file (`font/ttf`, `font/otf`, …) |
 | GET 🔑 | `/playback/bandwidth-test` | `?bytes=N` | `N` random (incompressible) bytes, clamped to 8 KiB…`streaming.bandwidthTestMaxBytes` (20 MB); `Cache-Control: no-store, no-transform`. Rate-limited per user (30 requests / 200 MB per minute → 429). Time the body to estimate throughput |
-| GET 🔑 | `/stream/hls/:sessionId/r<N>.m3u8`, `r<N>_seg<n>.ts\|m4s`, `r<N>_init.mp4` | | Adaptive transcodes: rendition playlists and segments referenced by `master.m3u8`. A segment can come with `X-Kinora-Converter`: see *Adaptive streaming* below |
+| GET 🔑 | `/stream/hls/:sessionId/r<N>.m3u8`, `r<N>_seg<n>.ts\|m4s`, `r<N>_init.mp4`, `r<N>_seg<n>_init.mp4` | | Adaptive transcodes: rendition playlists and segments referenced by `master.m3u8`. A segment can come with `X-Kinora-Converter`: see *Adaptive streaming* below |
 | GET 🔑 | `/stream/download/:itemId` | | original file as attachment (needs `allowDownloads`) |
 | GET 🛡️ | `/sessions` | | `ActiveSession[]` (`transcodeInfo.notes`: what there is to say about a film's conversion, in English: *"The segment disk is full"*, *"Faster setting used: …"*, *"Picture lowered to 720p: …"*, *"Reading the file is slower than playback: …"*, *"4K HDR is too much for this server's processor: …"*) |
 | DELETE 🛡️ | `/sessions/:id` | `?reason=` | `{ ok: true }` |
@@ -206,6 +206,12 @@ answer: another file has others. With `mediaId` that file always plays, and with
 when the size changes in the middle of a stream with one variant, without a new playlist, says so with `midFilmSize: true`. Without it, and
 always with `adaptive: true`, the size of the picture is only changed by the client. The next film can start smaller for any client; `reasons` then has a line like
 *"Starting at 720p: this server could not keep up at 1080p"*.
+
+**A header with each part.** When a graphics card or a PC fails, another one can go on with a converted film. In fMP4 it writes another
+stream header, and may make another codec (H.264 instead of AV1). A client that can go on then says so with `headerPerPart: true`, also
+with `adaptive: true`. The playlist then has an `#EXT-X-MAP` line before every segment, with a header of its own: `seg5_init.mp4`, in
+Auto `r1_seg5_init.mp4`. Ask for a header together with its segment: the server takes the two as one request, and answers a header that
+doesn't come as it does the segment (see below). MPEG-TS has no such headers, and a HEVC film keeps one for the whole film for now.
 
 **Progress reports of a converted film.** `playbackRate` (0.25 to 4) when the player isn't at normal speed. `seeked: true` as soon as the
 viewer skips within the stream: only `positionMs`, `state` and `playbackRate` count then, nothing is saved, and an unknown session

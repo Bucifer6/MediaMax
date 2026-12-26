@@ -20,7 +20,7 @@ import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, methodFor, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
-import { formOf, type FilmForm } from './filmForm.js';
+import { formOf, takesHeaderPerPart, type FilmForm } from './filmForm.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
 import { PartStore } from './partStore.js';
@@ -1069,6 +1069,8 @@ export class TranscodeJob {
   private givesFor: readonly Gives[] = [];
   /** Why this job is no longer on the configured hardware path (shown on the admin dashboard). */
   private fallbackReason: string | null = null;
+  /** Settled before the first part. None for Live TV and for a picture that isn't encoded. */
+  private readonly form: FilmForm | undefined;
   readonly segmentType: SegmentType;
   info: TranscodeInfo | null = null;
   failed: string | null = null;
@@ -1109,7 +1111,7 @@ export class TranscodeJob {
     const t = getSettings().transcoding;
     const encodes = opts.hasVideo && !opts.videoCopy;
     // (Live TV is always MPEG-TS, and a copied picture stays what it is.)
-    const form = encodes && opts.mode !== 'live' ? opts.form ?? settleForm(opts) : undefined;
+    const form = (this.form = encodes && opts.mode !== 'live' ? opts.form ?? settleForm(opts) : undefined);
     this.chain = encodes ? selectChain({ ...opts, form }) : [softwareTarget()];
     const first = this.chain[0];
     if (encodes && t.mode !== 'advanced' && t.hwAccel !== 'none' && first.entryId === SOFTWARE_ENTRY) {
@@ -1145,6 +1147,11 @@ export class TranscodeJob {
     if (this.film) return this.film.limits.seconds;
     const s = getSettings().transcoding.segmentSeconds;
     return this.opts.mode === 'live' ? liveSegmentSeconds(s) : s;
+  }
+
+  /** Whether each part of the film has its own stream header in the list, instead of one for all of them. */
+  get headerPerPart(): boolean {
+    return !!this.form && takesHeaderPerPart(this.form, !!this.opts.film?.headerPerPart);
   }
 
   /** A film that goes on with the faster setting (keepUp). */
@@ -1552,8 +1559,8 @@ export class TranscodeJob {
    *  1. subtitles burned in on the GPU → on the CPU;
    *  2. GPU tone-mapping → CPU tone-mapping;
    *  3. hardware decoding → CPU decoding with the same hardware encoder (same codec, so also after segments were served);
-   *  4. HEVC/AV1 → H.264 on the same hardware (only while nothing of the stream has been served), with its own decoder
-   *     again, so that step 3 can follow once more;
+   *  4. HEVC/AV1 → H.264 on the same hardware (only while nothing of the stream has been served, or with a header for each
+   *     part), with its own decoder again, so that step 3 can follow once more;
    *  5. the next entry of the list (moveOn).
    * Returns true when restarted.
    */
@@ -1580,8 +1587,8 @@ export class TranscodeJob {
       this.toneMapAlgorithmOverride = 'auto';
       return retry(`${this.info.toneMap} tone-mapping curve ${this.info.toneMapAlgorithm ?? ''} failed, used the default curve`);
     }
-    // Switching codec mid-stream would not match segments/init the player already has.
-    const codecSwitchOk = !produced && !this.initServed;
+    // Switching codec mid-stream would not match the one init that the player already has for all segments.
+    const codecSwitchOk = this.headerPerPart || (!produced && !this.initServed);
     // The other ways are a graphics card's. A CPU has none of them, and a worker that is gone can't try any.
     if (workerLost || this.hw === 'none' || this.info.hwAccel === 'none') return this.moveOn(resumeAt, msg, codecSwitchOk);
     if (this.info.subtitleOverlay === 'gpu' && this.gpuOverlayOverride === undefined) {
@@ -1636,8 +1643,8 @@ export class TranscodeJob {
 
   /** Go on with this entry of the list: device and codec, and nothing left of the ways tried on the last one. Starts nothing. */
   private switchTo(pos: number): void {
-    const { hw, codec, cpuDecode } = this.chain[pos];
-    const nextCodec: TranscodeVideoCodec = hw === 'none' ? 'h264' : codec;
+    const { hw, cpuDecode } = this.chain[pos];
+    const nextCodec = this.codecAt(this.chain[pos]);
     if ((nextCodec !== this.codec || hw === 'none') && !this.initServed) fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
     this.chainPos = pos;
     this.hw = hw;
@@ -1650,14 +1657,23 @@ export class TranscodeJob {
   }
 
   /**
+   * What an entry of the list would go on in. With a header for each part the codec can change at any time, but only down:
+   * once the film is in H.264 every card goes on in that. (Every card that makes HEVC or AV1 makes H.264.)
+   */
+  private codecAt({ hw, codec }: ResolvedTarget): TranscodeVideoCodec {
+    return hw === 'none' || (this.headerPerPart && this.codec === 'h264') ? 'h264' : codec;
+  }
+
+  /**
    * The next entry the job may move to after a failure: one producing the same codec (or any codec while nothing of the
-   * stream was served). Never HEVC/AV1 into MPEG-TS segments: the segment type is fixed when the job starts. Nor the last
-   * resort after this server's CPU as an entry of its own: that is the same one again. -1 when there is none.
+   * stream was served, or with a header for each part). Never HEVC/AV1 into MPEG-TS segments: the segment type is fixed
+   * when the job starts. Nor the last resort after this server's CPU as an entry of its own: that is the same one again.
+   * -1 when there is none.
    */
   private nextEntry(codecSwitchOk: boolean): number {
     for (let i = this.chainPos + 1; i < this.chain.length; i++) {
       if (this.chain[i].entryId === SOFTWARE_ENTRY && this.entry.physicalKey === 'local:cpu') continue;
-      const c = this.chain[i].hw === 'none' ? 'h264' : this.chain[i].codec;
+      const c = this.codecAt(this.chain[i]);
       if (this.segmentType === 'mpegts' && needsFmp4(c)) continue;
       if (codecSwitchOk || c === this.codec) return i;
     }
@@ -2798,6 +2814,16 @@ export class TranscodeJob {
     else this.step();
   }
 
+  /**
+   * With a header for each part: the one that part n belongs to, which is that of the run that made it. A request for it is one
+   * for the part, and is answered when that would be.
+   */
+  async partHeader(n: number, ms = filmTiming.requestMs, signal?: AbortSignal): Promise<string> {
+    if (!this.film || !this.headerPerPart) throw new HttpError(404, 'Segment not available', 'not_found');
+    if (this.holdUntil != null) this.release();
+    return this.filmPart(this.film, n, ms, signal, true);
+  }
+
   /** What a request for a part that isn't there is told at once, instead of waiting; null: wait. */
   private refusal(f: FilmState, n: number): HttpError | null {
     if (this.killed) return streamStopped();
@@ -2807,8 +2833,8 @@ export class TranscodeJob {
     return null;
   }
 
-  /** waitForSegment for a film: put the request where step() sees it and wait for the part. */
-  private async filmPart(f: FilmState, n: number, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+  /** waitForSegment for a film: put the request where step() sees it and wait for the part. `header`: it is for the header of that part. */
+  private async filmPart(f: FilmState, n: number, timeoutMs: number, signal?: AbortSignal, header = false): Promise<string> {
     if (this.killed) throw streamStopped();
     if (n >= f.planned) throw new HttpError(404, 'Segment not available', 'not_found');
     if (signal?.aborted) throw noLongerAsked();
@@ -2832,7 +2858,9 @@ export class TranscodeJob {
       if (there && f.parts.has(n)) {
         if (this.maybeShort(f, n) && filmTiming.now() - (doubtSince ??= filmTiming.now()) < DOUBT_MS) return null;
         // (A worker's part can arrive before its header: lookForHeaders.)
-        return this.hasHeader(f.parts.madeBy(n)!) ? f.parts.path(n) : null;
+        const run = f.parts.madeBy(n)!;
+        if (!this.hasHeader(run)) return null;
+        return header ? path.join(this.dir, runFiles(run).init) : f.parts.path(n);
       }
       doubtSince = null;
       // The player has moved on since, and nothing is going that could still come by here.
@@ -2918,9 +2946,11 @@ export class TranscodeJob {
     const count = Math.max(1, Math.ceil(dur / seg));
     const fmp4 = this.segmentType === 'fmp4';
     const lines = ['#EXTM3U', `#EXT-X-VERSION:${fmp4 ? 7 : 3}`, `#EXT-X-TARGETDURATION:${seg}`, '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-INDEPENDENT-SEGMENTS'];
-    if (fmp4) lines.push(`#EXT-X-MAP:URI="init.mp4${query}"`);
+    const { headerPerPart } = this;
+    if (fmp4 && !headerPerPart) lines.push(`#EXT-X-MAP:URI="init.mp4${query}"`);
     for (let i = 0; i < count; i++) {
       const d = i === count - 1 ? dur - i * seg || seg : seg;
+      if (headerPerPart) lines.push(`#EXT-X-MAP:URI="seg${i}_init.mp4${query}"`);
       lines.push(`#EXTINF:${d.toFixed(3)},`, `seg${i}.${this.segmentExt}${query}`);
     }
     lines.push('#EXT-X-ENDLIST');

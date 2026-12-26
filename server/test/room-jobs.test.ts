@@ -643,6 +643,24 @@ test('a player says that it can take another size of the picture at any time: on
   }
 });
 
+test('a player says that every part may bring its own header: only true counts, in Auto as well, and it changes nothing about the start', async () => {
+  listenedTo(() => ({ FAKE_PART_MS: 50 }));
+  const d = device();
+  const id = title();
+  const says = async (headerPerPart?: unknown, adaptive?: boolean) => (await d.play(id, { headerPerPart, adaptive } as Partial<PlaybackRequest>)).job!.opts.film!.headerPerPart;
+  assert.deepEqual([await says(true), await says(false), await says('true'), await says(1), await says(null), await says()], [true, false, false, false, false, false]);
+  assert.equal(await says(true, true), true);
+  // What Play says counts, not what the page said that prepared the film.
+  for (const [prepared, played] of [[undefined, true], [true, undefined]] as const) {
+    assert.equal((await d.prepare(id, { headerPerPart: prepared })).warm, 'job');
+    const { job } = warmSlots.entries()[0].job.spawned;
+    assert.equal(job.opts.film!.headerPerPart, !!prepared);
+    const s = await d.play(id, { headerPerPart: played });
+    assert.ok(s.job === job, 'the prepared one');
+    assert.equal(job.opts.film!.headerPerPart, !!played);
+  }
+});
+
 test('in Auto the player stays in charge of the size, also when the film has one quality only: the server doesn\'t change it in the middle', async (t) => {
   listenedTo(() => ({ FAKE_PART_MS: 50 }));
   updateSettings({ streaming: { adaptive: false } as any });

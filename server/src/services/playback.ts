@@ -108,6 +108,11 @@ interface Asked extends AskedPart {
   /** How many came together with that one, itself included, and the most that ever did (up to MOST_AT_ONCE). */
   together: number;
   atOnce: number;
+  /**
+   * With a header for each part: the parts since the last skip or change of quality that only one of their two requests has
+   * come for, and whether that was the one for the header.
+   */
+  half?: Map<number, boolean>;
 }
 
 /**
@@ -356,11 +361,17 @@ export function sessionProgress(ctx: AuthContext, id: string, sentMs: unknown, s
  * The player of a converted film asks for a part of it. Called before the request waits for that part: a skip or another
  * quality counts from the moment on when the viewer or the player wanted it. After a skip what the player had in hand is
  * forgotten, with another quality only from this part on. (When the converter starts a run by itself nothing changes for
- * the player.)
+ * the player.) `header`: the request is for the header of that part (TranscodeJob.partHeader).
  */
-export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
+export function partAsked(s: PlaySession, { part, quality, header = false }: AskedPart & { header?: boolean }) {
   const { hand, asked, job } = s;
   if (!hand || !asked || !job) return;
+  // A part and its header are asked for at once, in any order. The first of the two requests counts and the second changes nothing:
+  // the part may have gone out by then.
+  if (quality === asked.quality && asked.half?.get(part) === !header) {
+    asked.half.delete(part);
+    return;
+  }
   const now = filmTiming.now();
   const l = partLimits(job.segmentSeconds);
   // Parts that a player asks for together arrive in any order: the first of them can come after the last, also after a skip.
@@ -374,7 +385,8 @@ export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
   const why = change ? (skip ? `${change}, ${skip}` : `${change} from part ${part}`) : skip;
   // The next ones follow the furthest of them, whichever arrived last.
   const together = soon ? asked.together + 1 : 1;
-  s.asked = { part: why ? part : Math.max(asked.part, part), quality, at: now, together, atOnce: Math.max(asked.atOnce, Math.min(together, MOST_AT_ONCE)) };
+  const half = job.headerPerPart ? new Map(why ? [] : asked.half).set(part, header) : undefined;
+  s.asked = { part: why ? part : Math.max(asked.part, part), quality, at: now, together, atOnce: Math.max(asked.atOnce, Math.min(together, MOST_AT_ONCE)), half };
   if (skip) hand.started(now, from);
   else if (change) hand.changed(from, now);
   hand.asked(from);
@@ -1148,6 +1160,7 @@ function startPart(plan: PlaybackPlan, startMs: number, segmentSeconds: number):
  */
 const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest): FilmFor => ({
   viewer: ctx.deviceRowId, handCounts: !req.adaptive || ctx.device.platform === 'web', midFilm: req.midFilmSize === true && !req.adaptive,
+  headerPerPart: req.headerPerPart === true,
   hand: new FilmInHand(getSettings().transcoding.segmentSeconds * 1000, filmTiming.now()),
 });
 
@@ -1478,7 +1491,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     const job = sp.job;
     const { film } = job.opts;
     if (warm && film) {
-      Object.assign(film, { handCounts: who.handCounts, midFilm: who.midFilm });
+      Object.assign(film, { handCounts: who.handCounts, midFilm: who.midFilm, headerPerPart: who.headerPerPart });
       // For a prepared film this is the start.
       film.hand.started(filmTiming.now());
     }

@@ -89,6 +89,16 @@ test('a player that can take another size in the middle of a film says so, whate
   assert.ok(!('midFilmSize' in buildCastRequest(cast)));
 });
 
+test('a player that takes a header with each part says so, in Auto too; a Cast device never does', () => {
+  const base = { startMs: 0, file: fileFields(newFollow(), 'start'), burn: false, maxBitrate: null, kbps: null, profile: () => ({ videoCodecs: ['h264'] }), comforts: {}, midFilmSize: false };
+  for (const auto of [true, false]) {
+    assert.equal(buildPlaybackRequest({ ...base, auto, headerPerPart: true }).headerPerPart, true);
+    assert.ok(!('headerPerPart' in buildPlaybackRequest({ ...base, auto, headerPerPart: false })), 'left out');
+  }
+  const cast = { ...base, headerPerPart: true, deviceProfile: { videoCodecs: ['h264'] } };
+  assert.ok(!('headerPerPart' in buildCastRequest(cast)));
+});
+
 test('a Cast device gets the same file and tracks', () => {
   const file = { tracksFrom: 'c', audioStreamIndex: 2, subtitleShown: 4 };
   const deviceProfile = { videoCodecs: ['h264'] };

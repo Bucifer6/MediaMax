@@ -10,6 +10,7 @@ import { FILM, FMP4, ask, cleanup, filmJob } from './film-jobs.ts';
 
 const { createRenditionManager, renditionRequest } = await import('../src/services/abr.ts');
 const { formOf } = await import('../src/services/filmForm.ts');
+const { FilmInHand } = await import('../src/services/filmInHand.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { setDetectReport } = await import('../src/services/transcoder.ts');
 
@@ -76,6 +77,24 @@ test('a HEVC film that has gone on in H.264 stays in it, although the next card 
   await ask(job, 300);
   assert.equal(encoders(fake)[0], 'hevc_nvenc');
   assert.ok(fake.runs.length > 3 && !encoders(fake).slice(1).includes('hevc_nvenc'), encoders(fake).join());
+});
+
+test('with a header for each part a film can go on in H.264 after parts have gone out, but never back in AV1', async () => {
+  cards(card(1, 'h264', 'av1'), card(2, 'h264', 'av1'));
+  // AV1 fails at part 3. Later on this card doesn't make H.264 any more either.
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 3 } : run === 3 ? { FAKE_FAIL_AT: 0 } : {}));
+  const job = filmJob({ videoCodec: 'av1', film: { viewer: 'header-per-part', handCounts: false, midFilm: false, headerPerPart: true, hand: new FilmInHand(4000, 0) } });
+  assert.deepEqual([job.segmentType, job.headerPerPart], ['fmp4', true]);
+  job.start(0);
+  for (const n of [0, 1, 2, 3]) {
+    await job.partHeader(n);
+    await ask(job, n);
+  }
+  assert.deepEqual([job.entry.physicalKey, encoders(fake)], ['local:pci:1', ['av1_nvenc', 'h264_nvenc']]);
+  await ask(job, 300);
+  // The next card is there for AV1, and goes on in H.264 as well.
+  assert.deepEqual([job.entry.physicalKey, encoders(fake)], ['local:pci:2', ['av1_nvenc', 'h264_nvenc', 'h264_nvenc', 'h264_nvenc']]);
+  assert.equal(job.headerPerPart, true, 'settled with its first codec');
 });
 
 const LADDER: HlsRendition[] = [

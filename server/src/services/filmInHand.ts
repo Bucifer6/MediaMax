@@ -109,7 +109,7 @@ export class FilmInHand {
 
   /**
    * The value before the start, skip or change of quality that is going on now, for the player can throw most of it away with that.
-   * (Of a change that begins with the stream header of the new quality it is the value itself: only parts are told of here.)
+   * (When a change begins with the one header for all parts of the new quality, it is the value itself: that isn't told of here.)
    */
   before(now: number): number | null {
     return now - this.startedAt < SAME_REQUEST_MS ? this.had : this.value(now);

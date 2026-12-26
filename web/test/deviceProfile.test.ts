@@ -45,7 +45,7 @@ const MS = { isTypeSupported: (t: string) => !env.refuse.test(t) };
   createElement: () => ({ canPlayType: (t: string) => (env.refuse.test(t) ? '' : 'probably') }),
 };
 
-const { screenLimits, detectDeviceProfile, midFilmSize, takesAnotherSize } = await import('../src/player/deviceProfile.ts');
+const { screenLimits, detectDeviceProfile, headerPerPart, midFilmSize, takesAnotherSize } = await import('../src/player/deviceProfile.ts');
 const { initCapabilities, resetCapabilities, mediaCapsTiming, videoCaps } = await import('../src/player/capabilities.ts');
 const { initAudioCaps } = await import('../src/player/audioCaps.ts');
 
@@ -286,6 +286,16 @@ test('and what this page itself says', () => {
   const says = (o: Partial<typeof env>) => {
     Object.assign(env, { ua: CHROME, tvMode: false }, o);
     return midFilmSize();
+  };
+  assert.deepEqual([says({}), says({ tvMode: true }), says({ ua: IPHONE })], [true, false, false]);
+  Object.assign(env, { ua, tvMode: false });
+});
+
+test('a header with each part of a film: the same players take that', () => {
+  const { ua } = env;
+  const says = (o: Partial<typeof env>) => {
+    Object.assign(env, { ua: CHROME, tvMode: false }, o);
+    return headerPerPart();
   };
   assert.deepEqual([says({}), says({ tvMode: true }), says({ ua: IPHONE })], [true, false, false]);
   Object.assign(env, { ua, tvMode: false });

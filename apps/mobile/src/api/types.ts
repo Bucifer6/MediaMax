@@ -4866,6 +4866,12 @@ export interface PlaybackRequest {
    * stays in charge of the size, also when it gets one variant only. Decides nothing about the start.
    */
   midFilmSize?: boolean;
+  /**
+   * The client goes on when every part of an fMP4 stream brings its own header (`#EXT-X-MAP` before each part), also one
+   * from another encoder or codec: then another machine can go on with the film. Also with `adaptive`. Decides nothing
+   * about the start.
+   */
+  headerPerPart?: boolean;
 }
 
 export interface PlaybackInfo {
