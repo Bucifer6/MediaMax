@@ -5044,6 +5044,7 @@ export const en = {
   'web.segmentTools.frighteningScenes': 'Frightening scenes',
   'web.subtitleOverlay.subtitleDownloadFailed': 'Subtitle download failed ({status})',
   'web.useAdaptive.loweredQualityToDue': 'Lowered quality to {label} due to connection speed',
+  'web.useAdaptive.loweredQualityServer': 'Lowered quality to {label} because the server converts too slowly',
   'web.useAdaptive.qualityRaisedTo': 'Quality raised to {label}',
   'web.useAdaptive.loweredQualityDueTo': 'Lowered quality{value} due to connection speed',
   'web.useAdaptive.connectionImprovedBackTo': 'Connection improved: back to original quality',

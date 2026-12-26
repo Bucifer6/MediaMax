@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import type { Writable } from 'node:stream';
-import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
+import type { ConverterWord, EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
   GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, profileSetsPreset, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
   type DeinterlaceMode, type FfmpegFeatures, type VideoPipeline,
@@ -21,11 +21,11 @@ import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.j
 import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
-import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, cleanSize, isAsFast, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, tooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
+import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
 import { PartStore } from './partStore.js';
 import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
 import { testFilmReading, type Reading } from './readTest.js';
-import { joinRoom, lookAtRoom, roomTried, runningShort, wakeRoom, type FilmFor, type Gives, type RoomView } from './room.js';
+import { joinRoom, littleInHand, lookAtRoom, roomTried, runningShort, wakeRoom, type FilmFor, type Gives, type RoomView } from './room.js';
 import { convertedLabel } from './sessionDetails.js';
 
 const log = logger('transcoder');
@@ -2278,9 +2278,6 @@ export class TranscodeJob {
     const measured = step.do === 'faster' || step.do === 'faster-next-film' ? `${over16s}, ${f.speed.behind(1.1).toFixed(1)} s behind`
       : `${over16s} over 16 s, ${f.speed.averageUpTo(160)?.toFixed(2)}x in all, ${f.speed.behind(1).toFixed(1)} s behind`;
     const say = (what: string, more = '') => log.debug(`Conversion ${this.id}: ${what} (${measured})${more}`);
-    // What the next film needs once the size is what helps: the faster setting as well, for that alone wasn't enough. (Of a picture
-    // that is hardly higher than the least one, that is the size.)
-    const smaller = { height: smallerHeight(this.size) ?? this.size, faster: f.faster && this.presetCounts && !isAsFast(this.preset) };
     switch (step.do) {
       case 'test-reading': return this.testReading(f);
       case 'faster-next-film':
@@ -2290,7 +2287,7 @@ export class TranscodeJob {
       case 'smaller-next-film':
         f.learned.height = step.height;
         say(`smaller picture (${step.height}p) from the next film on`, this.opts.adaptive ? ': this player chooses the size itself' : ': not in the middle of this one');
-        return this.remember(who, smaller);
+        return this.remember(who, this.smallerNext(f));
       case 'reading-is-slow':
         say('reading the file is slower than playback');
         return this.note(f, 'speed', filmNotes.slowReading);
@@ -2307,12 +2304,70 @@ export class TranscodeJob {
         f.heightLimit = step.height;
         f.stepsDown++;
         say(`picture lowered to ${step.height}p from part ${f.made + 1} on`);
-        this.remember(who, smaller);
+        this.remember(who, this.smallerNext(f));
         this.note(f, 'speed', filmNotes.smaller(this.info!.height!, step.height, { width: this.opts.sourceWidth, height: this.opts.sourceHeight }));
     }
     f.nextWhy = step.do;
     this.endRun(f, step.do === 'faster' ? 'for the faster setting' : 'for a smaller picture');
     this.waitUntilGone(f, proc);
+  }
+
+  /**
+   * What a player in Auto is told with a part of this size (keepUp.ts converterWord). `larger`: how high the picture is in the next
+   * larger one, null when there is none.
+   */
+  converterWord(larger: number | null): ConverterWord | null {
+    const { film: f, device, opts: { film: who, sourceWidth: width, sourceHeight: height } } = this;
+    if (!f || !who || !this.info || !conversionTest.keepUp) return null;
+    const mayGrow = () => {
+      const size = pictureSize(larger!, { width, height });
+      const { running } = conversionsOn(device, who);
+      return fits(size, who.largest ?? null) && fits(size, speedMemory.level(device, workKind(this.opts, this.hw, this.codec), running).height);
+    };
+    return converterWord(this.keepUpView(f, who), larger !== null && mayGrow());
+  }
+
+  /**
+   * The player in Auto goes on with a smaller size, and this converter may be the reason: then the next films learn from it (keepUp.ts
+   * leaving). It can be stopped right after this, for the new size to have its encoder, so the disk is asked for the next films
+   * alone, whatever becomes of this job. (With an answer after 1.5 s at the latest.)
+   */
+  leftForSmaller() {
+    const { film: f, opts: { film: who, input, startSec, durationSec } } = this;
+    if (!f || !who || !this.info || !conversionTest.keepUp) return;
+    const view = { ...this.keepUpView(f, who), short: littleInHand(who.hand.before(filmTiming.now())) };
+    // Also when the next films learn nothing of it, or only the faster setting.
+    const { largest } = who;
+    if (wasTooMuch(view)) who.largest = smallerHeight(this.size) ?? this.size;
+    const step = leaving(view);
+    if (step.do !== 'faster-next-film' && step.do !== 'smaller-next-film') return;
+    const { film, speed } = f.speed.measured;
+    const say = (what: string) => log.debug(`Conversion ${this.id}: its player left this size while the converter was slower than the film (${speed.toFixed(2)}x over ${Math.round(film)} s): ${what}`);
+    if (step.do === 'faster-next-film') {
+      f.learned.faster = true;
+      say('faster setting from the next film on');
+      return this.remember(who, { faster: true });
+    }
+    const learn = () => {
+      f.learned.height = step.height;
+      say(`smaller picture (${step.height}p) from the next film on`);
+      this.remember(who, this.smallerNext(f));
+    };
+    if (view.reading === 'fine') return learn();
+    const slow = () => {
+      who.largest = largest;
+      say('nothing for the next films, for reading the file is slower than playback');
+    };
+    if (view.reading === 'slow') return slow();
+    void testFilmReading(input, startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S, durationSec!).then((is) => (is === 'fine' ? learn() : slow()));
+  }
+
+  /**
+   * What the next film needs once the size is what helps: the faster setting as well, for that alone wasn't enough. (Of a picture that
+   * is hardly higher than the least one, that is the size.)
+   */
+  private smallerNext(f: FilmState): Level {
+    return { height: smallerHeight(this.size) ?? this.size, faster: f.faster && this.presetCounts && !isAsFast(this.preset) };
   }
 
   /** The size of the picture that the latest run makes, as it is remembered (pictureSize, cleanSize). */
@@ -2333,6 +2388,7 @@ export class TranscodeJob {
     const kind = workKind(this.opts, this.hw, this.codec);
     const { running } = conversionsOn(device, who);
     speedMemory.learn(device, kind, level, running, size);
+    if (level.height) who.lowered = true;
     const what = [level.faster && `${FASTER_PRESET}, needed at ${size}`, level.height && `no larger than ${level.height}`].filter(Boolean).join(', and ');
     log.debug(`Conversion ${this.id}: remembered for the next films: ${what} (${workText(device, kind, running)})`);
   }
@@ -2346,7 +2402,7 @@ export class TranscodeJob {
    * One thing at a time: with both the next film would be too slow again. And only with the settings of the next ones (remember).
    */
   private lookForPlenty(f: FilmState) {
-    const { film: who, smaller } = this.opts;
+    const { film: who, smaller, adaptive } = this.opts;
     if (!who || !this.info || !conversionTest.keepUp) return;
     const { device, size } = this;
     const kind = workKind(this.opts, this.hw, this.codec);
@@ -2359,11 +2415,13 @@ export class TranscodeJob {
     }
     f.lent ||= lent;
     const { film, speed } = f.spare.measured;
+    if (who.largest && f.wanted && film >= PLENTY_S && speed >= PLENTY_FOR_SIZE) who.largest = Math.max(who.largest, stepBack(size));
     if (f.gaveBack || film < PLENTY_S || !transcodingUnchanged(f.settings)) return;
     const setting = f.faster && this.presetCounts ? plentyForSetting(this.preset) : null;
     let what: string;
-    // (Not one that has been lowered once more since.)
-    if (smaller && f.heightLimit === smaller.height && speed >= PLENTY_FOR_SIZE) {
+    // (Not one that has been lowered once more since. In Auto it can be in this film that a larger size was too much, and the player
+    // has gone on with this one.)
+    if ((smaller ? f.heightLimit === smaller.height : adaptive && who.lowered) && speed >= PLENTY_FOR_SIZE) {
       const { height } = speedMemory.level(device, kind, running);
       if (!speedMemory.plenty(device, kind, running, 'height', size)) return;
       what = `may begin larger than ${height}: ${speedMemory.level(device, kind, running).height}`;
@@ -2436,7 +2494,9 @@ export class TranscodeJob {
     return {
       cpu: this.presetCounts, remote: f.remote || !path.isAbsolute(input), preset: this.preset, fmp4: this.segmentType === 'fmp4', faster: f.faster,
       behind11: f.speed.behind(1.1), behind10: f.speed.behind(1), average16s: f.speed.average(16), average160s: f.speed.averageUpTo(160),
-      short: runningShort(waitedOn, who.hand.value(now)), asksWithoutReports: waitedOn && !who.hand.reports,
+      seemsSlower: f.speed.seemsSlower, slower: f.speed.slower,
+      helped: f.nextWhy === 'faster' || (f.faster && !this.opts.faster && f.speed.measured.film < SURE_FILM_S),
+      ahead: this.lead(f) > 1, short: runningShort(waitedOn, who.hand.value(now)), asksWithoutReports: waitedOn && !who.hand.reports,
       height: info?.height ?? 0, stepsDown: f.stepsDown, learned: f.learned, adaptive: !!adaptive,
       // (fMP4 has one stream header for the whole film, and the size is in that.)
       midFilm: who.midFilm && this.segmentType === 'mpegts',

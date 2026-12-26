@@ -1,7 +1,14 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.59
+version: 1.0.60
 ---
+
+**Auto s’arrête moins souvent sur un serveur lent · 1.0.60**
+
+- **Auto sait quand c’est le serveur qui est lent.** Quand le serveur convertissait un film un peu plus lentement que la lecture, Auto accusait votre connexion, jetait ce qui était déjà chargé et changeait sans cesse de résolution. Désormais, il attend un moment quand un réglage plus rapide est sur le point d’arriver. Si rien ne rend le serveur plus rapide, il baisse d’un cran et garde ce qui est chargé. Dans notre test, l’image est restée figée 1,3 seconde pendant les quatre premières minutes, au lieu de 11 à 25. Cela fonctionne dans un navigateur et dans les apps TV pour Samsung, LG et Hisense.
+- **Le message dit pourquoi.** Par exemple *"Qualité abaissée à 720p car le serveur convertit trop lentement"*. Avant, il accusait toujours la connexion.
+- **Le film suivant démarre plus souvent comme il faut.** Quand Auto quitte une résolution parce que le serveur était trop lent, Vibe s’en souvient, et les films suivants du même type démarrent avec ce que le serveur peut tenir, y compris dans les apps pour téléphone et TV. Une connexion lente ne compte pas.
+- **Remonter prend plus de temps.** Après une telle baisse, Auto attend que le serveur ait eu largement de la marge pendant cinq minutes de film. Sur un serveur deux fois trop lent pour le film, le premier film reste encore longtemps figé ; pour le suivant, les arrêts sont bien plus courts.
 
 **Des clés API qui restent à leur place · 1.0.59**
 

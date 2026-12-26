@@ -1,4 +1,4 @@
-import type { PlaybackInfo } from '@mediamax/shared';
+import type { ConverterWord, PlaybackInfo } from '@mediamax/shared';
 import { t as tr } from '../i18n';
 /**
  * Client-side adaptive bitrate (ABR) logic — pure, no DOM, unit-tested in web/test/abr.test.ts.
@@ -9,6 +9,10 @@ import { t as tr } from '../i18n';
  *    steps down quickly (at once when the buffer is nearly empty, after a short hold otherwise), steps up one level at
  *    a time only after the better conditions held for a while, a minimum dwell time since the last switch, and with a
  *    healthy buffer. Repeated down-after-up switches ("flapping") lengthen the dwell time.
+ *
+ * A film that the server converts while it plays can run short because of the converter. The server says so with each part
+ * (ConverterNews): then the controller waits for the faster setting, or goes down without a hurry and stays there until the server
+ * has plenty to spare.
  *
  * The same controller drives both adaptive modes: switching variants of a multi-rendition HLS stream (hls.js) and
  * restarting a stream at another bitrate (direct play ↔ transcode, single-variant transcodes) with longer dwell times.
@@ -88,7 +92,14 @@ export interface AbrLevel {
   bitrate: number;
   height?: number | null;
   label: string;
+  /** The server converts the film for this level. */
+  converted?: boolean;
 }
+
+/** `connection`: whatever the converter does, just now it is the connection that holds the part up. null: nothing to say. */
+export type ConverterNews = ConverterWord | 'connection' | null;
+/** So long the controller waits for a converter that is being helped, from when it would have gone down. */
+export const HELP_MS = 20_000;
 
 export interface AbrConfig {
   /** Share of the estimate a level may use when choosing a level (and when deciding to step down). */
@@ -134,19 +145,26 @@ export interface AbrInput {
   droppedRatio?: number | null;
   /** Playback is running (not paused / seeking). */
   playing: boolean;
+  /** About the current level (converterNews). */
+  converter?: ConverterNews;
 }
 
 export interface AbrDecision {
   level: number;
   direction: 'up' | 'down';
-  reason: 'bandwidth' | 'buffer' | 'dropped-frames';
-  /** Switch now (abort the fragment in flight) instead of at the next fragment: the buffer is about to run dry. */
+  reason: 'bandwidth' | 'buffer' | 'dropped-frames' | 'converter';
+  /**
+   * Switch now (abort the fragment in flight) instead of at the next fragment: the buffer is about to run dry. (Not because of the
+   * converter: what is loaded, and on its way, is all there is until it has made more.)
+   */
   immediate?: boolean;
 }
 
 export class AbrController {
   readonly levels: AbrLevel[];
   current: number;
+  /** The level that the latest step was made from. */
+  steppedFrom: number;
   private lastSwitch = -Infinity;
   private downSince: number | null = null;
   private upSince: number | null = null;
@@ -155,12 +173,17 @@ export class AbrController {
   private cap = Infinity;
   private lastFlapAt = -Infinity;
   private lowSince: number | null = null;
+  /** When the converter was being helped last, and since when the controller has waited for that instead of going down. */
+  private helpedAt = -Infinity;
+  private waitsSince: number | null = null;
+  /** The converter was too slow for a level: one that it converts needs the server's word (`free`) from then on. */
+  private needsWord = false;
   flaps = 0;
 
   /** `levels` in any order; they are sorted by bitrate (index 0 = lowest). `start` is an index into the sorted list. */
   constructor(levels: AbrLevel[], start: number, readonly cfg: AbrConfig = SEGMENT_ABR, now = 0) {
     this.levels = [...levels].sort((a, b) => a.bitrate - b.bitrate);
-    this.current = Math.max(0, Math.min(this.levels.length - 1, start));
+    this.current = this.steppedFrom = Math.max(0, Math.min(this.levels.length - 1, start));
     this.lastSwitch = now;
   }
 
@@ -187,6 +210,19 @@ export class AbrController {
     this.current = level;
     this.lastSwitch = now;
     this.downSince = this.upSince = null;
+    this.forgetHelp();
+  }
+
+  private forgetHelp() {
+    this.helpedAt = -Infinity;
+    this.waitsSince = null;
+  }
+
+  /** The buffer stays nearly empty, but the faster setting is on its way, or has only just come. */
+  private waitsForHelp(now: number): boolean {
+    if (now - this.helpedAt >= HELP_MS) return false;
+    this.waitsSince ??= now;
+    return now - this.waitsSince < HELP_MS;
   }
 
   private commit(level: number, now: number, reason: AbrDecision['reason'], immediate = false): AbrDecision {
@@ -196,15 +232,20 @@ export class AbrController {
       this.lastFlapAt = now;
     }
     if (direction === 'up') this.lastUpAt = now;
+    this.steppedFrom = this.current;
     this.current = level;
     this.lastSwitch = now;
     this.downSince = this.upSince = this.lowSince = null;
+    this.forgetHelp();
     return { level, direction, reason, ...(immediate ? { immediate: true } : {}) };
   }
 
   update(i: AbrInput): AbrDecision | null {
     const { now } = i;
     if (this.levels.length < 2) return null;
+    if (i.converter === 'helping') this.helpedAt = now;
+    else if (i.converter === 'slow' || i.converter === 'connection') this.helpedAt = -Infinity;
+    if (i.bufferS >= this.cfg.lowBufferS) this.waitsSince = null;
     // Decoder can't keep up: cap one level below the current one for a while.
     if (i.droppedRatio != null && i.droppedRatio > this.cfg.droppedRatioMax && this.current > 0 && i.playing) {
       this.cap = this.current - 1;
@@ -234,13 +275,16 @@ export class AbrController {
     // Give a level we just switched to time to deliver its first fragment (a rendition encoder may have to start) before stepping again.
     if (empty && this.current > 0) {
       this.lowSince ??= now;
-      if (now - this.lowSince >= 2000 && now - this.lastSwitch >= 10000) return this.commit(this.current - 1, now, 'buffer', true);
-      return null;
+      if (now - this.lowSince < 2000 || now - this.lastSwitch < 10000 || this.waitsForHelp(now)) return null;
+      if (i.converter !== 'slow') return this.commit(this.current - 1, now, 'buffer', true);
+      this.needsWord = true;
+      return this.commit(this.current - 1, now, 'converter');
     }
     this.lowSince = null;
 
-    const next = this.current + 1;
-    const upOk = next <= maxLevel && this.levels[next].bitrate <= i.bandwidth * this.cfg.upSafety && i.bufferS >= this.cfg.minUpBufferS;
+    // (The original above the converted sizes needs no converter.)
+    const next = this.levels.findIndex((l, n) => n > this.current && !(l.converted && this.needsWord && i.converter !== 'free'));
+    const upOk = next > 0 && next <= maxLevel && this.levels[next].bitrate <= i.bandwidth * this.cfg.upSafety && i.bufferS >= this.cfg.minUpBufferS;
     if (!upOk) {
       this.upSince = null;
       return null;
@@ -295,10 +339,20 @@ export function restartMode(info: Pick<PlaybackInfo, 'method' | 'sourceBitrate' 
 
 /** Renditions mode: the stream's own qualities; above them the original when only bandwidth made the server convert, and the main file. */
 export function renditionLevels(variants: { bitrate: number; height: number }[], info: Pick<PlaybackInfo, 'bandwidthLimited' | 'sourceBitrate'>, mainKbps: number | null): StreamLevel[] {
-  const levels: StreamLevel[] = variants.map((l, i) => ({ bitrate: l.bitrate, height: l.height, label: l.height ? `${l.height}p` : tr('web.useAdaptive.kbps', { value: Math.round(l.bitrate / 1000) }), kind: 'variant', index: i }));
+  const levels: StreamLevel[] = variants.map((l, i) => ({ bitrate: l.bitrate, height: l.height, label: l.height ? `${l.height}p` : tr('web.useAdaptive.kbps', { value: Math.round(l.bitrate / 1000) }), kind: 'variant', index: i, converted: true }));
   if (info.bandwidthLimited && info.sourceBitrate) levels.push({ bitrate: info.sourceBitrate * 1000 * 1.15, label: tr('web.abr.original'), kind: 'original' });
   if (mainKbps) levels.push(mainLevel(mainKbps));
   return levels;
+}
+
+/**
+ * What the server says about its converter, for the level that plays. `said`: the latest part's word, and which variant that part was
+ * of. `inflight`: the part that is being loaded (from its first byte on, so without the time that the server took to make it).
+ */
+export function converterNews(said: { level: number; word: ConverterWord | null } | null, level: StreamLevel | undefined, inflight: { bytes: number; ms: number } | null): ConverterNews {
+  if (level?.kind !== 'variant') return null;
+  if (inflight && inflight.ms > 1000 && (inflight.bytes * 8000) / inflight.ms < level.bitrate) return 'connection';
+  return said?.level === level.index ? said!.word : null;
 }
 
 /**
@@ -311,23 +365,23 @@ export function renditionMode(...args: Parameters<typeof renditionLevels>): Stre
 }
 
 /**
- * Restart mode: whether a step decided now, from level `before`, comes too soon after the last restart, and isn't made.
+ * Whether a step to another stream decided now, from level `before`, comes too soon after the last restart, and isn't made.
  * With the main file on top the way there can take two steps in less than a minute: a step up that wasn't made is taken
- * back, to be decided again. Otherwise the way up would end here.
+ * back, to be decided again. Otherwise the way up would end here. And among a stream's own qualities the one that plays goes on.
  */
 export function restartTooSoon(m: { c: AbrController; levels: StreamLevel[] }, before: number, d: AbrDecision, now: number, lastRestart: number): boolean {
   const up = d.direction === 'up';
   if (now - lastRestart >= (up ? 60000 : 15000)) return false;
-  if (up && m.levels.some((l) => l.kind === 'main')) m.c.setCurrent(before, now);
+  if (up && m.levels.some((l) => l.kind === 'main' || l.kind === 'variant')) m.c.setCurrent(before, now);
   return true;
 }
 
 /**
- * The main file was refused in passing and the copy below it plays on: the step up is taken back, to be decided again after
+ * The main file was refused in passing and what played before plays on: the step up is taken back, to be decided again after
  * the same waiting time as after any other.
  */
 export function stepRefused(m: { c: AbrController; levels: StreamLevel[] }, now: number): void {
-  if (m.levels[m.c.current]?.kind === 'main') m.c.setCurrent(m.c.current - 1, now);
+  if (m.levels[m.c.current]?.kind === 'main') m.c.setCurrent(m.c.steppedFrom, now);
 }
 
 export function formatBps(bps: number | null | undefined): string {

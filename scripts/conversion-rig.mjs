@@ -442,6 +442,8 @@ const profile = (maxBitrate) => ({
 const AUTO_KBPS = 14_000;
 /** hls.js, as web/src/player/engine.ts sets it up: it fills this much, and keeps that much of what was shown. */
 const HAND_S = 30;
+/** So long Auto waits for a converter that is being helped (abr.ts). */
+const HELP_MS = 20_000;
 const BEHIND_S = 90;
 /** Its fragLoadPolicy: this long to a part's first byte. */
 const FIRST_BYTE_MS = 10_000;
@@ -498,7 +500,9 @@ class Player {
     else this.levels = [...variants].sort((a, b) => a.bitrate - b.bitrate);
     // The server lists the best one for the connection first, and the app begins with that.
     this.level = variants.length ? this.levels.indexOf(variants[0]) : 0;
-    Object.assign(this, { switchedAt: null, lookedAt: performance.now(), wentUpAt: -Infinity, back: 0, low: null, high: null });
+    Object.assign(this, { switchedAt: null, lookedAt: performance.now(), wentUpAt: -Infinity, back: 0, low: null, high: null, helpedAt: -Infinity, waitsSince: null, needsWord: false, goesOn: false, said: null });
+    /** Auto's own steps, and when. */
+    this.changes = [];
     this.read(variants.length ? await this.text(this.levels[this.level].url) : text);
   }
 
@@ -578,23 +582,32 @@ class Player {
   }
 
   /**
-   * Auto, after the web app's abr.ts on a connection that carries every quality: then only what is in hand decides. Down
-   * when next to nothing is left for 2 s, up when there is plenty for a while, and each time later once that has gone wrong.
+   * Auto, after the web app's abr.ts on a connection that carries every quality: then what is in hand decides, and what the server says
+   * about its converter (servers from 1.0.60 on). Down when next to nothing is left for 2 s: at once, but not for 20 s while the converter is
+   * being helped, and gently when nothing makes it faster. Up when there is plenty for a while, and each time later once that has
+   * gone wrong; after a gentle step only when the server has plenty to spare.
    * It looks once a second, also while the picture stands still. (Compared with Chromium: the first way down comes at the same
-   * moment and part. Then Chromium stands still about 3 s longer, and it goes back up about 15 s sooner.)
+   * moment and part, and after a gentle one both stand still equally long. After one at once Chromium stands still about 3 s longer,
+   * and it goes back up about 15 s sooner.)
    */
   chooseLevel(now, hand) {
     if (!this.auto || !(this.levels?.length > 1) || now - this.lookedAt < 1000) return;
     this.lookedAt = now;
     const since = now - this.switchedAt;
+    const word = this.said?.level === this.level ? this.said.word : null;
+    if (word === 'helping') this.helpedAt = now;
+    else if (word === 'slow') this.helpedAt = -Infinity;
+    if (hand >= 8) this.waitsSince = null;
     if (hand < 2.5 && this.level > 0) {
       this.low ??= now;
       if (now - this.low < 2000 || since < 10_000) return;
+      if (now - this.helpedAt < HELP_MS && now - (this.waitsSince ??= now) < HELP_MS) return;
       if (now - this.wentUpAt < 120_000) this.back++;
-      return this.changeLevel(-1);
+      this.needsWord ||= word === 'slow';
+      return this.changeLevel(-1, word === 'slow');
     }
     this.low = null;
-    if (hand < 12 || this.level === this.levels.length - 1) {
+    if (hand < 12 || this.level === this.levels.length - 1 || (this.needsWord && word !== 'free')) {
       this.high = null;
       return;
     }
@@ -605,9 +618,14 @@ class Player {
     this.changeLevel(1);
   }
 
-  changeLevel(by) {
+  changeLevel(by, gently = false) {
     this.level += by;
-    Object.assign(this, { switchedAt: performance.now(), low: null, high: null });
+    Object.assign(this, { switchedAt: performance.now(), low: null, high: null, helpedAt: -Infinity, waitsSince: null });
+    this.changes.push({ at: round((Date.now() - this.openedAt) / 1000), to: this.levels[this.level].height, ...(gently ? { gently } : {}) });
+    // Nothing goes, and the part on its way comes first (load). One that hasn't come by the next step never will.
+    const waited = this.goesOn;
+    this.goesOn = gently && !waited;
+    if (this.goesOn) return;
     // Down at once: what is loaded goes. Up: hls.js keeps the part that is shown in a good second, and the one after it.
     const keep = by > 0 ? Math.floor((this.position + 1.2) / PART_S) + 1 : -1;
     for (const n of this.loaded.keys()) if (n > keep) this.loaded.delete(n);
@@ -630,6 +648,7 @@ class Player {
 
   restart() {
     this.request?.abort();
+    this.goesOn = false;
     this.tries = 0;
     void this.load();
   }
@@ -646,6 +665,7 @@ class Player {
         this.read(list);
       }
       while (!stale()) {
+        if (this.goesOn) return this.restart();
         // A list that still grows (copied video) is read again.
         if (!this.whole && performance.now() - this.readAt > PART_S * 1000) {
           const list = await this.text(level.url);
@@ -683,12 +703,16 @@ class Player {
     }, FIRST_BYTE_MS);
     let status = 0;
     let said = '';
+    const { level } = this;
     try {
       const r = await fetch(part.url, { headers: this.headers, signal: request.signal });
       clearTimeout(timer);
       status = r.status;
       const bytes = Buffer.from(await r.arrayBuffer());
-      if (r.ok && bytes.length) return 'loaded';
+      if (r.ok && bytes.length) {
+        if (!stale()) this.said = { level, word: r.headers.get('x-kinora-converter') };
+        return 'loaded';
+      }
       said = r.ok ? 'an empty part' : bytes.toString().slice(0, 160);
     } catch (e) {
       clearTimeout(timer);
@@ -1050,13 +1074,13 @@ const checks = {
         const { steps, stopsBefore } = stepsOf(server, p, since);
         const { stops, seconds: stood } = p.stops();
         const back = server.lines(/plenty to spare/, since).map((l) => `after ${round((l.at - since) / 1000)} s: ${l.text.replace(/^.*plenty to spare/, 'plenty to spare')}`);
-        seen.push({ what, firstS: p.firstS(), begins, ends: await height(), steps, stops, seconds: stood, ...(steps.length ? { stopsBefore } : {}), notes: (await now())?.notes ?? [], why: p.info.reasons ?? [], ...(back.length ? { back } : {}) });
+        seen.push({ what, firstS: p.firstS(), begins, ends: await height(), steps, stops, seconds: stood, ...(options.auto ? { changes: p.changes } : {}), ...(steps.length ? { stopsBefore } : {}), notes: (await now())?.notes ?? [], why: p.info.reasons ?? [], ...(back.length ? { back } : {}) });
         say(JSON.stringify(seen.at(-1)));
         await p.close();
         await server.leftovers();
       };
-      // In Auto the app leaves 1080p before the server has seen enough of it. It tries that again after a minute, and then it
-      // depends on how long it stays: in Chromium 4 of 5 first films had taught the server something after four minutes.
+      // In Auto the app leaves 1080p by itself, and the server learns from that. Four minutes show whether it tries that size again:
+      // 1.0.58 and before did so about 50 s after each way down, and stood still again.
       await watch('first film', FILMS[0], options.auto ? 240 : 120);
       await watch('second film', FILMS[1], 60);
       await watch('third film', FILMS[2], 60);

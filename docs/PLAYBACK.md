@@ -98,7 +98,8 @@ fills in while you watch.
 
 ## Automatic quality (Auto)
 
-**Auto** is the default quality. It measures your connection and keeps adjusting:
+New accounts start with *Original*. Pick **Auto** in the player's quality menu, or as your default, and the player measures your connection
+and keeps adjusting:
 
 1. **At start** the player times a short download from the server (about half a second; the result is remembered for 10
    minutes per server and network). If the original file fits your connection it plays directly; otherwise an equal copy
@@ -108,6 +109,10 @@ fills in while you watch.
    raises it one step at a time once the faster connection has lasted a while, so quality doesn't flap up and down.
 3. When the quality drops a message says so, e.g. *"Lowered quality to 720p due to connection speed"*. Press **I** for
    *Stats for nerds*: the *Quality* line shows the mode, the current level and the estimated bandwidth.
+4. **When the server is what is slow**, the web app knows: with each part of a converted film the server says how its converter is doing
+   (header `X-Kinora-Converter`). While a faster setting is on its way the size stays, for 20 seconds at most. When nothing makes the
+   converter faster, the app goes down one size without throwing away what is loaded, says *"Lowered quality to 720p because the server
+   converts too slowly"*, and goes back up once the server has plenty to spare.
 
 Behind the scenes:
 

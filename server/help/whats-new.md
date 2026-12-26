@@ -1,7 +1,14 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.59
+version: 1.0.60
 ---
+
+**Auto that stops less on a slow server · 1.0.60**
+
+- **Auto knows when it is the server that is slow.** When the server converts a film a little more slowly than it plays, Auto used to blame your connection, throw away what was loaded and change size again and again. Now it waits for a moment when a faster setting is on its way. If nothing makes the server faster, it goes down one size and keeps what is loaded. In our test the picture stood still for 1.3 seconds in the first four minutes, instead of 11 to 25. This works in a browser and in the TV apps for Samsung, LG and Hisense.
+- **The message says why.** For example *"Lowered quality to 720p because the server converts too slowly"*. Before, it always said that it was the connection.
+- **The next film starts right more often.** When Auto leaves a size because the server was too slow, Vibe remembers that, and the next films like it start with what the server can manage, in the phone and TV apps too. A slow connection doesn't count.
+- **Going back up takes longer.** After such a step Auto waits until the server has had plenty to spare for five minutes of film. On a server that is only half as fast as the film, the first film still stands still for long; in the next one the pauses are much shorter.
 
 **API keys that stay where they belong · 1.0.59**
 
