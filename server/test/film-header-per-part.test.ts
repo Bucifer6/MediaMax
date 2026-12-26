@@ -107,16 +107,15 @@ test('the next machine may make another codec: parts and headers belong together
   assert.equal(await header(job, 3), 'init of the run from 0', 'the first ones keep theirs');
 });
 
-test('a film with one header for all its parts goes on in the same codec only, as before', async () => {
-  hurry();
+test('a film with one header for all its parts goes on in the same codec only: its player starts again', async () => {
   const fake = fakeConverter(() => ({ FAKE_FAIL_AT: 4 }));
   const job = filmJob({ ...FMP4, form: { codec: 'av1', segmentType: 'fmp4' }, film: player(false) });
   Object.assign(job, { chain: [{ ...CARD, codec: 'av1' }, softwareTarget()], hw: 'nvenc', codec: 'av1' });
   job.start(0);
   await job.initSegment();
   await ask(job, 3);
-  await assert.rejects(ask(job, 4), { statusCode: 410, code: 'conversion_failed' });
-  assert.deepEqual([...new Set(fake.runs.map((run) => option(run, '-c:v')))], ['av1_nvenc']);
+  await assert.rejects(ask(job, 4), { statusCode: 410, code: 'start_again' });
+  assert.deepEqual(fake.runs.map((run) => option(run, '-c:v')), ['av1_nvenc']);
   await assert.rejects(job.partHeader(0), { statusCode: 404 }, 'nor has it a header for a part');
 });
 
@@ -255,7 +254,8 @@ async function watching(o: Partial<PlaybackRequest> = {}) {
     },
     /** Seconds in hand of a viewer who has paused at this place. */
     async pausedAt(seconds: number) {
-      assert.equal((await send('POST', `/playback/sessions/${sessionId}/progress`, { positionMs: seconds * 1000, state: 'paused' })).status, 200);
+      const answer = await send('POST', `/playback/sessions/${sessionId}/progress`, { positionMs: seconds * 1000, state: 'paused' });
+      assert.deepEqual([answer.status, answer.body.toString()], [200, '{"ok":true}']);
       return session.hand!.value(filmTiming.now())! / 1000;
     },
     /** What the log says about where its player is: a line for each start, skip and change of quality. */
@@ -277,6 +277,23 @@ test('the names in the list, each with the player\'s token, are answered with th
   assert.match(media.body.toString(), /^part 2 of the run from 0 /);
   for (const r of [init, media]) assert.deepEqual([r.status, r.headers['content-type'], r.headers['cache-control']], [200, 'video/mp4', 'private, max-age=600']);
   assert.equal((await p.get('init.mp4')).status, 200, 'and so is the one for the whole film');
+});
+
+test('a player that has to start again is told so by the part; its session goes on, with what is finished and its reports', async () => {
+  // The next machine writes another header: it says where the run began.
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 4 } : {}));
+  const p = await watching({ headerPerPart: false });
+  Object.assign(p.job, { chain: [CARD, { ...softwareTarget(), entryId: 'cpu' }], hw: 'nvenc' });
+  await p.take('init.mp4', part(0), part(1), part(2), part(3));
+  assert.equal(await p.pausedAt(15.5), 0.5);
+  for (let i = 0; i < 2; i++) {
+    const refused = await p.get(part(4));
+    const { error } = JSON.parse(refused.body.toString()) as { error: string };
+    assert.deepEqual([refused.status, error], [410, 'start_again']);
+    assert.equal(await p.pausedAt(15.5), 0.5);
+  }
+  await p.take('init.mp4', part(3), 'master.m3u8');
+  assert.deepEqual([from(fake), getSession(p.session.id) === p.session], [[0, 4], true]);
 });
 
 test('header and part asked for together count as one request, whichever comes first; only the part is film in hand', async () => {

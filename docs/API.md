@@ -220,9 +220,12 @@ answers `{ ok: false }`.
 **Segments that don't come.** For a converted film `/stream/hls/:sessionId/:segment` answers 503 `not_ready` with `Retry-After: 1` when
 the segment isn't there after 30 s (ask again), 503 `segment_disk_full` while the disk for segments is full (ask again later), 410
 `conversion_failed` when the server has given up (start again with another file or quality), and 416 `past_end` when the film ends before
-this segment (the file claims to be longer than it is). 410 `start_again`, also for a header and a playlist: the film can't go on in
-this session, and nothing is wrong with the file. Call `POST /playback/:itemId` again at the same place, with the same file, quality
-and tracks. Do so at once, but not for ever: Vibe's own players stop after 5 times in 10 minutes.
+this segment (the file claims to be longer than it is). 410 `start_again`, also for a header: the film can't go on in this session,
+because what converts it has failed and nothing else can go on in the same stream; nothing is wrong with the file. Call
+`POST /playback/:itemId` again at the same place, with the same file, quality and tracks. Do so at once, but not for ever: Vibe's own
+players stop after 5 times in 10 minutes. The answer comes when the player has used up its film, as far as the server can tell by its
+requests and progress reports, or otherwise 15 s after it first asked for the missing segment. Until then that request waits, or gets
+503 `not_ready`. Segments that are finished, the playlist and progress reports go on working in the old session.
 
 **Client-rendered subtitles.** Send `subtitleFormats` (e.g. `["srt","vtt","ass","pgs"]`) with the playback request.
 Every `SubtitleTrack` then carries `format`, `codec`, `isImage`, `rawUrl` (original format) and, for ASS, `fontsUrl`;

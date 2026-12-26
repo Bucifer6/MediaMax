@@ -89,8 +89,9 @@ for (const [sound, o, segmentType] of [['AAC', {}, 'mpegts'], ['E-AC-3', FMP4, '
 
 test('a HEVC film that has gone on in H.264 stays in it, although the next card makes HEVC', async () => {
   cards(card(1, 'h264', 'hevc'), card(2, 'h264', 'hevc'));
-  // HEVC fails at once. Later on this card doesn't make H.264 any more either.
-  const fake = fakeConverter((run) => (run === 1 || run === 3 ? { FAKE_FAIL_AT: 0 } : {}));
+  // HEVC fails at once. Later on this card doesn't make H.264 any more either. (The next one is of the same kind, so its header in
+  // H.264 is the same as well, wherever in the film it begins.)
+  const fake = fakeConverter((run) => ({ FAKE_HEADER: 'the header', ...(run === 1 || run === 3 ? { FAKE_FAIL_AT: 0 } : {}) }));
   const job = filmJob(HEVC);
   assert.equal(job.segmentType, 'fmp4');
   job.start(0);

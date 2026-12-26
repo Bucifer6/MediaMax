@@ -36,6 +36,19 @@ afterEach(async () => {
 export const hurry = () => {
   filmTiming.now = () => performance.now() * 5;
 };
+/**
+ * So much time goes by at once, by the films' clock: every film is looked at each half second of it, as it is while the server
+ * runs. (What a converter does in that time takes as long as ever.)
+ */
+export function pass(ms: number) {
+  const { now } = filmTiming;
+  let ahead = 0;
+  filmTiming.now = () => now() + ahead;
+  while (ahead < ms) {
+    ahead = Math.min(ms, ahead + 500);
+    (TranscodeJob as unknown as { stepFilms(): void }).stepFilms();
+  }
+}
 /** Stuck after this many ms, and after `first` with the first part. */
 export const stuckAfter = (ms: number, first = ms) => {
   filmTiming.limits = (s) => ({ ...partLimits(s), stuckFloorMs: ms, firstPartMs: first });
