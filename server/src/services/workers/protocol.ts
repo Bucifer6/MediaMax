@@ -14,10 +14,17 @@ import type { HwDetectReport } from '@mediamax/shared';
 import { trimTrailingSlashes } from '../../util/misc.js';
 import { vendorFromName } from '../hwaccel.js';
 
+/** What becomes of a run that a worker still had when it came back: it goes on, stands still (its film has enough for now) or ends. */
+export interface RunAnswer { jobId: string; do: 'keep' | 'pause' | 'end' }
+
 /** Server → worker. */
 export type ServerToWorker =
-  /** `partReports`: this server takes reports from the middle of a hardware test. Older ones don't say, and don't. */
-  | { type: 'welcome'; workerId: string; name: string; partReports?: true }
+  /**
+   * The first message on every line. `partReports`: this server takes reports from the middle of a hardware test. Older ones
+   * don't say, and don't. `runs`: an answer for each run that the hello has named. Missing: an older server, for which every run
+   * ends with the line, or a hello that named none (WorkerToServer).
+   */
+  | { type: 'welcome'; workerId: string; name: string; partReports?: true; runs?: RunAnswer[] }
   | { type: 'job.start'; jobId: string; args: string[] }
   /** `atWork`: something of the run has arrived, so its source is open. Older servers don't say. */
   | { type: 'job.signal'; jobId: string; signal: 'SIGSTOP' | 'SIGCONT' | 'SIGKILL' | 'SIGTERM'; atWork?: boolean }
@@ -26,11 +33,19 @@ export type ServerToWorker =
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
 export type WorkerToServer =
-  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string }
+  /**
+   * `runs`: this worker's runs go on while its line is gone, and these (their `jobId`) it still has, also those whose converter has
+   * ended meanwhile. Missing: an older worker, whose runs all end with the line.
+   */
+  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[] }
   | { type: 'job.started'; jobId: string }
   | { type: 'job.stderr'; jobId: string; data: string }
   | { type: 'job.exit'; jobId: string; code: number | null; signal: string | null }
   | { type: 'job.error'; jobId: string; message: string }
+  /** The run is at work, and what it waits for at present, if the worker can tell. Older ones never say so. */
+  | { type: 'job.alive'; jobId: string; waitsFor: 'network' | 'converter' | null }
+  /** The worker leaves on purpose, and is about to close its line. Older ones only close it. */
+  | { type: 'goodbye' }
   | { type: 'detecting'; running: boolean }
   | { type: 'pong' };
 
@@ -44,6 +59,8 @@ export const WORKER_API = {
 
 /** File names a worker may upload into a job folder (and the HLS muxer may delete in live mode). */
 export const OUTPUT_FILE = /^(seg\d+\.(ts|m4s)|init\.mp4|ff\.m3u8)$/;
+/** Largest HLS file a worker may upload (a 4K segment at a high bitrate is tens of MB). */
+export const MAX_UPLOAD = 512 * 1024 * 1024;
 
 export const trimBase = (url: string) => trimTrailingSlashes(url);
 

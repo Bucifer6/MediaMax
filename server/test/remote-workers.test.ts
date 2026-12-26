@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
+// The level is read once, when the server's modules load.
+process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { rewriteArgsForWorker, validateWorkerArgs, withCudaIndex, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
 const { buildArgs } = await import('../src/services/transcoder.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
@@ -1199,5 +1201,307 @@ test('a worker\'s film stays with its converter when an upload had no room, also
     await waiting;
     assert.deepEqual([job.entry.entryId, w.job.info!.hwFallback ?? null, w.first(), made(w, 5)], [job.chain[0].entryId, null, [5, 5], 'second']);
     w.job.stop();
+  }
+});
+
+/* ------------------- runs that outlive their worker's line ------------------ */
+
+/** What stands here for the converter that a job has on its worker. */
+const procOf = (job: object) => (job as { proc: InstanceType<typeof reg.RemoteProcess> }).proc;
+/** The log's lines about a run that match. */
+const saidOf = (run: { job: string }, what: RegExp) => recentLogLines(5000).filter((l) => l.includes(run.job) && what.test(l)).length;
+
+test('a worker that names its runs when it comes back keeps them, and hears which to pause and which to end', async () => {
+  const w = await workerJob('Garage', {}, { runs: [] });
+  w.job.start(0);
+  const { jobId } = w.starts()[0], run = (w.job as any).proc;
+  w.leaves();
+  assert.deepEqual([run.exited, run.away, reg.workerOnline(w.worker.id)], [false, 'line', false]);
+  run.kill('SIGSTOP');
+  w.returns([jobId, 'gone.7']);
+  assert.deepEqual(w.welcomes().at(-1).runs, [{ jobId, do: 'pause' }, { jobId: 'gone.7', do: 'end' }]);
+  assert.equal(run.away, null);
+});
+
+test('a run says when its worker has gone and when it is back, and the worker hears what its film wants by then', async () => {
+  const w = await workerJob('Coming and going shed', {}, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  const seen: unknown[] = [];
+  run.on('line', () => seen.push(run.away));
+  run.on('exit', () => seen.push('exit'));
+  run.kill('SIGSTOP');
+  w.leaves();
+  w.returns();
+  w.leaves();
+  // What it is told while nobody hears it.
+  for (const signal of ['SIGCONT', 'SIGSTOP', 'SIGCONT'] as const) run.kill(signal);
+  w.returns();
+  assert.deepEqual(seen, ['line', null, 'line', null]);
+  assert.deepEqual(w.welcomes().map((m) => m.runs.map((r: { do: string }) => r.do)), [[], ['pause'], ['keep']]);
+  assert.deepEqual(w.signals(), ['SIGSTOP'], 'the answer says it all');
+  assert.deepEqual([/its worker is away \(the line is gone\)/, /its worker is back/].map((what) => saidOf(run, what)), [2, 2]);
+});
+
+test('a run that its worker no longer has: over well when all of it is here, lost otherwise', async () => {
+  for (const whole of [true, false]) {
+    const w = await workerJob(`Tidied shed ${whole}`, {}, { runs: [] });
+    w.job.start(0);
+    const run = procOf(w.job);
+    const ends: unknown[] = [];
+    run.on('exit', (code: number | null) => ends.push([code, run.lost, run.away]));
+    await w.put(0, by('first'));
+    await w.put('list', listOf({ 0: 4 }) + (whole ? END : ''));
+    w.leaves();
+    w.returns([]);
+    assert.deepEqual(ends, [whole ? [0, false, null] : [1, true, null]]);
+    assert.equal(saidOf(run, /its run is lost/), whole ? 0 : 1);
+  }
+});
+
+test('a run that its worker no longer has, and whose last part is still arriving: it is over when that is here', async () => {
+  const w = await workerJob('Almost done shed', { durationSec: 100 }, { runs: [] });
+  w.job.start(23);
+  await w.put(23, by('first'));
+  const last = await begun(w, 24, by('first'));
+  await w.put('list', listOf({ 23: 4, 24: 4 }) + END);
+  const run = procOf(w.job);
+  w.leaves();
+  w.returns([]);
+  assert.deepEqual([run.exited, run.away], [false, null]);
+  assert.equal(await last.finish(), 200);
+  assert.deepEqual([run.exited, run.lost, w.first()], [true, false, [23]]);
+});
+
+test('while its worker is away no upload counts as lost, and parts still arrive', async () => {
+  graceOf(500);
+  const w = await workerJob('Cut off shed', {}, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  await begun(w, 0, by('first'));
+  w.leaves();
+  await sleep(1100);
+  assert.deepEqual(run.arriving, [0]);
+  assert.equal(await w.put(1, by('first')), 200);
+  assert.equal(made(w, 1), 'first');
+  // Its time goes on where it stood.
+  w.returns();
+  assert.deepEqual([run.exited, run.arriving], [false, [0]]);
+  await until('it to count as lost after all', () => run.arriving.length === 0, 2000);
+});
+
+test('while its worker is away a run hasn\'t lost its header', async () => {
+  graceOf(500);
+  const w = await workerJob('Headless shed', FMP4, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  await w.put(0, by('first'));
+  w.leaves();
+  await sleep(1100);
+  assert.equal(run.headerLost, false);
+  w.returns();
+  assert.equal(run.headerLost, false);
+  await until('it to be lost after all', () => run.headerLost, 2000);
+});
+
+test('a run whose worker says that it is over, and then goes: the end waits for its last upload until the worker is back', async () => {
+  graceOf(500);
+  const w = await workerJob('Parting shed', { durationSec: 100 }, { runs: [] });
+  w.job.start(23);
+  await w.put(23, by('first'));
+  await begun(w, 24, by('first'));
+  const run = procOf(w.job);
+  w.exit();
+  w.leaves();
+  await sleep(1100);
+  assert.equal(run.exited, false);
+  w.returns();
+  await until('its end', () => run.exited, 2000);
+});
+
+test('a run that is ended while its worker is away: what stands still of it is broken off as ever, and the worker hears that it is over', async () => {
+  graceOf(300);
+  const w = await workerJob('Left shed', {}, { runs: [] });
+  w.job.start(10);
+  const { jobId } = w.starts()[0];
+  const run = procOf(w.job);
+  const half = await begun(w, 10, by('first'));
+  w.leaves();
+  run.kill('SIGKILL');
+  assert.deepEqual([run.exited, run.away, run.lost], [true, null, false]);
+  await until('it to be broken off', () => half.cut, 2000);
+  w.returns([jobId]);
+  assert.deepEqual(w.welcomes().at(-1).runs, [{ jobId, do: 'end' }]);
+});
+
+test('a worker that can keep its runs reconnects before its old socket closes: they go on', async () => {
+  const w = await workerJob('Quick shed', {}, { runs: [] });
+  w.job.start(0);
+  const { jobId } = w.starts()[0];
+  const run = procOf(w.job);
+  w.returns();
+  assert.deepEqual(w.closes, [undefined], 'the old one is asked to close');
+  assert.deepEqual(w.welcomes().at(-1).runs, [{ jobId, do: 'keep' }]);
+  assert.deepEqual([run.exited, run.away, reg.workerOnline(w.worker.id)], [false, null, true]);
+  assert.equal(await w.put(0, by('first')), 200);
+  assert.deepEqual([made(w, 0), w.starts().length], ['first', 1]);
+});
+
+test('goodbye: nothing new is started there, and its runs know it', async () => {
+  const w = await workerJob('Closing shed', {}, { runs: [] });
+  w.job.start(0);
+  const { jobId } = w.starts()[0];
+  const run = procOf(w.job);
+  w.goodbye();
+  assert.deepEqual([run.exited, run.away, reg.workerOnline(w.worker.id)], [false, 'goodbye', false]);
+  assert.equal(reg.listWorkers().find((x) => x.id === w.worker.id)!.online, false);
+  // Nothing more is said on this line.
+  const { length } = w.sent;
+  run.kill('SIGSTOP');
+  assert.equal(reg.requestDetection(w.worker.id), false);
+  const late = reg.startRemoteJob(w.worker.id, 'job-late', ['-i', '/m/a.mkv', '/t/ff.m3u8'], { input: '/m/a.mkv', outDir: '/t' });
+  const [code] = await new Promise<unknown[]>((resolve) => late.on('exit', (...end: unknown[]) => resolve(end)));
+  assert.deepEqual([code, late.lost, w.sent.length], [1, true, length]);
+  // Its line closes a moment later: that is no news.
+  w.leaves();
+  assert.equal(run.away, 'goodbye');
+  w.returns();
+  assert.deepEqual([run.away, reg.workerOnline(w.worker.id), w.welcomes().at(-1).runs], [null, true, [{ jobId, do: 'pause' }]]);
+});
+
+test('the answer comes before anything else on the new line, and still says `partReports`', async () => {
+  // Its film goes on at the same computer at once, whether that is an older worker or not; and only once.
+  for (const runs of [[], undefined]) {
+    const w = await workerJob(`Forgetful shed ${!!runs}`, {}, { runs });
+    const { chain } = w.job as unknown as { chain: object[] };
+    chain.push(...['second', 'third'].map((entryId) => ({ ...chain[0], entryId, label: `Its ${entryId} card` })));
+    w.job.start(0);
+    const { length } = w.sent;
+    w.returns(runs);
+    const [welcome, ...more] = w.sent.slice(length);
+    assert.deepEqual(welcome, { type: 'welcome', workerId: w.worker.id, name: w.worker.name, partReports: true, ...(runs && { runs: [] }) });
+    assert.deepEqual([more.map((m) => m.type), w.job.entry.entryId], [['job.start'], 'second']);
+  }
+});
+
+test('after a restart of the server every run a worker names is ended', async () => {
+  // (This server has never heard of them.)
+  const w = await workerJob('Faithful shed', {}, { runs: ['film-1.1', 'film-2.2'] });
+  assert.deepEqual(w.welcomes()[0].runs, [{ jobId: 'film-1.1', do: 'end' }, { jobId: 'film-2.2', do: 'end' }]);
+});
+
+test('a worker keeps its own runs only: one of another worker is not its affair', async () => {
+  const w = await workerJob('Honest shed', {}, { runs: [] });
+  w.job.start(0);
+  const { jobId } = w.starts()[0];
+  const other = await workerJob('Other shed', {}, { runs: [jobId] });
+  assert.deepEqual(other.welcomes()[0].runs, [{ jobId, do: 'end' }]);
+  other.leaves();
+  assert.deepEqual([procOf(w.job).exited, procOf(w.job).away], [false, null]);
+});
+
+test('a worker that doesn\'t say which runs it has, or says it in a way that no worker does: they end with its line as ever, and nobody has failed', async () => {
+  for (const [n, runs] of [undefined, 'all of them', Array(1001).fill('film.1'), ['r'.repeat(201)], ['film.1', 2]].entries()) {
+    const w = await workerJob(`Older shed ${n}`, {}, { runs } as { runs?: string[] });
+    assert.equal('runs' in w.welcomes()[0], false);
+    w.job.start(0);
+    const run = procOf(w.job);
+    const ends: unknown[] = [];
+    run.on('exit', (code: number | null) => ends.push([code, run.lost, run.away]));
+    w.leaves();
+    assert.deepEqual(ends, [[1, true, null]]);
+  }
+  const most = Array.from({ length: 1000 }, (_, n) => `${n}`.padStart(200, 'r'));
+  const w = await workerJob('Busy shed', {}, { runs: most });
+  assert.deepEqual(w.welcomes()[0].runs.map((r: { jobId: string }) => r.jobId), most);
+  const { getKv } = await import('../src/services/settings.ts');
+  assert.deepEqual(getKv<{ id: string; hello: object }[]>('transcodeWorkers', []).filter((r) => r.id === w.worker.id).map((r) => 'runs' in r.hello), [false], 'they are not stored');
+});
+
+test('what isn\'t a film ends with the line, also on a worker that keeps its runs', async () => {
+  for (const leaves of [true, false]) {
+    // (Without a length it isn't a film with a fixed place for each part.)
+    const w = await workerJob(`Endless shed ${leaves}`, { durationSec: null }, { runs: [] });
+    w.job.start(0);
+    const { jobId } = w.starts()[0];
+    const run = procOf(w.job);
+    if (leaves) {
+      w.leaves();
+      assert.deepEqual([run.exited, run.lost], [true, true]);
+    }
+    w.returns([jobId]);
+    assert.deepEqual(w.welcomes().at(-1).runs, [{ jobId, do: 'end' }]);
+    assert.deepEqual([run.exited, run.lost], [true, true]);
+  }
+});
+
+test('an error in one film doesn\'t keep the others from hearing that their worker is gone, or back', async () => {
+  const w = await workerJob('Shared shed', {}, { runs: [] });
+  const second = filmJob();
+  Object.assign(second, { chain: [...(w.job as unknown as { chain: object[] }).chain] });
+  w.job.start(0);
+  second.start(0);
+  const runs = [procOf(w.job), procOf(second)];
+  runs[0].on('line', () => {
+    throw new Error('this film is in trouble');
+  });
+  w.leaves();
+  assert.deepEqual(runs.map((run) => run.away), ['line', 'line']);
+  w.returns(runs.map((run) => run.jobId));
+  assert.deepEqual(runs.map((run) => run.away), [null, null]);
+  assert.equal(saidOf(runs[0], /this film is in trouble/), 2, 'both times it is in the log');
+});
+
+test('an error in one conversion doesn\'t keep the others on an older worker from ending with its line', async () => {
+  const w = await workerJob('Troubled shed', { durationSec: null });
+  const second = filmJob();
+  const { chain } = w.job as unknown as { chain: object[] };
+  Object.assign(second, { chain: [...chain] });
+  chain.push(softwareTarget());
+  converterSpawn.run = () => {
+    throw Object.assign(new Error('spawn EBUSY'), { code: 'EBUSY' });
+  };
+  w.job.start(0);
+  second.start(0);
+  const runs = [procOf(w.job), procOf(second)];
+  w.leaves();
+  assert.deepEqual(runs.map((run) => run.exited), [true, true]);
+  assert.equal(saidOf(runs[0], /spawn EBUSY/), 1, 'the error is in the log');
+});
+
+test('a sign of life of a run is something heard of it, and says what it waits for', async () => {
+  const w = await workerJob('Living shed', {}, { runs: [] });
+  const other = await workerJob('Mistaken shed', {}, { runs: [] });
+  w.job.start(0);
+  const { jobId } = w.starts()[0];
+  const run = procOf(w.job);
+  /** What the run knows after such a word, and whether it counts as heard. */
+  const says = async (id: string, waitsFor: unknown) => {
+    const { heardAt } = run;
+    await sleep(5);
+    reg.onWorkerMessage(id, { type: 'job.alive', jobId, waitsFor } as Parameters<typeof reg.onWorkerMessage>[1]);
+    return [run.waitsFor, run.heardAt > heardAt];
+  };
+  assert.equal(run.waitsFor, null);
+  assert.deepEqual(await says(w.worker.id, 'network'), ['network', true]);
+  assert.deepEqual(await says(other.worker.id, 'converter'), ['network', false], 'it isn\'t that worker\'s run');
+  assert.deepEqual(await says(w.worker.id, 'converter'), ['converter', true]);
+  assert.deepEqual(await says(w.worker.id, 'a word from a later version'), [null, true]);
+});
+
+test('a worker that reads on after a failure: once it gets the film again, nothing is wrong with that; an older one doesn\'t', async () => {
+  for (const runs of [[], undefined]) {
+    const input = inLibrary(sourceFile());
+    const w = await workerJob(`Reading shed ${!!runs}`, { input }, { runs });
+    w.job.start(0);
+    const run = procOf(w.job);
+    fs.renameSync(input, `${input}.away`);
+    assert.equal(await w.read(), 404);
+    assert.equal(run.sourceLost, true);
+    fs.renameSync(`${input}.away`, input);
+    assert.equal(await w.read(1000), 416);
+    assert.equal(run.sourceLost, true, 'that wasn\'t the film');
+    assert.equal(await w.read(), 206);
+    assert.equal(run.sourceLost, !runs);
   }
 });

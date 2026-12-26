@@ -15,7 +15,7 @@ import type { HwDetectReport, HwDevice } from '@mediamax/shared';
 
 const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
-const { createWorker, deleteWorker, workerOnline } = await import('../src/services/workers/registry.ts');
+const { createWorker, deleteWorker, startRemoteJob, workerOnline } = await import('../src/services/workers/registry.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
 const { FAKE, REMOVE, lacking, until } = await import('./film-fake.ts');
 const { WebSocket, WebSocketServer } = await import('ws');
@@ -106,6 +106,70 @@ test('a removed worker: its line is cut, not asked to close, and no other line o
   waiting.ws.send(hello);
   assert.equal(await waiting.code, 4001);
   assert.equal(workerOnline(worker.id), false);
+});
+
+/** Until the end of the test: how often workers are asked, and when they are given up. */
+function timing(t: { after(f: () => void): void }, o: Partial<typeof workerSocketTiming>) {
+  const usual = { ...workerSocketTiming };
+  t.after(() => void Object.assign(workerSocketTiming, usual));
+  Object.assign(workerSocketTiming, o);
+}
+/** A line of a worker that has been let in. `runs`: it can keep its runs. It answers when it is asked, or never says another word. */
+async function welcomed(o: { key?: string; runs?: string[]; answers: boolean }) {
+  const { ws, closed } = await open();
+  const heard: { type: string; runs?: unknown }[] = [];
+  ws.on('message', (m: Buffer) => {
+    heard.push(JSON.parse(String(m)));
+    if (o.answers && heard.at(-1)!.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
+  });
+  const at = Date.now();
+  ws.send(JSON.stringify({ type: 'hello', key: o.key ?? createWorker('Line').key, version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://127.0.0.1:1', ...(o.runs && { runs: o.runs }) }));
+  await until('the welcome', () => heard.length > 0);
+  assert.equal(heard[0].type, 'welcome');
+  return { ws, closed, heard, at, asked: () => heard.filter((m) => m.type === 'ping').length };
+}
+
+test('a worker that can keep its runs is asked more often and given up sooner', async (t) => {
+  timing(t, { pingMs: 20_000, quietMs: 60_000, keeps: { pingMs: 50, quietMs: 200 } });
+  const [there, older] = [await welcomed({ runs: [], answers: true }), await welcomed({ answers: false })];
+  const silent = await welcomed({ runs: [], answers: false });
+  const at = await within(silent.closed, 3000);
+  assert.ok(at, 'still open 3 s later');
+  assert.ok(at - silent.at >= 190, `closed after ${at - silent.at} ms`);
+  assert.ok(silent.asked() > 0);
+  assert.equal(await within(Promise.race([there.closed, older.closed]), 1000), null, 'one that answers, and an older one, stay');
+  assert.ok(there.asked() >= 5, `asked ${there.asked()} times`);
+  assert.equal(older.asked(), 0);
+});
+
+test('a server that stood still doesn\'t give up a worker that is there', async (t) => {
+  timing(t, { keeps: { pingMs: 50, quietMs: 200 } });
+  const lines = [await welcomed({ runs: [], answers: true }), await welcomed({ answers: true })];
+  for (let i = 0; i < 3; i++) {
+    // Longer than either of them may be silent.
+    for (const end = Date.now() + 500; Date.now() < end; );
+    assert.equal(await within(Promise.race(lines.map((l) => l.closed)), 300), null);
+  }
+});
+
+test('a new line of a worker takes the place of its old one: its run goes on, and a goodbye that comes late on the old one no longer counts', async () => {
+  const { worker, key } = createWorker('Two lines');
+  const old = await welcomed({ key, runs: [], answers: true });
+  const film = { complete: () => false, has: () => false, tooLate: () => null, nameFor: (file: string) => file, arrived: () => {} };
+  const run = startRemoteJob(worker.id, 'film-lines', ['-i', '/m/a.mkv', '/t/ff.m3u8'], { input: '/m/a.mkv', outDir: '/t', film });
+  await until('the run to be there', () => old.heard.some((m) => m.type === 'job.start'));
+  // It doesn't hear any more that its old line is being closed.
+  old.ws.pause();
+  const present = await welcomed({ key, runs: [run.jobId], answers: true });
+  assert.deepEqual(present.heard[0].runs, [{ jobId: run.jobId, do: 'keep' }]);
+  old.ws.send(JSON.stringify({ type: 'goodbye' }));
+  old.ws.send(JSON.stringify({ type: 'job.alive', jobId: run.jobId, waitsFor: 'network' }));
+  await until('what comes on the old line', () => run.waitsFor === 'network');
+  assert.deepEqual([run.exited, run.away, workerOnline(worker.id)], [false, null, true]);
+  present.ws.send(JSON.stringify({ type: 'goodbye' }));
+  await until('the goodbye to arrive', () => !workerOnline(worker.id));
+  assert.equal(run.away, 'goodbye');
+  run.kill('SIGKILL');
 });
 
 /* ---------------------------- a silent server ---------------------------- */

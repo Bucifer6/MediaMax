@@ -6,6 +6,9 @@
  * this server); it posts its Detect hardware report to /api/v1/workers/report. A TranscodeJob on a worker entry calls
  * startRemoteJob(): the command is rewritten to HTTP input/output (protocol.ts) with a per-job token, and a
  * RemoteProcess stands in for the ffmpeg child process (stderr, exit, kill/SIGSTOP/SIGCONT relayed to the worker).
+ *
+ * A worker whose hello names its runs keeps them while its line is gone. Its films are away then (RemoteProcess.away), and at
+ * its return attach() says of each run whether it goes on. Everything else ends with the line, like all runs of an older worker.
  */
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -18,7 +21,7 @@ import { getKv, setKv } from '../settings.js';
 import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
-import { rewriteArgsForWorker, type ServerToWorker, type WorkerToServer } from './protocol.js';
+import { rewriteArgsForWorker, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 
 const log = logger('workers');
 const KV = 'transcodeWorkers';
@@ -39,6 +42,10 @@ interface Connection {
   close: (now?: boolean) => void;
   hello: Extract<WorkerToServer, { type: 'hello' }>;
   detecting: boolean;
+  /** Its hello says which runs it has: they go on there while the line is gone. */
+  keepsRuns: boolean;
+  /** It has said goodbye: the line is about to close, and nothing more is said on it (but for the pings, as long as it is open). */
+  leaving: boolean;
 }
 
 const connections = new Map<string, Connection>();
@@ -60,7 +67,7 @@ function info(r: WorkerRecord): TranscodeWorkerInfo {
   const c = connections.get(r.id);
   const h = c?.hello ?? r.hello;
   return {
-    id: r.id, name: r.name, online: !!c, createdAt: r.createdAt, lastSeenAt: c ? new Date().toISOString() : r.lastSeenAt,
+    id: r.id, name: r.name, online: workerOnline(r.id), createdAt: r.createdAt, lastSeenAt: c ? new Date().toISOString() : r.lastSeenAt,
     host: h?.host ?? null, platform: h?.platform ?? null, arch: h?.arch ?? null, version: h?.version ?? null, ffmpegVersion: h?.ffmpegVersion ?? null,
     serverUrl: h?.serverUrl ?? null, report: r.report, detecting: !!c?.detecting,
     activeJobs: [...remoteJobs.values()].filter((j) => j.workerId === r.id && !j.exited).length,
@@ -73,7 +80,13 @@ export const workerReport = (id: string): HwDetectReport | null => normaliseRepo
 /** The FFmpeg that a worker has, in the words in which ffmpegVersionString says it here (its report has the number alone). null: unknown. */
 export const workerFfmpegVersion = (id: string): string | null => (connections.get(id)?.hello ?? records().find((r) => r.id === id)?.hello)?.ffmpegVersion ?? null;
 export const workerName = (id: string): string => records().find((r) => r.id === id)?.name ?? 'Worker';
-export const workerOnline = (id: string): boolean => connections.has(id);
+/** The connection of a worker that takes jobs: it has said how it reaches this server, and no goodbye. */
+const readyConnection = (id: string): Connection | null => {
+  const c = connections.get(id);
+  return c?.hello.serverUrl && !c.leaving ? c : null;
+};
+/** Whether a run can be started there now (startRemoteJob asks the same). */
+export const workerOnline = (id: string): boolean => !!readyConnection(id);
 /**
  * Whether a worker can pause its converters. On Windows a worker does that with keys, and before 1.0.57 not at all. (Whether
  * its converter knows the keys, only the worker finds out.)
@@ -118,7 +131,7 @@ export function deleteWorker(id: string): boolean {
     if (workerId !== id) continue;
     // (What goes wrong when a film starts its next run is that film's own affair: all the others end here as well.)
     try {
-      run.finish(1, null, 'the worker disconnected');
+      run.finish(1, null, DISCONNECTED, true);
     } catch (e) {
       log.warn(`Worker ${worker.name} was removed, and conversion ${run.job} could not go on: ${(e as Error).message}`);
     } finally {
@@ -142,44 +155,95 @@ export function workerForKey(key: string | null | undefined): WorkerRecord | nul
 
 /* ----------------------------- connections ---------------------------- */
 
-/** A worker said hello on its socket: it can take jobs now. Replaces an older connection of the same worker. */
-export function attach(id: string, hello: Extract<WorkerToServer, { type: 'hello' }>, send: Connection['send'], close: Connection['close']): void {
-  const old = connections.get(id);
-  if (old) {
-    // The worker reconnected before the old socket closed here: it killed its ffmpeg when it lost that socket, and the
-    // old socket's close (detach) is ignored once it has been replaced, so end those jobs now (they move on).
-    old.close();
-    endJobsOf(id);
+/** Why a run is over whose worker has gone. (Its film's reason, which people read: it is translated by these words.) */
+const DISCONNECTED = 'the worker disconnected';
+/** How many runs a worker can name, and how long a name can be: more, or anything else than names, comes from no worker of ours. */
+const MOST_RUNS = 1000;
+const LONGEST_RUN_ID = 200;
+
+/** The runs that a worker says it still has; null: it doesn't say, as older ones do. */
+const namedRuns = (runs: unknown): string[] | null =>
+  (Array.isArray(runs) && runs.length <= MOST_RUNS && runs.every((r) => typeof r === 'string' && r.length <= LONGEST_RUN_ID) ? runs : null);
+
+/**
+ * Tell each run of a worker what has become of it. By a copy: a film whose run ends can start its next one at once, on the same
+ * worker. What goes wrong when it does is that film's own affair: all the others hear of it as well.
+ */
+function tellRunsOf(id: string, tell: (run: RemoteProcess) => void): void {
+  for (const run of [...remoteJobs.values()]) {
+    if (run.workerId !== id) continue;
+    try {
+      tell(run);
+    } catch (e) {
+      log.warn(`The line to worker ${workerName(id)} has changed, and conversion ${run.job} could not go on: ${(e as Error).message}`);
+    }
   }
-  connections.set(id, { send, close, hello, detecting: !!hello.detecting });
-  update(id, { hello, lastSeenAt: new Date().toISOString() });
-  log.info(`Worker ${workerName(id)} connected from ${hello.host} (${hello.platform}/${hello.arch}, ffmpeg ${hello.ffmpegVersion ?? '?'})`);
 }
 
-/** The socket closed: every job running there has ended for us. */
+/** A worker's line is gone, or is about to be: the films of one that keeps its runs are away, everything else has ended for us. */
+const lineGone = (id: string, why: 'line' | 'goodbye') =>
+  tellRunsOf(id, (run) => (run.outlivesLine ? run.goesAway(why) : run.finish(1, null, DISCONNECTED, true)));
+
+/**
+ * A worker said hello on its socket: it can take jobs now. Replaces an older connection of the same worker, which may not have
+ * closed here yet (its close is ignored then, see detach). Says welcome, and what becomes of the runs that the worker still has:
+ * that must be the first word on the new line, so the runs hear of it only after that. Answers whether it keeps its runs.
+ */
+export function attach(id: string, { runs, ...hello }: Extract<WorkerToServer, { type: 'hello' }>, send: Connection['send'], close: Connection['close']): boolean {
+  const named = namedRuns(runs);
+  connections.get(id)?.close();
+  connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
+  update(id, { hello, lastSeenAt: new Date().toISOString() });
+  log.info(`Worker ${workerName(id)} connected from ${hello.host} (${hello.platform}/${hello.arch}, ffmpeg ${hello.ffmpegVersion ?? '?'})`);
+  const answers = named?.map((jobId): RunAnswer => {
+    const run = remoteJobs.get(jobId);
+    return { jobId, do: run?.workerId !== id || !run.outlivesLine ? 'end' : run.toStandStill ? 'pause' : 'keep' };
+  });
+  send({ type: 'welcome', workerId: id, name: workerName(id), partReports: true, ...(answers ? { runs: answers } : {}) });
+  const kept = new Set(answers?.filter((a) => a.do !== 'end').map((a) => a.jobId));
+  tellRunsOf(id, (run) => {
+    if (kept.has(run.jobId)) run.comesBack();
+    else if (named) run.forgotten();
+    // One of an older worker ended when that lost its last line.
+    else run.finish(1, null, DISCONNECTED, true);
+  });
+  return !!named;
+}
+
+/** The socket closed. */
 export function detach(id: string, send: Connection['send']): void {
   const c = connections.get(id);
   if (!c || c.send !== send) return;
   connections.delete(id);
   update(id, { lastSeenAt: new Date().toISOString() });
-  endJobsOf(id);
+  // (After a goodbye they know.)
+  if (!c.leaving) lineGone(id, 'line');
   log.info(`Worker ${workerName(id)} disconnected`);
 }
 
-const endJobsOf = (id: string) => {
-  for (const j of remoteJobs.values()) if (j.workerId === id) j.finish(1, null, 'the worker disconnected');
-};
-
-/** A message from a connected worker. */
-export function onWorkerMessage(id: string, m: WorkerToServer): void {
-  const c = connections.get(id);
+/**
+ * A message from a connected worker. `line`: the `send` of the connection it came on, the present one if it isn't given. One that
+ * has been replaced can still bring something: about a run that is as true as ever, about the worker itself it no longer is.
+ */
+export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection['send']): void {
+  const present = connections.get(id);
+  const c = !line || present?.send === line ? present : undefined;
   if (m.type === 'detecting' && c) c.detecting = m.running;
-  if (m.type === 'job.stderr' || m.type === 'job.exit' || m.type === 'job.error' || m.type === 'job.started') {
+  if (m.type === 'goodbye' && c && !c.leaving) {
+    c.leaving = true;
+    log.info(`Worker ${workerName(id)} says goodbye`);
+    lineGone(id, 'goodbye');
+  }
+  if (m.type === 'job.stderr' || m.type === 'job.exit' || m.type === 'job.error' || m.type === 'job.started' || m.type === 'job.alive') {
     const j = remoteJobs.get(m.jobId);
     if (!j || j.workerId !== id) return;
     if (m.type === 'job.stderr') {
-      j.heardAt = performance.now();
+      j.heard();
       j.stderr.emit('data', Buffer.from(String(m.data).slice(0, 8000)));
+    }
+    if (m.type === 'job.alive') {
+      j.heard();
+      j.waitsFor = m.waitsFor === 'network' || m.waitsFor === 'converter' ? m.waitsFor : null;
     }
     if (m.type === 'job.exit') j.ended(m.code, m.signal);
     if (m.type === 'job.error') j.finish(1, null, m.message);
@@ -280,7 +344,7 @@ export function saveReport(id: string, sent: HwDetectReport): void {
 
 /** Ask a connected worker to run Detect hardware; false when it is offline. */
 export function requestDetection(id: string): boolean {
-  const c = connections.get(id);
+  const c = readyConnection(id);
   if (!c) return false;
   c.detecting = true;
   c.send({ type: 'detect' });
@@ -340,8 +404,22 @@ export class RemoteProcess extends EventEmitter {
   readonly stderr = new EventEmitter();
   exited = false;
   /**
-   * When something of this run last arrived from the worker: a piece of a part (routes/workers.ts) or a word of ffmpeg's.
-   * (Not by the clock on the wall, which can be set.)
+   * Its worker is gone for now, and the run goes on there: the line broke, or it has said goodbye. Emits 'line' when that changes.
+   * null: the worker is there, or the run is over (which 'exit' says, and nothing else).
+   */
+  away: 'line' | 'goodbye' | null = null;
+  /** The run ended because its worker is gone, can't be reached or no longer has it: nobody's failure. */
+  lost = false;
+  /** What the run waits for, as its worker last said. null: it doesn't say, or can't tell. */
+  waitsFor: 'network' | 'converter' | null = null;
+  /** Its film wants it to stand still (kill). The worker may not have heard that yet: it does when it is back. */
+  toStandStill = false;
+  /** By performance.now(): since when it has been away; and for how long in all before that. */
+  private awaySince = 0;
+  private awayMs = 0;
+  /**
+   * When something of this run last arrived from the worker: a piece of a part (routes/workers.ts), a word of ffmpeg's or a sign of
+   * life. By the run's own clock, like all its times (now).
    */
   heardAt = performance.now();
   /** Something of this run could not be written: the segment disk is full. */
@@ -364,9 +442,51 @@ export class RemoteProcess extends EventEmitter {
   private last: { code: number | null; signal: string | null } | null = null;
   /** Looks after the uploads once its ffmpeg has ended. */
   private watch: ReturnType<typeof setInterval> | undefined;
-  /** @param jobId the run id sent to the worker (job id plus a run number). */
-  constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId, readonly film?: FilmUploads) {
+  /**
+   * @param jobId the run id sent to the worker (job id plus a run number).
+   * @param outlivesLine it is a film's, on a worker that keeps its runs while its line is gone. That one also reads the film on from
+   *   where an answer broke off.
+   */
+  constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId, readonly film?: FilmUploads, readonly outlivesLine = false) {
     super();
+  }
+
+  /**
+   * The run's own clock, for all that is waited for only so long. It stands still while the worker is away: what can't arrive then
+   * isn't lost. (Not the clock on the wall, which can be set.)
+   */
+  private get now(): number {
+    return (this.away ? this.awaySince : performance.now()) - this.awayMs;
+  }
+
+  /** Its worker is gone for now. */
+  goesAway(why: 'line' | 'goodbye'): void {
+    if (this.exited || this.away) return;
+    this.awaySince = performance.now();
+    this.away = why;
+    log.debug(`Conversion ${this.job}: its worker is away (${why === 'line' ? 'the line is gone' : 'it said goodbye'})`);
+    this.emit('line');
+  }
+
+  /** Its worker is back, and still has it. */
+  comesBack(): void {
+    if (!this.away) return;
+    this.clockGoesOn();
+    log.debug(`Conversion ${this.job}: its worker is back after ${((performance.now() - this.awaySince) / 1000).toFixed(1)} s`);
+    this.emit('line');
+  }
+
+  private clockGoesOn() {
+    if (!this.away) return;
+    this.awayMs += performance.now() - this.awaySince;
+    this.away = null;
+  }
+
+  /** Its worker is back and no longer has it: it is over. All went well when everything is here, but for what is still coming in. */
+  forgotten(): void {
+    if (!this.film?.complete()) return this.finish(1, null, DISCONNECTED, true);
+    this.comesBack();
+    this.ended(0, null);
   }
 
   /** Why an upload is thrown away instead of written; null: it is written. A reason stays, and what has come so far is let go. */
@@ -405,21 +525,23 @@ export class RemoteProcess extends EventEmitter {
     }
   }
 
-  heard(upload: Upload): void {
-    this.heardAt = upload.heardAt = performance.now();
+  /** Something of the run has arrived: a piece of this upload, or a word about it. */
+  heard(upload?: Upload): void {
+    this.heardAt = this.now;
+    if (upload) upload.heardAt = this.heardAt;
   }
 
   /** An upload has got its name in the job's folder. */
   arrived(upload: Upload): void {
     const n = partIn(upload.file);
     if (n === null) return;
-    this.firstPartAt ??= performance.now();
+    this.firstPartAt ??= this.now;
     this.film?.arrived(n);
   }
 
   /** The files that are on their way: their uploads have begun and are getting on. One that stands still counts as lost. */
   private get underWay(): string[] {
-    const since = performance.now() - uploadGrace.ms;
+    const since = this.now - uploadGrace.ms;
     return [...this.uploads].filter((u) => u.heardAt > since).map((u) => u.file);
   }
 
@@ -434,7 +556,7 @@ export class RemoteProcess extends EventEmitter {
    */
   get headerLost(): boolean {
     if (this.released) return true;
-    return this.firstPartAt !== null && performance.now() - this.firstPartAt >= uploadGrace.ms && !this.underWay.includes('init.mp4');
+    return this.firstPartAt !== null && this.now - this.firstPartAt >= uploadGrace.ms && !this.underWay.includes('init.mp4');
   }
 
   /**
@@ -443,7 +565,7 @@ export class RemoteProcess extends EventEmitter {
    * written; or else when they must have been lost (lookAfter).
    */
   ended(code: number | null, signal: string | null): void {
-    this.heardAt = performance.now();
+    this.heard();
     this.last = { code, signal };
     this.watch ??= setInterval(this.lookAfter, uploadGrace.ms / 10).unref();
     this.finishIfOver();
@@ -456,7 +578,7 @@ export class RemoteProcess extends EventEmitter {
 
   /** Its ffmpeg has ended: what brings nothing new any more must not hold up the run's end, nor take up memory (uploadGrace). */
   private readonly lookAfter = () => {
-    const since = performance.now() - uploadGrace.ms;
+    const since = this.now - uploadGrace.ms;
     for (const u of this.uploads) {
       if (this.exited) this.unwanted(u);
       if (u.heardAt <= since) this.breakOff(u, 'it stands still');
@@ -489,20 +611,28 @@ export class RemoteProcess extends EventEmitter {
     for (const film of this.sending) film.destroy();
   }
 
-  /** Relay a signal to the worker. SIGKILL also ends the job here at once (the worker may be gone). */
+  /**
+   * Relay a signal to the worker. SIGKILL also ends the job here at once (the worker may be gone). One that is away hears at its
+   * return what is wanted by then (attach).
+   */
   kill(signal: NodeJS.Signals | number = 'SIGTERM'): boolean {
     if (this.exited) return false;
     const sig = signal === 'SIGSTOP' || signal === 'SIGCONT' || signal === 'SIGKILL' ? signal : 'SIGTERM';
-    connections.get(this.workerId)?.send({ type: 'job.signal', jobId: this.jobId, signal: sig, atWork: this.atWork });
+    if (sig === 'SIGSTOP' || sig === 'SIGCONT') this.toStandStill = sig === 'SIGSTOP';
+    readyConnection(this.workerId)?.send({ type: 'job.signal', jobId: this.jobId, signal: sig, atWork: this.atWork });
     if (sig === 'SIGKILL' || sig === 'SIGTERM') this.finish(null, sig);
     return true;
   }
 
   /** The job is over (its worker has ended it, or disconnected, or we killed it). */
-  finish(code: number | null, signal: string | null, error?: string): void {
+  finish(code: number | null, signal: string | null, error?: string, lost = false): void {
     if (this.exited) return;
     this.exited = true;
-    this.heardAt = performance.now();
+    this.lost = lost;
+    if (lost) log.debug(`Conversion ${this.job}: its run is lost (${error})`);
+    // From now on what is still coming in has its time as ever, wherever the worker is.
+    this.clockGoesOn();
+    this.heard();
     if (error) this.stderr.emit('data', Buffer.from(`${error}\n`));
     remoteJobs.delete(this.jobId);
     if (currentRun.get(this.job) === this) currentRun.delete(this.job);
@@ -533,20 +663,20 @@ export function releaseRuns(jobId: string): void {
 }
 
 /**
- * Run a job's ffmpeg command on a worker. A worker that is offline (or connected without a server URL) gives a process
- * that fails at once, so the job moves to its next transcoding entry.
+ * Run a job's ffmpeg command on a worker. A worker that takes no jobs now (workerOnline) gives a process that fails at once, so the
+ * job moves to its next transcoding entry.
  */
 export function startRemoteJob(workerId: string, jobId: string, args: string[], o: { input: string; outDir: string; film?: FilmUploads }): RemoteProcess {
   currentRun.get(jobId)?.kill('SIGKILL');
   const runId = `${jobId}.${++runSeq}`;
-  const c = connections.get(workerId);
-  if (!c?.hello.serverUrl) {
+  const c = readyConnection(workerId);
+  if (!c) {
     const p = new RemoteProcess(runId, workerId, null, jobId);
-    setImmediate(() => p.finish(1, null, `${workerName(workerId)} is offline`));
+    setImmediate(() => p.finish(1, null, `${workerName(workerId)} is offline`, true));
     return p;
   }
   const token = crypto.randomBytes(24).toString('base64url');
-  const p = new RemoteProcess(runId, workerId, token, jobId, o.film);
+  const p = new RemoteProcess(runId, workerId, token, jobId, o.film, !!o.film && c.keepsRuns);
   jobTokens.set(token, { jobId, workerId, input: o.input, outDir: o.outDir, run: p });
   remoteJobs.set(runId, p);
   currentRun.set(jobId, p);

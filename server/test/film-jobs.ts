@@ -138,26 +138,43 @@ export const said = (job: Job, what: RegExp) => recentLogLines(5000).filter((l) 
 /** The server on a port that a file's workers are connected to. */
 let app: Awaited<ReturnType<typeof buildApp>> | null = null;
 after(() => app?.close());
-/** A worker connected to a server, whose runs a test plays. */
-export async function workerJob(name: string, o: Partial<TranscodeOptions> = {}) {
+/**
+ * A worker connected to a server, whose runs a test plays. `hello.runs`: it keeps its runs while its line is gone, and this is
+ * what it still has of them. Without: an older worker.
+ */
+export async function workerJob(name: string, o: Partial<TranscodeOptions> = {}, hello: { runs?: string[] } = {}) {
   if (!app) {
     app = await buildApp();
     await app.listen({ port: 0, host: '127.0.0.1' });
   }
   const { port } = app.server.address() as AddressInfo;
   const { worker } = reg.createWorker(name);
+  /** Everything that the server has said to it, on all its lines. */
   const sent: any[] = [];
-  const send = (m: any) => void sent.push(m);
   /** How the server has closed its connection each time: true is cut, undefined asked to close. */
   const closes: (boolean | undefined)[] = [];
-  reg.attach(worker.id, { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: `http://127.0.0.1:${port}` }, send, (now) => void closes.push(now));
+  let send: (m: any) => void;
+  const connect = (runs?: string[]) => {
+    // (The server tells its lines apart by this function. On one that has been replaced nothing arrives any more.)
+    const line = (m: any) => void (send === line && sent.push(m));
+    send = line;
+    reg.attach(worker.id, { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: `http://127.0.0.1:${port}`, ...(runs ? { runs } : {}) }, send, (now) => void closes.push(now));
+  };
+  connect(hello.runs);
+  /** Its line is gone. */
+  const leaves = () => reg.detach(worker.id, send);
   cleanup.push(() => {
-    reg.detach(worker.id, send);
+    leaves();
     reg.deleteWorker(worker.id);
   });
   const job = filmJob(o);
   Object.assign(job, { chain: [{ ...softwareTarget(), entryId: name, label: name, workerId: worker.id, physicalKey: `worker:${name}` }] });
   const starts = () => sent.filter((m) => m.type === 'job.start');
+  /** It has a new line, whether the old one is closed or not. `runs`: those that it still has (the latest one; an older worker doesn't say). */
+  const returns = (runs = hello.runs && starts().slice(-1).map((m) => m.jobId as string)) => connect(runs);
+  const goodbye = () => reg.onWorkerMessage(worker.id, { type: 'goodbye' });
+  /** The first word on each of its lines. */
+  const welcomes = () => sent.filter((m) => m.type === 'welcome');
   /** An upload of a run (counted from 1; the latest one), in pieces: one of its parts, its list or its init segment. */
   const upload = (what: number | 'list' | 'init', run = starts().length) => {
     const { args } = starts()[run - 1];
@@ -192,7 +209,7 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {})
   /** What each of them says about whether the run has shown that it is at work. */
   const atWork = () => sent.filter((m) => m.type === 'job.signal').map((m) => m.atWork as boolean);
   const killed = () => signals().filter((s) => s === 'SIGKILL').length;
-  return { job, worker, closes, starts, upload, answer, put, read, say, exit, signals, atWork, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
+  return { job, worker, sent, closes, leaves, returns, goodbye, welcomes, starts, upload, answer, put, read, say, exit, signals, atWork, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
 }
 /** The converter's own list of a run's parts, with their lengths. */
 export const listOf = (parts: Record<number, number>) => `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${Object.keys(parts)[0]}\n${Object.entries(parts).map(([n, s]) => `#EXTINF:${s.toFixed(6)},\nseg${n}.ts\n`).join('')}`;

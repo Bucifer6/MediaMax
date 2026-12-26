@@ -5,8 +5,9 @@ Another computer's GPU (or CPU) can transcode for a Vibe server. The other compu
 
 ```
 server ── WebSocket (worker connects out) ── worker
-   ▲  job.start {args}, job.signal, detect          │
-   │  hello, job.stderr, job.exit, detecting         │
+   ▲  welcome, job.start {args}, job.signal, detect │
+   │  hello, job.stderr, job.exit, job.alive,        │
+   │  detecting, goodbye                             │
    │                                                 ▼
    │  GET  /api/v1/workers/media/<job token>  ◄── ffmpeg reads the film (range requests)
    └─ PUT  /api/v1/workers/out/<job token>/…  ◄── ffmpeg uploads ff.m3u8, segN.ts|m4s, init.mp4
@@ -69,6 +70,21 @@ over without it, the run's segments are thrown away and made again.
 Uploads are read in full before they are written: ffmpeg 6.1 closes its connection right after the last chunk without
 waiting for the answer, and with a file stream applying backpressure Node dropped the unread rest as "aborted".
 
+## When the line to a worker is gone
+
+What happens depends on the worker's first message (`hello`). A worker that can keep its conversions names those it still has there
+(`runs`, an empty list when it has none). Workers up to 1.0.61 don't, and lose everything with the line (see *Failures*).
+
+- **While the line is gone** the films on a worker that keeps them are *away*, not ended (`RemoteProcess.away`). What the server waits
+  for only so long, such as a segment that is on its way or a missing stream header, isn't counted as lost meanwhile. Segments that
+  arrive all the same are taken. Everything else that ran there ends, as on an older worker.
+- **When the worker is back**, the server's first message (`welcome`) has an answer for each conversion that the worker has named:
+  `keep` (it goes on), `pause` (its film has enough for now) or `end` (nobody wants it any more, or the server has been restarted
+  and doesn't know it). One that the worker doesn't name is over: well when all of it is on the server, else it is lost, which
+  counts as nobody's failure.
+- **A worker that leaves on purpose** says `goodbye`. Nothing new is started there from then on, and its films are away at once.
+- A list of more than 1000 names, or with a name of more than 200 characters, is not taken: that worker counts as an older one.
+
 ## When a worker is too slow
 
 - **Films on one worker make room for each other**, as films on the server do: one that starts or runs short has the others wait that
@@ -118,7 +134,8 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
   ffmpeg runs in an empty folder. A test runs every command shape the transcoder builds (every GPU type, tone-mapping
   path and audio filter) through the check.
 - A worker that sends nothing for 60 s (the server pings every 20 s) is dropped, and its running jobs continue on the
-  next entry.
+  next entry. One that keeps its conversions while its line is gone is asked every 5 s and dropped after 10 s. Time in which the
+  server itself stood still doesn't count.
 - Each restart of a job (a seek, a fallback) is a new run id on the worker, so the exit of a killed run can't end the
   run that replaced it.
 - Use HTTPS (or a private network) between server and worker: media and keys travel over this connection.

@@ -10,7 +10,7 @@ import { logActivity } from '../services/activity.js';
 import {
   attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerPaired, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
-import { OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { MAX_UPLOAD, OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { noRoom } from '../util/freeSpace.js';
 import { logger } from '../util/log.js';
 import { trimTrailingSlashes } from '../util/misc.js';
@@ -18,10 +18,13 @@ import { confinedPath } from '../util/servablePaths.js';
 
 const log = logger('workers');
 
-/** Largest HLS file a worker may upload (a 4K segment at a high bitrate is tens of MB). */
-const MAX_UPLOAD = 512 * 1024 * 1024;
-/** Worker sockets: how often we ping, and how long one may stay without a hello or without a word (tests lower them). */
-export const workerSocketTiming = { pingMs: 20000, quietMs: 60000 };
+/**
+ * Worker sockets: how often we ping, and how long one may stay without a hello or without a word. `keeps`: the same for a worker that
+ * keeps its runs while its line is gone. It loses nothing when it is given up, so that is done soon. (Tests lower them.)
+ */
+export const workerSocketTiming = { pingMs: 20000, quietMs: 60000, keeps: { pingMs: 5000, quietMs: 10_000 } };
+/** Looks at a socket from one ping to the next. */
+const LOOKS_PER_PING = 5;
 
 const MIME: Record<string, string> = { '.mkv': 'video/x-matroska', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.ts': 'video/mp2t', '.m2ts': 'video/mp2t', '.avi': 'video/x-msvideo', '.webm': 'video/webm', '.mov': 'video/quicktime' };
 
@@ -38,7 +41,8 @@ export default async function workerRoutes(app: FastifyInstance) {
   /**
    * The worker's socket. It authenticates with its pairing key in its first message (hello), not in the URL, so the key
    * never lands in proxy access logs; \`?key=\` is still accepted from 0.9.0/0.9.1 workers. A worker that sends nothing
-   * (not even the pong to our ping) for 60 s is dropped, which hands its running jobs to the next entry.
+   * (not even the pong to our ping) for 60 s is dropped, which hands its running jobs to the next entry. One that keeps its runs
+   * is dropped after 10 s, and its films are away then (registry.ts).
    */
   app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
     let w = req.query.key ? workerForKey(req.query.key) : null;
@@ -50,10 +54,31 @@ export default async function workerRoutes(app: FastifyInstance) {
       if (socket.readyState === 1) socket.send(JSON.stringify(m));
     };
     let attached = false;
-    const opened = Date.now();
-    let lastHeard = Date.now();
+    /** How long it has said nothing; before its hello, how long it has been open, whatever else it sent. */
+    let silentMs = 0;
+    let countedTo = performance.now();
+    const heard = () => {
+      silentMs = 0;
+      countedTo = performance.now();
+    };
+    let looks: ReturnType<typeof setInterval> | undefined;
+    const watch = (timing: { pingMs: number; quietMs: number }) => {
+      clearInterval(looks);
+      const lookMs = timing.pingMs / LOOKS_PER_PING;
+      let n = 0;
+      looks = setInterval(() => {
+        const now = performance.now();
+        // When this server has stood still for a while, what the worker said meanwhile is here, but not read yet.
+        silentMs += Math.min(now - countedTo, 2 * lookMs);
+        countedTo = now;
+        // No hello in all that time, or not a word: not a worker, or a dead or half-open connection.
+        if (silentMs > timing.quietMs) return socket.terminate();
+        if (++n % LOOKS_PER_PING === 0) send({ type: 'ping' });
+      }, lookMs);
+    };
+    watch(workerSocketTiming);
     socket.on('message', (raw: Buffer) => {
-      lastHeard = Date.now();
+      if (attached) heard();
       let m: WorkerToServer;
       try {
         m = JSON.parse(String(raw));
@@ -71,25 +96,16 @@ export default async function workerRoutes(app: FastifyInstance) {
           return;
         }
         const { key: _key, ...hello } = m;
-        attach(w.id, { ...hello, host: String(m.host ?? '').slice(0, 120), serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')));
+        const keepsRuns = attach(w.id, { ...hello, host: String(m.host ?? '').slice(0, 120), serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')));
         attached = true;
-        send({ type: 'welcome', workerId: w.id, name: w.name, partReports: true });
+        heard();
+        watch(keepsRuns ? workerSocketTiming.keeps : workerSocketTiming);
         return;
       }
-      if (attached && w && m && typeof m.type === 'string') onWorkerMessage(w.id, m);
+      if (attached && w && m && typeof m.type === 'string') onWorkerMessage(w.id, m, send);
     });
-    const ping = setInterval(() => {
-      // No hello within the first minute (whatever else it sent), or silence since: not a worker, or a dead or
-      // half-open connection.
-      const quiet = workerSocketTiming.quietMs;
-      if ((!attached && Date.now() - opened > quiet) || Date.now() - lastHeard > quiet) {
-        socket.terminate();
-        return;
-      }
-      send({ type: 'ping' });
-    }, workerSocketTiming.pingMs);
     socket.on('close', () => {
-      clearInterval(ping);
+      clearInterval(looks);
       if (attached && w) detach(w.id, send);
     });
   });
@@ -121,6 +137,9 @@ export default async function workerRoutes(app: FastifyInstance) {
     // (A file outside the folders this server serves from is there all the same.)
     if (reply.statusCode >= 400 && reply.statusCode !== 416 && confinedPath(job.input)) lost();
     if (payload instanceof fs.ReadStream) {
+      // The worker reads on where it was broken off, and this time it gets the film. (An older one's converter takes the place where
+      // it was broken off for the end of the film, whatever it is sent after that.)
+      if (job.run.outlivesLine) job.run.sourceLost = false;
       payload.once('error', lost);
       job.run.sends(payload);
     }
