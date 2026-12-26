@@ -7000,6 +7000,7 @@ export const en = {
   'admin.importText.readingPlexMetadata': 'Reading Plex metadata: {name} ({n} of {total})',
   'admin.importText.applyingMetadata': 'Applying metadata ({n} of {total})',
   'admin.importText.downloadingArtwork': 'Downloading artwork ({n} of {total})',
+  'admin.arrText.redirected': 'The {app} address redirects elsewhere, to {host}. The API key was not sent there. Enter the address {app} itself answers on.',
   // Phone app: server administration (app.admin.*).
   'app.admin.serverAdmin': 'Server admin',
   'app.admin.serverAdminDetail': 'Users, libraries, settings',

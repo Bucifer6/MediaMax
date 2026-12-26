@@ -493,7 +493,7 @@ export const plexDriver: Driver = {
         if (!ref.startsWith('/') || ref.startsWith('//')) return null;
         let res: Response;
         try {
-          res = await fetch(`${c.url}${ref}`, { headers: { ...CLIENT, 'X-Plex-Token': c.apiKey, Accept: 'image/*' }, signal: AbortSignal.timeout(60000) });
+          res = await sourceFetch(c, `${c.url}${ref}`, { headers: { ...CLIENT, 'X-Plex-Token': c.apiKey, Accept: 'image/*' }, signal: AbortSignal.timeout(60000) });
         } catch (e) {
           throw unreachable(e, 'Plex', 'plex_unreachable');
         }

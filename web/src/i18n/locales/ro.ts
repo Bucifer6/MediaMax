@@ -6853,6 +6853,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.importText.readingPlexMetadata': 'Se citesc metadatele Plex: {name} ({n} din {total})',
   'admin.importText.applyingMetadata': 'Se aplică metadatele ({n} din {total})',
   'admin.importText.downloadingArtwork': 'Se descarcă imaginile ({n} din {total})',
+  'admin.arrText.redirected': 'Adresa {app} redirecționează în altă parte, către {host}. Cheia API nu a fost trimisă acolo. Introdu adresa la care răspunde direct {app}.',
   // Phone app: server administration (app.admin.*).
   'app.admin.serverAdmin': 'Administrare server',
   'app.admin.serverAdminDetail': 'Utilizatori, biblioteci, setări',

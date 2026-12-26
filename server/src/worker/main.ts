@@ -10,6 +10,7 @@ import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
+import { keyedFetch } from '../util/net.js';
 import { workerOption } from './mode.js';
 import { converterStart, pauseWay, pausing, usableWay, type PauseControl } from '../services/pauseControl.js';
 import { WORKER_API, trimBase, validateWorkerArgs, withInputProtocols, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
@@ -58,7 +59,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
 
   const postReport = async (report: unknown) => {
     try {
-      const r = await fetch(`${base}${WORKER_API.report}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-worker-key': key }, body: JSON.stringify({ report }), signal: AbortSignal.timeout(workerTiming.reportMs) });
+      const r = await keyedFetch(`${base}${WORKER_API.report}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-worker-key': key }, body: JSON.stringify({ report }), signal: AbortSignal.timeout(workerTiming.reportMs) });
       if (!r.ok) log.warn(`The server did not take the hardware report: HTTP ${r.status}`);
     } catch (e) {
       log.warn(`Could not send the hardware report: ${(e as Error).message}`);
