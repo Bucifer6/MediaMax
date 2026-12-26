@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { ArrInstance, ArrKind, ArrOptions, ArrPathMapping, ArrWebhookStatus } from '@mediamax/shared';
 import { arrApi } from '../api/arr';
+import { errorMessage } from '../api/client';
 import { useAsync } from '../hooks';
 import { useToast } from '../state/toast';
 import { Badge, Field, Modal, Skeleton, Spinner, Switch, useConfirm } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { formatBytes } from '../utils/format';
+import { arrErrorText } from '../utils/serverText';
 import { ARR_ICON, ARR_NAME } from './Downloads';
 import { t as tr } from '../i18n';
 import '../styles/arr.css';
@@ -37,7 +39,8 @@ function HookState({ status }: { status: ArrWebhookStatus | null }) {
     : status.state === 'outdated' ? ['warning', tr('admin.arrSettings.hookOutdated')] as const
       : status.state === 'missing' ? ['muted', tr('admin.arrSettings.hookMissing')] as const
         : ['danger', tr('admin.arrSettings.hookError')] as const;
-  return <div className="arr-hook-state"><Badge tone={tone} title={status.message ?? undefined}>{label}</Badge>{status.message && <small className="muted">{status.message}</small>}</div>;
+  const message = status.message && arrErrorText(status.message);
+  return <div className="arr-hook-state"><Badge tone={tone} title={message ?? undefined}>{label}</Badge>{message && <small className="muted">{message}</small>}</div>;
 }
 
 /** The *arr instances editor, plus the webhook URL and setup steps. Saved with the rest of the server settings. */
@@ -56,7 +59,7 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
       const r = await arrApi.test({ id: i.id, kind: i.kind, url: i.url, apiKey: i.apiKey });
       setTests((t) => ({ ...t, [i.id]: r }));
       if (r.ok) toast.success(`${i.name}: ${r.message}`);
-      else toast.show(`${i.name}: ${r.message || tr('admin.arrSettings.connectionFailed')}`, 'error');
+      else toast.show(`${i.name}: ${arrErrorText(r.message) || tr('admin.arrSettings.connectionFailed')}`, 'error');
     } catch (e) {
       setTests((t) => {
         const { [i.id]: _gone, ...rest } = t;
@@ -85,7 +88,7 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
         await arrApi.connectWebhook(id, hookUrl);
         toast.success(tr('admin.arrSettings.hookDone', { name }));
       } catch (e) {
-        toast.show(`${name}: ${(e as Error).message}`, 'error');
+        toast.show(`${name}: ${errorMessage(e)}`, 'error');
       }
     }
     setConnecting((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !ids.includes(k))));
@@ -133,7 +136,7 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
                       </button>
                     );
                   })()}
-                  {t && t !== 'busy' && (t.ok ? <span className="arr-test-ok"><Icon name="check" size={13} /> {t.message}</span> : <span className="arr-test-bad" title={t.message}><Icon name="alert" size={13} /> {tr('admin.serverImport.failed')}</span>)}
+                  {t && t !== 'busy' && (t.ok ? <span className="arr-test-ok"><Icon name="check" size={13} /> {t.message}</span> : <span className="arr-test-bad" title={arrErrorText(t.message)}><Icon name="alert" size={13} /> {tr('admin.serverImport.failed')}</span>)}
                   <button className="btn btn-sm" onClick={() => void test(i)} disabled={t === 'busy' || !i.url}>{t === 'busy' ? <Spinner size={14} /> : <Icon name="zap" size={14} />} {tr('admin.serverSettings.test')}</button>
                   <button className="btn btn-sm" onClick={() => setEditing({ inst: i, isNew: false })}><Icon name="edit" size={14} /> {tr('common.edit')}</button>
                   <button className="btn-icon" onClick={() => void remove(i)} aria-label={tr('admin.arrSettings.removeName', { name: i.name })}><Icon name="trash" size={16} /></button>
@@ -268,7 +271,7 @@ function InstanceModal({ initial, isNew, onClose, onSave }: { initial: ArrInstan
           <button className="btn" onClick={() => void test()} disabled={testing || !v.url.trim() || !v.apiKey.trim()}>
             {testing ? <Spinner size={14} /> : <Icon name="zap" size={14} />} {tr('admin.serverSettings.test')}{v.kind !== 'bazarr' ? ` ${tr('admin.arrSettings.loadOptions')}` : ''}
           </button>
-          {opts && (opts.ok ? <span className="arr-test-ok"><Icon name="check" size={13} /> {opts.message}</span> : <span className="form-error">{opts.message}</span>)}
+          {opts && (opts.ok ? <span className="arr-test-ok"><Icon name="check" size={13} /> {opts.message}</span> : <span className="form-error">{arrErrorText(opts.message)}</span>)}
         </div>
         <Switch checked={v.enabled} onChange={(c) => set({ enabled: c })} label={tr('admin.branding.enabled')} />
         {video && <Switch checked={!!v.is4k} onChange={(c) => set({ is4k: c })} label={tr('admin.arrSettings.4kInstance')} hint={tr('admin.arrSettings.usedForAlsoRequest')} />}

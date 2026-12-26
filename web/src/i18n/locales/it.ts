@@ -6593,6 +6593,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.importText.readingPlexMetadata': 'Lettura metadati Plex: {name} ({n} di {total})',
   'admin.importText.applyingMetadata': 'Applicazione metadati ({n} di {total})',
   'admin.importText.downloadingArtwork': 'Download delle immagini ({n} di {total})',
+  'admin.arrText.redirected': 'L\'indirizzo di {app} reindirizza altrove, a {host}. La chiave API non è stata inviata lì. Inserisci l\'indirizzo a cui risponde direttamente {app}.',
   // Phone app: server administration (app.admin.*).
   'app.admin.serverAdmin': 'Amministrazione del server',
   'app.admin.serverAdminDetail': 'Utenti, librerie, impostazioni',

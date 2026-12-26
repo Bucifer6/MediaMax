@@ -735,6 +735,8 @@ qualityProfileId?, rootFolderPath?, languageProfileId? (Sonarr v3), metadataProf
 searchOnAdd?, pathMappings?: { remotePath, localPath }[] }`. Saved with `PUT /settings`. **API keys are write-only**: reads return
 `"••••"` when a key is set, and saving `"••••"` keeps the stored key. Instance URLs may be LAN/private addresses.
 API prefixes: Radarr/Sonarr `/api/v3`, Lidarr/Readarr `/api/v1`, Bazarr `/api` (header `X-Api-Key`).
+Redirects are followed within the same origin and from http to https of the same host name only. An address that leads to another
+host is a 502 `arr_redirected` that names the host; the API key is not sent there.
 
 All 🛡️:
 * `POST /arr/test` `ArrTestRequest { id?, kind, url, apiKey }` → `ArrOptions` (`ok`, `message`, `version`, `qualityProfiles`,
