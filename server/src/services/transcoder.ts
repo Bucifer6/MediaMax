@@ -727,7 +727,7 @@ function workerCaps(report: HwDetectReport | null): NonNullable<NonNullable<Buil
  * its form is settled as H.264, all of them make that; as HEVC or AV1, those for that codec and those for H.264 stay in it.
  * `say`: write to the log which ones are left out.
  */
-function selectChain(o: TranscodeOptions, say = true): ResolvedTarget[] {
+function selectChain(o: TranscodeOptions, say = true, wroteHeader?: (t: ResolvedTarget) => boolean): ResolvedTarget[] {
   const t = getSettings().transcoding;
   const { chain, skipped } = buildChain(t, {
     operation: o.selection?.operation ?? (o.mode === 'live' ? 'live' : 'playback'),
@@ -739,7 +739,7 @@ function selectChain(o: TranscodeOptions, say = true): ResolvedTarget[] {
     report: getDetectReport(),
     workerReport, workerOnline, workerName,
     codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, workerReport(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
-    load: jobLoad.view(),
+    load: jobLoad.view(), wroteHeader,
   });
   if (say && skipped.length && t.mode === 'advanced') log.debug(`Transcoding entries skipped: ${skipped.join('; ')}`);
   return chain;
@@ -1133,16 +1133,6 @@ export class TranscodeJob {
     const encodes = opts.hasVideo && !opts.videoCopy;
     // (Live TV is always MPEG-TS, and a copied picture stays what it is.)
     const form = (this.form = encodes && opts.mode !== 'live' ? opts.form ?? settleForm(opts) : undefined);
-    this.chain = encodes ? selectChain({ ...opts, form }) : [softwareTarget()];
-    const first = this.chain[0];
-    if (encodes && t.mode !== 'advanced' && t.hwAccel !== 'none' && first.entryId === SOFTWARE_ENTRY) {
-      const enc = encoderFor(t.hwAccel, 'h264');
-      this.fallbackReason = `${t.hwAccel}: ${enc} ${enc && hasEncoder(enc) ? 'failed the hardware test' : 'is not in this ffmpeg build'}, used software`;
-      log.warn(`Hardware transcoding (${t.hwAccel}) unavailable: ${this.fallbackReason}`);
-    }
-    this.hw = first.hw;
-    this.codec = encodes && first.hw !== 'none' ? first.codec : 'h264';
-    if (first.cpuDecode) this.decodeOverride = false;
     this.segmentType = form?.segmentType ?? (opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : null) || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts');
     this.headerMemory = opts.headerMemory ?? { sent: null };
     // Saving the settings makes a new object, so this one stays as it is.
@@ -1163,6 +1153,17 @@ export class TranscodeJob {
       gone: null, trying: null, lastWords: '', startAgain: false,
     } : null;
     if (opts.faster) this.film?.notes.set('speed', filmNotes.faster);
+    // (Only now: wroteHeader has to know what kind of film it is.)
+    this.chain = encodes ? selectChain({ ...opts, form }, true, (e) => this.wroteHeader(e)) : [softwareTarget()];
+    const first = this.chain[0];
+    if (encodes && t.mode !== 'advanced' && t.hwAccel !== 'none' && first.entryId === SOFTWARE_ENTRY) {
+      const enc = encoderFor(t.hwAccel, 'h264');
+      this.fallbackReason = `${t.hwAccel}: ${enc} ${enc && hasEncoder(enc) ? 'failed the hardware test' : 'is not in this ffmpeg build'}, used software`;
+      log.warn(`Hardware transcoding (${t.hwAccel}) unavailable: ${this.fallbackReason}`);
+    }
+    this.hw = first.hw;
+    this.codec = encodes && first.hw !== 'none' ? first.codec : 'h264';
+    if (first.cpuDecode) this.decodeOverride = false;
     this.fittingFirst();
   }
 
@@ -1648,7 +1649,7 @@ export class TranscodeJob {
     const retry = (reason: string) => {
       this.fallbackReason = `${reason}: ${msg}`.slice(0, 300);
       log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
-      this.start(resumeAt);
+      this.start(this.dropUnsent() ? this.film!.asked : resumeAt);
       return true;
     };
     // A curve the filter build doesn't accept (e.g. an older libplacebo without the ST 2094 curves).
@@ -1657,8 +1658,8 @@ export class TranscodeJob {
       return retry(`${this.info.toneMap} tone-mapping curve ${this.info.toneMapAlgorithm ?? ''} failed, used the default curve`);
     }
     // Switching codec mid-stream would not match the one init that the player already has for all segments. (Of a film in Auto it can
-    // have it from an earlier job of this quality.)
-    const codecSwitchOk = this.headerPerPart || (!produced && !(this.film ? this.headerMemory.sent : this.initServed));
+    // have it from an earlier job of this quality. As long as it has none, what a film's runs have made is thrown away: dropUnsent.)
+    const codecSwitchOk = this.headerPerPart || (this.film ? !this.headerMemory.sent : !produced && !this.initServed);
     // The other ways are a graphics card's. A CPU has none of them, and a worker that is gone can't try any.
     if (workerLost || this.hw === 'none' || this.info.hwAccel === 'none') return this.moveOn(resumeAt, msg, codecSwitchOk);
     if (this.info.subtitleOverlay === 'gpu' && this.gpuOverlayOverride === undefined) {
@@ -1708,13 +1709,25 @@ export class TranscodeJob {
     const next = this.nextMachine(f);
     if (next?.how === 'yes') {
       this.moveTo(next.pos, msg);
-      // With one header it begins anew there (moveTo), at the part that the player will ask for.
+      // With one header it begins anew there (dropUnsent).
       this.start(this.oneHeader ? f.asked : resumeAt);
       return true;
     }
     if (![...this.furtherDown()].some((i) => this.oneHeader || this.canTakeOver(this.chain[i]))) return false;
     f.lastWords = msg;
     this.leaveMachine(f, 'failed');
+    return true;
+  }
+
+  /**
+   * Before a run that is made in another way or elsewhere: with one header for all parts, and as long as this quality's player has none,
+   * the new run's will be the one, and what has been made so far doesn't go with it. So that is thrown away, and the film begins anew,
+   * at the part that the player will ask for (FilmState.asked). false: nothing of that holds, and the film goes on where it was.
+   */
+  private dropUnsent(): boolean {
+    const { film: f } = this;
+    if (!f || !this.oneHeader || this.headerMemory.sent) return false;
+    for (const run of f.parts.runs()) this.dropRun(f, run);
     return true;
   }
 
@@ -1735,10 +1748,7 @@ export class TranscodeJob {
       this.fallbackReason = `${from.label} (${this.hw}) failed, used ${next.label} (${next.hw}): ${msg}`.slice(0, 300);
       log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
     }
-    // One header for all parts, and this quality's player has none yet: the next machine's will be the one, and what the last one has
-    // made doesn't go with that.
-    const { film: f } = this;
-    if (f && this.oneHeader && !this.headerMemory.sent) for (const run of f.parts.runs()) this.dropRun(f, run);
+    this.dropUnsent();
     this.switchTo(pos);
   }
 
@@ -1800,18 +1810,22 @@ export class TranscodeJob {
     return encoderFor(t.hw, this.codecAt(t)) === sentBy.encoder && (!version || !sentBy.version || version === sentBy.version) ? 'compare' : 'no';
   }
 
+  /** This entry wrote the one header that this quality's player has. (By now it can stand for another card, which wouldn't write the same.) */
+  private wroteHeader(t: ResolvedTarget): boolean {
+    return t.entryId === this.sentBy?.entryId && this.goesOnAt(t) !== 'no';
+  }
+
   /**
    * In Auto the player comes back to a quality whose header it already has, and the list of the new job is in the order of now: by
    * load, or a card has room again. So the machine that wrote the header is put first, or without it the first one that may write
-   * the same. Any other would only end in a start again, though nothing has failed. The rest stays behind it in its order, for when
-   * it fails (nextMachine looks further down only). When none seems to fit, the list stays as it is.
+   * the same. Any other would only end in a start again, though nothing has failed. That is also why the machine that wrote it is in
+   * the list when it is full (gpuSelect.ts planChain): it converts one film more than its limit for a while. The rest stays behind it
+   * in its order, for when it fails (nextMachine looks further down only). When none seems to fit, the list stays as it is.
    */
   private fittingFirst(): void {
-    const { sentBy } = this;
-    if (!this.oneHeader || !sentBy) return;
-    const fitting = this.chain.filter((t) => this.goesOnAt(t) !== 'no');
-    const wroteIt = fitting.find((t) => t.entryId === sentBy.entryId);
-    const first = wroteIt ?? fitting[0];
+    if (!this.oneHeader || !this.sentBy) return;
+    const wroteIt = this.chain.find((t) => this.wroteHeader(t));
+    const first = wroteIt ?? this.chain.find((t) => this.goesOnAt(t) !== 'no');
     if (!first || first === this.entry) return;
     log.debug(`Conversion ${this.id}: begins at ${first.label}, which ${wroteIt ? 'wrote the header that its player has' : 'may write the header that its player has'}, not at ${this.entry.label}`);
     this.chain = [first, ...this.chain.filter((t) => t !== first)];
@@ -2566,9 +2580,12 @@ export class TranscodeJob {
     const fits = verdict !== 'different';
     f.fits.set(run, fits);
     const say = (what: string) => log.debug(`Conversion ${this.id}: ${what}`);
-    if (verdict === 'same') say(`run ${run} has the same header as its player, so the film goes on with it`);
+    if (verdict === 'same') {
+      (sent.alike ??= []).push(f.makers.get(run)!);
+      say(`run ${run} has the same header as its player, so the film goes on with it`);
+    }
     // Nothing is wrong with that: newly encoded FLAC says in there how long it is. How graphics cards behave is only seen here.
-    else if (fits && !sent.bytes.equals(bytes)) say(`the header of run ${run} has other bytes than the one that its player has, from the same machine`);
+    else if (fits && !sent.bytes.equals(bytes)) say(`the header of run ${run} has other bytes than the one that its player has, from ${f.makers.get(run) === sent.maker ? 'the same machine' : 'a machine that has written the same one before'}`);
     if (run === f.runs) {
       if (fits) f.trying = null;
       else this.leaveMachine(f, 'header');

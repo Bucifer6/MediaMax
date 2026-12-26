@@ -27,8 +27,11 @@ export function takesHeaderPerPart(form: FilmForm, asks: boolean, hevc = HEVC_HE
   return asks && form.segmentType === 'fmp4' && (form.codec !== 'hevc' || hevc);
 }
 
-/** The one header that the player of a film has, and what made it; null: none has gone out yet. One per film, in Auto one per quality. */
-export interface HeaderMemory { sent: { bytes: Buffer; maker: string } | null }
+/**
+ * The one header that the player of a film has, and what made it; null: none has gone out yet. One per film, in Auto one per quality.
+ * `alike`: other makers that have written the same one. From then on they are like the first to its player.
+ */
+export interface HeaderMemory { sent: { bytes: Buffer; maker: string; alike?: string[] } | null }
 
 /**
  * Whether the parts of a run fit the header that the player already has, by the header of that run. The same maker isn't judged:
@@ -36,6 +39,6 @@ export interface HeaderMemory { sent: { bytes: Buffer; maker: string } | null }
  */
 export function judgeHeader(sent: HeaderMemory['sent'], bytes: Buffer, maker: string): 'first' | 'same-maker' | 'same' | 'different' {
   if (!sent) return 'first';
-  if (sent.maker === maker) return 'same-maker';
+  if (sent.maker === maker || sent.alike?.includes(maker)) return 'same-maker';
   return sent.bytes.equals(bytes) ? 'same' : 'different';
 }

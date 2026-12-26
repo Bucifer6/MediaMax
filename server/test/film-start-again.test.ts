@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import type { HlsRendition, HwDetectReport, HwMethodResult, TranscodeBalancing, TranscodeVideoCodec } from '@mediamax/shared';
+import path from 'node:path';
+import type { HlsRendition, HwDetectReport, HwMethodResult, TranscodeBalancing, TranscodeTarget, TranscodeVideoCodec } from '@mediamax/shared';
 import type { FilmFor } from '../src/services/room.ts';
 import type { Job } from './film-jobs.ts';
 
@@ -46,10 +47,10 @@ async function take(job: Job, { hand }: FilmFor, first: number, last = first) {
 const left = ({ hand }: FilmFor, next: number, seconds: number) => hand.position((next * 4 - seconds) * 1000, false, 1, filmTiming.now());
 /** The viewer skips to this part. */
 const skip = ({ hand }: FilmFor, n: number) => hand.started(filmTiming.now(), n * 4000);
-/** A request that stays open; `answer`: the part it got, or how it was refused. */
-function open(job: Job, n: number) {
+/** A request that stays open, until its player closes it (`signal`); `answer`: the part it got, or how it was refused. */
+function open(job: Job, n: number, signal?: AbortSignal) {
   const request = { answer: null as string | null };
-  job.waitForSegment(n).then((file) => (request.answer = fs.readFileSync(file, 'utf8').trim()), (e) => (request.answer = `${e.statusCode} ${e.code}`));
+  job.waitForSegment(n, undefined, signal).then((file) => (request.answer = fs.readFileSync(file, 'utf8').trim()), (e) => (request.answer = `${e.statusCode} ${e.code}`));
   return request;
 }
 const answered = async (request: { answer: string | null }) => {
@@ -87,6 +88,25 @@ test('the next machine writes the same header: the film goes on', async () => {
   await take(job, who, 7);
   assert.equal(said(job, /has the same header/).length, 1, 'judged once');
 });
+
+for (const [who, ...chain] of [['another machine', CARD, TWIN], ['the same card in another way', { ...CARD, softwareDecode: true }]] as const) {
+  test(`${who} has written the same header: from then on it isn't judged again, whatever a later run of it writes`, async () => {
+    const fake = fakeConverter((run) => (run === 1 ? { ...HEADER, FAKE_FAIL_AT: 4 } : run === 2 ? HEADER : OTHER));
+    const viewer = player();
+    const job = oneHeader(viewer, ...chain, softwareTarget());
+    job.start(0);
+    await job.initSegment();
+    await take(job, viewer, 0, 3);
+    left(viewer, 4, 10);
+    await take(job, viewer, 4);
+    // One part alone: newly encoded FLAC then says another length in there.
+    skip(viewer, 1799);
+    await take(job, viewer, 1799);
+    assert.match(body(job, 1799), /^part 1799 of the run from 1799 /);
+    assert.deepEqual([from(fake), job.entry.entryId, job.failed], [[0, 4, 1799], chain.at(-1)!.entryId, null]);
+    assert.deepEqual([said(job, /has the same header/).length, said(job, /other bytes/).length], [1, 1]);
+  });
+}
 
 test('another header: nothing of that run goes out, and 410 only when the film in hand is used up', async () => {
   const fake = fakeConverter((run) => (run === 1 ? { ...HEADER, FAKE_FAIL_AT: 5 } : OTHER));
@@ -152,6 +172,31 @@ test('nobody knows what the player has: 15 s after its first request for a missi
     assert.equal(await answered(request), START_AGAIN);
     assert.equal(fake.runs.length, 2);
   }
+});
+
+test('the wait for a missing part goes on when its request is closed: many a player asks again every 10 s', async () => {
+  const fake = fakeConverter(() => ({ ...HEADER, FAKE_FAIL_AT: 4 }));
+  const who = player({ handCounts: false });
+  const job = oneHeader(who, CARD, softwareTarget());
+  job.start(0);
+  await job.initSegment();
+  await take(job, who, 0, 3);
+  left(who, 4, 0);
+  still();
+  const closing = new AbortController();
+  const first = open(job, 4, closing.signal);
+  await over(job, fake, 1);
+  pass(10_000);
+  await stillWaits(first);
+  closing.abort();
+  await answered(first);
+  pass(500);
+  const again = open(job, 4);
+  pass(4000);
+  await stillWaits(again, '14.5 s after the first request');
+  pass(500);
+  assert.equal(await answered(again), START_AGAIN);
+  assert.deepEqual(from(fake), [0]);
 });
 
 test('a paused viewer isn\'t told to start again', async () => {
@@ -312,6 +357,32 @@ test('the machine that is tried fails as well: the next one of that kind is trie
   assert.deepEqual([from(fake), job.entry.entryId], [[0, 4, 4], 'third']);
 });
 
+test('the header of an earlier run can be read only later, and is another one: what that run has made is made again', async () => {
+  const fake = fakeConverter((run) => (run === 1 ? { ...HEADER, FAKE_FAIL_AT: 4 } : run === 2 ? { ...OTHER, FAKE_FAIL_AT: 6 } : HEADER));
+  const who = player();
+  const job = oneHeader(who, CARD, TWIN, { ...TWIN, entryId: 'third', label: 'Third' });
+  const { readFileSync } = fs;
+  let unread = true;
+  cleanup.push(() => void (fs.readFileSync = readFileSync));
+  fs.readFileSync = ((file: string, o: object) => {
+    if (unread && file === path.join(job.dir, 'init2.mp4')) throw Object.assign(new Error('EMFILE: too many open files, open'), { code: 'EMFILE' });
+    return readFileSync(file, o);
+  }) as unknown as typeof fs.readFileSync;
+  job.start(0);
+  await job.initSegment();
+  await take(job, who, 0, 3);
+  left(who, 4, 10);
+  const request = open(job, 4);
+  await until('the third machine', () => job.segmentExists(6));
+  assert.equal(request.answer, null, 'nobody knows whether part 4 fits');
+  unread = false;
+  assert.match((await answered(request))!, /^part 4 of the run from 4 /);
+  await take(job, who, 5, 6);
+  assert.deepEqual([from(fake), job.entry.entryId, job.failed], [[0, 4, 6, 4], 'third', null]);
+  assert.match(body(job, 5), new RegExp(` by ${fake.runs[3].pid} `));
+  assert.equal(said(job, /made again \(parts 4 to 5\)/).length, 1);
+});
+
 test('a card whose settings say stop is tried again, and the film moves nowhere', async () => {
   hurry();
   const fake = fakeConverter(() => ({ ...HEADER, FAKE_FAIL_AT: 4 }));
@@ -419,15 +490,18 @@ function card(place: number, hw: 'nvenc' | 'qsv'): HwMethodResult {
     encode: { h264: encode('h264'), hevc: encode('hevc'), av1: encode('av1') }, decode: null, tenBit: null, toneMapping: { path: null, tried: [] }, fps: 200, recommended: false, notes: [],
   };
 }
-/** Until the end of the test this server has these cards, in the admin's list in this order, each for no more than `maxJobs` conversions. Its processor converts nothing. */
-function cards(balancing: TranscodeBalancing, methods: HwMethodResult[], maxJobs?: number) {
+/**
+ * Until the end of the test this server has these cards, in the admin's list in this order, each for no more than `maxJobs` conversions.
+ * Its processor converts nothing, unless `cpu` says so.
+ */
+function cards(balancing: TranscodeBalancing, methods: HwMethodResult[], maxJobs?: number, cpu = false) {
   const { transcoding } = getSettings();
   cleanup.push(() => {
     setDetectReport(null);
     updateSettings({ transcoding });
   });
   updateSettings({ transcoding: {
-    ...transcoding, mode: 'advanced', balancing, softwareFallback: false,
+    ...transcoding, mode: 'advanced', balancing, softwareFallback: cpu,
     targets: methods.map(({ hwAccel, deviceKey, gpuIndex }) => ({ id: `card-${gpuIndex}`, enabled: true, hwAccel, deviceKey: deviceKey!, gpuIndex: gpuIndex!, softwareDecode: false, maxJobs })),
   } });
   setDetectReport({
@@ -436,6 +510,13 @@ function cards(balancing: TranscodeBalancing, methods: HwMethodResult[], maxJobs
   } satisfies HwDetectReport);
 }
 let films = 0;
+/** So many films of others are on the first card, until the end of the test. */
+function others(count: number) {
+  for (let n = 0; n < count; n++) {
+    jobLoad.set(`other-${n}`, { entryId: 'card-1', physicalKey: 'local:pci:1' });
+    cleanup.push(() => jobLoad.delete(`other-${n}`));
+  }
+}
 /** A film in Auto. Its player has next to nothing in hand, and asks for the next part in one quality after the other, each time with its header. */
 function inAuto() {
   const who = player();
@@ -474,6 +555,66 @@ test('Auto: the first card had no room when the film began, and has it again: wh
   for (const other of ['a', 'b']) jobLoad.delete(other);
   await play(1, 2, 0);
   assert.deepEqual(encoders(fake), ['h264_qsv', 'h264_nvenc', 'h264_nvenc', 'h264_qsv']);
+});
+
+for (const cpu of [true, false]) {
+  test(`Auto: the card that wrote the header is full by now, and takes the quality that is made again all the same${cpu ? ', though the processor may convert' : ''}`, async () => {
+    cards('priority', [card(1, 'nvenc'), card(2, 'qsv')], 2, cpu);
+    const fake = fakeConverter(byEncoder);
+    const play = inAuto();
+    await play(0, 1, 2);
+    others(2);
+    await play(0);
+    assert.deepEqual([places(fake), jobLoad.view().entry('card-1')], [Array(4).fill('cuda=cu:1'), 3], 'one more than its limit');
+    // A quality that the player hasn't had yet goes where there is room.
+    await inAuto()(0);
+    assert.equal(encoders(fake).at(-1), 'h264_qsv');
+  });
+}
+
+/** Until the end of the test: which entry of the list each run is on, as far as its place there counts. */
+function entries() {
+  const used: string[] = [];
+  const { set } = jobLoad;
+  cleanup.push(() => void (jobLoad.set = set));
+  jobLoad.set = (id, job) => {
+    if (job.film) used.push(job.entryId);
+    set(id, job);
+  };
+  return used;
+}
+/** The admin changes the first entry of the list. */
+function change(o: Partial<TranscodeTarget>) {
+  const { transcoding } = getSettings();
+  updateSettings({ transcoding: { ...transcoding, targets: transcoding.targets.map((t, i) => (i === 0 ? { ...t, ...o } : t)) } });
+}
+for (const [what, now, goesOn] of [
+  ['its entry is off', () => change({ enabled: false }), true],
+  ['its entry isn\'t for such a film any more', () => change({ conditions: { range: 'hdr' } }), true],
+  ['its entry stands for a card of another kind', () => cards('priority', [card(1, 'qsv'), card(2, 'qsv')], 2, true), false],
+] as const) {
+  test(`Auto: the card that wrote the header is full by now, and ${what}: the next one is tried`, async () => {
+    cards('priority', [card(1, 'nvenc'), card(2, 'nvenc')], 2, true);
+    fakeConverter(byEncoder);
+    const used = entries();
+    const play = inAuto();
+    await play(0, 1, 2);
+    others(2);
+    now();
+    if (goesOn) await play(0);
+    else await assert.rejects(play(0), { statusCode: 410, code: 'start_again' });
+    assert.deepEqual(used, ['card-1', 'card-1', 'card-1', 'card-2']);
+  });
+}
+
+test('Auto: no entry of the list may write the header that the player has: it starts again', async () => {
+  cards('priority', [card(1, 'nvenc')]);
+  const fake = fakeConverter(byEncoder);
+  const play = inAuto();
+  await play(0, 1, 2);
+  cards('priority', [card(2, 'qsv')]);
+  await assert.rejects(play(0), { statusCode: 410, code: 'start_again' });
+  assert.deepEqual(encoders(fake), ['h264_nvenc', 'h264_nvenc', 'h264_nvenc', 'h264_qsv']);
 });
 
 test('Auto: the card that wrote the header is gone, and a quality that is made again begins at the next one of its kind', async () => {
@@ -586,21 +727,38 @@ test('a prepared film with one header whose card fails before Play: the next mac
   assert.equal(job.failed, null);
 });
 
-test('a prepared film whose card goes on in another way before Play: what doesn\'t fit the header that goes out is made again', async () => {
-  const fake = fakeConverter((run) => (run === 1 ? { ...HEADER, FAKE_FAIL_AT: 12 } : OTHER));
+for (const [asksFor, partFirst] of [['the header', false], ['a part', true]] as const) {
+  test(`a prepared film with one header whose card goes on in another way before Play, and its player asks for ${asksFor} first: all of it is ready, no 410`, async () => {
+    const fake = fakeConverter((run) => (run === 1 ? { ...HEADER, FAKE_FAIL_AT: 12 } : OTHER));
+    const who = player();
+    const job = oneHeader(who, { ...CARD, softwareDecode: true }, softwareTarget());
+    job.start(10);
+    job.hold(12);
+    await until('the parts of the second run', () => job.segmentExists(12));
+    assert.deepEqual(fake.runs.map((run) => [run.from, option(run, '-hwaccel')]), [[10, 'cuda'], [10, null]]);
+    job.release();
+    who.hand.started(filmTiming.now());
+    if (partFirst) await take(job, who, 10);
+    assert.equal(fs.readFileSync(await job.initSegment(), 'utf8'), 'another header');
+    await take(job, who, 10, 13);
+    const { pid } = fake.runs[1];
+    for (const n of [10, 11, 12, 13]) assert.match(body(job, n), new RegExp(`^part ${n} of the run from 10 by ${pid} `));
+    assert.deepEqual([from(fake), job.failed], [[10, 10], null]);
+  });
+}
+
+test('a prepared HEVC film whose card fails each time after some parts: it still tries H.264 there, and begins anew with that', async () => {
+  const fake = fakeConverter((run) => (run < 3 ? { ...HEADER, FAKE_FAIL_AT: 12 } : OTHER));
   const who = player();
-  const job = oneHeader(who, { ...CARD, softwareDecode: true }, softwareTarget());
+  const job = oneHeader(who, { ...CARD, codec: 'hevc', softwareDecode: true }, softwareTarget());
+  Object.assign(job, { codec: 'hevc' });
   job.start(10);
   job.hold(12);
-  await until('the parts of the second run', () => job.segmentExists(12));
-  assert.deepEqual(fake.runs.map((run) => [run.from, option(run, '-hwaccel')]), [[10, 'cuda'], [12, null]]);
+  await until('the parts of the last run', () => job.segmentExists(12));
+  assert.deepEqual(fake.runs.map((run) => [run.from, option(run, '-c:v'), option(run, '-hwaccel')]), [[10, 'hevc_nvenc', 'cuda'], [10, 'hevc_nvenc', null], [10, 'h264_nvenc', 'cuda']]);
   job.release();
   who.hand.started(filmTiming.now());
-  assert.equal(fs.readFileSync(await job.initSegment(), 'utf8'), 'another header');
-  // The film in hand is no more than what can go out: before a request finds out about parts 10 and 11.
-  pass(500);
-  assert.deepEqual([10, 11, 12].map((n) => job.segmentExists(n)), [false, false, true]);
   await take(job, who, 10, 12);
-  assert.match(body(job, 10), /^part 10 of the run from 10 /);
-  assert.deepEqual([from(fake), job.failed, said(job, /made again \(parts 10 to 11\)/).length], [[10, 12, 10], null, 1]);
+  assert.equal(fs.readFileSync(await job.initSegment(), 'utf8'), 'another header');
+  assert.deepEqual([fake.runs.length, job.entry.entryId, job.failed], [3, 'card', null]);
 });

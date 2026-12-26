@@ -126,6 +126,21 @@ test('priority fills the first entry to its limit, then the next, then software'
   assert.deepEqual(planChain([a, b], load({ a: 2, b: 1 }), 'priority', null).map((x) => x.entryId), ['a', 'b']);
 });
 
+test('the entry that wrote the header of a film has room for it when it is full, with the CPU as the last resort and without; it has to match like any other', () => {
+  const targets = ['a', 'b', 'c'].map((id, gpuIndex) => ({ id, enabled: true, hwAccel: 'nvenc', gpuIndex, maxJobs: 1 }) as TranscodeTarget);
+  const ids = (softwareFallback: boolean, full: string[], first: Partial<TranscodeTarget> = {}, wroteHeader?: (t: { entryId: string }) => boolean) => buildChain(
+    base({ mode: 'advanced', softwareFallback, targets: [{ ...targets[0], ...first }, ...targets.slice(1)] }), req(),
+    { report: null, codecWorks: () => true, load: load(Object.fromEntries(full.map((id) => [id, 1]))), platform: 'linux', wroteHeader },
+  ).chain.map((e) => e.entryId);
+  const a = (t: { entryId: string }) => t.entryId === 'a';
+  assert.deepEqual(ids(true, ['a', 'b']), ['c', 'software']);
+  assert.deepEqual(ids(true, ['a', 'b'], {}, a), ['a', 'c', 'software'], 'it alone');
+  assert.deepEqual(ids(false, ['a', 'b']), ['c', 'a', 'b']);
+  assert.deepEqual(ids(false, ['a', 'b'], {}, a), ['a', 'c', 'b']);
+  assert.deepEqual(ids(true, ['a'], { enabled: false }, a), ['b', 'c', 'software']);
+  assert.deepEqual(ids(true, ['a'], { conditions: { operations: ['live'] } }, a), ['b', 'c', 'software']);
+});
+
 test('a physical GPU limit is shared by every entry on that GPU', () => {
   const a = E('a', { physicalKey: 'local:pci:1', physicalLimit: 8 });
   const b = E('b', { physicalKey: 'local:pci:1', physicalLimit: 8 });

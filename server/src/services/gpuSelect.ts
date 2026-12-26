@@ -7,12 +7,13 @@
  *      encode H.264 or the wanted codec (detect results), and, with softwareDecode off, can decode the source;
  *   2. entries with room (own maxJobs and the session limit of the GPU, or of the PC for NVIDIA's; see hasRoom), ordered
  *      by the balancing mode: priority (fill in list order), least-busy (fewest running jobs), proportional (lowest
- *      share of its limit);
+ *      share of its limit). The entry that wrote the stream header which the player already has for this quality in Auto
+ *      counts as having room;
  *   3. the CPU when software fallback is allowed (always in Basic mode); without it, full entries come last instead of
  *      refusing the stream.
  * The job (transcoder.ts) starts on the first entry and, when it fails to start, moves along the chain unless the
- * entry says onFailure: 'stop'. (A quality in Auto whose player already has a stream header for it: on the entry that wrote
- * that, TranscodeJob.fittingFirst.)
+ * entry says onFailure: 'stop'. (A quality in Auto whose player already has a stream header for it starts on the entry that
+ * wrote that: TranscodeJob.fittingFirst.)
  *
  * Everything except jobLoad (the running-job registry) is pure and unit tested (test/gpu-select.test.ts).
  */
@@ -252,10 +253,12 @@ export function hasRoom(e: ResolvedTarget, load: LoadView): boolean {
 /**
  * Order the matching entries for a new transcode (see the module comment). `software` is the CPU entry, or null when
  * software fallback is off. `defaultCapacity` is the share base for entries without any limit (proportional mode).
+ * `wroteHeader`: see ChainDeps.
  */
-export function planChain(entries: ResolvedTarget[], load: LoadView, balancing: TranscodeBalancing, software: ResolvedTarget | null, defaultCapacity = 4): ResolvedTarget[] {
-  const open = entries.filter((e) => hasRoom(e, load));
-  const full = entries.filter((e) => !hasRoom(e, load));
+export function planChain(entries: ResolvedTarget[], load: LoadView, balancing: TranscodeBalancing, software: ResolvedTarget | null, defaultCapacity = 4, wroteHeader: ChainDeps['wroteHeader'] = () => false): ResolvedTarget[] {
+  const takesIt = (e: ResolvedTarget) => hasRoom(e, load) || wroteHeader(e);
+  const open = entries.filter(takesIt);
+  const full = entries.filter((e) => !takesIt(e));
   const pos = new Map(entries.map((e, i) => [e.entryId, i]));
   const byOrder = (a: ResolvedTarget, b: ResolvedTarget) => pos.get(a.entryId)! - pos.get(b.entryId)!;
   const share = (e: ResolvedTarget) => load.entry(e.entryId) / Math.max(1, e.maxJobs ?? e.physicalLimit ?? defaultCapacity);
@@ -326,6 +329,11 @@ export interface ChainDeps {
   codecWorks: (t: Omit<ResolvedTarget, 'codec'>, codec: TranscodeVideoCodec) => boolean;
   load: LoadView;
   platform?: string;
+  /**
+   * Whether this entry wrote the stream header that the player already has. Elsewhere such a film would have to start again, so the
+   * entry takes it also when it is full: one more than its limit for a while.
+   */
+  wroteHeader?: (t: ResolvedTarget) => boolean;
 }
 
 /** The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). */
@@ -337,7 +345,7 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
   // CPU fallback off and no entry's conditions match: use the entries anyway (as when they are all full) rather than
   // this server's CPU, which the admin asked to keep free.
   if (!entries.length && !software) entries.push(...matchingEntries(t, r, deps, [], false));
-  const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent);
+  const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent, deps.wroteHeader);
   return { chain: chain.length ? chain : [softwareTarget()], skipped };
 }
 

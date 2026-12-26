@@ -32,6 +32,10 @@ test('a header is judged only when another machine made it', () => {
   assert.equal(judgeHeader(sent, Buffer.from('a header'), 'card 2'), 'same');
   assert.equal(judgeHeader(sent, Buffer.from('a headeR'), 'card 2'), 'different', 'one byte');
   assert.equal(judgeHeader(sent, Buffer.from('a header.'), 'card 2'), 'different', 'one byte more');
+  // Card 2 has written the same one once.
+  const both = { ...sent, alike: ['card 2'] };
+  assert.equal(judgeHeader(both, Buffer.from('A header'), 'card 2'), 'same-maker');
+  assert.equal(judgeHeader(both, Buffer.from('A header'), 'card 3'), 'different');
 });
 
 /* ------------------------------------ films ----------------------------------- */

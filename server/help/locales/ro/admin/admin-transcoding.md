@@ -33,7 +33,7 @@ Fiecare transcodare nouă merge la prima intrare care se potrivește și are loc
 | **Dacă nu pornește** | *Încearcă intrările următoare* sau *Oprește* ca să închei încercările acolo. |
 | **Condiții** | Folosește intrarea doar pentru anumite codecuri de ieșire (H.264, HEVC, AV1), pentru surse HDR sau SDR, peste sau sub o anumită înălțime a sursei, cu sau fără subtitrări încorporate ori pentru anumiți utilizatori sau anumite biblioteci. |
 
-**Echilibrarea încărcării** decide ce intrare cu loc primește o transcodare nouă: *Umple în ordinea listei*, *Întâi cea mai puțin ocupată* sau *După procentul din fiecare limită*. **Revino la procesor** codează pe procesor când nicio intrare nu poate prelua o transcodare; când e dezactivat, intrările sunt folosite oricum, chiar dacă sunt pline sau condițiile lor nu se potrivesc.
+**Echilibrarea încărcării** decide ce intrare cu loc primește o transcodare nouă: *Umple în ordinea listei*, *Întâi cea mai puțin ocupată* sau *După procentul din fiecare limită*. **Revino la procesor** codează pe procesor când nicio intrare nu poate prelua o transcodare; când e dezactivat, intrările sunt folosite oricum, chiar dacă sunt pline sau condițiile lor nu se potrivesc. În ambele cazuri, o intrare plină poate prelua pentru un timp o transcodare peste limita ei: când *Auto* revine la o calitate anterioară a unui film, adesea doar intrarea care a creat-o o poate continua; altfel, filmul s-ar opri și s-ar încărca din nou.
 
 Intrările țin minte placa după adresa PCI, așa că funcționează în continuare când se schimbă nodurile de randare sau numerele adaptoarelor (o placă adăugată sau mutată în alt slot). Panoul de administrare arată ce intrare rulează fiecare transcodare, iar lista arată câte rulează pe fiecare.
 
