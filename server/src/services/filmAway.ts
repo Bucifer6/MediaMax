@@ -15,6 +15,7 @@ export type Gone =
 
 export interface GoneView {
   why: Gone;
+  /** For how long its machine can't go on with it. (`lost`: since the worker went away, not since its run was lost.) */
   goneMs: number;
   /** The next machine: the film goes on there without a stop, or it may (its header is compared first); null: there is none. */
   next: 'yes' | 'compare' | null;
@@ -47,10 +48,10 @@ export function whatNow(v: GoneView, l = goneLimits): 'wait' | 'move' | 'start-a
   if (inHandMs === Infinity) return 'wait';
   // Only a run that goes on is worth waiting for.
   if (next === 'yes') return why !== 'away' || under(l.moveMs, l.askedMs) ? 'move' : 'wait';
-  // To try another machine gives up the run of this one, and can end in a start again.
+  // The worker may be back in a moment, and to try another machine can end in a start again. (With `away` it also gives up the run there.)
   if ((why === 'away' || why === 'lost') && goneMs < l.waitMs) return 'wait';
   if (next === 'compare' && under(l.moveMs, l.waitMs)) return 'move';
-  // (A viewer who has paused asks for nothing.)
+  // (When nobody asks it is a film that was only prepared, or its player has enough.)
   if (missingMs !== null && under(l.usedUpMs, l.askedMs)) return 'start-again';
   return 'wait';
 }

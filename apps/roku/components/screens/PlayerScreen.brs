@@ -28,7 +28,7 @@ sub init()
     m.retried = false
     ' The last request asked for a conversion.
     m.forced = false
-    ' A conversion of this film has shown a picture, in any load.
+    ' A conversion has shown a picture since the film, its sound or its burned-in subtitle was last chosen.
     m.convertedShown = false
     ' When films were started again after that (seconds).
     m.startsAgain = []

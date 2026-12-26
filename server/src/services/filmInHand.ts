@@ -95,7 +95,10 @@ export class FilmInHand {
     return !!s && s.from <= ms && ms <= s.until;
   }
 
-  /** Nothing has gone out since the last start or skip: the player has nothing, wherever it says that it is. */
+  /**
+   * The player has nothing since the last start or skip, wherever it says that it is: nothing has gone out, or it has asked for all of
+   * it again.
+   */
   get nothingSent(): boolean {
     // (A part that was asked for leaves an empty stretch.)
     return this.stretches.every((s) => s.from === s.until);

@@ -219,7 +219,11 @@ export default function VideoPlayer() {
   const hasShown = (mediaId: string | null | undefined) => shownFiles.current.has(mediaId ?? '');
   /** The copy that played until Auto left it for the main file. */
   const leftCopy = useRef<string | null>(null);
-  /** The main file failed or lacks the subtitle that is on: Auto doesn't try it again in this film. A refusal for another reason passes. */
+  /**
+   * The main file failed or lacks the subtitle that is on: Auto doesn't try it again in this film. A refusal for another reason passes.
+   * In a step up to it an answer that its stream has to start again (START_AGAIN) counts as failed too: `reconnects` limits the starts
+   * of the film that plays, nothing limits these steps, and the film just plays on from the copy.
+   */
   const mainOut = useRef(false);
   /** The viewer has paused the film. `video.paused` doesn't tell: it is also true while a stream loads, and after an error. */
   const viewerPaused = useRef(false);
