@@ -1,7 +1,6 @@
 import { USER_AGENT } from '../util/userAgent.js';
 import { clientReport, type ClientReport } from '../services/clientLog.js';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -178,8 +177,15 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
   if (isAudio) {
     // Fragmented MP4 (empty_moov, duration=0) fails or stalls local file:// AVPlayer playback on iOS when offline.
     // Songs encode quickly and are small, so write a standard faststart M4A with real duration and Content-Length.
-    const tmp = path.join(os.tmpdir(), `mediamax-dl-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.m4a`);
-    const cleanup = () => fs.rm(tmp, { force: true }, () => {});
+    let work: string;
+    try {
+      work = fs.mkdtempSync(path.join(config.cacheDir, 'download-'));
+    } catch (err) {
+      release();
+      throw err;
+    }
+    const tmp = path.join(work, 'song.m4a');
+    const cleanup = () => fs.rm(work, { recursive: true, force: true }, () => {});
     args.push('-y', '-c:a', 'aac', '-ac', '2', '-b:a', '160k', '-movflags', '+faststart', '-f', 'ipod', tmp);
     try {
       await new Promise<void>((resolve, reject) => {
