@@ -408,7 +408,7 @@ test('ffmpeg filter paths: quotes, commas, colons and brackets in file names sta
   assert.equal(escapeFilterPath('C:\\Media\\a.srt', true), 'C\\\\:/Media/a.srt');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mm-sub-"));
   try {
-    const names = ["it's.srt", "x',drawbox=t=fill,'.srt", 'a:b[c],d;e.srt', 'back\\slash.srt'];
+    const names = ['a=b.srt', "it's.srt", "x',drawbox=t=fill,'.srt", 'a:b[c],d;e.srt', 'back\\slash.srt'];
     const probe = spawnSync('ffmpeg', ['-version']);
     if (probe.status !== 0) return; // no ffmpeg here: the string checks above still ran
     for (const n of names) {
