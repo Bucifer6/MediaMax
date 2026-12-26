@@ -923,7 +923,8 @@ export const _resetSignInLockouts = () => failures.clear();
  * Never administrators, never SSO-created accounts.
  */
 let dummy: Promise<string> | null = null;
-const dummyHash = () => (dummy ??= hashSecret(crypto.randomBytes(16).toString('hex')));
+/** A hash nobody's password matches: compared when there is no account, so the answer takes as long. */
+export const dummyHash = () => (dummy ??= hashSecret(crypto.randomBytes(16).toString('hex')));
 
 const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash && !r.pin_hash && !r.is_admin && !r.oidc_sub && getSettings().allowPasswordlessProfiles;
 
