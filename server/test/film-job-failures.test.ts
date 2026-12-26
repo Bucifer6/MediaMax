@@ -492,6 +492,26 @@ test('after this server\'s processor the next machine in the list is tried', asy
   assert.match(job.info!.hwFallback!, /^My processor: .*; continued on Card$/);
 });
 
+test('a card of this server that hands over to a worker\'s processor names that one; "used software" is this server\'s own', async () => {
+  const fake = fakeConverter((run) => (run <= 2 ? { FAKE_FAIL_AT: 0, FAKE_MESSAGE: 'Error while opening encoder' } : {}));
+  const w = await workerJob('Shed');
+  const { chain } = w.job as unknown as { chain: object[] };
+  Object.assign(w.job, { chain: [CARD, ...chain], hw: 'nvenc' });
+  w.job.start(0);
+  const waiting = ask(w.job, 0);
+  await until('the run on the worker', () => w.starts().length === 1);
+  await w.put(0, 'made there');
+  await waiting;
+  assert.deepEqual([w.job.entry.entryId, w.job.info!.hwFallback], ['Shed', 'Card: Error while opening encoder; continued on Shed']);
+  assert.deepEqual([said(w.job, /; continued on Shed$/).length, said(w.job, /software/).length], [1, 0]);
+
+  const job = filmJob();
+  onCard(job);
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual([job.entry.entryId, job.info!.hwFallback, fake.runs.length], [SOFTWARE_ENTRY, 'nvenc failed, used software: Error while opening encoder', 3]);
+});
+
 test('the last resort is no other machine than the listed processor of this server', async () => {
   hurry();
   const fake = fakeConverter(() => ({ FAKE_FAIL_AT: 0, FAKE_MESSAGE: 'Error while opening encoder' }));

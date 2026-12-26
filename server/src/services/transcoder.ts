@@ -1129,6 +1129,12 @@ export class TranscodeJob {
     return this.onCpuHere ? 'local:cpu' : this.entry.physicalKey;
   }
 
+  /** The system of the computer that has the work: a worker says its own in its hardware report. */
+  private get platform(): string {
+    const { workerId } = this.entry;
+    return (workerId ? workerReport(workerId)?.platform : null) ?? process.platform;
+  }
+
   get segmentExt() {
     return this.segmentType === 'fmp4' ? 'm4s' : 'ts';
   }
@@ -1175,7 +1181,7 @@ export class TranscodeJob {
           vaapiDevice: e.vaapiDevice, gpuIndex: e.gpuIndex, qsvApi: e.qsvApi, method: e.method, encoderProfile: e.encoderProfile,
           ...(e.workerId ? { caps: workerCaps(workerReport(e.workerId)) } : {}),
         },
-        ...(e.workerId ? { platform: workerReport(e.workerId)?.platform ?? process.platform } : {}),
+        platform: this.platform,
       } : {}),
     });
     this.usedHwDecode = args.includes('-hwaccel');
@@ -1508,7 +1514,8 @@ export class TranscodeJob {
    *  1. subtitles burned in on the GPU → on the CPU;
    *  2. GPU tone-mapping → CPU tone-mapping;
    *  3. hardware decoding → CPU decoding with the same hardware encoder (same codec, so also after segments were served);
-   *  4. HEVC/AV1 → H.264 on the same hardware (only while nothing of the stream has been served);
+   *  4. HEVC/AV1 → H.264 on the same hardware (only while nothing of the stream has been served), with its own decoder
+   *     again, so that step 3 can follow once more;
    *  5. the next entry of the list (moveOn).
    * Returns true when restarted.
    */
@@ -1543,7 +1550,7 @@ export class TranscodeJob {
       this.gpuOverlayOverride = false;
       return retry(`${this.hw} subtitle overlay failed, burned in on the CPU`);
     }
-    const gpuToneMap = isHwToneMap((this.info.toneMap ?? null) as ToneMapPath | null, this.hw, process.platform);
+    const gpuToneMap = isHwToneMap((this.info.toneMap ?? null) as ToneMapPath | null, this.hw, this.platform);
     if (gpuToneMap && this.toneMapOverride === 'auto') {
       this.toneMapOverride = 'software';
       return retry(`${this.hw} ${this.info.toneMap} tone-mapping failed, used CPU tone-mapping`);
@@ -1552,10 +1559,12 @@ export class TranscodeJob {
       this.decodeOverride = false;
       return retry(`${this.hw} hardware decoding failed, decoded on the CPU and encoded with ${this.hw}`);
     }
-    // (Every card that makes HEVC or AV1 makes H.264.)
+    // (Every card that makes HEVC or AV1 makes H.264.) It may have been the codec alone that failed, so the card's own decoder
+    // gets another try: otherwise the CPU would read the whole film. Tone mapping and subtitles stay as they were found.
     if (this.codec !== 'h264' && codecSwitchOk) {
       const failedCodec = this.codec;
       this.codec = 'h264';
+      this.decodeOverride = this.entry.cpuDecode ? false : undefined;
       fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
       return retry(`${this.hw} ${failedCodec.toUpperCase()} encoding failed, used ${this.hw} H.264`);
     }
@@ -1569,12 +1578,13 @@ export class TranscodeJob {
     if (nextPos < 0) return false;
     const from = this.entry;
     const next = this.chain[nextPos];
-    if (from.workerId || from.hw === 'none') {
+    const toOwnCpu = next.hw === 'none' && !next.workerId;
+    if (from.workerId || from.hw === 'none' || (next.workerId && next.hw === 'none')) {
       // (When it is too long, the failure's words are cut, not where the job went on.)
-      const goesOn = `; continued on ${next.workerId || next.hw !== 'none' ? next.label : "this server's CPU"}`;
+      const goesOn = `; continued on ${toOwnCpu ? "this server's CPU" : next.label}`;
       this.fallbackReason = `${from.label}: ${msg.trim()}`.slice(0, 300 - goesOn.length) + goesOn;
       log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
-    } else if (next.hw === 'none') {
+    } else if (toOwnCpu) {
       log.warn(`Hardware transcode (${this.hw}) of ${this.logName} failed, retrying in software: ${msg}`);
       this.fallbackReason = `${this.hw} failed, used software: ${msg}`.slice(0, 300);
     } else {

@@ -900,6 +900,15 @@ async function failing<T>(w: Shed, runs: number, of: (args: string[]) => T): Pro
   return seen;
 }
 const encoderOf = (args: string[]) => args[args.indexOf('-c:v') + 1];
+/** The way a run does its work: which card, and what of the work is done there. */
+const wayOf = (w: Shed) => (args: string[]) => {
+  const { toneMap, toneMapAlgorithm, subtitleOverlay } = w.job.info!;
+  return [
+    w.job.entry.entryId, encoderOf(args), ...(toneMap ? [`${toneMap} ${toneMapAlgorithm}`] : []),
+    ...(subtitleOverlay ? [`subtitles ${subtitleOverlay}`] : []), `decoding ${args.includes('-hwaccel') ? 'gpu' : 'cpu'}`,
+  ].join(', ');
+};
+const works = { works: true, error: null, fps: 100 };
 
 test('HEVC that fails on a worker is made in H.264 there, whatever this server can make', async () => {
   const w = await workerJob('Mac shed', { ...FMP4, videoCodec: 'hevc' });
@@ -921,23 +930,50 @@ test('the ways that are tried on one card, and all of them again on the next one
   const usual = getSettings().transcoding.toneMapAlgorithm;
   cleanup.push(() => updateSettings({ transcoding: { toneMapAlgorithm: usual } as any }));
   updateSettings({ transcoding: { toneMapAlgorithm: 'reinhard' } as any });
-  const w = await workerJob('Workshop', { ...FMP4, videoCodec: 'hevc', sourceCodec: 'hevc', hdr: true, toneMap: true, sourceWidth: 1920, burnSubtitle: { kind: 'embedded-image', streamIndex: 3 } });
-  reg.saveReport(w.worker.id, reg.normaliseReport({ ffmpeg: { filters: ['overlay_cuda', 'tonemap_cuda', 'zscale', 'tonemap'] }, methods: [] })!);
-  const works = { works: true, error: null, fps: 100 };
-  const card = { hw: 'nvenc', codec: 'hevc', method: { encode: { h264: works, hevc: works }, overlay: works, toneMapping: { path: 'cuda', tried: [] } } };
-  onCards(w, { ...card, entryId: 'one', label: 'Card one' }, { ...card, entryId: 'two', label: 'Card two' });
+  for (const burnSubtitle of [{ kind: 'embedded-image' as const, streamIndex: 3 }, null]) {
+    const w = await workerJob(`Workshop ${burnSubtitle ? 'with' : 'without'} subtitles`, { ...FMP4, videoCodec: 'hevc', sourceCodec: 'hevc', hdr: true, toneMap: true, sourceWidth: 1920, burnSubtitle });
+    reg.saveReport(w.worker.id, reg.normaliseReport({ ffmpeg: { filters: ['overlay_cuda', 'tonemap_cuda', 'zscale', 'tonemap'] }, methods: [] })!);
+    const card = { hw: 'nvenc', codec: 'hevc', method: { encode: { h264: works, hevc: works }, overlay: works, toneMapping: { path: 'cuda', tried: [] } } };
+    onCards(w, { ...card, entryId: 'one', label: 'Card one' }, { ...card, entryId: 'two', label: 'Card two' });
+    w.job.start(0);
+    const ways = await failing(w, 12, wayOf(w));
+    const subtitles = (where: string) => (burnSubtitle ? `subtitles ${where}, ` : '');
+    assert.deepEqual(ways, ['one', 'two'].flatMap((name) => [
+      `${name}, hevc_nvenc, cuda reinhard, ${subtitles('gpu')}decoding gpu`,
+      `${name}, hevc_nvenc, cuda bt2390, ${subtitles('gpu')}decoding gpu`,
+      // (With subtitles that is their step: burned in on the CPU, they take tone mapping along.)
+      `${name}, hevc_nvenc, software hable, ${subtitles('cpu')}decoding gpu`,
+      `${name}, hevc_nvenc, software hable, ${subtitles('cpu')}decoding cpu`,
+      // What failed was perhaps only HEVC: its decoder is tried again.
+      `${name}, h264_nvenc, software hable, ${subtitles('cpu')}decoding gpu`,
+      `${name}, h264_nvenc, software hable, ${subtitles('cpu')}decoding cpu`,
+    ]));
+    assert.equal(w.starts().length, 12, 'and then there is nothing left to try');
+  }
+});
+
+test('a card that is known not to read a film isn\'t asked to with H.264 either', async () => {
+  const w = await workerJob('Old card shed', { ...FMP4, videoCodec: 'hevc' });
+  const card = { hw: 'nvenc', codec: 'hevc' };
+  onCards(w, { ...card, entryId: 'one', label: 'Card one' }, { ...card, entryId: 'two', label: 'Card two', cpuDecode: true });
   w.job.start(0);
-  const ways = await failing(w, 10, (args) => {
-    const { toneMap, toneMapAlgorithm, subtitleOverlay } = w.job.info!;
-    return [w.job.entry.entryId, encoderOf(args), `${toneMap} ${toneMapAlgorithm}`, `subtitles ${subtitleOverlay}`, `decoding ${args.includes('-hwaccel') ? 'gpu' : 'cpu'}`].join(', ');
-  });
-  assert.deepEqual(ways, ['one', 'two'].flatMap((name) => [
-    `${name}, hevc_nvenc, cuda reinhard, subtitles gpu, decoding gpu`,
-    `${name}, hevc_nvenc, cuda bt2390, subtitles gpu, decoding gpu`,
-    `${name}, hevc_nvenc, software hable, subtitles cpu, decoding gpu`,
-    `${name}, hevc_nvenc, software hable, subtitles cpu, decoding cpu`,
-    `${name}, h264_nvenc, software hable, subtitles cpu, decoding cpu`,
-  ]));
+  assert.deepEqual(await failing(w, 6, wayOf(w)), [
+    'one, hevc_nvenc, decoding gpu', 'one, hevc_nvenc, decoding cpu', 'one, h264_nvenc, decoding gpu', 'one, h264_nvenc, decoding cpu',
+    'two, hevc_nvenc, decoding cpu', 'two, h264_nvenc, decoding cpu',
+  ]);
+  assert.equal(w.starts().length, 6);
+});
+
+test('tone mapping on the CPU is a step of its own whatever system the worker and this server have', async () => {
+  const w = await workerJob('Linux shed', { sourceCodec: 'hevc', hdr: true, toneMap: true });
+  reg.saveReport(w.worker.id, reg.normaliseReport({ platform: 'linux', ffmpeg: { filters: ['tonemap_vaapi', 'zscale', 'tonemap'] }, methods: [] })!);
+  onCards(w, { hw: 'qsv', codec: 'h264', entryId: 'card', method: { encode: { h264: works }, toneMapping: { path: 'vaapi', tried: [] } } });
+  // (On Windows no Quick Sync card tone-maps with VA-API.)
+  const { platform } = process;
+  cleanup.push(() => void Object.defineProperty(process, 'platform', { value: platform }));
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  w.job.start(0);
+  assert.deepEqual(await failing(w, 3, wayOf(w)), ['card, h264_qsv, vaapi null, decoding gpu', 'card, h264_qsv, software hable, decoding gpu', 'card, h264_qsv, software hable, decoding cpu']);
 });
 
 test('other jobs than films: the end waits for nothing, a later upload is refused, and a part is written again', async () => {

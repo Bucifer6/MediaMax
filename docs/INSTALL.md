@@ -422,9 +422,9 @@ sources prefer libplacebo, which applies the Dolby Vision reshaping. The detect 
 which is recorded when a file is scanned, so rescan older interlaced recordings.
 
 **Automatic fallback.** If a hardware transcode fails to start or dies in the first seconds, Vibe retries step by
-step and logs why: CPU tone mapping instead of GPU tone mapping; H.264 instead of HEVC/AV1 on the same GPU (only
-before anything was sent to the player); CPU decoding with the same GPU encoder; and finally fully in software. The
-admin dashboard shows the reason on the session.
+step and logs why: CPU tone mapping instead of GPU tone mapping; CPU decoding with the same GPU encoder; H.264
+instead of HEVC/AV1 on the same GPU, whose decoder is tried again then (only before anything was sent to the player);
+and finally the next device in the list, or software. The admin dashboard shows the reason on the session.
 
 ### Docker (Intel / AMD)
 
