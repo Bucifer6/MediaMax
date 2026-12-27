@@ -163,21 +163,27 @@ What the server does while it converts a film:
 - **On Windows the film's file can't be renamed, replaced or deleted meanwhile**, and the graphics card stays in use.
   Sonarr and Radarr can replace the file once the film is closed.
 - **It gets over trouble.** A run that is stuck or cut short is made again. A network share or provider that is away has two
-  minutes to come back. A worker that is lost hands over to the next entry (see [REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md)).
+  minutes to come back. When the connection to a worker breaks, the film goes on from what is ready, and the worker
+  carries on when it is back. If it stays away, the next entry takes over. A graphics card that fails hands over as well,
+  and when that was its own fault it gets no new films until it has passed a test. A film that can't change machines in the
+  middle, because its player has one stream header for the whole film, stops once and starts again at the same place
+  (see [REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md)).
 - **Films make room for each other.** A film that has just started, skipped or changed quality, or whose player is about to
   run out, gets more of the machine: other conversions there that are well ahead of their viewers stand still meanwhile. Their
   viewers don't notice, and for one viewer others stand still for at most 20 seconds in any minute.
 - **A film that can't keep up gets a faster setting.** When a processor converts it more slowly than it plays, and its player
   is about to run out, it goes on with `superfast` instead of the *Encoder preset* of the settings. The picture stays almost the same.
-  Where the stream is fMP4 (its sound isn't AAC or MP3, as surround sound often isn't, or one of the entries that the film can use
-  makes HEVC or AV1), only `veryfast` can change in the middle of a film. With a slower preset such a film keeps that to its end and
+  Where the stream is fMP4 (its sound isn't AAC or MP3, as surround sound often isn't, or the film was started in HEVC or AV1),
+  only `veryfast` can change in the middle of a film. With a slower preset such a film keeps that to its end and
   its picture isn't lowered either; the next one like it begins with `superfast`.
+  A film on a remote worker keeps its preset while the connection to that worker is what is slow, since a faster one wouldn't help.
+  Workers from 1.0.64 on say so; with an older one a slow connection looks just like a slow converter.
 - **Then a smaller picture**: two thirds of the height (1080p, 720p, 480p), at most twice and never below 360p, and only when
   making room didn't help and the film's file can be read fast enough. In the middle of a film this happens only in Chrome, Edge
   and other Chromium browsers, with *Original* or a quality picked by hand, and not in an fMP4 stream. Everywhere else a film keeps
   its size and the next one starts smaller. In *Auto* the player stays in charge of the size: the next film only has fewer large
   ones in its list. During a film the picture never gets larger again. It never gets smaller on a remote worker, nor when the film
-  comes from an IPTV provider: a slow connection looks just like a slow converter.
+  comes from an IPTV provider: there it can be the connection that is slow.
 - **What a device manages is remembered**, and the next films of the same kind begin with it. *Why* in Stats for nerds then says
   *"Starting at 720p: this server could not keep up at 1080p"*. A film with plenty to spare gives one step back to the ones after
   it. What a film from an IPTV provider needed isn't remembered: the provider may have been slow. All of it is forgotten when the

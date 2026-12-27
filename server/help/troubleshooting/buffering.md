@@ -35,6 +35,8 @@ The server's upload speed limits everyone watching from outside. Choose a lower 
 
 If several people see buffering at once, the server may be overloaded by transcodes. Tell your admin; they can check **Admin → Overview** for active sessions.
 
+When the computer that converts a film drops out, some films stop once for a moment and start again at the same place.
+
 ## When the server can't keep up: a faster setting {#faster-setting}
 
 When the server can't convert a film as fast as it plays, it does something about that by itself:

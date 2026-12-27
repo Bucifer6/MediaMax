@@ -3,13 +3,18 @@ import path from 'node:path';
 import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
-import { requireAdmin } from '../http.js';
+import { requireAdmin, requireAdminDevice } from '../http.js';
 import { badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
+import { logActivity } from '../services/activity.js';
+import { cardsAsideInfo } from '../services/cardsAside.js';
+import { methodFor } from '../services/gpuSelect.js';
+import { getSettings } from '../services/settings.js';
+import { anotherCardFor, workerEncoderWorks } from '../services/transcoder.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, type RemoteProcess, type Upload,
+  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
-import { OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { OUTPUT_FILE, uploadLimit, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { noRoom } from '../util/freeSpace.js';
 import { logger } from '../util/log.js';
 import { trimTrailingSlashes } from '../util/misc.js';
@@ -17,10 +22,13 @@ import { confinedPath } from '../util/servablePaths.js';
 
 const log = logger('workers');
 
-/** Largest HLS file a worker may upload (a 4K segment at a high bitrate is tens of MB). */
-const MAX_UPLOAD = 512 * 1024 * 1024;
-/** Worker sockets: how often we ping, and how long one may stay without a hello or without a word (tests lower them). */
-export const workerSocketTiming = { pingMs: 20000, quietMs: 60000 };
+/**
+ * Worker sockets: how often we ping, and how long one may stay without a hello or without a word. `keeps`: the same for a worker that
+ * keeps its runs while its line is gone. It loses nothing when it is given up, so that is done soon. (Tests lower them.)
+ */
+export const workerSocketTiming = { pingMs: 20000, quietMs: 60000, keeps: { pingMs: 5000, quietMs: 10_000 } };
+/** Looks at a socket from one ping to the next. */
+const LOOKS_PER_PING = 5;
 
 const MIME: Record<string, string> = { '.mkv': 'video/x-matroska', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.ts': 'video/mp2t', '.m2ts': 'video/mp2t', '.avi': 'video/x-msvideo', '.webm': 'video/webm', '.mov': 'video/quicktime' };
 
@@ -37,7 +45,9 @@ export default async function workerRoutes(app: FastifyInstance) {
   /**
    * The worker's socket. It authenticates with its pairing key in its first message (hello), not in the URL, so the key
    * never lands in proxy access logs; \`?key=\` is still accepted from 0.9.0/0.9.1 workers. A worker that sends nothing
-   * (not even the pong to our ping) for 60 s is dropped, which hands its running jobs to the next entry.
+   * (not even the pong to our ping) for 60 s is dropped, which hands its running jobs to the next entry. One that keeps its runs
+   * is dropped after 10 s, and its films are away then (registry.ts). After a goodbye the line has that time left to close, whatever
+   * still comes on it.
    */
   app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
     let w = req.query.key ? workerForKey(req.query.key) : null;
@@ -45,14 +55,37 @@ export default async function workerRoutes(app: FastifyInstance) {
       socket.close(4001, 'unknown worker key');
       return;
     }
+    /** It has said goodbye: it is told and asked nothing more, and what it still says doesn't keep the line open. */
+    let leaving = false;
     const send = (m: ServerToWorker) => {
-      if (socket.readyState === 1) socket.send(JSON.stringify(m));
+      if (!leaving && socket.readyState === 1) socket.send(JSON.stringify(m));
     };
     let attached = false;
-    const opened = Date.now();
-    let lastHeard = Date.now();
+    /** How long it has said nothing; before its hello, how long it has been open, whatever else it sent. */
+    let silentMs = 0;
+    let countedTo = performance.now();
+    const heard = () => {
+      silentMs = 0;
+      countedTo = performance.now();
+    };
+    let looks: ReturnType<typeof setInterval> | undefined;
+    const watch = (timing: { pingMs: number; quietMs: number }) => {
+      clearInterval(looks);
+      const lookMs = timing.pingMs / LOOKS_PER_PING;
+      let n = 0;
+      looks = setInterval(() => {
+        const now = performance.now();
+        // When this server has stood still for a while, what the worker said meanwhile is here, but not read yet.
+        silentMs += Math.min(now - countedTo, 2 * lookMs);
+        countedTo = now;
+        // No hello in all that time, or not a word: not a worker, or a dead or half-open connection.
+        if (silentMs > timing.quietMs) return socket.terminate();
+        if (++n % LOOKS_PER_PING === 0) send({ type: 'ping' });
+      }, lookMs);
+    };
+    watch(workerSocketTiming);
     socket.on('message', (raw: Buffer) => {
-      lastHeard = Date.now();
+      if (attached && !leaving) heard();
       let m: WorkerToServer;
       try {
         m = JSON.parse(String(raw));
@@ -61,7 +94,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       }
       if (m?.type === 'hello') {
         w ??= workerForKey(typeof m.key === 'string' ? m.key : null);
-        if (!w) {
+        if (!w || !workerPaired(w.id)) {
           socket.close(4001, 'unknown worker key');
           return;
         }
@@ -70,25 +103,19 @@ export default async function workerRoutes(app: FastifyInstance) {
           return;
         }
         const { key: _key, ...hello } = m;
-        attach(w.id, { ...hello, host: String(m.host ?? '').slice(0, 120), serverUrl: trimTrailingSlashes(m.serverUrl) }, send, () => socket.close(4003, 'replaced'));
+        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')));
         attached = true;
-        send({ type: 'welcome', workerId: w.id, name: w.name });
+        heard();
+        watch(keepsRuns ? workerSocketTiming.keeps : workerSocketTiming);
         return;
       }
-      if (attached && w && m && typeof m.type === 'string') onWorkerMessage(w.id, m);
+      if (attached && w && m && typeof m.type === 'string') {
+        if (m.type === 'goodbye') leaving = true;
+        onWorkerMessage(w.id, m, send);
+      }
     });
-    const ping = setInterval(() => {
-      // No hello within the first minute (whatever else it sent), or silence since: not a worker, or a dead or
-      // half-open connection.
-      const quiet = workerSocketTiming.quietMs;
-      if ((!attached && Date.now() - opened > quiet) || Date.now() - lastHeard > quiet) {
-        socket.terminate();
-        return;
-      }
-      send({ type: 'ping' });
-    }, workerSocketTiming.pingMs);
     socket.on('close', () => {
-      clearInterval(ping);
+      clearInterval(looks);
       if (attached && w) detach(w.id, send);
     });
   });
@@ -110,11 +137,22 @@ export default async function workerRoutes(app: FastifyInstance) {
    */
   const watchSource = async (req: FastifyRequest<{ Params: { token: string } }>, reply: FastifyReply, payload: unknown) => {
     const job = jobAccess(req.params.token);
-    if (!job) return payload;
+    if (!job) {
+      if (!(payload instanceof fs.ReadStream)) return payload;
+      // Its run has ended while the file was being opened.
+      payload.destroy();
+      throw notFound('No such job');
+    }
     const lost = () => void (job.run.sourceLost = true);
     // (A file outside the folders this server serves from is there all the same.)
     if (reply.statusCode >= 400 && reply.statusCode !== 416 && confinedPath(job.input)) lost();
-    if (payload instanceof fs.ReadStream) payload.once('error', lost);
+    if (payload instanceof fs.ReadStream) {
+      // The worker reads on where it was broken off, and this time it gets the film. (An older one's converter takes the place where
+      // it was broken off for the end of the film, whatever it is sent after that.)
+      if (job.run.outlivesLine) job.run.sourceLost = false;
+      payload.once('error', lost);
+      job.run.sends(payload);
+    }
     return payload;
   };
   app.get<{ Params: { token: string } }>('/workers/media/:token', { onSend: watchSource }, async (req, reply) => {
@@ -135,7 +173,7 @@ export default async function workerRoutes(app: FastifyInstance) {
   let uploads = 0;
   const store = async (upload: Upload, dir: string, run: RemoteProcess) => {
     const { file, body } = upload;
-    const dest = path.join(dir, file);
+    const dest = path.join(dir, run.film?.nameFor(file) ?? file);
     // A name of its own for each: the last run and the present one can send the same part at the same time.
     const part = `${dest}.${++uploads}.part`;
     run.unwanted(upload);
@@ -149,7 +187,7 @@ export default async function workerRoutes(app: FastifyInstance) {
         body.on('data', (d: Buffer) => {
           run.heard(upload);
           size += d.length;
-          if (size > MAX_UPLOAD) {
+          if (size > uploadLimit(file)) {
             reject(Object.assign(new Error('Upload too large'), { statusCode: 413 }));
             body.destroy();
           } else if (!upload.unwanted) upload.chunks.push(d);
@@ -167,7 +205,10 @@ export default async function workerRoutes(app: FastifyInstance) {
       try {
         await fs.promises.writeFile(part, content);
         // (The name at once after the question, or two uploads of one part could both get "it isn't there".)
-        if (!run.unwanted(upload)) fs.renameSync(part, dest);
+        if (!run.unwanted(upload)) {
+          fs.renameSync(part, dest);
+          run.arrived(upload);
+        }
       } catch (e) {
         // On a full disk the half that got there would only take up room.
         await fs.promises.rm(part, { force: true }).catch(() => {});
@@ -186,28 +227,43 @@ export default async function workerRoutes(app: FastifyInstance) {
     const job = jobAccess(req.params.token);
     if (!job) throw notFound('No such job');
     if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
-    await fs.promises.rm(path.join(job.outDir, req.params.file), { force: true });
+    await fs.promises.rm(path.join(job.outDir, job.run.film?.nameFor(req.params.file) ?? req.params.file), { force: true });
     return { ok: true };
   });
 
   /* ---------------------------- admin side ---------------------------- */
 
+  /**
+   * A worker's cards that are set aside go with it. Whether its processor can go on in their place is asked as for a film: the worker
+   * has to be online, and the processor to make H.264 there.
+   */
+  const withCards = (w: TranscodeWorkerInfo): TranscodeWorkerInfo => {
+    const report = workerReport(w.id);
+    const processor = methodFor({ hwAccel: 'none' }, report, getSettings().transcoding);
+    return { ...w, cardsAside: cardsAsideInfo(w.id, report, w.online && workerEncoderWorks('none', 'h264', processor, report), anotherCardFor) };
+  };
+
   app.get('/admin/workers', async (req): Promise<TranscodeWorkerInfo[]> => {
     requireAdmin(req);
-    return listWorkers();
+    return listWorkers().map(withCards);
   });
 
-  /** Pair a new worker. The key is only ever shown in this answer. */
+  /**
+   * Pair a new worker. Its key lets a computer read the films it converts, so an administrator signed in on a device makes
+   * it, and Activity says who and for which worker. The key is only ever shown in this answer.
+   */
   app.post<{ Body: { name?: string } }>('/admin/workers', async (req): Promise<CreatedTranscodeWorker> => {
-    requireAdmin(req);
-    return createWorker(String(req.body?.name ?? ''));
+    const { user } = requireAdminDevice(req);
+    const created = createWorker(String(req.body?.name ?? ''));
+    logActivity('worker.pair', `${user.displayName} paired the worker ${created.worker.name}`, { userId: user.id, userName: user.displayName, severity: 'warning' });
+    return { ...created, worker: withCards(created.worker) };
   });
 
   app.patch<{ Params: { id: string }; Body: { name?: string } }>('/admin/workers/:id', async (req): Promise<TranscodeWorkerInfo> => {
     requireAdmin(req);
     const w = renameWorker(req.params.id, String(req.body?.name ?? ''));
     if (!w) throw notFound('No such worker');
-    return w;
+    return withCards(w);
   });
 
   app.delete<{ Params: { id: string } }>('/admin/workers/:id', async (req) => {

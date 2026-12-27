@@ -35,6 +35,8 @@ La vitesse d’envoi (upload) du serveur limite tous ceux qui regardent depuis l
 
 Si plusieurs personnes ont des coupures en même temps, le serveur est peut-être surchargé par des transcodages. Prévenez votre administrateur ; il peut consulter les sessions actives dans **Administration → Vue d’ensemble**.
 
+Quand l’ordinateur qui convertit un film n’est plus disponible, certains films s’arrêtent une fois un instant et reprennent au même endroit.
+
 ## Quand le serveur n’arrive pas à suivre : un réglage plus rapide {#faster-setting}
 
 Quand le serveur ne peut pas convertir un film au rythme de la lecture, il réagit de lui-même :

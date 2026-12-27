@@ -179,13 +179,13 @@ children, Home rows, search, My List and similar) leave it out to keep payloads 
 | DELETE 🔑 | `/playback/sessions/:sessionId` | | `{ ok: true }` (stop, kills transcode) |
 | GET 🔑 | `/stream/direct/:mediaId` | Range supported | file bytes |
 | GET 🔑 | `/stream/hls/:sessionId/master.m3u8` | | HLS playlist |
-| GET 🔑 | `/stream/hls/:sessionId/:segment` | | `segN.ts` (H.264, MPEG-TS) or `segN.m4s` + `init.mp4` (HEVC/AV1, fMP4; the playlist has `#EXT-X-MAP`) |
+| GET 🔑 | `/stream/hls/:sessionId/:segment` | | `segN.ts` (H.264, MPEG-TS) or `segN.m4s` + `init.mp4` (HEVC/AV1, fMP4; the playlist has `#EXT-X-MAP`), or a `segN_init.mp4` for each segment: see *A header with each part* below |
 | GET 🔑 | `/stream/subtitles/:mediaId/:index.vtt` | | WebVTT (also without extension) |
 | GET 🔑 | `/stream/subtitles/:mediaId/:index.{srt,ass,ssa,sup}` | `?partial=1` | The track in its original format for client-side renderers (SSA is served as ASS; `.sup` = raw PGS). Only the selected stream is extracted (cached per file version). With `partial=1` the response returns after ≤1.5 s with what has been read so far, cut at the last complete cue, plus `X-Subtitle-Complete: 0\|1` and `X-Subtitle-Progress: 0..1`; poll until complete. Bitmap tracks can't be converted to text (400) |
 | GET 🔑 | `/stream/subtitles/:mediaId/fonts` | | `SubtitleFont[]`: font attachments of the media file (MKV), for libass |
 | GET 🔑 | `/stream/subtitles/:mediaId/fonts/:name` | | the font file (`font/ttf`, `font/otf`, …) |
 | GET 🔑 | `/playback/bandwidth-test` | `?bytes=N` | `N` random (incompressible) bytes, clamped to 8 KiB…`streaming.bandwidthTestMaxBytes` (20 MB); `Cache-Control: no-store, no-transform`. Rate-limited per user (30 requests / 200 MB per minute → 429). Time the body to estimate throughput |
-| GET 🔑 | `/stream/hls/:sessionId/r<N>.m3u8`, `r<N>_seg<n>.ts\|m4s`, `r<N>_init.mp4` | | Adaptive transcodes: rendition playlists and segments referenced by `master.m3u8`. A segment can come with `X-Kinora-Converter`: see *Adaptive streaming* below |
+| GET 🔑 | `/stream/hls/:sessionId/r<N>.m3u8`, `r<N>_seg<n>.ts\|m4s`, `r<N>_init.mp4`, `r<N>_seg<n>_init.mp4` | | Adaptive transcodes: rendition playlists and segments referenced by `master.m3u8`. A segment can come with `X-Kinora-Converter`: see *Adaptive streaming* below |
 | GET 🔑 | `/stream/download/:itemId` | | original file as attachment (needs `allowDownloads`) |
 | GET 🛡️ | `/sessions` | | `ActiveSession[]` (`transcodeInfo.notes`: what there is to say about a film's conversion, in English: *"The segment disk is full"*, *"Faster setting used: …"*, *"Picture lowered to 720p: …"*, *"Reading the file is slower than playback: …"*, *"4K HDR is too much for this server's processor: …"*) |
 | DELETE 🛡️ | `/sessions/:id` | `?reason=` | `{ ok: true }` |
@@ -207,6 +207,12 @@ when the size changes in the middle of a stream with one variant, without a new 
 always with `adaptive: true`, the size of the picture is only changed by the client. The next film can start smaller for any client; `reasons` then has a line like
 *"Starting at 720p: this server could not keep up at 1080p"*.
 
+**A header with each part.** When a graphics card or a PC fails, another one can go on with a converted film. In fMP4 it writes another
+stream header, and may make another codec (H.264 instead of AV1). A client that can go on then says so with `headerPerPart: true`, also
+with `adaptive: true`. The playlist then has an `#EXT-X-MAP` line before every segment, with a header of its own: `seg5_init.mp4`, in
+Auto `r1_seg5_init.mp4`. Ask for a header together with its segment: the server takes the two as one request, and answers a header that
+doesn't come as it does the segment (see below). MPEG-TS has no such headers, and a HEVC film keeps one for the whole film for now.
+
 **Progress reports of a converted film.** `playbackRate` (0.25 to 4) when the player isn't at normal speed. `seeked: true` as soon as the
 viewer skips within the stream: only `positionMs`, `state` and `playbackRate` count then, nothing is saved, and an unknown session
 answers `{ ok: false }`.
@@ -214,7 +220,12 @@ answers `{ ok: false }`.
 **Segments that don't come.** For a converted film `/stream/hls/:sessionId/:segment` answers 503 `not_ready` with `Retry-After: 1` when
 the segment isn't there after 30 s (ask again), 503 `segment_disk_full` while the disk for segments is full (ask again later), 410
 `conversion_failed` when the server has given up (start again with another file or quality), and 416 `past_end` when the film ends before
-this segment (the file claims to be longer than it is).
+this segment (the file claims to be longer than it is). 410 `start_again`, also for a header: the film can't go on in this session,
+because what converts it has failed or is gone and nothing else can go on in the same stream; nothing is wrong with the file. Call
+`POST /playback/:itemId` again at the same place, with the same file, quality and tracks. Do so at once, but not for ever: Vibe's own
+players stop after 5 times in 10 minutes. The answer comes when the player has used up its film, as far as the server can tell by its
+requests and progress reports, or otherwise 15 s after it first asked for the missing segment. Until then that request waits, or gets
+503 `not_ready`. Segments that are finished, the playlist and progress reports go on working in the old session.
 
 **Client-rendered subtitles.** Send `subtitleFormats` (e.g. `["srt","vtt","ass","pgs"]`) with the playback request.
 Every `SubtitleTrack` then carries `format`, `codec`, `isImage`, `rawUrl` (original format) and, for ASS, `fontsUrl`;
@@ -300,8 +311,13 @@ browse, search, resume and play exactly like local media through `/items` and `/
 ## Hardware transcoding detection (🛡️)
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/admin/transcoding/detect` | | `{ report: HwDetectReport \| null }` — the last run in this server session |
-| POST | `/admin/transcoding/detect` | | `{ report: HwDetectReport }` — runs now (concurrent calls share one run; takes seconds to a minute) |
+| GET | `/admin/transcoding/detect` | | `{ report: HwDetectReport \| null, cardsAside? }` — the last run in this server session |
+| POST | `/admin/transcoding/detect` | | `{ report: HwDetectReport, cardsAside? }` — runs now (concurrent calls share one run; takes seconds to a minute) |
+
+`cardsAside: CardAsideInfo[]` (from 1.0.64) are this server's graphics cards that have failed in a film and get no new conversions until they
+pass a test of their own: `{ deviceKey, name, since, processor }`. `deviceKey` is that of the card's results in the report, `processor` says
+whether the computer's processor converts instead (never while a worker is offline or its processor can't make H.264, nor while another
+graphics card of the Advanced list takes the films). Each `TranscodeWorkerInfo` has the same list for its own cards.
 
 `HwDetectReport` = `{ ranAt, durationMs, platform, arch, ffmpeg: { version, hwaccels, encoders, filters }, devices: HwDevice[],
 methods: HwMethodResult[], recommendation: { id, hwAccel, device, gpuIndex, reason } }`. Each `HwMethodResult` has `available`

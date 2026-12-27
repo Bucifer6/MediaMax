@@ -227,7 +227,7 @@ Step-by-step guides, hardware transcoding, upgrades and backups are in **[docs/I
 <details>
 <summary><b>From source</b></summary>
 
-Requires **Node.js 22.5+** and **FFmpeg** on the PATH.
+Requires **Node.js 22.5+** and **FFmpeg 5.0+** on the PATH.
 
 ```bash
 npm install
@@ -253,7 +253,7 @@ The server listens on port **8484** and serves the web app and API. For developm
 | `VIBE_DATA` | `./data` ([binaries and Docker](docs/INSTALL.md#where-your-data-lives-and-backups) differ) | Database, caches, branding assets, logs |
 | `VIBE_TRANSCODE_DIR` | `$DATA/transcodes` | HLS segment scratch space (a RAM disk is ideal) |
 | `VIBE_RECORDINGS` | `$DATA/recordings` | DVR output folder |
-| `VIBE_FFMPEG` / `VIBE_FFPROBE` | bundled, else on the PATH | Custom binaries (e.g. jellyfin-ffmpeg) |
+| `VIBE_FFMPEG` / `VIBE_FFPROBE` | bundled, else on the PATH | Custom binaries, FFmpeg 5.0 or newer (e.g. jellyfin-ffmpeg) |
 | `VIBE_PIPER` / `VIBE_WHISPER` / `VIBE_COMSKIP` | `piper` / the downloaded whisper.cpp, else `whisper-cli` / `comskip` on the PATH | Helper programs for the Piper voice, automatic subtitles and DVR ad detection. Only settable here: admin pages can't choose a program for the server to run |
 | `VIBE_HWACCEL` | `none` | Initial hardware accelerator |
 | `VIBE_TRUSTED_PROXIES` | loopback + private ranges | Proxies whose `X-Forwarded-*` headers are trusted |

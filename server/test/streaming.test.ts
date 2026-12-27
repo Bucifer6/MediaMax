@@ -127,6 +127,15 @@ test('rendition playlist: identical segment grid for every rendition', () => {
   assert.match(abr.renditionPlaylist('r0_', 8, 4, 'm4s', true, '?q'), /#EXT-X-MAP:URI="r0_init\.mp4\?q"/);
 });
 
+test('rendition playlist: one header for all parts, or one with each of them; MPEG-TS has none', () => {
+  const headers = (list: string) => [...list.matchAll(/^#EXT-X-MAP:URI="(.+)"$/gm)].map((m) => m[1]);
+  const each = abr.renditionPlaylist('r0_', 8, 4, 'm4s', true, '?q', true);
+  assert.deepEqual(headers(each), ['r0_seg0_init.mp4?q', 'r0_seg1_init.mp4?q']);
+  assert.match(each, /^#EXT-X-MAP:URI="r0_seg1_init\.mp4\?q"\n#EXTINF:4\.000,\nr0_seg1\.m4s\?q$/m, 'right before its part');
+  assert.deepEqual(headers(abr.renditionPlaylist('r0_', 8, 4, 'm4s', true, '?q')), ['r0_init.mp4?q']);
+  assert.deepEqual(headers(abr.renditionPlaylist('r0_', 8, 4, 'ts', false, '?q', true)), []);
+});
+
 test('segment alignment: a rendition started at segment N seeks to N×seg with keyframes forced on the segment grid', () => {
   const opts = {
     input: '/media/x.mkv', startSec: 0, durationSec: 600, mode: 'transcode' as const, audioIndex: null, audioCopy: false, videoCopy: false,
@@ -282,10 +291,6 @@ test('rendition manager: one encoder session (or no hardware room) → restart-s
   await full.segment(3, 12);
   assert.deepEqual(FakeJob.log, ['start r1@10', 'stop r1', 'start r3@12']);
   full.stop();
-  assert.equal(abr.sessionEncoderLimit('v4l2m2m'), 1);
-  assert.equal(abr.sessionEncoderLimit('vaapi'), 2);
-  assert.equal(abr.hardwareHasRoom(7, 'nvenc'), true);
-  assert.equal(abr.hardwareHasRoom(8, 'nvenc'), false);
 });
 
 test('rendition requests: file names map to playlists, segments and init', async () => {

@@ -24,7 +24,7 @@ const { updateSettings } = await import('../src/services/settings.ts');
 const { converterSpawn, filmTiming } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { PAUSE_WORDS, REMOVE, listenedTo, sleep, until } = await import('./film-fake.ts');
+const { PAUSE_WORDS, REMOVE, begins, listenedTo, sleep, until } = await import('./film-fake.ts');
 const { FILM, ask, cleanup, filmJob, onCard, said, stuckAfter, workerJob } = await import('./film-jobs.ts');
 
 /* ---------------------------------- the jobs ---------------------------------- */
@@ -50,6 +50,8 @@ class Hand {
     this.asked++;
     return this.ms;
   }
+  nothingSent = false;
+  next() { return null; }
 }
 type Who = Omit<FilmFor, 'hand'> & { hand: Hand };
 /** Whose film it is: that of a new viewer, who began to watch so many seconds ago. */
@@ -221,7 +223,7 @@ for (const held of [true, false]) {
     assert.deepEqual(f.runs[0].sent, held ? ['p', 'u'] : []);
     await until('the end of its run', () => f.fake.ends.some((e) => e.code));
     if (held) {
-      await until('the next one', () => f.fake.runs.length === 3, 2000);
+      await begins('the next one', f.fake, 3, 2000);
       assert.deepEqual([f.fake.runs[2].from, job.info!.hwAccel], [4, 'none']);
       assert.match(job.info!.hwFallback ?? '', /nvenc failed, used software: Conversion failed!/);
     } else {
@@ -642,6 +644,24 @@ test('a player says that it can take another size of the picture at any time: on
     const s = await d.play(id, { midFilmSize: played });
     assert.ok(s.job === job, 'the prepared one');
     assert.equal(job.opts.film!.midFilm, !!played);
+  }
+});
+
+test('a player says that every part may bring its own header: only true counts, in Auto as well, and it changes nothing about the start', async () => {
+  listenedTo(() => ({ FAKE_PART_MS: 50 }));
+  const d = device();
+  const id = title();
+  const says = async (headerPerPart?: unknown, adaptive?: boolean) => (await d.play(id, { headerPerPart, adaptive } as Partial<PlaybackRequest>)).job!.opts.film!.headerPerPart;
+  assert.deepEqual([await says(true), await says(false), await says('true'), await says(1), await says(null), await says()], [true, false, false, false, false, false]);
+  assert.equal(await says(true, true), true);
+  // What Play says counts, not what the page said that prepared the film.
+  for (const [prepared, played] of [[undefined, true], [true, undefined]] as const) {
+    assert.equal((await d.prepare(id, { headerPerPart: prepared })).warm, 'job');
+    const { job } = warmSlots.entries()[0].job.spawned;
+    assert.equal(job.opts.film!.headerPerPart, !!prepared);
+    const s = await d.play(id, { headerPerPart: played });
+    assert.ok(s.job === job, 'the prepared one');
+    assert.equal(job.opts.film!.headerPerPart, !!played);
   }
 });
 

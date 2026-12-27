@@ -7,7 +7,10 @@ import { PAST_END, type FatalCause } from './hlsRecovery';
 
 /** `shown`: this file has shown a picture in this film. `gone`: see `fileGone`. 'end': the film is over where what is loaded ends (`watchEnd`). */
 export function afterStreamFailure(o: FatalCause & { shown: boolean; gone?: boolean; canReconnect: () => boolean }): 'end' | 'file' | 'reconnect' | 'error' {
-  return o.status === PAST_END ? 'end' : afterFailure({ shown: o.shown, decode: !!o.decode, gone: o.gone, canReconnect: o.canReconnect });
+  if (o.status === PAST_END) return 'end';
+  // The server asks for it, so it is no matter of the file, also before a picture.
+  if (o.again) return o.canReconnect() ? 'reconnect' : 'error';
+  return afterFailure({ shown: o.shown, decode: !!o.decode, gone: o.gone, canReconnect: o.canReconnect });
 }
 
 type Loaded = Pick<HTMLMediaElement, 'currentTime'> & { readonly buffered: Pick<TimeRanges, 'length' | 'start' | 'end'> };

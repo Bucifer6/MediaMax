@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react';
-import type { HwDetectReport, HwMethodResult, HwTestResult, ServerSettings } from '@mediamax/shared';
+import { useEffect, useRef, useState } from 'react';
+import type { CardAsideInfo, HwDetectReport, HwMethodResult, HwTestResult, ServerSettings } from '@mediamax/shared';
 import { http } from '../api/client';
 import { useToast } from '../state/toast';
 import { Badge, Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
 import '../styles/hwdetect.css';
+import { askAgain, withReport, type AskAgain } from './askAgain';
+import { CardsAside } from './CardsAside';
 import { deviceFromMethod } from './TranscodeTargets';
-import { hwLabel, hwText } from '../utils/hwText';
+import { hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits } from '../utils/hwText';
 
 type T = ServerSettings['transcoding'];
+/** What the server answers: its report, and those of its cards that are set aside. */
+interface Detected { report: HwDetectReport | null; cardsAside?: CardAsideInfo[] }
 
 /** True when this result card describes the accelerator and device currently set in the form (Advanced: in the list). */
 function isCurrent(m: HwMethodResult, t: T) {
@@ -35,19 +39,21 @@ function Test({ label, r }: { label: string; r: HwTestResult | null }) {
   );
 }
 
-function Card({ m, current, onUse, advanced }: { m: HwMethodResult; current: boolean; onUse: () => void; advanced?: boolean }) {
-  const tm = m.toneMapping;
+function Card({ m, current, onUse, advanced, aside, recommended }: { m: HwMethodResult; current: boolean; onUse: () => void; advanced?: boolean; aside: boolean; recommended: boolean }) {
+  const tm = hwToneMapping(m.toneMapping);
+  // (That its test went well doesn't say that it works now.)
+  const badge = m.works && aside ? null : hwBadge(m);
   return (
-    <div className={`hwd-card${m.works ? '' : ' hwd-card-off'}${m.recommended ? ' hwd-card-rec' : ''}`}>
+    <div className={`hwd-card${m.works ? '' : ' hwd-card-off'}${recommended ? ' hwd-card-rec' : ''}`}>
       <div className="hwd-head">
         <div>
           <div className="hwd-title">{hwLabel(m.label)}</div>
           <div className="muted hwd-dev">{[m.deviceName, m.device, m.gpuIndex != null ? `GPU ${m.gpuIndex}` : null, m.qsvApi === 'dxva2' ? 'DXVA2' : null].filter(Boolean).join(' · ') || '—'}</div>
         </div>
         <div className="hwd-badges">
-          {m.recommended && <Badge tone="primary">{tr('admin.hardwareDetect.recommended')}</Badge>}
+          {recommended && <Badge tone="primary">{tr('admin.hardwareDetect.recommended')}</Badge>}
           {current && <Badge tone="accent">{advanced ? tr('admin.hardwareDetect.inList') : tr('admin.hardwareDetect.inUse')}</Badge>}
-          <Badge tone={m.works ? 'success' : m.available ? 'danger' : 'muted'}>{m.works ? tr('admin.hardwareDetect.works') : m.available ? tr('admin.serverImport.failed') : tr('admin.hardwareDetect.notAvailable')}</Badge>
+          {badge && <Badge tone={badge.tone}>{badge.text}</Badge>}
         </div>
       </div>
       {m.available ? (
@@ -58,14 +64,14 @@ function Card({ m, current, onUse, advanced }: { m: HwMethodResult; current: boo
           <Test label={m.hwAccel === 'none' ? tr('admin.hardwareDetect.decodeEncode') : tr('admin.hardwareDetect.hardwareDecodeEncode')} r={m.decode} />
           <Test label={tr('admin.hardwareDetect.10BitHevcDecode')} r={m.tenBit} />
           <Test label={tr('admin.hardwareDetect.gpuBurnIn')} r={m.overlay ?? null} />
-          <li className="hwd-test" title={tm.tried.map((x) => `${x.path}: ${x.works ? tr('admin.hardwareDetect.works') : x.error && hwText(x.error)}`).join('\n')}>
-            <Icon name={tm.path ? 'check' : 'x'} size={14} className={tm.path ? 'hwd-success' : 'hwd-danger'} />
+          <li className="hwd-test" title={m.toneMapping.tried.map((x) => `${x.path}: ${x.works ? tr('admin.hardwareDetect.works') : x.error && hwText(x.error)}`).join('\n')}>
+            <Icon name={tm.tone === 'success' ? 'check' : tm.tone === 'muted' ? 'minus' : 'x'} size={14} className={`hwd-${tm.tone}`} />
             <span>{tr('admin.hardwareDetect.hdrSdrToneMapping')}</span>
-            <span className="muted">{tm.path ?? (tm.tried.length ? tr('admin.hardwareDetect.noneWorks') : tr('admin.hardwareDetect.notTested'))}</span>
+            <span className="muted">{tm.text}</span>
           </li>
         </ul>
       ) : null}
-      {m.error && !m.works && <p className="hwd-error">{hwText(m.error)}</p>}
+      {m.error && !m.works && !hwWaits(m) && <p className="hwd-error">{hwText(m.error)}</p>}
       {m.notes.map((n) => <p key={n} className="muted hwd-note">{hwText(n)}</p>)}
       {m.works && !current && (
         <button type="button" className="btn btn-sm hwd-use" onClick={onUse}><Icon name={advanced ? 'plus' : 'check'} size={14} /> {advanced ? tr('admin.hardwareDetect.addToList') : tr('admin.hardwareDetect.useThis')}</button>
@@ -75,23 +81,34 @@ function Card({ m, current, onUse, advanced }: { m: HwMethodResult; current: boo
 }
 
 /** Server settings → Transcoding: run the hardware detection and apply a working method. */
-/** `onReport`: a new detection finished (the entry list above offers its GPUs at once). */
+/** `onReport`: there is another report (the entry list above offers its GPUs at once). */
 export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (patch: Partial<T>) => void; onReport?: (r: HwDetectReport) => void }) {
   const toast = useToast();
-  const [report, setReport] = useState<HwDetectReport | null>(null);
+  const [{ report, cardsAside }, setDetected] = useState<Detected>({ report: null });
   const [running, setRunning] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const asks = useRef<AskAgain<Detected> | null>(null);
+  const shown = useRef<Detected>({ report: null });
 
+  const show = (answer: Detected) => {
+    const before = shown.current;
+    const now = (shown.current = withReport(before, answer));
+    setDetected(now);
+    // (Not with every answer: that draws the whole page again, also a field in which something is just being typed.)
+    if (now.report && JSON.stringify(now.report) !== JSON.stringify(before.report)) onReport?.(now.report);
+  };
+  // A card that has failed is tested again by itself, so what is known of the cards changes while the page is open. (As often as
+  // RemoteWorkers asks for the workers.)
   useEffect(() => {
-    http.get<{ report: HwDetectReport | null }>('/admin/transcoding/detect').then((r) => setReport(r.report)).catch(() => {});
+    asks.current = askAgain(() => http.get<Detected>('/admin/transcoding/detect'), show, 5000);
+    return asks.current.stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const run = async () => {
     setRunning(true);
     try {
-      const r = await http.post<{ report: HwDetectReport }>('/admin/transcoding/detect');
-      setReport(r.report);
-      onReport?.(r.report);
+      asks.current?.newest(await http.post<Detected>('/admin/transcoding/detect'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -117,6 +134,7 @@ export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (p
   const methods = report?.methods ?? [];
   const visible = showAll ? methods : methods.filter((m) => m.available);
   const hidden = methods.length - visible.length;
+  const reason = report && hwReason(report, cardsAside);
 
   return (
     <section className="hwd">
@@ -133,11 +151,12 @@ export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (p
           {running ? <Spinner size={16} /> : <Icon name={report ? 'refresh' : 'zap'} size={16} />} {report ? tr('admin.hardwareDetect.reRunDetection') : tr('admin.hardwareDetect.detectHardware')}
         </button>
       </div>
+      {reason && <p className="hwd-rec"><Icon name="info" size={14} /> {reason}</p>}
+      <CardsAside cards={cardsAside} where="server" />
       {report && (
         <>
-          <p className="hwd-rec"><Icon name="info" size={14} /> {hwText(report.recommendation.reason)}</p>
           <div className="hwd-grid">
-            {visible.map((m) => <Card key={m.id} m={m} current={isCurrent(m, value)} onUse={() => use(m)} advanced={value.mode === 'advanced'} />)}
+            {visible.map((m) => <Card key={m.id} m={m} current={isCurrent(m, value)} onUse={() => use(m)} advanced={value.mode === 'advanced'} aside={hwAside(m, cardsAside)} recommended={hwRecommended(m, cardsAside)} />)}
           </div>
           {(hidden > 0 || showAll) && (
             <button type="button" className="btn btn-sm hwd-more" onClick={() => setShowAll(!showAll)}>

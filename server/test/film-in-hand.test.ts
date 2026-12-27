@@ -323,6 +323,31 @@ test('the position is up to a part beside what was sent: it counts as its edge; 
   assert.equal(at(56), 8);
 });
 
+test('nothing sent since the start or a skip, and the part that comes after what the player has', () => {
+  const h = new FilmInHand(4000, 0);
+  const now = () => [h.nothingSent, h.next()];
+  assert.deepEqual(now(), [true, null]);
+  h.asked(0);
+  assert.deepEqual(now(), [true, null], 'asked for is not sent');
+  h.sent(0, 4000);
+  h.sent(4000, 8000);
+  assert.deepEqual(now(), [false, null], 'the player has not said where it is');
+  h.position(1000, true, 1, 0);
+  assert.deepEqual(now(), [false, 2]);
+  h.sent(12_000, 16_000);
+  assert.deepEqual(now(), [false, 2], 'one in between is still on its way');
+  h.started(0, 400_000);
+  h.asked(400_000);
+  assert.deepEqual(now(), [true, null]);
+  h.position(5000, true, 1, 0);
+  assert.deepEqual(now(), [true, null], 'a report from before the skip, which names the old place');
+  h.position(401_000, true, 1, 0);
+  assert.deepEqual(now(), [true, 100], 'the one that it waits for');
+  // The film ends one second after its last part has begun.
+  h.sent(400_000, 401_000);
+  assert.deepEqual(now(), [false, 101]);
+});
+
 /* --------------------------------- skipping --------------------------------- */
 
 test('which request is a skip: more than two parts back, or more than one beyond those that wait for the run', () => {

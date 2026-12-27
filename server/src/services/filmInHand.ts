@@ -96,6 +96,24 @@ export class FilmInHand {
   }
 
   /**
+   * The player has nothing since the last start or skip, wherever it says that it is: nothing has gone out, or it has asked for all of
+   * it again.
+   */
+  get nothingSent(): boolean {
+    // (A part that was asked for leaves an empty stretch.)
+    return this.stretches.every((s) => s.from === s.until);
+  }
+
+  /**
+   * The part after the film that the player has where the viewer is, counted from the start of the film; null: unknown.
+   * (Only the film's last part can be shorter than the others.)
+   */
+  next(): number | null {
+    const s = this.place && this.around(this.place);
+    return s ? Math.ceil(s.until / this.partMs) : null;
+  }
+
+  /**
    * In ms; null: unknown. It is measured in the stretch that holds the reported position, not up to the last part sent: a
    * part in between can still be on its way, and a report that was sent just before a skip names the old place.
    */
@@ -109,7 +127,7 @@ export class FilmInHand {
 
   /**
    * The value before the start, skip or change of quality that is going on now, for the player can throw most of it away with that.
-   * (Of a change that begins with the stream header of the new quality it is the value itself: only parts are told of here.)
+   * (When a change begins with the one header for all parts of the new quality, it is the value itself: that isn't told of here.)
    */
   before(now: number): number | null {
     return now - this.startedAt < SAME_REQUEST_MS ? this.had : this.value(now);

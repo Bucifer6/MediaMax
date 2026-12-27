@@ -3,8 +3,9 @@
  * hardware detection with "use this", the Advanced-mode entry list, tone mapping and paired remote workers.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Share, TextInput, View } from 'react-native';
+import { ActivityIndicator, Share, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import type {
+  CardAsideInfo,
   CreatedTranscodeWorker,
   EncoderProfile,
   HwDetectReport,
@@ -27,12 +28,29 @@ import { Icon } from '@/components/Icon';
 import { SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { moveItem } from './form';
-import { conditionCount, deviceFromMethod, hwLabel, hwText, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
+import { asideSince, cardAsideText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
 import { Actions, Badge, Badges, Card, confirmAction, Heading, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
 import { useTheme } from '@/theme';
 import { t as tr, type MessageKey } from '@/i18n';
 
 type Transcoding = ServerSettings['transcoding'];
+
+/** The graphics cards of a computer, or of this server, that are set aside: a line for each. */
+function CardsAside({ cards = [], where, style }: { cards?: CardAsideInfo[]; where: 'computer' | 'server'; style?: StyleProp<ViewStyle> }) {
+  const t = useTheme();
+  return (
+    <>
+      {cards.map((c, i) => (
+        <View key={i} style={[{ flexDirection: 'row', gap: 6, alignItems: 'flex-start' }, style]}>
+          <Icon name="alert-circle-outline" size={15} color={t.colors.warning} />
+          <T variant="small" style={{ flex: 1 }}>
+            {cardAsideText(c, asideSince(c.since), where)}
+          </T>
+        </View>
+      ))}
+    </>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* Hardware detection                                                  */
@@ -54,12 +72,14 @@ function TestLine({ label, r }: { label: string; r: HwTestResult | null | undefi
   );
 }
 
-function MethodCard({ m, current, advanced, onUse }: { m: HwMethodResult; current: boolean; advanced: boolean; onUse: () => void }) {
+function MethodCard({ m, current, advanced, aside, recommended, onUse }: { m: HwMethodResult; current: boolean; advanced: boolean; aside: boolean; recommended: boolean; onUse: () => void }) {
   const t = useTheme();
-  const tm = m.toneMapping;
+  const tm = hwToneMapping(m.toneMapping);
+  // (That its test went well doesn't say that it works now.)
+  const badge = m.works && aside ? null : hwBadge(m);
   const where = [m.deviceName, m.device, m.gpuIndex != null ? `GPU ${m.gpuIndex}` : null, m.qsvApi === 'dxva2' ? 'DXVA2' : null].filter(Boolean).join(' · ');
   return (
-    <Card style={{ opacity: m.works ? 1 : 0.75, borderWidth: m.recommended ? 1.5 : 0, borderColor: t.colors.primary }}>
+    <Card style={{ opacity: m.works ? 1 : 0.75, borderWidth: recommended ? 1.5 : 0, borderColor: t.colors.primary }}>
       <View style={{ gap: 2 }}>
         <T weight="700">{hwLabel(m.label)}</T>
         <T variant="small" tone="muted">
@@ -67,9 +87,9 @@ function MethodCard({ m, current, advanced, onUse }: { m: HwMethodResult; curren
         </T>
       </View>
       <Badges>
-        {m.recommended ? <Badge label={tr('admin.hardwareDetect.recommended')} tone="primary" /> : null}
+        {recommended ? <Badge label={tr('admin.hardwareDetect.recommended')} tone="primary" /> : null}
         {current ? <Badge label={advanced ? tr('admin.hardwareDetect.inList') : tr('admin.hardwareDetect.inUse')} tone="primary" /> : null}
-        <Badge label={m.works ? tr('admin.hardwareDetect.works') : m.available ? tr('admin.serverImport.failed') : tr('admin.hardwareDetect.notAvailable')} tone={m.works ? 'success' : m.available ? 'danger' : 'muted'} />
+        {badge ? <Badge label={badge.text} tone={badge.tone} /> : null}
       </Badges>
       {m.available ? (
         <View style={{ gap: 3 }}>
@@ -80,15 +100,15 @@ function MethodCard({ m, current, advanced, onUse }: { m: HwMethodResult; curren
           <TestLine label={tr('admin.hardwareDetect.10BitHevcDecode')} r={m.tenBit} />
           <TestLine label={tr('admin.hardwareDetect.gpuBurnIn')} r={m.overlay ?? null} />
           <View style={{ flexDirection: 'row', gap: 6 }}>
-            <Icon name={tm.path ? 'checkmark' : 'close'} size={15} color={tm.path ? t.colors.success : t.colors.danger} />
+            <Icon name={tm.tone === 'success' ? 'checkmark' : tm.tone === 'muted' ? 'remove' : 'close'} size={15} color={tm.tone === 'success' ? t.colors.success : tm.tone === 'muted' ? t.colors.textMuted : t.colors.danger} />
             <T variant="small" style={{ flex: 1 }}>
               {tr('admin.hardwareDetect.hdrSdrToneMapping')}
-              <T variant="small" tone="muted">{`  ${tm.path ?? (tm.tried.length ? tr('admin.hardwareDetect.noneWorks') : tr('admin.hardwareDetect.notTested'))}`}</T>
+              <T variant="small" tone="muted">{`  ${tm.text}`}</T>
             </T>
           </View>
         </View>
       ) : null}
-      {m.error && !m.works ? (
+      {m.error && !m.works && !hwWaits(m) ? (
         <T variant="small" tone="danger">
           {hwText(m.error)}
         </T>
@@ -107,8 +127,14 @@ function MethodCard({ m, current, advanced, onUse }: { m: HwMethodResult; curren
   );
 }
 
+/** What Detect hardware answers: the server's report, and those of its cards that are set aside. */
+export interface Detected {
+  report: HwDetectReport | null;
+  cardsAside?: CardAsideInfo[];
+}
+
 /** Detect hardware: runs test transcodes on the server and offers each working method. */
-export function HardwareDetectPanel({ value, report, onReport, onUse }: { value: Transcoding; report: HwDetectReport | null; onReport: (r: HwDetectReport) => void; onUse: (patch: Partial<Transcoding>) => void }) {
+export function HardwareDetectPanel({ value, detected: { report, cardsAside }, onDetected, onUse }: { value: Transcoding; detected: Detected; onDetected: (r: Detected) => void; onUse: (patch: Partial<Transcoding>) => void }) {
   const admin = useAdminApi();
   const t = useTheme();
   const [running, setRunning] = useState(false);
@@ -118,7 +144,7 @@ export function HardwareDetectPanel({ value, report, onReport, onUse }: { value:
   const run = async () => {
     setRunning(true);
     try {
-      onReport((await admin.runHwDetect()).report);
+      onDetected(await admin.runHwDetect());
     } catch (e) {
       showError(e);
     } finally {
@@ -138,6 +164,7 @@ export function HardwareDetectPanel({ value, report, onReport, onUse }: { value:
     onUse(patch);
     notify(tr('admin.hardwareDetect.labelSelectedSaveChanges', { label: hwLabel(m.label) }));
   };
+  const reason = report && hwReason(report, cardsAside);
   const methods = report?.methods ?? [];
   const visible = showAll ? methods : methods.filter((m) => m.available);
   const hidden = methods.length - visible.length;
@@ -153,11 +180,12 @@ export function HardwareDetectPanel({ value, report, onReport, onUse }: { value:
             ? tr('admin.hardwareDetect.lastRunFfmpegS', { toLocaleTimeString: new Date(report.ranAt).toLocaleTimeString(), value: report.ffmpeg.version ?? '?', value2: (report.durationMs / 1000).toFixed(1) })
             : tr('admin.hardwareDetect.findsGpusAndRuns')}
       </Note>
+      {reason ? <Note tone={reason.tone}>{reason.text}</Note> : null}
+      <CardsAside cards={cardsAside} where="server" style={{ paddingHorizontal: t.space.sm }} />
       {report ? (
         <>
-          <Note tone="success">{hwText(report.recommendation.reason)}</Note>
           {visible.map((m) => (
-            <MethodCard key={m.id} m={m} current={isCurrentMethod(m, value)} advanced={advanced} onUse={() => use(m)} />
+            <MethodCard key={m.id} m={m} current={isCurrentMethod(m, value)} advanced={advanced} aside={hwAside(m, cardsAside)} recommended={hwRecommended(m, cardsAside)} onUse={() => use(m)} />
           ))}
           <Actions>
             {hidden > 0 || showAll ? (
@@ -519,7 +547,7 @@ export function RemoteWorkersPanel({ workers, reload }: { workers: TranscodeWork
         <Note>{tr('admin.workers.none')}</Note>
       ) : (
         workers.map((w) => {
-          const working = (w.report?.methods ?? []).filter((m) => m.works);
+          const working = (w.report?.methods ?? []).filter((m) => m.works && !hwAside(m, w.cardsAside));
           return (
             <Card key={w.id}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
@@ -542,6 +570,7 @@ export function RemoteWorkersPanel({ workers, reload }: { workers: TranscodeWork
                   ? tr('admin.workers.works', { list: working.map((m) => `${hwLabel(m.label)}${m.deviceName && m.hwAccel !== 'none' ? ` (${m.deviceName})` : ''}`).join(', ') || tr('admin.hardwareDetect.none') })
                   : tr('admin.workers.noReport')}
               </T>
+              <CardsAside cards={w.cardsAside} where="computer" />
             </Card>
           );
         })

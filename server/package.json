@@ -1,6 +1,6 @@
 {
   "name": "@mediamax/server",
-  "version": "1.0.63",
+  "version": "1.0.64",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -21,7 +21,8 @@
     "@mediamax/shared": "*",
     "fast-xml-parser": "^5.12.1",
     "fastify": "^5.12.10",
-    "sax": "^2.0.0"
+    "sax": "^2.0.0",
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

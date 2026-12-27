@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { smallerHeight } from '../src/services/keepUp.ts';
+import { smallerHeight, speedMemory } from '../src/services/keepUp.ts';
 import type { FilmFor } from '../src/services/room.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import type { Job } from './film-jobs.ts';
@@ -19,6 +19,7 @@ const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { disk } = await import('../src/services/readTest.ts');
 const { getSettings } = await import('../src/services/settings.ts');
 const { filmNotes, filmTiming } = await import('../src/services/transcoder.ts');
+const reg = await import('../src/services/workers/registry.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
 const { PAUSE_WORDS, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
 const { FILM, FMP4, ask, cleanup, filmJob, onCard, said, workerJob } = await import('./film-jobs.ts');
@@ -674,7 +675,7 @@ const LADDER = [720, 480, 360].map((height, id) => ({ id, height, width: height 
 for (const why of ['the player has settled on another one', 'a third one is asked for']) {
   test(`in Auto it stays with the quality, also when that is stopped because ${why}`, async () => {
     const runs = standIns();
-    const m = createRenditionManager(`film-${process.pid}-auto-${++autos}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0, { otherEncoders: () => 0 });
+    const m = createRenditionManager(`film-${process.pid}-auto-${++autos}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0);
     cleanup.push(() => m.stop());
     /** The player gets these parts in this quality. */
     const gets = async (id: number, ...parts: number[]) => {
@@ -766,6 +767,79 @@ test('a worker\'s entry with a speed of its own: nothing to make faster', async 
   asksFor(w.job, 14);
   pass(1000);
   assert.deepEqual([w.presets(), said(w.job, STEP)], [['superfast'], []]);
+});
+
+/** A film on a worker that says what it waits for. Its player runs short, and could take a smaller picture. */
+async function talkingWorker(name: string) {
+  standIns();
+  const files = sharedDisk();
+  const w = await workerJob(name, { ...BIG, film: { ...filmOf(short()), midFilm: true } }, { runs: [] });
+  w.job.start(0);
+  const says = (waitsFor: 'network' | 'converter') => reg.onWorkerMessage(w.worker.id, { type: 'job.alive', jobId: w.starts().at(-1).jobId, waitsFor });
+  /** These parts arrive at so many times the film's speed. The player asks for each before it is begun. */
+  const sends = async (first: number, last: number, speed: number) => {
+    for (let n = first; n <= last; n++) {
+      const part = w.job.waitForSegment(n);
+      pass(4000 / speed);
+      await w.put(n, 'a part'.padEnd(300));
+      allLook();
+      await part;
+    }
+  };
+  const presets = () => w.starts().map((m) => option(m, '-preset'));
+  /** What the next film there begins with. */
+  const next = () => speedMemory.level(`worker:${name}`, { codec: 'h264', above1080: false, hdr: false, burnIn: false }, 1);
+  return { ...w, files, says, sends, presets, next };
+}
+
+test('the line to its worker is what is slow: no other run, no part is timed, and the next films learn nothing', async () => {
+  const w = await talkingWorker('Far shed');
+  w.says('network');
+  await w.sends(0, 7, 0.7);
+  asksFor(w.job, 8);
+  pass(1000);
+  assert.deepEqual([w.presets(), said(w.job, STEP), w.job.info!.notes, w.next()], [['veryfast'], [], undefined, { faster: false, height: null }]);
+  assert.equal(meter(w.job).averageUpTo(160), null);
+});
+
+test('its converter is: the faster setting, also for the next films there, and never a smaller picture', async () => {
+  const w = await talkingWorker('Weak shed');
+  w.says('converter');
+  await w.sends(0, 2, 0.7);
+  asksFor(w.job, 3);
+  assert.deepEqual([w.first(), w.presets(), w.job.info!.notes], [[0, 3], ['veryfast', 'superfast'], [NOTE]]);
+  w.says('converter');
+  await w.sends(3, 14, 0.7);
+  assert.ok(meter(w.job).behind(1) > 5);
+  assert.deepEqual([w.first(), said(w.job, SMALLER), w.files.asked, w.next()], [[0, 3], [], 0, { faster: true, height: null }]);
+});
+
+test('the line gets slow just when the faster setting is due: that waits until it is fast again', async () => {
+  const w = await talkingWorker('Shed at the edge');
+  w.says('converter');
+  await w.sends(0, 2, 0.7);
+  w.says('network');
+  await w.sends(3, 4, 0.7);
+  assert.deepEqual([w.first(), meter(w.job).behind(1.1)], [[0], 2]);
+  w.says('converter');
+  asksFor(w.job, 5);
+  assert.deepEqual([w.first(), w.presets()], [[0, 5], ['veryfast', 'superfast']]);
+});
+
+test('the line to its worker was slow for a while: what arrived then, and what was begun then, doesn\'t count once it is fast again', async () => {
+  const w = await talkingWorker('Shed with a weak line');
+  w.says('network');
+  await w.sends(0, 3, 0.7);
+  // The part after those was begun before that.
+  w.says('converter');
+  await w.sends(4, 4, 0.5);
+  assert.equal(meter(w.job).averageUpTo(160), null);
+  await w.sends(5, 8, 1.25);
+  asksFor(w.job, 9);
+  pass(1000);
+  assert.deepEqual([meter(w.job).measured.film, meter(w.job).behind(1.1)], [16, 0]);
+  near(meter(w.job).averageUpTo(160), 1.25, 'the average');
+  assert.deepEqual([w.presets(), said(w.job, STEP), w.next()], [['veryfast'], [], { faster: false, height: null }]);
 });
 
 /* -------------------------------- fMP4, and the notes ------------------------------- */
@@ -1194,7 +1268,7 @@ for (const [what, o] of [
 
 test('in Auto each quality is one of several', () => {
   const runs = standIns();
-  const m = createRenditionManager(`film-${process.pid}-auto-${++autos}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0, { otherEncoders: () => 0 });
+  const m = createRenditionManager(`film-${process.pid}-auto-${++autos}`, { ...FILM, film: filmOf(short()) }, LADDER, 0, 0);
   cleanup.push(() => m.stop());
   assert.deepEqual([(m.activeJob as Job).opts.adaptive, runs.length], [true, 1]);
 });

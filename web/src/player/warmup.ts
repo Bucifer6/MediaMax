@@ -15,7 +15,7 @@ import { api } from '../api/endpoints';
 import { getToken } from '../api/client';
 import { getDeviceId } from '../api/device';
 import { DEFAULT_PREFERENCES } from '../theme/defaults';
-import { midFilmSize, profileWithBitrate } from './deviceProfile';
+import { headerPerPart, midFilmSize, profileWithBitrate } from './deviceProfile';
 import { capabilitiesReady } from './capabilities';
 import { audioCaps, audioCapsReady } from './audioCaps';
 import { comfortRequest, deviceComforts } from './audioFx';
@@ -51,6 +51,7 @@ export async function warmRequest(item: Item, user: User | null) {
     profile: profileWithBitrate,
     comforts: comfortRequest(deviceComforts(user?.preferences, getDeviceId()), audioCaps()?.webAudioFx ?? false),
     midFilmSize: midFilmSize(),
+    headerPerPart: headerPerPart(),
   });
 }
 

@@ -155,7 +155,7 @@ test('slower than the film no more: once it has caught up, and after a skip unti
 
 /** A film on the processor whose player runs short, 2 s behind 1.1x. */
 const SLOW: KeepUpView = {
-  cpu: true, remote: false, preset: 'veryfast', fmp4: false, faster: false, behind11: 2, behind10: 0, average16s: null, average160s: 1.05,
+  cpu: true, remote: false, slowLine: false, preset: 'veryfast', fmp4: false, faster: false, behind11: 2, behind10: 0, average16s: null, average160s: 1.05,
   seemsSlower: false, slower: false, helped: false, ahead: false, short: true, asksWithoutReports: false, roomTried: false, reading: 'untested', midFilm: false, adaptive: false, height: 1080, stepsDown: 0,
   learned: { faster: false, height: null },
 };
@@ -168,6 +168,7 @@ for (const [what, view, expected] of [
   ['less than 2 s behind', { behind11: 1.9 }, 'nothing'],
   ['a graphics card', { cpu: false }, 'nothing'],
   ['on a worker', { remote: true }, 'faster'],
+  ['the line to its worker is slow', { remote: true, slowLine: true }, 'nothing'],
   ['a player that never reports where it is asks for a part', { short: false, asksWithoutReports: true }, 'faster'],
   ['the same, on the faster setting already', { short: false, asksWithoutReports: true, faster: true, behind11: 30, behind10: 30 }, 'nothing'],
   ['a slower setting of the admin\'s', { preset: 'medium' }, 'faster'],
@@ -253,6 +254,7 @@ for (const [what, view, expected] of [
   ['it is as small as it gets', { height: 360 }, NOTHING],
   ['there is no picture', { height: 0 }, NOTHING],
   ['a worker converts it', { remote: true }, NOTHING],
+  ['the line to its worker is slow, and there is no faster setting left', { remote: true, slowLine: true }, NOTHING],
   ['a worker with a speed setting of its own', { remote: true, cpu: false }, NOTHING],
   ['the file\'s reading hasn\'t been tested', { reading: 'untested' }, { do: 'test-reading' }],
   ['it is being tested', { reading: 'testing' }, NOTHING],
@@ -341,6 +343,10 @@ for (const [what, view, mayGrow, expected] of [
   ['the converter keeps up and is well ahead', { ahead: true, seemsSlower: false, slower: false }, true, 'free'],
   ['a worker with the faster setting still to come', { faster: false, remote: true }, true, 'helping'],
   ['a worker, or an address: it can be a connection', { remote: true }, true, null],
+  ['the line to its worker is slow, so the faster setting that is left won\'t come', { faster: false, remote: true, slowLine: true }, true, null],
+  ['the same, and that setting had only just come', { seemsSlower: false, slower: false, helped: true, remote: true, slowLine: true }, true, null],
+  ['the same, and nothing shows how fast the converter is', { seemsSlower: false, slower: false, remote: true, slowLine: true }, true, null],
+  ['its worker mostly waits for the line, but is well ahead all the same', { ahead: true, seemsSlower: false, slower: false, remote: true, slowLine: true }, true, 'free'],
   ['the file is read too slowly', { reading: 'slow' }, true, null],
   ['the file\'s reading hasn\'t been tested', { reading: 'untested' }, false, 'slow'],
   ['it keeps up, and a larger size may be tried', { seemsSlower: false, slower: false }, true, 'free'],

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { disk, testFilmReading, testReading } from '../src/services/readTest.ts';
+import { disk, readingOrGone, testFilmReading, testReading } from '../src/services/readTest.ts';
 import { until } from './film-fake.ts';
 
 const MB = 1024 ** 2;
@@ -118,6 +118,12 @@ test('a file that can\'t be opened, or read, is left to the converter', async ()
   disk.open = async (file) => ({ ...(await open(file)), read: () => Promise.reject(Object.assign(new Error('i/o error'), { code: 'EIO' })) });
   assert.equal(await testReading(it.file, 0, MB), 'fine');
   closed(it);
+  // Who has to know that can ask: then everything else is as ever.
+  assert.equal(await readingOrGone(it.file, 600, 7200), 'gone');
+  disk.open = open;
+  for (const [mbps, expected] of [[3, 'fine'], [1.5, 'slow']] as const) assert.equal(await readingOrGone(share({ mbps, size: 7200 * MB }).file, 600, 7200), expected);
+  Object.assign(disk, usual);
+  assert.equal(await readingOrGone(path.join(tmp, 'gone.mkv'), 600, 7200), 'gone');
 });
 
 for (const [what, hangsAt] of [['open', 1], ['stat', 2], ['read', 3], ['read', 5]] as const) {

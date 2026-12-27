@@ -151,6 +151,42 @@ test('the help says with which presets the faster setting can wait until the nex
   }
 });
 
+test('the help says what a film does when the computer that converts it is gone: some stop once, and in a Jellyfin app it can end', async () => {
+  const stopsOnce: Record<string, RegExp> = {
+    en: /stops? once/, es: /se detienen? una vez/, fr: /s’arrête(nt)? une fois/, it: /si ferma(no)? una volta/, ro: /se opre(ște|sc) o dată/,
+  };
+  const about = (body: string, code: string) => body.split('\n').find((l) => stopsOnce[code].test(l)) ?? '';
+  const without = async (slug: string, word: RegExp) => (await inEveryLanguage(slug)).filter(({ code, body }) => !word.test(about(body, code))).map(({ code }) => code);
+  assert.deepEqual(await without('admin-transcoding', /Jellyfin/), [], 'admin-transcoding: nothing about a film that stops once, or not what a Jellyfin app does');
+  assert.deepEqual(await without('buffering', /./), [], 'buffering: nothing about a film that stops once');
+});
+
+test('how many films a GeForce takes at once: the help and the hint beside the field have the number the server goes by', async () => {
+  const { maxEncoderSessions } = await import('../src/services/hwaccel.ts');
+  const number = (text = '') => Number(/GeForce[^:]*:\s*(\d+)/.exec(text)?.[1]);
+  const said = (await inEveryLanguage('admin-transcoding')).map(({ code, body, t }) => ({
+    code, help: number(body.split('\n').find((l) => l.startsWith('|') && l.includes('NVIDIA GeForce'))), hint: number(t('admin.targets.maxJobsHint')),
+  }));
+  const right = maxEncoderSessions('nvenc', 'NVIDIA GeForce RTX 4070');
+  assert.deepEqual(said, said.map(({ code }) => ({ code, help: right, hint: right })));
+});
+
+test('the line about a card that is set aside is quoted word for word, in every language', async () => {
+  const line = { card: 'NVIDIA GeForce RTX 4070', time: '14:05' };
+  const without = (await inEveryLanguage('hwaccel-problems')).filter(({ body, t }) => !body.includes(t('admin.workers.cardAside', line)));
+  assert.deepEqual(without.map(({ code }) => code), []);
+});
+
+test('the help and the scheduled task call the page with that line and "Detect hardware" what the menu calls it, in every language', async () => {
+  const line = { card: 'NVIDIA GeForce RTX 4070', time: '14:05' };
+  const said = [
+    ...(await inEveryLanguage('hwaccel-problems')).map(({ code, body, t }) => ({ at: `${code}/hwaccel-problems`, about: body.split('\n').find((l) => l.includes(t('admin.workers.cardAside', line))), name: `**${t('player.method.transcode')}**` })),
+    ...(await inEveryLanguage('admin-transcoding')).map(({ code, body, t }) => ({ at: `${code}/admin-transcoding`, about: body.split('\n').find((l) => l.startsWith('2. ')), name: ` → ${t('player.method.transcode')}**` })),
+    ...(await inEveryLanguage('admin-transcoding')).map(({ code, t }) => ({ at: `${code}, the task`, about: t('server.task.hardware-detection.description'), name: ` → ${t('player.method.transcode')})` })),
+  ];
+  assert.deepEqual(said.filter(({ about, name }) => !about?.includes(name)).map(({ at, name }) => `${at}: not "${name}"`), []);
+});
+
 test('release notes: every translation matches the English notes (version, sections, one bullet per bullet)', async () => {
   const dir = path.resolve(import.meta.dirname, '../help');
   const parse = (f: string) => help.parseFrontMatter(fs.readFileSync(f, 'utf8'));

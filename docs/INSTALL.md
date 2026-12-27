@@ -127,7 +127,8 @@ Windows 10/11 or Server 2019+ (x64).
 or take a backup (Admin → Backups) and run the new setup yourself: it stops Vibe, replaces the program files,
 keeps your choices and starts it again. It also takes over a folder set up by hand with the zip and
 `install-service.ps1`. **Uninstall:** Settings → Apps → Vibe. It asks whether to delete your data as well (default:
-keep it). You can switch between tray app and service by running setup again.
+keep it). A folder chosen with `VIBE_DATA` is then deleted with everything in it, but never a whole drive, somebody's whole user
+folder (such as `C:\Users\Anna`) or one of Windows' own: your data stays there. You can switch between tray app and service by running setup again.
 
 **Who can open the data folder.** `C:\ProgramData\Vibe` holds the database (password hashes, provider keys and
 passwords), plugins and settings, so setup lets only SYSTEM, Administrators and the account Vibe runs as into it:
@@ -139,7 +140,18 @@ passwords), plugins and settings, so setup lets only SYSTEM, Administrators and 
 
 Other Windows accounts on the PC can't open the folder. In tray app mode, setups up to 1.0.1 let every user of the
 PC modify it; running a newer setup (or updating from **Admin → Updates**) takes that away. A folder chosen with `VIBE_DATA` only gets the
-account added (and the old *Users* entry removed); its other permissions are yours to manage.
+account added (and the old *Users* entry removed, but not on a whole drive, where folders closed to that account stay
+closed too); its other permissions are yours to manage, unless it lies in the program folder: then it gets the same ones as
+the usual folder.
+
+**Who can change the program folder.** Only administrators, as a tray app and as a background service. Under
+`Program Files` Windows sees to that itself. If you pick another folder, setup locks it and everything in it, again with
+every update: other accounts may start what is in it, but not change it. So give Vibe a folder of its own, not one with
+other things in it. The lock needs a drive that has permissions (NTFS, not exFAT or FAT32), and setup never locks a whole
+drive, a person's folder in `C:\Users`, a folder such as `C:\Program Files` itself, or one that is the data folder or lies
+in it. When the folder can't be locked, setup says so (`install-service.ps1` does too): Vibe runs, but other accounts can
+change its program folder, and the tray app's updates from **Admin → Updates** ask for permission on that PC. Put it in a
+folder of its own on an NTFS drive, best under `Program Files`: uninstall Vibe (keep your data) and install it there.
 
 **Several Windows accounts on one PC.** A tray app install belongs to one Windows account: the server runs as that
 account, while it is signed in, with its mapped drives and saved network passwords. Everyone else uses Vibe in a browser
@@ -232,7 +244,7 @@ sudo cp -r ./* /opt/vibe/       # from the new, extracted archive
 sudo systemctl start vibe
 ```
 
-**From source** (any OS with Node.js 22.5+ and FFmpeg on the PATH): `npm install && npm run build && npm start`.
+**From source** (any OS with Node.js 22.5+ and FFmpeg 5.0+ on the PATH): `npm install && npm run build && npm start`.
 Data then goes to `./data`.
 
 ---
@@ -387,7 +399,12 @@ hardware decoding, 10-bit HEVC decoding and HDR → SDR tone mapping. Each card 
 or shows FFmpeg's error. Press **Use this** on the recommended card and **Save changes**. Results are saved
 (`<data>/cache/hwdetect/report.json`) and reused after a restart as long as the transcoding device settings and the
 FFmpeg build (`ffmpeg -version`) are unchanged; otherwise detection re-runs by itself in the background shortly after
-start-up (set `VIBE_NO_HWDETECT=1` to turn that off). Press **Re-run detection** after changing drivers or devices.
+start-up. At every start, and every 6 hours after that, Vibe also compares the graphics cards and their drivers with those
+of the last test, and tests only what is new or has another driver. On Windows it tests all cards again when Vibe runs in
+another way than before: at start-up before anybody signs in, or on somebody's desktop. If something was different, wasn't
+tested to the end (also when films or other programs had all places on an NVIDIA card), or the system gave no answer, it looks
+again after 10 minutes and then every hour. Set `VIBE_NO_HWDETECT=1` to turn all this off for the server; a worker always looks.
+**Re-run detection** tests everything at any time.
 
 The decode tests only pass when the GPU itself decoded (frames must come out of the hardware decoder), so
 "Hardware decoding failed" on a card is real, not a guess. Intel GPUs that only have the low-power encoder (Jasper
@@ -397,7 +414,7 @@ Lake, Alder Lake-N / N100, Arc) are retried with `-low_power 1`; when that works
 |---|---|---|---|
 | `vaapi` | Linux | Intel (iHD/i965) and **AMD** (Mesa radeonsi) | AMD on Linux uses VA-API; the detect card says "VA-API (AMD Radeon)". Pick the render node if there are several. |
 | `qsv` | Linux, Windows | Intel iGPU / Arc | Linux: through VA-API (`/dev/dri/renderD*`). Windows: through D3D11 (GPU index). |
-| `nvenc` | Linux, Windows | NVIDIA GTX 10-series and newer | GPU index selects the card. GeForce drivers allow 8 encode sessions at once. |
+| `nvenc` | Linux, Windows | NVIDIA GTX 10-series and newer | GPU index selects the card. GeForce drivers allow 12 encode sessions at once, over all cards in the PC together (older drivers fewer). |
 | `amf` | Windows | AMD Radeon | `h264_amf` / `hevc_amf` / `av1_amf` with D3D11 decoding. |
 | `videotoolbox` | macOS | Apple Silicon / Intel Macs | |
 | `v4l2m2m` | Linux ARM | Raspberry Pi 4 | H.264 only, about one 1080p stream. The Pi 5 has **no** hardware encoder: use software. |
@@ -422,9 +439,9 @@ sources prefer libplacebo, which applies the Dolby Vision reshaping. The detect 
 which is recorded when a file is scanned, so rescan older interlaced recordings.
 
 **Automatic fallback.** If a hardware transcode fails to start or dies in the first seconds, Vibe retries step by
-step and logs why: CPU tone mapping instead of GPU tone mapping; H.264 instead of HEVC/AV1 on the same GPU (only
-before anything was sent to the player); CPU decoding with the same GPU encoder; and finally fully in software. The
-admin dashboard shows the reason on the session.
+step and logs why: CPU tone mapping instead of GPU tone mapping; CPU decoding with the same GPU encoder; H.264
+instead of HEVC/AV1 on the same GPU, whose decoder is tried again then (only before anything was sent to the player);
+and finally the next device in the list, or software. The admin dashboard shows the reason on the session.
 
 ### Docker (Intel / AMD)
 
@@ -538,7 +555,7 @@ Environment variables (Docker `environment:`, `systemctl edit vibe`, or Windows 
 | `VIBE_DATA` | see above | Data folder |
 | `VIBE_TRANSCODE_DIR` | `<data>/transcodes` (`/transcode` in Docker) | Streaming segment scratch space; a RAM disk is ideal |
 | `VIBE_RECORDINGS` | `<data>/recordings` (`/recordings` in Docker) | DVR output |
-| `VIBE_FFMPEG` / `VIBE_FFPROBE` | bundled copy next to the binary, else `ffmpeg` / `ffprobe` on the PATH | Use another FFmpeg (e.g. jellyfin-ffmpeg) |
+| `VIBE_FFMPEG` / `VIBE_FFPROBE` | bundled copy next to the binary, else `ffmpeg` / `ffprobe` on the PATH | Use another FFmpeg, 5.0 or newer (e.g. jellyfin-ffmpeg) |
 | `VIBE_WEB_DIR` | `web/` next to the binary (`web/dist` from source) | Serve the web app from elsewhere |
 | `VIBE_HWACCEL` | `none` | Initial hardware accelerator |
 | `PUID` / `PGID` / `VIBE_EXTRA_GIDS` | unset (root) | Docker only: user, group and extra groups to run as |

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, type Has, type RunAction, type RunView,
+  RetryRule, firstFinished, firstMissing, leadOf, listedParts, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, type Has, type RunAction, type RunView,
 } from '../src/services/filmRuns.ts';
 import { PartStore } from '../src/services/partStore.ts';
 
@@ -367,6 +367,22 @@ test('a cut-short last part: how much, fMP4, Windows line ends, an empty list', 
   assert.deepEqual(shortLastPart(list(10, 17, '3.700000'), 4, 1800), { n: 17, seconds: 3.7 });
   assert.deepEqual(shortLastPart(list(17, 17, '0.000000', 'm4s', '\r\n'), 4, 1800), { n: 17, seconds: 0 });
   for (const none of ['', '#EXTM3U\n']) assert.equal(shortLastPart(none, 4, 1800), null);
+});
+
+test('a list is read line by line: an entry is a length and, after any other tags, the name of its part', () => {
+  const lines = ['#EXTM3U', '#EXT-X-MEDIA-SEQUENCE:0', '#EXTINF:4.000000,', '#EXT-X-DISCONTINUITY', 'http://server:8096/api/v1/workers/out/token/seg0.m4s', '#EXTINF:3.5,', '', '#EXTINF:,', 'seg1.ts',
+    '#EXTINF:1.200000,a title', 'seg2.ts', 'seg3.ts', '#EXTINF:4,', 'other.ts', '#EXTINF:2,', 'seg4.t'];
+  for (const eol of ['\n', '\r\n']) assert.deepEqual(listedParts(lines.join(eol)), [{ n: 0, seconds: 4 }, { n: 2, seconds: 1.2 }]);
+  assert.deepEqual(listedParts(list(0, 2699, '4.000000')).map((e) => e.n), Array.from({ length: 2700 }, (_, n) => n));
+});
+test('how long it takes to read a list goes by its length alone, whatever is in it', () => {
+  const lists = { 'lengths without a name': '#EXTINF:1\n'.repeat(16_000), 'one long length': `#EXTINF:${'1'.repeat(80_000)}\n`, 'one long name': `#EXTINF:4,\n${'seg1'.repeat(40_000)}\n` };
+  for (const [what, text] of Object.entries(lists)) {
+    const t = performance.now();
+    assert.equal(shortLastPart(`#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n${text}`, 4, 1800), null);
+    const ms = performance.now() - t;
+    assert.ok(ms < 500, `${what}: ${Math.round(ms)} ms`);
+  }
 });
 
 test('a part that arrives after its run: whole only when the list says so', () => {

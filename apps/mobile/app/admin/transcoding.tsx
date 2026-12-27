@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import type { HwAccel, HwDetectReport, ServerSettings, StreamingSettings, TranscodeVideoCodec, TranscodeWorkerInfo } from '@/api/types';
+import type { HwAccel, ServerSettings, StreamingSettings, TranscodeVideoCodec, TranscodeWorkerInfo } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { useQuery } from '@/api/useQuery';
 import { SettingSection } from '@/components/SettingRow';
+import { askAgain, withReport, type AskAgain } from '@/admin/askAgain';
 import { codecOrderValue } from '@/admin/playback';
-import { HardwareDetectPanel, RemoteWorkersPanel, TargetsEditor, ToneMapFields } from '@/admin/TranscodeParts';
+import { HardwareDetectPanel, RemoteWorkersPanel, TargetsEditor, ToneMapFields, type Detected } from '@/admin/TranscodeParts';
 import { AdminPage, NumberField, SaveBar, SelectField, SwitchField, TextField, type Choice } from '@/admin/ui';
 import { useSettingsForm } from '@/admin/useSettingsForm';
 import { useTheme } from '@/theme';
@@ -29,6 +30,8 @@ const CODEC_ORDERS = (): Choice<string>[] => [
   { value: 'hevc,av1,h264', label: tr('admin.serverSettings.hevcThenAv1Then') },
   { value: 'h264', label: tr('admin.serverSettings.h264Only') },
 ];
+/** How often the page asks for what changes by itself: the workers, and this server's cards that are set aside. */
+const ASK_MS = 5000;
 const PRESETS: Transcoding['preset'][] = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'];
 const STREAMING_DEFAULTS: StreamingSettings = { adaptive: true, renditionIdleSeconds: 20, remoteMaxBitrate: null, bandwidthTestMaxBytes: 20 * 1024 * 1024 };
 
@@ -40,7 +43,8 @@ export default function AdminTranscoding() {
   const t = useTheme();
   const admin = useAdminApi();
   const f = useSettingsForm();
-  const [report, setReport] = useState<HwDetectReport | null>(null);
+  const [detected, setDetected] = useState<Detected>({ report: null });
+  const detection = useRef<AskAgain<Detected> | null>(null);
   const [workers, setWorkers] = useState<TranscodeWorkerInfo[] | null>(null);
   const users = useQuery('admin:users', () => admin.users());
   const libs = useQuery('admin:libraries', () => admin.libraries());
@@ -51,13 +55,16 @@ export default function AdminTranscoding() {
       .catch(() => setWorkers((w) => w ?? []));
   }, [admin]);
   useEffect(() => {
-    admin
-      .hwDetectReport()
-      .then((r) => setReport((cur) => cur ?? r.report))
-      .catch(() => undefined);
+    // (Of this server: with another one it begins anew.)
+    let shown: Detected = { report: null };
+    const asks = askAgain<Detected>(admin.hwDetectReport, (answer) => setDetected((shown = withReport(shown, answer))), ASK_MS);
+    detection.current = asks;
     loadWorkers();
-    const id = setInterval(loadWorkers, 5000);
-    return () => clearInterval(id);
+    const id = setInterval(loadWorkers, ASK_MS);
+    return () => {
+      asks.stop();
+      clearInterval(id);
+    };
   }, [admin, loadWorkers]);
 
   const s = f.draft;
@@ -75,6 +82,7 @@ export default function AdminTranscoding() {
       refreshing={f.q.refreshing}
       onRefresh={() => {
         void f.refresh();
+        detection.current?.again();
         loadWorkers();
       }}
       footer={<SaveBar dirty={f.dirty} saving={f.saving} onSave={() => void f.save()} onDiscard={f.discard} />}
@@ -96,7 +104,7 @@ export default function AdminTranscoding() {
           </SettingSection>
 
           {tc.mode === 'advanced' ? (
-            <TargetsEditor value={tc} report={report} workers={workers ?? []} onChange={setT} users={users.data ?? []} libraries={libs.data ?? []} />
+            <TargetsEditor value={tc} report={detected.report} workers={workers ?? []} onChange={setT} users={users.data ?? []} libraries={libs.data ?? []} />
           ) : (
             <SettingSection title={tr('admin.serverSettings.hardwareAcceleration')}>
               <SelectField label={tr('admin.serverSettings.hardwareAcceleration')} value={tc.hwAccel} options={HW()} onChange={(hwAccel) => setT({ hwAccel })} />
@@ -121,7 +129,7 @@ export default function AdminTranscoding() {
             </SettingSection>
           )}
 
-          <HardwareDetectPanel value={tc} report={report} onReport={setReport} onUse={setT} />
+          <HardwareDetectPanel value={tc} detected={detected} onDetected={(d) => detection.current?.newest(d)} onUse={setT} />
 
           <SettingSection title={tr('admin.serverSettings.preferredOutputCodecs')}>
             <SelectField

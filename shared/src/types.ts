@@ -1970,6 +1970,8 @@ export interface HwDevice {
   pci?: string | null;
   /** PCI vendor:device ids, e.g. "10de:2504". */
   pciId?: string | null;
+  /** The version of its driver, or what the driver says of itself (VA-API). null: not known. */
+  driverVersion?: string | null;
 }
 
 export interface HwTestResult {
@@ -1991,11 +1993,18 @@ export interface HwMethodResult {
   device: string | null;
   /** GPU/adapter index for NVENC, and QSV/AMF on Windows. */
   gpuIndex: number | null;
+  /**
+   * NVENC on Windows: the card's number among NVIDIA's cards, which FFmpeg wants. `gpuIndex` counts every graphics card. For
+   * the computer that made the report only: the server doesn't keep a worker's, which puts it into its commands itself.
+   */
+  cudaIndex?: number;
   /** QSV on Windows: the graphics API the tests passed with. */
   qsvApi?: QsvWindowsApi;
   deviceName: string | null;
   /** Stable identity of the physical device (TranscodeTarget.deviceKey), e.g. "pci:0000:01:00.0", "apple", "cpu". */
   deviceKey?: string | null;
+  /** The version of the driver with which it was tested (HwDevice.driverVersion). */
+  driverVersion?: string | null;
   /** The device/driver/encoder this method needs is present (a test was run). */
   available: boolean;
   /** H.264 hardware encoding works. */
@@ -2016,17 +2025,38 @@ export interface HwMethodResult {
   fps: number | null;
   recommended: boolean;
   notes: string[];
+  /** Its test took too long, hasn't run yet, or its card had no free place for it. This computer tests it again by itself. */
+  incomplete?: boolean;
+  /** When one of its tests last ran into its time limit. The next test of the same card begins with its other methods. */
+  timedOutAt?: string;
 }
 
 export interface HwDetectReport {
+  /** When everything was last tested. (A test of single devices doesn't change it.) */
   ranAt: string;
   durationMs: number;
   platform: string;
   arch: string;
   ffmpeg: { path: string; version: string | null; hwaccels: string[]; encoders: string[]; filters: string[] };
   devices: HwDevice[];
+  /** Windows: before anybody signs in, or on somebody's desktop. null: not known. */
+  runsIn?: 'background' | 'desktop' | null;
   methods: HwMethodResult[];
   recommendation: { id: string; hwAccel: HwAccel; device: string | null; gpuIndex: number | null; qsvApi?: QsvWindowsApi; reason: string };
+  /** Something in it is incomplete: a method, or the test itself, which isn't over yet or was broken off. */
+  incomplete?: boolean;
+  /** It is from the middle of a test, not its last one. That can have an incomplete method too: when a card has hung. */
+  part?: boolean;
+}
+
+/** A graphics card that has failed in a film: it gets no new conversion until it has passed a test of its own. */
+export interface CardAsideInfo {
+  /** HwMethodResult.deviceKey of its results in its computer's report. */
+  deviceKey: string | null;
+  name: string;
+  since: string;
+  /** Its computer's processor converts instead. */
+  processor: boolean;
 }
 
 /**
@@ -2049,6 +2079,8 @@ export interface TranscodeWorkerInfo {
   serverUrl: string | null;
   /** The worker's last Detect hardware report (its GPUs and what works). */
   report: HwDetectReport | null;
+  /** Its graphics cards that are set aside. (Older servers don't say.) */
+  cardsAside?: CardAsideInfo[];
   detecting: boolean;
   activeJobs: number;
 }
@@ -4846,6 +4878,12 @@ export interface PlaybackRequest {
    * stays in charge of the size, also when it gets one variant only. Decides nothing about the start.
    */
   midFilmSize?: boolean;
+  /**
+   * The client goes on when every part of an fMP4 stream brings its own header (`#EXT-X-MAP` before each part), also one
+   * from another encoder or codec: then another machine can go on with the film. Also with `adaptive`. Decides nothing
+   * about the start.
+   */
+  headerPerPart?: boolean;
 }
 
 export interface PlaybackInfo {

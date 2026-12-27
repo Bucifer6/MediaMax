@@ -1,7 +1,8 @@
+import type { default as HlsPlayer, FragmentLoaderConstructor, FragmentLoaderContext, LoaderCallbacks, LoaderConfiguration, LoaderContext } from 'hls.js';
 import { CONVERTER_HEADER, type ConverterWord, type PlaybackInfo } from '@mediamax/shared';
 import { getToken } from '../api/client';
 import { supportsMse, supportsNativeHls } from './deviceProfile';
-import { GIVEN_UP, hlsRecovery, PAST_END, type FatalCause } from './hlsRecovery';
+import { answerCode, GIVEN_UP, hlsRecovery, PAST_END, START_AGAIN, type FatalCause } from './hlsRecovery';
 import { t as tr } from '../i18n';
 
 export interface AttachOptions {
@@ -101,6 +102,20 @@ export function loadOnce<T>(load: () => Promise<T>): () => Promise<T> {
 
 const loadHls = loadOnce(() => import('hls.js'));
 
+/**
+ * hls.js gives up a header that is on its way after a skip or a step to another size, and takes that for a failure of the part it
+ * loads by then: that part is given up too, and never asked for again, or every 100 ms together with its header, which then never
+ * gets here over a slow line. So hls.js isn't told that a header was given up. Nothing waits for that one any more.
+ */
+function partLoader(Hls: typeof HlsPlayer) {
+  return class extends Hls.DefaultConfig.loader {
+    load(context: LoaderContext, config: LoaderConfiguration, callbacks: LoaderCallbacks<LoaderContext>) {
+      const header = (context as FragmentLoaderContext).frag.sn === 'initSegment';
+      super.load(context, config, header ? { ...callbacks, onAbort: undefined } : callbacks);
+    }
+  } as unknown as FragmentLoaderConstructor;
+}
+
 /** Start fetching the hls.js chunk in parallel with POST /playback so it is ready when stream info arrives. */
 export function preloadHls() {
   if (typeof window !== 'undefined' && ('MediaSource' in window || 'ManagedMediaSource' in window)) {
@@ -121,6 +136,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
         backBufferLength: opts.live ? 30 : 90,
         maxBufferLength: 30,
         startPosition: opts.startPosition ?? -1,
+        fLoader: partLoader(Hls),
         // Only this server gets the session token: a provider's own HLS (Live TV, not proxied) is another host.
         xhrSetup: (xhr, reqUrl) => {
           if (token && sameOrigin(reqUrl)) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
@@ -137,6 +153,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
       });
       hls.on(Hls.Events.ERROR, (_e, data) => {
         const status = opts.film ? data.response?.code : undefined;
+        const again = status === GIVEN_UP && answerCode(data.networkDetails) === START_AGAIN;
         if (status === PAST_END) {
           // hls.js would ask its other qualities for the same place first.
           hls.stopLoad();
@@ -144,7 +161,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
           if (data.frag) reach = last?.sn === Number(data.frag.sn) - 1 ? last.start : data.frag.start;
         } else if (status === GIVEN_UP) hls.stopLoad();
         else if (!data.fatal) return;
-        recovery.error(data.type, data.details || 'Playback error', status);
+        recovery.error(data.type, data.details || 'Playback error', status, again);
       });
       hls.on(Hls.Events.FRAG_BUFFERED, (_e, data) => {
         const { sn, start } = data.frag;

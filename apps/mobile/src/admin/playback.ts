@@ -8,6 +8,7 @@ import type {
   AiLlmProvider,
   AiProviderHealth,
   AiTtsProvider,
+  CardAsideInfo,
   HwMethodResult,
   HwDetectReport,
   ServerSettings,
@@ -16,6 +17,7 @@ import type {
   TranscodeVideoCodec,
 } from '@/api/types';
 import { t as tr, type MessageKey } from '@/i18n';
+import { formatDate, formatTime } from '@/utils/format';
 
 type Transcoding = ServerSettings['transcoding'];
 type Vars = Record<string, string | number>;
@@ -28,6 +30,8 @@ const k = (key: string, vars?: Vars) => tr(key as MessageKey, vars);
 type Rule = [RegExp, string, (m: RegExpMatchArray) => Vars];
 const none = () => ({});
 const RULES: Rule[] = [
+  [/^Converts with its processor\.$/, 'admin.hwText.noHwEncoder', none],
+  // (As older servers and workers say it.)
   [/^No working hardware encoder was found, so transcoding stays on the CPU\.$/, 'admin.hwText.noHwEncoder', none],
   [/^This ffmpeg build has no (\S+) encoder\.$/, 'admin.hwText.noEncoderInBuild', (m) => ({ encoder: m[1] })],
   [/^No \/dev\/dri\/renderD\* device found\. In Docker, pass --device \/dev\/dri \(and add the render group\)\.$/, 'admin.hwText.noRenderDeviceDocker', none],
@@ -89,8 +93,48 @@ export function hwText(text: string): string {
   return rec ? recommendation(rec) : text;
 }
 
+/**
+ * The line above the results: what the test recommends, or, when nothing can convert, why not. None while the card that it recommends
+ * is set aside: a line of its own says so.
+ */
+export const hwReason = ({ methods, recommendation: { reason } }: Pick<HwDetectReport, 'methods' | 'recommendation'>, cards?: CardAsideInfo[]): { tone: 'success' | 'danger'; text: string } | null =>
+  methods.some((m) => m.recommended && hwAside(m, cards)) ? null : { tone: methods.some((m) => m.works) ? 'success' : 'danger', text: hwText(reason) };
+
 /** A method's label: product names as they are; the CPU entry in the interface language. */
 export const hwLabel = (label: string) => (label === 'Software (CPU)' ? tr('admin.sessionText.software') : label);
+
+/** Whether a card's turn in the hardware test hasn't come yet: nobody knows whether it works. */
+export const hwWaits = (m: Pick<HwMethodResult, 'incomplete' | 'encode'>) => !!m.incomplete && !!m.encode.h264.skipped;
+
+/** The word on a result's card that says how the test went. */
+export function hwBadge(m: Pick<HwMethodResult, 'works' | 'available' | 'incomplete' | 'encode'>): { tone: 'success' | 'danger' | 'muted'; text: string } {
+  if (m.works) return { tone: 'success', text: tr('admin.hardwareDetect.works') };
+  if (!m.available) return { tone: 'muted', text: tr('admin.hardwareDetect.notAvailable') };
+  if (hwWaits(m)) return { tone: 'muted', text: tr('admin.hardwareDetect.notTested') };
+  return { tone: 'danger', text: tr('admin.serverImport.failed') };
+}
+
+/** What a result's card says about HDR tone mapping: the way that works, that none of those tried does, or that none was tried. */
+export function hwToneMapping({ path, tried }: HwMethodResult['toneMapping']): { tone: 'success' | 'danger' | 'muted'; text: string } {
+  if (path) return { tone: 'success', text: path };
+  return tried.length ? { tone: 'danger', text: tr('admin.hardwareDetect.noneWorks') } : { tone: 'muted', text: tr('admin.hardwareDetect.notTested') };
+}
+
+/** Whether a result of the hardware test is about one of these cards. They have failed in a film since, so they don't count as working. */
+export const hwAside = (m: Pick<HwMethodResult, 'label' | 'deviceKey' | 'deviceName'>, cards: CardAsideInfo[] = []): boolean =>
+  cards.some((c) => (m.deviceKey ?? null) === c.deviceKey && (c.deviceKey !== null || (m.deviceName ?? m.label) === c.name));
+
+/** Whether a result is the one that the hardware test recommends. Not while its card is set aside: nobody should choose it then. */
+export const hwRecommended = (m: Pick<HwMethodResult, 'recommended' | 'label' | 'deviceKey' | 'deviceName'>, cards?: CardAsideInfo[]): boolean => m.recommended && !hwAside(m, cards);
+
+/** Since when a card is set aside: a clock time, with the date when that isn't today. */
+export const asideSince = (since: string, now = new Date()): string => (new Date(since).toDateString() === now.toDateString() ? formatTime(since) : `${formatDate(since)} ${formatTime(since)}`);
+
+/** What people read about a card that is set aside. `time`: since when (asideSince). */
+export function cardAsideText(c: CardAsideInfo, time: string, where: 'computer' | 'server'): string {
+  const since = tr('admin.workers.cardAside', { card: c.name, time });
+  return c.processor ? `${since} ${tr(where === 'server' ? 'admin.hardwareDetect.cardAsideProcessor' : 'admin.workers.cardAsideProcessor')}` : since;
+}
 
 /* ------------------------------------------------------------------ */
 /* Transcoding                                                         */

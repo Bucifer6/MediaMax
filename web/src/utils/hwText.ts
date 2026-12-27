@@ -7,7 +7,7 @@
  *
  * Forms covered (hwdetect.ts):
  *  recommendation.reason (recommend)
- *   - "No working hardware encoder was found, so transcoding stays on the CPU."
+ *   - "Converts with its processor."  (older servers and workers: "No working hardware encoder was found, so transcoding stays on the CPU.")
  *   - "${label}[ on ${deviceName}] encodes H.264[ and HEVC| and AV1| and HEVC and AV1][ at N fps].[ HDR tone-mapping: ${path}.]"
  *  method.error when unavailable (planCandidates, runDetection)
  *   - "This ffmpeg build has no ${encoder} encoder."  (also "… no libx264 encoder.")
@@ -47,7 +47,9 @@
  *   - "ffmpeg was not found."
  *  Nested ${error} values are translated with the same table.
  */
+import type { CardAsideInfo, HwDetectReport, HwMethodResult } from '@mediamax/shared';
 import { t as tr, type MessageKey } from '../i18n';
+import { formatDateTime, formatTime } from './format';
 
 type Vars = Record<string, string | number>;
 type Rule = [RegExp, string, (m: RegExpMatchArray) => Vars];
@@ -59,6 +61,8 @@ const none = () => ({});
 
 const RULES: Rule[] = [
   // Recommendation
+  [/^Converts with its processor\.$/, 'admin.hwText.noHwEncoder', none],
+  // (As older servers and workers say it.)
   [/^No working hardware encoder was found, so transcoding stays on the CPU\.$/, 'admin.hwText.noHwEncoder', none],
   // Unavailable methods
   [/^This ffmpeg build has no (\S+) encoder\.$/, 'admin.hwText.noEncoderInBuild', (m) => ({ encoder: m[1] })],
@@ -118,6 +122,43 @@ function recommendation(m: RegExpMatchArray): string {
 /** A method's label: product names as they are; the CPU entry ("Software (CPU)") in the viewer's language. */
 export function hwLabel(label: string): string {
   return label === 'Software (CPU)' ? tr('admin.sessionText.software') : label;
+}
+
+/** Whether a card's turn in the hardware test hasn't come yet: nobody knows whether it works. */
+export const hwWaits = (m: Pick<HwMethodResult, 'incomplete' | 'encode'>) => !!m.incomplete && !!m.encode.h264.skipped;
+
+/** The word on a result's card that says how the test went. */
+export function hwBadge(m: Pick<HwMethodResult, 'works' | 'available' | 'incomplete' | 'encode'>): { tone: 'success' | 'danger' | 'muted'; text: string } {
+  if (m.works) return { tone: 'success', text: tr('admin.hardwareDetect.works') };
+  if (!m.available) return { tone: 'muted', text: tr('admin.hardwareDetect.notAvailable') };
+  if (hwWaits(m)) return { tone: 'muted', text: tr('admin.hardwareDetect.notTested') };
+  return { tone: 'danger', text: tr('admin.serverImport.failed') };
+}
+
+/** What a result's card says about HDR tone mapping: the way that works, that none of those tried does, or that none was tried. */
+export function hwToneMapping({ path, tried }: HwMethodResult['toneMapping']): { tone: 'success' | 'danger' | 'muted'; text: string } {
+  if (path) return { tone: 'success', text: path };
+  return tried.length ? { tone: 'danger', text: tr('admin.hardwareDetect.noneWorks') } : { tone: 'muted', text: tr('admin.hardwareDetect.notTested') };
+}
+
+/** Whether a result of the hardware test is about one of these cards. They have failed in a film since, so they don't count as working. */
+export const hwAside = (m: Pick<HwMethodResult, 'label' | 'deviceKey' | 'deviceName'>, cards: CardAsideInfo[] = []): boolean =>
+  cards.some((c) => (m.deviceKey ?? null) === c.deviceKey && (c.deviceKey !== null || (m.deviceName ?? m.label) === c.name));
+
+/** Whether a result is the one that the hardware test recommends. Not while its card is set aside: nobody should choose it then. */
+export const hwRecommended = (m: Pick<HwMethodResult, 'recommended' | 'label' | 'deviceKey' | 'deviceName'>, cards?: CardAsideInfo[]): boolean => m.recommended && !hwAside(m, cards);
+
+/** Since when a card is set aside: a clock time, with the date when that isn't today. */
+export const asideSince = (since: string, now = new Date()): string => (new Date(since).toDateString() === now.toDateString() ? formatTime(since) : formatDateTime(since));
+
+/** The line above the results: what the test recommends. None while that card is set aside: a line of its own says so. */
+export const hwReason = ({ methods, recommendation: { reason } }: Pick<HwDetectReport, 'methods' | 'recommendation'>, cards?: CardAsideInfo[]): string | null =>
+  methods.some((m) => m.recommended && hwAside(m, cards)) ? null : hwText(reason);
+
+/** What people read about a card that is set aside. `time`: since when (asideSince). */
+export function cardAsideText(c: CardAsideInfo, time: string, where: 'computer' | 'server'): string {
+  const since = tr('admin.workers.cardAside', { card: c.name, time });
+  return c.processor ? `${since} ${tr(where === 'server' ? 'admin.hardwareDetect.cardAsideProcessor' : 'admin.workers.cardAsideProcessor')}` : since;
 }
 
 export function hwText(text: string): string {

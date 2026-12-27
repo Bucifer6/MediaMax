@@ -605,6 +605,7 @@ a.session-art:hover { transform: scale(1.04); }
 .rw-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .rw-spacer { flex: 1; }
 .rw-meta { font-size: .9em; overflow-wrap: anywhere; }
+.rw-card .hwd-aside { font-size: .9em; }
 .rw-created { border: 1px solid var(--accent, #d97757); border-radius: 12px; padding: var(--s-3) var(--s-4); display: grid; gap: var(--s-2); }
 .rw-cmd { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: var(--s-2) var(--s-3); border-radius: 8px; background: rgba(127,127,127,.12); }
 

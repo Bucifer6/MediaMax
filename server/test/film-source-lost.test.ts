@@ -11,10 +11,8 @@ import type { AddressInfo } from 'node:net';
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { ffmpegAvailable, filmEnd, filmTiming } = await import('../src/services/transcoder.ts');
-const { db } = await import('../src/db.ts');
-const { nowIso } = await import('../src/util/misc.ts');
 const { fakeConverter, sleep, until } = await import('./film-fake.ts');
-const { ask, cleanup, cutOff, filmJob, from, listOf, onCard, play, realFilm, refused, said, workerJob } = await import('./film-jobs.ts');
+const { ask, cleanup, cutOff, filmJob, from, inLibrary, listOf, onCard, play, realFilm, refused, said, workerJob } = await import('./film-jobs.ts');
 
 const noFfmpeg = !ffmpegAvailable() && 'ffmpeg not installed';
 /** 100 s of film, and the same films cut off at about 40 s. */
@@ -186,12 +184,6 @@ test('a part that a broken connection cut short is made again when somebody wait
 
 /* --------------------------------- a worker ------------------------------- */
 
-const library = `lost-${process.pid}`;
-/** The folder a film lies in is one the server serves from, as a library's is. */
-function inLibrary(file: string): string {
-  if (!db.get('SELECT id FROM libraries WHERE id = ?', library)) db.insert('libraries', { id: library, name: 'Films', type: 'movies', paths: JSON.stringify([path.dirname(file)]), created_at: nowIso() });
-  return file;
-}
 /** A run of the worker that made nothing, and says that all went well. */
 async function nothingMade(w: Awaited<ReturnType<typeof workerJob>>, run: number, n: number) {
   await until(`run ${run}`, () => w.starts().length === run, 6000);

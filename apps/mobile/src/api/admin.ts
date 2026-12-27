@@ -90,8 +90,8 @@ export function adminApi(api: MediaMaxClient) {
     testWebhook: (url: string) => api.post<{ ok: boolean; status?: number | null; error?: string; message?: string }>('/settings/webhooks/test', { url }),
 
     /* ----- Playback: transcoding hardware, remote workers, subtitles, AI, karaoke stems, play-to devices ----- */
-    hwDetectReport: () => api.get<{ report: import('./types').HwDetectReport | null }>('/admin/transcoding/detect'),
-    runHwDetect: () => api.post<{ report: import('./types').HwDetectReport }>('/admin/transcoding/detect', undefined, { timeoutMs: 180000 }),
+    hwDetectReport: () => api.get<{ report: import('./types').HwDetectReport | null; cardsAside?: import('./types').CardAsideInfo[] }>('/admin/transcoding/detect'),
+    runHwDetect: () => api.post<{ report: import('./types').HwDetectReport; cardsAside?: import('./types').CardAsideInfo[] }>('/admin/transcoding/detect', undefined, { timeoutMs: 180000 }),
     transcodeLoad: () => api.get<{ counts: Record<string, number> }>('/admin/transcoding/load'),
     /* ----- Damaged tracks ----- */
     damaged: () => api.get<import('./types').DamagedReport[]>('/damaged'),

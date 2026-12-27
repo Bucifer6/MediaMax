@@ -10,7 +10,7 @@ import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useMusic } from './music';
 import { attachStream, preloadHls, type Attached } from './engine';
-import { midFilmSize, profileWithBitrate, QUALITY_OPTIONS } from './deviceProfile';
+import { headerPerPart, midFilmSize, profileWithBitrate, QUALITY_OPTIONS } from './deviceProfile';
 import { capabilitiesReady } from './capabilities';
 import { audioCaps, audioCapsReady } from './audioCaps';
 import { AudioFx, clientFx, comfortRequest, deviceComforts, fxActive } from './audioFx';
@@ -219,7 +219,11 @@ export default function VideoPlayer() {
   const hasShown = (mediaId: string | null | undefined) => shownFiles.current.has(mediaId ?? '');
   /** The copy that played until Auto left it for the main file. */
   const leftCopy = useRef<string | null>(null);
-  /** The main file failed or lacks the subtitle that is on: Auto doesn't try it again in this film. A refusal for another reason passes. */
+  /**
+   * The main file failed or lacks the subtitle that is on: Auto doesn't try it again in this film. A refusal for another reason passes.
+   * In a step up to it an answer that its stream has to start again (START_AGAIN) counts as failed too: `reconnects` limits the starts
+   * of the film that plays, nothing limits these steps, and the film just plays on from the copy.
+   */
   const mainOut = useRef(false);
   /** The viewer has paused the film. `video.paused` doesn't tell: it is also true while a stream loads, and after an error. */
   const viewerPaused = useRef(false);
@@ -385,7 +389,7 @@ export default function VideoPlayer() {
     return buildPlaybackRequest({
       startMs: opts.startMs, file: fileFields(followRef.current, opts.kind), burn: opts.burn, maxBitrate: opts.maxBitrate ?? null,
       auto: !!opts.auto, kbps, profile: profileWithBitrate, comforts: comfortRequest(comfortsRef.current, audioCaps()?.webAudioFx ?? false),
-      midFilmSize: midFilmSize(),
+      midFilmSize: midFilmSize(), headerPerPart: headerPerPart(),
     });
   };
   const filmAttachOptions = (opts: StartOpts) => ({
@@ -689,8 +693,9 @@ export default function VideoPlayer() {
     // A stream that was already replaced (seamless switch) may fail as its session ends: not an error.
     if (me && (attached.current !== me || retiringRef.current === me)) return;
     const startMs = currentMs() || optsRef.current.startMs;
-    if (cause?.status !== PAST_END) followRef.current = fileStopped(followRef.current);
-    // 'reconnect': the session ended (long pause, server restart) or the network dropped for longer than hls.js retries.
+    if (cause?.status !== PAST_END && !cause?.again) followRef.current = fileStopped(followRef.current);
+    // 'reconnect': the session ended (long pause, server restart), the server asks for a new one, or the network dropped for
+    // longer than hls.js retries.
     // Pick up where it was with a fresh session instead of ending on an error.
     const next = afterStreamFailure({ ...cause, shown: hasShown(pi.mediaId), gone: fileGone(followRef.current), canReconnect: reconnects.current.take });
     if (next === 'end') playOut(me, cause?.reach ?? 0, msg);

@@ -35,6 +35,8 @@ La velocità di upload del server limita tutti quelli che guardano da fuori. Sce
 
 Se più persone hanno problemi di buffering nello stesso momento, il server potrebbe essere sovraccarico di transcodifiche. Avvisa il tuo amministratore: può controllare le sessioni attive in **Amministrazione → Panoramica**.
 
+Quando il computer che converte un film non è più disponibile, alcuni film si fermano una volta per un momento e riprendono dallo stesso punto.
+
 ## Quando il server non sta al passo: un'impostazione più veloce {#faster-setting}
 
 Quando il server non riesce a convertire un film al ritmo della riproduzione, prova a rimediare da solo:

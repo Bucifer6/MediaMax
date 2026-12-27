@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
+import type { TranscodeWorkerInfo } from '@mediamax/shared';
 
-const { rewriteArgsForWorker, validateWorkerArgs, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
+// The level is read once, when the server's modules load.
+process.env.MEDIAMAX_LOG_LEVEL = 'debug';
+const { rewriteArgsForWorker, validateWorkerArgs, withCudaIndex, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
 const { buildArgs } = await import('../src/services/transcoder.ts');
-const { updateSettings } = await import('../src/services/settings.ts');
+const { getKv, getSettings, updateSettings } = await import('../src/services/settings.ts');
 
 const BASE = 'http://192.168.1.10:8096';
 const opts = (o: any = {}) => ({
@@ -77,6 +81,9 @@ test('the worker refuses local paths, other servers, other protocols and file-re
     ['-y', '-init_hw_device', 'vaapi=va:card0', '-i', M, '-f', 'hls', '-method', 'PUT', O],
     ['-y', '-init_hw_device', 'vaapi=va:/dev/../x', '-i', M, '-f', 'hls', '-method', 'PUT', O],
     ['-y', '-i', M, '-hls_flags', 'independent_segments+second_level_segment_index', '-f', 'hls', '-method', 'PUT', O],
+    // Of the filters for copied sound only the one that takes the DTS core, and nothing after it.
+    ['-y', '-i', M, '-bsf:a', 'dca_core,noise=drop=1', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-bsf:a', 'noise=amount=1', '-f', 'hls', '-method', 'PUT', O],
   ]) assert.notEqual(validateWorkerArgs(bad, BASE), null, bad.join(' '));
   // The device forms the transcoder writes still pass.
   for (const dev of ['vaapi=va:/dev/dri/renderD129', 'cuda=cu:1', 'qsv=qs@va', 'd3d11va=dx11:0', 'dxva2=dx9:2']) {
@@ -100,6 +107,7 @@ test('every command the transcoder builds for a remote job passes the worker che
     { audioCopy: false, audioPlan: { codec: 'eac3', channels: 6, bitrateKbps: 640, filters: ['pan=5.1|FL=FL|FR=FR|FC=FC|LFE=LFE|BL=SL|BR=SR', 'loudnorm=I=-16:LRA=11:TP=-1.5,aresample=48000', 'alimiter=limit=0.891:attack=5:release=50:level=disabled'], codecString: 'ec-3' } },
     audio([downmixFilter(8, true), SPEECH_EQ, NIGHT_MODE, NORMALIZE, LIMITER, delayFilter(-120)]),
     audio([downmixFilter(6), centreBoostFilter(6), delayFilter(250)]),
+    { audioCopy: false, audioPlan: { codec: 'copy', delivery: 'dts-core', sourceCodec: 'dts', bsf: 'dca_core', channels: 6, bitrateKbps: 1509, filters: [], codecString: 'dtsc' } },
     { videoCodec: 'hevc', sourceCodec: 'hevc', fieldOrder: 'tt', frameRate: 25 }, { videoCodec: 'av1' },
   ];
   const caps = { hasFilter: () => true, features: { openclBt2390: true, subtitlesAlpha: true } };
@@ -127,6 +135,37 @@ test('the worker limits its input to HTTP(S)', () => {
   assert.deepEqual(r.slice(0, 6), ['-hide_banner', '-ss', '10', '-protocol_whitelist', 'http,https,tcp,tls,httpproxy', '-i']);
   assert.deepEqual(r.slice(6), args.slice(4));
   assert.ok(!r.join(' ').includes('file'));
+});
+
+test('the worker puts NVIDIA\'s own number into a command that names a card by its place', () => {
+  const nvenc = (gpuIndex: number, cudaIndex?: number, deviceName = 'NVIDIA GeForce RTX 3060', works = true) => ({ hwAccel: 'nvenc', gpuIndex, deviceName, works, ...(cudaIndex !== undefined ? { cudaIndex } : {}) });
+  /** The device a command begins with after that, on a computer with these methods (null: it has no report); nothing else may change. */
+  const device = (value: string, ...methods: object[] | [null]) => {
+    const command = (d: string) => ['-y', '-init_hw_device', d, '-filter_hw_device', 'cu', '-start_number', '1', '-i', `${BASE}/api/v1/workers/media/T`];
+    const args = command(value);
+    const r = withCudaIndex(args, methods[0] === null ? null : ({ methods } as any));
+    assert.deepEqual([r, args], [command(r[2]), command(value)]);
+    return r[2];
+  };
+  // Behind an Intel card, which NVIDIA doesn't count.
+  assert.equal(device('cuda=cu:1', { hwAccel: 'qsv', gpuIndex: 1, cudaIndex: 7 }, nvenc(1, 0)), 'cuda=cu:0');
+  // Two of them: the number that is put in is the other one's place, and stays.
+  assert.deepEqual(['cuda=cu:1', 'cuda=cu:2'].map((d) => device(d, nvenc(1, 0), nvenc(2, 1))), ['cuda=cu:0', 'cuda=cu:1']);
+  assert.deepEqual(['cuda=cu:0', 'cuda=cu:1'].map((d) => device(d, nvenc(0, 1), nvenc(1, 0))), ['cuda=cu:1', 'cuda=cu:0']);
+  // A virtual display that is listed before the card: the number it was tried with is no card. A film that began there while its
+  // place was still taken for NVIDIA's number goes on with that.
+  const display = nvenc(0, 1, 'Parsec Virtual Display Adapter', false);
+  assert.deepEqual(['cuda=cu:0', 'cuda=cu:1'].map((d) => device(d, display, nvenc(1, 0))), ['cuda=cu:0', 'cuda=cu:0']);
+  // A card whose name says nothing, but which passed with its number, is NVIDIA's.
+  assert.equal(device('cuda=cu:1', nvenc(1, 0, 'Display adapter')), 'cuda=cu:0');
+  // An NVIDIA card that failed has its own number all the same.
+  assert.equal(device('cuda=cu:1', nvenc(1, 0, undefined, false)), 'cuda=cu:0');
+  // Nothing is known, no such card, or a system on which the place is NVIDIA's number.
+  assert.equal(device('cuda=cu:1', null), 'cuda=cu:1');
+  assert.equal(device('cuda=cu:1', nvenc(2, 0)), 'cuda=cu:1');
+  assert.equal(device('cuda=cu:1', nvenc(1)), 'cuda=cu:1');
+  // Only NVIDIA counts in its own way.
+  for (const other of ['d3d11va=dx11:1', 'dxva2=dx9:1', 'qsv=qs@dx11', 'vaapi=va:/dev/dri/renderD128']) assert.equal(device(other, nvenc(1, 0)), other);
 });
 
 test('uploads are limited to HLS output names', () => {
@@ -198,6 +237,33 @@ test('pairing keys: only the hash is stored, wrong keys are refused, an offline 
   assert.match(err, /Garage PC is offline/);
   assert.ok(reg.deleteWorker(worker.id));
   assert.equal(reg.workerForKey(key), null);
+});
+
+test('a worker\'s hello is brought into shape: whatever it says, the pages get text or nothing', () => {
+  const { worker } = reg.createWorker('Odd');
+  const send = () => {};
+  const comes = (hello: object) => reg.attach(worker.id, { type: 'hello', host: 'h', serverUrl: BASE, ...hello } as Parameters<typeof reg.attach>[1], send, () => {});
+  const seen = () => {
+    const { host, platform, arch, version, ffmpegVersion, serverUrl, detecting, online } = reg.listWorkers().find((w) => w.id === worker.id)!;
+    return { host, platform, arch, version, ffmpegVersion, serverUrl, detecting, online };
+  };
+  try {
+    comes({ version: { a: 1 }, platform: 7, arch: ['x64'], ffmpegVersion: 5, startId: 9, cardTests: 'yes', detecting: true, more: 'x'.repeat(5000) });
+    const known = { host: 'h', platform: null, arch: null, version: null, ffmpegVersion: null, serverUrl: BASE };
+    assert.deepEqual(seen(), { ...known, detecting: true, online: true });
+    assert.equal(reg.workerFfmpegVersion(worker.id), null);
+    reg.detach(worker.id, send);
+    assert.deepEqual(seen(), { ...known, detecting: false, online: false }, 'and that is what is kept');
+    assert.doesNotMatch(JSON.stringify(getKv('transcodeWorkers', [])), /xxx/, 'nothing else is');
+
+    const usual = { version: '1.0.64', platform: 'win32', arch: 'x64', ffmpegVersion: 'ffmpeg version 8.1.3' };
+    comes({ ...usual, startId: 'one', cardTests: true });
+    assert.deepEqual(seen(), { host: 'h', ...usual, serverUrl: BASE, detecting: false, online: true });
+    assert.equal(reg.workerFfmpegVersion(worker.id), usual.ffmpegVersion);
+  } finally {
+    reg.detach(worker.id, send);
+    reg.deleteWorker(worker.id);
+  }
 });
 
 test('a restarted remote job gets a new run id; the old run\'s exit does not end the new one', () => {
@@ -284,7 +350,183 @@ test('worker reports are normalised: missing tests read as "did not work", unkno
   assert.equal(reg.normaliseReport(null), null);
 });
 
-test('a job whose fallback entries may encode HEVC writes fMP4 from the start (never HEVC in MPEG-TS)', async () => {
+test('a worker\'s report from the middle of a test: what hasn\'t been tried yet hasn\'t failed', async () => {
+  const { untested } = await import('../src/services/gpuSelect.ts');
+  const { workerEncoderWorks } = await import('../src/services/transcoder.ts');
+  const waits = { works: false, error: 'not tested', fps: null, skipped: true };
+  const r = reg.normaliseReport({ incomplete: true, ffmpeg: { encoders: ['h264_nvenc', 'libx264'] }, methods: [
+    { hwAccel: 'nvenc', incomplete: true, encode: { h264: waits } },
+    // Its result isn't even mentioned.
+    { hwAccel: 'none', incomplete: true, encode: {} },
+    { hwAccel: 'none', encode: {} },
+    { hwAccel: 'nvenc', incomplete: true, encode: { h264: { works: false, error: 'Timed out after 20s' } } },
+  ] })!;
+  assert.deepEqual([r.incomplete, r.methods.map((m) => [!!m.incomplete, untested(m)])], [true, [[true, true], [true, true], [false, false], [true, false]]]);
+  assert.deepEqual([1, 2].map((n) => workerEncoderWorks('none', 'h264', r.methods[n], r)), [true, false], 'the processor is offered until it has failed');
+  assert.equal('incomplete' in reg.normaliseReport({ ffmpeg: {}, methods: [] })!, false);
+});
+
+test('a worker\'s report says which drivers it was tested with and how the worker runs, and still not NVIDIA\'s own numbers', () => {
+  const r = reg.normaliseReport({ ffmpeg: {}, runsIn: 'background', devices: [{ kind: 'nvidia' }], methods: [
+    { hwAccel: 'nvenc', driverVersion: '32.0.15.6094', cudaIndex: 0, encode: {} }, { hwAccel: 'qsv', driverVersion: { not: 'text' }, encode: {} },
+  ] })!;
+  assert.deepEqual([r.runsIn, r.devices, r.methods.map((m) => m.driverVersion)], ['background', [], ['32.0.15.6094', undefined]]);
+  assert.ok(!('cudaIndex' in r.methods[0]) && !('driverVersion' in r.methods[1]));
+  assert.equal('runsIn' in reg.normaliseReport({ ffmpeg: {}, methods: [], runsIn: 'the cellar' })!, false);
+});
+
+test('while a worker is in the middle of a hardware test, its reports don\'t end it', () => {
+  const { worker } = reg.createWorker('Tests');
+  const send = () => {};
+  const detecting = () => reg.listWorkers().find((w) => w.id === worker.id)!.detecting;
+  const report = (more: object) => reg.saveReport(worker.id, reg.normaliseReport({ ffmpeg: {}, methods: [], ...more })!);
+  try {
+    reg.attach(worker.id, { type: 'hello', version: 't', host: 'pc', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: BASE }, send, () => {});
+    reg.requestDetection(worker.id);
+    report({ incomplete: true });
+    assert.equal(detecting(), true);
+    report({});
+    assert.equal(detecting(), false);
+  } finally {
+    reg.detach(worker.id, send);
+    reg.deleteWorker(worker.id);
+  }
+});
+
+test('a computer\'s entry names its cards that are set aside, and whether its processor goes on', async (t) => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser, issueToken } = await import('../src/services/auth.ts');
+  const { deviceAside, forgetCards, setAside } = await import('../src/services/cardsAside.ts');
+  const { workerEncoderWorks } = await import('../src/services/transcoder.ts');
+  const [{ worker }, { worker: another }] = ['Garage', 'Attic'].map((name) => reg.createWorker(name));
+  const app = await buildApp();
+  t.after(async () => {
+    for (const w of [worker, another]) reg.deleteWorker(w.id);
+    updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], softwareFallback: true } as any });
+    await app.close();
+  });
+  const send = () => {};
+  const connect = () => reg.attach(worker.id, { type: 'hello', version: 't', host: 'pc', platform: 'win32', arch: 'x64', ffmpegVersion: null, serverUrl: BASE }, send, () => {});
+  /** Its hardware test. (Made when the card was still in use, so it says nothing new about that.) */
+  const tested = (how: { processor?: object; encoders?: string[] } = {}) => {
+    const r = report('NVIDIA GeForce RTX 4070');
+    if (how.processor) r.methods.push({ hwAccel: 'none', label: 'Software (CPU)', available: true, works: true, encode: { h264: how.processor } });
+    reg.saveReport(worker.id, reg.normaliseReport({ ...r, ranAt: '2026-12-26T10:00:00.000Z', ffmpeg: { ...r.ffmpeg, ...(how.encoders && { encoders: how.encoders }) } })!);
+  };
+  tested();
+  connect();
+  // As the admin pages ask for it.
+  const { id: userId } = await createUser({ username: 'admin-of-the-garage', password: 'pw-123456', isAdmin: true });
+  const { token } = issueToken(userId, { deviceId: userId, deviceName: 'Browser', platform: 'web' } as Parameters<typeof issueToken>[1]);
+  const asideOf = async (w: { id: string }) => {
+    const r = await app.inject({ url: '/api/v1/admin/workers', headers: { authorization: `Bearer ${token}` } });
+    return (r.json() as TranscodeWorkerInfo[]).find((x) => x.id === w.id)!.cardsAside!;
+  };
+  const deviceKey = 'pnp:PCI\\VEN_10DE&DEV_2786';
+  const card = { id: 'card', enabled: true, hwAccel: 'nvenc', workerId: worker.id, deviceKey };
+  const processor = { id: 'cpu', enabled: true, hwAccel: 'none', workerId: worker.id };
+  const use = (targets: object[], more: object = {}) => updateSettings({ transcoding: { mode: 'advanced', hwAccel: 'none', softwareFallback: true, targets, ...more } as any });
+  use([card]);
+  assert.deepEqual(await asideOf(worker), []);
+  const before = Date.now();
+  setAside({
+    key: `worker:${worker.id}:${deviceKey}`, hwAccel: 'nvenc', deviceKey, name: 'NVIDIA GeForce RTX 4070', driverVersion: null, why: 'Generic error in an external library',
+    film: path.resolve('/films/one.mkv'), reportRanAt: '2026-12-26T10:00:00.000Z', computer: 'Garage',
+  });
+  const [{ since, ...said }] = await asideOf(worker);
+  assert.deepEqual(said, { deviceKey, name: 'NVIDIA GeForce RTX 4070', processor: true });
+  assert.ok(before <= Date.parse(since) && Date.parse(since) <= Date.now() && since.endsWith('Z'), since);
+  assert.deepEqual([(await asideOf(worker)).length, await asideOf(another)], [1, []]);
+  const goesOn = async (...how: Parameters<typeof use>) => {
+    use(...how);
+    return (await asideOf(worker))[0].processor;
+  };
+  const off = { softwareFallback: false };
+  assert.equal(await goesOn([card], off), false, 'CPU fallback is off');
+  assert.equal(await goesOn([card], { mode: 'basic' }), false, 'in Basic mode it gets no films');
+  assert.equal(await goesOn([card, processor], off), true, 'its processor has an entry of its own');
+  assert.equal(await goesOn([card, { ...processor, enabled: false }], off), false);
+  assert.equal(await goesOn([card, { ...processor, workerId: another.id }], off), false, 'that is another computer\'s');
+  // The processor takes the place of a card in the list. Without that there is none to take.
+  assert.deepEqual([await goesOn([]), await goesOn([{ ...card, enabled: false }]), await goesOn([{ ...card, deviceKey: 'pnp:its other card' }])], [false, false, false]);
+  // A processor makes H.264 alone, so it gets nothing from an entry that leaves that out. What is said has to be what the list of entries does.
+  const getsFilms = () => buildChain(getSettings().transcoding, req(), {
+    ...deps(true), workerReport: reg.workerReport, workerOnline: reg.workerOnline, codecWorks: (rt, c) => workerEncoderWorks(rt.hw, c, rt.method, reg.workerReport(worker.id)), aside: (_key, rt) => deviceAside(rt),
+  }).chain.some((e) => e.physicalKey === `worker:${worker.id}:cpu`);
+  const only = (x: object, ...codecs: string[]) => ({ ...x, conditions: { codecs } });
+  const cases: [string, object[], boolean][] = [
+    ['any codec', [card], true],
+    ['HEVC', [only(card, 'hevc')], false],
+    ['HEVC and AV1', [only(card, 'hevc', 'av1')], false],
+    ['HEVC and H.264', [only(card, 'hevc', 'h264')], true],
+    ['one entry for HEVC, one for H.264', [only(card, 'hevc'), { ...only(card, 'h264'), id: 'again' }], true],
+    ['its processor\'s own entry for HEVC', [card, only(processor, 'hevc')], false],
+    ['its processor\'s own entry for HEVC and H.264', [card, only(processor, 'hevc', 'h264')], true],
+  ];
+  for (const [what, targets, expected] of cases) assert.deepEqual([await goesOn(targets), getsFilms()], [expected, expected], what);
+  // Nor does it get any while its processor can't make H.264, or while it is offline: in the place of its card, and with an entry of its own.
+  const both = async (expected: boolean, what: string) => {
+    for (const targets of [[card], [card, processor]]) assert.deepEqual([await goesOn(targets), getsFilms()], [expected, expected], `${what}, ${targets.length} entries`);
+  };
+  tested({ processor: { works: false, error: 'Timed out after 20s' } });
+  await both(false, 'its processor has failed its test');
+  tested({ encoders: ['h264_nvenc', 'hevc_nvenc'] });
+  await both(false, 'its converter has no encoder for processors');
+  tested({ processor: { works: true, fps: 90 } });
+  await both(true, 'its processor has passed its test');
+  reg.detach(worker.id, send);
+  await both(false, 'it is offline');
+  assert.equal((await asideOf(worker))[0].name, 'NVIDIA GeForce RTX 4070', 'the card is named all the same');
+  connect();
+  await both(true, 'it is back');
+  forgetCards(`worker:${worker.id}:`);
+  assert.deepEqual(await asideOf(worker), []);
+});
+
+test('the server names a Windows worker\'s card by its place among all graphics cards, whatever version the worker is', async () => {
+  const { TranscodeJob } = await import('../src/services/transcoder.ts');
+  const card = (gpuIndex: number, deviceName: string, works: boolean, more: object = {}) => {
+    const test = { works, error: null, fps: null };
+    return {
+      id: `nvenc:${gpuIndex}`, hwAccel: 'nvenc', label: 'NVIDIA NVENC', device: null, gpuIndex, deviceName, deviceKey: `pnp:${gpuIndex}`, ...more, available: true, works, error: null,
+      encode: { h264: { ...test, encoder: 'h264_nvenc' }, hevc: { ...test, encoder: 'hevc_nvenc' }, av1: { ...test, encoder: null } },
+      decode: null, tenBit: null, overlay: null, toneMapping: { path: null, tried: [] }, fps: null, recommended: false, notes: [],
+    };
+  };
+  /** The command that a worker with these cards gets for a film on the one at `place`. */
+  const sentTo = (place: number, ...methods: object[]): string[] => {
+    const { worker } = reg.createWorker('Windows PC');
+    const sent: any[] = [];
+    const send = (m: any) => void sent.push(m);
+    reg.saveReport(worker.id, reg.normaliseReport({ platform: 'win32', ffmpeg: { encoders: ['h264_nvenc', 'hevc_nvenc'] }, methods })!);
+    updateSettings({ transcoding: { mode: 'advanced', softwareFallback: false, targets: [{ id: 'pc', enabled: true, hwAccel: 'nvenc', workerId: worker.id, deviceKey: `pnp:${place}` }] } as any });
+    reg.attach(worker.id, { type: 'hello', version: 't', host: 'pc', platform: 'win32', arch: 'x64', ffmpegVersion: null, serverUrl: BASE }, send, () => {});
+    const job = new TranscodeJob(`place-${worker.id}`, opts() as any);
+    try {
+      job.start(0);
+      return sent.find((m) => m.type === 'job.start').args;
+    } finally {
+      job.stop();
+      reg.detach(worker.id, send);
+      reg.deleteWorker(worker.id);
+      updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], softwareFallback: true } as any });
+    }
+  };
+  const device = (args: string[]) => args[args.indexOf('-init_hw_device') + 1];
+  const GEFORCE = 'NVIDIA GeForce RTX 3060';
+  // An older worker tested each with its place. The virtual display's happened to be the NVIDIA card, whose own is no card.
+  const older = [card(0, 'Parsec Virtual Display Adapter', true), card(1, GEFORCE, false)];
+  assert.equal(device(sentTo(0, ...older)), 'cuda=cu:0');
+  assert.deepEqual(reg.normaliseReport({ platform: 'win32', ffmpeg: {}, methods: older })!.methods, older, 'its report stays as it is');
+  assert.equal(device(sentTo(1, card(0, GEFORCE, true), card(1, 'NVIDIA GeForce GTX 1050', true))), 'cuda=cu:1');
+  // A newer one also says NVIDIA's own number, which it puts in itself.
+  const newer = [card(1, GEFORCE, true, { cudaIndex: 0 })];
+  const args = sentTo(1, ...newer);
+  assert.equal(device(args), 'cuda=cu:1');
+  assert.equal(device(withCudaIndex(args, { methods: newer } as any)), 'cuda=cu:0');
+});
+
+test('a film that its first entry makes in H.264 is MPEG-TS and stays H.264 on every other one (never HEVC in MPEG-TS)', async () => {
   const { TranscodeJob } = await import('../src/services/transcoder.ts');
   updateSettings({ transcoding: { mode: 'advanced', softwareFallback: true, balancing: 'priority', allowHevcEncoding: true, targets: [
     // NVENC is in every build of the converter; VA-API is only in those for Linux.
@@ -293,10 +535,11 @@ test('a job whose fallback entries may encode HEVC writes fMP4 from the start (n
   ] } as any });
   try {
     const job = new TranscodeJob('seg-type-test', { ...opts(), videoCodec: 'hevc' } as any);
-    assert.deepEqual((job as any).chain.map((e: any) => `${e.entryId}:${e.codec}`), ['A:h264', 'B:hevc', 'software:h264']);
-    assert.equal(job.segmentType, 'fmp4');
-    // And a job already on MPEG-TS never moves to an HEVC entry.
-    (job as any).segmentType = 'mpegts';
+    const { chain } = job as any;
+    assert.deepEqual(chain.map((e: any) => `${e.entryId}:${e.codec}`), ['A:h264', 'B:h264', 'software:h264']);
+    assert.equal(job.segmentType, 'mpegts');
+    // Nor would it move to a HEVC entry if its list had one.
+    chain[1] = { ...chain[1], codec: 'hevc' };
     assert.equal((job as any).nextEntry(true), 2, 'skips B (HEVC), takes the CPU');
     job.stop();
     const h264 = new TranscodeJob('seg-type-test2', opts() as any);
@@ -307,11 +550,42 @@ test('a job whose fallback entries may encode HEVC writes fMP4 from the start (n
   }
 });
 
+test('a worker\'s processor is offered without its test, but not when it failed it', async () => {
+  const { TranscodeJob, workerEncoderWorks } = await import('../src/services/transcoder.ts');
+  const { worker } = reg.createWorker('Old laptop');
+  const send = () => {};
+  reg.attach(worker.id, { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: BASE }, send, () => {});
+  updateSettings({ transcoding: { mode: 'advanced', softwareFallback: true, targets: [{ id: 'laptop', enabled: true, hwAccel: 'none', deviceKey: 'cpu', workerId: worker.id }] } as any });
+  /** The entry a film begins on once the worker has sent this. */
+  const begins = (encoders: string[], methods: object[]) => {
+    reg.saveReport(worker.id, reg.normaliseReport({ ffmpeg: { encoders }, methods })!);
+    const job = new TranscodeJob('laptop-test', opts() as any);
+    job.stop();
+    return job.entry.entryId;
+  };
+  const processor = (h264: object) => ({ hwAccel: 'none', deviceKey: 'cpu', available: true, encode: { h264 } });
+  try {
+    assert.equal(workerEncoderWorks('none', 'h264', null, null), false, 'nothing is known of it yet');
+    assert.equal(begins(['libx264'], []), 'laptop', 'not tested yet');
+    assert.equal(begins(['libx264'], [processor({ works: false, skipped: true, error: 'not tested' })]), 'laptop', 'left out of the test');
+    assert.equal(begins(['libx264'], [processor({ works: true })]), 'laptop');
+    assert.equal(begins(['libx264'], [processor({ works: false, error: 'Illegal instruction' })]), 'software', 'failed');
+    assert.equal(begins(['h264_nvenc'], []), 'software', 'its converter can\'t do it');
+  } finally {
+    reg.detach(worker.id, send);
+    reg.deleteWorker(worker.id);
+    updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [] } as any });
+  }
+});
+
 /* ------------------------ the last uploads of a run ----------------------- */
 
-const { FMP4, QUOTA_USED_UP, ask, body, cleanup, listOf, play, refused, workerJob } = await import('./film-jobs.ts');
+const { FMP4, QUOTA_USED_UP, ask, body, cleanup, filmJob, inLibrary, listOf, play, refused, sourceFile, workerJob } = await import('./film-jobs.ts');
 const { sleep, until } = await import('./film-fake.ts');
+const { converterSpawn } = await import('../src/services/transcoder.ts');
+const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
 
 type Shed = Awaited<ReturnType<typeof workerJob>>;
 /** A part, list or init segment that says which run made it. */
@@ -320,7 +594,7 @@ const END = '#EXT-X-ENDLIST\n';
 const made = (w: Shed, n: number) => (w.job.segmentExists(n) ? body(w.job, n).split(' ')[0] : null);
 const inFolder = (w: Shed, name: string) => fs.readFileSync(path.join(w.job.dir, name), 'utf8').split(' ')[0];
 /** Uploads under way, or left behind. */
-const unfinished = (w: Shed) => fs.readdirSync(w.job.dir).filter((name) => !/^(seg\d+\.(ts|m4s)|ff\.m3u8|init(\.served)?\.mp4)$/.test(name));
+const unfinished = (w: Shed) => fs.readdirSync(w.job.dir).filter((name) => !/^(seg\d+\.(ts|m4s)|ff\.m3u8|init\d+\.mp4)$/.test(name));
 /** Until the end of the test: uploads are taken for so long after a run's end, instead of 5 s. */
 function graceOf(ms: number) {
   const usual = reg.uploadGrace.ms;
@@ -647,14 +921,14 @@ test('the list and the init segment of a run that has ended never take the place
   const skipped = skipTo(w, 200);
   await until('the skip', () => w.starts().length === 2);
   for (const what of ['list', 'init'] as const) assert.equal(await w.put(what, by('first'), 1), 200);
-  assert.deepEqual(fs.readdirSync(w.job.dir), [name(10)], 'nothing of the second run yet');
+  assert.deepEqual(fs.readdirSync(w.job.dir).sort(), ['init1.mp4', name(10)], 'nothing of the second run yet');
   for (const what of ['list', 'init'] as const) await w.put(what, by('second'));
   assert.deepEqual([await list.finish(), await init.finish()], [200, 200]);
-  assert.deepEqual([inFolder(w, 'ff.m3u8'), inFolder(w, 'init.mp4'), unfinished(w)], ['second', 'second', []]);
+  assert.deepEqual([inFolder(w, 'ff.m3u8'), inFolder(w, 'init1.mp4'), inFolder(w, 'init2.mp4'), unfinished(w)], ['second', 'first', 'second', []]);
   // The present run's are always written.
   await w.put('list', by('third'));
   await w.put('init', by('third'));
-  assert.deepEqual([inFolder(w, 'ff.m3u8'), inFolder(w, 'init.mp4')], ['third', 'third']);
+  assert.deepEqual([inFolder(w, 'ff.m3u8'), inFolder(w, 'init2.mp4')], ['third', 'third']);
   await w.put(200, by('second'));
   await skipped;
 });
@@ -722,6 +996,99 @@ test('late parts of a job that was stopped: nothing is written, its folder is no
   await until('it to be broken off', () => other.cut, 1000);
 });
 
+test('a computer that is removed: its line is cut, its run ends and its addresses give and take nothing more, at once', async () => {
+  const input = inLibrary(sourceFile());
+  // More than the connections hold.
+  fs.truncateSync(input, 64 * 1024 * 1024);
+  const w = await workerJob('Sold shed', { input });
+  w.job.start(0);
+  const { args } = w.starts()[0];
+  let film: http.IncomingMessage | undefined;
+  const complete = new Promise<boolean>((resolve, reject) => {
+    const req = http.get(args[args.indexOf('-i') + 1], (res) => {
+      res.on('error', () => {}).on('close', () => resolve(res.complete)).once('data', () => (film = res.pause()));
+    }).on('error', reject);
+    // (Or the server would wait for it at the end of a test that has failed.)
+    cleanup.push(() => req.destroy());
+  });
+  await until('the film to arrive there', () => !!film);
+  assert.equal(film!.statusCode, 200);
+  const underWay = await begun(w, 0, by('late'));
+  const run = runOf(w)!;
+
+  assert.equal(reg.deleteWorker(w.worker.id), true);
+  assert.deepEqual(w.closes, [true]);
+  assert.equal(reg.workerOnline(w.worker.id), false);
+  assert.equal(run.exited, true);
+  assert.deepEqual([await w.put(0, 'late', 1), await w.read()], [404, 404]);
+  film!.resume();
+  assert.equal(await complete, false, 'what is being sent then breaks off');
+  assert.equal(run.sourceLost, false, 'and nothing is wrong with the film');
+  await until('what is being received to break off', () => underWay.cut, 1000);
+  assert.deepEqual([made(w, 0), held(run)], [null, []]);
+});
+
+test('a film of a computer that is removed goes on with the next machine, and with nothing else of that computer', async () => {
+  const w = await workerJob('Given away shed');
+  const next = await workerJob('Next shed');
+  const chainOf = (x: Shed) => (x.job as unknown as { chain: object[] }).chain;
+  chainOf(w).push({ ...chainOf(w)[0], entryId: 'other', label: 'Its other card' }, chainOf(next)[0]);
+  w.job.start(10);
+  await w.put(10, by('first'));
+  await w.put('list', listOf({ 10: 4 }));
+  reg.deleteWorker(w.worker.id);
+  await until('the run after it', () => next.starts().length === 1);
+  assert.deepEqual([w.first(), next.first()], [[10], [11]]);
+  await next.put(11, by('second'));
+  await ask(w.job, 11);
+  assert.equal(made(w, 11), 'second');
+});
+
+test('a computer is removed as a whole, also when one of its conversions can\'t go on elsewhere because of an error', async () => {
+  // (Without a length it isn't a film with a fixed place for each part: that one doesn't go on when a converter can't be started.)
+  const w = await workerJob('Moved out shed', { durationSec: null });
+  const second = filmJob();
+  const { chain } = w.job as unknown as { chain: object[] };
+  Object.assign(second, { chain: [...chain] });
+  chain.push(softwareTarget());
+  converterSpawn.run = () => {
+    throw Object.assign(new Error('spawn EBUSY'), { code: 'EBUSY' });
+  };
+  w.job.start(0);
+  second.start(0);
+  const underWay = [await begun(w, 0, by('late'), 1), await begun(w, 0, by('late'), 2)];
+  const runs = [runOf(w, 1)!, runOf(w, 2)!];
+
+  assert.equal(reg.deleteWorker(w.worker.id), true);
+  assert.deepEqual([w.closes, reg.workerOnline(w.worker.id)], [[true], false]);
+  assert.deepEqual(runs.map((run) => run.exited), [true, true]);
+  assert.deepEqual([await w.put(1, 'late', 1), await w.put(1, 'late', 2)], [404, 404]);
+  await until('what is being received to break off', () => underWay.every((u) => u.cut), 1000);
+  assert.equal(recentLogLines(50).filter((l) => /Moved out shed.*spawn EBUSY/.test(l)).length, 1, 'the error is in the log');
+});
+
+test('a film that is being opened when its computer is removed isn\'t sent', async () => {
+  const input = inLibrary(sourceFile());
+  const w = await workerJob('Slow disk shed', { input });
+  w.job.start(0);
+  assert.equal(await w.read(), 206);
+  // The disk takes its time to say that the film is there.
+  const real = fs.promises.stat;
+  cleanup.push(() => void (fs.promises.stat = real));
+  let asked = false;
+  fs.promises.stat = (async (file: string) => {
+    if (path.basename(file) === path.basename(input)) {
+      asked = true;
+      await sleep(200);
+    }
+    return real(file);
+  }) as unknown as typeof fs.promises.stat;
+  const answer = w.read();
+  await until('the disk to be asked', () => asked);
+  reg.deleteWorker(w.worker.id);
+  assert.equal(await answer, 404);
+});
+
 test('a late part in the way of the run at work is thrown away, so that the run needn\'t stop there; the one it is making is kept', async () => {
   const w = await workerJob('Skip back shed');
   w.job.start(100);
@@ -779,6 +1146,101 @@ test('two uploads of the same part at the same time, of the last run and the pre
   assert.deepEqual([made(w, 10), fs.readFileSync(w.job.segmentPath(10)).length, unfinished(w)], ['first', 300, []]);
 });
 
+/** Put a worker's film on these cards there, in this order. */
+function onCards(w: Shed, ...cards: { hw: string; codec: string; [more: string]: unknown }[]) {
+  const job = w.job as unknown as { chain: object[] };
+  const [processor] = job.chain;
+  const [{ hw, codec }] = cards;
+  Object.assign(job, { chain: cards.map((card) => ({ ...processor, ...card })), hw, codec });
+}
+/** The runs of a worker, each one failing, until there have been so many: what `of` says about each. */
+async function failing<T>(w: Shed, runs: number, of: (args: string[]) => T): Promise<T[]> {
+  const seen: T[] = [];
+  for (let run = 1; run <= runs; run++) {
+    await until(`run ${run}`, () => w.starts().length === run);
+    seen.push(of(w.starts()[run - 1].args));
+    w.say('Error while opening encoder\n');
+    w.exit(1);
+  }
+  return seen;
+}
+const encoderOf = (args: string[]) => args[args.indexOf('-c:v') + 1];
+/** The way a run does its work: which card, and what of the work is done there. */
+const wayOf = (w: Shed) => (args: string[]) => {
+  const { toneMap, toneMapAlgorithm, subtitleOverlay } = w.job.info!;
+  return [
+    w.job.entry.entryId, encoderOf(args), ...(toneMap ? [`${toneMap} ${toneMapAlgorithm}`] : []),
+    ...(subtitleOverlay ? [`subtitles ${subtitleOverlay}`] : []), `decoding ${args.includes('-hwaccel') ? 'gpu' : 'cpu'}`,
+  ].join(', ');
+};
+const works = { works: true, error: null, fps: 100 };
+
+test('HEVC that fails on a worker is made in H.264 there, whatever this server can make', async () => {
+  const w = await workerJob('Mac shed', { ...FMP4, videoCodec: 'hevc' });
+  onCards(w, { hw: 'videotoolbox', codec: 'hevc' });
+  w.job.start(0);
+  const encoders = await failing(w, 2, encoderOf);
+  await until('the third run', () => w.starts().length === 3);
+  encoders.push(encoderOf(w.starts()[2].args));
+  // (The second one reads the film with the processor.)
+  assert.deepEqual(encoders, ['hevc_videotoolbox', 'hevc_videotoolbox', 'h264_videotoolbox']);
+  const waiting = ask(w.job, 0);
+  await w.put('init', by('third'));
+  await w.put(0, by('third'));
+  await waiting;
+  assert.equal(w.job.info!.videoCodec, 'h264_videotoolbox');
+});
+
+test('the ways that are tried on one card, and all of them again on the next one', async () => {
+  const usual = getSettings().transcoding.toneMapAlgorithm;
+  cleanup.push(() => updateSettings({ transcoding: { toneMapAlgorithm: usual } as any }));
+  updateSettings({ transcoding: { toneMapAlgorithm: 'reinhard' } as any });
+  for (const burnSubtitle of [{ kind: 'embedded-image' as const, streamIndex: 3 }, null]) {
+    const w = await workerJob(`Workshop ${burnSubtitle ? 'with' : 'without'} subtitles`, { ...FMP4, videoCodec: 'hevc', sourceCodec: 'hevc', hdr: true, toneMap: true, sourceWidth: 1920, burnSubtitle });
+    reg.saveReport(w.worker.id, reg.normaliseReport({ ffmpeg: { filters: ['overlay_cuda', 'tonemap_cuda', 'zscale', 'tonemap'] }, methods: [] })!);
+    const card = { hw: 'nvenc', codec: 'hevc', method: { encode: { h264: works, hevc: works }, overlay: works, toneMapping: { path: 'cuda', tried: [] } } };
+    onCards(w, { ...card, entryId: 'one', label: 'Card one' }, { ...card, entryId: 'two', label: 'Card two' });
+    w.job.start(0);
+    const ways = await failing(w, 12, wayOf(w));
+    const subtitles = (where: string) => (burnSubtitle ? `subtitles ${where}, ` : '');
+    assert.deepEqual(ways, ['one', 'two'].flatMap((name) => [
+      `${name}, hevc_nvenc, cuda reinhard, ${subtitles('gpu')}decoding gpu`,
+      `${name}, hevc_nvenc, cuda bt2390, ${subtitles('gpu')}decoding gpu`,
+      // (With subtitles that is their step: burned in on the CPU, they take tone mapping along.)
+      `${name}, hevc_nvenc, software hable, ${subtitles('cpu')}decoding gpu`,
+      `${name}, hevc_nvenc, software hable, ${subtitles('cpu')}decoding cpu`,
+      // What failed was perhaps only HEVC: its decoder is tried again.
+      `${name}, h264_nvenc, software hable, ${subtitles('cpu')}decoding gpu`,
+      `${name}, h264_nvenc, software hable, ${subtitles('cpu')}decoding cpu`,
+    ]));
+    assert.equal(w.starts().length, 12, 'and then there is nothing left to try');
+  }
+});
+
+test('a card that is known not to read a film isn\'t asked to with H.264 either', async () => {
+  const w = await workerJob('Old card shed', { ...FMP4, videoCodec: 'hevc' });
+  const card = { hw: 'nvenc', codec: 'hevc' };
+  onCards(w, { ...card, entryId: 'one', label: 'Card one' }, { ...card, entryId: 'two', label: 'Card two', cpuDecode: true });
+  w.job.start(0);
+  assert.deepEqual(await failing(w, 6, wayOf(w)), [
+    'one, hevc_nvenc, decoding gpu', 'one, hevc_nvenc, decoding cpu', 'one, h264_nvenc, decoding gpu', 'one, h264_nvenc, decoding cpu',
+    'two, hevc_nvenc, decoding cpu', 'two, h264_nvenc, decoding cpu',
+  ]);
+  assert.equal(w.starts().length, 6);
+});
+
+test('tone mapping on the CPU is a step of its own whatever system the worker and this server have', async () => {
+  const w = await workerJob('Linux shed', { sourceCodec: 'hevc', hdr: true, toneMap: true });
+  reg.saveReport(w.worker.id, reg.normaliseReport({ platform: 'linux', ffmpeg: { filters: ['tonemap_vaapi', 'zscale', 'tonemap'] }, methods: [] })!);
+  onCards(w, { hw: 'qsv', codec: 'h264', entryId: 'card', method: { encode: { h264: works }, toneMapping: { path: 'vaapi', tried: [] } } });
+  // (On Windows no Quick Sync card tone-maps with VA-API.)
+  const { platform } = process;
+  cleanup.push(() => void Object.defineProperty(process, 'platform', { value: platform }));
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  w.job.start(0);
+  assert.deepEqual(await failing(w, 3, wayOf(w)), ['card, h264_qsv, vaapi null, decoding gpu', 'card, h264_qsv, software hable, decoding gpu', 'card, h264_qsv, software hable, decoding cpu']);
+});
+
 test('other jobs than films: the end waits for nothing, a later upload is refused, and a part is written again', async () => {
   // (Without a length it isn't a film with a fixed place for each part.)
   const w = await workerJob('Endless shed', { durationSec: null });
@@ -801,6 +1263,20 @@ test('other jobs than films: the end waits for nothing, a later upload is refuse
   w2.exit(1);
   await until('it to be broken off', () => stalled.cut, 1500);
   assert.deepEqual([made(w2, 0), unfinished(w2)], [null, []]);
+});
+
+test('a list and a stream header have a limit of their own, far above any real one; a part may be larger', async () => {
+  const w = await workerJob('Large files shed', FMP4);
+  w.job.start(10);
+  const large = 'x'.repeat(4 * 1024 * 1024 + 1);
+  await w.put('init', 'header');
+  await w.put('list', listOf({ 10: 4 }));
+  // (The server breaks off what is too large, so there may be no answer.)
+  for (const what of ['list', 'init'] as const) assert.notEqual(await w.put(what, large).catch(() => 'broken off'), 200, what);
+  const files = () => fs.readdirSync(w.job.dir).map((name) => [name, fs.statSync(path.join(w.job.dir, name)).size]).sort();
+  assert.deepEqual(files(), [['ff.m3u8', listOf({ 10: 4 }).length], ['init1.mp4', 6]], 'those that are there stay');
+  assert.equal(await w.put(10, large), 200);
+  assert.equal(fs.statSync(w.job.segmentPath(10)).size, large.length);
 });
 
 test('an upload for which the disk has no room: 507, nothing is left of it, and no new run before there is room', async () => {
@@ -857,5 +1333,351 @@ test('a worker\'s film stays with its converter when an upload had no room, also
     await waiting;
     assert.deepEqual([job.entry.entryId, w.job.info!.hwFallback ?? null, w.first(), made(w, 5)], [job.chain[0].entryId, null, [5, 5], 'second']);
     w.job.stop();
+  }
+});
+
+/* ------------------- runs that outlive their worker's line ------------------ */
+
+/** What stands here for the converter that a job has on its worker. */
+const procOf = (job: object) => (job as { proc: InstanceType<typeof reg.RemoteProcess> }).proc;
+/** The log's lines about a run that match. */
+const saidOf = (run: { job: string }, what: RegExp) => recentLogLines(5000).filter((l) => l.includes(run.job) && what.test(l)).length;
+
+test('a worker that names its runs when it comes back keeps them, and hears which to pause and which to end', async () => {
+  const w = await workerJob('Garage', {}, { runs: [] });
+  w.job.start(0);
+  const { jobId } = w.starts()[0], run = (w.job as any).proc;
+  w.leaves();
+  assert.deepEqual([run.exited, run.away, reg.workerOnline(w.worker.id)], [false, 'line', false]);
+  run.kill('SIGSTOP');
+  w.returns([jobId, 'gone.7']);
+  assert.deepEqual(w.welcomes().at(-1).runs, [{ jobId, do: 'pause' }, { jobId: 'gone.7', do: 'end' }]);
+  assert.equal(run.away, null);
+});
+
+test('a run says when its worker has gone and when it is back, and the worker hears what its film wants by then', async () => {
+  const w = await workerJob('Coming and going shed', {}, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  const seen: unknown[] = [];
+  run.on('line', () => seen.push(run.away));
+  run.on('exit', () => seen.push('exit'));
+  run.kill('SIGSTOP');
+  w.leaves();
+  w.returns();
+  w.leaves();
+  // What it is told while nobody hears it.
+  for (const signal of ['SIGCONT', 'SIGSTOP', 'SIGCONT'] as const) run.kill(signal);
+  w.returns();
+  assert.deepEqual(seen, ['line', null, 'line', null]);
+  assert.deepEqual(w.welcomes().map((m) => m.runs.map((r: { do: string }) => r.do)), [[], ['pause'], ['keep']]);
+  assert.deepEqual(w.signals(), ['SIGSTOP'], 'the answer says it all');
+  assert.deepEqual([/its worker is away \(the line is gone\)/, /its worker is back/].map((what) => saidOf(run, what)), [2, 2]);
+});
+
+test('a run that its worker no longer has: over well when all of it is here, lost otherwise', async () => {
+  for (const whole of [true, false]) {
+    const w = await workerJob(`Tidied shed ${whole}`, {}, { runs: [] });
+    w.job.start(0);
+    const run = procOf(w.job);
+    const ends: unknown[] = [];
+    run.on('exit', (code: number | null) => ends.push([code, run.lost, run.away]));
+    await w.put(0, by('first'));
+    await w.put('list', listOf({ 0: 4 }) + (whole ? END : ''));
+    w.leaves();
+    w.returns([]);
+    assert.deepEqual(ends, [whole ? [0, false, null] : [1, true, null]]);
+    assert.equal(saidOf(run, /its run is lost/), whole ? 0 : 1);
+  }
+});
+
+test('a run that its worker no longer has, and whose last part is still arriving: it is over when that is here', async () => {
+  const w = await workerJob('Almost done shed', { durationSec: 100 }, { runs: [] });
+  w.job.start(23);
+  await w.put(23, by('first'));
+  const last = await begun(w, 24, by('first'));
+  await w.put('list', listOf({ 23: 4, 24: 4 }) + END);
+  const run = procOf(w.job);
+  w.leaves();
+  w.returns([]);
+  assert.deepEqual([run.exited, run.away], [false, null]);
+  assert.equal(await last.finish(), 200);
+  assert.deepEqual([run.exited, run.lost, w.first()], [true, false, [23]]);
+});
+
+test('while its worker is away no upload counts as lost, and parts still arrive', async () => {
+  graceOf(500);
+  const w = await workerJob('Cut off shed', {}, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  await begun(w, 0, by('first'));
+  w.leaves();
+  await sleep(1100);
+  assert.deepEqual(run.arriving, [0]);
+  assert.equal(await w.put(1, by('first')), 200);
+  assert.equal(made(w, 1), 'first');
+  // Its time goes on where it stood.
+  w.returns();
+  assert.deepEqual([run.exited, run.arriving], [false, [0]]);
+  await until('it to count as lost after all', () => run.arriving.length === 0, 2000);
+});
+
+test('while its worker is away a run hasn\'t lost its header', async () => {
+  graceOf(500);
+  const w = await workerJob('Headless shed', FMP4, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  await w.put(0, by('first'));
+  w.leaves();
+  await sleep(1100);
+  assert.equal(run.headerLost, false);
+  w.returns();
+  assert.equal(run.headerLost, false);
+  await until('it to be lost after all', () => run.headerLost, 2000);
+});
+
+test('a run whose worker says that it is over, and then goes: the end waits for its last upload until the worker is back', async () => {
+  graceOf(500);
+  const w = await workerJob('Parting shed', { durationSec: 100 }, { runs: [] });
+  w.job.start(23);
+  await w.put(23, by('first'));
+  await begun(w, 24, by('first'));
+  const run = procOf(w.job);
+  w.exit();
+  w.leaves();
+  await sleep(1100);
+  assert.equal(run.exited, false);
+  w.returns();
+  await until('its end', () => run.exited, 2000);
+});
+
+test('a run that is ended while its worker is away: what stands still of it is broken off as ever, and the worker hears that it is over', async () => {
+  graceOf(300);
+  const w = await workerJob('Left shed', {}, { runs: [] });
+  w.job.start(10);
+  const { jobId } = w.starts()[0];
+  const run = procOf(w.job);
+  const half = await begun(w, 10, by('first'));
+  w.leaves();
+  run.kill('SIGKILL');
+  assert.deepEqual([run.exited, run.away, run.lost], [true, null, false]);
+  await until('it to be broken off', () => half.cut, 2000);
+  w.returns([jobId]);
+  assert.deepEqual(w.welcomes().at(-1).runs, [{ jobId, do: 'end' }]);
+});
+
+test('a worker that can keep its runs reconnects before its old socket closes: they go on', async () => {
+  const w = await workerJob('Quick shed', {}, { runs: [] });
+  w.job.start(0);
+  const { jobId } = w.starts()[0];
+  const run = procOf(w.job);
+  w.returns();
+  assert.deepEqual(w.closes, [undefined], 'the old one is asked to close');
+  assert.deepEqual(w.welcomes().at(-1).runs, [{ jobId, do: 'keep' }]);
+  assert.deepEqual([run.exited, run.away, reg.workerOnline(w.worker.id)], [false, null, true]);
+  assert.equal(await w.put(0, by('first')), 200);
+  assert.deepEqual([made(w, 0), w.starts().length], ['first', 1]);
+});
+
+test('goodbye: nothing new is started there, and its runs know it', async () => {
+  const w = await workerJob('Closing shed', {}, { runs: [] });
+  w.job.start(0);
+  const { jobId } = w.starts()[0];
+  const run = procOf(w.job);
+  w.goodbye();
+  assert.deepEqual([run.exited, run.away, reg.workerOnline(w.worker.id)], [false, 'goodbye', false]);
+  assert.equal(reg.listWorkers().find((x) => x.id === w.worker.id)!.online, false);
+  // Nothing more is said on this line.
+  const { length } = w.sent;
+  run.kill('SIGSTOP');
+  assert.equal(reg.requestDetection(w.worker.id), false);
+  const late = reg.startRemoteJob(w.worker.id, 'job-late', ['-i', '/m/a.mkv', '/t/ff.m3u8'], { input: '/m/a.mkv', outDir: '/t' });
+  const [code] = await new Promise<unknown[]>((resolve) => late.on('exit', (...end: unknown[]) => resolve(end)));
+  assert.deepEqual([code, late.lost, w.sent.length], [1, true, length]);
+  // Its line closes a moment later: that is no news.
+  w.leaves();
+  assert.equal(run.away, 'goodbye');
+  w.returns();
+  assert.deepEqual([run.away, reg.workerOnline(w.worker.id), w.welcomes().at(-1).runs], [null, true, [{ jobId, do: 'pause' }]]);
+});
+
+test('the answer comes before anything else on the new line, and still says `partReports`', async () => {
+  // Its film goes on there at once and with the same card, for nothing has failed, whether that is an older worker or not; and only once.
+  for (const runs of [[], undefined]) {
+    const w = await workerJob(`Forgetful shed ${!!runs}`, {}, { runs });
+    const { chain } = w.job as unknown as { chain: object[] };
+    chain.push(...['second', 'third'].map((entryId) => ({ ...chain[0], entryId, label: `Its ${entryId} card` })));
+    w.job.start(0);
+    const { length } = w.sent;
+    w.returns(runs);
+    const [welcome, ...more] = w.sent.slice(length);
+    assert.deepEqual(welcome, { type: 'welcome', workerId: w.worker.id, name: w.worker.name, partReports: true, ...(runs && { runs: [] }) });
+    assert.deepEqual([more.map((m) => m.type), w.job.entry.entryId], [['job.start'], w.worker.name]);
+  }
+});
+
+test('after a restart of the server every run a worker names is ended', async () => {
+  // (This server has never heard of them.)
+  const w = await workerJob('Faithful shed', {}, { runs: ['film-1.1', 'film-2.2'] });
+  assert.deepEqual(w.welcomes()[0].runs, [{ jobId: 'film-1.1', do: 'end' }, { jobId: 'film-2.2', do: 'end' }]);
+});
+
+test('a worker keeps its own runs only: one of another worker is not its affair', async () => {
+  const w = await workerJob('Honest shed', {}, { runs: [] });
+  w.job.start(0);
+  const { jobId } = w.starts()[0];
+  const other = await workerJob('Other shed', {}, { runs: [jobId] });
+  assert.deepEqual(other.welcomes()[0].runs, [{ jobId, do: 'end' }]);
+  other.leaves();
+  assert.deepEqual([procOf(w.job).exited, procOf(w.job).away], [false, null]);
+});
+
+test('a worker that doesn\'t say which runs it has, or says it in a way that no worker does: they end with its line as ever, and nobody has failed', async () => {
+  for (const [n, runs] of [undefined, 'all of them', Array(1001).fill('film.1'), ['r'.repeat(201)], ['film.1', 2]].entries()) {
+    const w = await workerJob(`Older shed ${n}`, {}, { runs } as { runs?: string[] });
+    assert.equal('runs' in w.welcomes()[0], false);
+    w.job.start(0);
+    const run = procOf(w.job);
+    const ends: unknown[] = [];
+    run.on('exit', (code: number | null) => ends.push([code, run.lost, run.away]));
+    w.leaves();
+    assert.deepEqual(ends, [[1, true, null]]);
+  }
+  const most = Array.from({ length: 1000 }, (_, n) => `${n}`.padStart(200, 'r'));
+  const w = await workerJob('Busy shed', {}, { runs: most });
+  assert.deepEqual(w.welcomes()[0].runs.map((r: { jobId: string }) => r.jobId), most);
+  const { getKv } = await import('../src/services/settings.ts');
+  assert.deepEqual(getKv<{ id: string; hello: object }[]>('transcodeWorkers', []).filter((r) => r.id === w.worker.id).map((r) => 'runs' in r.hello), [false], 'they are not stored');
+});
+
+test('what isn\'t a film ends with the line, also on a worker that keeps its runs', async () => {
+  for (const leaves of [true, false]) {
+    // (Without a length it isn't a film with a fixed place for each part.)
+    const w = await workerJob(`Endless shed ${leaves}`, { durationSec: null }, { runs: [] });
+    w.job.start(0);
+    const { jobId } = w.starts()[0];
+    const run = procOf(w.job);
+    if (leaves) {
+      w.leaves();
+      assert.deepEqual([run.exited, run.lost], [true, true]);
+    }
+    w.returns([jobId]);
+    assert.deepEqual(w.welcomes().at(-1).runs, [{ jobId, do: 'end' }]);
+    assert.deepEqual([run.exited, run.lost], [true, true]);
+  }
+});
+
+test('an error in one film doesn\'t keep the others from hearing that their worker is gone, or back', async () => {
+  const w = await workerJob('Shared shed', {}, { runs: [] });
+  const second = filmJob();
+  Object.assign(second, { chain: [...(w.job as unknown as { chain: object[] }).chain] });
+  w.job.start(0);
+  second.start(0);
+  const runs = [procOf(w.job), procOf(second)];
+  runs[0].on('line', () => {
+    throw new Error('this film is in trouble');
+  });
+  w.leaves();
+  assert.deepEqual(runs.map((run) => run.away), ['line', 'line']);
+  w.returns(runs.map((run) => run.jobId));
+  assert.deepEqual(runs.map((run) => run.away), [null, null]);
+  assert.equal(saidOf(runs[0], /this film is in trouble/), 2, 'both times it is in the log');
+});
+
+test('an error in one conversion doesn\'t keep the others on an older worker from ending with its line', async () => {
+  const w = await workerJob('Troubled shed', { durationSec: null });
+  const second = filmJob();
+  const { chain } = w.job as unknown as { chain: object[] };
+  Object.assign(second, { chain: [...chain] });
+  chain.push(softwareTarget());
+  converterSpawn.run = () => {
+    throw Object.assign(new Error('spawn EBUSY'), { code: 'EBUSY' });
+  };
+  w.job.start(0);
+  second.start(0);
+  const runs = [procOf(w.job), procOf(second)];
+  w.leaves();
+  assert.deepEqual(runs.map((run) => run.exited), [true, true]);
+  assert.equal(saidOf(runs[0], /spawn EBUSY/), 1, 'the error is in the log');
+});
+
+test('a sign of life of a run is something heard of it, and says what it waits for', async () => {
+  const w = await workerJob('Living shed', {}, { runs: [] });
+  const other = await workerJob('Mistaken shed', {}, { runs: [] });
+  w.job.start(0);
+  const { jobId } = w.starts()[0];
+  const run = procOf(w.job);
+  /** What the run knows after such a word, and whether it counts as heard. */
+  const says = async (id: string, waitsFor: unknown) => {
+    const { heardAt } = run;
+    await sleep(5);
+    reg.onWorkerMessage(id, { type: 'job.alive', jobId, waitsFor } as Parameters<typeof reg.onWorkerMessage>[1]);
+    return [run.waitsFor, run.heardAt > heardAt];
+  };
+  assert.equal(run.waitsFor, null);
+  assert.deepEqual(await says(w.worker.id, 'network'), ['network', true]);
+  assert.deepEqual(await says(other.worker.id, 'converter'), ['network', false], 'it isn\'t that worker\'s run');
+  assert.deepEqual(await says(w.worker.id, 'converter'), ['converter', true]);
+  assert.deepEqual(await says(w.worker.id, 'a word from a later version'), [null, true]);
+});
+
+test('what a worker only says again after a break is as true as ever, but no sign of life', async () => {
+  const w = await workerJob('Shed that repeats itself', {}, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  let words = '';
+  run.stderr.on('data', (d: Buffer) => void (words += d));
+  w.say('A word\n');
+  w.leaves();
+  w.returns();
+  const { heardAt } = run;
+  await sleep(5);
+  w.saysAgain('A word\n', 'network');
+  assert.deepEqual([words.split('A word').length - 1, run.waitsFor, run.heardAt === heardAt], [2, 'network', true]);
+  w.say('Another one\n');
+  assert.ok(run.heardAt > heardAt, 'a new one is');
+});
+
+test('what a run waited for says nothing any more once its worker is gone, until that has said it again on its new line', async () => {
+  const w = await workerJob('Forgetful shed', {}, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  const says = () => {
+    reg.onWorkerMessage(w.worker.id, { type: 'job.alive', jobId: w.starts()[0].jobId, waitsFor: 'network' });
+    return [run.away, run.waitsFor];
+  };
+  assert.deepEqual(says(), [null, 'network']);
+  w.leaves();
+  assert.deepEqual([run.away, run.waitsFor], ['line', null]);
+  // What was on its way on the old line can still come.
+  assert.deepEqual(says(), ['line', null]);
+  w.returns();
+  assert.deepEqual([run.away, run.waitsFor], [null, null]);
+  w.saysAgain('', 'network');
+  assert.deepEqual([run.away, run.waitsFor], [null, 'network']);
+  // It is back on a new line before anybody here has noticed that the old one is dead.
+  w.returns();
+  assert.deepEqual([run.exited, run.away, run.waitsFor], [false, null, null]);
+  // Its line can stay open for a moment after its goodbye.
+  assert.deepEqual(says(), [null, 'network']);
+  w.goodbye();
+  assert.deepEqual([run.away, run.waitsFor], ['goodbye', null]);
+  assert.deepEqual(says(), ['goodbye', null]);
+});
+
+test('a worker that reads on after a failure: once it gets the film again, nothing is wrong with that; an older one doesn\'t', async () => {
+  for (const runs of [[], undefined]) {
+    const input = inLibrary(sourceFile());
+    const w = await workerJob(`Reading shed ${!!runs}`, { input }, { runs });
+    w.job.start(0);
+    const run = procOf(w.job);
+    fs.renameSync(input, `${input}.away`);
+    assert.equal(await w.read(), 404);
+    assert.equal(run.sourceLost, true);
+    fs.renameSync(`${input}.away`, input);
+    assert.equal(await w.read(1000), 416);
+    assert.equal(run.sourceLost, true, 'that wasn\'t the film');
+    assert.equal(await w.read(), 206);
+    assert.equal(run.sourceLost, !runs);
   }
 });

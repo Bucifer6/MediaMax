@@ -5,6 +5,9 @@
 // It obeys -ss, -t, -start_number, -hls_time and -preset, and writes what the real one writes: each part as `.tmp` first,
 // then under its own name; the list of its parts (the last argument); for fMP4 also the init segment.
 //
+// In a command for a worker these are addresses, and it sends what it makes there. Like the real one it pays no attention to the
+// answers, and ends with an error when nobody is there.
+//
 // Without -nostdin it reads keys from its input as the FFmpeg that comes with Vibe does: `p` pauses it, and it says so each
 // time; every other one lets it go on, a line end and (but on Windows) the end of the input too; `q` ends it. It takes them
 // one after the other, once its source is open: here a tenth of a second apart, to keep the tests short. The real one looks at
@@ -20,6 +23,7 @@
 //   FAKE_FAIL_AT   ends with an error at this part (0: at once)
 //   FAKE_SHORT_AT  `12:1.2`: part 12 is 1.2 s long and the last one, and the run ends with success (its source dropped out)
 //   FAKE_LINGER_MS  ms between such a part and the end of the run (0)
+//   FAKE_SHORT_CODE  the code with which the run ends after such a part, instead of success (0)
 //   FAKE_LIST_MS   ms between a part and the list that has it (0). The real one writes them one right after the other.
 //   FAKE_HALF_AT   this part has only half its bytes: the disk filled up meanwhile
 //   FAKE_EMPTY_AT  parts from this one on are empty: the disk is full. The run still ends with success, without a word. From
@@ -28,12 +32,15 @@
 //                  off, without a word: the part, and the list from then on. (The list that was there makes room for another
 //                  block: the part after the one that was cut off gets that.)
 //   FAKE_SMALL_FITS  1: files under 700 bytes always fit, as in the file table of NTFS. So the list goes on, with whole lengths.
-//   FAKE_MESSAGE   what a run says that fails, is cut short or makes nothing
+//   FAKE_HEADER    the text of the init segment (fMP4), instead of one that says where the run began
+//   FAKE_MESSAGE   what a run says that fails, stops working, is cut short or makes nothing
 //   FAKE_OPEN_MS   ms before it reads its keys (0)
 //   FAKE_NO_KEYS   1: another FFmpeg, which doesn't know the key for pausing
 //   FAKE_SILENT    1: it pauses without a word
 //   FAKE_HOLD_MS   its words come in two pieces, so many ms apart, when it says that it is paused (one piece)
+//   FAKE_READS     1: it asks for its film as well, when that has an address, and pays no attention to what comes
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -68,8 +75,16 @@ function fitting(file, body) {
   const free = Math.max(0, Math.floor((disk - used) / BLOCK) * BLOCK);
   return body.length > free ? body.slice(0, free) : body;
 }
+/** What it has sent: each is over when the answer is there. */
+const sent = [];
+const send = (address, body) => new Promise((resolve) => {
+  const request = http.request(address, { method: 'PUT', agent: false }, (answer) => answer.resume());
+  sent.push(new Promise((over) => request.on('close', over)));
+  request.on('error', (e) => void end(1, e.message)).end(body, resolve);
+});
 /** Written under another name first, so that nobody reads half a file. */
 const write = (file, whole) => {
+  if (/^http:/.test(file)) return send(file, whole);
   const body = fitting(file, whole);
   fs.writeFileSync(`${file}.tmp`, body);
   for (let tries = 0; ; tries++) {
@@ -116,8 +131,8 @@ async function work(ms) {
 
 const entries = [];
 let diskFull = false;
-function writeList(ended) {
-  write(list, diskFull ? '' : ['#EXTM3U', '#EXT-X-VERSION:6', `#EXT-X-TARGETDURATION:${Math.ceil(seconds)}`, `#EXT-X-MEDIA-SEQUENCE:${first}`, '#EXT-X-PLAYLIST-TYPE:EVENT',
+async function writeList(ended) {
+  await write(list, diskFull ? '' : ['#EXTM3U', '#EXT-X-VERSION:6', `#EXT-X-TARGETDURATION:${Math.ceil(seconds)}`, `#EXT-X-MEDIA-SEQUENCE:${first}`, '#EXT-X-PLAYLIST-TYPE:EVENT',
     '#EXT-X-INDEPENDENT-SEGMENTS', ...entries.flatMap(([n, s]) => [`#EXTINF:${s.toFixed(6)},`, path.basename(partFile(n))]), ...(ended ? ['#EXT-X-ENDLIST'] : []), ''].join('\n'));
 }
 const partFile = (n) => option('-hls_segment_filename', 'seg%d.ts').replace('%d', String(n));
@@ -126,18 +141,23 @@ async function end(code, message = env.FAKE_MESSAGE) {
   if (message) process.stderr.write(`${message}\n`);
   log('end', { code });
   process.exitCode = code;
-  // The last words have to get out before the process does.
+  // The last words have to get out before the process does, and what it has sent needs a moment to arrive.
   await new Promise((r) => process.stderr.write('', r));
+  await Promise.race([Promise.all(sent), new Promise((r) => setTimeout(r, 200))]);
   process.exit(code);
 }
 
+if (env.FAKE_READS) http.get(option('-i'), { agent: false }, (film) => film.on('error', () => {}).resume()).on('error', () => {});
 log('start', { ss: from, t: Number.isFinite(length) ? length : null, seconds, preset, args });
 const until = Math.min(film, from + length);
 async function convert() {
   await work(setting('FAKE_FIRST_MS') ?? 0);
   for (let n = first, at = from; at < until - 0.001 || n === first; n++, at += seconds) {
     if (setting('FAKE_FAIL_AT') !== null && n >= setting('FAKE_FAIL_AT')) return end(1, env.FAKE_MESSAGE || 'Conversion failed!');
-    while (setting('FAKE_HANG_AT') !== null && n >= setting('FAKE_HANG_AT')) await work(1000);
+    if (setting('FAKE_HANG_AT') !== null && n >= setting('FAKE_HANG_AT')) {
+      if (env.FAKE_MESSAGE) process.stderr.write(`${env.FAKE_MESSAGE}\n`);
+      for (;;) await work(1000);
+    }
     const whole = Math.max(0, Math.min(seconds, until - at));
     const long = n === shortAt ? shortSeconds : whole;
     await work(n === slowAt ? slowMs : (partMs * long) / seconds);
@@ -145,21 +165,21 @@ async function convert() {
     const half = n === setting('FAKE_HALF_AT');
     const empty = long === 0 || noRoom;
     diskFull ||= noRoom || half;
-    if (n === first && option('-hls_segment_type') === 'fmp4') write(path.join(path.dirname(list), option('-hls_fmp4_init_filename', 'init.mp4')), `init of the run from ${first} `.padEnd(200, '.'));
+    if (n === first && option('-hls_segment_type') === 'fmp4') await write(path.join(path.dirname(list), option('-hls_fmp4_init_filename', 'init.mp4')), env.FAKE_HEADER ?? `init of the run from ${first} `.padEnd(200, '.'));
     // Says which run made it.
     const body = `part ${n} of the run from ${first} by ${process.pid} `.padEnd(disk === null ? 400 : 10_000, '.');
-    write(partFile(n), empty ? '' : half ? body.slice(0, 200) : body);
+    await write(partFile(n), empty ? '' : half ? body.slice(0, 200) : body);
     entries.push([n, long]);
     log('part', { part: n, seconds: long, empty });
     await work(setting('FAKE_LIST_MS') ?? 0);
-    writeList(false);
+    await writeList(false);
     if (n === shortAt || long === 0) {
-      writeList(true);
+      await writeList(true);
       await work(setting('FAKE_LINGER_MS') ?? 0);
-      return end(0);
+      return end(setting('FAKE_SHORT_CODE') ?? 0);
     }
   }
-  writeList(true);
+  await writeList(true);
   return end(0, '');
 }
 await convert();

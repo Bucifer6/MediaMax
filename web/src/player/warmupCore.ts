@@ -29,6 +29,8 @@ export interface PlaybackRequestInput {
   comforts: Pick<PlaybackRequest, 'audioProcessing' | 'forceAudioProcessing'>;
   /** The size of the picture may change in the middle of the film (deviceProfile.ts midFilmSize). */
   midFilmSize: boolean;
+  /** Each part of the film may bring its own stream header (deviceProfile.ts headerPerPart). */
+  headerPerPart: boolean;
 }
 
 const burnFields = (o: Pick<PlaybackRequestInput, 'file' | 'burn'>) => ({
@@ -46,6 +48,7 @@ export function buildPlaybackRequest(o: PlaybackRequestInput): PlaybackRequest {
     ...o.comforts,
     ...(o.auto ? { adaptive: true, measuredBandwidth: o.kbps } : {}),
     ...(o.midFilmSize ? { midFilmSize: true } : {}),
+    ...(o.headerPerPart ? { headerPerPart: true } : {}),
   };
 }
 

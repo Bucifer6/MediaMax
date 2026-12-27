@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { converterSpawn } from '../src/services/transcoder.ts';
+import { converterSpawn, hasEncoder } from '../src/services/transcoder.ts';
 
 export const FAKE = fileURLToPath(new URL('./fake-converter.mjs', import.meta.url));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-fake-'));
@@ -24,14 +24,16 @@ export interface Line { event: 'start' | 'part' | 'end' | 'key'; key?: string; p
 export type FakeEnv = Record<string, string | number>;
 
 let logs = 0;
-/** Until the end of the test local converters are fake ones. `env`: how each run behaves, counted from 1. */
-export function fakeConverter(env: (run: number) => FakeEnv = () => ({})) {
+/** Until the end of the test local converters are fake ones. `env`: how each run behaves, counted from 1, or by its command. */
+export function fakeConverter(env: (run: number, args: string[]) => FakeEnv = () => ({})) {
   const file = path.join(dir, `log-${++logs}.jsonl`);
   fs.writeFileSync(file, '');
   let run = 0;
-  converterSpawn.run = (_file, args, o) => spawn(process.execPath, [FAKE, ...args], { ...o, env: { ...process.env, FAKE_LOG: file, ...Object.fromEntries(Object.entries(env(++run)).map(([k, v]) => [k, String(v)])) } });
+  converterSpawn.run = (_file, args, o) => spawn(process.execPath, [FAKE, ...args], { ...o, env: { ...process.env, FAKE_LOG: file, ...Object.fromEntries(Object.entries(env(++run, args)).map(([k, v]) => [k, String(v)])) } });
   const lines = () => fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.endsWith('}')).map((l) => JSON.parse(l) as Line);
   return {
+    /** How many runs have been begun. (`runs` has one as soon as its program is there, which can take seconds on a busy computer.) */
+    get begun() { return run; },
     get runs() { return lines().filter((l) => l.event === 'start'); },
     /** Every finished part, in the order they were made. */
     get parts() { return lines().filter((l) => l.event === 'part').map((l) => l.part!); },
@@ -73,11 +75,28 @@ export const PAUSE_WORDS = { signals: ['SIGSTOP', 'SIGCONT'], keys: ['p', 'u'] }
 export const twice = (parts: number[]) => parts.filter((n, i) => parts.indexOf(n) !== i);
 export const option = (l: { args?: string[] }, name: string) => (l.args!.includes(name) ? l.args![l.args!.indexOf(name) + 1] : null);
 
+/** Why a test that needs these encoders is left out: the converter here lacks one. (The one that comes with Vibe has them all.) */
+export const lacking = (...encoders: string[]): string | false => encoders.filter((e) => !hasEncoder(e)).map((e) => `no ${e}`)[0] ?? false;
+
+/** The n-th run is begun within `ms`. Then its program gets the time that it needs to be there. */
+export async function begins(what: string, fake: { begun: number; runs: Line[] }, n: number, ms: number) {
+  await until(what, () => fake.begun === n, ms);
+  await until(`${what}: its program`, () => fake.runs.length === n);
+}
+
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function until(what: string, ok: () => boolean, ms = 10_000) {
   const t = Date.now();
   while (!ok()) {
     if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}`);
     await sleep(20);
+  }
+}
+/** The same, but the server does nothing meanwhile (it runs in this process): what the converter does until then it sees all at once. */
+export function untilUnseen(what: string, ok: () => boolean, ms = 10_000) {
+  const t = Date.now();
+  while (!ok()) {
+    if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   }
 }

@@ -23,6 +23,8 @@ export interface FilmFor {
   handCounts: boolean;
   /** Whether the picture may get smaller in the middle of the film: the player can go on with that, and isn't in Auto. */
   midFilm: boolean;
+  /** Whether each part may bring its own stream header: the player can go on with that, in Auto too. */
+  headerPerPart: boolean;
   hand: FilmInHand;
   /** One of its sizes was too much for the converter: the next films begin with a smaller one. */
   lowered?: boolean;

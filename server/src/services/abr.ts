@@ -9,15 +9,16 @@
  * time and players switch seamlessly. Idle rendition encoders are stopped after `renditionIdleSeconds`, or two segments'
  * time once the player has settled on another rendition (see reapIdle).
  *
- * With a single hardware encoder session (maxEncoderSessions = 1) only one rendition runs at a time: a switch stops the
- * old encoder and restarts at the new bitrate from the current segment — the "restart" fallback, still seamless for
- * players because segment numbering and timing don't change.
+ * When the machine that converts has no place for a second one (gpuSelect.ts hasRoom) only one rendition runs at a time: a
+ * switch stops the old encoder and restarts at the new bitrate from the current segment — the "restart" fallback, still
+ * seamless for players because segment numbering and timing don't change.
  */
 import fs from 'node:fs';
 import type { ConverterWord, HlsRendition, StreamingSettings, TranscodeVideoCodec } from '@mediamax/shared';
 import { getSettings } from './settings.js';
-import { TranscodeJob, targetHeight, type TranscodeOptions } from './transcoder.js';
-import { maxEncoderSessions } from './hwaccel.js';
+import { TranscodeJob, settleForm, targetHeight, type StuckMemory, type TranscodeOptions } from './transcoder.js';
+import type { HeaderMemory } from './filmForm.js';
+import { hasRoom, jobLoad } from './gpuSelect.js';
 import { logger } from '../util/log.js';
 import { HttpError, notFound } from '../util/errors.js';
 
@@ -170,13 +171,17 @@ export function masterPlaylist(ladder: HlsRendition[], startId: number, query: s
   return lines.join('\n') + '\n';
 }
 
-/** VOD media playlist of one rendition: every segment listed up front (segments are produced on demand). */
-export function renditionPlaylist(prefix: string, durationSec: number, seg: number, segExt: string, fmp4: boolean, query: string): string {
+/**
+ * VOD media playlist of one rendition: every segment listed up front (segments are produced on demand). `headerPerPart`: in
+ * fMP4 each of them has its own header there, instead of one for all.
+ */
+export function renditionPlaylist(prefix: string, durationSec: number, seg: number, segExt: string, fmp4: boolean, query: string, headerPerPart = false): string {
   const count = Math.max(1, Math.ceil(durationSec / seg));
   const lines = ['#EXTM3U', `#EXT-X-VERSION:${fmp4 ? 7 : 3}`, `#EXT-X-TARGETDURATION:${seg}`, '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-INDEPENDENT-SEGMENTS'];
-  if (fmp4) lines.push(`#EXT-X-MAP:URI="${prefix}init.mp4${query}"`);
+  if (fmp4 && !headerPerPart) lines.push(`#EXT-X-MAP:URI="${prefix}init.mp4${query}"`);
   for (let n = 0; n < count; n++) {
     const d = n === count - 1 ? durationSec - n * seg || seg : seg;
+    if (fmp4 && headerPerPart) lines.push(`#EXT-X-MAP:URI="${prefix}seg${n}_init.mp4${query}"`);
     lines.push(`#EXTINF:${d.toFixed(3)},`, `${prefix}seg${n}.${segExt}${query}`);
   }
   lines.push('#EXT-X-ENDLIST');
@@ -205,6 +210,9 @@ export interface RenditionJob {
   /** `ms`: the longest wait; `signal`: the player has given the request up. */
   waitForSegment(n: number, ms?: number, signal?: AbortSignal): Promise<string>;
   initSegment(ms?: number, signal?: AbortSignal): Promise<string>;
+  /** Whether each segment has its own init segment (the same for all renditions of a film), and that one. */
+  readonly headerPerPart?: boolean;
+  partHeader?(n: number, ms?: number, signal?: AbortSignal): Promise<string>;
 }
 
 export interface RenditionManagerOptions {
@@ -218,7 +226,7 @@ export interface RenditionManagerOptions {
   maxActive: number;
   idleMs: number;
   createJob: (id: string, r: HlsRendition) => RenditionJob;
-  /** May one more encoder start now (hardware session limit across the server)? */
+  /** May one more encoder start now, beside those at work? Asked while the manager is being made, too. */
   canStartExtra?: () => boolean;
   codecs?: (r: HlsRendition) => string | null;
   /** EXT-X-MEDIA description of the muxed audio (E-AC-3 / Atmos), see MasterAudio. */
@@ -233,9 +241,6 @@ interface Entry { job: RenditionJob; lastUsed: number; started: boolean; served:
 const SETTLED_SEGMENTS = 2;
 
 let incarnation = 0;
-const managers = new Set<RenditionManager>();
-/** Encoders running for adaptive sessions across the server. */
-const adaptiveEncoderCount = () => [...managers].reduce((a, m) => a + m.runningCount(), 0);
 
 export class RenditionManager {
   private readonly entries = new Map<number, Entry>();
@@ -250,7 +255,6 @@ export class RenditionManager {
 
   constructor(readonly o: RenditionManagerOptions) {
     this.activeId = o.startRendition;
-    managers.add(this);
     // Warm up the expected first rendition so the first segment is ready sooner.
     this.ensure(o.startRendition, o.startSegment);
     this.timer = setInterval(() => this.reapIdle(), Math.min(5000, Math.max(250, o.idleMs / 4)));
@@ -330,10 +334,10 @@ export class RenditionManager {
   media(id: number, query: string): string {
     const r = this.rendition(id);
     if (!r) throw notFound(`Unknown rendition ${id}`);
-    // Segment container is decided by codec, identical for every rendition; ask any job (or create the entry lazily).
+    // Every rendition has the same container (TranscodeOptions.form): ask any job.
     const sample = this.entries.get(id)?.job ?? this.activeJob ?? [...this.entries.values()][0]?.job;
     const ext = sample?.segmentExt ?? 'ts';
-    return renditionPlaylist(`r${id}_`, this.o.durationSec, this.o.segmentSeconds, ext, sample?.segmentType === 'fmp4', query);
+    return renditionPlaylist(`r${id}_`, this.o.durationSec, this.o.segmentSeconds, ext, sample?.segmentType === 'fmp4', query, sample?.headerPerPart);
   }
 
   /**
@@ -348,6 +352,14 @@ export class RenditionManager {
     if (id === this.activeId) e.served++;
     this.reapIdle();
     return p;
+  }
+
+  /** The init segment of segment n, where each has its own. It comes with the segment, which is the one that counts as served. */
+  async partHeader(id: number, n: number, signal?: AbortSignal): Promise<string> {
+    if (!this.activeJob?.headerPerPart) throw notFound();
+    const e = this.ensure(id, n);
+    this.lastSegment = n;
+    return e.job.partHeader!(n, undefined, signal);
   }
 
   async init(id: number, signal?: AbortSignal): Promise<string> {
@@ -396,66 +408,87 @@ export class RenditionManager {
     for (const e of this.entries.values()) if (e.job !== activeJob) e.job.stop();
     activeJob?.stop();
     this.entries.clear();
-    managers.delete(this);
   }
 }
 
+/** What the name of a segment says, or that of the header that goes with one segment (segmentName). */
+export interface SegmentName {
+  /** The quality it is of. null: the name gives none; NaN: what stands there is none, so there is no such segment. */
+  quality: number | null;
+  n: number;
+  /** The kind of segment, or the header of one. */
+  kind: 'ts' | 'm4s' | 'header';
+}
+
+/** `seg5.m4s` or its header `seg5_init.mp4`, and in Auto `r0_seg5.m4s` and `r0_seg5_init.mp4`. null: another file's name. */
+export function segmentName(file: string): SegmentName | null {
+  const m = /^(?:([^]*)_)?seg(\d+)(?:\.(ts|m4s)|_init\.mp4)$/.exec(file);
+  if (!m) return null;
+  return { quality: m[1] === undefined ? null : Number(/^r(\d+)$/.exec(m[1])?.[1]), n: Number(m[2]), kind: (m[3] as 'ts' | 'm4s' | undefined) ?? 'header' };
+}
+
 /**
- * Handle a rendition request inside a session's HLS directory: `r<id>.m3u8`, `r<id>_seg<n>.<ts|m4s>`, `r<id>_init.mp4`.
+ * Handle a rendition request inside a session's HLS directory: `r<id>.m3u8`, `r<id>_seg<n>.<ts|m4s>`, `r<id>_init.mp4`,
+ * `r<id>_seg<n>_init.mp4`.
  * Returns null when `file` isn't a rendition path. `signal`: the player has given the request up.
  */
 export async function renditionRequest(m: RenditionManager, file: string, query: string, signal?: AbortSignal): Promise<{ kind: 'playlist'; body: string } | { kind: 'file'; path: string; type: string } | null> {
   let x = file.match(/^r(\d+)\.m3u8$/);
   if (x) return { kind: 'playlist', body: m.media(Number(x[1]), query) };
-  x = file.match(/^r(\d+)_seg(\d+)\.(ts|m4s)$/);
-  if (x) {
-    const p = await m.segment(Number(x[1]), Number(x[2]), x[3], signal);
-    if (!fs.existsSync(p)) throw new HttpError(404, 'Segment not available', 'not_found');
-    return { kind: 'file', path: p, type: x[3] === 'm4s' ? 'video/mp4' : 'video/mp2t' };
-  }
   x = file.match(/^r(\d+)_init\.mp4$/);
   if (x) return { kind: 'file', path: await m.init(Number(x[1]), signal), type: 'video/mp4' };
-  return null;
+  const name = segmentName(file);
+  if (!name || name.quality === null || Number.isNaN(name.quality)) return null;
+  const { quality, n, kind } = name;
+  if (kind === 'header') return { kind: 'file', path: await m.partHeader(quality, n, signal), type: 'video/mp4' };
+  const p = await m.segment(quality, n, kind, signal);
+  if (!fs.existsSync(p)) throw new HttpError(404, 'Segment not available', 'not_found');
+  return { kind: 'file', path: p, type: kind === 'm4s' ? 'video/mp4' : 'video/mp2t' };
 }
 
 /* ------------------------- wiring for playback.ts ------------------------- */
 
-/** Encoders one adaptive session may run at once: 2 (old + new during a switch), 1 with a single hardware session. */
-export function sessionEncoderLimit(hw = getSettings().transcoding.hwAccel): number {
-  const limit = maxEncoderSessions(hw);
-  return limit != null && limit < 2 ? 1 : 2;
-}
-
-/** Whether another encoder may start, given the hardware's session limit and encoders already running elsewhere. */
-export function hardwareHasRoom(otherEncoders: number, hw = getSettings().transcoding.hwAccel): boolean {
-  const limit = maxEncoderSessions(hw);
-  if (limit == null) return true;
-  return otherEncoders + adaptiveEncoderCount() + 1 <= limit;
-}
-
-export function createRenditionManager(sessionId: string, base: TranscodeOptions, ladder: HlsRendition[], startRendition: number, startSegment: number, hooks: { otherEncoders: () => number; onActiveChange?: (job: RenditionJob) => void; masterAudio?: MasterAudio | null }): RenditionManager {
+export function createRenditionManager(sessionId: string, base: TranscodeOptions, ladder: HlsRendition[], startRendition: number, startSegment: number, hooks: { onActiveChange?: (job: RenditionJob) => void; masterAudio?: MasterAudio | null } = {}): RenditionManager {
   const s = getSettings().transcoding;
   const st = streamingSettings();
   const durationSec = base.durationSec ?? 0;
+  const form = base.form ?? settleForm(base);
   /**
    * The latest job of each rendition, also when it was stopped because the player had left it: whether it had to take the
    * faster setting holds for the next one as well. (That would only have to fall behind first, once more.)
    */
   const latest = new Map<number, TranscodeJob>();
+  /**
+   * Whether the film has gone down to H.264, which holds for all its qualities: a card whose AV1 has failed would otherwise fail
+   * once more at every change of quality. Only with a header for each part: other films keep the form that their lists go by.
+   */
+  const filmStaysH264 = () => [...latest.values()].some((job) => job.staysH264);
+  /**
+   * The stream header of each quality that the player has got. One in a browser asks for it once and keeps it for the whole film, whatever
+   * becomes of the job. One that asks for it again, as Android's does when it comes back to a quality, goes on with the new one (filmInit).
+   */
+  const headers = new Map<number, HeaderMemory>(ladder.map((r) => [r.id, { sent: null }]));
+  /** Where the film has got stuck: one for all qualities, for the player changes them sooner than a single one could show that its device hangs. */
+  const stuckMemory: StuckMemory = new Map();
   return new RenditionManager({
     sessionId, ladder, startRendition, startSegment, durationSec, segmentSeconds: s.segmentSeconds,
-    maxActive: sessionEncoderLimit(s.hwAccel),
+    // The old quality and the new one, while the player changes over.
+    maxActive: 2,
     idleMs: Math.max(5, st.renditionIdleSeconds) * 1000,
     // The same settings for the playlists and for every rendition, also one that is started after they were changed.
     createJob: (id, r) => {
       const job = new TranscodeJob(id, {
-        ...base, bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
+        ...base, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264, headerMemory: headers.get(r.id), stuckMemory,
+        bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
         smaller: base.smaller && { ...base.smaller, height: r.height! },
       });
       latest.set(r.id, job);
       return job;
     },
-    canStartExtra: () => hardwareHasRoom(hooks.otherEncoders(), s.hwAccel),
+    canStartExtra: () => {
+      const load = jobLoad.view();
+      return [...latest.values()].filter((job) => job.busy).every((job) => hasRoom(job.entry, load));
+    },
     onActiveChange: hooks.onActiveChange,
     masterAudio: hooks.masterAudio ?? null,
   });

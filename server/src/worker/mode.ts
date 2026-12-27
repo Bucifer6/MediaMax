@@ -22,7 +22,8 @@ if (WORKER_MODE) {
   // VIBE_* wins over KINORA_* and MEDIAMAX_* (env.ts): set the newest name, and the old one the rest of the code reads.
   for (const p of ['VIBE_', 'MEDIAMAX_']) {
     process.env[`${p}DATA`] = data;
-    process.env[`${p}NO_HWDETECT`] = '1'; // detection runs when the server asks, not in the background
+    // Only the server's own background detection is off (autoDetectEnabled): a worker looks at its cards by itself (main.ts).
+    process.env[`${p}NO_HWDETECT`] = '1';
     delete process.env[`${p}DB`];
     delete process.env[`${p}TRANSCODE_DIR`];
   }

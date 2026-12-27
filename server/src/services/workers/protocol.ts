@@ -1,33 +1,71 @@
 /**
  * Remote transcoding: the messages between the server and a worker (another computer running `vibe worker`), and the
- * two pure steps that make an ffmpeg command run there:
+ * pure steps that make an ffmpeg command run there:
  *  - rewriteArgsForWorker (server): the local file input becomes an authenticated HTTP URL on this server, and the HLS
  *    output (playlist, segments, init) is uploaded back with HTTP PUT into the job folder, so the worker needs no
  *    network share, path mapping or copy of the library;
  *  - validateWorkerArgs (worker): what the worker agrees to run. ffmpeg can read and write local files, so the worker only
  *    accepts commands whose inputs and outputs are URLs on its own server (and GPU device nodes), never local paths or
- *    other protocols. Defence in depth: the worker already only takes commands from the server it was paired with.
+ *    other protocols. Defence in depth: the worker already only takes commands from the server it was paired with;
+ *  - withCudaIndex, throughRelay and withInputProtocols (worker): what it puts into a command it has agreed to.
  */
 import path from 'node:path';
+import type { HwAccel, HwDetectReport } from '@mediamax/shared';
 import { trimTrailingSlashes } from '../../util/misc.js';
+import { vendorFromName } from '../hwaccel.js';
+
+/** What becomes of a run that a worker still had when it came back: it goes on, stands still (its film has enough for now) or ends. */
+export interface RunAnswer { jobId: string; do: 'keep' | 'pause' | 'end' }
+
+/** One card, by the names that its computer's own hardware report has for it. */
+export interface NamedCard { hwAccel: HwAccel; deviceKey: string }
 
 /** Server → worker. */
 export type ServerToWorker =
-  | { type: 'welcome'; workerId: string; name: string }
+  /**
+   * The first message on every line. `partReports`: this server takes reports from the middle of a hardware test. Older ones
+   * don't say, and don't. `runs`: an answer for each run that the hello has named, so an empty list for an empty one. Missing: an
+   * older server, for which every run ends with the line, or a hello without `runs`, or with a list that isn't taken (WorkerToServer).
+   */
+  | { type: 'welcome'; workerId: string; name: string; partReports?: true; runs?: RunAnswer[] }
   | { type: 'job.start'; jobId: string; args: string[] }
   /** `atWork`: something of the run has arrived, so its source is open. Older servers don't say. */
   | { type: 'job.signal'; jobId: string; signal: 'SIGSTOP' | 'SIGCONT' | 'SIGKILL' | 'SIGTERM'; atWork?: boolean }
-  | { type: 'detect' }
+  /**
+   * Detect hardware. `card`: only try whether this one works, and answer with `card.tested`. (For a worker whose hello has `cardTests`.
+   * An older one doesn't know it, and runs its whole test.)
+   */
+  | { type: 'detect'; card?: NamedCard }
   | { type: 'ping' };
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
 export type WorkerToServer =
-  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string }
+  /**
+   * `runs`: this worker's runs go on while its line is gone, and these (their `jobId`) it still has, also those whose converter has
+   * ended meanwhile. Missing: an older worker, whose runs all end with the line.
+   * `startId`: another one at each start of the program, the same when it only connects again. `cardTests`: it can test a single card.
+   */
+  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean }
   | { type: 'job.started'; jobId: string }
-  | { type: 'job.stderr'; jobId: string; data: string }
+  /**
+   * What its converter says. After `keep` and `pause` its last words come once more, since nobody knows what of them has arrived: always
+   * LAST_WORDS characters, with empty lines before them if need be, so that they take the place of what the server has of them.
+   * `again`: this is only said again after a break (here and in `job.alive`). It counts for what it says, but isn't a sign of life: that is
+   * only what is new.
+   */
+  | { type: 'job.stderr'; jobId: string; data: string; again?: true }
   | { type: 'job.exit'; jobId: string; code: number | null; signal: string | null }
   | { type: 'job.error'; jobId: string; message: string }
+  /**
+   * The run is at work, and what it waits for at present, if the worker can tell. Older ones never say so. The server forgets what a run
+   * waits for when its line goes, so after `keep` and `pause` the worker says that `again`, unless it can't tell or the run is over.
+   */
+  | { type: 'job.alive'; jobId: string; waitsFor: 'network' | 'converter' | null; again?: true }
+  /** The worker leaves on purpose, and is about to close its line. Older ones only close it. */
+  | { type: 'goodbye' }
   | { type: 'detecting'; running: boolean }
+  /** What has come of the test of one card. 'busy': it couldn't be tried just now. */
+  | { type: 'card.tested'; card: NamedCard; result: 'works' | 'fails' | 'busy'; error: string | null }
   | { type: 'pong' };
 
 /** API paths under the server's base URL. */
@@ -40,6 +78,14 @@ export const WORKER_API = {
 
 /** File names a worker may upload into a job folder (and the HLS muxer may delete in live mode). */
 export const OUTPUT_FILE = /^(seg\d+\.(ts|m4s)|init\.mp4|ff\.m3u8)$/;
+/** So many characters, from the end, the server keeps of what a converter says. A worker keeps as many, to say them again after a break. */
+export const LAST_WORDS = 4000;
+/** Largest segment a worker may upload (at 4K and a high bitrate one is tens of MB). */
+export const MAX_UPLOAD = 512 * 1024 * 1024;
+/** Largest playlist or stream header: they are read as a whole. (The list of a film of 3 hours has some hundred KB, a header a few.) */
+const MAX_SMALL_UPLOAD = 4 * 1024 * 1024;
+/** How many bytes the server takes of an upload with this name (OUTPUT_FILE). */
+export const uploadLimit = (file: string): number => (file.startsWith('seg') ? MAX_UPLOAD : MAX_SMALL_UPLOAD);
 
 export const trimBase = (url: string) => trimTrailingSlashes(url);
 
@@ -98,6 +144,8 @@ const VALUE_OPTIONS: Record<string, RegExp | ((v: string) => boolean)> = {
   '-b:v': /^\d+k$/, '-maxrate': /^\d+k$/, '-bufsize': /^\d+k$/, '-b:a': /^\d+k$/,
   '-force_key_frames': /^expr:gte\(t,n_forced\*[\d.]+\)$/,
   '-sc_threshold': /^\d+$/, '-g': /^\d+$/, '-keyint_min': /^\d+$/,
+  // Copied DTS sound: its core, and no other filter.
+  '-bsf:a': /^dca_core$/,
   '-strict': /^-?\d+$/, '-copypriorss:a': /^\d$/, '-ac': /^\d+$/, '-ar': /^\d+$/,
   '-output_ts_offset': /^\d+(\.\d+)?$/, '-max_muxing_queue_size': /^\d+$/,
   '-hls_segment_options': /^movflags=\+frag_discont$/,
@@ -183,10 +231,39 @@ export function validateWorkerArgs(args: string[], serverUrl: string): string | 
 }
 
 /**
+ * A checked command with NVIDIA's own number for its card. The server names a card by its place among all graphics cards of
+ * the computer (gpuIndex). On Windows NVIDIA counts only its own, and the worker has tried those numbers: `report` is what
+ * its last hardware detection has found. A card that isn't in there, or has no such number, keeps the one it came with. So
+ * does a virtual display (a card of unknown maker that didn't pass): the number it was tried with is no card of NVIDIA's.
+ */
+export function withCudaIndex(args: string[], report: HwDetectReport | null): string[] {
+  return args.map((value, i) => {
+    const place = args[i - 1] === '-init_hw_device' ? /^cuda=cu:(\d+)$/.exec(value)?.[1] : undefined;
+    if (place === undefined) return value;
+    const card = report?.methods.find((m) => m.hwAccel === 'nvenc' && m.gpuIndex === Number(place));
+    if (card?.cudaIndex === undefined || (!card.works && vendorFromName(card.deviceName ?? '') === 'unknown')) return value;
+    return `cuda=cu:${card.cudaIndex}`;
+  });
+}
+
+/**
  * A checked command with the input limited to HTTP(S): what the server returns for the media URL can't make ffmpeg
  * open local files or other protocols (an HLS playlist or concat list naming file: URLs, for instance).
  */
 export function withInputProtocols(args: string[]): string[] {
   const i = args.indexOf('-i');
   return i < 0 ? args : [...args.slice(0, i), '-protocol_whitelist', 'http,https,tcp,tls,httpproxy', ...args.slice(i)];
+}
+
+/**
+ * A command that validateWorkerArgs has passed for this `server`, with its film and its uploads at the worker's own relay
+ * (worker/relay.ts) instead. That changes the value after -i, the one after -hls_segment_filename and the last argument: no other one
+ * can be such an address. They are known by that and not by their places, since an option can have "-i" for its value, and what the check
+ * has passed must stay as it is. `media` and `out`: the tokens in the addresses, by which the relay knows the run.
+ */
+export function throughRelay(args: string[], server: string, relay: string): { args: string[]; media: string; out: string } {
+  const base = trimBase(server);
+  const [media, out] = [base + WORKER_API.media(''), base + WORKER_API.out('')];
+  const token = (prefix: string) => args.find((a) => a.startsWith(prefix))!.slice(prefix.length).split('/')[0];
+  return { args: args.map((a) => (a.startsWith(media) || a.startsWith(out) ? relay + a.slice(base.length) : a)), media: token(media), out: token(out) };
 }

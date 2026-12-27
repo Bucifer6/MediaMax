@@ -200,8 +200,24 @@ export function stuckAfterMs(l: PartLimits, firstPart: boolean, slowestPartMs: n
   return firstPart ? l.firstPartMs : Math.max(l.stuckFloorMs, 3 * slowestPartMs);
 }
 
-/** A part's length and number in the converter's own list (ff.m3u8). */
-export const LIST_ENTRY = /#EXTINF:([\d.]+)[^\n]*\n(?:#[^\n]*\n)*[^\n]*?seg(\d+)\.(?:ts|m4s)/g;
+/**
+ * The parts in a converter's own list (ff.m3u8), with their lengths: a line with the length, then one with the part's name, with nothing but
+ * other tags in between. It is read line by line, because the server does nothing else meanwhile: so that takes as long as the list
+ * is, whatever is in it. (One pattern for all of it can begin anew at each line.)
+ */
+export function listedParts(playlist: string): { n: number; seconds: number }[] {
+  const parts: { n: number; seconds: number }[] = [];
+  let length: string | undefined;
+  for (const line of playlist.split('\n')) {
+    if (line.startsWith('#EXTINF:')) length = /^#EXTINF:([\d.]+)/.exec(line)?.[1];
+    else if (length !== undefined && !line.startsWith('#')) {
+      const n = /seg(\d+)\.(?:ts|m4s)/.exec(line)?.[1];
+      if (n !== undefined) parts.push({ n: Number(n), seconds: Number(length) });
+      length = undefined;
+    }
+  }
+  return parts;
+}
 /** Parts end on a frame, so their lengths differ a little from the planned one. */
 const SHORT_BY_SECONDS = 0.25;
 
@@ -210,10 +226,9 @@ const SHORT_BY_SECONDS = 0.25;
  * converter ends such a run with success when its source dropped out, so only the length tells.
  */
 export function shortLastPart(playlist: string, partSeconds: number, total: number): { n: number; seconds: number } | null {
-  const last = [...playlist.matchAll(LIST_ENTRY)].at(-1);
+  const last = listedParts(playlist).at(-1);
   if (!last) return null;
-  const n = Number(last[2]);
-  const seconds = Number(last[1]);
+  const { n, seconds } = last;
   return n < total - 1 && partSeconds - seconds > SHORT_BY_SECONDS ? { n, seconds } : null;
 }
 
@@ -222,9 +237,9 @@ export function shortLastPart(playlist: string, partSeconds: number, total: numb
  * upload): there is no run any more whose end would tell that it was cut short.
  */
 export function listedWhole(playlist: string, n: number, partSeconds: number, total: number): boolean {
-  const entry = [...playlist.matchAll(LIST_ENTRY)].find((m) => Number(m[2]) === n);
+  const entry = listedParts(playlist).find((part) => part.n === n);
   if (!entry || n >= total) return false;
-  const seconds = Number(entry[1]);
+  const { seconds } = entry;
   return seconds > 0 && (n === total - 1 || partSeconds - seconds <= SHORT_BY_SECONDS);
 }
 

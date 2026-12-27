@@ -1,7 +1,9 @@
 // The native Roku channel (apps/roku): its device headers, the link-code sign-in it uses, and how decide() treats the
-// device profiles it builds at runtime (components/common/DeviceProfile.brs).
+// device profiles it builds at runtime (components/common/DeviceProfile.brs). What its player does is only read from the
+// source: no BrightScript runner is set up in this repository.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const { createUser, issueToken, authenticate, _resetLinks } = await import('../src/services/auth.ts');
 const { buildApp } = await import('../src/app.ts');
@@ -89,4 +91,55 @@ test('Roku: unsupported audio (DTS without passthrough) keeps the video and re-e
 
 test('Roku: AVI is remuxed to HLS', () => {
   assert.equal(decide(media({ container: 'avi' }), hdRoku, opts(track('aac', 2))).method, 'remux');
+});
+
+/* -------------------------------------------- the player, read from its source -------------------------------------------- */
+
+const player = readFileSync(new URL('../../apps/roku/components/screens/PlayerScreen.brs', import.meta.url), 'utf8');
+/** The lines of a sub or function of the player, without comments. */
+const body = (name: string) => {
+  const m = player.match(new RegExp(`^(?:sub|function) ${name}\\(.*\\n([\\s\\S]*?)^end (?:sub|function)`, 'm'));
+  assert.ok(m, name);
+  return m[1].replace(/^ *'.*\n/gm, '');
+};
+/** These stand in the text, one after the other. */
+const inOrder = (text: string, ...parts: string[]) => {
+  let from = 0;
+  for (const part of parts) {
+    const at = text.indexOf(part, from);
+    assert.ok(at >= 0, `"${part}" is missing, or comes too early, in:\n${text}`);
+    from = at + part.length;
+  }
+};
+
+test('Roku: a conversion that has shown a picture starts again as it was; anything else is converted once', () => {
+  const failed = body('onVideoError');
+  assert.match(failed, /^ *if m\.sessionId = "" then return\n/, 'first: a second error of a stream that is already given up');
+  inOrder(
+    failed,
+    'if m.convertedShown', 'if mayStartAgain()', 'stopSession()', 'requestPlayback(resumeAt, m.forced)', 'return',
+    'else if not m.retried', 'stopSession()', 'requestPlayback(resumeAt, not isLive())', 'return',
+    'roku.playbackFailed',
+  );
+  // What was asked for last is asked for again: a forced conversion stays one.
+  assert.match(body('requestPlayback'), /^ *m\.forced = forceTranscode$/m);
+});
+
+test('Roku: starting again is for a film whose conversion has shown a picture, 5 times in 10 minutes', () => {
+  // Live TV has the one try it had: its errors never come to the new rule.
+  inOrder(body('onVideoState'), 'if state = "playing"', 'if not isLive() and getOr(m.info, "method", "") = "transcode" then m.convertedShown = true', 'else if state = "paused"');
+  const may = body('mayStartAgain');
+  inOrder(may, 'nowSeconds()', '< 600', 'm.startsAgain = recent', '>= 5 then return false', 'm.startsAgain.Push(now)', 'return true');
+  // Another film, or another sound track or burned-in subtitle, is another conversion. The 5 times are not given back.
+  for (const name of ['playNext', 'restartAtCurrentPosition']) {
+    inOrder(body(name), 'm.convertedShown = false', 'requestPlayback(');
+    assert.ok(!body(name).includes('m.startsAgain'), name);
+  }
+});
+
+test('Roku: who has closed "Up next" to see the credits is not asked again in this film, also when it starts again', () => {
+  inOrder(body('onKeyEvent'), 'if m.upNext.visible', 'm.upNextDismissed = true', 'hideUpNext()');
+  // Every answer comes here: of a start again, and of another sound track or burned-in subtitle.
+  assert.ok(!body('onPlaybackInfo').includes('m.upNextDismissed'), body('onPlaybackInfo'));
+  inOrder(body('playNext'), 'm.upNextDismissed = false', 'requestPlayback(');
 });

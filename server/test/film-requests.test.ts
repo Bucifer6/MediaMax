@@ -182,6 +182,22 @@ test('a request whose connection is closed waits no longer, and the same one aga
   }
 });
 
+test('nor does the request for the header of a part, where each has its own', async () => {
+  for (const adaptive of [false, true]) {
+    fakeConverter(() => ({ FAKE_FIRST_MS: 5000 }));
+    const p = player();
+    const s = await p.start(film(7200).id, { adaptive, headerPerPart: true, deviceProfile: { ...deviceProfile, audioCodecs: ['aac', 'eac3'] } });
+    const { film: at } = jobOf(s);
+    for (const n of [0, 100]) {
+      const header = p.ask(s, `${adaptive ? 'r0_' : ''}seg${n}_init.mp4`);
+      await until(`the request, adaptive: ${adaptive}`, () => at.waiting.size === 1);
+      header.drop();
+      await until(`it to be dropped, adaptive: ${adaptive}`, () => at.waiting.size === 0, 500);
+    }
+    assert.equal(jobOf(s).film, at);
+  }
+});
+
 /* --------------------------------- skipping ------------------------------- */
 
 test('short skips forward one after the other, at three times playing speed: the last one is answered within 5 s, but for one that waits for four parts', async () => {

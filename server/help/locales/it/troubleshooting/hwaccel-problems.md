@@ -29,8 +29,9 @@ L'utente del server non riesce ad aprire la GPU. In Docker con `PUID`/`PGID`, il
 
 - Premi **Usa questo** sulla scheda **e** poi **Salva modifiche**.
 - Il pannello indica *"Hardware transcoding failed, used software"*: la GPU non è riuscita a gestire quel video. Controlla in **Amministrazione → Attività e log → Log del server** l'errore di ffmpeg. L'HEVC a 10 bit e il tone mapping HDR sono spesso le parti che falliscono; disattiva **Tone mapping sulla GPU quando possibile** per lasciare la GPU alla codifica.
+- La pagina **Transcodifica** indica *"NVIDIA GeForce RTX 4070 non funziona più (14:05)."*: la scheda ha avuto un errore durante un film e per ora non ne riceve altri. {{product}} la prova di nuovo da solo e torna a usarla appena supera il test.
 - HEVC e AV1 non vengono mai codificati sulla CPU; se la GPU non riesce a codificarli, viene usato H.264.
 
 ## Dopo aver cambiato driver o hardware {#after-changing-drivers-or-hardware}
 
-Premi **Ripeti il rilevamento**: i risultati vengono conservati fino al riavvio del server.
+I risultati dei test vengono conservati finché non cambia una scheda, il suo driver o ffmpeg. {{product}} lo controlla a ogni avvio e ogni 6 ore, e prova ciò che è diverso. Premi **Ripeti il rilevamento** se non vuoi aspettare.

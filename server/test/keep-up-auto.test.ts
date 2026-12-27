@@ -27,6 +27,7 @@ const { littleInHand } = await import('../src/services/room.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
 const { FilmInHand } = await import('../src/services/filmInHand.ts');
+const reg = await import('../src/services/workers/registry.ts');
 const { FILM, FMP4, cleanup, said, sourceFile, workerJob } = await import('./film-jobs.ts');
 const { BIG, Hand, QUICKEST, allLook, filmOf, pass, settled, sharedDisk, short, sizes, standIns } = await import('./film-stand-in.ts');
 
@@ -260,6 +261,24 @@ test('on a worker nothing is learned, since the connection to it can be slow', a
   w.job.leftForSmaller();
   await answered();
   assert.deepEqual([known('worker:auto-worker'), files.asked], [NOTHING, 0]);
+});
+
+test('the line to its worker is what is slow: the player isn\'t told that help is coming, nor that a larger size may be tried', async () => {
+  for (const [waitsFor, word] of [['network', null], ['converter', 'helping']] as const) {
+    standIns();
+    const name = `auto-${waitsFor}`;
+    const w = await workerJob(name, { ...BIG, adaptive: true, film: filmOf(short()) }, { runs: [] });
+    w.job.start(0);
+    reg.onWorkerMessage(w.worker.id, { type: 'job.alive', jobId: w.starts()[0].jobId, waitsFor });
+    for (let n = 0; n < 3; n++) {
+      const part = w.job.waitForSegment(n);
+      pass(4000 / 0.8);
+      await w.put(n, 'a part'.padEnd(300));
+      allLook();
+      await part;
+    }
+    assert.equal(w.job.converterWord(1440), word, waitsFor);
+  }
 });
 
 test('a card that takes one film at a time: the size that is left is stopped at once, and the next films learn of it all the same', async () => {

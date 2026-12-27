@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import path from 'node:path';
 import type { DelayMeter } from '../src/services/keepUp.ts';
 import { conversionTest } from '../src/services/pauseControl.ts';
 import { disk } from '../src/services/readTest.ts';
@@ -71,8 +72,9 @@ export class Converter extends EventEmitter {
     this.emit('exit', code, signal);
     this.stderr.emit('close');
   }
-  /** A part is finished: it gets its name, then the list has it. */
+  /** A part is finished: it gets its name, then the list has it. (For fMP4 the first one comes with the run's header.) */
   part(job: Job, n: number) {
+    if (option(this, '-hls_segment_type') === 'fmp4' && !Object.keys(this.made).length) fs.writeFileSync(path.join(job.dir, option(this, '-hls_fmp4_init_filename')!), 'header '.padEnd(200, '.'));
     fs.writeFileSync(job.segmentPath(n), `part ${n} with ${this.preset} ${this.height} `.padEnd(400, '.'));
     this.made[n] = this.seconds;
     fs.writeFileSync(this.args.at(-1)!, listOf(this.made));
@@ -94,6 +96,8 @@ export class Hand {
   constructor(public inHand: number | null, public reports = true) {}
   value() { return this.inHand === null ? null : this.inHand * 1000; }
   before() { return this.value(); }
+  nothingSent = false;
+  next() { return null; }
 }
 let viewers = 0;
 export const filmOf = (hand: Hand) => ({ viewer: `slow-${++viewers}`, handCounts: true, midFilm: false, hand }) as unknown as FilmFor;

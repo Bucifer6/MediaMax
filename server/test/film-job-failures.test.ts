@@ -10,9 +10,9 @@ import path from 'node:path';
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { converterSpawn, filmEnd, filmEndNow, filmTiming } = await import('../src/services/transcoder.ts');
-const { jobLoad } = await import('../src/services/gpuSelect.ts');
-const { fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
-const { FILM, FMP4, ask, body, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, stuckAfter, workerJob } = await import('./film-jobs.ts');
+const { SOFTWARE_ENTRY, jobLoad, softwareTarget } = await import('../src/services/gpuSelect.ts');
+const { begins, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
+const { CARD, FILM, FMP4, ask, body, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, stuckAfter, workerJob } = await import('./film-jobs.ts');
 
 /** How far the film jobs' clock has been put forward, in ms. */
 let ahead = 0;
@@ -135,7 +135,7 @@ test('a part that is cut short is made again', async () => {
   const job = filmJob();
   job.start(10);
   await until('the first run to end', () => fake.ends.length === 1);
-  await until('the next one', () => fake.runs.length === 2, 1500);
+  await begins('the next one', fake, 2, 1500);
   await play(job, 10, 16);
   assert.deepEqual(from(fake), [10, 12]);
   assert.match(body(job, 12), /^part 12 of the run from 12 /);
@@ -466,6 +466,86 @@ test(`a converter that is ended from outside ${TOLD ? 'has not failed: it is sta
   assert.deepEqual([started, job.failed], [2, null]);
 });
 
+/* ----------------------------- the next machine --------------------------- */
+
+/** This server's processor, as an entry of the list. */
+const PROCESSOR = { ...softwareTarget(), entryId: 'cpu', label: 'My processor' };
+
+test('a processor that stands in the list counts at its entry', async () => {
+  fakeConverter();
+  const job = filmJob();
+  Object.assign(job, { chain: [PROCESSOR] });
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual([jobLoad.view().entry('cpu'), jobLoad.view().entry(SOFTWARE_ENTRY)], [1, 0]);
+});
+
+test('after this server\'s processor the next machine in the list is tried', async () => {
+  // (The converter can say more than fits; where the film went on is said all the same.)
+  const words = ['[libx264 @ 0x55d4c0] ', '[vost#0:0/libx264 @ 0x55d4c1] ', '[out#0/hls @ 0x55d4c2] '].map((who) => who + 'it would not open '.repeat(6)).join('\n');
+  const fake = fakeConverter((run) => (run === 1 ? { FAKE_FAIL_AT: 0, FAKE_MESSAGE: words } : {}));
+  const job = filmJob();
+  Object.assign(job, { chain: [PROCESSOR, CARD] });
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual([job.entry.entryId, fake.runs.length], ['card', 2]);
+  assert.match(job.info!.hwFallback!, /^My processor: .*; continued on Card$/);
+});
+
+test('a card of this server that hands over to a worker\'s processor names that one; "used software" is this server\'s own', async () => {
+  const fake = fakeConverter((run) => (run <= 2 ? { FAKE_FAIL_AT: 0, FAKE_MESSAGE: 'Error while opening encoder' } : {}));
+  const w = await workerJob('Shed');
+  const { chain } = w.job as unknown as { chain: object[] };
+  Object.assign(w.job, { chain: [CARD, ...chain], hw: 'nvenc' });
+  w.job.start(0);
+  const waiting = ask(w.job, 0);
+  await until('the run on the worker', () => w.starts().length === 1);
+  await w.put(0, 'made there');
+  await waiting;
+  assert.deepEqual([w.job.entry.entryId, w.job.info!.hwFallback], ['Shed', 'Card: Error while opening encoder; continued on Shed']);
+  assert.deepEqual([said(w.job, /; continued on Shed$/).length, said(w.job, /software/).length], [1, 0]);
+
+  const job = filmJob();
+  onCard(job);
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual([job.entry.entryId, job.info!.hwFallback, fake.runs.length], [SOFTWARE_ENTRY, 'nvenc failed, used software: Error while opening encoder', 3]);
+});
+
+test('the last resort is no other machine than the listed processor of this server', async () => {
+  hurry();
+  const fake = fakeConverter(() => ({ FAKE_FAIL_AT: 0, FAKE_MESSAGE: 'Error while opening encoder' }));
+  const job = filmJob();
+  Object.assign(job, { chain: [PROCESSOR, softwareTarget()] });
+  job.start(0);
+  await refused(job, 0, 410, 'conversion_failed');
+  assert.deepEqual([fake.runs.length, job.entry.entryId], [3, 'cpu']);
+});
+
+test('the next machine gets a restart of its own when it hangs', async () => {
+  stuckAfter(1500);
+  fakeConverter((run) => (run === 1 || run === 3 ? { FAKE_HANG_AT: 0 } : run === 2 ? { FAKE_FAIL_AT: 0 } : {}));
+  const job = filmJob();
+  onCard(job);
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual(said(job, /: run from part/).map((l) => l.match(/\((\w+)\)$/)?.[1]), ['first', 'stuck', 'fallback', 'stuck']);
+});
+
+test('the next machine gets three tries of its own, whatever has failed before in the same way', async () => {
+  hurry();
+  // The card makes parts 0 to 3, and nothing at the second try; the processor fails at once each time.
+  const fake = fakeConverter(() => ({ FAKE_FAIL_AT: 4 }));
+  const job = filmJob();
+  onCard(job);
+  job.start(0);
+  // It has worked for so long that it hasn't failed at its start: then the card is tried once more.
+  (job as unknown as { runStartedAt: number }).runStartedAt -= 10_000;
+  await play(job, 0, 3);
+  await refused(job, 4, 410, 'conversion_failed');
+  assert.deepEqual(fake.runs.map((r) => [r.from, option(r, '-c:v')]), [[0, 'h264_nvenc'], [4, 'h264_nvenc'], [4, 'libx264'], [4, 'libx264'], [4, 'libx264']]);
+});
+
 /* --------------------------- can't even be started ------------------------ */
 
 /** The converter's file is held by something else while `locked()`: on Windows spawn itself throws then. */
@@ -515,14 +595,14 @@ test('what a worker\'s run before left behind can\'t be deleted for a moment: th
   const rmSync = fs.rmSync;
   t.after(() => void (fs.rmSync = rmSync));
   // "Not permitted" is said of the old list here, not of the converter: that would be the end of the film.
-  for (const code of ['EBUSY', 'EPERM', 'EACCES']) for (const held of ['ff.m3u8', 'init.mp4']) {
-    const w = await workerJob(`Held shed ${code} ${held}`);
+  for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+    const w = await workerJob(`Held shed ${code}`);
     w.job.start(0);
     assert.equal(await w.put(0, 'x'.repeat(200)), 200);
     await ask(w.job, 0);
     let refusals = 0;
     fs.rmSync = (file, o) => {
-      if (!refusals && path.basename(String(file)) === held) {
+      if (!refusals && path.basename(String(file)) === 'ff.m3u8') {
         refusals++;
         throw Object.assign(new Error(`${code}: held by something else, unlink '${file}'`), { code, syscall: 'unlink' });
       }

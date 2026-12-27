@@ -15,8 +15,9 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, lookAt } from '../util/onDisk.js';
-import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, basicCardAside, dirsBeingRemoved, encoderWorks, encoderWorksOn, entriesLeft, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, settleForm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
+import { deviceAside, onCardChange } from './cardsAside.js';
 import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
 import { conversionTest } from './pauseControl.js';
@@ -109,6 +110,11 @@ interface Asked extends AskedPart {
   /** How many came together with that one, itself included, and the most that ever did (up to MOST_AT_ONCE). */
   together: number;
   atOnce: number;
+  /**
+   * With a header for each part: the parts since the last skip or change of quality that only one of their two requests has
+   * come for, and whether that was the one for the header.
+   */
+  half?: Map<number, boolean>;
 }
 
 /**
@@ -357,11 +363,17 @@ export function sessionProgress(ctx: AuthContext, id: string, sentMs: unknown, s
  * The player of a converted film asks for a part of it. Called before the request waits for that part: a skip or another
  * quality counts from the moment on when the viewer or the player wanted it. After a skip what the player had in hand is
  * forgotten, with another quality only from this part on. (When the converter starts a run by itself nothing changes for
- * the player.)
+ * the player.) `header`: the request is for the header of that part (TranscodeJob.partHeader).
  */
-export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
+export function partAsked(s: PlaySession, { part, quality, header = false }: AskedPart & { header?: boolean }) {
   const { hand, asked, job } = s;
   if (!hand || !asked || !job) return;
+  // A part and its header are asked for at once, in any order. The first of the two requests counts and the second changes nothing:
+  // the part may have gone out by then.
+  if (quality === asked.quality && asked.half?.get(part) === !header) {
+    asked.half.delete(part);
+    return;
+  }
   const now = filmTiming.now();
   const l = partLimits(job.segmentSeconds);
   // Parts that a player asks for together arrive in any order: the first of them can come after the last, also after a skip.
@@ -375,7 +387,8 @@ export function partAsked(s: PlaySession, { part, quality }: AskedPart) {
   const why = change ? (skip ? `${change}, ${skip}` : `${change} from part ${part}`) : skip;
   // The next ones follow the furthest of them, whichever arrived last.
   const together = soon ? asked.together + 1 : 1;
-  s.asked = { part: why ? part : Math.max(asked.part, part), quality, at: now, together, atOnce: Math.max(asked.atOnce, Math.min(together, MOST_AT_ONCE)) };
+  const half = job.headerPerPart ? new Map(why ? [] : asked.half).set(part, header) : undefined;
+  s.asked = { part: why ? part : Math.max(asked.part, part), quality, at: now, together, atOnce: Math.max(asked.atOnce, Math.min(together, MOST_AT_ONCE)), half };
   if (skip) hand.started(now, from);
   else if (change) hand.changed(from, now);
   hand.asked(from);
@@ -629,11 +642,14 @@ export function outputMaxHeight(p: Pick<DeviceProfile, 'maxWidth' | 'maxHeight' 
   return limits.length ? Math.max(2, Math.floor(Math.min(...limits) / 2) * 2) : null;
 }
 
-/** Output codec for a transcode: HEVC/AV1 with the hardware encoder when the client plays it (see chooseVideoCodec). */
-export function transcodeCodecFor(profile: DeviceProfile | undefined) {
+/**
+ * Output codec for a transcode: HEVC/AV1 with the hardware encoder when the client plays it (see chooseVideoCodec). `film`: what is to
+ * be converted, for the entries that are only there for some films.
+ */
+export function transcodeCodecFor(profile: DeviceProfile | undefined, film?: TranscodeOptions) {
   const t = getSettings().transcoding;
   const base = { clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'], allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false };
-  if (t.mode !== 'advanced') return chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
+  if (t.mode !== 'advanced') return basicCardAside(t) ? 'h264' : chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
   // Advanced: a codec is possible when any enabled entry allows it and can encode it (the job picks the entry).
   // A worker's entry is judged by that worker's own report and ffmpeg (as selectChain does), and only while it is online.
   const report = getDetectReport();
@@ -643,8 +659,18 @@ export function transcodeCodecFor(profile: DeviceProfile | undefined) {
     const works = (c: TranscodeVideoCodec) => (x.workerId ? workerEncoderWorks(rt.hw, c, rt.method, wr) : encoderWorksOn(rt.hw, c, rt.method));
     return { rt, works, allowed: x.conditions?.codecs };
   });
-  if (!entries.some((e) => e.rt.hw !== 'none')) return 'h264';
-  return chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => entries.some((e) => entryCodec(e.rt.hw, c, e.works, e.allowed) === c) });
+  const plan = (among: typeof entries) => (!among.some((e) => e.rt.hw !== 'none') ? 'h264'
+    : chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => among.some((e) => entryCodec(e.rt.hw, c, e.works, e.allowed) === c) }));
+  const codec = plan(entries);
+  const inUse = entries.filter((e) => !deviceAside(e.rt));
+  if (inUse.length === entries.length) return codec;
+  // An entry whose card is set aside makes H.264, on the processor. But with CPU fallback off and nothing else left for this film the
+  // card is used all the same (buildChain), for what it always makes: an entry for HEVC alone would otherwise be left out after all.
+  if (!film || !deviceAside(firstTarget({ ...film, videoCodec: codec }))) return plan(inUse);
+  // Nothing else is left only when the list has no other entry for any codec: one that works may be there for another codec alone.
+  const left = (c: TranscodeVideoCodec) => entriesLeft({ ...film, videoCodec: c });
+  const other = chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => left(c).some((e) => e.codec === c) });
+  return left(other).length ? other : codec;
 }
 
 /* -------------------------------- start ----------------------------- */
@@ -734,6 +760,8 @@ export const planCache = new PlanCache<PlaybackPlan>({
   validate: (p) => p.settings === getSettings()
     && mediaSignature(db.get('SELECT mtime, size, probed_at, video_range, audio, subs FROM media WHERE id = ?', p.media.id)) === p.mediaSig,
 });
+// (They have a codec for the cards that were there to make it.)
+onCardChange(() => void planCache.invalidate());
 
 /** What a request gets from one file of a title. */
 type FilePlan = Omit<PlaybackPlan, 'key' | 'itemId' | 'preview' | 'isLocal' | 'caps' | 'choice' | 'leftOut' | 'mainFile' | 'numbers' | 'settings' | 'mediaSig'> & {
@@ -914,8 +942,8 @@ async function planFile(ctx: AuthContext, item: Item, mediaRow: Row, req: Playba
             : { kind: 'embedded-image', streamIndex: effectiveBurn.index }
         : null,
     };
-    if (!decision.videoCopy && !isAudioOnly) opts.videoCodec = transcodeCodecFor(req.deviceProfile);
     opts.selection = { operation: 'playback', userId: ctx.user.parentUserId ?? ctx.user.id, libraryId: item.libraryId ?? null };
+    if (!decision.videoCopy && !isAudioOnly) opts.videoCodec = transcodeCodecFor(req.deviceProfile, opts);
     if (decision.toneMap !== undefined) opts.toneMap = decision.toneMap;
     if (decision.videoCopy && decision.videoBsf) opts.videoBsf = decision.videoBsf;
     if (decision.videoCopy && decision.dolbyVision) {
@@ -1162,9 +1190,6 @@ interface SpawnedJob {
   note: string | null;
 }
 
-/** Conversions outside the adaptive sessions (abr.ts counts those itself): of sessions with one quality, and prepared ones. */
-export const singleEncoders = () => [...sessions.values()].filter((x) => x.job?.busy && !x.abr && x.method !== 'direct').length + warmSlots.entries().filter((e) => !e.job.spawned.abr).length;
-
 /**
  * A plan whose file ends sooner than it says, with the length an earlier conversion has found (filmEnd): the film then
  * simply ends there. Any other plan as it is. (Plans are kept for a while, so not when it is made.) Can wait for the
@@ -1188,6 +1213,7 @@ function startPart(plan: PlaybackPlan, startMs: number, segmentSeconds: number):
  */
 const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest): FilmFor => ({
   viewer: ctx.deviceRowId, handCounts: !req.adaptive || ctx.device.platform === 'web', midFilm: req.midFilmSize === true && !req.adaptive,
+  headerPerPart: req.headerPerPart === true,
   hand: new FilmInHand(getSettings().transcoding.segmentSeconds * 1000, filmTiming.now()),
 });
 
@@ -1223,12 +1249,14 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string): { opt
 
 function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId()): SpawnedJob {
   // (In a copy: the plan is kept for the next start. Sound alone and muted trailer previews are nobody's film.)
-  const { opts, ladder, startRendition, note } = levelFor(plan, isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!, id);
+  const planned = isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!;
+  // Its form comes first, so that levelFor looks up what is remembered of the machine that gets the film.
+  const settled = plan.decision.method === 'transcode' && !plan.isAudioOnly ? { ...planned, form: settleForm(planned) } : planned;
+  const { opts, ladder, startRendition, note } = levelFor(plan, settled, id);
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
     const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
     const abr = createRenditionManager(id, opts, ladder, startRendition ?? ladder[0].id, startSegment, {
-      otherEncoders: singleEncoders,
       masterAudio: masterAudioFor(plan.decision.audio, plan.audio),
       onActiveChange: (j) => {
         if (!holder.s) return;
@@ -1523,7 +1551,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     const job = sp.job;
     const { film } = job.opts;
     if (warm && film) {
-      Object.assign(film, { handCounts: who.handCounts, midFilm: who.midFilm });
+      Object.assign(film, { handCounts: who.handCounts, midFilm: who.midFilm, headerPerPart: who.headerPerPart });
       // For a prepared film this is the start.
       film.hand.started(filmTiming.now());
     }
