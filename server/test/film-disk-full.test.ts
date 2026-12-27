@@ -11,7 +11,7 @@ process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { filmEnd, filmNotes } = await import('../src/services/transcoder.ts');
 const { jobLoad } = await import('../src/services/gpuSelect.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
-const { begins, fakeConverter, sleep, until } = await import('./film-fake.ts');
+const { begins, fakeConverter, sleep, until, untilUnseen } = await import('./film-fake.ts');
 const { FMP4, QUOTA_USED_UP, ask, body, cleanup, counted, filmJob, from, hurry, listOf, onCard, play, refused, said, sourceFile, workerJob } = await import('./film-jobs.ts');
 
 test('a full disk: no new run until there is room, then on from the part that was cut off', async () => {
@@ -218,12 +218,13 @@ for (const [what, next] of [['is asked for', 5], ['is left by a skip', 100]] as 
   test(`a full disk that still has room for the list${unread ? ', which can\'t be read just then' : ''}: the part that was cut off ${what}, and is made again`, async () => {
     let disk = (5 * 3 + 1 + 2) * BLOCK;
     freeSpace.bytes = (dir) => left(disk, dir) * 1000;
-    const fake = fakeConverter(() => ({ FAKE_DISK: disk, FAKE_SMALL_FITS: 1 }));
+    // (Every half second the server looks at a run: it has seen part 4 before the next one is there.)
+    const fake = fakeConverter((run) => ({ FAKE_DISK: disk, FAKE_SMALL_FITS: 1, ...(run === 1 ? { FAKE_SLOW_AT: '5:900' } : {}) }));
     const job = filmJob();
     job.start(0);
     await play(job, 0, 4);
-    // (With the seventh begun, the list has the sixth, which is empty.)
-    await until('two parts after it', () => fake.parts.includes(7));
+    // With the seventh there, the list has the sixth, which is empty. The server would end the run as soon as it saw that.
+    untilUnseen('two parts after it', () => fake.parts.includes(7));
     if (unread) {
       const real = fs.readFileSync;
       cleanup.push(() => void (fs.readFileSync = real));
