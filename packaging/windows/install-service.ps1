@@ -351,10 +351,12 @@ function Protect-ProgramFolder([string]$Dir, [string]$DataDir) {
   return 'locked'
 }
 
-# Deletes a folder and what is in it, except for $Keep when that lies in there.
+# Deletes a folder and what is in it, except for $Keep when that lies in there. A link on the way to $Keep stays too, for
+# what is behind it isn't Vibe's.
 function Remove-Folder([string]$Dir, [string]$Keep) {
   if (-not $Keep -or -not (Test-Inside $Keep $Dir)) { Remove-Item -LiteralPath $Dir -Recurse -Force; return }
   foreach ($item in @(Get-ChildItem -LiteralPath $Dir -Force)) {
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Test-Inside $Keep $item.FullName)) { continue }
     if ($item.FullName -ne $Keep) { Remove-Folder $item.FullName $Keep }
   }
 }
