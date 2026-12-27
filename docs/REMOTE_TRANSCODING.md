@@ -264,16 +264,17 @@ For 1.0.62, on one computer with 4 processor threads and no GPU, with the FFmpeg
   another H.264 encoder, and over both changes again after a skip back: at most 0.15 s between two pictures. In Auto, from AV1 to H.264
   once, at a step down to 360p, and then up again to 720p, also over a line with a latency of 300 ms: 0.12 s. With one
   header for the whole film the picture stops for good at the first change; that is why the server has such a player start again
-  instead (2.3 s).
-- **A start again in mid-film**: one stop of 1.7 s, then the same file, quality, sound track, subtitle and place, without a message.
+  instead.
+- **A start again in mid-film**: a film in 540p, with H.264 before and after, stood still once, for 1.3 s and 1.7 s in two runs. It went
+  on with the same file, quality, sound track and subtitle at the same place, without a message. The film above, from AV1 to H.264, stood
+  still for 2.1 to 2.3 s in three runs, which is over the 2 s it should take. In two of them the picture stopped once more half a second
+  later, for 0.3 s.
 - **A part that takes 16 s**: the web app asks for it again after 10 s. The picture stood still for 5.8 s, and the film went on by itself.
 - **An evening**: 14 films of 72 s through one worker, the last six two at a time, with 18 breaks of 2 to 25 s. Only 4 of
   them came during a conversion, because films this short are converted within about 10 s; in 3 others a film began while the line was
   broken. Every picture came. One film stood still for 11 s: its line went silent as it began. At the end no converter, no segment and
-  no connection of a film was left. The server's memory did not come back to where it was: 199 MB after the first two films (without a
-  break), 370 MB after the last, 365 MB two minutes later. Each film began with a new sign-in, and each sign-in leaves memory behind, up to
-  about 1 GB in all, then no more.
-  The worker had 112, 115 and 113 MB.
+  no connection of a film was left. The server's memory rose, because each film began with a new sign-in; that levels off. The worker's
+  stayed level.
 - **A second run, for the memory alone**, made after the evening with one sign-in per player: 5 films without a break, then 30 with a
   break during each conversion. The films were fetched as fast as they came (about 12 s each), and each break took about 1.5 s and was
   never a silent one. The server had 205 MB after the 5 films and 215 MB after 10, 20 and 30 with a break, the worker 113 MB

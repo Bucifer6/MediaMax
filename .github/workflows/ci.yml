@@ -52,7 +52,24 @@ jobs:
       - run: npm ci
       - run: npm run build -w shared
       - run: npm run build -w server
-      - run: node scripts/worker-drops.mjs short
+      # (Without "shell: bash" the step would pass when the script fails, because tee doesn't.)
+      - name: Break the lines
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/worker-drops"
+          node scripts/worker-drops.mjs short --work "$RUNNER_TEMP/worker-drops" | tee "$RUNNER_TEMP/worker-drops/results.jsonl"
+      # What each server and worker wrote, and the results. No films (they are large), and nothing from the servers' data folders.
+      - name: Keep the logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: worker-drops-logs-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/worker-drops/results.jsonl
+            ${{ runner.temp }}/worker-drops/*/*/server.log
+            ${{ runner.temp }}/worker-drops/*/*/worker.log
+          if-no-files-found: ignore
+          retention-days: 5
 
   windows-paths:
     name: Windows library path checks

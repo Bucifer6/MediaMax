@@ -13,7 +13,7 @@ order: 6
 ## Activarla {#turning-it-on}
 
 1. Da a {{product}} acceso a la GPU (ver más abajo).
-2. Abre **Administración → Ajustes del servidor → Transcodificación** y pulsa **Detectar hardware**.
+2. Abre **Administración → Ajustes del servidor → Transcodificando** y pulsa **Detectar hardware**.
 3. El servidor enumera las GPU que ve y hace una transcodificación de prueba de 2 segundos con cada método (codificación H.264, HEVC y AV1, decodificación por hardware, decodificación HEVC de 10 bits y mapeo de tonos HDR). Cada tarjeta muestra lo que funciona, con su velocidad, o el error de ffmpeg.
 4. Pulsa **Usar este** en la tarjeta recomendada y luego **Guardar cambios**.
 

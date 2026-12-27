@@ -28,7 +28,7 @@ const USAGE = `node scripts/worker-drops.mjs <short|long|<how>:<seconds>[:<film>
 
 Cases
   short       the line breaks for 2 s and for 30 s (takes about 6 minutes)
-  long        it breaks for 5 minutes (takes about 13 minutes)
+  long        it breaks for 5 minutes (takes about 12 minutes)
   <how>       closed         both sides are closed, and new connections are refused
               silent         nothing is closed, and nothing passes
               closed-worker  only the worker's side is closed: the server isn't told
@@ -53,7 +53,10 @@ const SETS = {
   short: [...cases(30, HOWS, [undefined, 'other']), ...cases(30, ['closed', 'silent'], ['little', 'little-other']), ...cases(2, HOWS, [undefined, 'other'])],
   long: cases(300, HOWS, [undefined, 'other']),
 };
-/** So many cases run side by side, each with its own server and worker, unless --at-once says otherwise. */
+/**
+ * So many cases run side by side, each with its own server and worker, unless --at-once says otherwise. Each has 60 s until enough
+ * film is ready: with 3 processor threads the last line broke after 58 s of playing, on GitHub's computers every one after 20 s.
+ */
 const SIDE_BY_SIDE = 4;
 
 /** The film: 15 minutes with a constant rate, so that the go-between's limit means the same everywhere in it. */
