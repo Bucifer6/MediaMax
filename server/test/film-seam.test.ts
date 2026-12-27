@@ -54,12 +54,13 @@ before(() => {
     '-t', String(PARTS), '-map', '0', '-map', '1', '-map', '1', '-map', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '100', '-pix_fmt', 'yuv420p', '-c:a:0', 'aac', '-c:a:1', 'eac3', '-c:a:2', 'dca', '-strict', '-2', source]);
 });
 
+const FILM: TranscodeOptions = {
+  input: source, startSec: 0, durationSec: PARTS, mode: 'transcode', audioIndex: 1, audioCopy: false, videoCopy: false, bitrate: 1500, maxHeight: null,
+  sourceHeight: 360, sourceCodec: 'h264', hdr: false, hasVideo: true, frameRate: FPS, segmentSeconds: 1,
+};
 /** A film job in parts of 1 s. */
 function film(t: TestContext, id: string, o: Partial<TranscodeOptions> = {}) {
-  const job = new TranscodeJob(`seam-${process.pid}-${id}`, {
-    input: source, startSec: 0, durationSec: PARTS, mode: 'transcode', audioIndex: 1, audioCopy: false, videoCopy: false, bitrate: 1500, maxHeight: null,
-    sourceHeight: 360, sourceCodec: 'h264', hdr: false, hasVideo: true, frameRate: FPS, segmentSeconds: 1, ...o,
-  });
+  const job = new TranscodeJob(`seam-${process.pid}-${id}`, { ...FILM, ...o });
   t.after(() => job.stop());
   const has = (from: number, to: number) => {
     for (let n = from; n <= to; n++) if (!fs.existsSync(job.segmentPath(n))) return false;
@@ -236,6 +237,35 @@ for (const ext of ['ts', 'm4s'] as const) {
     assert.ok(both.at.every((x, i) => Math.abs(x - begin - i / 24) < 0.001), 'every picture has its own time');
   });
 }
+
+// Windows doesn't start a script like a program, so this can't be in a file whose tests all have to run there (the list in ci.yml).
+test('an ffmpeg from before 5.0 doesn\'t get the option for parts, which it would stop at', { skip: process.platform === 'win32' && 'the stand-ins are shell scripts' }, async (t) => {
+  const real = config.ffmpeg;
+  t.after(() => (config.ffmpeg = real));
+  /** The commands of films in MPEG-TS from their beginning with an ffmpeg that has these options for its parts, and what it was asked. */
+  const commands = async (name: string, options: string[]) => {
+    config.ffmpeg = path.join(tmp, name);
+    fs.writeFileSync(config.ffmpeg, `#!/bin/sh\necho "$*" >> "$0.log"\ncat <<'END'\n${options.join('\n')}\nEND\n`, { mode: 0o755 });
+    // (What an ffmpeg can do is asked once: a fresh copy of the module for each.)
+    const fresh: typeof import('../src/services/transcoder.ts') = await import(`../src/services/transcoder.ts?${name}`);
+    const args = [null, 20, null].map((stopBefore) => fresh.buildArgs(FILM, '/t', 0, { hw: 'none', run: 1, stopBefore }));
+    assert.deepEqual(args.map((a) => a.segmentType), ['mpegts', 'mpegts', 'mpegts']);
+    return { args: args.map((a) => a.args), asked: fs.readFileSync(`${config.ffmpeg}.log`, 'utf8').split('\n').filter((l) => l.includes('muxer=hls')) };
+  };
+  const old = [
+    '  -hls_segment_filename <string>     E.......... filename template for segment files',
+    '  -hls_segment_size  <int>        E.......... maximum size per segment file, (in bytes) (from 0 to INT_MAX) (default 0)',
+  ];
+  const before = await commands('ffmpeg-4.4', old);
+  const now = await commands('ffmpeg-5.0', [old[0], '  -hls_segment_options <dictionary> E.......... set segments files format options of hls', old[1]]);
+  const ON_TIME = ['-avoid_negative_ts', 'disabled', '-hls_segment_options', 'avoid_negative_ts=disabled'];
+  for (const [i, args] of now.args.entries()) {
+    const at = args.indexOf(ON_TIME[0]);
+    assert.deepEqual(args.slice(at, at + 4), ON_TIME);
+    assert.deepEqual(before.args[i], args.toSpliced(at, 4), 'the same without these');
+  }
+  assert.deepEqual([before.asked, now.asked], [['-hide_banner -h muxer=hls'], ['-hide_banner -h muxer=hls']], 'asked once');
+});
 
 /**
  * The longest silence somebody hears in these parts, one after the other: holes in their times and quiet sound alike.

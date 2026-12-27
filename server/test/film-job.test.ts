@@ -12,7 +12,6 @@ import type { HlsRendition } from '@mediamax/shared';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import type { Line } from './film-fake.ts';
 
-const { config } = await import('../src/config.ts');
 const { TranscodeJob, buildArgs, converterSpawn, ffmpegAvailable } = await import('../src/services/transcoder.ts');
 const { RenditionManager, createRenditionManager } = await import('../src/services/abr.ts');
 const { jobLoad, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
@@ -704,34 +703,6 @@ test('the command of a run that ends at a finished part', () => {
   const one = args({ preset: 'fast' }, { preset: 'superfast', heightLimit: 480 });
   assert.equal(one[one.indexOf('-preset') + 1], 'superfast', 'the run\'s own setting wins');
   assert.match(one[one.indexOf('-vf') + 1], /480/);
-});
-
-test('an ffmpeg from before 5.0 doesn\'t get the option for parts, which it would stop at', { skip: process.platform === 'win32' && 'the stand-ins are shell scripts' }, async () => {
-  const real = config.ffmpeg;
-  cleanup.push(() => (config.ffmpeg = real));
-  /** The commands of films in MPEG-TS from their beginning with an ffmpeg that has these options for its parts, and what it was asked. */
-  const commands = async (name: string, options: string[]) => {
-    config.ffmpeg = path.join(tmp, name);
-    fs.writeFileSync(config.ffmpeg, `#!/bin/sh\necho "$*" >> "$0.log"\ncat <<'END'\n${options.join('\n')}\nEND\n`, { mode: 0o755 });
-    // (What an ffmpeg can do is asked once: a fresh copy of the module for each.)
-    const fresh: typeof import('../src/services/transcoder.ts') = await import(`../src/services/transcoder.ts?${name}`);
-    const args = [null, 20, null].map((stopBefore) => fresh.buildArgs(FILM, '/t', 0, { hw: 'none', run: 1, stopBefore }));
-    assert.deepEqual(args.map((a) => a.segmentType), ['mpegts', 'mpegts', 'mpegts']);
-    return { args: args.map((a) => a.args), asked: fs.readFileSync(`${config.ffmpeg}.log`, 'utf8').split('\n').filter((l) => l.includes('muxer=hls')) };
-  };
-  const old = [
-    '  -hls_segment_filename <string>     E.......... filename template for segment files',
-    '  -hls_segment_size  <int>        E.......... maximum size per segment file, (in bytes) (from 0 to INT_MAX) (default 0)',
-  ];
-  const before = await commands('ffmpeg-4.4', old);
-  const now = await commands('ffmpeg-5.0', [old[0], '  -hls_segment_options <dictionary> E.......... set segments files format options of hls', old[1]]);
-  const ON_TIME = ['-avoid_negative_ts', 'disabled', '-hls_segment_options', 'avoid_negative_ts=disabled'];
-  for (const [i, args] of now.args.entries()) {
-    const at = args.indexOf(ON_TIME[0]);
-    assert.deepEqual(args.slice(at, at + 4), ON_TIME);
-    assert.deepEqual(before.args[i], args.toSpliced(at, 4), 'the same without these');
-  }
-  assert.deepEqual([before.asked, now.asked], [['-hide_banner -h muxer=hls'], ['-hide_banner -h muxer=hls']], 'asked once');
 });
 
 test('subtitles drawn into a picture that was made smaller keep their place in it', () => {
