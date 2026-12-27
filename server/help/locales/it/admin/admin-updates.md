@@ -41,6 +41,9 @@ all'interno della cartella del programma {{product}}.
 - **Installato prima che esistesse l'attività di aggiornamento, in modalità app nell'area di notifica:** il primo aggiornamento fa ancora chiedere
   l'autorizzazione a Windows sul server (scegliendo **No** lo annulli). Quell'aggiornamento aggiunge l'attività e i successivi non richiedono conferme.
 - **Stesso caso, in modalità servizio in background:** il programma di installazione viene eseguito senza chiedere nulla, tramite un'attività pianificata una tantum **Vibe update**.
+- **La cartella del programma non si può proteggere, in modalità app nell'area di notifica** (per esempio su un'unità senza permessi, come exFAT): su un PC
+  così non c'è l'attività di aggiornamento. Lì gli aggiornamenti non si installano da soli e, con **Aggiorna ora**, Windows chiede l'autorizzazione ogni volta.
+  Per cambiarlo, installa {{product}} in `Program Files`.
 - Se il server non torna disponibile, guarda `updates\setup.log` nella cartella del programma (oppure `Setup Log *.txt` nella
   cartella temporanea di Windows), oppure esegui a mano il programma di installazione dalla pagina della release.
 

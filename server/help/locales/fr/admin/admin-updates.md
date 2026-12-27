@@ -41,6 +41,9 @@ du dossier du programme {{product}}.
 - **Installé avant l’existence de la tâche de mise à jour, mode application de la zone de notification :** la première mise à jour fait encore demander une autorisation
   par Windows sur le serveur (choisir **Non** l’annule). Cette mise à jour ajoute la tâche, et les suivantes ne demandent plus rien.
 - **Même cas, mode service d’arrière-plan :** l’installation s’exécute sans rien demander, via une tâche planifiée ponctuelle **Vibe update**.
+- **Le dossier du programme ne peut pas être protégé, mode application de la zone de notification** (par exemple sur un disque sans autorisations, comme exFAT) :
+  il n’y a pas de tâche de mise à jour sur un tel PC. Les mises à jour ne s’y installent pas toutes seules, et avec **Mettre à jour maintenant**, Windows demande
+  une autorisation à chaque fois. Pour changer cela, installez {{product}} dans `Program Files`.
 - Si le serveur ne revient pas, consultez `updates\setup.log` dans le dossier du programme (ou `Setup Log *.txt` dans le
   dossier temporaire de Windows), ou lancez à la main le programme d’installation depuis la page de la release.
 

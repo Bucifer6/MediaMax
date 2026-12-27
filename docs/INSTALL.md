@@ -127,8 +127,8 @@ Windows 10/11 or Server 2019+ (x64).
 or take a backup (Admin → Backups) and run the new setup yourself: it stops Vibe, replaces the program files,
 keeps your choices and starts it again. It also takes over a folder set up by hand with the zip and
 `install-service.ps1`. **Uninstall:** Settings → Apps → Vibe. It asks whether to delete your data as well (default:
-keep it). A folder chosen with `VIBE_DATA` is then deleted with everything in it, but never a whole drive, a person's folder
-or one of Windows' own: your data stays there. You can switch between tray app and service by running setup again.
+keep it). A folder chosen with `VIBE_DATA` is then deleted with everything in it, but never a whole drive, somebody's whole user
+folder (such as `C:\Users\Anna`) or one of Windows' own: your data stays there. You can switch between tray app and service by running setup again.
 
 **Who can open the data folder.** `C:\ProgramData\Vibe` holds the database (password hashes, provider keys and
 passwords), plugins and settings, so setup lets only SYSTEM, Administrators and the account Vibe runs as into it:

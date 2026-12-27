@@ -27,7 +27,7 @@
 .PARAMETER Uninstall
   Stops and removes the task and the firewall rules, and deletes -InstallDir. Data in %ProgramData%\Vibe
   is kept unless -RemoveData is also given. A data folder chosen with VIBE_DATA is then deleted with everything in it,
-  but never a whole drive, a person's folder or one of Windows' own: the script says so and deletes no data.
+  but never a whole drive, somebody's whole user folder or one of Windows' own: the script says so and deletes no data.
 
 .PARAMETER Port
   HTTP port (default 8484). A non-default port is stored in the machine environment variable VIBE_PORT

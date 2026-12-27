@@ -1117,6 +1117,8 @@ const UNREADABLE = /Error during demuxing: (?!Invalid data)|Read error/;
 const CONNECTION_LOST = /^\[(?:https?|tcp|tls) @ [^\]]*\] (?!HTTP error 416|Unable to parse)/m;
 /** Something in the film can't be read, which a card may be less able to put up with than a processor. That isn't the card's fault. */
 const DAMAGED = /Invalid data found when processing input/;
+/** The film's file no longer has a track that it had when the film was started: it has changed since. No machine can make up for that. */
+const TRACK_GONE = /matches no streams/;
 /** The film stopped in the middle of something: a connection that broke, or a file that was cut off itself. */
 const BROKE_OFF = /File ended prematurely|partial file/;
 /** A part was cut short twice, at different places: said when there is no more to say. */
@@ -2606,8 +2608,8 @@ export class TranscodeJob {
       this.inputFailure = judged;
       // The converter's words can hold the input URL with provider credentials: logs and the dashboard get scheme + host.
       const msg = redactUrl(judged ? describeInputFailure(judged) : lastLines(this.stderr) || `ffmpeg exited with ${over.code}`);
-      const unread = this.entry.workerId ? !!this.proc?.sourceLost : UNREADABLE.test(this.stderr);
-      // Neither the source nor the disk is the graphics card's fault.
+      const unread = TRACK_GONE.test(this.stderr) || (this.entry.workerId ? !!this.proc?.sourceLost : UNREADABLE.test(this.stderr));
+      // Neither the film nor the disk is the graphics card's fault.
       if (!judged && !unread && !this.proc?.noRoom && !NO_ROOM.test(this.stderr) && this.tryFallback(from, msg, lost || !!upstream)) return;
       return this.tryLater(f, msg, lost || (!!upstream && upstream.kind !== 'invalid'));
     }

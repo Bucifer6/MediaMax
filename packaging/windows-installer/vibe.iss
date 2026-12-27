@@ -628,7 +628,7 @@ begin
     // A folder that somebody chose may hold more than Vibe's data: what install-service.ps1 does then (Assert-OwnFolder).
     Chosen := '';
     if CustomDataDir <> '' then
-      Chosen := 'Everything else in that folder is deleted as well. But if it is a whole drive, a person''s folder, one of ' +
+      Chosen := 'Everything else in that folder is deleted as well. But if it is a whole drive, somebody''s whole user folder (such as C:\Users\Anna), one of ' +
         'Windows'' own or Vibe''s program folder, your data stays there: delete it by hand.' + #13#10#13#10;
     if not UninstallSilent then
       if MsgBox('Also delete your Vibe data (library database, users, settings, artwork and recordings in ' + DataDir + ')?' + #13#10#13#10 +

@@ -1798,6 +1798,30 @@ test('not for a damaged film, a locked converter, a full disk or a worker that w
   assert.deepEqual([w.job.info!.hwAccel, isAside(w.key), avoidedIn(OPTIONS.input, w.key)], ['none', false, null], 'a worker that went away');
 });
 
+test('not for a track that the film no longer has, for its file has changed: no other machine is tried, and none is avoided', async () => {
+  hurry();
+  // The converter's words for a track of its own and for one that is burned in.
+  for (const words of ["Stream map '0:3' matches no streams.", "Stream specifier ':3' in filtergraph description [0:3]null matches no streams."]) {
+    const fake = fakeConverter(() => ({ FAKE_FAIL_AT: 0, FAKE_MESSAGE: words }));
+    const job = on(filmJob({ input: ONE }), ON_CARD, softwareTarget());
+    job.start(0);
+    await assert.rejects(ask(job, 0));
+    assert.deepEqual([new Set(encoders(fake)), avoidedIn(ONE, FIRST), avoidedIn(ONE, 'local:cpu'), cardsAside(null)], [new Set(['h264_nvenc']), null, null, []], words);
+  }
+
+  fakeConverter();
+  const w = await workersCard('Shed with a changed film');
+  w.job.start(0);
+  const request = ask(w.job, 0);
+  w.say("Stream map '0:3' matches no streams.\n");
+  w.exit(1);
+  await until('its next run', () => w.starts().length === 2);
+  assert.deepEqual([isAside(w.key), avoidedIn(OPTIONS.input, w.key), w.job.entry.physicalKey], [false, null, w.key]);
+  await w.put(0, 'made there');
+  await w.put('list', listOf({ 0: 4 }));
+  await request;
+});
+
 for (const [what, words, blamed] of [
   ['fails: set aside', `${OPENS}\n`, true],
   ['loses its connection: not set aside', '[http @ 0x55d4] Connection reset by peer\n', false],
