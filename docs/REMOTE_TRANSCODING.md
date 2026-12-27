@@ -100,10 +100,19 @@ What happens depends on the worker's first message (`hello`). A worker that can 
 - **While the line is gone** the films on a worker that keeps them are *away*, not ended (`RemoteProcess.away`). What the server waits
   for only so long, such as a segment that is on its way or a missing stream header, isn't counted as lost meanwhile. Segments that
   arrive all the same are taken. Everything else that ran there ends, as on an older worker.
+- **At the worker** FFmpeg goes on for up to 120 s after the first loss, and its finished segments wait in the relay. The worker tries to
+  connect 1, 2, 4 and then every 5 s, each time counted from the start of the last try, after 2 minutes every 10 s, after 3 minutes
+  every 20 s, and after 4 every 30 s. It gives a line up when it hears nothing from the server for 10 s (the server pings every 5 s).
+  Whether a server can do all this the worker knows from its last `welcome`: without `runs` in it everything ends with the line, and it is
+  given up after 60 s.
 - **When the worker is back**, the server's first message (`welcome`) has an answer for each conversion that the worker has named:
   `keep` (it goes on), `pause` (its film has enough for now) or `end` (nobody wants it any more, or the server has been restarted
   and doesn't know it). One that the worker doesn't name is over: well when all of it is on the server, else it is lost, which
-  counts as nobody's failure.
+  counts as nobody's failure. A conversion that the worker has named and that gets no answer ends there, so all of them do when the
+  server is an older one by now.
+- **What the server has missed**: after `keep` and `pause` the worker sends the last 4000 characters of what FFmpeg has said meanwhile,
+  and how it ended if it has. The word that a conversion has ended can be lost with the line as well, so the worker goes on naming it for
+  30 s, and says it once more when the server answers `keep` or `pause`.
 - **What a film does meanwhile** goes by what is in hand: what its player has, and the finished segments after that on the server.
   With less than 15 s it moves to the next entry (or this server's CPU with CPU fallback on). One that can't move, because its player
   has one stream header for all segments and the next machine writes another, or because there is no other machine, has its player
@@ -120,7 +129,10 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   the 60 s don't apply to it.
 - None of this counts as a failure: no try is used up, and *If it fails: Stop* doesn't keep a film on a computer that is gone.
 - **A worker that leaves on purpose** says `goodbye`. Nothing new is started there from then on, and its films are away at once.
-  The server says nothing more on that line, and cuts it when the worker hasn't closed it 10 s later.
+  The server says nothing more on that line, and cuts it when the worker hasn't closed it 10 s later. The worker does that when it is
+  stopped (Ctrl+C, SIGTERM, on Windows also when its window is closed): it ends its converters, and has 2 s for the segments that they had
+  finished. A worker that is ended hard says nothing: on Windows its converters end with it, elsewhere by themselves, as soon as they
+  miss the relay. (One that is paused just then misses nothing. It ends with the service or the container that the worker runs in.)
 - A list of more than 1000 names, or with a name of more than 200 characters, is not taken: that worker counts as an older one.
   The whole `hello` must also fit into one message of 64 KiB (1000 names of 30 characters do). A longer one closes the connection
   before it is read, so such a worker doesn't get in at all.
@@ -185,9 +197,9 @@ has to wait for an hour first, then twice as long each time.) The worker only te
 - **Conversion stuck on the worker** (nothing at all arrives from it for 20 s, or 40 s at its start): it is started again once. When
   that one gets stuck too, the film goes to the next entry at once. When the film's file can't be read fast enough just then, it is
   tried again on the same card instead.
-- **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 60 s ends its
-  conversions and connects again. A try to connect that has no answer after 3 s is given up. The pause before
-  the next one counts from the start of the last: 1 s at first, then twice as long each time, up to 30 s.
+- **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 10 s (60 s from a server up to
+  1.0.61) connects again, and its conversions go on meanwhile (see *When the line to a worker is gone*; with such a server they end). A
+  try to connect that has no answer after 3 s is given up. When its key was removed, its conversions and the worker itself end.
 - **Segment disk full on the server**: the upload is answered with 507. The film keeps its whole segments and goes on when
   there is room, on the same worker.
 - **Report not taken**: after Detect hardware the worker waits 30 s for the server to take the report, then goes on with a

@@ -1007,6 +1007,11 @@ interface FilmState {
   /** The PC has slept, the server stood still, or its worker was gone, since the part now being made was begun: how long that takes, nobody knows. */
   untimed: boolean;
   /**
+   * Its worker is back, and what it made meanwhile still comes in, one part after the other: how long each of those took nobody knows
+   * either. It is the time when the last of them came, or when the worker was seen to be gone. null: that is over.
+   */
+  comingIn: number | null;
+  /**
    * Whether it has plenty to spare (lookForPlenty): its speed since `among` has been the same: how many are at work beside it, its
    * own way, and the last thing that was learned there. `lent`: the part now being made isn't measured, for `among` changed in the
    * middle of it, or another film stood still for some of it. `gaveBack`: that something can be forgotten was found out.
@@ -1192,7 +1197,7 @@ export class TranscodeJob {
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, sinceFirstMs: 0, stoodMs: 0, heardAt: undefined, restarted: false, fileTest: null, failedLate: false,
       rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
-      speed: new DelayMeter(seconds), way: '', untimed: false, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
+      speed: new DelayMeter(seconds), way: '', untimed: false, comingIn: null, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
       room: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
       gone: null, trying: null, lastWords: '', startAgain: false,
@@ -2199,6 +2204,7 @@ export class TranscodeJob {
     f.over = f.gapSince = null;
     f.partMs = f.quietMs = f.slowestMs = f.sinceFirstMs = f.stoodMs = 0;
     f.untimed = false;
+    f.comingIn = null;
     f.nextWhy = null;
     // How fast it was on another device, or with another setting, says nothing about this run.
     if (f.way === this.way) f.speed.newRun();
@@ -2324,6 +2330,7 @@ export class TranscodeJob {
     if (f.made >= this.startNumber) f.sinceFirstMs += worked;
     const unknown = away || Date.now() - TranscodeJob.tickedAt > STOOD_STILL_MS;
     f.untimed ||= unknown;
+    if (away) f.comingIn = now;
     if (f.over) f.parts.refresh();
     const first = f.made + 1;
     // On from the newest one: a part much further on is not this run's, but the last one of the run it took over from.
@@ -2342,8 +2349,9 @@ export class TranscodeJob {
         f.speed.part(f.partMs, count);
         if (!f.lent) f.spare.part(f.partMs, count);
       }
+      if (f.comingIn !== null) f.comingIn = now;
       // The one being made now was begun in that time as well.
-      f.untimed = unknown;
+      f.untimed = unknown || f.comingIn !== null;
       f.lent = false;
       f.partMs = f.quietMs = 0;
       f.restarted = false;
@@ -2352,6 +2360,9 @@ export class TranscodeJob {
       f.heardAt = this.proc?.heardAt;
       f.quietMs = 0;
     }
+    // Nothing more waits there when nothing is on its way. (The worker can need a moment to try again.) And a part that takes this long
+    // to arrive needn't have waited: a slow line would never count otherwise.
+    if (f.comingIn !== null && now - f.comingIn >= (this.proc?.arriving?.length ? f.limits.seconds * 500 : 2 * FILM_STEP_MS)) f.comingIn = null;
     // Only a part that stays is progress, and the newest one may yet turn out to have been cut short (cutShort).
     if (!this.exited && f.rule.failing && (f.made > this.startNumber || (f.made === this.startNumber && this.listedAsWhole(f)))) this.progress(f);
   }

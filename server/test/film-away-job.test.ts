@@ -850,6 +850,54 @@ test('the part that was being made when its worker went isn\'t timed', async () 
   assert.ok(speed.averageUpTo(16)! > before, 'the next one is');
 });
 
+/** After its worker's absence so many batches of parts arrive, with so much time before each. Then the converter makes the next ones. */
+for (const [what, batches, together, everyMs, speedAfter] of [
+  ['several at once', 3, 3, 500, 1.6],
+  ['one after the other', 5, 1, 1200, 1.6],
+  // Then it isn't that they were made long ago: it goes on like this.
+  ['a line that is slower than the film', 2, 1, 5000, 16 / 11],
+] as const) {
+  test(`the parts that were made while the worker was gone aren't timed when they come in afterwards: ${what}`, async () => {
+    const { w } = await playing({ seconds: 24 });
+    const speed = (w.job as unknown as { film: { speed: InstanceType<typeof DelayMeter> } }).film.speed;
+    let n = 6;
+    const comes = async (ms: number, parts = 1) => {
+      pass(ms);
+      await gives(w, n, n + parts - 1);
+      n += parts;
+      await ask(w.job, n - 1);
+    };
+    for (let i = 0; i < 5; i++) await comes(2000);
+    assert.equal(speed.averageUpTo(16), 2);
+    w.leaves();
+    pass(20_000);
+    w.returns();
+    // (The worker tries again a moment later.)
+    pass(500);
+    for (let i = 0; i < batches; i++) {
+      // The first of them is on its way all the time.
+      const upload = w.upload(n);
+      const said = w.answer(upload);
+      upload.write(by('worker', n).slice(0, 200));
+      await until('the upload', () => procOf(w.job).arriving.length === 1);
+      pass(everyMs);
+      upload.end(by('worker', n).slice(200));
+      assert.equal(await said, 200);
+      if (together > 1) await gives(w, n + 1, n + together - 1);
+      n += together;
+      await ask(w.job, n - 1);
+    }
+    if (everyMs < 2000) {
+      assert.equal(speed.averageUpTo(16), 2);
+      // This one was begun before the last of those was here.
+      await comes(1500);
+      assert.equal(speed.averageUpTo(16), 2);
+      await comes(4000);
+    }
+    assert.equal(speed.averageUpTo(16), speedAfter);
+  });
+}
+
 test('a part that the worker\'s list calls short waits for the word that the run has ended there', async () => {
   const short = listOf({ 0: 4, 1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: 1.5 });
   const { w } = await playing({ seconds: 24, ...ONE_HEADER });
