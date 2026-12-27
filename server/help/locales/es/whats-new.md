@@ -1,7 +1,12 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.61
+version: 1.0.62
 ---
+
+**Las películas y series eliminadas salen de tu biblioteca al momento · 1.0.62**
+
+- **Lo que eliminas en Radarr o Sonarr se refleja en Vibe al momento.** Cuando eliminabas una película en Radarr o una serie en Sonarr, Vibe podía fallar al recibir el aviso, y el título seguía ahí hasta el siguiente escaneo completo. Ahora Vibe revisa enseguida la carpeta de ese título y lo quita si sus archivos ya no están. Si conservaste los archivos, el título se queda.
+- **Los títulos eliminados que aún aparecen** desaparecen con el siguiente escaneo completo, que se hace cada 6 horas si no lo has cambiado. Para hacerlo ya, pulsa **Escanear** junto a la biblioteca en **Administración → Bibliotecas**.
 
 **Mejoras de seguridad · 1.0.61**
 
