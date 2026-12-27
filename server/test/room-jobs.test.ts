@@ -24,7 +24,7 @@ const { updateSettings } = await import('../src/services/settings.ts');
 const { converterSpawn, filmTiming } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { PAUSE_WORDS, REMOVE, listenedTo, sleep, until } = await import('./film-fake.ts');
+const { PAUSE_WORDS, REMOVE, begins, listenedTo, sleep, until } = await import('./film-fake.ts');
 const { FILM, ask, cleanup, filmJob, onCard, said, stuckAfter, workerJob } = await import('./film-jobs.ts');
 
 /* ---------------------------------- the jobs ---------------------------------- */
@@ -221,7 +221,7 @@ for (const held of [true, false]) {
     assert.deepEqual(f.runs[0].sent, held ? ['p', 'u'] : []);
     await until('the end of its run', () => f.fake.ends.some((e) => e.code));
     if (held) {
-      await until('the next one', () => f.fake.runs.length === 3, 2000);
+      await begins('the next one', f.fake, 3, 2000);
       assert.deepEqual([f.fake.runs[2].from, job.info!.hwAccel], [4, 'none']);
       assert.match(job.info!.hwFallback ?? '', /nvenc failed, used software: Conversion failed!/);
     } else {

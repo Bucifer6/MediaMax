@@ -32,6 +32,8 @@ export function fakeConverter(env: (run: number, args: string[]) => FakeEnv = ()
   converterSpawn.run = (_file, args, o) => spawn(process.execPath, [FAKE, ...args], { ...o, env: { ...process.env, FAKE_LOG: file, ...Object.fromEntries(Object.entries(env(++run, args)).map(([k, v]) => [k, String(v)])) } });
   const lines = () => fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.endsWith('}')).map((l) => JSON.parse(l) as Line);
   return {
+    /** How many runs have been begun. (`runs` has one as soon as its program is there, which can take seconds on a busy computer.) */
+    get begun() { return run; },
     get runs() { return lines().filter((l) => l.event === 'start'); },
     /** Every finished part, in the order they were made. */
     get parts() { return lines().filter((l) => l.event === 'part').map((l) => l.part!); },
@@ -75,6 +77,12 @@ export const option = (l: { args?: string[] }, name: string) => (l.args!.include
 
 /** Why a test that needs these encoders is left out: the converter here lacks one. (The one that comes with Vibe has them all.) */
 export const lacking = (...encoders: string[]): string | false => encoders.filter((e) => !hasEncoder(e)).map((e) => `no ${e}`)[0] ?? false;
+
+/** The n-th run is begun within `ms`. Then its program gets the time that it needs to be there. */
+export async function begins(what: string, fake: { begun: number; runs: Line[] }, n: number, ms: number) {
+  await until(what, () => fake.begun === n, ms);
+  await until(`${what}: its program`, () => fake.runs.length === n);
+}
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function until(what: string, ok: () => boolean, ms = 10_000) {
