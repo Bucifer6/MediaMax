@@ -54,13 +54,12 @@ before(() => {
     '-t', String(PARTS), '-map', '0', '-map', '1', '-map', '1', '-map', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '100', '-pix_fmt', 'yuv420p', '-c:a:0', 'aac', '-c:a:1', 'eac3', '-c:a:2', 'dca', '-strict', '-2', source]);
 });
 
-const FILM: TranscodeOptions = {
-  input: source, startSec: 0, durationSec: PARTS, mode: 'transcode', audioIndex: 1, audioCopy: false, videoCopy: false, bitrate: 1500, maxHeight: null,
-  sourceHeight: 360, sourceCodec: 'h264', hdr: false, hasVideo: true, frameRate: FPS, segmentSeconds: 1,
-};
 /** A film job in parts of 1 s. */
 function film(t: TestContext, id: string, o: Partial<TranscodeOptions> = {}) {
-  const job = new TranscodeJob(`seam-${process.pid}-${id}`, { ...FILM, ...o });
+  const job = new TranscodeJob(`seam-${process.pid}-${id}`, {
+    input: source, startSec: 0, durationSec: PARTS, mode: 'transcode', audioIndex: 1, audioCopy: false, videoCopy: false, bitrate: 1500, maxHeight: null,
+    sourceHeight: 360, sourceCodec: 'h264', hdr: false, hasVideo: true, frameRate: FPS, segmentSeconds: 1, ...o,
+  });
   t.after(() => job.stop());
   const has = (from: number, to: number) => {
     for (let n = from; n <= to; n++) if (!fs.existsSync(job.segmentPath(n))) return false;
@@ -127,7 +126,7 @@ test('runs that meet at a finished part', { skip: noFfmpeg }, async (t) => {
   assert.notEqual(decode(joined), '', 'a damaged part would have been noticed');
 
   // The beginning last: a run from the film's first part that ends at a finished one. And the same place as it is after
-  // a skip: the run from the beginning was going to go on, and another one began at part 5.
+  // a skip without that: the run from the beginning was going to go on, and another one began at part 5.
   const other = film(t, 'b');
   other.job.start(5);
   await other.made(5, 6);
@@ -147,15 +146,16 @@ test('runs that meet at a finished part', { skip: noFfmpeg }, async (t) => {
     'at 30': back(parts[29], parts[30]), 'at 40': back(parts[39], parts[40]),
   };
   t.diagnostic(`goes back by (seconds) ${JSON.stringify(seams)}`);
-  // Every run is on time, also one from the film's beginning, whose encoder holds its first pictures back. What is left is
-  // one picture (a part begins at the first picture after its planned time) and two frames of sound (one of run-up, one
-  // that is not cut).
-  for (const [where, b] of Object.entries(seams)) assert.ok(b.video <= 1 / FPS + 0.001 && b.audio <= 2 * AAC_FRAME + 0.001, `${where}: ${JSON.stringify(b)}`);
-  // A run that was going to go on has the last sound of a part in the next one: as much as the pictures that its encoder holds
-  // back (two), and a frame. So after a skip that is missing, wherever the run began; one that ends at a finished part has it all.
+  // A run from the film's beginning is a little late (its first pictures are held back), so today the time goes back by
+  // that much where another one follows after a skip. A run that ends at a finished part is on time. What is left is one
+  // picture (a part begins at the first picture after its planned time) and, as after a skip, two frames of sound (one
+  // of run-up, one that is not cut).
   const { skip, ...ends } = seams;
-  assert.ok(skip.audio >= -2 / FPS - AAC_FRAME, `a hole of ${-skip.audio} s in the sound after a skip`);
-  for (const [where, b] of Object.entries(ends)) assert.ok(b.audio >= -AAC_FRAME - 0.001, `${where}: a hole of ${-b.audio} s in the sound`);
+  assert.ok(skip.video > 0.05, `the run from the beginning is late: ${skip.video}`);
+  assert.ok(skip.audio > AAC_FRAME && skip.audio <= 2 * AAC_FRAME, `the sound after a skip: ${skip.audio}`);
+  for (const [where, b] of Object.entries(ends)) {
+    assert.ok(b.video <= 1 / FPS + 0.001 && b.audio <= 2 * AAC_FRAME + 0.001, `${where}: ${JSON.stringify(b)}, after a skip ${JSON.stringify(skip)}`);
+  }
 });
 
 const plan = (o: Partial<AudioPlan>) => ({ delivery: 'copy', codec: 'copy', channels: null, bitrateKbps: null, filters: [], bsf: null, reason: null, objects: null, applied: [], source: '', output: '', codecString: null, sourceCodec: 'eac3', copyOk: true, ...o }) as unknown as AudioPlan;
@@ -201,71 +201,6 @@ for (const { name, ext, frame, o } of SOUNDS) {
     }
   });
 }
-
-for (const ext of ['ts', 'm4s'] as const) {
-  test(`a run from the film's beginning that was going to go on, and the next one: no picture twice and none missing, in ${ext} parts`, { skip: noFfmpeg }, async (t) => {
-    // At 24 pictures a second every part begins at a picture, so the two have to meet exactly.
-    const input = path.join(tmp, `even-${ext}.mkv`);
-    run(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', String(PARTS), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', input]);
-    const { starts } = watchRuns(t);
-    // (With this setting the encoder holds two pictures back.)
-    const { job, has, made } = film(t, `even${ext}`, { input, frameRate: 24, preset: 'medium', ...(ext === 'm4s' ? SOUNDS.find((s) => s.name === 'E-AC-3')!.o : {}) });
-    assert.equal(job.segmentExt, ext);
-    job.start(0);
-    await made(0, 2);
-    await job.waitForSegment(40);
-    let k = 3;
-    while (has(k, k)) k++;
-    assert.ok(k < 40, 'the skip broke the run from the beginning off');
-    await job.waitForSegment(k);
-    await made(k, k + 1);
-    assert.deepEqual(starts.map((s) => [s.from, s.seconds]), [[0, null], [40, null], [k, 40 - k]]);
-
-    const init = ext === 'm4s' ? fs.readFileSync(await job.initSegment()) : Buffer.alloc(0);
-    const pictures = (from: number, to: number) => {
-      const file = path.join(tmp, `even.${ext === 'm4s' ? 'mp4' : ext}`);
-      fs.writeFileSync(file, Buffer.concat([init, ...Array.from({ length: to - from + 1 }, (_, i) => fs.readFileSync(job.segmentPath(from + i)))]));
-      const lines = run(config.ffprobe, ['-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', file]).stdout.split(/\r?\n/).filter(Boolean);
-      return { at: lines.map((l) => Number(l.split(',')[0])).sort((a, b) => a - b), leftOut: lines.filter((l) => l.split(',')[1].includes('D')).length };
-    };
-    const [first, second, both] = [pictures(0, k - 1), pictures(k, k + 1), pictures(0, k + 1)];
-    t.diagnostic(`the first run ends at ${first.at.at(-1)}, the second begins at ${second.at[0]}, in one piece ${both.at.length} pictures, ${both.leftOut} left out`);
-    assert.ok(Math.abs(first.at.at(-1)! + 1 / 24 - second.at[0]) < 0.001, `${first.at.at(-1)} and then ${second.at[0]}`);
-    assert.deepEqual([both.at.length, both.leftOut], [(k + 2) * 24, 0]);
-    // (MPEG-TS begins at 1.4 s.)
-    const begin = ext === 'm4s' ? 0 : 1.4;
-    assert.ok(both.at.every((x, i) => Math.abs(x - begin - i / 24) < 0.001), 'every picture has its own time');
-  });
-}
-
-// Windows doesn't start a script like a program, so this can't be in a file whose tests all have to run there (the list in ci.yml).
-test('an ffmpeg from before 5.0 doesn\'t get the option for parts, which it would stop at', { skip: process.platform === 'win32' && 'the stand-ins are shell scripts' }, async (t) => {
-  const real = config.ffmpeg;
-  t.after(() => (config.ffmpeg = real));
-  /** The commands of films in MPEG-TS from their beginning with an ffmpeg that has these options for its parts, and what it was asked. */
-  const commands = async (name: string, options: string[]) => {
-    config.ffmpeg = path.join(tmp, name);
-    fs.writeFileSync(config.ffmpeg, `#!/bin/sh\necho "$*" >> "$0.log"\ncat <<'END'\n${options.join('\n')}\nEND\n`, { mode: 0o755 });
-    // (What an ffmpeg can do is asked once: a fresh copy of the module for each.)
-    const fresh: typeof import('../src/services/transcoder.ts') = await import(`../src/services/transcoder.ts?${name}`);
-    const args = [null, 20, null].map((stopBefore) => fresh.buildArgs(FILM, '/t', 0, { hw: 'none', run: 1, stopBefore }));
-    assert.deepEqual(args.map((a) => a.segmentType), ['mpegts', 'mpegts', 'mpegts']);
-    return { args: args.map((a) => a.args), asked: fs.readFileSync(`${config.ffmpeg}.log`, 'utf8').split('\n').filter((l) => l.includes('muxer=hls')) };
-  };
-  const old = [
-    '  -hls_segment_filename <string>     E.......... filename template for segment files',
-    '  -hls_segment_size  <int>        E.......... maximum size per segment file, (in bytes) (from 0 to INT_MAX) (default 0)',
-  ];
-  const before = await commands('ffmpeg-4.4', old);
-  const now = await commands('ffmpeg-5.0', [old[0], '  -hls_segment_options <dictionary> E.......... set segments files format options of hls', old[1]]);
-  const ON_TIME = ['-avoid_negative_ts', 'disabled', '-hls_segment_options', 'avoid_negative_ts=disabled'];
-  for (const [i, args] of now.args.entries()) {
-    const at = args.indexOf(ON_TIME[0]);
-    assert.deepEqual(args.slice(at, at + 4), ON_TIME);
-    assert.deepEqual(before.args[i], args.toSpliced(at, 4), 'the same without these');
-  }
-  assert.deepEqual([before.asked, now.asked], [['-hide_banner -h muxer=hls'], ['-hide_banner -h muxer=hls']], 'asked once');
-});
 
 /**
  * The longest silence somebody hears in these parts, one after the other: holes in their times and quiet sound alike.

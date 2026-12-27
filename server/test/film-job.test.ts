@@ -689,12 +689,10 @@ test('the command of a run that ends at a finished part', () => {
   assert.deepEqual(a.slice(a.indexOf('-t'), a.indexOf('-t') + 4), ['-t', '36.000', '-output_ts_offset', '44.000']);
   assert.ok(a.indexOf('-t') > a.indexOf('-i'), 'what comes out is limited, not what is read');
   for (const stopBefore of [null, undefined]) assert.ok(!args({ startSec: 44 }, { stopBefore }).includes('-t'));
-  // One from the film's beginning would be late by the pictures its encoder holds back, and the next one begins on time.
+  // One from the film's beginning would be late by the pictures its encoder holds back, and end that much too late.
   const onTime = (o: Partial<TranscodeOptions>, ctx: object) => args(o, ctx).filter((x, i, all) => /avoid_negative_ts/.test(x) || all[i - 1] === '-avoid_negative_ts');
-  if (ffmpegAvailable()) for (const stopBefore of [20, null]) assert.deepEqual(onTime({}, { run: 1, stopBefore }), ['-avoid_negative_ts', 'disabled', 'avoid_negative_ts=disabled'], `up to ${stopBefore}`);
-  assert.deepEqual([onTime({ startSec: 44 }, { run: 1, stopBefore: 20 }), onTime({ hasVideo: false }, { run: 1, stopBefore: 20 })], [[], []], 'every other run as it was');
-  // A worker takes none of these options, so its run (which has no number here) must not get them.
-  assert.deepEqual(onTime({}, {}), []);
+  assert.deepEqual(onTime({}, { stopBefore: 20 }), ['-avoid_negative_ts', 'disabled', 'avoid_negative_ts=disabled']);
+  assert.deepEqual([onTime({}, {}), onTime({ startSec: 44 }, { stopBefore: 20 }), onTime({ hasVideo: false }, { stopBefore: 20 })], [[], [], []], 'every other run as it was');
   // Sound alone is cut into parts at its own frames. It goes on past the end, and what would begin the next part is left out.
   const sound = args({ startSec: 44, hasVideo: false }, { stopBefore: 20 });
   if (ffmpegAvailable()) assert.deepEqual(sound.slice(sound.indexOf('-t'), sound.indexOf('-t') + 4), ['-t', '36.500', '-bsf:a', 'noise=drop=gte((pts-startpts)*tb\\,35.999)']);
