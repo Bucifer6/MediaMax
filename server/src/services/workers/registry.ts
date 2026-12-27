@@ -263,7 +263,10 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
       j.waitsFor = m.waitsFor === 'network' || m.waitsFor === 'converter' ? m.waitsFor : null;
     }
     if (m.type === 'job.exit') j.ended(m.code, m.signal);
-    if (m.type === 'job.error') j.finish(1, null, m.message);
+    if (m.type === 'job.error') {
+      j.notRun = true;
+      j.finish(1, null, m.message);
+    }
   }
 }
 
@@ -473,6 +476,8 @@ export class RemoteProcess extends EventEmitter {
   away: 'line' | 'goodbye' | null = null;
   /** The run ended because its worker is gone, can't be reached or no longer has it: nobody's failure. */
   lost = false;
+  /** Its converter has never been at work: the worker refused the command, or couldn't start it (`job.error`). */
+  notRun = false;
   /** What the run waits for, as its worker last said. null: it doesn't say, or can't tell. */
   waitsFor: 'network' | 'converter' | null = null;
   /** Its film wants it to stand still (kill). The worker may not have heard that yet: it does when it is back. */

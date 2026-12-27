@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { buildApp } from '../src/app.ts';
 import { config } from '../src/config.ts';
 import { db } from '../src/db.ts';
+import { forgetCards } from '../src/services/cardsAside.ts';
 import { FilmInHand } from '../src/services/filmInHand.ts';
 import { partLimits } from '../src/services/filmRuns.ts';
 import { jobLoad, softwareTarget, SOFTWARE_ENTRY } from '../src/services/gpuSelect.ts';
@@ -33,6 +34,8 @@ afterEach(async () => {
   for (const f of cleanup.splice(0).reverse()) await f();
   Object.assign(filmTiming, usual);
   freeSpace.bytes = realBytes;
+  // (Every film here is the same one, and so is its card.)
+  forgetCards('');
 });
 /** For tests of what happens in the end, not of when: a second is over in a fifth of one. */
 export const hurry = () => {

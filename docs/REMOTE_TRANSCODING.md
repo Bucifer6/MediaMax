@@ -105,6 +105,18 @@ What happens depends on the worker's first message (`hello`). A worker that can 
 
 ## When a graphics card is set aside
 
+A graphics card that fails in a film, on a worker or in the server itself, is set aside, but only once that was shown to be its fault:
+another device has made the very part of the film at which it failed, and the processor of its own computer hasn't failed in that film
+as well. Until then only that film avoids the card, for 10 minutes, also when its player starts it again. So a single card with *Fall
+back to the CPU* off is never set aside. Never to blame is a card when
+
+- NVIDIA has no free place for one more film. The film goes to the next entry at once.
+- the film is damaged there or can't be read, or the segment disk is full.
+- its worker went away, had no network, refused the command or couldn't start its converter.
+
+A film that begins meanwhile goes to the processor of the card's computer, unless *Fall back to the CPU* is off or that processor has
+an entry of its own. Films that run well on the card stay on it.
+
 A card that is set aside gets no conversions until it has passed a test of its own. The server keeps the times: at once, after 1, 5 and
 30 minutes, then every hour, and whenever Vibe starts on the card's computer. (One that fails in another film within a day of passing
 has to wait for an hour first, then twice as long each time.) The worker only tests, and answers.
@@ -144,7 +156,12 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   worker is gone*). It moves from the next segment, however far it got, and the dashboard reason reads
   *"Garage PC · RTX 4070: the worker disconnected; continued on this server's CPU"*. Any other job continues on the next entry at once.
 - **Command fails on the worker**: the same steps as on a GPU of this server (tone-mapping curve, subtitles, tone-mapping
-  and decoding on the CPU, then H.264 with the GPU's decoder again), then the next entry. A CPU has only the first of them.
+  and decoding on the CPU, then H.264 with the GPU's decoder again), then the next entry. A CPU has only the first of them. After a
+  card a film goes to that worker's processor before any other processor. A conversion that fails after more than 10 s of work is
+  tried again on the same card first, but only once in each film.
+- **Conversion stuck on the worker** (nothing at all arrives from it for 20 s, or 40 s at its start): it is started again once. When
+  that one gets stuck too, the film goes to the next entry at once. When the film's file can't be read fast enough just then, it is
+  tried again on the same card instead.
 - **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 60 s ends its
   conversions and connects again.
 - **Segment disk full on the server**: the upload is answered with 507. The film keeps its whole segments and goes on when

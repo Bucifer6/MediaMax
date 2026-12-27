@@ -5,13 +5,14 @@
  * For each new transcode, buildChain() returns the entries that may run it, in the order to try them:
  *   1. entries whose conditions match (operation, output codec, HDR, source height, burn-in, user, library) and that can
  *      encode H.264 or the wanted codec (detect results), and, with softwareDecode off, can decode the source. A card that is set
- *      aside (cardsAside.ts) isn't offered: in Advanced mode its computer's processor takes its place (processorStandsIn);
+ *      aside (cardsAside.ts) isn't offered, nor to a film one that it has just had to leave: in Advanced mode the processor of the
+ *      card's computer takes its place (processorStandsIn);
  *   2. entries with room (own maxJobs and the session limit of the GPU, or of the PC for NVIDIA's; see hasRoom), ordered
  *      by the balancing mode: priority (fill in list order), least-busy (fewest running jobs), proportional (lowest
  *      share of its limit). The entry that wrote the stream header which the player already has for this quality in Auto
  *      counts as having room;
  *   3. the CPU when software fallback is allowed (always in Basic mode); without it, full entries come last instead of
- *      refusing the stream, and so do cards that are set aside when there is nothing else.
+ *      refusing the stream, and so do those left out by 1. when there is nothing else.
  * The job (transcoder.ts) starts on the first entry and, when it fails to start, moves along the chain unless the
  * entry says onFailure: 'stop'. (A quality in Auto whose player already has a stream header for it starts on the entry that
  * wrote that: TranscodeJob.fittingFirst.)
@@ -343,11 +344,19 @@ export interface ChainDeps {
   wroteHeader?: (t: ResolvedTarget) => boolean;
   /** Whether the card with this key is set aside until it passes its test (cardsAside.ts). `t`: all that is known of it, for when the key says too little. */
   aside?: (physicalKey: string, t: Omit<ResolvedTarget, 'codec'>) => boolean;
+  /** Whether the film avoids the device with this key, since it has just had to leave it: also a processor (cardsAside.ts avoidedIn). */
+  avoided?: (physicalKey: string) => boolean;
+}
+
+/** Why a device isn't offered now, although it could do this one; null: it is. */
+function leftOut(rt: Omit<ResolvedTarget, 'codec'>, { aside, avoided }: ChainDeps): string | null {
+  if (aside?.(rt.physicalKey, rt)) return 'set aside until it passes its test again';
+  return avoided?.(rt.physicalKey) ? 'this film has just failed there' : null;
 }
 
 /**
  * The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). `left`: those that are for it and
- * can do it, without any card that is set aside. When there are none and CPU fallback is off, others are in `chain` all the same.
+ * can do it, without any that is set aside or avoided. When there are none and CPU fallback is off, others are in `chain` all the same.
  */
 export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps): { chain: ResolvedTarget[]; skipped: string[]; left: ResolvedTarget[] } {
   const skipped: string[] = [];
@@ -355,9 +364,9 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
   const software = !advanced || t.softwareFallback !== false ? softwareTarget() : null;
   const entries = matchingEntries(t, r, deps, skipped, true);
   const left = [...entries];
-  // CPU fallback off, and all matching entries are set aside or no entry's conditions match: use them anyway (as when they are
+  // CPU fallback off, and all matching entries are left out or no entry's conditions match: use them anyway (as when they are
   // all full) rather than this server's CPU, which the admin asked to keep free.
-  const anyCard = { ...deps, aside: undefined };
+  const anyCard = { ...deps, aside: undefined, avoided: undefined };
   for (const [d, withConditions] of [[anyCard, true], [deps, false], [anyCard, false]] as const) {
     if (!entries.length && !software) entries.push(...matchingEntries(t, r, d, [], withConditions));
   }
@@ -373,10 +382,11 @@ function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, s
   for (const target of configuredTargets(t)) {
     if (withConditions && !conditionsMatch(target.conditions, r)) continue;
     const rt = deviceOf(target, t, r, deps);
-    if (rt && typeof rt !== 'string' && deps.aside?.(rt.physicalKey, rt)) {
-      skipped.push(`${rt.label}: set aside until it passes its test again`);
+    const why = rt && typeof rt !== 'string' && leftOut(rt, deps);
+    if (why) {
+      skipped.push(`${rt.label}: ${why}`);
       const processor = standsIn.has(rt.workerId) ? null : processorInPlaceOf(t, target.id, r, deps);
-      if (processor) {
+      if (processor && !leftOut(processor, deps)) {
         standsIn.add(rt.workerId);
         entries.push(processor);
       }

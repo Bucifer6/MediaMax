@@ -2,6 +2,10 @@
  * Graphics cards that are set aside. One that has failed in a film gets no new conversion until it has passed a test of its own: one
  * short conversion on that card alone. Meanwhile its computer's processor works in its place (gpuSelect.ts processorStandsIn).
  *
+ * A failure alone doesn't say that it was the card: the film can be damaged there, or the computer have no network. So the card is only
+ * suspected at first (suspect), and set aside when another device has made the very place at which it failed (placeMade). For some
+ * minutes the film itself avoids every machine that it had to leave, whoever was to blame (avoid).
+ *
  * When it is tested: at once, after a few minutes, then every hour (retestTiming), and whenever Vibe starts. One that fails in
  * another film within a day of passing has shown that its test says little: it is held, for an hour at first and then for twice as
  * long each time, and isn't tested before that is over. A whole hardware test in which it works brings it back as well, and a new
@@ -9,7 +13,7 @@
  *
  * The first half is pure. The second keeps the list, in memory and in the settings, and has the cards tested while they are watched
  * (watchCardsAside). Who tests them is said in cardTester: hwdetect.ts for this server's, workers/registry.ts for those of a worker,
- * which is asked. The times are kept here for all of them.
+ * which is asked. The times are kept here for all of them. What films have shown a moment ago is in memory only.
  */
 import path from 'node:path';
 import type { HwAccel, HwDetectReport } from '@mediamax/shared';
@@ -97,8 +101,8 @@ export function cardAtStart(was: CardRecord, now: number): CardRecord {
 
 /* ------------------------------- the list ------------------------------- */
 
-/** How the keys of a computer's cards begin. */
-const cardsOf = (workerId: string | null) => (workerId ? `worker:${workerId}:` : 'local:');
+/** How the keys of a computer's devices begin (null: this server's). */
+export const cardsOf = (workerId: string | null) => (workerId ? `worker:${workerId}:` : 'local:');
 const workerOf = (key: string): string | null => /^worker:([^:]+):/.exec(key)?.[1] ?? null;
 
 const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
@@ -201,6 +205,8 @@ function forget(c: CardRecord, what: string) {
 
 /** It isn't set aside any more. */
 function back(c: CardRecord, what: string) {
+  // (A film that failed on it before this shows nothing about it any more.)
+  suspicions = suspicions.filter((s) => s.card.key !== c.key);
   // (What films found out about its speed may be from when it was already failing.)
   speedMemory.clear(`${c.key}|`);
   log.info(`${c.name} (${c.key}) ${what}`);
@@ -235,13 +241,61 @@ export function reportArrived(workerId: string | null, report: HwDetectReport): 
   }
 }
 
-/** Forget all cards whose key begins like this: 'worker:<id>:' when a computer is removed. */
+/** Forget all cards whose key begins like this, and what films have shown about them: 'worker:<id>:' when a computer is removed. */
 export function forgetCards(prefix: string): void {
+  avoided = avoided.filter((a) => !a.key.startsWith(prefix));
+  suspicions = suspicions.filter((s) => !s.card.key.startsWith(prefix));
   const gone = [...cards().values()].filter((c) => c.key.startsWith(prefix));
   if (!gone.length) return;
   for (const c of gone) cards().delete(c.key);
   store();
   tell();
+}
+
+/* ------------------------------- what a film shows ------------------------------- */
+
+/** For so long a film avoids a machine that it had to leave, and for so long its card can be shown to be at fault. (Chosen, not measured.) */
+export const suspectMs = 600_000;
+const recent = ({ at }: { at: number }) => Date.now() - at < suspectMs;
+
+/** The machines that films had to leave. A film is known by its input. In memory only, and never in the log: that may hold a password. */
+let avoided: { input: string; key: string; why: string; at: number }[] = [];
+/** The cards that failed in films, each with the place in the film (seconds): so far nobody has shown that it was the card. */
+let suspicions: { card: FailedCard; input: string; atSec: number; at: number }[] = [];
+
+/** The film has left this machine, whoever is to blame: for `suspectMs` it isn't offered to this film while there is another. */
+export function avoid(input: string, key: string, why: string): void {
+  avoided = avoided.filter((a) => recent(a) && !(a.input === input && a.key === key));
+  avoided.push({ input, key, why, at: Date.now() });
+}
+
+/** Why this film avoids a machine; null: it may use it. */
+export const avoidedIn = (input: string, key: string): string | null => avoided.find((a) => a.input === input && a.key === key && recent(a))?.why ?? null;
+
+/** It failed in this film at this place: for `suspectMs` this film isn't offered to it, and whoever makes that place proves that it was the card. */
+export function suspect(card: FailedCard, input: string, atSec: number): void {
+  avoid(input, card.key, card.why);
+  suspicions = suspicions.filter((s) => recent(s) && !(s.input === input && s.card.key === card.key && s.atSec === atSec));
+  suspicions.push({ card, input, atSec, at: Date.now() });
+}
+
+/**
+ * `byKey` has made this stretch of the film: other cards that failed in it since they last passed their test are set aside. A failure
+ * from before that pass proves nothing any more (back); the film only goes on avoiding the card.
+ */
+export function placeMade(input: string, byKey: string, fromSec: number, toSec: number): void {
+  // (Asked for every new part of every film.)
+  if (!suspicions.length) return;
+  const proved = suspicions.filter((s) => s.input === input && s.card.key !== byKey && s.atSec >= fromSec && s.atSec < toSec);
+  suspicions = suspicions.filter((s) => !proved.includes(s));
+  for (const s of proved) if (recent(s)) setAside(s.card);
+}
+
+/** The processor of the same computer ('local:' or 'worker:<id>:') failed there as well: it wasn't the card. */
+export function clearSuspects(input: string, computer: string): void {
+  const cleared = suspicions.filter((s) => s.input === input && s.card.key.startsWith(computer));
+  suspicions = suspicions.filter((s) => !cleared.includes(s));
+  for (const { card } of cleared) log.debug(`${card.name} (${card.key}) isn't suspected any more: the processor of its computer has failed in that film as well`);
 }
 
 /* ------------------------------- their tests ------------------------------- */

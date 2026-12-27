@@ -12,6 +12,7 @@ import type { Job } from './film-jobs.ts';
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { createRenditionManager } = await import('../src/services/abr.ts');
+const { forgetCards } = await import('../src/services/cardsAside.ts');
 const { jobLoad, softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { ffmpegVersionString, filmTiming, setDetectReport } = await import('../src/services/transcoder.ts');
@@ -592,6 +593,8 @@ test('Auto: the card that wrote the header is gone, and a quality that is made a
 
 test('Auto: the card that wrote the header fails when its quality is made again, and the one that the list began with still counts', async () => {
   for (const kind of ['qsv', 'nvenc'] as const) {
+    // (A film avoids a card that it had to leave for some minutes.)
+    forgetCards('');
     cards('least-busy', [card(1, 'nvenc'), card(2, kind)]);
     const fake = fakeConverter((run, args) => ({ ...byEncoder(run, args), ...(run === 4 ? { FAKE_FAIL_AT: 0 } : {}) }));
     const play = inAuto();

@@ -8,6 +8,7 @@ const transcoderMod = await import('../src/services/transcoder.ts');
 const { buildArgs, shouldToneMap, hasEncoder } = transcoderMod;
 const det = await import('../src/services/hwdetect.ts');
 const { transcodeCodecFor } = await import('../src/services/playback.ts');
+const { forgetCards } = await import('../src/services/cardsAside.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
 
 const DEV = '/dev/dri/renderD128';
@@ -568,6 +569,8 @@ test('job: VA-API without a device falls back to software and reports why', asyn
 });
 
 test('job (Advanced mode): a failing GPU entry hands over to the next entry, then the CPU; the dashboard names the entry', async () => {
+  // The test before this one has set its card aside. Without a hardware report any card of the same kind counts as that one.
+  forgetCards('local:');
   updateSettings({ transcoding: {
     hwAccel: 'none', segmentSeconds: 4, mode: 'advanced', balancing: 'priority', softwareFallback: true,
     targets: [
@@ -596,6 +599,8 @@ test('job (Advanced mode): a failing GPU entry hands over to the next entry, the
 });
 
 test('job (Advanced mode): an entry set to stop on failure ends the attempts', { skip: !hasEncoder('h264_vaapi') && 'no h264_vaapi' }, async () => {
+  // The test before this one has set this card aside.
+  forgetCards('local:');
   updateSettings({ transcoding: {
     hwAccel: 'none', segmentSeconds: 4, mode: 'advanced', softwareFallback: true,
     targets: [{ id: 'gpu-a', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD997', softwareDecode: false, onFailure: 'stop' }],
