@@ -7,6 +7,8 @@ import { useToast } from '../state/toast';
 import { useConfirm, Badge, Field, Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
+import { hwAside } from '../utils/hwText';
+import { CardsAside } from './CardsAside';
 
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
 
@@ -88,7 +90,7 @@ export function RemoteWorkers({ onWorkers }: { onWorkers?: (w: TranscodeWorkerIn
       {workers === null ? <Spinner size={18} /> : workers.length === 0 ? <p className="muted">{tr('admin.workers.none')}</p> : (
         <div className="rw-list">
           {workers.map((w) => {
-            const working = (w.report?.methods ?? []).filter((m) => m.works);
+            const working = (w.report?.methods ?? []).filter((m) => m.works && !hwAside(m, w.cardsAside));
             return (
               <div key={w.id} className="rw-card">
                 <div className="rw-head">
@@ -106,6 +108,7 @@ export function RemoteWorkers({ onWorkers }: { onWorkers?: (w: TranscodeWorkerIn
                 <div className="rw-meta">
                   {w.report ? tr('admin.workers.works', { list: working.map((m) => `${m.label}${m.deviceName && m.hwAccel !== 'none' ? ` (${m.deviceName})` : ''}`).join(', ') || tr('admin.hardwareDetect.none') }) : tr('admin.workers.noReport')}
                 </div>
+                <CardsAside cards={w.cardsAside} where="computer" />
               </div>
             );
           })}

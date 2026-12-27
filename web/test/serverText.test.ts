@@ -20,6 +20,7 @@ const SESSION = [
   'Subtitles burned in on the GPU', 'Subtitles burned in on the CPU',
   'HDR → SDR tone-mapping (opencl)', 'HDR → SDR tone-mapping (libplacebo, bt2390)',
   'qsv: h264_qsv failed the hardware test, used software', 'nvenc: hevc_nvenc is not in this ffmpeg build, used software',
+  'nvenc is set aside until it passes its test again, used software',
   'opencl tone-mapping curve bt2446a failed, used the default curve: Invalid argument',
   'qsv subtitle overlay failed, burned in on the CPU: Error reinitializing filters!',
   'vaapi vaapi tone-mapping failed, used CPU tone-mapping: Failed to inject frame into filter network',
@@ -72,6 +73,20 @@ test('every server form of the session breakdown is translated', async () => {
   assert.match(sessionText('Picture lowered to 720p: this server could not convert 1080p as fast as it plays'), /720p.*1080p/);
   // The ffmpeg message stays as it is.
   assert.match(sessionText('qsv failed, used software: Conversion failed!'), /Conversion failed!$/);
+});
+
+test('a film in Basic mode whose card is set aside: the dashboard says so in every language', async () => {
+  const says = {
+    es: 'nvenc queda apartado hasta que vuelva a superar su prueba, se usó software',
+    fr: 'nvenc est mis de côté jusqu’à ce que son test réussisse à nouveau, transcodage logiciel utilisé',
+    it: 'nvenc è messo da parte finché non supera di nuovo il test, usato il software',
+    ro: 'nvenc este pus deoparte până trece din nou testul, s-a folosit transcodarea software',
+  } as const;
+  for (const [locale, text] of Object.entries(says)) {
+    i18n.syncLocale(locale);
+    await i18n.ensureLocale(locale as keyof typeof says);
+    assert.equal(sessionText('nvenc is set aside until it passes its test again, used software'), text);
+  }
 });
 
 test('every import phase is translated', async () => {

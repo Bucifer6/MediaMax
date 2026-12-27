@@ -17,7 +17,7 @@ import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
 import type { HwAccel, HwDetectReport, HwMethodResult, TranscodeWorkerInfo } from '@mediamax/shared';
-import { cardTester, forgetCards, reportArrived, startedOn, type CardRecord, type CardTest } from '../cardsAside.js';
+import { cardTester, cardsAsideInfo, forgetCards, reportArrived, startedOn, type CardRecord, type CardTest } from '../cardsAside.js';
 import { methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
@@ -72,7 +72,7 @@ function info(r: WorkerRecord): TranscodeWorkerInfo {
   return {
     id: r.id, name: r.name, online: workerOnline(r.id), createdAt: r.createdAt, lastSeenAt: c ? new Date().toISOString() : r.lastSeenAt,
     host: h?.host ?? null, platform: h?.platform ?? null, arch: h?.arch ?? null, version: h?.version ?? null, ffmpegVersion: h?.ffmpegVersion ?? null,
-    serverUrl: h?.serverUrl ?? null, report: r.report, detecting: !!c?.detecting,
+    serverUrl: h?.serverUrl ?? null, report: r.report, cardsAside: cardsAsideInfo(r.id, r.report), detecting: !!c?.detecting,
     activeJobs: [...remoteJobs.values()].filter((j) => j.workerId === r.id && !j.exited).length,
   };
 }

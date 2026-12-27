@@ -2049,6 +2049,16 @@ export interface HwDetectReport {
   part?: boolean;
 }
 
+/** A graphics card that has failed in a film: it gets no new conversion until it has passed a test of its own. */
+export interface CardAsideInfo {
+  /** HwMethodResult.deviceKey of its results in its computer's report. */
+  deviceKey: string | null;
+  name: string;
+  since: string;
+  /** Its computer's processor converts instead. */
+  processor: boolean;
+}
+
 /**
  * A remote transcoding worker: another computer running `vibe worker`, whose GPUs transcode for this server. It connects
  * to the server, reads media over HTTP and uploads the stream back (Admin → Transcoding → Remote workers).
@@ -2069,6 +2079,8 @@ export interface TranscodeWorkerInfo {
   serverUrl: string | null;
   /** The worker's last Detect hardware report (its GPUs and what works). */
   report: HwDetectReport | null;
+  /** Its graphics cards that are set aside. (Older servers don't say.) */
+  cardsAside?: CardAsideInfo[];
   detecting: boolean;
   activeJobs: number;
 }

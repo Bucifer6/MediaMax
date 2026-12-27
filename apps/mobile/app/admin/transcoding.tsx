@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
-import type { HwAccel, HwDetectReport, ServerSettings, StreamingSettings, TranscodeVideoCodec, TranscodeWorkerInfo } from '@/api/types';
+import type { HwAccel, ServerSettings, StreamingSettings, TranscodeVideoCodec, TranscodeWorkerInfo } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { useQuery } from '@/api/useQuery';
 import { SettingSection } from '@/components/SettingRow';
 import { codecOrderValue } from '@/admin/playback';
-import { HardwareDetectPanel, RemoteWorkersPanel, TargetsEditor, ToneMapFields } from '@/admin/TranscodeParts';
+import { HardwareDetectPanel, RemoteWorkersPanel, TargetsEditor, ToneMapFields, type Detected } from '@/admin/TranscodeParts';
 import { AdminPage, NumberField, SaveBar, SelectField, SwitchField, TextField, type Choice } from '@/admin/ui';
 import { useSettingsForm } from '@/admin/useSettingsForm';
 import { useTheme } from '@/theme';
@@ -40,7 +40,7 @@ export default function AdminTranscoding() {
   const t = useTheme();
   const admin = useAdminApi();
   const f = useSettingsForm();
-  const [report, setReport] = useState<HwDetectReport | null>(null);
+  const [detected, setDetected] = useState<Detected>({ report: null });
   const [workers, setWorkers] = useState<TranscodeWorkerInfo[] | null>(null);
   const users = useQuery('admin:users', () => admin.users());
   const libs = useQuery('admin:libraries', () => admin.libraries());
@@ -53,7 +53,7 @@ export default function AdminTranscoding() {
   useEffect(() => {
     admin
       .hwDetectReport()
-      .then((r) => setReport((cur) => cur ?? r.report))
+      .then((r) => setDetected((cur) => (cur.report ? cur : r)))
       .catch(() => undefined);
     loadWorkers();
     const id = setInterval(loadWorkers, 5000);
@@ -96,7 +96,7 @@ export default function AdminTranscoding() {
           </SettingSection>
 
           {tc.mode === 'advanced' ? (
-            <TargetsEditor value={tc} report={report} workers={workers ?? []} onChange={setT} users={users.data ?? []} libraries={libs.data ?? []} />
+            <TargetsEditor value={tc} report={detected.report} workers={workers ?? []} onChange={setT} users={users.data ?? []} libraries={libs.data ?? []} />
           ) : (
             <SettingSection title={tr('admin.serverSettings.hardwareAcceleration')}>
               <SelectField label={tr('admin.serverSettings.hardwareAcceleration')} value={tc.hwAccel} options={HW()} onChange={(hwAccel) => setT({ hwAccel })} />
@@ -121,7 +121,7 @@ export default function AdminTranscoding() {
             </SettingSection>
           )}
 
-          <HardwareDetectPanel value={tc} report={report} onReport={setReport} onUse={setT} />
+          <HardwareDetectPanel value={tc} detected={detected} onDetected={setDetected} onUse={setT} />
 
           <SettingSection title={tr('admin.serverSettings.preferredOutputCodecs')}>
             <SelectField

@@ -17,14 +17,14 @@
  * which is asked. The times are kept here for all of them. What films have shown a moment ago is in memory only.
  */
 import path from 'node:path';
-import type { HwAccel, HwDetectReport } from '@mediamax/shared';
+import type { CardAsideInfo, HwAccel, HwDetectReport, TranscodeTarget } from '@mediamax/shared';
 import { logger } from '../util/log.js';
 import { redactUrl } from '../util/redact.js';
 import { logActivity } from './activity.js';
-import { methodDeviceKey, type ResolvedTarget } from './gpuSelect.js';
+import { configuredTargets, methodDeviceKey, processorStandsIn, resolveTarget, type ResolvedTarget } from './gpuSelect.js';
 import { HW_LABELS } from './hwaccel.js';
 import { speedMemory } from './keepUp.js';
-import { getKv, setKv } from './settings.js';
+import { getKv, getSettings, setKv } from './settings.js';
 
 const log = logger('cards');
 const KV = 'transcodeCardsAside';
@@ -175,6 +175,23 @@ export const deviceAside = ({ physicalKey, placeOnly, workerId, hw }: Pick<Resol
 
 /** The cards of one computer that are set aside now (null: this server's). */
 export const cardsAside = (workerId: string | null): CardRecord[] => [...cards().values()].filter((c) => c.since !== null && c.key.startsWith(cardsOf(workerId)));
+
+/**
+ * What the admin pages say of them. `report`: that computer's. Its processor goes on when it has an entry of its own, or when it takes
+ * the place of a card that has one. In Basic mode this server's does unless a card that works is switched on, and other computers get
+ * no films.
+ */
+export function cardsAsideInfo(workerId: string | null, report: HwDetectReport | null): CardAsideInfo[] {
+  const aside = cardsAside(workerId);
+  if (!aside.length) return [];
+  const t = getSettings().transcoding;
+  const entries = configuredTargets(t).filter((x) => (x.workerId ?? null) === workerId);
+  const failed = (x: TranscodeTarget) => deviceAside(resolveTarget(x, report, t, report?.platform));
+  const processor = t.mode === 'advanced'
+    ? entries.some((x) => x.hwAccel === 'none' || (processorStandsIn(t, workerId) && failed(x)))
+    : workerId === null && entries.every(failed);
+  return aside.map(({ deviceKey, name, since }) => ({ deviceKey, name, since: new Date(since!).toISOString(), processor }));
+}
 
 /** How a line in the log begins that is about one conversion. */
 const about = (job?: string) => (job ? `Conversion ${job}: ` : '');

@@ -311,8 +311,12 @@ browse, search, resume and play exactly like local media through `/items` and `/
 ## Hardware transcoding detection (🛡️)
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/admin/transcoding/detect` | | `{ report: HwDetectReport \| null }` — the last run in this server session |
-| POST | `/admin/transcoding/detect` | | `{ report: HwDetectReport }` — runs now (concurrent calls share one run; takes seconds to a minute) |
+| GET | `/admin/transcoding/detect` | | `{ report: HwDetectReport \| null, cardsAside? }` — the last run in this server session |
+| POST | `/admin/transcoding/detect` | | `{ report: HwDetectReport, cardsAside? }` — runs now (concurrent calls share one run; takes seconds to a minute) |
+
+`cardsAside: CardAsideInfo[]` (from 1.0.62) are this server's graphics cards that have failed in a film and get no new conversions until they
+pass a test of their own: `{ deviceKey, name, since, processor }`. `deviceKey` is that of the card's results in the report, `processor` says
+whether the computer's processor converts instead. Each `TranscodeWorkerInfo` has the same list for its own cards.
 
 `HwDetectReport` = `{ ranAt, durationMs, platform, arch, ffmpeg: { version, hwaccels, encoders, filters }, devices: HwDevice[],
 methods: HwMethodResult[], recommendation: { id, hwAccel, device, gpuIndex, reason } }`. Each `HwMethodResult` has `available`

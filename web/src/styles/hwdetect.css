@@ -3,6 +3,8 @@
 .hwd-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .hwd-sub { font-size: 0.82rem; margin-top: 2px; }
 .hwd-rec { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 0.9rem; }
+.hwd-aside { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+.hwd-aside .icon { flex: none; margin-top: 0.25em; color: var(--c-warning); }
 .hwd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
 .hwd-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface-alt); min-width: 0; }
 .hwd-card-rec { border-color: var(--c-primary); }

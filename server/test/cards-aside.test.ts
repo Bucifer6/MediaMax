@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { HwDetectReport, HwDevice, HwMethodResult, PlaybackInfo, TranscodeTarget } from '@mediamax/shared';
+import type { CardAsideInfo, HwDetectReport, HwDevice, HwMethodResult, PlaybackInfo, TranscodeTarget } from '@mediamax/shared';
 import type { CardRecord, CardTest, FailedCard } from '../src/services/cardsAside.ts';
 import type { RunResult } from '../src/services/hwdetect.ts';
 import type { ResolvedTarget } from '../src/services/gpuSelect.ts';
@@ -402,6 +402,41 @@ test('CPU fallback off: a card that works gets the film, whatever codec it is th
   assert.deepEqual([plays(), plays({ hdr: true })], [['hevc', 'b', 'nvenc', 'hevc'], ['av1', 'c', 'nvenc', 'av1']]);
 });
 
+/** Admin → Transcoding → Detect hardware, as an admin's browser asks for it. */
+async function detectPage(t: TestContext) {
+  const app = await buildApp();
+  t.after(() => app.close());
+  const user = await createUser({ username: `admin-${Math.random().toString(36).slice(2)}`, password: 'pw-123456', isAdmin: true });
+  const { token } = issueToken(user.id, { deviceId: user.id, deviceName: 'Cards', platform: 'web' } as Parameters<typeof issueToken>[1]);
+  return async (method: 'GET' | 'POST') => {
+    const r = await app.inject({ method, url: '/api/v1/admin/transcoding/detect', headers: { authorization: `Bearer ${token}` } });
+    assert.equal(r.statusCode, 200, r.body);
+    return r.json() as { report: HwDetectReport | null; cardsAside: CardAsideInfo[] };
+  };
+}
+
+test('Detect hardware names this server\'s cards that are set aside, and whether its processor goes on', async (t) => {
+  const page = await detectPage(t);
+  const processor = async (transcoding: object, r?: HwDetectReport | null) => {
+    set(t, transcoding, r);
+    return (await page('GET')).cardsAside.map((c) => c.processor);
+  };
+  const BASIC = { mode: 'basic', hwAccel: 'nvenc' };
+  assert.deepEqual(await processor(BASIC), []);
+  failedIn(t, CARD, { ...CARD, key: 'worker:w1:pci:a', computer: 'Garage' });
+  assert.deepEqual(await page('GET'), {
+    report: JSON.parse(JSON.stringify(getDetectReport())),
+    cardsAside: [{ deviceKey: 'pci:a', name: 'NVIDIA GeForce RTX 3060', since: new Date(kept()!.since!).toISOString(), processor: true }],
+  });
+  assert.deepEqual(await processor(BASIC, null), [true], 'also without a report');
+  const two = report([method(), method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:b' })]);
+  assert.deepEqual(await processor({ ...BASIC, gpuIndex: 1 }, two), [false], 'its other card is switched on');
+  assert.deepEqual(await processor({ ...BASIC, hwAccel: 'none' }), [true], 'the admin has switched to software');
+  assert.deepEqual(await processor(advanced([entry('a')])), [true]);
+  assert.deepEqual(await processor(advanced([entry('a')], { softwareFallback: false })), [false]);
+  assert.deepEqual(await processor(advanced([entry('a'), { id: 'cpu', enabled: true, hwAccel: 'none' }], { softwareFallback: false })), [true]);
+});
+
 /** Films in a library of their own, so many ms long as their files say, and a user who plays them in a browser: `plays` gives the new session's job. */
 async function withFilms(t: TestContext, durationMs: number, deviceProfile: object, ...films: string[]) {
   const app = await buildApp();
@@ -674,6 +709,20 @@ if (process.platform !== 'darwin') {
     await until('its result', () => works()[0]);
     assert.ok(onCard(commands, 0) > 3);
     assert.equal(onCard(commands, 1), 0);
+  });
+
+  test('the answer to Detect hardware names those that are still set aside after it', NVENC, async (t) => {
+    set(t, {}, null);
+    let broken = true;
+    converter(t, (args) => (broken && args.join(' ').includes('cuda=cu:0') ? { ...fine, ok: false, error: 'Cannot load the driver', fps: null } : fine), [nvidia(0), nvidia(1)]);
+    const page = await detectPage(t);
+    assert.deepEqual((await page('POST')).cardsAside, []);
+    failedIn(t, asFailed(0), asFailed(1));
+    const names = async (method: 'GET' | 'POST') => (await page(method)).cardsAside.map((c) => c.name);
+    assert.deepEqual(await names('GET'), [nvidia(0).name, nvidia(1).name]);
+    assert.deepEqual(await names('POST'), [nvidia(0).name]);
+    broken = false;
+    assert.deepEqual(await names('POST'), []);
   });
 
   test('a test of another card alone doesn\'t bring it back', NVENC, async (t) => {

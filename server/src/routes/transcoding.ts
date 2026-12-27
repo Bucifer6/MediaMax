@@ -1,21 +1,25 @@
 import type { FastifyInstance } from 'fastify';
-import type { HwDetectReport } from '@mediamax/shared';
+import type { CardAsideInfo, HwDetectReport } from '@mediamax/shared';
 import { requireAdmin } from '../http.js';
+import { cardsAsideInfo } from '../services/cardsAside.js';
 import { cachedReport, detectHardware } from '../services/hwdetect.js';
 import { jobLoad } from '../services/gpuSelect.js';
 
 /** Hardware transcoding detection (Server settings → Transcoding → Detect hardware). */
 export default async function transcodingRoutes(app: FastifyInstance) {
+  /** This server's own cards that are set aside go with its report. */
+  const withCards = <R extends HwDetectReport | null>(report: R): { report: R; cardsAside: CardAsideInfo[] } => ({ report, cardsAside: cardsAsideInfo(null, report) });
+
   /** The last detection report from this server session, or null when it has not run yet. */
-  app.get('/admin/transcoding/detect', async (req): Promise<{ report: HwDetectReport | null }> => {
+  app.get('/admin/transcoding/detect', async (req) => {
     requireAdmin(req);
-    return { report: cachedReport() };
+    return withCards(cachedReport());
   });
 
   /** Run detection now: list devices and encoders, then run short test transcodes for every method. */
-  app.post('/admin/transcoding/detect', async (req): Promise<{ report: HwDetectReport }> => {
+  app.post('/admin/transcoding/detect', async (req) => {
     requireAdmin(req);
-    return { report: await detectHardware() };
+    return withCards(await detectHardware());
   });
 
   /** Transcodes running on each transcoding entry right now (Advanced mode list; 'software' = the CPU). */

@@ -365,6 +365,46 @@ test('while a worker is in the middle of a hardware test, its reports don\'t end
   }
 });
 
+test('a computer\'s entry names its cards that are set aside, and whether its processor goes on', async (t) => {
+  const { forgetCards, setAside } = await import('../src/services/cardsAside.ts');
+  const [{ worker }, { worker: another }] = ['Garage', 'Attic'].map((name) => reg.createWorker(name));
+  t.after(() => {
+    for (const w of [worker, another]) reg.deleteWorker(w.id);
+    updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], softwareFallback: true } as any });
+  });
+  reg.saveReport(worker.id, reg.normaliseReport({ ...report('NVIDIA GeForce RTX 4070'), ranAt: '2026-12-26T10:00:00.000Z' })!);
+  const asideOf = (w: { id: string }) => reg.listWorkers().find((x) => x.id === w.id)!.cardsAside!;
+  const deviceKey = 'pnp:PCI\\VEN_10DE&DEV_2786';
+  const card = { id: 'card', enabled: true, hwAccel: 'nvenc', workerId: worker.id, deviceKey };
+  const processor = { id: 'cpu', enabled: true, hwAccel: 'none', workerId: worker.id };
+  const use = (targets: object[], more: object = {}) => updateSettings({ transcoding: { mode: 'advanced', hwAccel: 'none', softwareFallback: true, targets, ...more } as any });
+  use([card]);
+  assert.deepEqual(asideOf(worker), []);
+  const before = Date.now();
+  setAside({
+    key: `worker:${worker.id}:${deviceKey}`, hwAccel: 'nvenc', deviceKey, name: 'NVIDIA GeForce RTX 4070', driverVersion: null, why: 'Generic error in an external library',
+    film: path.resolve('/films/one.mkv'), reportRanAt: '2026-12-26T10:00:00.000Z', computer: 'Garage',
+  });
+  const [{ since, ...said }] = asideOf(worker);
+  assert.deepEqual(said, { deviceKey, name: 'NVIDIA GeForce RTX 4070', processor: true });
+  assert.ok(before <= Date.parse(since) && Date.parse(since) <= Date.now() && since.endsWith('Z'), since);
+  assert.deepEqual([asideOf(worker).length, asideOf(another)], [1, []]);
+  const goesOn = (...how: Parameters<typeof use>) => {
+    use(...how);
+    return asideOf(worker)[0].processor;
+  };
+  const off = { softwareFallback: false };
+  assert.equal(goesOn([card], off), false, 'CPU fallback is off');
+  assert.equal(goesOn([card], { mode: 'basic' }), false, 'in Basic mode it gets no films');
+  assert.equal(goesOn([card, processor], off), true, 'its processor has an entry of its own');
+  assert.equal(goesOn([card, { ...processor, enabled: false }], off), false);
+  assert.equal(goesOn([card, { ...processor, workerId: another.id }], off), false, 'that is another computer\'s');
+  // The processor takes the place of a card in the list. Without that there is none to take.
+  assert.deepEqual([goesOn([]), goesOn([{ ...card, enabled: false }]), goesOn([{ ...card, deviceKey: 'pnp:its other card' }])], [false, false, false]);
+  forgetCards(`worker:${worker.id}:`);
+  assert.deepEqual(asideOf(worker), []);
+});
+
 test('the server names a Windows worker\'s card by its place among all graphics cards, whatever version the worker is', async () => {
   const { TranscodeJob } = await import('../src/services/transcoder.ts');
   const card = (gpuIndex: number, deviceName: string, works: boolean, more: object = {}) => {

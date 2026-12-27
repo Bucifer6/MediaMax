@@ -3,10 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { syncLocale } from '../src/i18n/index.ts';
 import {
+  asideSince,
+  cardAsideText,
   codecOrderValue,
   conditionCount,
   etaText,
   healthTone,
+  hwAside,
   hwBadge,
   hwLabel,
   hwText,
@@ -21,6 +24,7 @@ import {
   ttsPresets,
   workerCommand,
 } from '../src/admin/playback.ts';
+import { formatTime } from '../src/utils/format.ts';
 
 syncLocale('en');
 
@@ -72,6 +76,47 @@ test('a card whose turn in the hardware test has not come yet is not called brok
   assert.deepEqual(hwToneMapping({ path: null, tried: [] }), { tone: 'muted', text: 'not tested' });
   assert.deepEqual(hwToneMapping({ path: null, tried: [{ path: 'opencl', works: false }] }), { tone: 'danger', text: 'none works' });
   assert.deepEqual(hwToneMapping({ path: 'vaapi', tried: [{ path: 'vaapi', works: true }] }), { tone: 'success', text: 'vaapi' });
+});
+
+const CARD = { deviceKey: 'pci:a', name: 'NVIDIA GeForce RTX 4070', since: '2026-12-26T14:05:00.000Z', processor: true };
+
+test('a card that is set aside: since when, and that the processor goes on only when it does', () => {
+  const [its, alone] = [CARD, { ...CARD, processor: false }];
+  assert.equal(cardAsideText(its, '14:05', 'computer'), "NVIDIA GeForce RTX 4070 hasn't worked since 14:05. This computer goes on with its processor.");
+  assert.equal(cardAsideText(its, '14:05', 'server'), "NVIDIA GeForce RTX 4070 hasn't worked since 14:05. This server goes on with its processor.");
+  for (const where of ['computer', 'server']) assert.equal(cardAsideText(alone, '14:05', where), "NVIDIA GeForce RTX 4070 hasn't worked since 14:05.");
+  const says = {
+    es: ['NVIDIA GeForce RTX 4070 ha dejado de funcionar (14:05).', 'Este equipo sigue con su procesador.', 'Este servidor sigue con su procesador.'],
+    fr: ['NVIDIA GeForce RTX 4070 ne fonctionne plus depuis 14:05.', 'Cet ordinateur continue avec son processeur.', 'Ce serveur continue avec son processeur.'],
+    it: ['NVIDIA GeForce RTX 4070 non funziona più (14:05).', 'Questo computer continua con il suo processore.', 'Questo server continua con il suo processore.'],
+    ro: ['NVIDIA GeForce RTX 4070 nu mai funcționează (14:05).', 'Acest calculator continuă cu procesorul său.', 'Acest server continuă cu procesorul său.'],
+  };
+  for (const [locale, [since, computer, server]] of Object.entries(says)) {
+    syncLocale(locale);
+    assert.deepEqual([cardAsideText(alone, '14:05', 'computer'), cardAsideText(its, '14:05', 'computer'), cardAsideText(its, '14:05', 'server')], [since, `${since} ${computer}`, `${since} ${server}`]);
+  }
+  syncLocale('en');
+});
+
+test('since when a card is set aside: a clock time, with the date when that isn\'t today', () => {
+  const at = new Date(2026, 11, 26, 14, 5);
+  const said = (now) => asideSince(at.toISOString(), now);
+  assert.equal(said(new Date(2026, 11, 26, 23, 59)), formatTime(at));
+  for (const now of [new Date(2026, 11, 27, 0, 1), new Date(2027, 11, 26, 14, 5)]) {
+    assert.match(said(now), /26/);
+    assert.ok(said(now).endsWith(formatTime(at)), said(now));
+  }
+});
+
+test('a card that is set aside doesn\'t count as working, whichever way it converts', () => {
+  const found = (deviceKey, deviceName = 'NVIDIA GeForce RTX 4070') => ({ label: 'NVIDIA NVENC', deviceKey, deviceName });
+  assert.deepEqual([found('pci:a'), found('pci:b'), found(null)].map((m) => hwAside(m, [CARD])), [true, false, false], 'another one of the same name works');
+  // One that its computer has no key for is known by its name.
+  const nameless = { ...CARD, deviceKey: null };
+  assert.deepEqual([found(null), found(null, 'NVIDIA GeForce RTX 3060'), found('pci:a')].map((m) => hwAside(m, [nameless])), [true, false, false]);
+  assert.equal(hwAside({ ...found(null), deviceName: null }, [{ ...nameless, name: 'NVIDIA NVENC' }]), true);
+  // Servers up to now don't say which are.
+  assert.equal(hwAside(found('pci:a'), undefined), false);
 });
 
 test('isCurrentMethod matches the basic setting and the advanced entries', () => {

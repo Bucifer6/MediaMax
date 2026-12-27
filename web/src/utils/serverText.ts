@@ -147,6 +147,7 @@ const SESSION_RULES: Rule[] = [
   // Transcoder fallbacks (transcoder.ts `fallbackReason`); the ffmpeg message after the colon stays raw.
   [/^(.+?): (.*) failed the hardware test, used software$/, 'admin.sessionText.fallbackHwTest', (m) => ({ hw: m[1], encoder: m[2] })],
   [/^(.+?): (.*) is not in this ffmpeg build, used software$/, 'admin.sessionText.fallbackNotInBuild', (m) => ({ hw: m[1], encoder: m[2] })],
+  [/^(\S+) is set aside until it passes its test again, used software$/, 'admin.sessionText.fallbackAside', (m) => ({ hw: m[1] })],
   [new RegExp(`^(.+?) tone-mapping curve (.*?) failed, used the default curve: ${ERR}$`), 'admin.sessionText.fallbackCurve', (m) => ({ path: m[1], curve: m[2], error: m[3] })],
   [new RegExp(`^(\\S+) subtitle overlay failed, burned in on the CPU: ${ERR}$`), 'admin.sessionText.fallbackOverlay', (m) => ({ hw: m[1], error: m[2] })],
   [new RegExp(`^(\\S+) (\\S+) tone-mapping failed, used CPU tone-mapping: ${ERR}$`), 'admin.sessionText.fallbackToneMap', (m) => ({ hw: m[1], path: m[2], error: m[3] })],

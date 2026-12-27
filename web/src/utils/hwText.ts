@@ -47,8 +47,9 @@
  *   - "ffmpeg was not found."
  *  Nested ${error} values are translated with the same table.
  */
-import type { HwMethodResult } from '@mediamax/shared';
+import type { CardAsideInfo, HwMethodResult } from '@mediamax/shared';
 import { t as tr, type MessageKey } from '../i18n';
+import { formatDateTime, formatTime } from './format';
 
 type Vars = Record<string, string | number>;
 type Rule = [RegExp, string, (m: RegExpMatchArray) => Vars];
@@ -138,6 +139,19 @@ export function hwBadge(m: Pick<HwMethodResult, 'works' | 'available' | 'incompl
 export function hwToneMapping({ path, tried }: HwMethodResult['toneMapping']): { tone: 'success' | 'danger' | 'muted'; text: string } {
   if (path) return { tone: 'success', text: path };
   return tried.length ? { tone: 'danger', text: tr('admin.hardwareDetect.noneWorks') } : { tone: 'muted', text: tr('admin.hardwareDetect.notTested') };
+}
+
+/** Whether a result of the hardware test is about one of these cards. They have failed in a film since, so they don't count as working. */
+export const hwAside = (m: Pick<HwMethodResult, 'label' | 'deviceKey' | 'deviceName'>, cards: CardAsideInfo[] = []): boolean =>
+  cards.some((c) => (m.deviceKey ?? null) === c.deviceKey && (c.deviceKey !== null || (m.deviceName ?? m.label) === c.name));
+
+/** Since when a card is set aside: a clock time, with the date when that isn't today. */
+export const asideSince = (since: string, now = new Date()): string => (new Date(since).toDateString() === now.toDateString() ? formatTime(since) : formatDateTime(since));
+
+/** What people read about a card that is set aside. `time`: since when (asideSince). */
+export function cardAsideText(c: CardAsideInfo, time: string, where: 'computer' | 'server'): string {
+  const since = tr('admin.workers.cardAside', { card: c.name, time });
+  return c.processor ? `${since} ${tr(where === 'server' ? 'admin.hardwareDetect.cardAsideProcessor' : 'admin.workers.cardAsideProcessor')}` : since;
 }
 
 export function hwText(text: string): string {
