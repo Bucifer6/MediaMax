@@ -12,6 +12,7 @@ import https from 'node:https';
 import net, { type AddressInfo, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import tls from 'node:tls';
 
 // The level is read once, when the server's modules load.
@@ -89,12 +90,14 @@ async function serverWith(film = FILM) {
       'content-length': to - from, 'content-type': 'video/x-matroska', 'accept-ranges': 'bytes', 'last-modified': s.written,
       ...(first && { 'content-range': `bytes ${from}-${to - 1}/${s.film.length}` }),
     });
-    if (does === 'answers' || (typeof does === 'object' && 'piece' in does)) return void res.end(req.method === 'HEAD' ? undefined : s.film.subarray(from, to));
+    if (req.method === 'HEAD') return void res.end();
+    if (does === 'answers' || (typeof does === 'object' && 'piece' in does)) return void Readable.from(inPieces(s.film.subarray(from, to))).pipe(res);
     if (typeof does === 'object' && 'rest' in does) {
       res.write(s.film.subarray(from, from + does.first));
       return void does.rest.then(() => res.end(s.film.subarray(from + does.first, to)));
     }
-    if (does !== 'drips') return void res.write(s.film.subarray(from, from + does.after!), () => ends(req.socket, does.line));
+    // (Closed in good order, with an end behind the film: on Windows destroy() takes back what is still on its way, as a reset does.)
+    if (does !== 'drips') return void res.write(s.film.subarray(from, from + does.after!), () => void (does.line === 'closed' ? req.socket.end() : ends(req.socket, does.line)));
     let at = from;
     const drops = setInterval(() => {
       res.write(s.film.subarray(at, (at += 1000)));
@@ -126,6 +129,11 @@ async function serverWith(film = FILM) {
   });
   const { port, cut } = await listens(server);
   return Object.assign(s, { url: `http://127.0.0.1:${port}`, cut });
+}
+
+/** As a file is read. Windows takes any one write whole, however long it is, so the server would be done with it before anybody has it. */
+function* inPieces(film: Buffer) {
+  for (let at = 0; at < film.length; at += 65_536) yield film.subarray(at, at + 65_536);
 }
 
 /** Until the end of the test. */
