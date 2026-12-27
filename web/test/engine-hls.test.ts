@@ -1,7 +1,8 @@
 // The hls.js branch of player/engine.ts: what goes on after an error, in the video player (`film`) and everywhere else.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import Hls from 'hls.js';
+import { setTimeout as sleep } from 'node:timers/promises';
+import Hls, { type Loader, type LoaderCallbacks, type LoaderContext } from 'hls.js';
 import { attachStream, type AttachOptions } from '../src/player/engine.ts';
 
 class FakeMedia extends EventTarget {
@@ -277,4 +278,72 @@ test('what the server says about its converter comes with each part, and says wh
   s.loaded(5, 1, xhr('a word of a newer server'));
   s.loaded(6, 1);
   assert.deepEqual(heard, [['helping', 2], [null, 2], [null, 1], [null, 1]].map(([word, level]) => [1000, 200, { level, word }]));
+});
+
+/* --------------------------------- A header before each part --------------------------------- */
+
+/** What is asked for over a slow line, with `-` when it is given up and `+` when it is there. Parts never get there. */
+function slowLine(asked: string[], headerTakes: number) {
+  const playlist = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:4', '#EXT-X-PLAYLIST-TYPE:VOD',
+    ...Array.from({ length: 90 }, (_, i) => `#EXT-X-MAP:URI="seg${i}_init.mp4"\n#EXTINF:4,\nseg${i}.m4s`), '#EXT-X-ENDLIST'].join('\n');
+  const none = () => ({ start: 0, first: 0, end: 0 });
+  return class implements Loader<LoaderContext> {
+    context: LoaderContext | null = null;
+    stats = { aborted: false, loaded: 0, retry: 0, total: 0, chunkCount: 0, bwEstimate: 0, loading: none(), parsing: none(), buffering: none() };
+    private callbacks: LoaderCallbacks<LoaderContext> | null = null;
+    private timer: NodeJS.Timeout | undefined;
+    private get name() {
+      return this.context!.url.split('/').at(-1)!;
+    }
+    load(context: LoaderContext, _config: unknown, callbacks: LoaderCallbacks<LoaderContext>) {
+      Object.assign(this, { context, callbacks });
+      asked.push(this.name);
+      const list = this.name.endsWith('.m3u8');
+      if (!list && !this.name.endsWith('_init.mp4')) return;
+      this.timer = setTimeout(() => {
+        if (!list) asked.push(`+ ${this.name}`);
+        callbacks.onSuccess({ url: context.url, data: list ? playlist : new ArrayBuffer(8) }, this.stats, context, null);
+      }, list ? 0 : headerTakes);
+    }
+    abort() {
+      if (this.stats.aborted) return;
+      clearTimeout(this.timer);
+      this.stats.aborted = true;
+      asked.push(`- ${this.name}`);
+      this.callbacks?.onAbort?.(this.stats, this.context!, null);
+    }
+    destroy() {
+      clearTimeout(this.timer);
+      this.callbacks = null;
+    }
+  };
+}
+
+test('a skip while a header is on its way: the part skipped to and its header are asked for once, and stay', async (t) => {
+  const asked: string[] = [];
+  const page = globalThis as { self?: unknown; location?: unknown };
+  const was = { self: page.self, location: page.location, loader: Hls.DefaultConfig.loader };
+  Object.assign(page, { self: globalThis, location: new URL('http://vibe.test/') });
+  Hls.DefaultConfig.loader = slowLine(asked, 400);
+  const el = Object.assign(new FakeMedia(), { readyState: 0, seeking: false, ended: false, buffered: { length: 0, start: () => 0, end: () => 0 } });
+  t.mock.method(Hls, 'isSupported', () => true);
+  t.mock.method(Hls.prototype, 'attachMedia', function (this: Hls) {
+    this.trigger(Hls.Events.MEDIA_ATTACHED, { media: el as unknown as HTMLMediaElement });
+  });
+  const attached = await attachStream(el as unknown as HTMLMediaElement, { isHls: true, url: 'http://vibe.test/film.m3u8' } as never, {
+    film: true, onFatal: (_kind, message) => asked.push(message),
+  });
+  t.after(() => {
+    attached.destroy(); // hls.js still looks for `self`
+    Object.assign(page, { self: was.self, location: was.location });
+    Hls.DefaultConfig.loader = was.loader;
+  });
+  const until = async (what: string) => {
+    for (const end = Date.now() + 10_000; !asked.includes(what); await sleep(5)) assert.ok(Date.now() < end, `${what} was never asked for: ${asked}`);
+  };
+  await until('seg0.m4s');
+  Object.assign(el, { currentTime: 200, seeking: true });
+  el.dispatchEvent(new Event('seeking'));
+  await until('+ seg50_init.mp4');
+  assert.deepEqual(asked, ['film.m3u8', 'seg0_init.mp4', 'seg0.m4s', '- seg0.m4s', '- seg0_init.mp4', 'seg50_init.mp4', 'seg50.m4s', '+ seg50_init.mp4']);
 });
