@@ -556,7 +556,10 @@ async function prepare(folder) {
   const { items: [{ id: item }] } = await server.call('GET', '/items?type=movie&limit=10');
   const { key } = await server.call('POST', '/admin/workers', { name: 'Garage PC' });
   const worker = startWorker(folder, server.port, key);
-  await until(async () => (await server.worker()).report, 200, 'the worker\'s hardware test');
+  // To its end: a report is there after the first result already, and a worker that is stopped in mid-test would test everything again
+  // in every case, beside its films.
+  const isTested = ({ report, detecting }) => report && !report.incomplete && !detecting;
+  await until(async () => isTested(await server.worker()), 200, 'the end of the worker\'s hardware test');
   await worker.stop();
   await server.stop();
   return { folder, item, key };
