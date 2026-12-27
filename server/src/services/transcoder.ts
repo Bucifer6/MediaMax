@@ -152,6 +152,14 @@ export function ffmpegAvailable(): boolean {
 
 /* ------------------------------ options ----------------------------- */
 
+/**
+ * Where a film has got stuck, by device (ResolvedTarget.physicalKey). In Auto there is one for all qualities of the film: a player that
+ * gets nothing goes on to the next quality, long before one of them alone could show that its device hangs. `quietMs`: for how long the
+ * device has brought nothing in the qualities that the player has left since (that of the run at work is FilmState.quietMs). `restarted`:
+ * a run that got stuck there was started again. Both are over when the device finishes a part.
+ */
+export type StuckMemory = Map<string, { quietMs: number; restarted: boolean }>;
+
 export interface TranscodeOptions {
   input: string;
   /** Extra input options (e.g. user agent for remote URLs). */
@@ -190,6 +198,8 @@ export interface TranscodeOptions {
   filmStaysH264?: () => boolean;
   /** The one stream header that the film's player has got, where it keeps that for longer than the job lasts: in Auto, one for each quality. Missing: the job makes its own. */
   headerMemory?: HeaderMemory;
+  /** In Auto: what all qualities of the film know together about where it has got stuck. Missing: the job makes its own. */
+  stuckMemory?: StuckMemory;
   /**
    * HDR → SDR tone-mapping decision from the HDR/client-capability logic (source is PQ/HLG/DV and the client
    * can't display it). When omitted, falls back to `hdr && settings.toneMapHdr`. See shouldToneMap().
@@ -892,11 +902,13 @@ interface ProcLike {
   readonly headerLost?: boolean;
   /**
    * A worker's as well: the worker is gone for now, and the run goes on there; the run is over because its worker is gone or no longer
-   * has it, which is nobody's failure; its converter hasn't failed, for the worker refused the command or couldn't start it, or its relay has
-   * ended the run, which can have been at work by then; and what it waits for, as far as its worker says.
+   * has it, which is nobody's failure; it is over like that, though its worker was there all the time; its converter hasn't failed, for the
+   * worker refused the command or couldn't start it, or its relay has ended the run, which can have been at work by then; and what it waits
+   * for, as far as its worker says.
    */
   readonly away?: 'line' | 'goodbye' | null;
   readonly lost?: boolean;
+  readonly lostThere?: boolean;
   readonly notRun?: boolean;
   readonly waitsFor?: 'network' | 'converter' | null;
 }
@@ -965,15 +977,17 @@ interface FilmState {
   /** How long the run had stood still by then (PauseControl.pausedMs). */
   stoodMs: number;
   heardAt: number | undefined;
-  /** A run that got stuck was started again, and no part has been finished since. */
-  restarted: boolean;
-  /** That one got stuck on a card as well, and now the film's file is being read (stuckAgain): nothing starts meanwhile. This ends it. */
+  /** Where it has got stuck, in this quality or another one. */
+  readonly stuck: StuckMemory;
+  /** A run got stuck on a card for the second time, and now the film's file is being read (stuckAgain): nothing starts meanwhile. This ends it. */
   fileTest: AbortController | null;
   /**
    * A run that had worked for a while has failed on this device: the next one that does so counts like one that fails at its start.
    * (Not one that has only lost its connection, or couldn't read its film.)
    */
   failedLate: boolean;
+  /** How many runs its worker has lost in a row without having been gone, and without a finished part in between (goneLimits.runsLostThere). */
+  lostThere: number;
   /** What a run without its header had made is made again, and no run has had one since. */
   headerMissed: boolean;
   /** Whether to try again after failed runs. */
@@ -1197,9 +1211,9 @@ export class TranscodeJob {
       settings, limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
       planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, end ?? Infinity)), endKnown: end !== null,
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(),
-      headers: new Set(), headerToCome: new Map(), headerOf: null, headerMissed: false, makers: new Map(), fits: new Map(),
+      headers: new Set(), headerToCome: new Map(), headerOf: null, lostThere: 0, headerMissed: false, makers: new Map(), fits: new Map(),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
-      partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, sinceFirstMs: 0, stoodMs: 0, heardAt: undefined, restarted: false, fileTest: null, failedLate: false,
+      partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, sinceFirstMs: 0, stoodMs: 0, heardAt: undefined, stuck: opts.stuckMemory ?? new Map(), fileTest: null, failedLate: false,
       rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
       speed: new DelayMeter(seconds), way: '', untimed: false, comingIn: null, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
@@ -1893,7 +1907,10 @@ export class TranscodeJob {
     this.toneMapAlgorithmOverride = undefined;
     this.gpuOverlayOverride = undefined;
     this.decodeOverride = cpuDecode ? false : undefined;
-    if (this.film) this.film.restarted = this.film.headerMissed = this.film.failedLate = false;
+    if (this.film) {
+      this.film.headerMissed = this.film.failedLate = false;
+      this.film.lostThere = 0;
+    }
   }
 
   /** What an entry of the list would go on in. (Not every one may and can make H.264: nextEntry.) */
@@ -1985,7 +2002,7 @@ export class TranscodeJob {
     let maybe: { pos: number; how: 'compare' } | null = null;
     const there = [...this.furtherDown()].filter((pos) => {
       const { workerId } = this.chain[pos];
-      return !workerId || workerOnline(workerId);
+      return !workerId || this.workerThere(f, workerId);
     });
     const inUse = there.filter((pos) => !deviceAside(this.chain[pos]));
     for (const pos of inUse.some((i) => this.couldTake(this.chain[i])) ? inUse : there) {
@@ -2358,7 +2375,8 @@ export class TranscodeJob {
       f.untimed = unknown || f.comingIn !== null;
       f.lent = false;
       f.partMs = f.quietMs = 0;
-      f.restarted = false;
+      f.stuck.delete(this.entry.physicalKey);
+      f.lostThere = 0;
       f.nothingFrom = null;
     } else if (this.proc?.heardAt !== f.heardAt) {
       f.heardAt = this.proc?.heardAt;
@@ -2565,7 +2583,10 @@ export class TranscodeJob {
 
     // Its worker is gone, or was when it came back without this run. (One that has said goodbye may end its converters first.) Nothing
     // has failed there: the film waits for it, or moves (lookAtMachine), and when it is there the next run begins at once.
-    if (this.proc?.lost || this.workerGone(f)) return this.nextAtOnce(f);
+    if (this.proc?.lost || this.workerGone(f)) {
+      if (this.proc?.lostThere) f.lostThere++;
+      return this.nextAtOnce(f);
+    }
 
     // Something else ended it: that is no failure, but not to be repeated without end either.
     if (over.signal === 'SIGKILL' || over.signal === 'SIGTERM') {
@@ -2830,6 +2851,14 @@ export class TranscodeJob {
   }
 
   /**
+   * Whether this worker can go on with the film. Not one that loses one run after the other although it is there: two programs with the same
+   * key do that, for each takes the other one's line, and has none of its runs. For the film that worker is as good as gone.
+   */
+  private workerThere(f: FilmState, workerId: string): boolean {
+    return workerOnline(workerId) && !(workerId === this.entry.workerId && f.lostThere >= goneLimits.runsLostThere);
+  }
+
+  /**
    * Whether the worker that converts the film is gone, and how. null: it is there, or the film is converted here. `lost` is for a run
    * that ended because its worker went, or that was away for too long (lookAtMachine). A film that had none at work is only `away`,
    * however long that takes.
@@ -2838,7 +2867,7 @@ export class TranscodeJob {
     const { proc, entry: { workerId } } = this;
     if (!workerId) return null;
     if (!this.exited) return proc?.away ? (proc.away === 'line' ? 'away' : 'left') : null;
-    if (workerOnline(workerId)) return null;
+    if (this.workerThere(f, workerId)) return null;
     // (After a goodbye also when its run is over by now.)
     if (f.gone?.why === 'left' || !workerPaired(workerId)) return 'left';
     return f.gone?.why === 'lost' || proc?.lost ? 'lost' : 'away';
@@ -2856,6 +2885,11 @@ export class TranscodeJob {
       // (Of a run that was at work the registry says so.)
       if (this.exited && !proc?.lost) log.debug(`Conversion ${this.id}: ${entry.label} is gone, and no run was at work there`);
       f.lastWords = 'the worker disconnected';
+      if (f.lostThere >= goneLimits.runsLostThere) {
+        log.debug(`Conversion ${this.id}: ${entry.label} has lost ${f.lostThere} runs in a row while it was there, so the film goes on as if it were gone`);
+        // (Nor may its next quality, or a new session, begin at a device of that computer.)
+        avoid(this.opts.input, cardsOf(entry.workerId), f.lastWords);
+      }
       f.gone = { why, ms: 0, lookedAt: filmTiming.now(), missing: f.trying?.missing ?? null };
     } else if (f.gone) {
       f.gone = null;
@@ -2892,9 +2926,12 @@ export class TranscodeJob {
       // (After a goodbye it stays with that.)
       if (gone.why === 'away') gone.why = 'lost';
     }
-    // (A quality that the player has left waits until it comes back. And the converter that was ended has to be gone first: until then
-    // the card isn't free, neither for the next machine's run nor for a new session.)
-    if (!f.gone || !f.wanted || f.leaving) return;
+    // The converter that was ended has to be gone first: until then the card isn't free, neither for the next machine's run nor for others.
+    if (!f.gone || f.leaving) return;
+    // The film never goes on there. (It has no place anywhere then, until its next run begins.)
+    if (gone.why === 'failed' || gone.why === 'header') jobLoad.delete(this.id);
+    // (A quality that the player has left waits until it comes back.)
+    if (!f.wanted) return;
     const next = this.nextMachine(f);
     const inHandMs = this.inHandMs(f);
     const what = whatNow({ why: gone.why, goneMs: gone.ms, next: next?.how ?? null, inHandMs, missingMs: gone.missing?.ms ?? null });
@@ -2907,6 +2944,8 @@ export class TranscodeJob {
     const { label } = this.chain[next.pos];
     log.debug(`Conversion ${this.id}: goes on at ${label}${next.how === 'compare' ? ', if that writes the same header' : ''} (${inHand})`);
     this.moveTo(next.pos, f.lastWords);
+    // (With enough in hand its next run can be a long time away: until then the place that it has left is free.)
+    jobLoad.delete(this.id);
     f.trying = next.how === 'compare' ? gone : null;
     f.gone = null;
     // (Its run is over. That it was lost there says nothing about the next one, whose line may go before a run has begun: workerGone.)
@@ -2936,20 +2975,40 @@ export class TranscodeJob {
   /**
    * A run that has made nothing for too long, while somebody waits for a part it should make, is started again at that
    * part, once. When that one gets stuck as well, its device has failed (stuckAgain). A worker is only stuck when nothing
-   * at all arrives from it.
+   * at all arrives from it. In Auto it doesn't matter in which quality that was (StuckMemory).
    */
   private restartStuck(f: FilmState) {
     const { proc } = this;
-    if (this.exited || f.quietMs <= stuckAfterMs(f.limits, f.made < this.startNumber, f.slowestMs)) return;
+    const here = this.stuckHere(f);
+    const quietMs = here.quietMs + f.quietMs;
+    if (this.exited || quietMs <= stuckAfterMs(f.limits, f.made < this.startNumber, f.slowestMs)) return;
     const has = (n: number) => f.parts.has(n);
     const wanted = wantedPart(this.runView(f), has, f.limits);
     if (wanted === null || wanted <= f.made || (f.stopBefore !== null && wanted >= f.stopBefore)) return;
-    this.endRun(f, `nothing new for ${Math.round(f.quietMs / 1000)} s`);
+    this.endRun(f, `nothing new for ${Math.round(quietMs / 1000)} s`);
     // It got there at the last moment.
     if (has(wanted)) return;
-    if (f.restarted) return this.stuckAgain(f, proc!, wanted);
-    f.restarted = true;
+    const { restarted } = here;
+    f.stuck.set(this.entry.physicalKey, { quietMs: 0, restarted: true });
+    if (restarted) return this.stuckAgain(f, proc!, wanted);
     this.beginRun(f, wanted, firstFinished(has, wanted, f.total), 'stuck');
+  }
+
+  /** What is remembered of the device in use since it last finished a part of the film. */
+  private stuckHere(f: FilmState) {
+    return f.stuck.get(this.entry.physicalKey) ?? { quietMs: 0, restarted: false };
+  }
+
+  /**
+   * The player leaves this quality while its run is at work: for how long nothing has come of that counts in the next quality as well, or a
+   * device that hangs would have all its time again there. This run begins to count anew: while both are at work it is the next one's time
+   * that counts for the film.
+   */
+  private quietCountsOn(f: FilmState) {
+    if (!f.wanted || this.exited) return;
+    const here = this.stuckHere(f);
+    f.stuck.set(this.entry.physicalKey, { ...here, quietMs: here.quietMs + f.quietMs });
+    f.quietMs = 0;
   }
 
   /**
@@ -3410,11 +3469,15 @@ export class TranscodeJob {
 
   /** Whether the player is watching this quality. One it has left makes only what is still being waited for. */
   setWanted(on: boolean) {
-    if (!this.film || this.film.wanted === on) return;
-    this.film.wanted = on;
+    const { film: f } = this;
+    if (!f || f.wanted === on) return;
+    if (!on) this.quietCountsOn(f);
+    f.wanted = on;
+    if (!on) return this.step();
     // Back to it: the first request for a part says where to go on. (The one for the init segment comes before that.)
-    if (on) this.film.placeUnknown = true;
-    else this.step();
+    f.placeUnknown = true;
+    // (What has passed since it was left has counted in the other quality.)
+    f.quietMs = 0;
   }
 
   /**
@@ -3506,6 +3569,10 @@ export class TranscodeJob {
    * does for the whole film.
    */
   private async filmInit(f: FilmState, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+    // Nothing of this job has gone out, and its player asks for the header: so it takes the one that it gets now, whatever it had for this
+    // quality before (in Auto, from an earlier job). Android's player asks again whenever it comes back to a quality. One in a browser asks
+    // only while it has none, and never again: there the parts of a new job have to fit the header of the old one (fitsHeader).
+    if (f.headerOf === null) this.headerMemory.sent = null;
     const request = { n: this.startNumber, since: filmTiming.now() };
     const served = () => {
       if (this.killed) throw streamStopped();
@@ -3614,6 +3681,8 @@ export class TranscodeJob {
   }
 
   stop() {
+    // (In Auto a quality can be stopped for the next one to begin at all: RenditionManager ensure.)
+    if (this.film) this.quietCountsOn(this.film);
     this.killed = true;
     this.clearLiveTimers();
     jobLoad.delete(this.id);

@@ -217,8 +217,9 @@ export function attach(id: string, { runs, ...said }: Extract<WorkerToServer, { 
   send({ type: 'welcome', workerId: id, name: workerName(id), partReports: true, ...(answers ? { runs: answers } : {}) });
   const kept = new Set(answers?.filter((a) => a.do !== 'end').map((a) => a.jobId));
   tellRunsOf(id, (run) => {
-    if (kept.has(run.jobId)) run.comesBack();
-    else if (named) run.forgotten();
+    if (kept.has(run.jobId)) return run.comesBack();
+    run.lostThere = !run.away;
+    if (named) run.forgotten();
     // One of an older worker ended when that lost its last line.
     else run.finish(1, null, DISCONNECTED, true);
   });
@@ -473,6 +474,11 @@ export class RemoteProcess extends EventEmitter {
   away: 'line' | 'goodbye' | null = null;
   /** The run ended because its worker is gone, can't be reached or no longer has it: nobody's failure. */
   lost = false;
+  /**
+   * That one was there all the time, as far as this server knows: a new line has taken the place of the one that the run was on, and
+   * whoever is at its other end doesn't have it (attach).
+   */
+  lostThere = false;
   /**
    * The worker has said `job.error`: it refused the command, or couldn't start the converter, which has never been at work then; or its relay
    * has ended the run (worker/relay.ts `over`), which can have been at work for a long time. In no case has the converter failed.

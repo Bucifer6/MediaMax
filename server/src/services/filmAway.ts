@@ -42,6 +42,11 @@ export const goneLimits = {
   lostMs: 60_000,
   /** With less than this the film in hand is used up: a player stops a little before the end of what it has. */
   usedUpMs: 1_000,
+  /**
+   * A worker that is there all the time and has lost so many runs of a film in a row, without a finished part in between, counts as gone for
+   * that film (`lost`). One or two can be a program that was started again.
+   */
+  runsLostThere: 3,
 };
 
 export function whatNow(v: GoneView, l = goneLimits): 'wait' | 'move' | 'start-again' {

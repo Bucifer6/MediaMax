@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import type { ConverterWord, HlsRendition, StreamingSettings, TranscodeVideoCodec } from '@mediamax/shared';
 import { getSettings } from './settings.js';
-import { TranscodeJob, settleForm, targetHeight, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, settleForm, targetHeight, type StuckMemory, type TranscodeOptions } from './transcoder.js';
 import type { HeaderMemory } from './filmForm.js';
 import { hasRoom, jobLoad } from './gpuSelect.js';
 import { logger } from '../util/log.js';
@@ -463,8 +463,13 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
    * once more at every change of quality. Only with a header for each part: other films keep the form that their lists go by.
    */
   const filmStaysH264 = () => [...latest.values()].some((job) => job.staysH264);
-  /** The stream header of each quality that the player has got. It keeps that for the whole film, whatever becomes of the job. */
+  /**
+   * The stream header of each quality that the player has got. One in a browser asks for it once and keeps it for the whole film, whatever
+   * becomes of the job. One that asks for it again, as Android's does when it comes back to a quality, goes on with the new one (filmInit).
+   */
   const headers = new Map<number, HeaderMemory>(ladder.map((r) => [r.id, { sent: null }]));
+  /** Where the film has got stuck: one for all qualities, for the player changes them sooner than a single one could show that its device hangs. */
+  const stuckMemory: StuckMemory = new Map();
   return new RenditionManager({
     sessionId, ladder, startRendition, startSegment, durationSec, segmentSeconds: s.segmentSeconds,
     // The old quality and the new one, while the player changes over.
@@ -473,7 +478,7 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
     // The same settings for the playlists and for every rendition, also one that is started after they were changed.
     createJob: (id, r) => {
       const job = new TranscodeJob(id, {
-        ...base, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264, headerMemory: headers.get(r.id),
+        ...base, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264, headerMemory: headers.get(r.id), stuckMemory,
         bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
         smaller: base.smaller && { ...base.smaller, height: r.height! },
       });

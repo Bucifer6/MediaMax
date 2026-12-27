@@ -211,7 +211,11 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   tried again on the same card first, but only once in each film.
 - **Conversion stuck on the worker** (nothing at all arrives from it for 20 s, or 40 s at its start): it is started again once. When
   that one gets stuck too, the film goes to the next entry at once. When the film's file can't be read fast enough just then, it is
-  tried again on the same card instead.
+  tried again on the same card instead. In *Auto* the time counts for all sizes of the picture together, since a player that gets
+  nothing changes the size sooner than that.
+- **Two programs with one key** take each other's connection away about once a second, and neither has the conversion that began on the
+  other's. A film whose conversion was lost like that three times in a row, without a new segment in between, treats the worker as gone:
+  it goes to the next entry, or its player starts again, and for 10 minutes it doesn't use that computer. Pair each computer by itself.
 - **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 10 s (60 s from a server up to
   1.0.61) connects again, and its conversions go on meanwhile (see *When the line to a worker is gone*; with such a server they end). A
   try to connect that has no answer after 3 s is given up. When its key was removed, its conversions and the worker itself end.

@@ -11,7 +11,8 @@ import type { TranscodeOptions } from '../src/services/transcoder.ts';
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { createRenditionManager } = await import('../src/services/abr.ts');
 const { DelayMeter } = await import('../src/services/keepUp.ts');
-const { softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
+const { avoidedIn } = await import('../src/services/cardsAside.ts');
+const { jobLoad, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
@@ -458,6 +459,20 @@ test('a worker that says goodbye: a film that can move does so at once', async (
   await movedTo(skipped.fake, 100);
 });
 
+test('a film that moves while it has plenty leaves its place at the worker to others at once, and takes one when its next run begins', async () => {
+  const { w, fake, who } = await playing({ seconds: 8 });
+  await gives(w, 2, 40);
+  const places = () => ['Garage', SOFTWARE_ENTRY].map((id) => jobLoad.view().entry(id));
+  assert.deepEqual(places(), [1, 0]);
+  w.goodbye();
+  w.returns([]);
+  pass(500);
+  assert.deepEqual([w.job.entry.entryId, fake.begun, places(), w.job.busy], [SOFTWARE_ENTRY, 0, [0, 0], true]);
+  await take(w.job, who, 2, 25);
+  await movedTo(fake, 41);
+  assert.deepEqual(places(), [0, 1]);
+});
+
 test('a worker that ends its converters after its goodbye: nothing has failed there', async () => {
   for (const [code, signal] of [[null, 'SIGTERM'], [255, null]] as const) {
     const { w, fake } = await playing({ seconds: 24, ...ONE_HEADER });
@@ -685,6 +700,47 @@ test('ten times in a row the worker no longer has the run: the film isn\'t given
     w.returns([]);
   }
   assert.deepEqual([w.first(), w.job.failed, fake.runs.length], [[0, ...Array(10).fill(6)], null, 0]);
+});
+
+/** Another program with the same key takes the worker's line, which nobody here had seen break, and doesn't have the run. */
+const takenOver = (w: Shed, hello: Playing['hello']) => {
+  w.returns(hello?.runs && []);
+  pass(1000);
+};
+for (const [what, hello] of [['', { runs: [] }], [', an older one', {}]] as const) {
+  test(`a worker that is there all the time and loses the run three times in a row${what}: the film moves`, async () => {
+    const { w, fake } = await playing({ seconds: 24, hello });
+    const { chain } = w.job as unknown as { chain: object[] };
+    // (Another entry of that computer is no way out.)
+    chain.splice(1, 0, { ...chain[0], entryId: 'its other card' });
+    takenOver(w, hello);
+    takenOver(w, hello);
+    assert.deepEqual([w.first(), fake.begun], [[0, 6, 6], 0], 'once or twice can be a program that was started again');
+    // A finished part ends the count.
+    await gives(w, 6);
+    takenOver(w, hello);
+    takenOver(w, hello);
+    assert.deepEqual([w.first(), w.job.entry.entryId], [[0, 6, 6, 7, 7], 'Garage']);
+    takenOver(w, hello);
+    await movedTo(fake, 7);
+    assert.match(w.job.info!.hwFallback!, MOVED);
+    assert.deepEqual([w.first().length, w.job.entry.entryId, said(w.job, /has lost 3 runs in a row/).length], [5, SOFTWARE_ENTRY, 1]);
+    // Nor does the film begin there in its next quality or session: at none of that computer's devices.
+    assert.notEqual(avoidedIn(FILM.input, `worker:${w.worker.id}:cpu`), null);
+    assert.deepEqual([avoidedIn(FILM.input, `worker:${w.worker.id}0:cpu`), avoidedIn(FILM.input, 'local:cpu')], [null, null]);
+  });
+}
+
+test('a worker that is there all the time and loses the run three times in a row: a film that can\'t move starts again when it is used up', async () => {
+  const { w, fake, who } = await playing({ seconds: 24, ...ONE_HEADER });
+  for (let i = 0; i < 3; i++) takenOver(w, { runs: [] });
+  const request = open(w.job, 6);
+  pass(10_000);
+  await stillWaits(request, 'there is film in hand');
+  left(who, 6, 0.9);
+  pass(500);
+  assert.equal(await answered(request), START_AGAIN);
+  assert.deepEqual([w.first(), fake.begun], [[0, 6, 6], 0]);
 });
 
 test('a card that failed on a worker that is still there isn\'t started again', async () => {

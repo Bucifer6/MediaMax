@@ -300,14 +300,18 @@ let suspicions: { card: FailedCard; input: string; atSec: number; at: number; jo
 /** The computers ('local:' or 'worker:<id>:') whose processor has failed in a film. */
 let failedProcessors: { input: string; computer: string; at: number }[] = [];
 
-/** The film has left this machine, whoever is to blame: for `suspectMs` it isn't offered to this film while there is another. */
+/**
+ * The film has left this machine, whoever is to blame: for `suspectMs` it isn't offered to this film while there is another. `key`: that of
+ * a device, or what the keys of all devices of its computer begin with (cardsOf).
+ */
 export function avoid(input: string, key: string, why: string): void {
   avoided = avoided.filter((a) => recent(a) && !(a.input === input && a.key === key));
   avoided.push({ input, key, why, at: Date.now() });
 }
 
 /** Why this film avoids a machine; null: it may use it. */
-export const avoidedIn = (input: string, key: string): string | null => avoided.find((a) => a.input === input && a.key === key && recent(a))?.why ?? null;
+export const avoidedIn = (input: string, key: string): string | null =>
+  avoided.find((a) => a.input === input && (a.key === key || a.key === cardsOf(workerOf(key))) && recent(a))?.why ?? null;
 
 /**
  * It failed in this film at this place: for `suspectMs` this film isn't offered to it, and whoever makes that place proves that it was the

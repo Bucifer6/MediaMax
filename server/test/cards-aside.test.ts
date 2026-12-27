@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CardAsideInfo, HwDetectReport, HwDevice, HwMethodResult, PlaybackInfo, TranscodeTarget } from '@mediamax/shared';
+import type { CardAsideInfo, HlsRendition, HwDetectReport, HwDevice, HwMethodResult, PlaybackInfo, TranscodeTarget } from '@mediamax/shared';
 import type { CardRecord, CardTest, FailedCard } from '../src/services/cardsAside.ts';
 import type { RunResult } from '../src/services/hwdetect.ts';
 import type { ResolvedTarget } from '../src/services/gpuSelect.ts';
@@ -21,6 +21,7 @@ import type { Job } from './film-jobs.ts';
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { buildApp } = await import('../src/app.ts');
 const { db } = await import('../src/db.ts');
+const { createRenditionManager } = await import('../src/services/abr.ts');
 const { listActivity } = await import('../src/services/activity.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
 const {
@@ -39,7 +40,7 @@ const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { REMOVE, fakeConverter, lacking, option, sleep, until } = await import('./film-fake.ts');
 const {
-  CARD: ON_CARD, FILM: OPTIONS, FMP4, START_AGAIN, answered, ask, filmJob, from, hurry, left, listOf, open, pass, play, player, refused, said, sourceFile, take, workerJob,
+  CARD: ON_CARD, FILM: OPTIONS, FMP4, START_AGAIN, answered, ask, cleanup, filmJob, from, hurry, left, listOf, open, pass, play, player, refused, said, sourceFile, still, take, workerJob,
 } = await import('./film-jobs.ts');
 
 const MIN = 60_000;
@@ -1724,6 +1725,113 @@ test('a card that hangs twice is left, and the next device gets its own second t
   await request;
   assert.deepEqual([from(fake), encoders(fake), job.info!.hwAccel], [[0, 0, 0, 0], ['h264_nvenc', 'h264_nvenc', 'libx264', 'libx264'], 'none']);
   assert.deepEqual([isAside(FIRST), job.info!.hwFallback], [true, 'nvenc failed, used software: the converter stopped working']);
+});
+
+const LADDER: HlsRendition[] = [720, 480, 360].map((height, id) => ({ id, height, width: Math.round((height * 16) / 9), videoKbps: 4000 - id * 1500, bandwidth: 4_500_000 - id * 1_500_000, label: `${height}p` }));
+let autos = 0;
+/**
+ * A film in Auto. Its player tries these qualities one after the other, again and again, as long as nothing comes. A turn: it asks the
+ * next one for part n, and gives up after 10 s. (`begins`: the run has been started.)
+ */
+function inAuto(order: number[], begins = () => {}) {
+  still();
+  const m = createRenditionManager(`film-${process.pid}-hangs-${++autos}`, { ...OPTIONS, film: player() }, LADDER, order[0], 0);
+  cleanup.push(() => m.stop());
+  let turns = 0;
+  let stop = new AbortController();
+  return {
+    async turn(n: number) {
+      stop.abort();
+      stop = new AbortController();
+      const part = m.segment(order[turns++ % order.length], n, undefined, stop.signal);
+      part.catch(() => {});
+      begins();
+      pass(10_000);
+      await sleep(20);
+      return { part };
+    },
+  };
+}
+
+for (const [what, order, there, maxJobs] of [
+  ['its player tries three qualities one after the other', [0, 1, 2], false],
+  ['its player goes to and fro between two', [0, 1], false],
+  ['the card has room for one, so each quality is stopped before the next one begins', [0, 1, 2], false, 1],
+  ['it is a worker\'s, and each run there shows at its start that it is at work', [0, 1, 2], true],
+] as const) {
+  test(`Auto: a card that hangs is left and set aside, though no quality is asked for longer than 10 s: ${what}`, NVENC, async (t) => {
+    const { asked, answers } = waitingDisk(t);
+    const used: string[] = [];
+    fakeConverter((_run, args) => {
+      used.push(option({ args }, '-c:v')!);
+      return cardsDo({ FAKE_HANG_AT: 0 })(0, args);
+    });
+    set(t, maxJobs ? advanced([entry('a', { softwareDecode: false, maxJobs })]) : { mode: 'basic', hwAccel: 'nvenc' });
+    const w = there ? await workerJob('Shed in Auto', {}, { runs: [] }) : null;
+    if (w) {
+      reg.saveReport(w.worker.id, report([method()]));
+      set(t, advanced([entry('a', { workerId: w.worker.id, softwareDecode: false })]), HERE);
+    }
+    const key = w ? `worker:${w.worker.id}:pci:a` : LISTED;
+    const { turn } = inAuto([...order], () => {
+      pass(1000);
+      w?.say('Press [q] to stop\n');
+    });
+    let last: { part: Promise<string> } | null = null;
+    for (let turns = 1; !asked.length; turns++) {
+      assert.ok(turns <= 10, 'after 100 s it is still on the card');
+      last = await turn(0);
+    }
+    assert.equal(isAside(key), false);
+    answers();
+    if (w) {
+      // (That worker's processor comes first.)
+      await until('its processor', () => option(w.starts().at(-1), '-c:v') === 'libx264');
+      await w.put(0, 'made there');
+      await w.put('list', listOf({ 0: 4 }));
+    }
+    await last!.part;
+    pass(500);
+    assert.equal(isAside(key), true);
+    if (!w) assert.deepEqual([new Set(used.slice(0, -1)), used.at(-1), filmJob({ input: ANOTHER }).entry.hw], [new Set(['h264_nvenc']), 'libx264', 'none']);
+  });
+}
+
+test('Auto: a card that finishes a part in between isn\'t left for the time before that', NVENC, async (t) => {
+  const { asked, answers } = waitingDisk(t);
+  let hangsAt = 0;
+  fakeConverter(() => ({ FAKE_HANG_AT: hangsAt }));
+  set(t, { mode: 'basic', hwAccel: 'nvenc' });
+  const { turn } = inAuto([0, 1, 2]);
+  for (let turns = 0; turns < 7; turns++) await turn(0);
+  hangsAt = 1;
+  await (await turn(0)).part;
+  for (let turns = 0; turns < 7; turns++) await turn(1);
+  assert.deepEqual([asked, avoidedIn(OPTIONS.input, LISTED)], [[], null]);
+  // From there on it counts as ever.
+  await turn(1);
+  const { part } = await turn(1);
+  assert.deepEqual(asked, [OPTIONS.input]);
+  hangsAt = 2;
+  answers();
+  await part;
+  assert.notEqual(avoidedIn(OPTIONS.input, LISTED), null);
+});
+
+test('Auto: time in which two qualities are at work on one device counts once', () => {
+  still();
+  const fake = fakeConverter(() => ({ FAKE_HANG_AT: 0 }));
+  const m = createRenditionManager(`film-${process.pid}-both`, { ...OPTIONS, film: player() }, LADDER, 0, 0);
+  cleanup.push(() => m.stop());
+  // Its player closes none of its requests, and comes back to the first quality while that is still at work.
+  for (const quality of [0, 1, 0]) {
+    m.segment(quality, 0).catch(() => {});
+    pass(10_000);
+  }
+  pass(9500);
+  assert.equal(fake.begun, 2, 'so long a first part may take');
+  pass(1500);
+  assert.ok(fake.begun > 2);
 });
 
 for (const [what, words, gone] of [

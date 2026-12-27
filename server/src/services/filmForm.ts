@@ -28,7 +28,8 @@ export function takesHeaderPerPart(form: FilmForm, asks: boolean, hevc = HEVC_HE
 }
 
 /**
- * The one header that the player of a film has, and what made it; null: none has gone out yet. One per film, in Auto one per quality.
+ * The one header that the player of a film has, and what made it; null: none has gone out yet, or it asks for another one. One per film,
+ * in Auto one per quality.
  * `alike`: other makers that have written the same one. From then on they are like the first to its player.
  */
 export interface HeaderMemory { sent: { bytes: Buffer; maker: string; alike?: string[] } | null }

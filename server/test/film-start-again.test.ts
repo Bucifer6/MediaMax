@@ -102,6 +102,25 @@ test('another header: nothing of that run goes out, and 410 only when the film i
   assert.equal(said(job, /has to start again/).length, 1);
 });
 
+test('a card that the film can\'t go on with is free for others at once, also when the film only waits for its player to use up what it has', async () => {
+  const fake = fakeConverter((run) => (run === 1 ? { ...HEADER, FAKE_FAIL_AT: 5 } : OTHER));
+  const who = player();
+  const job = oneHeader(who, CARD, TWIN, softwareTarget());
+  const places = () => ['card', 'twin'].map((id) => jobLoad.view().entry(id));
+  job.start(0);
+  await job.initSegment();
+  await take(job, who, 0, 4);
+  left(who, 5, 20);
+  await over(job, fake, 1);
+  pass(500);
+  assert.deepEqual([places(), job.failed], [[0, 0], null], 'the card that failed');
+  left(who, 5, 10);
+  pass(500);
+  await until('the end of the try', () => said(job, /another header/).length === 1);
+  await until('the end of its converter', () => fake.runs.length === 2 && places()[1] === 0);
+  assert.deepEqual([places(), job.failed], [[0, 0], null], 'the one that writes another header');
+});
+
 test('nobody knows what the player has: 15 s after its first request for a missing part, a try in between included; a skip back into finished parts ends the count', async () => {
   for (const skips of [false, true]) {
     const fake = fakeConverter((run) => (run === 1 ? { ...HEADER, FAKE_FAIL_AT: 4 } : OTHER));
@@ -481,16 +500,21 @@ function others(count: number) {
     cleanup.push(() => jobLoad.delete(`other-${n}`));
   }
 }
-/** A film in Auto. Its player has next to nothing in hand, and asks for the next part in one quality after the other, each time with its header. */
-function inAuto() {
+/**
+ * A film in Auto. Its player has next to nothing in hand, and asks for the next part in one quality after the other. It asks for the header
+ * of each quality once and keeps it, as in a browser. `asksAgain`: whenever it comes to that quality, as Android's player does.
+ */
+function inAuto(asksAgain = false) {
   const who = player();
+  const has = new Set<number>();
   const m = createRenditionManager(`film-${process.pid}-cards-${++films}`, { ...FILM, ...FMP4, film: who }, LADDER, 0, 0);
   cleanup.push(() => m.stop());
   let n = 0;
   return async (...qualities: number[]) => {
     for (const quality of qualities) {
       left(who, n, 0.9);
-      await m.init(quality);
+      if (asksAgain || !has.has(quality)) await m.init(quality);
+      has.add(quality);
       await m.segment(quality, n);
       who.hand.sent(n * 4000, (n + 1) * 4000);
       n++;
@@ -579,6 +603,17 @@ test('Auto: no entry of the list may write the header that the player has: it st
   cards('priority', [card(2, 'qsv')]);
   await assert.rejects(play(0), { statusCode: 410, code: 'start_again' });
   assert.deepEqual(encoders(fake), ['h264_nvenc', 'h264_nvenc', 'h264_nvenc', 'h264_qsv']);
+});
+
+test('Auto: the card that wrote the header is gone, and a player that asks for the header again goes on with that of the next one', async () => {
+  cards('priority', [card(1, 'nvenc')]);
+  const fake = fakeConverter(byEncoder);
+  const play = inAuto(true);
+  await play(0, 1, 2);
+  cards('priority', [card(2, 'qsv')]);
+  // The new header is the one that counts from then on: also for the quality that is made once more.
+  await play(0, 1, 2, 0);
+  assert.deepEqual(encoders(fake), [...Array(3).fill('h264_nvenc'), ...Array(4).fill('h264_qsv')]);
 });
 
 test('Auto: the card that wrote the header is gone, and a quality that is made again begins at the next one of its kind', async () => {
