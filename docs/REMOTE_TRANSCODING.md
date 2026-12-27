@@ -9,9 +9,11 @@ server ── WebSocket (worker connects out) ── worker
    │  hello, job.stderr, job.exit, job.alive,        │
    │  detecting, card.tested, goodbye                │
    │                                                 ▼
-   │  GET  /api/v1/workers/media/<job token>  ◄── ffmpeg reads the film (range requests)
-   └─ PUT  /api/v1/workers/out/<job token>/…  ◄── ffmpeg uploads ff.m3u8, segN.ts|m4s, init.mp4
+   │  GET  /api/v1/workers/media/<job token>  ◄── relay ◄── ffmpeg reads the film (range requests)
+   └─ PUT  /api/v1/workers/out/<job token>/…  ◄── relay ◄── ffmpeg uploads ff.m3u8, segN.ts|m4s, init.mp4
 ```
+
+The relay is a part of the worker program (from 1.0.62 on) and listens on 127.0.0.1 there, see *The relay*.
 
 ## Setting one up
 
@@ -54,7 +56,7 @@ the ffmpeg child process: stderr and exit come from the worker, and kill / SIGST
 The server always sends the signals; a Windows worker, which has none, turns them into its FFmpeg's pause keys
 (`pauseControl.ts`, as the server does on Windows). This needs the FFmpeg that comes with Vibe and a worker of 1.0.57 or later;
 others run on at full speed. `job.signal` also says whether anything of the run has arrived (`atWork`): only then does an
-FFmpeg that doesn't answer the key count as one that can't be paused.
+FFmpeg that doesn't answer the key count as one that can't be paused. (A worker with a relay sees that for itself, too.)
 
 The media address stops working as soon as the run ends. A film's last segments can arrive after that, so its upload
 address stays for as long as they keep coming: 5 s without anything new ends it, and an upload that stands still for
@@ -69,6 +71,26 @@ over without it, the run's segments are thrown away and made again.
 
 Uploads are read in full before they are written: ffmpeg 6.1 closes its connection right after the last chunk without
 waiting for the answer, and with a file stream applying backpressure Node dropped the unread rest as "aborted".
+
+## The relay
+
+FFmpeg takes a line that breaks for the end of the film, and never sends a segment twice. On a worker of 1.0.62 or later it therefore
+doesn't talk to the server itself but to the relay of its own worker program (`worker/relay.ts`), which listens on 127.0.0.1, on a port
+that the system chooses. The command still comes with the server's addresses and is checked with them; only then the worker puts
+those of its relay in their place.
+
+- **Reading**: when the film breaks off, the relay asks the server for the rest from the byte where it broke, and FFmpeg sees nothing
+  of it.
+- **Sending**: each upload is taken whole and sent until the server has it, one after the other, in the order in which FFmpeg has
+  begun them. So a playlist never arrives before the segment that it names.
+- **The end of a run**: `job.exit` is sent when the server has the last upload, not when FFmpeg ends. When the server ends a run, what
+  still waits is thrown away, also when FFmpeg is already done.
+- **A run that the server no longer knows** (it answers 404 `not_found`) is ended with `job.error` and the server's words.
+- **Signs of life**: `job.alive` goes out about every 5 s while FFmpeg takes or sends anything, and none while it hangs. It also says
+  what the run mostly waited for in the last 8 s (`waitsFor`): `network`, `converter`, or null in its first 8 s.
+- **Proxies**: FFmpeg doesn't get the variable `http_proxy` of the worker's environment, since it would ask the proxy for its own
+  computer too. The worker itself doesn't use one either: it needs a direct way to the server.
+- The relay uses the address at which the worker's connection has reached the server, so it needs no answer from a name server later.
 
 ## When the line to a worker is gone
 
@@ -164,7 +186,8 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   that one gets stuck too, the film goes to the next entry at once. When the film's file can't be read fast enough just then, it is
   tried again on the same card instead.
 - **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 60 s ends its
-  conversions and connects again.
+  conversions and connects again. A try to connect that has no answer after 3 s is given up. The pause before
+  the next one counts from the start of the last: 1 s at first, then twice as long each time, up to 30 s.
 - **Segment disk full on the server**: the upload is answered with 507. The film keeps its whole segments and goes on when
   there is room, on the same worker.
 - **Report not taken**: after Detect hardware the worker waits 30 s for the server to take the report, then goes on with a
@@ -189,6 +212,8 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   `-protocol_whitelist http,https,tcp,tls,httpproxy`, so what the server returns can't point ffmpeg at local files.
   ffmpeg runs in an empty folder. A test runs every command shape the transcoder builds (every GPU type, tone-mapping
   path and audio filter) through the check.
+- The worker's relay can only be reached from its own computer, and answers only for the addresses of the runs that are at work there.
+  It passes on nothing but their film and their uploads, follows no redirect, and names no address in the log.
 - A worker that sends nothing for 60 s (the server pings every 20 s) is dropped, and its running jobs are lost (see *Failures*).
   One that keeps its conversions while its line is gone is asked every 5 s and dropped after 10 s. Time in which the
   server itself stood still doesn't count.

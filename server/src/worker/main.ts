@@ -1,7 +1,8 @@
 /**
  * The remote transcoding worker: connects to its server, runs Detect hardware when asked, and runs the ffmpeg commands
  * the server sends (reading media from the server and uploading the stream back over HTTP, see
- * services/workers/protocol.ts). Started with `vibe worker --server http://server:8096 --key vw_…` (or the environment
+ * services/workers/protocol.ts). Between them and the server stands its relay (relay.ts).
+ * Started with `vibe worker --server http://server:8096 --key vw_…` (or the environment
  * variables VIBE_WORKER_SERVER and VIBE_WORKER_KEY); `--ffmpeg <path>` and `--data <folder>` are optional.
  */
 import fs from 'node:fs';
@@ -9,22 +10,26 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { HwDetectReport } from '@mediamax/shared';
+import { WebSocket } from 'ws';
 import { config } from '../config.js';
 import { newId } from '../util/ids.js';
 import { logger } from '../util/log.js';
 import { keyedFetch } from '../util/net.js';
 import { workerOption } from './mode.js';
+import { Relay, type RelayRun } from './relay.js';
 import { converterStart, pauseWay, pausing, usableWay, type PauseControl } from '../services/pauseControl.js';
-import { WORKER_API, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type NamedCard, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { WORKER_API, throughRelay, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type NamedCard, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 
 const log = logger('worker');
 
 /**
  * How long the server may say nothing before the connection counts as lost. It pings every 20 s; without a network, or
- * after this computer was asleep, nothing else would tell. And how long it may take to answer a hardware report. (Tests
- * shorten them.)
+ * after this computer was asleep, nothing else would tell. How long opening a connection may take, and how long the server may
+ * take to answer a hardware report. (Tests shorten them.)
  */
-export const workerTiming = { silenceMs: 60_000, reportMs: 30_000 };
+export const workerTiming = { silenceMs: 60_000, openMs: 3000, reportMs: 30_000 };
+/** The longest message that is taken from the server. Its commands are a few kilobytes, and 200 arguments of 4096 characters, more than which the check refuses, fit in. */
+const LONGEST_MESSAGE = 1024 * 1024;
 /** How often it looks at its graphics cards (hwdetect.ts watchHardware), as the server's scheduled task does at its own. */
 const LOOK_MS = 6 * 3_600_000;
 /** What a stopped worker leaves its connection to close in. */
@@ -49,9 +54,18 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   const { detectHardware, onHardwareTest, testCard, watchHardware } = await import('../services/hwdetect.js');
   /** Tells the server that this is another start of the program, and not only another connection. */
   const startId = newId();
-  /** `atWork`: something of it has arrived at the server, which alone can see that. */
-  const jobs = new Map<string, { p: ChildProcess; pause: PauseControl; atWork: boolean }>();
+  /** `atWork`: something of it is being sent, so its film is open. The relay sees that, and the server says so too. `run`: what the relay does for it. */
+  interface Job { p: ChildProcess; pause: PauseControl; atWork: boolean; run: RelayRun }
+  const jobs = new Map<string, Job>();
+  /** Nobody wants anything of it any more. */
+  const end = ({ p, run }: Job) => {
+    run.close();
+    p.kill('SIGKILL');
+  };
+  const relay = await Relay.start(base);
   const sandbox = path.join(config.dataDir, 'worker-jobs');
+  /** What the converters have of this program's environment. With a proxy in it FFmpeg asks that one, even for 127.0.0.1. */
+  const converterEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^http_proxy$/i.test(name)));
   let ws: WebSocket | null = null;
   let backoff = 1000;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
@@ -137,14 +151,25 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       send({ type: 'job.error', jobId, message: `The worker refused the command: ${refused}` });
       return;
     }
-    jobs.get(jobId)?.p.kill('SIGKILL');
+    const last = jobs.get(jobId);
+    if (last) end(last);
     // An empty working folder: a relative name in a command (should one ever pass the check) points nowhere useful.
     fs.mkdirSync(sandbox, { recursive: true });
-    const p = converterSpawn.run(config.ffmpeg, withInputProtocols(withCudaIndex(start.args, getDetectReport(false))), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox });
+    const command = throughRelay(withCudaIndex(start.args, getDetectReport(false)), base, relay.url);
+    const p = converterSpawn.run(config.ffmpeg, withInputProtocols(command.args), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox, env: converterEnv });
+    const run = relay.open(command.media, command.out, {
+      begun: () => void (job.atWork = true),
+      alive: (waitsFor) => send({ type: 'job.alive', jobId, waitsFor }),
+      over: (message) => {
+        jobs.delete(jobId);
+        p.kill('SIGKILL');
+        send({ type: 'job.error', jobId, message });
+      },
+    });
     const { pause, said } = pausing(p, way, config.ffmpeg, () => performance.now(), { name: `Job ${jobId}`, atWork: () => job.atWork });
-    const job = { p, pause, atWork: false };
+    const job: Job = { p, pause, atWork: false, run };
     jobs.set(jobId, job);
-    const mine = () => jobs.get(jobId)?.p === p;
+    const mine = () => jobs.get(jobId) === job;
     send({ type: 'job.started', jobId });
     p.stderr?.on('data', (d) => {
       const data = said(String(d)).slice(-2000);
@@ -153,13 +178,17 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     p.on('error', (e) => {
       if (p.pid === undefined) pause.end();
       if (!mine()) return;
+      run.close();
       jobs.delete(jobId);
       send({ type: 'job.error', jobId, message: e.message });
     });
-    p.on('exit', (code, signal) => {
+    p.on('exit', async (code, signal) => {
       pause.end();
+      // For the server the run is over when it has the last part.
+      await run.sent();
       // A run killed because the server restarted it under the same id must not end the new one.
       if (!mine()) return;
+      run.close();
       jobs.delete(jobId);
       send({ type: 'job.exit', jobId, code, signal });
     });
@@ -187,7 +216,10 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       case 'job.start': if (Array.isArray(m.args)) startJob(m.jobId, m.args); break;
       case 'job.signal': {
         const job = jobs.get(m.jobId);
-        if (!job || job.p.exitCode !== null) break;
+        if (!job) break;
+        // Also when only its last parts are still on their way.
+        if (m.signal === 'SIGKILL' || m.signal === 'SIGTERM') job.run.close();
+        if (job.p.exitCode !== null) break;
         if (m.atWork) job.atWork = true;
         // Why it is to pause only the server knows.
         if (m.signal === 'SIGSTOP' || m.signal === 'SIGCONT') {
@@ -205,12 +237,16 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   const connect = () => {
     // The key goes in the hello, not the URL: URLs end up in proxy access logs.
     const url = `${base.replace(/^http/i, 'ws')}${WORKER_API.connect}`;
-    const sock = new WebSocket(url);
+    const sock = new WebSocket(url, { perMessageDeflate: false, maxPayload: LONGEST_MESSAGE });
     ws = sock;
-    // By the clock on the wall, which goes on while the computer sleeps.
-    let heardAt = Date.now();
+    const triedAt = performance.now();
+    /** By the clock on the wall, which goes on while the computer sleeps. null: the connection has never been open. */
+    let heardAt: number | null = null;
+    /** Where the server is: its name can have several addresses, and get others. */
+    let address: string | null = null;
     /** This connection is over, however that was found out. Only once: a socket that was given up can still close, much later. */
     const lost = (why: string, code?: number) => {
+      clearTimeout(opening);
       clearInterval(silence);
       if (ws !== sock) return;
       ws = null;
@@ -218,7 +254,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       posting?.abort();
       posting = waiting = partReports = null;
       // The server has lost these jobs: don't leave ffmpeg uploading into the void.
-      for (const { p } of jobs.values()) p.kill('SIGKILL');
+      jobs.forEach(end);
       jobs.clear();
       if (stopped) process.exit();
       if (code === 4001) {
@@ -228,44 +264,56 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         endWatch?.();
         return;
       }
-      log.info(`Disconnected from ${base}${why ? ` (${why})` : ''}; reconnecting in ${Math.round(backoff / 1000)} s`);
-      reconnect = setTimeout(connect, backoff);
+      // After a try that never got through, the pause counts from its start.
+      const pause = heardAt === null ? Math.max(0, triedAt + backoff - performance.now()) : backoff;
+      log.info(`Disconnected from ${base}${why ? ` (${why})` : ''}; reconnecting in ${Math.round(pause / 1000)} s`);
+      reconnect = setTimeout(connect, pause);
       backoff = Math.min(backoff * 2, 30000);
     };
+    const opening = setTimeout(() => {
+      lost('no answer');
+      sock.terminate();
+    }, workerTiming.openMs);
     const silence = setInterval(() => {
+      if (heardAt === null) return;
       // (A clock that is set back must not give the server more time.)
       heardAt = Math.min(heardAt, Date.now());
       const ms = Date.now() - heardAt;
       if (ms <= workerTiming.silenceMs) return;
       lost(`nothing heard from it for ${Math.round(ms / 1000)} s`);
-      // Without a network onclose comes minutes later, or never.
+      // Without a network 'close' comes much later.
       sock.close();
     }, workerTiming.silenceMs / 10);
     // (The socket itself keeps the program going.)
     silence.unref();
-    sock.onopen = () => {
+    // (Node's own client doesn't tell it.)
+    sock.on('upgrade', (answer) => void (address = answer.socket.remoteAddress ?? null));
+    sock.on('open', () => {
       if (ws !== sock) return;
+      clearTimeout(opening);
+      heardAt = Date.now();
       backoff = 1000;
+      relay.newLine(address);
       send({ type: 'hello', key, version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: ffmpegVersionString(), serverUrl: base, detecting, startId, cardTests: true });
-    };
-    sock.onmessage = (ev) => {
+    });
+    sock.on('message', (data) => {
       if (ws !== sock) return;
       heardAt = Date.now();
       try {
-        onMessage(JSON.parse(String(ev.data)));
+        onMessage(JSON.parse(String(data)));
       } catch (e) {
         log.warn(`Bad message from the server: ${(e as Error).message}`);
       }
-    };
-    sock.onclose = (ev) => lost(ev.reason, ev.code);
-    sock.onerror = () => { /* onclose follows */ };
+    });
+    sock.on('close', (code, reason) => lost(String(reason), code));
+    sock.on('error', () => { /* 'close' follows */ });
   };
 
   const stop = () => {
     stopped = true;
     clearTimeout(reconnect);
     endWatch?.();
-    for (const { p } of jobs.values()) p.kill('SIGKILL');
+    jobs.forEach(end);
     // Nothing else is waited for: a hardware test, or a program that is being asked for the graphics cards, ends with this one.
     if (!ws) process.exit();
     ws.close();

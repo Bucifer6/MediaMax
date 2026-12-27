@@ -1,6 +1,6 @@
 // Remote worker sockets: a connection that never says hello with a valid key is dropped after the hello deadline,
 // whatever else it sends; a paired worker that answers pings stays. On the other side, the worker program gives up a
-// server that goes silent, and pauses its converter when the server says so.
+// server that goes silent, pauses its converter when the server says so, and stands between the two with its relay.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -18,8 +18,10 @@ const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { createWorker, deleteWorker, startRemoteJob, workerOnline } = await import('../src/services/workers/registry.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
 const { FAKE, REMOVE, lacking, until } = await import('./film-fake.ts');
+type Line = import('./film-fake.ts').Line;
 const { WebSocket, WebSocketServer } = await import('ws');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
+type RelayTiming = (typeof import('../src/worker/relay.ts'))['relayTiming'];
 
 workerSocketTiming.pingMs = 50;
 workerSocketTiming.quietMs = 400;
@@ -209,8 +211,10 @@ interface Link {
   converter: Socket | null;
   closed: boolean;
   /** What the worker has said. */
-  heard: { type: string; detecting?: boolean; startId?: string; cardTests?: boolean; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null }[];
+  heard: { type: string; detecting?: boolean; startId?: string; cardTests?: boolean; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null; waitsFor?: string | null }[];
 }
+/** What the server says to an upload. */
+interface Refusal { status: number; error: string; message: string }
 
 /**
  * What the process of a worker program runs, in the server's folder. The same for every test: what a test wants of it comes in
@@ -231,6 +235,18 @@ const WORKER = `
       return spawn(process.execPath, [o.converter, ...args], { ...options, env: { ...process.env, ...o.fake } });
     };
   }
+  if (o.name) {
+    const { default: dns } = await import('node:dns');
+    const { lookup } = dns;
+    let asked = 0;
+    dns.lookup = (name, options, found) => {
+      if (name !== o.name) return lookup(name, options, found);
+      if (asked++) return void process.nextTick(found, new Error('No name server'));
+      const [address, family] = ['127.0.0.1', 4];
+      process.nextTick(() => (options.all ? found(null, [{ address, family }]) : found(null, address, family)));
+    };
+  }
+  if (o.relay) Object.assign((await import('./src/worker/relay.ts')).relayTiming, o.relay);
   if (o.answer) Object.assign((await import('./src/services/pauseControl.ts')).answerTiming, o.answer);
   if (o.report) (await import('./src/services/transcoder.ts')).setDetectReport(o.report);
   if (o.cards || o.hangs || o.tries) {
@@ -258,22 +274,34 @@ const WORKER = `
  * The real worker program (in a process of its own), and a server for it that does only what the test says. `ffmpeg`: its
  * converter, if not the usual one; `fake`: how its converters behave, which are fake ones then (fake-converter.mjs);
  * `platform`: the system it pauses them for; `timing`: its limits (workerTiming); `answer`: how long they may take to answer
- * the pause key (answerTiming); `report`: what its last hardware detection has found; `cards`: its graphics cards, if not
+ * the pause key (answerTiming); `relay`: the times of its relay (relayTiming); `env`: more of its environment; `name`: the server's
+ * name, for which it gets an address only once; `onUpload`: what the server says to the nth upload, from 0, or how long it takes to say
+ * that it has it; `report`: what its last hardware detection has found; `cards`: its graphics cards, if not
  * those of this computer (it says each time that it asks for them), and `cardsMs`: how long that takes a program; `reportTo`: where
  * the server sends such a report on to; `hangs`: the encoder at which they hang; `tries`: what comes out of a test on the card that this
  * argument names (it says each time what it tries, and there is no converter then).
  */
-async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object> }) {
+async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object> }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
   /** The hardware reports it has sent: each is answered when the test does so (by calling it). */
   const reports: ((() => void) & { report: HwDetectReport })[] = [];
+  /** The uploads that have come whole, as "T0/seg0.ts". */
+  const uploads: string[] = [];
   const server = http.createServer((req, res) => {
     if (req.url!.endsWith('/workers/report') && o.reportTo) return void res.writeHead(307, { location: o.reportTo }).end();
     if (req.url!.endsWith('/workers/report')) {
       let body = '';
       return void req.on('data', (d) => (body += d)).on('end', () => reports.push(Object.assign(() => void res.end('{}'), JSON.parse(body))));
+    }
+    const upload = req.url!.split('/workers/out/')[1];
+    if (upload) {
+      return void req.resume().on('end', async () => {
+        const n = uploads.push(upload) - 1;
+        const { status = 200, ...says } = (await o.onUpload?.(n)) ?? {};
+        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(says));
+      });
     }
     // The converter asks for its film and gets no answer, so it works for as long as it is left alone.
     const n = Number(req.url!.match(/media\/T(\d+)$/)?.[1]);
@@ -282,11 +310,11 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
   const sockets = new Set<Socket>();
   server.on('connection', (s: Socket) => void sockets.add(s));
   const wss = new WebSocketServer({ noServer: true });
-  server.on('upgrade', (req, raw: Socket, head) => {
+  server.on('upgrade', async (req, raw: Socket, head) => {
     const link: Link = { at: Date.now(), ws: null, raw, converter: null, closed: false, heard: [] };
     const n = links.push(link) - 1;
     raw.on('error', () => {}).on('close', () => (link.closed = true));
-    if (o.handshake && !o.handshake(n)) return;
+    if (o.handshake && !(await o.handshake(n))) return;
     wss.handleUpgrade(req, raw, head, (ws) => {
       link.ws = ws;
       ws.on('error', () => {}).on('message', (m: Buffer) => {
@@ -296,13 +324,13 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
     });
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const base = `http://${o.name ?? '127.0.0.1'}:${(server.address() as AddressInfo).port}`;
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-silence-'));
   const fakeLog = path.join(data, 'fake.jsonl');
   const wants = { ...o, timing: { silenceMs: SILENCE, ...o.timing }, converter: FAKE, fake: o.fake && { FAKE_LOG: fakeLog, ...o.fake } };
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', WORKER], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: 'vw_a-key-for-this-test', MEDIAMAX_DATA: data, WORKER_TEST: JSON.stringify(wants), ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}) },
+    env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: 'vw_a-key-for-this-test', MEDIAMAX_DATA: data, WORKER_TEST: JSON.stringify(wants), ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...o.env },
   });
   let said = '';
   p.stdout!.on('data', (d) => (said += d));
@@ -320,9 +348,11 @@ async function program(o: { handshake?: (n: number) => boolean; onHello?: (link:
     for (const t = Date.now(); !ok(); await sleep(10)) if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}\n${said}`);
   };
   await until('the worker to connect', () => links.length > 0, 30_000);
-  /** The keys that its fake converters have read. */
-  const keys = () => (fs.existsSync(fakeLog) ? fs.readFileSync(fakeLog, 'utf8') : '').split('\n').flatMap((l) => (l.endsWith('}') ? JSON.parse(l) : {}).key ?? []);
-  return { links, reports, started, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send(ms), said: () => said, base };
+  /** What its fake converters have written down. */
+  const log = () => (fs.existsSync(fakeLog) ? fs.readFileSync(fakeLog, 'utf8') : '').split('\n').filter((l) => l.endsWith('}')).map((l) => JSON.parse(l) as Line);
+  /** The keys that they have read. */
+  const keys = () => log().flatMap((l) => l.key ?? []);
+  return { links, reports, uploads, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send(ms), said: () => said, base };
 }
 type Program = Awaited<ReturnType<typeof program>>;
 const say = (link: Link, m: object) => link.ws!.send(JSON.stringify(m));
@@ -804,4 +834,140 @@ test('a command is refused in which -nostdin stands in the place of a value: wit
   await w.until('its refusal', () => about(link, 0, 'job.error').length === 1);
   assert.match(about(link, 0, 'job.error')[0].message!, /The worker refused the command/);
   assert.equal(w.started.length, 0);
+});
+
+/* ------------------------------- the relay ------------------------------- */
+
+const usual = { timing: { silenceMs: 60_000 } };
+/** The converter of this run leaves its parts at the server as well, and not only their list. */
+const partsOf = (w: Program, n: number) => ['-hls_segment_filename', `${w.base}/api/v1/workers/out/T${n}/seg%d.ts`];
+/** A worker, let in, and its converter for the first run. */
+async function converting(o: Parameters<typeof program>[0]) {
+  const w = await program({ ...usual, ...o });
+  const [link] = w.links;
+  await w.until('the hello', () => link.heard.length > 0);
+  convert(w, link, 0, ...(o.fake ? partsOf(w, 0) : []));
+  return { w, link };
+}
+const ended = (w: Program) => w.log().filter((l) => l.event === 'end').length;
+
+test('the converter talks to the worker, not to the server', async () => {
+  const { w, link } = await converting({ fake: FAILS });
+  await w.until('the converter', () => w.started.length === 1);
+  const addresses = w.started[0].args.filter((a) => a.startsWith('http://'));
+  const { origin } = new URL(addresses[0]);
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.notEqual(origin, w.base);
+  assert.deepEqual(addresses, ['out/T0/seg%d.ts', 'media/T0', 'out/T0/ff.m3u8'].map((at) => `${origin}/api/v1/workers/${at}`));
+  await w.until('its end', () => about(link, 0, 'job.exit').length === 1);
+});
+
+test('a proxy in the environment doesn\'t come between them', { skip: noFfmpeg }, async () => {
+  // Nobody is at its address. (Windows takes every spelling of a name for the same. An exception for this computer would hide the proxy.)
+  const { w, link } = await converting({ env: { [process.platform === 'win32' ? 'Http_Proxy' : 'http_proxy']: 'http://127.0.0.1:9', no_proxy: '' } });
+  await w.until('the film to be asked for', () => link.converter !== null);
+  signal(link, 0, 'SIGKILL');
+  await w.until('its end', () => about(link, 0, 'job.exit').length === 1);
+});
+
+test('the converter\'s film comes from the address that the connection has reached, also when nobody knows the name any more', async () => {
+  const { w, link } = await converting({ name: 'server.test', fake: { FAKE_PART_MS: '200' } });
+  await w.until('a part', () => w.uploads.length > 0);
+  signal(link, 0, 'SIGKILL');
+  await w.until('its end', () => about(link, 0, 'job.exit').length === 1);
+});
+
+test('the word that a run is over comes after its last part', async () => {
+  let answer: (() => void) | null = null;
+  // A film of one part: that, the list, and the list once more with its end.
+  const { w, link } = await converting({ fake: { FAKE_SECONDS: '2' }, onUpload: (n) => (n === 2 ? new Promise((r) => (answer = r)) : undefined) });
+  await w.until('the last upload and the converter\'s end', () => !!answer && ended(w) === 1);
+  await sleep(500);
+  assert.deepEqual(about(link, 0, 'job.exit'), [], 'the server hasn\'t said yet that it has everything');
+  answer!();
+  await w.until('the word', () => about(link, 0, 'job.exit').length === 1);
+  assert.deepEqual([about(link, 0, 'job.exit')[0].code, w.uploads], [0, ['T0/seg0.ts', 'T0/ff.m3u8', 'T0/ff.m3u8']]);
+});
+
+test('a run whose converter is done and whose parts are still on their way is over when the server says so', async () => {
+  const { w, link } = await converting({ fake: { FAKE_SECONDS: '2' }, onUpload: () => new Promise(() => {}) });
+  for (const [n, name] of ['SIGKILL', 'SIGTERM'].entries()) {
+    if (n) convert(w, link, n, ...partsOf(w, n));
+    await w.until('the converter\'s end', () => ended(w) === n + 1);
+    await sleep(300);
+    assert.deepEqual(about(link, n, 'job.exit'), []);
+    signal(link, n, name);
+    await w.until('the word', () => about(link, n, 'job.exit').length === 1);
+  }
+  assert.deepEqual(w.uploads, ['T0/seg0.ts', 'T1/seg0.ts'], 'what was waiting isn\'t sent any more');
+});
+
+test('a run that the server doesn\'t know any more is ended', async () => {
+  const { w, link } = await converting({ fake: { FAKE_PART_MS: '200' }, onUpload: () => ({ status: 404, error: 'not_found', message: 'No such job' }) });
+  await w.until('the word about it', () => about(link, 0, 'job.error').length === 1);
+  assert.equal(about(link, 0, 'job.error')[0].message, 'No such job');
+  const { pid } = w.log()[0];
+  await w.until('the converter to be gone', () => {
+    try {
+      return !process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+  });
+  assert.equal(ended(w), 0, 'and not by itself');
+  await sleep(300);
+  assert.deepEqual(about(link, 0, 'job.exit'), [], 'that was the last word about it');
+});
+
+test('signs of life: they come while a converter works, and none while it hangs', async () => {
+  // The second run begins two parts before the one at which a converter hangs, the first one doesn't get there.
+  const { w, link } = await converting({ fake: { FAKE_PART_MS: '200', FAKE_HANG_AT: '1000' }, relay: { aliveMs: 300, windowMs: 1000 } });
+  convert(w, link, 1, '-start_number', '998', ...partsOf(w, 1));
+  try {
+    const signs = (n: number) => about(link, n, 'job.alive');
+    await w.until('its last part', () => w.uploads.includes('T1/seg999.ts'));
+    // One more for that, and one when it is known what it waits for.
+    await sleep(2000);
+    const [works, hangs] = [signs(0).length, signs(1).length];
+    await w.until('more signs of the first one', () => signs(0).length >= works + 4);
+    assert.ok(hangs > 0, 'it worked before');
+    assert.equal(signs(1).length, hangs);
+    assert.equal(signs(0).at(-1)!.waitsFor, 'converter');
+  } finally {
+    // (Nothing else would end the one that hangs when the test fails.)
+    for (const n of [0, 1]) signal(link, n, 'SIGKILL');
+    await w.until('their ends', () => link.heard.filter((m) => m.type === 'job.exit').length === 2);
+  }
+});
+
+test('a converter that doesn\'t know the pause key, and has sent something: the worker is sure of it without the server\'s word', async () => {
+  const { w, link } = await converting({ platform: 'win32', fake: { FAKE_NO_KEYS: '1', FAKE_PART_MS: '200' }, answer: { ms: 300, afterStartMs: 300 } });
+  await w.until('its first part', () => w.uploads.length > 0);
+  signal(link, 0, 'SIGSTOP');
+  await w.until('the word about it', () => /can't be paused/.test(w.said()));
+  signal(link, 0, 'SIGKILL');
+  await w.until('its end', () => about(link, 0, 'job.exit').length === 1);
+});
+
+test('a connection that takes longer to open than the server may be silent isn\'t given up', async () => {
+  const w = await program({ timing: { silenceMs: 500 }, handshake: () => sleep(1200).then(() => true), onHello: pings });
+  await w.until('the hello', () => w.links.some((l) => l.heard.length > 0));
+  assert.equal(w.links.length, 1);
+});
+
+test('a server address that redirects the connection to another host isn\'t followed there', async () => {
+  let asked = 0;
+  const other = http.createServer().on('connection', (s) => {
+    asked++;
+    s.destroy();
+  });
+  await new Promise<void>((r) => other.listen(0, '127.0.0.1', r));
+  try {
+    const w = await program({ ...usual, handshake: (n) => n > 0 });
+    w.links[0].raw.end(`HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:${(other.address() as AddressInfo).port}/\r\nContent-Length: 0\r\n\r\n`);
+    await w.until('its next try', () => w.links[1]?.heard.length > 0);
+    assert.equal(asked, 0);
+  } finally {
+    other.close();
+  }
 });
