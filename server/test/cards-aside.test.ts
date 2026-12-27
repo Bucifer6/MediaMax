@@ -435,6 +435,12 @@ test('Detect hardware names this server\'s cards that are set aside, and whether
   assert.deepEqual(await processor(advanced([entry('a')])), [true]);
   assert.deepEqual(await processor(advanced([entry('a')], { softwareFallback: false })), [false]);
   assert.deepEqual(await processor(advanced([entry('a'), { id: 'cpu', enabled: true, hwAccel: 'none' }], { softwareFallback: false })), [true]);
+  // Its processor is the last resort for every film, whatever codec the entries are for. With CPU fallback off it has only its own entry.
+  const HEVC = { conditions: { codecs: ['hevc' as const] } };
+  const own = { id: 'cpu', enabled: true, hwAccel: 'none' as const, ...HEVC };
+  assert.deepEqual(await processor(advanced([entry('a', HEVC)])), [true]);
+  assert.deepEqual(await processor(advanced([entry('a'), own])), [true]);
+  assert.deepEqual(await processor(advanced([entry('a'), own], { softwareFallback: false })), [false], 'a processor makes no HEVC');
 });
 
 /** Films in a library of their own, so many ms long as their files say, and a user who plays them in a browser: `plays` gives the new session's job. */

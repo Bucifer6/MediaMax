@@ -366,7 +366,8 @@ test('while a worker is in the middle of a hardware test, its reports don\'t end
 });
 
 test('a computer\'s entry names its cards that are set aside, and whether its processor goes on', async (t) => {
-  const { forgetCards, setAside } = await import('../src/services/cardsAside.ts');
+  const { deviceAside, forgetCards, setAside } = await import('../src/services/cardsAside.ts');
+  const { workerEncoderWorks } = await import('../src/services/transcoder.ts');
   const [{ worker }, { worker: another }] = ['Garage', 'Attic'].map((name) => reg.createWorker(name));
   t.after(() => {
     for (const w of [worker, another]) reg.deleteWorker(w.id);
@@ -401,6 +402,22 @@ test('a computer\'s entry names its cards that are set aside, and whether its pr
   assert.equal(goesOn([card, { ...processor, workerId: another.id }], off), false, 'that is another computer\'s');
   // The processor takes the place of a card in the list. Without that there is none to take.
   assert.deepEqual([goesOn([]), goesOn([{ ...card, enabled: false }]), goesOn([{ ...card, deviceKey: 'pnp:its other card' }])], [false, false, false]);
+  // A processor makes H.264 alone, so it gets nothing from an entry that leaves that out. What is said has to be what the list of entries does.
+  const there = reg.listWorkers().find((x) => x.id === worker.id)!.report;
+  const getsFilms = () => buildChain(getSettings().transcoding, req(), {
+    ...deps(true), workerReport: () => there, codecWorks: (rt, c) => workerEncoderWorks(rt.hw, c, rt.method, there), aside: (_key, rt) => deviceAside(rt),
+  }).chain.some((e) => e.physicalKey === `worker:${worker.id}:cpu`);
+  const only = (x: object, ...codecs: string[]) => ({ ...x, conditions: { codecs } });
+  const cases: [string, object[], boolean][] = [
+    ['any codec', [card], true],
+    ['HEVC', [only(card, 'hevc')], false],
+    ['HEVC and AV1', [only(card, 'hevc', 'av1')], false],
+    ['HEVC and H.264', [only(card, 'hevc', 'h264')], true],
+    ['one entry for HEVC, one for H.264', [only(card, 'hevc'), { ...only(card, 'h264'), id: 'again' }], true],
+    ['its processor\'s own entry for HEVC', [card, only(processor, 'hevc')], false],
+    ['its processor\'s own entry for HEVC and H.264', [card, only(processor, 'hevc', 'h264')], true],
+  ];
+  for (const [what, targets, expected] of cases) assert.deepEqual([goesOn(targets), getsFilms()], [expected, expected], what);
   forgetCards(`worker:${worker.id}:`);
   assert.deepEqual(asideOf(worker), []);
 });

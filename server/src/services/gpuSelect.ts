@@ -428,6 +428,9 @@ export function processorStandsIn(t: Transcoding, workerId: string | null): bool
   return t.mode === 'advanced' && t.softwareFallback !== false && !configuredTargets(t).some((x) => x.hwAccel === 'none' && (x.workerId ?? null) === workerId);
 }
 
+/** Whether a processor gets films from an entry, its own or that of a card whose place it takes: it makes H.264 alone, so not when the entry leaves that out. */
+export const processorGetsFilms = (x: Pick<TranscodeTarget, 'conditions'>): boolean => entryCodec('none', 'h264', () => true, x.conditions?.codecs) !== null;
+
 /** The processor in the place of an entry's card, with that entry's limit and conditions. null: it may not, or can't do this one. */
 export function processorInPlaceOf(t: Transcoding, entryId: string, r: SelectionRequest, deps: ChainDeps): ResolvedTarget | null {
   const card = configuredTargets(t).find((x) => x.id === entryId);
