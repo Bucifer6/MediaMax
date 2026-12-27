@@ -1,7 +1,19 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.61
+version: 1.0.63
 ---
+
+**Subtitles and sound that match the file · 1.0.63**
+
+- **A film or episode you have changed plays with the tracks it has now.** When a tool took subtitles out of a file, or you replaced the file, Vibe went on offering the old subtitles until the next scan, and those didn't load. Now Vibe notices the change when you press **Play** and reads the file again first. The sound or subtitle you picked is found again. If it is gone, your language settings choose.
+- **A film that was still being copied when Vibe scanned it** plays as soon as the copy is complete, without another scan.
+- **Some things still wait for the next scan:** DLNA and Play To, and songs and music videos you have changed. To do it now, press **Scan** next to the library in **Admin → Libraries**.
+- **Resuming a download or a direct stream works for every file.** With about 1 file in 2,000 it started again from the beginning.
+
+**Deleted films and series leave your library right away · 1.0.62**
+
+- **Deleting in Radarr or Sonarr shows in Vibe right away.** When you deleted a film in Radarr or a series in Sonarr, Vibe could fail on the message about it, and the title stayed until the next full scan. Now Vibe checks that title's folder at once and removes the title when its files are gone. If you kept the files, the title stays.
+- **Deleted titles that still show** go with the next full scan, which runs every 6 hours unless you changed that. To do it now, press **Scan** next to the library in **Admin → Libraries**.
 
 **Security fixes · 1.0.61**
 

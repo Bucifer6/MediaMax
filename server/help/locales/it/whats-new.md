@@ -1,7 +1,19 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.61
+version: 1.0.63
 ---
+
+**Sottotitoli e audio che corrispondono al file · 1.0.63**
+
+- **Un film o un episodio che hai modificato viene riprodotto con le tracce che ha adesso.** Quando uno strumento toglieva dei sottotitoli da un file, o quando sostituivi il file, Vibe continuava a proporre i vecchi sottotitoli fino alla scansione successiva, e quelli non si caricavano. Ora Vibe si accorge della modifica quando premi **Riproduci** e prima rilegge il file. L'audio o i sottotitoli che avevi scelto vengono ritrovati. Se non ci sono più, decidono le tue impostazioni della lingua.
+- **Un film ancora in copia quando Vibe lo ha scansionato** si può riprodurre appena la copia è completa, senza un'altra scansione.
+- **Alcune cose aspettano ancora la scansione successiva:** DLNA e Play To, e i brani e i video musicali che hai modificato. Per farla adesso, premi **Scansiona** accanto alla libreria in **Amministrazione → Librerie**.
+- **Riprendere un download o una riproduzione diretta funziona con tutti i file.** Con circa 1 file su 2.000 si ricominciava dall'inizio.
+
+**Film e serie eliminati lasciano subito la tua libreria · 1.0.62**
+
+- **Ciò che elimini in Radarr o Sonarr si vede subito in Vibe.** Quando eliminavi un film in Radarr o una serie in Sonarr, Vibe poteva andare in errore ricevendo l'avviso, e il titolo restava fino alla scansione completa successiva. Ora Vibe controlla subito la cartella di quel titolo e lo rimuove se i suoi file non ci sono più. Se hai tenuto i file, il titolo resta.
+- **I titoli eliminati che compaiono ancora** spariscono con la prossima scansione completa, che parte ogni 6 ore se non hai cambiato l'intervallo. Per farlo adesso, premi **Scansiona** accanto alla libreria in **Amministrazione → Librerie**.
 
 **Correzioni di sicurezza · 1.0.61**
 

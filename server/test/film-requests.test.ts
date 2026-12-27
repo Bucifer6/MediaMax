@@ -59,7 +59,7 @@ function film(seconds: number, file?: string): { id: string; file: string } {
   if (!fs.existsSync(file)) fs.writeFileSync(file, 'never read: the converter is a fake one');
   db.insert('items', { id, library_id: 'req-lib', type: 'movie', title: 'Film', sort_title: id, duration_ms: seconds * 1000, added_at: now, updated_at: now });
   db.insert('media', {
-    id: `${id}-m`, item_id: id, path: file, duration_ms: seconds * 1000, size: fs.statSync(file).size, mtime: 1, probed_at: now, container: 'mkv', bitrate: 8000, width: 1920, height: 1080,
+    id: `${id}-m`, item_id: id, path: file, duration_ms: seconds * 1000, size: fs.statSync(file).size, mtime: Math.floor(fs.statSync(file).mtimeMs), probed_at: now, container: 'mkv', bitrate: 8000, width: 1920, height: 1080,
     video_codec: 'h264', hdr: 0, video_range: 'null', subs: '[]',
     audio: JSON.stringify([{ index: 1, codec: 'eac3', language: 'eng', title: null, channels: 6, default: true, formatLabel: 'E-AC-3' }]),
   });
@@ -345,7 +345,8 @@ test('a film whose end is known is started again: its share is asked for the fil
   for (const adaptive of [false, true]) assert.equal((await p.start(id, { startMs: 0, adaptive })).durationMs, 81_000);
   assert.equal((await player().prepare(id, 90_000)).warm, 'job');
   assert.equal(warmSlots.entries()[0].startSegment, 20);
-  assert.deepEqual([asked, waitedFor], [3, 0]);
+  // Once for its end by each of the three, and by the two that had to decide anew once more: has it changed since its scan?
+  assert.deepEqual([asked, waitedFor], [5, 0]);
 
   // Another file has taken its place.
   diskCheck.stat = disk.stat;

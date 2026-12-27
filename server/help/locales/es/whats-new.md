@@ -1,7 +1,19 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.61
+version: 1.0.63
 ---
+
+**Subtítulos y sonido que corresponden al archivo · 1.0.63**
+
+- **Una película o un episodio que has cambiado se reproduce con las pistas que tiene ahora.** Cuando una herramienta quitaba subtítulos de un archivo, o cuando lo sustituías, Vibe seguía ofreciendo los subtítulos antiguos hasta el siguiente escaneo, y esos no cargaban. Ahora Vibe detecta el cambio al pulsar **Reproducir** y antes vuelve a leer el archivo. El sonido o el subtítulo que elegiste se encuentra de nuevo. Si ya no está, deciden tus ajustes de idioma.
+- **Una película que aún se estaba copiando cuando Vibe la escaneó** se reproduce en cuanto termina la copia, sin otro escaneo.
+- **Algunas cosas siguen esperando al siguiente escaneo:** DLNA y Play To, y las canciones y los vídeos musicales que hayas cambiado. Para hacerlo ya, pulsa **Escanear** junto a la biblioteca en **Administración → Bibliotecas**.
+- **Reanudar una descarga o una transmisión directa funciona con todos los archivos.** Con cerca de 1 de cada 2.000 archivos volvía a empezar desde el principio.
+
+**Las películas y series eliminadas salen de tu biblioteca al momento · 1.0.62**
+
+- **Lo que eliminas en Radarr o Sonarr se refleja en Vibe al momento.** Cuando eliminabas una película en Radarr o una serie en Sonarr, Vibe podía fallar al recibir el aviso, y el título seguía ahí hasta el siguiente escaneo completo. Ahora Vibe revisa enseguida la carpeta de ese título y lo quita si sus archivos ya no están. Si conservaste los archivos, el título se queda.
+- **Los títulos eliminados que aún aparecen** desaparecen con el siguiente escaneo completo, que se hace cada 6 horas si no lo has cambiado. Para hacerlo ya, pulsa **Escanear** junto a la biblioteca en **Administración → Bibliotecas**.
 
 **Mejoras de seguridad · 1.0.61**
 

@@ -210,6 +210,8 @@ for (const held of [true, false]) {
     if (held) {
       it.start(0);
       await until('the key to be read', () => f.fake.keys.length === 1);
+      // Stopped before its program is there it would never be counted among the runs below.
+      await until('the other film\'s program', () => f.fake.runs.length === 2);
       await sleep(100);
     }
     // 10.5 s go by: longer than the first seconds in which a failure is the card's fault.
