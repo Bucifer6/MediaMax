@@ -697,3 +697,11 @@ export function maxEncoderSessions(hw: HwAccel, deviceName: string | null = null
   if (hw === 'rkmpp') return null;
   return null;
 }
+
+/**
+ * NVIDIA's driver has no free place for one more conversion (maxEncoderSessions): films and other programs have them all. That says
+ * nothing about the card. `stderr`: what ffmpeg has said.
+ */
+export function noFreePlace(stderr: string): boolean {
+  return /OpenEncodeSessionEx failed: (?:out of memory \(10\)|incompatible client key \(21\))/.test(stderr);
+}

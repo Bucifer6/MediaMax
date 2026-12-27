@@ -4,13 +4,14 @@
  *
  * For each new transcode, buildChain() returns the entries that may run it, in the order to try them:
  *   1. entries whose conditions match (operation, output codec, HDR, source height, burn-in, user, library) and that can
- *      encode H.264 or the wanted codec (detect results), and, with softwareDecode off, can decode the source;
+ *      encode H.264 or the wanted codec (detect results), and, with softwareDecode off, can decode the source. A card that is set
+ *      aside (cardsAside.ts) isn't offered: in Advanced mode its computer's processor takes its place (processorStandsIn);
  *   2. entries with room (own maxJobs and the session limit of the GPU, or of the PC for NVIDIA's; see hasRoom), ordered
  *      by the balancing mode: priority (fill in list order), least-busy (fewest running jobs), proportional (lowest
  *      share of its limit). The entry that wrote the stream header which the player already has for this quality in Auto
  *      counts as having room;
  *   3. the CPU when software fallback is allowed (always in Basic mode); without it, full entries come last instead of
- *      refusing the stream.
+ *      refusing the stream, and so do cards that are set aside when there is nothing else.
  * The job (transcoder.ts) starts on the first entry and, when it fails to start, moves along the chain unless the
  * entry says onFailure: 'stop'. (A quality in Auto whose player already has a stream header for it starts on the entry that
  * wrote that: TranscodeJob.fittingFirst.)
@@ -334,6 +335,8 @@ export interface ChainDeps {
    * entry takes it also when it is full: one more than its limit for a while.
    */
   wroteHeader?: (t: ResolvedTarget) => boolean;
+  /** Whether the card with this key is set aside until it passes its test (cardsAside.ts). */
+  aside?: (physicalKey: string) => boolean;
 }
 
 /** The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). */
@@ -342,9 +345,12 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
   const advanced = t.mode === 'advanced';
   const software = !advanced || t.softwareFallback !== false ? softwareTarget() : null;
   const entries = matchingEntries(t, r, deps, skipped, true);
-  // CPU fallback off and no entry's conditions match: use the entries anyway (as when they are all full) rather than
-  // this server's CPU, which the admin asked to keep free.
-  if (!entries.length && !software) entries.push(...matchingEntries(t, r, deps, [], false));
+  // CPU fallback off, and all matching entries are set aside or no entry's conditions match: use them anyway (as when they are
+  // all full) rather than this server's CPU, which the admin asked to keep free.
+  const anyCard = { ...deps, aside: undefined };
+  for (const [d, withConditions] of [[anyCard, true], [deps, false], [anyCard, false]] as const) {
+    if (!entries.length && !software) entries.push(...matchingEntries(t, r, d, [], withConditions));
+  }
   const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent, deps.wroteHeader);
   return { chain: chain.length ? chain : [softwareTarget()], skipped };
 }
@@ -352,31 +358,63 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
 /** The entries that can run this transcode (conditions checked unless \`withConditions\` is false), resolved. */
 function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, skipped: string[], withConditions: boolean): ResolvedTarget[] {
   const entries: ResolvedTarget[] = [];
+  /** The computers whose processor has taken the place of a card. */
+  const standsIn = new Set<string | null>();
   for (const target of configuredTargets(t)) {
     if (withConditions && !conditionsMatch(target.conditions, r)) continue;
-    if (target.workerId) {
-      const name = deps.workerName?.(target.workerId) ?? 'Remote worker';
-      if (!r.remoteOk) continue; // live input, text-subtitle file, remote URL: only this server can run it
-      if (!deps.workerOnline?.(target.workerId)) {
-        skipped.push(`${name}: offline`);
-        continue;
+    const rt = deviceOf(target, t, r, deps);
+    if (rt && typeof rt !== 'string' && deps.aside?.(rt.physicalKey)) {
+      skipped.push(`${rt.label}: set aside until it passes its test again`);
+      const processor = standsIn.has(rt.workerId) ? null : processorInPlaceOf(t, target.id, r, deps);
+      if (processor) {
+        standsIn.add(rt.workerId);
+        entries.push(processor);
       }
-    }
-    const report = target.workerId ? deps.workerReport?.(target.workerId) ?? null : deps.report;
-    const rt = resolveTarget(target, report, t, target.workerId ? report?.platform ?? deps.platform : deps.platform);
-    if (target.workerId) rt.label = `${deps.workerName?.(target.workerId) ?? 'Remote worker'} · ${rt.label}`;
-    const codecFor = (wanted: TranscodeVideoCodec) => entryCodec(rt.hw, wanted, (c) => deps.codecWorks(rt, c), target.conditions?.codecs);
-    const codec = codecFor(r.codec);
-    if (!codec) {
-      skipped.push(`${rt.label}: ${encoderFor(rt.hw, 'h264')} ${deps.codecWorks(rt, 'h264') ? 'is not allowed for this stream' : 'failed the hardware test or is not in this ffmpeg build'}`);
       continue;
     }
-    const cpuDecode = decodeFails(rt.method, r);
-    if (cpuDecode && !rt.softwareDecode) {
-      skipped.push(`${rt.label}: can't decode this source`);
-      continue;
-    }
-    entries.push({ ...rt, codec, ...(codecFor('h264') ? {} : { noH264: true }), ...(cpuDecode ? { cpuDecode } : {}) });
+    const found = rt && typeof rt !== 'string' ? ableTo(rt, target, r, deps) : rt;
+    if (typeof found === 'string') skipped.push(found);
+    else if (found) entries.push(found);
   }
   return entries;
+}
+
+/** The device of an entry, on its computer. A string says why that can't be asked now; null: the entry isn't for this transcode. */
+function deviceOf(target: TranscodeTarget, t: Transcoding, r: SelectionRequest, deps: ChainDeps): Omit<ResolvedTarget, 'codec'> | string | null {
+  if (!target.workerId) return resolveTarget(target, deps.report, t, deps.platform);
+  if (!r.remoteOk) return null; // live input, text-subtitle file, remote URL: only this server can run it
+  const name = deps.workerName?.(target.workerId) ?? 'Remote worker';
+  if (!deps.workerOnline?.(target.workerId)) return `${name}: offline`;
+  const report = deps.workerReport?.(target.workerId) ?? null;
+  const rt = resolveTarget(target, report, t, report?.platform ?? deps.platform);
+  return { ...rt, label: `${name} · ${rt.label}` };
+}
+
+/** What the device of an entry makes of this transcode. A string says why it can't. */
+function ableTo(rt: Omit<ResolvedTarget, 'codec'>, target: TranscodeTarget, r: SelectionRequest, deps: ChainDeps): ResolvedTarget | string {
+  const codecFor = (wanted: TranscodeVideoCodec) => entryCodec(rt.hw, wanted, (c) => deps.codecWorks(rt, c), target.conditions?.codecs);
+  const codec = codecFor(r.codec);
+  if (!codec) return `${rt.label}: ${encoderFor(rt.hw, 'h264')} ${deps.codecWorks(rt, 'h264') ? 'is not allowed for this stream' : 'failed the hardware test or is not in this ffmpeg build'}`;
+  const cpuDecode = decodeFails(rt.method, r);
+  if (cpuDecode && !rt.softwareDecode) return `${rt.label}: can't decode this source`;
+  return { ...rt, codec, ...(codecFor('h264') ? {} : { noH264: true }), ...(cpuDecode ? { cpuDecode } : {}) };
+}
+
+/**
+ * Whether a computer's processor takes the place of its cards that are set aside (null: this server's): in Advanced mode, unless the
+ * admin has said where processors work, with CPU fallback off or with an entry for this one.
+ */
+export function processorStandsIn(t: Transcoding, workerId: string | null): boolean {
+  return t.mode === 'advanced' && t.softwareFallback !== false && !configuredTargets(t).some((x) => x.hwAccel === 'none' && (x.workerId ?? null) === workerId);
+}
+
+/** The processor in the place of an entry's card, with that entry's limit and conditions. null: it may not, or can't do this one. */
+export function processorInPlaceOf(t: Transcoding, entryId: string, r: SelectionRequest, deps: ChainDeps): ResolvedTarget | null {
+  const card = configuredTargets(t).find((x) => x.id === entryId);
+  if (!card || !processorStandsIn(t, card.workerId ?? null) || !conditionsMatch(card.conditions, r)) return null;
+  // (Its name and its encoder's settings are the card's.)
+  const target: TranscodeTarget = { ...card, hwAccel: 'none', deviceKey: undefined, name: undefined, encoderProfile: undefined };
+  const rt = deviceOf(target, t, r, deps);
+  const found = rt && typeof rt !== 'string' ? ableTo(rt, target, r, deps) : null;
+  return typeof found === 'string' ? null : found;
 }

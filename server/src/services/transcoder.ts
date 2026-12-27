@@ -18,7 +18,8 @@ import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
-import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, methodFor, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
+import { isAside, reportArrived } from './cardsAside.js';
+import { SOFTWARE_ENTRY, buildChain, configuredTargets, conversionsOn, jobLoad, methodFor, resolveTarget, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { goneLimits, whatNow, type Gone } from './filmAway.js';
 import { formOf, judgeHeader, takesHeaderPerPart, type FilmForm, type HeaderMemory } from './filmForm.js';
@@ -401,6 +402,7 @@ export function setDetectReport(r: HwDetectReport | null, forget?: string[]) {
   } catch (e) {
     log.warn(`Could not save the hardware detect report: ${(e as Error).message}`);
   }
+  if (r) reportArrived(null, r);
 }
 
 /** Load the persisted report and, when none is valid, start detection in the background. Call once at startup. */
@@ -739,10 +741,15 @@ function selectChain(o: TranscodeOptions, say = true, wroteHeader?: (t: Resolved
     report: getDetectReport(),
     workerReport, workerOnline, workerName,
     codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, workerReport(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
-    load: jobLoad.view(), wroteHeader,
+    load: jobLoad.view(), wroteHeader, aside: isAside,
   });
   if (say && skipped.length && t.mode === 'advanced') log.debug(`Transcoding entries skipped: ${skipped.join('; ')}`);
   return chain;
+}
+
+/** Basic mode: the card that is switched on is set aside, so this server's processor does everything. */
+export function basicCardAside(t = getSettings().transcoding): boolean {
+  return t.mode !== 'advanced' && configuredTargets(t).some((x) => isAside(resolveTarget(x, getDetectReport(), t).physicalKey));
 }
 
 /** Where a job with these options would be converted, if it were made now. */
@@ -1167,7 +1174,8 @@ export class TranscodeJob {
     const first = this.chain[0];
     if (encodes && t.mode !== 'advanced' && t.hwAccel !== 'none' && first.entryId === SOFTWARE_ENTRY) {
       const enc = encoderFor(t.hwAccel, 'h264');
-      this.fallbackReason = `${t.hwAccel}: ${enc} ${enc && hasEncoder(enc) ? 'failed the hardware test' : 'is not in this ffmpeg build'}, used software`;
+      const why = basicCardAside(t) ? ' is set aside until it passes its test again' : `: ${enc} ${enc && hasEncoder(enc) ? 'failed the hardware test' : 'is not in this ffmpeg build'}`;
+      this.fallbackReason = `${t.hwAccel}${why}, used software`;
       log.warn(`Hardware transcoding (${t.hwAccel}) unavailable: ${this.fallbackReason}`);
     }
     this.hw = first.hw;

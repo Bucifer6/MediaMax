@@ -13,6 +13,9 @@
  * The processor comes first, then one card after the other, and each result is stored at once: a card that hangs keeps
  * nobody from using what works. Until its turn comes, a card keeps what the last report says of it. One that has hung isn't
  * tested any more, whatever other methods it has; the next test begins with those.
+ *
+ * A card that is set aside because it failed in a film (cardsAside.ts) has a test of its own, one conversion (testCard). It stands in
+ * the same queue, but is no hardware test for anybody who waits for one, and leaves the report as it is.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,10 +26,11 @@ import type { HwAccel, HwDetectReport, HwDevice, HwMethodResult, HwTestResult, Q
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
 import { askTool } from '../util/tool.js';
+import { cardTester, type CardRecord, type CardTest } from './cardsAside.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
 import { asPlacedNow, untilTested } from './gpuSelect.js';
 import { askFeatures, autoDetectEnabled, ffmpegCaps, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
-import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
+import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, noFreePlace, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
 const log = logger('hwdetect');
 const CODECS: TranscodeVideoCodec[] = ['h264', 'hevc', 'av1'];
@@ -34,7 +38,8 @@ const TEST_TIMEOUT_MS = 20000;
 
 /* ------------------------------ helpers ------------------------------ */
 
-export interface RunResult { ok: boolean; error: string | null; fps: number | null; timedOut: boolean; stillThere?: () => boolean }
+/** `stderr`: when it has failed, all that it said, or the end of that; `error` is only the last lines. */
+export interface RunResult { ok: boolean; error: string | null; fps: number | null; timedOut: boolean; stillThere?: () => boolean; stderr?: string }
 
 /** Run ffmpeg with a timeout; parse -progress output for the frame rate. */
 export async function runFfmpeg(args: string[], timeoutMs = TEST_TIMEOUT_MS, bin = config.ffmpeg): Promise<RunResult> {
@@ -44,7 +49,7 @@ export async function runFfmpeg(args: string[], timeoutMs = TEST_TIMEOUT_MS, bin
   const ended = { timedOut: r.timedOut, ...(r.stillThere ? { stillThere: r.stillThere } : {}) };
   if (r.status !== 0) {
     const error = r.failed ?? (r.timedOut ? `Timed out after ${Math.round(timeoutMs / 1000)}s` : errorSnippet(r.stderr) || `ffmpeg exited with code ${r.status}`);
-    return { ok: false, error, fps: null, ...ended };
+    return { ok: false, error, fps: null, stderr: r.stderr, ...ended };
   }
   const frames = Number([...r.stdout.matchAll(/^frame=(\d+)/gm)].pop()?.[1] ?? 0);
   const secs = (Date.now() - t0) / 1000;
@@ -427,8 +432,10 @@ export function decodeTestArgs(t: HwTarget, input: string, swFormats: string[] =
  */
 const LOW_POWER_RETRY: Partial<Record<HwAccel, true>> = { vaapi: true, qsv: true };
 
+/** What a test is for, as far as the log names it. */
+type Tested = Pick<Candidate, 'hwAccel' | 'deviceName' | 'label'>;
 /** A test that had to be given up: what it was for, and when that was. `told`: the log says that its program is stuck. */
-interface GivenUp { result: RunResult; cand: Candidate; at: number; told?: boolean }
+interface GivenUp { result: RunResult; cand: Tested; at: number; told?: boolean }
 /** By device key: the last one on each card. */
 const givenUp = new Map<string, GivenUp>();
 /** In place of a device key, for a test on whichever card Vulkan picks. */
@@ -455,7 +462,7 @@ async function stuckOn(card: string): Promise<GivenUp | undefined> {
 }
 
 /** One test on one card. While the program of an earlier one is stuck there, the answer is the same as before. */
-async function testOn(card: string, args: string[], cand: Candidate): Promise<RunResult> {
+async function testOn(card: string, args: string[], cand: Tested): Promise<RunResult> {
   const stuck = await stuckOn(card);
   if (stuck) return stuck.result;
   givenUp.delete(card);
@@ -685,7 +692,9 @@ type Progress = (p: number) => void;
 /** ffmpeg is there and hasn't said what it can do, so a test has left everything as it was. */
 class NoAnswer extends Error {}
 
-/** How many tests run or wait, and the end of the last of them: they go one after the other. It says whether that one got a NoAnswer. */
+/** The end of the last test that runs or waits, whatever it is for: they go one after the other. */
+let queue: Promise<unknown> = Promise.resolve();
+/** How many of them are hardware tests, and the end of the last of those. It says whether that one got a NoAnswer. */
 let inLine = 0;
 let line: Promise<boolean> = Promise.resolve(false);
 /** A test of everything. `asked`: somebody has asked for it. */
@@ -695,10 +704,10 @@ let whole: WholeTest | null = null;
 
 function inTurn(test: () => Promise<HwDetectReport>): Promise<HwDetectReport> {
   if (!inLine++) for (const l of listeners) l.running?.(true);
-  const turn = line.then(test).finally(() => {
+  const turn = queue.then(test).finally(() => {
     if (!--inLine) for (const l of listeners) l.running?.(false);
   });
-  line = turn.then(() => false, (e) => e instanceof NoAnswer);
+  queue = line = turn.then(() => false, (e) => e instanceof NoAnswer);
   return turn;
 }
 
@@ -729,6 +738,34 @@ export function detectHardware(progress?: Progress, { asked = true }: { asked?: 
  */
 export function testDevices(keys: string[], progress?: Progress): Promise<HwDetectReport> {
   return whole && !whole.begun ? whole.report : inTurn(() => runDetection(progress, { these: keys }));
+}
+
+/**
+ * Whether one card works: a single conversion, done as the last report knows that it works there. It waits for its turn among the
+ * hardware tests. The report stays as it is; only when that says that the card doesn't work, and it does by now, it is tested with
+ * everything after this.
+ */
+export function testCard(c: Pick<CardRecord, 'hwAccel' | 'deviceKey'>): Promise<CardTest> {
+  const turn = queue.then(() => convertOn(c));
+  queue = turn.catch(() => {});
+  return turn;
+}
+cardTester.here = testCard;
+
+async function convertOn({ hwAccel, deviceKey }: Pick<CardRecord, 'hwAccel' | 'deviceKey'>): Promise<CardTest> {
+  const report = getDetectReport(false);
+  const known = report?.methods.find((m) => m.hwAccel === hwAccel && (m.deviceKey ?? null) === deviceKey);
+  if (report && !known) return { works: false, error: 'It isn\'t among the cards of the last hardware test' };
+  // (Without a report nobody knows where this one is, and what another card can do says nothing. There will be a hardware test.)
+  if (!known && deviceKey) return 'busy';
+  const t = getSettings().transcoding;
+  const target: HwTarget = { hw: hwAccel, platform: process.platform, vaapiDevice: known?.device ?? t.vaapiDevice, gpuIndex: known?.cudaIndex ?? known?.gpuIndex ?? t.gpuIndex ?? 0, qsvApi: known?.qsvApi ?? t.qsvApi };
+  const { lowPower } = (known?.encode.h264 ?? {}) as { lowPower?: boolean };
+  const card = deviceKey ?? known?.id ?? hwAccel;
+  const r = await testOn(card, testArgs(target, { codec: 'h264', input: 'testsrc', toneMap: null, decode: false, lowPower }), known ?? { hwAccel, deviceName: null, label: HW_LABELS[hwAccel] });
+  if (!r.ok) return noFreePlace(r.stderr ?? '') ? 'busy' : { works: false, error: r.error };
+  if (known && !known.works) testDevices([card]).catch((e) => log.warn(`Could not test ${known.deviceName ?? known.label}, which works again, with everything: ${(e as Error).message}`));
+  return { works: true, error: null };
 }
 
 /** Its test was broken off, by a restart or because something went wrong. (A card that hangs doesn't do that: it has an incomplete method.) */

@@ -1,0 +1,698 @@
+// A graphics card that fails in a film is set aside: no new conversion is given to it until it has passed a test of its own, and its
+// computer's processor works in its place. When it is tested again, what the list of entries makes of it, what is remembered, and
+// what brings a card back. (Stand-ins take the place of the converter; the first tests are about time alone.)
+import { after, test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { HwDetectReport, HwDevice, HwMethodResult, PlaybackInfo, TranscodeTarget } from '@mediamax/shared';
+import type { CardRecord, CardTest, FailedCard } from '../src/services/cardsAside.ts';
+import type { RunResult } from '../src/services/hwdetect.ts';
+import type { WorkKind } from '../src/services/keepUp.ts';
+
+const { buildApp } = await import('../src/app.ts');
+const { db } = await import('../src/db.ts');
+const { listActivity } = await import('../src/services/activity.ts');
+const { createUser, issueToken } = await import('../src/services/auth.ts');
+const {
+  cardAtStart, cardFailed, cardTested, cardTester, cardsAside, forgetCards, isAside, onCardChange, reportArrived, setAside, watchCardsAside,
+} = await import('../src/services/cardsAside.ts');
+const { SOFTWARE_ENTRY, buildChain, processorInPlaceOf, processorStandsIn } = await import('../src/services/gpuSelect.ts');
+const { noFreePlace } = await import('../src/services/hwaccel.ts');
+const { detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, onHardwareTest, runFfmpeg, testCard, testDevices } = await import('../src/services/hwdetect.ts');
+const { speedMemory } = await import('../src/services/keepUp.ts');
+const { getSession, stopAllSessions, transcodeCodecFor, warmSlots } = await import('../src/services/playback.ts');
+const { getKv, getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
+const { getDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
+const reg = await import('../src/services/workers/registry.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
+const { REMOVE, fakeConverter, lacking, until } = await import('./film-fake.ts');
+const { filmJob } = await import('./film-jobs.ts');
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const T0 = Date.parse('2026-12-26T18:00:00.000Z');
+const RAN = '2026-12-26T10:00:00.000Z';
+const YES: CardTest = { works: true, error: null };
+const NO: CardTest = { works: false, error: 'Cannot load the driver' };
+const film = (name: string) => path.resolve('/films', `${name}.mkv`);
+
+const CARD: FailedCard = {
+  key: 'local:pci:a', hwAccel: 'nvenc', deviceKey: 'pci:a', name: 'NVIDIA GeForce RTX 3060', driverVersion: '560.35', why: 'Generic error in an external library',
+  film: film('one'), reportRanAt: RAN, computer: null,
+};
+const IN_ANOTHER: FailedCard = { ...CARD, film: film('another') };
+
+/* ------------------------------- when it is tested ------------------------------- */
+
+test('at once, after 1, 5 and 30 minutes, then every hour', () => {
+  let c = cardFailed(undefined, CARD, T0);
+  const at: number[] = [];
+  for (let i = 0; i < 6; i++) { at.push((c.nextAt! - T0) / MIN); c = cardTested(c, NO, c.nextAt!); }
+  assert.deepEqual(at, [0, 1, 5, 30, 90, 150]);
+  assert.deepEqual([c.since, c.tests], [T0, 6]);
+});
+
+test('fails in another film within a day of passing: 1, 2, 4 hours; never more than 24', () => {
+  let c = cardFailed(undefined, CARD, T0);
+  let now = T0;
+  const held: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    c = cardTested(c, YES, now);
+    assert.deepEqual([c.since, c.nextAt, c.heldUntil, c.passedAt], [null, null, null, now]);
+    now += 23 * HOUR;
+    c = cardFailed(c, { ...CARD, film: film(`film ${i}`) }, now);
+    assert.deepEqual([c.since, c.nextAt], [now, c.heldUntil], 'no test before that time is over');
+    held.push((c.heldUntil! - now) / HOUR);
+    now = c.nextAt!;
+  }
+  assert.deepEqual(held, [1, 2, 4, 8, 16, 24, 24]);
+});
+
+test('the same film failing again, or a day later: a first time again', () => {
+  const passed = cardTested(cardFailed(undefined, CARD, T0), YES, T0);
+  const again = (was: CardRecord, card: FailedCard, later: number) => {
+    const c = cardFailed(was, card, T0 + later);
+    return [c.holds, c.heldUntil === null, c.nextAt! - (T0 + later)];
+  };
+  const first = [0, true, 0];
+  assert.deepEqual(again(passed, IN_ANOTHER, HOUR), [1, false, HOUR]);
+  assert.deepEqual(again(passed, CARD, HOUR), first, 'the same film');
+  assert.deepEqual(again(passed, IN_ANOTHER, DAY), first, 'a day later');
+  assert.deepEqual(again(passed, { ...IN_ANOTHER, driverVersion: '570.1' }, HOUR), first, 'with a new driver');
+  assert.deepEqual(again(passed, { ...IN_ANOTHER, driverVersion: null }, HOUR), [1, false, HOUR], 'that its driver isn\'t known says nothing');
+  // Of an address nobody knows whether it is the same film.
+  const address = cardTested(cardFailed(undefined, { ...CARD, film: null }, T0), YES, T0);
+  assert.deepEqual(again(address, { ...CARD, film: null }, HOUR), [1, false, HOUR]);
+  // It is that also for a card that has been held before.
+  const held = cardTested(cardFailed(passed, IN_ANOTHER, T0 + HOUR), YES, T0 + 2 * HOUR);
+  assert.deepEqual(again(held, IN_ANOTHER, 3 * HOUR), first);
+});
+
+test('a start tests at once, but not while it is held; after a hold the steps that are past are skipped', () => {
+  const waits = cardTested(cardFailed(undefined, CARD, T0), NO, T0 + 40 * MIN);
+  assert.equal(waits.nextAt, T0 + 100 * MIN);
+  assert.deepEqual(cardAtStart(waits, T0 + 45 * MIN), { ...waits, nextAt: T0 + 45 * MIN });
+
+  const passed = cardTested(waits, YES, T0 + 100 * MIN);
+  assert.deepEqual(cardAtStart(passed, T0 + 2 * HOUR), passed, 'it works: there is nothing to test');
+  const held = cardFailed(passed, IN_ANOTHER, T0 + 2 * HOUR);
+  assert.equal(held.heldUntil, T0 + 3 * HOUR);
+  assert.deepEqual(cardAtStart(held, T0 + 2.5 * HOUR), held);
+  assert.equal(cardAtStart(held, T0 + 4 * HOUR).nextAt, T0 + 4 * HOUR);
+
+  const after = cardTested(held, NO, held.nextAt!);
+  assert.equal(after.nextAt, T0 + 4 * HOUR, 'an hour after its last test, not after 1, 5 and 30 minutes');
+  assert.equal(cardTested(after, NO, after.nextAt!).nextAt, T0 + 5 * HOUR);
+});
+
+test('no free place is neither a pass nor a failure', () => {
+  const c = cardFailed(undefined, CARD, T0);
+  const full = cardTested(c, 'busy', T0 + 10);
+  assert.deepEqual(full, { ...c, nextAt: T0 + 10 + 5 * MIN });
+  assert.equal(cardTested(full, NO, full.nextAt!).nextAt, T0 + 30 * MIN);
+  assert.deepEqual(cardTested(c, 'unreachable', T0 + 10), c, 'its computer is offline: the test is still due');
+});
+
+test('no free place is told from everything else that NVIDIA\'s encoder can say', () => {
+  const says = (reason: string) => noFreePlace(`[h264_nvenc @ 0x5566] OpenEncodeSessionEx failed: ${reason}: (no details)\n[vost#0:0/h264_nvenc @ 0x5577] Error while opening encoder\n`);
+  assert.deepEqual(['out of memory (10)', 'incompatible client key (21)'].map(says), [true, true]);
+  assert.deepEqual(['unsupported device (2)', 'no encode device (1)', 'invalid param (8)'].map(says), [false, false, false]);
+  assert.equal(noFreePlace('[hevc_nvenc @ 0x55] cu->cuvidCreateDecoder() failed -> CUDA_ERROR_OUT_OF_MEMORY: out of memory'), false, 'the card\'s own memory');
+  assert.equal(noFreePlace(''), false);
+});
+
+/* ------------------------------- the list of entries ------------------------------- */
+
+const fits = { works: true, error: null, fps: 200 };
+const failed = { works: false, error: 'Cannot load the driver', fps: null };
+/** What a hardware test says about a device. */
+const method = (o: Partial<HwMethodResult> = {}, h264: object = fits): HwMethodResult => ({
+  id: 'nvenc:0', hwAccel: 'nvenc', label: 'NVIDIA NVENC', device: null, gpuIndex: 0, deviceName: 'NVIDIA GeForce RTX 3060', deviceKey: 'pci:a', available: true, works: h264 === fits, error: null,
+  encode: { h264: { ...fits, ...h264, encoder: 'h264_nvenc' }, hevc: { ...fits, ...h264, encoder: 'hevc_nvenc' }, av1: { ...failed, encoder: 'av1_nvenc' } },
+  decode: null, tenBit: null, overlay: null, toneMapping: { path: null, tried: [] }, fps: 200, recommended: false, notes: [], ...o,
+});
+const PROCESSOR = method({
+  id: 'none:default', hwAccel: 'none', label: 'Software (CPU)', gpuIndex: null, deviceName: 'CPU (a processor)', deviceKey: 'cpu',
+  encode: { h264: { ...fits, encoder: 'libx264' }, hevc: { ...failed, skipped: true, encoder: 'libx265' }, av1: { ...failed, skipped: true, encoder: 'libsvtav1' } },
+});
+const report = (methods: HwMethodResult[], o: Partial<HwDetectReport> = {}): HwDetectReport => ({
+  ranAt: RAN, durationMs: 1, platform: process.platform, arch: 'x64', devices: [], methods: [...methods, PROCESSOR],
+  ffmpeg: { path: 'ffmpeg', version: '8.1.3', hwaccels: ['cuda'], encoders: ['h264_nvenc', 'hevc_nvenc', 'libx264'], filters: [] },
+  recommendation: { id: 'none:default', hwAccel: 'none', device: null, gpuIndex: null, reason: '' }, ...o,
+});
+const usualSettings = getSettings().transcoding;
+const advanced = (targets: Partial<TranscodeTarget>[], o: object = {}) => ({ ...usualSettings, mode: 'advanced' as const, balancing: 'priority' as const, softwareFallback: true, targets: targets as TranscodeTarget[], ...o });
+const entry = (id: string, o: Partial<TranscodeTarget> = {}): Partial<TranscodeTarget> => ({ id, enabled: true, hwAccel: 'nvenc', deviceKey: `pci:${id}`, ...o });
+/** An entry of the computer in the garage, which has two cards; this server has one, "b". */
+const garage = (id: string, o: Partial<TranscodeTarget> = {}) => entry(id, { workerId: 'w1', ...o });
+const THERE = report([method({ deviceKey: 'pci:gpu' }), method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:gpu2' })]);
+const HERE = report([method({ deviceKey: 'pci:b' })]);
+const wants = (o: object = {}) => ({ operation: 'playback' as const, codec: 'hevc' as const, hdr: false, sourceHeight: 1080, burnIn: false, remoteOk: true, ...o });
+const facts = (aside: string[], full: string[] = []) => ({
+  report: HERE, workerReport: () => THERE, workerOnline: () => true, workerName: () => 'Garage', platform: 'linux', aside: (key: string) => aside.includes(key),
+  codecWorks: (rt: { method: HwMethodResult | null }, c: 'h264' | 'hevc' | 'av1') => rt.method?.encode[c].works ?? true, load: { entry: (id: string) => (full.includes(id) ? 2 : 0), physical: () => 0 },
+});
+const list = (t: ReturnType<typeof advanced>, aside: string[], o: { full?: string[]; request?: object } = {}) => buildChain(t, wants(o.request), facts(aside, o.full)).chain.map((e) => [e.entryId, e.hw, e.physicalKey]);
+const LAST = ['software', 'none', 'local:cpu'];
+const ON_B = ['b', 'nvenc', 'local:pci:b'];
+
+test('a card set aside is offered to nobody; its computer\'s processor takes its place in the list', () => {
+  const t = advanced([garage('gpu', { maxJobs: 2, name: 'The fast one', conditions: { range: 'sdr' } }), entry('b')]);
+  assert.deepEqual(list(t, []), [['gpu', 'nvenc', 'worker:w1:pci:gpu'], ON_B, LAST]);
+  const { chain, skipped } = buildChain(t, wants(), facts(['worker:w1:pci:gpu']));
+  assert.deepEqual(chain.map((e) => [e.entryId, e.hw, e.physicalKey]), [['gpu', 'none', 'worker:w1:cpu'], ON_B, LAST]);
+  const [inPlace] = chain;
+  assert.deepEqual([inPlace.maxJobs, inPlace.workerId, inPlace.label, inPlace.codec, inPlace.method], [2, 'w1', 'Garage · CPU (a processor)', 'h264', PROCESSOR]);
+  assert.deepEqual(skipped, ['Garage · The fast one: set aside until it passes its test again']);
+  // The entry's limit and conditions are as ever.
+  assert.deepEqual(list(t, ['worker:w1:pci:gpu'], { full: ['gpu'] }), [ON_B, LAST]);
+  assert.deepEqual(list(t, ['worker:w1:pci:gpu'], { request: { hdr: true } }), [ON_B, LAST]);
+  // A card whose last hardware test has failed as well is replaced all the same.
+  const broken = { ...facts(['worker:w1:pci:gpu']), workerReport: () => report([method({ deviceKey: 'pci:gpu' }, failed)]) };
+  assert.deepEqual(buildChain(t, wants(), broken).chain.map((e) => [e.entryId, e.hw]), [['gpu', 'none'], ['b', 'nvenc'], ['software', 'none']]);
+  // This server's processor does so as well, and so does it for one card of a computer that has two.
+  assert.deepEqual(list(t, ['local:pci:b']), [['gpu', 'nvenc', 'worker:w1:pci:gpu'], ['b', 'none', 'local:cpu'], LAST]);
+  const two = advanced([garage('gpu'), entry('b'), garage('gpu2')]);
+  assert.deepEqual(list(two, ['worker:w1:pci:gpu', 'worker:w1:pci:gpu2']), [['gpu', 'none', 'worker:w1:cpu'], ON_B, LAST]);
+  // The first one's entry isn't for this film: then it is the second's place.
+  const sdrFirst = advanced([garage('gpu', { conditions: { range: 'sdr' } }), garage('gpu2')]);
+  assert.deepEqual(list(sdrFirst, ['worker:w1:pci:gpu', 'worker:w1:pci:gpu2'], { request: { hdr: true } }), [['gpu2', 'none', 'worker:w1:cpu'], LAST]);
+});
+
+test('not when CPU fallback is off, nor when the processor has an entry of its own', () => {
+  const targets = [garage('gpu'), entry('b')];
+  const processor = (o: Partial<TranscodeTarget> = {}) => ({ id: 'cpu', enabled: true, hwAccel: 'none' as const, workerId: 'w1', ...o });
+  const aside = ['worker:w1:pci:gpu'];
+  assert.deepEqual(list(advanced(targets, { softwareFallback: false }), aside), [ON_B]);
+  assert.deepEqual(list(advanced([...targets, processor()]), aside), [ON_B, ['cpu', 'none', 'worker:w1:cpu'], LAST]);
+  // One that is switched off, or another computer's, says nothing about this one.
+  for (const other of [processor({ enabled: false }), processor({ workerId: null })]) assert.deepEqual(list(advanced([...targets, other]), aside)[0], ['gpu', 'none', 'worker:w1:cpu']);
+  const standsIn = [advanced(targets), advanced(targets, { softwareFallback: false }), advanced([...targets, processor()]), { ...advanced(targets), mode: 'basic' as const }].map((t) => processorStandsIn(t, 'w1'));
+  assert.deepEqual(standsIn, [true, false, false, false]);
+  assert.equal(processorStandsIn(advanced([...targets, processor()]), null), true);
+});
+
+test('the processor in the place of one entry, for a film that has to leave its card', () => {
+  const t = advanced([garage('gpu', { maxJobs: 2, onFailure: 'stop', encoderProfile: 'quality', conditions: { range: 'sdr' } }), entry('b')]);
+  const inPlace = processorInPlaceOf(t, 'gpu', wants(), facts([]))!;
+  assert.deepEqual([inPlace.entryId, inPlace.hw, inPlace.physicalKey, inPlace.maxJobs, inPlace.onFailure, inPlace.encoderProfile], ['gpu', 'none', 'worker:w1:cpu', 2, 'stop', 'default']);
+  assert.equal(processorInPlaceOf(t, 'gpu', wants({ hdr: true }), facts([])), null, 'the entry isn\'t for this film');
+  assert.equal(processorInPlaceOf(t, 'gpu', wants(), { ...facts([]), workerOnline: () => false }), null);
+  assert.equal(processorInPlaceOf({ ...t, softwareFallback: false }, 'gpu', wants(), facts([])), null);
+  assert.equal(processorInPlaceOf(t, SOFTWARE_ENTRY, wants(), facts([])), null, 'there is no such entry');
+});
+
+test('CPU fallback off and every card aside: they are used rather than this server\'s processor', () => {
+  const only = (targets: Partial<TranscodeTarget>[]) => advanced(targets, { softwareFallback: false });
+  const ALL = ['worker:w1:pci:gpu', 'local:pci:b'];
+  const GPU = ['gpu', 'nvenc', 'worker:w1:pci:gpu'];
+  assert.deepEqual(list(only([garage('gpu'), entry('b')]), ALL), [GPU, ON_B]);
+  // What the entries are for still counts, as it does for full ones. When none is for this film, a card that works comes first.
+  const forHdr = { conditions: { range: 'hdr' as const } };
+  assert.deepEqual(list(only([garage('gpu'), entry('b', forHdr)]), ALL), [GPU]);
+  assert.deepEqual(list(only([garage('gpu', forHdr), entry('b', forHdr)]), ALL.slice(0, 1)), [ON_B]);
+  assert.deepEqual(list(only([garage('gpu', forHdr), entry('b', forHdr)]), ALL), [GPU, ON_B]);
+});
+
+/* ------------------------------- on this server ------------------------------- */
+
+const NVENC = { skip: lacking('h264_nvenc', 'hevc_nvenc') };
+/** These cards are set aside until the end of the test. */
+function failedIn(t: TestContext, ...cards: FailedCard[]) {
+  t.after(() => forgetCards(''));
+  return cards.map((c) => setAside(c));
+}
+/** These settings and this result of a hardware test hold until the end of the test. */
+function set(t: TestContext, transcoding: object, r: HwDetectReport | null = report([method()])) {
+  t.after(() => {
+    updateSettings({ transcoding: usualSettings });
+    setDetectReport(null);
+  });
+  updateSettings({ transcoding: { ...usualSettings, ...transcoding } });
+  setDetectReport(r);
+}
+/** What this server has stored of a card. */
+const kept = (key = CARD.key) => getKv<CardRecord[]>('transcodeCardsAside', []).find((c) => c.key === key);
+const lines = (what: RegExp) => recentLogLines(5000).filter((l) => what.test(l));
+
+test('Basic: this server\'s processor alone, and the dashboard says why', NVENC, (t) => {
+  set(t, { mode: 'basic', hwAccel: 'nvenc' });
+  fakeConverter();
+  const where = (job: ReturnType<typeof filmJob>) => [job.entry.entryId, job.entry.physicalKey];
+  assert.deepEqual(where(filmJob()), ['basic', 'local:pci:a']);
+  failedIn(t, CARD);
+  const job = filmJob();
+  assert.deepEqual(where(job), [SOFTWARE_ENTRY, 'local:cpu']);
+  job.start(0);
+  assert.deepEqual([job.info!.hwAccel, job.info!.hwFallback], ['none', 'nvenc is set aside until it passes its test again, used software']);
+  // One that has failed its hardware test is told as ever.
+  forgetCards('local:');
+  setDetectReport(report([method({}, failed)]));
+  const another = filmJob();
+  another.start(0);
+  assert.equal(another.info!.hwFallback, 'nvenc: h264_nvenc failed the hardware test, used software');
+});
+
+test('no HEVC is planned for a card that is set aside, also not from a kept plan', NVENC, async (t) => {
+  const HEVC = { allowHevcEncoding: true, preferredCodecs: ['hevc', 'h264'] };
+  const profile = { videoCodecs: ['h264', 'hevc'], containers: ['mp4'], audioCodecs: ['aac'] };
+  const planned = () => transcodeCodecFor(profile);
+  const both = report([method(), method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:b' })]);
+  set(t, { ...advanced([entry('a'), entry('b')]), ...HEVC }, both);
+  assert.equal(planned(), 'hevc');
+  failedIn(t, CARD);
+  assert.equal(planned(), 'hevc', 'the other card can');
+  failedIn(t, { ...CARD, key: 'local:pci:b', deviceKey: 'pci:b' });
+  assert.equal(planned(), 'h264');
+  set(t, { mode: 'basic', hwAccel: 'nvenc', ...HEVC }, both);
+  assert.equal(planned(), 'h264');
+  forgetCards('');
+  assert.equal(planned(), 'hevc');
+
+  // Play keeps its decision for a minute.
+  fakeConverter();
+  const app = await buildApp();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-cards-aside-'));
+  const endAll = () => {
+    stopAllSessions();
+    warmSlots.clear();
+  };
+  t.after(async () => {
+    endAll();
+    await app.close();
+    fs.rmSync(dir, REMOVE);
+  });
+  const user = await createUser({ username: 'cards', password: 'pw-123456', isAdmin: true });
+  const { token } = issueToken(user.id, { deviceId: 'cards', deviceName: 'Cards', platform: 'web' } as Parameters<typeof issueToken>[1]);
+  const file = path.join(dir, 'film.mkv');
+  fs.writeFileSync(file, 'a film');
+  const now = new Date().toISOString();
+  db.insert('libraries', { id: 'cards-lib', name: 'Films', type: 'movies', paths: JSON.stringify([dir]), created_at: now });
+  db.insert('items', { id: 'cards-film', library_id: 'cards-lib', type: 'movie', title: 'Film', sort_title: 'film', duration_ms: 7_200_000, added_at: now, updated_at: now });
+  db.insert('media', {
+    id: 'cards-media', item_id: 'cards-film', path: file, duration_ms: 7_200_000, size: 6, mtime: 1, probed_at: now, container: 'mkv', bitrate: 12_000, hdr: 0, video_range: 'null', subs: '[]',
+    width: 1920, height: 1080, video_codec: 'vp9', audio: JSON.stringify([{ index: 1, codec: 'dts', language: 'eng', title: null, channels: 2, default: true, formatLabel: 'DTS' }]),
+  });
+  const plays = async () => {
+    const r = await app.inject({ method: 'POST', url: '/api/v1/playback/cards-film', headers: { authorization: `Bearer ${token}` }, payload: { startMs: 0, deviceProfile: profile, adaptive: false } });
+    assert.equal(r.statusCode, 200, r.body);
+    const { opts } = getSession((r.json() as PlaybackInfo).sessionId)!.job!;
+    endAll();
+    return opts.videoCodec;
+  };
+  assert.equal(await plays(), 'hevc');
+  failedIn(t, CARD);
+  assert.equal(await plays(), 'h264');
+  forgetCards('');
+  assert.equal(await plays(), 'hevc', 'as soon as it is back');
+});
+
+test('it is still aside after a restart, and through the old report a worker sends when it connects', async (t) => {
+  const { id } = reg.createWorker('Office').worker;
+  t.after(() => reg.deleteWorker(id));
+  const there: FailedCard = { ...CARD, key: `worker:${id}:pci:a`, computer: 'Office' };
+  const old = report([method({ driverVersion: '560.35' })]);
+  /** As it comes in from the worker. */
+  const sends = (r: HwDetectReport) => reg.saveReport(id, reg.normaliseReport(JSON.parse(JSON.stringify(r)))!);
+  sends(old);
+  failedIn(t, CARD, there);
+  // (A fresh copy of the module, with the same database.)
+  const restarted: typeof import('../src/services/cardsAside.ts') = await import('../src/services/cardsAside.ts?restart');
+  assert.notEqual(restarted.isAside, isAside);
+  assert.deepEqual([CARD.key, there.key, 'local:pci:b'].map(restarted.isAside), [true, true, false]);
+  assert.deepEqual([restarted.cardsAside(null), restarted.cardsAside(id)], [cardsAside(null), cardsAside(id)]);
+
+  sends(old);
+  assert.equal(isAside(there.key), true, 'that isn\'t a new test');
+  const later = { ranAt: '2026-12-26T09:00:00.000Z' }; // (Its clock is slow.)
+  sends(report([method({ incomplete: true, works: false, encode: { ...method().encode, h264: { ...failed, skipped: true, encoder: 'h264_nvenc' } } })], { ...later, incomplete: true }));
+  assert.equal(isAside(there.key), true, 'its turn hasn\'t come yet');
+  sends(report([method({ incomplete: true })], { ...later, incomplete: true }));
+  assert.equal(isAside(there.key), true, 'it hangs, and was left out: that it works is from an earlier test');
+  sends(report([method({}, failed)], later));
+  assert.equal(isAside(there.key), true, 'it doesn\'t work');
+  sends(report([method()], later));
+  assert.deepEqual([isAside(there.key), isAside(CARD.key)], [false, true]);
+  assert.deepEqual([kept(there.key)!.since, kept(there.key)!.passedAt! > 0], [null, true], 'it is remembered for a day');
+});
+
+test('with another driver than the one it failed with, a report in which it works brings it back', (t) => {
+  failedIn(t, CARD);
+  const sends = (driverVersion?: string, works = true) => reportArrived(null, report([method({ ...(driverVersion ? { driverVersion } : {}) }, works ? fits : failed)]));
+  sends('560.35');
+  sends(undefined);
+  sends('570.1', false);
+  assert.equal(isAside(CARD.key), true);
+  sends('570.1');
+  assert.deepEqual([isAside(CARD.key), kept()], [false, undefined]);
+  // What was before the new driver doesn't count any more.
+  failedIn(t, { ...IN_ANOTHER, driverVersion: '570.1' });
+  assert.equal(kept()!.holds, 0);
+});
+
+test('what can\'t be read of the stored list counts as empty', async (t) => {
+  failedIn(t, CARD);
+  const [good] = getKv<CardRecord[]>('transcodeCardsAside', []);
+  const read = async (stored: unknown, name: string) => {
+    setKv('transcodeCardsAside', stored);
+    const { cardsAside: all }: typeof import('../src/services/cardsAside.ts') = await import(`../src/services/cardsAside.ts?${name}`);
+    return all(null);
+  };
+  assert.deepEqual(await read('no list', 'text'), []);
+  assert.deepEqual(await read({ key: 'local:pci:a' }, 'object'), []);
+  assert.deepEqual(await read([null, 7, { key: 'local:pci:x' }, { ...good, hwAccel: 'a new kind' }, good], 'broken'), [good]);
+  const [mended] = await read([{ ...good, nextAt: 'soon', tests: null }], 'half');
+  assert.deepEqual([mended.nextAt, mended.tests], [good.since, 0], 'it is tested');
+});
+
+test('a card is set aside also when that can\'t be stored', (t) => {
+  t.after(() => forgetCards(''));
+  const full = () => { throw new Error('database or disk is full'); };
+  const [upsert, insert] = [t.mock.method(db, 'upsert', full), t.mock.method(db, 'insert', full)];
+  assert.equal(setAside(CARD), true);
+  assert.deepEqual([isAside(CARD.key), upsert.mock.callCount(), insert.mock.callCount()], [true, 1, 1]);
+  t.mock.restoreAll();
+  assert.equal(kept(), undefined);
+});
+
+test('a processor is never set aside, and an address is never kept', (t) => {
+  assert.deepEqual(failedIn(t, { ...CARD, key: 'local:cpu', hwAccel: 'none', deviceKey: 'cpu' }, { ...CARD, key: 'worker:w1:cpu', deviceKey: 'cpu' }), [false, false]);
+  assert.deepEqual([cardsAside(null), cardsAside('w1')], [[], []]);
+  failedIn(t, { ...CARD, film: 'http://user:secret@films.example/one.mkv', why: 'http://user:secret@films.example/one.mkv?token=secret: Input/output error' });
+  assert.deepEqual([kept()!.film, /secret/.test(JSON.stringify(kept()))], [null, false]);
+  assert.match(kept()!.why, /Input\/output error/);
+  assert.deepEqual(lines(/secret/), []);
+});
+
+/* ------------------------------- its own test ------------------------------- */
+
+const usualTest = { ...hardwareTest };
+const fine: RunResult = { ok: true, error: null, fps: 100, timedOut: false };
+/** `run` stands for the converter until the end of the test. Gives the commands that it got. */
+function converter(t: TestContext, run: (args: string[]) => RunResult | Promise<RunResult> = () => fine, cards: HwDevice[] = []) {
+  const commands: string[] = [];
+  t.after(() => void Object.assign(hardwareTest, usualTest));
+  hardwareTest.cards = () => cards;
+  hardwareTest.run = async (args) => {
+    if (args.at(-1)!.endsWith('.mp4')) fs.writeFileSync(args.at(-1)!, '');
+    else commands.push(args.join(' '));
+    return run(args);
+  };
+  return commands;
+}
+
+test('one conversion, on that card, the way it is known to work', async (t) => {
+  const intel = method({ id: 'vaapi:/dev/dri/renderD129', hwAccel: 'vaapi', device: '/dev/dri/renderD129', gpuIndex: null, deviceKey: 'pci:i' });
+  Object.assign(intel.encode.h264, { encoder: 'h264_vaapi', lowPower: true });
+  set(t, {}, report([method(), method({ id: 'nvenc:1', gpuIndex: 2, cudaIndex: 1, deviceKey: 'pci:b' }), intel]));
+  const before = getDetectReport(false);
+  const heard: unknown[] = [];
+  t.after(onHardwareTest({ running: (on) => void heard.push(on), stored: () => void heard.push('a report') }));
+  const commands = converter(t);
+  assert.deepEqual(await testCard({ hwAccel: 'nvenc', deviceKey: 'pci:b' }), YES);
+  assert.deepEqual(await testCard({ hwAccel: 'vaapi', deviceKey: 'pci:i' }), YES);
+  assert.equal(commands.length, 2);
+  assert.match(commands[0], /cuda=cu:1\b.* -t 2 .*-c:v h264_nvenc /);
+  assert.match(commands[1], /renderD129.* -t 2 .*-c:v h264_vaapi .*-low_power 1/);
+  assert.deepEqual([getDetectReport(false) === before, heard], [true, []], 'the report stays, and nobody is told of a hardware test');
+  // One that isn't there any more can't pass.
+  const { works, error } = await testCard({ hwAccel: 'nvenc', deviceKey: 'pci:gone' }) as Exclude<CardTest, string>;
+  assert.deepEqual([works, typeof error, commands.length], [false, 'string', 2]);
+  // Without a report nobody knows where a card is. One that never had a key is the one in the settings.
+  set(t, { gpuIndex: 3 }, null);
+  assert.deepEqual([await testCard({ hwAccel: 'nvenc', deviceKey: 'pci:b' }), commands.length], ['busy', 2]);
+  assert.deepEqual([await testCard({ hwAccel: 'nvenc', deviceKey: null }), commands.length], [YES, 3]);
+  assert.match(commands[2], /cuda=cu:3\b/);
+});
+
+test('its test says what the converter says, and knows a card that has no free place', async (t) => {
+  set(t, {});
+  let answer: RunResult = { ok: false, error: 'No capable devices found', fps: null, timedOut: false };
+  converter(t, () => answer);
+  const tested = () => testCard({ hwAccel: 'nvenc', deviceKey: 'pci:a' });
+  assert.deepEqual(await tested(), { works: false, error: 'No capable devices found' });
+  answer = { ...answer, stderr: '[h264_nvenc @ 0x55] OpenEncodeSessionEx failed: incompatible client key (21): (no details)\nConversion failed!' };
+  assert.equal(await tested(), 'busy');
+  // (Windows doesn't start a script like a program.)
+  if (process.platform !== 'win32') {
+    // The words that matter are far from the end of what it says.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-cards-aside-'));
+    t.after(() => fs.rmSync(dir, REMOVE));
+    const bin = path.join(dir, 'full');
+    fs.writeFileSync(bin, '#!/bin/sh\necho "[h264_nvenc @ 0x55] OpenEncodeSessionEx failed: out of memory (10): (no details)" >&2\nfor n in 1 2 3 4 5 6 7 8 9; do echo "Error $n" >&2; done\nexit 1\n', { mode: 0o755 });
+    hardwareTest.run = () => runFfmpeg([], 10_000, bin);
+    assert.equal(await tested(), 'busy');
+  }
+});
+
+/** NVIDIA cards as this system lists them, each with its driver. */
+const nvidia = (n: number, driverVersion = '560.35'): HwDevice => ({
+  path: null, name: `NVIDIA GeForce RTX 306${n}`, vendor: 'nvidia', index: n, driverVersion,
+  ...(process.platform === 'win32' ? { kind: 'windows-gpu', driver: null, pci: `PCI\\VEN_10DE&DEV_250${n}\\4&${n}` } : { kind: 'nvidia', driver: 'nvidia', pci: `0000:0${n}:00.0` }),
+});
+const onCard = (commands: string[], n: number) => commands.filter((c) => c.includes(`cuda=cu:${n}`)).length;
+/** The n-th of them, as a film that has failed on it says it. */
+const asFailed = (n: number): FailedCard => {
+  const deviceKey = deviceKeyOf(nvidia(n))!;
+  return { ...CARD, key: `local:${deviceKey}`, deviceKey, name: nvidia(n).name, reportRanAt: getDetectReport(false)?.ranAt ?? null };
+};
+
+// (macOS has no cards to choose from.)
+if (process.platform !== 'darwin') {
+  test('it waits for a hardware test that is running, and no look at the cards takes it for one', NVENC, async (t) => {
+    set(t, {}, null);
+    let letGo = () => {};
+    const waiting = new Promise<void>((r) => (letGo = r));
+    let whole: Promise<HwDetectReport> | undefined;
+    // (A test that has failed can have left one waiting.)
+    t.after(async () => {
+      letGo();
+      await whole;
+    });
+    let held = true;
+    const commands = converter(t, async () => {
+      if (held) await waiting;
+      return fine;
+    }, [nvidia(0)]);
+    whole = detectHardware();
+    await until('the first conversion', () => commands.length > 0);
+    const one = testCard(asFailed(0));
+    letGo();
+    const report = await whole;
+    assert.equal(report.methods.filter((m) => m.hwAccel === 'nvenc' && m.works).length, 1);
+    const before = commands.length;
+    assert.deepEqual([await one, commands.length - before], [YES, 1], 'one more, after all the others');
+
+    // Meanwhile somebody looks whether the cards are the same.
+    held = false;
+    let goOn = () => {};
+    const stands = new Promise<void>((r) => (goOn = r));
+    const usual = hardwareTest.run;
+    hardwareTest.run = async (args) => {
+      await stands;
+      return usual(args);
+    };
+    const another = testCard(asFailed(0));
+    assert.equal(await detectIfChanged(), false, 'nothing has changed, and that is known at once');
+    goOn();
+    assert.deepEqual(await another, YES);
+  });
+
+  test('a card that its last hardware test says doesn\'t work is tested with everything once it has passed', NVENC, async (t) => {
+    set(t, {}, null);
+    const cards = [nvidia(0), nvidia(1)];
+    let broken = true;
+    const commands = converter(t, (args) => (broken && args.join(' ').includes('cuda=cu:0') ? { ...fine, ok: false, error: 'Cannot load the driver', fps: null } : fine), cards);
+    await detectHardware();
+    const works = () => getDetectReport(false)!.methods.filter((m) => m.hwAccel === 'nvenc').map((m) => m.works);
+    assert.deepEqual(works(), [false, true]);
+    commands.length = 0;
+    assert.deepEqual(await testCard(asFailed(0)), { works: false, error: 'Cannot load the driver' });
+    assert.deepEqual([commands.length, works()], [1, [false, true]]);
+    broken = false;
+    assert.deepEqual(await testCard(asFailed(0)), YES);
+    await until('its result', () => works()[0]);
+    assert.ok(onCard(commands, 0) > 3);
+    assert.equal(onCard(commands, 1), 0);
+  });
+
+  test('a test of another card alone doesn\'t bring it back', NVENC, async (t) => {
+    set(t, {}, null);
+    let cards = [nvidia(0), nvidia(1)];
+    converter(t);
+    hardwareTest.cards = () => cards;
+    await detectHardware();
+    const [one, other] = [asFailed(0), asFailed(1)];
+    failedIn(t, one, other);
+    const aside = () => [one, other].map((c) => isAside(c.key));
+    await testDevices([other.deviceKey!]);
+    assert.deepEqual(aside(), [true, true]);
+    // With another driver it does, and that is for the one that has it.
+    cards = [nvidia(0), nvidia(1, '570.1')];
+    await testDevices([other.deviceKey!]);
+    assert.deepEqual(aside(), [true, false]);
+    // A test of everything does.
+    await detectHardware();
+    assert.deepEqual(aside(), [false, false]);
+  });
+}
+
+/* ------------------------------- until it is back ------------------------------- */
+
+const FILM: WorkKind = { codec: 'h264', above1080: false, hdr: false, burnIn: false };
+const flush = () => new Promise((r) => setImmediate(r));
+
+/** Vibe is running, by a clock that the test moves on. `answers`: what comes out when a card is tested. */
+function running(t: TestContext, answers: (c: CardRecord) => CardTest | Promise<CardTest>) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: T0 });
+  const usual = { ...cardTester };
+  const tested: [string, number][] = [];
+  const asks = async (c: CardRecord) => {
+    tested.push([c.key, (Date.now() - T0) / MIN]);
+    return answers(c);
+  };
+  Object.assign(cardTester, { here: asks, there: (_: string, c: CardRecord) => asks(c) });
+  let stop = watchCardsAside();
+  t.after(() => {
+    stop();
+    Object.assign(cardTester, usual);
+  });
+  return {
+    tested,
+    pass: async (minutes: number) => {
+      for (let i = 0; i < minutes * 4; i++) {
+        t.mock.timers.tick(MIN / 4);
+        await flush();
+      }
+    },
+    restart: async () => {
+      stop();
+      stop = watchCardsAside();
+      await flush();
+    },
+  };
+}
+
+test('a card is offered again when it has passed, and only its own figures are forgotten', async (t) => {
+  const devices = ['local:pci:a', 'local:pci:ab', 'local:cpu', 'worker:w1:pci:a'];
+  const learned = () => devices.map((d) => speedMemory.level(d, FILM, 1).faster);
+  for (const d of devices) speedMemory.learn(d, FILM, { faster: true }, 1, 1080);
+  t.after(() => speedMemory.clear());
+  let answer: CardTest = NO;
+  const { tested, pass } = running(t, () => answer);
+  const changes: boolean[] = [];
+  t.after(onCardChange(() => void changes.push(isAside(CARD.key))));
+  failedIn(t, CARD);
+  await flush();
+  assert.deepEqual([tested, learned(), changes], [[[CARD.key, 0]], [true, true, true, true], [true]]);
+  await pass(29);
+  assert.deepEqual([tested.map(([, at]) => at), isAside(CARD.key)], [[0, 1, 5], true]);
+  answer = YES;
+  await pass(1);
+  assert.deepEqual([tested.map(([, at]) => at), isAside(CARD.key), cardsAside(null)], [[0, 1, 5, 30], false, []]);
+  assert.deepEqual([learned(), changes], [[false, true, true, true], [true, false]]);
+  assert.equal(lines(/NVIDIA GeForce RTX 3060 \(local:pci:a\) is used again: it has passed its test/).length, 1);
+  await pass(120);
+  assert.equal(tested.length, 4, 'nothing is left to test');
+});
+
+test('two films fail on it at the same time: one line, one test', async (t) => {
+  let done = (_: CardTest) => {};
+  const { tested, pass } = running(t, () => new Promise<CardTest>((r) => (done = r)));
+  const [before, logged] = [listActivity(1, 0).total, lines(/is set aside/).length];
+  assert.deepEqual(failedIn(t, { ...CARD, name: 'Card 7' }, { ...IN_ANOTHER, name: 'Card 7' }), [true, false]);
+  await pass(10);
+  assert.equal(tested.length, 1, 'its test takes a while, and there is only one');
+  assert.equal(kept()!.film, CARD.film);
+  const { items, total } = listActivity(5, 0);
+  assert.deepEqual([total - before, items[0].type, items[0].severity, items[0].message], [1, 'transcoding', 'warning', 'Card 7 failed in a film and is set aside until it passes its test']);
+  const said = lines(/is set aside/).slice(logged);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /Card 7 \(local:pci:a\).*Generic error in an external library/, 'the converter\'s words are in the log');
+  done(YES);
+  await flush();
+  assert.equal(isAside(CARD.key), false);
+  // The computer is named when it is another one.
+  failedIn(t, { ...CARD, key: 'worker:w1:pci:a', computer: 'Garage' });
+  assert.equal(listActivity(1, 0).items[0].message, 'Garage: NVIDIA GeForce RTX 3060 failed in a film and is set aside until it passes its test');
+});
+
+test('at a start this server\'s cards are tested at once, a card that is held when its time is over', async (t) => {
+  let answer: CardTest = NO;
+  const { tested, pass, restart } = running(t, () => answer);
+  failedIn(t, CARD);
+  await pass(40);
+  assert.deepEqual(tested.splice(0).map(([, at]) => at), [0, 1, 5, 30]);
+  await restart();
+  assert.deepEqual(tested.splice(0).map(([, at]) => at), [40]);
+  answer = YES;
+  await pass(60);
+  assert.deepEqual([tested.splice(0).map(([, at]) => at), isAside(CARD.key)], [[100], false]);
+  failedIn(t, IN_ANOTHER);
+  await pass(10);
+  await restart();
+  await pass(49);
+  assert.deepEqual([tested, isAside(CARD.key)], [[], true]);
+  await pass(1);
+  assert.deepEqual([tested.map(([, at]) => at), isAside(CARD.key)], [[160], false]);
+});
+
+test('the test of a worker\'s card is due until its computer is back', async (t) => {
+  let answer: CardTest = 'unreachable';
+  const { tested, pass, restart } = running(t, () => answer);
+  const there = { ...CARD, key: 'worker:w1:pci:a', computer: 'Garage' };
+  failedIn(t, there);
+  await pass(60);
+  assert.ok(tested.length > 10 && tested.length <= 62, `asked ${tested.length} times in an hour`);
+  answer = NO;
+  await pass(1);
+  const [, last] = tested.at(-1)!;
+  assert.equal(kept(there.key)!.nextAt, T0 + (last + 60) * MIN);
+  const count = tested.length;
+  // A start of this server is none of the worker's.
+  await restart();
+  assert.equal(tested.length, count);
+});
+
+test('what a test finds out about a card that has failed anew in the meantime doesn\'t count', async (t) => {
+  const answers: ((r: CardTest) => void)[] = [];
+  const { tested, pass } = running(t, () => new Promise<CardTest>((r) => answers.push(r)));
+  failedIn(t, CARD);
+  await pass(1);
+  forgetCards('local:');
+  failedIn(t, IN_ANOTHER);
+  answers[0](YES);
+  await flush();
+  assert.deepEqual([isAside(CARD.key), tested.length], [true, 2], 'it gets a test of its own');
+  answers[1](YES);
+  await flush();
+  assert.equal(isAside(CARD.key), false);
+});
+
+test('a card that was replaced leaves nothing behind, and its entry uses the new one', (t) => {
+  const settings = advanced([entry('a', { gpuIndex: 0 })]);
+  set(t, settings);
+  failedIn(t, CARD, { ...CARD, key: 'worker:w1:pci:a', computer: 'Garage' });
+  const first = () => buildChain(getSettings().transcoding, wants(), { ...facts([]), report: getDetectReport(false), aside: isAside }).chain[0];
+  assert.equal(first().hw, 'none');
+  const now = [method({ deviceKey: 'pci:new', deviceName: 'NVIDIA GeForce RTX 4070' })];
+  setDetectReport(report(now, { incomplete: true, part: true }), []);
+  assert.equal(isAside(CARD.key), true, 'a report from the middle of a test needn\'t name every card');
+  setDetectReport(report(now), []);
+  assert.deepEqual([cardsAside(null), kept(), first().hw, first().label], [[], undefined, 'nvenc', 'NVIDIA GeForce RTX 4070']);
+  assert.equal(cardsAside('w1').length, 1, 'that says nothing about another computer');
+});
+
+test('a removed computer leaves nothing behind', (t) => {
+  const [gone, stays] = ['Attic', 'Cellar'].map((name) => reg.createWorker(name).worker.id);
+  t.after(() => reg.deleteWorker(stays));
+  failedIn(t, CARD, ...[gone, stays].map((id) => ({ ...CARD, key: `worker:${id}:pci:a`, computer: 'A computer' })));
+  assert.ok(reg.deleteWorker(gone));
+  assert.deepEqual([cardsAside(gone), kept(`worker:${gone}:pci:a`)], [[], undefined]);
+  assert.deepEqual([cardsAside(stays).length, cardsAside(null).length], [1, 1]);
+});
+
+after(() => void Object.assign(hardwareTest, usualTest));

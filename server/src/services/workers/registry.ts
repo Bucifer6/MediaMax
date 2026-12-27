@@ -15,6 +15,7 @@ import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
 import type { HwDetectReport, HwMethodResult, TranscodeWorkerInfo } from '@mediamax/shared';
+import { forgetCards, reportArrived } from '../cardsAside.js';
 import { methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
@@ -124,6 +125,7 @@ export function deleteWorker(id: string): boolean {
   const worker = before.find((r) => r.id === id);
   if (!worker) return false;
   save(before.filter((r) => r !== worker));
+  forgetCards(`worker:${id}:`);
   const c = connections.get(id);
   connections.delete(id);
   // (A copy: the end of a run can start the film's next one at once.)
@@ -330,6 +332,8 @@ export function saveReport(id: string, sent: HwDetectReport): void {
   const before = workerReport(id);
   const report = { ...sent, methods: sent.methods.map((m) => untilTested(m, before?.methods)) };
   update(id, { report });
+  // (As it was sent: what is only kept from before is no new test.)
+  reportArrived(id, sent);
   // Another card or driver may be in there: what films have found out about it says nothing any more. (A worker sends the
   // report it has whenever it connects, and several in the course of one test: those tell of some of its devices only.)
   if (!before || before.ranAt !== report.ranAt || !isDeepStrictEqual(before.ffmpeg, report.ffmpeg)) {

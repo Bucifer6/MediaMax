@@ -1,0 +1,268 @@
+/**
+ * Graphics cards that are set aside. One that has failed in a film gets no new conversion until it has passed a test of its own: one
+ * short conversion on that card alone. Meanwhile its computer's processor works in its place (gpuSelect.ts processorStandsIn).
+ *
+ * When it is tested: at once, after a few minutes, then every hour (retestTiming), and whenever Vibe starts. One that fails in
+ * another film within a day of passing has shown that its test says little: it is held, for an hour at first and then for twice as
+ * long each time, and isn't tested before that is over. A whole hardware test in which it works brings it back as well, and a new
+ * driver starts everything afresh.
+ *
+ * The first half is pure. The second keeps the list, in memory and in the settings, and has the cards tested while they are watched
+ * (watchCardsAside). Who tests them is said in cardTester: hwdetect.ts for this server's.
+ */
+import path from 'node:path';
+import type { HwAccel, HwDetectReport } from '@mediamax/shared';
+import { logger } from '../util/log.js';
+import { redactUrl } from '../util/redact.js';
+import { logActivity } from './activity.js';
+import { methodDeviceKey } from './gpuSelect.js';
+import { HW_LABELS } from './hwaccel.js';
+import { speedMemory } from './keepUp.js';
+import { getKv, setKv } from './settings.js';
+
+const log = logger('cards');
+const KV = 'transcodeCardsAside';
+
+/** A card that is set aside, or was until it passed its test. */
+export interface CardRecord {
+  /** ResolvedTarget.physicalKey: all that the card can do is set aside together. */
+  key: string;
+  /** The method with which it failed, and is tested. */
+  hwAccel: HwAccel;
+  /** What its computer's report calls it (null: it has no key there). */
+  deviceKey: string | null;
+  name: string;
+  driverVersion: string | null;
+  /** The converter's words. */
+  why: string;
+  /** A file of this server; null: an address, which may hold a password. */
+  film: string | null;
+  /** null: it passed, and is remembered for a day. */
+  since: number | null;
+  /** How many tests it has failed since then. */
+  tests: number;
+  nextAt: number | null;
+  passedAt: number | null;
+  /** How often in a row it has failed again within a day of passing. */
+  holds: number;
+  heldUntil: number | null;
+  /** `ranAt` of its computer's report when it failed. */
+  reportRanAt: string | null;
+}
+
+/** `computer`: the name of the worker it is in (null: this server). */
+export type FailedCard = Pick<CardRecord, 'key' | 'hwAccel' | 'deviceKey' | 'name' | 'driverVersion' | 'why' | 'film' | 'reportRanAt'> & { computer: string | null };
+
+/** 'busy': it couldn't be tried just now, as when there is no free place on it. 'unreachable': its computer is offline. */
+export type CardTest = { works: boolean; error: string | null } | 'busy' | 'unreachable';
+
+/** When a card is tested: `stepsMs` after it has failed, then every `thenMs`. (Chosen, not measured: to be changed here.) */
+export const retestTiming = { stepsMs: [0, 60_000, 300_000, 1_800_000], thenMs: 3_600_000, busyMs: 300_000, dayMs: 86_400_000, holdMs: 3_600_000, maxHoldMs: 86_400_000 };
+
+/* ------------------------------- the rules ------------------------------- */
+
+const anotherDriver = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && a !== b;
+
+/** It has failed in a film. `was`: what is still known of it. */
+export function cardFailed(was: CardRecord | undefined, card: FailedCard, now: number): CardRecord {
+  const { key, hwAccel, deviceKey, name, driverVersion, why, film, reportRanAt } = card;
+  // (Some films are too much for a card for good: the same one says nothing new about it.)
+  const again = was?.passedAt != null && now - was.passedAt < retestTiming.dayMs && (film === null || film !== was.film) && !anotherDriver(driverVersion, was.driverVersion);
+  const holds = again ? was.holds + 1 : 0;
+  const heldUntil = again ? now + Math.min(retestTiming.holdMs * 2 ** (holds - 1), retestTiming.maxHoldMs) : null;
+  return { key, hwAccel, deviceKey, name, driverVersion, why, film, reportRanAt, since: now, tests: 0, nextAt: heldUntil ?? now, passedAt: null, holds, heldUntil };
+}
+
+/** It has been tested, or couldn't be. */
+export function cardTested(was: CardRecord, result: CardTest, now: number): CardRecord {
+  if (was.since === null || result === 'unreachable') return was;
+  if (result === 'busy') return { ...was, nextAt: now + retestTiming.busyMs };
+  if (result.works) return { ...was, since: null, nextAt: null, heldUntil: null, passedAt: now };
+  const next = retestTiming.stepsMs.map((ms) => was.since! + ms).find((at) => at > now);
+  return { ...was, tests: was.tests + 1, nextAt: next ?? now + retestTiming.thenMs };
+}
+
+/** Vibe has started on its computer, perhaps because somebody has mended something there. */
+export function cardAtStart(was: CardRecord, now: number): CardRecord {
+  return was.since === null || (was.heldUntil !== null && now < was.heldUntil) ? was : { ...was, nextAt: now };
+}
+
+/* ------------------------------- the list ------------------------------- */
+
+/** How the keys of a computer's cards begin. */
+const cardsOf = (workerId: string | null) => (workerId ? `worker:${workerId}:` : 'local:');
+const workerOf = (key: string): string | null => /^worker:([^:]+):/.exec(key)?.[1] ?? null;
+
+const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+const number = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** A stored record, whatever has become of it there; null: nothing can be made of it. */
+function readRecord(stored: unknown): CardRecord | null {
+  const r = (stored && typeof stored === 'object' ? stored : {}) as Record<keyof CardRecord, unknown>;
+  const [key, since, passedAt] = [text(r.key), number(r.since), number(r.passedAt)];
+  if (!key || typeof r.hwAccel !== 'string' || !Object.hasOwn(HW_LABELS, r.hwAccel) || (since === null && passedAt === null)) return null;
+  return {
+    key, hwAccel: r.hwAccel as HwAccel, deviceKey: text(r.deviceKey), name: text(r.name) ?? key, driverVersion: text(r.driverVersion), why: text(r.why) ?? '', film: text(r.film), reportRanAt: text(r.reportRanAt),
+    since, tests: number(r.tests) ?? 0, nextAt: since === null ? null : number(r.nextAt) ?? since, passedAt, holds: number(r.holds) ?? 0, heldUntil: number(r.heldUntil),
+  };
+}
+
+let known: Map<string, CardRecord> | null = null;
+/** By key. Every start of a conversion asks, so the stored list is read only once. */
+function cards(): Map<string, CardRecord> {
+  if (!known) {
+    const stored = getKv<unknown>(KV, []);
+    known = new Map((Array.isArray(stored) ? stored : []).flatMap((x) => readRecord(x) ?? []).map((c) => [c.key, c]));
+  }
+  return known;
+}
+
+/** Writes to the database. When that fails (the disk is full) the film that has just lost its card goes on all the same. */
+function write(what: () => void) {
+  try {
+    what();
+  } catch (e) {
+    log.warn(`Could not save which graphics cards are set aside: ${(e as Error).message}`);
+  }
+}
+
+/** Keep the list as it is now, without those that passed more than a day ago. */
+function store() {
+  const now = Date.now();
+  for (const c of [...cards().values()]) if (c.passedAt !== null && now - c.passedAt >= retestTiming.dayMs) cards().delete(c.key);
+  write(() => setKv(KV, [...cards().values()]));
+}
+
+const listeners = new Set<() => void>();
+/** Hear when a card is set aside and when one is back. Call what this answers to hear no more. */
+export function onCardChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+const tell = () => {
+  for (const hear of listeners) hear();
+};
+
+export const isAside = (key: string): boolean => (cards().get(key)?.since ?? null) !== null;
+
+/** The cards of one computer that are set aside now (null: this server's). */
+export const cardsAside = (workerId: string | null): CardRecord[] => [...cards().values()].filter((c) => c.since !== null && c.key.startsWith(cardsOf(workerId)));
+
+/** A card has failed in a film: it is offered to nobody until it works again. false: it already was set aside, or it is a processor. */
+export function setAside(card: FailedCard): boolean {
+  if (card.hwAccel === 'none' || card.key.endsWith(':cpu') || isAside(card.key)) return false;
+  const c = cardFailed(cards().get(card.key), {
+    ...card, why: redactUrl(card.why).trim().slice(0, 300), film: card.film && path.isAbsolute(card.film) ? card.film : null,
+  }, Date.now());
+  cards().set(c.key, c);
+  store();
+  const held = c.heldUntil ? `, and not before ${new Date(c.heldUntil).toISOString()} since it has failed again within a day of passing` : '';
+  log.warn(`${c.name} (${c.key}) failed in a film and is set aside until it passes its test${held}: ${c.why}`);
+  write(() => logActivity('transcoding', `${card.computer ? `${card.computer}: ` : ''}${c.name} failed in a film and is set aside until it passes its test`, { severity: 'warning' }));
+  tell();
+  look();
+  return true;
+}
+
+/** Nothing is known of this card any more. `what`: what that means for one that was set aside. */
+function forget(c: CardRecord, what: string) {
+  cards().delete(c.key);
+  store();
+  if (c.since !== null) back(c, what);
+}
+
+/** It isn't set aside any more. */
+function back(c: CardRecord, what: string) {
+  // (What films found out about its speed may be from when it was already failing.)
+  speedMemory.clear(`${c.key}|`);
+  log.info(`${c.name} (${c.key}) ${what}`);
+  tell();
+}
+
+/** One more thing is known of a card that is set aside: `result`, found out by `test`. */
+function learned(c: CardRecord, result: CardTest, test: string) {
+  const now = cardTested(c, result, Date.now());
+  if (now === c) return;
+  cards().set(c.key, now);
+  store();
+  if (now.since === null) back(c, `is used again: it has passed ${test}`);
+  else log.debug(`${c.name} (${c.key}) stays set aside: ${result === 'busy' ? 'it couldn\'t be tried just now' : (result as { error: string | null }).error}. Its next test is at ${new Date(now.nextAt!).toISOString()}`);
+}
+
+/**
+ * A computer's report has come (null: this server's). Workers send the one they have each time they connect, so what counts is
+ * whether it is another one than when the card failed. (By its time, but never whether that is later: each computer has its own clock.)
+ */
+export function reportArrived(workerId: string | null, report: HwDetectReport): void {
+  const prefix = cardsOf(workerId);
+  for (const c of [...cards().values()].filter(({ key }) => key.startsWith(prefix))) {
+    const device = c.deviceKey ?? c.key.slice(prefix.length);
+    const its = report.methods.filter((m) => (m.deviceKey || m.available) && methodDeviceKey(m, report.platform) === device);
+    // (Of a card that waits for its turn, or hangs, a report still tells what an earlier test has found.)
+    const works = its.find((m) => m.hwAccel === c.hwAccel && m.works && !m.incomplete);
+    if (!its.length && !report.incomplete) forget(c, 'is no longer set aside: its computer has another card now, or none');
+    else if (works && anotherDriver(works.driverVersion, c.driverVersion)) forget(c, 'is used again: it works with another driver');
+    else if (works && report.ranAt !== c.reportRanAt) learned(c, { works: true, error: null }, 'a new hardware test');
+  }
+}
+
+/** Forget all cards whose key begins like this: 'worker:<id>:' when a computer is removed. */
+export function forgetCards(prefix: string): void {
+  const gone = [...cards().values()].filter((c) => c.key.startsWith(prefix));
+  if (!gone.length) return;
+  for (const c of gone) cards().delete(c.key);
+  store();
+  tell();
+}
+
+/* ------------------------------- their tests ------------------------------- */
+
+/** Test one card, on this server or on a worker. (Said by those who can: they need this module, so it can't ask for them.) */
+export const cardTester: { here(c: CardRecord): Promise<CardTest>; there(workerId: string, c: CardRecord): Promise<CardTest> } = {
+  here: async () => 'unreachable',
+  there: async () => 'unreachable',
+};
+
+/** At least this often is looked for tests that are due: a computer that was offline can be back, and this one can have slept. */
+const LOOK_MS = 60_000;
+/** Start the tests that are due, while the cards are watched. */
+let look = () => {};
+
+/** Vibe has started: from now on the cards that are set aside are tested whenever it is time. Call what this answers to end it. */
+export function watchCardsAside(): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  const underTest = new Set<string>();
+  const run = async (c: CardRecord) => {
+    const workerId = workerOf(c.key);
+    let result: CardTest;
+    try {
+      result = await (workerId ? cardTester.there(workerId, c) : cardTester.here(c));
+    } catch (e) {
+      result = { works: false, error: (e as Error).message };
+    }
+    underTest.delete(c.key);
+    // (In the meantime it can have come back, and even have failed again: then this says nothing about it.)
+    const now = cards().get(c.key);
+    if (now && now.since === c.since) learned(now, result, 'its test');
+    if (result !== 'unreachable' && look === mine) mine();
+  };
+  const mine = () => {
+    clearTimeout(timer);
+    const now = Date.now();
+    const waiting = [...cards().values()].flatMap((c) => (c.nextAt === null ? [] : [{ c, inMs: c.nextAt - now }]));
+    for (const { c, inMs } of waiting) {
+      if (inMs > 0 || underTest.has(c.key)) continue;
+      underTest.add(c.key);
+      void run(c);
+    }
+    if (waiting.length) timer = setTimeout(mine, Math.min(LOOK_MS, ...waiting.map((w) => w.inMs).filter((ms) => ms > 0))).unref();
+  };
+  const start = Date.now();
+  for (const c of cardsAside(null)) cards().set(c.key, cardAtStart(c, start));
+  look = mine;
+  mine();
+  return () => {
+    if (look === mine) look = () => {};
+    clearTimeout(timer);
+  };
+}
