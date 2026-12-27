@@ -1,7 +1,14 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.62
+version: 1.0.63
 ---
+
+**Des sous-titres et un son qui correspondent au fichier · 1.0.63**
+
+- **Un film ou un épisode que vous avez modifié est lu avec les pistes qu’il contient maintenant.** Quand un outil retirait des sous-titres d’un fichier, ou quand vous remplaciez le fichier, Vibe continuait à proposer les anciens sous-titres jusqu’à l’analyse suivante, et ils ne se chargeaient pas. Désormais, Vibe remarque le changement quand vous appuyez sur **Lecture** et relit d’abord le fichier. Le son ou les sous-titres que vous aviez choisis sont retrouvés. S’ils n’y sont plus, vos réglages de langue décident.
+- **Un film encore en cours de copie quand Vibe l’a analysé** peut être lu dès que la copie est terminée, sans nouvelle analyse.
+- **Certaines choses attendent toujours l’analyse suivante :** DLNA et Play To, ainsi que les chansons et les clips musicaux que vous avez modifiés. Pour le faire maintenant, appuyez sur **Analyser** à côté de la bibliothèque dans **Administration → Bibliothèques**.
+- **La reprise d’un téléchargement ou d’une lecture directe fonctionne avec tous les fichiers.** Avec environ 1 fichier sur 2 000, tout recommençait au début.
 
 **Les films et séries supprimés quittent aussitôt votre bibliothèque · 1.0.62**
 
