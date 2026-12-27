@@ -13,6 +13,8 @@ import net, { type AddressInfo, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
@@ -403,12 +405,20 @@ test('an upload that the converter doesn\'t finish is never sent, and holds up n
 });
 
 test('an upload that is larger than the server takes is read to its end and left out', async () => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
   const server = await serverWith();
   const { to, put, run } = await relayTo(server.url);
   const piece = Buffer.alloc(4 * 1024 * 1024);
+  const before = process.memoryUsage().arrayBuffers;
   const large = to(`${API}/out/${OUT}/seg0.ts`, { method: 'PUT' });
   const answered = once(large, 'response');
   for (let sent = 0; sent <= MAX_UPLOAD; sent += piece.length) if (!large.write(piece)) await once(large, 'drain');
+  await until('it to be left out', () => /seg0\.ts/.test(recentLogLines(1)[0] ?? ''));
+  await until('its memory to be free again, although the converter hasn\'t finished it', () => {
+    gc();
+    return process.memoryUsage().arrayBuffers - before < MAX_UPLOAD / 8;
+  }, 4000);
   large.end();
   assert.equal((await answered)[0].statusCode, 413);
   await put('seg1.ts', 'x');
@@ -675,6 +685,53 @@ test('a relay alone doesn\'t keep the program going', async () => {
   const relay = await Relay.start('http://127.0.0.1:1');
   cleanup.push(() => relay.close());
   assert.deepEqual(keeping(), before);
+});
+
+/** Lines and clocks that this program has, apart from the server's listener. (Those of the test before can still be about to end.) */
+const linesAndClocks = () => process.getActiveResourcesInfo().filter((kind) => /TCPSocket|Timeout/.test(kind));
+const noneLeft = () => until('no line and no clock to be left', () => !linesAndClocks().length, 4000);
+
+for (const what of ['run', 'relay'] as const) {
+  for (const [when, does] of [['on their lines', { line: 'silent', after: 1000 }], ['between two tries', { status: 503 }]] as [string, Does][]) {
+    test(`a ${what} is closed while its film and an upload are ${when}: no line to the server is left, and no clock`, async () => {
+      relayTiming.againMs = 60_000;
+      const server = await serverWith();
+      server.onFilm = server.onUpload = () => does;
+      await noneLeft();
+      const { relay, run, get, put, status } = await relayTo(server.url);
+      const film = get();
+      assert.equal(await put('seg0.ts', 'x'), 200);
+      const { underWay } = server;
+      const lines = when === 'on their lines' ? 1 : 0;
+      await until('both', () => server.requests.length === 2 && underWay.film === lines && underWay.uploads === lines);
+      await sleep(100);
+      assert.ok(linesAndClocks().length >= 2);
+      (what === 'run' ? run : relay).close();
+      await until('the server to be rid of both', () => underWay.film === 0 && underWay.uploads === 0, 4000);
+      assert.equal((await film).whole, false);
+      await noneLeft();
+      assert.equal(server.requests.length, 2);
+      assert.equal(await status('GET', '/'), what === 'run' ? 404 : 0, 'the relay listens for as long as it isn\'t closed itself');
+    });
+  }
+}
+
+test('what the converter and the server have whole leaves no line and no clock behind', async () => {
+  const server = await serverWith();
+  const { run, get, put } = await relayTo(server.url);
+  assert.ok((await get()).body.equals(FILM));
+  await put('seg0.ts', 'x');
+  await run.sent();
+  await noneLeft();
+});
+
+test('an error of its listener is in the log, each time, and it goes on', async () => {
+  const server = await serverWith();
+  const { relay, get } = await relayTo(server.url);
+  const { listener } = relay as unknown as { listener: http.Server };
+  for (const code of ['EMFILE', 'ENFILE']) listener.emit('error', Object.assign(new Error(`accept ${code}`), { code }));
+  assert.deepEqual(recentLogLines(2).map((l) => /\[WARN\] relay: .*accept (\w+)/.exec(l)?.[1]), ['EMFILE', 'ENFILE']);
+  assert.ok((await get()).body.equals(FILM));
 });
 
 /* ------------------- what a run waits for, and its end ------------------- */

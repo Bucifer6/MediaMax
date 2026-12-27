@@ -7,6 +7,7 @@
  * It answers only for runs that are open, passes on nothing but their film and their uploads, and follows no redirect. The tokens in
  * the addresses are secrets, so none of its lines in the log names an address.
  */
+import { once } from 'node:events';
 import http from 'node:http';
 import https from 'node:https';
 import net, { type AddressInfo } from 'node:net';
@@ -375,6 +376,8 @@ class Sending {
     const i = this.uploads.indexOf(upload);
     if (i < 0) return;
     this.uploads.splice(i, 1);
+    // (The converter can still be at it for a long time, and its request keeps the upload.)
+    if (!upload.whole) upload.pieces.length = 0;
     this.shared.release(upload.size);
     if (this.empty) this.on.empty();
     else this.send();
@@ -562,10 +565,10 @@ export class Relay {
   static async start(server: string): Promise<Relay> {
     // An upload takes as long as the converter needs for the part, and that can be paused in the middle of it. (Node breaks off
     // a request that isn't whole after 5 minutes.)
-    const listener = http.createServer({ requestTimeout: 0 });
-    await new Promise<void>((resolve, reject) => listener.once('error', reject).listen(0, '127.0.0.1', resolve));
-    // It doesn't keep the program going.
-    listener.unref();
+    const listener = http.createServer({ requestTimeout: 0 }).listen(0, '127.0.0.1');
+    await once(listener, 'listening');
+    // A connection that it couldn't take is no reason to end the program with all its runs. (Nor does it keep the program going.)
+    listener.on('error', (e) => log.warn(`A converter couldn't be let in: ${e.message}`)).unref();
     return new Relay(server, listener);
   }
 
