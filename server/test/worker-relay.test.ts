@@ -12,6 +12,7 @@ import https from 'node:https';
 import net, { type AddressInfo, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import tls from 'node:tls';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -91,7 +92,8 @@ async function serverWith(film = FILM) {
       'content-length': to - from, 'content-type': 'video/x-matroska', 'accept-ranges': 'bytes', 'last-modified': s.written,
       ...(first && { 'content-range': `bytes ${from}-${to - 1}/${s.film.length}` }),
     });
-    if (does === 'answers' || (typeof does === 'object' && 'piece' in does)) return void res.end(req.method === 'HEAD' ? undefined : s.film.subarray(from, to));
+    if (req.method === 'HEAD') return void res.end();
+    if (does === 'answers' || (typeof does === 'object' && 'piece' in does)) return void Readable.from(inPieces(s.film.subarray(from, to))).pipe(res);
     if (typeof does === 'object' && 'rest' in does) {
       res.write(s.film.subarray(from, from + does.first));
       return void does.rest.then(() => res.end(s.film.subarray(from + does.first, to)));
@@ -128,6 +130,11 @@ async function serverWith(film = FILM) {
   });
   const { port, cut } = await listens(server);
   return Object.assign(s, { url: `http://127.0.0.1:${port}`, cut });
+}
+
+/** As a file is read. Windows takes any one write whole, however long it is, so the server would be done with it before anybody has it. */
+function* inPieces(film: Buffer) {
+  for (let at = 0; at < film.length; at += 65_536) yield film.subarray(at, at + 65_536);
 }
 
 /** Until the end of the test. */
@@ -180,6 +187,18 @@ async function relayTo(url: string) {
     over: () => heard.filter((h) => h.startsWith('over')),
   };
 }
+/** The bytes from which the film was asked for. */
+const starts = (asked: string[]) => asked.map((a) => Number(/^bytes=(\d+)-/.exec(a)?.[1] ?? 0));
+/** Until a converter that is stopped is given nothing more. (On Windows what is on its way to it still grows a little, for some seconds.) */
+async function atRest(count: () => number, ms: number, why: string, first = () => {}) {
+  for (let tries = 0; tries < 12; tries++) {
+    first();
+    const before = count();
+    await sleep(ms);
+    if (count() === before) return;
+  }
+  assert.fail(why);
+}
 const names = (uploads: { name: string; status: number }[]) => uploads.map((u) => `${u.name} ${u.status}`);
 
 /* ------------------------------- the film ------------------------------- */
@@ -193,8 +212,10 @@ for (const line of ['closed', 'reset', 'silent'] as const) {
     const film = await get('bytes=1000-');
     assert.deepEqual([film.status, film.whole, film.body.equals(FILM.subarray(1000))], [206, true, true]);
     assert.equal(film.headers['content-range'], `bytes 1000-${FILM.length - 1}/${FILM.length}`);
-    // (What had arrived just before a reset can be lost with it, on Windows.)
-    if (line !== 'reset') assert.deepEqual(server.asked.slice(0, 5), ['bytes=1000-', 'bytes=701000- if', 'bytes=1401000- if', 'bytes=1401000- if', 'bytes=1401000- if']);
+    // What the converter had no room for yet is lost with its line, and comes again: never more than that. A silent line loses nothing.
+    const from = starts(server.asked);
+    assert.ok(from[0] === 1000 && from.every((byte, n) => !n || (byte >= from[n - 1] && byte <= from[n - 1] + 700_000)), `${server.asked}`);
+    if (line === 'silent') assert.deepEqual(server.asked, ['bytes=1000-', 'bytes=701000- if', 'bytes=1401000- if', 'bytes=1401000- if', 'bytes=1401000- if']);
     assert.deepEqual(over(), []);
   });
 }
@@ -227,7 +248,9 @@ test('an answer in mid-film that brings less than was asked for is no end of the
   server.onFilm = (n) => (n ? { piece: 1_000_000 } : { line: 'closed', after: 700_000 });
   const { get } = await relayTo(server.url);
   assert.ok((await get()).body.equals(FILM));
-  assert.deepEqual(server.asked, ['all', 'bytes=700000- if', 'bytes=1700000- if', 'bytes=2700000- if']);
+  const [, second] = starts(server.asked);
+  assert.ok(second > 0 && second <= 700_000, `${second}`);
+  assert.deepEqual(server.asked, ['all', ...[0, 1_000_000, 2_000_000].map((more) => `bytes=${second + more}- if`)]);
 });
 
 for (const [what, end] of [['cut by the server', ({ server }) => server.cut()], ['given up with the control connection', ({ relay }) => relay.newLine(null)]] as [string, (o: { server: Awaited<ReturnType<typeof serverWith>>; relay: Awaited<ReturnType<typeof Relay.start>> }) => void][]) {
@@ -239,12 +262,11 @@ for (const [what, end] of [['cut by the server', ({ server }) => server.cut()], 
     await sleep(1500);
     assert.deepEqual([server.asked, server.underWay.film], [['all'], 1]);
     relayTiming.stillMs = usual.stillMs;
-    end({ server, relay });
-    await sleep(300);
-    assert.equal(server.asked.length, 1);
+    await atRest(() => server.asked.length, 300, 'the film is asked for although the converter takes nothing', () => end({ server, relay }));
+    const { length } = server.asked;
     film.resume();
     await until('all of the film', () => film.bytes === LONG_FILM.length);
-    assert.equal(server.asked.length, 2);
+    assert.equal(server.asked.length, length + 1);
   });
 }
 
@@ -752,11 +774,9 @@ test('a line that only drips and a converter that takes nothing are told apart',
   server.onFilm = () => 'answers';
   await stopped();
   await until('the converter', () => run.waitsFor === 'converter', 4000);
+  // Once it has been given all that fits on the way to it, and takes nothing.
+  await atRest(() => heard.length, 800, 'signs of life of one that hangs');
   assert.equal(heard.at(-1), 'alive converter');
-  // It has been given all that fits on the way to it, and takes nothing.
-  const { length } = heard;
-  await sleep(800);
-  assert.deepEqual(heard.slice(length), [], 'no sign of life of one that hangs');
 
   // A finished part that doesn't get away.
   server.onUpload = () => ({ line: 'silent' });
@@ -803,6 +823,8 @@ test('sent: nothing is wanted of the run any more', async () => {
   await sleep(2 * relayTiming.settleMs);
   run.close();
   await sent;
+  // (One that was on its way just then can still arrive.)
+  await sleep(50);
   const { length } = server.requests;
   await sleep(100);
   assert.equal(server.requests.length, length);
