@@ -44,13 +44,16 @@ freeSpace.bytes = (dir) => {
   asked.push(dir);
   return free;
 };
-/** The files looked for, and those whose disk answers only after something else. */
+/** The copies looked for, and the files whose disk answers only after something else. */
 const looked: string[] = [];
 const answersAfter = new Map<string, Promise<unknown>>();
 const stat = diskCheck.stat;
 diskCheck.stat = (file) => {
-  looked.push(file);
-  return (answersAfter.get(file) ?? Promise.resolve()).then(() => stat(file));
+  // (The main files aren't on the disk.)
+  if (!file.startsWith('/nowhere/')) looked.push(file);
+  // Its date and size are those of the last scan: a file that has changed since would be read again.
+  const { size, mtime } = db.get('SELECT size, mtime FROM media WHERE path = ?', file)!;
+  return (answersAfter.get(file) ?? Promise.resolve()).then(() => stat(file)).then((st) => Object.assign(st, { size, mtimeMs: mtime }));
 };
 const WAIT = diskCheck.waitMs;
 /** What the tests let a job write. */
