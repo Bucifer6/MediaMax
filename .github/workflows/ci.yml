@@ -31,6 +31,29 @@ jobs:
       - run: npm test
       - run: npm run build -w server
 
+  # The line between a server and a worker breaks for a while and comes back, while players watch films that the worker converts
+  # with the shipped ffmpeg. Only for pull requests, which is once for each push to one: what reaches main has been through it.
+  # When films aren't ready in time ("enough film: not within 60 s"), this machine is too slow for so many cases side by side:
+  # give it fewer (--at-once), not more time. The token is for the GitHub API's rate limit (fetch-ffmpeg.mjs).
+  worker-drops:
+    name: Worker line drops
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: node scripts/fetch-ffmpeg.mjs --target linux-x64 --out build/ffmpeg
+      - run: npm ci
+      - run: npm run build -w shared
+      - run: npm run build -w server
+      - run: node scripts/worker-drops.mjs short
+
   windows-paths:
     name: Windows library path checks
     runs-on: windows-latest
@@ -78,7 +101,7 @@ jobs:
           TMP: ${{ runner.temp }}
         run: |
           node --disable-warning=ExperimentalWarning --import tsx --import ./test/setup.ts --test --test-concurrency=2 --test-reporter=tap \
-            test/{pause-control,pause-keys,film-form,film-runs,film-job,film-headers,film-header-per-part,film-job-failures,film-requests,film-in-hand,film-away,film-away-job,film-start-again,film-cut-short,film-disk-full,film-source-lost,room,room-jobs,room-converter,keep-up,keep-up-job,keep-up-auto,keep-up-memory,read-test,remote-workers,worker-socket,worker-relay,hwdetect-tools,hardware-test,gpu-select,cards-aside}.test.ts \
+            test/{pause-control,pause-keys,film-form,film-runs,film-job,film-headers,film-header-per-part,player-headers,film-job-failures,film-requests,film-in-hand,film-away,film-away-job,film-start-again,film-cut-short,film-disk-full,film-source-lost,room,room-jobs,room-converter,keep-up,keep-up-job,keep-up-auto,keep-up-memory,read-test,remote-workers,worker-socket,worker-relay,hwdetect-tools,hardware-test,gpu-select,cards-aside}.test.ts \
             | tee "$RUNNER_TEMP/film-tests.txt"
           if ! grep -Eq '^# skipped 0\s*$' "$RUNNER_TEMP/film-tests.txt"; then
             echo "::error::Tests were skipped on Windows."

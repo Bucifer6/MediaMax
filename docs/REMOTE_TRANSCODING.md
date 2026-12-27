@@ -244,3 +244,23 @@ An end-to-end run in CI-like conditions (no GPU): a server and a worker as two p
 worker's CPU (segments fetched by the player, dashboard naming the worker), then the worker killed mid-stream and the
 stream continuing on the server from the next segment. GPU paths on a worker use the same pipeline builders as local
 GPUs and its own detect report; they were not run on real remote GPUs here.
+
+For 1.0.62, on one computer with 4 processor threads and no GPU, with the FFmpeg that comes with Vibe:
+
+- **The line breaks** (`scripts/worker-drops.mjs`; CI runs `short` for pull requests). 16 cases of 2 s and 30 s, and 6 of 5 minutes: closed,
+  silent, or closed at the worker's side only. All films came through with every picture and without a decoder error. The picture
+  stood still only in films that have one stream header and had to be started again: for 0.7 s at most.
+- **A film that changes its encoder, in Chromium** (HEVC with FLAC sound, 720p; stand-ins for two graphics cards). From AV1 to H.264, on to
+  another H.264 encoder, and over both changes again after a skip back: at most 0.15 s between two pictures. The same in Auto with a
+  step down to 360p and up again to 720p, also over a line with a latency of 300 ms: 0.12 s. With one header for the whole film the
+  picture stops for good at the first change; that is why the server has such a player start again instead (2.3 s).
+- **A start again in mid-film**: one stop of 1.7 s, then the same file, quality, sound track, subtitle and place, without a message.
+- **A part that takes 16 s**: the web app asks for it again after 10 s, and the film goes on by itself.
+- **An evening**: 14 films of 72 s through one worker, the last six two at a time, with 18 breaks of 2 to 25 s. Every picture came. One
+  film stood still for 11 s: its line went silent as it began. At the end no converter, no segment and no connection of a film
+  was left. After 10, 20 and 30 films with a break each, the server had 215 MB and the worker 114 to 116 MB.
+- **HTTPS** with a certificate of an authority of our own (`NODE_EXTRA_CA_CERTS`): a film comes through; a certificate for another
+  name, or of an unknown authority, is refused. The same with the packaged program for Linux.
+- **What it can't do**: a worker that gets a film more slowly than it plays (0.65 times) leaves the picture standing for about 2 s
+  after every 4 s. Auto then goes down in size, as it does on a slow connection of its own. That doesn't help, because the worker
+  needs the same film for a smaller picture, and cost one stop of 37 s here.

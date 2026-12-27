@@ -27,8 +27,8 @@ import { sleep } from './screenshots/lib/server.mjs';
 const USAGE = `node scripts/worker-drops.mjs <short|long|<how>:<seconds>[:<film>]> [options]
 
 Cases
-  short       the line breaks for 2 s and for 30 s (takes about 4 minutes)
-  long        it breaks for 5 minutes (takes about 6 minutes)
+  short       the line breaks for 2 s and for 30 s (takes about 6 minutes)
+  long        it breaks for 5 minutes (takes about 13 minutes)
   <how>       closed         both sides are closed, and new connections are refused
               silent         nothing is closed, and nothing passes
               closed-worker  only the worker's side is closed: the server isn't told
@@ -40,19 +40,21 @@ Cases
 Options
   --root <folder>     the checkout (built) or unpacked release to try (default: this checkout)
   --ffmpeg <folder>   where its ffmpeg and ffprobe are (default: beside a release, build/ffmpeg, else the installed ones)
-  --work <folder>     keep the logs and films in a new folder in here (default: a temporary folder, removed at the end)`;
+  --work <folder>     keep the logs and films in a new folder in here (default: a temporary folder, removed at the end)
+  --at-once <number>  how many cases run side by side (default: 4; fewer when films aren't ready in time)`;
 
 const HOWS = ['closed', 'silent', 'closed-worker'];
 const FILMS = ['little', 'other', 'little-other'];
-const cases = (seconds, hows, films) => films.flatMap((film) => hows.map((how) => ({ how, seconds, film })));
+/** Those with `other` give the computer the most to do, so they aren't next to each other. */
+const cases = (seconds, hows, films) => hows.flatMap((how) => films.map((film) => ({ how, seconds, film })));
 const SETS = {
   // With 60 s ready no player asks for a missing part while the line is broken for 30 s, but with little ready it does. Only
   // then the server has to tell a line that is silent from a converter that is stuck.
   short: [...cases(30, HOWS, [undefined, 'other']), ...cases(30, ['closed', 'silent'], ['little', 'little-other']), ...cases(2, HOWS, [undefined, 'other'])],
   long: cases(300, HOWS, [undefined, 'other']),
 };
-/** So many cases run side by side, each with its own server and worker. */
-const SIDE_BY_SIDE = 6;
+/** So many cases run side by side, each with its own server and worker, unless --at-once says otherwise. */
+const SIDE_BY_SIDE = 4;
 
 /** The film: 15 minutes with a constant rate, so that the go-between's limit means the same everywhere in it. */
 const FILM_MINUTES = 15;
@@ -89,9 +91,11 @@ const PLAYING_AGAIN_S = 10;
 
 function readArguments() {
   try {
-    const { values, positionals } = parseArgs({ allowPositionals: true, options: Object.fromEntries(['root', 'ffmpeg', 'work'].map((o) => [o, { type: 'string' }])) });
+    const { values, positionals } = parseArgs({ allowPositionals: true, options: Object.fromEntries(['root', 'ffmpeg', 'work', 'at-once'].map((o) => [o, { type: 'string' }])) });
     if (positionals.length !== 1) throw new Error('One case or set of cases, please');
-    return { options: values, wanted: SETS[positionals[0]] ?? [readCase(positionals[0])] };
+    const atOnce = Number(values['at-once'] ?? SIDE_BY_SIDE);
+    if (!Number.isInteger(atOnce) || atOnce < 1) throw new Error('--at-once takes a whole number, 1 or more');
+    return { options: values, atOnce, wanted: SETS[positionals[0]] ?? [readCase(positionals[0])] };
   } catch (e) {
     console.error(`${e.message}\n\n${USAGE}`);
     process.exit(1);
@@ -108,7 +112,7 @@ function readCase(text) {
   return { how, seconds, film };
 }
 
-const { options, wanted } = readArguments();
+const { options, atOnce, wanted } = readArguments();
 const root = path.resolve(options.root ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
 
 /* -------------------------------- processes -------------------------------- */
@@ -713,7 +717,7 @@ async function main() {
   say(`Making the film and pairing a worker in ${work}`);
   const base = await prepare(path.join(work, 'base'));
   const waiting = [...wanted];
-  await Promise.all(Array.from({ length: SIDE_BY_SIDE }, async () => {
+  await Promise.all(Array.from({ length: atOnce }, async () => {
     while (waiting.length && !halt.forGood) await breakLine(base, waiting.shift());
   }));
 }
