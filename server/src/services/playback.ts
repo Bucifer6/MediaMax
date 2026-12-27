@@ -17,7 +17,7 @@ import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, onDisk } from '../util/onDisk.js';
 import { TranscodeJob, basicCardAside, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, settleForm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
-import { isAside, onCardChange } from './cardsAside.js';
+import { deviceAside, onCardChange } from './cardsAside.js';
 import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
 import { conversionTest } from './pauseControl.js';
@@ -641,23 +641,31 @@ export function outputMaxHeight(p: Pick<DeviceProfile, 'maxWidth' | 'maxHeight' 
   return limits.length ? Math.max(2, Math.floor(Math.min(...limits) / 2) * 2) : null;
 }
 
-/** Output codec for a transcode: HEVC/AV1 with the hardware encoder when the client plays it (see chooseVideoCodec). */
-export function transcodeCodecFor(profile: DeviceProfile | undefined) {
+/**
+ * Output codec for a transcode: HEVC/AV1 with the hardware encoder when the client plays it (see chooseVideoCodec). `film`: what is to
+ * be converted, for the entries that are only there for some films.
+ */
+export function transcodeCodecFor(profile: DeviceProfile | undefined, film?: TranscodeOptions) {
   const t = getSettings().transcoding;
   const base = { clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'], allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false };
   if (t.mode !== 'advanced') return basicCardAside(t) ? 'h264' : chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
   // Advanced: a codec is possible when any enabled entry allows it and can encode it (the job picks the entry).
   // A worker's entry is judged by that worker's own report and ffmpeg (as selectChain does), and only while it is online.
-  // One whose card is set aside makes H.264, on the processor.
   const report = getDetectReport();
   const entries = configuredTargets(t).filter((x) => !x.workerId || workerOnline(x.workerId)).map((x) => {
     const wr = x.workerId ? workerReport(x.workerId) : null;
     const rt = resolveTarget(x, x.workerId ? wr : report, t, x.workerId ? wr?.platform ?? process.platform : process.platform);
     const works = (c: TranscodeVideoCodec) => (x.workerId ? workerEncoderWorks(rt.hw, c, rt.method, wr) : encoderWorksOn(rt.hw, c, rt.method));
     return { rt, works, allowed: x.conditions?.codecs };
-  }).filter((e) => !isAside(e.rt.physicalKey));
-  if (!entries.some((e) => e.rt.hw !== 'none')) return 'h264';
-  return chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => entries.some((e) => entryCodec(e.rt.hw, c, e.works, e.allowed) === c) });
+  });
+  const plan = (among: typeof entries) => (!among.some((e) => e.rt.hw !== 'none') ? 'h264'
+    : chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => among.some((e) => entryCodec(e.rt.hw, c, e.works, e.allowed) === c) }));
+  const codec = plan(entries);
+  const inUse = entries.filter((e) => !deviceAside(e.rt));
+  if (inUse.length === entries.length) return codec;
+  // An entry whose card is set aside makes H.264, on the processor. But with CPU fallback off and nothing else left for this film the
+  // card is used all the same (buildChain), for what it always makes: an entry for HEVC alone would otherwise be left out after all.
+  return film && deviceAside(firstTarget({ ...film, videoCodec: codec })) ? codec : plan(inUse);
 }
 
 /* -------------------------------- start ----------------------------- */
@@ -899,8 +907,8 @@ async function planFile(ctx: AuthContext, item: Item, mediaRow: Row, req: Playba
             : { kind: 'embedded-image', streamIndex: effectiveBurn.index }
         : null,
     };
-    if (!decision.videoCopy && !isAudioOnly) opts.videoCodec = transcodeCodecFor(req.deviceProfile);
     opts.selection = { operation: 'playback', userId: ctx.user.parentUserId ?? ctx.user.id, libraryId: item.libraryId ?? null };
+    if (!decision.videoCopy && !isAudioOnly) opts.videoCodec = transcodeCodecFor(req.deviceProfile, opts);
     if (decision.toneMap !== undefined) opts.toneMap = decision.toneMap;
     if (decision.videoCopy && decision.videoBsf) opts.videoBsf = decision.videoBsf;
     if (decision.videoCopy && decision.dolbyVision) {

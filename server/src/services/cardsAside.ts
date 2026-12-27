@@ -15,7 +15,7 @@ import type { HwAccel, HwDetectReport } from '@mediamax/shared';
 import { logger } from '../util/log.js';
 import { redactUrl } from '../util/redact.js';
 import { logActivity } from './activity.js';
-import { methodDeviceKey } from './gpuSelect.js';
+import { methodDeviceKey, type ResolvedTarget } from './gpuSelect.js';
 import { HW_LABELS } from './hwaccel.js';
 import { speedMemory } from './keepUp.js';
 import { getKv, setKv } from './settings.js';
@@ -50,7 +50,7 @@ export interface CardRecord {
   reportRanAt: string | null;
 }
 
-/** `computer`: the name of the worker it is in (null: this server). */
+/** `film` can be an address here: that is only compared, never kept (setAside). `computer`: the name of the worker it is in (null: this server). */
 export type FailedCard = Pick<CardRecord, 'key' | 'hwAccel' | 'deviceKey' | 'name' | 'driverVersion' | 'why' | 'film' | 'reportRanAt'> & { computer: string | null };
 
 /** 'busy': it couldn't be tried just now, as when there is no free place on it. 'unreachable': its computer is offline. */
@@ -63,11 +63,11 @@ export const retestTiming = { stepsMs: [0, 60_000, 300_000, 1_800_000], thenMs: 
 
 const anotherDriver = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && a !== b;
 
-/** It has failed in a film. `was`: what is still known of it. */
+/** It has failed in a film. `was`: what is still known of it. null and null are the same film: that it is another one has to be known. */
 export function cardFailed(was: CardRecord | undefined, card: FailedCard, now: number): CardRecord {
   const { key, hwAccel, deviceKey, name, driverVersion, why, film, reportRanAt } = card;
   // (Some films are too much for a card for good: the same one says nothing new about it.)
-  const again = was?.passedAt != null && now - was.passedAt < retestTiming.dayMs && (film === null || film !== was.film) && !anotherDriver(driverVersion, was.driverVersion);
+  const again = was?.passedAt != null && now - was.passedAt < retestTiming.dayMs && film !== was.film && !anotherDriver(driverVersion, was.driverVersion);
   const holds = again ? was.holds + 1 : 0;
   const heldUntil = again ? now + Math.min(retestTiming.holdMs * 2 ** (holds - 1), retestTiming.maxHoldMs) : null;
   return { key, hwAccel, deviceKey, name, driverVersion, why, film, reportRanAt, since: now, tests: 0, nextAt: heldUntil ?? now, passedAt: null, holds, heldUntil };
@@ -117,6 +117,12 @@ function cards(): Map<string, CardRecord> {
   return known;
 }
 
+/**
+ * The addresses of films, by the key of the card that failed in them last: its record doesn't have it. Only here, never stored and
+ * never in the log, for it may hold a password. So after a restart nobody can tell two of them apart.
+ */
+const addresses = new Map<string, string>();
+
 /** Writes to the database. When that fails (the disk is full) the film that has just lost its card goes on all the same. */
 function write(what: () => void) {
   try {
@@ -130,6 +136,7 @@ function write(what: () => void) {
 function store() {
   const now = Date.now();
   for (const c of [...cards().values()]) if (c.passedAt !== null && now - c.passedAt >= retestTiming.dayMs) cards().delete(c.key);
+  for (const key of addresses.keys()) if (!cards().has(key)) addresses.delete(key);
   write(() => setKv(KV, [...cards().values()]));
 }
 
@@ -145,16 +152,29 @@ const tell = () => {
 
 export const isAside = (key: string): boolean => (cards().get(key)?.since ?? null) !== null;
 
+/**
+ * Whether the device of an entry is set aside. Everybody who chooses asks here: the list of entries, Basic mode with its sentence, and
+ * the plan of the codec. As long as nobody knows which card the entry means (`placeOnly`), each one of its computer that failed in the
+ * same way of converting counts as this one: a card that works does without films for a few minutes then, but none goes to a broken one.
+ */
+export const deviceAside = ({ physicalKey, placeOnly, workerId, hw }: Pick<ResolvedTarget, 'physicalKey' | 'placeOnly' | 'workerId' | 'hw'>): boolean =>
+  isAside(physicalKey) || (!!placeOnly && cardsAside(workerId).some((c) => c.hwAccel === hw));
+
 /** The cards of one computer that are set aside now (null: this server's). */
 export const cardsAside = (workerId: string | null): CardRecord[] => [...cards().values()].filter((c) => c.since !== null && c.key.startsWith(cardsOf(workerId)));
 
 /** A card has failed in a film: it is offered to nobody until it works again. false: it already was set aside, or it is a processor. */
 export function setAside(card: FailedCard): boolean {
   if (card.hwAccel === 'none' || card.key.endsWith(':cpu') || isAside(card.key)) return false;
-  const c = cardFailed(cards().get(card.key), {
-    ...card, why: redactUrl(card.why).trim().slice(0, 300), film: card.film && path.isAbsolute(card.film) ? card.film : null,
-  }, Date.now());
+  const was = cards().get(card.key);
+  const file = card.film && path.isAbsolute(card.film) ? card.film : null;
+  const [last, address] = [addresses.get(card.key), file ? null : card.film];
+  const why = redactUrl(card.why).trim().slice(0, 300);
+  const both = was && last && address;
+  const c = { ...cardFailed(both ? { ...was, film: last } : was, { ...card, why, film: both ? address : file }, Date.now()), film: file };
   cards().set(c.key, c);
+  if (address) addresses.set(c.key, address);
+  else addresses.delete(c.key);
   store();
   const held = c.heldUntil ? `, and not before ${new Date(c.heldUntil).toISOString()} since it has failed again within a day of passing` : '';
   log.warn(`${c.name} (${c.key}) failed in a film and is set aside until it passes its test${held}: ${c.why}`);

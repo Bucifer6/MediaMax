@@ -18,7 +18,7 @@ import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
-import { isAside, reportArrived } from './cardsAside.js';
+import { deviceAside, reportArrived } from './cardsAside.js';
 import { SOFTWARE_ENTRY, buildChain, configuredTargets, conversionsOn, jobLoad, methodFor, resolveTarget, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { goneLimits, whatNow, type Gone } from './filmAway.js';
@@ -741,7 +741,7 @@ function selectChain(o: TranscodeOptions, say = true, wroteHeader?: (t: Resolved
     report: getDetectReport(),
     workerReport, workerOnline, workerName,
     codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, workerReport(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
-    load: jobLoad.view(), wroteHeader, aside: isAside,
+    load: jobLoad.view(), wroteHeader, aside: (_key, rt) => deviceAside(rt),
   });
   if (say && skipped.length && t.mode === 'advanced') log.debug(`Transcoding entries skipped: ${skipped.join('; ')}`);
   return chain;
@@ -749,7 +749,7 @@ function selectChain(o: TranscodeOptions, say = true, wroteHeader?: (t: Resolved
 
 /** Basic mode: the card that is switched on is set aside, so this server's processor does everything. */
 export function basicCardAside(t = getSettings().transcoding): boolean {
-  return t.mode !== 'advanced' && configuredTargets(t).some((x) => isAside(resolveTarget(x, getDetectReport(), t).physicalKey));
+  return t.mode !== 'advanced' && configuredTargets(t).some((x) => deviceAside(resolveTarget(x, getDetectReport(), t)));
 }
 
 /** Where a job with these options would be converted, if it were made now. */

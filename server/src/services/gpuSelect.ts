@@ -62,6 +62,11 @@ export interface ResolvedTarget {
   workerId: string | null;
   /** Identity of the physical device; entries sharing a GPU share its session limit. */
   physicalKey: string;
+  /**
+   * There is no result for it yet (no valid report, or one from the middle of a test), and its entry doesn't name it by a device key.
+   * So `physicalKey` only says its place, and isn't the one it has in a whole report.
+   */
+  placeOnly?: true;
   /** Concurrent encode sessions the driver allows (null: no fixed limit). */
   physicalLimit: number | null;
   /** What `physicalLimit` is counted over, when that isn't this card alone: 'local:nvenc', 'worker:<id>:nvenc'. */
@@ -206,6 +211,7 @@ export function resolveTarget(t: TranscodeTarget, report: HwDetectReport | null,
     hw: t.hwAccel, vaapiDevice, gpuIndex: m?.cudaIndex ?? place, ...(t.hwAccel === 'qsv' ? { qsvApi } : {}),
     workerId: t.workerId ?? null,
     physicalKey: `${computer}:${key}`,
+    ...(t.hwAccel !== 'none' && !m && !t.deviceKey && (!report || report.incomplete) ? { placeOnly: true as const } : {}),
     physicalLimit,
     // NVIDIA's driver counts over all its cards in the PC together.
     ...(t.hwAccel === 'nvenc' && physicalLimit !== null ? { limitKey: `${computer}:nvenc` } : {}),
@@ -335,8 +341,8 @@ export interface ChainDeps {
    * entry takes it also when it is full: one more than its limit for a while.
    */
   wroteHeader?: (t: ResolvedTarget) => boolean;
-  /** Whether the card with this key is set aside until it passes its test (cardsAside.ts). */
-  aside?: (physicalKey: string) => boolean;
+  /** Whether the card with this key is set aside until it passes its test (cardsAside.ts). `t`: all that is known of it, for when the key says too little. */
+  aside?: (physicalKey: string, t: Omit<ResolvedTarget, 'codec'>) => boolean;
 }
 
 /** The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). */
@@ -363,7 +369,7 @@ function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, s
   for (const target of configuredTargets(t)) {
     if (withConditions && !conditionsMatch(target.conditions, r)) continue;
     const rt = deviceOf(target, t, r, deps);
-    if (rt && typeof rt !== 'string' && deps.aside?.(rt.physicalKey)) {
+    if (rt && typeof rt !== 'string' && deps.aside?.(rt.physicalKey, rt)) {
       skipped.push(`${rt.label}: set aside until it passes its test again`);
       const processor = standsIn.has(rt.workerId) ? null : processorInPlaceOf(t, target.id, r, deps);
       if (processor) {
