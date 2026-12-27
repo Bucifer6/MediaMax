@@ -19,7 +19,7 @@ import { keyedFetch } from '../util/net.js';
 import { workerOption } from './mode.js';
 import { Relay, type RelayRun } from './relay.js';
 import { converterStart, pauseWay, pausing, usableWay, type PauseControl } from '../services/pauseControl.js';
-import { WORKER_API, throughRelay, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type NamedCard, type RunAnswer, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { LAST_WORDS, WORKER_API, throughRelay, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type NamedCard, type RunAnswer, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 
 const log = logger('worker');
 
@@ -33,8 +33,6 @@ const log = logger('worker');
 export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000 };
 /** How often it is looked whether the converters have been without the server for too long. */
 const LOOK_AT_RUNS_MS = 1000;
-/** What a run says while nobody listens: so many characters from the end are kept. */
-const LAST_WORDS = 4000;
 /** The longest message that is taken from the server. Its commands are a few kilobytes, and 200 arguments of 4096 characters, more than which the check refuses, fit in. */
 const LONGEST_MESSAGE = 1024 * 1024;
 /** How often it looks at its graphics cards (hwdetect.ts watchHardware), as the server's scheduled task does at its own. */
@@ -76,7 +74,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     run: RelayRun;
     /** The connection was lost, and the server hasn't said since then what is to become of it. */
     away: boolean;
-    /** What it has said meanwhile. */
+    /** What it has said last, whether the server has heard it or not. */
     words: string;
     /** The word that it is over. It is kept until the server must have heard it (`heard`). */
     last: Extract<WorkerToServer, { type: 'job.exit' | 'job.error' }> | null;
@@ -215,8 +213,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     p.stderr?.on('data', (d) => {
       const data = said(String(d));
       if (!data || !mine()) return;
-      if (job.away) job.words = (job.words + data).slice(-LAST_WORDS);
-      else send({ type: 'job.stderr', jobId, data: data.slice(-2000) });
+      job.words = (job.words + data).slice(-LAST_WORDS);
+      if (!job.away) send({ type: 'job.stderr', jobId, data: data.slice(-2000) });
     });
     p.on('error', (e) => {
       if (p.pid === undefined) pause.end();
@@ -266,8 +264,9 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       }
       job.away = false;
       job.pause.set('ahead', what === 'pause');
-      if (job.words) send({ type: 'job.stderr', jobId, data: job.words });
-      job.words = '';
+      // Also what it had said before: the connection can have been gone for a while without anybody knowing. The empty lines are for the
+      // server, which would take the same words, heard twice, for another failure than before (protocol.ts).
+      if (job.words) send({ type: 'job.stderr', jobId, data: job.words.padStart(LAST_WORDS, '\n') });
       if (job.last) sayLast(jobId, job);
     }
   };
@@ -311,7 +310,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         // (Without a name for it there is nothing to look up.)
         else if (typeof m.card.deviceKey === 'string' && m.card.deviceKey) void tryCard(m.card);
         break;
-      case 'job.start': if (Array.isArray(m.args)) startJob(m.jobId, m.args); break;
+      // (What was on its way still comes when this worker is being stopped, and nobody would end that converter any more.)
+      case 'job.start': if (!stopped && Array.isArray(m.args)) startJob(m.jobId, m.args); break;
       case 'job.signal': {
         const job = jobs.get(m.jobId);
         if (!job || job.last) break;
@@ -342,6 +342,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     let heardAt: number | null = null;
     /** Where the server is: its name can have several addresses, and get others. */
     let address: string | null = null;
+    /** Why it has failed, as far as this side can tell. */
+    let failed = '';
     /** This connection is over, however that was found out. Only once: a socket that was given up can still close, much later. */
     const lost = (why: string, code?: number) => {
       clearTimeout(opening);
@@ -366,7 +368,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       // After a try that never got through, the pause counts from its start.
       const now = performance.now();
       const pause = Math.max(0, (heardAt === null ? triedAt : now) + pauseBefore(tries++, lostMs()) - now);
-      log.info(`Disconnected from ${base}${why ? ` (${why})` : ''}; reconnecting in ${Math.round(pause / 1000)} s`);
+      const seconds = Math.round(pause / 1000);
+      log.info(`Disconnected from ${base}${why ? ` (${why})` : ''}; reconnecting ${seconds ? `in ${seconds} s` : 'now'}`);
       reconnect = setTimeout(connect, pause);
     };
     const opening = setTimeout(() => {
@@ -412,8 +415,9 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         log.warn(`Bad message from the server: ${(e as Error).message}`);
       }
     });
-    sock.on('close', (code, reason) => lost(String(reason), code));
-    sock.on('error', () => { /* 'close' follows */ });
+    // ('close' follows, and only knows what the server has said. With several addresses there is no message for all of them.)
+    sock.on('error', (e: NodeJS.ErrnoException) => void (failed = e.message || e.code || ''));
+    sock.on('close', (code, reason) => lost(String(reason) || failed, code));
   };
 
   const stop = () => {

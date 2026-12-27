@@ -476,7 +476,10 @@ export class RemoteProcess extends EventEmitter {
   away: 'line' | 'goodbye' | null = null;
   /** The run ended because its worker is gone, can't be reached or no longer has it: nobody's failure. */
   lost = false;
-  /** Its converter has never been at work: the worker refused the command, or couldn't start it (`job.error`). */
+  /**
+   * The worker has said `job.error`: it refused the command, or couldn't start the converter, which has never been at work then; or its relay
+   * has ended the run (worker/relay.ts `over`), which can have been at work for a long time. In no case has the converter failed.
+   */
   notRun = false;
   /** What the run waits for, as its worker last said. null: it doesn't say, or can't tell. */
   waitsFor: 'network' | 'converter' | null = null;

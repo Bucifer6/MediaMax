@@ -110,9 +110,11 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   and doesn't know it). One that the worker doesn't name is over: well when all of it is on the server, else it is lost, which
   counts as nobody's failure. A conversion that the worker has named and that gets no answer ends there, so all of them do when the
   server is an older one by now.
-- **What the server has missed**: after `keep` and `pause` the worker sends the last 4000 characters of what FFmpeg has said meanwhile,
-  and how it ended if it has. The word that a conversion has ended can be lost with the line as well, so the worker goes on naming it for
-  30 s, and says it once more when the server answers `keep` or `pause`.
+- **What the server has missed**: after `keep` and `pause` the worker sends the last 4000 characters of what FFmpeg has said, also before
+  the break, since a line can be dead for a while before anybody knows, and how it ended if it has. The server keeps 4000 characters as
+  well, and the worker fills up fewer with empty lines, so nothing stands there twice. The word that a conversion has ended can be lost
+  with the line as well, so the worker goes on naming it for 30 s, and says why and that it has ended once more when the server answers
+  `keep` or `pause`.
 - **What a film does meanwhile** goes by what is in hand: what its player has, and the finished segments after that on the server.
   With less than 15 s it moves to the next entry (or this server's CPU with CPU fallback on). One that can't move, because its player
   has one stream header for all segments and the next machine writes another, or because there is no other machine, has its player

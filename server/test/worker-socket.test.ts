@@ -369,8 +369,9 @@ async function program(o: { handshake?: (n: number) => boolean | Promise<boolean
 }
 type Program = Awaited<ReturnType<typeof program>>;
 const say = (link: Link, m: object) => link.ws!.send(JSON.stringify(m));
-const convert = (w: Pick<Program, 'base'>, link: Link, n: number, ...more: string[]) => say(link, { type: 'job.start', jobId: `job-${n}`,
-  args: ['-hide_banner', '-nostdin', ...more, '-i', `${w.base}/api/v1/workers/media/T${n}`, '-f', 'hls', '-method', 'PUT', `${w.base}/api/v1/workers/out/T${n}/ff.m3u8`] });
+const command = (w: Pick<Program, 'base'>, n: number, ...more: string[]) =>
+  ['-hide_banner', '-nostdin', ...more, '-i', `${w.base}/api/v1/workers/media/T${n}`, '-f', 'hls', '-method', 'PUT', `${w.base}/api/v1/workers/out/T${n}/ff.m3u8`];
+const convert = (w: Pick<Program, 'base'>, link: Link, n: number, ...more: string[]) => say(link, { type: 'job.start', jobId: `job-${n}`, args: command(w, n, ...more) });
 const welcome = (link: Link) => {
   pings(link);
   say(link, { type: 'welcome', name: 'Shed' });
@@ -441,6 +442,7 @@ test('a connection that never gets through its handshake is given up as well', a
   await w.until('the second connection', () => w.links.length === 2);
   const after0 = w.links[1].at - w.links[0].at;
   assert.ok(after0 > SILENCE && after0 < SILENCE + BACKOFF + 1200, `after ${after0} ms`);
+  assert.match(w.said(), /\(no answer\); reconnecting now/);
 });
 
 test('a computer that was asleep connects again as soon as it wakes up', async () => {
@@ -883,8 +885,9 @@ test('a proxy in the environment doesn\'t come between them', { skip: noFfmpeg }
   await w.until('its end', () => about(link, 0, 'job.exit').length === 1);
 });
 
-test('the converter\'s film comes from the address that the connection has reached, also when nobody knows the name any more', async () => {
-  const { w, link } = await converting({ name: 'server.test', fake: { FAKE_PART_MS: '200' } });
+test('the converter\'s film comes from the address that the connection has reached, and its parts go there, also when nobody knows the name any more', async () => {
+  const { w, link } = await converting({ name: 'server.test', fake: { FAKE_PART_MS: '200', FAKE_READS: '1' } });
+  await w.until('the film to be asked for', () => link.converter !== null);
   await w.until('a part', () => w.uploads.length > 0);
   signal(link, 0, 'SIGKILL');
   await w.until('its end', () => about(link, 0, 'job.exit').length === 1);
@@ -929,7 +932,29 @@ test('a run that the server doesn\'t know any more is ended', async () => {
   });
   assert.equal(ended(w), 0, 'and not by itself');
   await sleep(300);
-  assert.deepEqual(about(link, 0, 'job.exit'), [], 'that was the last word about it');
+  assert.deepEqual([about(link, 0, 'job.error').length, about(link, 0, 'job.exit')], [1, []], 'that was the last word about it');
+});
+
+test('a converter that can\'t be started: the server hears that once, and nothing more of the run', async () => {
+  const { w, link } = await converting({ ffmpeg: path.join(os.tmpdir(), 'there-is-no-such-converter'), relay: { aliveMs: 100, windowMs: 500 } });
+  await w.until('the word about it', () => about(link, 0, 'job.error').length === 1);
+  assert.match(about(link, 0, 'job.error')[0].message!, /ENOENT/);
+  // A run that is still open says at least once what it waits for.
+  await sleep(1500);
+  assert.deepEqual(link.heard.filter((m) => m.jobId).map((m) => m.type), ['job.started', 'job.error']);
+});
+
+test('a job id that is used again: what waited of its first run isn\'t sent any more, and only the second one says how it ended', async () => {
+  let answer: (() => void) | null = null;
+  const { w, link } = await converting({ fake: { FAKE_SECONDS: '2' }, onUpload: (n) => (n ? undefined : new Promise((r) => (answer = r))) });
+  await w.until('the first converter\'s end, and a part that waits', () => !!answer && ended(w) === 1);
+  say(link, { type: 'job.start', jobId: 'job-0', args: command(w, 1, ...partsOf(w, 1)) });
+  await w.until('the second converter', () => w.started.length === 2);
+  answer!();
+  await w.until('its end', () => about(link, 0, 'job.exit').length > 0);
+  await sleep(500);
+  assert.deepEqual([about(link, 0, 'job.exit').map((m) => m.code), about(link, 0, 'job.error')], [[0], []]);
+  assert.deepEqual(w.uploads, ['T0/seg0.ts', 'T1/seg0.ts', 'T1/ff.m3u8', 'T1/ff.m3u8']);
 });
 
 test('signs of life: they come while a converter works, and none while it hangs', async () => {
@@ -983,6 +1008,17 @@ test('a server address that redirects the connection to another host isn\'t foll
   } finally {
     other.close();
   }
+});
+
+test('the log says why a connection failed, also when the server hasn\'t', async () => {
+  const w = await program({ ...usual, handshake: (n) => n !== 1 });
+  await w.until('the hello', () => w.links[0].heard.length > 0);
+  // More than any message of a server.
+  w.links[0].ws!.send('x'.repeat(1024 * 1024 + 1));
+  await w.until('the second connection', () => w.links.length === 2);
+  w.links[1].raw.end('HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n');
+  await w.until('the third connection', () => w.links.length === 3);
+  assert.deepEqual([...w.said().matchAll(/Disconnected from \S+ \((.+)\);/g)].map((m) => m[1]), ['Max payload size exceeded', 'Unexpected server response: 503']);
 });
 
 /* --------------------- while the connection is gone --------------------- */
@@ -1072,6 +1108,42 @@ test('a converter goes on while the connection is gone, and the worker names it 
   await endAll(w, third, 2);
 });
 
+test('a connection that breaks before the welcome changes nothing: the run goes on and is named again, and the pauses get longer until the server lets the worker in', async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: WORKS });
+  letIn(link);
+  await goesOn(w);
+  const pauses: number[] = [];
+  const breaks = async (n: number) => {
+    const t = Date.now();
+    w.links[n].raw.destroy();
+    const next = await hello(w, n + 1);
+    pauses.push(next.at - t);
+    assert.deepEqual(named(next), ['job-0']);
+    return next;
+  };
+  for (const n of [0, 1, 2]) await breaks(n);
+  letIn(w.links[3], { 0: 'keep' });
+  await goesOn(w);
+  const last = await breaks(3);
+  for (const [i, ms] of [1000, 2000, 4000, 1000].entries()) assert.ok(pauses[i] > ms - 100 && pauses[i] < ms + 1200, `${pauses} ms`);
+  assert.deepEqual([w.started.length, ended(w), w.links.flatMap(ends)], [1, 0, []]);
+  letIn(last, { 0: 'keep' });
+  await endAll(w, last, 0);
+});
+
+test('goOnMs counts from the first loss, also when connections open meanwhile that never get a welcome', async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: WORKS, onHello: (l, n) => n > 0 && l.raw.destroy(), timing: { silenceMs: 60_000, goOnMs: 4500 } });
+  letIn(link);
+  await goesOn(w);
+  const pid = await converter(w);
+  const t = Date.now();
+  link.raw.destroy();
+  await w.until('the converter to be gone', () => !there(pid), 15_000);
+  const ms = Date.now() - t;
+  assert.ok(ms > 4300 && ms < 6500, `after ${ms} ms`);
+  assert.deepEqual(w.links.slice(1).map(named), [['job-0'], ['job-0']]);
+});
+
 test('silence is found after quietMs, and after goOnMs the converters end, also when the clock is set back meanwhile', async () => {
   const { w, link } = await converting({ ...upToDate(), fake: WORKS, handshake: (n) => n === 0, timing: { silenceMs: 60_000, quietMs: 800, goOnMs: 2500 } });
   const silent = letIn(link);
@@ -1134,12 +1206,30 @@ test('how a run ended while the connection was gone: the server hears its last w
   assert.deepEqual(named(third), ['job-0'], 'the server may not have heard it');
   letIn(third, { 0: 'keep' });
   await w.until('its end once more', () => ends(third).length === 1);
-  assert.deepEqual(ends(third), ends(second));
-  assert.deepEqual(about(third, 0, 'job.stderr'), []);
+  assert.deepEqual(third.heard.filter((m) => m.jobId), second.heard.filter((m) => m.jobId), 'and why, which it may not have heard either');
 
   await sleep(2500);
   third.raw.destroy();
   assert.deepEqual(named(await hello(w, 3)), [], 'by now it has');
+});
+
+test('a run that fails while nobody knows yet that the connection is gone: the server hears why, and not only that it did', async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: FAILS, timing: { silenceMs: 60_000, quietMs: 5000 } });
+  const silent = letIn(link);
+  await converter(w);
+  silent();
+  unplug(link);
+  await w.until('the converter\'s end', () => ended(w) === 1);
+  await sleep(500);
+  assert.doesNotMatch(w.said(), /nothing heard from it/, 'the worker has said it into that connection');
+  const second = await hello(w, 1);
+  assert.deepEqual([named(second), about(link, 0, 'job.exit')], [['job-0'], []]);
+  letIn(second, { 0: 'keep' });
+  await w.until('its end', () => ends(second).length === 1);
+  assert.deepEqual(second.heard.filter((m) => m.jobId).map((m) => m.type), ['job.stderr', 'job.exit']);
+  // The server keeps the last 4000 characters. So many come, and what it has heard before has no place beside them.
+  const { data } = about(second, 0, 'job.stderr')[0];
+  assert.deepEqual([data!.length, data!.trim()], [4000, 'Error while opening encoder']);
 });
 
 for (const platform of process.platform === 'win32' ? ['win32'] : ['win32', 'linux']) {
@@ -1262,6 +1352,17 @@ test('a worker that is stopped doesn\'t wait for long until the server has taken
   w.signal('SIGTERM');
   const at = await within(w.ended, 6000);
   assert.ok(at && at - t > 1500 && at - t < 3500, at ? `after ${at - t} ms` : 'it still runs');
+});
+
+test('a worker that is being stopped takes no job any more, not even one that was on its way already', async () => {
+  // It goes on for a while, because a part waits.
+  const { w, link } = await converting({ fake: WORKS, onUpload: () => new Promise(() => {}) });
+  await w.until('a part that waits', () => w.uploads.length === 1);
+  link.ws!.on('message', (m: Buffer) => JSON.parse(String(m)).type === 'goodbye' && convert(w, link, 1, ...partsOf(w, 1)));
+  w.signal('SIGTERM');
+  assert.ok(await within(w.ended, 6000), 'it still runs');
+  assert.equal(link.heard.at(-1)!.type, 'goodbye');
+  assert.equal(w.started.length, 1);
 });
 
 if (process.platform !== 'win32') {

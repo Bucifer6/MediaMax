@@ -47,6 +47,10 @@ export type WorkerToServer =
    */
   | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean }
   | { type: 'job.started'; jobId: string }
+  /**
+   * What its converter says. After `keep` and `pause` its last words come once more, since nobody knows what of them has arrived: always
+   * LAST_WORDS characters, with empty lines before them if need be, so that they take the place of what the server has of them.
+   */
   | { type: 'job.stderr'; jobId: string; data: string }
   | { type: 'job.exit'; jobId: string; code: number | null; signal: string | null }
   | { type: 'job.error'; jobId: string; message: string }
@@ -69,6 +73,8 @@ export const WORKER_API = {
 
 /** File names a worker may upload into a job folder (and the HLS muxer may delete in live mode). */
 export const OUTPUT_FILE = /^(seg\d+\.(ts|m4s)|init\.mp4|ff\.m3u8)$/;
+/** So many characters, from the end, the server keeps of what a converter says. A worker keeps as many, to say them again after a break. */
+export const LAST_WORDS = 4000;
 /** Largest HLS file a worker may upload (a 4K segment at a high bitrate is tens of MB). */
 export const MAX_UPLOAD = 512 * 1024 * 1024;
 

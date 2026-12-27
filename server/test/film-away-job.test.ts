@@ -14,6 +14,7 @@ const { DelayMeter } = await import('../src/services/keepUp.ts');
 const { softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
+const { LAST_WORDS } = await import('../src/services/workers/protocol.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { fakeConverter, until } = await import('./film-fake.ts');
 const { CARD, FILM, FMP4, START_AGAIN, answered, ask, body, cleanup, filmJob, from, left, listOf, open, pass, player, said, skip, still, stillWaits, take, workerJob } = await import('./film-jobs.ts');
@@ -111,6 +112,28 @@ test('ten drops of 2 s in a row: one run, every part once', async () => {
   }
   assert.deepEqual([w.starts().length, w.killed(), fake.runs.length, w.job.failed], [1, 0, 0, null]);
   assert.deepEqual(Array.from({ length: 16 }, (_, n) => body(w.job, n)), Array.from({ length: 16 }, (_, n) => by('worker', n)));
+});
+
+test('a film that fails in the same words each time is given up at the third, also when its worker has said them again after a break', async () => {
+  still();
+  const w = await workerJob('Says it again', {}, { runs: [] });
+  const words = 'Error while opening encoder\n';
+  w.job.start(0);
+  const request = open(w.job, 0);
+  for (const run of [1, 2, 3]) {
+    await until(`run ${run}`, () => w.starts().length === run);
+    w.say(words);
+    if (run === 2) {
+      w.leaves();
+      w.returns();
+      // As the worker sends them (worker/main.ts): nobody knows whether they had arrived.
+      w.say(words.padStart(LAST_WORDS, '\n'));
+    }
+    w.exit(1);
+    pass(5000);
+  }
+  assert.equal(await answered(request), '410 conversion_failed');
+  assert.deepEqual([w.job.failed, w.starts().length], [words.trim(), 3]);
 });
 
 test('paused while its worker is away: nothing happens, however long that takes to be back', async () => {

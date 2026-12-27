@@ -38,6 +38,7 @@
 //   FAKE_NO_KEYS   1: another FFmpeg, which doesn't know the key for pausing
 //   FAKE_SILENT    1: it pauses without a word
 //   FAKE_HOLD_MS   its words come in two pieces, so many ms apart, when it says that it is paused (one piece)
+//   FAKE_READS     1: it asks for its film as well, when that has an address, and pays no attention to what comes
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -146,6 +147,7 @@ async function end(code, message = env.FAKE_MESSAGE) {
   process.exit(code);
 }
 
+if (env.FAKE_READS) http.get(option('-i'), { agent: false }, (film) => film.on('error', () => {}).resume()).on('error', () => {});
 log('start', { ss: from, t: Number.isFinite(length) ? length : null, seconds, preset, args });
 const until = Math.min(film, from + length);
 async function convert() {

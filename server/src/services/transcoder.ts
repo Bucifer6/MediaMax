@@ -20,6 +20,7 @@ import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, placeMade, reportArrived, suspect } from './cardsAside.js';
 import { SOFTWARE_ENTRY, buildChain, configuredTargets, conversionsOn, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
+import { LAST_WORDS } from './workers/protocol.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { goneLimits, whatNow, type Gone } from './filmAway.js';
 import { formOf, judgeHeader, takesHeaderPerPart, type FilmForm, type HeaderMemory } from './filmForm.js';
@@ -891,8 +892,8 @@ interface ProcLike {
   readonly headerLost?: boolean;
   /**
    * A worker's as well: the worker is gone for now, and the run goes on there; the run is over because its worker is gone or no longer
-   * has it, which is nobody's failure; its converter has never been at work, for the worker refused the command or couldn't start it;
-   * and what it waits for, as far as its worker says.
+   * has it, which is nobody's failure; its converter hasn't failed, for the worker refused the command or couldn't start it, or its relay has
+   * ended the run, which can have been at work by then; and what it waits for, as far as its worker says.
    */
   readonly away?: 'line' | 'goodbye' | null;
   readonly lost?: boolean;
@@ -1387,7 +1388,7 @@ export class TranscodeJob {
     p.stderr?.on('data', (d) => {
       const words = said(d.toString());
       // A run that was replaced (stopped, restarted) must not add its last words to the next run's.
-      if (this.proc === p) this.stderr = (this.stderr + words).slice(-4000);
+      if (this.proc === p) this.stderr = (this.stderr + words).slice(-LAST_WORDS);
     });
     p.on('error', (e) => {
       if ((p as ChildProcess).pid === undefined) pause.end();
