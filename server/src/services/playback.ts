@@ -15,7 +15,7 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, onDisk } from '../util/onDisk.js';
-import { TranscodeJob, basicCardAside, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, settleForm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, basicCardAside, dirsBeingRemoved, encoderWorks, encoderWorksOn, entriesLeft, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, settleForm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
 import { deviceAside, onCardChange } from './cardsAside.js';
 import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
@@ -665,7 +665,11 @@ export function transcodeCodecFor(profile: DeviceProfile | undefined, film?: Tra
   if (inUse.length === entries.length) return codec;
   // An entry whose card is set aside makes H.264, on the processor. But with CPU fallback off and nothing else left for this film the
   // card is used all the same (buildChain), for what it always makes: an entry for HEVC alone would otherwise be left out after all.
-  return film && deviceAside(firstTarget({ ...film, videoCodec: codec })) ? codec : plan(inUse);
+  if (!film || !deviceAside(firstTarget({ ...film, videoCodec: codec }))) return plan(inUse);
+  // Nothing else is left only when the list has no other entry for any codec: one that works may be there for another codec alone.
+  const left = (c: TranscodeVideoCodec) => entriesLeft({ ...film, videoCodec: c });
+  const other = chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => left(c).some((e) => e.codec === c) });
+  return left(other).length ? other : codec;
 }
 
 /* -------------------------------- start ----------------------------- */

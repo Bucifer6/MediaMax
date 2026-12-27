@@ -344,6 +344,34 @@ test('CPU fallback off and nothing else left: the plan takes the card that is se
   assert.deepEqual([plays(), plays({ hdr: true })], [['hevc', 'a', 'nvenc', 'hevc'], ['h264', 'b', 'nvenc', 'h264']]);
 });
 
+test('CPU fallback off: a card that works gets the film, whatever codec it is there for, before one that is set aside', { skip: lacking('h264_nvenc', 'hevc_nvenc', 'av1_nvenc') }, (t) => {
+  const card = (id: string, gpuIndex: number) => method({ id: `nvenc:${gpuIndex}`, gpuIndex, deviceKey: `pci:${id}`, encode: { ...method().encode, av1: { ...fits, encoder: 'av1_nvenc' } } });
+  const cards = report([card('a', 0), card('b', 1), card('c', 2)]);
+  const plays = (o: Partial<TranscodeOptions> = {}, videoCodecs = ['h264', 'hevc', 'av1']) => {
+    const videoCodec = transcodeCodecFor({ videoCodecs }, { ...OPTIONS, ...o });
+    const { entryId, hw, codec } = firstTarget({ ...OPTIONS, ...o, videoCodec });
+    return [videoCodec, entryId, hw, codec];
+  };
+  type Codec = 'h264' | 'hevc' | 'av1';
+  const only = (codec: Codec, range?: 'hdr') => ({ conditions: { codecs: [codec], ...(range ? { range } : {}) } });
+  const sets = (preferredCodecs: Codec[], ...targets: Partial<TranscodeTarget>[]) =>
+    set(t, { ...advanced(targets, { softwareFallback: false }), allowHevcEncoding: true, allowAv1Encoding: true, preferredCodecs }, cards);
+  failedIn(t, CARD);
+  // The card that is set aside is there for another codec, which would be planned if it were not.
+  sets(['av1', 'hevc', 'h264'], entry('a'), entry('b', only('hevc')));
+  assert.deepEqual(plays(), ['hevc', 'b', 'nvenc', 'hevc'], 'for every codec');
+  assert.deepEqual(plays({}, ['h264', 'av1']), ['av1', 'a', 'nvenc', 'av1'], 'a player that takes nothing of what is left');
+  sets(['av1', 'hevc', 'h264'], entry('a', only('av1')), entry('b', only('hevc')));
+  assert.deepEqual(plays(), ['hevc', 'b', 'nvenc', 'hevc'], 'for AV1 alone');
+  sets(['hevc', 'av1', 'h264'], entry('a', only('hevc')), entry('b', only('av1')));
+  assert.deepEqual(plays(), ['av1', 'b', 'nvenc', 'av1'], 'for HEVC alone');
+  // Only what is there for this film counts as left, and it counts also when another one that isn't would be asked first.
+  sets(['av1', 'hevc', 'h264'], entry('a'), entry('b', only('hevc', 'hdr')));
+  assert.deepEqual([plays(), plays({ hdr: true })], [['av1', 'a', 'nvenc', 'av1'], ['hevc', 'b', 'nvenc', 'hevc']]);
+  sets(['av1', 'hevc', 'h264'], entry('a'), entry('b', only('hevc')), entry('c', only('av1', 'hdr')));
+  assert.deepEqual([plays(), plays({ hdr: true })], [['hevc', 'b', 'nvenc', 'hevc'], ['av1', 'c', 'nvenc', 'av1']]);
+});
+
 test('no HEVC is planned for a card that is set aside, also not from a kept plan', NVENC, async (t) => {
   const profile = { videoCodecs: ['h264', 'hevc'], containers: ['mp4'], audioCodecs: ['aac'] };
   const planned = () => transcodeCodecFor(profile);

@@ -732,11 +732,9 @@ function workerCaps(report: HwDetectReport | null): NonNullable<NonNullable<Buil
 /**
  * The transcoding entries to try for a job, best first (gpuSelect.buildChain with this server's detect results and load). When
  * its form is settled as H.264, all of them make that; as HEVC or AV1, those for that codec and those for H.264 stay in it.
- * `say`: write to the log which ones are left out.
  */
-function selectChain(o: TranscodeOptions, say = true, wroteHeader?: (t: ResolvedTarget) => boolean): ResolvedTarget[] {
-  const t = getSettings().transcoding;
-  const { chain, skipped } = buildChain(t, {
+function chainFor(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean): ReturnType<typeof buildChain> {
+  return buildChain(getSettings().transcoding, {
     operation: o.selection?.operation ?? (o.mode === 'live' ? 'live' : 'playback'),
     codec: o.form?.codec ?? o.videoCodec ?? 'h264', hdr: o.hdr, sourceHeight: o.sourceHeight, burnIn: !!o.burnSubtitle,
     userId: o.selection?.userId ?? null, libraryId: o.selection?.libraryId ?? null,
@@ -748,7 +746,12 @@ function selectChain(o: TranscodeOptions, say = true, wroteHeader?: (t: Resolved
     codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, workerReport(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
     load: jobLoad.view(), wroteHeader, aside: (_key, rt) => deviceAside(rt),
   });
-  if (say && skipped.length && t.mode === 'advanced') log.debug(`Transcoding entries skipped: ${skipped.join('; ')}`);
+}
+
+/** The same for a job that is made now: the log says which ones are left out. */
+function selectChain(o: TranscodeOptions, wroteHeader: (t: ResolvedTarget) => boolean): ResolvedTarget[] {
+  const { chain, skipped } = chainFor(o, wroteHeader);
+  if (skipped.length && getSettings().transcoding.mode === 'advanced') log.debug(`Transcoding entries skipped: ${skipped.join('; ')}`);
   return chain;
 }
 
@@ -758,7 +761,9 @@ export function basicCardAside(t = getSettings().transcoding): boolean {
 }
 
 /** Where a job with these options would be converted, if it were made now. */
-export const firstTarget = (o: TranscodeOptions): ResolvedTarget => selectChain(o, false)[0];
+export const firstTarget = (o: TranscodeOptions): ResolvedTarget => chainFor(o).chain[0];
+/** The entries that are for a job with these options and can do it, without any card that is set aside. */
+export const entriesLeft = (o: TranscodeOptions): ResolvedTarget[] => chainFor(o).left;
 
 /** The form of a film whose picture is encoded, by the machine that it would go to now: for all its qualities and later machines. */
 export function settleForm(o: TranscodeOptions): FilmForm {
@@ -1175,7 +1180,7 @@ export class TranscodeJob {
     } : null;
     if (opts.faster) this.film?.notes.set('speed', filmNotes.faster);
     // (Only now: wroteHeader has to know what kind of film it is.)
-    this.chain = encodes ? selectChain({ ...opts, form }, true, (e) => this.wroteHeader(e)) : [softwareTarget()];
+    this.chain = encodes ? selectChain({ ...opts, form }, (e) => this.wroteHeader(e)) : [softwareTarget()];
     const first = this.chain[0];
     if (encodes && t.mode !== 'advanced' && t.hwAccel !== 'none' && first.entryId === SOFTWARE_ENTRY) {
       const enc = encoderFor(t.hwAccel, 'h264');

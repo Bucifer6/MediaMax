@@ -345,12 +345,16 @@ export interface ChainDeps {
   aside?: (physicalKey: string, t: Omit<ResolvedTarget, 'codec'>) => boolean;
 }
 
-/** The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). */
-export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps): { chain: ResolvedTarget[]; skipped: string[] } {
+/**
+ * The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). `left`: those that are for it and
+ * can do it, without any card that is set aside. When there are none and CPU fallback is off, others are in `chain` all the same.
+ */
+export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps): { chain: ResolvedTarget[]; skipped: string[]; left: ResolvedTarget[] } {
   const skipped: string[] = [];
   const advanced = t.mode === 'advanced';
   const software = !advanced || t.softwareFallback !== false ? softwareTarget() : null;
   const entries = matchingEntries(t, r, deps, skipped, true);
+  const left = [...entries];
   // CPU fallback off, and all matching entries are set aside or no entry's conditions match: use them anyway (as when they are
   // all full) rather than this server's CPU, which the admin asked to keep free.
   const anyCard = { ...deps, aside: undefined };
@@ -358,7 +362,7 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
     if (!entries.length && !software) entries.push(...matchingEntries(t, r, d, [], withConditions));
   }
   const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent, deps.wroteHeader);
-  return { chain: chain.length ? chain : [softwareTarget()], skipped };
+  return { chain: chain.length ? chain : [softwareTarget()], skipped, left };
 }
 
 /** The entries that can run this transcode (conditions checked unless \`withConditions\` is false), resolved. */
