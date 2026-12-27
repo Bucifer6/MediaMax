@@ -1800,8 +1800,9 @@ test('not for a damaged film, a locked converter, a full disk or a worker that w
 
 test('not for a track that the film no longer has, for its file has changed: no other machine is tried, and none is avoided', async () => {
   hurry();
-  // The converter's words for a track of its own and for one that is burned in.
-  for (const words of ["Stream map '0:3' matches no streams.", "Stream specifier ':3' in filtergraph description [0:3]null matches no streams."]) {
+  // The converter's words for a track of its own, and for a picture and a text subtitle that is burned in.
+  for (const words of ["Stream map '0:3' matches no streams.", "Stream specifier ':3' in filtergraph description [0:3]null matches no streams.",
+    'Unable to locate subtitle stream in /films/one.mkv']) {
     const fake = fakeConverter(() => ({ FAKE_FAIL_AT: 0, FAKE_MESSAGE: words }));
     const job = on(filmJob({ input: ONE }), ON_CARD, softwareTarget());
     job.start(0);

@@ -1118,7 +1118,7 @@ const CONNECTION_LOST = /^\[(?:https?|tcp|tls) @ [^\]]*\] (?!HTTP error 416|Unab
 /** Something in the film can't be read, which a card may be less able to put up with than a processor. That isn't the card's fault. */
 const DAMAGED = /Invalid data found when processing input/;
 /** The film's file no longer has a track that it had when the film was started: it has changed since. No machine can make up for that. */
-const TRACK_GONE = /matches no streams/;
+const TRACK_GONE = /matches no streams|Unable to locate subtitle stream/;
 /** The film stopped in the middle of something: a connection that broke, or a file that was cut off itself. */
 const BROKE_OFF = /File ended prematurely|partial file/;
 /** A part was cut short twice, at different places: said when there is no more to say. */
