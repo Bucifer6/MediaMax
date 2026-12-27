@@ -26,7 +26,8 @@
 
 .PARAMETER Uninstall
   Stops and removes the task and the firewall rules, and deletes -InstallDir. Data in %ProgramData%\Vibe
-  is kept unless -RemoveData is also given.
+  is kept unless -RemoveData is also given. A data folder chosen with VIBE_DATA is then deleted with everything in it,
+  but never a whole drive, a person's folder or one of Windows' own: the script says so and deletes no data.
 
 .PARAMETER Port
   HTTP port (default 8484). A non-default port is stored in the machine environment variable VIBE_PORT
@@ -180,63 +181,6 @@ function Remove-FirewallRules {
   Get-NetFirewallRule -DisplayName "$RuleName (*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 }
 
-if ($Uninstall) {
-  Stop-Vibe
-  foreach ($t in Get-LegacyTasks) { Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false }
-  foreach ($n in $LegacyNames) { Get-NetFirewallRule -DisplayName "$n*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
-  if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
-    Write-Host "Removed scheduled task '$TaskName'."
-  }
-  Remove-FirewallRules
-  Write-Host 'Removed firewall rules.'
-  Clear-PortVariables
-  $here = (Resolve-Path $PSScriptRoot).Path.TrimEnd('\')
-  if (Test-Path $InstallDir) {
-    if ($here -ieq (Resolve-Path $InstallDir).Path.TrimEnd('\')) {
-      Write-Host "Leaving $InstallDir in place (this script is running from it). Delete the folder by hand."
-    } else {
-      Remove-Item -Recurse -Force $InstallDir
-      Write-Host "Removed $InstallDir."
-    }
-  }
-  if ($RemoveData) {
-    if (Test-Path $DataDir) { Remove-Item -Recurse -Force $DataDir; Write-Host "Removed data in $DataDir." }
-  } else {
-    Write-Host "Your data is kept in $DataDir (use -RemoveData to delete it)."
-  }
-  exit 0
-}
-
-$source = (Resolve-Path $PSScriptRoot).Path.TrimEnd('\')
-if (-not (Test-Path (Join-Path $source 'vibe.exe'))) {
-  Write-Host "vibe.exe was not found next to this script ($source)." -ForegroundColor Red
-  exit 1
-}
-
-# A service from before the rename that runs as a Windows account: the new "Vibe" task needs that account's password.
-if (-not $existingTask -and $legacyTask -and $isAccount -and -not $User -and -not $System) {
-  Write-Host "The old '$($legacyTask.TaskName)' task runs as $existingUser. Run this script again with -User $existingUser" -ForegroundColor Red
-  Write-Host '(and its password, or -PasswordFile), or with -System to run Vibe as SYSTEM. Nothing was changed.' -ForegroundColor Red
-  exit 2
-}
-
-# 1. Program files.
-Stop-Vibe
-Remove-LegacyInstall
-Move-LegacyData
-New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-$target = (Resolve-Path $InstallDir).Path.TrimEnd('\')
-if ($source -ine $target) {
-  if (Test-Path (Join-Path $target 'web')) { Remove-Item -Recurse -Force (Join-Path $target 'web') }
-  Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
-  # Renamed in earlier releases: Kinora.cmd became Vibe.cmd, kinora.exe became vibe.exe.
-  foreach ($old in 'Kinora.cmd', 'kinora.exe') { Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $target $old) }
-  Write-Host "Installed Vibe to $target."
-}
-$exe = Join-Path $target 'vibe.exe'
-New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
-
 # Each step in words, for whoever runs this with -Verbose.
 function Write-Log([string]$Message) { Write-Verbose $Message }
 
@@ -316,6 +260,12 @@ function Test-Inside([string]$Dir, [string]$Parent) {
   return (Get-FullName $Dir).StartsWith("$(Get-FullName $Parent)\", [StringComparison]::OrdinalIgnoreCase)
 }
 
+# A whole drive (D:\) or network share, not a folder on it: most of what is there isn't Vibe's.
+function Test-WholeDrive([string]$Dir) {
+  $full = Get-FullName $Dir
+  return $full -eq [IO.Path]::GetPathRoot("$full\").TrimEnd('\')
+}
+
 # True only for a folder that really lies in one of the two Program Files folders, where Windows itself lets only
 # administrators change anything: not for "C:\Program Files Vibe", and not for a link in there to another place.
 function Test-UnderProgramFiles([string]$Dir) {
@@ -330,14 +280,14 @@ function Test-UnderProgramFiles([string]$Dir) {
   return $false
 }
 
-# Only a folder of Vibe's own may be locked. Never one of these: a whole drive; Program Files (both), the Windows folder,
-# ProgramData, the folder with the users' profiles, or a folder that one of them lies in; a person's profile folder; the data
-# folder or a folder in it, because the account Vibe runs as has to change what is in there. Then nothing is changed and the
-# lock counts as failed: the reason is in setup's log (install-service.ps1 says it in red), setup shows its error and
-# registers no updater, and Vibe is set up all the same.
+# Only a folder of Vibe's own may be locked, or deleted when Vibe is uninstalled. Never one of these: a whole drive; Program
+# Files (both), the Windows folder, ProgramData, the folder with the users' profiles, or a folder that one of them lies in; a
+# person's profile folder; for the lock also the data folder or a folder in it, because the account Vibe runs as has to change
+# what is in there. Then nothing is changed. A lock counts as failed: the reason is in setup's log (install-service.ps1 says
+# it in red), setup shows its error and registers no updater, and Vibe is set up all the same.
 function Assert-OwnFolder([string]$Dir, [string]$DataDir) {
   $full = Get-FullName $Dir
-  if ($full -eq [IO.Path]::GetPathRoot("$full\").TrimEnd('\')) { throw "$full is a whole drive, not a folder of Vibe's own." }
+  if (Test-WholeDrive $full) { throw "$full is a whole drive, not a folder of Vibe's own." }
   $profiles = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList').ProfilesDirectory
   $places = @('ProgramFiles', 'ProgramFilesX86', 'Windows', 'CommonApplicationData' | ForEach-Object { [Environment]::GetFolderPath($_) }) + @($profiles)
   foreach ($place in $places | Where-Object { $_ }) {
@@ -401,6 +351,95 @@ function Protect-ProgramFolder([string]$Dir, [string]$DataDir) {
   return 'locked'
 }
 
+# Deletes a folder and what is in it, except for $Keep when that lies in there.
+function Remove-Folder([string]$Dir, [string]$Keep) {
+  if (-not $Keep -or -not (Test-Inside $Keep $Dir)) { Remove-Item -LiteralPath $Dir -Recurse -Force; return }
+  foreach ($item in @(Get-ChildItem -LiteralPath $Dir -Force)) {
+    if ($item.FullName -ne $Keep) { Remove-Folder $item.FullName $Keep }
+  }
+}
+
+if ($Uninstall) {
+  Stop-Vibe
+  foreach ($t in Get-LegacyTasks) { Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false }
+  foreach ($n in $LegacyNames) { Get-NetFirewallRule -DisplayName "$n*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
+  if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    Write-Host "Removed scheduled task '$TaskName'."
+  }
+  Remove-FirewallRules
+  Write-Host 'Removed firewall rules.'
+  Clear-PortVariables
+  $here = Get-FullName $PSScriptRoot
+  # Not a path at all: then there is no such folder.
+  $data = try { Get-FullName $DataDir } catch { '' }
+  # The data goes only when asked, and only with a folder of Vibe's own: on a drive or in a person's folder there is more
+  # than Vibe's data. Nor with the program folder while that is still needed (setup's uninstaller runs this script from it).
+  $whyNot = ''
+  if ($RemoveData) {
+    try {
+      Assert-OwnFolder $DataDir
+      if ($data -eq $here) { throw "$data is the program folder too, and this script is running from it." }
+    } catch { $whyNot = $_.Exception.Message }
+  }
+  $deleteData = $RemoveData -and -not $whyNot
+  $program = ''
+  if (Test-Path $InstallDir) {
+    $program = Get-FullName (Resolve-Path $InstallDir).ProviderPath
+    $leave = if ($here -eq $program) { 'This script is running from it.' }
+      elseif ($data -eq $program -and -not $deleteData) { 'Your data is in the same folder.' }
+      else { try { Assert-OwnFolder $program } catch { $_.Exception.Message } }
+    if ($leave) {
+      Write-Host "Leaving $InstallDir in place: $leave Delete Vibe's program files by hand."
+    } else {
+      Remove-Folder $program $(if (-not $deleteData) { $data })
+      Write-Host "Removed Vibe from $InstallDir."
+    }
+  }
+  if ($deleteData) {
+    # A program folder in there that is still needed is left to setup's uninstaller.
+    if (Test-Path -LiteralPath $data) {
+      Remove-Folder $data $(if ($here -eq $program) { $program })
+      Write-Host "Removed data in $DataDir."
+    }
+  } elseif ($RemoveData) {
+    Write-Host "Your data was not deleted, it is still in ${DataDir}: $whyNot" -ForegroundColor Yellow
+    Write-Host 'Delete what Vibe made there by hand: vibe.db, and the folders with artwork, logs, backups and so on.' -ForegroundColor Yellow
+  } else {
+    Write-Host "Your data is kept in $DataDir (use -RemoveData to delete it)."
+  }
+  exit 0
+}
+
+$source = (Resolve-Path $PSScriptRoot).Path.TrimEnd('\')
+if (-not (Test-Path (Join-Path $source 'vibe.exe'))) {
+  Write-Host "vibe.exe was not found next to this script ($source)." -ForegroundColor Red
+  exit 1
+}
+
+# A service from before the rename that runs as a Windows account: the new "Vibe" task needs that account's password.
+if (-not $existingTask -and $legacyTask -and $isAccount -and -not $User -and -not $System) {
+  Write-Host "The old '$($legacyTask.TaskName)' task runs as $existingUser. Run this script again with -User $existingUser" -ForegroundColor Red
+  Write-Host '(and its password, or -PasswordFile), or with -System to run Vibe as SYSTEM. Nothing was changed.' -ForegroundColor Red
+  exit 2
+}
+
+# 1. Program files.
+Stop-Vibe
+Remove-LegacyInstall
+Move-LegacyData
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+$target = (Resolve-Path $InstallDir).Path.TrimEnd('\')
+if ($source -ine $target) {
+  if (Test-Path (Join-Path $target 'web')) { Remove-Item -Recurse -Force (Join-Path $target 'web') }
+  Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
+  # Renamed in earlier releases: Kinora.cmd became Vibe.cmd, kinora.exe became vibe.exe.
+  foreach ($old in 'Kinora.cmd', 'kinora.exe') { Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $target $old) }
+  Write-Host "Installed Vibe to $target."
+}
+$exe = Join-Path $target 'vibe.exe'
+New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+
 # The data folder is locked down once the task is registered (step 3), when the account it runs as is known
 # (Set-DataAccess below). Vibe is set up also when this fails.
 try { Protect-ProgramFolder $target $DataDir | Out-Null } catch {
@@ -416,7 +455,9 @@ try { Protect-ProgramFolder $target $DataDir | Out-Null } catch {
 # Modify for a service account, unless it lies in the program folder: then it gets the same list.
 function Set-DataAccess([string]$Account) {
   if ($CustomData -and -not (Test-Inside $DataDir $target)) {
-    if ($Account) { & icacls $DataDir /grant "${Account}:(OI)(CI)M" /T /C /Q | Out-Null }
+    # On a whole drive (D:\) added to the drive alone: Windows hands it down to all that inherits, closed folders stay closed.
+    $how = if (Test-WholeDrive $DataDir) { '/C', '/Q' } else { '/T', '/C', '/Q' }
+    if ($Account) { & icacls $DataDir /grant "${Account}:(OI)(CI)M" @how | Out-Null }
     return
   }
   $rules = @((New-Rule $SystemSid 'FullControl'), (New-Rule $AdminsSid 'FullControl'))

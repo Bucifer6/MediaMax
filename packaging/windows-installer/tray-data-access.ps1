@@ -29,9 +29,9 @@
         inside inherits exactly that (older setups gave BUILTIN\Users Modify; service mode left explicit entries on
         each file). Without a tray account only SYSTEM and Administrators keep access.
         A folder chosen with VIBE_DATA (-CustomDataDir): the tray account gets Modify and the BUILTIN\Users entries
-        older setups added are removed (not on a whole drive, where Windows itself lets users in); the rest of its
-        permissions are left to whoever chose the folder. One that lies in the program folder (-AppDir) gets the same
-        access as %ProgramData%\Vibe.
+        older setups added are removed (not on a whole drive, where Windows itself lets users in, and where folders
+        closed to the account stay closed); the rest of its permissions are left to whoever chose the folder. One that
+        lies in the program folder (-AppDir) gets the same access as %ProgramData%\Vibe.
 
   Every step is written to <ResultFile>.log, which setup copies into its own log; the exit code is 1 when one failed.
   install-service.ps1 does the same for the zip and for the data folder in service mode (SYSTEM and Administrators, plus
@@ -161,6 +161,12 @@ function Test-Inside([string]$Dir, [string]$Parent) {
   return (Get-FullName $Dir).StartsWith("$(Get-FullName $Parent)\", [StringComparison]::OrdinalIgnoreCase)
 }
 
+# A whole drive (D:\) or network share, not a folder on it: most of what is there isn't Vibe's.
+function Test-WholeDrive([string]$Dir) {
+  $full = Get-FullName $Dir
+  return $full -eq [IO.Path]::GetPathRoot("$full\").TrimEnd('\')
+}
+
 # True only for a folder that really lies in one of the two Program Files folders, where Windows itself lets only
 # administrators change anything: not for "C:\Program Files Vibe", and not for a link in there to another place.
 function Test-UnderProgramFiles([string]$Dir) {
@@ -175,14 +181,14 @@ function Test-UnderProgramFiles([string]$Dir) {
   return $false
 }
 
-# Only a folder of Vibe's own may be locked. Never one of these: a whole drive; Program Files (both), the Windows folder,
-# ProgramData, the folder with the users' profiles, or a folder that one of them lies in; a person's profile folder; the data
-# folder or a folder in it, because the account Vibe runs as has to change what is in there. Then nothing is changed and the
-# lock counts as failed: the reason is in setup's log (install-service.ps1 says it in red), setup shows its error and
-# registers no updater, and Vibe is set up all the same.
+# Only a folder of Vibe's own may be locked, or deleted when Vibe is uninstalled. Never one of these: a whole drive; Program
+# Files (both), the Windows folder, ProgramData, the folder with the users' profiles, or a folder that one of them lies in; a
+# person's profile folder; for the lock also the data folder or a folder in it, because the account Vibe runs as has to change
+# what is in there. Then nothing is changed. A lock counts as failed: the reason is in setup's log (install-service.ps1 says
+# it in red), setup shows its error and registers no updater, and Vibe is set up all the same.
 function Assert-OwnFolder([string]$Dir, [string]$DataDir) {
   $full = Get-FullName $Dir
-  if ($full -eq [IO.Path]::GetPathRoot("$full\").TrimEnd('\')) { throw "$full is a whole drive, not a folder of Vibe's own." }
+  if (Test-WholeDrive $full) { throw "$full is a whole drive, not a folder of Vibe's own." }
   $profiles = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList').ProfilesDirectory
   $places = @('ProgramFiles', 'ProgramFilesX86', 'Windows', 'CommonApplicationData' | ForEach-Object { [Environment]::GetFolderPath($_) }) + @($profiles)
   foreach ($place in $places | Where-Object { $_ }) {
@@ -297,14 +303,16 @@ try {
   if (-not $traySid) { Write-Log 'No tray app account found: only SYSTEM and Administrators keep access.' }
 
   if ($CustomDataDir -and -not ($AppDir -and (Test-Inside $DataDir $AppDir))) {
-    # A folder chosen with VIBE_DATA: add the tray account, take back the Users entries older setups added.
+    # A folder chosen with VIBE_DATA: add the tray account, take back the Users entries older setups added. On a whole drive
+    # (D:\) the account is added to the drive alone: Windows hands that down to all that inherits, and folders closed to it
+    # stay closed. Users keep their entries there, Windows itself lets them in.
+    $drive = Test-WholeDrive $DataDir
     if ($traySid) {
-      & icacls.exe $DataDir /grant "*${traySid}:(OI)(CI)M" /T /C /Q | Out-Null
+      $how = if ($drive) { '/C', '/Q' } else { '/T', '/C', '/Q' }
+      & icacls.exe $DataDir /grant "*${traySid}:(OI)(CI)M" @how | Out-Null
       Write-Log "icacls /grant (custom data folder): exit code $LASTEXITCODE."
     }
-    # Not on a whole drive (D:\): Windows itself lets users in there, and most of what is on it isn't Vibe's.
-    $full = Get-FullName $DataDir
-    if ($full -ne [IO.Path]::GetPathRoot("$full\").TrimEnd('\')) {
+    if (-not $drive) {
       & icacls.exe $DataDir /remove:g "*$UsersSid" /T /C /Q | Out-Null
       Write-Log "icacls /remove:g Users (custom data folder): exit code $LASTEXITCODE."
     }

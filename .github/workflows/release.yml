@@ -267,6 +267,42 @@ jobs:
           if ($LASTEXITCODE) { throw "uninstall failed ($LASTEXITCODE)" }
           net user vibesvc /delete | Out-Null
 
+          # What uninstalling deletes. A whole drive that is the data folder stays as it is, even with -RemoveData: here a
+          # folder of the test's own as drive X:.
+          function Uninstall([string[]]$extra) {
+            $said = & powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1" -Uninstall @extra | Out-String
+            Write-Host $said
+            if ($LASTEXITCODE) { throw "uninstall $extra failed ($LASTEXITCODE)" }
+            return $said
+          }
+          $drive = Join-Path $env:RUNNER_TEMP 'vibe-drive'
+          $own = Join-Path $env:RUNNER_TEMP 'vibe-own'
+          New-Item -ItemType Directory -Force $drive, "$own\web", "$own\data" | Out-Null
+          Set-Content "$drive\film.txt" 'theirs'
+          if (Test-Path 'X:\') { throw 'there is a drive X: already (test setup broken)' }
+          & subst.exe X: $drive
+          try {
+            if (-not [IO.File]::Exists('X:\film.txt')) { throw 'no drive X: (test setup broken)' }
+            $env:VIBE_DATA = 'X:\'
+            $said = Uninstall @('-RemoveData')
+            if (-not (Test-Path "$drive\film.txt")) { throw 'uninstalling deleted a whole drive' }
+            if ($said -notmatch 'not deleted') { throw 'uninstalling must say that the data was not deleted' }
+
+            # A data folder in the program folder is kept without -RemoveData, and the program goes.
+            foreach ($f in 'vibe.exe', 'web\index.html', 'data\vibe.db') { Set-Content "$own\$f" 'x' }
+            $env:VIBE_DATA = "$own\data"
+            Uninstall @('-InstallDir', $own) | Out-Null
+            $left = (Get-ChildItem $own -Recurse -Force).Name -join ', '
+            if ($left -ne 'data, vibe.db') { throw "uninstalling should leave the data folder in the program folder, and only that: $left" }
+          } finally {
+            Remove-Item Env:\VIBE_DATA -ErrorAction SilentlyContinue
+            & subst.exe X: /D
+          }
+          # And the usual data folder is deleted with -RemoveData.
+          if (-not (Test-Path "$env:ProgramData\Vibe\vibe.db")) { throw 'the data should be there until now' }
+          Uninstall @('-RemoveData') | Out-Null
+          if (Test-Path "$env:ProgramData\Vibe") { throw 'the data folder should be deleted' }
+
       - name: Smoke test setup program (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -608,6 +644,7 @@ jobs:
             (Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru).WaitForExit(120000) | Out-Null
             for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $app 'vibe.exe')); $i++) { Start-Sleep 1 }
             if (Test-Path (Join-Path $app 'vibe.exe')) { throw 'program files left behind elsewhere' }
+            if (-not (Test-Path "$data\vibe.db")) { throw 'uninstall must keep the data folder in the program folder' }
           } finally {
             [Environment]::SetEnvironmentVariable('VIBE_DATA', $null, 'Machine')
             Remove-Item Env:\VIBE_DATA -ErrorAction SilentlyContinue

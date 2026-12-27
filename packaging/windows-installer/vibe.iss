@@ -619,15 +619,20 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Args: String;
+  Args, Chosen: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
     StopVibe(ExpandConstant('{app}'));
     Args := '-Uninstall';
+    // A folder that somebody chose may hold more than Vibe's data: what install-service.ps1 does then (Assert-OwnFolder).
+    Chosen := '';
+    if CustomDataDir <> '' then
+      Chosen := 'Everything else in that folder is deleted as well. But if it is a whole drive, a person''s folder, one of ' +
+        'Windows'' own or Vibe''s program folder, your data stays there: delete it by hand.' + #13#10#13#10;
     if not UninstallSilent then
       if MsgBox('Also delete your Vibe data (library database, users, settings, artwork and recordings in ' + DataDir + ')?' + #13#10#13#10 +
-          'Choose No to keep it for a later reinstall.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+          Chosen + 'Choose No to keep it for a later reinstall.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
         Args := Args + ' -RemoveData';
     // Removes the boot-time task (if any), the firewall rules and the port variable; keeps {app} for the uninstaller.
     ServiceScript(Args);

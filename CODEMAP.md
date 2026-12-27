@@ -1085,6 +1085,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `install-service.ps1` in PowerShell 7 too; a data folder inside the program folder is left out of the lock and gets the usual
   data folder's list afterwards, a program folder that is the data folder or lies in it is refused; without the lock an older
   updater is removed, as a service before the server starts (`initUpdates` looks for it once), as a tray app at the very end.
+  Uninstalling (`install-service.ps1 -Uninstall`, setup's uninstaller runs it too) deletes only folders of Vibe's own
+  (`Assert-OwnFolder`), and one of the two folders that lies in the other only when it shall go as well (`Remove-Folder`).
 - Docker installer (`deploy/install.sh`): `sudo bash scripts/test-install.sh` dry-runs install and `--upgrade` for each
   proxy kind with a stand-in for docker (CI job "Installer dry run and shell checks", with ShellCheck on every .sh).
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.

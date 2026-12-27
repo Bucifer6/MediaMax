@@ -13,7 +13,7 @@ const zip = read('windows/install-service.ps1');
 /** What both scripts need. */
 const SHARED = [
   'New-Rule', 'Get-Access', 'Set-Access', 'Get-AccessSummary', 'New-Access', 'Set-ItemAccess', 'Set-ExactAccess',
-  'Get-FullName', 'Test-Inside', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Get-FolderItems', 'Get-Rights', 'Protect-ProgramFolder',
+  'Get-FullName', 'Test-Inside', 'Test-WholeDrive', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Get-FolderItems', 'Get-Rights', 'Protect-ProgramFolder',
 ];
 /** In both under one name, but each script's own: setup keeps a log, the zip's script speaks to whoever runs it. */
 const OWN = ['Write-Log'];

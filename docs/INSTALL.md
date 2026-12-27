@@ -127,7 +127,8 @@ Windows 10/11 or Server 2019+ (x64).
 or take a backup (Admin → Backups) and run the new setup yourself: it stops Vibe, replaces the program files,
 keeps your choices and starts it again. It also takes over a folder set up by hand with the zip and
 `install-service.ps1`. **Uninstall:** Settings → Apps → Vibe. It asks whether to delete your data as well (default:
-keep it). You can switch between tray app and service by running setup again.
+keep it). A folder chosen with `VIBE_DATA` is then deleted with everything in it, but never a whole drive, a person's folder
+or one of Windows' own: your data stays there. You can switch between tray app and service by running setup again.
 
 **Who can open the data folder.** `C:\ProgramData\Vibe` holds the database (password hashes, provider keys and
 passwords), plugins and settings, so setup lets only SYSTEM, Administrators and the account Vibe runs as into it:
@@ -139,8 +140,9 @@ passwords), plugins and settings, so setup lets only SYSTEM, Administrators and 
 
 Other Windows accounts on the PC can't open the folder. In tray app mode, setups up to 1.0.1 let every user of the
 PC modify it; running a newer setup (or updating from **Admin → Updates**) takes that away. A folder chosen with `VIBE_DATA` only gets the
-account added (and the old *Users* entry removed); its other permissions are yours to manage, unless it lies in the
-program folder: then it gets the same ones as the usual folder.
+account added (and the old *Users* entry removed, but not on a whole drive, where folders closed to that account stay
+closed too); its other permissions are yours to manage, unless it lies in the program folder: then it gets the same ones as
+the usual folder.
 
 **Who can change the program folder.** Only administrators, as a tray app and as a background service. Under
 `Program Files` Windows sees to that itself. If you pick another folder, setup locks it and everything in it, again with
