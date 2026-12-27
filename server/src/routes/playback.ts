@@ -48,14 +48,16 @@ export async function sendFileRange(req: FastifyRequest, reply: FastifyReply, re
   const stat = await fs.promises.stat(file).catch(() => null);
   if (!stat?.isFile()) throw notFound('File is missing from disk');
   const size = stat.size;
+  // One whole second for the header and If-Range: stat.mtime is rounded to the millisecond, sometimes into the next second.
+  const modifiedMs = Math.floor(stat.mtimeMs / 1000) * 1000;
   reply.header('Accept-Ranges', 'bytes').header('Content-Type', mime).header('Cache-Control', 'private, max-age=3600');
-  reply.header('Last-Modified', stat.mtime.toUTCString());
+  reply.header('Last-Modified', new Date(modifiedMs).toUTCString());
   if (download) reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(download)}`);
   // Range only applies to GET. No ETag is issued, so an ETag If-Range cannot match.
   const ifRange = req.headers['if-range'];
   const matches = ifRange === undefined || (
     typeof ifRange === 'string' && !ifRange.startsWith('"') && !ifRange.startsWith('W/') &&
-    Date.parse(ifRange) === Math.floor(stat.mtimeMs / 1000) * 1000
+    Date.parse(ifRange) === modifiedMs
   );
   const range = req.method === 'GET' && matches ? byteRange(req.headers.range, size) : null;
   if (range === 'unsatisfiable') {

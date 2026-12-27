@@ -84,6 +84,18 @@ test('If-Range resumes only for the matching modification date', async () => {
   }
 });
 
+test('If-Range accepts our own Last-Modified for a file changed in the last half millisecond of a second', async () => {
+  // Node rounds stat.mtime to the millisecond, here up to the next second.
+  fs.utimesSync(file, 1798370865.9997, 1798370865.9997);
+  const stat = fs.statSync(file);
+  assert.equal(stat.mtime.getTime(), 1798370866000);
+  assert.ok(stat.mtimeMs < 1798370866000, 'the file system keeps parts of a millisecond');
+  const modified = String((await app.inject('/media')).headers['last-modified']);
+  const r = await app.inject({ url: '/media', headers: { range: 'bytes=5-', 'if-range': modified } });
+  assert.equal(r.statusCode, 206, modified);
+  assert.equal(r.body, '56789');
+});
+
 test('empty files and directory paths do not produce invalid file streams', async () => {
   const r = await app.inject('/empty');
   assert.equal(r.statusCode, 200);
