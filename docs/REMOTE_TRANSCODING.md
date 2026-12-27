@@ -126,7 +126,8 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   conversion on it, as its hardware test would. That waits for a hardware test that is running.
 - **The answer** is `card.tested`: `works`, `fails` (also for a card that isn't in its report) or `busy`, as when an NVIDIA card has no
   free place. After `busy`, or without an answer within 60 s, the server asks again 5 minutes later. The report stays as it is, and so do
-  the figures of the worker's other devices. An answer that the server hasn't asked for changes nothing.
+  the figures of the worker's other devices. Only when that report says that the card doesn't work, and it has passed now, the worker
+  tests this card with everything afterwards and sends a new report. An answer that the server hasn't asked for changes nothing.
 - **A start of Vibe** shows in the worker's first message: `startId` is another one each time the program starts. When the worker only
   connects again, or the server has been restarted, it is the same, and nothing is tested because of that.
 - **While the worker is gone** nothing is asked and nothing counts as failed, also when its line closes in the middle of a test. A test

@@ -44,7 +44,7 @@ export interface CardRecord {
   film: string | null;
   /** null: it passed, and is remembered for a day. */
   since: number | null;
-  /** How many tests it has failed since then. */
+  /** How many tests it has had since then without passing one. (Of its whole computer: counted when it is asked for, whatever comes of it.) */
   tests: number;
   nextAt: number | null;
   passedAt: number | null;
@@ -311,10 +311,15 @@ const LOOK_MS = 60_000;
 /** Start the tests that are due, while the cards are watched. */
 let look = () => {};
 
-/** Vibe has started on a computer (null: this server): its cards that are set aside are tested now, unless they are held. */
+/**
+ * Vibe has started on a computer (null: this server): its cards that are set aside are tested now, unless they are held. That is kept
+ * as well: a worker says it only once, and can be gone again before it has answered.
+ */
 export function startedOn(workerId: string | null): void {
   const now = Date.now();
-  for (const c of cardsAside(workerId)) cards().set(c.key, cardAtStart(c, now));
+  const due = cardsAside(workerId).map((was) => [was, cardAtStart(was, now)]).filter(([was, c]) => c !== was);
+  for (const [, c] of due) cards().set(c.key, c);
+  if (due.length) store();
   look();
 }
 
@@ -334,7 +339,8 @@ export function watchCardsAside(): () => void {
     // (In the meantime it can have come back, and even have failed again: then this says nothing about it.)
     const now = cards().get(c.key);
     if (now && now.since === c.since) learned(now, result, 'its test');
-    if (result !== 'unreachable' && look === mine) mine();
+    // (Nobody asks a computer that is gone again and again. But it can have started anew at that moment, and then the test is due.)
+    if ((result !== 'unreachable' || cards().get(c.key) !== c) && look === mine) mine();
   };
   const mine = () => {
     clearTimeout(timer);

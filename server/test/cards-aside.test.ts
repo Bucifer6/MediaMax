@@ -969,6 +969,37 @@ test('a new start tests at once, a new connection doesn\'t', async (t) => {
   assert.deepEqual([w.asked.length, isAside(w.card.key)], [1, false]);
 });
 
+test('a start is not forgotten when the worker is gone again before it could answer, and this server starts anew meanwhile', async (t) => {
+  const { pass } = running(t);
+  const w = computer(t);
+  w.answers = NO_THERE;
+  const first = w.comes();
+  failedIn(t, w.card);
+  await pass(40);
+  first.goes();
+  assert.equal(kept(w.card.key)!.nextAt, T0 + 90 * MIN);
+  w.answers = null;
+  w.comes({ startId: 'two', cardTests: true }).goes();
+  await flush();
+  assert.equal(kept(w.card.key)!.nextAt, T0 + 40 * MIN, 'what is stored says that the test is due');
+});
+
+test('a new start in the place of a line on which a card is just being asked about: it is asked about again at once', async (t) => {
+  running(t);
+  const w = computer(t);
+  w.comes();
+  failedIn(t, w.card);
+  assert.deepEqual(w.asked.splice(0), [ASKED]);
+  const two = { startId: 'two', cardTests: true };
+  w.comes(two);
+  await flush();
+  assert.deepEqual(w.asked.splice(0), [ASKED]);
+  // The same start on another line: that is asked at the next look, as after any line that is gone.
+  w.comes(two);
+  await flush();
+  assert.deepEqual([w.asked, isAside(w.card.key)], [[], true]);
+});
+
 test('a startId that isn\'t text says nothing, and no more than 300 characters of one are kept', async (t) => {
   running(t);
   const w = computer(t);
