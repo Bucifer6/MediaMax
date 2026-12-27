@@ -8,7 +8,7 @@ import { jobLoad } from '../services/gpuSelect.js';
 /** Hardware transcoding detection (Server settings → Transcoding → Detect hardware). */
 export default async function transcodingRoutes(app: FastifyInstance) {
   /** This server's own cards that are set aside go with its report. */
-  const withCards = <R extends HwDetectReport | null>(report: R): { report: R; cardsAside: CardAsideInfo[] } => ({ report, cardsAside: cardsAsideInfo(null, report) });
+  const withCards = <R extends HwDetectReport | null>(report: R): { report: R; cardsAside: CardAsideInfo[] } => ({ report, cardsAside: cardsAsideInfo(null, report, true) });
 
   /** The last detection report from this server session, or null when it has not run yet. */
   app.get('/admin/transcoding/detect', async (req) => {

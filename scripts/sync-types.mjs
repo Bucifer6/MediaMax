@@ -25,6 +25,11 @@ for (const f of ['fileFollow.ts', 'filmStart.ts', 'skipReports.ts']) for (const 
   copyFileSync(`shared/src/${f}`, `${dir}/${f}`);
   console.log(`Synced shared/src/${f} -> ${dir}/${f}`);
 }
+// How an admin page asks again and again for something of the server that changes by itself, web and phone.
+for (const dest of ['web/src/admin/askAgain.ts', 'apps/mobile/src/admin/askAgain.ts']) {
+  copyFileSync('shared/src/askAgain.ts', dest);
+  console.log(`Synced shared/src/askAgain.ts -> ${dest}`);
+}
 // A paused Chromecast and a skip that needs a new stream.
 for (const dest of ['web/src/player/castPause.ts', 'apps/mobile/src/cast/pause.ts']) {
   copyFileSync('shared/src/castPause.ts', dest);

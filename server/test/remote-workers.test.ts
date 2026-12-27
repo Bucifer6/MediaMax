@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import type { TranscodeWorkerInfo } from '@mediamax/shared';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
@@ -366,46 +367,64 @@ test('while a worker is in the middle of a hardware test, its reports don\'t end
 });
 
 test('a computer\'s entry names its cards that are set aside, and whether its processor goes on', async (t) => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser, issueToken } = await import('../src/services/auth.ts');
   const { deviceAside, forgetCards, setAside } = await import('../src/services/cardsAside.ts');
   const { workerEncoderWorks } = await import('../src/services/transcoder.ts');
   const [{ worker }, { worker: another }] = ['Garage', 'Attic'].map((name) => reg.createWorker(name));
-  t.after(() => {
+  const app = await buildApp();
+  t.after(async () => {
     for (const w of [worker, another]) reg.deleteWorker(w.id);
     updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], softwareFallback: true } as any });
+    await app.close();
   });
-  reg.saveReport(worker.id, reg.normaliseReport({ ...report('NVIDIA GeForce RTX 4070'), ranAt: '2026-12-26T10:00:00.000Z' })!);
-  const asideOf = (w: { id: string }) => reg.listWorkers().find((x) => x.id === w.id)!.cardsAside!;
+  const send = () => {};
+  const connect = () => reg.attach(worker.id, { type: 'hello', version: 't', host: 'pc', platform: 'win32', arch: 'x64', ffmpegVersion: null, serverUrl: BASE }, send, () => {});
+  /** Its hardware test. (Made when the card was still in use, so it says nothing new about that.) */
+  const tested = (how: { processor?: object; encoders?: string[] } = {}) => {
+    const r = report('NVIDIA GeForce RTX 4070');
+    if (how.processor) r.methods.push({ hwAccel: 'none', label: 'Software (CPU)', available: true, works: true, encode: { h264: how.processor } });
+    reg.saveReport(worker.id, reg.normaliseReport({ ...r, ranAt: '2026-12-26T10:00:00.000Z', ffmpeg: { ...r.ffmpeg, ...(how.encoders && { encoders: how.encoders }) } })!);
+  };
+  tested();
+  connect();
+  // As the admin pages ask for it.
+  const { id: userId } = await createUser({ username: 'admin-of-the-garage', password: 'pw-123456', isAdmin: true });
+  const { token } = issueToken(userId, { deviceId: userId, deviceName: 'Browser', platform: 'web' } as Parameters<typeof issueToken>[1]);
+  const asideOf = async (w: { id: string }) => {
+    const r = await app.inject({ url: '/api/v1/admin/workers', headers: { authorization: `Bearer ${token}` } });
+    return (r.json() as TranscodeWorkerInfo[]).find((x) => x.id === w.id)!.cardsAside!;
+  };
   const deviceKey = 'pnp:PCI\\VEN_10DE&DEV_2786';
   const card = { id: 'card', enabled: true, hwAccel: 'nvenc', workerId: worker.id, deviceKey };
   const processor = { id: 'cpu', enabled: true, hwAccel: 'none', workerId: worker.id };
   const use = (targets: object[], more: object = {}) => updateSettings({ transcoding: { mode: 'advanced', hwAccel: 'none', softwareFallback: true, targets, ...more } as any });
   use([card]);
-  assert.deepEqual(asideOf(worker), []);
+  assert.deepEqual(await asideOf(worker), []);
   const before = Date.now();
   setAside({
     key: `worker:${worker.id}:${deviceKey}`, hwAccel: 'nvenc', deviceKey, name: 'NVIDIA GeForce RTX 4070', driverVersion: null, why: 'Generic error in an external library',
     film: path.resolve('/films/one.mkv'), reportRanAt: '2026-12-26T10:00:00.000Z', computer: 'Garage',
   });
-  const [{ since, ...said }] = asideOf(worker);
+  const [{ since, ...said }] = await asideOf(worker);
   assert.deepEqual(said, { deviceKey, name: 'NVIDIA GeForce RTX 4070', processor: true });
   assert.ok(before <= Date.parse(since) && Date.parse(since) <= Date.now() && since.endsWith('Z'), since);
-  assert.deepEqual([asideOf(worker).length, asideOf(another)], [1, []]);
-  const goesOn = (...how: Parameters<typeof use>) => {
+  assert.deepEqual([(await asideOf(worker)).length, await asideOf(another)], [1, []]);
+  const goesOn = async (...how: Parameters<typeof use>) => {
     use(...how);
-    return asideOf(worker)[0].processor;
+    return (await asideOf(worker))[0].processor;
   };
   const off = { softwareFallback: false };
-  assert.equal(goesOn([card], off), false, 'CPU fallback is off');
-  assert.equal(goesOn([card], { mode: 'basic' }), false, 'in Basic mode it gets no films');
-  assert.equal(goesOn([card, processor], off), true, 'its processor has an entry of its own');
-  assert.equal(goesOn([card, { ...processor, enabled: false }], off), false);
-  assert.equal(goesOn([card, { ...processor, workerId: another.id }], off), false, 'that is another computer\'s');
+  assert.equal(await goesOn([card], off), false, 'CPU fallback is off');
+  assert.equal(await goesOn([card], { mode: 'basic' }), false, 'in Basic mode it gets no films');
+  assert.equal(await goesOn([card, processor], off), true, 'its processor has an entry of its own');
+  assert.equal(await goesOn([card, { ...processor, enabled: false }], off), false);
+  assert.equal(await goesOn([card, { ...processor, workerId: another.id }], off), false, 'that is another computer\'s');
   // The processor takes the place of a card in the list. Without that there is none to take.
-  assert.deepEqual([goesOn([]), goesOn([{ ...card, enabled: false }]), goesOn([{ ...card, deviceKey: 'pnp:its other card' }])], [false, false, false]);
+  assert.deepEqual([await goesOn([]), await goesOn([{ ...card, enabled: false }]), await goesOn([{ ...card, deviceKey: 'pnp:its other card' }])], [false, false, false]);
   // A processor makes H.264 alone, so it gets nothing from an entry that leaves that out. What is said has to be what the list of entries does.
-  const there = reg.listWorkers().find((x) => x.id === worker.id)!.report;
   const getsFilms = () => buildChain(getSettings().transcoding, req(), {
-    ...deps(true), workerReport: () => there, codecWorks: (rt, c) => workerEncoderWorks(rt.hw, c, rt.method, there), aside: (_key, rt) => deviceAside(rt),
+    ...deps(true), workerReport: reg.workerReport, workerOnline: reg.workerOnline, codecWorks: (rt, c) => workerEncoderWorks(rt.hw, c, rt.method, reg.workerReport(worker.id)), aside: (_key, rt) => deviceAside(rt),
   }).chain.some((e) => e.physicalKey === `worker:${worker.id}:cpu`);
   const only = (x: object, ...codecs: string[]) => ({ ...x, conditions: { codecs } });
   const cases: [string, object[], boolean][] = [
@@ -417,9 +436,24 @@ test('a computer\'s entry names its cards that are set aside, and whether its pr
     ['its processor\'s own entry for HEVC', [card, only(processor, 'hevc')], false],
     ['its processor\'s own entry for HEVC and H.264', [card, only(processor, 'hevc', 'h264')], true],
   ];
-  for (const [what, targets, expected] of cases) assert.deepEqual([goesOn(targets), getsFilms()], [expected, expected], what);
+  for (const [what, targets, expected] of cases) assert.deepEqual([await goesOn(targets), getsFilms()], [expected, expected], what);
+  // Nor does it get any while its processor can't make H.264, or while it is offline: in the place of its card, and with an entry of its own.
+  const both = async (expected: boolean, what: string) => {
+    for (const targets of [[card], [card, processor]]) assert.deepEqual([await goesOn(targets), getsFilms()], [expected, expected], `${what}, ${targets.length} entries`);
+  };
+  tested({ processor: { works: false, error: 'Timed out after 20s' } });
+  await both(false, 'its processor has failed its test');
+  tested({ encoders: ['h264_nvenc', 'hevc_nvenc'] });
+  await both(false, 'its converter has no encoder for processors');
+  tested({ processor: { works: true, fps: 90 } });
+  await both(true, 'its processor has passed its test');
+  reg.detach(worker.id, send);
+  await both(false, 'it is offline');
+  assert.equal((await asideOf(worker))[0].name, 'NVIDIA GeForce RTX 4070', 'the card is named all the same');
+  connect();
+  await both(true, 'it is back');
   forgetCards(`worker:${worker.id}:`);
-  assert.deepEqual(asideOf(worker), []);
+  assert.deepEqual(await asideOf(worker), []);
 });
 
 test('the server names a Windows worker\'s card by its place among all graphics cards, whatever version the worker is', async () => {

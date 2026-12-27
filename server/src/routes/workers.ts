@@ -7,8 +7,12 @@ import { requireAdmin, requireAdminDevice } from '../http.js';
 import { badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
 import { logActivity } from '../services/activity.js';
+import { cardsAsideInfo } from '../services/cardsAside.js';
+import { methodFor } from '../services/gpuSelect.js';
+import { getSettings } from '../services/settings.js';
+import { workerEncoderWorks } from '../services/transcoder.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerPaired, type RemoteProcess, type Upload,
+  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
 import { MAX_UPLOAD, OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { noRoom } from '../util/freeSpace.js';
@@ -229,9 +233,19 @@ export default async function workerRoutes(app: FastifyInstance) {
 
   /* ---------------------------- admin side ---------------------------- */
 
+  /**
+   * A worker's cards that are set aside go with it. Whether its processor can go on in their place is asked as for a film: the worker
+   * has to be online, and the processor to make H.264 there.
+   */
+  const withCards = (w: TranscodeWorkerInfo): TranscodeWorkerInfo => {
+    const report = workerReport(w.id);
+    const processor = methodFor({ hwAccel: 'none' }, report, getSettings().transcoding);
+    return { ...w, cardsAside: cardsAsideInfo(w.id, report, w.online && workerEncoderWorks('none', 'h264', processor, report)) };
+  };
+
   app.get('/admin/workers', async (req): Promise<TranscodeWorkerInfo[]> => {
     requireAdmin(req);
-    return listWorkers();
+    return listWorkers().map(withCards);
   });
 
   /**
@@ -242,14 +256,14 @@ export default async function workerRoutes(app: FastifyInstance) {
     const { user } = requireAdminDevice(req);
     const created = createWorker(String(req.body?.name ?? ''));
     logActivity('worker.pair', `${user.displayName} paired the worker ${created.worker.name}`, { userId: user.id, userName: user.displayName, severity: 'warning' });
-    return created;
+    return { ...created, worker: withCards(created.worker) };
   });
 
   app.patch<{ Params: { id: string }; Body: { name?: string } }>('/admin/workers/:id', async (req): Promise<TranscodeWorkerInfo> => {
     requireAdmin(req);
     const w = renameWorker(req.params.id, String(req.body?.name ?? ''));
     if (!w) throw notFound('No such worker');
-    return w;
+    return withCards(w);
   });
 
   app.delete<{ Params: { id: string } }>('/admin/workers/:id', async (req) => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CardAsideInfo, HwDetectReport, HwMethodResult, HwTestResult, ServerSettings } from '@mediamax/shared';
 import { http } from '../api/client';
 import { useToast } from '../state/toast';
@@ -6,6 +6,7 @@ import { Badge, Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
 import '../styles/hwdetect.css';
+import { askAgain, type AskAgain } from './askAgain';
 import { CardsAside } from './CardsAside';
 import { deviceFromMethod } from './TranscodeTargets';
 import { hwAside, hwBadge, hwLabel, hwText, hwToneMapping, hwWaits } from '../utils/hwText';
@@ -80,23 +81,34 @@ function Card({ m, current, onUse, advanced, aside }: { m: HwMethodResult; curre
 }
 
 /** Server settings → Transcoding: run the hardware detection and apply a working method. */
-/** `onReport`: a new detection finished (the entry list above offers its GPUs at once). */
+/** `onReport`: there is another report (the entry list above offers its GPUs at once). */
 export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (patch: Partial<T>) => void; onReport?: (r: HwDetectReport) => void }) {
   const toast = useToast();
   const [{ report, cardsAside }, setDetected] = useState<Detected>({ report: null });
   const [running, setRunning] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const asks = useRef<AskAgain<Detected> | null>(null);
+  const told = useRef('');
 
+  const show = (d: Detected) => {
+    setDetected(d);
+    // (Not with every answer: that draws the whole page again, also a field in which something is just being typed.)
+    const now = JSON.stringify(d.report);
+    if (d.report && now !== told.current) onReport?.(d.report);
+    told.current = now;
+  };
+  // A card that has failed is tested again by itself, so what is known of the cards changes while the page is open. (As often as
+  // RemoteWorkers asks for the workers.)
   useEffect(() => {
-    http.get<Detected>('/admin/transcoding/detect').then(setDetected).catch(() => {});
+    asks.current = askAgain(() => http.get<Detected>('/admin/transcoding/detect'), show, 5000);
+    return asks.current.stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const run = async () => {
     setRunning(true);
     try {
-      const r = await http.post<Detected & { report: HwDetectReport }>('/admin/transcoding/detect');
-      setDetected(r);
-      onReport?.(r.report);
+      asks.current?.newest(await http.post<Detected>('/admin/transcoding/detect'));
     } catch (e) {
       toast.error(e);
     } finally {
