@@ -230,6 +230,25 @@ test('its run was lost, and the next one wasn\'t needed yet when the worker goes
   assert.deepEqual([w.job.entry.entryId, w.job.info!.hwFallback ?? null, fake.runs.length], ['Garage', null, 0]);
 });
 
+test('two workers go at the same moment: the run that the first one lost says nothing about the second, and the film stays there', async () => {
+  // (Older ones: a run ends with its worker's line.)
+  const attic = await workerJob('Attic', {}, {});
+  const { w, fake, who } = await playing({ seconds: 400, hello: {}, next: [(attic.job as unknown as { chain: object[] }).chain[0], softwareTarget()] });
+  const goesOn = () => said(w.job, /goes on at/).length;
+  await goesTo(w.job, who, 0);
+  w.leaves();
+  attic.leaves();
+  assert.deepEqual([w.job.entry.entryId, goesOn()], ['Attic', 1]);
+  pass(2000);
+  assert.deepEqual([w.job.entry.entryId, goesOn(), fake.runs.length], ['Attic', 1, 0]);
+  w.returns();
+  attic.returns();
+  pass(1000);
+  // The next run is made there too, when the viewer comes near the part that it begins with.
+  await goesTo(w.job, who, 90);
+  assert.deepEqual([w.job.entry.entryId, goesOn(), fake.runs.length, w.first(), attic.first()], ['Attic', 1, 0, [0], [100]]);
+});
+
 test('its run comes to finished parts while the worker is away: nothing is lost with that, and the film stays there', async () => {
   const { w, fake, who } = await playing({ seconds: 24 });
   skip(who, 100);

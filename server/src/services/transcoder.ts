@@ -2751,6 +2751,8 @@ export class TranscodeJob {
     this.moveTo(next.pos, f.lastWords);
     f.trying = next.how === 'compare' ? gone : null;
     f.gone = null;
+    // (Its run is over. That it was lost there says nothing about the next one, whose line may go before a run has begun: workerGone.)
+    this.proc = null;
     this.nextAtOnce(f);
   }
 
