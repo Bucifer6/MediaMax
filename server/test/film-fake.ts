@@ -92,3 +92,11 @@ export async function until(what: string, ok: () => boolean, ms = 10_000) {
     await sleep(20);
   }
 }
+/** The same, but the server does nothing meanwhile (it runs in this process): what the converter does until then it sees all at once. */
+export function untilUnseen(what: string, ok: () => boolean, ms = 10_000) {
+  const t = Date.now();
+  while (!ok()) {
+    if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+}
