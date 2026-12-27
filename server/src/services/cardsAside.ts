@@ -3,8 +3,9 @@
  * short conversion on that card alone. Meanwhile its computer's processor works in its place (gpuSelect.ts processorStandsIn).
  *
  * A failure alone doesn't say that it was the card: the film can be damaged there, or the computer have no network. So the card is only
- * suspected at first (suspect), and set aside when another device has made the very place at which it failed (placeMade). For some
- * minutes the film itself avoids every machine that it had to leave, whoever was to blame (avoid).
+ * suspected at first (suspect), and set aside when another device has made the very place at which it failed (placeMade). When the
+ * processor of its own computer fails in that film as well, before it or after it, it wasn't the card (clearSuspects). For some minutes
+ * the film itself avoids a card that was suspected, and any machine that has failed when no other could go on at once (avoid).
  *
  * When it is tested: at once, after a few minutes, then every hour (retestTiming), and whenever Vibe starts. One that fails in
  * another film within a day of passing has shown that its test says little: it is held, for an hour at first and then for twice as
@@ -175,8 +176,14 @@ export const deviceAside = ({ physicalKey, placeOnly, workerId, hw }: Pick<Resol
 /** The cards of one computer that are set aside now (null: this server's). */
 export const cardsAside = (workerId: string | null): CardRecord[] => [...cards().values()].filter((c) => c.since !== null && c.key.startsWith(cardsOf(workerId)));
 
-/** A card has failed in a film: it is offered to nobody until it works again. false: it already was set aside, or it is a processor. */
-export function setAside(card: FailedCard): boolean {
+/** How a line in the log begins that is about one conversion. */
+const about = (job?: string) => (job ? `Conversion ${job}: ` : '');
+
+/**
+ * A card has failed in a film: it is offered to nobody until it works again. false: it already was set aside, or it is a processor.
+ * `job`: the conversion in which it failed, for the log.
+ */
+export function setAside(card: FailedCard, job?: string): boolean {
   if (card.hwAccel === 'none' || card.key.endsWith(':cpu') || isAside(card.key)) return false;
   const was = cards().get(card.key);
   const file = card.film && path.isAbsolute(card.film) ? card.film : null;
@@ -189,7 +196,7 @@ export function setAside(card: FailedCard): boolean {
   else addresses.delete(c.key);
   store();
   const held = c.heldUntil ? `, and not before ${new Date(c.heldUntil).toISOString()} since it has failed again within a day of passing` : '';
-  log.warn(`${c.name} (${c.key}) failed in a film and is set aside until it passes its test${held}: ${c.why}`);
+  log.warn(`${about(job)}${c.name} (${c.key}) failed in a film and is set aside until it passes its test${held}: ${c.why}`);
   write(() => logActivity('transcoding', `${card.computer ? `${card.computer}: ` : ''}${c.name} failed in a film and is set aside until it passes its test`, { severity: 'warning' }));
   tell();
   look();
@@ -230,11 +237,18 @@ function learned(c: CardRecord, result: CardTest, test: string) {
  */
 export function reportArrived(workerId: string | null, report: HwDetectReport): void {
   const prefix = cardsOf(workerId);
-  for (const c of [...cards().values()].filter(({ key }) => key.startsWith(prefix))) {
+  /** What it says about a card, and the method with which that failed, if that works. */
+  const said = (c: Pick<FailedCard, 'key' | 'deviceKey' | 'hwAccel'>) => {
     const device = c.deviceKey ?? c.key.slice(prefix.length);
     const its = report.methods.filter((m) => (m.deviceKey || m.available) && methodDeviceKey(m, report.platform) === device);
     // (Of a card that waits for its turn, or hangs, a report still tells what an earlier test has found.)
-    const works = its.find((m) => m.hwAccel === c.hwAccel && m.works && !m.incomplete);
+    return { its, works: its.find((m) => m.hwAccel === c.hwAccel && m.works && !m.incomplete) };
+  };
+  // (Those that are only suspected are in no list yet, or there as having passed before.)
+  const passed = suspicions.filter(({ card }) => card.key.startsWith(prefix) && report.ranAt !== card.reportRanAt && !!said(card).works);
+  noSuspects(passed, 'it has passed a new hardware test');
+  for (const c of [...cards().values()].filter(({ key }) => key.startsWith(prefix))) {
+    const { its, works } = said(c);
     if (!its.length && !report.incomplete) forget(c, 'is no longer set aside: its computer has another card now, or none');
     else if (works && anotherDriver(works.driverVersion, c.driverVersion)) forget(c, 'is used again: it works with another driver');
     else if (works && report.ranAt !== c.reportRanAt) learned(c, { works: true, error: null }, 'a new hardware test');
@@ -245,6 +259,7 @@ export function reportArrived(workerId: string | null, report: HwDetectReport): 
 export function forgetCards(prefix: string): void {
   avoided = avoided.filter((a) => !a.key.startsWith(prefix));
   suspicions = suspicions.filter((s) => !s.card.key.startsWith(prefix));
+  failedProcessors = failedProcessors.filter((p) => !p.computer.startsWith(prefix));
   const gone = [...cards().values()].filter((c) => c.key.startsWith(prefix));
   if (!gone.length) return;
   for (const c of gone) cards().delete(c.key);
@@ -260,8 +275,10 @@ const recent = ({ at }: { at: number }) => Date.now() - at < suspectMs;
 
 /** The machines that films had to leave. A film is known by its input. In memory only, and never in the log: that may hold a password. */
 let avoided: { input: string; key: string; why: string; at: number }[] = [];
-/** The cards that failed in films, each with the place in the film (seconds): so far nobody has shown that it was the card. */
-let suspicions: { card: FailedCard; input: string; atSec: number; at: number }[] = [];
+/** The cards that failed in films, each with the place in the film (seconds) and the conversion: so far nobody has shown that it was the card. */
+let suspicions: { card: FailedCard; input: string; atSec: number; at: number; job?: string }[] = [];
+/** The computers ('local:' or 'worker:<id>:') whose processor has failed in a film. */
+let failedProcessors: { input: string; computer: string; at: number }[] = [];
 
 /** The film has left this machine, whoever is to blame: for `suspectMs` it isn't offered to this film while there is another. */
 export function avoid(input: string, key: string, why: string): void {
@@ -272,11 +289,25 @@ export function avoid(input: string, key: string, why: string): void {
 /** Why this film avoids a machine; null: it may use it. */
 export const avoidedIn = (input: string, key: string): string | null => avoided.find((a) => a.input === input && a.key === key && recent(a))?.why ?? null;
 
-/** It failed in this film at this place: for `suspectMs` this film isn't offered to it, and whoever makes that place proves that it was the card. */
-export function suspect(card: FailedCard, input: string, atSec: number): void {
+/**
+ * It failed in this film at this place: for `suspectMs` this film isn't offered to it, and whoever makes that place proves that it was the
+ * card. false: that can't be, for the processor of its computer has failed in this film a moment ago; the film only avoids it.
+ */
+export function suspect(card: FailedCard, input: string, atSec: number, job?: string): boolean {
   avoid(input, card.key, card.why);
+  if (failedProcessors.some((p) => p.input === input && card.key.startsWith(p.computer) && recent(p))) return false;
   suspicions = suspicions.filter((s) => recent(s) && !(s.input === input && s.card.key === card.key && s.atSec === atSec));
-  suspicions.push({ card, input, atSec, at: Date.now() });
+  suspicions.push({ card, input, atSec, at: Date.now(), job });
+  return true;
+}
+
+/** Whether a card is suspected in this film: only then does it matter who makes which place. */
+export const isSuspected = (input: string): boolean => suspicions.some((s) => s.input === input && recent(s));
+
+/** It wasn't these cards, or nobody can say so any more. */
+function noSuspects(cleared: typeof suspicions, why: string, job?: string) {
+  suspicions = suspicions.filter((s) => !cleared.includes(s));
+  for (const s of cleared) log.debug(`${about(job ?? s.job)}${s.card.name} (${s.card.key}) isn't suspected any more: ${why}`);
 }
 
 /**
@@ -284,18 +315,19 @@ export function suspect(card: FailedCard, input: string, atSec: number): void {
  * from before that pass proves nothing any more (back); the film only goes on avoiding the card.
  */
 export function placeMade(input: string, byKey: string, fromSec: number, toSec: number): void {
-  // (Asked for every new part of every film.)
-  if (!suspicions.length) return;
   const proved = suspicions.filter((s) => s.input === input && s.card.key !== byKey && s.atSec >= fromSec && s.atSec < toSec);
   suspicions = suspicions.filter((s) => !proved.includes(s));
-  for (const s of proved) if (recent(s)) setAside(s.card);
+  for (const s of proved) if (recent(s)) setAside(s.card, s.job);
 }
 
-/** The processor of the same computer ('local:' or 'worker:<id>:') failed there as well: it wasn't the card. */
-export function clearSuspects(input: string, computer: string): void {
-  const cleared = suspicions.filter((s) => s.input === input && s.card.key.startsWith(computer));
-  suspicions = suspicions.filter((s) => !cleared.includes(s));
-  for (const { card } of cleared) log.debug(`${card.name} (${card.key}) isn't suspected any more: the processor of its computer has failed in that film as well`);
+/**
+ * The processor of a computer ('local:' or 'worker:<id>:') has failed in this film, in the conversion `job`: it wasn't a card there, nor is it
+ * one that fails in the film within `suspectMs` from now on.
+ */
+export function clearSuspects(input: string, computer: string, job?: string): void {
+  failedProcessors = failedProcessors.filter((p) => recent(p) && !(p.input === input && p.computer === computer));
+  failedProcessors.push({ input, computer, at: Date.now() });
+  noSuspects(suspicions.filter((s) => s.input === input && s.card.key.startsWith(computer)), 'the processor of its computer has failed in that film as well', job);
 }
 
 /* ------------------------------- their tests ------------------------------- */

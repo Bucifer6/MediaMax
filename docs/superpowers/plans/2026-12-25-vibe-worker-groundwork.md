@@ -967,7 +967,7 @@ test('a film no card can do, played five times: the card is back for other films
 
 - [ ] **Step 2: Run.** Expected: FAIL: never aside; the hanging card ends in 410 after four runs; the late one starts again and again.
 - [ ] **Step 3: Implement.** Note the suspect before `chainPos` changes. `placeMade` is called in `takeInParts` for new parts and returns at once when nothing is suspected.
-- [ ] **Step 4: Run** it with `film-job-failures`, `film-job` (230), `film-source-lost`, `film-disk-full`, `room-jobs`, `live-input-failure`, `keep-up-*`. Expected: PASS. `hwaccel`, "an entry set to stop on failure…", gets `forgetCards('local:')` at its start on purpose: the test before it sets that card aside. From this task on `forgetCards` also forgets the suspicions against these cards.
+- [ ] **Step 4: Run** it with `film-job-failures`, `film-job` (230), `film-source-lost`, `film-disk-full`, `room-jobs`, `live-input-failure`, `keep-up-*`. Expected: PASS. Some existing tests forget the cards first, on purpose, because a test before them has failed on the same card (nothing that they expect changes): in `hwaccel` "a failing GPU entry hands over to the next entry, then the CPU…" and "an entry set to stop on failure…" (`forgetCards('local:')`), in `film-start-again` "Auto: the card that wrote the header fails when its quality is made again…", and all that use `film-jobs.ts` (its `afterEach`). From this task on `forgetCards` also forgets the suspicions against these cards.
 - [ ] **Step 5: Commit** `Conversions: a card that fails in a film is set aside, and the film goes on`.
 
 ---

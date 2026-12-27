@@ -20,6 +20,7 @@
 //   FAKE_FAIL_AT   ends with an error at this part (0: at once)
 //   FAKE_SHORT_AT  `12:1.2`: part 12 is 1.2 s long and the last one, and the run ends with success (its source dropped out)
 //   FAKE_LINGER_MS  ms between such a part and the end of the run (0)
+//   FAKE_SHORT_CODE  the code with which the run ends after such a part, instead of success (0)
 //   FAKE_LIST_MS   ms between a part and the list that has it (0). The real one writes them one right after the other.
 //   FAKE_HALF_AT   this part has only half its bytes: the disk filled up meanwhile
 //   FAKE_EMPTY_AT  parts from this one on are empty: the disk is full. The run still ends with success, without a word. From
@@ -29,7 +30,7 @@
 //                  block: the part after the one that was cut off gets that.)
 //   FAKE_SMALL_FITS  1: files under 700 bytes always fit, as in the file table of NTFS. So the list goes on, with whole lengths.
 //   FAKE_HEADER    the text of the init segment (fMP4), instead of one that says where the run began
-//   FAKE_MESSAGE   what a run says that fails, is cut short or makes nothing
+//   FAKE_MESSAGE   what a run says that fails, stops working, is cut short or makes nothing
 //   FAKE_OPEN_MS   ms before it reads its keys (0)
 //   FAKE_NO_KEYS   1: another FFmpeg, which doesn't know the key for pausing
 //   FAKE_SILENT    1: it pauses without a word
@@ -138,7 +139,10 @@ async function convert() {
   await work(setting('FAKE_FIRST_MS') ?? 0);
   for (let n = first, at = from; at < until - 0.001 || n === first; n++, at += seconds) {
     if (setting('FAKE_FAIL_AT') !== null && n >= setting('FAKE_FAIL_AT')) return end(1, env.FAKE_MESSAGE || 'Conversion failed!');
-    while (setting('FAKE_HANG_AT') !== null && n >= setting('FAKE_HANG_AT')) await work(1000);
+    if (setting('FAKE_HANG_AT') !== null && n >= setting('FAKE_HANG_AT')) {
+      if (env.FAKE_MESSAGE) process.stderr.write(`${env.FAKE_MESSAGE}\n`);
+      for (;;) await work(1000);
+    }
     const whole = Math.max(0, Math.min(seconds, until - at));
     const long = n === shortAt ? shortSeconds : whole;
     await work(n === slowAt ? slowMs : (partMs * long) / seconds);
@@ -157,7 +161,7 @@ async function convert() {
     if (n === shortAt || long === 0) {
       writeList(true);
       await work(setting('FAKE_LINGER_MS') ?? 0);
-      return end(0);
+      return end(setting('FAKE_SHORT_CODE') ?? 0);
     }
   }
   writeList(true);

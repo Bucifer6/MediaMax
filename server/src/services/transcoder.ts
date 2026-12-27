@@ -18,7 +18,7 @@ import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
-import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, placeMade, reportArrived, suspect } from './cardsAside.js';
+import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, placeMade, reportArrived, suspect } from './cardsAside.js';
 import { SOFTWARE_ENTRY, buildChain, configuredTargets, conversionsOn, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { goneLimits, whatNow, type Gone } from './filmAway.js';
@@ -27,7 +27,7 @@ import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole
 import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
 import { PartStore } from './partStore.js';
 import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
-import { testFilmReading, type Reading } from './readTest.js';
+import { readingOrGone, testFilmReading, type Reading } from './readTest.js';
 import { joinRoom, littleInHand, lookAtRoom, roomTried, runningShort, wakeRoom, type FilmFor, type Gives, type RoomView } from './room.js';
 import { convertedLabel } from './sessionDetails.js';
 
@@ -966,7 +966,10 @@ interface FilmState {
   restarted: boolean;
   /** That one got stuck on a card as well, and now the film's file is being read (stuckAgain): nothing starts meanwhile. This ends it. */
   fileTest: AbortController | null;
-  /** A run that had worked for a while has failed on this device: the next one that does so counts like one that fails at its start. */
+  /**
+   * A run that had worked for a while has failed on this device: the next one that does so counts like one that fails at its start.
+   * (Not one that has only lost its connection, or couldn't read its film.)
+   */
   failedLate: boolean;
   /** What a run without its header had made is made again, and no run has had one since. */
   headerMissed: boolean;
@@ -978,6 +981,9 @@ interface FilmState {
   readonly short: Map<number, { seconds: number; kept: boolean }>;
   /** Last parts of earlier runs that are known to be whole (beginRun). Of any other nobody can tell any more. */
   readonly whole: Set<number>;
+  /** The device of the latest run, and up to which part that has shown what it can make (partsStay). */
+  device: string;
+  shown: number;
   /** The last run ended well, but made nothing from part `n` on. And its file as it was then: see rememberEnd. */
   nothingFrom: { readonly n: number; readonly file: Promise<fs.Stats | null> } | null;
   /**
@@ -1182,7 +1188,7 @@ export class TranscodeJob {
       headers: new Set(), headerToCome: new Map(), headerOf: null, headerMissed: false, makers: new Map(), fits: new Map(),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, sinceFirstMs: 0, stoodMs: 0, heardAt: undefined, restarted: false, fileTest: null, failedLate: false,
-      rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
+      rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
       speed: new DelayMeter(seconds), way: '', untimed: false, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
       room: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
@@ -1681,15 +1687,14 @@ export class TranscodeJob {
    *     part), with its own decoder again, so that step 3 can follow once more;
    *  5. the next entry of the list (moveOn).
    * A film goes straight on to that when NVIDIA has no free place for it, and when its card is set aside by now or it had to leave that
-   * in another session. `unread`: the run couldn't read its film, or lost its connection, so no card is to blame. Returns true when
-   * restarted.
+   * in another session. `unread`: the run couldn't read its film, or lost its connection, so no card is to blame; when it had worked
+   * for a while the same device goes on, however often that happens. Returns true when restarted.
    */
   private tryFallback(fromSegment: number, msg: string, unread = false): boolean {
     if (!this.info) return false;
     const { film: f, proc, entry, onCard } = this;
     // (A converter that couldn't be started has shown nothing.)
-    const ran = !!proc && !proc.notRun;
-    if (f && !onCard && ran) clearSuspects(this.opts.input, cardsOf(entry.workerId));
+    if (f && !onCard && proc && !proc.notRun) clearSuspects(this.opts.input, cardsOf(entry.workerId), this.id);
     // A film's folder also holds the parts of earlier runs: only what this run made counts.
     const latest = this.film ? this.film.made : this.latestSegment();
     const produced = latest >= fromSegment;
@@ -1698,8 +1703,8 @@ export class TranscodeJob {
     // A remote worker that went away (or was never there): nothing is wrong with the command, so carry on with the next
     // entry from the next segment, however far the stream got.
     const workerLost = !!entry.workerId && /worker disconnected|is offline/.test(msg);
-    if (produced && !early && !workerLost && !(f?.failedLate && onCard)) {
-      if (f) f.failedLate = true;
+    if (produced && !early && !workerLost && (unread || !(f?.failedLate && onCard))) {
+      if (f && !unread) f.failedLate = true;
       return false;
     }
     const resumeAt = produced ? latest + 1 : fromSegment;
@@ -1713,7 +1718,7 @@ export class TranscodeJob {
     // have it from an earlier job of this quality. As long as it has none, what a film's runs have made is thrown away: dropUnsent.)
     const codecSwitchOk = this.headerPerPart || (f ? !this.headerMemory.sent : !produced && !this.initServed);
     const noPlace = noFreePlace(this.stderr);
-    const cardFailed = onCard && ran && !unread && !noPlace && !DAMAGED.test(this.stderr);
+    const cardFailed = this.canBeTheCard(proc, unread);
     if (f && onCard && (noPlace || (this.hasOthers && (deviceAside(entry) || avoidedIn(this.opts.input, entry.physicalKey) !== null)))) {
       return this.moveOn(resumeAt, msg, codecSwitchOk, cardFailed);
     }
@@ -1748,6 +1753,21 @@ export class TranscodeJob {
       return retry(`${this.hw} ${failedCodec.toUpperCase()} encoding failed, used ${this.hw} H.264`);
     }
     return this.moveOn(resumeAt, msg, codecSwitchOk, cardFailed);
+  }
+
+  /** Whether the run that has just failed can have failed because of its card: it worked on one, and nothing that it has said gives another reason. */
+  private canBeTheCard(proc: ProcLike | null, unread: boolean): boolean {
+    return this.onCard && !!proc && !proc.notRun && !unread && !noFreePlace(this.stderr) && !DAMAGED.test(this.stderr);
+  }
+
+  /** The latest run reads its film over HTTP: from a provider, or on a worker, which gets it from this server. */
+  private overHttp(f: FilmState): boolean {
+    return f.remote || !path.isAbsolute(this.opts.input);
+  }
+
+  /** The run couldn't read its film to the end, or lost its connection, as far as it or its worker has said so. */
+  private lostItsFilm(f: FilmState, proc: ProcLike | null): boolean {
+    return SOURCE_LOST.test(this.stderr) || !!proc?.sourceLost || (this.overHttp(f) && CONNECTION_LOST.test(this.stderr));
   }
 
   /**
@@ -1791,21 +1811,25 @@ export class TranscodeJob {
   private suspectCard(f: FilmState, why: string) {
     const { entry: { label, physicalKey: key, workerId, hw, method, placeOnly }, opts: { input } } = this;
     const part = f.made + 1;
-    log.debug(`Conversion ${this.id}: ${label} (${key}) is suspected, until another device has made part ${part}: ${why}`);
-    suspect({
+    const suspected = suspect({
       key, hwAccel: hw, name: method?.deviceName ?? HW_LABELS[hw], driverVersion: method?.driverVersion ?? null, why, film: input,
       // (An entry can name a card that no report says anything about.)
       deviceKey: method ? method.deviceKey ?? null : placeOnly ? null : key.slice(cardsOf(workerId).length),
       reportRanAt: (workerId ? workerReport(workerId) : getDetectReport(false))?.ranAt ?? null, computer: workerId && workerName(workerId),
-    }, input, this.secondOf(f, part));
+    }, input, this.secondOf(f, part), this.id);
+    const what = suspected ? `is suspected, until another device has made part ${part}` : 'isn\'t suspected, for the processor of its computer has failed in this film as well';
+    log.debug(`Conversion ${this.id}: ${label} (${key}) ${what}: ${why}`);
   }
 
-  /** A worker's card has failed: its processor goes on before any other processor does, also when the list hasn't got that yet. */
+  /**
+   * A worker's card has failed: its processor goes on before any other processor does, also when the list hasn't got that yet. Not one
+   * that the film has had to leave a moment ago.
+   */
   private listItsProcessor() {
     const { entryId, workerId, hw } = this.entry;
     if (!workerId || hw === 'none') return;
     const processor = processorInPlaceOf(getSettings().transcoding, entryId, ...chainFacts({ ...this.opts, form: this.form }));
-    if (!processor || this.chain.some((t) => t.physicalKey === processor.physicalKey)) return;
+    if (!processor || this.chain.some((t) => t.physicalKey === processor.physicalKey) || avoidedIn(this.opts.input, processor.physicalKey) !== null) return;
     const before = this.chain.findIndex((t, i) => i > this.chainPos && t.hw === 'none');
     this.chain.splice(before < 0 ? this.chain.length : before, 0, processor);
   }
@@ -1818,6 +1842,8 @@ export class TranscodeJob {
   private dropUnsent(): boolean {
     const { film: f } = this;
     if (!f || !this.oneHeader || this.headerMemory.sent) return false;
+    // (What that device can make is known all the same.)
+    this.partsStay(f);
     for (const run of f.parts.runs()) this.dropRun(f, run);
     return true;
   }
@@ -2151,6 +2177,7 @@ export class TranscodeJob {
   private beginRun(f: FilmState, from: number, stopBefore: number | null, why: 'first' | 'fallback' | 'skip' | 'next' | 'gap' | 'stuck' | 'retry' | 'faster' | 'smaller') {
     // (A run that ended was looked at then.)
     if (f.begun && !this.exited) this.cutShort(f);
+    this.partsStay(f);
     this.stopProcess();
     // The player is back at this quality, and the film went down to H.264 in another one meanwhile.
     if (this.filmStaysH264) this.codec = 'h264';
@@ -2175,7 +2202,7 @@ export class TranscodeJob {
     else f.speed.reset();
     f.way = this.way;
     f.stopBefore = stopBefore;
-    f.made = from - 1;
+    f.made = f.shown = from - 1;
     f.remote = !!this.entry.workerId;
     f.files = runFiles(f.runs, f.remote);
     this.startNumber = from;
@@ -2187,6 +2214,7 @@ export class TranscodeJob {
     try {
       if (f.remote) this.clearList(f);
       this.run(from);
+      f.device = this.device;
       f.makers.set(f.runs, this.maker);
       if (f.remote && this.segmentType === 'fmp4') f.headerToCome.set(f.runs, this.proc!);
     } catch (e) {
@@ -2234,6 +2262,7 @@ export class TranscodeJob {
     this.checkDisk(f);
     if (this.oneHeader) for (const run of f.parts.runs()) if (this.hasHeader(run)) this.fitsHeader(f, run);
     if (f.over) this.filmRunEnded(f, f.over);
+    this.partsStay(f);
     // Given up: until the player asks for a part somewhere else (filmPart). A full disk: until there is room.
     if (!this.failed && !f.full) {
       this.lookForHeaders(f);
@@ -2303,7 +2332,6 @@ export class TranscodeJob {
     // its own list says that it got there.
     if (f.remote && f.stopBefore !== null && f.made < f.stopBefore - 1 && this.newestListed(f) >= f.stopBefore) f.made = f.stopBefore - 1;
     if (f.made >= first) {
-      placeMade(this.opts.input, this.device, this.secondOf(f, first), this.secondOf(f, f.made + 1));
       const count = f.made + 1 - first;
       f.slowestMs = Math.max(f.slowestMs, f.partMs / count);
       // (Not the run's first one, nor those found with it: opening the film is in that time.)
@@ -2323,6 +2351,24 @@ export class TranscodeJob {
     }
     // Only a part that stays is progress, and the newest one may yet turn out to have been cut short (cutShort).
     if (!this.exited && f.rule.failing && (f.made > this.startNumber || (f.made === this.startNumber && this.listedAsWhole(f)))) this.progress(f);
+  }
+
+  /**
+   * What the latest run has made and what stays shows who was to blame when another device failed there (cardsAside.ts placeMade). Its newest
+   * part may yet turn out to have been cut short: it counts when the run's own list has it at full length, or when the run is over and it is
+   * still there. One that stays although it is short shows nothing: the film can break off there. A run that has ended is judged first
+   * (filmRunEnded): when a processor has failed as well, nothing it has made since the last look counts against a card of its computer.
+   */
+  private partsStay(f: FilmState) {
+    if (f.over || f.made <= f.shown) return;
+    const { input } = this.opts;
+    let last = f.made;
+    if (isSuspected(input)) {
+      const list = this.listOf(f);
+      if (this.shortPart(f, list)?.n === last || (!this.exited && this.newestListed(f, list) < last)) last--;
+      if (last > f.shown) placeMade(input, f.device, this.secondOf(f, f.shown + 1), this.secondOf(f, last + 1));
+    }
+    f.shown = last;
   }
 
   /** Where a part begins in the film, in seconds. */
@@ -2506,9 +2552,7 @@ export class TranscodeJob {
       if (nothing) this.tryLater(f, `the converter was ended from outside (${over.signal})`);
       return;
     }
-    // Over HTTP: from a provider, or a worker that gets its film from this server.
-    const http = f.remote || !path.isAbsolute(this.opts.input);
-    const lost = SOURCE_LOST.test(this.stderr) || !!this.proc?.sourceLost || (http && CONNECTION_LOST.test(this.stderr));
+    const lost = this.lostItsFilm(f, this.proc);
     if (over.code !== 0) {
       const upstream = inputFailure(this.stderr, this.opts.input);
       // A worker reads its input from this server, so one that can't still hands over to the next entry.
@@ -2522,7 +2566,7 @@ export class TranscodeJob {
       return this.tryLater(f, msg, lost || (!!upstream && upstream.kind !== 'invalid'));
     }
     // It says that all went well. The next run shows whether the film goes on where this one stopped.
-    if (short === 'kept' || (short === 'again' && !lost && !(http && BROKE_OFF.test(this.stderr)))) return;
+    if (short === 'kept' || (short === 'again' && !lost && !(this.overHttp(f) && BROKE_OFF.test(this.stderr)))) return;
     if (lost || short) return this.tryLater(f, short === 'differs' && !lost ? ENDS_ELSEWHERE : redactUrl(lastLines(this.stderr)) || NOT_READ, true);
     if (!nothing) return;
     // Nothing else shows that the film is over.
@@ -2891,8 +2935,8 @@ export class TranscodeJob {
   /**
    * A second run in a row (`proc`) got stuck on this device. That took so long that no easier way is tried: the film goes on at the
    * next machine. A card has failed then, but only if the film can be read at that place, so that is tried first, for 1.5 s at most. If
-   * it can't, the same card gets another try. Of a film at an address nobody knows that, and a worker can have waited for its network:
-   * then the film goes on elsewhere all the same, and the card isn't to blame.
+   * that is slow, the same card gets another try. Of a film at an address nobody knows that; a file can be gone, or damaged there; and a
+   * worker can have waited for its network: then the film goes on elsewhere all the same, and the card isn't to blame.
    */
   private stuckAgain(f: FilmState, proc: ProcLike, wanted: number) {
     const { entry, onCard, opts: { input, durationSec } } = this;
@@ -2900,16 +2944,17 @@ export class TranscodeJob {
     const goOn = (from: number, cardFailed: boolean) => {
       if (!this.moveFilm(f, from, why, cardFailed)) this.tryLater(f, why);
     };
-    if (!onCard) clearSuspects(input, cardsOf(entry.workerId));
+    if (!onCard) clearSuspects(input, cardsOf(entry.workerId), this.id);
     if (!onCard || !path.isAbsolute(input)) return goOn(wanted, false);
+    const cardFailed = this.canBeTheCard(proc, this.lostItsFilm(f, proc) || proc.waitsFor === 'network');
     const stop = (f.fileTest = new AbortController());
-    void testFilmReading(input, this.secondOf(f, f.made + 1), durationSec!, stop.signal).then((is) => {
+    void readingOrGone(input, this.secondOf(f, f.made + 1), durationSec!, stop.signal).then((is) => {
       f.fileTest = null;
       // (In the meantime its worker can have gone, and the film has moved or waits for that: lookAtMachine. Or the disk is full.)
       if (!this.killed && !this.failed && !f.full && this.entry === entry && !this.workerGone(f)) {
         if (is === 'slow') this.tryLater(f, why);
         // (The viewer can be somewhere else by now.)
-        else goOn(wantedPart(this.runView(f), (n) => f.parts.has(n), f.limits) ?? wanted, proc.waitsFor !== 'network');
+        else goOn(wantedPart(this.runView(f), (n) => f.parts.has(n), f.limits) ?? wanted, cardFailed && is !== 'gone');
       }
       this.step();
     });
@@ -3405,6 +3450,7 @@ export class TranscodeJob {
         // (A worker's part can arrive before its header: lookForHeaders.)
         const run = f.parts.madeBy(n)!;
         if (!this.hasHeader(run) || !this.mayGoOut(f, run)) return null;
+        this.partsStay(f);
         return header ? path.join(this.dir, runFiles(run).init) : f.parts.path(n);
       }
       doubtSince = null;

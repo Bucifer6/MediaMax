@@ -39,7 +39,7 @@ const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { REMOVE, fakeConverter, lacking, option, sleep, until } = await import('./film-fake.ts');
 const {
-  CARD: ON_CARD, FILM: OPTIONS, FMP4, START_AGAIN, answered, ask, filmJob, from, hurry, left, open, pass, play, player, said, take, workerJob,
+  CARD: ON_CARD, FILM: OPTIONS, FMP4, START_AGAIN, answered, ask, filmJob, from, hurry, left, listOf, open, pass, play, player, said, take, workerJob,
 } = await import('./film-jobs.ts');
 
 const MIN = 60_000;
@@ -1160,6 +1160,7 @@ test('a card without a name in its computer\'s report: that can only test everyt
 const OPENS = 'Error while opening encoder';
 const DAMAGED = '[vist#0:0/h264 @ 0x55d4c0] Error submitting packet to decoder: Invalid data found when processing input';
 const NO_PLACE = `[h264_nvenc @ 0x5566] OpenEncodeSessionEx failed: out of memory (10): (no details)\n[vost#0:0/h264_nvenc @ 0x5577] ${OPENS}`;
+const RESET = '[http @ 0x55d4] Connection reset by peer';
 const FAILS = { FAKE_FAIL_AT: 0, FAKE_MESSAGE: OPENS };
 const [ONE, ANOTHER] = [film('one'), film('another')];
 /** This server's cards in the films below: two that aren't in its settings, and "a", which is. */
@@ -1190,17 +1191,18 @@ function passesAtOnce(t: TestContext, key: string) {
   t.after(() => ends.forEach((end) => end()));
   return changes;
 }
-/** The disk answers when the test says so, and not before. Gives which files it was asked for. */
+/** The disk answers when the test says so, and not before: it gives the film as fast as anybody can want, or fails with `error`. Gives which files it was asked for. */
 function waitingDisk(t: TestContext) {
   const { ms } = disk;
   t.after(() => void (disk.ms = ms));
   const asked: string[] = [];
-  let answer = () => {};
+  let answer = (_?: Error) => {};
+  const film = { stat: async () => ({ size: 4e9 }), read: async (_into: Uint8Array, _offset: number, bytesRead: number) => ({ bytesRead }), close: async () => {} };
   t.mock.method(disk, 'open', (file: string) => {
     asked.push(file);
-    return new Promise((_, no) => (answer = () => no(new Error('ENOENT'))));
+    return new Promise((yes, no) => (answer = (error) => (error ? no(error) : yes(film))));
   });
-  return { asked, answers: () => answer() };
+  return { asked, answers: (error?: Error) => answer(error) };
 }
 /** As soon as these runs are there, the latest one (the n-th) has made nothing for so long that it counts as stuck. */
 async function hangs(n: number, runs: () => unknown[]) {
@@ -1241,6 +1243,62 @@ test('when the processor of its own computer fails as well it wasn\'t the card, 
   assert.equal(isAside(CARD.key), true, 'in the other film it is still suspected');
 });
 
+test('when that processor has failed in the film before the card does it wasn\'t the card either, for ten minutes', (t) => {
+  t.after(() => forgetCards(''));
+  const later = wall(t);
+  const there = { ...CARD, key: 'worker:w1:pci:a', computer: 'Garage' };
+  const both = () => [CARD, there].map((c) => isAside(c.key));
+  /** Both cards fail at a place that a third computer makes. */
+  const fail = (input = ONE) => {
+    for (const card of [CARD, there]) suspect(card, input, 40);
+    placeMade(input, 'worker:w2:cpu', 40, 44);
+  };
+  clearSuspects(ONE, 'local:');
+  fail();
+  assert.deepEqual(both(), [false, true], 'the other one is of another computer');
+  assert.deepEqual([avoidedIn(ONE, CARD.key), avoidedIn(ONE, there.key)], [CARD.why, CARD.why]);
+  forgetCards('worker:w1:');
+  later(suspectMs - 1000);
+  fail();
+  assert.deepEqual(both(), [false, true]);
+  later(1000);
+  fail();
+  assert.deepEqual(both(), [true, true], 'that is too long ago by now');
+  forgetCards('');
+  clearSuspects(ONE, 'local:');
+  fail(ANOTHER);
+  assert.deepEqual(both(), [true, true], 'in another film');
+  // What is forgotten of a computer's cards is forgotten of its processor as well.
+  for (const [forgotten, aside] of [['worker:w1:', false], ['local:', true]] as const) {
+    forgetCards('');
+    clearSuspects(ONE, 'local:');
+    forgetCards(forgotten);
+    fail();
+    assert.deepEqual(both(), [aside, true], forgotten);
+  }
+});
+
+test('a newer hardware test that the card passes while it is only suspected ends that, but the film goes on avoiding it', (t) => {
+  t.after(() => forgetCards(''));
+  const LATER = { ranAt: '2026-12-26T12:00:00.000Z' };
+  const other = method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:b' });
+  for (const [what, workerId, r, aside] of [
+    ['the one from before', null, report([method()]), true],
+    ['a newer one, in which it fails', null, report([method({}, failed)], LATER), true],
+    ['a newer one, in which it hasn\'t been tried yet', null, report([method({ incomplete: true })], LATER), true],
+    ['a newer one, of another card', null, report([other], LATER), true],
+    ['a newer one, of another computer', 'w1', report([method()], LATER), true],
+    ['a newer one', null, report([method(), other], LATER), false],
+  ] as const) {
+    forgetCards('');
+    suspect(CARD, ONE, 40, 'job-10');
+    reportArrived(workerId, r);
+    placeMade(ONE, 'local:cpu', 40, 44);
+    assert.deepEqual([isAside(CARD.key), avoidedIn(ONE, CARD.key)], [aside, CARD.why], what);
+  }
+  assert.equal(lines(/Conversion job-10: NVIDIA GeForce RTX 3060 \(local:pci:a\) isn't suspected any more: it has passed a new hardware test/).length, 1);
+});
+
 test('a film avoids a machine for ten minutes, whoever is to blame, and after that nothing is proved any more', (t) => {
   t.after(() => forgetCards(''));
   const later = wall(t);
@@ -1275,8 +1333,55 @@ test('a card that fails is set aside once another device has made the part it fa
   assert.equal(said(job, /suspected.*Error while opening encoder/).length, 1);
   await ask(job, 0);
   await until('it is set aside', () => isAside(FIRST));
+  assert.equal(said(job, /\(local:card\) failed in a film and is set aside until it passes its test: Error while opening encoder/).length, 1);
   const { why, film: at, hwAccel, deviceKey } = kept(FIRST)!;
   assert.deepEqual([why, at, hwAccel, deviceKey], [OPENS, OPTIONS.input, 'nvenc', 'card']);
+});
+
+for (const [ends, code] of [['with an error', 1], ['well, as where the film breaks off', 0]] as const) {
+  test(`not when the processor makes only the beginning of that part, and its run ends ${ends}`, async () => {
+    hurry();
+    const fake = fakeConverter((_run, args) => (args.includes('h264_nvenc') ? { ...FAILS, FAKE_FAIL_AT: 2 } : { FAKE_SHORT_AT: '2:1.2', FAKE_SHORT_CODE: code }));
+    const job = on(filmJob(), ON_CARD, softwareTarget());
+    job.start(0);
+    // As short the second time: there is no more of the film, and that much is played.
+    await play(job, 0, 2);
+    pass(1000);
+    // (After a run that ended well the next one goes on behind it.)
+    assert.deepEqual([from(fake).slice(0, 3), encoders(fake).slice(0, 3), said(job, /part 2 is only 1\.2 s long/).length], [[0, 2, 2], ['h264_nvenc', 'libx264', 'libx264'], 2]);
+    assert.deepEqual([isAside(FIRST), avoidedIn(OPTIONS.input, FIRST)], [false, OPENS]);
+  });
+}
+
+for (const [what, others, aside] of [
+  ['the processor of its computer: that comes first, and it wasn\'t the card', [{ ...softwareTarget(), entryId: 'cpu' }, TWIN], false],
+  ['another card: that one has made the place', [TWIN, softwareTarget()], true],
+] as const) {
+  test(`a run makes that part and fails two parts later, all of it between two looks, on ${what}`, async () => {
+    const fake = fakeConverter((run) => (run <= 2 ? { ...FAILS, FAKE_FAIL_AT: 2 * run, FAKE_PART_MS: 20 } : {}));
+    const job = on(filmJob(), ON_CARD, ...others);
+    job.start(0);
+    // Nobody looks at its runs before each one's end does.
+    const films = job.constructor as unknown as { filmTimer: NodeJS.Timeout };
+    clearInterval(films.filmTimer);
+    await until('the third run', () => fake.runs.length === 3);
+    assert.deepEqual([from(fake), isAside(FIRST), said(job, /isn't suspected any more: the processor of its computer has failed/).length], [[0, 2, 4], aside, aside ? 0 : 1]);
+  });
+}
+
+test('the newest part of a run proves it when the run\'s list has it at full length, not before', async () => {
+  fakeConverter(cardsDo(FAILS));
+  const w = await workerJob('Shed with a processor');
+  on(w.job, ON_CARD, w.job.chain[0]);
+  w.job.start(0);
+  await until('the worker', () => w.starts().length === 1);
+  await w.put(0, 'made there');
+  await ask(w.job, 0);
+  pass(1000);
+  assert.equal(isAside(FIRST), false, 'nobody knows yet whether it is whole');
+  await w.put('list', listOf({ 0: 4 }));
+  pass(500);
+  assert.equal(isAside(FIRST), true);
 });
 
 /** A film with one header, whose player has to start again at part 4. Gives the session that it begins then. */
@@ -1322,6 +1427,19 @@ for (const [how, env] of [['fails', FAILS], ['hangs', { FAKE_HANG_AT: 0 }]] as c
     next.start(0);
     await ask(next, 0);
     assert.deepEqual([isAside(FIRST), avoidedIn(OPTIONS.input, FIRST)], [false, OPENS], 'the film goes on avoiding it');
+  });
+}
+
+for (const [order, at] of [['before', 0], ['after', 1]] as const) {
+  test(`not when the processor of its computer has failed there ${order} it, and another card makes the part`, async () => {
+    const fake = fakeConverter((run) => (run <= 2 ? FAILS : {}));
+    const chain: ResolvedTarget[] = [ON_CARD, TWIN];
+    chain.splice(at, 0, { ...softwareTarget(), entryId: 'cpu' });
+    const job = on(filmJob(), ...chain);
+    job.start(0);
+    await play(job, 0, 1);
+    assert.deepEqual([fake.runs.length, job.entry.entryId, isAside(FIRST), avoidedIn(OPTIONS.input, FIRST)], [3, 'twin', false, OPENS]);
+    assert.deepEqual([said(job, /\(local:card\) is suspected/).length, said(job, /\(local:card\) isn't suspected.*the processor of its computer has failed/).length], [at, 1]);
   });
 }
 
@@ -1432,6 +1550,29 @@ test('a card that hangs twice is left, and the next device gets its own second t
   assert.deepEqual([isAside(FIRST), job.info!.hwFallback], [true, 'nvenc failed, used software: the converter stopped working']);
 });
 
+for (const [what, words, gone] of [
+  ['on a damaged film', DAMAGED, false],
+  ['with no free place at NVIDIA', NO_PLACE, false],
+  ['when the file is gone', '', true],
+] as const) {
+  test(`a card that hangs twice ${what}: the film goes on elsewhere, and the card isn't to blame`, async (t) => {
+    const { asked, answers } = waitingDisk(t);
+    const fake = fakeConverter(cardsDo({ FAKE_HANG_AT: 0, FAKE_MESSAGE: words }));
+    const job = on(filmJob(), ON_CARD, softwareTarget());
+    job.start(0);
+    const request = ask(job, 0);
+    for (const run of [1, 2]) {
+      await until('its words', () => !words || (fake.runs.length === run && !!(job as unknown as { stderr: string }).stderr));
+      await hangs(run, () => fake.runs);
+    }
+    assert.equal(asked.length, 1);
+    answers(gone ? Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' }) : undefined);
+    await request;
+    await ask(job, 1);
+    assert.deepEqual([encoders(fake), isAside(FIRST), said(job, /is suspected/)], [['h264_nvenc', 'h264_nvenc', 'libx264'], false, []]);
+  });
+}
+
 test('while the file is tested the viewer skips, or closes the film', async (t) => {
   const { asked, answers } = waitingDisk(t);
   for (const [name, closes] of [['skips', false], ['closes', true]] as const) {
@@ -1498,7 +1639,8 @@ test('a film at an address hangs on the card twice: it goes on elsewhere, and no
 });
 
 for (const waits of [true, false]) {
-  test(`a worker's card hangs twice${waits ? ' while it waits for its network: the film goes on elsewhere, and nobody is to blame' : ': set aside'}`, async () => {
+  test(`a worker's card hangs twice${waits ? ' while it waits for its network: the film goes on elsewhere, and nobody is to blame' : ': set aside'}`, async (t) => {
+    const { asked, answers } = waitingDisk(t);
     fakeConverter();
     const w = await workersCard(`Quiet shed ${waits}`);
     w.job.start(0);
@@ -1506,10 +1648,56 @@ for (const waits of [true, false]) {
     await hangs(1, w.starts);
     if (waits) reg.onWorkerMessage(w.worker.id, { type: 'job.alive', jobId: w.starts()[1].jobId, waitsFor: 'network' });
     await hangs(2, w.starts);
+    assert.equal(asked.length, 1);
+    answers();
     await request;
     assert.deepEqual([w.starts().length, w.job.info!.hwAccel, isAside(w.key)], [2, 'none', !waits]);
   });
 }
+
+test('a worker\'s card hangs twice after it has lost its connection: the film goes on elsewhere, and nobody is to blame', async (t) => {
+  const { asked, answers } = waitingDisk(t);
+  fakeConverter();
+  const w = await workersCard('Shed with a weak line');
+  w.job.start(0);
+  const request = ask(w.job, 0);
+  for (const run of [1, 2]) {
+    await until(`run ${run}`, () => w.starts().length === run);
+    w.say(`${RESET}\n`);
+    await hangs(run, w.starts);
+  }
+  assert.equal(asked.length, 1);
+  answers();
+  await request;
+  await ask(w.job, 1);
+  assert.deepEqual([w.starts().length, w.job.info!.hwAccel, isAside(w.key)], [2, 'none', false]);
+});
+
+test('lost connections, however many, change nothing for a worker\'s card: only what fails late there itself counts', async () => {
+  hurry();
+  fakeConverter();
+  const w = await workersCard('Shed with a bad line');
+  const [card, last] = w.job.chain;
+  on(w.job, { ...card, softwareDecode: true }, last);
+  w.job.start(0);
+  const ends = [RESET, RESET, RESET, OPENS, RESET, RESET, OPENS];
+  for (const [n, words] of ends.entries()) {
+    const request = ask(w.job, n);
+    await until(`run ${n + 1}`, () => w.starts().length === n + 1);
+    // It has worked for a minute, and made one part.
+    (w.job as unknown as { runStartedAt: number }).runStartedAt -= MIN;
+    await w.put(n, 'made there');
+    await w.put('list', listOf({ [n]: 4 }));
+    await request;
+    w.say(`${words}\n`);
+    w.exit(1);
+  }
+  open(w.job, ends.length);
+  await until('the run after the second failure', () => w.starts().length === ends.length + 1);
+  // (The easier way that comes first there.)
+  assert.deepEqual(w.starts().map((m) => option(m, '-hwaccel')), [...ends.map(() => 'cuda'), null]);
+  assert.deepEqual([w.first(), w.job.entry.entryId, avoidedIn(OPTIONS.input, w.key)], [[0, 1, 2, 3, 4, 5, 6, 7], 'card', null]);
+});
 
 test('a card that fails late twice in one film is left the second time', async () => {
   const fake = fakeConverter((run) => (run <= 3 ? { ...FAILS, FAKE_FAIL_AT: 2 * run, FAKE_PART_MS: 300 } : {}));
@@ -1549,6 +1737,8 @@ for (const here of [[], [entry('b', { softwareDecode: false })]]) {
     fails();
     await until('its processor', () => starts().length === 2);
     assert.deepEqual([starts().map((m) => option(m, '-c:v')), job.entry.physicalKey, isAside(w.card.key)], [['h264_nvenc', 'libx264'], `worker:${w.id}:cpu`, false]);
+    // (Its list comes after the part. Here it is there already, so that the first look at the part shows that it is whole.)
+    fs.writeFileSync(path.join(job.dir, job.film!.files.list), listOf({ 0: 4 }));
     fs.writeFileSync(job.segmentPath(0), 'made there');
     await first;
     assert.deepEqual([isAside(w.card.key), isAside('local:pci:b')], [true, here.length > 0]);
@@ -1558,6 +1748,22 @@ for (const here of [[], [entry('b', { softwareDecode: false })]]) {
     assert.deepEqual([encoders(fake), job.entry.entryId, starts().length], [[...here.map(() => 'h264_nvenc'), 'libx264'], SOFTWARE_ENTRY, 2]);
   });
 }
+
+test('a worker\'s card fails, and the film has had to leave its processor a moment ago: it goes on at this server at once', NVENC, async (t) => {
+  const fake = fakeConverter();
+  const w = computer(t);
+  w.comes();
+  reg.saveReport(w.id, report([method()]));
+  set(t, advanced([entry('a', { workerId: w.id, softwareDecode: false })]), HERE);
+  avoid(OPTIONS.input, `worker:${w.id}:cpu`, OPENS);
+  const job = filmJob();
+  job.start(0);
+  const [{ jobId }] = w.asked.filter((m) => m.type === 'job.start');
+  reg.onWorkerMessage(w.id, { type: 'job.stderr', jobId, data: `${OPENS}\n` });
+  reg.onWorkerMessage(w.id, { type: 'job.exit', jobId, code: 1, signal: null });
+  await ask(job, 0);
+  assert.deepEqual([w.asked.filter((m) => m.type === 'job.start').length, encoders(fake), job.chain.map((e) => e.physicalKey)], [1, ['libx264'], [w.card.key, 'local:cpu']]);
+});
 
 test('two cards that fail one after the other are both set aside', async () => {
   const fake = fakeConverter(cardsDo(FAILS));
