@@ -1068,6 +1068,15 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Old releases: only the five latest stay on the releases page, and 1.0.56 (`ALWAYS_KEPT`: the last Mac downloads). `scripts/prune-releases.mjs` (tests `release-prune.test.ts`) runs as
   release.yml's last job `prune-releases` after a full release, and by hand from Actions → Clean up releases. Git tags and Docker
   images stay. Watch out: a page that links to one version's downloads breaks five releases later, unless that version is in `ALWAYS_KEPT` (the Mac notes link to 1.0.56).
+- Windows setup (`packaging/windows-installer/vibe.iss`, built by `scripts/build-installer.mjs`) and the zip's
+  `packaging/windows/install-service.ps1`: setup has `tray-data-access.ps1` lock the program folder in both modes, right
+  after the last file (`ProtectProgramFolder`, before [Run]), and registers the updater only when that worked; who may open the
+  data folder is set by `tray-data-access.ps1` as a tray app and by `install-service.ps1` as a service. That one is in the
+  zip, the other isn't, so it locks the program folder as well. Watch out: what both need, from `New-Rule` to
+  `Protect-ProgramFolder`, is in both word for word (`server/test/setup-scripts.test.ts`); they run in Windows PowerShell 5.1,
+  `install-service.ps1` in PowerShell 7 too; a data folder inside the program folder is left out of the lock and gets the usual
+  data folder's list afterwards, a program folder that is the data folder or lies in it is refused; without the lock an older
+  updater is removed, as a service before the server starts (`initUpdates` looks for it once), as a tray app at the very end.
 - Docker installer (`deploy/install.sh`): `sudo bash scripts/test-install.sh` dry-runs install and `--upgrade` for each
   proxy kind with a stand-in for docker (CI job "Installer dry run and shell checks", with ShellCheck on every .sh).
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
@@ -1184,6 +1193,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `sources.ts` / `routes/sources.ts` / plugin ctx | permission, token binding, SSRF guard on the proxy | `server/test/sources.test.ts` |
 | `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
 | `scripts/ffmpeg.json` (bundled ffmpeg) | a new tag is a new release of Vibe's no-fdk-aac build (Bucifer6/jellyfin-ffmpeg, its VIBE.md: rebase onto Jellyfin's tag, run its "Vibe release" workflow); set `tag`, `commit`, all three `sha256` and both `debian` checksums, and the Dockerfile's `FFMPEG_*` build args to match (fetch-ffmpeg refuses a mismatch); run fetch-ffmpeg for each target; Admin → Transcoding → Re-run detection on a real GPU | `node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg` |
+| `packaging/windows/*.ps1`, `packaging/windows-installer/*` | install, update, service and back, a program folder outside Program Files | `setup-scripts.test.ts` (the functions that are in both scripts); the rest only on Windows in `release.yml` ("Smoke test setup program", "Smoke test install-service.ps1"), not for pull requests: Actions → Release → Run workflow with *publish* off |
 | `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
 | `watcher.ts` / `storage/dirwatch.ts` / `StorageSettings.watchMode` | Admin → Storage on web and phone (mode list, poll field), a library on a share and on a local disk, a share that stops answering mid-poll | `storage.test.ts`, `scanner-followups.test.ts`, `watcher-detect.test.ts`, `detect-walk.test.ts`, `detect-poll.test.ts`, `detect-confirm.test.ts`, `detect-native.test.ts` |
 | `scanner.ts` removal guard / `scanLibrary` / `tasks.ts` scan task | a library folder offline, asleep, slow to answer or unmounted keeps its items and watch history; Admin → Tasks names it | `scan-offline-roots.test.ts`, `scan-results.test.ts`, `scan-stalls.test.ts`, `scan-scheduler.test.ts`, `storage.test.ts` |

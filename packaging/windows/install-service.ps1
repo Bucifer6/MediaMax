@@ -91,8 +91,8 @@ function Get-EnvSetting([string]$Name) {
 }
 
 # Same rule as the server (server/src/config.ts): VIBE_DATA (or KINORA_DATA / MEDIAMAX_DATA), else %ProgramData%\Vibe,
-# else a folder still named Kinora or MediaMax.
-$CustomData = Get-EnvSetting 'DATA'
+# else a folder still named Kinora or MediaMax. A variable in it (%SystemDrive%\Vibe\data) is resolved.
+$CustomData = [Environment]::ExpandEnvironmentVariables("$(Get-EnvSetting 'DATA')")
 function Find-DataDir {
   if ($CustomData) { return $CustomData }
   foreach ($n in @('Vibe') + $LegacyNames) {
@@ -237,25 +237,175 @@ if ($source -ine $target) {
 $exe = Join-Path $target 'vibe.exe'
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 
-# The service runs as SYSTEM (or an administrator account) and runs vibe.exe and update-vibe.ps1 from the install
-# folder: other local users must not be able to change it. ProgramData (or a folder like C:\Vibe) lets them create
-# files, so reset its owner and access: SYSTEM and Administrators in full, users read-only. The data folder is locked
-# down once the task is registered (step 3), when the account it runs as is known (Set-DataAccess below).
-# The new access is set on the folder itself, and everything in it goes back to inheriting from it (/reset): never
-# /inheritance:r with /T, which leaves every file with an empty access list ((OI)(CI) grants do not apply to files),
-# so not even SYSTEM could open the database.
-# Not $system: PowerShell names are case-insensitive, and that is the -System switch above.
-$sidSystem = '*S-1-5-18'; $sidAdmins = '*S-1-5-32-544'; $sidUsers = '*S-1-5-32-545'; $sidAuthUsers = '*S-1-5-11'
-function Set-FolderAccess([string]$Path, [string[]]$Grants, [string[]]$Remove) {
-  & icacls $Path /setowner $sidAdmins /T /C /Q | Out-Null
-  & icacls $Path /inheritance:r /grant:r @Grants /C /Q | Out-Null
-  & icacls $Path /remove:g @Remove /C /Q | Out-Null
-  if (Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
-    & icacls (Join-Path $Path '*') /reset /T /C /Q | Out-Null
+# Each step in words, for whoever runs this with -Verbose.
+function Write-Log([string]$Message) { Write-Verbose $Message }
+
+# From here to Protect-ProgramFolder word for word as in the setup program's tray-data-access.ps1 (not in the zip):
+# server/test/setup-scripts.test.ts compares them.
+$SystemSid = 'S-1-5-18'; $AdminsSid = 'S-1-5-32-544'; $UsersSid = 'S-1-5-32-545'
+$Admins = New-Object Security.Principal.SecurityIdentifier $AdminsSid
+
+function New-Rule([string]$Sid, [Security.AccessControl.FileSystemRights]$Rights) {
+  New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $Sid),
+    $Rights, [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit',
+    [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
+}
+
+# Windows PowerShell has these two on the file or folder itself, PowerShell 7 as extension methods. Not Set-Acl: it
+# would also try to write an empty owner.
+function Get-Access($Item) {
+  if ($Item.PSObject.Methods['GetAccessControl']) { return $Item.GetAccessControl('Access, Owner') }
+  return [IO.FileSystemAclExtensions]::GetAccessControl($Item, 'Access, Owner')
+}
+function Set-Access($Item, $Acl) {
+  if ($Item.PSObject.Methods['SetAccessControl']) { $Item.SetAccessControl($Acl) }
+  else { [IO.FileSystemAclExtensions]::SetAccessControl($Item, $Acl) }
+}
+
+# "owner SID; protected; SID rights inheritance [inherited]; ..." in a fixed order, to compare access with the one wanted.
+function Get-AccessSummary($Acl) {
+  $rules = foreach ($r in $Acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+    '{0} {1} {2} 0x{3:x} {4}{5}' -f $r.AccessControlType, $r.IdentityReference.Value, $r.InheritanceFlags, [int]$r.FileSystemRights,
+      $r.PropagationFlags, $(if ($r.IsInherited) { ' inherited' } else { '' })
+  }
+  $head = if ($Acl.AreAccessRulesProtected) { 'protected' } else { 'inherits' }
+  return (@("owner $($Acl.GetOwner([Security.Principal.SecurityIdentifier]))", $head) + @($rules | Sort-Object)) -join '; '
+}
+
+# A whole access list, and Administrators as the owner: exactly these entries and nothing inherited or, without entries,
+# only what the folder above hands down.
+function New-Access($Item, $Rules, [switch]$ListOnly) {
+  $acl = if ($Item.PSIsContainer) { New-Object Security.AccessControl.DirectorySecurity } else { New-Object Security.AccessControl.FileSecurity }
+  $acl.SetAccessRuleProtection([bool]$Rules, $false)
+  foreach ($rule in $Rules) { $acl.AddAccessRule($rule) }
+  if (-not $ListOnly) { $acl.SetOwner($Admins) }
+  return $acl
+}
+
+# Sets that for one file or folder, list and owner in one step. A list without administrators in it answers "access
+# denied": then the item is given to them first, once, and as its owners they may set the list (but not the owner again).
+function Set-ItemAccess($Item, $Rules) {
+  try { Set-Access $Item (New-Access $Item $Rules) } catch [UnauthorizedAccessException] {
+    Write-Log "$($Item.FullName) is given to Administrators first: $($_.Exception.Message)"
+    & takeown.exe /F $Item.FullName /A | Out-Null
+    Set-Access $Item (New-Access $Item $Rules -ListOnly)
   }
 }
-if (-not $target.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
-  Set-FolderAccess $target @("${sidSystem}:(OI)(CI)F", "${sidAdmins}:(OI)(CI)F", "${sidUsers}:(OI)(CI)RX") @($sidAuthUsers, '*S-1-3-0')
+
+# Replaces a folder's access list in one step (no moment where ProgramData's "Users: read" applies), and its owner in the
+# same step, because an owner may always change the list. The folder alone: what is in it is up to the caller. $false when
+# all of it was right already.
+function Set-ExactAccess([string]$Dir, $Rules) {
+  $folder = Get-Item -LiteralPath $Dir -Force
+  $was = try { Get-AccessSummary (Get-Access $folder) } catch [UnauthorizedAccessException] { 'not readable' }
+  if ($was -eq (Get-AccessSummary (New-Access $folder $Rules))) {
+    Write-Log "Access to $Dir is already right: $was."
+    return $false
+  }
+  Write-Log "Access to $Dir was: $was."
+  Set-ItemAccess $folder $Rules
+  Write-Log "Access to $Dir is now: $(Get-AccessSummary (Get-Access $folder))."
+  return $true
+}
+
+# A folder's whole path, without a backslash at the end. "D:" alone would mean the folder last used on that drive.
+function Get-FullName([string]$Dir) { return [IO.Path]::GetFullPath($Dir.TrimEnd('\') + '\').TrimEnd('\') }
+
+# Whether a folder lies in another one, by their paths. $false for one and the same folder.
+function Test-Inside([string]$Dir, [string]$Parent) {
+  return (Get-FullName $Dir).StartsWith("$(Get-FullName $Parent)\", [StringComparison]::OrdinalIgnoreCase)
+}
+
+# True only for a folder that really lies in one of the two Program Files folders, where Windows itself lets only
+# administrators change anything: not for "C:\Program Files Vibe", and not for a link in there to another place.
+function Test-UnderProgramFiles([string]$Dir) {
+  foreach ($kind in 'ProgramFiles', 'ProgramFilesX86') {
+    $root = [Environment]::GetFolderPath($kind).TrimEnd('\')
+    if (-not $root -or -not (Test-Inside $Dir $root)) { continue }
+    for ($d = Get-FullName $Dir; $d.Length -gt $root.Length; $d = [IO.Path]::GetDirectoryName($d)) {
+      if ([IO.File]::GetAttributes($d) -band [IO.FileAttributes]::ReparsePoint) { return $false }
+    }
+    return $true
+  }
+  return $false
+}
+
+# Only a folder of Vibe's own may be locked. Never one of these: a whole drive; Program Files (both), the Windows folder,
+# ProgramData, the folder with the users' profiles, or a folder that one of them lies in; a person's profile folder; the data
+# folder or a folder in it, because the account Vibe runs as has to change what is in there. Then nothing is changed and the
+# lock counts as failed: the reason is in setup's log (install-service.ps1 says it in red), setup shows its error and
+# registers no updater, and Vibe is set up all the same.
+function Assert-OwnFolder([string]$Dir, [string]$DataDir) {
+  $full = Get-FullName $Dir
+  if ($full -eq [IO.Path]::GetPathRoot("$full\").TrimEnd('\')) { throw "$full is a whole drive, not a folder of Vibe's own." }
+  $profiles = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList').ProfilesDirectory
+  $places = @('ProgramFiles', 'ProgramFilesX86', 'Windows', 'CommonApplicationData' | ForEach-Object { [Environment]::GetFolderPath($_) }) + @($profiles)
+  foreach ($place in $places | Where-Object { $_ }) {
+    if ($full -eq (Get-FullName $place) -or (Test-Inside $place $full)) { throw "$full is not a folder of Vibe's own: it is or contains $place." }
+  }
+  if ([IO.Path]::GetDirectoryName($full) -eq (Get-FullName $profiles)) { throw "$full is a person's folder, not one of Vibe's own." }
+  if ($DataDir -and ($full -eq (Get-FullName $DataDir) -or (Test-Inside $full $DataDir))) {
+    throw "$full is the data folder or lies in it ($DataDir), where the account Vibe runs as has to change files."
+  }
+}
+
+# What is in a folder, except for $LeaveOut, from the top down and one at a time: in a pipeline a folder is looked into
+# only after the next command has dealt with the folder itself. A link to another place ends it: what is there is not
+# Vibe's to change.
+function Get-FolderItems([string]$Dir, [string]$LeaveOut) {
+  foreach ($item in @(Get-ChildItem -LiteralPath $Dir -Force)) {
+    if ($item.FullName -eq $LeaveOut) { continue }
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.LinkType) { throw "$($item.FullName) is a link to another place." }
+    $item
+    if ($item.PSIsContainer) { Get-FolderItems $item.FullName $LeaveOut }
+  }
+}
+
+# What an access list allows, in a fixed order, wherever an entry comes from.
+function Get-Rights($Rules) {
+  $rights = foreach ($r in $Rules) { '{0} {1} 0x{2:x}' -f $r.AccessControlType, $r.IdentityReference.Value, [int]$r.FileSystemRights }
+  return @($rights | Sort-Object) -join '; '
+}
+
+# Only SYSTEM and Administrators may change the program folder and what is in it; others may read and start it. Answers
+# 'program-files' where Windows sees to that itself and nothing is changed, else 'locked'. Fails when it isn't so in the end,
+# for instance on a drive that has no access lists (exFAT). A data folder that lies in there is left out: it has a list of
+# its own, which lets nobody else in.
+function Protect-ProgramFolder([string]$Dir, [string]$DataDir) {
+  Assert-OwnFolder $Dir $DataDir
+  if (Test-UnderProgramFiles $Dir) {
+    Write-Log "$Dir is under Program Files: Windows protects it."
+    return 'program-files'
+  }
+  $Dir = Get-FullName $Dir
+  $leaveOut = if ($DataDir) { Get-FullName $DataDir } else { '' }
+  # Links are looked for while nothing is changed yet, because Windows hands down a folder's entries by itself. A folder in
+  # there that administrators can't look into ends this first look early, and is dealt with below.
+  try { Get-FolderItems $Dir $leaveOut | Out-Null } catch [UnauthorizedAccessException] { }
+  $rules = @((New-Rule $SystemSid 'FullControl'), (New-Rule $AdminsSid 'FullControl'), (New-Rule $UsersSid 'ReadAndExecute'))
+  Set-ExactAccess $Dir $rules | Out-Null
+  # Also when the folder itself was right already: a file in it may still have entries or an owner of its own.
+  Get-FolderItems $Dir $leaveOut | ForEach-Object { Set-ItemAccess $_ }
+  # Read back: a lock that didn't take must be noticed. Only the folder itself inherits nothing.
+  $wanted = Get-Rights $rules
+  $n = 0
+  foreach ($item in @(Get-Item -LiteralPath $Dir -Force) + @(Get-FolderItems $Dir $leaveOut)) {
+    $acl = Get-Access $item
+    if ($acl.GetOwner($Admins.GetType()).Value -ne $AdminsSid -or $acl.AreAccessRulesProtected -ne ($n -eq 0) -or
+        (Get-Rights $acl.GetAccessRules($true, $true, $Admins.GetType())) -ne $wanted) {
+      throw "$($item.FullName) is not as it was set: $(Get-AccessSummary $acl)."
+    }
+    $n++
+  }
+  Write-Log "Access to all $($n - 1) files and folders inside is now the same."
+  return 'locked'
+}
+
+# The data folder is locked down once the task is registered (step 3), when the account it runs as is known
+# (Set-DataAccess below). Vibe is set up also when this fails.
+try { Protect-ProgramFolder $target $DataDir | Out-Null } catch {
+  Write-Host "Other accounts on this PC can change Vibe's program folder ${target}: $($_.Exception.Message)" -ForegroundColor Red
+  Write-Host 'Vibe is set up there all the same. Put it in a folder of its own on an NTFS drive, best under Program Files (-InstallDir).' -ForegroundColor Red
 }
 
 # The service loads plugins and its database (password hashes, provider keys) from the data folder as SYSTEM: only
@@ -263,34 +413,26 @@ if (-not $target.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnore
 # inherited from ProgramData, and no entry from before: BUILTIN\Users from older tray app setups, the Windows user
 # a tray app ran as), then everything inside inherits it and is given to Administrators. The setup program does the
 # same for tray app mode (tray-data-access.ps1). A data folder chosen with VIBE_DATA is left as it is, apart from
-# Modify for a service account.
+# Modify for a service account, unless it lies in the program folder: then it gets the same list.
 function Set-DataAccess([string]$Account) {
-  $inherit = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-  $rule = { param($id, $rights) New-Object Security.AccessControl.FileSystemAccessRule($id, $rights, $inherit, 'None', 'Allow') }
-  if ($CustomData) {
+  if ($CustomData -and -not (Test-Inside $DataDir $target)) {
     if ($Account) { & icacls $DataDir /grant "${Account}:(OI)(CI)M" /T /C /Q | Out-Null }
     return
   }
-  $acl = New-Object Security.AccessControl.DirectorySecurity
-  $acl.SetAccessRuleProtection($true, $false)
-  $acl.AddAccessRule((& $rule (New-Object Security.Principal.SecurityIdentifier 'S-1-5-18') 'FullControl'))
-  $acl.AddAccessRule((& $rule (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544') 'FullControl'))
+  $rules = @((New-Rule $SystemSid 'FullControl'), (New-Rule $AdminsSid 'FullControl'))
   if ($Account) {
     try {
       $sid = (New-Object Security.Principal.NTAccount $Account).Translate([Security.Principal.SecurityIdentifier])
-      $acl.AddAccessRule((& $rule $sid 'Modify'))
+      $rules += New-Rule $sid.Value 'Modify'
     } catch {
       Write-Host "Could not find the account $Account ($($_.Exception.Message)); it gets no access to $DataDir." -ForegroundColor Yellow
     }
   }
-  # Not Set-Acl: it would also try to write the (empty) owner. PowerShell 7 has SetAccessControl as an extension method.
-  $info = Get-Item -LiteralPath $DataDir
-  if ($info.PSObject.Methods['SetAccessControl']) { $info.SetAccessControl($acl) }
-  else { [IO.FileSystemAclExtensions]::SetAccessControl($info, $acl) }
+  Set-ExactAccess $DataDir $rules | Out-Null
   if (Get-ChildItem -LiteralPath $DataDir -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
     & icacls "$DataDir\*" /reset /T /C /Q | Out-Null
   }
-  & icacls $DataDir /setowner $sidAdmins /T /C /Q | Out-Null
+  & icacls $DataDir /setowner "*$AdminsSid" /T /C /Q | Out-Null
 }
 
 # 2. Port (only stored when it differs from the default, so a plain install changes no environment).

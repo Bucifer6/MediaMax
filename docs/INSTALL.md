@@ -139,7 +139,17 @@ passwords), plugins and settings, so setup lets only SYSTEM, Administrators and 
 
 Other Windows accounts on the PC can't open the folder. In tray app mode, setups up to 1.0.1 let every user of the
 PC modify it; running a newer setup (or updating from **Admin → Updates**) takes that away. A folder chosen with `VIBE_DATA` only gets the
-account added (and the old *Users* entry removed); its other permissions are yours to manage.
+account added (and the old *Users* entry removed); its other permissions are yours to manage, unless it lies in the
+program folder: then it gets the same ones as the usual folder.
+
+**Who can change the program folder.** Only administrators, as a tray app and as a background service. Under
+`Program Files` Windows sees to that itself. If you pick another folder, setup locks it and everything in it, again with
+every update: other accounts may start what is in it, but not change it. So give Vibe a folder of its own, not one with
+other things in it. The lock needs a drive that has permissions (NTFS, not exFAT or FAT32), and setup never locks a whole
+drive, a person's folder in `C:\Users`, a folder such as `C:\Program Files` itself, or one that is the data folder or lies
+in it. When the folder can't be locked, setup says so (`install-service.ps1` does too): Vibe runs, but other accounts can
+change its program folder, and the tray app's updates from **Admin → Updates** ask for permission on that PC. Put it in a
+folder of its own on an NTFS drive, best under `Program Files`: uninstall Vibe (keep your data) and install it there.
 
 **Several Windows accounts on one PC.** A tray app install belongs to one Windows account: the server runs as that
 account, while it is signed in, with its mapped drives and saved network passwords. Everyone else uses Vibe in a browser

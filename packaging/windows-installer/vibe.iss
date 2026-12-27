@@ -16,6 +16,7 @@
 ; Data lives in %ProgramData%\Vibe in both modes. Only SYSTEM, Administrators and the account Vibe runs as may open it:
 ; in tray mode the Windows user who ran setup (tray-data-access.ps1, stored as HKLM\SOFTWARE\Vibe TrayUser), in service
 ; mode the service account (install-service.ps1). Other Windows users of the PC have no access to the data folder.
+; The program folder can be changed by administrators only, in both modes and wherever it is (tray-data-access.ps1).
 ;
 ; Upgrading an install from before the rename to Vibe (kinora.exe, the "Kinora" task, SOFTWARE\Kinora,
 ; %ProgramData%\Kinora or \MediaMax, KINORA_PORT): with Vibe stopped, setup moves the registry settings to
@@ -109,8 +110,11 @@ Type: filesandordirs; Name: "{app}\updates"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#TrayExe}"; DestDir: "{app}"; Flags: ignoreversion
-; Run from setup's temp folder only (ExtractTemporaryFile): sets who may open the data folder in tray app mode.
+; The last of the files: right after it the program folder is protected (CurStepChanged would be too late, it comes after
+; [Run]).
+Source: "{#TrayExe}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: ProtectProgramFolder
+; Run from setup's temp folder only (ExtractTemporaryFile): sets who may change the program folder and, in tray app mode,
+; who may open the data folder.
 Source: "tray-data-access.ps1"; Flags: dontcopy
 
 [Icons]
@@ -144,6 +148,8 @@ var
   TasksPagePrepared: Boolean;
   // The account the running tray app's server ran as when setup started (SID), if any.
   ServerOwnerSid: String;
+  // Only administrators may change the program folder (ProtectProgramFolder).
+  FolderLocked: Boolean;
 
 function PowerShell: String;
 begin
@@ -301,6 +307,28 @@ begin
   Sleep(1500);
 end;
 
+function ExpandEnvironmentStrings(Source, Target: String; Size: Cardinal): Cardinal;
+  external 'ExpandEnvironmentStringsW@kernel32.dll stdcall';
+
+// A value with variables in it (%SystemDrive%\Vibe\data) as the server gets it from Windows. Setup is a 32-bit program, for
+// which %ProgramFiles% is the folder for 32-bit programs: the server's is %ProgramW6432%.
+function ExpandVariables(Value: String): String;
+var
+  Buffer: String;
+  P: Integer;
+  Size: Cardinal;
+begin
+  P := Pos('%PROGRAMFILES%', Uppercase(Value));
+  if P > 0 then Value := Copy(Value, 1, P) + 'ProgramW6432' + Copy(Value, P + 13, Length(Value));
+  Result := Value;
+  // First how much room it takes, with the zero at the end.
+  Size := ExpandEnvironmentStrings(Value, '', 0);
+  if Size = 0 then exit;
+  SetLength(Buffer, Size);
+  Size := ExpandEnvironmentStrings(Value, Buffer, Size);
+  if Size > 0 then Result := Copy(Buffer, 1, Size - 1);
+end;
+
 // A data folder chosen with VIBE_DATA (or the former KINORA_DATA / MEDIAMAX_DATA), else ''.
 function CustomDataDir: String;
 var
@@ -310,6 +338,7 @@ begin
   if RegQueryStringValue(HKLM, EnvKey, 'VIBE_DATA', S) and (S <> '') then Result := S
   else if RegQueryStringValue(HKLM, EnvKey, 'KINORA_DATA', S) and (S <> '') then Result := S
   else if RegQueryStringValue(HKLM, EnvKey, 'MEDIAMAX_DATA', S) and (S <> '') then Result := S;
+  if Result <> '' then Result := ExpandVariables(Result);
 end;
 
 // Same rule as the server (server/src/config.ts): %ProgramData%\Vibe, else a folder not yet moved from an older name.
@@ -369,6 +398,21 @@ begin
   DeleteFile(ExpandConstant('{app}\kinora.exe'));
 end;
 
+// A folder in quotes for a command line: a backslash before the closing quote (D:\) is doubled, or it would undo the quote.
+function QuotedFolder(const Dir: String): String;
+var
+  I: Integer;
+begin
+  Result := '"' + Dir;
+  I := Length(Dir);
+  while (I > 0) and (Copy(Dir, I, 1) = '\') do
+  begin
+    Result := Result + '\';
+    I := I - 1;
+  end;
+  Result := Result + '"';
+end;
+
 function TrayAccessScript(const Args: String; const ResultFile: String): String;
 var
   Code, I: Integer;
@@ -392,7 +436,7 @@ begin
   ExtractTemporaryFile('tray-data-access.ps1');
   if not WizardIsTaskSelected('service') then
   begin
-    ServerOwnerSid := TrayAccessScript('-FindServerOwner -AppDir "' + ExpandConstant('{app}') + '"', ExpandConstant('{tmp}\server-owner.txt'));
+    ServerOwnerSid := TrayAccessScript('-FindServerOwner -AppDir ' + QuotedFolder(ExpandConstant('{app}')), ExpandConstant('{tmp}\server-owner.txt'));
     if ServerOwnerSid = '!' then ServerOwnerSid := '';
   end;
   StopVibe(ExpandConstant('{app}'));
@@ -403,7 +447,7 @@ end;
 function ServiceScript(const Args: String): Integer;
 begin
   Result := RunHidden(PowerShell, '-NoProfile -ExecutionPolicy Bypass -File "' +
-    ExpandConstant('{app}\install-service.ps1') + '" -InstallDir "' + ExpandConstant('{app}') + '" ' + Args);
+    ExpandConstant('{app}\install-service.ps1') + '" -InstallDir ' + QuotedFolder(ExpandConstant('{app}')) + ' ' + Args);
 end;
 
 procedure SetPortVariable(const Port: String);
@@ -412,6 +456,25 @@ begin
   RegDeleteValue(HKLM, EnvKey, 'KINORA_PORT');
   if Port = '8484' then RegDeleteValue(HKLM, EnvKey, 'VIBE_PORT')
   else RegWriteExpandStringValue(HKLM, EnvKey, 'VIBE_PORT', Port);
+end;
+
+// Both modes, as soon as the files are in place (see [Files]): only administrators may change the program folder. A data
+// folder that lies in there gets its own access afterwards.
+procedure ProtectProgramFolder;
+var
+  Answer: String;
+begin
+  Answer := TrayAccessScript('-ProtectAppDir -AppDir ' + QuotedFolder(ExpandConstant('{app}')) + ' -DataDir ' + QuotedFolder(DataDir),
+    ExpandConstant('{tmp}\program-folder.txt'));
+  FolderLocked := (Answer = 'locked') or (Answer = 'program-files');
+end;
+
+// Both modes: that failed, for instance on a drive without access lists (exFAT) or in a folder that isn't Vibe's own.
+procedure TellFolderNotLocked;
+begin
+  SuppressibleMsgBox('Vibe was installed, but other accounts on this PC can change its program folder (' +
+    ExpandConstant('{app}') + '). Put it in a folder of its own on an NTFS drive, best under Program Files. ' +
+    'The setup log says what went wrong.', mbError, MB_OK, IDOK);
 end;
 
 procedure SetupTrayMode(const Port: String);
@@ -431,7 +494,7 @@ begin
   // it, so any of them could read the password hashes and keys in vibe.db or plant a plugin: that entry is removed.
   Dir := RemoveBackslashUnlessRoot(DataDir);
   ForceDirectories(Dir);
-  Args := '-DataDir "' + Dir + '"';
+  Args := '-DataDir ' + QuotedFolder(Dir) + ' -AppDir ' + QuotedFolder(ExpandConstant('{app}'));
   if CustomDataDir <> '' then Args := Args + ' -CustomDataDir';
   if FromUpdater then Args := Args + ' -FromUpdater';
   if RegQueryStringValue(HKLM, VibeKey, 'TrayUser', Stored) and (Stored <> '') then Args := Args + ' -StoredSid "' + Stored + '"';
@@ -514,18 +577,43 @@ begin
     ExpandConstant('{app}\update-vibe.ps1') + '" ' + Args);
 end;
 
+// The updater of an earlier setup, also when it is the one running this setup (deleting a task doesn't stop its program).
+procedure RemoveUpdater;
+begin
+  RunHidden(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "Vibe updater" /F');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Port: String;
+  Service: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
     Port := GetPort('');
-    if WizardIsTaskSelected('service') then SetupServiceMode(Port) else SetupTrayMode(Port);
-    // Updates without a permission prompt (Admin > Updates). Left alone while that task is the one running setup.
-    if not FromUpdater then
-      if UpdaterScript('-Register') <> 0 then
-        Log('Registering the Vibe updater task failed: Update now will ask for permission in tray app mode.');
+    Service := WizardIsTaskSelected('service');
+    if Service then
+    begin
+      // Before the server starts: it looks for the updater once, when it starts.
+      if not FolderLocked then RemoveUpdater;
+      SetupServiceMode(Port);
+    end
+    else
+      SetupTrayMode(Port);
+    // Updates without a permission prompt (Admin > Updates): registered only when the program folder is protected. Left
+    // alone while that task is the one running setup.
+    if FolderLocked then
+    begin
+      if not FromUpdater then
+        if UpdaterScript('-Register') <> 0 then
+          Log('Registering the Vibe updater task failed: Update now will ask for permission in tray app mode.');
+    end
+    else
+    begin
+      TellFolderNotLocked;
+      // Tray app: last of all, because the server's helper starts the tray app as soon as that task has ended.
+      if not Service then RemoveUpdater;
+    end;
   end;
 end;
 

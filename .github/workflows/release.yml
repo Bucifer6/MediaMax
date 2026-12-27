@@ -339,7 +339,8 @@ jobs:
           function TrayUser { (Get-ItemProperty 'HKLM:\SOFTWARE\Vibe' -Name TrayUser -ErrorAction SilentlyContinue).TrayUser }
 
           # Another Windows user of the PC (not an administrator): what it can do with the data folder, through a
-          # scheduled task that runs as that user. Returns "read|noread,write|nowrite".
+          # scheduled task that runs as that user. Returns "read|noread,write|nowrite". With $probeCode it tries that
+          # instead (see ProbeApp).
           $otherPw = 'Vo!7' + [guid]::NewGuid().ToString('N').Substring(0, 10)
           net user vibeother $otherPw /add
           if ($LASTEXITCODE) { throw 'could not create the second test account' }
@@ -348,15 +349,15 @@ jobs:
           net localgroup 'Performance Log Users' vibeother /add
           if ($LASTEXITCODE) { throw 'could not let the second test account run scheduled tasks' }
           $other = (New-Object Security.Principal.NTAccount "$env:COMPUTERNAME\vibeother").Translate($sidType).Value
-          function Probe([string]$step) {
+          function Probe([string]$step, [string]$probeCode) {
             $out = 'C:\Users\Public\vibe-probe.txt'
             Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
-            $probeCode = @"
+            if (-not $probeCode) { $probeCode = @"
           `$r = @()
           try { [IO.File]::Open('$data\vibe.db', 'Open', 'Read', 'ReadWrite, Delete').Close(); `$r += 'read' } catch { `$r += 'noread' }
           try { [IO.File]::WriteAllText('$data\probe.txt', 'x'); [IO.File]::Delete('$data\probe.txt'); `$r += 'write' } catch { `$r += 'nowrite' }
-          Set-Content -LiteralPath '$out' -Value (`$r -join ',')
-          "@
+          "@ }
+            $probeCode += "`nSet-Content -LiteralPath '$out' -Value (`$r -join ',')"
             $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probeCode))
             $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -EncodedCommand $enc" -WorkingDirectory 'C:\Users\Public'
             Register-ScheduledTask -TaskName 'VibeProbe' -Action $action -User "$env:COMPUTERNAME\vibeother" -Password $otherPw -Force | Out-Null
@@ -368,6 +369,45 @@ jobs:
             $r = (Get-Content -Raw -LiteralPath $out).Trim()
             Write-Host "${step}: another Windows user: $r"
             return $r
+          }
+          # Who may do what with a program folder outside Program Files: SYSTEM and Administrators everything, users only
+          # read and start (0x1200a9: no right to write, delete or change the access). On the folder nothing is inherited, on
+          # what is in it everything, and all of it belongs to Administrators (or SYSTEM, which makes some of it in an update).
+          # A data folder in there has its own access, see AssertDataAccess.
+          function AssertAppAccess([string]$step) {
+            $want = @('Allow S-1-5-18 0x1f01ff', 'Allow S-1-5-32-544 0x1f01ff', 'Allow S-1-5-32-545 0x1200a9' | Sort-Object) -join '; '
+            $n = 0
+            $inside = Get-ChildItem -LiteralPath $app -Force | Where-Object { $_.FullName -ne $data } |
+              ForEach-Object { $_; if ($_.PSIsContainer) { Get-ChildItem -LiteralPath $_.FullName -Recurse -Force } }
+            foreach ($item in @(Get-Item -LiteralPath $app -Force) + @($inside)) {
+              $acl = Get-Acl -LiteralPath $item.FullName
+              $is = @($acl.GetAccessRules($true, $true, $sidType) |
+                ForEach-Object { '{0} {1} 0x{2:x}' -f $_.AccessControlType, $_.IdentityReference.Value, [int]$_.FileSystemRights } | Sort-Object) -join '; '
+              $owner = $acl.GetOwner($sidType).Value
+              if ($is -ne $want) { throw "${step}: $($item.FullName) has the access list $is, expected $want" }
+              if ($acl.AreAccessRulesProtected -ne ($item.FullName -eq $app)) { throw "${step}: $($item.FullName): inherits is $(-not $acl.AreAccessRulesProtected)" }
+              if ($owner -notin 'S-1-5-32-544', 'S-1-5-18') { throw "${step}: $($item.FullName) belongs to $owner, expected Administrators" }
+              $n++
+            }
+            Write-Host "${step}: the program folder and what is in it ($n) can be changed by administrators only"
+          }
+          # What the other Windows user can do with the program folder: "read|noread,run|norun,create|nocreate,change|nochange".
+          # Files are opened as if somebody else had them open too, so only a missing right can refuse.
+          function ProbeApp([string]$step) {
+            Probe $step @"
+          `$r = @()
+          try { [IO.File]::Open('$app\update-vibe.ps1', 'Open', 'Read', 'ReadWrite, Delete').Close(); `$r += 'read' } catch { `$r += 'noread' }
+          try { & '$app\ffmpeg.exe' -version | Out-Null; if (`$LASTEXITCODE) { throw 'failed' }; `$r += 'run' } catch { `$r += 'norun' }
+          `$create = 'nocreate'
+          foreach (`$d in '$app', '$app\web') {
+            try { [IO.File]::WriteAllText("`$d\probe.txt", 'x'); [IO.File]::Delete("`$d\probe.txt"); `$create = 'create' } catch { }
+          }
+          `$change = 'nochange'
+          foreach (`$f in 'update-vibe.ps1', 'web\index.html', 'kept.txt') {
+            try { [IO.File]::Open("$app\`$f", 'Open', 'Write', 'ReadWrite, Delete').Close(); `$change = 'change' } catch { }
+          }
+          `$r += `$create, `$change
+          "@
           }
           function WaitUp([int]$port) {
             for ($i = 0; $i -lt 45; $i++) {
@@ -460,6 +500,122 @@ jobs:
           if (Get-Process vibe -ErrorAction SilentlyContinue) { throw 'vibe.exe still running' }
           if (-not (Test-Path "$env:ProgramData\Vibe\vibe.db")) { throw 'uninstall must keep the data' }
           if (Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { $_.PSChildName -like '*6F1C3B52*' }) { throw 'Apps & features entry left behind' }
+
+          # 3b. A program folder outside Program Files: in both modes only administrators may change it and what is in it,
+          #     other users may read and start it. Its name begins like Program Files, which doesn't make it a part of that.
+          #     The data folder lies in it (VIBE_DATA), with the same access as the usual one.
+          $usual = $app
+          $app = "$env:ProgramFiles Vibe"
+          $data = "$app\data"
+          $locked = 'read,run,nocreate,nochange'
+          # A folder of the test's own somewhere else, and a link to it in the program folder.
+          $outside = 'C:\Vibe setup test'
+          $link = "$app\link"
+          # As if the other user had made it: an entry of its own, and the ownership.
+          function GiveToOther([string]$path, [string]$rights) {
+            & icacls.exe $path /grant "*${other}:$rights" /Q | Out-Null
+            if ($LASTEXITCODE) { throw "could not give the other user access to $path" }
+            & icacls.exe $path /setowner "*$other" /Q | Out-Null
+            if ($LASTEXITCODE) { throw "could not make the other user the owner of $path" }
+          }
+          # The other user closes a file (made for that if it isn't there) to everybody else, administrators included.
+          function CloseToAdmins([string]$path) {
+            $r = Probe "closing $path" @"
+          if (-not (Test-Path -LiteralPath '$path')) { Set-Content -LiteralPath '$path' 'closed' }
+          & icacls.exe '$path' /inheritance:r /grant:r '*${other}:F' /Q | Out-Null
+          `$r = @("icacls `$LASTEXITCODE")
+          "@
+            if ($r -ne 'icacls 0') { throw "the other user could not close $path ($r)" }
+            try { [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite, Delete').Close() } catch { return }
+            throw "administrators can still open $path (test setup broken)"
+          }
+          function Updater { [bool](Get-ScheduledTask -TaskName 'Vibe updater' -ErrorAction SilentlyContinue) }
+          # What each start of the server in the program folder's data folder said about updates, one line a start.
+          function UpdateWords { Select-String -LiteralPath "$data\logs\vibe.log" -Pattern 'updates: Updates: ' | ForEach-Object { $_.Line } }
+          function OutsideAccess { (Get-Acl -LiteralPath $outside, "$outside\theirs.txt" | ForEach-Object { $_.Sddl }) -join ' ' }
+          # An update while a link in the program folder leads to a place that isn't Vibe's, so that the folder can't be locked:
+          # setup ends normally, its log says why, the updater is gone, and nothing is changed where the link leads.
+          function UpdateWithLink([string]$name) {
+            if (-not (Updater)) { throw "${name}: the setup before should have registered the updater" }
+            New-Item -ItemType Junction -Path $link -Target $outside | Out-Null
+            $was = OutsideAccess
+            InstallAsSystem @() $name
+            [IO.Directory]::Delete($link)
+            if (-not (Select-String -LiteralPath (Join-Path $env:RUNNER_TEMP "setup-$name.log") -Pattern 'tray-data-access: Failed: .* is a link to another place')) { throw "${name}: the setup log doesn't say why the folder isn't locked" }
+            if (Updater) { throw "${name}: the updater is still registered" }
+            if ((OutsideAccess) -ne $was) { throw "${name}: access changed where the link leads: $(OutsideAccess), it was $was" }
+          }
+          try {
+            # The computer's setting has a variable in it, which Windows resolves for the server and setup for itself.
+            New-ItemProperty -Force $envKey -Name VIBE_DATA -PropertyType ExpandString -Value $data.Replace($env:SystemDrive, '%SystemDrive%') | Out-Null
+            $env:VIBE_DATA = $data
+            New-Item -ItemType Directory -Force $outside | Out-Null
+            Set-Content "$outside\theirs.txt" 'theirs'
+
+            # The checks themselves: a folder nobody has protected lets the other user do everything.
+            New-Item -ItemType Directory -Force "$app\web", $data | Out-Null
+            foreach ($f in 'ffmpeg.exe', 'update-vibe.ps1', 'web\index.html') { Copy-Item "$env:RUNNER_TEMP\smoke\$f" "$app\$f" }
+            # Not one of Vibe's, so setup never replaces it: what it has of its own goes only when its access is reset.
+            Set-Content "$app\kept.txt" 'kept'
+            GiveToOther $app '(OI)(CI)F'
+            if ((ProbeApp 'unprotected folder') -ne 'read,run,create,change') { throw 'the other user should be let in here (test setup broken)' }
+            Set-Content "$data\vibe.db" 'x'
+            if ((Probe 'unprotected data folder') -ne 'read,write') { throw 'the other user should be let into the data folder here (test setup broken)' }
+            Remove-Item "$data\vibe.db"
+            CloseToAdmins "$app\closed.txt"
+
+            Install @("/DIR=`"$app`"") 'elsewhere-tray'
+            WaitUp 8484 | Out-Null
+            AssertAppAccess 'tray app elsewhere'
+            if ((ProbeApp 'tray app elsewhere') -ne $locked) { throw 'tray app elsewhere: not as protected as it should be, or not usable' }
+            if (-not (Test-Path "$data\vibe.db")) { throw 'the data folder in the program folder is not used' }
+            AssertDataAccess 'tray app, data folder in there' @($me)
+            if ((Probe 'tray app, data folder in there') -ne 'noread,nowrite') { throw 'another Windows user can open the data folder in the program folder' }
+
+            UpdateWithLink 'elsewhere-link'
+            Start-Process (Join-Path $app 'VibeTray.exe')
+            WaitUp 8484 | Out-Null
+
+            # An update without the link, with the folder itself as it should be and one file in it that isn't.
+            GiveToOther "$app\kept.txt" 'F'
+            CloseToAdmins "$app\kept.txt"
+            if ((ProbeApp 'one file let go') -ne 'read,run,nocreate,change') { throw 'the other user should be able to change one file here (test setup broken)' }
+            InstallAsSystem @() 'elsewhere-update'
+            AssertAppAccess 'update elsewhere'
+            if ((ProbeApp 'update elsewhere') -ne $locked) { throw 'update elsewhere: not as protected as it should be, or not usable' }
+            AssertDataAccess 'update, data folder in there' @($me)
+
+            GiveToOther $app '(OI)(CI)F'
+            if ((ProbeApp 'folder let go') -ne 'read,run,create,change') { throw 'the other user should be let in here (test setup broken)' }
+            Install @('/TASKS="service"') 'elsewhere-service'
+            WaitUp 8484 | Out-Null
+            AssertAppAccess 'service elsewhere'
+            if ((ProbeApp 'service elsewhere') -ne $locked) { throw 'service elsewhere: not as protected as it should be, or not usable' }
+            AssertDataAccess 'service, data folder in there' @()
+            if ((Probe 'service, data folder in there') -ne 'noread,nowrite') { throw 'another Windows user can open the data folder in the program folder' }
+
+            # The updater is there again. And the service goes on too when the folder can't be locked. The new server looks for
+            # the updater once, when it starts: by then the old one has to be gone.
+            $starts = @(UpdateWords).Count
+            if (-not $starts) { throw 'the server said nothing about updates until now (test setup broken)' }
+            UpdateWithLink 'elsewhere-service-link'
+            WaitUp 8484 | Out-Null
+            AssertDataAccess 'service with a link, data folder in there' @()
+            for ($i = 0; $i -lt 45 -and @(UpdateWords).Count -le $starts; $i++) { Start-Sleep 1 }
+            $said = (UpdateWords | Select-Object -Skip $starts) -join '; '
+            if ($said -match 'updater' -or $said -notmatch 'installed by the service') { throw "service with a link: the new server says about updates: '$said'" }
+
+            (Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru).WaitForExit(120000) | Out-Null
+            for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $app 'vibe.exe')); $i++) { Start-Sleep 1 }
+            if (Test-Path (Join-Path $app 'vibe.exe')) { throw 'program files left behind elsewhere' }
+          } finally {
+            [Environment]::SetEnvironmentVariable('VIBE_DATA', $null, 'Machine')
+            Remove-Item Env:\VIBE_DATA -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
+            Remove-Item -LiteralPath $app, $outside -Recurse -Force -ErrorAction SilentlyContinue
+            $app = $usual
+            $data = Join-Path $env:ProgramData 'Vibe'
+          }
 
           # 4. Upgrade of an install made before the rename to Vibe: data in %ProgramData%\Kinora with mediamax.db (and
           #    its write-ahead log), SOFTWARE\Kinora, KINORA_PORT, a "Kinora" firewall rule and kinora.exe.
