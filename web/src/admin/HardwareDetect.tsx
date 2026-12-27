@@ -6,7 +6,7 @@ import { Badge, Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
 import '../styles/hwdetect.css';
-import { askAgain, type AskAgain } from './askAgain';
+import { askAgain, withReport, type AskAgain } from './askAgain';
 import { CardsAside } from './CardsAside';
 import { deviceFromMethod } from './TranscodeTargets';
 import { hwAside, hwBadge, hwLabel, hwText, hwToneMapping, hwWaits } from '../utils/hwText';
@@ -88,14 +88,14 @@ export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (p
   const [running, setRunning] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const asks = useRef<AskAgain<Detected> | null>(null);
-  const told = useRef('');
+  const shown = useRef<Detected>({ report: null });
 
-  const show = (d: Detected) => {
-    setDetected(d);
+  const show = (answer: Detected) => {
+    const before = shown.current;
+    const now = (shown.current = withReport(before, answer));
+    setDetected(now);
     // (Not with every answer: that draws the whole page again, also a field in which something is just being typed.)
-    const now = JSON.stringify(d.report);
-    if (d.report && now !== told.current) onReport?.(d.report);
-    told.current = now;
+    if (now.report && JSON.stringify(now.report) !== JSON.stringify(before.report)) onReport?.(now.report);
   };
   // A card that has failed is tested again by itself, so what is known of the cards changes while the page is open. (As often as
   // RemoteWorkers asks for the workers.)

@@ -2,7 +2,14 @@
 // src/admin/askAgain.ts, the same as on the web, whose test has every case of it (web/test/askAgain.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askAgain } from '../src/admin/askAgain.ts';
+import { askAgain, withReport } from '../src/admin/askAgain.ts';
+
+test('an answer without a report leaves the last one on the page, and the rest of it counts', () => {
+  const [old, next] = [{ ranAt: 'yesterday' }, { ranAt: 'now' }];
+  const shown = withReport({ report: old, cardsAside: ['one card'] }, { report: null, cardsAside: [] });
+  assert.deepEqual(shown, { report: old, cardsAside: [] });
+  assert.deepEqual(withReport(shown, { report: next }), { report: next });
+});
 
 test('the page asks again and again, keeps the report of a detection, and stops when it is closed', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });

@@ -16,6 +16,15 @@ export interface AskAgain<T> {
   stop(): void;
 }
 
+/**
+ * What the page shows of an answer about the server's own hardware. One without a report leaves the last report where it is: a server on
+ * which another card is saved throws its report away and tests again, and what the admin has just chosen from would be gone until then.
+ * All the rest of the answer counts.
+ */
+export function withReport<T extends { report: object | null }>(shown: T, answer: T): T {
+  return answer.report ? answer : { ...answer, report: shown.report };
+}
+
 export function askAgain<T>(ask: () => Promise<T>, show: (answer: T) => void, everyMs: number): AskAgain<T> {
   /** The questions are numbered: the last one so far, and the one whose answer is shown. */
   let last = 0;

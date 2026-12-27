@@ -4,7 +4,7 @@ import type { HwAccel, ServerSettings, StreamingSettings, TranscodeVideoCodec, T
 import { useAdminApi } from '@/api/admin';
 import { useQuery } from '@/api/useQuery';
 import { SettingSection } from '@/components/SettingRow';
-import { askAgain, type AskAgain } from '@/admin/askAgain';
+import { askAgain, withReport, type AskAgain } from '@/admin/askAgain';
 import { codecOrderValue } from '@/admin/playback';
 import { HardwareDetectPanel, RemoteWorkersPanel, TargetsEditor, ToneMapFields, type Detected } from '@/admin/TranscodeParts';
 import { AdminPage, NumberField, SaveBar, SelectField, SwitchField, TextField, type Choice } from '@/admin/ui';
@@ -55,7 +55,9 @@ export default function AdminTranscoding() {
       .catch(() => setWorkers((w) => w ?? []));
   }, [admin]);
   useEffect(() => {
-    const asks = askAgain<Detected>(admin.hwDetectReport, setDetected, ASK_MS);
+    // (Of this server: with another one it begins anew.)
+    let shown: Detected = { report: null };
+    const asks = askAgain<Detected>(admin.hwDetectReport, (answer) => setDetected((shown = withReport(shown, answer))), ASK_MS);
     detection.current = asks;
     loadWorkers();
     const id = setInterval(loadWorkers, ASK_MS);

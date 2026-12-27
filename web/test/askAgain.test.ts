@@ -2,7 +2,7 @@
 // HardwareDetect.tsx). The app does the same: apps/mobile/tests/ask-again.test.mjs.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { askAgain } from '../src/admin/askAgain.ts';
+import { askAgain, withReport } from '../src/admin/askAgain.ts';
 
 /** A page that asks every 5 s. `shown`: all that it has shown; `answers`: how each of its questions can be answered. */
 function page(t: TestContext) {
@@ -69,6 +69,19 @@ test('a question that fails changes nothing, and it goes on asking', async (t) =
   answers[2].ok('none is');
   await heard();
   assert.deepEqual(shown, ['one card is set aside', 'none is']);
+});
+
+test('an answer without a report leaves the last one where it is, and the rest of it counts; the next report is shown again', () => {
+  interface Detected { report: { ranAt: string } | null; cardsAside?: string[] }
+  const [old, next] = [{ ranAt: 'yesterday' }, { ranAt: 'now' }];
+  const answers: Detected[] = [
+    { report: null, cardsAside: [] }, { report: old, cardsAside: ['one card'] }, { report: null, cardsAside: ['another card'] }, { report: null }, { report: next, cardsAside: [] },
+  ];
+  const shown: Detected[] = [{ report: null }];
+  for (const answer of answers) shown.push(withReport(shown.at(-1)!, answer));
+  assert.deepEqual(shown.slice(1), [
+    { report: null, cardsAside: [] }, { report: old, cardsAside: ['one card'] }, { report: old, cardsAside: ['another card'] }, { report: old }, { report: next, cardsAside: [] },
+  ]);
 });
 
 test('it can be asked in between, and with the page everything ends', async (t) => {
