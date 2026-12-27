@@ -2354,18 +2354,19 @@ export class TranscodeJob {
   }
 
   /**
-   * What the latest run has made and what stays shows who was to blame when another device failed there (cardsAside.ts placeMade). Its newest
-   * part may yet turn out to have been cut short: it counts when the run's own list has it at full length, or when the run is over and it is
-   * still there. One that stays although it is short shows nothing: the film can break off there. A run that has ended is judged first
+   * What the latest run has made whole shows who was to blame when another device failed there (cardsAside.ts placeMade). Its newest part may
+   * have been cut short, so that one only counts when the run's own list has it at full length, also when the run is over. Full length is what
+   * the file's own length leaves for it. The end that the film is known to have (FilmState.total) doesn't do: the last part before that stays
+   * however short it is (cutShort), and from the second time on a damaged film ends where it breaks off. A run that has ended is judged first
    * (filmRunEnded): when a processor has failed as well, nothing it has made since the last look counts against a card of its computer.
    */
   private partsStay(f: FilmState) {
     if (f.over || f.made <= f.shown) return;
-    const { input } = this.opts;
+    const { input, durationSec } = this.opts;
     let last = f.made;
     if (isSuspected(input)) {
-      const list = this.listOf(f);
-      if (this.shortPart(f, list)?.n === last || (!this.exited && this.newestListed(f, list) < last)) last--;
+      const seconds = Math.min(f.limits.seconds, durationSec! - this.secondOf(f, last));
+      if (!listedWhole(this.listOf(f), last, seconds, Infinity)) last--;
       if (last > f.shown) placeMade(input, f.device, this.secondOf(f, f.shown + 1), this.secondOf(f, last + 1));
     }
     f.shown = last;

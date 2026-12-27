@@ -34,12 +34,12 @@ const { speedMemory } = await import('../src/services/keepUp.ts');
 const { getSession, stopAllSessions, transcodeCodecFor, warmSlots } = await import('../src/services/playback.ts');
 const { disk } = await import('../src/services/readTest.ts');
 const { getKv, getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
-const { converterSpawn, ffmpegVersionString, filmTiming, firstTarget, getDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
+const { converterSpawn, ffmpegVersionString, filmEnd, filmTiming, firstTarget, getDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { REMOVE, fakeConverter, lacking, option, sleep, until } = await import('./film-fake.ts');
 const {
-  CARD: ON_CARD, FILM: OPTIONS, FMP4, START_AGAIN, answered, ask, filmJob, from, hurry, left, listOf, open, pass, play, player, said, take, workerJob,
+  CARD: ON_CARD, FILM: OPTIONS, FMP4, START_AGAIN, answered, ask, filmJob, from, hurry, left, listOf, open, pass, play, player, refused, said, sourceFile, take, workerJob,
 } = await import('./film-jobs.ts');
 
 const MIN = 60_000;
@@ -1353,6 +1353,47 @@ for (const [ends, code] of [['with an error', 1], ['well, as where the film brea
   });
 }
 
+/** Nothing is at work any more, and nothing will be: every part is there up to the film's end. */
+const allMade = (job: Job) => until('the film\'s end', () => !job.busy);
+
+for (const [what, env, aside] of [
+  ['only the beginning of it, and its run ends with an error', { FAKE_SHORT_AT: '2:1.2', FAKE_SHORT_CODE: 1 }, false],
+  ['only the beginning of it, and its run ends well', { FAKE_SHORT_AT: '2:1.2' }, false],
+  ['all of it', { FAKE_SECONDS: 10 }, true],
+] as const) {
+  test(`a card fails at the film's last part, 2 s long, and the processor makes ${what}: ${aside ? 'that proves it' : 'that proves nothing'}`, async () => {
+    const fake = fakeConverter((_run, args) => (args.includes('h264_nvenc') ? { ...FAILS, FAKE_FAIL_AT: 2 } : env));
+    const job = on(filmJob({ durationSec: 10 }), ON_CARD, softwareTarget());
+    job.start(0);
+    await play(job, 0, 2);
+    await allMade(job);
+    // (However long it is, nobody makes the last part again.)
+    assert.deepEqual([from(fake), encoders(fake), said(job, /\(local:card\) is suspected.*part 2/).length], [[0, 2], ['h264_nvenc', 'libx264'], 1]);
+    assert.deepEqual([isAside(FIRST), avoidedIn(OPTIONS.input, FIRST)], [aside, OPENS]);
+  });
+}
+
+test('not when the film breaks off in that part, however often it is played: from the second time on its real end is known', async (t) => {
+  hurry();
+  const later = wall(t);
+  const changes = passesAtOnce(t, FIRST);
+  const input = sourceFile();
+  for (const [time, end, suspected] of [['for the first time', null, 1], ['again right away', 9.2, 0], ['again when it no longer avoids the card', 9.2, 1]] as const) {
+    if (end && suspected) later(suspectMs);
+    assert.equal(filmEnd(input), end, time);
+    fakeConverter((_run, args) => (args.includes('h264_nvenc') ? { ...FAILS, FAKE_FAIL_AT: 2 } : { FAKE_SECONDS: 9.2 }));
+    const job = on(filmJob({ input }), ...(avoidedIn(input, FIRST) ? [] : [ON_CARD]), softwareTarget());
+    job.start(0);
+    await play(job, 0, 2);
+    await refused(job, 3, 416, 'past_end');
+    await until('its end to be known', () => filmEnd(input) !== null);
+    await allMade(job);
+    pass(1000);
+    assert.deepEqual([said(job, /\(local:card\) is suspected.*part 2/).length, changes, isAside(FIRST), kept(FIRST)], [suspected, [], false, undefined], time);
+    job.stop();
+  }
+});
+
 for (const [what, others, aside] of [
   ['the processor of its computer: that comes first, and it wasn\'t the card', [{ ...softwareTarget(), entryId: 'cpu' }, TWIN], false],
   ['another card: that one has made the place', [TWIN, softwareTarget()], true],
@@ -1382,6 +1423,23 @@ test('the newest part of a run proves it when the run\'s list has it at full len
   await w.put('list', listOf({ 0: 4 }));
   pass(500);
   assert.equal(isAside(FIRST), true);
+});
+
+test('nor when that run is over and its list has never come: nobody can tell whether its newest part is whole', async (t) => {
+  const { ms } = reg.uploadGrace;
+  t.after(() => void (reg.uploadGrace.ms = ms));
+  reg.uploadGrace.ms = 300;
+  fakeConverter(cardsDo(FAILS));
+  const w = await workerJob('Shed that loses its lists');
+  on(w.job, ON_CARD, w.job.chain[0]);
+  w.job.start(0);
+  await until('the worker', () => w.starts().length === 1);
+  await w.put(0, 'made there');
+  w.exit();
+  await until('the next run', () => w.starts().length === 2);
+  await ask(w.job, 0);
+  pass(1000);
+  assert.deepEqual([w.first(), said(w.job, /\(local:card\) is suspected.*part 0/).length, isAside(FIRST)], [[0, 1], 1, false]);
 });
 
 /** A film with one header, whose player has to start again at part 4. Gives the session that it begins then. */
