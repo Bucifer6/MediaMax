@@ -1,7 +1,14 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.62
+version: 1.0.63
 ---
+
+**Subtitrări și sunet care corespund fișierului · 1.0.63**
+
+- **Un film sau un episod pe care l-ai modificat se redă cu pistele pe care le are acum.** Când un program scotea subtitrări dintr-un fișier sau când înlocuiai fișierul, Vibe oferea în continuare subtitrările vechi până la următoarea scanare, iar acestea nu se încărcau. Acum Vibe observă modificarea când apeși **Redă** și recitește mai întâi fișierul. Sunetul sau subtitrarea pe care ai ales-o este regăsită. Dacă nu mai există, decid setările tale de limbă.
+- **Un film care încă se copia când l-a scanat Vibe** se poate reda imediat ce copierea s-a terminat, fără altă scanare.
+- **Unele lucruri așteaptă în continuare următoarea scanare:** DLNA și Play To, precum și melodiile și videoclipurile pe care le-ai modificat. Ca să o faci acum, apasă **Scanează** lângă bibliotecă în **Administrare → Biblioteci**.
+- **Reluarea unei descărcări sau a unei redări directe funcționează cu toate fișierele.** La aproximativ 1 din 2.000 de fișiere se începea din nou de la zero.
 
 **Filmele și serialele șterse dispar imediat din bibliotecă · 1.0.62**
 
