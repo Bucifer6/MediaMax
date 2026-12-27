@@ -114,7 +114,10 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   the break, since a line can be dead for a while before anybody knows, and how it ended if it has. The server keeps 4000 characters as
   well, and the worker fills up fewer with empty lines, so nothing stands there twice. The word that a conversion has ended can be lost
   with the line as well, so the worker goes on naming it for 30 s, and says why and that it has ended once more when the server answers
-  `keep` or `pause`.
+  `keep` or `pause`. Of a conversion that hasn't ended it says once more what that waits for (`waitsFor`), if it can tell: the server
+  forgets that when the line goes, and a conversion that gets no film gives no sign of life with which it would hear it. FFmpeg's words and
+  this are marked `again`. What they say counts, but not that they come: only what is new is a sign of life, or an FFmpeg that hangs would
+  get its whole time again with each break.
 - **What a film does meanwhile** goes by what is in hand: what its player has, and the finished segments after that on the server.
   With less than 15 s it moves to the next entry (or this server's CPU with CPU fallback on). One that can't move, because its player
   has one stream header for all segments and the next machine writes another, or because there is no other machine, has its player

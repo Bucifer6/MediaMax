@@ -266,8 +266,10 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       job.pause.set('ahead', what === 'pause');
       // Also what it had said before: the connection can have been gone for a while without anybody knowing. The empty lines are for the
       // server, which would take the same words, heard twice, for another failure than before (protocol.ts).
-      if (job.words) send({ type: 'job.stderr', jobId, data: job.words.padStart(LAST_WORDS, '\n') });
+      if (job.words) send({ type: 'job.stderr', jobId, data: job.words.padStart(LAST_WORDS, '\n'), again: true });
       if (job.last) sayLast(jobId, job);
+      // The server has forgotten this, and a converter that takes nothing gives no sign of life with which it would hear it.
+      else if (job.run.waitsFor) send({ type: 'job.alive', jobId, waitsFor: job.run.waitsFor, again: true });
     }
   };
 

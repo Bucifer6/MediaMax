@@ -156,7 +156,7 @@ test('a server that stood still doesn\'t give up a worker that is there', async 
   }
 });
 
-test('a new line of a worker takes the place of its old one: its run goes on, and a goodbye that comes late on the old one no longer counts', async () => {
+test('a new line of a worker takes the place of its old one: its run goes on, and what comes late on the old one shows that it is alive, but a goodbye no longer counts, nor what the run waited for', async () => {
   const { worker, key } = createWorker('Two lines');
   const old = await welcomed({ key, runs: [], answers: true });
   const film = { complete: () => false, has: () => false, tooLate: () => null, nameFor: (file: string) => file, arrived: () => {} };
@@ -166,10 +166,13 @@ test('a new line of a worker takes the place of its old one: its run goes on, an
   old.ws.pause();
   const present = await welcomed({ key, runs: [run.jobId], answers: true });
   assert.deepEqual(present.heard[0].runs, [{ jobId: run.jobId, do: 'keep' }]);
+  const { heardAt } = run;
   old.ws.send(JSON.stringify({ type: 'goodbye' }));
   old.ws.send(JSON.stringify({ type: 'job.alive', jobId: run.jobId, waitsFor: 'network' }));
-  await until('what comes on the old line', () => run.waitsFor === 'network');
-  assert.deepEqual([run.exited, run.away, workerOnline(worker.id)], [false, null, true]);
+  await until('what comes on the old line', () => run.heardAt > heardAt);
+  assert.deepEqual([run.exited, run.away, run.waitsFor, workerOnline(worker.id)], [false, null, null, true]);
+  present.ws.send(JSON.stringify({ type: 'job.alive', jobId: run.jobId, waitsFor: 'converter' }));
+  await until('the word on the present one', () => run.waitsFor === 'converter');
   present.ws.send(JSON.stringify({ type: 'goodbye' }));
   await until('the goodbye to arrive', () => !workerOnline(worker.id));
   assert.equal(run.away, 'goodbye');
@@ -213,7 +216,7 @@ interface Link {
   converter: Socket | null;
   closed: boolean;
   /** What the worker has said. */
-  heard: { type: string; detecting?: boolean; runs?: string[]; startId?: string; cardTests?: boolean; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null; waitsFor?: string | null }[];
+  heard: { type: string; detecting?: boolean; runs?: string[]; startId?: string; cardTests?: boolean; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null; waitsFor?: string | null; again?: boolean }[];
 }
 /** What the server says to an upload. */
 interface Refusal { status: number; error: string; message: string }
@@ -1198,8 +1201,9 @@ test('how a run ended while the connection was gone: the server hears its last w
   letIn(second, { 0: 'keep' });
   await w.until('its end', () => ends(second).length === 1);
   assert.deepEqual(second.heard.filter((m) => m.jobId).map((m) => m.type), ['job.stderr', 'job.exit']);
-  const { data } = about(second, 0, 'job.stderr')[0];
+  const { data, again } = about(second, 0, 'job.stderr')[0];
   assert.deepEqual([data!.length, data!.trimEnd().endsWith('x Error while opening encoder'), ends(second)[0].code], [4000, true, 1]);
+  assert.equal(again, true, 'nobody knows whether they are new, so they aren\'t called that');
 
   second.raw.destroy();
   const third = await hello(w, 2);
@@ -1230,6 +1234,36 @@ test('a run that fails while nobody knows yet that the connection is gone: the s
   // The server keeps the last 4000 characters. So many come, and what it has heard before has no place beside them.
   const { data } = about(second, 0, 'job.stderr')[0];
   assert.deepEqual([data!.length, data!.trim()], [4000, 'Error while opening encoder']);
+});
+
+test('what a run waits for: the worker says it again when it is back, for a converter that takes nothing has nothing new to say', async () => {
+  // Their film never comes, and they make nothing.
+  const { w, link } = await converting({ ...upToDate(), fake: { FAKE_READS: '1', FAKE_HANG_AT: '0' }, relay: { windowMs: 4000 } });
+  const signs = (l: Link, n: number) => about(l, n, 'job.alive').map(({ waitsFor, again }) => [waitsFor, again]);
+  const says = (l: Link, n: number) => w.until(`what run ${n} waits for`, () => signs(l, n).at(-1)?.[0] === 'network', 10_000);
+  letIn(link);
+  await says(link, 0);
+  // Of this one the worker can't tell yet when it is back.
+  convert(w, link, 1, ...partsOf(w, 1));
+  await w.until('the second run', () => about(link, 1, 'job.started').length === 1);
+  link.raw.destroy();
+  const second = await hello(w, 1);
+  letIn(second, { 0: 'keep', 1: 'keep' });
+  await says(second, 0);
+  assert.deepEqual(signs(second, 0), [['network', true]]);
+  await says(second, 1);
+  assert.deepEqual(signs(second, 1).filter(([, again]) => again !== undefined), [], 'that was new');
+
+  // One that is to stand still says it as well, but none that is over.
+  second.raw.destroy();
+  process.kill(await converter(w, 1), 'SIGKILL');
+  const third = await hello(w, 2);
+  await sleep(300);
+  letIn(third, { 0: 'pause', 1: 'keep' });
+  await says(third, 0);
+  await w.until('the end of the other', () => ends(third).length === 1);
+  assert.deepEqual(third.heard.filter((m) => m.jobId).map((m) => [m.jobId, m.type, m.again]), [['job-0', 'job.alive', true], ['job-1', 'job.exit', undefined]]);
+  await endAll(w, third, 0);
 });
 
 for (const platform of process.platform === 'win32' ? ['win32'] : ['win32', 'linux']) {

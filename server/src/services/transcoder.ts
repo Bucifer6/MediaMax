@@ -881,7 +881,7 @@ interface ProcLike {
   /** Open only for a converter that is paused with keys (pauseControl.ts). */
   readonly stdin?: Writable | null;
   /**
-   * A worker's: when something last arrived from it, the parts whose uploads are under way, whether something of it could
+   * A worker's: when something new last arrived from it, the parts whose uploads are under way, whether something of it could
    * not be written (the disk is full), whether this server could not read the film for it, and whether its header won't come
    * any more, when that isn't here. (Of a run on this server lookForHeaders knows that by itself.)
    */
@@ -1705,7 +1705,7 @@ export class TranscodeJob {
   private tryFallback(fromSegment: number, msg: string, unread = false): boolean {
     if (!this.info) return false;
     const { film: f, proc, entry, onCard } = this;
-    // (A converter that couldn't be started has shown nothing.)
+    // (A converter that couldn't be started has shown nothing, nor has one whose run the worker's relay has ended.)
     if (f && !onCard && proc && !proc.notRun) clearSuspects(this.opts.input, cardsOf(entry.workerId), this.id);
     // A film's folder also holds the parts of earlier runs: only what this run made counts.
     const latest = this.film ? this.film.made : this.latestSegment();

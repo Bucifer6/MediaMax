@@ -1277,8 +1277,8 @@ async function hangs(n: number, runs: () => unknown[]) {
   pass(41_000);
 }
 /** A worker whose card gets the film, with this server's processor as the last resort. */
-async function workersCard(name: string) {
-  const w = await workerJob(name);
+async function workersCard(name: string, hello?: { runs?: string[] }) {
+  const w = await workerJob(name, {}, hello);
   const key = `worker:${w.worker.id}:pci:a`;
   on(w.job, { ...ON_CARD, workerId: w.worker.id, physicalKey: key }, softwareTarget());
   return { ...w, key };
@@ -1830,6 +1830,27 @@ for (const waits of [true, false]) {
     assert.deepEqual([w.starts().length, w.job.info!.hwAccel, isAside(w.key)], [2, 'none', !waits]);
   });
 }
+
+test('a worker\'s card hangs twice while it waits for its network, the second time on two lines: it says again what it waits for, and nobody is to blame', async (t) => {
+  const { asked, answers } = waitingDisk(t);
+  fakeConverter();
+  const w = await workersCard('Quiet shed with a new line', { runs: [] });
+  w.job.start(0);
+  const request = ask(w.job, 0);
+  await hangs(1, w.starts);
+  await until('run 2', () => w.starts().length === 2);
+  reg.onWorkerMessage(w.worker.id, { type: 'job.alive', jobId: w.starts()[1].jobId, waitsFor: 'network' });
+  pass(10_000);
+  // (Before anybody here has noticed that the old one is dead: the film would go on elsewhere at once.)
+  w.returns();
+  w.saysAgain('', 'network');
+  // The 10 s before that count as well.
+  pass(31_000);
+  assert.equal(asked.length, 1);
+  answers();
+  await request;
+  assert.deepEqual([w.starts().length, w.job.info!.hwAccel, isAside(w.key)], [2, 'none', false]);
+});
 
 test('a worker\'s card hangs twice after it has lost its connection: the film goes on elsewhere, and nobody is to blame', async (t) => {
   const { asked, answers } = waitingDisk(t);

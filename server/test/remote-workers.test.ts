@@ -1580,25 +1580,48 @@ test('a sign of life of a run is something heard of it, and says what it waits f
   assert.deepEqual(await says(w.worker.id, 'a word from a later version'), [null, true]);
 });
 
-test('what a run waited for says nothing any more once its worker is gone, nor when that is back', async () => {
+test('what a worker only says again after a break is as true as ever, but no sign of life', async () => {
+  const w = await workerJob('Shed that repeats itself', {}, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  let words = '';
+  run.stderr.on('data', (d: Buffer) => void (words += d));
+  w.say('A word\n');
+  w.leaves();
+  w.returns();
+  const { heardAt } = run;
+  await sleep(5);
+  w.saysAgain('A word\n', 'network');
+  assert.deepEqual([words.split('A word').length - 1, run.waitsFor, run.heardAt === heardAt], [2, 'network', true]);
+  w.say('Another one\n');
+  assert.ok(run.heardAt > heardAt, 'a new one is');
+});
+
+test('what a run waited for says nothing any more once its worker is gone, until that has said it again on its new line', async () => {
   const w = await workerJob('Forgetful shed', {}, { runs: [] });
   w.job.start(0);
   const run = procOf(w.job);
   const says = () => {
     reg.onWorkerMessage(w.worker.id, { type: 'job.alive', jobId: w.starts()[0].jobId, waitsFor: 'network' });
-    assert.equal(run.waitsFor, 'network');
+    return [run.away, run.waitsFor];
   };
-  says();
+  assert.deepEqual(says(), [null, 'network']);
   w.leaves();
   assert.deepEqual([run.away, run.waitsFor], ['line', null]);
   // What was on its way on the old line can still come.
-  says();
+  assert.deepEqual(says(), ['line', null]);
   w.returns();
   assert.deepEqual([run.away, run.waitsFor], [null, null]);
+  w.saysAgain('', 'network');
+  assert.deepEqual([run.away, run.waitsFor], [null, 'network']);
   // It is back on a new line before anybody here has noticed that the old one is dead.
-  says();
   w.returns();
   assert.deepEqual([run.exited, run.away, run.waitsFor], [false, null, null]);
+  // Its line can stay open for a moment after its goodbye.
+  assert.deepEqual(says(), [null, 'network']);
+  w.goodbye();
+  assert.deepEqual([run.away, run.waitsFor], ['goodbye', null]);
+  assert.deepEqual(says(), ['goodbye', null]);
 });
 
 test('a worker that reads on after a failure: once it gets the film again, nothing is wrong with that; an older one doesn\'t', async () => {

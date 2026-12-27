@@ -17,6 +17,7 @@ import { partLimits } from '../src/services/filmRuns.ts';
 import { jobLoad, softwareTarget, SOFTWARE_ENTRY } from '../src/services/gpuSelect.ts';
 import type { FilmFor } from '../src/services/room.ts';
 import { TranscodeJob, filmTiming, type TranscodeOptions } from '../src/services/transcoder.ts';
+import { LAST_WORDS } from '../src/services/workers/protocol.ts';
 import * as reg from '../src/services/workers/registry.ts';
 import { freeSpace } from '../src/util/freeSpace.ts';
 import { recentLogLines } from '../src/util/log.ts';
@@ -240,6 +241,12 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {},
     return said;
   };
   const say = (data: string) => reg.onWorkerMessage(worker.id, { type: 'job.stderr', jobId: starts().at(-1).jobId, data });
+  /** What it repeats of the latest run when it is back (worker/main.ts): the converter's last words, and what the run waits for now, if it can tell. */
+  const saysAgain = (words: string, waitsFor?: 'network' | 'converter') => {
+    const { jobId } = starts().at(-1);
+    if (words) reg.onWorkerMessage(worker.id, { type: 'job.stderr', jobId, data: words.padStart(LAST_WORDS, '\n'), again: true });
+    if (waitsFor) reg.onWorkerMessage(worker.id, { type: 'job.alive', jobId, waitsFor, again: true });
+  };
   /** The latest run is over, and went well (0). */
   const exit = (code = 0) => reg.onWorkerMessage(worker.id, { type: 'job.exit', jobId: starts().at(-1).jobId, code, signal: null });
   /** What the converter there reads of its film, from a byte on: the answer's status, or 'cut off'. */
@@ -253,7 +260,7 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {},
   /** What each of them says about whether the run has shown that it is at work. */
   const atWork = () => sent.filter((m) => m.type === 'job.signal').map((m) => m.atWork as boolean);
   const killed = () => signals().filter((s) => s === 'SIGKILL').length;
-  return { job, worker, sent, closes, leaves, returns, goodbye, welcomes, starts, upload, answer, put, read, say, exit, signals, atWork, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
+  return { job, worker, sent, closes, leaves, returns, goodbye, welcomes, starts, upload, answer, put, read, say, saysAgain, exit, signals, atWork, killed, first: () => starts().map((m) => Number(m.args[m.args.indexOf('-start_number') + 1])) };
 }
 /** The converter's own list of a run's parts, with their lengths. */
 export const listOf = (parts: Record<number, number>) => `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${Object.keys(parts)[0]}\n${Object.entries(parts).map(([n, s]) => `#EXTINF:${s.toFixed(6)},\nseg${n}.ts\n`).join('')}`;

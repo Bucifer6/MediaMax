@@ -50,12 +50,17 @@ export type WorkerToServer =
   /**
    * What its converter says. After `keep` and `pause` its last words come once more, since nobody knows what of them has arrived: always
    * LAST_WORDS characters, with empty lines before them if need be, so that they take the place of what the server has of them.
+   * `again`: this is only said again after a break (here and in `job.alive`). It counts for what it says, but isn't a sign of life: that is
+   * only what is new.
    */
-  | { type: 'job.stderr'; jobId: string; data: string }
+  | { type: 'job.stderr'; jobId: string; data: string; again?: true }
   | { type: 'job.exit'; jobId: string; code: number | null; signal: string | null }
   | { type: 'job.error'; jobId: string; message: string }
-  /** The run is at work, and what it waits for at present, if the worker can tell. Older ones never say so. */
-  | { type: 'job.alive'; jobId: string; waitsFor: 'network' | 'converter' | null }
+  /**
+   * The run is at work, and what it waits for at present, if the worker can tell. Older ones never say so. The server forgets what a run
+   * waits for when its line goes, so after `keep` and `pause` the worker says that `again`, unless it can't tell or the run is over.
+   */
+  | { type: 'job.alive'; jobId: string; waitsFor: 'network' | 'converter' | null; again?: true }
   /** The worker leaves on purpose, and is about to close its line. Older ones only close it. */
   | { type: 'goodbye' }
   | { type: 'detecting'; running: boolean }

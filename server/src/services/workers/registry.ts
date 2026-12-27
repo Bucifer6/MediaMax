@@ -239,7 +239,8 @@ export function detach(id: string, send: Connection['send']): void {
 
 /**
  * A message from a connected worker. `line`: the `send` of the connection it came on, the present one if it isn't given. One that
- * has been replaced can still bring something: about a run that is as true as ever, about the worker itself it no longer is.
+ * has been replaced can still bring something: about a run that is as true as ever, but for what it waits for, which it says again on the
+ * new one; about the worker itself it no longer is.
  */
 export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection['send']): void {
   const present = connections.get(id);
@@ -254,14 +255,10 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
   if (m.type === 'job.stderr' || m.type === 'job.exit' || m.type === 'job.error' || m.type === 'job.started' || m.type === 'job.alive') {
     const j = remoteJobs.get(m.jobId);
     if (!j || j.workerId !== id) return;
-    if (m.type === 'job.stderr') {
-      j.heard();
-      j.stderr.emit('data', Buffer.from(String(m.data).slice(0, 8000)));
-    }
-    if (m.type === 'job.alive') {
-      j.heard();
-      j.waitsFor = m.waitsFor === 'network' || m.waitsFor === 'converter' ? m.waitsFor : null;
-    }
+    // (What is only said again after a break was heard before, or tells of that time: a converter that hangs mustn't live on by it.)
+    if ((m.type === 'job.stderr' || m.type === 'job.alive') && !m.again) j.heard();
+    if (m.type === 'job.stderr') j.stderr.emit('data', Buffer.from(String(m.data).slice(0, 8000)));
+    if (m.type === 'job.alive' && c && !c.leaving) j.waitsFor = m.waitsFor === 'network' || m.waitsFor === 'converter' ? m.waitsFor : null;
     if (m.type === 'job.exit') j.ended(m.code, m.signal);
     if (m.type === 'job.error') {
       j.notRun = true;
@@ -481,7 +478,7 @@ export class RemoteProcess extends EventEmitter {
    * has ended the run (worker/relay.ts `over`), which can have been at work for a long time. In no case has the converter failed.
    */
   notRun = false;
-  /** What the run waits for, as its worker last said. null: it doesn't say, or can't tell, or hasn't said since it was gone. */
+  /** What the run waits for, as its worker last said on its present line. null: it doesn't say, or can't tell, or hasn't said since it was gone. */
   waitsFor: 'network' | 'converter' | null = null;
   /** Its film wants it to stand still (kill). The worker may not have heard that yet: it does when it is back. */
   toStandStill = false;
@@ -489,8 +486,8 @@ export class RemoteProcess extends EventEmitter {
   private awaySince = 0;
   private awayMs = 0;
   /**
-   * When something of this run last arrived from the worker: a piece of a part (routes/workers.ts), a word of ffmpeg's or a sign of
-   * life. By the run's own clock, like all its times (now).
+   * When something new of this run last arrived from the worker: a piece of a part (routes/workers.ts), a word of ffmpeg's or a sign of
+   * life, but nothing that it only says again (protocol.ts). By the run's own clock, like all its times (now).
    */
   heardAt = performance.now();
   /** Something of this run could not be written: the segment disk is full. */

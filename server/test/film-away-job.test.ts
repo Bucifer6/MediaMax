@@ -14,7 +14,6 @@ const { DelayMeter } = await import('../src/services/keepUp.ts');
 const { softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
-const { LAST_WORDS } = await import('../src/services/workers/protocol.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { fakeConverter, until } = await import('./film-fake.ts');
 const { CARD, FILM, FMP4, START_AGAIN, answered, ask, body, cleanup, filmJob, from, left, listOf, open, pass, player, said, skip, still, stillWaits, take, workerJob } = await import('./film-jobs.ts');
@@ -126,8 +125,8 @@ test('a film that fails in the same words each time is given up at the third, al
     if (run === 2) {
       w.leaves();
       w.returns();
-      // As the worker sends them (worker/main.ts): nobody knows whether they had arrived.
-      w.say(words.padStart(LAST_WORDS, '\n'));
+      // Nobody knows whether they had arrived.
+      w.saysAgain(words);
     }
     w.exit(1);
     pass(5000);
@@ -747,20 +746,25 @@ test('it came to parts that are finished already just before the drop: its run e
 /* ------------------------------- what nobody does meanwhile ------------------------------- */
 
 test('while its worker is away it isn\'t stuck, and has no gap', async () => {
-  const stuck = await playing({ seconds: 80, ...ONE_HEADER });
-  const run = procOf(stuck.w.job);
-  void open(stuck.w.job, 20);
-  pass(1000);
-  stuck.w.leaves();
-  pass(25_000);
-  assert.equal(run.exited, false, 'somebody has waited for more than 20 s');
-  stuck.w.returns();
-  void open(stuck.w.job, 20);
-  // From here on it counts again, and the time before that as well.
-  pass(18_500);
-  assert.equal(run.exited, false);
-  pass(1500);
-  assert.deepEqual([said(stuck.w.job, /nothing new for 2\d s/).length, stuck.w.first()], [1, [0, 20]]);
+  // Its converter has said something before, or not. When that is only said again, it is nothing new.
+  for (const words of ['', 'Last message repeated 3 times\n']) {
+    const stuck = await playing({ seconds: 80, ...ONE_HEADER });
+    const run = procOf(stuck.w.job);
+    if (words) stuck.w.say(words);
+    void open(stuck.w.job, 20);
+    pass(1000);
+    stuck.w.leaves();
+    pass(25_000);
+    assert.equal(run.exited, false, 'somebody has waited for more than 20 s');
+    stuck.w.returns();
+    if (words) stuck.w.saysAgain(words, 'converter');
+    void open(stuck.w.job, 20);
+    // From here on it counts again, and the time before that as well.
+    pass(18_500);
+    assert.equal(run.exited, false);
+    pass(1500);
+    assert.deepEqual([said(stuck.w.job, /nothing new for 2\d s/).length, stuck.w.first()], [1, [0, 20]]);
+  }
 
   // It had made nothing for long before that, but nobody waited.
   const idle = await playing({ seconds: 80, ...ONE_HEADER });
