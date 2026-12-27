@@ -212,7 +212,7 @@ Measured on 2026-12-22 on a 4-core Linux machine without a graphics card, before
 The last two rows were measured again with the shipped converter on two shared cloud machines with 4 cores, otherwise idle: the
 first figure on 2026-12-25 (Intel Xeon at 2.3 GHz), the second on 2026-12-26 (Intel Xeon at 2.1 GHz). Each is 12 s of the film of
 `scripts/conversion-rig.mjs`, converted as the server does it (`veryfast`, 1080p, 8 Mbit/s, 4 s parts), two runs: the converter's
-CPU time divided by 12. Which film the figures of 2026-12-22 come from wasn't recorded, so they can't be set beside these.
+CPU time divided by 12. Which film the figures of 2026-12-22 come from wasn't recorded, so the two can't be compared.
 
 - **A conversion pauses** with more than 3 minutes ready ahead of its viewer and goes on below 80 seconds. On Windows nothing was
   ever paused, so each conversion ran at full speed to the end of the film. What it costs there: a skip of more than

@@ -35,6 +35,8 @@ Viteza de upload a serverului îi limitează pe toți cei care se uită din afar
 
 Dacă mai multe persoane au buffering în același timp, serverul poate fi supraîncărcat de transcodări. Spune-i administratorului; poate verifica sesiunile active în **Administrare → Prezentare generală**.
 
+Când computerul care convertește un film nu mai este disponibil, unele filme se opresc o dată pentru un moment și pornesc din nou din același loc.
+
 ## Când serverul nu ține pasul: o setare mai rapidă {#faster-setting}
 
 Când serverul nu poate converti un film la fel de repede cum se redă, încearcă singur să rezolve problema:

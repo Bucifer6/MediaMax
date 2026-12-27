@@ -17,7 +17,7 @@ order: 6
 3. Serverul afișează plăcile video pe care le vede și rulează o transcodare de test de 2 secunde cu fiecare metodă (codare H.264, HEVC și AV1, decodare hardware, decodare HEVC pe 10 biți și tone mapping HDR). Fiecare card arată ce funcționează, cu viteza obținută, sau eroarea ffmpeg.
 4. Apasă **Folosește acesta** pe cardul recomandat, apoi **Salvează modificările**.
 
-Rezultatele sunt păstrate până când se schimbă versiunea ffmpeg sau plăcile video. Sarcina programată **Detectează hardware-ul de transcodare** (Administrare → Sarcini programate) verifică la fiecare 6 ore și testează din nou singură când e adăugată, eliminată sau înlocuită o placă video ori când se schimbă un driver; apasă **Rulează acum** acolo sau **Rulează din nou detectarea** aici ca să testezi din nou oricând.
+Rezultatele sunt păstrate până când se schimbă o placă video, driverul ei sau ffmpeg. {{product}} verifică asta la fiecare pornire și la fiecare 6 ore și testează doar ce este diferit (cu alt ffmpeg, totul). Verificarea de la fiecare 6 ore este sarcina programată **Detectează hardware-ul de transcodare** (Administrare → Sarcini programate); apasă **Rulează acum** acolo sau **Rulează din nou detectarea** aici ca să testezi totul din nou oricând.
 
 ## Mai multe plăci video: modul Avansat {#several-gpus-advanced-mode}
 
@@ -27,7 +27,7 @@ Fiecare transcodare nouă merge la prima intrare care se potrivește și are loc
 
 | Pentru fiecare intrare | Ce face |
 |---|---|
-| **Transcodări maxime** | Câte pot rula simultan pe intrare. Intrările de pe aceeași placă video împart și limita de sesiuni a plăcii (plăcile NVIDIA GeForce: 8). |
+| **Transcodări maxime** | Câte pot rula simultan pe intrare. Intrările de pe aceeași placă video împart și limita de sesiuni a plăcii (NVIDIA GeForce: 12 pentru toate plăcile din computer împreună). |
 | **Setări encoder** | Presetările *Standard*, *Mai rapid*, *Calitate mai bună* sau *Latență mică* pentru encoderul plăcii video. |
 | **Decodează pe procesor când placa video nu poate** | Când placa video nu poate decoda o sursă (constatat în Detectează hardware-ul sau la o pornire eșuată), decodează pe procesor și codează în continuare pe placa video. Când e dezactivat, acele surse sar peste intrare. |
 | **Dacă nu pornește** | *Încearcă intrările următoare* sau *Oprește* ca să închei încercările acolo. |
@@ -45,7 +45,9 @@ Intrările țin minte placa după adresa PCI, așa că funcționează în contin
 2. Pe celălalt computer, instalează {{product}} și rulează acea comandă: `vibe worker --server http://your-server:port --key …` (`vibe.exe` pe Windows). Las-o să ruleze, de exemplu ca serviciu.
 3. Workerul se conectează, își testează propriul hardware și apare ca *Conectat*. Plăcile lui video apar apoi în lista **Placă video / metodă** a unei intrări, cu numele workerului.
 
-Workerul citește filmele de pe acest server și trimite fluxul înapoi, așa că nu are nevoie de foldere partajate sau de copii ale bibliotecii. TV-ul live, sursele la distanță și subtitrările text de încorporat rămân pe acest server. Dacă un worker se deconectează în timpul unui film, fluxul continuă cu următoarea intrare sau cu procesorul acestui server.
+Workerul citește filmele de pe acest server și trimite fluxul înapoi, așa că nu are nevoie de foldere partajate sau de copii ale bibliotecii. TV-ul live, sursele la distanță și subtitrările text de încorporat rămân pe acest server.
+
+Când conexiunea cu un worker se întrerupe pentru scurt timp, filmul continuă cu ce este deja gata, iar workerul își reia lucrul când revine. Dacă nu revine, preia următoarea intrare sau procesorul acestui server. Nu orice film poate schimba computerul la mijloc, de exemplu multe dintre cele cu sunet surround sau în HEVC: un astfel de film se oprește o dată pentru un moment și pornește din nou din același loc. Într-o aplicație Jellyfin se poate încheia cu o eroare.
 
 ## Subtitrări încorporate în imagine {#burned-in-subtitles}
 
@@ -69,7 +71,7 @@ Când un dispozitiv nu poate afișa singur o pistă de subtitrare, serverul o de
 - Filmele încep cu setarea ta **Presetare encoder** (mai jos). Când procesorul nu ține pasul, se folosește *superfast*, dacă nu ai ales deja o presetare la fel de rapidă. Cu o presetare mai lentă decât *veryfast*, unele filme nu o pot schimba în timpul redării, de multe ori cele cu sunet surround: un astfel de film continuă așa cum este până la sfârșit, iar următorul de același fel începe cu *superfast*.
 - Serverul ține minte de ce a avut nevoie un film. Altele de același fel (același codec de ieșire, peste 1080p sau nu, HDR sau nu, cu sau fără subtitrări încorporate în imagine) încep cu asta când rulează cel puțin la fel de multe conversii, inclusiv cele pentru TV live și descărcări. Când unul dintre ele arată, pe cel puțin cinci minute de film, că serverul are putere din plin, următoarele primesc înapoi o imagine mai mare sau presetarea ta. Cu *Automat*, playerul scade adesea singur rezoluția înainte. Serverul poate avea atunci nevoie de câteva minute dintr-un film ca să învețe ceva din el, iar uneori nu învață nimic.
 - Serverul uită toate acestea când repornește, când schimbi setările de transcodare și după un nou test al hardware-ului.
-- Filmele convertite de un worker la distanță și cele care vin de la un furnizor IPTV primesc și ele setarea mai rapidă, dar imaginea lor nu este micșorată când merg încet: o conexiune lentă nu se deosebește de o conversie lentă. Serverul nu reține ce i-a trebuit unui film de la un furnizor. În schimb, un astfel de film începe cu ce le-a trebuit celorlalte filme ale serverului, adică uneori cu o imagine mai mică.
+- Filmele convertite de un worker la distanță și cele care vin de la un furnizor IPTV primesc și ele setarea mai rapidă, dar imaginea lor nu este micșorată când merg încet: o conexiune lentă poate arăta ca o conversie lentă. Un worker cu {{product}} 1.0.62 sau mai nou anunță când conexiunea lui este cea lentă. Filmul lui nu primește atunci setarea mai rapidă, care nu ar ajuta. Serverul nu reține ce i-a trebuit unui film de la un furnizor. În schimb, un astfel de film începe cu ce le-a trebuit celorlalte filme ale serverului, adică uneori cu o imagine mai mică.
 
 ## Alte setări {#other-settings}
 

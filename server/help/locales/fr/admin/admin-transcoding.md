@@ -17,7 +17,7 @@ order: 6
 3. Le serveur liste les GPU qu’il voit et lance un transcodage de test de 2 secondes avec chaque méthode (encodage H.264, HEVC et AV1, décodage matériel, décodage HEVC 10 bits et tone mapping HDR). Chaque carte indique ce qui fonctionne, avec sa vitesse, ou l’erreur de ffmpeg.
 4. Appuyez sur **Utiliser** sur la carte recommandée, puis sur **Enregistrer les modifications**.
 
-Les résultats sont conservés jusqu’à ce que la version de ffmpeg ou les GPU changent. La tâche planifiée **Détecter le matériel de transcodage** (Administration → Tâches planifiées) vérifie toutes les 6 heures et refait le test d’elle-même quand un GPU est ajouté, retiré ou remplacé, ou qu’un pilote change ; appuyez sur **Exécuter maintenant** à cet endroit, ou sur **Relancer la détection** ici, pour refaire le test à tout moment.
+Les résultats sont conservés jusqu’à ce qu’un GPU, son pilote ou ffmpeg change. {{product}} le vérifie à chaque démarrage et toutes les 6 heures, et ne teste que ce qui est différent (avec un autre ffmpeg : tout). La vérification toutes les 6 heures est la tâche planifiée **Détecter le matériel de transcodage** (Administration → Tâches planifiées) ; appuyez sur **Exécuter maintenant** à cet endroit, ou sur **Relancer la détection** ici, pour tout retester à tout moment.
 
 ## Plusieurs GPU : mode Avancé {#several-gpus-advanced-mode}
 
@@ -27,7 +27,7 @@ Chaque nouveau transcodage va à la première entrée qui correspond et qui a de
 
 | Par entrée | Ce que cela fait |
 |---|---|
-| **Transcodages max.** | Combien peuvent s’exécuter en même temps sur l’entrée. Les entrées d’un même GPU partagent aussi la limite de sessions du GPU (cartes NVIDIA GeForce : 8). |
+| **Transcodages max.** | Combien peuvent s’exécuter en même temps sur l’entrée. Les entrées d’un même GPU partagent aussi la limite de sessions du GPU (NVIDIA GeForce : 12 pour toutes les cartes de l’ordinateur ensemble). |
 | **Réglages de l’encodeur** | Préréglages *Standard*, *Plus rapide*, *Qualité supérieure* ou *Faible latence* pour l’encodeur du GPU. |
 | **Décoder sur le CPU quand ce GPU ne peut pas** | Quand le GPU ne peut pas décoder une source (constaté dans Détecter le matériel, ou lors d’un échec au démarrage), décoder sur le CPU et encoder quand même sur le GPU. Si c’est désactivé, ces sources sautent l’entrée. |
 | **En cas d’échec au démarrage** | *Essayer les entrées suivantes*, ou *Arrêter* pour mettre fin aux tentatives à ce stade. |
@@ -45,7 +45,9 @@ En mode Avancé, **Machines de transcodage distantes** permet aux GPU d’autres
 2. Sur l’autre ordinateur, installez {{product}} et exécutez cette commande : `vibe worker --server http://your-server:port --key …` (`vibe.exe` sous Windows). Laissez-la tourner, par exemple en tant que service.
 3. La machine se connecte, teste son propre matériel et apparaît comme *Connectée*. Ses GPU figurent alors dans la liste **GPU / méthode** d’une entrée, sous le nom de la machine.
 
-La machine lit les films depuis ce serveur et renvoie le flux ; elle n’a donc besoin ni de dossiers partagés ni de copies de la bibliothèque. La TV en direct, les sources distantes et les sous-titres texte à incruster restent sur ce serveur. Si une machine se déconnecte pendant un film, le flux continue avec l’entrée suivante ou le CPU de ce serveur.
+La machine lit les films depuis ce serveur et renvoie le flux ; elle n’a donc besoin ni de dossiers partagés ni de copies de la bibliothèque. La TV en direct, les sources distantes et les sous-titres texte à incruster restent sur ce serveur.
+
+Quand la connexion à une machine est coupée un court instant, le film continue avec ce qui est déjà prêt et la machine reprend son travail à son retour. Si elle ne revient pas, l’entrée suivante ou le CPU de ce serveur prend le relais. Tous les films ne peuvent pas changer d’ordinateur en cours de route, par exemple beaucoup de ceux qui ont un son surround ou qui sont en HEVC : un tel film s’arrête une fois un instant et reprend au même endroit. Dans une application Jellyfin, il peut se terminer par une erreur.
 
 ## Sous-titres incrustés {#burned-in-subtitles}
 
@@ -69,7 +71,7 @@ Quand un appareil ne peut pas afficher une piste de sous-titres par lui-même, l
 - Les films démarrent avec votre **Préréglage de l’encodeur** (plus bas). Quand le processeur n’arrive pas à suivre, c’est *superfast* qui est utilisé, sauf si le vôtre est déjà aussi rapide. Avec un préréglage plus lent que *veryfast*, certains films ne peuvent pas en changer pendant la lecture, souvent ceux qui ont un son surround : un tel film continue tel quel jusqu’à la fin, et le suivant du même type démarre avec *superfast*.
 - Le serveur retient ce qu’il a fallu à un film. D’autres du même type (même codec de sortie, au-dessus de 1080p ou non, HDR ou non, avec ou sans sous-titres incrustés) démarrent avec cela quand au moins autant de conversions sont en cours, TV en direct et téléchargements compris. Quand l’un d’eux montre, sur au moins cinq minutes de film, que le serveur a largement de la marge, les suivants retrouvent une image plus grande ou votre propre préréglage. Avec *Auto*, le lecteur baisse souvent lui-même la résolution avant. Le serveur peut alors avoir besoin de quelques minutes d’un film pour en apprendre quelque chose, et parfois il n’en apprend rien.
 - Le serveur l’oublie quand il redémarre, quand vous modifiez les paramètres de transcodage et après un nouveau test du matériel.
-- Les films convertis par une machine distante et ceux qui viennent d’un fournisseur IPTV reçoivent aussi le réglage plus rapide, mais leur image n’est pas réduite quand ils sont lents : rien ne distingue une connexion lente d’une conversion lente. Le serveur ne retient pas ce qu’il a fallu au film d’un fournisseur. Ce film commence en revanche avec ce qu’il a fallu aux autres films du serveur, donc parfois avec une image plus petite.
+- Les films convertis par une machine distante et ceux qui viennent d’un fournisseur IPTV reçoivent aussi le réglage plus rapide, mais leur image n’est pas réduite quand ils sont lents : une connexion lente peut ressembler à une conversion lente. Une machine avec {{product}} 1.0.62 ou plus récent signale quand c’est sa connexion qui est lente. Son film ne reçoit alors pas le réglage plus rapide, qui n’aiderait pas. Le serveur ne retient pas ce qu’il a fallu au film d’un fournisseur. Ce film commence en revanche avec ce qu’il a fallu aux autres films du serveur, donc parfois avec une image plus petite.
 
 ## Autres paramètres {#other-settings}
 

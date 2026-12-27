@@ -1248,7 +1248,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.targets.device': 'GPU / método',
   'admin.targets.notDetected': 'no se encontró en la última detección',
   'admin.targets.maxJobs': 'Máximo de transcodificaciones',
-  'admin.targets.maxJobsHint': 'A la vez en esta entrada. Las entradas en la misma GPU también comparten su límite de sesiones (NVIDIA GeForce: 8).',
+  'admin.targets.maxJobsHint': 'A la vez en esta entrada. Las entradas en la misma GPU también comparten su límite de sesiones (NVIDIA GeForce: 12 para todo el PC).',
   'admin.targets.profile': 'Ajustes del codificador',
   'admin.targets.profileHint': 'Ajustes predefinidos de velocidad y calidad del codificador de la GPU.',
   'admin.targets.profileDefault': 'Estándar',

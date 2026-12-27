@@ -232,7 +232,7 @@ sudo cp -r ./* /opt/vibe/       # from the new, extracted archive
 sudo systemctl start vibe
 ```
 
-**From source** (any OS with Node.js 22.5+ and FFmpeg on the PATH): `npm install && npm run build && npm start`.
+**From source** (any OS with Node.js 22.5+ and FFmpeg 5.0+ on the PATH): `npm install && npm run build && npm start`.
 Data then goes to `./data`.
 
 ---
@@ -402,7 +402,7 @@ Lake, Alder Lake-N / N100, Arc) are retried with `-low_power 1`; when that works
 |---|---|---|---|
 | `vaapi` | Linux | Intel (iHD/i965) and **AMD** (Mesa radeonsi) | AMD on Linux uses VA-API; the detect card says "VA-API (AMD Radeon)". Pick the render node if there are several. |
 | `qsv` | Linux, Windows | Intel iGPU / Arc | Linux: through VA-API (`/dev/dri/renderD*`). Windows: through D3D11 (GPU index). |
-| `nvenc` | Linux, Windows | NVIDIA GTX 10-series and newer | GPU index selects the card. GeForce drivers allow 8 encode sessions at once. |
+| `nvenc` | Linux, Windows | NVIDIA GTX 10-series and newer | GPU index selects the card. GeForce drivers allow 12 encode sessions at once, over all cards in the PC together (older drivers fewer). |
 | `amf` | Windows | AMD Radeon | `h264_amf` / `hevc_amf` / `av1_amf` with D3D11 decoding. |
 | `videotoolbox` | macOS | Apple Silicon / Intel Macs | |
 | `v4l2m2m` | Linux ARM | Raspberry Pi 4 | H.264 only, about one 1080p stream. The Pi 5 has **no** hardware encoder: use software. |
@@ -543,7 +543,7 @@ Environment variables (Docker `environment:`, `systemctl edit vibe`, or Windows 
 | `VIBE_DATA` | see above | Data folder |
 | `VIBE_TRANSCODE_DIR` | `<data>/transcodes` (`/transcode` in Docker) | Streaming segment scratch space; a RAM disk is ideal |
 | `VIBE_RECORDINGS` | `<data>/recordings` (`/recordings` in Docker) | DVR output |
-| `VIBE_FFMPEG` / `VIBE_FFPROBE` | bundled copy next to the binary, else `ffmpeg` / `ffprobe` on the PATH | Use another FFmpeg (e.g. jellyfin-ffmpeg) |
+| `VIBE_FFMPEG` / `VIBE_FFPROBE` | bundled copy next to the binary, else `ffmpeg` / `ffprobe` on the PATH | Use another FFmpeg, 5.0 or newer (e.g. jellyfin-ffmpeg) |
 | `VIBE_WEB_DIR` | `web/` next to the binary (`web/dist` from source) | Serve the web app from elsewhere |
 | `VIBE_HWACCEL` | `none` | Initial hardware accelerator |
 | `PUID` / `PGID` / `VIBE_EXTRA_GIDS` | unset (root) | Docker only: user, group and extra groups to run as |

@@ -1297,7 +1297,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.targets.device': 'Placă video / metodă',
   'admin.targets.notDetected': 'negăsită la ultima detectare',
   'admin.targets.maxJobs': 'Transcodări maxime',
-  'admin.targets.maxJobsHint': 'Simultan pe această intrare. Intrările de pe aceeași placă video împart și limita ei de sesiuni (NVIDIA GeForce: 8).',
+  'admin.targets.maxJobsHint': 'Simultan pe această intrare. Intrările de pe aceeași placă video împart și limita ei de sesiuni (NVIDIA GeForce: 12 pentru tot PC-ul).',
   'admin.targets.profile': 'Setări encoder',
   'admin.targets.profileHint': 'Presetări de viteză și calitate ale encoderului plăcii video.',
   'admin.targets.profileDefault': 'Standard',

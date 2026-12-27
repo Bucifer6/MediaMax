@@ -163,7 +163,11 @@ What the server does while it converts a film:
 - **On Windows the film's file can't be renamed, replaced or deleted meanwhile**, and the graphics card stays in use.
   Sonarr and Radarr can replace the file once the film is closed.
 - **It gets over trouble.** A run that is stuck or cut short is made again. A network share or provider that is away has two
-  minutes to come back. A worker that is lost hands over to the next entry (see [REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md)).
+  minutes to come back. When the connection to a worker breaks, the film goes on from what is ready, and the worker
+  carries on when it is back. If it stays away, the next entry takes over. A graphics card that fails hands over as well,
+  and when that was its own fault it gets no new films until it has passed a test. A film that can't change machines in the
+  middle, because its player has one stream header for the whole film, stops once and starts again at the same place
+  (see [REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md)).
 - **Films make room for each other.** A film that has just started, skipped or changed quality, or whose player is about to
   run out, gets more of the machine: other conversions there that are well ahead of their viewers stand still meanwhile. Their
   viewers don't notice, and for one viewer others stand still for at most 20 seconds in any minute.

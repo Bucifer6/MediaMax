@@ -17,7 +17,7 @@ order: 6
 3. The server lists the GPUs it can see and runs a 2-second test transcode with every method (H.264, HEVC and AV1 encoding, hardware decoding, 10-bit HEVC decoding and HDR tone-mapping). Each card shows what works, with its speed, or ffmpeg's error.
 4. Press **Use this** on the recommended card, then **Save changes**.
 
-Results are kept until the ffmpeg build or the GPUs change. The scheduled task **Detect transcoding hardware** (Admin → Scheduled tasks) checks every 6 hours and tests again by itself when a GPU is added, removed or swapped, or a driver changes; press **Run now** there, or **Re-run detection** here, to test again at any time.
+Results are kept until a GPU, its driver or ffmpeg changes. {{product}} looks for that at every start and every 6 hours, and tests only what is different (with another ffmpeg: everything). The look every 6 hours is the scheduled task **Detect transcoding hardware** (Admin → Scheduled tasks); press **Run now** there, or **Re-run detection** here, to test everything again at any time.
 
 ## Several GPUs: Advanced mode
 
@@ -27,7 +27,7 @@ Each new transcode goes to the first entry that matches and has room:
 
 | Per entry | What it does |
 |---|---|
-| **Max transcodes** | How many may run on the entry at once. Entries on the same GPU also share the GPU's session limit (NVIDIA GeForce cards: 8). |
+| **Max transcodes** | How many may run on the entry at once. Entries on the same GPU also share the GPU's session limit (NVIDIA GeForce: 12 for all cards in the computer together). |
 | **Encoder settings** | *Standard*, *Faster*, *Higher quality* or *Low latency* presets for the GPU's encoder. |
 | **Decode on the CPU when this GPU can't** | When the GPU can't decode a source (seen in Detect hardware, or a failed start), decode on the CPU and still encode on the GPU. When off, those sources skip the entry. |
 | **If it fails to start** | *Try the next entries*, or *Stop* to end the attempts there. |
@@ -45,7 +45,9 @@ In Advanced mode, **Remote workers** lets the GPUs of other Windows, Linux or Ma
 2. On the other computer, install {{product}} and run that command: `vibe worker --server http://your-server:port --key …` (`vibe.exe` on Windows). Keep it running, for example as a service.
 3. The worker connects, tests its own hardware and appears as *Connected*. Its GPUs are then in the **GPU / method** list of an entry, named after the worker.
 
-The worker reads films from this server and sends the stream back, so it needs no shared folders or copies of the library. Live TV, remote sources and text subtitles to burn in stay on this server. If a worker goes offline during a film, the stream carries on with the next entry or this server's CPU.
+The worker reads films from this server and sends the stream back, so it needs no shared folders or copies of the library. Live TV, remote sources and text subtitles to burn in stay on this server.
+
+When the connection to a worker breaks for a short time, the film goes on from what is ready and the worker carries on when it is back. If it stays away, the next entry or this server's CPU takes over. Not every film can change computers in the middle, for example many with surround sound or in HEVC: such a film stops once for a moment and starts again at the same place. In a Jellyfin app it may end with an error.
 
 ## Burned-in subtitles
 
@@ -69,7 +71,7 @@ When a device can't show a subtitle track by itself, the server draws it into th
 - Films begin with your **Encoder preset** (below). When the processor can't keep up, *superfast* takes its place, unless yours is as fast already. With a preset slower than *veryfast*, some films can't change it while they play, often those with surround sound: such a film goes on as it is to its end, and the next one like it begins with *superfast*.
 - What a film needed is remembered. Others like it (the same output codec, above 1080p or not, HDR or not, with or without burned-in subtitles) begin with that when at least as many conversions are running, live TV and downloads included. When one of them shows, over at least five minutes of film, that the server has plenty to spare, the next ones get a larger picture or your own preset back. With *Auto* the player often lowers the picture itself first. The server can then need a few minutes of a film to learn from it, and sometimes learns nothing.
 - It is forgotten when the server restarts, when you change the transcoding settings, and after a new hardware test.
-- Films that a remote worker converts and films from an IPTV provider get the faster setting as well, but their picture isn't made smaller when they are slow: a slow connection looks just like a slow conversion. What a provider's film needed isn't remembered. It does begin with what the server's other films have needed, which can be a smaller picture.
+- Films that a remote worker converts and films from an IPTV provider get the faster setting as well, but their picture isn't made smaller when they are slow: a slow connection can look just like a slow conversion. A worker with {{product}} 1.0.62 or newer says when its connection is what is slow. Its film then doesn't get the faster setting, which wouldn't help. What a provider's film needed isn't remembered. It does begin with what the server's other films have needed, which can be a smaller picture.
 
 ## Other settings
 

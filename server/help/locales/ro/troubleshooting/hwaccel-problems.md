@@ -29,8 +29,9 @@ Utilizatorul serverului nu poate deschide GPU-ul. În Docker cu `PUID`/`PGID`, c
 
 - Apasă **Folosește acesta** pe card **și** apoi **Salvează modificările**.
 - Panoul afișează *„Hardware transcoding failed, used software”*: GPU-ul a eșuat pentru acel video. Caută eroarea ffmpeg în **Administrare → Activitate și jurnale → Jurnalul serverului**. HEVC pe 10 biți și tone mapping-ul HDR sunt adesea părțile care eșuează; dezactivează **Tone mapping pe GPU când e posibil** ca să păstrezi GPU-ul pentru codare.
+- Pagina **Transcodare** afișează *„NVIDIA GeForce RTX 4070 nu mai funcționează (14:05).”*: placa a eșuat în timpul unui film și deocamdată nu mai primește altele. {{product}} o testează din nou singur și o folosește iar imediat ce trece testul.
 - HEVC și AV1 nu sunt niciodată codate pe procesor; dacă GPU-ul nu le poate coda, se folosește H.264.
 
 ## După schimbarea driverelor sau a hardware-ului {#after-changing-drivers-or-hardware}
 
-Apasă **Rulează din nou detectarea**: rezultatele sunt păstrate până la repornirea serverului.
+Rezultatele testelor sunt păstrate până când se schimbă o placă video, driverul ei sau ffmpeg. {{product}} verifică asta la fiecare pornire și la fiecare 6 ore și testează ce este diferit. Apasă **Rulează din nou detectarea** dacă nu vrei să aștepți.

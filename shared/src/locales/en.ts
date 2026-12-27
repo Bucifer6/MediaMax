@@ -1308,7 +1308,7 @@ export const en = {
   'admin.targets.device': 'GPU / method',
   'admin.targets.notDetected': 'not found by the last detection',
   'admin.targets.maxJobs': 'Max transcodes',
-  'admin.targets.maxJobsHint': 'On this entry at once. Entries on the same GPU also share its session limit (NVIDIA GeForce: 8).',
+  'admin.targets.maxJobsHint': 'On this entry at once. Entries on the same GPU also share its session limit (NVIDIA GeForce: 12 for the whole PC).',
   'admin.targets.profile': 'Encoder settings',
   'admin.targets.profileHint': 'Speed and quality presets of the GPU encoder.',
   'admin.targets.profileDefault': 'Standard',

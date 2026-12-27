@@ -21,9 +21,10 @@ The relay is a part of the worker program (from 1.0.62 on) and listens on 127.0.
    (only its SHA-256 is stored) and the command to run.
 2. On the other computer, install Vibe (it brings ffmpeg) and run
    `vibe worker --server http://<server>:<port> --key vw_…` (`vibe.exe` on Windows). The worker sends the key in its
-   first message on the socket, never in a URL (0.9.0/0.9.1 workers sent `?key=`, which is still accepted). Options: `--ffmpeg <path>`,
-   `--data <folder>` (default `~/.vibe-worker`), or the environment variables `VIBE_WORKER_SERVER`, `VIBE_WORKER_KEY`,
-   `VIBE_WORKER_DATA`. Run it as a service to keep it up (a systemd unit, a Windows scheduled task at start-up, launchd).
+   first message on the socket, never in a URL (0.9.0/0.9.1 workers sent `?key=`, which is still accepted). Options: `--ffmpeg <path>`
+   (an FFmpeg of your own, 5.0 or newer), `--data <folder>` (default `~/.vibe-worker`), or the environment variables
+   `VIBE_WORKER_SERVER`, `VIBE_WORKER_KEY`, `VIBE_WORKER_DATA`. Run it as a service to keep it up (a
+   systemd unit, a Windows scheduled task at start-up, launchd).
 3. The worker connects, runs **Detect hardware** on its own GPUs and sends the report. Its working methods appear in
    the entry's **GPU / method** list as `<worker name>: <method>`. Add one as an entry like a local GPU (conditions,
    limits, encoder settings and fallbacks all apply).
@@ -32,6 +33,11 @@ The relay is a part of the worker program (from 1.0.62 on) and listens on 127.0.
    new or have another driver, and sends the new report. Connecting again doesn't start a test.
 
 The worker keeps its own data folder, so it never opens the database of a Vibe server on the same computer.
+
+**Update the server first, then the workers.** Old and new versions work together, but a conversion only goes on through a broken
+connection when both are 1.0.62 or later. With an older one on either side it ends with the connection, and the film moves or starts
+again. A new worker also needs a new server on a PC that lists a virtual display before its NVIDIA card: a server of 1.0.58 to 1.0.61
+can leave that card out until it is updated.
 
 ## What runs remotely
 
@@ -51,7 +57,8 @@ command, and the film goes to its next entry.
 (its report's encoder and filter lists: tone-mapping paths, GPU overlay, curves). `startRemoteJob` (registry.ts)
 rewrites it (`protocol.ts rewriteArgsForWorker`): the input becomes `…/workers/media/<token>` and the HLS output
 `…/workers/out/<token>/` with `-method PUT` (`temp_file` is dropped: HTTP has no rename; the server writes each upload
-to `<file>.<number>.part` and renames it). The job token is random and belongs to one run. A `RemoteProcess` stands in for
+to `<file>.<number>.part` and renames it). A worker of 1.0.62 or later then puts the addresses of its own relay in their
+place (see *The relay*). The job token is random and belongs to one run. A `RemoteProcess` stands in for
 the ffmpeg child process: stderr and exit come from the worker, and kill / SIGSTOP / SIGCONT (the pauses) are relayed.
 The server always sends the signals; a Windows worker, which has none, turns them into its FFmpeg's pause keys
 (`pauseControl.ts`, as the server does on Windows). This needs the FFmpeg that comes with Vibe and a worker of 1.0.57 or later;
@@ -122,8 +129,8 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   With less than 15 s it moves to the next entry (or this server's CPU with CPU fallback on). One that can't move, because its player
   has one stream header for all segments and the next machine writes another, or because there is no other machine, has its player
   start again at the same place (410 `start_again`, see [API.md](API.md)): only when that has used up its film, and not in the first
-  5 s. When the server can't tell what the player has, both happen 15 s after it first asked for a missing segment. A paused film just
-  waits.
+  5 s. When the server can't tell what the player has, both happen 15 s after it first asked for a missing segment. Otherwise a paused
+  film just waits.
 - **After 60 s** the server gives up the conversion there. The film can still go on at the worker, with a new one, when that is back
   before the player has used up its film.
 - **When its conversion is over** (after a goodbye, after 60 s, or on an older worker) a film that can move does so at once. If the
@@ -181,8 +188,11 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   are well ahead (see [PLAYBACK.md](PLAYBACK.md#conversions)). Films on another machine don't. A Windows worker takes part from 1.0.57 on.
 - **The faster setting works on a worker too**, when its CPU does the converting and the entry's *Encoder settings* don't set a
   preset of their own.
-- **The picture never gets smaller**, in this film or the next, and no size is remembered for a worker. From the server a
-  worker on a slow connection looks just like one that converts slowly.
+- **A worker of 1.0.62 or later says when its connection is what is slow** (`waitsFor`, see *The relay*). Its film then keeps its
+  preset, since a faster one wouldn't help, and nothing is remembered from it. From an older worker a slow connection looks just like
+  a slow conversion, so its film gets the faster setting for nothing.
+- **The picture never gets smaller**, in this film or the next, and no size is remembered for a worker. (In *Auto* the player can
+  still choose a smaller one itself.)
 - What films have shown about a worker is forgotten when it has run a new hardware test, not when it only connects again: it sends
   the report it has then. While the test runs it sends what it has found so far, first about its processor, then card by card. A
   card whose turn hasn't come yet keeps its last result and speeds. (Servers before 1.0.62 get the report at the end only.)
@@ -251,22 +261,25 @@ For 1.0.62, on one computer with 4 processor threads and no GPU, with the FFmpeg
   silent, or closed at the worker's side only. All films came through with every picture and without a decoder error. The picture
   stood still only in films that have one stream header and had to be started again: for 0.9 s at most.
 - **A film that changes its encoder, in Chromium** (HEVC with FLAC sound, 720p; stand-ins for two graphics cards). From AV1 to H.264, on to
-  another H.264 encoder, and over both changes again after a skip back: at most 0.15 s between two pictures. The same in Auto with a
-  step down to 360p and up again to 720p, also over a line with a latency of 300 ms: 0.12 s. With one header for the whole film the
-  picture stops for good at the first change; that is why the server has such a player start again instead (2.3 s).
+  another H.264 encoder, and over both changes again after a skip back: at most 0.15 s between two pictures. In Auto, from AV1 to H.264
+  once, at a step down to 360p, and then up again to 720p, also over a line with a latency of 300 ms: 0.12 s. With one
+  header for the whole film the picture stops for good at the first change; that is why the server has such a player start again
+  instead (2.3 s).
 - **A start again in mid-film**: one stop of 1.7 s, then the same file, quality, sound track, subtitle and place, without a message.
-- **A part that takes 16 s**: the web app asks for it again after 10 s, and the film goes on by itself.
+- **A part that takes 16 s**: the web app asks for it again after 10 s. The picture stood still for 5.8 s, and the film went on by itself.
 - **An evening**: 14 films of 72 s through one worker, the last six two at a time, with 18 breaks of 2 to 25 s. Only 4 of
   them came during a conversion, because films this short are converted within about 10 s; in 3 others a film began while the line was
   broken. Every picture came. One film stood still for 11 s: its line went silent as it began. At the end no converter, no segment and
   no connection of a film was left. The server's memory did not come back to where it was: 199 MB after the first two films (without a
-  break), 370 MB after the last, 365 MB two minutes later. Each film began with a new sign-in, and each sign-in leaves memory behind.
+  break), 370 MB after the last, 365 MB two minutes later. Each film began with a new sign-in, and each sign-in leaves memory behind, up to
+  about 1 GB in all, then no more.
   The worker had 112, 115 and 113 MB.
 - **A second run, for the memory alone**, made after the evening with one sign-in per player: 5 films without a break, then 30 with a
-  break during each conversion. The server had 205 MB after the 5 films and 215 MB after 10, 20 and 30 with a break, the worker 113 MB
+  break during each conversion. The films were fetched as fast as they came (about 12 s each), and each break took about 1.5 s and was
+  never a silent one. The server had 205 MB after the 5 films and 215 MB after 10, 20 and 30 with a break, the worker 113 MB
   and then 114 to 116 MB.
 - **HTTPS** with a certificate of an authority of our own (`NODE_EXTRA_CA_CERTS`): a film comes through; a certificate for another
   name, or of an unknown authority, is refused. The same with the packaged program for Linux.
 - **What it can't do**: a worker that gets a film more slowly than it plays (0.65 times) leaves the picture standing for about 2 s
   after every 4 s. Auto then goes down in size, as it does on a slow connection of its own. That doesn't help, because the worker
-  needs the same film for a smaller picture, and cost one stop of 37 s here.
+  needs the same film for a smaller picture, and cost one stop of 37 s here, after which about 4 s of the film were missing.

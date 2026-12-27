@@ -1228,7 +1228,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.targets.device': 'GPU / méthode',
   'admin.targets.notDetected': 'non trouvé lors de la dernière détection',
   'admin.targets.maxJobs': 'Transcodages max.',
-  'admin.targets.maxJobsHint': 'Simultanément sur cette entrée. Les entrées d’un même GPU partagent aussi sa limite de sessions (NVIDIA GeForce : 8).',
+  'admin.targets.maxJobsHint': 'Simultanément sur cette entrée. Les entrées d’un même GPU partagent aussi sa limite de sessions (NVIDIA GeForce : 12 pour tout le PC).',
   'admin.targets.profile': 'Réglages de l’encodeur',
   'admin.targets.profileHint': 'Préréglages de vitesse et de qualité de l’encodeur GPU.',
   'admin.targets.profileSpeed': 'Plus rapide',

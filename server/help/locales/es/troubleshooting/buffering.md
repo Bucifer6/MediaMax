@@ -35,6 +35,8 @@ La velocidad de subida del servidor limita a todos los que ven desde fuera. Elig
 
 Si varias personas tienen buffering a la vez, puede que el servidor esté sobrecargado de transcodificaciones. Avisa a tu administrador; puede ver las sesiones activas en **Administración → Resumen**.
 
+Cuando el ordenador que convierte una película deja de estar disponible, algunas películas se detienen una vez un momento y se reanudan en el mismo punto.
+
 ## Cuando el servidor no da abasto: un ajuste más rápido {#faster-setting}
 
 Cuando el servidor no puede convertir una película al ritmo al que se reproduce, intenta solucionarlo por sí solo:

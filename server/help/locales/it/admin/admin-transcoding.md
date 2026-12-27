@@ -17,7 +17,7 @@ order: 6
 3. Il server elenca le GPU che vede ed esegue una transcodifica di prova di 2 secondi con ogni metodo (codifica H.264, HEVC e AV1, decodifica hardware, decodifica HEVC a 10 bit e tone mapping HDR). Ogni scheda mostra cosa funziona, con la relativa velocità, oppure l'errore di ffmpeg.
 4. Premi **Usa questo** sulla scheda consigliata, poi **Salva modifiche**.
 
-I risultati vengono conservati finché non cambiano la build di ffmpeg o le GPU. L'attività pianificata **Rileva l'hardware di transcodifica** (Amministrazione → Attività pianificate) controlla ogni 6 ore e ripete il test da sola quando una GPU viene aggiunta, rimossa o sostituita, o quando cambia un driver; premi **Esegui ora** lì, oppure **Ripeti il rilevamento** qui, per ripetere il test in qualsiasi momento.
+I risultati vengono conservati finché non cambia una GPU, il suo driver o ffmpeg. {{product}} lo controlla a ogni avvio e ogni 6 ore, e prova solo ciò che è diverso (con un altro ffmpeg, tutto). Il controllo ogni 6 ore è l'attività pianificata **Rileva l'hardware di transcodifica** (Amministrazione → Attività pianificate); premi **Esegui ora** lì, oppure **Ripeti il rilevamento** qui, per ripetere tutti i test in qualsiasi momento.
 
 ## Più GPU: modalità Avanzata {#several-gpus-advanced-mode}
 
@@ -27,7 +27,7 @@ Ogni nuova transcodifica va alla prima voce che corrisponde e ha posto:
 
 | Per voce | Cosa fa |
 |---|---|
-| **Transcodifiche massime** | Quante possono essere eseguite contemporaneamente sulla voce. Le voci sulla stessa GPU condividono anche il limite di sessioni della GPU (schede NVIDIA GeForce: 8). |
+| **Transcodifiche massime** | Quante possono essere eseguite contemporaneamente sulla voce. Le voci sulla stessa GPU condividono anche il limite di sessioni della GPU (NVIDIA GeForce: 12 per tutte le schede del computer insieme). |
 | **Impostazioni dell'encoder** | Preimpostazioni *Standard*, *Più veloce*, *Qualità superiore* o *Bassa latenza* per l'encoder della GPU. |
 | **Decodifica sulla CPU quando questa GPU non può** | Quando la GPU non riesce a decodificare una sorgente (visto in Rileva hardware o in un avvio non riuscito), decodifica sulla CPU e codifica comunque sulla GPU. Se disattivato, quelle sorgenti saltano la voce. |
 | **Se non si avvia** | *Prova le voci successive*, oppure *Interrompi* per fermare lì i tentativi. |
@@ -45,7 +45,9 @@ In modalità Avanzata, **Worker remoti** permette alle GPU di altri computer Win
 2. Sull'altro computer, installa {{product}} ed esegui quel comando: `vibe worker --server http://your-server:port --key …` (`vibe.exe` su Windows). Lascialo in esecuzione, per esempio come servizio.
 3. Il worker si connette, testa il proprio hardware e compare come *Connesso*. Le sue GPU si trovano quindi nell'elenco **GPU / metodo** di una voce, con il nome del worker.
 
-Il worker legge i film da questo server e rimanda indietro lo stream, quindi non gli servono cartelle condivise né copie della libreria. TV in diretta, sorgenti remote e sottotitoli di testo da imprimere restano su questo server. Se un worker va offline durante un film, lo stream prosegue con la voce successiva o con la CPU di questo server.
+Il worker legge i film da questo server e rimanda indietro lo stream, quindi non gli servono cartelle condivise né copie della libreria. TV in diretta, sorgenti remote e sottotitoli di testo da imprimere restano su questo server.
+
+Quando la connessione a un worker si interrompe per poco tempo, il film continua con ciò che è già pronto e il worker riprende quando ritorna. Se non torna, subentra la voce successiva o la CPU di questo server. Non tutti i film possono cambiare computer a metà, per esempio molti con audio surround o in HEVC: un film così si ferma una volta per un momento e riprende dallo stesso punto. In un'app Jellyfin può terminare con un errore.
 
 ## Sottotitoli impressi {#burned-in-subtitles}
 
@@ -69,7 +71,7 @@ Quando un dispositivo non riesce a mostrare da solo una traccia di sottotitoli, 
 - I film partono con la tua **Preimpostazione dell'encoder** (più sotto). Quando il processore non sta al passo, si usa *superfast*, a meno che la tua non sia già altrettanto veloce. Con una preimpostazione più lenta di *veryfast*, alcuni film non possono cambiarla durante la riproduzione, spesso quelli con audio surround: un film così continua com'è fino alla fine, e il successivo dello stesso tipo parte con *superfast*.
 - Il server ricorda che cosa è servito a un film. Altri dello stesso tipo (stesso codec di output, sopra 1080p o no, HDR o no, con o senza sottotitoli impressi) partono con quello quando sono in corso almeno altrettante conversioni, comprese quelle della TV in diretta e dei download. Quando uno di loro mostra, su almeno cinque minuti di film, che il server ha margine in abbondanza, i successivi riottengono un'immagine più grande o la tua preimpostazione. Con *Auto* spesso è il player ad abbassare prima la risoluzione. Al server possono allora servire alcuni minuti di un film per imparare qualcosa, e a volte non impara nulla.
 - Il server lo dimentica quando si riavvia, quando cambi le impostazioni di transcodifica e dopo un nuovo test dell'hardware.
-- Anche i film convertiti da un worker remoto e quelli che arrivano da un provider IPTV ricevono l'impostazione più veloce, ma la loro immagine non viene ridotta quando sono lenti: una connessione lenta non si distingue da una conversione lenta. Il server non ricorda che cosa è servito al film di un provider. Quel film inizia però con ciò che è servito agli altri film del server, che può essere un'immagine più piccola.
+- Anche i film convertiti da un worker remoto e quelli che arrivano da un provider IPTV ricevono l'impostazione più veloce, ma la loro immagine non viene ridotta quando sono lenti: una connessione lenta può sembrare una conversione lenta. Un worker con {{product}} 1.0.62 o successivo segnala quando a essere lenta è la sua connessione. In quel caso il suo film non riceve l'impostazione più veloce, che non aiuterebbe. Il server non ricorda che cosa è servito al film di un provider. Quel film inizia però con ciò che è servito agli altri film del server, che può essere un'immagine più piccola.
 
 ## Altre impostazioni {#other-settings}
 
