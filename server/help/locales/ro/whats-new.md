@@ -1,7 +1,12 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.61
+version: 1.0.62
 ---
+
+**Filmele și serialele șterse dispar imediat din bibliotecă · 1.0.62**
+
+- **Ce ștergi în Radarr sau Sonarr se vede imediat în Vibe.** Când ștergeai un film în Radarr sau un serial în Sonarr, Vibe putea da eroare la primirea mesajului, iar titlul rămânea până la următoarea scanare completă. Acum Vibe verifică imediat folderul acelui titlu și îl elimină dacă fișierele lui nu mai există. Dacă ai păstrat fișierele, titlul rămâne.
+- **Titlurile șterse care încă apar** dispar la următoarea scanare completă, care rulează la fiecare 6 ore dacă nu ai schimbat intervalul. Ca să o faci acum, apasă **Scanează** lângă bibliotecă în **Administrare → Biblioteci**.
 
 **Remedieri de securitate · 1.0.61**
 

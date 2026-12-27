@@ -1,7 +1,12 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.61
+version: 1.0.62
 ---
+
+**Deleted films and series leave your library right away · 1.0.62**
+
+- **Deleting in Radarr or Sonarr shows in Vibe right away.** When you deleted a film in Radarr or a series in Sonarr, Vibe could fail on the message about it, and the title stayed until the next full scan. Now Vibe checks that title's folder at once and removes the title when its files are gone. If you kept the files, the title stays.
+- **Deleted titles that still show** go with the next full scan, which runs every 6 hours unless you changed that. To do it now, press **Scan** next to the library in **Admin → Libraries**.
 
 **Security fixes · 1.0.61**
 
