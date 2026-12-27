@@ -118,6 +118,8 @@ export interface KeepUpView {
   cpu: boolean;
   /** It is converted on a worker, or comes from an address (a provider's film): a connection can be what is slow then. */
   remote: boolean;
+  /** Its worker says that the run mostly waits for the network: how fast the converter is doesn't show then, and nothing here would help. */
+  slowLine: boolean;
   /** The film's speed setting. */
   preset: string;
   fmp4: boolean;
@@ -203,7 +205,8 @@ const smallerLeft = (v: KeepUpView): number | null =>
 /**
  * As fast as it can be, and still slower than the film: lately, and on the whole, so that one hard scene doesn't make the
  * picture small of a film that the server manages. And its player runs short, though others have made room if they could.
- * (Never when it can be a connection that is slow: from here that looks the same, and a smaller picture wouldn't help.)
+ * (Never when it can be a connection that is slow: from here that looks the same, and a smaller picture wouldn't help. So no worker's
+ * film counts as too slow, whatever the worker says it waits for.)
  */
 const tooSlow = (v: KeepUpView): boolean =>
   !hasFaster(v) && !v.remote && v.short && v.roomTried && v.behind10 >= STEP_DELAY_S && [v.average16s, v.average160s].every((speed) => speed !== null && speed < 1);
@@ -219,6 +222,7 @@ const canChange = (v: KeepUpView): boolean => !v.fmp4 || v.preset === SAME_HEADE
 
 /** What to do about a conversion that doesn't keep up. */
 export function nextStep(v: KeepUpView): Step {
+  if (v.slowLine) return NOTHING;
   if (hasFaster(v)) {
     if (!(v.short || v.asksWithoutReports) || v.behind11 < STEP_DELAY_S) return NOTHING;
     if (canChange(v)) return { do: 'faster' };
@@ -245,6 +249,8 @@ export function tooMuch(v: KeepUpView): Step | { do: 'too-much' } {
  * the next larger size is none that was too much here (fits).
  */
 export function converterWord(v: KeepUpView, mayGrow: boolean): ConverterWord | null {
+  // No faster setting comes that would be worth waiting for, and nobody knows how fast the converter is. (Well ahead it is fast enough.)
+  if (v.slowLine && !v.ahead) return null;
   if (!v.helped && !v.seemsSlower) return mayGrow ? 'free' : null;
   if (v.ahead) return null;
   if (v.helped || (hasFaster(v) && canChange(v))) return 'helping';

@@ -481,7 +481,7 @@ export class RemoteProcess extends EventEmitter {
    * has ended the run (worker/relay.ts `over`), which can have been at work for a long time. In no case has the converter failed.
    */
   notRun = false;
-  /** What the run waits for, as its worker last said. null: it doesn't say, or can't tell. */
+  /** What the run waits for, as its worker last said. null: it doesn't say, or can't tell, or hasn't said since it was gone. */
   waitsFor: 'network' | 'converter' | null = null;
   /** Its film wants it to stand still (kill). The worker may not have heard that yet: it does when it is back. */
   toStandStill = false;
@@ -535,12 +535,15 @@ export class RemoteProcess extends EventEmitter {
     if (this.exited || this.away) return;
     this.awaySince = performance.now();
     this.away = why;
+    this.waitsFor = null;
     log.debug(`Conversion ${this.job}: its worker is away (${why === 'line' ? 'the line is gone' : 'it said goodbye'})`);
     this.emit('line');
   }
 
   /** Its worker is back, and still has it. */
   comesBack(): void {
+    // (Also when nobody here had noticed that it was gone, and what came on the old line meanwhile.)
+    this.waitsFor = null;
     if (!this.away) return;
     this.clockGoesOn();
     log.debug(`Conversion ${this.job}: its worker is back after ${((performance.now() - this.awaySince) / 1000).toFixed(1)} s`);

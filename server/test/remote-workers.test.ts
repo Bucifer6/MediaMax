@@ -1580,6 +1580,27 @@ test('a sign of life of a run is something heard of it, and says what it waits f
   assert.deepEqual(await says(w.worker.id, 'a word from a later version'), [null, true]);
 });
 
+test('what a run waited for says nothing any more once its worker is gone, nor when that is back', async () => {
+  const w = await workerJob('Forgetful shed', {}, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  const says = () => {
+    reg.onWorkerMessage(w.worker.id, { type: 'job.alive', jobId: w.starts()[0].jobId, waitsFor: 'network' });
+    assert.equal(run.waitsFor, 'network');
+  };
+  says();
+  w.leaves();
+  assert.deepEqual([run.away, run.waitsFor], ['line', null]);
+  // What was on its way on the old line can still come.
+  says();
+  w.returns();
+  assert.deepEqual([run.away, run.waitsFor], [null, null]);
+  // It is back on a new line before anybody here has noticed that the old one is dead.
+  says();
+  w.returns();
+  assert.deepEqual([run.exited, run.away, run.waitsFor], [false, null, null]);
+});
+
 test('a worker that reads on after a failure: once it gets the film again, nothing is wrong with that; an older one doesn\'t', async () => {
   for (const runs of [[], undefined]) {
     const input = inLibrary(sourceFile());

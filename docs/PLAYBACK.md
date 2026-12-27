@@ -172,12 +172,14 @@ What the server does while it converts a film:
   Where the stream is fMP4 (its sound isn't AAC or MP3, as surround sound often isn't, or the film was started in HEVC or AV1),
   only `veryfast` can change in the middle of a film. With a slower preset such a film keeps that to its end and
   its picture isn't lowered either; the next one like it begins with `superfast`.
+  A film on a remote worker keeps its preset while the connection to that worker is what is slow, since a faster one wouldn't help.
+  Workers from 1.0.62 on say so; with an older one a slow connection looks just like a slow converter.
 - **Then a smaller picture**: two thirds of the height (1080p, 720p, 480p), at most twice and never below 360p, and only when
   making room didn't help and the film's file can be read fast enough. In the middle of a film this happens only in Chrome, Edge
   and other Chromium browsers, with *Original* or a quality picked by hand, and not in an fMP4 stream. Everywhere else a film keeps
   its size and the next one starts smaller. In *Auto* the player stays in charge of the size: the next film only has fewer large
   ones in its list. During a film the picture never gets larger again. It never gets smaller on a remote worker, nor when the film
-  comes from an IPTV provider: a slow connection looks just like a slow converter.
+  comes from an IPTV provider: there it can be the connection that is slow.
 - **What a device manages is remembered**, and the next films of the same kind begin with it. *Why* in Stats for nerds then says
   *"Starting at 720p: this server could not keep up at 1080p"*. A film with plenty to spare gives one step back to the ones after
   it. What a film from an IPTV provider needed isn't remembered: the provider may have been slow. All of it is forgotten when the

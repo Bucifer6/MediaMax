@@ -1005,7 +1005,10 @@ interface FilmState {
   /** How far its runs fall behind the film, as long as they work in one way: TranscodeJob.way of the latest one. */
   readonly speed: DelayMeter;
   way: string;
-  /** The PC has slept, the server stood still, or its worker was gone, since the part now being made was begun: how long that takes, nobody knows. */
+  /**
+   * The PC has slept, the server stood still, or its worker was gone or waited for the network, since the part now being made was
+   * begun: how long the converter takes for it, nobody knows.
+   */
   untimed: boolean;
   /**
    * Its worker is back, and what it made meanwhile still comes in, one part after the other: how long each of those took nobody knows
@@ -2329,7 +2332,7 @@ export class TranscodeJob {
     f.partMs += worked;
     f.quietMs += worked;
     if (f.made >= this.startNumber) f.sinceFirstMs += worked;
-    const unknown = away || Date.now() - TranscodeJob.tickedAt > STOOD_STILL_MS;
+    const unknown = away || this.proc?.waitsFor === 'network' || Date.now() - TranscodeJob.tickedAt > STOOD_STILL_MS;
     f.untimed ||= unknown;
     if (away) f.comingIn = now;
     if (f.over) f.parts.refresh();
@@ -3222,7 +3225,8 @@ export class TranscodeJob {
     const now = filmTiming.now();
     const { is, at } = f.reading;
     return {
-      cpu: this.presetCounts, remote: f.remote || !path.isAbsolute(input), preset: this.preset, fmp4: this.segmentType === 'fmp4', faster: f.faster,
+      cpu: this.presetCounts, remote: f.remote || !path.isAbsolute(input), slowLine: this.proc?.waitsFor === 'network',
+      preset: this.preset, fmp4: this.segmentType === 'fmp4', faster: f.faster,
       behind11: f.speed.behind(1.1), behind10: f.speed.behind(1), average16s: f.speed.average(16), average160s: f.speed.averageUpTo(160),
       seemsSlower: f.speed.seemsSlower, slower: f.speed.slower,
       helped: f.nextWhy === 'faster' || (f.faster && !this.opts.faster && f.speed.measured.film < SURE_FILM_S),
