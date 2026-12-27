@@ -11,14 +11,16 @@ import type { AddressInfo } from 'node:net';
 import { buildApp } from '../src/app.ts';
 import { config } from '../src/config.ts';
 import { db } from '../src/db.ts';
+import { FilmInHand } from '../src/services/filmInHand.ts';
 import { partLimits } from '../src/services/filmRuns.ts';
 import { jobLoad, softwareTarget, SOFTWARE_ENTRY } from '../src/services/gpuSelect.ts';
+import type { FilmFor } from '../src/services/room.ts';
 import { TranscodeJob, filmTiming, type TranscodeOptions } from '../src/services/transcoder.ts';
 import * as reg from '../src/services/workers/registry.ts';
 import { freeSpace } from '../src/util/freeSpace.ts';
 import { recentLogLines } from '../src/util/log.ts';
 import { nowIso } from '../src/util/misc.ts';
-import { REMOVE } from './film-fake.ts';
+import { REMOVE, sleep, until } from './film-fake.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-jobs-'));
 after(() => fs.rmSync(tmp, REMOVE));
@@ -132,6 +134,45 @@ export const from = (fake: { runs: { from: number }[] }) => fake.runs.map((r) =>
 export const counted = (job: { busy: boolean }) => [job.busy, jobLoad.view().entry(SOFTWARE_ENTRY)];
 /** The log's lines about one job. */
 export const said = (job: Job, what: RegExp) => recentLogLines(5000).filter((l) => l.includes(job.id) && what.test(l));
+
+/* ------------------------------ what a player has in hand ------------------------------ */
+
+let viewers = 0;
+/** Whose film it is. Nothing has gone out to this player yet, and it has told nothing. */
+export const player = (o: Partial<FilmFor> = {}): FilmFor => ({ viewer: `player-${++viewers}`, handCounts: true, midFilm: false, hand: new FilmInHand(4000, filmTiming.now()), ...o });
+/** The player loads these parts. */
+export async function take(job: Job, { hand }: FilmFor, first: number, last = first) {
+  for (let n = first; n <= last; n++) {
+    hand.asked(n * 4000);
+    await ask(job, n);
+    hand.sent(n * 4000, (n + 1) * 4000);
+  }
+}
+/** The viewer has paused, with so many seconds left of what the player has: that ends before part `next`. */
+export const left = ({ hand }: FilmFor, next: number, seconds: number) => hand.position((next * 4 - seconds) * 1000, false, 1, filmTiming.now());
+/** The viewer skips to this part. */
+export const skip = ({ hand }: FilmFor, n: number) => hand.started(filmTiming.now(), n * 4000);
+/** A request that stays open, until its player closes it (`signal`); `answer`: the part it got, or how it was refused. */
+export function open(job: Job, n: number, signal?: AbortSignal) {
+  const request = { answer: null as string | null };
+  job.waitForSegment(n, undefined, signal).then((file) => (request.answer = fs.readFileSync(file, 'utf8').trim()), (e) => (request.answer = `${e.statusCode} ${e.code}`));
+  return request;
+}
+export const answered = async (request: { answer: string | null }) => {
+  await until('an answer', () => request.answer !== null);
+  return request.answer;
+};
+/** An open request looks for its part every 200 ms at least. */
+export const stillWaits = async (request: { answer: string | null }, why?: string) => {
+  await sleep(300);
+  assert.equal(request.answer, null, why);
+};
+/** From now on the films' clock moves with pass() only, and in whole ms: with fractions 30 half seconds can be a little under 15 s. */
+export const still = () => {
+  const at = Math.ceil(filmTiming.now());
+  filmTiming.now = () => at;
+};
+export const START_AGAIN = '410 start_again';
 
 /* --------------------------------- workers -------------------------------- */
 

@@ -50,6 +50,8 @@ class Hand {
     this.asked++;
     return this.ms;
   }
+  nothingSent = false;
+  next() { return null; }
 }
 type Who = Omit<FilmFor, 'hand'> & { hand: Hand };
 /** Whose film it is: that of a new viewer, who began to watch so many seconds ago. */

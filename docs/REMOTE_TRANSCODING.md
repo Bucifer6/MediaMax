@@ -82,6 +82,17 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   `keep` (it goes on), `pause` (its film has enough for now) or `end` (nobody wants it any more, or the server has been restarted
   and doesn't know it). One that the worker doesn't name is over: well when all of it is on the server, else it is lost, which
   counts as nobody's failure.
+- **What a film does meanwhile** goes by what is in hand: what its player has, and the finished segments after that on the server.
+  With less than 15 s it moves to the next entry (or this server's CPU with CPU fallback on). One that can't move, because its player
+  has one stream header for all segments and the next machine writes another, or because there is no other machine, has its player
+  start again at the same place (410 `start_again`, see [API.md](API.md)): only when that has used up its film, and not in the first
+  5 s. When the server can't tell what the player has, both happen 15 s after it first asked for a missing segment. A paused film just
+  waits.
+- **After 60 s** the server gives up the conversion there. The film can still go on at the worker, with a new one, when that is back
+  before the player has used up its film.
+- **When its conversion is over** (after a goodbye, after 60 s, on an older worker, or because the worker no longer has it) a film
+  that can move does so at once. If the worker is there again first, a new conversion begins there at once.
+- None of this counts as a failure: no try is used up, and *If it fails: Stop* doesn't keep a film on a computer that is gone.
 - **A worker that leaves on purpose** says `goodbye`. Nothing new is started there from then on, and its films are away at once.
   The server says nothing more on that line, and cuts it when the worker hasn't closed it 10 s later.
 - A list of more than 1000 names, or with a name of more than 200 characters, is not taken: that worker counts as an older one.
@@ -103,9 +114,9 @@ What happens depends on the worker's first message (`hello`). A worker that can 
 ## Failures
 
 - **Worker offline** when a job starts: the entry is skipped.
-- **Worker lost during a job** (disconnect, crash, network): the job continues on the next entry (or this server's CPU
-  with CPU fallback on) from the next segment, however far it got. The dashboard reason reads
-  *"Garage PC · RTX 4070: the worker disconnected; continued on this server's CPU"*.
+- **Worker lost during a job** (disconnect, crash, network): a film waits for it, moves or starts again (see *When the line to a
+  worker is gone*). It moves from the next segment, however far it got, and the dashboard reason reads
+  *"Garage PC · RTX 4070: the worker disconnected; continued on this server's CPU"*. Any other job continues on the next entry at once.
 - **Command fails on the worker**: the same steps as on a GPU of this server (tone-mapping curve, subtitles, tone-mapping
   and decoding on the CPU, then H.264 with the GPU's decoder again), then the next entry. A CPU has only the first of them.
 - **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 60 s ends its
@@ -121,8 +132,8 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   who paired which worker, never the key. Listing, renaming and removing workers and their hardware test need an administrator,
   whose API key will do.
 - The worker connects with its key. **Remove** works at once, whatever the worker does: its key stops working, its connection
-  is cut, its conversions end and their addresses go. Its films look for their next entry as when a worker is lost (see
-  *Failures*). A removed worker that connects again is refused (code 4001): the program exits and asks to be paired again.
+  is cut, its conversions end and their addresses go. Its films go on elsewhere as after a goodbye (see *When the line to a worker
+  is gone*). A removed worker that connects again is refused (code 4001): the program exits and asks to be paired again.
 - The media and upload endpoints accept only a live job's token (uploads also a film's last segments, see *How a job runs*);
   uploads are limited to HLS output file names and 512 MB.
 - The worker only runs commands that pass a strict allow-list (`validateWorkerArgs`), checked as they came and as they will run
@@ -134,8 +145,8 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   `-protocol_whitelist http,https,tcp,tls,httpproxy`, so what the server returns can't point ffmpeg at local files.
   ffmpeg runs in an empty folder. A test runs every command shape the transcoder builds (every GPU type, tone-mapping
   path and audio filter) through the check.
-- A worker that sends nothing for 60 s (the server pings every 20 s) is dropped, and its running jobs continue on the
-  next entry. One that keeps its conversions while its line is gone is asked every 5 s and dropped after 10 s. Time in which the
+- A worker that sends nothing for 60 s (the server pings every 20 s) is dropped, and its running jobs are lost (see *Failures*).
+  One that keeps its conversions while its line is gone is asked every 5 s and dropped after 10 s. Time in which the
   server itself stood still doesn't count.
 - Each restart of a job (a seek, a fallback) is a new run id on the worker, so the exit of a killed run can't end the
   run that replaced it.

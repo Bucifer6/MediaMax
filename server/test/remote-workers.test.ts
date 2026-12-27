@@ -1370,7 +1370,7 @@ test('goodbye: nothing new is started there, and its runs know it', async () => 
 });
 
 test('the answer comes before anything else on the new line, and still says `partReports`', async () => {
-  // Its film goes on at the same computer at once, whether that is an older worker or not; and only once.
+  // Its film goes on there at once and with the same card, for nothing has failed, whether that is an older worker or not; and only once.
   for (const runs of [[], undefined]) {
     const w = await workerJob(`Forgetful shed ${!!runs}`, {}, { runs });
     const { chain } = w.job as unknown as { chain: object[] };
@@ -1380,7 +1380,7 @@ test('the answer comes before anything else on the new line, and still says `par
     w.returns(runs);
     const [welcome, ...more] = w.sent.slice(length);
     assert.deepEqual(welcome, { type: 'welcome', workerId: w.worker.id, name: w.worker.name, partReports: true, ...(runs && { runs: [] }) });
-    assert.deepEqual([more.map((m) => m.type), w.job.entry.entryId], [['job.start'], 'second']);
+    assert.deepEqual([more.map((m) => m.type), w.job.entry.entryId], [['job.start'], w.worker.name]);
   }
 });
 

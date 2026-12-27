@@ -12,13 +12,12 @@ import type { Job } from './film-jobs.ts';
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { createRenditionManager } = await import('../src/services/abr.ts');
-const { FilmInHand } = await import('../src/services/filmInHand.ts');
 const { jobLoad, softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { ffmpegVersionString, filmTiming, setDetectReport } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
-const { fakeConverter, option, sleep, until } = await import('./film-fake.ts');
-const { CARD, FILM, FMP4, ask, body, cleanup, filmJob, from, hurry, listOf, onCard, pass, refused, said, workerJob } = await import('./film-jobs.ts');
+const { fakeConverter, option, until } = await import('./film-fake.ts');
+const { CARD, FILM, FMP4, START_AGAIN, answered, ask, body, cleanup, filmJob, from, hurry, left, listOf, onCard, open, pass, player, refused, said, skip, still, stillWaits, take, workerJob } = await import('./film-jobs.ts');
 
 /** What a run writes as its stream header. */
 const HEADER = { FAKE_HEADER: 'the header' };
@@ -26,50 +25,14 @@ const OTHER = { FAKE_HEADER: 'another header' };
 /** Another card of the same kind. */
 const TWIN = { ...CARD, entryId: 'twin', label: 'Twin', physicalKey: 'local:twin' };
 
-let viewers = 0;
-/** Whose film it is. Nothing has gone out to this player yet, and it has told nothing. */
-const player = (o: Partial<FilmFor> = {}): FilmFor => ({ viewer: `again-${++viewers}`, handCounts: true, midFilm: false, hand: new FilmInHand(4000, filmTiming.now()), ...o });
 /** A film with one stream header for all its parts, on the first of these machines. */
 function oneHeader(film: FilmFor, ...chain: object[]): Job {
   const job = filmJob({ ...FMP4, film });
   Object.assign(job, { chain, hw: 'nvenc' });
   return job;
 }
-/** The player loads these parts. */
-async function take(job: Job, { hand }: FilmFor, first: number, last = first) {
-  for (let n = first; n <= last; n++) {
-    hand.asked(n * 4000);
-    await ask(job, n);
-    hand.sent(n * 4000, (n + 1) * 4000);
-  }
-}
-/** The viewer has paused, with so many seconds left of what the player has: that ends before part `next`. */
-const left = ({ hand }: FilmFor, next: number, seconds: number) => hand.position((next * 4 - seconds) * 1000, false, 1, filmTiming.now());
-/** The viewer skips to this part. */
-const skip = ({ hand }: FilmFor, n: number) => hand.started(filmTiming.now(), n * 4000);
-/** A request that stays open, until its player closes it (`signal`); `answer`: the part it got, or how it was refused. */
-function open(job: Job, n: number, signal?: AbortSignal) {
-  const request = { answer: null as string | null };
-  job.waitForSegment(n, undefined, signal).then((file) => (request.answer = fs.readFileSync(file, 'utf8').trim()), (e) => (request.answer = `${e.statusCode} ${e.code}`));
-  return request;
-}
-const answered = async (request: { answer: string | null }) => {
-  await until('an answer', () => request.answer !== null);
-  return request.answer;
-};
-/** An open request looks for its part every 200 ms at least. */
-const stillWaits = async (request: { answer: string | null }, why?: string) => {
-  await sleep(300);
-  assert.equal(request.answer, null, why);
-};
-/** From now on the films' clock moves with pass() only, and in whole ms: with fractions 30 half seconds can be a little under 15 s. */
-const still = () => {
-  const at = Math.ceil(filmTiming.now());
-  filmTiming.now = () => at;
-};
 /** So many runs are over. */
 const over = (job: Job, fake: ReturnType<typeof fakeConverter>, runs: number) => until(`the end of run ${runs}`, () => fake.runs.length > runs || (fake.runs.length === runs && job.exited));
-const START_AGAIN = '410 start_again';
 
 /* ------------------------------- one header for all parts ------------------------------- */
 

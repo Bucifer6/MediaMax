@@ -221,7 +221,7 @@ answers `{ ok: false }`.
 the segment isn't there after 30 s (ask again), 503 `segment_disk_full` while the disk for segments is full (ask again later), 410
 `conversion_failed` when the server has given up (start again with another file or quality), and 416 `past_end` when the film ends before
 this segment (the file claims to be longer than it is). 410 `start_again`, also for a header: the film can't go on in this session,
-because what converts it has failed and nothing else can go on in the same stream; nothing is wrong with the file. Call
+because what converts it has failed or is gone and nothing else can go on in the same stream; nothing is wrong with the file. Call
 `POST /playback/:itemId` again at the same place, with the same file, quality and tracks. Do so at once, but not for ever: Vibe's own
 players stop after 5 times in 10 minutes. The answer comes when the player has used up its film, as far as the server can tell by its
 requests and progress reports, or otherwise 15 s after it first asked for the missing segment. Until then that request waits, or gets

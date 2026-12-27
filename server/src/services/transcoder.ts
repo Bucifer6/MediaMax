@@ -19,8 +19,8 @@ import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, conversionsOn, jobLoad, methodFor, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
-import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerName, workerOnline, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
-import { whatNow, type Gone } from './filmAway.js';
+import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
+import { goneLimits, whatNow, type Gone } from './filmAway.js';
 import { formOf, judgeHeader, takesHeaderPerPart, type FilmForm, type HeaderMemory } from './filmForm.js';
 import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
@@ -855,6 +855,8 @@ interface ProcLike {
   stderr: { on(ev: 'data', fn: (d: Buffer) => void): unknown } | null;
   on(ev: 'error', fn: (e: Error) => void): unknown;
   on(ev: 'exit', fn: (code: number | null, signal: string | null) => void): unknown;
+  /** A worker's: `away` has changed. */
+  on(ev: 'line', fn: () => void): unknown;
   kill(signal?: NodeJS.Signals | number): boolean;
   /** Open only for a converter that is paused with keys (pauseControl.ts). */
   readonly stdin?: Writable | null;
@@ -868,6 +870,13 @@ interface ProcLike {
   readonly noRoom?: boolean;
   readonly sourceLost?: boolean;
   readonly headerLost?: boolean;
+  /**
+   * A worker's as well: the worker is gone for now, and the run goes on there; the run is over because its worker is gone or no longer
+   * has it, which is nobody's failure; and what it waits for, as far as its worker says.
+   */
+  readonly away?: 'line' | 'goodbye' | null;
+  readonly lost?: boolean;
+  readonly waitsFor?: 'network' | 'converter' | null;
 }
 
 /** Starts every local converter. Tests replace `run` to start the fake one (test/fake-converter.mjs) with process.execPath. */
@@ -962,7 +971,7 @@ interface FilmState {
   /** How far its runs fall behind the film, as long as they work in one way: TranscodeJob.way of the latest one. */
   readonly speed: DelayMeter;
   way: string;
-  /** The PC has slept, or the server stood still, since the part now being made was begun: how long that takes, nobody knows. */
+  /** The PC has slept, the server stood still, or its worker was gone, since the part now being made was begun: how long that takes, nobody knows. */
   untimed: boolean;
   /**
    * Whether it has plenty to spare (lookForPlenty): its speed since `among` has been the same: how many are at work beside it, its
@@ -1342,6 +1351,10 @@ export class TranscodeJob {
       this.exited = true;
       // A process that never started emits no exit: release its slot here.
       if (this.proc === p) jobLoad.delete(this.id);
+    });
+    // (Who tells it catches what goes wrong here: every film of that worker is told.)
+    p.on('line', () => {
+      if (this.proc === p) this.step();
     });
     p.on('exit', (code, signal) => {
       pause.end();
@@ -2129,12 +2142,12 @@ export class TranscodeJob {
     if (!this.failed && !f.full) {
       this.lookForHeaders(f);
       this.lookAtMachine(f);
-      // While its machine can't go on with it nothing is at work, and nothing starts.
+      // While its machine can't go on with it nobody can judge its run, and nothing starts.
       if (!f.gone) {
         this.restartStuck(f);
         this.keepUp(f);
-        this.chooseRun(f);
       }
+      this.chooseRun(f);
     }
     if (this.leaveRoom) lookAtRoom();
     if (!this.failed && !f.full) this.pace(f);
@@ -2171,16 +2184,18 @@ export class TranscodeJob {
   /** Which parts the run has made since the last look, and how long it has been at the next. */
   private takeInParts(f: FilmState) {
     const now = filmTiming.now();
-    // While the PC sleeps, or the server is held up, the converter doesn't get on either: no more than two looks count.
+    // While the PC sleeps, or the server is held up, the converter doesn't get on either: no more than two looks count. And while its
+    // worker is gone nobody knows what it does. (The look at the worker's return is still about the time before it.)
+    const away = !!this.proc?.away || !!f.gone;
     const stood = this.pause?.pausedMs() ?? 0;
-    const worked = this.exited ? 0 : Math.max(0, Math.min(now - f.lookedAt - (stood - f.stoodMs), 2 * FILM_STEP_MS));
+    const worked = this.exited || away ? 0 : Math.max(0, Math.min(now - f.lookedAt - (stood - f.stoodMs), 2 * FILM_STEP_MS));
     f.lookedAt = now;
     f.stoodMs = stood;
     f.partMs += worked;
     f.quietMs += worked;
     if (f.made >= this.startNumber) f.sinceFirstMs += worked;
-    const stoodStill = Date.now() - TranscodeJob.tickedAt > STOOD_STILL_MS;
-    f.untimed ||= stoodStill;
+    const unknown = away || Date.now() - TranscodeJob.tickedAt > STOOD_STILL_MS;
+    f.untimed ||= unknown;
     if (f.over) f.parts.refresh();
     const first = f.made + 1;
     // On from the newest one: a part much further on is not this run's, but the last one of the run it took over from.
@@ -2200,7 +2215,7 @@ export class TranscodeJob {
         if (!f.lent) f.spare.part(f.partMs, count);
       }
       // The one being made now was begun in that time as well.
-      f.untimed = stoodStill;
+      f.untimed = unknown;
       f.lent = false;
       f.partMs = f.quietMs = 0;
       f.restarted = false;
@@ -2379,6 +2394,10 @@ export class TranscodeJob {
     if (f.made >= from) this.progress(f);
     // With all its parts there, what the converter says on its way out doesn't matter.
     if (f.made >= (f.stopBefore ?? f.total) - 1) return;
+
+    // Its worker is gone, or was when it came back without this run. (One that has said goodbye may end its converters first.) Nothing
+    // has failed there: the film waits for it, or moves (lookAtMachine), and when it is there the next run begins at once.
+    if (this.proc?.lost || this.workerGone(f)) return this.nextAtOnce(f);
 
     // Something else ended it: that is no failure, but not to be repeated without end either.
     if (over.signal === 'SIGKILL' || over.signal === 'SIGTERM') {
@@ -2613,10 +2632,13 @@ export class TranscodeJob {
     return true;
   }
 
-  /** Part n is finished, and its header is here and fits. (A part that has just come may not have been compared yet: see step.) */
+  /**
+   * Part n is finished, and its header is here and fits. (A part that has just come may not have been compared yet: see step. And while
+   * its worker is gone one that may have been cut short waits: filmPart.)
+   */
   private canGoOut(f: FilmState, n: number): boolean {
     const run = f.parts.madeBy(n);
-    return run !== null && !!this.hasHeader(run) && (!this.oneHeader || !this.headerMemory.sent || !!f.fits.get(run));
+    return run !== null && !!this.hasHeader(run) && (!this.oneHeader || !this.headerMemory.sent || !!f.fits.get(run)) && !(f.gone && this.maybeShort(f, n));
   }
 
   /** Its machine can't go on with the film: its run ends, and lookAtMachine decides what comes next. */
@@ -2633,12 +2655,48 @@ export class TranscodeJob {
     f.trying = null;
   }
 
+  /** The next run begins without a pause: what has failed before says nothing about it, and there was no skip, nor a part that is only late. */
+  private nextAtOnce(f: FilmState) {
+    f.rule.ok();
+    f.lastSkipAt = f.gapSince = -Infinity;
+  }
+
+  /** Whether the worker that converts the film is gone, and how. null: it is there, or the film is converted here. */
+  private workerGone(f: FilmState): 'away' | 'lost' | 'left' | null {
+    const { proc, entry: { workerId } } = this;
+    if (!workerId) return null;
+    if (!this.exited) return proc?.away ? (proc.away === 'line' ? 'away' : 'left') : null;
+    if (workerOnline(workerId)) return null;
+    // (After a goodbye also when its run is over by now.)
+    return f.gone?.why === 'left' || !workerPaired(workerId) ? 'left' : 'lost';
+  }
+
+  /** The film's worker goes or is back: `gone` begins or ends. (Not when the film can't stay there anyway.) */
+  private lookForWorker(f: FilmState) {
+    if (f.gone?.why === 'failed' || f.gone?.why === 'header') return;
+    const { proc, entry } = this;
+    const why = this.workerGone(f);
+    if (why && f.gone) f.gone.why = why;
+    else if (why) {
+      // (Of a run that was at work the registry says so.)
+      if (this.exited && !proc?.lost) log.debug(`Conversion ${this.id}: ${entry.label} is gone, and no run was at work there`);
+      f.lastWords = 'the worker disconnected';
+      f.gone = { why, ms: 0, lookedAt: filmTiming.now(), missing: f.trying?.missing ?? null };
+    } else if (f.gone) {
+      f.gone = null;
+      if (!this.exited) return;
+      log.debug(`Conversion ${this.id}: ${entry.label} is there again`);
+      this.nextAtOnce(f);
+    }
+  }
+
   /**
    * The film's machine can't go on with it: whether it waits, goes on at the next one, or its player has to start again from here
    * (filmAway.ts). What is finished goes out all the same. How long its player has waited for a missing part also counts while
    * another machine is tried.
    */
   private lookAtMachine(f: FilmState) {
+    this.lookForWorker(f);
     const gone = f.gone ?? f.trying;
     if (!gone) return;
     const now = filmTiming.now();
@@ -2654,6 +2712,10 @@ export class TranscodeJob {
     if (gone.missing && (startedAt >= lookedAt || this.canGoOut(f, gone.missing.n))) gone.missing = null;
     const [first] = [...f.waiting].filter((r) => r.n < f.total && r.since >= startedAt && !this.canGoOut(f, r.n)).sort((a, b) => a.since - b.since);
     if (first) gone.missing ??= { n: first.n, ms: now - first.since };
+    if (f.gone && !this.exited && gone.ms >= goneLimits.lostMs) {
+      this.endRun(f, `its worker has been away for ${goneLimits.lostMs / 1000} s`);
+      gone.why = this.workerGone(f)!;
+    }
     // (A quality that the player has left waits until it comes back. And the converter that was ended has to be gone first: until then
     // the card isn't free, neither for the next machine's run nor for a new session.)
     if (!f.gone || !f.wanted || f.leaving) return;
@@ -2661,6 +2723,9 @@ export class TranscodeJob {
     const inHandMs = this.inHandMs(f);
     const what = whatNow({ why: gone.why, goneMs: gone.ms, next: next?.how ?? null, inHandMs, missingMs: gone.missing?.ms ?? null });
     const inHand = inHandMs === null ? `unknown in hand, waiting for ${Math.round((gone.missing?.ms ?? 0) / 1000)} s` : `${(inHandMs / 1000).toFixed(1)} s in hand`;
+    if (what === 'wait') return;
+    // (The worker that is away hears of it when it is back.)
+    if (!this.exited) this.endRun(f, 'it doesn\'t wait for its worker any more');
     if (what === 'start-again') this.giveUp(`${gone.why === 'header' ? 'no machine is left for the header that it has' : f.lastWords} (${inHand})`, true);
     if (what !== 'move' || !next) return;
     const { label } = this.chain[next.pos];
@@ -2668,9 +2733,7 @@ export class TranscodeJob {
     this.moveTo(next.pos, f.lastWords);
     f.trying = next.how === 'compare' ? gone : null;
     f.gone = null;
-    // At once (chooseRun): what failed before says nothing about this machine, and the half second between two starts is for skips.
-    f.rule.ok();
-    f.lastSkipAt = f.gapSince = -Infinity;
+    this.nextAtOnce(f);
   }
 
   /**
@@ -3004,13 +3067,16 @@ export class TranscodeJob {
     return this.cutShort(f);
   }
 
-  /** Start the run there should be now, or end the one that is no longer of use (filmRuns.nextRun). */
+  /**
+   * Start the run there should be now, or end the one that is no longer of use (filmRuns.nextRun). While its machine can't go on with
+   * the film nothing starts, and a run is only ended that has nothing more to do: a gap may be parts that the worker still has.
+   */
   private chooseRun(f: FilmState) {
     if (f.leaving) return;
     const has = (n: number) => f.parts.has(n);
     // After a step the next run takes the place of the one before, as if that were still at work: what has been asked for
     // while it was on its way out only counts when that run would be ended for it now.
-    if (f.nextWhy && this.awaited(f) && nextRun({ ...this.runView(f), running: true }, has, f.limits).do === 'nothing') {
+    if (!f.gone && f.nextWhy && this.awaited(f) && nextRun({ ...this.runView(f), running: true }, has, f.limits).do === 'nothing') {
       return this.beginRun(f, f.made + 1, firstFinished(has, f.made + 1, f.total), f.nextWhy);
     }
     for (;;) {
@@ -3028,8 +3094,8 @@ export class TranscodeJob {
         continue;
       }
       const next = nextRun(view, has, f.limits);
-      f.gapSince = next.do === 'nothing' ? next.gapSince : null;
-      if (next.do === 'nothing') return;
+      f.gapSince = next.do === 'nothing' && !f.gone ? next.gapSince : null;
+      if (next.do === 'nothing' || (f.gone && !(next.do === 'end' && next.why === 'reached'))) return;
       if (next.do === 'end' && next.why === 'reached') {
         // A run on this server was told where to stop and ends by itself. A worker's has to be ended, once its list says
         // how long its last part is.
@@ -3187,7 +3253,11 @@ export class TranscodeJob {
       const there = f.parts.has(n);
       if (there && n > f.made) this.step();
       if (there && f.parts.has(n)) {
-        if (this.maybeShort(f, n) && filmTiming.now() - (doubtSince ??= filmTiming.now()) < DOUBT_MS) return null;
+        if (this.maybeShort(f, n)) {
+          // (While its worker is gone the word that its run has ended can't come.)
+          doubtSince = f.gone ? filmTiming.now() : doubtSince ?? filmTiming.now();
+          if (filmTiming.now() - doubtSince < DOUBT_MS) return null;
+        }
         // (A worker's part can arrive before its header: lookForHeaders.)
         const run = f.parts.madeBy(n)!;
         if (!this.hasHeader(run) || !this.mayGoOut(f, run)) return null;

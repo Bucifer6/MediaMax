@@ -96,6 +96,8 @@ export class Hand {
   constructor(public inHand: number | null, public reports = true) {}
   value() { return this.inHand === null ? null : this.inHand * 1000; }
   before() { return this.value(); }
+  nothingSent = false;
+  next() { return null; }
 }
 let viewers = 0;
 export const filmOf = (hand: Hand) => ({ viewer: `slow-${++viewers}`, handCounts: true, midFilm: false, hand }) as unknown as FilmFor;
