@@ -1,7 +1,12 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.61
+version: 1.0.62
 ---
+
+**Film e serie eliminati lasciano subito la tua libreria · 1.0.62**
+
+- **Ciò che elimini in Radarr o Sonarr si vede subito in Vibe.** Quando eliminavi un film in Radarr o una serie in Sonarr, Vibe poteva andare in errore ricevendo l'avviso, e il titolo restava fino alla scansione completa successiva. Ora Vibe controlla subito la cartella di quel titolo e lo rimuove se i suoi file non ci sono più. Se hai tenuto i file, il titolo resta.
+- **I titoli eliminati che compaiono ancora** spariscono con la prossima scansione completa, che parte ogni 6 ore se non hai cambiato l'intervallo. Per farlo adesso, premi **Scansiona** accanto alla libreria in **Amministrazione → Librerie**.
 
 **Correzioni di sicurezza · 1.0.61**
 

@@ -1,7 +1,12 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.61
+version: 1.0.62
 ---
+
+**Les films et séries supprimés quittent aussitôt votre bibliothèque · 1.0.62**
+
+- **Ce que vous supprimez dans Radarr ou Sonarr se voit aussitôt dans Vibe.** Quand vous supprimiez un film dans Radarr ou une série dans Sonarr, Vibe pouvait échouer en recevant le message, et le titre restait jusqu’à l’analyse complète suivante. Désormais, Vibe vérifie tout de suite le dossier de ce titre et retire le titre si ses fichiers ont disparu. Si vous avez gardé les fichiers, le titre reste.
+- **Les titres supprimés encore affichés** partent avec la prochaine analyse complète, lancée toutes les 6 heures sauf si vous avez changé ce réglage. Pour le faire maintenant, appuyez sur **Analyser** à côté de la bibliothèque dans **Administration → Bibliothèques**.
 
 **Correctifs de sécurité · 1.0.61**
 
