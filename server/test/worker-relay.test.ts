@@ -44,9 +44,10 @@ const API = '/api/v1/workers';
 /**
  * What the server does with a request. `line`: it takes nothing of an upload, sends `after` bytes of the film, and then the line ends or
  * says nothing more. `status`: it refuses, in its own words with `error`, else in those of a proxy before it. `drips`: a little of the
- * film now and then. `piece`: a whole answer, but with no more of the film than that.
+ * film now and then. `piece`: a whole answer, but with no more of the film than that. `rest`: so much of the film `first`, and the rest
+ * when that is over.
  */
-type Does = 'answers' | 'drips' | { piece: number } | { line: 'closed' | 'reset' | 'silent'; after?: number } | { status: number; error?: string; message?: string; location?: string };
+type Does = 'answers' | 'drips' | { piece: number } | { first: number; rest: Promise<unknown> } | { line: 'closed' | 'reset' | 'silent'; after?: number } | { status: number; error?: string; message?: string; location?: string };
 
 async function serverWith(film = FILM) {
   const s = {
@@ -89,6 +90,10 @@ async function serverWith(film = FILM) {
       ...(first && { 'content-range': `bytes ${from}-${to - 1}/${s.film.length}` }),
     });
     if (does === 'answers' || (typeof does === 'object' && 'piece' in does)) return void res.end(req.method === 'HEAD' ? undefined : s.film.subarray(from, to));
+    if (typeof does === 'object' && 'rest' in does) {
+      res.write(s.film.subarray(from, from + does.first));
+      return void does.rest.then(() => res.end(s.film.subarray(from + does.first, to)));
+    }
     if (does !== 'drips') return void res.write(s.film.subarray(from, from + does.after!), () => ends(req.socket, does.line));
     let at = from;
     const drops = setInterval(() => {
@@ -577,6 +582,40 @@ test('the control connection changes just when the end of the film, which is her
   assert.ok((await got).body.equals(film));
   assert.equal(server.asked.length, 2);
 });
+
+for (const range of [undefined, 'bytes=500-2499']) {
+  test(`the converter has been given all of ${range ?? 'the film'}, but may have no more just then: when the control connection changes, nothing more is asked for`, async () => {
+    const film = FILM.subarray(0, 2500);
+    const server = await serverWith(film);
+    let goOn = () => {};
+    const rest = new Promise<void>((resolve) => (goOn = resolve));
+    server.onFilm = () => ({ first: 1000, rest });
+    let takes = false;
+    server.onUpload = () => (takes ? 'answers' : { status: 503, error: 'not_now' });
+    const { relay, run, put, to, over } = await relayTo(server.url);
+    await put('seg0.ts', 'x');
+    // As FFmpeg does, it keeps its line after the last byte: it still has to make the last parts of the film.
+    const line = new http.Agent({ keepAlive: true });
+    cleanup.push(() => line.destroy());
+    const request = to(`${API}/media/${MEDIA}`, { agent: line, headers: range ? { range } : {} }).end();
+    const got = all(request);
+    await once(request, 'response');
+    // From now on the upload that waits is too much. (The last piece has to come on its own: the end of an answer that comes in one go
+    // is heard all the same.)
+    relayTiming.maxBytes = 1;
+    goOn();
+    assert.ok((await got).body.equals(range ? film.subarray(500) : film));
+    relay.newLine(null);
+    takes = true;
+    await until('room again', () => server.uploads.at(-1)?.status === 200);
+    await sleep(200);
+    assert.deepEqual([server.asked, over()], [[range ?? 'all'], []]);
+    // On the same line, which is free only when the answer before has come to its end.
+    assert.equal((await all(to(`${API}/out/${OUT}/seg1.ts`, { method: 'PUT', agent: line }).end('x'))).status, 200);
+    await run.sent();
+    assert.deepEqual(names(server.uploads.filter((u) => u.status === 200)), ['seg0.ts 200', 'seg1.ts 200']);
+  });
+}
 
 test('it goes to the address of the control connection, under the server\'s own name', async () => {
   const asked: string[] = [];

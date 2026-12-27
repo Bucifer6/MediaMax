@@ -260,6 +260,8 @@ class Reading {
       this.refusals = 0;
       this.on.takes();
       res.write(piece);
+      // (Not only at the end of the answer: that isn't heard while the film stands still, and a new line would have nothing to ask for.)
+      if (this.left <= 0) return this.finish(line);
       if (this.mayHaveMore) return line.allow(relayTiming.stillMs);
       // Until goOn(). Meanwhile the server can't send anything, so the line may stand still.
       film.pause();
@@ -268,10 +270,16 @@ class Reading {
     film.on('end', () => {
       if (this.film !== film) return;
       if (this.left > 0 && this.left !== Infinity) return line.giveUp('it ended too soon');
-      this.done = true;
-      line.close();
-      res.end();
+      this.finish(line);
     });
+  }
+
+  /** The converter has been given everything it asked for. */
+  private finish(line: Line): void {
+    this.done = true;
+    this.film = null;
+    line.close();
+    this.res.end();
   }
 
   private refused(line: Line, said: Answer): void {
