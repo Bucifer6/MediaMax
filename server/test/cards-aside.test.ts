@@ -34,7 +34,7 @@ const { speedMemory } = await import('../src/services/keepUp.ts');
 const { getSession, stopAllSessions, transcodeCodecFor, warmSlots } = await import('../src/services/playback.ts');
 const { disk } = await import('../src/services/readTest.ts');
 const { getKv, getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
-const { converterSpawn, ffmpegVersionString, filmEnd, filmTiming, firstTarget, getDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
+const { converterSpawn, ffmpegVersionString, filmEnd, filmEndNow, filmTiming, firstTarget, getDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { REMOVE, fakeConverter, lacking, option, sleep, until } = await import('./film-fake.ts');
@@ -402,6 +402,41 @@ test('CPU fallback off: a card that works gets the film, whatever codec it is th
   assert.deepEqual([plays(), plays({ hdr: true })], [['hevc', 'b', 'nvenc', 'hevc'], ['av1', 'c', 'nvenc', 'av1']]);
 });
 
+/** Films in a library of their own, so many ms long as their files say, and a user who plays them in a browser: `plays` gives the new session's job. */
+async function withFilms(t: TestContext, durationMs: number, deviceProfile: object, ...films: string[]) {
+  const app = await buildApp();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-cards-aside-'));
+  const endAll = () => {
+    stopAllSessions();
+    warmSlots.clear();
+  };
+  t.after(async () => {
+    endAll();
+    await app.close();
+    fs.rmSync(dir, REMOVE);
+  });
+  const [id] = films;
+  const user = await createUser({ username: id, password: 'pw-123456', isAdmin: true });
+  const { token } = issueToken(user.id, { deviceId: id, deviceName: 'Cards', platform: 'web' } as Parameters<typeof issueToken>[1]);
+  const now = new Date().toISOString();
+  db.insert('libraries', { id: `${id}-lib`, name: 'Films', type: 'movies', paths: JSON.stringify([dir]), created_at: now });
+  const fileOf = (name: string) => path.join(dir, `${name}.mkv`);
+  for (const name of films) {
+    fs.writeFileSync(fileOf(name), 'a film');
+    db.insert('items', { id: name, library_id: `${id}-lib`, type: 'movie', title: name, sort_title: name, duration_ms: durationMs, added_at: now, updated_at: now });
+    db.insert('media', {
+      id: `${name}-media`, item_id: name, path: fileOf(name), duration_ms: durationMs, size: 6, mtime: 1, probed_at: now, container: 'mkv', bitrate: 12_000, hdr: 0, video_range: 'null', subs: '[]',
+      width: 1920, height: 1080, video_codec: 'vp9', audio: JSON.stringify([{ index: 1, codec: 'dts', language: 'eng', title: null, channels: 2, default: true, formatLabel: 'DTS' }]),
+    });
+  }
+  const plays = async (name: string, adaptive = false) => {
+    const r = await app.inject({ method: 'POST', url: `/api/v1/playback/${name}`, headers: { authorization: `Bearer ${token}` }, payload: { startMs: 0, deviceProfile, adaptive } });
+    assert.equal(r.statusCode, 200, r.body);
+    return getSession((r.json() as PlaybackInfo).sessionId)!.job! as Job;
+  };
+  return { fileOf, plays, endAll };
+}
+
 test('no HEVC is planned for a card that is set aside, also not from a kept plan', NVENC, async (t) => {
   const profile = { videoCodecs: ['h264', 'hevc'], containers: ['mp4'], audioCodecs: ['aac'] };
   const planned = () => transcodeCodecFor(profile);
@@ -419,33 +454,10 @@ test('no HEVC is planned for a card that is set aside, also not from a kept plan
 
   // Play keeps its decision for a minute.
   fakeConverter();
-  const app = await buildApp();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-cards-aside-'));
-  const endAll = () => {
-    stopAllSessions();
-    warmSlots.clear();
-  };
-  t.after(async () => {
-    endAll();
-    await app.close();
-    fs.rmSync(dir, REMOVE);
-  });
-  const user = await createUser({ username: 'cards', password: 'pw-123456', isAdmin: true });
-  const { token } = issueToken(user.id, { deviceId: 'cards', deviceName: 'Cards', platform: 'web' } as Parameters<typeof issueToken>[1]);
-  const file = path.join(dir, 'film.mkv');
-  fs.writeFileSync(file, 'a film');
-  const now = new Date().toISOString();
-  db.insert('libraries', { id: 'cards-lib', name: 'Films', type: 'movies', paths: JSON.stringify([dir]), created_at: now });
-  db.insert('items', { id: 'cards-film', library_id: 'cards-lib', type: 'movie', title: 'Film', sort_title: 'film', duration_ms: 7_200_000, added_at: now, updated_at: now });
-  db.insert('media', {
-    id: 'cards-media', item_id: 'cards-film', path: file, duration_ms: 7_200_000, size: 6, mtime: 1, probed_at: now, container: 'mkv', bitrate: 12_000, hdr: 0, video_range: 'null', subs: '[]',
-    width: 1920, height: 1080, video_codec: 'vp9', audio: JSON.stringify([{ index: 1, codec: 'dts', language: 'eng', title: null, channels: 2, default: true, formatLabel: 'DTS' }]),
-  });
+  const vibe = await withFilms(t, 7_200_000, profile, 'cards-film');
   const plays = async () => {
-    const r = await app.inject({ method: 'POST', url: '/api/v1/playback/cards-film', headers: { authorization: `Bearer ${token}` }, payload: { startMs: 0, deviceProfile: profile, adaptive: false } });
-    assert.equal(r.statusCode, 200, r.body);
-    const { opts } = getSession((r.json() as PlaybackInfo).sessionId)!.job!;
-    endAll();
+    const { opts } = await vibe.plays('cards-film');
+    vibe.endAll();
     return opts.videoCodec;
   };
   assert.equal(await plays(), 'hevc');
@@ -1392,6 +1404,57 @@ test('not when the film breaks off in that part, however often it is played: fro
     assert.deepEqual([said(job, /\(local:card\) is suspected.*part 2/).length, changes, isAside(FIRST), kept(FIRST)], [suspected, [], false, undefined], time);
     job.stop();
   }
+});
+
+test('nor when it is Play that starts such films, which gives them their real end as their length once that is known', NVENC, async (t) => {
+  hurry();
+  const later = wall(t);
+  const changes = passesAtOnce(t, LISTED);
+  set(t, advanced([entry('a', { softwareDecode: false })]));
+  const { fileOf, plays, endAll } = await withFilms(t, 100_000, { videoCodecs: ['h264'], containers: ['mp4'], audioCodecs: ['aac'] }, 'broken-one', 'broken-two');
+  const breaksOff = (at: number) => fakeConverter((_run, args) => (args.includes('h264_nvenc') ? { ...FAILS, FAKE_FAIL_AT: at } : { FAKE_SECONDS: 9.2 }));
+  for (const [name, adaptive] of [['broken-one', false], ['broken-two', true]] as const) {
+    for (const [time, seconds, begins] of [['for the first time', 100, LISTED], ['again right away', 9.2, 'local:cpu'], ['again when it no longer avoids the card', 9.2, LISTED]] as const) {
+      const what = `${name}, ${time}`;
+      if (seconds < 100 && begins === LISTED) later(suspectMs);
+      breaksOff(2);
+      const job = await plays(name, adaptive);
+      assert.deepEqual([job.opts.durationSec, job.entry.physicalKey], [seconds, begins], what);
+      await play(job, 0, 2);
+      if (seconds === 100) await refused(job, 3, 416, 'past_end');
+      await until('its end to be known', () => filmEnd(fileOf(name)) !== null);
+      await allMade(job);
+      pass(1000);
+      assert.deepEqual([said(job, /\(local:pci:a\) is suspected.*part 2/).length, changes, kept(LISTED)], [begins === LISTED ? 1 : 0, [], undefined], what);
+      endAll();
+    }
+  }
+  // Where such a film still goes on it shows as ever that the card has failed.
+  later(suspectMs);
+  breaksOff(1);
+  await play(await plays('broken-one'), 0, 2);
+  await until('the card to be back', () => changes.length === 2);
+  assert.equal(kept(LISTED)!.holds, 0);
+});
+
+test('nor when the file changes while such a film is played, and its end is forgotten: that session still has the old one', async () => {
+  hurry();
+  const input = sourceFile();
+  fakeConverter((_run, args) => (args.includes('h264_nvenc') ? { ...FAILS, FAKE_FAIL_AT: 2 } : { FAKE_SECONDS: 9.2 }));
+  const first = on(filmJob({ input }), ON_CARD, softwareTarget());
+  first.start(0);
+  await play(first, 0, 2);
+  await refused(first, 3, 416, 'past_end');
+  await until('its end to be known', () => filmEnd(input) !== null);
+  first.stop();
+  const job = on(filmJob({ input, durationSec: 9.2 }), softwareTarget());
+  fs.appendFileSync(input, ', and more of it');
+  assert.equal(await filmEndNow(input), null);
+  job.start(0);
+  await play(job, 0, 2);
+  await allMade(job);
+  pass(1000);
+  assert.equal(isAside(FIRST), false);
 });
 
 for (const [what, others, aside] of [

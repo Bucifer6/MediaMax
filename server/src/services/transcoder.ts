@@ -915,6 +915,8 @@ interface FilmState {
   /** Parts in the whole film as its file says (its playlist), and up to its real end once that is known (filmEnd). */
   readonly planned: number;
   total: number;
+  /** Its real end was known when it began, so the length it was given can be that one instead of its file's (playback.ts withRealEnd). */
+  readonly endKnown: boolean;
   /** The part last asked for, and when; and the requests still open. */
   asked: number;
   askedAt: number;
@@ -1181,9 +1183,10 @@ export class TranscodeJob {
     const settings = opts.settings ?? t;
     const seconds = opts.segmentSeconds ?? settings.segmentSeconds;
     const partsIn = (length: number) => Math.max(1, Math.ceil((length - opts.startSec) / seconds));
+    const end = filmEnd(opts.input);
     this.film = isFilm(opts) ? {
       settings, limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
-      planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, filmEnd(opts.input) ?? Infinity)),
+      planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, end ?? Infinity)), endKnown: end !== null,
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(),
       headers: new Set(), headerToCome: new Map(), headerOf: null, headerMissed: false, makers: new Map(), fits: new Map(),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
@@ -2356,16 +2359,17 @@ export class TranscodeJob {
   /**
    * What the latest run has made whole shows who was to blame when another device failed there (cardsAside.ts placeMade). Its newest part may
    * have been cut short, so that one only counts when the run's own list has it at full length, also when the run is over. Full length is what
-   * the file's own length leaves for it. The end that the film is known to have (FilmState.total) doesn't do: the last part before that stays
-   * however short it is (cutShort), and from the second time on a damaged film ends where it breaks off. A run that has ended is judged first
-   * (filmRunEnded): when a processor has failed as well, nothing it has made since the last look counts against a card of its computer.
+   * the file's own length leaves for it. The film's real end doesn't do, for a damaged film ends where it breaks off: that it is there at all
+   * (cutShort leaves it, however short) shows nothing. So once that end is known only a part as long as the others is whole. A run that has
+   * ended is judged first (filmRunEnded): when a processor has failed as well, nothing it has made since the last look counts against a card
+   * of its computer.
    */
   private partsStay(f: FilmState) {
     if (f.over || f.made <= f.shown) return;
     const { input, durationSec } = this.opts;
     let last = f.made;
     if (isSuspected(input)) {
-      const seconds = Math.min(f.limits.seconds, durationSec! - this.secondOf(f, last));
+      const seconds = f.endKnown ? f.limits.seconds : Math.min(f.limits.seconds, durationSec! - this.secondOf(f, last));
       if (!listedWhole(this.listOf(f), last, seconds, Infinity)) last--;
       if (last > f.shown) placeMade(input, f.device, this.secondOf(f, f.shown + 1), this.secondOf(f, last + 1));
     }
