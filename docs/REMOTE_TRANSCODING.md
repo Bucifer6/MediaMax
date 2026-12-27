@@ -13,7 +13,7 @@ server ── WebSocket (worker connects out) ── worker
    └─ PUT  /api/v1/workers/out/<job token>/…  ◄── relay ◄── ffmpeg uploads ff.m3u8, segN.ts|m4s, init.mp4
 ```
 
-The relay is a part of the worker program (from 1.0.62 on) and listens on 127.0.0.1 there, see *The relay*.
+The relay is a part of the worker program (from 1.0.64 on) and listens on 127.0.0.1 there, see *The relay*.
 
 ## Setting one up
 
@@ -29,15 +29,15 @@ The relay is a part of the worker program (from 1.0.62 on) and listens on 127.0.
 3. The worker connects, runs **Detect hardware** on its own GPUs and sends the report. Its working methods appear in
    the entry's **GPU / method** list as `<worker name>: <method>`. Add one as an entry like a local GPU (conditions,
    limits, encoder settings and fallbacks all apply).
-   Once each time it is started, and then every 6 hours, a worker of 1.0.62 or later compares its graphics cards with those
+   Once each time it is started, and then every 6 hours, a worker of 1.0.64 or later compares its graphics cards with those
    of its last test, as the server does with its own (see *Hardware transcoding* in INSTALL.md). It tests only those that are
    new or have another driver, and sends the new report. Connecting again doesn't start a test.
 
 The worker keeps its own data folder, so it never opens the database of a Vibe server on the same computer.
 
 **Update the server first, then the workers.** Old and new versions work together, but a conversion only goes on through a broken
-connection when both are 1.0.62 or later. With an older one on either side it ends with the connection, and the film moves or starts
-again. A new worker also needs a new server on a PC that lists a virtual display before its NVIDIA card: a server of 1.0.58 to 1.0.61
+connection when both are 1.0.64 or later. With an older one on either side it ends with the connection, and the film moves or starts
+again. A new worker also needs a new server on a PC that lists a virtual display before its NVIDIA card: a server of 1.0.58 to 1.0.63
 can leave that card out until it is updated.
 
 ## What runs remotely
@@ -49,7 +49,7 @@ other local file: VOD transcodes, including image-subtitle (PGS, VobSub) burn-in
 - remuxes (cheap; nothing to gain);
 - burn-in of text subtitles from a file or an embedded text track (the subtitles filter reads the file itself).
 
-A film whose DTS sound is copied as its core (`-bsf:a dca_core`) needs a worker of 1.0.62 or later. An older one refuses the
+A film whose DTS sound is copied as its core (`-bsf:a dca_core`) needs a worker of 1.0.64 or later. An older one refuses the
 command, and the film goes to its next entry.
 
 ## How a job runs
@@ -58,7 +58,7 @@ command, and the film goes to its next entry.
 (its report's encoder and filter lists: tone-mapping paths, GPU overlay, curves). `startRemoteJob` (registry.ts)
 rewrites it (`protocol.ts rewriteArgsForWorker`): the input becomes `…/workers/media/<token>` and the HLS output
 `…/workers/out/<token>/` with `-method PUT` (`temp_file` is dropped: HTTP has no rename; the server writes each upload
-to `<file>.<number>.part` and renames it). A worker of 1.0.62 or later then puts the addresses of its own relay in their
+to `<file>.<number>.part` and renames it). A worker of 1.0.64 or later then puts the addresses of its own relay in their
 place (see *The relay*). The job token is random and belongs to one run. A `RemoteProcess` stands in for
 the ffmpeg child process: stderr and exit come from the worker, and kill / SIGSTOP / SIGCONT (the pauses) are relayed.
 The server always sends the signals; a Windows worker, which has none, turns them into its FFmpeg's pause keys
@@ -82,7 +82,7 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
 
 ## The relay
 
-FFmpeg takes a line that breaks for the end of the film, and never sends a segment twice. On a worker of 1.0.62 or later it therefore
+FFmpeg takes a line that breaks for the end of the film, and never sends a segment twice. On a worker of 1.0.64 or later it therefore
 doesn't talk to the server itself but to the relay of its own worker program (`worker/relay.ts`), which listens on 127.0.0.1, on a port
 that the system chooses. The command still comes with the server's addresses and is checked with them; only then the worker puts
 those of its relay in their place.
@@ -103,7 +103,7 @@ those of its relay in their place.
 ## When the line to a worker is gone
 
 What happens depends on the worker's first message (`hello`). A worker that can keep its conversions names those it still has there
-(`runs`, an empty list when it has none). Workers up to 1.0.61 don't, and lose everything with the line (see *Failures*).
+(`runs`, an empty list when it has none). Workers up to 1.0.63 don't, and lose everything with the line (see *Failures*).
 
 - **While the line is gone** the films on a worker that keeps them are *away*, not ended (`RemoteProcess.away`). What the server waits
   for only so long, such as a segment that is on its way or a missing stream header, isn't counted as lost meanwhile. Segments that
@@ -180,7 +180,7 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   connects again, or the server has been restarted, it is the same, and nothing is tested because of that.
 - **While the worker is gone** nothing is asked and nothing counts as failed, also when its line closes in the middle of a test. A test
   that is due runs within a minute after it is back.
-- **Workers up to 1.0.61** can't test a single card (their first message has no `cardTests`). They run their whole hardware test, which
+- **Workers up to 1.0.63** can't test a single card (their first message has no `cardTests`). They run their whole hardware test, which
   takes about a minute, so only at once, after 30 minutes and then every hour. A new report in which the card works brings it back. When
   such a worker starts, the server can't tell that from a new connection.
 
@@ -190,14 +190,14 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   are well ahead (see [PLAYBACK.md](PLAYBACK.md#conversions)). Films on another machine don't. A Windows worker takes part from 1.0.57 on.
 - **The faster setting works on a worker too**, when its CPU does the converting and the entry's *Encoder settings* don't set a
   preset of their own.
-- **A worker of 1.0.62 or later says when its connection is what is slow** (`waitsFor`, see *The relay*). Its film then keeps its
+- **A worker of 1.0.64 or later says when its connection is what is slow** (`waitsFor`, see *The relay*). Its film then keeps its
   preset, since a faster one wouldn't help, and nothing is remembered from it. From an older worker a slow connection looks just like
   a slow conversion, so its film gets the faster setting for nothing.
 - **The picture never gets smaller**, in this film or the next, and no size is remembered for a worker. (In *Auto* the player can
   still choose a smaller one itself.)
 - What films have shown about a worker is forgotten when it has run a new hardware test, not when it only connects again: it sends
   the report it has then. While the test runs it sends what it has found so far, first about its processor, then card by card. A
-  card whose turn hasn't come yet keeps its last result and speeds. (Servers before 1.0.62 get the report at the end only.)
+  card whose turn hasn't come yet keeps its last result and speeds. (Servers before 1.0.64 get the report at the end only.)
 - **A Windows worker with an FFmpeg of its own** that doesn't know the pause keys can't make room. The server can't tell, so a film
   that asks for room there uses up its 20 seconds for that minute and gains nothing. The FFmpeg that comes with Vibe knows the keys.
 
@@ -217,13 +217,13 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   nothing changes the size sooner than that.
 - **The converter can't be started on the worker** (on Windows something else can hold its file for a moment): it is tried once more half
   a second later. When that fails too, the server hears why, and the film goes on as when a command fails. The card isn't to blame.
-- **Two programs with one key** take each other's connection away, and neither has the conversion that began on the other's. From 1.0.62
+- **Two programs with one key** take each other's connection away, and neither has the conversion that began on the other's. From 1.0.64
   on a worker that is replaced says so in its log and only comes back after a minute; its conversions go on for up to 120 s, as after any
   break. Older ones are back after a second. A film whose conversion was lost like that three times in a row, without a new segment in
   between, treats the worker as gone: it goes to the next entry, or its player starts again, and for 10 minutes it doesn't use that
   computer.
 - **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 10 s (60 s from a server up to
-  1.0.61) connects again, and its conversions go on meanwhile (see *When the line to a worker is gone*; with such a server they end). A
+  1.0.63) connects again, and its conversions go on meanwhile (see *When the line to a worker is gone*; with such a server they end). A
   try to connect that has no answer after 3 s is given up, or after 15 s while the worker has no conversion: a name server can take
   longer than 3 s to say where the server is. When its key was removed, its conversions and the worker itself end.
 - **Segment disk full on the server**: the upload is answered with 507. The film keeps its whole segments and goes on when
@@ -267,7 +267,7 @@ worker's CPU (segments fetched by the player, dashboard naming the worker), then
 stream continuing on the server from the next segment. GPU paths on a worker use the same pipeline builders as local
 GPUs and its own detect report; they were not run on real remote GPUs here.
 
-For 1.0.62, on one computer with 4 processor threads and no GPU, with the FFmpeg that comes with Vibe:
+For 1.0.64, on one computer with 4 processor threads and no GPU, with the FFmpeg that comes with Vibe:
 
 - **The line breaks** (`scripts/worker-drops.mjs`; CI runs `short` for pull requests). 16 cases of 2 s and 30 s, and 6 of 5 minutes: closed,
   silent, or closed at the worker's side only. All films came through with every picture and without a decoder error. The picture

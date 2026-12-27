@@ -256,7 +256,7 @@ test('a worker\'s hello is brought into shape: whatever it says, the pages get t
     assert.deepEqual(seen(), { ...known, detecting: false, online: false }, 'and that is what is kept');
     assert.doesNotMatch(JSON.stringify(getKv('transcodeWorkers', [])), /xxx/, 'nothing else is');
 
-    const usual = { version: '1.0.62', platform: 'win32', arch: 'x64', ffmpegVersion: 'ffmpeg version 8.1.3' };
+    const usual = { version: '1.0.64', platform: 'win32', arch: 'x64', ffmpegVersion: 'ffmpeg version 8.1.3' };
     comes({ ...usual, startId: 'one', cardTests: true });
     assert.deepEqual(seen(), { host: 'h', ...usual, serverUrl: BASE, detecting: false, online: true });
     assert.equal(reg.workerFfmpegVersion(worker.id), usual.ffmpegVersion);

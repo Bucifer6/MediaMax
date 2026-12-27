@@ -12,7 +12,7 @@
 
 **Baseline:** branch `claude/intelligent-volta-lo3byb` at `f790dc58`; the code is that of release 1.0.58 (`3099d990`). Line numbers are from there; find the name if a line has moved. Suites on that code (GitHub, Linux, 2026-12-25): server 3311 tests, 3296 pass, 15 skipped, 0 fail; web 479, 477 pass, 2 skipped; phone and TV app 743, all pass.
 
-**Version:** 1.0.59 to 1.0.61 became other releases while this was being built. Where this plan says 1.0.59, read 1.0.62.
+**Version:** 1.0.59 to 1.0.63 became other releases while this was being built. Where this plan says 1.0.59, read 1.0.64.
 
 **Commands** (from the repository root unless said otherwise):
 

@@ -1,7 +1,21 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.63
+version: 1.0.64
 ---
+
+**Filme care merg mai departe și când se întrerupe conexiunea · 1.0.64**
+
+- **Un film continuă când un worker se deconectează.** Când se întrerupe conexiunea cu alt computer care convertește pentru Vibe, computerul acela mai convertește până la două minute, iar filmul se redă din ce este gata. Dacă nu revine, îi ia locul următorul computer din lista ta. Pentru asta e nevoie de versiunea nouă de ambele părți: actualizează întâi serverul, apoi workerii.
+- **Unele filme se opresc o dată, pentru o clipă.** Nu orice film poate schimba computerul la mijloc, de exemplu multe dintre cele cu sunet surround sau în HEVC. Un astfel de film pornește din nou singur, din același loc, cu același sunet și aceleași subtitrări. Pe iPhone, iPad sau Apple TV, asta poate dura până la 30 de secunde. Pe Android, playerul propriu al Vibe arată în schimb ecranul de eroare: alege *Redă cu playerul standard* ca să continui. Într-o aplicație Jellyfin, filmul se poate încheia cu o eroare.
+- **O placă video care dă greș nu mai strică filmele următoare.** Vibe o pune deoparte, continuă cu celelalte plăci ale tale sau cu procesorul și o testează din nou singur, până când funcționează. **Administrare → Setări server → Transcodare** spune care placă este și de când.
+- **Placa potrivită pe un PC cu două.** Pe Windows, o placă NVIDIA aflată lângă altă placă video este acum recunoscută și folosită. Vibe observă singur plăcile noi și driverele noi, la pornire și la fiecare 6 ore.
+- **Până la 12 filme în același timp pe plăcile NVIDIA**, în loc de 8, numărate pe tot PC-ul.
+- **O rețea lentă nu mai este luată drept un computer lent.** Când un film ajunge încet la un worker, Vibe nu mai trece degeaba la o setare mai rapidă.
+- **Când sari în film pe o conexiune lentă.** În browser, după două salturi rapide, imaginea putea rămâne pe loc. Acum filmul continuă după câteva secunde.
+- **Adăugarea unui worker** cere un administrator conectat la contul lui. Un script nu o mai poate face cu o cheie API. Workerii pe care i-ai adăugat deja merg ca înainte.
+- **Instalarea pe Windows.** Când Vibe nu este instalat în Program Files, acum doar administratorii îi mai pot modifica folderul, și în modul aplicație în bara de sistem. Iar când folderul tău de date este un disc întreg sau folderul personal al cuiva, dezinstalarea nu îl șterge niciodată.
+- **Ce nu am putut încerca.** Am testat toate acestea cu filme adevărate, în Chrome și pe computere cu Linux și Windows fără placă video. Nu am încercat cu o placă adevărată care dă greș în mijlocul unui film și nici pe iPhone-uri, televizoare sau dispozitive Roku.
+- **Aplicația de telefon 1.0.53** arată, pe pagina ei de transcodare, ce placă video este pusă deoparte.
 
 **Subtitrări și sunet care corespund fișierului · 1.0.63**
 

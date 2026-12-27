@@ -1,7 +1,21 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.63
+version: 1.0.64
 ---
+
+**Film che superano una connessione interrotta · 1.0.64**
+
+- **Un film continua anche quando un worker si scollega.** Quando si interrompe la connessione con un altro computer che converte per Vibe, quel computer continua a convertire per due minuti al massimo e il film va avanti con ciò che è già pronto. Se non torna, subentra il computer successivo del tuo elenco. Serve la nuova versione da entrambe le parti: aggiorna prima il server, poi i worker.
+- **Alcuni film si fermano una volta per un momento.** Non tutti i film possono cambiare computer a metà: per esempio, molti con audio surround o in HEVC non ci riescono. Un film così riparte da solo dallo stesso punto, con lo stesso audio e gli stessi sottotitoli. Su iPhone, iPad o Apple TV possono volerci fino a 30 secondi. Su Android, invece, il player di Vibe mostra la sua schermata di errore: scegli *Riproduci con il player standard* per continuare. In un'app Jellyfin il film può terminare con un errore.
+- **Una scheda video che smette di funzionare non rovina più i film successivi.** Vibe la mette da parte, continua con le altre schede o con il processore e la prova di nuovo da solo finché non funziona. **Amministrazione → Impostazioni del server → Transcodifica** dice di quale scheda si tratta e da quando.
+- **La scheda giusta su un PC che ne ha due.** Su Windows, una scheda NVIDIA accanto a un'altra scheda video ora viene riconosciuta e usata. Vibe si accorge da solo delle schede e dei driver nuovi, all'avvio e ogni sei ore.
+- **Fino a 12 film alla volta sulle schede NVIDIA** invece di 8, in totale per tutto il PC.
+- **Una rete lenta non viene più scambiata per un computer lento.** Quando un film arriva lentamente a un worker, Vibe non passa più inutilmente a un'impostazione più veloce.
+- **Salti con una connessione lenta.** Nel browser, due salti ravvicinati potevano lasciare l'immagine ferma. Ora il film riprende dopo qualche secondo.
+- **Aggiungere un worker** richiede un amministratore che abbia eseguito l'accesso. Uno script non può più farlo con una chiave API. I worker che hai già aggiunto continuano a funzionare.
+- **Installazione su Windows.** Quando Vibe non è installato in Program Files, ora solo gli amministratori possono modificare la cartella del programma, anche in modalità app nell'area di notifica. E se la tua cartella dei dati è un'intera unità o la cartella personale di qualcuno, la disinstallazione non la elimina mai.
+- **Che cosa non abbiamo potuto provare.** Abbiamo provato tutto questo con film veri, in Chrome e su computer Linux e Windows senza scheda video. Non abbiamo provato una vera scheda che smette di funzionare a metà film, né iPhone, TV e Roku.
+- **L'app per telefono 1.0.53** mostra nella sua pagina Transcodifica quale scheda video è messa da parte.
 
 **Sottotitoli e audio che corrispondono al file · 1.0.63**
 

@@ -177,7 +177,7 @@ What the server does while it converts a film:
   only `veryfast` can change in the middle of a film. With a slower preset such a film keeps that to its end and
   its picture isn't lowered either; the next one like it begins with `superfast`.
   A film on a remote worker keeps its preset while the connection to that worker is what is slow, since a faster one wouldn't help.
-  Workers from 1.0.62 on say so; with an older one a slow connection looks just like a slow converter.
+  Workers from 1.0.64 on say so; with an older one a slow connection looks just like a slow converter.
 - **Then a smaller picture**: two thirds of the height (1080p, 720p, 480p), at most twice and never below 360p, and only when
   making room didn't help and the film's file can be read fast enough. In the middle of a film this happens only in Chrome, Edge
   and other Chromium browsers, with *Original* or a quality picked by hand, and not in an fMP4 stream. Everywhere else a film keeps

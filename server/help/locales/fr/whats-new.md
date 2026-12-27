@@ -1,7 +1,21 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.63
+version: 1.0.64
 ---
+
+**Des films qui surmontent une coupure de connexion · 1.0.64**
+
+- **Un film continue quand une machine distante se déconnecte.** Quand la connexion avec un autre ordinateur qui convertit pour Vibe est coupée, cet ordinateur continue de convertir pendant deux minutes au plus, et la lecture se poursuit avec ce qui est déjà prêt. Si l’ordinateur ne revient pas, la machine suivante de votre liste prend le relais. Il faut la nouvelle version des deux côtés : mettez d’abord à jour le serveur, puis les machines distantes.
+- **Certains films s’arrêtent une fois, un court instant.** Tous les films ne peuvent pas changer d’ordinateur en cours de route, par exemple beaucoup de ceux qui ont un son surround ou qui sont en HEVC. Un tel film redémarre de lui-même au même endroit, avec le même son et les mêmes sous-titres. Sur un iPhone, un iPad ou une Apple TV, cela peut prendre jusqu’à 30 secondes. Sur Android, le lecteur Vibe affiche à la place son écran d’erreur : choisissez *Lire avec le lecteur standard* pour continuer. Dans une application Jellyfin, le film peut se terminer par une erreur.
+- **Une carte graphique défaillante ne gâche plus les films suivants.** Vibe la met de côté, continue avec vos autres cartes ou le processeur, et la teste à nouveau de lui-même jusqu’à ce qu’elle fonctionne. **Administration → Paramètres du serveur → Transcodage** indique de quelle carte il s’agit et depuis quand.
+- **La bonne carte sur un PC qui en a deux.** Sous Windows, une carte NVIDIA installée à côté d’une autre carte graphique est maintenant reconnue et utilisée. Vibe remarque de lui-même les nouvelles cartes et les nouveaux pilotes, à son démarrage et toutes les six heures.
+- **Jusqu’à 12 films à la fois sur les cartes NVIDIA** au lieu de 8, pour l’ensemble du PC.
+- **Un réseau lent ne passe plus pour un ordinateur lent.** Quand un film arrive lentement jusqu’à une machine distante, Vibe ne passe plus pour rien à un réglage plus rapide.
+- **Les sauts avec une connexion lente.** Dans un navigateur, l’image pouvait rester figée après deux sauts rapides. Désormais, le film reprend au bout de quelques secondes.
+- **Associer une machine distante** n’est possible que pour un administrateur connecté à son compte. Un script ne peut plus le faire avec une clé API. Les machines déjà associées continuent de fonctionner.
+- **Installation sous Windows.** Quand Vibe n’est pas installé dans Program Files, seuls les administrateurs peuvent désormais modifier son dossier, y compris en mode application de la zone de notification. Et quand votre dossier de données est un disque entier ou le dossier personnel de quelqu’un, la désinstallation ne le supprime jamais.
+- **Ce que nous n’avons pas pu essayer.** Nous avons testé tout cela avec de vrais films, dans Chrome, et sur des ordinateurs Linux et Windows sans carte graphique. Nous n’avons essayé ni une vraie carte qui lâche au milieu d’un film, ni les iPhone, ni les téléviseurs, ni les Roku.
+- **L’application pour téléphone 1.0.53** indique sur sa page de transcodage quelle carte graphique est mise de côté.
 
 **Des sous-titres et un son qui correspondent au fichier · 1.0.63**
 
