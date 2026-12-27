@@ -437,6 +437,35 @@ test('webhook payloads: affected folders for each *arr', () => {
   assert.equal(hook.payloadKind({ author: {} }), 'readarr');
 });
 
+test('webhook payloads: the files an upgrade replaced (deletedFiles as a list) add their own folders', () => {
+  assert.deepEqual(hook.affectedPaths({ ...radarrImport, isUpgrade: true, deletedFiles: [{ path: '/movies/Dune (2021)/Old cut/Dune.mkv' }] }), ['/movies/Dune (2021)', '/movies/Dune (2021)/Old cut']);
+  assert.deepEqual(
+    hook.affectedPaths({ ...sonarrEpisode(1), isUpgrade: true, deletedFiles: [{ relativePath: 'Season 01/old.mkv' }, { relativePath: 'Specials/old.mkv' }] }).sort(),
+    ['/tv/The Show', '/tv/The Show/Season 01', '/tv/The Show/Season 02', '/tv/The Show/Specials'],
+  );
+});
+
+test('webhook payloads: a flag where a list is expected is ignored, the title folder still counts', () => {
+  const titles = {
+    movie: { movie: { title: 'Gone', folderPath: '/movies/Gone (1999)' } },
+    series: { series: { title: 'The Show', path: '/tv/The Show' } },
+    artist: { artist: { name: 'A', path: '/music/A' } },
+    author: { author: { name: 'F', path: '/books/F' } },
+  };
+  const cases: [string, object, string][] = [
+    ['deletedFiles', titles.movie, '/movies/Gone (1999)'],
+    ['deletedFiles', titles.series, '/tv/The Show'],
+    ['episodeFiles', titles.series, '/tv/The Show'],
+    ['renamedEpisodeFiles', titles.series, '/tv/The Show'],
+    ['renamedMovieFiles', titles.movie, '/movies/Gone (1999)'],
+    ['trackFiles', titles.artist, '/music/A'],
+    ['bookFiles', titles.author, '/books/F'],
+  ];
+  for (const [field, title, folder] of cases) for (const flag of [true, false]) {
+    assert.deepEqual(hook.affectedPaths({ ...title, [field]: flag }), [folder], `${field}: ${flag}`);
+  }
+});
+
 test('Radarr import → one targeted rescan of the movie library, then the availability check', async () => {
   scans.length = 0;
   const r = hook.handleWebhook(radarrImport);
@@ -486,6 +515,28 @@ test('webhook route: bad token is rejected, good token is accepted', async () =>
     assert.equal(ok.json().event, 'Test');
     const unauth = await app.inject({ method: 'GET', url: '/api/v1/arr/queue' });
     assert.equal(unauth.statusCode, 401);
+  } finally {
+    await app.close();
+  }
+});
+
+test('webhook route: SeriesDelete and MovieDelete say with a flag whether files went too; both rescan the title folder', async () => {
+  const { buildApp } = await import('../src/app.ts');
+  const app = await buildApp();
+  const events = [
+    { lib: 'lib-tv', folder: '/data/tv/The Show', payload: { eventType: 'SeriesDelete', instanceName: 'sonarr', series: { id: 3, title: 'The Show', path: '/tv/The Show', tvdbId: 1234 } } },
+    { lib: 'lib-movies', folder: '/data/movies/Gone (1999)', payload: { eventType: 'MovieDelete', instanceName: 'radarr', movie: { id: 6, title: 'Gone', year: 1999, folderPath: '/movies/Gone (1999)', tmdbId: 9 }, movieFolderSize: 0 } },
+  ];
+  try {
+    for (const { lib, folder, payload } of events) for (const deletedFiles of [true, false]) {
+      scans.length = 0;
+      scanPaths.clear();
+      const r = await app.inject({ method: 'POST', url: `/api/v1/arr/webhook/${hook.webhookToken()}`, payload: { ...payload, deletedFiles } });
+      assert.equal(r.statusCode, 200, `${payload.eventType}, deletedFiles ${deletedFiles}: ${r.body}`);
+      await hook._flush();
+      assert.deepEqual(scans, [lib]);
+      assert.deepEqual(scanPaths.get(lib), [folder]);
+    }
   } finally {
     await app.close();
   }

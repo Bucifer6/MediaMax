@@ -66,6 +66,8 @@ export function payloadKind(p: any): Exclude<ArrKind, 'bazarr'> | null {
 const isAbs = (p: unknown): p is string => typeof p === 'string' && (p.startsWith('/') || /^[a-z]:[\\/]/i.test(p) || p.startsWith('\\\\'));
 const dirOf = (p: string) => (p.includes('\\') && !p.includes('/') ? p.replace(/\\[^\\]*$/, '') : path.posix.dirname(p));
 const join = (a: string, b: string) => (a.includes('\\') && !a.includes('/') ? `${trimTrailing(a, '\\')}\\${b}` : path.posix.join(a, b));
+/** A payload field as a list. The delete events send `deletedFiles` as a flag (were the files deleted too?), upgrades as a list. */
+const listOf = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 
 /**
  * The folders an event touched, as the *arr sees them: the title's folder (movie/series/artist/author),
@@ -82,21 +84,21 @@ export function affectedPaths(p: any): string[] {
   // Radarr
   add(p?.movie?.folderPath);
   addFile(p?.movieFile, p?.movie?.folderPath);
-  for (const f of p?.deletedFiles ?? []) addFile(f, p?.movie?.folderPath ?? p?.series?.path);
+  for (const f of listOf(p?.deletedFiles)) addFile(f, p?.movie?.folderPath ?? p?.series?.path);
   // Sonarr
   add(p?.series?.path);
   addFile(p?.episodeFile, p?.series?.path);
-  for (const f of p?.episodeFiles ?? []) addFile(f, p?.series?.path);
-  for (const r of p?.renamedEpisodeFiles ?? []) addFile(r, p?.series?.path);
-  for (const r of p?.renamedMovieFiles ?? []) addFile(r, p?.movie?.folderPath);
+  for (const f of listOf(p?.episodeFiles)) addFile(f, p?.series?.path);
+  for (const r of listOf(p?.renamedEpisodeFiles)) addFile(r, p?.series?.path);
+  for (const r of listOf(p?.renamedMovieFiles)) addFile(r, p?.movie?.folderPath);
   // Lidarr
   add(p?.artist?.path);
-  for (const f of p?.trackFiles ?? []) addFile(f, p?.artist?.path);
+  for (const f of listOf(p?.trackFiles)) addFile(f, p?.artist?.path);
   if (p?.trackFile) addFile(p.trackFile, p?.artist?.path);
   // Readarr
   add(p?.author?.path);
   add(p?.book?.path);
-  for (const f of p?.bookFiles ?? []) addFile(f, p?.author?.path);
+  for (const f of listOf(p?.bookFiles)) addFile(f, p?.author?.path);
   if (p?.bookFile) addFile(p.bookFile, p?.author?.path);
   return [...out];
 }
