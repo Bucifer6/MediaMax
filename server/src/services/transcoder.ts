@@ -114,18 +114,25 @@ export async function askFeatures(anyway: () => boolean): Promise<{ openclBt2390
   return { ...(featureCache ?? features), known: !!featureCache };
 }
 
-let dropCache: boolean | undefined;
-/** Whether `-bsf:a noise=drop=…` can leave packets out (newer ffmpeg builds only; observed, never assumed). Cached per process. */
-function canDropPackets(): boolean {
-  if (dropCache === undefined) {
+const optionCache = new Map<string, boolean>();
+/** Whether `ffmpeg -h <what>` lists this option (observed from this build, never assumed from its version). Cached per process. */
+function hasOption(what: string, option: string): boolean {
+  const key = `${what} ${option}`;
+  let has = optionCache.get(key);
+  if (has === undefined) {
     try {
-      dropCache = /^\s*-drop\s/m.test(`${spawnSync(config.ffmpeg, ['-hide_banner', '-h', 'bsf=noise'], { encoding: 'utf8', timeout: 10000 }).stdout ?? ''}`);
+      has = new RegExp(`^\\s*-${option}\\s`, 'm').test(`${spawnSync(config.ffmpeg, ['-hide_banner', '-h', what], { encoding: 'utf8', timeout: 10000 }).stdout ?? ''}`);
     } catch {
-      dropCache = false;
+      has = false;
     }
+    optionCache.set(key, has);
   }
-  return dropCache;
+  return has;
 }
+/** Whether `-bsf:a noise=drop=…` can leave packets out (newer ffmpeg builds only). */
+const canDropPackets = () => hasOption('bsf=noise', 'drop');
+/** Whether the parts of HLS can be given options of their own (FFmpeg 5.0+). An older one stops at once at the option it doesn't know. */
+const canSetPartOptions = () => hasOption('muxer=hls', 'hls_segment_options');
 
 let versionCache: string | null | undefined;
 /** First line of `ffmpeg -version` (null when ffmpeg is missing); part of the detect cache key. */
@@ -662,8 +669,9 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   // before 0, so ffmpeg moves everything up, by how much depends on the encoder. Every later run is on time, so picture and
   // sound would jump back that much where one follows it, and a browser leaves those pictures out. It keeps its times
   // instead, whether it is known where it ends or not: a skip can end it anywhere. MPEG-TS has room before 0; fMP4 has none
-  // for sound, so the packet an encoder puts before the first sound is left out there.
-  if (ctx.run != null && o.hasVideo && !(o.startSec > 0) && (segmentType === 'mpegts' || canDropPackets())) {
+  // for sound, so the packet an encoder puts before the first sound is left out there. With an ffmpeg that can't do its part of
+  // this, the run is late as ever.
+  if (ctx.run != null && o.hasVideo && !(o.startSec > 0) && (segmentType === 'mpegts' ? canSetPartOptions() : canDropPackets())) {
     args.push('-avoid_negative_ts', 'disabled');
     partOptions.push('avoid_negative_ts=disabled');
     if (segmentType === 'fmp4') leaveOutSound(args, 'lt(dts\\,0)');
