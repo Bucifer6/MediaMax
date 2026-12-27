@@ -160,8 +160,9 @@ back to the CPU* off is never set aside. Never to blame is a card when
 - the film is damaged there or can't be read, or the segment disk is full.
 - its worker went away, had no network, refused the command or couldn't start its converter.
 
-A film that begins meanwhile goes to the processor of the card's computer, unless *Fall back to the CPU* is off or that processor has
-an entry of its own. Films that run well on the card stay on it.
+A film that begins meanwhile goes to another graphics card of the list, whatever the way of balancing. Behind the last of them, and
+before the first processor of the list, comes the processor of the card's computer, unless *Fall back to the CPU* is off or that
+processor has an entry of its own. With no other card left it stands where the card was. Films that run well on the card stay on it.
 
 A card that is set aside gets no conversions until it has passed a test of its own. The server keeps the times: at once, after 1, 5 and
 30 minutes, then every hour, and whenever Vibe starts on the card's computer. (One that fails in another film within a day of passing

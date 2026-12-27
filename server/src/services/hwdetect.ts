@@ -28,7 +28,7 @@ import { logger } from '../util/log.js';
 import { askTool } from '../util/tool.js';
 import { cardTester, type CardRecord, type CardTest } from './cardsAside.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
-import { asPlacedNow, untilTested } from './gpuSelect.js';
+import { asPlacedNow, configuredTargets, resolveTarget, untested, untilTested } from './gpuSelect.js';
 import { askFeatures, autoDetectEnabled, ffmpegCaps, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
 import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, noFreePlace, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
@@ -350,7 +350,9 @@ export function recommend(methods: HwMethodResult[]): HwDetectReport['recommenda
   const best = ok[0];
   if (!best) {
     const sw = methods.find((m) => m.hwAccel === 'none');
-    return { id: sw?.id ?? 'none', hwAccel: 'none', device: null, gpuIndex: null, reason: 'Converts with its processor.' };
+    // (When that can't convert either, nothing does. This is the one line that everybody reads, so it says why.)
+    const why = sw && !sw.works && !untested(sw) ? sw.error : null;
+    return { id: sw?.id ?? 'none', hwAccel: 'none', device: null, gpuIndex: null, reason: why ?? 'Converts with its processor.' };
   }
   const extras = [best.encode.hevc.works && 'HEVC', best.encode.av1.works && 'AV1'].filter(Boolean).join(' and ');
   const tm = best.toneMapping.path ? ` HDR tone-mapping: ${best.toneMapping.path}.` : '';
@@ -490,6 +492,8 @@ function untried(cand: Candidate): HwMethodResult {
 
 /** A result of which a test ran into its time limit. */
 const timedOut = (m: HwMethodResult, at = new Date().toISOString()) => Object.assign(m, { incomplete: true, timedOutAt: at });
+/** What these tests have shown. It isn't complete when one of them wasn't done in time or had no free place on the card. */
+const shownBy = (tests: MethodTests, m: HwMethodResult) => (tests.late ? timedOut(m) : tests.noPlace ? Object.assign(m, { incomplete: true }) : m);
 
 /** What this converter can do. */
 interface Build { platform: string; encoders: Set<string>; filters: Set<string>; pixFmts: Set<string>; features: FfmpegFeatures }
@@ -501,6 +505,8 @@ class MethodTests {
   readonly target: HwTarget;
   /** One of them wasn't done in time. */
   late = false;
+  /** NVIDIA had no free place for one of them: that says nothing about the card, which doesn't hang either. */
+  noPlace = false;
 
   constructor(readonly cand: Candidate, readonly build: Build) {
     this.sw = cand.hwAccel === 'none';
@@ -520,6 +526,7 @@ class MethodTests {
     // libplacebo (Vulkan) runs on a card.
     const r = await (!this.sw ? testOn(cardOf(this.cand), args, this.cand) : toneMap === 'libplacebo' ? testOn(ANY_CARD, args, this.cand) : hardwareTest.run(args));
     this.late ||= r.timedOut;
+    this.noPlace ||= !r.ok && noFreePlace(r.stderr ?? '');
     return r;
   }
 }
@@ -553,7 +560,7 @@ async function testEncoders(tests: MethodTests): Promise<HwMethodResult> {
   base.works = base.encode.h264.works;
   base.fps = base.encode.h264.fps;
   if (!base.works) base.error = base.encode.h264.error;
-  return tests.late ? timedOut(base) : base;
+  return shownBy(tests, base);
 }
 
 /** Its other tests, when it encodes H.264: what it decodes, tone mapping and subtitles. */
@@ -600,7 +607,7 @@ async function testRest(encoded: HwMethodResult, tests: MethodTests, samples: Sa
   if (base.tenBit && !base.tenBit.works && !base.tenBit.skipped) base.notes.push('10-bit HEVC could not be decoded on this device.');
   if (cand.hwAccel === 'vaapi' && /amd|radeon|radeonsi/i.test(`${cand.deviceName}`)) base.notes.push('AMD on Linux uses VA-API through Mesa (radeonsi).');
   if (noToneMapping) base.notes.push('No HDR tone-mapping path works; HDR sources would look washed out on SDR screens.');
-  return tests.late ? timedOut(base) : base;
+  return shownBy(tests, base);
 }
 
 /** All tests of a method. */
@@ -740,26 +747,34 @@ export function testDevices(keys: string[], progress?: Progress): Promise<HwDete
   return whole && !whole.begun ? whole.report : inTurn(() => runDetection(progress, { these: keys }));
 }
 
+/** A card to test. `key`: that of its record. (A worker is only asked about cards that its report names, and doesn't get it.) */
+type CardToTest = Pick<CardRecord, 'hwAccel' | 'deviceKey'> & Partial<Pick<CardRecord, 'key'>>;
+
 /**
- * Whether one card works: a single conversion, done as the last report knows that it works there. It waits for its turn among the
- * hardware tests. The report stays as it is; only when that says that the card doesn't work, and it does by now, it is tested with
- * everything after this.
+ * Whether one card works: a single conversion, done as the last report knows that it works there, or, for a card that the report doesn't
+ * name, as a film on its entry would be. It waits for its turn among the hardware tests. The report stays as it is; only when that says
+ * that the card doesn't work, and it does by now, it is tested with everything after this.
  */
-export function testCard(c: Pick<CardRecord, 'hwAccel' | 'deviceKey'>): Promise<CardTest> {
+export function testCard(c: CardToTest): Promise<CardTest> {
   const turn = queue.then(() => convertOn(c));
   queue = turn.catch(() => {});
   return turn;
 }
 cardTester.here = testCard;
 
-async function convertOn({ hwAccel, deviceKey }: Pick<CardRecord, 'hwAccel' | 'deviceKey'>): Promise<CardTest> {
+async function convertOn({ hwAccel, deviceKey, key }: CardToTest): Promise<CardTest> {
   const report = getDetectReport(false);
   const known = report?.methods.find((m) => m.hwAccel === hwAccel && (m.deviceKey ?? null) === deviceKey);
-  if (report && !known) return { works: false, error: 'It isn\'t among the cards of the last hardware test' };
   // (Without a report nobody knows where this one is, and what another card can do says nothing. There will be a hardware test.)
-  if (!known && deviceKey) return 'busy';
+  if (!report && deviceKey) return 'busy';
   const t = getSettings().transcoding;
-  const target: HwTarget = { hw: hwAccel, platform: process.platform, vaapiDevice: known?.device ?? t.vaapiDevice, gpuIndex: known?.cudaIndex ?? known?.gpuIndex ?? t.gpuIndex ?? 0, qsvApi: known?.qsvApi ?? t.qsvApi };
+  // A film can have failed on a card that no result names, since its entry has another number or path for it: that is what its key says.
+  const entry = known || !key ? undefined : configuredTargets(t).map((x) => resolveTarget(x, report, t)).find((x) => x.hw === hwAccel && x.physicalKey === key);
+  if (report && !known && !entry) return { works: false, error: 'It isn\'t among the cards of the last hardware test' };
+  const target: HwTarget = {
+    hw: hwAccel, platform: process.platform, vaapiDevice: known?.device ?? entry?.vaapiDevice ?? t.vaapiDevice,
+    gpuIndex: known?.cudaIndex ?? known?.gpuIndex ?? entry?.gpuIndex ?? t.gpuIndex ?? 0, qsvApi: known?.qsvApi ?? entry?.qsvApi ?? t.qsvApi,
+  };
   const { lowPower } = (known?.encode.h264 ?? {}) as { lowPower?: boolean };
   const card = deviceKey ?? known?.id ?? hwAccel;
   const r = await testOn(card, testArgs(target, { codec: 'h264', input: 'testsrc', toneMap: null, decode: false, lowPower }), known ?? { hwAccel, deviceName: null, label: HW_LABELS[hwAccel] });
@@ -939,9 +954,10 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   for (const card of givenUp.keys()) if (card === ANY_CARD ? gone.length : !keys.includes(card)) givenUp.delete(card);
   /**
    * Those that this test, or the last one of their card, has left out because their card hangs. What is known of them still holds,
-   * but isn't complete.
+   * but isn't complete. (Not NVENC: a card of NVIDIA's has no other method at which it could have hung. That one had no free place, and
+   * what it has shown it can do.)
    */
-  const leftOut = new Set(kept.flatMap((m, i) => (m?.incomplete && !m.timedOutAt ? [i] : [])));
+  const leftOut = new Set(kept.flatMap((m, i) => (m?.incomplete && !m.timedOutAt && m.hwAccel !== 'nvenc' ? [i] : [])));
   const reportOf = (more: Pick<HwDetectReport, 'ranAt' | 'durationMs' | 'devices' | 'runsIn' | 'incomplete' | 'part'>): HwDetectReport => {
     // (A card that hangs isn't recommended, or switched on, for what it could do in an earlier test.)
     const recommendation = recommend(methods.filter((_, i) => !leftOut.has(i)));
@@ -996,7 +1012,7 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
     } else {
       storeSoFar();
       methods[i] = await withQsvFallback(await testMethod(candidates[i], build, samples), candidates[i], (c) => testMethod(c, build, samples));
-      if (methods[i].incomplete) hung.add(keys[i]);
+      if (methods[i].timedOutAt) hung.add(keys[i]);
     }
     progressAfter(2 + done);
   }

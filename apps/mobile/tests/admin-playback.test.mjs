@@ -12,6 +12,7 @@ import {
   hwAside,
   hwBadge,
   hwLabel,
+  hwReason,
   hwText,
   hwToneMapping,
   isCurrentMethod,
@@ -61,6 +62,20 @@ test('without a card that works a computer converts with its processor, whicheve
   for (const [locale, text] of Object.entries(says)) {
     syncLocale(locale);
     assert.deepEqual(sentences.map(hwText), [text, text]);
+  }
+  syncLocale('en');
+});
+
+test('what the hardware test recommends is good news only when something can convert; else the line says why not', () => {
+  const said = (reason, ...works) => hwReason({ methods: works.map((w) => method({ works: w })), recommendation: { reason } });
+  assert.deepEqual(said('Converts with its processor.', false, true), { tone: 'success', text: 'Converts with its processor.' });
+  const why = {
+    en: ['ffmpeg not found at /opt/ffmpeg', 'This ffmpeg build has no libx264 encoder.'],
+    ro: ['ffmpeg nu a fost găsit la /opt/ffmpeg', 'Această versiune de ffmpeg nu are encoderul libx264.'],
+  };
+  for (const [locale, texts] of Object.entries(why)) {
+    syncLocale(locale);
+    assert.deepEqual(why.en.map((reason) => said(reason, false, false)), texts.map((text) => ({ tone: 'danger', text })));
   }
   syncLocale('en');
 });

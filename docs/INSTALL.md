@@ -400,9 +400,9 @@ FFmpeg build (`ffmpeg -version`) are unchanged; otherwise detection re-runs by i
 start-up. At every start, and every 6 hours after that, Vibe also compares the graphics cards and their drivers with those
 of the last test, and tests only what is new or has another driver. On Windows it tests all cards again when Vibe runs in
 another way than before: at start-up before anybody signs in, or on somebody's desktop. If something was different, wasn't
-tested to the end, or the system gave no answer, it looks again after 10 minutes and then every hour. Set
-`VIBE_NO_HWDETECT=1` to turn all this off for the server; a worker always looks. **Re-run detection** tests everything at
-any time.
+tested to the end (also when films or other programs had all places on an NVIDIA card), or the system gave no answer, it looks
+again after 10 minutes and then every hour. Set `VIBE_NO_HWDETECT=1` to turn all this off for the server; a worker always looks.
+**Re-run detection** tests everything at any time.
 
 The decode tests only pass when the GPU itself decoded (frames must come out of the hardware decoder), so
 "Hardware decoding failed" on a card is real, not a guess. Intel GPUs that only have the low-power encoder (Jasper

@@ -1,13 +1,13 @@
-// A graphics card that fails in a film is set aside: no new conversion is given to it until it has passed a test of its own, and its
-// computer's processor works in its place. When it is tested again, what the list of entries makes of it, what is remembered, and
-// what brings a card back; how a worker is asked about its own; and how a film shows that its card has failed. (Stand-ins take the
+// A graphics card that fails in a film is set aside: no new conversion is given to it until it has passed a test of its own. The other
+// cards of the list get its films, and its computer's processor comes behind them. When it is tested again, what the list of entries
+// makes of it, what is remembered, and what brings a card back; how a worker is asked about its own; and how a film shows that its card has failed. (Stand-ins take the
 // place of the converter, and the test plays the worker's line; the first tests are about time alone.)
 import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CardAsideInfo, HlsRendition, HwDetectReport, HwDevice, HwMethodResult, PlaybackInfo, TranscodeTarget } from '@mediamax/shared';
+import type { CardAsideInfo, HlsRendition, HwDetectReport, HwDevice, HwMethodResult, PlaybackInfo, TranscodeTarget, TranscodeWorkerInfo } from '@mediamax/shared';
 import type { CardRecord, CardTest, FailedCard } from '../src/services/cardsAside.ts';
 import type { RunResult } from '../src/services/hwdetect.ts';
 import type { ResolvedTarget } from '../src/services/gpuSelect.ts';
@@ -35,7 +35,7 @@ const { speedMemory } = await import('../src/services/keepUp.ts');
 const { getSession, stopAllSessions, transcodeCodecFor, warmSlots } = await import('../src/services/playback.ts');
 const { disk } = await import('../src/services/readTest.ts');
 const { getKv, getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
-const { converterSpawn, ffmpegVersionString, filmEnd, filmEndNow, filmTiming, firstTarget, getDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
+const { converterSpawn, ffmpegVersionString, filmEnd, filmEndNow, filmTiming, firstTarget, getDetectReport, setDetectReport, settleForm } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { REMOVE, fakeConverter, lacking, option, sleep, until } = await import('./film-fake.ts');
@@ -180,12 +180,13 @@ const list = (t: ReturnType<typeof advanced>, aside: string[], o: { full?: strin
 const LAST = ['software', 'none', 'local:cpu'];
 const ON_B = ['b', 'nvenc', 'local:pci:b'];
 
-test('a card set aside is offered to nobody; its computer\'s processor takes its place in the list', () => {
+test('a card set aside is offered to nobody; its computer\'s processor stands in for it, behind the cards that are left', () => {
   const t = advanced([garage('gpu', { maxJobs: 2, name: 'The fast one', conditions: { range: 'sdr' } }), entry('b')]);
   assert.deepEqual(list(t, []), [['gpu', 'nvenc', 'worker:w1:pci:gpu'], ON_B, LAST]);
   const { chain, skipped } = buildChain(t, wants(), facts(['worker:w1:pci:gpu']));
-  assert.deepEqual(chain.map((e) => [e.entryId, e.hw, e.physicalKey]), [['gpu', 'none', 'worker:w1:cpu'], ON_B, LAST]);
-  const [inPlace] = chain;
+  assert.deepEqual(chain.map((e) => [e.entryId, e.hw, e.physicalKey]), [ON_B, ['gpu', 'none', 'worker:w1:cpu'], LAST]);
+  const [own, inPlace] = chain;
+  assert.equal(own.codec, 'hevc', 'this server\'s own card gets the film');
   assert.deepEqual([inPlace.maxJobs, inPlace.workerId, inPlace.label, inPlace.codec, inPlace.method], [2, 'w1', 'Garage · CPU (a processor)', 'h264', PROCESSOR]);
   assert.deepEqual(skipped, ['Garage · The fast one: set aside until it passes its test again']);
   // The entry's limit and conditions are as ever.
@@ -193,15 +194,36 @@ test('a card set aside is offered to nobody; its computer\'s processor takes its
   assert.deepEqual(list(t, ['worker:w1:pci:gpu'], { request: { hdr: true } }), [ON_B, LAST]);
   // A card whose last hardware test has failed as well is replaced all the same.
   const broken = { ...facts(['worker:w1:pci:gpu']), workerReport: () => report([method({ deviceKey: 'pci:gpu' }, failed)]) };
-  assert.deepEqual(buildChain(t, wants(), broken).chain.map((e) => [e.entryId, e.hw]), [['gpu', 'none'], ['b', 'nvenc'], ['software', 'none']]);
+  assert.deepEqual(buildChain(t, wants(), broken).chain.map((e) => [e.entryId, e.hw]), [['b', 'nvenc'], ['gpu', 'none'], ['software', 'none']]);
   // This server's processor does so as well, and so does it for one card of a computer that has two.
   assert.deepEqual(list(t, ['local:pci:b']), [['gpu', 'nvenc', 'worker:w1:pci:gpu'], ['b', 'none', 'local:cpu'], LAST]);
   const two = advanced([garage('gpu'), entry('b'), garage('gpu2')]);
-  assert.deepEqual(list(two, ['worker:w1:pci:gpu', 'worker:w1:pci:gpu2']), [['gpu', 'none', 'worker:w1:cpu'], ON_B, LAST]);
+  assert.deepEqual(list(two, ['worker:w1:pci:gpu', 'worker:w1:pci:gpu2']), [ON_B, ['gpu', 'none', 'worker:w1:cpu'], LAST]);
   // The first one's entry isn't for this film: then it is the second's place.
   const sdrFirst = advanced([garage('gpu', { conditions: { range: 'sdr' } }), garage('gpu2')]);
   assert.deepEqual(list(sdrFirst, ['worker:w1:pci:gpu', 'worker:w1:pci:gpu2'], { request: { hdr: true } }), [['gpu2', 'none', 'worker:w1:cpu'], LAST]);
 });
+
+const TWO = report([method(), method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:b' })]);
+
+for (const balancing of ['priority', 'least-busy', 'proportional'] as const) {
+  test(`the processor that stands in comes after the last card that is left and before the list's other processors: ${balancing}`, () => {
+    const CPU: Partial<TranscodeTarget> = { id: 'cpu', enabled: true, hwAccel: 'none', workerId: 'w1' };
+    /** This server's card "a" is set aside. `films`: how many there are on each entry. */
+    const order = (targets: Partial<TranscodeTarget>[], films: Record<string, number> = {}) =>
+      buildChain(advanced(targets, { balancing }), wants(), { ...facts([CARD.key]), report: TWO, load: { entry: (id) => films[id] ?? 0, physical: () => 0 } }).chain.map((e) => [e.entryId, e.physicalKey, e.codec]);
+    const [B, ITS_CPU, THEIR_CPU, OWN_CPU] = [['b', 'local:pci:b', 'hevc'], ['a', 'local:cpu', 'h264'], ['cpu', 'worker:w1:cpu', 'h264'], ['software', 'local:cpu', 'h264']];
+    // However busy the card that works is, and although the one that is set aside has no films.
+    for (const films of [{}, { a: 1 }, { b: 3 }]) assert.deepEqual(order([entry('a'), entry('b')], films), [B, ITS_CPU, OWN_CPU]);
+    for (const targets of [[entry('a'), entry('b'), CPU], [entry('b'), CPU, entry('a')]]) assert.deepEqual(order(targets), [B, ITS_CPU, THEIR_CPU, OWN_CPU]);
+    assert.deepEqual(order([CPU, entry('a'), entry('b')]), [THEIR_CPU, B, ITS_CPU, OWN_CPU]);
+    // With no other card left, or none that has room, it is where its card was.
+    assert.deepEqual(order([entry('a'), CPU]), [ITS_CPU, THEIR_CPU, OWN_CPU]);
+    assert.deepEqual(order([CPU, entry('a')]), [THEIR_CPU, ITS_CPU, OWN_CPU]);
+    assert.deepEqual(order([entry('a'), CPU], { a: 1 }), balancing === 'priority' ? [ITS_CPU, THEIR_CPU, OWN_CPU] : [THEIR_CPU, ITS_CPU, OWN_CPU]);
+    assert.deepEqual(order([entry('a'), entry('b', { maxJobs: 1 }), CPU], { b: 1 }), [ITS_CPU, THEIR_CPU, OWN_CPU]);
+  });
+}
 
 test('not when CPU fallback is off, nor when the processor has an entry of its own', () => {
   const targets = [garage('gpu'), entry('b')];
@@ -210,7 +232,7 @@ test('not when CPU fallback is off, nor when the processor has an entry of its o
   assert.deepEqual(list(advanced(targets, { softwareFallback: false }), aside), [ON_B]);
   assert.deepEqual(list(advanced([...targets, processor()]), aside), [ON_B, ['cpu', 'none', 'worker:w1:cpu'], LAST]);
   // One that is switched off, or another computer's, says nothing about this one.
-  for (const other of [processor({ enabled: false }), processor({ workerId: null })]) assert.deepEqual(list(advanced([...targets, other]), aside)[0], ['gpu', 'none', 'worker:w1:cpu']);
+  for (const other of [processor({ enabled: false }), processor({ workerId: null })]) assert.deepEqual(list(advanced([...targets, other]), aside).slice(0, 2), [ON_B, ['gpu', 'none', 'worker:w1:cpu']]);
   const standsIn = [advanced(targets), advanced(targets, { softwareFallback: false }), advanced([...targets, processor()]), { ...advanced(targets), mode: 'basic' as const }].map((t) => processorStandsIn(t, 'w1'));
   assert.deepEqual(standsIn, [true, false, false, false]);
   assert.equal(processorStandsIn(advanced([...targets, processor()]), null), true);
@@ -241,7 +263,7 @@ test('CPU fallback off and every card aside: they are used rather than this serv
 test('what a film has just had to leave is left out in the same way, also a processor in the place of a card', () => {
   const t = advanced([garage('gpu'), entry('b')]);
   const [GPU, ITS_CPU] = ['worker:w1:pci:gpu', 'worker:w1:cpu'];
-  assert.deepEqual(list(t, [], { avoided: [GPU] }), [['gpu', 'none', ITS_CPU], ON_B, LAST]);
+  assert.deepEqual(list(t, [], { avoided: [GPU] }), [ON_B, ['gpu', 'none', ITS_CPU], LAST]);
   assert.deepEqual(buildChain(t, wants(), facts([], [], [GPU])).skipped, ['Garage · NVIDIA GeForce RTX 3060: this film has just failed there']);
   for (const [aside, avoided] of [[[], [GPU, ITS_CPU]], [[GPU], [ITS_CPU]]]) assert.deepEqual(list(t, aside, { avoided }), [ON_B, LAST]);
   // As long as there is another one: the last resort always is.
@@ -287,6 +309,20 @@ test('Basic: this server\'s processor alone, and the dashboard says why', NVENC,
   const another = filmJob();
   another.start(0);
   assert.equal(another.info!.hwFallback, 'nvenc: h264_nvenc failed the hardware test, used software');
+});
+
+test('one of two cards is set aside: the other one gets the films, in HEVC', NVENC, (t) => {
+  set(t, { ...advanced([entry('a'), entry('b')]), ...HEVC }, TWO);
+  const begins = () => {
+    const videoCodec = transcodeCodecFor(TAKES_HEVC, OPTIONS);
+    const { entry: at, codec } = filmJob({ videoCodec });
+    return [videoCodec, at.physicalKey, codec, settleForm({ ...OPTIONS, videoCodec }).codec];
+  };
+  assert.deepEqual(begins(), ['hevc', CARD.key, 'hevc', 'hevc']);
+  failedIn(t, CARD);
+  assert.deepEqual(begins(), ['hevc', 'local:pci:b', 'hevc', 'hevc']);
+  failedIn(t, { ...CARD, key: 'local:pci:b', deviceKey: 'pci:b' });
+  assert.deepEqual(begins(), ['h264', 'local:cpu', 'h264', 'h264']);
 });
 
 /** What nobody has tried yet, in a report from the middle of a hardware test. */
@@ -405,14 +441,24 @@ test('CPU fallback off: a card that works gets the film, whatever codec it is th
 
 /** Admin → Transcoding → Detect hardware, as an admin's browser asks for it. */
 async function detectPage(t: TestContext) {
+  const { detect } = await adminPages(t);
+  return detect;
+}
+
+/** That, and the cards of a worker as the same page shows them. */
+async function adminPages(t: TestContext) {
   const app = await buildApp();
   t.after(() => app.close());
   const user = await createUser({ username: `admin-${Math.random().toString(36).slice(2)}`, password: 'pw-123456', isAdmin: true });
   const { token } = issueToken(user.id, { deviceId: user.id, deviceName: 'Cards', platform: 'web' } as Parameters<typeof issueToken>[1]);
-  return async (method: 'GET' | 'POST') => {
-    const r = await app.inject({ method, url: '/api/v1/admin/transcoding/detect', headers: { authorization: `Bearer ${token}` } });
+  const ask = async (method: 'GET' | 'POST', page: string) => {
+    const r = await app.inject({ method, url: `/api/v1/admin/${page}`, headers: { authorization: `Bearer ${token}` } });
     assert.equal(r.statusCode, 200, r.body);
-    return r.json() as { report: HwDetectReport | null; cardsAside: CardAsideInfo[] };
+    return r.json();
+  };
+  return {
+    detect: async (method: 'GET' | 'POST') => (await ask(method, 'transcoding/detect')) as { report: HwDetectReport | null; cardsAside: CardAsideInfo[] },
+    cardsOf: async (id: string) => ((await ask('GET', 'workers')) as TranscodeWorkerInfo[]).find((w) => w.id === id)!.cardsAside!,
   };
 }
 
@@ -442,6 +488,43 @@ test('Detect hardware names this server\'s cards that are set aside, and whether
   assert.deepEqual(await processor(advanced([entry('a', HEVC)])), [true]);
   assert.deepEqual(await processor(advanced([entry('a'), own])), [true]);
   assert.deepEqual(await processor(advanced([entry('a'), own], { softwareFallback: false })), [false], 'a processor makes no HEVC');
+});
+
+test('nothing is said of the processor while another card of the list takes the films', NVENC, async (t) => {
+  const { detect, cardsOf } = await adminPages(t);
+  const w = computer(t);
+  reg.saveReport(w.id, report([method({ deviceKey: 'pci:a' })]));
+  let line = w.comes();
+  /** What the page says of this server's card "a" and of the worker's, when the list is this one: does the processor go on? */
+  const goOn = async (targets: Partial<TranscodeTarget>[], o: object = {}) => {
+    set(t, advanced(targets, o), TWO);
+    return [(await detect('GET')).cardsAside, await cardsOf(w.id)].map((cards) => cards.map((c) => c.processor));
+  };
+  const [A, B, THEIRS] = [entry('a'), entry('b'), entry('a', { id: 'theirs', workerId: w.id })];
+  failedIn(t, CARD);
+  assert.deepEqual(await goOn([A]), [[true], []]);
+  assert.deepEqual(await goOn([A, B]), [[false], []], 'its second card');
+  assert.deepEqual(await goOn([A, THEIRS]), [[false], []], 'a card of another computer');
+  line.goes();
+  assert.deepEqual(await goOn([A, THEIRS]), [[true], []], 'that is offline');
+  line = w.comes();
+  // One that isn't there for all of its films leaves the others to the processor, unless the card that failed was there for no other ones.
+  const only = (x: Partial<TranscodeTarget>, conditions: TranscodeTarget['conditions']) => ({ ...x, conditions });
+  assert.deepEqual(await goOn([A, only(B, { range: 'hdr' })]), [[true], []]);
+  assert.deepEqual(await goOn([A, only(B, { codecs: ['hevc'] })]), [[true], []]);
+  assert.deepEqual(await goOn([A, only(B, { codecs: ['hevc', 'h264'] })]), [[false], []]);
+  assert.deepEqual(await goOn([only(A, { range: 'hdr', minSourceHeight: 2000 }), only(B, { range: 'hdr' })]), [[false], []]);
+  assert.deepEqual(await goOn([only(A, { range: 'sdr' }), only(B, { range: 'hdr' })]), [[true], []]);
+  // A processor with an entry of its own gets films when that comes before the card's.
+  const CPU: Partial<TranscodeTarget> = { id: 'cpu', enabled: true, hwAccel: 'none' };
+  assert.deepEqual([await goOn([A, CPU, B]), await goOn([A, B, CPU])], [[[true], []], [[false], []]]);
+  // A card that has failed its hardware test, or is set aside as well, takes none.
+  set(t, advanced([A, B]), report([method(), method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:b' }, failed)]));
+  assert.deepEqual((await detect('GET')).cardsAside.map((c) => c.processor), [true]);
+  failedIn(t, w.card);
+  assert.deepEqual(await goOn([A, THEIRS]), [[true], [true]]);
+  // For the worker's card this server's is another one.
+  assert.deepEqual(await goOn([A, B, THEIRS]), [[false], [false]]);
 });
 
 /** Films in a library of their own, so many ms long as their files say, and a user who plays them in a browser: `plays` gives the new session's job. */
@@ -625,6 +708,35 @@ test('one conversion, on that card, the way it is known to work', async (t) => {
   assert.deepEqual([await testCard({ hwAccel: 'nvenc', deviceKey: 'pci:b' }), commands.length], ['busy', 2]);
   assert.deepEqual([await testCard({ hwAccel: 'nvenc', deviceKey: null }), commands.length], [YES, 3]);
   assert.match(commands[2], /cuda=cu:3\b/);
+});
+
+test('a card that no result names is tried as its entry means it, and only as long as there is such an entry', async (t) => {
+  // The number of the entry is NVIDIA's own, and the report has the card in another place. (There it has failed its test.)
+  const elsewhere = report([method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:b' }, failed)]);
+  const byNumber = { key: 'local:nvidia:0', hwAccel: 'nvenc' as const, deviceKey: 'nvidia:0' };
+  let answer = fine;
+  const commands = converter(t, () => answer);
+  for (const settings of [{ mode: 'basic', hwAccel: 'nvenc', gpuIndex: 0 }, advanced([{ id: 'x', enabled: true, hwAccel: 'nvenc', gpuIndex: 0, workerId: 'w1' }, { id: 'a', enabled: true, hwAccel: 'nvenc', gpuIndex: 0 }], { hwAccel: 'none', gpuIndex: 3 })]) {
+    set(t, settings, elsewhere);
+    commands.length = 0;
+    answer = fine;
+    assert.deepEqual([await testCard(byNumber), commands.length], [YES, 1], settings.mode);
+    assert.match(commands[0], /cuda=cu:0\b.* -c:v h264_nvenc /);
+    answer = { ...fine, ok: false, error: 'Cannot load the driver', fps: null };
+    assert.deepEqual([await testCard(byNumber), commands.length], [NO, 2]);
+  }
+  assert.equal(getDetectReport(false), elsewhere, 'the report stays');
+  set(t, { mode: 'basic', hwAccel: 'nvenc', gpuIndex: 2 }, elsewhere);
+  const { works } = await testCard(byNumber) as Exclude<CardTest, string>;
+  assert.deepEqual([works, commands.length], [false, 2], 'no entry means it any more');
+  if (process.platform !== 'linux') return;
+  // The same for a render device by another of its names.
+  const device = '/dev/dri/by-path/pci-0000:00:02.0-render';
+  const intel = method({ id: 'vaapi:/dev/dri/renderD128', hwAccel: 'vaapi', device: '/dev/dri/renderD128', gpuIndex: null, deviceKey: 'pci:0000:00:02.0' });
+  set(t, { mode: 'basic', hwAccel: 'vaapi', vaapiDevice: device }, report([intel]));
+  answer = fine;
+  assert.deepEqual([await testCard({ key: `local:dri:${device}`, hwAccel: 'vaapi', deviceKey: `dri:${device}` }), commands.length], [YES, 3]);
+  assert.ok(commands[2].includes(device), commands[2]);
 });
 
 test('its test says what the converter says, and knows a card that has no free place', async (t) => {
@@ -2127,9 +2239,34 @@ test('Auto: a quality that is made again doesn\'t begin at the card that wrote i
   const again = () => filmJob({ ...FMP4, film: player(), headerMemory: { sent: { bytes: Buffer.from('the header'), maker } } }).chain.map((e) => e.physicalKey);
   assert.deepEqual(again(), [LISTED, 'local:pci:b', 'local:cpu']);
   avoid(OPTIONS.input, LISTED, OPENS);
-  // The processor has its place in the list, but writes another header.
+  // (The processor that stands in for it is behind that one, and writes another header.)
   assert.deepEqual(again(), ['local:pci:b', 'local:cpu', 'local:cpu']);
 });
+
+// (A report stays incomplete as long as any card of the computer hangs in its test.)
+for (const [what, incomplete] of [['', {}], [', while the hardware test isn\'t complete', { incomplete: true }]] as const) {
+  test(`a card that no result names fails in a film${what}: it is back when it has passed its test, also after a restart`, NVENC, async (t) => {
+    set(t, { mode: 'basic', hwAccel: 'nvenc', gpuIndex: 0 }, report([method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:b' }, failed)], incomplete));
+    const key = 'local:nvidia:0';
+    let answer: RunResult = { ...fine, ok: false, error: 'Cannot load the driver', fps: null };
+    const commands = converter(t, () => answer);
+    let end = watchCardsAside();
+    t.after(() => end());
+    fakeConverter(cardsDo(FAILS));
+    const job = filmJob();
+    assert.equal(job.entry.physicalKey, key);
+    job.start(0);
+    await ask(job, 0);
+    await until('its first test', () => kept(key)?.tests === 1);
+    assert.deepEqual([isAside(key), commands.length, filmJob({ input: ANOTHER }).entry.physicalKey], [true, 1, 'local:cpu']);
+    // Whatever was wrong is over.
+    answer = fine;
+    end();
+    end = watchCardsAside();
+    await until('the card to be back', () => !isAside(key));
+    assert.deepEqual([commands.length, filmJob({ input: ANOTHER }).entry.physicalKey], [2, key]);
+  });
+}
 
 test('Live TV falls back as ever, blames nobody and avoids nothing', NVENC, async (t) => {
   const fake = fakeConverter(cardsDo({ FAKE_FAIL_AT: 0, FAKE_MESSAGE: NO_PLACE }));

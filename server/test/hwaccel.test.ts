@@ -424,6 +424,15 @@ const method = (o: Partial<HwMethodResult>): HwMethodResult => {
 test('recommend: highest-priority working method, else software', () => {
   assert.equal(det.recommend([method({ id: 'none:default' })]).hwAccel, 'none');
   assert.equal(det.recommend([]).reason, 'Converts with its processor.');
+  // Only if that can convert. What it says otherwise is what the page says, except while nobody has tried it.
+  const no = { id: 'none:default', works: false };
+  const reason = (o: Partial<HwMethodResult>, ...more: HwMethodResult[]) => det.recommend([...more, method({ ...no, ...o })]).reason;
+  for (const error of ['ffmpeg not found at /opt/ffmpeg', 'This ffmpeg build has no libx264 encoder.']) assert.equal(reason({ available: false, error }), error);
+  assert.equal(reason({ error: 'Error while opening encoder' }), 'Error while opening encoder');
+  const { h264, ...others } = method({}).encode;
+  const encode = { ...others, h264: { ...h264, works: false, error: 'not tested', skipped: true } };
+  assert.equal(reason({ error: 'not tested', incomplete: true, encode }), 'Converts with its processor.');
+  assert.match(reason({ available: false, error: 'ffmpeg not found at /opt/ffmpeg' }, method({ id: 'vaapi:x', hwAccel: 'vaapi', device: 'x' })), /^L encodes H\.264/);
   const r = det.recommend([
     method({ id: 'none:default' }),
     method({ id: 'vaapi:/dev/dri/renderD128', hwAccel: 'vaapi', device: '/dev/dri/renderD128' }),

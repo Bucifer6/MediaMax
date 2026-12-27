@@ -19,7 +19,7 @@ import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, placeMade, reportArrived, suspect } from './cardsAside.js';
-import { SOFTWARE_ENTRY, buildChain, configuredTargets, conversionsOn, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
+import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
 import { LAST_WORDS } from './workers/protocol.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { goneLimits, whatNow, type Gone } from './filmAway.js';
@@ -735,7 +735,18 @@ function workerCaps(report: HwDetectReport | null): NonNullable<NonNullable<Buil
   return { hasFilter: (x) => filters.has(x), features: { openclBt2390: !!f?.openclBt2390, subtitlesAlpha: !!f?.subtitlesAlpha } };
 }
 
-/** What a job asks of the entries, and what is known of their devices: this server's detect results and load, and the workers'. */
+/** What is known of the devices of all entries now: this server's detect results and load, and the workers'. */
+const deviceFacts = (): ChainDeps => ({
+  report: getDetectReport(),
+  workerReport, workerOnline, workerName,
+  codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, workerReport(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
+  load: jobLoad.view(), aside: (_key, rt) => deviceAside(rt),
+});
+
+/** Whether another graphics card of the list gets the films of this entry now (gpuSelect.ts cardTakesFilmsOf). */
+export const anotherCardFor = (entryId: string): boolean => cardTakesFilmsOf(getSettings().transcoding, entryId, deviceFacts());
+
+/** What a job asks of the entries, and what is known of their devices. */
 function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean): [SelectionRequest, ChainDeps] {
   return [{
     operation: o.selection?.operation ?? (o.mode === 'live' ? 'live' : 'playback'),
@@ -743,12 +754,7 @@ function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => bo
     userId: o.selection?.userId ?? null, libraryId: o.selection?.libraryId ?? null,
     sourceCodec: o.sourceCodec, tenBit: (o.videoRange?.bitDepth ?? 8) > 8,
     remoteOk: remoteEligible(o),
-  }, {
-    report: getDetectReport(),
-    workerReport, workerOnline, workerName,
-    codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, workerReport(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
-    load: jobLoad.view(), wroteHeader, aside: (_key, rt) => deviceAside(rt), avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null,
-  }];
+  }, { ...deviceFacts(), wroteHeader, avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null }];
 }
 
 /**

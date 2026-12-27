@@ -1,6 +1,7 @@
 /**
  * Graphics cards that are set aside. One that has failed in a film gets no new conversion until it has passed a test of its own: one
- * short conversion on that card alone. Meanwhile its computer's processor works in its place (gpuSelect.ts processorStandsIn).
+ * short conversion on that card alone. Meanwhile the other cards of the list get its films, and behind them its computer's processor
+ * (gpuSelect.ts processorStandsIn).
  *
  * A failure alone doesn't say that it was the card: the film can be damaged there, or the computer have no network. So the card is only
  * suspected at first (suspect), and set aside when another device has made the very place at which it failed (placeMade). When the
@@ -178,12 +179,12 @@ export const cardsAside = (workerId: string | null): CardRecord[] => [...cards()
 
 /**
  * What the admin pages say of them. `report`: that computer's. `canConvert`: its processor can be given a film now (a worker is online,
- * and the processor makes H.264 there). It goes on when it also has an entry of its own, or when it takes the place of a card that has
+ * and the processor makes H.264 there). It goes on when it also has an entry of its own, or when it stands in for a card that has
  * one, unless that entry leaves out what a processor makes. (This server's is the last resort for every film as long as CPU fallback is
- * on, whatever the entries are for.) In Basic mode this server's does unless a card that works is switched on, and other computers get
- * no films.
+ * on, whatever the entries are for.) Nor does it while another card of the list takes the films of that entry: `anotherCard` knows. In
+ * Basic mode this server's does unless a card that works is switched on, and other computers get no films.
  */
-export function cardsAsideInfo(workerId: string | null, report: HwDetectReport | null, canConvert: boolean): CardAsideInfo[] {
+export function cardsAsideInfo(workerId: string | null, report: HwDetectReport | null, canConvert: boolean, anotherCard: (entryId: string) => boolean): CardAsideInfo[] {
   const aside = cardsAside(workerId);
   if (!aside.length) return [];
   const t = getSettings().transcoding;
@@ -191,7 +192,7 @@ export function cardsAsideInfo(workerId: string | null, report: HwDetectReport |
   const failed = (x: TranscodeTarget) => deviceAside(resolveTarget(x, report, t, report?.platform));
   const lastResort = workerId === null && t.softwareFallback !== false;
   const processor = canConvert && (t.mode === 'advanced'
-    ? entries.some((x) => (lastResort || processorGetsFilms(x)) && (x.hwAccel === 'none' || (processorStandsIn(t, workerId) && failed(x))))
+    ? entries.some((x) => (lastResort || processorGetsFilms(x)) && (x.hwAccel === 'none' || (processorStandsIn(t, workerId) && failed(x))) && !anotherCard(x.id))
     : workerId === null && entries.every(failed));
   return aside.map(({ deviceKey, name, since }) => ({ deviceKey, name, since: new Date(since!).toISOString(), processor }));
 }

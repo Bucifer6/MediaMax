@@ -10,7 +10,7 @@ import { logActivity } from '../services/activity.js';
 import { cardsAsideInfo } from '../services/cardsAside.js';
 import { methodFor } from '../services/gpuSelect.js';
 import { getSettings } from '../services/settings.js';
-import { workerEncoderWorks } from '../services/transcoder.js';
+import { anotherCardFor, workerEncoderWorks } from '../services/transcoder.js';
 import {
   attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
@@ -240,7 +240,7 @@ export default async function workerRoutes(app: FastifyInstance) {
   const withCards = (w: TranscodeWorkerInfo): TranscodeWorkerInfo => {
     const report = workerReport(w.id);
     const processor = methodFor({ hwAccel: 'none' }, report, getSettings().transcoding);
-    return { ...w, cardsAside: cardsAsideInfo(w.id, report, w.online && workerEncoderWorks('none', 'h264', processor, report)) };
+    return { ...w, cardsAside: cardsAsideInfo(w.id, report, w.online && workerEncoderWorks('none', 'h264', processor, report), anotherCardFor) };
   };
 
   app.get('/admin/workers', async (req): Promise<TranscodeWorkerInfo[]> => {

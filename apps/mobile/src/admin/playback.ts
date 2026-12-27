@@ -93,6 +93,12 @@ export function hwText(text: string): string {
   return rec ? recommendation(rec) : text;
 }
 
+/** The line above the results: what the test recommends, or, when nothing can convert, why not. */
+export const hwReason = ({ methods, recommendation: { reason } }: Pick<HwDetectReport, 'methods' | 'recommendation'>): { tone: 'success' | 'danger'; text: string } => ({
+  tone: methods.some((m) => m.works) ? 'success' : 'danger',
+  text: hwText(reason),
+});
+
 /** A method's label: product names as they are; the CPU entry in the interface language. */
 export const hwLabel = (label: string) => (label === 'Software (CPU)' ? tr('admin.sessionText.software') : label);
 

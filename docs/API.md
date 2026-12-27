@@ -316,8 +316,8 @@ browse, search, resume and play exactly like local media through `/items` and `/
 
 `cardsAside: CardAsideInfo[]` (from 1.0.62) are this server's graphics cards that have failed in a film and get no new conversions until they
 pass a test of their own: `{ deviceKey, name, since, processor }`. `deviceKey` is that of the card's results in the report, `processor` says
-whether the computer's processor converts instead (never while a worker is offline or its processor can't make H.264). Each
-`TranscodeWorkerInfo` has the same list for its own cards.
+whether the computer's processor converts instead (never while a worker is offline or its processor can't make H.264, nor while another
+graphics card of the Advanced list takes the films). Each `TranscodeWorkerInfo` has the same list for its own cards.
 
 `HwDetectReport` = `{ ranAt, durationMs, platform, arch, ffmpeg: { version, hwaccels, encoders, filters }, devices: HwDevice[],
 methods: HwMethodResult[], recommendation: { id, hwAccel, device, gpuIndex, reason } }`. Each `HwMethodResult` has `available`

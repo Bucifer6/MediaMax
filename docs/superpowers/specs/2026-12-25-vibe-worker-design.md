@@ -206,10 +206,12 @@ Each player that passes the test on a real device can join the first group later
   fails in a film again within a day of passing, it stays aside for at least an hour, then twice as long each time
   *(start)*. Such a test tries only that card with one short conversion and leaves the other devices' figures alone.
 - This holds for the server's own cards too.
-- In an Advanced list, the PC's processor takes the card's place meanwhile, unless *CPU fallback* is off or the
-  processor has an entry of its own.
+- In an Advanced list, the PC's processor stands in for the card meanwhile: behind the last graphics card that is left
+  and before the first processor of the list, whatever the way of balancing. With no other card left it stands where the
+  card was. Not when *CPU fallback* is off or the processor has an entry of its own. (Changed on 2026-12-27. Until then
+  it took the card's own place, and films began on it while another card that works had nothing to do.)
 - One line in Activity, no pop-up. The computer's entry says: "NVIDIA GeForce RTX 4070 hasn't worked since 14:05. This
-  computer goes on with its processor."
+  computer goes on with its processor." The second sentence is left out while another card of the list takes its films.
 
 ## A4. Films survive a short drop
 

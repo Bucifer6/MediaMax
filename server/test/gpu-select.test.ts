@@ -312,8 +312,32 @@ test('an NVENC choice stays where it is when its own test passed, or when it is 
     assert.deepEqual([chain, skipped.length], [[], 1]);
     assert.match(skipped[0], failed);
   }
-  // On [Intel, NVIDIA] nothing stands at place 0 for NVENC, and as a number of NVIDIA's own it is the card.
-  assert.deepEqual(offered(inBasic(0), [adapter(1, GEFORCE, true, 0)]).chain.map((e) => [e.label, e.gpuIndex, e.method]), [['NVIDIA NVENC', 0, null]]);
+});
+
+test('on Windows an NVENC choice that names no result is the first NVIDIA card that passed its test', () => {
+  const at = (t: T, methods: HwMethodResult[]) => offered(t, methods).chain.map((e) => [e.label, e.gpuIndex, e.physicalKey]);
+  const [INTEL_FIRST, ALONE] = [[adapter(1, GEFORCE, true, 0)], [adapter(0, GEFORCE, true, 0)]];
+  const CARD = [GEFORCE, 0, `local:pnp:${GEFORCE}`];
+  // On [Intel, NVIDIA] nothing stands at place 0 for NVENC: that is NVIDIA's own number, as it was stored before there were places.
+  assert.deepEqual(at(inBasic(0), INTEL_FIRST), [CARD]);
+  assert.deepEqual(offered(inBasic(0), INTEL_FIRST), offered(inBasic(1), INTEL_FIRST), 'it is that card in everything');
+  // Its place was stored, and Windows lists the cards in another order now, or the processor's own graphics are switched off.
+  assert.deepEqual(at(inBasic(1), ALONE), [CARD]);
+  // The card of an entry has been taken out.
+  const TWO = [adapter(0, 'NVIDIA GeForce GTX 1050', false, 0), adapter(2, GEFORCE, true, 1)];
+  assert.deepEqual(at(inAdvanced({ deviceKey: 'pnp:gone', gpuIndex: 1 }), TWO), [[GEFORCE, 1, `local:pnp:${GEFORCE}`]], 'the first one that works');
+  // On a worker its system counts, and it gets the card's place.
+  const there = offered(inAdvanced({ gpuIndex: 0, workerId: 'w1' }), [adapter(1, GEFORCE, true)], 'win32', 'linux').chain;
+  assert.deepEqual(there.map((e) => [e.gpuIndex, e.physicalKey]), [[1, `worker:w1:pnp:${GEFORCE}`]]);
+
+  // Nothing else is taken for it: a card that failed or hasn't been tried, a display.
+  const nobody = [['NVIDIA NVENC', 0, 'local:nvidia:0']];
+  for (const m of [adapter(1, GEFORCE, false, 0), waits(adapter(1, GEFORCE, true, 0)), adapter(1, DISPLAY, true, 0)]) assert.deepEqual(at(inBasic(0), [m]), nobody);
+  assert.deepEqual(at(inBasic(0), []), nobody);
+  // Nor is another card on Linux, where the place is NVIDIA's number, or in another way of converting.
+  assert.deepEqual(offered(inBasic(0), INTEL_FIRST, 'linux').chain.map((e) => e.method), [null]);
+  const amd = method({ id: 'amf:1', hwAccel: 'amf', gpuIndex: 1, deviceName: 'AMD Radeon RX 6600', deviceKey: 'pnp:amd' });
+  assert.deepEqual(offered(base({ mode: 'basic', hwAccel: 'amf', gpuIndex: 0 }), [amd]).chain.map((e) => [e.physicalKey, e.method]), [['local:windows-gpu:0', null]]);
 });
 
 /** The same card before its turn in a hardware test has come. */
@@ -341,6 +365,15 @@ test('a card that hasn\'t been tried yet has no result', () => {
   assert.deepEqual([there(BOTH).label, there([{ ...BOTH[0], incomplete: true }, BOTH[1]]).label], [GEFORCE, GEFORCE]);
   assert.deepEqual(there([waits(BOTH[0]), BOTH[1]]), as(null, 'win32', display), 'the display has not failed');
   assert.equal(there([BOTH[0], waits(BOTH[1])]).method, BOTH[0], 'the card has not passed');
+
+  // NVIDIA's own number for it is known all the same: a film that begins before its turn goes to that card, and not to the next one.
+  const second = waits(adapter(1, GEFORCE, true, 0));
+  for (const [deviceKey, key] of [[second.deviceKey, `local:pnp:${GEFORCE}`], [undefined, 'local:nvidia:1']]) {
+    const t: TranscodeTarget = { id: 'a', enabled: true, hwAccel: 'nvenc', deviceKey, gpuIndex: 1 };
+    const { gpuIndex, method: result, physicalKey } = as([second], 'win32', t);
+    assert.deepEqual([gpuIndex, result, physicalKey], [0, null, key]);
+    assert.equal(as(null, 'win32', t).gpuIndex, 1, 'without a report nobody knows it');
+  }
 });
 
 test('in Basic too', { skip: !hasEncoder('hevc_nvenc') && 'no hevc_nvenc' }, () => {

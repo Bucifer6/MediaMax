@@ -28,7 +28,7 @@ import { Icon } from '@/components/Icon';
 import { SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { moveItem } from './form';
-import { asideSince, cardAsideText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
+import { asideSince, cardAsideText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
 import { Actions, Badge, Badges, Card, confirmAction, Heading, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
 import { useTheme } from '@/theme';
 import { t as tr, type MessageKey } from '@/i18n';
@@ -164,6 +164,7 @@ export function HardwareDetectPanel({ value, detected: { report, cardsAside }, o
     onUse(patch);
     notify(tr('admin.hardwareDetect.labelSelectedSaveChanges', { label: hwLabel(m.label) }));
   };
+  const reason = report && hwReason(report);
   const methods = report?.methods ?? [];
   const visible = showAll ? methods : methods.filter((m) => m.available);
   const hidden = methods.length - visible.length;
@@ -179,7 +180,7 @@ export function HardwareDetectPanel({ value, detected: { report, cardsAside }, o
             ? tr('admin.hardwareDetect.lastRunFfmpegS', { toLocaleTimeString: new Date(report.ranAt).toLocaleTimeString(), value: report.ffmpeg.version ?? '?', value2: (report.durationMs / 1000).toFixed(1) })
             : tr('admin.hardwareDetect.findsGpusAndRuns')}
       </Note>
-      {report ? <Note tone="success">{hwText(report.recommendation.reason)}</Note> : null}
+      {reason ? <Note tone={reason.tone}>{reason.text}</Note> : null}
       <CardsAside cards={cardsAside} where="server" style={{ paddingHorizontal: t.space.sm }} />
       {report ? (
         <>

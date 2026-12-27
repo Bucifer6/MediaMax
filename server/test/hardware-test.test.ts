@@ -201,6 +201,40 @@ if (process.platform !== 'darwin') {
     assert.equal(r.recommendation.hwAccel, 'nvenc');
   });
 
+  const FULL = '[h264_nvenc @ 0x5566] OpenEncodeSessionEx failed: out of memory (10): (no details)';
+  /** NVIDIA has no free place. (What it says of that isn't among the last lines.) */
+  const full: RunResult = { ok: false, error: 'Error while opening encoder | Conversion failed!', fps: null, timedOut: false, stderr: `${FULL}\nError while opening encoder\nConversion failed!` };
+  // (Tone mapping goes over whatever filter the converter has.)
+  for (const [when, what, works, error] of [['H.264', /^h264_nvenc on 0/, false, full.error], ['HEVC', /^hevc_nvenc on 0/, true, null], ['tone mapping', /^(tonemap|libplacebo) on 0/, true, null]] as const) {
+    test(`a card without a free place for ${when} is tested again at the next look`, NVENC, async (t) => {
+      let taken = true;
+      const { tried } = computer(t, { cards: [nvidia(0), nvidia(1)], run: (it, card) => (taken && what.test(`${it} on ${card}`) ? full : card === 1 ? fails : fine) });
+      const r = await detectHardware();
+      assert.ok(tried.some((x) => what.test(x)), tried.join());
+      const said = () => (({ works, error, incomplete, timedOutAt }) => [works, error, !!incomplete, timedOutAt])(method('nvenc')!);
+      assert.deepEqual([said(), r.incomplete], [[works, error, true, undefined], true], 'in the converter\'s words');
+      assert.deepEqual([method('nvenc', 1)!.incomplete, untested(method('nvenc')!)], [undefined, false]);
+      // What it has shown counts, also in a test of another card.
+      const id = works ? 'nvenc:0' : 'none:default';
+      assert.deepEqual([r.recommendation.id, (await testDevices([deviceKeyOf(nvidia(1))!])).recommendation.id], [id, id]);
+      taken = false;
+      tried.length = 0;
+      assert.equal(await detectIfChanged(), true);
+      assert.deepEqual([said(), stored()!.incomplete, stored()!.recommendation.id], [[true, null, false, undefined], undefined, 'nvenc:0']);
+      assert.ok(tried.some((x) => what.test(x)) && !tried.some((x) => x.endsWith('on 1')), tried.join());
+      assert.equal(await detectIfChanged(), false);
+    });
+  }
+
+  test('it doesn\'t hang: what else the card can do is tested all the same', { skip: lacking('h264_nvenc', 'h264_qsv') }, async (t) => {
+    // (Only one whose maker isn't known is tried in several ways.)
+    const card: HwDevice = { kind: 'windows-gpu', path: null, name: 'A graphics card', driver: null, vendor: 'unknown', index: 0, pci: 'PCI\\VEN_0000&DEV_0001\\4&1' };
+    const { tried } = computer(t, { platform: 'win32', cards: [card], run: (what) => (what.endsWith('_nvenc') ? full : fine) });
+    await detectHardware();
+    assert.ok(tried.includes('h264_qsv'), tried.join());
+    assert.deepEqual([method('nvenc')!, method('qsv')!].map((m) => [m.works, !!m.incomplete]), [[false, true], [true, false]]);
+  });
+
   test('until its turn comes a card keeps what the last test found, and films their speeds', NVENC, async (t) => {
     const before = computer(t, { cards: [nvidia(0), nvidia(1)], run: (_, card) => (card === 1 ? fails : fine) });
     before.letGo();

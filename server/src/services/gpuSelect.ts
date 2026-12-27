@@ -6,7 +6,7 @@
  *   1. entries whose conditions match (operation, output codec, HDR, source height, burn-in, user, library) and that can
  *      encode H.264 or the wanted codec (detect results), and, with softwareDecode off, can decode the source. A card that is set
  *      aside (cardsAside.ts) isn't offered, nor to a film one that it has just had to leave: in Advanced mode the processor of the
- *      card's computer takes its place (processorStandsIn);
+ *      card's computer stands in for it (processorStandsIn), behind the cards that are left;
  *   2. entries with room (own maxJobs and the session limit of the GPU, or of the PC for NVIDIA's; see hasRoom), ordered
  *      by the balancing mode: priority (fill in list order), least-busy (fewest running jobs), proportional (lowest
  *      share of its limit). The entry that wrote the stream header which the player already has for this quality in Auto
@@ -19,6 +19,7 @@
  *
  * Everything except jobLoad (the running-job registry) is pure and unit tested (test/gpu-select.test.ts).
  */
+import { isDeepStrictEqual } from 'node:util';
 import type {
   EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, TranscodeBalancing, TranscodeOperation, TranscodeTarget,
   TranscodeTargetConditions, TranscodeVideoCodec,
@@ -83,6 +84,8 @@ export interface ResolvedTarget {
    * to H.264 on their way (TranscodeJob.nextEntry).
    */
   noH264?: boolean;
+  /** It is a processor in the place of a card (processorInPlaceOf): its turn comes after the cards that are left (planChain). */
+  standsIn?: true;
   /** Decode on the CPU from the start (the GPU's decoder failed this kind of source in the detect step). */
   cpuDecode?: boolean;
   /** Detect result for this device (null: not detected). */
@@ -164,18 +167,22 @@ function namedMethod(t: Choice, report: HwDetectReport | null, s: Defaults, plat
   return same.find((m) => (m.device ? m.device === dev : m.gpuIndex == null || m.gpuIndex === idx || (!win && t.hwAccel !== 'nvenc')) && (!m.qsvApi || m.qsvApi === api)) ?? null;
 }
 
+const makerOf = (m: HwMethodResult) => vendorFromName(m.deviceName ?? '');
+
 /**
- * The detect result of the device a choice stands for, on a computer with this system: the one it names, but for one case. On
- * Windows a virtual display is offered for NVENC as well, since its maker isn't known, and as long as a card's place was taken
- * for NVIDIA's number it could be the entry that worked. When its own test fails, the choice is the first NVIDIA card that
- * passed: settings from then go on working as they are. A device that hasn't been tried yet has no result.
+ * The detect result of the device a choice stands for, on a computer with this system: the one it names. A device that hasn't been
+ * tried yet has no result.
+ *
+ * On Windows a choice of NVENC can point past the card, and is then the first NVIDIA card that passed: settings go on working as they
+ * are. It can name a virtual display, which is offered for NVENC as well, since its maker isn't known, and could be the entry that
+ * worked as long as a card's place was taken for NVIDIA's number; that counts when the display's own test has failed. Or it names
+ * nothing: its number is NVIDIA's own, Windows lists the cards in another order now, or its card is gone.
  */
 export function methodFor(t: Choice, report: HwDetectReport | null, s: Defaults, platform: string = process.platform): HwMethodResult | null {
   const named = namedMethod(t, report, s, platform);
   if (named && untested(named)) return null;
-  const vendor = (m: HwMethodResult) => vendorFromName(m.deviceName ?? '');
-  if (platform !== 'win32' || t.hwAccel !== 'nvenc' || !named || named.works || vendor(named) !== 'unknown') return named;
-  return report!.methods.find((m) => m.hwAccel === 'nvenc' && m.works && vendor(m) === 'nvidia') ?? named;
+  if (platform !== 'win32' || t.hwAccel !== 'nvenc' || !report || (named && (named.works || makerOf(named) !== 'unknown'))) return named;
+  return report.methods.find((m) => m.hwAccel === 'nvenc' && m.works && makerOf(m) === 'nvidia') ?? named;
 }
 
 /** The key of the device that a test result is about, on a computer with this system. */
@@ -197,19 +204,22 @@ function fallbackDeviceKey(hw: HwAccel, dev: string, idx: number, platform: stri
 /** Resolve an entry to the device it uses now (render node / adapter index from its device key) and its limits. */
 export function resolveTarget(t: TranscodeTarget, report: HwDetectReport | null, s: Defaults, platform: string = process.platform): Omit<ResolvedTarget, 'codec'> {
   const m = methodFor(t, report, s, platform);
+  const named = namedMethod(t, report, s, platform);
   const vaapiDevice = m?.device ?? t.vaapiDevice ?? s.vaapiDevice;
   /** Its place among all graphics cards, which is what settings and device keys go by. */
   const place = m?.gpuIndex ?? t.gpuIndex ?? s.gpuIndex ?? 0;
+  /** NVIDIA's own, which is known before the card's test. (A virtual display's is that of no card.) */
+  const number = m?.cudaIndex ?? (named && makerOf(named) === 'nvidia' ? named.cudaIndex : undefined);
   const qsvApi = t.qsvApi ?? m?.qsvApi ?? s.qsvApi;
   // (An entry that stands for another card than it names has the key of the wrong one.)
-  const ownKey = !m || m === namedMethod(t, report, s, platform) ? t.deviceKey : null;
+  const ownKey = !m || m === named ? t.deviceKey : null;
   const key = ownKey ?? m?.deviceKey ?? fallbackDeviceKey(t.hwAccel, vaapiDevice, place, platform);
   const computer = t.workerId ? `worker:${t.workerId}` : 'local';
   const physicalLimit = maxEncoderSessions(t.hwAccel, m?.deviceName ?? null);
   return {
     entryId: t.id,
     label: t.name?.trim() || m?.deviceName || HW_LABELS[t.hwAccel],
-    hw: t.hwAccel, vaapiDevice, gpuIndex: m?.cudaIndex ?? place, ...(t.hwAccel === 'qsv' ? { qsvApi } : {}),
+    hw: t.hwAccel, vaapiDevice, gpuIndex: number ?? place, ...(t.hwAccel === 'qsv' ? { qsvApi } : {}),
     workerId: t.workerId ?? null,
     physicalKey: `${computer}:${key}`,
     ...(t.hwAccel !== 'none' && !m && !t.deviceKey && (!report || report.incomplete) ? { placeOnly: true as const } : {}),
@@ -259,6 +269,16 @@ export function hasRoom(e: ResolvedTarget, load: LoadView): boolean {
 }
 
 /**
+ * Cards come first: a processor that stands in for one goes behind the last card, so before the list's next processor, however few films
+ * it has. Without a card everything stays where it is.
+ */
+function cardsFirst(open: ResolvedTarget[]): ResolvedTarget[] {
+  const others = open.filter((e) => !e.standsIn);
+  const behind = others.findLastIndex((e) => e.hw !== 'none') + 1;
+  return behind ? [...others.slice(0, behind), ...open.filter((e) => e.standsIn), ...others.slice(behind)] : open;
+}
+
+/**
  * Order the matching entries for a new transcode (see the module comment). `software` is the CPU entry, or null when
  * software fallback is off. `defaultCapacity` is the share base for entries without any limit (proportional mode).
  * `wroteHeader`: see ChainDeps.
@@ -272,7 +292,8 @@ export function planChain(entries: ResolvedTarget[], load: LoadView, balancing: 
   const share = (e: ResolvedTarget) => load.entry(e.entryId) / Math.max(1, e.maxJobs ?? e.physicalLimit ?? defaultCapacity);
   if (balancing === 'least-busy') open.sort((a, b) => load.entry(a.entryId) - load.entry(b.entryId) || byOrder(a, b));
   else if (balancing === 'proportional') open.sort((a, b) => share(a) - share(b) || byOrder(a, b));
-  return software ? [...open, software] : [...open, ...full];
+  const inOrder = cardsFirst(open);
+  return software ? [...inOrder, software] : [...inOrder, ...full];
 }
 
 /* -------------------------- running-job registry ------------------------- */
@@ -377,7 +398,7 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
 /** The entries that can run this transcode (conditions checked unless \`withConditions\` is false), resolved. */
 function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, skipped: string[], withConditions: boolean): ResolvedTarget[] {
   const entries: ResolvedTarget[] = [];
-  /** The computers whose processor has taken the place of a card. */
+  /** The computers whose processor stands in for a card. */
   const standsIn = new Set<string | null>();
   for (const target of configuredTargets(t)) {
     if (withConditions && !conditionsMatch(target.conditions, r)) continue;
@@ -421,17 +442,33 @@ function ableTo(rt: Omit<ResolvedTarget, 'codec'>, target: TranscodeTarget, r: S
 }
 
 /**
- * Whether a computer's processor takes the place of its cards that are set aside (null: this server's): in Advanced mode, unless the
+ * Whether the films of an entry go to a graphics card of the list, if this entry's own card is set aside or it is a processor: to one that
+ * isn't set aside, passed its test and is on a computer that is there. It has to be there for all of them (each of its conditions is one of
+ * this entry's too), and for a processor's it has to come first in the list. How many films it has just now doesn't matter.
+ */
+export function cardTakesFilmsOf(t: Transcoding, entryId: string, deps: ChainDeps): boolean {
+  const all = configuredTargets(t);
+  const at = all.findIndex((x) => x.id === entryId);
+  // (Every film can be had in H.264, so a condition about codecs leaves none out: a card that must not make H.264 isn't among these.)
+  const any: SelectionRequest = { operation: 'playback', codec: 'h264', hdr: false, sourceHeight: null, burnIn: false, remoteOk: true };
+  const cards = new Set(matchingEntries(t, any, deps, [], false).filter((e) => e.hw !== 'none').map((e) => e.entryId));
+  const own: Record<string, unknown> = { ...all[at]?.conditions };
+  return all.some((x, i) => cards.has(x.id) && (all[at]?.hwAccel !== 'none' || i < at)
+    && Object.entries(x.conditions ?? {}).every(([what, value]) => what === 'codecs' || isDeepStrictEqual(value, own[what])));
+}
+
+/**
+ * Whether a computer's processor stands in for its cards that are set aside (null: this server's): in Advanced mode, unless the
  * admin has said where processors work, with CPU fallback off or with an entry for this one.
  */
 export function processorStandsIn(t: Transcoding, workerId: string | null): boolean {
   return t.mode === 'advanced' && t.softwareFallback !== false && !configuredTargets(t).some((x) => x.hwAccel === 'none' && (x.workerId ?? null) === workerId);
 }
 
-/** Whether a processor gets films from an entry, its own or that of a card whose place it takes: it makes H.264 alone, so not when the entry leaves that out. */
+/** Whether a processor gets films from an entry, its own or that of a card for which it stands in: it makes H.264 alone, so not when the entry leaves that out. */
 export const processorGetsFilms = (x: Pick<TranscodeTarget, 'conditions'>): boolean => entryCodec('none', 'h264', () => true, x.conditions?.codecs) !== null;
 
-/** The processor in the place of an entry's card, with that entry's limit and conditions. null: it may not, or can't do this one. */
+/** The processor that stands in for an entry's card, with that entry's limit and conditions. null: it may not, or can't do this one. */
 export function processorInPlaceOf(t: Transcoding, entryId: string, r: SelectionRequest, deps: ChainDeps): ResolvedTarget | null {
   const card = configuredTargets(t).find((x) => x.id === entryId);
   if (!card || !processorStandsIn(t, card.workerId ?? null) || !conditionsMatch(card.conditions, r)) return null;
@@ -439,5 +476,5 @@ export function processorInPlaceOf(t: Transcoding, entryId: string, r: Selection
   const target: TranscodeTarget = { ...card, hwAccel: 'none', deviceKey: undefined, name: undefined, encoderProfile: undefined };
   const rt = deviceOf(target, t, r, deps);
   const found = rt && typeof rt !== 'string' ? ableTo(rt, target, r, deps) : null;
-  return typeof found === 'string' ? null : found;
+  return !found || typeof found === 'string' ? null : { ...found, standsIn: true };
 }
