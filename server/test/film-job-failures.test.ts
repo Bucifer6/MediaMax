@@ -532,6 +532,20 @@ test('the next machine gets a restart of its own when it hangs', async () => {
   assert.deepEqual(said(job, /: run from part/).map((l) => l.match(/\((\w+)\)$/)?.[1]), ['first', 'stuck', 'fallback', 'stuck']);
 });
 
+test('the next machine gets three tries of its own, whatever has failed before in the same way', async () => {
+  hurry();
+  // The card makes parts 0 to 3, and nothing at the second try; the processor fails at once each time.
+  const fake = fakeConverter(() => ({ FAKE_FAIL_AT: 4 }));
+  const job = filmJob();
+  onCard(job);
+  job.start(0);
+  // It has worked for so long that it hasn't failed at its start: then the card is tried once more.
+  (job as unknown as { runStartedAt: number }).runStartedAt -= 10_000;
+  await play(job, 0, 3);
+  await refused(job, 4, 410, 'conversion_failed');
+  assert.deepEqual(fake.runs.map((r) => [r.from, option(r, '-c:v')]), [[0, 'h264_nvenc'], [4, 'h264_nvenc'], [4, 'libx264'], [4, 'libx264'], [4, 'libx264']]);
+});
+
 /* --------------------------- can't even be started ------------------------ */
 
 /** The converter's file is held by something else while `locked()`: on Windows spawn itself throws then. */

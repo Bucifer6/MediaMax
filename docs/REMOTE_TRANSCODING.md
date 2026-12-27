@@ -90,12 +90,18 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   waits.
 - **After 60 s** the server gives up the conversion there. The film can still go on at the worker, with a new one, when that is back
   before the player has used up its film.
-- **When its conversion is over** (after a goodbye, after 60 s, on an older worker, or because the worker no longer has it) a film
-  that can move does so at once. If the worker is there again first, a new conversion begins there at once.
+- **When its conversion is over** (after a goodbye, after 60 s, or on an older worker) a film that can move does so at once. If the
+  worker is there again first, a new conversion begins there at once, also when it turns out only then that the worker no longer has
+  the old one.
+- **When nothing was being converted for a film as its worker went** (its viewer has gone back to finished segments, for example),
+  there is no conversion to lose. Such a film goes by what is in hand for as long as the worker is gone, on an older worker too, and
+  the 60 s don't apply to it.
 - None of this counts as a failure: no try is used up, and *If it fails: Stop* doesn't keep a film on a computer that is gone.
 - **A worker that leaves on purpose** says `goodbye`. Nothing new is started there from then on, and its films are away at once.
   The server says nothing more on that line, and cuts it when the worker hasn't closed it 10 s later.
 - A list of more than 1000 names, or with a name of more than 200 characters, is not taken: that worker counts as an older one.
+  The whole `hello` must also fit into one message of 64 KiB (1000 names of 30 characters do). A longer one closes the connection
+  before it is read, so such a worker doesn't get in at all.
 
 ## When a worker is too slow
 

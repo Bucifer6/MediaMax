@@ -157,7 +157,11 @@ export function workerForKey(key: string | null | undefined): WorkerRecord | nul
 
 /** Why a run is over whose worker has gone. (Its film's reason, which people read: it is translated by these words.) */
 const DISCONNECTED = 'the worker disconnected';
-/** How many runs a worker can name, and how long a name can be: more, or anything else than names, comes from no worker of ours. */
+/**
+ * How many runs a worker can name, and how long a name can be: more, or anything else than names, comes from no worker of ours. The
+ * whole hello also has to fit into one message of 64 KiB (app.ts): a longer one closes the line before anybody has read it. So both
+ * limits can't be reached at once; 1000 names as long as ours fit.
+ */
 const MOST_RUNS = 1000;
 const LONGEST_RUN_ID = 200;
 

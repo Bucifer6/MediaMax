@@ -7,15 +7,18 @@
 
 /** Why its machine can't go on with a film. */
 export type Gone =
-  | 'away' // its worker is gone, and the run goes on there
-  | 'lost' // its worker is gone and the run is over; the worker may come back
-  | 'left' // its worker said goodbye, or was removed
+  | 'away' // its worker is gone, and the run goes on there; or no run was at work there when it went, so none is lost
+  | 'lost' // its worker is gone, and the run ended with that or was away for too long (lostMs); the worker may come back
+  | 'left' // its worker said goodbye while a run was at work there, or was removed
   | 'failed' // its card failed
   | 'header'; // the machine tried next writes another header
 
 export interface GoneView {
   why: Gone;
-  /** For how long its machine can't go on with it. (`lost`: since the worker went away, not since its run was lost.) */
+  /**
+   * For how long its machine can't go on with it. (`lost`: since the worker went away, not since its run was lost. A film that had no
+   * run at work then stays `away` however long this gets: lostMs is for runs.)
+   */
   goneMs: number;
   /** The next machine: the film goes on there without a stop, or it may (its header is compared first); null: there is none. */
   next: 'yes' | 'compare' | null;
@@ -46,7 +49,7 @@ export function whatNow(v: GoneView, l = goneLimits): 'wait' | 'move' | 'start-a
   /** Less than `ms` in hand; unknown: the player has waited for a missing part for `waitedMs`. */
   const under = (ms: number, waitedMs: number) => (inHandMs !== null ? inHandMs < ms : missingMs !== null && missingMs >= waitedMs);
   if (inHandMs === Infinity) return 'wait';
-  // Only a run that goes on is worth waiting for.
+  // Only a run that goes on is worth waiting for. (Or its worker, when no run was lost: it can be back before one is needed.)
   if (next === 'yes') return why !== 'away' || under(l.moveMs, l.askedMs) ? 'move' : 'wait';
   // The worker may be back in a moment, and to try another machine can end in a start again. (With `away` it also gives up the run there.)
   if ((why === 'away' || why === 'lost') && goneMs < l.waitMs) return 'wait';

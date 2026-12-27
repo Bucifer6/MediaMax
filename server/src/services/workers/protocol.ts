@@ -21,8 +21,8 @@ export interface RunAnswer { jobId: string; do: 'keep' | 'pause' | 'end' }
 export type ServerToWorker =
   /**
    * The first message on every line. `partReports`: this server takes reports from the middle of a hardware test. Older ones
-   * don't say, and don't. `runs`: an answer for each run that the hello has named. Missing: an older server, for which every run
-   * ends with the line, or a hello that named none (WorkerToServer).
+   * don't say, and don't. `runs`: an answer for each run that the hello has named, so an empty list for an empty one. Missing: an
+   * older server, for which every run ends with the line, or a hello without `runs`, or with a list that isn't taken (WorkerToServer).
    */
   | { type: 'welcome'; workerId: string; name: string; partReports?: true; runs?: RunAnswer[] }
   | { type: 'job.start'; jobId: string; args: string[] }

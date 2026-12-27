@@ -1722,6 +1722,8 @@ export class TranscodeJob {
     const next = this.nextMachine(f);
     if (next?.how === 'yes') {
       this.moveTo(next.pos, msg);
+      // What has failed before says nothing about that machine: it gets all of its tries.
+      f.rule.ok();
       // With one header it begins anew there (dropUnsent).
       this.start(this.oneHeader ? f.asked : resumeAt);
       return true;
@@ -2661,14 +2663,19 @@ export class TranscodeJob {
     f.lastSkipAt = f.gapSince = -Infinity;
   }
 
-  /** Whether the worker that converts the film is gone, and how. null: it is there, or the film is converted here. */
+  /**
+   * Whether the worker that converts the film is gone, and how. null: it is there, or the film is converted here. `lost` is for a run
+   * that ended because its worker went, or that was away for too long (lookAtMachine). A film that had none at work is only `away`,
+   * however long that takes.
+   */
   private workerGone(f: FilmState): 'away' | 'lost' | 'left' | null {
     const { proc, entry: { workerId } } = this;
     if (!workerId) return null;
     if (!this.exited) return proc?.away ? (proc.away === 'line' ? 'away' : 'left') : null;
     if (workerOnline(workerId)) return null;
     // (After a goodbye also when its run is over by now.)
-    return f.gone?.why === 'left' || !workerPaired(workerId) ? 'left' : 'lost';
+    if (f.gone?.why === 'left' || !workerPaired(workerId)) return 'left';
+    return f.gone?.why === 'lost' || proc?.lost ? 'lost' : 'away';
   }
 
   /** The film's worker goes or is back: `gone` begins or ends. (Not when the film can't stay there anyway.) */
@@ -2676,6 +2683,8 @@ export class TranscodeJob {
     if (f.gone?.why === 'failed' || f.gone?.why === 'header') return;
     const { proc, entry } = this;
     const why = this.workerGone(f);
+    // (Its worker is there. A run that was lost before says nothing about the next time that it goes.)
+    if (!why && proc?.lost) this.proc = null;
     if (why && f.gone) f.gone.why = why;
     else if (why) {
       // (Of a run that was at work the registry says so.)
@@ -2714,7 +2723,8 @@ export class TranscodeJob {
     if (first) gone.missing ??= { n: first.n, ms: now - first.since };
     if (f.gone && !this.exited && gone.ms >= goneLimits.lostMs) {
       this.endRun(f, `its worker has been away for ${goneLimits.lostMs / 1000} s`);
-      gone.why = this.workerGone(f)!;
+      // (After a goodbye it stays with that.)
+      if (gone.why === 'away') gone.why = 'lost';
     }
     // (A quality that the player has left waits until it comes back. And the converter that was ended has to be gone first: until then
     // the card isn't free, neither for the next machine's run nor for a new session.)
@@ -2742,9 +2752,11 @@ export class TranscodeJob {
    */
   private inHandMs(f: FilmState): number | null {
     const { film: who } = this.opts;
+    const has = (n: number) => this.canGoOut(f, n);
+    // Nothing has to be made any more (see giveUpPlace): then it doesn't matter what the player has.
+    if (![...f.waiting].some((r) => r.n < f.total && !has(r.n)) && firstMissing(has, f.asked, f.total) === null) return Infinity;
     // Nobody plays it, or not yet.
     if (!who || this.holdUntil !== null) return null;
-    const has = (n: number) => this.canGoOut(f, n);
     const finished = (from: number) => (firstMissing(has, from, f.total) === null ? Infinity : leadOf(has, from, f.total) * f.limits.seconds * 1000);
     // After a start or a skip it has nothing: that is certain for every player.
     if (who.hand.nothingSent) return finished(f.asked);

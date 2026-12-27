@@ -60,6 +60,27 @@ async function movedTo(fake: ReturnType<typeof fakeConverter>, part: number) {
   await until('the run here', () => fake.runs.length > 0);
   assert.deepEqual(from(fake), [part]);
 }
+/**
+ * So much film is made, and nothing is converted at the moment: the viewer has skipped far ahead and come back, and the run there was
+ * ended when it had made two parts.
+ */
+async function idle(o: Playing) {
+  const film = await playing(o);
+  const { w, who } = film;
+  skip(who, 300);
+  void open(w.job, 300);
+  await gives(w, 300, 301);
+  await goesTo(w.job, who, 0);
+  pass(3000);
+  assert.deepEqual([said(w.job, /ended the run .*the player is somewhere else/).length, w.starts().length, w.killed()], [1, 2, 2]);
+  return film;
+}
+/** The viewer skips to finished film, up to the part `to`, and watches it from there on. */
+async function goesTo(job: Shed['job'], who: FilmFor, first: number, to = first) {
+  skip(who, first);
+  await take(job, who, first, to);
+  who.hand.position(first * 4000, true, 1, filmTiming.now());
+}
 /** What the worker heard about its runs when it came back. */
 const answers = (w: Shed) => w.welcomes().at(-1).runs.map((r: { do: string }) => r.do);
 const MOVED = /^Garage: the worker disconnected; continued on this server's CPU$/;
@@ -124,6 +145,151 @@ test('the next entry is the same worker\'s: the film waits for it, and goes on i
   assert.deepEqual([answers(w), w.job.entry.entryId, w.starts().length, fake.runs.length], [['keep'], 'Garage', 1, 0]);
   await gives(w, 6);
   await ask(w.job, 6);
+});
+
+/* ------------------------------- no run was at work there ------------------------------- */
+
+/** A worker that keeps its runs, and an older one. */
+const BOTH = [{ runs: [] }, {}];
+
+test('nothing was converted when its worker went: with much in hand the film stays there, for 2 s and for longer than 60 s', async () => {
+  for (const hello of BOTH) {
+    const { w, fake, who } = await idle({ seconds: 400, hello });
+    // (An older one says no goodbye.)
+    const ways = [[w.leaves, 2000], [w.leaves, 90_000], ...(hello.runs ? [[w.goodbye, 90_000] as const] : [])] as const;
+    for (const [goes, ms] of ways) {
+      goes();
+      pass(ms);
+      w.returns();
+      pass(1000);
+      assert.deepEqual([w.job.entry.entryId, w.job.info!.hwFallback ?? null, w.job.failed, w.starts().length, fake.runs.length], ['Garage', null, null, 2, 0]);
+    }
+    assert.deepEqual([said(w.job, /no run was at work there/).length, said(w.job, /continued on|goes on at/).length], [ways.length, 0]);
+    // The next run is the worker's as well, when the viewer comes near the part that it begins with.
+    await goesTo(w.job, who, 90);
+    assert.deepEqual(w.first(), [0, 300, 100]);
+  }
+});
+
+test('nothing was converted when its worker went: the film moves when less than 15 s are in hand', async () => {
+  for (const hello of BOTH) {
+    const { w, fake, who } = await idle({ seconds: 400, hello });
+    w.leaves();
+    pass(70_000);
+    await goesTo(w.job, who, 95, 99);
+    pass(5000);
+    assert.deepEqual([from(fake), w.job.entry.entryId], [[], 'Garage'], '15 s are left');
+    pass(500);
+    await movedTo(fake, 100);
+    assert.match(w.job.info!.hwFallback!, MOVED);
+  }
+});
+
+test('nothing was converted when its worker went, and nobody knows what is in hand: 15 s from the first request for a missing part', async () => {
+  for (const hello of BOTH) {
+    const { w, fake, who } = await idle({ seconds: 400, hello, who: player({ handCounts: false }) });
+    w.leaves();
+    // (Right after a skip it is known: only what is finished from there on, which is 20 s here.)
+    await goesTo(w.job, who, 95, 99);
+    pass(70_000);
+    const request = open(w.job, 100);
+    pass(14_500);
+    await stillWaits(request);
+    assert.deepEqual([from(fake), w.job.entry.entryId], [[], 'Garage']);
+    pass(500);
+    await movedTo(fake, 100);
+    assert.match((await answered(request))!, /^part 100 of the run from 100 /);
+  }
+});
+
+test('a run that is lost with its worker, or was away for 60 s: the film moves as soon as it can, however much is in hand', async () => {
+  for (const hello of BOTH) {
+    const { w } = await playing({ seconds: 400, hello, next: [] });
+    const run = procOf(w.job);
+    w.leaves();
+    pass(59_500);
+    assert.deepEqual([run.exited, run.lost], hello.runs ? [false, false] : [true, true]);
+    pass(1000);
+    assert.deepEqual([run.exited, w.job.entry.entryId], [true, 'Garage']);
+    // Another machine is there now.
+    (w.job as unknown as { chain: object[] }).chain.push(softwareTarget());
+    pass(500);
+    assert.equal(w.job.entry.entryId, SOFTWARE_ENTRY);
+  }
+});
+
+test('its run was lost, and the next one wasn\'t needed yet when the worker goes again: that is no lost run any more', async () => {
+  const { w, fake, who } = await playing({ seconds: 400 });
+  await goesTo(w.job, who, 0);
+  w.leaves();
+  w.returns([]);
+  pass(1000);
+  assert.deepEqual([said(w.job, /its run is lost/).length, w.starts().length], [1, 1]);
+  w.leaves();
+  pass(2000);
+  assert.deepEqual([w.job.entry.entryId, w.job.info!.hwFallback ?? null, fake.runs.length], ['Garage', null, 0]);
+});
+
+test('its run comes to finished parts while the worker is away: nothing is lost with that, and the film stays there', async () => {
+  const { w, fake, who } = await playing({ seconds: 24 });
+  skip(who, 100);
+  void open(w.job, 100);
+  await gives(w, 100, 109);
+  skip(who, 97);
+  void open(w.job, 97);
+  pass(500);
+  await gives(w, 97, 99);
+  await goesTo(w.job, who, 97);
+  assert.deepEqual(w.first(), [0, 100, 97]);
+  const run = procOf(w.job);
+  w.leaves();
+  await w.put('list', listOf({ 97: 4, 98: 4, 99: 4 }));
+  pass(5000);
+  assert.deepEqual([run.exited, said(w.job, /it has come to a finished part/).length], [true, 1]);
+  assert.deepEqual([w.job.entry.entryId, fake.runs.length], ['Garage', 0], 'it has 48 s');
+  w.returns([run.jobId]);
+  pass(500);
+  assert.deepEqual(w.first(), [0, 100, 97, 110]);
+});
+
+test('a film that is finished stays where it is when its worker goes, also when nobody knows what is in hand', async () => {
+  const ways: [string, { runs?: string[] }, (w: Shed) => unknown][] = [
+    ['its run is over, as its list says', { runs: [] }, async (w) => {
+      await w.put('list', listOf(Object.fromEntries(Array.from({ length: 10 }, (_, n) => [n, 4]))));
+      pass(500);
+      w.leaves();
+    }],
+    ['its run has only its end left, and counts as lost after 60 s', { runs: [] }, (w) => w.leaves()],
+    ['the same with an older worker, where it is lost at once', {}, (w) => w.leaves()],
+    ['the worker says goodbye', { runs: [] }, (w) => w.goodbye()],
+    ['the worker is removed', { runs: [] }, (w) => reg.deleteWorker(w.worker.id)],
+  ];
+  for (const [what, hello, goes] of ways) {
+    for (const handCounts of [true, false]) {
+      const { w, fake, who } = await playing({ seconds: 24, durationSec: 40, hello, who: player({ handCounts }) });
+      await gives(w, 6, 9);
+      await goes(w);
+      pass(1000);
+      await take(w.job, who, 6, 9);
+      pass(80_000);
+      assert.deepEqual([w.job.entry.entryId, w.job.info!.hwFallback ?? null, w.job.failed, fake.runs.length], ['Garage', null, null, 0], what);
+      assert.equal(said(w.job, /continued on|goes on at/).length, 0, what);
+    }
+  }
+});
+
+test('the end of the film is there, but somebody waits for a part before it: that one is made at the next machine', async () => {
+  const { w, fake, who } = await playing({ seconds: 24, durationSec: 40, who: player({ handCounts: false }) });
+  // (Part 6 was lost on its way.)
+  await gives(w, 7, 9);
+  w.leaves();
+  const request = open(w.job, 6);
+  await take(w.job, who, 7, 9);
+  pass(14_500);
+  await stillWaits(request);
+  pass(500);
+  await movedTo(fake, 6);
+  assert.match((await answered(request))!, /^part 6 of the run from 6 /);
 });
 
 /* ------------------------------------- it moves ------------------------------------- */
@@ -615,6 +781,30 @@ test('while its worker is away a film makes no room, and asks for none', async (
   w.returns(runs.map((run) => run.jobId));
   pass(500);
   assert.deepEqual([standing()[0], w.first()], [true, [0, 0, 100]]);
+});
+
+test('while its worker is away the film still says whether its run is to stand still, and the worker hears that when it is back', async () => {
+  // More than 45 parts ahead only by those that arrive meanwhile.
+  const far = await playing({ seconds: 80 });
+  await gives(far.w, 20, 60);
+  pass(500);
+  assert.deepEqual(far.w.signals(), [], '41 parts');
+  far.w.leaves();
+  await gives(far.w, 61, 70);
+  pass(1000);
+  far.w.returns();
+  assert.deepEqual([answers(far.w), far.w.starts().length], [['pause'], 1]);
+
+  // It stood still, and its player comes near the end of what is made.
+  const near = await playing({ seconds: 80 });
+  await gives(near.w, 20, 70);
+  pass(500);
+  assert.deepEqual(near.w.signals(), ['SIGSTOP']);
+  near.w.leaves();
+  await take(near.w.job, near.who, 20, 55);
+  pass(1000);
+  near.w.returns();
+  assert.deepEqual([answers(near.w), near.w.starts().length], [['keep'], 1]);
 });
 
 test('the part that was being made when its worker went isn\'t timed', async () => {
