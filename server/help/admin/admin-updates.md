@@ -43,7 +43,7 @@ inside the {{product}} program folder.
 - **Same case, background service mode:** setup runs without asking, through a one-off **Vibe update** scheduled task.
 - **The program folder can't be protected, tray app mode** (for example on a drive without permissions, such as exFAT): there is no
   updater task on such a PC. Updates don't install by themselves there, and **Update now** makes Windows ask for permission each time.
-  To change that, install {{product}} under `Program Files`.
+  To change that, uninstall {{product}} (keep your data) and install it again under `Program Files`.
 - If the server does not come back, see `updates\setup.log` in the program folder (or `Setup Log *.txt` in the
   Windows temp folder), or run the setup program from the release page by hand.
 

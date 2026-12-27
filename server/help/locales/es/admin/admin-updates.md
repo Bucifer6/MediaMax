@@ -43,7 +43,7 @@ dentro de la carpeta del programa {{product}}.
 - **Mismo caso, modo de servicio en segundo plano:** el instalador se ejecuta sin preguntar, mediante una tarea programada puntual **Vibe update**.
 - **La carpeta del programa no se puede proteger, modo de app en la bandeja** (por ejemplo, en una unidad sin permisos, como exFAT): en ese PC no hay
   tarea de actualización. Allí las actualizaciones no se instalan solas, y con **Actualizar ahora** Windows pide permiso cada vez.
-  Para cambiarlo, instala {{product}} en `Program Files`.
+  Para cambiarlo, desinstala {{product}} (conserva tus datos) y vuelve a instalarlo en `Program Files`.
 - Si el servidor no vuelve, consulta `updates\setup.log` en la carpeta del programa (o `Setup Log *.txt` en la
   carpeta temporal de Windows), o ejecuta a mano el programa de instalación desde la página de la versión.
 

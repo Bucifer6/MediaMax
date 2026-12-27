@@ -43,7 +43,7 @@ all'interno della cartella del programma {{product}}.
 - **Stesso caso, in modalità servizio in background:** il programma di installazione viene eseguito senza chiedere nulla, tramite un'attività pianificata una tantum **Vibe update**.
 - **La cartella del programma non si può proteggere, in modalità app nell'area di notifica** (per esempio su un'unità senza permessi, come exFAT): su un PC
   così non c'è l'attività di aggiornamento. Lì gli aggiornamenti non si installano da soli e, con **Aggiorna ora**, Windows chiede l'autorizzazione ogni volta.
-  Per cambiarlo, installa {{product}} in `Program Files`.
+  Per evitarlo, disinstalla {{product}} (conservando i tuoi dati) e installalo di nuovo in `Program Files`.
 - Se il server non torna disponibile, guarda `updates\setup.log` nella cartella del programma (oppure `Setup Log *.txt` nella
   cartella temporanea di Windows), oppure esegui a mano il programma di installazione dalla pagina della release.
 

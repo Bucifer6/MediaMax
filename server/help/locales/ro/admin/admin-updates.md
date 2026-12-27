@@ -43,7 +43,7 @@ din folderul programului {{product}}.
 - **Același caz, mod serviciu în fundal:** instalarea rulează fără să întrebe, printr-o sarcină programată unică **Vibe update**.
 - **Folderul programului nu poate fi protejat, mod aplicație în tray** (de exemplu pe un disc fără permisiuni, cum este exFAT): pe un astfel de PC nu există
   sarcina de actualizare. Acolo actualizările nu se instalează singure, iar la **Actualizează acum** Windows cere permisiunea de fiecare dată.
-  Ca să schimbi asta, instalează {{product}} în `Program Files`.
+  Ca să schimbi asta, dezinstalează {{product}} (păstrează-ți datele) și instalează-l din nou în `Program Files`.
 - Dacă serverul nu revine, vezi `updates\setup.log` din folderul programului (sau `Setup Log *.txt` din
   folderul temporar Windows) ori rulează manual programul de instalare de pe pagina versiunii.
 
