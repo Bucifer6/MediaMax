@@ -9,13 +9,15 @@
  *
  * A worker whose hello names its runs keeps them while its line is gone. Its films are away then (RemoteProcess.away), and at
  * its return attach() says of each run whether it goes on. Everything else ends with the line, like all runs of an older worker.
+ *
+ * A card of a worker that is set aside (cardsAside.ts) is tested there, when the server says so: requestCardTest.
  */
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
-import type { HwDetectReport, HwMethodResult, TranscodeWorkerInfo } from '@mediamax/shared';
-import { forgetCards, reportArrived } from '../cardsAside.js';
+import type { HwAccel, HwDetectReport, HwMethodResult, TranscodeWorkerInfo } from '@mediamax/shared';
+import { cardTester, forgetCards, reportArrived, startedOn, type CardRecord, type CardTest } from '../cardsAside.js';
 import { methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
@@ -128,6 +130,7 @@ export function deleteWorker(id: string): boolean {
   forgetCards(`worker:${id}:`);
   const c = connections.get(id);
   connections.delete(id);
+  endCardQuestions(id);
   // (A copy: the end of a run can start the film's next one at once.)
   for (const { workerId, run } of [...jobTokens.values()]) {
     if (workerId !== id) continue;
@@ -187,17 +190,23 @@ function tellRunsOf(id: string, tell: (run: RemoteProcess) => void): void {
 }
 
 /** A worker's line is gone, or is about to be: the films of one that keeps its runs are away, everything else has ended for us. */
-const lineGone = (id: string, why: 'line' | 'goodbye') =>
+function lineGone(id: string, why: 'line' | 'goodbye'): void {
+  endCardQuestions(id);
   tellRunsOf(id, (run) => (run.outlivesLine ? run.goesAway(why) : run.finish(1, null, DISCONNECTED, true)));
+}
 
 /**
  * A worker said hello on its socket: it can take jobs now. Replaces an older connection of the same worker, which may not have
  * closed here yet (its close is ignored then, see detach). Says welcome, and what becomes of the runs that the worker still has:
  * that must be the first word on the new line, so the runs hear of it only after that. Answers whether it keeps its runs.
  */
-export function attach(id: string, { runs, ...hello }: Extract<WorkerToServer, { type: 'hello' }>, send: Connection['send'], close: Connection['close']): boolean {
+export function attach(id: string, { runs, ...said }: Extract<WorkerToServer, { type: 'hello' }>, send: Connection['send'], close: Connection['close']): boolean {
   const named = namedRuns(runs);
+  const hello = { ...said, startId: str(said.startId) ?? undefined };
+  // (Asked before this hello takes the place of its last one. An older worker doesn't say.)
+  const started = !!hello.startId && hello.startId !== records().find((r) => r.id === id)?.hello?.startId;
   connections.get(id)?.close();
+  endCardQuestions(id);
   connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
   update(id, { hello, lastSeenAt: new Date().toISOString() });
   log.info(`Worker ${workerName(id)} connected from ${hello.host} (${hello.platform}/${hello.arch}, ffmpeg ${hello.ffmpegVersion ?? '?'})`);
@@ -213,6 +222,7 @@ export function attach(id: string, { runs, ...hello }: Extract<WorkerToServer, {
     // One of an older worker ended when that lost its last line.
     else run.finish(1, null, DISCONNECTED, true);
   });
+  if (started) startedOn(id);
   return !!named;
 }
 
@@ -235,6 +245,7 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
   const present = connections.get(id);
   const c = !line || present?.send === line ? present : undefined;
   if (m.type === 'detecting' && c) c.detecting = m.running;
+  if (m.type === 'card.tested' && c) cardAnswer(id, m);
   if (m.type === 'goodbye' && c && !c.leaving) {
     c.leaving = true;
     log.info(`Worker ${workerName(id)} says goodbye`);
@@ -357,6 +368,50 @@ export function requestDetection(id: string): boolean {
   c.detecting = true;
   c.send({ type: 'detect' });
   return true;
+}
+
+/** How long a worker has for its answer about one card. (It can be in the middle of a hardware test, which comes first.) */
+export const cardTestTiming = { answerMs: 60_000 };
+/** The cards that workers have been asked about and haven't answered for yet. */
+const cardQuestions = new Set<{ workerId: string; hwAccel: HwAccel; deviceKey: string; end: (result: CardTest) => void }>();
+
+/**
+ * Have a worker test one card, by the names that its report has for it. An older worker can only test everything, and so can a newer one
+ * when its report has no key for the card. (That is no "detecting" here, as when somebody has asked for it: the worker says so itself.)
+ */
+export function requestCardTest(id: string, { hwAccel, deviceKey }: Pick<CardRecord, 'hwAccel' | 'deviceKey'>): Promise<CardTest> {
+  const c = readyConnection(id);
+  if (!c) return Promise.resolve('unreachable');
+  if (c.hello.cardTests !== true || deviceKey === null) {
+    c.send({ type: 'detect' });
+    return Promise.resolve('byReport');
+  }
+  return new Promise((resolve) => {
+    const end = (result: CardTest) => {
+      clearTimeout(timer);
+      cardQuestions.delete(asked);
+      resolve(result);
+    };
+    const asked = { workerId: id, hwAccel, deviceKey, end };
+    const timer = setTimeout(end, cardTestTiming.answerMs, 'busy').unref();
+    cardQuestions.add(asked);
+    c.send({ type: 'detect', card: { hwAccel, deviceKey } });
+  });
+}
+cardTester.there = requestCardTest;
+
+/** Nothing more comes on the line on which a worker was asked. */
+function endCardQuestions(id: string): void {
+  for (const asked of cardQuestions) if (asked.workerId === id) asked.end('unreachable');
+}
+
+/** A worker says what has come of the test of a card. Only what it was asked about counts, and only an answer that we know. */
+function cardAnswer(id: string, { card, result, error }: Extract<WorkerToServer, { type: 'card.tested' }>): void {
+  if (result !== 'works' && result !== 'fails' && result !== 'busy') return;
+  for (const asked of cardQuestions) {
+    if (asked.workerId !== id || asked.hwAccel !== card?.hwAccel || asked.deviceKey !== card.deviceKey) continue;
+    asked.end(result === 'busy' ? 'busy' : { works: result === 'works', error: result === 'works' ? null : str(error) });
+  }
 }
 
 /* -------------------------------- jobs -------------------------------- */

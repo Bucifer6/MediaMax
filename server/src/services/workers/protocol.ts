@@ -10,12 +10,15 @@
  *  - withCudaIndex and withInputProtocols (worker): what it puts into a command it has agreed to.
  */
 import path from 'node:path';
-import type { HwDetectReport } from '@mediamax/shared';
+import type { HwAccel, HwDetectReport } from '@mediamax/shared';
 import { trimTrailingSlashes } from '../../util/misc.js';
 import { vendorFromName } from '../hwaccel.js';
 
 /** What becomes of a run that a worker still had when it came back: it goes on, stands still (its film has enough for now) or ends. */
 export interface RunAnswer { jobId: string; do: 'keep' | 'pause' | 'end' }
+
+/** One card, by the names that its computer's own hardware report has for it. */
+export interface NamedCard { hwAccel: HwAccel; deviceKey: string }
 
 /** Server → worker. */
 export type ServerToWorker =
@@ -28,7 +31,11 @@ export type ServerToWorker =
   | { type: 'job.start'; jobId: string; args: string[] }
   /** `atWork`: something of the run has arrived, so its source is open. Older servers don't say. */
   | { type: 'job.signal'; jobId: string; signal: 'SIGSTOP' | 'SIGCONT' | 'SIGKILL' | 'SIGTERM'; atWork?: boolean }
-  | { type: 'detect' }
+  /**
+   * Detect hardware. `card`: only try whether this one works, and answer with `card.tested`. (For a worker whose hello has `cardTests`.
+   * An older one doesn't know it, and runs its whole test.)
+   */
+  | { type: 'detect'; card?: NamedCard }
   | { type: 'ping' };
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
@@ -36,8 +43,9 @@ export type WorkerToServer =
   /**
    * `runs`: this worker's runs go on while its line is gone, and these (their `jobId`) it still has, also those whose converter has
    * ended meanwhile. Missing: an older worker, whose runs all end with the line.
+   * `startId`: another one at each start of the program, the same when it only connects again. `cardTests`: it can test a single card.
    */
-  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[] }
+  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean }
   | { type: 'job.started'; jobId: string }
   | { type: 'job.stderr'; jobId: string; data: string }
   | { type: 'job.exit'; jobId: string; code: number | null; signal: string | null }
@@ -47,6 +55,8 @@ export type WorkerToServer =
   /** The worker leaves on purpose, and is about to close its line. Older ones only close it. */
   | { type: 'goodbye' }
   | { type: 'detecting'; running: boolean }
+  /** What has come of the test of one card. 'busy': it couldn't be tried just now. */
+  | { type: 'card.tested'; card: NamedCard; result: 'works' | 'fails' | 'busy'; error: string | null }
   | { type: 'pong' };
 
 /** API paths under the server's base URL. */

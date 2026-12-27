@@ -8,7 +8,8 @@
  * driver starts everything afresh.
  *
  * The first half is pure. The second keeps the list, in memory and in the settings, and has the cards tested while they are watched
- * (watchCardsAside). Who tests them is said in cardTester: hwdetect.ts for this server's.
+ * (watchCardsAside). Who tests them is said in cardTester: hwdetect.ts for this server's, workers/registry.ts for those of a worker,
+ * which is asked. The times are kept here for all of them.
  */
 import path from 'node:path';
 import type { HwAccel, HwDetectReport } from '@mediamax/shared';
@@ -53,11 +54,17 @@ export interface CardRecord {
 /** `film` can be an address here: that is only compared, never kept (setAside). `computer`: the name of the worker it is in (null: this server). */
 export type FailedCard = Pick<CardRecord, 'key' | 'hwAccel' | 'deviceKey' | 'name' | 'driverVersion' | 'why' | 'film' | 'reportRanAt'> & { computer: string | null };
 
-/** 'busy': it couldn't be tried just now, as when there is no free place on it. 'unreachable': its computer is offline. */
-export type CardTest = { works: boolean; error: string | null } | 'busy' | 'unreachable';
+/**
+ * 'busy': it couldn't be tried just now, as when there is no free place on it. 'unreachable': its computer is offline. 'byReport': its
+ * computer can't test one card alone and tests everything now. What that finds out comes with its report (reportArrived).
+ */
+export type CardTest = { works: boolean; error: string | null } | 'busy' | 'unreachable' | 'byReport';
 
-/** When a card is tested: `stepsMs` after it has failed, then every `thenMs`. (Chosen, not measured: to be changed here.) */
-export const retestTiming = { stepsMs: [0, 60_000, 300_000, 1_800_000], thenMs: 3_600_000, busyMs: 300_000, dayMs: 86_400_000, holdMs: 3_600_000, maxHoldMs: 86_400_000 };
+/**
+ * When a card is tested: `stepsMs` after it has failed, then every `thenMs`. `wholeStepsMs`: where each time everything is tested, which
+ * keeps a computer busy for a minute or more. (Chosen, not measured: to be changed here.)
+ */
+export const retestTiming = { stepsMs: [0, 60_000, 300_000, 1_800_000], wholeStepsMs: [0, 1_800_000], thenMs: 3_600_000, busyMs: 300_000, dayMs: 86_400_000, holdMs: 3_600_000, maxHoldMs: 86_400_000 };
 
 /* ------------------------------- the rules ------------------------------- */
 
@@ -77,8 +84,9 @@ export function cardFailed(was: CardRecord | undefined, card: FailedCard, now: n
 export function cardTested(was: CardRecord, result: CardTest, now: number): CardRecord {
   if (was.since === null || result === 'unreachable') return was;
   if (result === 'busy') return { ...was, nextAt: now + retestTiming.busyMs };
-  if (result.works) return { ...was, since: null, nextAt: null, heldUntil: null, passedAt: now };
-  const next = retestTiming.stepsMs.map((ms) => was.since! + ms).find((at) => at > now);
+  if (typeof result === 'object' && result.works) return { ...was, since: null, nextAt: null, heldUntil: null, passedAt: now };
+  const steps = result === 'byReport' ? retestTiming.wholeStepsMs : retestTiming.stepsMs;
+  const next = steps.map((ms) => was.since! + ms).find((at) => at > now);
   return { ...was, tests: was.tests + 1, nextAt: next ?? now + retestTiming.thenMs };
 }
 
@@ -205,8 +213,9 @@ function learned(c: CardRecord, result: CardTest, test: string) {
   if (now === c) return;
   cards().set(c.key, now);
   store();
+  const why = typeof result === 'object' ? result.error : result === 'busy' ? 'it couldn\'t be tried just now' : 'its computer tests everything now, and its report will say more';
   if (now.since === null) back(c, `is used again: it has passed ${test}`);
-  else log.debug(`${c.name} (${c.key}) stays set aside: ${result === 'busy' ? 'it couldn\'t be tried just now' : (result as { error: string | null }).error}. Its next test is at ${new Date(now.nextAt!).toISOString()}`);
+  else log.debug(`${c.name} (${c.key}) stays set aside: ${why}. Its next test is at ${new Date(now.nextAt!).toISOString()}`);
 }
 
 /**
@@ -248,6 +257,13 @@ const LOOK_MS = 60_000;
 /** Start the tests that are due, while the cards are watched. */
 let look = () => {};
 
+/** Vibe has started on a computer (null: this server): its cards that are set aside are tested now, unless they are held. */
+export function startedOn(workerId: string | null): void {
+  const now = Date.now();
+  for (const c of cardsAside(workerId)) cards().set(c.key, cardAtStart(c, now));
+  look();
+}
+
 /** Vibe has started: from now on the cards that are set aside are tested whenever it is time. Call what this answers to end it. */
 export function watchCardsAside(): () => void {
   let timer: NodeJS.Timeout | undefined;
@@ -277,10 +293,8 @@ export function watchCardsAside(): () => void {
     }
     if (waiting.length) timer = setTimeout(mine, Math.min(LOOK_MS, ...waiting.map((w) => w.inMs).filter((ms) => ms > 0))).unref();
   };
-  const start = Date.now();
-  for (const c of cardsAside(null)) cards().set(c.key, cardAtStart(c, start));
   look = mine;
-  mine();
+  startedOn(null);
   return () => {
     if (look === mine) look = () => {};
     clearTimeout(timer);

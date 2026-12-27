@@ -10,11 +10,12 @@ import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { HwDetectReport } from '@mediamax/shared';
 import { config } from '../config.js';
+import { newId } from '../util/ids.js';
 import { logger } from '../util/log.js';
 import { keyedFetch } from '../util/net.js';
 import { workerOption } from './mode.js';
 import { converterStart, pauseWay, pausing, usableWay, type PauseControl } from '../services/pauseControl.js';
-import { WORKER_API, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { WORKER_API, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type NamedCard, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 
 const log = logger('worker');
 
@@ -45,7 +46,9 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   }
   const base = trimBase(server);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
-  const { detectHardware, onHardwareTest, watchHardware } = await import('../services/hwdetect.js');
+  const { detectHardware, onHardwareTest, testCard, watchHardware } = await import('../services/hwdetect.js');
+  /** Tells the server that this is another start of the program, and not only another connection. */
+  const startId = newId();
   /** `atWork`: something of it has arrived at the server, which alone can see that. */
   const jobs = new Map<string, { p: ChildProcess; pause: PauseControl; atWork: boolean }>();
   const sandbox = path.join(config.dataDir, 'worker-jobs');
@@ -116,6 +119,14 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     if (report) log.info(`Hardware detection: ${report.recommendation.reason}`);
   };
 
+  /** Try one card that the server has set aside. The server only names it: where it is, and how it is tried, this computer's own report says. */
+  const tryCard = async ({ hwAccel, deviceKey }: NamedCard) => {
+    const card = { hwAccel, deviceKey };
+    const r = await testCard(card).catch((e: unknown) => ({ works: false, error: (e as Error).message }));
+    if (typeof r === 'string') send({ type: 'card.tested', card, result: 'busy', error: null });
+    else send({ type: 'card.tested', card, result: r.works ? 'works' : 'fails', error: r.error });
+  };
+
   const startJob = (jobId: string, args: string[]) => {
     const way = usableWay(config.ffmpeg, pauseWay({ platform, remote: false, mode: 'transcode' }));
     const start = converterStart(args, way);
@@ -168,7 +179,11 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         break;
       }
       case 'ping': send({ type: 'pong' }); break;
-      case 'detect': void detect(true); break;
+      case 'detect':
+        if (!m.card) void detect(true);
+        // (Without a name for it there is nothing to look up.)
+        else if (typeof m.card.deviceKey === 'string' && m.card.deviceKey) void tryCard(m.card);
+        break;
       case 'job.start': if (Array.isArray(m.args)) startJob(m.jobId, m.args); break;
       case 'job.signal': {
         const job = jobs.get(m.jobId);
@@ -231,7 +246,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     sock.onopen = () => {
       if (ws !== sock) return;
       backoff = 1000;
-      send({ type: 'hello', key, version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: ffmpegVersionString(), serverUrl: base, detecting });
+      send({ type: 'hello', key, version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: ffmpegVersionString(), serverUrl: base, detecting, startId, cardTests: true });
     };
     sock.onmessage = (ev) => {
       if (ws !== sock) return;

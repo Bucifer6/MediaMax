@@ -7,7 +7,7 @@ Another computer's GPU (or CPU) can transcode for a Vibe server. The other compu
 server ── WebSocket (worker connects out) ── worker
    ▲  welcome, job.start {args}, job.signal, detect │
    │  hello, job.stderr, job.exit, job.alive,        │
-   │  detecting, goodbye                             │
+   │  detecting, card.tested, goodbye                │
    │                                                 ▼
    │  GET  /api/v1/workers/media/<job token>  ◄── ffmpeg reads the film (range requests)
    └─ PUT  /api/v1/workers/out/<job token>/…  ◄── ffmpeg uploads ff.m3u8, segN.ts|m4s, init.mp4
@@ -102,6 +102,26 @@ What happens depends on the worker's first message (`hello`). A worker that can 
 - A list of more than 1000 names, or with a name of more than 200 characters, is not taken: that worker counts as an older one.
   The whole `hello` must also fit into one message of 64 KiB (1000 names of 30 characters do). A longer one closes the connection
   before it is read, so such a worker doesn't get in at all.
+
+## When a graphics card is set aside
+
+A card that is set aside gets no conversions until it has passed a test of its own. The server keeps the times: at once, after 1, 5 and
+30 minutes, then every hour, and whenever Vibe starts on the card's computer. (One that fails in another film within a day of passing
+has to wait for an hour first, then twice as long each time.) The worker only tests, and answers.
+
+- **The question** is a `detect` that names one card (`card`: the method, and the key that the worker's own report has for the card).
+  Nothing else comes from the server, no command, path or number: the worker looks the card up in its last report and does one short
+  conversion on it, as its hardware test would. That waits for a hardware test that is running.
+- **The answer** is `card.tested`: `works`, `fails` (also for a card that isn't in its report) or `busy`, as when an NVIDIA card has no
+  free place. After `busy`, or without an answer within 60 s, the server asks again 5 minutes later. The report stays as it is, and so do
+  the figures of the worker's other devices. An answer that the server hasn't asked for changes nothing.
+- **A start of Vibe** shows in the worker's first message: `startId` is another one each time the program starts. When the worker only
+  connects again, or the server has been restarted, it is the same, and nothing is tested because of that.
+- **While the worker is gone** nothing is asked and nothing counts as failed, also when its line closes in the middle of a test. A test
+  that is due runs within a minute after it is back.
+- **Workers up to 1.0.61** can't test a single card (their first message has no `cardTests`). They run their whole hardware test, which
+  takes about a minute, so only at once, after 30 minutes and then every hour. A new report in which the card works brings it back. When
+  such a worker starts, the server can't tell that from a new connection.
 
 ## When a worker is too slow
 

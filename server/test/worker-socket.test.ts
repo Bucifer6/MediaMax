@@ -209,7 +209,7 @@ interface Link {
   converter: Socket | null;
   closed: boolean;
   /** What the worker has said. */
-  heard: { type: string; detecting?: boolean; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null }[];
+  heard: { type: string; detecting?: boolean; startId?: string; cardTests?: boolean; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null }[];
 }
 
 /**
@@ -233,7 +233,7 @@ const WORKER = `
   }
   if (o.answer) Object.assign((await import('./src/services/pauseControl.ts')).answerTiming, o.answer);
   if (o.report) (await import('./src/services/transcoder.ts')).setDetectReport(o.report);
-  if (o.cards || o.hangs) {
+  if (o.cards || o.hangs || o.tries) {
     const { askTool } = await import('./src/util/tool.ts');
     const { hardwareTest } = await import('./src/services/hwdetect.ts');
     const { run } = hardwareTest;
@@ -243,6 +243,10 @@ const WORKER = `
       return structuredClone(o.cards);
     };
     if (o.hangs) hardwareTest.run = async (args) => (args.includes(o.hangs) ? { ok: false, error: 'Timed out after 20s', fps: null, timedOut: true } : run(args));
+    if (o.tries) hardwareTest.run = async (args) => {
+      console.log('Tries ' + args.join(' '));
+      return o.tries[args.find((a) => a in o.tries)];
+    };
   }
   const { runWorker, workerTiming } = await import('./src/worker/main.ts');
   Object.assign(workerTiming, o.timing);
@@ -256,9 +260,10 @@ const WORKER = `
  * `platform`: the system it pauses them for; `timing`: its limits (workerTiming); `answer`: how long they may take to answer
  * the pause key (answerTiming); `report`: what its last hardware detection has found; `cards`: its graphics cards, if not
  * those of this computer (it says each time that it asks for them), and `cardsMs`: how long that takes a program; `reportTo`: where
- * the server sends such a report on to; `hangs`: the encoder at which they hang.
+ * the server sends such a report on to; `hangs`: the encoder at which they hang; `tries`: what comes out of a test on the card that this
+ * argument names (it says each time what it tries, and there is no converter then).
  */
-async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string }) {
+async function program(o: { handshake?: (n: number) => boolean; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object> }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -597,6 +602,55 @@ test('a worker with a stored report compares its cards once, not at each connect
   await w.until('the report once more', () => w.reports.length === 2);
   await sleep(500);
   assert.deepEqual([askedForCards(w), w.links.flatMap(detection).includes(true)], [1, false], 'and nothing was tested');
+});
+
+test('asked about one card, a worker tries that one, answers, and sends no report', async () => {
+  const report = tested('1');
+  const answer = { error: null, fps: null, timedOut: false };
+  const [NO, FULL] = ['Cannot load the driver', '[h264_nvenc @ 0x55] OpenEncodeSessionEx failed: out of memory (10): (no details)'];
+  const tries = { 'cuda=cu:0': { ...answer, ok: false, error: NO, stderr: NO }, 'cuda=cu:1': { ...answer, ok: true } };
+  const w = await program({ report, cards: report.devices, tries, timing: { silenceMs: 60_000 }, onHello: welcome });
+  const [link] = w.links;
+  await w.until('the report it has', () => w.reports.length === 1);
+  w.reports[0]();
+  await w.until('the look at its cards', () => askedForCards(w) === 1);
+  const [broken, works] = report.methods.map(({ hwAccel, deviceKey }) => ({ hwAccel, deviceKey }));
+  const gone = { ...works, deviceKey: 'pci:0000:09:00.0' };
+  const said = () => link.heard.filter((m) => m.type === 'card.tested').map(({ type: _type, ...m }) => m);
+  const tried = () => [...w.said().matchAll(/^Tries .*(cuda=cu:\d).* -c:v (\w+)/gm)].map(([, on, encoder]) => [on, encoder]);
+  say(link, { type: 'detect', card: works });
+  await w.until('its answer', () => said().length === 1);
+  assert.deepEqual([said()[0], tried()], [{ card: works, result: 'works', error: null }, [['cuda=cu:1', 'h264_nvenc']]]);
+  say(link, { type: 'detect', card: broken });
+  // One that its last hardware test doesn't know, and what names no card.
+  say(link, { type: 'detect', card: gone });
+  say(link, { type: 'detect', card: { hwAccel: 'nvenc', deviceKey: null } });
+  say(link, { type: 'detect', card: { hwAccel: 'nvenc', deviceKey: '' } });
+  await w.until('its answers', () => said().length === 3);
+  await sleep(500);
+  assert.deepEqual(said().slice(1), [{ card: broken, result: 'fails', error: NO }, { card: gone, result: 'fails', error: 'It isn\'t among the cards of the last hardware test' }]);
+  assert.deepEqual(tried().slice(1), [['cuda=cu:0', 'h264_nvenc']]);
+  assert.deepEqual([w.reports.length, detection(link)], [1, [false]], 'no report, and no word of a hardware test');
+
+  // No free place on it: that says nothing about the card.
+  const full = await program({ report, cards: report.devices, tries: { 'cuda=cu:1': { ...answer, ok: false, error: 'Conversion failed!', stderr: FULL } }, timing: { silenceMs: 60_000 }, onHello: welcome });
+  await full.until('the report it has', () => full.reports.length === 1);
+  say(full.links[0], { type: 'detect', card: works });
+  await full.until('its answer', () => full.links[0].heard.some((m) => m.type === 'card.tested'));
+  assert.deepEqual(full.links[0].heard.find((m) => m.type === 'card.tested'), { type: 'card.tested', card: works, result: 'busy', error: null });
+});
+
+test('its startId stays the same over connections', async () => {
+  const w = await program({ timing: { silenceMs: 60_000 } });
+  await w.until('the hello', () => w.links[0].heard.length > 0);
+  w.links[0].raw.destroy();
+  await w.until('its next hello', () => w.links[1]?.heard.length > 0);
+  const [first, second] = w.links.map((l) => l.heard[0]);
+  assert.match(first.startId!, /^[\w-]{16,}$/);
+  assert.deepEqual([second.startId, first.cardTests, second.cardTests], [first.startId, true, true]);
+  const again = await program({ timing: { silenceMs: 60_000 } });
+  await again.until('the hello', () => again.links[0].heard.length > 0);
+  assert.notEqual(again.links[0].heard[0].startId, first.startId, 'another one at the next start');
 });
 
 const noCards = noFfmpeg || (process.platform === 'darwin' && 'macOS has no cards to choose from') || lacking('h264_nvenc');

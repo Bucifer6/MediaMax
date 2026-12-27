@@ -1,6 +1,7 @@
 // A graphics card that fails in a film is set aside: no new conversion is given to it until it has passed a test of its own, and its
 // computer's processor works in its place. When it is tested again, what the list of entries makes of it, what is remembered, and
-// what brings a card back. (Stand-ins take the place of the converter; the first tests are about time alone.)
+// what brings a card back; how a worker is asked about its own. (Stand-ins take the place of the converter, and the test plays the
+// worker's line; the first tests are about time alone.)
 import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,6 +12,7 @@ import type { CardRecord, CardTest, FailedCard } from '../src/services/cardsAsid
 import type { RunResult } from '../src/services/hwdetect.ts';
 import type { WorkKind } from '../src/services/keepUp.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
+import type { ServerToWorker, WorkerToServer } from '../src/services/workers/protocol.ts';
 
 const { buildApp } = await import('../src/app.ts');
 const { db } = await import('../src/db.ts');
@@ -54,6 +56,13 @@ test('at once, after 1, 5 and 30 minutes, then every hour', () => {
   for (let i = 0; i < 6; i++) { at.push((c.nextAt! - T0) / MIN); c = cardTested(c, NO, c.nextAt!); }
   assert.deepEqual(at, [0, 1, 5, 30, 90, 150]);
   assert.deepEqual([c.since, c.tests], [T0, 6]);
+});
+
+test('on a computer that can only test everything: at once, after 30 minutes, then every hour', () => {
+  let c = cardFailed(undefined, CARD, T0);
+  const at: number[] = [];
+  for (let i = 0; i < 4; i++) { at.push((c.nextAt! - T0) / MIN); c = cardTested(c, 'byReport', c.nextAt!); }
+  assert.deepEqual([at, c.since, c.tests], [[0, 30, 90, 150], T0, 4]);
 });
 
 test('fails in another film within a day of passing: 1, 2, 4 hours; never more than 24', () => {
@@ -660,16 +669,16 @@ if (process.platform !== 'darwin') {
 const FILM: WorkKind = { codec: 'h264', above1080: false, hdr: false, burnIn: false };
 const flush = () => new Promise((r) => setImmediate(r));
 
-/** Vibe is running, by a clock that the test moves on. `answers`: what comes out when a card is tested. */
-function running(t: TestContext, answers: (c: CardRecord) => CardTest | Promise<CardTest>) {
+/** Vibe is running, by a clock that the test moves on. `answers`: what comes out when a card is tested, if that isn't done as ever. */
+function running(t: TestContext, answers?: (c: CardRecord) => CardTest | Promise<CardTest>) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: T0 });
   const usual = { ...cardTester };
   const tested: [string, number][] = [];
   const asks = async (c: CardRecord) => {
     tested.push([c.key, (Date.now() - T0) / MIN]);
-    return answers(c);
+    return answers!(c);
   };
-  Object.assign(cardTester, { here: asks, there: (_: string, c: CardRecord) => asks(c) });
+  if (answers) Object.assign(cardTester, { here: asks, there: (_: string, c: CardRecord) => asks(c) });
   let stop = watchCardsAside();
   t.after(() => {
     stop();
@@ -845,6 +854,253 @@ test('a removed computer leaves nothing behind', (t) => {
   assert.ok(reg.deleteWorker(gone));
   assert.deepEqual([cardsAside(gone), kept(`worker:${gone}:pci:a`)], [[], undefined]);
   assert.deepEqual([cardsAside(stays).length, cardsAside(null).length], [1, 1]);
+});
+
+/* ------------------------------- a worker's cards ------------------------------- */
+
+const NAMED = { hwAccel: 'nvenc' as const, deviceKey: 'pci:a' };
+const ASKED = { type: 'detect', card: NAMED };
+const YES_THERE = { result: 'works' as const, error: null };
+const NO_THERE = { result: 'fails' as const, error: 'Cannot load the driver' };
+type Told = Pick<Extract<WorkerToServer, { type: 'card.tested' }>, 'result' | 'error'>;
+
+/** A worker with a card that fails, whose line the test plays. `hello`: what its hello says of tests; that of an older one, nothing. */
+function computer(t: TestContext, hello: { startId?: string; cardTests?: boolean } = { startId: 'one', cardTests: true }) {
+  const { id } = reg.createWorker('Attic').worker;
+  t.after(() => reg.deleteWorker(id));
+  /** All that the server has asked it, on whichever line. */
+  const asked: ServerToWorker[] = [];
+  const w = {
+    id, asked, card: { ...CARD, key: `worker:${id}:pci:a`, computer: 'Attic' } as FailedCard,
+    /** What it says of each card as soon as it is asked about it. null: nothing. */
+    answers: null as Told | null,
+    says: (m: object, line?: (m: ServerToWorker) => void) => reg.onWorkerMessage(id, { type: 'card.tested', card: NAMED, ...m } as WorkerToServer, line),
+    /** It connects, for the first time or again. Gives its line, and what ends that. */
+    comes: (more = hello, registry = reg) => {
+      const line = (m: ServerToWorker) => {
+        if (m.type === 'welcome') return;
+        asked.push(m);
+        if (w.answers) queueMicrotask(() => registry.onWorkerMessage(id, { type: 'card.tested', card: NAMED, ...w.answers! }, line));
+      };
+      registry.attach(id, { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://127.0.0.1:1', ...more }, line, () => {});
+      return { line, goes: () => registry.detach(id, line) };
+    },
+    detecting: () => reg.listWorkers().find((x) => x.id === id)!.detecting,
+  };
+  return w;
+}
+
+test('a worker is asked about that card alone, and its answer brings the card back', async (t) => {
+  const { pass } = running(t);
+  const w = computer(t);
+  w.comes();
+  const devices = [w.card.key, `worker:${w.id}:cpu`, `worker:${w.id}:pci:b`, 'local:pci:a'];
+  const learned = () => devices.map((d) => speedMemory.level(d, FILM, 1).faster);
+  for (const d of devices) speedMemory.learn(d, FILM, { faster: true }, 1, 1080);
+  t.after(() => speedMemory.clear());
+  failedIn(t, w.card);
+  assert.deepEqual([w.asked, w.detecting()], [[ASKED], false], 'nobody is told of a hardware test');
+  const state = () => [isAside(w.card.key), kept(w.card.key)!.tests, (kept(w.card.key)!.nextAt! - T0) / MIN];
+  w.says(NO_THERE);
+  await flush();
+  assert.deepEqual(state(), [true, 1, 1]);
+  await pass(1);
+  w.says({ result: 'busy', error: null });
+  await flush();
+  assert.deepEqual([w.asked.length, state()], [2, [true, 1, 6]], 'it couldn\'t be tried just now');
+  await pass(5);
+  assert.deepEqual([w.asked, learned()], [[ASKED, ASKED, ASKED], [true, true, true, true]]);
+  w.says(YES_THERE);
+  await flush();
+  assert.deepEqual([isAside(w.card.key), learned()], [false, [false, true, true, true]], 'the figures of the others stay');
+});
+
+test('a new start tests at once, a new connection doesn\'t', async (t) => {
+  const { pass } = running(t);
+  const w = computer(t);
+  w.answers = NO_THERE;
+  const first = w.comes();
+  failedIn(t, w.card);
+  await pass(40);
+  assert.equal(w.asked.splice(0).length, 4, 'at once, after 1, 5 and 30 minutes');
+  first.goes();
+  w.comes();
+  w.comes();
+  await pass(2);
+  assert.deepEqual(w.asked, []);
+  // This server starts again: nothing has started on the worker. (A fresh copy of the module, with the same database.)
+  const restarted: typeof reg = await import('../src/services/workers/registry.ts?restart');
+  w.comes(undefined, restarted);
+  await pass(2);
+  assert.deepEqual(w.asked, []);
+  w.comes({ startId: 'two', cardTests: true }, restarted);
+  assert.deepEqual(w.asked.splice(0), [ASKED]);
+  await flush();
+  // One that is held has to wait all the same.
+  w.answers = YES_THERE;
+  await pass(60);
+  assert.deepEqual([w.asked.splice(0).length, isAside(w.card.key)], [1, false]);
+  failedIn(t, { ...w.card, film: IN_ANOTHER.film });
+  w.comes({ startId: 'three', cardTests: true }, restarted);
+  await pass(59);
+  assert.deepEqual(w.asked, []);
+  await pass(1);
+  assert.deepEqual([w.asked.length, isAside(w.card.key)], [1, false]);
+});
+
+test('a startId that isn\'t text says nothing, and no more than 300 characters of one are kept', async (t) => {
+  running(t);
+  const w = computer(t);
+  w.comes().goes();
+  failedIn(t, w.card);
+  /** How often it has been asked by the time that it is connected. */
+  const comesAs = async (startId: unknown) => {
+    const { goes } = w.comes({ startId: startId as string, cardTests: true });
+    goes();
+    await flush();
+    return w.asked.splice(0).length;
+  };
+  const long = 'x'.repeat(5000);
+  assert.deepEqual([await comesAs({ a: 1 }), await comesAs(7), await comesAs(''), await comesAs(long), await comesAs(long)], [0, 0, 0, 1, 0]);
+  const { hello } = getKv<{ id: string; hello: { startId: string } }[]>('transcodeWorkers', []).find((x) => x.id === w.id)!;
+  assert.equal(hello.startId.length, 300);
+});
+
+test('offline: nothing is sent and nothing counts; due when it is back', async (t) => {
+  const { pass } = running(t);
+  const w = computer(t);
+  w.comes().goes();
+  failedIn(t, w.card);
+  const untouched = kept(w.card.key);
+  assert.deepEqual([untouched!.tests, untouched!.nextAt], [0, T0]);
+  await pass(120);
+  assert.deepEqual([w.asked, kept(w.card.key)], [[], untouched]);
+  const line = w.comes();
+  await pass(1);
+  assert.equal(w.asked.splice(0).length, 1);
+  // Its line closes in the middle of the test.
+  line.goes();
+  await pass(10);
+  assert.deepEqual([w.asked, kept(w.card.key)], [[], untouched]);
+  w.answers = YES_THERE;
+  w.comes();
+  await pass(1);
+  assert.deepEqual([w.asked.length, isAside(w.card.key)], [1, false]);
+});
+
+test('what a worker says of a card, and when it says nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = computer(t);
+  const asks = () => reg.requestCardTest(w.id, NAMED);
+  assert.deepEqual([await asks(), w.asked], ['unreachable', []]);
+  const { goes } = w.comes();
+  const told = (m: object) => {
+    const answer = asks();
+    w.says(m);
+    return answer;
+  };
+  assert.deepEqual([await told(YES_THERE), await told(NO_THERE), await told({ result: 'busy', error: null })], [YES, NO, 'busy']);
+  assert.deepEqual(await told({ result: 'fails', error: 'x'.repeat(5000) }), { works: false, error: 'x'.repeat(300) });
+  assert.deepEqual(await told({ result: 'fails', error: { a: 1 } }), { works: false, error: null });
+
+  let silent: CardTest | null = null;
+  void asks().then((r) => (silent = r));
+  t.mock.timers.tick(reg.cardTestTiming.answerMs - 1);
+  await flush();
+  assert.deepEqual([silent, reg.cardTestTiming.answerMs], [null, MIN]);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.equal(silent, 'busy');
+
+  // Whatever ends its line.
+  const ended = async (end: () => void) => {
+    const answer = asks();
+    end();
+    return answer;
+  };
+  assert.equal(await ended(goes), 'unreachable');
+  w.comes();
+  assert.equal(await ended(() => w.comes()), 'unreachable', 'it has a new one');
+  assert.equal(await ended(() => reg.onWorkerMessage(w.id, { type: 'goodbye' })), 'unreachable');
+  assert.equal(await asks(), 'unreachable', 'it is about to leave');
+  w.comes();
+  assert.equal(await ended(() => reg.deleteWorker(w.id)), 'unreachable');
+});
+
+test('an answer nobody asked for changes nothing', async (t) => {
+  const { pass } = running(t);
+  const [w, other] = [computer(t), computer(t)];
+  other.comes();
+  const old = w.comes();
+  const { line } = w.comes();
+  failedIn(t, w.card);
+  assert.equal(w.asked.length, 1);
+  const before = kept(w.card.key);
+  const unchanged = async (what: string) => {
+    await flush();
+    assert.deepEqual([kept(w.card.key), isAside(w.card.key)], [before, true], what);
+  };
+  for (const card of [{ ...NAMED, deviceKey: 'pci:b' }, { ...NAMED, hwAccel: 'vaapi' }, { ...NAMED, hwAccel: 'a new kind' }, { hwAccel: 'nvenc' }, null, 'nvenc', undefined]) {
+    w.says({ ...YES_THERE, card }, line);
+    await unchanged(`about ${JSON.stringify(card)}`);
+  }
+  for (const result of ['fine', 'unreachable', 'byReport', true, null, undefined]) {
+    w.says({ result }, line);
+    await unchanged(`that it is ${result}`);
+  }
+  other.says(YES_THERE);
+  await unchanged('from another computer');
+  w.says(YES_THERE, old.line);
+  await unchanged('on a line that has been replaced');
+  // The question is still open.
+  w.says(YES_THERE, line);
+  await flush();
+  assert.equal(isAside(w.card.key), false);
+
+  // Nobody asks while a card is held, and an answer that comes too late is none.
+  failedIn(t, { ...w.card, film: IN_ANOTHER.film });
+  w.says(YES_THERE, line);
+  await flush();
+  assert.equal(isAside(w.card.key), true);
+  await pass(62);
+  assert.equal(w.asked.length, 2);
+  w.says(YES_THERE, line);
+  await flush();
+  assert.equal(isAside(w.card.key), true);
+});
+
+test('an older worker runs its whole test, and its report counts for the card', async (t) => {
+  const { pass } = running(t);
+  const w = computer(t, {});
+  const line = w.comes();
+  failedIn(t, w.card);
+  const WHOLE = { type: 'detect' };
+  assert.deepEqual([w.asked, w.detecting()], [[WHOLE], false]);
+  const sends = (h264: object, at: string) => reg.saveReport(w.id, report([method({}, h264)], { ranAt: `2026-12-26T${at}:00.000Z` }));
+  await pass(3);
+  sends(failed, '18:03');
+  // Whether it has been started or has only connected again nobody can tell.
+  line.goes();
+  w.comes();
+  await pass(26);
+  assert.deepEqual([w.asked.length, isAside(w.card.key)], [1, true], 'not after 1 and 5 minutes');
+  await pass(1);
+  assert.equal(w.asked.length, 2);
+  await pass(59);
+  assert.equal(w.asked.length, 2);
+  await pass(1);
+  assert.deepEqual(w.asked, [WHOLE, WHOLE, WHOLE]);
+  assert.equal(isAside(w.card.key), true);
+  sends(fits, '19:31');
+  assert.equal(isAside(w.card.key), false);
+});
+
+test('a card without a name in its computer\'s report: that can only test everything, also when it is a newer one', (t) => {
+  running(t);
+  const w = computer(t);
+  w.comes();
+  failedIn(t, { ...w.card, key: `worker:${w.id}:nvidia:0`, deviceKey: null });
+  assert.deepEqual(w.asked, [{ type: 'detect' }]);
 });
 
 after(() => void Object.assign(hardwareTest, usualTest));
