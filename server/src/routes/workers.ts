@@ -103,7 +103,7 @@ export default async function workerRoutes(app: FastifyInstance) {
           return;
         }
         const { key: _key, ...hello } = m;
-        const keepsRuns = attach(w.id, { ...hello, host: String(m.host ?? '').slice(0, 120), serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')));
+        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')));
         attached = true;
         heard();
         watch(keepsRuns ? workerSocketTiming.keeps : workerSocketTiming);

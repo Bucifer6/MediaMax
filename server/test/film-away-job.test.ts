@@ -743,6 +743,15 @@ test('a worker that is there all the time and loses the run three times in a row
   assert.deepEqual([w.first(), fake.begun], [[0, 6, 6], 0]);
 });
 
+test('a worker that is there all the time and loses the run three times in a row: a paused film that can\'t move holds no place there', async () => {
+  const { w, fake } = await playing({ seconds: 24, ...ONE_HEADER });
+  for (let i = 0; i < 2; i++) takenOver(w, { runs: [] });
+  assert.equal(jobLoad.view().entry('Garage'), 1);
+  takenOver(w, { runs: [] });
+  pass(500);
+  assert.deepEqual([jobLoad.view().entry('Garage'), w.first(), fake.begun, w.job.failed], [0, [0, 6, 6], 0, null]);
+});
+
 test('a card that failed on a worker that is still there isn\'t started again', async () => {
   const { w, fake } = await playing({ seconds: 24, ...ONE_HEADER });
   w.exit(1);

@@ -64,7 +64,8 @@ const SETS = {
 };
 /**
  * So many cases run side by side, each with its own server and worker, unless --at-once says otherwise. Each has 60 s until enough
- * film is ready: with 3 processor threads the last line broke after 58 s of playing, on GitHub's computers every one after 20 s.
+ * film is ready: with 4 processor threads the last line broke after 29 s of playing. (With a film of 360 lines, which takes less
+ * to convert: 20 s there and on GitHub's computers, 58 s with 3 threads.)
  */
 const SIDE_BY_SIDE = 4;
 

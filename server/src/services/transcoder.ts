@@ -2934,7 +2934,7 @@ export class TranscodeJob {
     // The converter that was ended has to be gone first: until then the card isn't free, neither for the next machine's run nor for others.
     if (!f.gone || f.leaving) return;
     // The film never goes on there. (It has no place anywhere then, until its next run begins.)
-    if (gone.why === 'failed' || gone.why === 'header') jobLoad.delete(this.id);
+    if (gone.why === 'failed' || gone.why === 'header' || f.lostThere >= goneLimits.runsLostThere) jobLoad.delete(this.id);
     // (A quality that the player has left waits until it comes back.)
     if (!f.wanted) return;
     const next = this.nextMachine(f);

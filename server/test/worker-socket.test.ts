@@ -62,6 +62,16 @@ test('a socket that keeps sending but never says hello is dropped after the hell
   }
 });
 
+test('a paired worker whose hello has an odd host is let in all the same', async () => {
+  for (const host of [{ toString: 1 }, ['h'], 7, null]) {
+    const { ws } = await open();
+    const welcome = new Promise((done) => ws.on('message', (m: Buffer) => JSON.parse(String(m)).type === 'welcome' && done('welcome')));
+    ws.send(JSON.stringify({ type: 'hello', key: createWorker('Odd host').key, version: 't', host, platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://127.0.0.1:1' }));
+    assert.equal(await within(welcome, 1500), 'welcome', JSON.stringify(host));
+    ws.close();
+  }
+});
+
 test('a paired worker that answers pings stays connected past the deadline', async () => {
   const { key } = createWorker('Socket test');
   const { ws, closed } = await open();
