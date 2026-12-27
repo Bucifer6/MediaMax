@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import type { CardAsideInfo, HlsRendition, HwDetectReport, HwDevice, HwMethodResult, PlaybackInfo, TranscodeTarget, TranscodeWorkerInfo } from '@mediamax/shared';
 import type { CardRecord, CardTest, FailedCard } from '../src/services/cardsAside.ts';
 import type { RunResult } from '../src/services/hwdetect.ts';
@@ -900,6 +902,28 @@ function running(t: TestContext, answers?: (c: CardRecord) => CardTest | Promise
     },
   };
 }
+
+test('the server has them tested from its start on', { timeout: 60_000 }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-cards-start-'));
+  // Its own program, on a data folder that knows of one.
+  const start = `const { setKv } = await import('./src/services/settings.ts'); setKv('transcodeCardsAside', ${JSON.stringify([cardFailed(undefined, CARD, Date.now())])}); await import('./src/index.ts');`;
+  const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', start], {
+    cwd: path.resolve(import.meta.dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, MEDIAMAX_DATA: dir, MEDIAMAX_PORT: '0', MEDIAMAX_HOST: '127.0.0.1', MEDIAMAX_NO_SCHEDULER: '1', MEDIAMAX_NO_HWDETECT: '1', MEDIAMAX_LOG_LEVEL: 'debug' },
+  });
+  const gone = once(server, 'close');
+  t.after(async () => {
+    server.kill('SIGKILL');
+    await gone;
+    fs.rmSync(dir, REMOVE);
+  });
+  let out = '';
+  for (const s of [server.stdout, server.stderr]) s.on('data', (d) => (out += d));
+  // (Without a hardware test nobody knows where that card is, so its test is over at once.)
+  const tested = () => out.includes(`${CARD.name} (${CARD.key}) stays set aside: it couldn't be tried just now`);
+  await until('its test', () => tested() || server.exitCode !== null, 40_000).catch(() => {});
+  assert.ok(tested(), out);
+});
 
 test('a card is offered again when it has passed, and only its own figures are forgotten', async (t) => {
   const devices = ['local:pci:a', 'local:pci:ab', 'local:cpu', 'worker:w1:pci:a'];

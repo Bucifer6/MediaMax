@@ -7,11 +7,13 @@
  * It starts servers and workers of its own (a built checkout, or an unpacked release: --root) and makes its own film.
  * Everything between a worker and its server goes through a go-between in this program, which can close the line or let it
  * fall silent. Two players watch the film at once: `movable` can't play its AC-3 sound and gets `.ts` parts, each of which
- * can come from another machine; `fixed` can, and gets `.m4s` parts, which all need one header. Every film is decoded at the
- * end: a film with the wrong header has all its parts, and hardly a picture in them can be shown.
+ * can come from another machine; `fixed` can, and gets `.m4s` parts. Those all need one header, as on phones and TVs, or each
+ * brings its own, as in the web app (<player>). Every film is decoded at the end: a film with the wrong header has all its
+ * parts, and hardly a picture in them can be shown.
  *
  * In a case's line, `line` says how many connections the break found open and how many bytes got through it, and `askedAgain`
- * which requests got nothing within 10 s. `pictures` is what the decoder gives, `packets` what it was given.
+ * which requests got nothing within 10 s. `headers` counts how often the parts of a film go on with another header, the first one
+ * included. `pictures` is what the decoder gives, `packets` what it was given.
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -24,7 +26,7 @@ import { parseArgs } from 'node:util';
 import { cleanEnv, findProgram, halt, pids, Program, round, running, runScript, say, stat, until, VibeServer, wait } from './lib/programs.mjs';
 import { sleep } from './screenshots/lib/server.mjs';
 
-const USAGE = `node scripts/worker-drops.mjs <short|long|<how>:<seconds>[:<film>]> [options]
+const USAGE = `node scripts/worker-drops.mjs <short|long|<how>:<seconds>[:<film>[:<player>]]> [options]
 
 Cases
   short       the line breaks for 2 s and for 30 s (takes about 6 minutes)
@@ -36,6 +38,8 @@ Cases
   <film>      little         the line breaks with about 18 s of film ready instead of 60 s (from 30 s on)
               other          the server's own conversion makes another header than the worker's
               little-other   both
+  <player>    per-part       asks for a header with each part, as Chrome and Edge do; without this there is one for the whole film
+              auto           the same, and in Auto, with two qualities: how the web app plays (after no <film>: closed:30::auto)
 
 Options
   --root <folder>     the checkout (built) or unpacked release to try (default: this checkout)
@@ -45,13 +49,18 @@ Options
 
 const HOWS = ['closed', 'silent', 'closed-worker'];
 const FILMS = ['little', 'other', 'little-other'];
+const PLAYS = ['per-part', 'auto'];
 /** Those with `other` give the computer the most to do, so they aren't next to each other. */
-const cases = (seconds, hows, films) => hows.flatMap((how) => films.map((film) => ({ how, seconds, film })));
 const SETS = {
   // With 60 s ready no player asks for a missing part while the line is broken for 30 s, but with little ready it does. Only
-  // then the server has to tell a line that is silent from a converter that is stuck.
-  short: [...cases(30, HOWS, [undefined, 'other']), ...cases(30, ['closed', 'silent'], ['little', 'little-other']), ...cases(2, HOWS, [undefined, 'other'])],
-  long: cases(300, HOWS, [undefined, 'other']),
+  // then the server has to tell a line that is silent from a converter that is stuck. Half of those with `other` play as Chrome
+  // and Edge do, the other half as phones and TVs do.
+  short: [
+    'closed:30', 'closed:30:other', 'silent:30', 'silent:30:other:per-part', 'closed-worker:30', 'closed-worker:30:other',
+    'closed:30:little', 'closed:30:little-other:auto', 'silent:30:little', 'silent:30:little-other',
+    'closed:2', 'closed:2:other:per-part', 'silent:2', 'silent:2:other', 'closed-worker:2', 'closed-worker:2:other:per-part',
+  ],
+  long: ['closed:300', 'closed:300:other', 'silent:300', 'silent:300:other', 'closed-worker:300', 'closed-worker:300:other'],
 };
 /**
  * So many cases run side by side, each with its own server and worker, unless --at-once says otherwise. Each has 60 s until enough
@@ -98,7 +107,7 @@ function readArguments() {
     if (positionals.length !== 1) throw new Error('One case or set of cases, please');
     const atOnce = Number(values['at-once'] ?? SIDE_BY_SIDE);
     if (!Number.isInteger(atOnce) || atOnce < 1) throw new Error('--at-once takes a whole number, 1 or more');
-    return { options: values, atOnce, wanted: SETS[positionals[0]] ?? [readCase(positionals[0])] };
+    return { options: values, atOnce, wanted: (SETS[positionals[0]] ?? positionals).map(readCase) };
   } catch (e) {
     console.error(`${e.message}\n\n${USAGE}`);
     process.exit(1);
@@ -106,13 +115,14 @@ function readArguments() {
 }
 
 function readCase(text) {
-  const [how, time, film, ...more] = text.split(':');
+  const [how, time, film, plays, ...more] = text.split(':');
   const seconds = Number(time);
-  if (!HOWS.includes(how) || !time || more.length || (film !== undefined && !FILMS.includes(film))) throw new Error(`There is no case "${text}"`);
+  const known = (word, words) => !word || words.includes(word);
+  if (!HOWS.includes(how) || !time || more.length || !known(film, FILMS) || !known(plays, PLAYS)) throw new Error(`There is no case "${text}"`);
   // In between it depends on a moment whether a film with 60 s ready leaves its worker, and there is nothing to hold it against.
   if (!(seconds > 0 && seconds <= 30) && !(seconds >= 60 && seconds <= 600)) throw new Error('A line breaks for up to 30 s, or for 60 to 600 s');
   if (film?.startsWith('little') && seconds < 30) throw new Error('With little film ready the line breaks for 30 s or more');
-  return { how, seconds, film };
+  return { title: text, how, seconds, film: film || undefined, plays: plays || undefined };
 }
 
 const { options, atOnce, wanted } = readArguments();
@@ -168,8 +178,6 @@ const NEVER = new Promise(() => {});
 /** Stands between a worker and its server. All of their connections go through here, and can be broken here. */
 class GoBetween {
   lines = new Set();
-  /** How many lines have been opened so far. */
-  opened = 0;
   /** While the line is silent: a promise that comes when it is mended. */
   silence = null;
   /** The line is broken, in whatever way. */
@@ -196,7 +204,6 @@ class GoBetween {
     await this.open(line);
     line.server = net.connect({ port: this.serverPort, host: '127.0.0.1', allowHalfOpen: true });
     line.server.setNoDelay(true).on('error', () => {});
-    this.opened++;
     await Promise.all([this.pass(line, worker, line.server, () => Infinity), this.pass(line, line.server, worker, () => this.bytesPerSecond)]);
     this.lines.delete(line);
   }
@@ -305,16 +312,19 @@ const startWorker = (folder, port, key) => new Program(program, ['worker', '--se
 
 /* -------------------------------- the player -------------------------------- */
 
-/** What the two say they can play. The low rate makes the server convert the picture. */
-const deviceProfile = (surround) => ({
+/** What the two say they can play. The low rate makes the server convert the picture; twice as much gives Auto its two qualities. */
+const deviceProfile = (surround, auto) => ({
   videoCodecs: ['h264'], tenBitCodecs: [], audioCodecs: ['aac', 'mp3', ...surround], multichannelAudioCodecs: surround, containers: ['mp4'],
-  videoRange: { hdr10: false, hdr10Plus: false, hlg: false, dolbyVision: false, hdrDisplay: false }, supportsHls: true, maxWidth: 1920, maxOutputHeight: 1080, player: 'html5', maxAudioChannels: surround.length ? 6 : 2, maxBitrate: 700,
+  videoRange: { hdr10: false, hdr10Plus: false, hlg: false, dolbyVision: false, hdrDisplay: false }, supportsHls: true, maxWidth: 1920, maxOutputHeight: 1080, player: 'html5', maxAudioChannels: surround.length ? 6 : 2, maxBitrate: auto ? 1400 : 700,
 });
 const PLAYERS = [{ name: 'movable', surround: [], ext: 'ts' }, { name: 'fixed', surround: ['ac3'], ext: 'm4s' }];
 
-/** Plays a film as the web app does, without a picture: 30 s in hand, one part at a time. It keeps what it has loaded. */
+/**
+ * Plays a film as the web app does, without a picture: 30 s in hand, one part at a time. It keeps what it has loaded. `plays`: how it
+ * asks for the film, see <player>. In Auto it stays with the quality that it begins with.
+ */
 class Viewer {
-  /** One for each time that the film was opened: { id, conversion, init, urls, parts }. */
+  /** One for each time that the film was opened: { id, conversion, files, headers, parts }. */
   sessions = [];
   /** Where and for how long the picture stood still, in seconds. The start isn't one. */
   stops = [];
@@ -328,8 +338,8 @@ class Viewer {
   starting = true;
   closed = false;
 
-  constructor(server, item, { name, surround, ext }) {
-    Object.assign(this, { server, item, name, surround, ext });
+  constructor(server, item, { name, surround, ext }, plays) {
+    Object.assign(this, { server, item, name, surround, ext, plays });
   }
 
   async start() {
@@ -342,23 +352,36 @@ class Viewer {
   }
 
   async open(from) {
-    const body = { startMs: Math.round(from * 1000), tracksFrom: 'none', midFilmSize: true, deviceProfile: deviceProfile(this.surround), subtitleFormats: ['srt'] };
+    const auto = this.plays === 'auto';
+    const body = { startMs: Math.round(from * 1000), tracksFrom: 'none', midFilmSize: true, headerPerPart: !!this.plays, adaptive: auto, deviceProfile: deviceProfile(this.surround, auto), subtitleFormats: ['srt'] };
     const { info, conversion } = await this.server.play(this.item, body, this.headers);
     this.openId = info.sessionId;
     if (this.closed) return this.leave(); // while the film was being opened
     let url = new URL(info.url, this.server.base).href;
     let list = await this.text(url);
-    const variant = list.split('\n').findIndex((line) => line.startsWith('#EXT-X-STREAM-INF'));
-    if (variant >= 0) {
-      url = new URL(list.split('\n')[variant + 1], url).href;
+    const qualities = list.split('\n').filter((_, i, lines) => lines[i - 1]?.startsWith('#EXT-X-STREAM-INF'));
+    if (qualities.length) {
+      url = new URL(qualities[0], url).href;
       list = await this.text(url);
     }
-    const urls = list.split('\n').filter((line) => line && !line.startsWith('#')).map((line) => new URL(line, url).href);
-    const ext = path.extname(new URL(urls[0]).pathname).slice(1);
+    // Each part, and the header that goes with it.
+    const files = [];
+    let header = null;
+    for (const line of list.split('\n')) {
+      const map = line.match(/^#EXT-X-MAP:URI="([^"]+)"/)?.[1];
+      if (map) header = new URL(map, url).href;
+      else if (line && !line.startsWith('#')) files.push({ part: new URL(line, url).href, header });
+    }
+    const ext = path.extname(new URL(files[0].part).pathname).slice(1);
     if (info.method !== 'transcode' || ext !== this.ext) throw new Error(`${this.name} got ${info.method} in .${ext} parts instead of converted .${this.ext} parts`);
-    const header = list.match(/#EXT-X-MAP:URI="([^"]+)"/)?.[1];
-    const init = header ? Buffer.from(await (await this.get(new URL(header, url).href)).arrayBuffer()) : null;
-    this.sessions.push({ id: info.sessionId, item: info.itemId, durationMs: info.durationMs, conversion, urls, init, parts: new Map() });
+    // Without these the case would play in another way than it says.
+    if (qualities.length > 1 !== auto) throw new Error(`${this.name} got ${qualities.length} qualities`);
+    const named = new Set(files.map((f) => f.header).filter(Boolean)).size;
+    if (named !== (ext === 'ts' ? 0 : this.plays ? files.length : 1)) throw new Error(`${this.name} got ${named} headers for ${files.length} parts`);
+    // (The one of the whole film comes before anything else. One of a single part comes with that: loadPart.)
+    const headers = new Map();
+    if (named === 1) headers.set(header, Buffer.from(await (await this.get(header)).arrayBuffer()));
+    this.sessions.push({ id: info.sessionId, item: info.itemId, durationMs: info.durationMs, conversion, files, headers, parts: new Map() });
     this.position = info.startMs / 1000;
     this.starting = false;
     void this.report();
@@ -460,26 +483,29 @@ class Viewer {
     }
   }
 
+  /** The header first, unless it is there already. As in the browser one that has come is kept, also when its part doesn't come. */
   async loadPart(n) {
-    const { parts, urls } = this.session;
+    const { parts, files, headers } = this.session;
+    const { part, header } = files[n];
     const request = (this.request = new AbortController());
     let late = false;
-    const timer = setTimeout(() => {
-      late = true;
-      request.abort();
-    }, FIRST_BYTE_MS);
-    try {
-      const r = await this.get(urls[n], request.signal);
-      clearTimeout(timer);
+    const load = async (url) => {
+      const timer = setTimeout(() => {
+        late = true;
+        request.abort();
+      }, FIRST_BYTE_MS);
+      const r = await this.get(url, request.signal).finally(() => clearTimeout(timer));
       const bytes = Buffer.from(await r.arrayBuffer());
       if (!bytes.length) throw new Error('it is empty');
-      parts.set(n, bytes);
+      return bytes;
+    };
+    try {
+      if (header && !headers.has(header)) headers.set(header, await load(header));
+      parts.set(n, { header: headers.get(header) ?? null, bytes: await load(part) });
     } catch (e) {
       if (late) this.nothingCame(n);
       else if (e.startAgain) await this.startAgain();
       else throw new Error(`part ${n}: ${e.message}`);
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -514,19 +540,32 @@ class Viewer {
     if (this.openId) await this.server.call('DELETE', `/playback/sessions/${this.openId}`, undefined, this.headers).catch(() => {});
   }
 
+  /** What was loaded, one after the other: a file for each session, and in it for each header. (The decoder takes one header only.) */
+  loaded() {
+    return this.sessions.flatMap(({ parts }) => {
+      const files = [];
+      for (const [, { header, bytes }] of [...parts].sort(([a], [b]) => a - b)) {
+        const last = files.at(-1);
+        if (last && (last.header === header || last.header.equals(header))) last.parts.push(bytes);
+        else files.push({ header, parts: [bytes] });
+      }
+      return files;
+    });
+  }
+
   /**
-   * What was loaded, each session with its own header: how many pictures the decoder gives (and how many `packets` it was
-   * given: it can leave some out without a word), and how often it complains. `broke`: programs that didn't get to the end.
+   * How many pictures the decoder gives of it (and how many `packets` it was given: it can leave some out without a word), and how
+   * often it complains. `broke`: programs that didn't get to the end.
    */
   async decode(folder) {
-    const all = { parts: 0, pictures: 0, packets: 0, decoderErrors: 0, broke: [] };
-    for (const [i, { init, parts }] of this.sessions.entries()) {
-      if (!parts.size) continue;
-      const file = path.join(folder, `${this.name}-${i + 1}.${init ? 'mp4' : 'ts'}`);
-      fs.writeFileSync(file, Buffer.concat([...(init ? [init] : []), ...[...parts.keys()].sort((a, b) => a - b).map((n) => parts.get(n))]));
+    const all = { parts: 0, headers: 0, pictures: 0, packets: 0, decoderErrors: 0, broke: [] };
+    for (const [i, { header, parts }] of this.loaded().entries()) {
+      const file = path.join(folder, `${this.name}-${i + 1}.${header ? 'mp4' : 'ts'}`);
+      fs.writeFileSync(file, Buffer.concat([...(header ? [header] : []), ...parts]));
       const given = await convert('ffprobe', ['-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]);
       const decoded = await convert('ffmpeg', ['-nostdin', '-i', file, '-map', '0:v:0', '-fps_mode', 'passthrough', '-f', 'null', '-progress', 'pipe:1', '-']);
-      all.parts += parts.size;
+      all.parts += parts.length;
+      if (header) all.headers++;
       all.packets += parseInt(given.out, 10) || 0;
       all.pictures += Number([...decoded.out.matchAll(/^frame=\s*(\d+)$/gm)].at(-1)?.[1] ?? 0);
       // (Where two runs meet, the output can say "non monotonically increasing dts": that is no fault of the film.)
@@ -547,9 +586,9 @@ async function prepare(folder) {
     const { ended, err } = await convert('ffmpeg', ['-nostdin', '-y', ...args]);
     if (ended !== 0) throw new Error(`the film could not be made: ${err.slice(-500)}`);
   };
-  // A short stretch is encoded, and then repeated without encoding it again.
+  // A short stretch is encoded, and then repeated without encoding it again. (480 lines: the smallest quality of Auto has 360.)
   const stretch = path.join(folder, 'stretch.mkv');
-  await ffmpeg('-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000', '-t', '20',
+  await ffmpeg('-f', 'lavfi', '-i', 'testsrc=size=854x480:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000', '-t', '20',
     '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-b:v', '2M', '-minrate', '2M', '-maxrate', '2M', '-bufsize', '2M', '-x264-params', 'nal-hrd=cbr', '-g', '48', '-c:a', 'ac3', '-ac', '6', '-b:a', '448k', stretch);
   await ffmpeg('-stream_loop', String(FILM_MINUTES * 3 - 1), '-i', stretch, '-map', '0', '-c', 'copy', path.join(films, 'Drops Film (2001).mkv'));
   fs.rmSync(stretch);
@@ -573,9 +612,9 @@ async function prepare(folder) {
 }
 
 /** How a film should come through this case: it stays with its worker, moves to the server, or starts again there. */
-function expected({ seconds, film }, name) {
+function expected({ seconds, film, plays }, name) {
   if (seconds <= 30 && !film?.startsWith('little')) return 'stays';
-  return name === 'fixed' && film?.endsWith('other') ? 'starts again' : 'moves';
+  return name === 'fixed' && film?.endsWith('other') && !plays ? 'starts again' : 'moves';
 }
 
 /**
@@ -585,7 +624,8 @@ function expected({ seconds, film }, name) {
 const MAY_ASK_AGAIN = { stays: 0, moves: 1, 'starts again': Infinity };
 
 /** What is wrong with a film: `was` is what goes to the output, `server` what its log said of the film from the drop on. */
-function faults(viewer, was, should, server) {
+function faults(one, viewer, was, server) {
+  const should = expected(one, was.name);
   const wrong = [];
   const count = (what, n, wanted) => {
     if (n !== wanted) wrong.push(`${what}: ${n} instead of ${wanted}`);
@@ -605,6 +645,9 @@ function faults(viewer, was, should, server) {
     if (inHand > USED_UP_S) wrong.push(`told to start again with ${round(inHand)} s in hand`);
     if (!(Math.abs(from - at) <= PART_S)) wrong.push(`started again at ${from} s instead of ${round(at)} s`);
   }
+  // (A film with `other` that has only one shows nothing: the server has made the same header as the worker after all.)
+  const another = should !== 'stays' && one.film?.endsWith('other') ? 1 : 0;
+  count('headers', was.headers, viewer.ext === 'ts' ? 0 : 1 + another);
   count('errors', was.errors.length, 0);
   if (was.askedAgain.length > MAY_ASK_AGAIN[should]) wrong.push(`requests that got nothing within ${FIRST_BYTE_MS / 1000} s: ${was.askedAgain.length} instead of at most ${MAY_ASK_AGAIN[should]}`);
   // (Counted from the parts, not from what a browser shows: a run from the film's beginning is late by the pictures its encoder holds
@@ -616,8 +659,7 @@ function faults(viewer, was, should, server) {
 
 /** One case: two films from a worker, the line broken and mended, and what came of it as a line of JSON. */
 async function breakLine(base, one) {
-  const { how, seconds, film } = one;
-  const title = [how, seconds, film].filter(Boolean).join(':');
+  const { title, how, seconds, film, plays } = one;
   const folder = path.join(work, title.replaceAll(':', '-'));
   fs.cpSync(base.folder, folder, { recursive: true, filter: (file) => file !== path.join(base.folder, 'films') });
   const why = [];
@@ -642,7 +684,7 @@ async function breakLine(base, one) {
     await server.call('PUT', '/settings', { transcoding: { mode: 'advanced', hwAccel: 'none', maxConcurrent: 4, preset: 'ultrafast', softwareFallback: true, targets: [target] } });
 
     for (const player of PLAYERS) {
-      viewers.push(new Viewer(server, base.item, player));
+      viewers.push(new Viewer(server, base.item, player, plays));
       await viewers.at(-1).start();
     }
     const ready = () => viewers.map((v) => round(v.ready()));
@@ -656,7 +698,6 @@ async function breakLine(base, one) {
     const change = viewers.map((v) => v.nextToMake());
     const known = server.lines.length;
     const broken = performance.now();
-    const { opened } = between;
     between.break(how);
     if (seconds > CONVERTERS_GONE_S) {
       await wait(CONVERTERS_GONE_S, broken);
@@ -671,8 +712,10 @@ async function breakLine(base, one) {
     await between.mend();
     say(`${title}: the line is back, with ${ready().join(' and ')} s ready`);
     // A worker that is gone for good does nothing wrong any more, so it has to be back. (Where only its own side was closed, its
-    // server can still take it for connected: there it has to have opened a new line as well.)
-    const isBack = async () => worker.died || ((how === 'silent' || between.opened > opened) && (await server.worker()).online);
+    // server can still take it for connected, and its lines for a film come back by themselves. So the server has to have heard its
+    // first message again, unless the line was only silent: that can just go on.)
+    const saidHello = () => server.lines.slice(known).some((line) => / Worker .* connected from /.test(line));
+    const isBack = async () => worker.died || ((how === 'silent' || saidHello()) && (await server.worker()).online);
     await until(isBack, BACK_S, 'the worker is connected again').catch((e) => why.push(e.message));
     await wait(AFTER_S);
     const beyond = () => viewers.every((v, i) => v.session.parts.has(change[i] + AFTER_PARTS - 1));
@@ -689,9 +732,9 @@ async function breakLine(base, one) {
     if (convertersLeft) why.push(`${convertersLeft} converters are left`);
 
     for (const [i, v] of viewers.entries()) {
-      const { parts, pictures, packets, decoderErrors, broke } = await v.decode(folder);
-      Object.assign(films[i], { stops: v.stops, errors: v.errors, askedAgain: v.askedAgain, parts, pictures, wanted: parts * PART_PICTURES, packets, decoderErrors });
-      why.push(...faults(v, films[i], expected(one, v.name), words[i]), ...broke.map((what) => `${v.name}: ${what}`));
+      const { parts, headers, pictures, packets, decoderErrors, broke } = await v.decode(folder);
+      Object.assign(films[i], { stops: v.stops, errors: v.errors, askedAgain: v.askedAgain, parts, headers, pictures, wanted: parts * PART_PICTURES, packets, decoderErrors });
+      why.push(...faults(one, v, films[i], words[i]), ...broke.map((what) => `${v.name}: ${what}`));
     }
   } catch (e) {
     why.push(e.message);
@@ -703,7 +746,7 @@ async function breakLine(base, one) {
   }
   if (halt.forGood) return;
   if (why.length) process.exitCode = 1;
-  console.log(JSON.stringify({ how, seconds, film, line: between?.drop, films, convertersLeft, ok: !why.length, why: why.join('; ') }));
+  console.log(JSON.stringify({ how, seconds, film, player: plays, line: between?.drop, films, convertersLeft, ok: !why.length, why: why.join('; ') }));
 }
 
 /* ------------------------------------- */

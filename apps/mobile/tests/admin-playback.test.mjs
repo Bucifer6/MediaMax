@@ -13,6 +13,7 @@ import {
   hwBadge,
   hwLabel,
   hwReason,
+  hwRecommended,
   hwText,
   hwToneMapping,
   isCurrentMethod,
@@ -132,6 +133,16 @@ test('a card that is set aside doesn\'t count as working, whichever way it conve
   assert.equal(hwAside({ ...found(null), deviceName: null }, [{ ...nameless, name: 'NVIDIA NVENC' }]), true);
   // Servers up to now don't say which are.
   assert.equal(hwAside(found('pci:a'), undefined), false);
+});
+
+test('a card that is set aside isn\'t recommended, not in the line above the results either, until it is back', () => {
+  const found = (deviceKey, recommended) => ({ label: 'NVIDIA NVENC', deviceKey, deviceName: 'NVIDIA GeForce RTX 4070', recommended, works: true });
+  const methods = [found('pci:a', true), found('pci:b', false)];
+  const reason = 'NVIDIA NVENC on NVIDIA GeForce RTX 4070 encodes H.264 and HEVC at 900 fps.';
+  const said = (cards) => [hwReason({ methods, recommendation: { reason } }, cards), ...methods.map((m) => hwRecommended(m, cards))];
+  assert.deepEqual(said([CARD]), [null, false, false], 'nor is another one in its place: that is for a hardware test to say');
+  // The other one failed: that takes nothing away. And servers up to now don't say which have.
+  for (const cards of [[{ ...CARD, deviceKey: 'pci:b' }], [], undefined]) assert.deepEqual(said(cards), [{ tone: 'success', text: reason }, true, false]);
 });
 
 test('isCurrentMethod matches the basic setting and the advanced entries', () => {

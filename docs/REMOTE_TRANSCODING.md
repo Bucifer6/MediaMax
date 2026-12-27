@@ -130,8 +130,8 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   With less than 15 s it moves to the next entry (or this server's CPU with CPU fallback on). One that can't move, because its player
   has one stream header for all segments and the next machine writes another, or because there is no other machine, has its player
   start again at the same place (410 `start_again`, see [API.md](API.md)): only when that has used up its film, and not in the first
-  5 s. When the server can't tell what the player has, both happen 15 s after it first asked for a missing segment. Otherwise a paused
-  film just waits.
+  5 s. When the server can't tell what the player has, both happen 15 s after it first asked for a missing segment, but a machine that
+  may write the same header is tried after 5 s already. Otherwise a paused film just waits.
 - **After 60 s** the server gives up the conversion there. The film can still go on at the worker, with a new one, when that is back
   before the player has used up its film.
 - **When its conversion is over** (after a goodbye, after 60 s, or on an older worker) a film that can move does so at once. If the
@@ -271,7 +271,9 @@ For 1.0.62, on one computer with 4 processor threads and no GPU, with the FFmpeg
 
 - **The line breaks** (`scripts/worker-drops.mjs`; CI runs `short` for pull requests). 16 cases of 2 s and 30 s, and 6 of 5 minutes: closed,
   silent, or closed at the worker's side only. All films came through with every picture and without a decoder error. The picture
-  stood still only in films that have one stream header and had to be started again: for 0.9 s at most.
+  stood still only in films that have one stream header and had to be started again: for 0.9 s at most. In 4 of the 16 the players asked
+  for a stream header with each segment, as the web app does in Chrome and Edge, and in one of these for *Auto* as well: that film went
+  on at an encoder with another header without a stop.
 - **A film that changes its encoder, in Chromium** (HEVC with FLAC sound, 720p; stand-ins for two graphics cards). From AV1 to H.264, on to
   another H.264 encoder, and over both changes again after a skip back: at most 0.15 s between two pictures. In Auto, from AV1 to H.264
   once, at a step down to 360p, and then up again to 720p, also over a line with a latency of 300 ms: 0.12 s. With one

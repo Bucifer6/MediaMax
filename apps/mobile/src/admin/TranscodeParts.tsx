@@ -28,7 +28,7 @@ import { Icon } from '@/components/Icon';
 import { SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { moveItem } from './form';
-import { asideSince, cardAsideText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
+import { asideSince, cardAsideText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
 import { Actions, Badge, Badges, Card, confirmAction, Heading, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
 import { useTheme } from '@/theme';
 import { t as tr, type MessageKey } from '@/i18n';
@@ -72,14 +72,14 @@ function TestLine({ label, r }: { label: string; r: HwTestResult | null | undefi
   );
 }
 
-function MethodCard({ m, current, advanced, aside, onUse }: { m: HwMethodResult; current: boolean; advanced: boolean; aside: boolean; onUse: () => void }) {
+function MethodCard({ m, current, advanced, aside, recommended, onUse }: { m: HwMethodResult; current: boolean; advanced: boolean; aside: boolean; recommended: boolean; onUse: () => void }) {
   const t = useTheme();
   const tm = hwToneMapping(m.toneMapping);
   // (That its test went well doesn't say that it works now.)
   const badge = m.works && aside ? null : hwBadge(m);
   const where = [m.deviceName, m.device, m.gpuIndex != null ? `GPU ${m.gpuIndex}` : null, m.qsvApi === 'dxva2' ? 'DXVA2' : null].filter(Boolean).join(' · ');
   return (
-    <Card style={{ opacity: m.works ? 1 : 0.75, borderWidth: m.recommended ? 1.5 : 0, borderColor: t.colors.primary }}>
+    <Card style={{ opacity: m.works ? 1 : 0.75, borderWidth: recommended ? 1.5 : 0, borderColor: t.colors.primary }}>
       <View style={{ gap: 2 }}>
         <T weight="700">{hwLabel(m.label)}</T>
         <T variant="small" tone="muted">
@@ -87,7 +87,7 @@ function MethodCard({ m, current, advanced, aside, onUse }: { m: HwMethodResult;
         </T>
       </View>
       <Badges>
-        {m.recommended ? <Badge label={tr('admin.hardwareDetect.recommended')} tone="primary" /> : null}
+        {recommended ? <Badge label={tr('admin.hardwareDetect.recommended')} tone="primary" /> : null}
         {current ? <Badge label={advanced ? tr('admin.hardwareDetect.inList') : tr('admin.hardwareDetect.inUse')} tone="primary" /> : null}
         {badge ? <Badge label={badge.text} tone={badge.tone} /> : null}
       </Badges>
@@ -164,7 +164,7 @@ export function HardwareDetectPanel({ value, detected: { report, cardsAside }, o
     onUse(patch);
     notify(tr('admin.hardwareDetect.labelSelectedSaveChanges', { label: hwLabel(m.label) }));
   };
-  const reason = report && hwReason(report);
+  const reason = report && hwReason(report, cardsAside);
   const methods = report?.methods ?? [];
   const visible = showAll ? methods : methods.filter((m) => m.available);
   const hidden = methods.length - visible.length;
@@ -185,7 +185,7 @@ export function HardwareDetectPanel({ value, detected: { report, cardsAside }, o
       {report ? (
         <>
           {visible.map((m) => (
-            <MethodCard key={m.id} m={m} current={isCurrentMethod(m, value)} advanced={advanced} aside={hwAside(m, cardsAside)} onUse={() => use(m)} />
+            <MethodCard key={m.id} m={m} current={isCurrentMethod(m, value)} advanced={advanced} aside={hwAside(m, cardsAside)} recommended={hwRecommended(m, cardsAside)} onUse={() => use(m)} />
           ))}
           <Actions>
             {hidden > 0 || showAll ? (

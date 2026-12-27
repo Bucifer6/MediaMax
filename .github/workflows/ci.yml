@@ -32,7 +32,8 @@ jobs:
       - run: npm run build -w server
 
   # The line between a server and a worker breaks for a while and comes back, while players watch films that the worker converts
-  # with the shipped ffmpeg. Only for pull requests, which is once for each push to one: what reaches main has been through it.
+  # with the shipped ffmpeg. Only for pull requests, which is once for each push to one. It isn't among main's required checks, so
+  # a red run doesn't stop a merge, and a merge with a new version starts its release at once: look at it before merging.
   # When films aren't ready in time ("enough film: not within 60 s"), this machine is too slow for so many cases side by side:
   # give it fewer (--at-once), not more time. The token is for the GitHub API's rate limit (fetch-ffmpeg.mjs).
   worker-drops:

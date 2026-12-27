@@ -9,7 +9,7 @@ import '../styles/hwdetect.css';
 import { askAgain, withReport, type AskAgain } from './askAgain';
 import { CardsAside } from './CardsAside';
 import { deviceFromMethod } from './TranscodeTargets';
-import { hwAside, hwBadge, hwLabel, hwText, hwToneMapping, hwWaits } from '../utils/hwText';
+import { hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits } from '../utils/hwText';
 
 type T = ServerSettings['transcoding'];
 /** What the server answers: its report, and those of its cards that are set aside. */
@@ -39,19 +39,19 @@ function Test({ label, r }: { label: string; r: HwTestResult | null }) {
   );
 }
 
-function Card({ m, current, onUse, advanced, aside }: { m: HwMethodResult; current: boolean; onUse: () => void; advanced?: boolean; aside: boolean }) {
+function Card({ m, current, onUse, advanced, aside, recommended }: { m: HwMethodResult; current: boolean; onUse: () => void; advanced?: boolean; aside: boolean; recommended: boolean }) {
   const tm = hwToneMapping(m.toneMapping);
   // (That its test went well doesn't say that it works now.)
   const badge = m.works && aside ? null : hwBadge(m);
   return (
-    <div className={`hwd-card${m.works ? '' : ' hwd-card-off'}${m.recommended ? ' hwd-card-rec' : ''}`}>
+    <div className={`hwd-card${m.works ? '' : ' hwd-card-off'}${recommended ? ' hwd-card-rec' : ''}`}>
       <div className="hwd-head">
         <div>
           <div className="hwd-title">{hwLabel(m.label)}</div>
           <div className="muted hwd-dev">{[m.deviceName, m.device, m.gpuIndex != null ? `GPU ${m.gpuIndex}` : null, m.qsvApi === 'dxva2' ? 'DXVA2' : null].filter(Boolean).join(' · ') || '—'}</div>
         </div>
         <div className="hwd-badges">
-          {m.recommended && <Badge tone="primary">{tr('admin.hardwareDetect.recommended')}</Badge>}
+          {recommended && <Badge tone="primary">{tr('admin.hardwareDetect.recommended')}</Badge>}
           {current && <Badge tone="accent">{advanced ? tr('admin.hardwareDetect.inList') : tr('admin.hardwareDetect.inUse')}</Badge>}
           {badge && <Badge tone={badge.tone}>{badge.text}</Badge>}
         </div>
@@ -134,6 +134,7 @@ export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (p
   const methods = report?.methods ?? [];
   const visible = showAll ? methods : methods.filter((m) => m.available);
   const hidden = methods.length - visible.length;
+  const reason = report && hwReason(report, cardsAside);
 
   return (
     <section className="hwd">
@@ -150,12 +151,12 @@ export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (p
           {running ? <Spinner size={16} /> : <Icon name={report ? 'refresh' : 'zap'} size={16} />} {report ? tr('admin.hardwareDetect.reRunDetection') : tr('admin.hardwareDetect.detectHardware')}
         </button>
       </div>
-      {report && <p className="hwd-rec"><Icon name="info" size={14} /> {hwText(report.recommendation.reason)}</p>}
+      {reason && <p className="hwd-rec"><Icon name="info" size={14} /> {reason}</p>}
       <CardsAside cards={cardsAside} where="server" />
       {report && (
         <>
           <div className="hwd-grid">
-            {visible.map((m) => <Card key={m.id} m={m} current={isCurrent(m, value)} onUse={() => use(m)} advanced={value.mode === 'advanced'} aside={hwAside(m, cardsAside)} />)}
+            {visible.map((m) => <Card key={m.id} m={m} current={isCurrent(m, value)} onUse={() => use(m)} advanced={value.mode === 'advanced'} aside={hwAside(m, cardsAside)} recommended={hwRecommended(m, cardsAside)} />)}
           </div>
           {(hidden > 0 || showAll) && (
             <button type="button" className="btn btn-sm hwd-more" onClick={() => setShowAll(!showAll)}>

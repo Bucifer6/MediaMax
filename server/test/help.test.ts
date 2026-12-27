@@ -177,11 +177,12 @@ test('the line about a card that is set aside is quoted word for word, in every 
   assert.deepEqual(without.map(({ code }) => code), []);
 });
 
-test('the help calls the page with that line and "Detect hardware" what the menu calls it, in every language', async () => {
+test('the help and the scheduled task call the page with that line and "Detect hardware" what the menu calls it, in every language', async () => {
   const line = { card: 'NVIDIA GeForce RTX 4070', time: '14:05' };
   const said = [
     ...(await inEveryLanguage('hwaccel-problems')).map(({ code, body, t }) => ({ at: `${code}/hwaccel-problems`, about: body.split('\n').find((l) => l.includes(t('admin.workers.cardAside', line))), name: `**${t('player.method.transcode')}**` })),
     ...(await inEveryLanguage('admin-transcoding')).map(({ code, body, t }) => ({ at: `${code}/admin-transcoding`, about: body.split('\n').find((l) => l.startsWith('2. ')), name: ` → ${t('player.method.transcode')}**` })),
+    ...(await inEveryLanguage('admin-transcoding')).map(({ code, t }) => ({ at: `${code}, the task`, about: t('server.task.hardware-detection.description'), name: ` → ${t('player.method.transcode')})` })),
   ];
   assert.deepEqual(said.filter(({ about, name }) => !about?.includes(name)).map(({ at, name }) => `${at}: not "${name}"`), []);
 });

@@ -93,11 +93,12 @@ export function hwText(text: string): string {
   return rec ? recommendation(rec) : text;
 }
 
-/** The line above the results: what the test recommends, or, when nothing can convert, why not. */
-export const hwReason = ({ methods, recommendation: { reason } }: Pick<HwDetectReport, 'methods' | 'recommendation'>): { tone: 'success' | 'danger'; text: string } => ({
-  tone: methods.some((m) => m.works) ? 'success' : 'danger',
-  text: hwText(reason),
-});
+/**
+ * The line above the results: what the test recommends, or, when nothing can convert, why not. None while the card that it recommends
+ * is set aside: a line of its own says so.
+ */
+export const hwReason = ({ methods, recommendation: { reason } }: Pick<HwDetectReport, 'methods' | 'recommendation'>, cards?: CardAsideInfo[]): { tone: 'success' | 'danger'; text: string } | null =>
+  methods.some((m) => m.recommended && hwAside(m, cards)) ? null : { tone: methods.some((m) => m.works) ? 'success' : 'danger', text: hwText(reason) };
 
 /** A method's label: product names as they are; the CPU entry in the interface language. */
 export const hwLabel = (label: string) => (label === 'Software (CPU)' ? tr('admin.sessionText.software') : label);
@@ -122,6 +123,9 @@ export function hwToneMapping({ path, tried }: HwMethodResult['toneMapping']): {
 /** Whether a result of the hardware test is about one of these cards. They have failed in a film since, so they don't count as working. */
 export const hwAside = (m: Pick<HwMethodResult, 'label' | 'deviceKey' | 'deviceName'>, cards: CardAsideInfo[] = []): boolean =>
   cards.some((c) => (m.deviceKey ?? null) === c.deviceKey && (c.deviceKey !== null || (m.deviceName ?? m.label) === c.name));
+
+/** Whether a result is the one that the hardware test recommends. Not while its card is set aside: nobody should choose it then. */
+export const hwRecommended = (m: Pick<HwMethodResult, 'recommended' | 'label' | 'deviceKey' | 'deviceName'>, cards?: CardAsideInfo[]): boolean => m.recommended && !hwAside(m, cards);
 
 /** Since when a card is set aside: a clock time, with the date when that isn't today. */
 export const asideSince = (since: string, now = new Date()): string => (new Date(since).toDateString() === now.toDateString() ? formatTime(since) : `${formatDate(since)} ${formatTime(since)}`);

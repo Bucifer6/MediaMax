@@ -47,7 +47,7 @@
  *   - "ffmpeg was not found."
  *  Nested ${error} values are translated with the same table.
  */
-import type { CardAsideInfo, HwMethodResult } from '@mediamax/shared';
+import type { CardAsideInfo, HwDetectReport, HwMethodResult } from '@mediamax/shared';
 import { t as tr, type MessageKey } from '../i18n';
 import { formatDateTime, formatTime } from './format';
 
@@ -145,8 +145,15 @@ export function hwToneMapping({ path, tried }: HwMethodResult['toneMapping']): {
 export const hwAside = (m: Pick<HwMethodResult, 'label' | 'deviceKey' | 'deviceName'>, cards: CardAsideInfo[] = []): boolean =>
   cards.some((c) => (m.deviceKey ?? null) === c.deviceKey && (c.deviceKey !== null || (m.deviceName ?? m.label) === c.name));
 
+/** Whether a result is the one that the hardware test recommends. Not while its card is set aside: nobody should choose it then. */
+export const hwRecommended = (m: Pick<HwMethodResult, 'recommended' | 'label' | 'deviceKey' | 'deviceName'>, cards?: CardAsideInfo[]): boolean => m.recommended && !hwAside(m, cards);
+
 /** Since when a card is set aside: a clock time, with the date when that isn't today. */
 export const asideSince = (since: string, now = new Date()): string => (new Date(since).toDateString() === now.toDateString() ? formatTime(since) : formatDateTime(since));
+
+/** The line above the results: what the test recommends. None while that card is set aside: a line of its own says so. */
+export const hwReason = ({ methods, recommendation: { reason } }: Pick<HwDetectReport, 'methods' | 'recommendation'>, cards?: CardAsideInfo[]): string | null =>
+  methods.some((m) => m.recommended && hwAside(m, cards)) ? null : hwText(reason);
 
 /** What people read about a card that is set aside. `time`: since when (asideSince). */
 export function cardAsideText(c: CardAsideInfo, time: string, where: 'computer' | 'server'): string {

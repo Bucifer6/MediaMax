@@ -6197,7 +6197,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'server.task.hdr-formats.name': 'Detectar formatos HDR',
   'server.task.hdr-formats.description': 'Identifica HDR10, HDR10+, HLG y Dolby Vision (perfil, capa alternativa) en los archivos HDR escaneados antes de la detección de HDR.',
   'server.task.hardware-detection.name': 'Detectar hardware de transcodificación',
-  'server.task.hardware-detection.description': 'Comprueba qué GPUs, codificadores, decodificadores y filtros de mapeo de tonos funcionan para transcodificar (Ajustes → Transcodificación). Las ejecuciones programadas solo vuelven a comprobar cuando cambian las GPUs, los controladores o ffmpeg; Ejecutar ahora siempre lo hace.',
+  'server.task.hardware-detection.description': 'Comprueba qué GPUs, codificadores, decodificadores y filtros de mapeo de tonos funcionan para transcodificar (Ajustes → Transcodificando). Las ejecuciones programadas solo vuelven a comprobar cuando cambian las GPUs, los controladores o ffmpeg; Ejecutar ahora siempre lo hace.',
   'server.task.check-updates.name': 'Buscar actualizaciones de Vibe',
   'server.task.check-updates.description': 'Busca una nueva versión de Vibe en GitHub (Administración → Actualizaciones) y la instala si las actualizaciones automáticas están activadas.',
   'server.task.auto-update.name': 'Instalar actualizaciones de Vibe',

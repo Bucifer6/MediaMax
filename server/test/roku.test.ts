@@ -136,3 +136,10 @@ test('Roku: starting again is for a film whose conversion has shown a picture, 5
     assert.ok(!body(name).includes('m.startsAgain'), name);
   }
 });
+
+test('Roku: who has closed "Up next" to see the credits is not asked again in this film, also when it starts again', () => {
+  inOrder(body('onKeyEvent'), 'if m.upNext.visible', 'm.upNextDismissed = true', 'hideUpNext()');
+  // Every answer comes here: of a start again, and of another sound track or burned-in subtitle.
+  assert.ok(!body('onPlaybackInfo').includes('m.upNextDismissed'), body('onPlaybackInfo'));
+  inOrder(body('playNext'), 'm.upNextDismissed = false', 'requestPlayback(');
+});

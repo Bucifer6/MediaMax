@@ -141,7 +141,6 @@ sub onPlaybackInfo(event as object)
     m.skipMarker = invalid
     m.skipMarkerKey = ""
     m.upNextShown = false
-    m.upNextDismissed = false
 
     content = CreateObject("roSGNode", "ContentNode")
     content.url = absUrl(info.url)
@@ -567,6 +566,7 @@ sub playNext()
     m.retried = false
     m.convertedShown = false
     m.autoSkipped = {}
+    m.upNextDismissed = false
     requestPlayback(0, false)
 end sub
 
