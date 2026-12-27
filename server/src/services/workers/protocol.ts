@@ -7,7 +7,7 @@
  *  - validateWorkerArgs (worker): what the worker agrees to run. ffmpeg can read and write local files, so the worker only
  *    accepts commands whose inputs and outputs are URLs on its own server (and GPU device nodes), never local paths or
  *    other protocols. Defence in depth: the worker already only takes commands from the server it was paired with;
- *  - withCudaIndex and withInputProtocols (worker): what it puts into a command it has agreed to.
+ *  - withCudaIndex, throughRelay and withInputProtocols (worker): what it puts into a command it has agreed to.
  */
 import path from 'node:path';
 import type { HwAccel, HwDetectReport } from '@mediamax/shared';
@@ -238,4 +238,17 @@ export function withCudaIndex(args: string[], report: HwDetectReport | null): st
 export function withInputProtocols(args: string[]): string[] {
   const i = args.indexOf('-i');
   return i < 0 ? args : [...args.slice(0, i), '-protocol_whitelist', 'http,https,tcp,tls,httpproxy', ...args.slice(i)];
+}
+
+/**
+ * A command that validateWorkerArgs has passed for this `server`, with its film and its uploads at the worker's own relay
+ * (worker/relay.ts) instead. That changes the value after -i, the one after -hls_segment_filename and the last argument: no other one
+ * can be such an address. They are known by that and not by their places, since an option can have "-i" for its value, and what the check
+ * has passed must stay as it is. `media` and `out`: the tokens in the addresses, by which the relay knows the run.
+ */
+export function throughRelay(args: string[], server: string, relay: string): { args: string[]; media: string; out: string } {
+  const base = trimBase(server);
+  const [media, out] = [base + WORKER_API.media(''), base + WORKER_API.out('')];
+  const token = (prefix: string) => args.find((a) => a.startsWith(prefix))!.slice(prefix.length).split('/')[0];
+  return { args: args.map((a) => (a.startsWith(media) || a.startsWith(out) ? relay + a.slice(base.length) : a)), media: token(media), out: token(out) };
 }
