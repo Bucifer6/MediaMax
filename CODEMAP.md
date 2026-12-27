@@ -272,6 +272,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   and only when the main (widest) file's picture would be converted. Track numbers belong to one file: never pass one on without the file it was read from. The wrong film must never slip in: length within 2 s, same edition, same marks in the name.
   `MARKS` lists every word for another version, above all for those as long as the film (black and white, sing-along, burned-in subtitles): a mark too many only costs a conversion.
   Why a copy wasn't used goes to the dashboard (`sessionDetails.ts copyNotUsed`, translated in `serverText.ts`). `util/onDisk.ts` looks for files without waiting for a disk that doesn't answer.
+- A file that changed on disk since its last scan (other date or size than its row) is read again at the start, before the choice of tracks and also when it is
+  prepared (`playback.ts catchUp` → `scanner.ts rereadChanged`): FFmpeg was asked for subtitle tracks that a tool had removed. Track numbers the app read from
+  the old list become those of the same tracks (`renumbered`, kept in the plan as `numbers`). A file that can't be read keeps its row. Never for songs and music
+  videos: a row with the new date tells the scan that nothing changed, and it would not read their new tags. DLNA and Play To still wait for the scan.
+  So every start can wait for a disk, and a newer one on its device may be first: the older one must not end it (`startTurns`). Of an app with `tracksFrom` it
+  ends as soon as the newer one comes; of any other only once the newer one starts its film, because some ask twice for one film and use either answer.
+  Test: `changed-file.test.ts`.
 - Requests about "the title" that mean one file (subtitle search, download, delete, OCR, AI subtitles, song search, trick pictures) take `mediaId`: `playedMedia.ts` (404 for a file of another title, else the main one).
 - Watch out: `transcoding.maxConcurrent` is checked against `encoderLoad()`: session transcodes plus every encoder
   registered with `countEncoders` (converted downloads, DLNA / Play To conversions, live re-encodes). A new kind of
@@ -1084,6 +1091,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `filmInHand.ts`, `partAsked`, `sessionProgress`, `sessionSeeked`, `serveHls`, `metered` | Jellyfin apps and Live TV go through `serveHls` too; `room.ts` and `keepUp.ts` go by what is in hand | `film-in-hand.test.ts`, `room-jobs.test.ts`, `keep-up-job.test.ts`, `film-requests.test.ts`, `streaming.test.ts`, `live-hls-route.test.ts`, `jellyfin-playback.test.ts`, `jellyfin-progress.test.ts` |
 | `seekTo` or `report` in a player, `shared/src/skipReports.ts` | run sync-types | `web/test/skipReports.test.ts`, `playbackRate.test.ts`; `apps/mobile/tests/skip-reports.test.mjs`, `playback-rate.test.mjs`, `playback-stalls.test.mjs` |
 | `fileChoice.ts`, `chooseCopy`, `shared/src/fileFollow.ts`, `filmStart.ts` | run sync-types; a 4K film with a 1080p copy whose tracks have other numbers: sound and subtitle after a change of quality, a reconnect, Auto's step up; an app that doesn't send `tracksFrom` plays as before | `file-choice.test.ts`, `file-choice-play.test.ts`, `file-choice-apps.test.ts`; `web/test/fileFollow.test.ts`, `filmStart.test.ts`; `apps/mobile/tests/file-follow.test.mjs` |
+| `rereadChanged`, `catchUp`, `upsertMedia` | a film whose tracks were changed since its scan: the new tracks are offered, the scan after it changes nothing; a retagged song still gets its new tags from the scan | `changed-file.test.ts`, `file-choice-play.test.ts`, `scan-results.test.ts` |
 | `playedMedia.ts` or a per-title route with `mediaId` | a title with two files: the file that plays is meant, not the main one | `played-media.test.ts` |
 | `shared/src/castPause.ts`, Cast loads in a player | run sync-types; skip on a paused Chromecast: it stays paused | `web/test/castPause.test.ts`, `apps/mobile/tests/cast-pause.test.mjs` |
 | `shared/src/playerPrefs.ts` | run sync-types; web + mobile players' track choice and skip | `server/test/playback-prefs.test.ts`, web + mobile test suites |

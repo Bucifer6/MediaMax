@@ -72,6 +72,13 @@ function film() {
   return { id, uhd: `${id}-4k`, hd: `${id}-hd` };
 }
 
+// The files are as the last scan found them, with the size and date of their rows: one that has changed since would be read again.
+const statFile = diskCheck.stat;
+diskCheck.stat = async (file) => {
+  const { size, mtime } = db.get('SELECT size, mtime FROM media WHERE path = ?', file)!;
+  return Object.assign(await statFile(file), { size, mtimeMs: mtime });
+};
+
 /* ----------------------------------- the server --------------------------------- */
 
 // English subtitles are always wanted.
@@ -313,13 +320,15 @@ test('Auto goes up to the main file, with what the viewer picks on the way', asy
   assert.equal(mainAbove(p.follow, p.info), 60_000);
 
   p.kbps = 200_000;
-  const first = askToPlay(id, p.body(up, 70_000));
-  const overtaken = ask(first);
+  // Its answer is still on its way when the viewer picks another subtitle.
+  let arrive!: () => void;
+  const late = await askToPlay(id, p.body(up, 70_000));
+  const overtaken = ask(new Promise<void>((resolve) => (arrive = resolve)).then(() => late));
   const french = p.info.subtitles.find((s) => s.language === 'fre')!.index;
   p.follow = fileTracks(p.follow, { subtitle: french });
   const second = ask(askToPlay(id, p.body(up, 70_000)));
+  arrive();
   assert.equal(await overtaken, null);
-  const late = await first;
   assert.equal(nameOf(late.subtitles, late.subtitleIndex), 'eng', 'it would have put the English one back');
   const answer = (await second)!;
   assert.deepEqual([answer.mediaId, nameOf(answer.subtitles, answer.subtitleIndex)], [uhd, 'fre']);

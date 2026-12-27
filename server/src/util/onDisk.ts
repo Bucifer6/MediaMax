@@ -46,6 +46,3 @@ export function lookAt(file: string): Promise<fs.Stats | null> {
   looks.set(file, look);
   return look;
 }
-
-/** Whether a file is there (lookAt). */
-export const onDisk = async (file: string): Promise<boolean> => (await lookAt(file)) !== null;

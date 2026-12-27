@@ -556,7 +556,7 @@ export async function refreshLocalMetadata(itemId: string): Promise<void> {
 }
 
 /** Upsert the media row for a file, probing when new or changed. Returns probe result (fresh or cached). */
-async function upsertMedia(itemId: string, f: FileEntry, force = false, preProbed?: ProbeResult | null): Promise<{ mediaId: string; probe: ProbeResult | null; changed: boolean }> {
+async function upsertMedia(itemId: string, f: Pick<FileEntry, 'path' | 'size' | 'mtime'>, force = false, preProbed?: ProbeResult | null): Promise<{ mediaId: string; probe: ProbeResult | null; changed: boolean }> {
   const existing = db.get('SELECT * FROM media WHERE path = ?', f.path);
   const id = existing?.id ?? stableId('media', f.path);
   // The folder listing the artwork lookups already made (null: the folder could not be read; undefined: not listed).
@@ -591,6 +591,37 @@ async function upsertMedia(itemId: string, f: FileEntry, force = false, preProbe
 function itemDuration(itemId: string) {
   const d = db.get<{ d: number | null }>('SELECT MAX(duration_ms) d FROM media WHERE item_id = ?', itemId)?.d;
   if (d) db.run('UPDATE items SET duration_ms = ? WHERE id = ? AND (duration_ms IS NULL OR duration_ms != ?)', d, itemId, d);
+}
+
+/** Files being read again (rereadChanged), by media id: a prepared start and Play share one read. */
+const rereads = new Map<string, Promise<boolean>>();
+
+/**
+ * Read a film's or episode's file again if it isn't the one its row describes: `now` has another date or size than the
+ * last scan saw (a tool took tracks out of it, or it was swapped, and no scan has come by since). True when the row was
+ * renewed. A file that can't be read (still being written) keeps its row. Songs and music videos wait for the scan: it
+ * reads their tags as well, and only from files whose row is out of date.
+ */
+export async function rereadChanged(media: Row, now: fs.Stats): Promise<boolean> {
+  const f = { path: media.path as string, size: now.size, mtime: Math.floor(now.mtimeMs) };
+  if (!f.path || media.mtime == null || (media.mtime === f.mtime && media.size === f.size)) return false;
+  const running = rereads.get(media.id);
+  if (running) return running;
+  const item = db.get<{ type: string; library: string | null }>('SELECT i.type, l.type library FROM items i LEFT JOIN libraries l ON l.id = i.library_id WHERE i.id = ?', media.item_id);
+  if (!item || !['movie', 'episode', 'video'].includes(item.type) || item.library === 'musicvideos') return false;
+  const read = (async () => {
+    try {
+      await upsertMedia(media.item_id, f, false, await probe(f.path, f.path, [], 20000));
+      itemDuration(media.item_id);
+      log.info(`Read again, it has changed since the last scan: ${f.path}`);
+      return true;
+    } catch (e) {
+      log.warn(`${f.path} has changed since the last scan and could not be read again: ${(e as Error).message}`);
+      return false;
+    }
+  })().finally(() => rereads.delete(media.id));
+  rereads.set(media.id, read);
+  return read;
 }
 
 /* ------------------------------ scanners --------------------------- */

@@ -14,7 +14,7 @@ import { HttpError, badRequest, forbidden, notFound } from '../util/errors.js';
 import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
-import { diskSilent, onDisk } from '../util/onDisk.js';
+import { diskSilent, lookAt } from '../util/onDisk.js';
 import { TranscodeJob, dirsBeingRemoved, encoderWorks, encoderWorksOn, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
@@ -29,6 +29,7 @@ import { markersForPlayback } from './skipSegments.js';
 import type { AuthContext } from './auth.js';
 import { events, bus } from './events.js';
 import { TEXT_SUB_CODECS, probe } from './probe.js';
+import { rereadChanged } from './scanner.js';
 import { isLocalAddress } from './dlna.js';
 import { outputRange, rangeDecision, type RangeDecision } from './hdr.js';
 import { doviCodecStyle, doviMuxCapability, doviMuxSupported, doviSignal, type DoviSignal } from './dovi.js';
@@ -695,6 +696,8 @@ export interface PlaybackPlan {
   leftOut: { row: Row; silent: boolean }[];
   /** For the answer to an app that sends `tracksFrom`. */
   mainFile: PlaybackInfo['mainFile'];
+  /** The request's track numbers in the file as it is now, when it had changed since the app read them (renumbered). */
+  numbers: TrackNumbers | null;
   /** For cache validation: the settings object the plan was made with, and the media row's signature. */
   settings: ReturnType<typeof getSettings>;
   mediaSig: string;
@@ -733,12 +736,40 @@ export const planCache = new PlanCache<PlaybackPlan>({
 });
 
 /** What a request gets from one file of a title. */
-type FilePlan = Omit<PlaybackPlan, 'key' | 'itemId' | 'preview' | 'isLocal' | 'caps' | 'choice' | 'leftOut' | 'mainFile' | 'settings' | 'mediaSig'> & {
+type FilePlan = Omit<PlaybackPlan, 'key' | 'itemId' | 'preview' | 'isLocal' | 'caps' | 'choice' | 'leftOut' | 'mainFile' | 'numbers' | 'settings' | 'mediaSig'> & {
   /** The wanted track this file has no match for: the viewer's settings chose another one. */
   missing: NotUsed | null;
   /** The decision without the measured connection speed. */
   atFullSpeed: () => Decision;
 };
+
+/**
+ * Bring `row` up to date with a file that has changed on disk since its last scan (scanner.ts rereadChanged). Returns
+ * the row as it was, for the track numbers an app read from it; null when nothing changed.
+ */
+async function catchUp(row: Row, now: fs.Stats | null): Promise<Row | null> {
+  if (!now || !(await rereadChanged(row, now))) return null;
+  const old = { ...row };
+  Object.assign(row, db.get('SELECT * FROM media WHERE id = ?', row.id));
+  return old;
+}
+
+type TrackNumbers = Pick<PlaybackRequest, 'audioStreamIndex' | 'subtitleStreamIndex' | 'subtitleShown'>;
+
+/** The track numbers of a request, read from `old`, as those of the same tracks in `now`. One that is gone is not named: the viewer's settings choose. */
+function renumbered(req: PlaybackRequest, old: Row, now: Row): TrackNumbers {
+  const at = <T extends { index: number }>(n: number | null | undefined, from: string, to: string, match: (from: T, to: T[]) => T | null) => {
+    const track = n == null ? undefined : parseJson<T[]>(from, []).find((t) => t.index === n);
+    return track ? match(track, parseJson<T[]>(to, []))?.index : n ?? undefined;
+  };
+  const subtitle = (n: number | null | undefined) => (n === null ? null : at<RawSub>(n, old.subs, now.subs, (from, to) =>
+    // (Files next to the film keep their numbers.)
+    to.find((t) => from.external && t.index === from.index) ?? matchSubtitle(from, to)));
+  return {
+    audioStreamIndex: at<AudioStream>(req.audioStreamIndex, old.audio, now.audio, matchAudio),
+    subtitleStreamIndex: subtitle(req.subtitleStreamIndex), subtitleShown: subtitle(req.subtitleShown),
+  };
+}
 
 /** Read what the scanner didn't store about a file, once: `row` and the database are brought up to date. */
 async function refreshProbes(item: Item, mediaRow: Row) {
@@ -959,7 +990,10 @@ async function unusable(main: Row, row: Row): Promise<NotUsed | null> {
   const other = interchangeable(main as CopyRow, row as CopyRow);
   if (other) return other;
   if (row.size === 0 || !row.video_codec) return { why: 'unread' };
-  return (await onDisk(row.path)) ? null : { why: 'missing' };
+  const now = await lookAt(row.path);
+  if (!now) return { why: 'missing' };
+  // Another film may have taken its place.
+  return (await catchUp(row, now)) ? interchangeable(main as CopyRow, row as CopyRow) : null;
 }
 
 /** How long a start still waits for the disks of other copies when one that needs no converting is ready. */
@@ -1046,6 +1080,9 @@ async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackReque
   const mediaRow = named ?? (req.mediaId && !follows ? undefined : mainRow());
   if (!mediaRow) throw notFound('Media not found');
   if (item.type === 'photo') throw badRequest('Photos are not playable');
+  const old = mediaRow.path && !mediaRow.remote_url ? await catchUp(mediaRow, await lookAt(mediaRow.path)) : null;
+  const numbers = old && (!follows || req.tracksFrom === 'none' || req.tracksFrom === mediaRow.id) ? renumbered(req, old, mediaRow) : null;
+  if (numbers) req = { ...req, ...numbers };
   // Empty or unreadable local files (ffprobe failed at scan time): say so instead of handing the player a broken stream.
   if (mediaRow.path && !mediaRow.remote_url && (mediaRow.size === 0 || (!mediaRow.probed_at && !mediaRow.video_codec && !parseJson<unknown[]>(mediaRow.audio, []).length))) {
     throw new HttpError(422, 'This file could not be read. It may be damaged or still being copied; rescan the library once it is complete.', 'unreadable_media');
@@ -1078,7 +1115,7 @@ async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackReque
   }
   const { missing: _missing, atFullSpeed: _atFullSpeed, ...plan } = file;
   return {
-    ...plan, key: key ?? playbackPlanKey(ctx, itemId, req, isLocal), itemId, preview, isLocal, caps, choice, leftOut, mainFile,
+    ...plan, key: key ?? playbackPlanKey(ctx, itemId, req, isLocal), itemId, preview, isLocal, caps, choice, leftOut, mainFile, numbers,
     settings: getSettings(), mediaSig: mediaSignature(plan.mediaRow),
   };
 }
@@ -1356,8 +1393,12 @@ export async function crowdMarkers(itemId: string, local: Marker[]): Promise<Mar
 
 const couldNotStart = (e: Error) => new HttpError(500, `Could not start stream: ${e.message}`, 'stream_failed');
 
-/** A start with `tracksFrom` that hasn't answered yet. `overtaken`: a newer start came on its device. */
-interface StartTurn { overtaken: boolean }
+/**
+ * A start that hasn't answered yet. `overtaken`: a newer start came on its device. An app that sends `tracksFrom` leaves
+ * the older one's answer aside, so it ends at once; others may ask twice for one film and use either answer, so theirs
+ * ends only when the newer one (whose `before` it is) gets to start its film first.
+ */
+interface StartTurn { overtaken: boolean; follows: boolean; before?: StartTurn }
 /** The latest of them per device. */
 const startTurns = new Map<string, StartTurn>();
 
@@ -1365,12 +1406,12 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   assertCanSee(ctx.user, itemId);
   assertCanStartSession(ctx, remoteAddr);
   const device = ctx.deviceRowId;
-  const turn: StartTurn = { overtaken: false };
+  const turn: StartTurn = { overtaken: false, follows: typeof req.tracksFrom === 'string' };
   // Trailer previews run beside playback.
   if (!req.preview) {
-    const earlier = startTurns.get(device);
-    if (earlier) earlier.overtaken = true;
-    if (typeof req.tracksFrom === 'string') startTurns.set(device, turn);
+    turn.before = startTurns.get(device);
+    if (turn.before?.follows) turn.before.overtaken = true;
+    startTurns.set(device, turn);
   }
   try {
     return await startInTurn(ctx, itemId, req, remoteAddr, hints, turn);
@@ -1381,6 +1422,7 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
 
 async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, hints: ClientHints | undefined, turn: StartTurn): Promise<PlaybackInfo> {
   let { plan } = await resolvePlan(ctx, itemId, req, remoteAddr);
+  if (plan.numbers) req = { ...req, ...plan.numbers };
   // Fresh item (resume position, next up) even when the decision came from the cache.
   const item = getItem(ctx.user, itemId, true);
   let startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
@@ -1400,6 +1442,8 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
   plan = await withRealEnd(plan);
   // Choosing a file can wait for a disk. What the viewer started meanwhile plays: this start ends as if it had been replaced.
   if (turn.overtaken) throw couldNotStart(streamStopped());
+  for (let earlier = turn.before; earlier; earlier = earlier.before) earlier.overtaken = true;
+  turn.before = undefined;
   const { media, decision, rawSubs, effectiveBurn, isAudioOnly, isLocal, caps, preview } = plan;
   const durationMs = plan.realEnd ? Math.round(plan.realEnd * 1000) : media.durationMs || item.durationMs;
   // Past that end there is nothing: the film starts with its last part, and is over.
