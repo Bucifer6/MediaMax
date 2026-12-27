@@ -18,8 +18,10 @@ const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { attach, createWorker, deleteWorker, startRemoteJob, workerOnline } = await import('../src/services/workers/registry.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
+const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { FAKE, REMOVE, lacking, until } = await import('./film-fake.ts');
 type Line = import('./film-fake.ts').Line;
+const { ask, body, filmJob } = await import('./film-jobs.ts');
 const { WebSocket, WebSocketServer } = await import('ws');
 const { pauseBefore } = await import('../src/worker/main.ts');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
@@ -241,8 +243,11 @@ const WORKER = `
   if (o.fake) {
     const { spawn } = await import('node:child_process');
     const { converterSpawn } = await import('./src/services/transcoder.ts');
+    let starts = 0;
     converterSpawn.run = (_file, args, options) => {
       process.send({ args, stdin: options.stdio[0] });
+      // As on Windows while something else holds the converter's file.
+      if (o.busy?.includes(starts++)) throw Object.assign(new Error('spawn EBUSY'), { code: 'EBUSY' });
       return spawn(process.execPath, [o.converter, ...args], { ...options, env: { ...process.env, ...o.fake } });
     };
   }
@@ -252,9 +257,9 @@ const WORKER = `
     let asked = 0;
     dns.lookup = (name, options, found) => {
       if (name !== o.name) return lookup(name, options, found);
-      if (asked++) return void process.nextTick(found, new Error('No name server'));
+      if (asked++ && !o.nameMs) return void process.nextTick(found, new Error('No name server'));
       const [address, family] = ['127.0.0.1', 4];
-      process.nextTick(() => (options.all ? found(null, [{ address, family }]) : found(null, address, family)));
+      setTimeout(() => (options.all ? found(null, [{ address, family }]) : found(null, address, family)), o.nameMs ?? 0);
     };
   }
   if (o.relay) Object.assign((await import('./src/worker/relay.ts')).relayTiming, o.relay);
@@ -281,18 +286,31 @@ const WORKER = `
   process.channel.unref();
 `;
 
+/** The real worker program, in a process of its own, for the server at `base`. `data`: its folder; `wants`: what the test wants of it (WORKER). */
+function workerProgram(data: string, base: string, key: string, wants: object, env: Record<string, string> = {}) {
+  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', WORKER], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: key, MEDIAMAX_DATA: data, WORKER_TEST: JSON.stringify(wants), ...env },
+  });
+  let said = '';
+  p.stdout!.on('data', (d) => (said += d));
+  p.stderr!.on('data', (d) => (said += d));
+  return { p, said: () => said, ended: once(p, 'exit').then(() => Date.now()) };
+}
+
 /**
  * The real worker program (in a process of its own), and a server for it that does only what the test says. `ffmpeg`: its
- * converter, if not the usual one; `fake`: how its converters behave, which are fake ones then (fake-converter.mjs);
+ * converter, if not the usual one; `fake`: how its converters behave, which are fake ones then (fake-converter.mjs); `busy`: which
+ * of their starts fail (counted from 0), as when something else holds the file;
  * `platform`: the system it pauses them for; `timing`: its limits (workerTiming); `answer`: how long they may take to answer
  * the pause key (answerTiming); `relay`: the times of its relay (relayTiming); `env`: more of its environment; `name`: the server's
- * name, for which it gets an address only once; `onUpload`: what the server says to the nth upload, from 0, or how long it takes to say
+ * name, for which it gets an address only once, or each time, but only after `nameMs`; `onUpload`: what the server says to the nth upload, from 0, or how long it takes to say
  * that it has it; `report`: what its last hardware detection has found; `cards`: its graphics cards, if not
  * those of this computer (it says each time that it asks for them), and `cardsMs`: how long that takes a program; `reportTo`: where
  * the server sends such a report on to; `hangs`: the encoder at which they hang; `tries`: what comes out of a test on the card that this
  * argument names (it says each time what it tries, and there is no converter then).
  */
-async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object> }) {
+async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object> }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -339,15 +357,8 @@ async function program(o: { handshake?: (n: number) => boolean | Promise<boolean
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-silence-'));
   const fakeLog = path.join(data, 'fake.jsonl');
   const wants = { ...o, timing: { silenceMs: SILENCE, ...o.timing }, converter: FAKE, fake: o.fake && { FAKE_LOG: fakeLog, ...o.fake } };
-  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', WORKER], {
-    cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: 'vw_a-key-for-this-test', MEDIAMAX_DATA: data, WORKER_TEST: JSON.stringify(wants), ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...o.env },
-  });
-  let said = '';
-  p.stdout!.on('data', (d) => (said += d));
-  p.stderr!.on('data', (d) => (said += d));
+  const { p, said, ended } = workerProgram(data, base, 'vw_a-key-for-this-test', wants, { ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...o.env });
   p.on('message', (m) => void started.push(m as (typeof started)[number]));
-  const ended = once(p, 'exit').then(() => Date.now());
   after(async () => {
     p.kill('SIGKILL');
     await ended;
@@ -356,14 +367,14 @@ async function program(o: { handshake?: (n: number) => boolean | Promise<boolean
     fs.rmSync(data, REMOVE);
   });
   const until = async (what: string, ok: () => boolean, ms = 5000) => {
-    for (const t = Date.now(); !ok(); await sleep(10)) if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}\n${said}`);
+    for (const t = Date.now(); !ok(); await sleep(10)) if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}\n${said()}`);
   };
   await until('the worker to connect', () => links.length > 0, 30_000);
   /** What its fake converters have written down. */
   const log = () => (fs.existsSync(fakeLog) ? fs.readFileSync(fakeLog, 'utf8') : '').split('\n').filter((l) => l.endsWith('}')).map((l) => JSON.parse(l) as Line);
   /** The keys that they have read. */
   const keys = () => log().flatMap((l) => l.key ?? []);
-  return { links, reports, uploads, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said: () => said, base,
+  return { links, reports, uploads, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said, base,
     heldUp: (ms: number) => p.send({ heldUpMs: ms }), kill: () => p.kill('SIGKILL'),
     /** As the system does it. (Windows has no signals to send: there the program gets what Node makes of Ctrl+C and of a closed window.) */
     signal: (name: NodeJS.Signals) => (process.platform === 'win32' ? p.send({ signal: name }) : p.kill(name)),
@@ -441,7 +452,7 @@ test('a server address that redirects to another host doesn\'t get the worker\'s
 });
 
 test('a connection that never gets through its handshake is given up as well', async () => {
-  const w = await program({ handshake: (n) => n > 0 });
+  const w = await program({ handshake: (n) => n > 0, timing: { idleOpenMs: 3000 } });
   await w.until('the second connection', () => w.links.length === 2);
   const after0 = w.links[1].at - w.links[0].at;
   assert.ok(after0 > SILENCE && after0 < SILENCE + BACKOFF + 1200, `after ${after0} ms`);
@@ -947,6 +958,48 @@ test('a converter that can\'t be started: the server hears that once, and nothin
   assert.deepEqual(link.heard.filter((m) => m.jobId).map((m) => m.type), ['job.started', 'job.error']);
 });
 
+test('a converter that can\'t be started just now is tried once more a moment later; when that fails too, the server hears why', async () => {
+  const { w, link } = await converting({ fake: { FAKE_SECONDS: '2' }, busy: [0, 1, 2] });
+  const t = Date.now();
+  const words = (n: number) => link.heard.filter((m) => m.jobId === `job-${n}` && m.type !== 'job.alive').map((m) => m.message ?? m.type);
+  await w.until('the word about it', () => about(link, 0, 'job.error').length === 1);
+  const ms = Date.now() - t;
+  assert.ok(ms > 400 && ms < 3000, `after ${ms} ms`);
+  assert.deepEqual([w.started.length, words(0)], [2, ['spawn EBUSY']]);
+
+  convert(w, link, 1, ...partsOf(w, 1));
+  await w.until('its end', () => about(link, 1, 'job.exit').length === 1);
+  assert.deepEqual([w.started.length, words(1), partsAt(w, 1)], [4, ['job.started', 'job.exit'], [0]]);
+  await sleep(700);
+  assert.deepEqual([w.started.length, words(0)], [4, ['spawn EBUSY']], 'that was the last word about it');
+});
+
+test('before a converter is tried once more: its run can be ended, be told to stand still, or be lost with the connection', async () => {
+  const w = await program({ ...upToDate(), ...usual, fake: WORKS, busy: [0, 1, 3] });
+  const link = await hello(w, 0);
+  letIn(link);
+  convert(w, link, 0, ...partsOf(w, 0));
+  signal(link, 0, 'SIGKILL');
+  await sleep(700);
+  assert.equal(w.started.length, 1, 'nobody wants it any more');
+
+  convert(w, link, 1, ...partsOf(w, 1));
+  signal(link, 1, 'SIGSTOP');
+  await w.until('its converter', () => w.started.length === 3);
+  await standsStill(w);
+  signal(link, 1, 'SIGCONT');
+  await goesOn(w, 1);
+
+  convert(w, link, 2, ...partsOf(w, 2));
+  link.ws!.close();
+  const second = await hello(w, 1);
+  assert.deepEqual(named(second), ['job-1'], 'of the other one there is nothing to keep');
+  letIn(second, { 1: 'keep' });
+  await sleep(700);
+  assert.deepEqual([w.started.length, link.heard.filter((m) => m.type === 'job.error')], [4, []]);
+  await endAll(w, second, 1);
+});
+
 test('a job id that is used again: what waited of its first run isn\'t sent any more, and only the second one says how it ended', async () => {
   let answer: (() => void) | null = null;
   const { w, link } = await converting({ fake: { FAKE_SECONDS: '2' }, onUpload: (n) => (n ? undefined : new Promise((r) => (answer = r))) });
@@ -1145,6 +1198,93 @@ test('goOnMs counts from the first loss, also when connections open meanwhile th
   const ms = Date.now() - t;
   assert.ok(ms > 4300 && ms < 6500, `after ${ms} ms`);
   assert.deepEqual(w.links.slice(1).map(named), [['job-0'], ['job-0']]);
+});
+
+test('a server whose name takes long to look up: a worker without a run waits for it, and one with a run begins a new try sooner', async () => {
+  // As with a name server that is gone, before the one that answers, on a computer that keeps no answers.
+  const w = await program({ ...upToDate(), name: 'server.test', nameMs: 2000, fake: WORKS, timing: { silenceMs: 60_000, openMs: 1000, goOnMs: 1500 } });
+  const link = await hello(w, 0);
+  const givenUp = () => w.said().split('(no answer)').length - 1;
+  assert.equal(givenUp(), 0);
+  letIn(link);
+  convert(w, link, 0, ...partsOf(w, 0));
+  await goesOn(w);
+  link.raw.destroy();
+  await w.until('a try to be given up', () => givenUp() === 1);
+  // After goOnMs its converter has ended, and nothing waits for the server any more.
+  assert.deepEqual(named(await hello(w, 1)), []);
+  assert.equal(givenUp(), 1);
+});
+
+test('another program has taken the worker\'s place with its key: the worker says so once, and keeps away for a while; its converter goes on as after any loss', async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: WORKS, handshake: (n) => n < 2, timing: { silenceMs: 60_000, replacedMs: 3000, goOnMs: 4500 } });
+  letIn(link);
+  await goesOn(w);
+  const pid = await converter(w);
+  const replaced = async (n: number) => {
+    const t = Date.now();
+    w.links[n].ws!.close(4003, 'replaced');
+    await goesOn(w);
+    await w.until('its next try', () => w.links.length === n + 2);
+    const ms = w.links[n + 1].at - t;
+    assert.ok(ms > 2900 && ms < 4200, `after ${ms} ms`);
+    return t;
+  };
+  await replaced(0);
+  const second = await hello(w, 1);
+  assert.deepEqual(named(second), ['job-0']);
+  letIn(second, { 0: 'keep' });
+  await goesOn(w);
+
+  // This time nobody answers after that.
+  const t = await replaced(1);
+  await w.until('the converter to be gone', () => !there(pid), 10_000);
+  const ms = Date.now() - t;
+  assert.ok(ms > 4300 && ms < 6500, `after ${ms} ms`);
+  assert.equal(w.said().split('Another program has connected').length - 1, 1, w.said());
+});
+
+test('two programs with one key: they don\'t take each other\'s place all the time, and a film there gets its parts', async (t) => {
+  const { worker, key } = createWorker('Two programs');
+  const start = async (what: string) => {
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-one-key-'));
+    // (A part takes longer than the second after which a worker is back when its connection is lost.)
+    const w = workerProgram(data, `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, key, { ...upToDate(), timing: { replacedMs: 8000 }, converter: FAKE, fake: { FAKE_PART_MS: '1300' } });
+    t.after(async () => {
+      w.p.kill('SIGKILL');
+      await w.ended;
+      fs.rmSync(data, REMOVE);
+    });
+    /** How often the server has let it in. */
+    const letIn = () => w.said().split('Paired with').length - 1;
+    await until(what, () => letIn() === 1, 30_000);
+    return { letIn, saysWhy: () => w.said().split('Another program has connected').length - 1 };
+  };
+  const first = await start('the first program');
+  const job = filmJob();
+  Object.assign(job, { chain: [{ ...softwareTarget(), entryId: 'two', label: 'Two programs', workerId: worker.id, physicalKey: `worker:${worker.id}:cpu` }] });
+  job.start(0);
+  const runs = new Set<string>();
+  let n = 0;
+  const plays = async (parts: number) => {
+    for (const end = n + parts; n < end; n++) {
+      await ask(job, n);
+      runs.add(/the run from .* by \d+/.exec(body(job, n))![0]);
+    }
+  };
+  await plays(2);
+  const second = await start('the second program');
+  const at = Date.now();
+  await plays(3);
+  assert.deepEqual([first.letIn(), second.letIn(), first.saysWhy(), runs.size], [1, 1, 1, 2]);
+  while (first.letIn() === 1) await plays(1);
+  assert.ok(Date.now() - at > 7000, `back after ${Date.now() - at} ms`);
+  await plays(2);
+  assert.deepEqual([first.letIn(), second.letIn(), first.saysWhy(), second.saysWhy()], [2, 1, 1, 1]);
+  assert.ok(runs.size <= 3, `${runs.size} runs for ${n} parts`);
+  // (So that no converter outlives its worker.)
+  job.stop();
+  await sleep(300);
 });
 
 test('silence is found after quietMs, and after goOnMs the converters end, also when the clock is set back meanwhile', async () => {

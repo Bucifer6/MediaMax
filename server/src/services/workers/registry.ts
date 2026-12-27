@@ -29,13 +29,15 @@ import { rewriteArgsForWorker, type RunAnswer, type ServerToWorker, type WorkerT
 const log = logger('workers');
 const KV = 'transcodeWorkers';
 
+type Hello = Extract<WorkerToServer, { type: 'hello' }>;
+
 interface WorkerRecord {
   id: string;
   name: string;
   keyHash: string;
   createdAt: string;
   lastSeenAt: string | null;
-  hello: Extract<WorkerToServer, { type: 'hello' }> | null;
+  hello: Hello | null;
   report: HwDetectReport | null;
 }
 
@@ -43,7 +45,7 @@ interface Connection {
   send: (m: ServerToWorker) => void;
   /** Ask the worker to close it (it has been replaced), or cut it `now`, whatever the worker does. */
   close: (now?: boolean) => void;
-  hello: Extract<WorkerToServer, { type: 'hello' }>;
+  hello: Hello;
   detecting: boolean;
   /** Its hello says which runs it has: they go on there while the line is gone. */
   keepsRuns: boolean;
@@ -71,7 +73,7 @@ function info(r: WorkerRecord): TranscodeWorkerInfo {
   const h = c?.hello ?? r.hello;
   return {
     id: r.id, name: r.name, online: workerOnline(r.id), createdAt: r.createdAt, lastSeenAt: c ? new Date().toISOString() : r.lastSeenAt,
-    host: h?.host ?? null, platform: h?.platform ?? null, arch: h?.arch ?? null, version: h?.version ?? null, ffmpegVersion: h?.ffmpegVersion ?? null,
+    host: h?.host || null, platform: h?.platform || null, arch: h?.arch || null, version: h?.version || null, ffmpegVersion: h?.ffmpegVersion ?? null,
     serverUrl: h?.serverUrl ?? null, report: r.report, detecting: !!c?.detecting,
     activeJobs: [...remoteJobs.values()].filter((j) => j.workerId === r.id && !j.exited).length,
   };
@@ -175,6 +177,15 @@ const namedRuns = (runs: unknown): string[] | null =>
   (Array.isArray(runs) && runs.length <= MOST_RUNS && runs.every((r) => typeof r === 'string' && r.length <= LONGEST_RUN_ID) ? runs : null);
 
 /**
+ * What a worker's hello says about it, in the shape in which the pages and this server read it, whatever the worker has sent: the fields that are
+ * known, each as text or a yes. Empty: it hasn't said that as text.
+ */
+const helloOf = (m: Hello): Hello => ({
+  type: 'hello', version: str(m.version) ?? '', host: str(m.host) ?? '', platform: str(m.platform) ?? '', arch: str(m.arch) ?? '',
+  ffmpegVersion: str(m.ffmpegVersion), serverUrl: m.serverUrl, detecting: m.detecting === true, startId: str(m.startId) ?? undefined, cardTests: m.cardTests === true,
+});
+
+/**
  * Tell each run of a worker what has become of it. By a copy: a film whose run ends can start its next one at once, on the same
  * worker. What goes wrong when it does is that film's own affair: all the others hear of it as well.
  */
@@ -200,9 +211,9 @@ function lineGone(id: string, why: 'line' | 'goodbye'): void {
  * closed here yet (its close is ignored then, see detach). Says welcome, and what becomes of the runs that the worker still has:
  * that must be the first word on the new line, so the runs hear of it only after that. Answers whether it keeps its runs.
  */
-export function attach(id: string, { runs, ...said }: Extract<WorkerToServer, { type: 'hello' }>, send: Connection['send'], close: Connection['close']): boolean {
-  const named = namedRuns(runs);
-  const hello = { ...said, startId: str(said.startId) ?? undefined };
+export function attach(id: string, said: Hello, send: Connection['send'], close: Connection['close']): boolean {
+  const named = namedRuns(said.runs);
+  const hello = helloOf(said);
   // (Asked before this hello takes the place of its last one. An older worker doesn't say.)
   const started = !!hello.startId && hello.startId !== records().find((r) => r.id === id)?.hello?.startId;
   connections.get(id)?.close();

@@ -26,11 +26,15 @@ const log = logger('worker');
 /**
  * silenceMs: how long the server may say nothing before the connection counts as lost. Without a network, or after this computer was
  * asleep, nothing else would tell. An older server pings every 20 s. quietMs: the same for one that lets runs go on. It pings every 5 s,
- * and nothing is lost when it is given up too soon. openMs: how long opening a connection may take. goOnMs: how long the converters go
- * on without the server. endedMs: how long the word that a run has ended can have been lost with its connection. reportMs: how long the
- * server may take to answer a hardware report. (Tests shorten them.)
+ * and nothing is lost when it is given up too soon. openMs: how long opening a connection may take while a run waits for the server.
+ * idleOpenMs: the same while none does. Looking up the server's name is a part of it, and that alone can take 5 s and more. replacedMs:
+ * how long this program keeps away when another one has taken its place. goOnMs: how long the converters go on without the server.
+ * endedMs: how long the word that a run has ended can have been lost with its connection. reportMs: how long the server may take to
+ * answer a hardware report. (Tests shorten them.)
  */
-export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000 };
+export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, idleOpenMs: 15_000, replacedMs: 60_000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000 };
+/** When a converter couldn't be started it is tried once more, after this time: something can hold its file for a moment. */
+const START_AGAIN_MS = 500;
 /** How often it is looked whether the converters have been without the server for too long. */
 const LOOK_AT_RUNS_MS = 1000;
 /** The longest message that is taken from the server. Its commands are a few kilobytes, and 200 arguments of 4096 characters, more than which the check refuses, fit in. */
@@ -81,6 +85,13 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     heard: ReturnType<typeof setTimeout> | undefined;
   }
   const jobs = new Map<string, Job>();
+  /** A run whose converter couldn't be started, and is about to be tried once more. `standStill`: what the server has said meanwhile. */
+  interface Held { timer: ReturnType<typeof setTimeout>; standStill: boolean }
+  const held = new Map<string, Held>();
+  const letGo = (jobId: string) => {
+    clearTimeout(held.get(jobId)?.timer);
+    held.delete(jobId);
+  };
   /** Nobody wants anything of it any more. */
   const end = (jobId: string, { p, run, heard }: Job) => {
     jobs.delete(jobId);
@@ -99,6 +110,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   let lostAt: number | null = null;
   /** How often it has tried to connect again since then. */
   let tries = 0;
+  /** It has said that another program uses its key. */
+  let saidWhy = false;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   /** Hardware tests are running: all of them, or those of single cards. */
   let detecting = false;
@@ -172,7 +185,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     else send({ type: 'card.tested', card, result: r.works ? 'works' : 'fails', error: r.error });
   };
 
-  const startJob = (jobId: string, args: string[]) => {
+  /** `again`: the converter couldn't be started a moment ago. */
+  const startJob = (jobId: string, args: string[], again: Held | null = null) => {
     const way = usableWay(config.ffmpeg, pauseWay({ platform, remote: false, mode: 'transcode' }));
     const start = converterStart(args, way);
     // As it came, and as it will run: where -nostdin stands in the place of a value, taking it out turns values into options.
@@ -184,10 +198,22 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     }
     const last = jobs.get(jobId);
     if (last) end(jobId, last);
-    // An empty working folder: a relative name in a command (should one ever pass the check) points nowhere useful.
-    fs.mkdirSync(sandbox, { recursive: true });
+    letGo(jobId);
     const command = throughRelay(withCudaIndex(start.args, getDetectReport(false)), base, relay.url);
-    const p = converterSpawn.run(config.ffmpeg, withInputProtocols(command.args), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox, env: converterEnv });
+    let p: ChildProcess;
+    try {
+      // An empty working folder: a relative name in a command (should one ever pass the check) points nowhere useful.
+      fs.mkdirSync(sandbox, { recursive: true });
+      p = converterSpawn.run(config.ffmpeg, withInputProtocols(command.args), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox, env: converterEnv });
+    } catch (e) {
+      // (A file that isn't there says so with 'error', below. This is Windows with a file that something else holds, or no memory.)
+      const { message } = e as Error;
+      log.warn(`Job ${jobId}: its converter could not be started${again ? '' : ', to be tried once more'}: ${message}`);
+      if (again) return send({ type: 'job.error', jobId, message });
+      const waits: Held = { standStill: false, timer: setTimeout(() => startJob(jobId, args, waits), START_AGAIN_MS) };
+      held.set(jobId, waits);
+      return;
+    }
     const run = relay.open(command.media, command.out, {
       begun: () => void (job.atWork = true),
       alive: (waitsFor) => {
@@ -201,6 +227,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     const { pause, said } = pausing(p, way, config.ffmpeg, () => performance.now(), { name: `Job ${jobId}`, atWork: () => job.atWork });
     const job: Job = { p, pause, atWork: false, run, away: false, words: '', last: null, heard: undefined };
     jobs.set(jobId, job);
+    if (again?.standStill) pause.set('ahead', true);
     // A run killed because the server restarted it under the same id must not end the new one, and each ends only once.
     const mine = () => jobs.get(jobId) === job && !job.last;
     const isOver = (last: Job['last']) => {
@@ -239,6 +266,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
 
   /** The connection is gone. The converters go on if the server is one that asks for them afterwards. */
   const withoutServer = (goOn: boolean) => {
+    // (Of a run that has no converter yet there is nothing to keep. The server begins another one when this one isn't named.)
+    for (const jobId of held.keys()) letGo(jobId);
     for (const [jobId, job] of jobs) {
       if (!goOn) end(jobId, job);
       else if (!job.away) {
@@ -315,6 +344,12 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       // (What was on its way still comes when this worker is being stopped, and nobody would end that converter any more.)
       case 'job.start': if (!stopped && Array.isArray(m.args)) startJob(m.jobId, m.args); break;
       case 'job.signal': {
+        const later = held.get(m.jobId);
+        if (later) {
+          if (m.signal === 'SIGKILL' || m.signal === 'SIGTERM') letGo(m.jobId);
+          else later.standStill = m.signal === 'SIGSTOP';
+          break;
+        }
         const job = jobs.get(m.jobId);
         if (!job || job.last) break;
         // Also when only its last parts are still on their way.
@@ -367,9 +402,20 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         endWatch?.();
         return;
       }
-      // After a try that never got through, the pause counts from its start.
+      // (Asked in any case: the time for which the converters go on begins with it.)
+      const ms = lostMs();
       const now = performance.now();
-      const pause = Math.max(0, (heardAt === null ? triedAt : now) + pauseBefore(tries++, lostMs()) - now);
+      let pause: number;
+      if (code === 4003) {
+        // Another connection has taken the place of this one, and not one of ours: those are over before that is heard, see above.
+        // The two programs would throw each other out once a second, and no run would get anywhere.
+        if (!saidWhy) log.warn('Another program has connected to the server with the key of this worker, and only one of them can use it at a time. Each computer needs a pairing of its own (Admin → Server settings → Transcoding → Remote workers) and runs the worker once.');
+        saidWhy = true;
+        pause = workerTiming.replacedMs;
+      } else {
+        // After a try that never got through, the pause counts from its start.
+        pause = Math.max(0, (heardAt === null ? triedAt : now) + pauseBefore(tries++, ms) - now);
+      }
       const seconds = Math.round(pause / 1000);
       log.info(`Disconnected from ${base}${why ? ` (${why})` : ''}; reconnecting ${seconds ? `in ${seconds} s` : 'now'}`);
       reconnect = setTimeout(connect, pause);
@@ -377,7 +423,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     const opening = setTimeout(() => {
       lost('no answer');
       sock.terminate();
-    }, workerTiming.openMs);
+    }, jobs.size ? workerTiming.openMs : workerTiming.idleOpenMs);
     /** How long it has said nothing, if that is too long. */
     const silentMs = () => {
       if (heardAt === null) return null;
@@ -427,6 +473,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     clearTimeout(reconnect);
     endWatch?.();
     send({ type: 'goodbye' });
+    for (const jobId of held.keys()) letGo(jobId);
     for (const { p } of jobs.values()) p.kill('SIGKILL');
     // What the converters had finished is still sent. Nothing else is waited for: a hardware test, or a program that is being asked
     // for the graphics cards, ends with this one.

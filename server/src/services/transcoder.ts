@@ -24,7 +24,7 @@ import { LAST_WORDS } from './workers/protocol.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { goneLimits, whatNow, type Gone } from './filmAway.js';
 import { formOf, judgeHeader, takesHeaderPerPart, type FilmForm, type HeaderMemory } from './filmForm.js';
-import { LIST_ENTRY, RetryRule, firstFinished, firstMissing, leadOf, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
+import { RetryRule, firstFinished, firstMissing, leadOf, listedParts, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
 import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
 import { PartStore } from './partStore.js';
 import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
@@ -1592,13 +1592,12 @@ export class TranscodeJob {
     if (txt !== l.text) {
       l.text = txt;
       l.version = Number(txt.match(/#EXT-X-VERSION:(\d+)/)?.[1]) || l.version;
-      for (const m of txt.matchAll(LIST_ENTRY)) {
-        const n = Number(m[2]);
+      for (const { n, seconds } of listedParts(txt)) {
         const last = l.tail;
         if (last && n <= last.n) continue;
         // A reconnected run starts its timestamps over; a skipped number is a segment never listed (a run killed while
         // writing it). Sequence numbers count on without a hole, so a segment keeps its number in every version.
-        const e: LiveEntry = { n, seq: last ? last.seq + 1 : n, dur: Number(m[1]), disc: !!last && (n === this.startNumber || n !== last.n + 1) };
+        const e: LiveEntry = { n, seq: last ? last.seq + 1 : n, dur: seconds, disc: !!last && (n === this.startNumber || n !== last.n + 1) };
         l.list.push(e);
         l.tail = e;
         // The target duration covers every segment ever listed and never goes back down (players size their reloads
@@ -2480,7 +2479,7 @@ export class TranscodeJob {
 
   /** The newest part in the run's own list, -1 without one. */
   private newestListed(f: FilmState, list = this.listOf(f)): number {
-    return Number([...list.matchAll(LIST_ENTRY)].at(-1)?.[2] ?? -1);
+    return listedParts(list).at(-1)?.n ?? -1;
   }
 
   /** Whether the run's own list has its newest part, and with the length it should have. */
@@ -2494,8 +2493,8 @@ export class TranscodeJob {
    * disk was full the list is empty or gives the part a length, and a worker's may never have arrived.)
    */
   private pastEnd(f: FilmState, list = this.listOf(f)): number | null {
-    const [, seconds, n] = [...list.matchAll(LIST_ENTRY)].at(-1) ?? [];
-    return n !== undefined && Number(seconds) === 0 ? Number(n) : null;
+    const last = listedParts(list).at(-1);
+    return last?.seconds === 0 ? last.n : null;
   }
 
   /**

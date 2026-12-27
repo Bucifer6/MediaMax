@@ -21,7 +21,8 @@ The relay is a part of the worker program (from 1.0.62 on) and listens on 127.0.
    (only its SHA-256 is stored) and the command to run.
 2. On the other computer, install Vibe (it brings ffmpeg) and run
    `vibe worker --server http://<server>:<port> --key vw_…` (`vibe.exe` on Windows). The worker sends the key in its
-   first message on the socket, never in a URL (0.9.0/0.9.1 workers sent `?key=`, which is still accepted). Options: `--ffmpeg <path>`
+   first message on the socket, never in a URL (0.9.0/0.9.1 workers sent `?key=`, which is still accepted). Pair each computer by
+   itself, and run the worker once on it: a key is good for one program at a time. Options: `--ffmpeg <path>`
    (an FFmpeg of your own, 5.0 or newer), `--data <folder>` (default `~/.vibe-worker`), or the environment variables
    `VIBE_WORKER_SERVER`, `VIBE_WORKER_KEY`, `VIBE_WORKER_DATA`. Run it as a service to keep it up (a
    systemd unit, a Windows scheduled task at start-up, launchd).
@@ -214,12 +215,17 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   that one gets stuck too, the film goes to the next entry at once. When the film's file can't be read fast enough just then, it is
   tried again on the same card instead. In *Auto* the time counts for all sizes of the picture together, since a player that gets
   nothing changes the size sooner than that.
-- **Two programs with one key** take each other's connection away about once a second, and neither has the conversion that began on the
-  other's. A film whose conversion was lost like that three times in a row, without a new segment in between, treats the worker as gone:
-  it goes to the next entry, or its player starts again, and for 10 minutes it doesn't use that computer. Pair each computer by itself.
+- **The converter can't be started on the worker** (on Windows something else can hold its file for a moment): it is tried once more half
+  a second later. When that fails too, the server hears why, and the film goes on as when a command fails. The card isn't to blame.
+- **Two programs with one key** take each other's connection away, and neither has the conversion that began on the other's. From 1.0.62
+  on a worker that is replaced says so in its log and only comes back after a minute; its conversions go on for up to 120 s, as after any
+  break. Older ones are back after a second. A film whose conversion was lost like that three times in a row, without a new segment in
+  between, treats the worker as gone: it goes to the next entry, or its player starts again, and for 10 minutes it doesn't use that
+  computer.
 - **Server lost** (no network, a computer that slept): a worker that hears nothing from the server for 10 s (60 s from a server up to
   1.0.61) connects again, and its conversions go on meanwhile (see *When the line to a worker is gone*; with such a server they end). A
-  try to connect that has no answer after 3 s is given up. When its key was removed, its conversions and the worker itself end.
+  try to connect that has no answer after 3 s is given up, or after 15 s while the worker has no conversion: a name server can take
+  longer than 3 s to say where the server is. When its key was removed, its conversions and the worker itself end.
 - **Segment disk full on the server**: the upload is answered with 507. The film keeps its whole segments and goes on when
   there is room, on the same worker.
 - **Report not taken**: after Detect hardware the worker waits 30 s for the server to take the report, then goes on with a
@@ -234,7 +240,8 @@ has to wait for an hour first, then twice as long each time.) The worker only te
   is cut, its conversions end and their addresses go. Its films go on elsewhere as after a goodbye (see *When the line to a worker
   is gone*). A removed worker that connects again is refused (code 4001): the program exits and asks to be paired again.
 - The media and upload endpoints accept only a live job's token (uploads also a film's last segments, see *How a job runs*);
-  uploads are limited to HLS output file names and 512 MB.
+  uploads are limited to HLS output file names, and to 512 MB for a segment and 4 MB for a playlist or a stream header.
+- Of what a worker says about itself in its first message the server keeps only the fields that it knows, each as text or a yes.
 - The worker only runs commands that pass a strict allow-list (`validateWorkerArgs`), checked as they came and as they will run
   (on Windows without `-nostdin`, so that the pause keys are read): only the options the transcoder
   produces for a remote job, each with the values it can take; exactly one input (a media URL of its server's worker

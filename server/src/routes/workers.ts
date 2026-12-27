@@ -14,7 +14,7 @@ import { anotherCardFor, workerEncoderWorks } from '../services/transcoder.js';
 import {
   attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
-import { MAX_UPLOAD, OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { OUTPUT_FILE, uploadLimit, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { noRoom } from '../util/freeSpace.js';
 import { logger } from '../util/log.js';
 import { trimTrailingSlashes } from '../util/misc.js';
@@ -187,7 +187,7 @@ export default async function workerRoutes(app: FastifyInstance) {
         body.on('data', (d: Buffer) => {
           run.heard(upload);
           size += d.length;
-          if (size > MAX_UPLOAD) {
+          if (size > uploadLimit(file)) {
             reject(Object.assign(new Error('Upload too large'), { statusCode: 413 }));
             body.destroy();
           } else if (!upload.unwanted) upload.chunks.push(d);

@@ -449,6 +449,15 @@ test('an upload that is larger than the server takes is read to its end and left
   assert.match(recentLogLines(1)[0] ?? '', /\[WARN\] relay: seg0\.ts/);
 });
 
+test('a list that is larger than the server takes is left out as well: it takes less of that than of a part', async () => {
+  const server = await serverWith();
+  const { put, run } = await relayTo(server.url);
+  const large = Buffer.alloc(4 * 1024 * 1024 + 1);
+  assert.deepEqual([await put('seg0.ts', large), await put('ff.m3u8', large), await put('init.mp4', large), await put('ff.m3u8', 'x')], [200, 413, 413, 200]);
+  await run.sent();
+  assert.deepEqual(names(server.uploads), ['seg0.ts 200', 'ff.m3u8 200']);
+});
+
 /* -------------------------------- memory -------------------------------- */
 
 test('when too much waits in memory the converter gets no more of its film, but can still send', async () => {

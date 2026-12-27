@@ -80,8 +80,12 @@ export const WORKER_API = {
 export const OUTPUT_FILE = /^(seg\d+\.(ts|m4s)|init\.mp4|ff\.m3u8)$/;
 /** So many characters, from the end, the server keeps of what a converter says. A worker keeps as many, to say them again after a break. */
 export const LAST_WORDS = 4000;
-/** Largest HLS file a worker may upload (a 4K segment at a high bitrate is tens of MB). */
+/** Largest segment a worker may upload (at 4K and a high bitrate one is tens of MB). */
 export const MAX_UPLOAD = 512 * 1024 * 1024;
+/** Largest playlist or stream header: they are read as a whole. (The list of a film of 3 hours has some hundred KB, a header a few.) */
+const MAX_SMALL_UPLOAD = 4 * 1024 * 1024;
+/** How many bytes the server takes of an upload with this name (OUTPUT_FILE). */
+export const uploadLimit = (file: string): number => (file.startsWith('seg') ? MAX_UPLOAD : MAX_SMALL_UPLOAD);
 
 export const trimBase = (url: string) => trimTrailingSlashes(url);
 

@@ -9,7 +9,7 @@ import type { TranscodeWorkerInfo } from '@mediamax/shared';
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { rewriteArgsForWorker, validateWorkerArgs, withCudaIndex, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
 const { buildArgs } = await import('../src/services/transcoder.ts');
-const { getSettings, updateSettings } = await import('../src/services/settings.ts');
+const { getKv, getSettings, updateSettings } = await import('../src/services/settings.ts');
 
 const BASE = 'http://192.168.1.10:8096';
 const opts = (o: any = {}) => ({
@@ -237,6 +237,33 @@ test('pairing keys: only the hash is stored, wrong keys are refused, an offline 
   assert.match(err, /Garage PC is offline/);
   assert.ok(reg.deleteWorker(worker.id));
   assert.equal(reg.workerForKey(key), null);
+});
+
+test('a worker\'s hello is brought into shape: whatever it says, the pages get text or nothing', () => {
+  const { worker } = reg.createWorker('Odd');
+  const send = () => {};
+  const comes = (hello: object) => reg.attach(worker.id, { type: 'hello', host: 'h', serverUrl: BASE, ...hello } as Parameters<typeof reg.attach>[1], send, () => {});
+  const seen = () => {
+    const { host, platform, arch, version, ffmpegVersion, serverUrl, detecting, online } = reg.listWorkers().find((w) => w.id === worker.id)!;
+    return { host, platform, arch, version, ffmpegVersion, serverUrl, detecting, online };
+  };
+  try {
+    comes({ version: { a: 1 }, platform: 7, arch: ['x64'], ffmpegVersion: 5, startId: 9, cardTests: 'yes', detecting: true, more: 'x'.repeat(5000) });
+    const known = { host: 'h', platform: null, arch: null, version: null, ffmpegVersion: null, serverUrl: BASE };
+    assert.deepEqual(seen(), { ...known, detecting: true, online: true });
+    assert.equal(reg.workerFfmpegVersion(worker.id), null);
+    reg.detach(worker.id, send);
+    assert.deepEqual(seen(), { ...known, detecting: false, online: false }, 'and that is what is kept');
+    assert.doesNotMatch(JSON.stringify(getKv('transcodeWorkers', [])), /xxx/, 'nothing else is');
+
+    const usual = { version: '1.0.62', platform: 'win32', arch: 'x64', ffmpegVersion: 'ffmpeg version 8.1.3' };
+    comes({ ...usual, startId: 'one', cardTests: true });
+    assert.deepEqual(seen(), { host: 'h', ...usual, serverUrl: BASE, detecting: false, online: true });
+    assert.equal(reg.workerFfmpegVersion(worker.id), usual.ffmpegVersion);
+  } finally {
+    reg.detach(worker.id, send);
+    reg.deleteWorker(worker.id);
+  }
 });
 
 test('a restarted remote job gets a new run id; the old run\'s exit does not end the new one', () => {
@@ -1236,6 +1263,20 @@ test('other jobs than films: the end waits for nothing, a later upload is refuse
   w2.exit(1);
   await until('it to be broken off', () => stalled.cut, 1500);
   assert.deepEqual([made(w2, 0), unfinished(w2)], [null, []]);
+});
+
+test('a list and a stream header have a limit of their own, far above any real one; a part may be larger', async () => {
+  const w = await workerJob('Large files shed', FMP4);
+  w.job.start(10);
+  const large = 'x'.repeat(4 * 1024 * 1024 + 1);
+  await w.put('init', 'header');
+  await w.put('list', listOf({ 10: 4 }));
+  // (The server breaks off what is too large, so there may be no answer.)
+  for (const what of ['list', 'init'] as const) assert.notEqual(await w.put(what, large).catch(() => 'broken off'), 200, what);
+  const files = () => fs.readdirSync(w.job.dir).map((name) => [name, fs.statSync(path.join(w.job.dir, name)).size]).sort();
+  assert.deepEqual(files(), [['ff.m3u8', listOf({ 10: 4 }).length], ['init1.mp4', 6]], 'those that are there stay');
+  assert.equal(await w.put(10, large), 200);
+  assert.equal(fs.statSync(w.job.segmentPath(10)).size, large.length);
 });
 
 test('an upload for which the disk has no room: 507, nothing is left of it, and no new run before there is room', async () => {

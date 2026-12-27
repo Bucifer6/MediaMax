@@ -12,7 +12,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net, { type AddressInfo } from 'node:net';
 import { performance } from 'node:perf_hooks';
-import { MAX_UPLOAD, WORKER_API, trimBase } from '../services/workers/protocol.js';
+import { WORKER_API, trimBase, uploadLimit } from '../services/workers/protocol.js';
 import { logger } from '../util/log.js';
 
 const log = logger('relay');
@@ -339,7 +339,7 @@ class Sending {
       upload.pieces.push(piece);
       upload.size += piece.length;
       this.shared.hold(piece.length);
-      if (upload.size <= MAX_UPLOAD) return;
+      if (upload.size <= uploadLimit(name)) return;
       // The server would break it off without a word, each time anew.
       log.warn(`${name} is left out: it is larger than the server takes`);
       this.leave(upload);

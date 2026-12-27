@@ -230,7 +230,8 @@ Each player that passes the test on a real device can join the first group later
   over.
 - It gives its connection to the server up after 10 s without a word (60 s with older servers, which speak less often)
   and tries again after 1, 2, 4, then every 5 s for 2 minutes, later up to every 30 s. Each try gets 3 s, and the pause
-  counts from the start of the try.
+  counts from the start of the try. (Added on 2026-12-27: 15 s while it has no conversion, since looking up a name can take
+  longer than 3 s. When another program has taken its place with the same key, it says so and tries again after a minute.)
 - It tells the server whether it waits for the network or for its converter, so a slow line is no longer mistaken for a
   slow converter (backlog).
 
