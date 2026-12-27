@@ -597,6 +597,8 @@ function faults(viewer, was, should, server) {
   }
   count('errors', was.errors.length, 0);
   if (was.askedAgain.length > MAY_ASK_AGAIN[should]) wrong.push(`requests that got nothing within ${FIRST_BYTE_MS / 1000} s: ${was.askedAgain.length} instead of at most ${MAY_ASK_AGAIN[should]}`);
+  // (Counted from the parts, not from what a browser shows: a worker's run from the beginning is late by the pictures its encoder
+  // holds back, so the next run there overlaps it by that much. All pictures are in the parts, and a browser goes on without a gap.)
   count('pictures', was.pictures, was.wanted);
   count('decoder errors', was.decoderErrors, 0);
   return wrong.length ? [`${was.name}: ${wrong.join(', ')}`] : [];
