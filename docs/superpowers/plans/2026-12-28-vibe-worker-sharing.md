@@ -508,7 +508,7 @@ A command for a worker gets `threads: 0`: the setting *Threads* is about this se
 - it is left out, with the reason among `skipped`, when its computer is set to *Never*, takes no new films (paused, battery, in use with the switch on), or hasn't enough free memory for this film. Of *Use it* only *Never* counts here;
 - a computer that was lost three times within an hour or runs a full-screen program comes behind all others that have room, in the list's order;
 - **with *CPU fallback* off** a worker's full entries (their own `maxJobs`, NVIDIA's limit, below 1.0) stand at the very end of the list, behind this server's full ones, so that a film that began elsewhere can still go on there, as in 1.0.64. When nothing stands before them, `refused` is true: a new film is refused, one that is playing takes them. Else nothing would hold a worker's films back once the limit no longer counts them;
-- when a film moves (`nextMachine`), a worker's full entry comes after all further entries that have room.
+- when a film moves (`nextMachine`), a worker's full entry comes after all further entries that have room. An entry on another computer that takes no new film by the second point isn't offered at all, as when that computer is away; the computer that the film is on now isn't asked (when its card fails, its processor goes on).
 
 The entry that wrote a film's header still takes it, in all these cases. This server's own entries behave as in 1.0.64.
 
@@ -524,7 +524,7 @@ The entry that wrote a film's header still takes it, in all these cases. This se
 **Files:**
 - Create: `server/src/services/conversionLimit.ts`
 - Modify: `server/src/services/playback.ts` (194–204, 1325, 1380, 1501), `server/src/services/warmup.ts` (155, 175), and imports only, where the function moves: `server/src/services/livetv/livetv.ts` (1587, 1614), `server/src/services/renderers/index.ts` (471), `server/src/routes/{renderers,playback}.ts`
-- Test: `server/test/conversion-limit.test.ts`
+- Test: `server/test/conversion-limit.test.ts`, `server/test/instant-play.test.ts` (321, changed on purpose: it asks with a third device, for the second one has played this title a moment ago and is no new viewer)
 
 **Interfaces:**
 - Uses: `jobLoad` with `workerId`, `wanted` (Task 9).
@@ -538,13 +538,13 @@ export const roomHere = (leaving?: Leaving): boolean;                           
 //              wasPlaying(deviceRowId, itemId): boolean
 ```
 
-**Decisions:** A film counts here while a quality of it that the player wants has its place on this server; not when it is on a helper, not when everything of it is made, not when it is only prepared. A film between two machines counts where it goes. **A film that was given up here (start again, failed) goes on counting until its session ends**, as today: nobody else is to get its place while it starts again (`player-headers`). Sound-only conversions and previews count while their session is there, as today. `transcodeCount()` goes on counting all films: the dashboard, the diagnostics file and the metric mean that.
-The refusal stays where it is in `startInTurn`, with today's code and words (`transcoder_busy`), except for a film that is **already playing**: this start replaces a session of the same device with a film conversion of the same title, also one that has just been given up; or such a session ended there less than 60 s ago (a `Map` by device, at most 1000). `planChain` isn't touched: whether a helper takes a film while this server is full comes in Task 16.
+**Decisions:** A film counts here while a quality of it that the player wants has its place on this server; not when it is on a helper, not when everything of it is made, not when it is only prepared. A film between two machines counts where it goes. **A film that was given up here (start again, failed) goes on counting until its session ends**, as today: nobody else is to get its place while it starts again (`player-headers`). So does one whose machine here has failed and that has no other yet. Sound-only conversions and previews count while their session is there, as today. `transcodeCount()` goes on counting all films: the dashboard, the diagnostics file and the metric mean that.
+The refusal stays where it is in `startInTurn`, with today's code and words (`transcoder_busy`), except for a film that is **already playing**: this start replaces a session of the same device with a film conversion of the same title, also one that has just been given up; or such a session ended there less than 60 s ago, however it ended (the web player ends its session before it asks for another quality); one title is remembered for each device (a `Map`, at most 1000). `planChain` isn't touched: whether a helper takes a film while this server is full comes in Task 16.
 Giving prepared ones up, and preparing, count only prepared films that are made here (`WarmSlots` counts all today). The share base in `planChain` stays `maxConcurrent`.
 
 - [ ] **Step 1: Write the failing tests,** limit 1 unless said otherwise. For each of the seven places that ask (film, prepared film, giving prepared ones up, live TV, Play To when started, when fetched, converted download): a film on a worker leaves the place free. "A viewer in Auto counts once, also while two qualities run"; "a film whose parts are all made counts no more"; "start again and another quality on a full server: not refused, the server goes above its limit"; "given up a moment ago: its place isn't given to others, and it gets it back"; "the same title on another device is refused"; "a film that was playing 61 s ago is a new one"; "from the original file to 720p on a full server: refused, as today"; "two starts at the same moment for the last place: one gets it".
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Step 4: **Run** with `instant-play`, `livetv-followups`, `livetv-remote-quality`, `converted-download`, `renderers`, `player-headers`. Expected: PASS, unchanged.
+- [ ] **Step 3: Implement.** Step 4: **Run** with `instant-play`, `livetv-followups`, `livetv-remote-quality`, `converted-download`, `renderers`, `player-headers`. Expected: PASS, unchanged but for the one test named above.
 - [ ] **Step 5: Commit** `The limit counts what this server converts itself, and a film that plays is never refused`.
 
 ---
