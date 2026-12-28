@@ -55,8 +55,8 @@ test('server text (notifications, Wrapped, tasks…) is in every catalogue', () 
 });
 
 /**
- * Texts of the pages that have to be in every catalogue. A gap is shown in English and nothing else notices it, so a new text is listed
- * here, and its key itself is looked up.
+ * Texts of the pages that have to be in every catalogue. A gap is shown in English, and for most texts nothing else notices it, so a new
+ * text is listed here, and its key itself is looked up. (The notes and reasons of a film's conversion have tests of their own below.)
  */
 const IN_EVERY_CATALOGUE = [
   'admin.sessionText.convertedBy',

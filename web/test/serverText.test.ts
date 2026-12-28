@@ -45,6 +45,7 @@ const SESSION = [
     .map(([after, before]) => `Picture lowered to ${after}: this server could not convert ${before} as fast as it plays`),
   'Reading the file is slower than playback: check the disk or network share',
   '4K HDR is too much for this server\'s processor: turn on hardware conversion',
+  'Converted by Office: upstairs/2',
 ];
 
 const IMPORT = [
@@ -62,6 +63,8 @@ test('every server form of the session breakdown is translated', async () => {
   await i18n.ensureLocale('es');
   for (const s of SESSION) assert.notEqual(sessionText(s), s, s);
   assert.equal(sessionText('Hardware: QSV'), i18n.t('admin.sessionText.hardware' as never, { name: 'QSV' }));
+  // (People choose that name: whatever is in it, no other rule may take the line.)
+  assert.equal(sessionText('Converted by Office: upstairs/2'), i18n.t('admin.sessionText.convertedBy' as never, { computer: 'Office: upstairs/2' }));
   assert.match(sessionText('Romanian SRT (Forced, External)'), /^Rumano SRT \(/);
   assert.match(sessionText('English E-AC-3 5.1 (Default)'), /^Inglés E-AC-3 5\.1/);
   // A copy's reason is translated too, not only the line around it.

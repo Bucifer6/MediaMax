@@ -56,7 +56,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   phone/TV Settings → Language. Signed out, web keeps the last language used on the device (localStorage `vibe.uiLanguage`).
 - Watch out: web re-mounts the screens on a language change (`App.tsx` keys `Gate`'s Suspense by locale), so `t()` is a plain
   function. Add a key to `en.ts` first; `server/test/i18n.test.ts` checks keys, placeholders, plural forms and ș/ț diacritics.
-  A text that a language lacks is shown in English and fails no test, except the server's own (`server.…`) and those listed in *texts that must be in every catalogue* there: list new ones.
+  A text that a language lacks is shown in English, and for most texts no test fails. It does for the server's own (`server.…`), for the notes and reasons of a film's conversion
+  (tests of their own there), and for those listed in *texts that must be in every catalogue* there: list new ones.
   Built-in Home rows carry `titleKey` + `titleVars` (`BUILTIN_ROW_TITLE_KEYS` in the shared core; web `rowTitle()`,
   Branding editor `configuredRowTitle()`); an admin's own title has none. Dates, relative times and month/weekday names
   use Intl with the interface language (web `utils/format.ts` `relativeTime`, `monthNames`, `weekdayNames`; mobile

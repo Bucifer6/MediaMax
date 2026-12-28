@@ -15,7 +15,7 @@
  *      a film's own notes (translateFilmNote; among the stream reasons when there is no picture): "The segment disk is full",
  *      "Faster setting used: this server could not keep up", "Picture lowered to 720p: this server could not convert 1080p as
  *      fast as it plays", "Reading the file is slower than playback: check the disk or network share",
- *      "4K HDR is too much for this server's processor: turn on hardware conversion",
+ *      "4K HDR is too much for this server's processor: turn on hardware conversion", "Converted by X" (a computer's name),
  *      "H264 1080p · 8.0 Mbps" (codec / resolution / bitrate: kept)
  *    - transcoder fallback notes (`fallbackReason`; the embedded ffmpeg message stays raw):
  *      "hw: enc failed the hardware test, used software", "hw: enc is not in this ffmpeg build, used software",

@@ -1195,6 +1195,8 @@ export interface ActiveSession {
     toneMapAlgorithm?: string | null;
     /** The transcoding entry (GPU) running it, e.g. "RTX 3060 · quality" (Advanced mode). */
     target?: string | null;
+    /** The computer that converts, by its name; absent: this server. */
+    computer?: string;
     /** Where burned-in subtitles are drawn: on the GPU (frames stay there) or on CPU frames. */
     subtitleOverlay?: 'gpu' | 'cpu' | null;
     /** Audio output, e.g. "E-AC-3 5.1 (TrueHD Atmos → E-AC-3 5.1: device can't play TrueHD)". */
