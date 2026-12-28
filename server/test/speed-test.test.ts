@@ -162,7 +162,8 @@ test('of all that a converter says, what went wrong first is its reason: neither
   // This computer's own.
   const r = await runSpeed(command().flatMap((a) => (a === 'libx264' ? [a, '-pix_fmt', 'yuv444p', '-profile:v', 'baseline'] : [a])));
   assert.equal(r.ended, 'failed');
-  assert.match(r.stderr, /bench: .*\n[^]*Conversion failed!/);
+  // (Lines end with CR and LF on Windows.)
+  assert.match(r.stderr, /bench: [^]*\n[^]*Conversion failed!/);
   assert.match(firstErrors(r.stderr), /Error setting profile baseline/);
   assert.doesNotMatch(firstErrors(r.stderr), /\[info\]|bench:|Conversion failed/);
 
