@@ -1,7 +1,8 @@
 // Remote worker sockets: a connection that never says hello with a valid key is dropped after the hello deadline,
 // whatever else it sends; a paired worker that answers pings stays. On the other side, the worker program gives up a
 // server that goes silent, pauses its converter when the server says so, stands between the two with its relay, lets its
-// converters go on while the connection is gone, has them give way to the other programs of its computer, and says how that one is.
+// converters go on while the connection is gone, has them give way to the other programs of its computer, and says how that one is and
+// how fast.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -31,6 +32,8 @@ const { belowNormal } = await import('../src/util/lowPriority.ts');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 type RelayTiming = (typeof import('../src/worker/relay.ts'))['relayTiming'];
 type GuestTiming = (typeof import('../src/worker/guest.ts'))['guestTiming'];
+type SpeedTiming = (typeof import('../src/services/speedTest.ts'))['speedTiming'];
+type SpeedWatch = (typeof import('../src/services/hwdetect.ts'))['speedWatch'];
 type GuestState = import('../src/services/workers/protocol.ts').GuestState;
 
 workerSocketTiming.pingMs = 50;
@@ -313,6 +316,12 @@ const WORKER = `
   if (o.relay) Object.assign((await import('./src/worker/relay.ts')).relayTiming, o.relay);
   if (o.answer) Object.assign((await import('./src/services/pauseControl.ts')).answerTiming, o.answer);
   if (o.report) (await import('./src/services/transcoder.ts')).setDetectReport(o.report);
+  if (o.speeds) {
+    const { speedPictures, speedTiming } = await import('./src/services/speedTest.ts');
+    Object.assign((await import('./src/services/hwdetect.ts')).speedWatch, o.speeds.watch);
+    Object.assign(speedTiming, o.speeds.timing);
+    speedPictures.fullHd.make = o.speeds.picture;
+  }
   if (o.cards || o.hangs || o.tries) {
     const { askTool } = await import('./src/util/tool.ts');
     const { hardwareTest } = await import('./src/services/hwdetect.ts');
@@ -339,11 +348,11 @@ const WORKER = `
   process.channel.unref();
 `;
 
-/** The real worker program, in a process of its own, for the server at `base`. `data`: its folder; `wants`: what the test wants of it (WORKER). */
+/** The real worker program, in a process of its own, for the server at `base`. `data`: its folder; `wants`: what the test wants of it (WORKER). It doesn't measure how fast its computer is. */
 function workerProgram(data: string, base: string, key: string, wants: object, env: Record<string, string> = {}) {
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', WORKER], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: key, MEDIAMAX_DATA: data, WORKER_TEST: JSON.stringify(wants), ...env },
+    env: { ...process.env, VIBE_WORKER_SERVER: base, VIBE_WORKER_KEY: key, MEDIAMAX_DATA: data, VIBE_CONVERSION_TEST: 'no-speed', WORKER_TEST: JSON.stringify(wants), ...env },
   });
   let said = '';
   p.stdout!.on('data', (d) => (said += d));
@@ -363,9 +372,11 @@ function workerProgram(data: string, base: string, key: string, wants: object, e
  * the server sends such a report on to; `hangs`: the encoder at which they hang; `tries`: what comes out of a test on the card that this
  * argument names (it says each time what it tries, and there is no converter then); `priority`: the one it is started with, if not the
  * usual one (it says which it has got); `data`: the folder of a program before it, as after a restart; `freeMemory`: so many bytes are
- * free at its computer, and `guest`: how often it looks at that and says so (guestTiming); `from`: the address that its connection has there.
+ * free at its computer, and `guest`: how often it looks at that and says so (guestTiming); `from`: the address that its connection has there;
+ * `speeds`: it measures how fast its devices are, looks at that this often (speedWatch), takes so long for each (speedTiming) and makes
+ * its Full HD picture like this (speedPictures).
  */
-async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object>; priority?: number; data?: string; freeMemory?: number; guest?: Partial<GuestTiming>; from?: string }) {
+async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object>; priority?: number; data?: string; freeMemory?: number; guest?: Partial<GuestTiming>; from?: string; speeds?: { watch: Partial<SpeedWatch>; timing: Partial<SpeedTiming>; picture: string[] } }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -415,7 +426,7 @@ async function program(o: { handshake?: (n: number) => boolean | Promise<boolean
   const data = o.data ?? fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-silence-'));
   const fakeLog = path.join(data, 'fake.jsonl');
   const wants = { ...o, timing: { silenceMs: SILENCE, ...o.timing }, converter: FAKE, fake: o.fake && { FAKE_LOG: fakeLog, ...o.fake } };
-  const { p, said, ended } = workerProgram(data, base, 'vw_a-key-for-this-test', wants, { ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...o.env });
+  const { p, said, ended } = workerProgram(data, base, 'vw_a-key-for-this-test', wants, { ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...(o.speeds ? { VIBE_CONVERSION_TEST: '' } : {}), ...o.env });
   p.on('message', (m) => void started.push(m as (typeof started)[number]));
   after(async () => {
     p.kill('SIGKILL');
@@ -702,6 +713,48 @@ const tested = (driverVersion: string) => {
     methods: [...CARDS.map((d, i) => method({ id: `nvenc:${i}`, hwAccel: 'nvenc', gpuIndex: i, deviceKey: `${d.kind === 'windows-gpu' ? 'pnp' : 'pci'}:${d.pci}`, driverVersion })), method({ id: 'none:default', hwAccel: 'none', deviceKey: 'cpu' })] };
 };
 const askedForCards = (w: Program) => w.said().split('Asked for its cards').length - 1;
+
+/** A worker that measures how fast its processor is: that is all that its last hardware test knows. The converter is the real one, its picture a tiny one. */
+const measures = () => {
+  const report = tested('1');
+  return { report: { ...report, devices: [], methods: report.methods.slice(-1) }, cards: [], timing: { silenceMs: 60_000 }, env: { VIBE_LOG_LEVEL: 'debug' },
+    speeds: { watch: { lookMs: 50 }, timing: { film: 1, leastMs: 0 }, picture: ['-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=24', '-c:v', 'libx264', '-preset', 'ultrafast'] } };
+};
+const processorIn = ({ report }: { report: HwDetectReport }) => report.methods.find((m) => m.hwAccel === 'none')!;
+
+test('how fast a worker\'s processor is comes in a report of its own after the one it has, not while it converts, and is no hardware test', { skip: noFfmpeg }, async () => {
+  const w = await program(measures());
+  const [link] = w.links;
+  await w.until('the hello', () => link.heard.length > 0);
+  convert(w, link, 0);
+  say(link, { type: 'welcome', name: 'Shed', partReports: true });
+  await w.until('the report it has', () => w.reports.length === 1);
+  w.reports[0]();
+  await sleep(500);
+  const begun = fs.readdirSync(path.join(w.data, 'cache', 'hwdetect')).filter((f) => f.startsWith('speed-'));
+  assert.deepEqual([w.reports.length, begun], [1, []], 'its converter is at work');
+  signal(link, 0, 'SIGKILL');
+  await w.until('its figure', () => w.reports.length === 2, 30_000);
+  const { speed, cores, ...result } = processorIn(w.reports[1]);
+  assert.ok(speed!.fullHd!.times >= 0.01 && !('hdr4k' in speed!), JSON.stringify(speed));
+  assert.ok(cores === undefined || cores >= 1, `${cores}`);
+  assert.deepEqual([result, w.reports[1].report.ranAt], [processorIn(w.reports[0]), w.reports[0].report.ranAt], 'everything else is as it was');
+  w.reports[1]();
+  await sleep(300);
+  assert.deepEqual([w.reports.length, detection(link).includes(true)], [2, false]);
+});
+
+test('a server that takes no reports from the middle of a test gets a figure with the next connection', { skip: noFfmpeg }, async () => {
+  const w = await program({ ...measures(), onHello: welcome });
+  await w.until('the report it has', () => w.reports.length === 1);
+  w.reports[0]();
+  await w.until('its figure', () => /The speed of .* is [\d.]+ times its playing speed/.test(w.said()), 30_000);
+  await sleep(300);
+  assert.deepEqual([w.reports.length, processorIn(w.reports[0]).speed], [1, undefined]);
+  w.links[0].raw.destroy();
+  await w.until('the report once more', () => w.reports.length === 2);
+  assert.ok(processorIn(w.reports[1]).speed!.fullHd);
+});
 
 test('a worker with a stored report compares its cards once, not at each connection', async () => {
   const report = tested('1');

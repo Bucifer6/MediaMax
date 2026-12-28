@@ -16,21 +16,26 @@
  *
  * A card that is set aside because it failed in a film (cardsAside.ts) has a test of its own, one conversion (testCard). It stands in
  * the same queue, but is no hardware test for anybody who waits for one, and leaves the report as it is.
+ *
+ * How fast the devices that work are is measured after that (measureSpeeds), when nothing is converted here. Those tests stand in the
+ * queue one by one, and are no hardware test for anybody either.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import type { HwAccel, HwDetectReport, HwDevice, HwMethodResult, HwTestResult, QsvWindowsApi, ToneMapPath, TranscodeVideoCodec } from '@mediamax/shared';
+import type { HwAccel, HwDetectReport, HwDevice, HwMethodResult, HwTestResult, QsvWindowsApi, SpeedFigure, ToneMapPath, TranscodeVideoCodec } from '@mediamax/shared';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
 import { askTool } from '../util/tool.js';
 import { cardTester, type CardRecord, type CardTest } from './cardsAside.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
-import { asPlacedNow, configuredTargets, resolveTarget, untested, untilTested } from './gpuSelect.js';
+import { asPlacedNow, configuredTargets, methodDeviceKey, resolveTarget, untested, untilTested } from './gpuSelect.js';
+import { conversionTest } from './pauseControl.js';
+import { runSpeed, speedPicture, speedTiming, type speedPictures } from './speedTest.js';
 import { askFeatures, autoDetectEnabled, ffmpegCaps, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
-import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, noFreePlace, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
+import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, keyframeArgs, noFreePlace, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
 const log = logger('hwdetect');
 const CODECS: TranscodeVideoCodec[] = ['h264', 'hevc', 'av1'];
@@ -63,12 +68,14 @@ export interface CardList {
   unanswered: HwDevice['kind'][];
   /** Windows: before anybody signs in, or on somebody's desktop. null: not known. */
   runsIn: 'background' | 'desktop' | null;
+  /** The processor's cores. Absent: not known. */
+  cores?: number;
 }
 type Cards = HwDevice[] | CardList | Promise<HwDevice[] | CardList>;
 const cardList = (cards: HwDevice[] | CardList): CardList => (Array.isArray(cards) ? { devices: cards, unanswered: [], runsIn: null } : cards);
 
-/** What the hardware tests run, and the devices they are for (tests give others). */
-export const hardwareTest = { run: runFfmpeg, cards: (): Cards => askCards() };
+/** What the hardware tests run, and the devices they are for (tests give others). `speed` and `picture`: for how fast those are. */
+export const hardwareTest = { run: runFfmpeg, cards: (): Cards => askCards(), speed: runSpeed, picture: speedPicture };
 
 /** The useful part of ffmpeg's error output: the last few distinct lines. */
 export function errorSnippet(stderr: string): string {
@@ -123,12 +130,27 @@ export function parseRunsIn(out: string): CardList['runsIn'] {
   return session === undefined ? null : Number(session) === 0 ? 'background' : 'desktop';
 }
 
+/** The line of windowsQuestion that says how many cores the processor has, those of all sockets together. */
+const CORES = /^cores\|(\d*)$/;
+export function parseCores(out: string): number | null {
+  return Number(out.split(/\r?\n/).flatMap((l) => l.trim().match(CORES)?.[1] ?? [])[0]) || null;
+}
+
+/** The same from Linux' /proc/cpuinfo, which has a paragraph for each thread. null: it doesn't say (on ARM). */
+export function parseCpuinfo(text: string): number | null {
+  const cores = text.split(/\n\s*\n/).flatMap((thread) => {
+    const [socket, core] = ['physical id', 'core id'].map((name) => thread.match(new RegExp(`^${name}\\s*:\\s*(\\d+)`, 'm'))?.[1]);
+    return socket && core ? [`${socket}/${core}`] : [];
+  });
+  return new Set(cores).size || null;
+}
+
 /**
  * Windows adapters from PowerShell (windowsQuestion: "Name|PNPDeviceID|DriverVersion" per line) or wmic (names only). The PNP id
  * ("PCI\VEN_10DE&DEV_2504&…\4&2283F6E1&0&0008") names the card and its slot, so it survives adapter reordering.
  */
 export function parseWindowsAdapters(out: string): HwDevice[] {
-  return out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l.toLowerCase() !== 'name' && !SESSION.test(l))
+  return out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l.toLowerCase() !== 'name' && !SESSION.test(l) && !CORES.test(l))
     .map((l) => { const [name, pnp, version] = l.split('|').map((x) => x.trim()); return { name, pnp: pnp || null, version: version || null }; })
     .filter((a) => a.name && !/basic display|remote display/i.test(a.name))
     .map((a, index) => {
@@ -145,7 +167,7 @@ export function parseWindowsAdapters(out: string): HwDevice[] {
  * the kind of device and where it is now. CPU and Apple are single devices.
  */
 export function deviceKeyOf(d: Pick<HwDevice, 'kind' | 'path' | 'index' | 'pci'> | null, hw?: HwAccel): string | null {
-  if (hw === 'none') return 'cpu';
+  if (hw === 'none') return PROCESSOR;
   if (!d) return null;
   if (d.pci) return d.kind === 'windows-gpu' ? `pnp:${d.pci}` : `pci:${d.pci}`;
   if (d.kind === 'apple') return 'apple';
@@ -204,22 +226,27 @@ async function linuxDevices(): Promise<CardList> {
   const compat = readText('/proc/device-tree/compatible')?.replace(/\0/g, ' ') ?? '';
   const rk = compat.match(/rockchip,(rk\d+)/);
   if (rk || fs.existsSync('/dev/mpp_service')) devs.push({ kind: 'rockchip', path: fs.existsSync('/dev/mpp_service') ? '/dev/mpp_service' : null, name: `Rockchip ${rk?.[1]?.toUpperCase() ?? 'SoC'}`, driver: 'rkmpp', vendor: 'rockchip', index: null });
-  return { devices: devs, unanswered, runsIn: null };
+  const cores = parseCpuinfo(readText('/proc/cpuinfo') ?? '');
+  return { devices: devs, unanswered, runsIn: null, ...(cores ? { cores } : {}) };
 }
 
 /**
  * What PowerShell is to run: it says in which session Vibe runs, and which graphics cards there are. With `Stop` a question that goes
- * wrong makes it fail; else the answer would be that of a computer without cards. Exported for tests (they ask for another class).
+ * wrong makes it fail; else the answer would be that of a computer without cards. Only the last one, how many cores the processor has,
+ * may go wrong or take too long: then its line has no number. (With no line at all PowerShell would still end as failed.) Exported for
+ * tests (they ask for other classes).
  */
-export const windowsQuestion = (cards = 'Win32_VideoController') => ['-NoProfile', '-Command',
-  `$ErrorActionPreference='Stop'; "session|$([Diagnostics.Process]::GetCurrentProcess().SessionId)"; Get-CimInstance ${cards} | ForEach-Object { "$($_.Name)|$($_.PNPDeviceID)|$($_.DriverVersion)" }`];
+export const windowsQuestion = (cards = 'Win32_VideoController', processors = 'Win32_Processor') => ['-NoProfile', '-Command',
+  `$ErrorActionPreference='Stop'; "session|$([Diagnostics.Process]::GetCurrentProcess().SessionId)"; Get-CimInstance ${cards} | ForEach-Object { "$($_.Name)|$($_.PNPDeviceID)|$($_.DriverVersion)" }; `
+  + `try { "cores|$((Get-CimInstance ${processors} -Property NumberOfCores -OperationTimeoutSec 3 | Measure-Object NumberOfCores -Sum).Sum)" } catch { 'cores|' }`];
 
 async function windowsDevices(): Promise<CardList> {
   const out = await cmd('powershell', windowsQuestion(), 10000);
   // (The older program knows their names only.)
   const names = out ?? (await cmd('wmic', ['path', 'win32_VideoController', 'get', 'name'], 10000));
   if (!names?.trim()) return { devices: [], unanswered: ['windows-gpu'], runsIn: null };
-  return { devices: parseWindowsAdapters(names), unanswered: [], runsIn: parseRunsIn(names) };
+  const cores = parseCores(names);
+  return { devices: parseWindowsAdapters(names), unanswered: [], runsIn: parseRunsIn(names), ...(cores ? { cores } : {}) };
 }
 
 /** Asks for the graphics cards and other devices of this computer, and on Windows how Vibe runs. */
@@ -228,6 +255,14 @@ export async function askCards(platform = process.platform): Promise<CardList> {
   if (platform === 'win32') return windowsDevices();
   if (platform === 'darwin') return cardList([{ kind: 'apple', path: null, name: (await cmd('sysctl', ['-n', 'machdep.cpu.brand_string']))?.trim() || 'Apple VideoToolbox', driver: null, vendor: 'apple', index: null }]);
   return cardList([]);
+}
+/** The processor's cores as last heard. null: not known. */
+let cores: number | null = null;
+/** Asks which cards there are, for a look or a hardware test. */
+async function askedFor(cards: () => Cards): Promise<CardList> {
+  const list = cardList(await cards());
+  cores = list.cores ?? cores;
+  return list;
 }
 export const findDevices = async (platform = process.platform): Promise<HwDevice[]> => (await askCards(platform)).devices;
 
@@ -274,6 +309,15 @@ export function compareCards(before: Pick<HwDetectReport, 'devices' | 'runsIn'>,
   const otherWay = !!before.runsIn && !!now.runsIn && before.runsIn !== now.runsIn;
   const keys = (list: HwDevice[]) => [...new Set(list.flatMap((d) => deviceKeyOf(d) ?? []))];
   return { devices, runsIn: now.runsIn ?? before.runsIn ?? null, test: keys(otherWay ? devices : changed), gone: keys(left) };
+}
+
+/** The name that a hardware test gives this computer's processor. */
+const processorName = () => `CPU (${os.cpus()[0]?.model?.trim() ?? os.arch()}, ${os.cpus().length} threads)`;
+const PROCESSOR = 'cpu';
+/** The processor's key, when it is another one than in this report. (One that doesn't name it says nothing.) */
+function anotherProcessor({ methods }: Pick<HwDetectReport, 'methods'>): string[] {
+  const before = methods.find((m) => m.hwAccel === 'none')?.deviceName;
+  return before && before !== processorName() ? [PROCESSOR] : [];
 }
 
 /* ------------------------------ methods ------------------------------ */
@@ -337,7 +381,7 @@ export function planCandidates(platform: string, devices: HwDevice[], encoders: 
   } else if (platform === 'darwin') {
     out.push(c('videotoolbox', { deviceName: devices[0]?.name ?? null, deviceKey: 'apple', unavailable: missingEnc('videotoolbox') }));
   }
-  out.push(c('none', { deviceName: `CPU (${os.cpus()[0]?.model?.trim() ?? os.arch()}, ${os.cpus().length} threads)`, deviceKey: 'cpu', unavailable: has('libx264') ? null : 'This ffmpeg build has no libx264 encoder.' }));
+  out.push(c('none', { deviceName: processorName(), deviceKey: PROCESSOR, unavailable: has('libx264') ? null : 'This ffmpeg build has no libx264 encoder.' }));
   return out;
 }
 
@@ -495,6 +539,10 @@ const timedOut = (m: HwMethodResult, at = new Date().toISOString()) => Object.as
 /** What these tests have shown. It isn't complete when one of them wasn't done in time or had no free place on the card. */
 const shownBy = (tests: MethodTests, m: HwMethodResult) => (tests.late ? timedOut(m) : tests.noPlace ? Object.assign(m, { incomplete: true }) : m);
 
+/** Where a method converts on this computer. */
+const targetOf = (m: Pick<Candidate, 'hwAccel' | 'device' | 'gpuIndex' | 'cudaIndex' | 'qsvApi'>, platform: string): HwTarget =>
+  ({ hw: m.hwAccel, platform, vaapiDevice: m.device ?? getSettings().transcoding.vaapiDevice, gpuIndex: m.cudaIndex ?? m.gpuIndex ?? 0, qsvApi: m.qsvApi });
+
 /** What this converter can do. */
 interface Build { platform: string; encoders: Set<string>; filters: Set<string>; pixFmts: Set<string>; features: FfmpegFeatures }
 interface Samples { h264: string | null; hdr: string | null }
@@ -510,7 +558,7 @@ class MethodTests {
 
   constructor(readonly cand: Candidate, readonly build: Build) {
     this.sw = cand.hwAccel === 'none';
-    this.target = { hw: cand.hwAccel, platform: build.platform, vaapiDevice: cand.device ?? getSettings().transcoding.vaapiDevice, gpuIndex: cand.cudaIndex ?? cand.gpuIndex ?? 0, qsvApi: cand.qsvApi };
+    this.target = targetOf(cand, build.platform);
   }
 
   /**
@@ -694,6 +742,12 @@ export function onHardwareTest(l: TestListener): () => void {
   return () => void listeners.delete(l);
 }
 
+/** `forget`: as for setDetectReport. */
+function store(report: HwDetectReport, forget?: string[]) {
+  setDetectReport(report, forget);
+  for (const l of listeners) l.stored?.(report);
+}
+
 type Progress = (p: number) => void;
 
 /** ffmpeg is there and hasn't said what it can do, so a test has left everything as it was. */
@@ -708,6 +762,13 @@ let line: Promise<boolean> = Promise.resolve(false);
 interface WholeTest { report: Promise<HwDetectReport>; begun: boolean; asked: boolean }
 /** The one that runs or waits. */
 let whole: WholeTest | null = null;
+
+/** For a test that is no hardware test: it waits for its turn as well. */
+function inQueue<T>(test: () => Promise<T>): Promise<T> {
+  const turn = queue.then(test);
+  queue = turn.catch(() => {});
+  return turn;
+}
 
 function inTurn(test: () => Promise<HwDetectReport>): Promise<HwDetectReport> {
   if (!inLine++) for (const l of listeners) l.running?.(true);
@@ -756,9 +817,7 @@ type CardToTest = Pick<CardRecord, 'hwAccel' | 'deviceKey'> & Partial<Pick<CardR
  * that the card doesn't work, and it does by now, it is tested with everything after this.
  */
 export function testCard(c: CardToTest): Promise<CardTest> {
-  const turn = queue.then(() => convertOn(c));
-  queue = turn.catch(() => {});
-  return turn;
+  return inQueue(() => convertOn(c));
 }
 cardTester.here = testCard;
 
@@ -842,7 +901,7 @@ async function lookAtCards({ progress, cards = () => hardwareTest.cards(), wante
   /** It has met a test: what that has left is for the next look. `silent`: ffmpeg hasn't answered that one. */
   let [met, silent] = [false, false];
   while (inLine) [met, silent] = [true, await line];
-  const now = cardList(await cards());
+  const now = await askedFor(cards);
   // Somebody may have pressed "Detect hardware" or changed the device settings in the meantime. (Nothing is waited for between this
   // and its own test: of two looks that have waited for the same one, the second is to meet that of the first.)
   while (inLine) [met, silent] = [true, await line];
@@ -855,10 +914,11 @@ async function lookAtCards({ progress, cards = () => hardwareTest.cards(), wante
       log.info(`${last ? 'The last hardware test was broken off' : 'There is no valid hardware test'}: testing everything`);
       await detectHardware(progress, { asked: false });
     } else {
-      const { devices, runsIn, test, gone } = compareCards(last, now);
+      const { devices, runsIn, test: cardsToTest, gone } = compareCards(last, now);
+      const test = [...cardsToTest, ...anotherProcessor(last)];
       const before = last.devices ?? [];
       const incomplete = met ? [] : last.methods.filter((m) => m.incomplete).map((m) => m.deviceKey ?? m.id);
-      const names = (keys: string[]) => keys.map((key) => [...devices, ...before].find((d) => deviceKeyOf(d) === key)?.name ?? key).join(', ');
+      const names = (keys: string[]) => keys.map((key) => (key === PROCESSOR ? processorName() : [...devices, ...before].find((d) => deviceKeyOf(d) === key)?.name ?? key)).join(', ');
       if (test.length) log.info(`New, with another driver or run in another way since the last hardware test: ${names(test)}`);
       if (gone.length) log.info(`Gone since the last hardware test: ${names(gone)}`);
       if (incomplete.length) log.info(`Not completely tested in the last hardware test: ${names(incomplete)}`);
@@ -886,6 +946,187 @@ export async function detectIfChanged(progress?: Progress, force = false, cards?
   await detectHardware(progress);
   return true;
 }
+
+/* ------------------------------ how fast ----------------------------- */
+
+/**
+ * `lookMs`: how often it is looked whether there is something to measure. A figure is disturbed when other programs have used more than
+ * `quiet` of the processor meanwhile: it is measured again after `soonMs`, and then every `hourMs`. (Tests shorten them.)
+ */
+export const speedWatch = { lookMs: 60_000, soonMs: 600_000, hourMs: 3_600_000, quiet: 0.1 };
+
+type Film = keyof typeof speedPictures;
+/** The films of the speed tests: the height of the picture, which stays as it is, and the bitrate. */
+const SPEED_FILMS: Record<Film, { name: string; height: number; kbps: number }> = {
+  fullHd: { name: 'a Full HD film', height: 1080, kbps: 8000 },
+  hdr4k: { name: 'a 4K HDR film', height: 2160, kbps: 20_000 },
+};
+
+/** What gives one figure of one method in this report. `device`: its key. */
+interface SpeedTest { id: string; device: string; method: HwMethodResult; film: Film; report: HwDetectReport }
+
+/** In their order: the processor, then each card. Only what works, and 4K HDR only on a card that has a way to map the tones. */
+function speedTestsOf(report: HwDetectReport): SpeedTest[] {
+  const [processor, cards] = [true, false].map((is) => report.methods.filter((m) => m.works && (m.hwAccel === 'none') === is));
+  const test = (method: HwMethodResult, film: Film): SpeedTest => {
+    const device = methodDeviceKey(method, report.platform);
+    return { id: `${device}|${method.hwAccel}|${film}`, device, method, film, report };
+  };
+  return [...processor.map((m) => test(m, 'fullHd')), ...cards.flatMap((m) => [test(m, 'fullHd'), ...(m.toneMapping.path ? [test(m, 'hdr4k')] : [])])];
+}
+
+/**
+ * By id, when a test's time comes (performance.now()), where the report alone doesn't say it: that has a figure, or none. `disturbed`: it
+ * is measured again because of that.
+ */
+const nextAt = new Map<string, { at: number; disturbed?: boolean }>();
+
+/** The tests whose time has come. */
+function dueTests(): SpeedTest[] {
+  const report = getDetectReport(false);
+  const now = performance.now();
+  return !report ? [] : speedTestsOf(report).filter(({ id, method, film }) => {
+    const figure = method.speed?.[film];
+    // (From before this program started.)
+    if (figure && figure.others > speedWatch.quiet && !nextAt.has(id)) nextAt.set(id, { at: now + speedWatch.soonMs, disturbed: true });
+    const next = nextAt.get(id);
+    return next ? now >= next.at : !figure;
+  });
+}
+
+/**
+ * Measure these devices (their keys) anew as soon as nothing is converted, also where the last test has failed; all of them when none is
+ * named. Until then their figures count.
+ */
+export function measureAgain(devices?: string[]): void {
+  const report = getDetectReport(false);
+  for (const { id, device } of report ? speedTestsOf(report) : []) if (!devices || devices.includes(device)) nextAt.set(id, { at: 0 });
+}
+
+/**
+ * A new result with the figures that its device had: they count until it is measured anew. Not those of another card or processor in its
+ * place, or of another driver.
+ */
+function withItsFigures(m: HwMethodResult, before: HwMethodResult[] = []): HwMethodResult {
+  const { speed: _speed, cores: _cores, ...result } = m;
+  const last = before.find((b) => b.hwAccel === m.hwAccel && (m.deviceKey ? b.deviceKey === m.deviceKey : b.id === m.id));
+  const another = (what: 'deviceName' | 'driverVersion') => !!last?.[what] && !!m[what] && last[what] !== m[what];
+  if (!m.works || !last || another('deviceName') || another('driverVersion')) return result;
+  // (Without a way to map the tones any more there won't be a new figure for 4K HDR.)
+  const speed = last.speed && (m.toneMapping.path ? last.speed : { fullHd: last.speed.fullHd });
+  return { ...result, ...(speed ? { speed } : {}), ...(last.cores ? { cores: last.cores } : {}) };
+}
+
+/**
+ * The command of a speed test: that of a film, with the setting `veryfast` on every computer. `threads`: how many the processor may use;
+ * 0: all.
+ */
+function speedArgs({ method: m, film, report }: SpeedTest, picture: string, threads: number): string[] {
+  const { height, kbps } = SPEED_FILMS[film];
+  const { features } = report.ffmpeg as { features?: FfmpegFeatures };
+  const decode = !!(film === 'hdr4k' ? m.tenBit : m.decode)?.works;
+  const pipe = buildVideoPipeline({ target: targetOf(m, process.platform), codec: 'h264', height, sourceHeight: height, toneMap: film === 'hdr4k' ? m.toneMapping.path : null, decode, features });
+  const { lowPower } = m.encode.h264 as { lowPower?: boolean };
+  return [...pipe.inputArgs, '-f', 'concat', '-i', picture, '-an', '-vf', pipe.filters.join(','),
+    ...encoderArgs(pipe.encoder, { bitrate: kbps, preset: 'veryfast', threads, height, fps: 24, lowPower }), ...rateArgs(kbps), ...keyframeArgs(4, 24), '-f', 'null', '-'];
+}
+
+/** What came out of this test goes into the report that is stored now. null: the device can't be measured with this film. */
+function storeFigure({ id, film }: SpeedTest, figure: SpeedFigure | null) {
+  const last = getDetectReport(false);
+  const now = last && speedTestsOf(last).find((t) => t.id === id);
+  if (!now) return;
+  const { method, report } = now;
+  const before = method.speed?.[film];
+  const disturbed = !!figure && figure.others > speedWatch.quiet;
+  if (disturbed) nextAt.set(id, { at: performance.now() + (nextAt.get(id)?.disturbed ? speedWatch.hourMs : speedWatch.soonMs), disturbed });
+  else if (figure) nextAt.delete(id);
+  else nextAt.set(id, { at: Infinity });
+  // (What other programs take only lowers a figure.)
+  const speed = { fullHd: null, ...method.speed, [film]: disturbed && before && before.times > figure.times ? before : figure };
+  const measured = { ...method, speed, ...(method.hwAccel === 'none' && cores ? { cores } : {}) };
+  store({ ...report, methods: report.methods.map((m) => (m === method ? measured : m)) }, []);
+}
+
+/** A speed test runs just now, or its picture is being made. */
+let measuring = false;
+export const speedTestRunning = (): boolean => measuring;
+
+/**
+ * From now on measure how fast the devices are that work here, one after the other, whenever a figure is missing or is to be measured
+ * again. Only while `idle` (no conversion is at work on this computer) and `wanted`; one that begins ends the test. `below`: at the
+ * priority of a worker's films, and with all threads: the setting for those is about the server's processor. Call what this answers to
+ * end it.
+ */
+export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wanted: () => boolean; below: boolean }): () => void {
+  if (!conversionTest.speeds) return () => {};
+  const end = new AbortController();
+  const o = { below, stop: end.signal };
+  const goesOn = () => !end.signal.aborted && idle() && wanted();
+  /** One step of this test, in a turn of its own: a card that is set aside is asked about within a minute. undefined: not now. */
+  const inItsTurn = <T>(id: string, step: (t: SpeedTest) => Promise<T>): Promise<T | undefined> => inQueue(async () => {
+    const t = goesOn() ? dueTests().find((x) => x.id === id) : undefined;
+    if (!t) return undefined;
+    measuring = true;
+    try {
+      return await step(t);
+    } finally {
+      measuring = false;
+    }
+  });
+  const says = ({ method: { deviceName, label }, film }: SpeedTest, what: string) => `The speed of ${deviceName ?? label} with ${SPEED_FILMS[film].name} ${what}`;
+
+  /** null: there can't be one. undefined: its making was broken off. */
+  const pictureFor = async (t: SpeedTest): Promise<string | null | undefined> => {
+    try {
+      return await hardwareTest.picture(t.film, o);
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return undefined;
+      log.warn(says(t, `can't be measured: ${(e as Error).message}`));
+      return null;
+    }
+  };
+  const run = async (t: SpeedTest, picture: string | null) => {
+    if (picture === null) return storeFigure(t, null);
+    const { method: m, device } = t;
+    const onCard = m.hwAccel !== 'none';
+    if (onCard && ((await stuckOn(device)) || !goesOn())) return;
+    if (onCard) givenUp.delete(device);
+    const r = await hardwareTest.speed(speedArgs(t, picture, below ? 0 : getSettings().transcoding.threads), o);
+    if (onCard && r.stillThere) {
+      const error = `Timed out after ${Math.round((speedTiming.mostMs + speedTiming.endMs) / 1000)}s`;
+      givenUp.set(device, { result: { ok: false, error, fps: null, timedOut: true, stillThere: r.stillThere }, cand: m, at: performance.now() });
+    }
+    if (r.figure) log.debug(says(t, `is ${r.figure.times.toFixed(2)} times its playing speed (other programs used ${Math.round(r.figure.others * 100)} % of the processor)`));
+    // It was broken off, or NVIDIA has no free place: that says nothing about the device. (One that can't be ended doesn't tell which it was.)
+    else if (r.ended === 'stopped' || !goesOn() || noFreePlace(r.stderr)) return;
+    else log.warn(says(t, `can't be measured: ${errorSnippet(r.stderr) || 'the test made nothing'}`));
+    storeFigure(t, r.figure);
+  };
+
+  let looking = false;
+  const look = async () => {
+    if (looking) return;
+    looking = true;
+    try {
+      for (const { id } of goesOn() ? dueTests() : []) {
+        const picture = await inItsTurn(id, pictureFor);
+        if (picture !== undefined) await inItsTurn(id, (t) => run(t, picture));
+      }
+    } catch (e) {
+      log.warn(`Could not measure how fast this computer is: ${(e as Error).message}`);
+    } finally {
+      looking = false;
+    }
+  };
+  const timer = setInterval(() => void look(), speedWatch.lookMs).unref();
+  return () => {
+    clearInterval(timer);
+    end.abort();
+  };
+}
+
+/* ------------------------------ a hardware test ----------------------------- */
 
 /** `these`: only the devices with these keys. `asked`: whether somebody has asked for it by now. */
 async function runDetection(progress?: Progress, { these, asked = () => false }: { these?: string[]; asked?: () => boolean } = {}): Promise<HwDetectReport> {
@@ -915,11 +1156,11 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   const encoders = await caps('-encoders');
   const filters = await caps('-filters');
   const pixFmts = await caps('-pix_fmts');
-  const list = cardList(await hardwareTest.cards());
+  const list = await askedFor(() => hardwareTest.cards());
   const last = getDetectReport(false);
   const { devices, runsIn, test, gone } = last ? compareCards(last, list) : { ...list, test: [], gone: [] };
   /** The devices to test. null: all of them. */
-  const only = these && last && !brokenOff(last) ? new Set([...these, ...test]) : null;
+  const only = these && last && !brokenOff(last) ? new Set([...these, ...test, ...anotherProcessor(last)]) : null;
   // With half a list a card would fail for good that has only been given a new driver, and a worker's other devices would lose
   // their films. (Programs are slow while a computer starts or a driver is being installed.) Somebody who asks for a test gets one
   // all the same.
@@ -947,7 +1188,7 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   /** The results that this test leaves as they are. */
   const kept = candidates.map((cand) => (only && cand.deviceKey && !only.has(cand.deviceKey) ? last!.methods.find((m) => m.hwAccel === cand.hwAccel && m.deviceKey === cand.deviceKey) : undefined));
   /** In the report's order. What hasn't been tested yet is as the last report has it. */
-  const methods = candidates.map((cand, i) => (kept[i] ? asPlacedNow(kept[i], untried(cand)) : untilTested(untried(cand), last?.methods)));
+  const methods = candidates.map((cand, i) => (kept[i] ? asPlacedNow(kept[i], untried(cand)) : withItsFigures(untilTested(untried(cand), last?.methods), last?.methods)));
   const keys = candidates.map(cardOf);
   // What is stuck on a card that has gone keeps no other one from its test. (On which card a program of Vulkan's is nobody knows:
   // it can have been that one.)
@@ -962,10 +1203,6 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
     // (A card that hangs isn't recommended, or switched on, for what it could do in an earlier test.)
     const recommendation = recommend(methods.filter((_, i) => !leftOut.has(i)));
     return { ...more, platform, arch: process.arch, ffmpeg, methods: methods.map((m) => ({ ...m, recommended: m.id === recommendation.id })), recommendation };
-  };
-  const store = (report: HwDetectReport, forget?: string[]) => {
-    setDetectReport(report, forget);
-    for (const l of listeners) l.stored?.(report);
   };
   /**
    * What is known by now, also for the next start if this one ends before the test does. It is as old as the last test, and has
@@ -993,7 +1230,7 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   const samples = versionOut && (cards.length || !kept[cpu]) ? await ensureSamples(encoders) : { h264: null, hdr: null, notes: ['ffmpeg was not found.'] };
   if (!kept[cpu]) {
     const tested = await testRest(encoded, processor, samples);
-    methods[cpu] = { ...tested, notes: [...tested.notes, ...samples.notes] };
+    methods[cpu] = withItsFigures({ ...tested, notes: [...tested.notes, ...samples.notes] }, last?.methods);
   }
   /** Cards that have hung in this test. */
   const hung = new Set<string>();
@@ -1011,7 +1248,7 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
       leftOut.add(i);
     } else {
       storeSoFar();
-      methods[i] = await withQsvFallback(await testMethod(candidates[i], build, samples), candidates[i], (c) => testMethod(c, build, samples));
+      methods[i] = withItsFigures(await withQsvFallback(await testMethod(candidates[i], build, samples), candidates[i], (c) => testMethod(c, build, samples)), last?.methods);
       if (methods[i].timedOutAt) hung.add(keys[i]);
     }
     progressAfter(2 + done);
@@ -1021,6 +1258,7 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   const when = only ? { ranAt: last!.ranAt, durationMs: last!.durationMs } : { ranAt: new Date().toISOString(), durationMs };
   const report = reportOf({ ...when, ...listed({ devices, runsIn }), ...(methods.some((m) => m.incomplete) ? { incomplete: true } : {}) });
   store(report, only ? [...only, ...gone] : undefined);
+  measureAgain(only ? [...only] : undefined);
   autoApplyRecommendation(report);
   log.info(`Hardware detection: ${methods.filter((m) => m.works).map((m) => m.id).join(', ') || 'nothing works'} — recommend ${report.recommendation.hwAccel} (${durationMs} ms)`);
   if (report.incomplete || list.unanswered.length) tellWatches(true);

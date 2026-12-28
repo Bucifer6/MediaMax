@@ -210,6 +210,23 @@ test('an entry made for a card that was replaced goes by the figures of the card
   assert.deepEqual([early.method, filmSpeed(early, film())], [null, 25]);
 });
 
+test('a helper\'s figures count as they have come from it, also for an entry whose card was replaced there', () => {
+  const { id: workerId } = reg.createWorker('Measured').worker;
+  cleanup.push(() => reg.deleteWorker(workerId));
+  const theirs: HwDetectReport = { ...report(
+    cpu('CPU (Core i3, 6 threads)', { speed: figures(1.7), cores: 3 }),
+    method({ hwAccel: 'nvenc', gpuIndex: 0, deviceName: 'NVIDIA GeForce RTX 4070', deviceKey: 'pnp:4070', speed: figures(25, 8) }),
+  ), platform: 'win32' };
+  reg.saveReport(workerId, reg.normaliseReport(JSON.parse(JSON.stringify(theirs)))!);
+  setDetectReport(report(cpu('CPU (Ryzen 5, 12 threads)', { speed: figures(2.4) })));
+  const known = reg.workerReport(workerId);
+  isAbout(filmSpeed(deviceOf('none', known, { workerId }), film()), 1.7, 'its processor');
+  // The entry was made for the card before this one, which had the same place.
+  const replaced = deviceOf('nvenc', known, { workerId, deviceKey: 'pnp:2060', gpuIndex: 0 });
+  assert.equal(replaced.physicalKey, `worker:${workerId}:pnp:2060`);
+  assert.deepEqual([film(), film(FOUR_K_HDR)].map((work) => filmSpeed(replaced, work)), [25, 8]);
+});
+
 test('a helper\'s device goes by its own report, and one that nothing is known of counts all the same', () => {
   const here = report(cpu('CPU (Ryzen 5, 12 threads)', { speed: figures(2.4) }), method({ hwAccel: 'nvenc', gpuIndex: 0, deviceName: 'RTX 3060', speed: figures(20, 8) }));
   setDetectReport(here);

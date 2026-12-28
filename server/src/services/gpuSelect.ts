@@ -346,6 +346,9 @@ export function otherConversion(physicalKey: string, atWork: () => boolean, work
   return () => void others.delete(it);
 }
 
+/** Whether a picture is being converted on this server just now, whatever for. */
+export const atWorkHere = (): boolean => [...[...running.values()].filter((job) => !job.workerId), ...others].some((it) => it.atWork?.() ?? true);
+
 /**
  * How many conversions a device has to do, whatever they are for, the asking film included: what it manages is
  * remembered by that (keepUp.ts SpeedMemory). A film counts once, however many of its qualities are at work. Not one that was

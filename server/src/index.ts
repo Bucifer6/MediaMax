@@ -25,7 +25,8 @@ import { stopAllSessions } from './services/playback.js';
 import { stopActiveRecordings } from './services/dvr.js';
 import { stopAllLive } from './services/livetv/livetv.js';
 import { stopNetwork } from './services/network.js';
-import { initHardwareDetection } from './services/hwdetect.js';
+import { atWorkHere } from './services/gpuSelect.js';
+import { initHardwareDetection, measureSpeeds } from './services/hwdetect.js';
 import { watchCardsAside } from './services/cardsAside.js';
 import { initUpdates } from './services/updates.js';
 import { rebuildMode, warmFeatureMap } from './services/music/featureMap.js';
@@ -98,6 +99,7 @@ async function main() {
   initHomeAssistant();
   startRenderers();
   initHardwareDetection(); // loads the cached GPU report, or re-detects in the background
+  measureSpeeds({ idle: () => !atWorkHere(), wanted: () => false, below: false }); // (nothing asks yet how fast this server is)
   watchCardsAside(); // tests the graphics cards that have failed in a film, until they work again
   void initUpdates().catch((e) => log.warn(`Update set-up check failed: ${(e as Error).message}`)); // old downloads, the updater task
   await loadPlugins().catch((e) => log.error('Plugin loading failed', e));

@@ -9,6 +9,7 @@ import type { TranscodeWorkerInfo } from '@mediamax/shared';
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { rewriteArgsForWorker, validateWorkerArgs, withCudaIndex, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
 const { buildArgs, firstTarget } = await import('../src/services/transcoder.ts');
+const { speedMemory } = await import('../src/services/keepUp.ts');
 const { getKv, getSettings, updateSettings } = await import('../src/services/settings.ts');
 
 const BASE = 'http://192.168.1.10:8096';
@@ -579,6 +580,42 @@ test('a worker\'s report says which drivers it was tested with and how the worke
   assert.deepEqual([r.runsIn, r.devices, r.methods.map((m) => m.driverVersion)], ['background', [], ['32.0.15.6094', undefined]]);
   assert.ok(!('cudaIndex' in r.methods[0]) && !('driverVersion' in r.methods[1]));
   assert.equal('runsIn' in reg.normaliseReport({ ffmpeg: {}, methods: [], runsIn: 'the cellar' })!, false);
+});
+
+test('a worker\'s report says how fast its devices are; a figure that can\'t be true counts as none', () => {
+  const at = '2026-12-28T05:00:00.000Z';
+  const method = (speed: unknown, cores?: unknown) => ({ hwAccel: 'none', encode: {}, speed, cores });
+  /** What is left of it once it has been sent. */
+  const kept = (...methods: object[]) => reg.normaliseReport(JSON.parse(JSON.stringify({ ffmpeg: {}, methods })))!.methods.map(({ speed, cores }) => ({ speed, cores }));
+  const [fullHd, hdr4k] = [{ times: 2.4, at, others: 0 }, { times: 0.01, at, others: 1, cutShort: true }];
+  assert.deepEqual(kept(method({ fullHd, hdr4k }, 6), method({ fullHd: { ...fullHd, times: 1000, more: 'x' }, more: 1 }), method({ fullHd: null, hdr4k: null }, 1024)), [
+    { speed: { fullHd, hdr4k }, cores: 6 }, { speed: { fullHd: { ...fullHd, times: 1000 } }, cores: undefined }, { speed: { fullHd: null, hdr4k: null }, cores: 1024 },
+  ]);
+  const odd = [...[NaN, -1, 0, 0.009, 1001, 1e9, '2.4', null].map((times) => ({ ...fullHd, times })), ...[-0.1, 1.1, 'none', undefined].map((others) => ({ ...fullHd, others })), { ...fullHd, at: 5 }, { times: 2.4 }, 2.4, 'fast', []];
+  for (const f of odd) assert.deepEqual(kept(method({ fullHd: f, hdr4k }), method({ fullHd, hdr4k: f })).map((m) => m.speed), [{ fullHd: null, hdr4k }, { fullHd, hdr4k: null }], JSON.stringify(f));
+  assert.deepEqual([...['fast', 5, null, [], undefined].flatMap((speed) => kept(method(speed))), ...[0, 1025, 2.5, '6', null].flatMap((cores) => kept(method(undefined, cores)))],
+    Array(10).fill({ speed: undefined, cores: undefined }));
+  assert.ok(!('speed' in reg.normaliseReport({ ffmpeg: {}, methods: [method(undefined)] })!.methods[0]), 'a worker that doesn\'t measure');
+});
+
+test('a worker\'s new figure forgets nothing that films have shown there, nor does the first one, which brings the cores; another result does', (t) => {
+  const { worker: { id } } = reg.createWorker('Measures');
+  t.after(() => void reg.deleteWorker(id));
+  const film = { codec: 'h264' as const, above1080: false, hdr: false, burnIn: false };
+  const device = `worker:${id}:cpu`;
+  const learn = () => speedMemory.learn(device, film, { faster: true }, 1, 1080);
+  const known = () => speedMemory.level(device, film, 1).faster;
+  const sends = (more: object) => reg.saveReport(id, reg.normaliseReport({ ranAt: '2026-12-28T05:00:00.000Z', ffmpeg: {}, methods: [{ hwAccel: 'none', deviceKey: 'cpu', available: true, works: true, encode: { h264: { works: true, fps: 150 } }, ...more }] })!);
+  const figure = (times: number) => ({ fullHd: { times, at: '2026-12-28T05:10:00.000Z', others: 0 } });
+  sends({});
+  learn();
+  for (const more of [{ speed: figure(2.4), cores: 4 }, { speed: figure(2.6), cores: 4 }, { speed: { fullHd: null }, cores: 4 }]) {
+    sends(more);
+    assert.equal(known(), true, JSON.stringify(more));
+  }
+  assert.deepEqual([reg.workerReport(id)!.methods[0].speed, reg.workerReport(id)!.methods[0].cores], [{ fullHd: null }, 4]);
+  sends({ speed: { fullHd: null }, cores: 4, encode: { h264: { works: true, fps: 151 } } });
+  assert.equal(known(), false);
 });
 
 test('while a worker is in the middle of a hardware test, its reports don\'t end it', () => {

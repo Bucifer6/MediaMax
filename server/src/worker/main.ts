@@ -83,7 +83,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   if (process.platform === 'win32') raiseToNormal();
   const base = trimBase(server);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
-  const { detectHardware, onHardwareTest, testCard, watchHardware } = await import('../services/hwdetect.js');
+  const { detectHardware, measureSpeeds, onHardwareTest, testCard, watchHardware } = await import('../services/hwdetect.js');
   const { Guest } = await import('./guest.js');
   /** Tells the server that this is another start of the program, and not only another connection. */
   const startId = newId();
@@ -135,7 +135,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   let detecting = false;
   /** The server has asked for all of them, and that isn't over yet. */
   let asked = false;
-  /** Ends the look at its graphics cards. It begins when the server has let this worker in, and not again with each connection. */
+  /** Ends the look at its graphics cards, and at how fast its devices are. They begin when the server has let this worker in, and not again with each connection. */
   let endWatch: (() => void) | null = null;
   /** Whether the server takes reports from the middle of a test, as its welcome says. null: there is no connection. */
   let partReports: boolean | null = null;
@@ -352,7 +352,11 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         if (cached && (partReports || !(detecting || cached.part))) void postReport(cached);
         // (A test that is running sends its report when it is over.)
         else if (!detecting) void detect(false);
-        endWatch ??= watchHardware({ firstMs: 0, restMs: LOOK_MS });
+        if (!endWatch) {
+          const idle = () => ![...jobs.values()].some((job) => !job.last && !job.pause.paused);
+          const ends = [watchHardware({ firstMs: 0, restMs: LOOK_MS }), measureSpeeds({ idle, wanted: () => true, below: true })];
+          endWatch = () => ends.forEach((end) => end());
+        }
         break;
       }
       case 'ping': send({ type: 'pong' }); break;

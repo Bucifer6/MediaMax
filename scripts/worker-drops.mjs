@@ -308,7 +308,7 @@ class Server extends VibeServer {
 }
 
 const startWorker = (folder, port, key) => new Program(program, ['worker', '--server', `http://127.0.0.1:${port}`, '--key', key, '--ffmpeg', converter('ffmpeg'), '--data', path.join(folder, 'worker')], {
-  name: 'the worker', env: { ...env, NODE_ENV: 'production', VIBE_LOG_LEVEL: 'debug', VIBE_FFPROBE: converter('ffprobe') }, log: path.join(folder, 'worker.log'), onLine: () => {}, ownGroup: true,
+  name: 'the worker', env: { ...env, NODE_ENV: 'production', VIBE_LOG_LEVEL: 'debug', VIBE_CONVERSION_TEST: 'no-speed', VIBE_FFPROBE: converter('ffprobe') }, log: path.join(folder, 'worker.log'), onLine: () => {}, ownGroup: true,
 });
 
 /* -------------------------------- the player -------------------------------- */

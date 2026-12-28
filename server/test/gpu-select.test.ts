@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { HwDetectReport, HwMethodResult, ServerSettings, TranscodeTarget, TranscodeVideoCodec } from '@mediamax/shared';
 
 const sel = await import('../src/services/gpuSelect.ts');
-const { configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain, mbpsOf, otherConversion, worksOn } = sel;
+const { atWorkHere, configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain, mbpsOf, otherConversion, worksOn } = sel;
 const det = await import('../src/services/hwdetect.ts');
 const { encoderWorks, hasEncoder, setDetectReport } = await import('../src/services/transcoder.ts');
 const { getSettings, normaliseTargets, updateSettings } = await import('../src/services/settings.ts');
@@ -254,6 +254,19 @@ test('a converted download and Play To have their device for as long as they run
   assert.deepEqual([numbers('local:cpu'), numbers('local:pci:1')], [[5], []]);
   over();
   assert.deepEqual(numbers('local:cpu'), []);
+});
+
+test('whether something is converted here just now: not on a helper, nor what stands still', (t) => {
+  let [film, download] = [false, false];
+  conversions(t, { 1: { workerId: 'one', physicalKey: 'worker:one:cpu', atWork: () => true }, 2: { atWork: () => film } });
+  t.after(otherConversion('local:cpu', () => download, work(5)));
+  assert.equal(atWorkHere(), false);
+  film = true;
+  assert.equal(atWorkHere(), true);
+  [film, download] = [false, true];
+  assert.equal(atWorkHere(), true);
+  download = false;
+  assert.equal(atWorkHere(), false);
 });
 
 test('the lines: what the films of one helper need, and those of all of them; none of this server\'s', (t) => {

@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
-import type { HwAccel, HwDetectReport, HwMethodResult, TranscodeWorkerInfo } from '@mediamax/shared';
+import type { HwAccel, HwDetectReport, HwMethodResult, HwSpeed, SpeedFigure, TranscodeWorkerInfo } from '@mediamax/shared';
 import { cardTester, forgetCards, reportArrived, startedOn, type CardRecord, type CardTest } from '../cardsAside.js';
 import { methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
@@ -366,6 +366,18 @@ const test = (v: unknown) => {
   return { works: t.works === true, error: str(t.error), fps: typeof t.fps === 'number' && Number.isFinite(t.fps) ? t.fps : null, ...(t.skipped === true ? { skipped: true } : {}) };
 };
 const optTest = (v: unknown) => (v && typeof v === 'object' ? test(v) : null);
+const within = (v: unknown, least: number, most: number): v is number => typeof v === 'number' && v >= least && v <= most;
+/** How fast it converted a test film. null: it couldn't be measured, or it says something that can't be true. */
+const speedFigure = (v: unknown): SpeedFigure | null => {
+  const f = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const at = str(f.at);
+  return at && within(f.times, 0.01, 1000) && within(f.others, 0, 1) ? { times: f.times, at, others: f.others, ...(f.cutShort === true ? { cutShort: true } : {}) } : null;
+};
+/** undefined: it hasn't been measured. */
+const speeds = (v: unknown): HwSpeed | undefined => {
+  if (!v || typeof v !== 'object' || !('fullHd' in v)) return undefined;
+  return { fullHd: speedFigure(v.fullHd), ...('hdr4k' in v ? { hdr4k: speedFigure(v.hdr4k) } : {}) };
+};
 
 /**
  * A worker's Detect hardware report in the shape the selection code reads, whatever the worker sent (an older version,
@@ -386,6 +398,7 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
       return [c, { ...test(e), encoder: str(e.encoder), ...(e.lowPower === true ? { lowPower: true } : {}) }];
     })) as HwDetectReport['methods'][number]['encode'];
     const tm = (m.toneMapping && typeof m.toneMapping === 'object' ? m.toneMapping : {}) as Record<string, unknown>;
+    const speed = speeds(m.speed);
     const tried = (Array.isArray(tm.tried) ? tm.tried : []).flatMap((t: any) => (t && TONEMAP_PATHS.includes(t.path) ? [{ path: t.path, ...test(t) }] : []));
     return [{
       id: str(m.id) ?? m.hwAccel, hwAccel: m.hwAccel, label: str(m.label) ?? m.hwAccel, device: str(m.device),
@@ -395,7 +408,8 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
       available: m.available === true, works: m.works === true && encode.h264.works, error: str(m.error), encode,
       decode: optTest(m.decode), tenBit: optTest(m.tenBit), overlay: optTest(m.overlay),
       toneMapping: { path: TONEMAP_PATHS.includes(tm.path as string) ? (tm.path as HwDetectReport['methods'][number]['toneMapping']['path']) : null, tried },
-      fps: typeof m.fps === 'number' ? m.fps : null, recommended: m.recommended === true, notes: strs(m.notes, 20),
+      fps: typeof m.fps === 'number' ? m.fps : null, ...(speed ? { speed } : {}), ...(Number.isInteger(m.cores) && within(m.cores, 1, 1024) ? { cores: m.cores } : {}),
+      recommended: m.recommended === true, notes: strs(m.notes, 20),
       ...(incomplete ? { incomplete } : {}),
     }];
   });
@@ -414,14 +428,14 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
 }
 
 /**
- * By device: what a report says it can do, but not where it is, which number it has or whether another one is better. Its driver,
- * where one isn't known, is that of the `other` report: to learn it is no new result.
+ * By device: what a report says it can do, but not where it is, which number it has, how fast it is or whether another one is better.
+ * Its driver, where one isn't known, is that of the `other` report: to learn it is no new result.
  */
 function resultsByDevice(r: HwDetectReport, other: HwDetectReport): Map<string, object[]> {
   const drivers = new Map(other.methods.map((m) => [methodDeviceKey(m, other.platform), m.driverVersion]));
   const out = new Map<string, object[]>();
   for (const m of r.methods.filter((x) => x.available)) {
-    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, driverVersion, ...result }: HwMethodResult = m;
+    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, speed: _speed, cores: _cores, driverVersion, ...result }: HwMethodResult = m;
     const key = methodDeviceKey(m, r.platform);
     out.set(key, [...(out.get(key) ?? []), { ...result, driver: driverVersion ?? drivers.get(key) }]);
   }
