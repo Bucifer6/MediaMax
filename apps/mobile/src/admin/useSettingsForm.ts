@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ServerSettings } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { invalidate, useQuery } from '@/api/useQuery';
-import { isDirty, settingsToSave } from './settingsPatch';
+import { isDirty, saveChanges } from './settingsPatch';
 import { notify, showError } from './ui';
 import { t as tr } from '@/i18n';
 
@@ -28,7 +28,7 @@ export function useSettingsForm() {
     if (!orig || !draft) return false;
     setSaving(true);
     try {
-      const s = await admin.saveSettings(settingsToSave(orig, draft));
+      const s = await saveChanges(orig, draft, admin.saveSettings);
       q.setData(() => s);
       setOrig(s);
       setDraft(s);

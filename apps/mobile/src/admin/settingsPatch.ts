@@ -1,7 +1,11 @@
 /**
- * What a settings page sends when it is saved, web and phone: what was changed on it since it was loaded. The server lays that
- * over what it has stored, so what another page, the phone or the server itself has changed meanwhile isn't undone. (No
- * imports: the file is copied as it is.)
+ * What a settings page sends when it is saved, web and phone: the parts of the settings that were changed on it since it was
+ * loaded, and none that weren't. A part goes whole, only of `transcoding` the changed settings alone. The server lays that over
+ * what it has stored, so a part that another page, the phone or the server itself has changed meanwhile isn't undone.
+ * (Tests: web/test/settingsDraft.test.ts, apps/mobile/tests/admin-form.test.mjs.)
+ *
+ * The canonical copy lives in shared/src/settingsPatch.ts; `node scripts/sync-types.mjs` copies it verbatim to web/src/admin and
+ * apps/mobile/src/admin. (So it imports nothing.)
  */
 
 type Obj = Record<string, unknown>;
@@ -17,8 +21,8 @@ export function sameValue(a: unknown, b: unknown): boolean {
 }
 
 /**
- * The top-level keys of `draft` that differ from `original`, with their whole (draft) values: what a save sends to
- * an endpoint that merges top-level keys (PUT /settings), so settings changed meanwhile elsewhere are left alone.
+ * The top-level keys of `draft` that differ from `original`, with their whole (draft) values: which parts were changed, for
+ * `isDirty` and `settingsToSave`. (Not what a save sends: that is less.)
  */
 export function topLevelPatch<T extends object>(original: T, draft: T): Partial<T> {
   const out: Partial<T> = {};
@@ -36,11 +40,36 @@ export function isDirty<T extends object>(original: T | null | undefined, draft:
 }
 
 /**
- * What a save sends: the changed parts whole, but of `transcoding` only its changed settings, because others of them can
- * change while the page is open (the server fills in the hardware it finds). Empty when nothing was changed.
+ * [part, setting]: what the server keeps in two parts and mirrors from the other one, `ai.llm` and `subtitles.languages`
+ * (server/src/services/settings.ts updateSettings). These two and no others, because an old value here, when the other part isn't
+ * sent, counts as a change of that part: it would undo what another page saved there. What is missing here the server keeps.
+ */
+const MIRRORED = [['aiDj', 'llm'], ['openSubtitles', 'autoLanguages']] as const;
+
+/**
+ * What a save sends: the changed parts whole, except
+ * - of `transcoding` only its changed settings, because others of them can change while the page is open (the server fills in the
+ *   hardware it finds);
+ * - without a mirrored setting that wasn't changed itself.
+ * Empty when nothing was changed.
  */
 export function settingsToSave<T extends { transcoding: object }>(loaded: T, draft: T): Partial<T> {
-  const changed = topLevelPatch(loaded, draft);
-  if (changed.transcoding) changed.transcoding = topLevelPatch(loaded.transcoding, draft.transcoding) as T['transcoding'];
-  return changed;
+  const changed = topLevelPatch(loaded, draft) as Obj;
+  if (changed.transcoding) changed.transcoding = topLevelPatch(loaded.transcoding, draft.transcoding);
+  for (const [part, setting] of MIRRORED) {
+    const now = changed[part] as Obj | undefined;
+    if (!now || !sameValue(now[setting], ((loaded as Obj)[part] as Obj | undefined)?.[setting])) continue;
+    const { [setting]: _unchanged, ...rest } = now;
+    changed[part] = rest;
+  }
+  return changed as Partial<T>;
+}
+
+/**
+ * One save: `send` gets what was changed and answers with all settings as the server has them now. When nothing was changed it
+ * isn't called, and the answer is what was loaded. The page takes the answer as both what it has loaded and what is edited.
+ */
+export async function saveChanges<T extends { transcoding: object }>(loaded: T, draft: T, send: (changed: Partial<T>) => Promise<T>): Promise<T> {
+  const changed = settingsToSave(loaded, draft);
+  return Object.keys(changed).length ? send(changed) : loaded;
 }

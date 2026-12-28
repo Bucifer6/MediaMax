@@ -41,7 +41,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `fileFollow.ts` (which file of a title a player is on, and which file its track numbers belong to), `filmStart.ts` (the answer to a film's start, and what it shows),
   `skipReports.ts` (when a skip is told to the server), `castPause.ts` (a paused Chromecast and a skip),
   `askAgain.ts` (an admin page asks again and again for what changes by itself; a late answer replaces nothing newer, and one without a report leaves the last report on the page),
-  `settingsPatch.ts` (what a settings page sends when it is saved: the parts changed on it, of `transcoding` only the changed settings).
+  `settingsPatch.ts` (what a settings page sends when it is saved: the parts changed on it, of `transcoding` only the changed settings; `saveChanges`: one save, web and app).
 - Watch out: edit only the `shared/src` copy; `scripts/sync-types.mjs` writes `server/src/services/playerPrefs.ts`,
   `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` (same three folders for `profanity.ts`; web and app
   only for `musicResume.ts`, `radioQueue.ts`, `fileFollow.ts`, `filmStart.ts`, `skipReports.ts` and `castPause.ts`, in the app `src/cast/pause.ts`; `askAgain.ts` and `settingsPatch.ts` in both under `src/admin`) and `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
@@ -1336,6 +1336,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   ones every field on each save. `updateSettings` lays that over what is stored and checks only new or changed values (public URL,
   webhooks, plugin repositories), so a value saved before a check existed doesn't block the rest. Plugin repositories:
   `settings.ts isPluginRepository` (https, or http on this computer), the same rule `plugins.ts catalog()` uses.
+  Two settings are kept in two parts: `updateSettings` mirrors `ai.llm` in `aiDj.llm` and `subtitles.languages` in `openSubtitles.autoLanguages`, and takes
+  a changed copy for a change of the other part. So a page sends these two copies only when they were changed themselves (`MIRRORED` in `settingsPatch.ts`: a new
+  mirrored setting goes there too), or a save would undo what another page has changed in the other part.
 - Watch out (Movie Match deck, `decide/match.ts`): deck positions never move during a session. A card nobody may be sent
   any more is marked gone (`Session.gone`): it keeps its place, is never sent again, counts as passed and never becomes a
   match. Clients page from `MatchDeckResponse.next` (web `utils/matchDeck.ts`, app `src/utils/matchDeck.ts`); the returned

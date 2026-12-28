@@ -4,7 +4,7 @@ import { BeatModelSettingsPanel } from './BeatModelSettings';
 import { HardwareDetect } from './HardwareDetect';
 import { ToneMapSettings } from './ToneMapSettings';
 import { TranscodeTargets } from './TranscodeTargets';
-import { settingsToSave } from './settingsPatch';
+import { saveChanges } from './settingsPatch';
 import { MetadataSettingsPanel } from './MetadataSettings';
 import { SubtitleSettingsPanel } from './SubtitleSettings';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -139,8 +139,7 @@ export function ServerSettingsAdmin() {
   const save = async (quiet = false): Promise<boolean> => {
     setSaving(true);
     try {
-      const changed = settingsToSave(loaded, s);
-      show(Object.keys(changed).length ? await api.admin.saveSettingsPatch(changed) : loaded);
+      show(await saveChanges(loaded, s, api.admin.saveSettingsPatch));
       if (!quiet) toast.success(tr('admin.serverSettings.settingsSaved'));
       void refreshSystem();
       return true;
