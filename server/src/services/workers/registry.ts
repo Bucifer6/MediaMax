@@ -104,7 +104,6 @@ const readyConnection = (id: string): Connection | null => {
 };
 /** Whether a run can be started there now (startRemoteJob asks the same). */
 export const workerOnline = (id: string): boolean => !!readyConnection(id);
-export const onlineWorkers = (): string[] => [...connections.keys()].filter(workerOnline);
 /** What a worker says about its computer now. null: it isn't connected, or doesn't say, as older ones do. */
 export const workerGuest = (id: string): GuestState | null => readyConnection(id)?.hello.guest ?? null;
 /** Whether all that a worker asks for its runs comes from the address of its line, also while that is gone. Older ones don't say so. */

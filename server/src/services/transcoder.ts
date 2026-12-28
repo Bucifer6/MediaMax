@@ -23,7 +23,8 @@ import type { FilmWork } from './deviceSpeed.js';
 import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
 import { candidates, inRuleOrder, notNow, usesRule, type FilmFacts } from './placing.js';
 import { LAST_WORDS } from './workers/protocol.js';
-import { onlineWorkers, releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerGuest, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
+import { useOf } from './workers/helpers.js';
+import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerGuest, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { goneLimits, whatNow, type Gone } from './filmAway.js';
 import { formOf, judgeHeader, takesHeaderPerPart, type FilmForm, type HeaderMemory } from './filmForm.js';
 import { RetryRule, firstFinished, firstMissing, leadOf, listedParts, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
@@ -760,43 +761,36 @@ function deviceFacts() {
     workerReport: reportOf, workerOnline, workerName, workerPaused: (id) => !!workerGuest(id)?.paused,
     codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, reportOf(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
     load: jobLoad.view(), aside: (_key, rt) => deviceAside(rt),
-    twin: ({ hw, workerId }, codec) => {
-      const encoder = encoderFor(hw, codec);
-      const version = workerId && workerFfmpegVersion(workerId);
-      // (Of two that don't say their version nobody knows whether it is the same.)
-      if (!encoder || !version) return false;
-      const makesIt = (its: HwDetectReport | null, works: (m: HwMethodResult) => boolean) => !!its?.methods.some((m) => encoderFor(m.hwAccel, codec) === encoder && works(m));
-      return (ffmpegVersionString() === version && makesIt(report, (m) => encoderWorksOn(m.hwAccel, codec, m)))
-        || onlineWorkers().some((id) => id !== workerId && workerFfmpegVersion(id) === version && makesIt(reportOf(id), (m) => workerEncoderWorks(m.hwAccel, codec, m, reportOf(id))));
-    },
+    ffmpegVersion: (id) => (id === null ? ffmpegVersionString() : workerFfmpegVersion(id)), neverHelps: (id) => useOf(id) === 'never',
   } satisfies ChainDeps;
 }
 
 /** Whether another graphics card of the list gets the films of this entry now (gpuSelect.ts cardTakesFilmsOf). */
 export const anotherCardFor = (entryId: string): boolean => cardTakesFilmsOf(getSettings().transcoding, entryId, deviceFacts());
 
-/**
- * What decides where films go by what everybody has to spare (placing.ts). Nothing, where that isn't in use, or for what no worker could
- * convert: then the list does, and in Basic mode this server does everything.
- */
-function ruleFacts(o: TranscodeOptions, { workerReport: reportOf }: Required<Pick<ChainDeps, 'workerReport'>>): Pick<ChainDeps, 'byRule' | 'candidates' | 'notNow'> {
-  const t = getSettings().transcoding;
-  if (!isFilm(o) || !remoteEligible(o) || !usesRule(t)) return {};
+/** What decides where a film goes by what everybody has to spare (placing.ts). */
+function ruleFacts(t: ServerSettings['transcoding'], o: TranscodeOptions, { workerReport: reportOf }: Required<Pick<ChainDeps, 'workerReport'>>): Pick<ChainDeps, 'byRule' | 'candidates' | 'notNow'> {
   // (Whether there is room below this server's limit was asked before.)
   const film: FilmFacts = { opts: o, leaving: { film: o.film }, room: 'yes' };
   return { candidates: candidates(t, reportOf), notNow: (e) => notNow(e, film), byRule: (offered) => inRuleOrder(offered, film).map(({ entry }) => entry) };
 }
 
-/** What a job asks of the entries, and what is known of their devices. */
+/**
+ * What a job asks of the entries, and what is known of their devices. Where films go by what everybody has to spare, that is only for films that a
+ * worker could convert. Everything else is this server's own then, in the order of the list: nobody would ask whether a helper takes it now.
+ */
 function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean): [SelectionRequest, ChainDeps] {
   const facts = deviceFacts();
+  const t = getSettings().transcoding;
+  const rule = usesRule(t);
+  const remoteOk = remoteEligible(o) && (isFilm(o) || !rule);
   return [{
     operation: o.selection?.operation ?? (o.mode === 'live' ? 'live' : 'playback'),
     codec: o.form?.codec ?? o.videoCodec ?? 'h264', hdr: o.hdr, sourceHeight: o.sourceHeight, burnIn: !!o.burnSubtitle,
     userId: o.selection?.userId ?? null, libraryId: o.selection?.libraryId ?? null,
     sourceCodec: o.sourceCodec, tenBit: (o.videoRange?.bitDepth ?? 8) > 8,
-    remoteOk: remoteEligible(o), headerPerPart: o.film?.headerPerPart,
-  }, { ...facts, ...ruleFacts(o, facts), wroteHeader, avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null }];
+    remoteOk, headerPerPart: o.film?.headerPerPart, formSettled: !!o.form,
+  }, { ...facts, ...(rule && remoteOk ? ruleFacts(t, o, facts) : {}), wroteHeader, avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null }];
 }
 
 /**

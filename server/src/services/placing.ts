@@ -19,7 +19,7 @@ type Transcoding = ServerSettings['transcoding'];
 
 /* ----------------------------- whether it is in use ----------------------------- */
 
-/** Whether films go by the rule: in Advanced mode when that is chosen, in Basic mode while there is a computer that may help. */
+/** Whether films go by the rule: in Advanced mode when that is chosen, in Basic mode while a computer is there that may help. */
 export const usesRule = (t: Transcoding): boolean => (t.mode === 'advanced' ? t.balancing === 'automatic' : helpers().length > 0);
 
 /** Whether it matters how fast this server is: a film could go to another computer or not, by that. */

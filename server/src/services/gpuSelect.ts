@@ -54,6 +54,8 @@ export interface SelectionRequest {
   remoteOk?: boolean;
   /** Its player takes a stream header with each part of the film (filmForm.ts takesHeaderPerPart). */
   headerPerPart?: boolean;
+  /** The film's form is settled (filmForm.ts), and `codec` is what that says. */
+  formSettled?: boolean;
 }
 
 /** An entry resolved to a concrete device for one transcode. */
@@ -453,11 +455,10 @@ export interface ChainDeps {
   aside?: (physicalKey: string, t: Omit<ResolvedTarget, 'codec'>) => boolean;
   /** Whether the film avoids the device with this key, since it has just had to leave it: also a processor (cardsAside.ts avoidedIn). */
   avoided?: (physicalKey: string) => boolean;
-  /**
-   * Whether another computer that can be reached could go on with what this device of a worker makes in HEVC or AV1: it has the same
-   * encoder, of the same FFmpeg version, and so writes the same stream header.
-   */
-  twin?: (t: Omit<ResolvedTarget, 'codec'>, codec: TranscodeVideoCodec) => boolean;
+  /** The FFmpeg that a computer has (null: this server), as it says it itself; null: nobody knows. */
+  ffmpegVersion?: (workerId: string | null) => string | null;
+  /** Whether somebody has chosen that a computer is never to help: then no film counts on it (movesOn). */
+  neverHelps?: (workerId: string) => boolean;
   /**
    * Which of these take the film, best first, where that goes by what everybody has to spare (placing.ts inRuleOrder); none: nobody does.
    * Handed over only for a film that a worker could convert. Missing: the order of the list and its balancing decide.
@@ -536,7 +537,9 @@ function chainByRule(t: Transcoding, r: SelectionRequest, deps: ChainDeps, byRul
     return [...order, ...wrote.filter((e) => !order.includes(e))];
   };
   const first = ask(unavoided, skipped);
-  const chain = first.length ? first : ask(all);
+  // (Asked again about the same devices the rule would say the same.)
+  const avoids = all.some((e) => !unavoided.some((x) => x.entryId === e.entryId && x.physicalKey === e.physicalKey));
+  const chain = first.length || !avoids ? first : ask(all);
   return { chain: chain.length ? chain : [softwareTarget()], skipped, left: unavoided.filter((e) => e !== software), refused: !chain.length && all.length > 0 };
 }
 
@@ -545,8 +548,8 @@ function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, s
   const entries: ResolvedTarget[] = [];
   /** The computers whose processor stands in for a card. */
   const standsIn = new Set<string | null>();
-  for (const target of deps.candidates ?? configuredTargets(t)) {
-    if (withConditions && !conditionsMatch(target.conditions, r)) continue;
+  const forIt = (deps.candidates ?? configuredTargets(t)).filter((x) => !withConditions || conditionsMatch(x.conditions, r));
+  for (const target of forIt) {
     const rt = deviceOf(target, t, r, deps);
     const why = rt && typeof rt !== 'string' && leftOut(rt, deps);
     if (why) {
@@ -561,7 +564,7 @@ function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, s
     const found = rt && typeof rt !== 'string' ? ableTo(rt, target, r, deps) : rt;
     if (typeof found === 'string') skipped.push(found);
     else if (found && pausedThere(found, deps)) skipped.push(`${found.label}: paused`);
-    else if (found) entries.push(found);
+    else if (found) entries.push(found.noH264 || movesOn(found, forIt, t, r, deps) ? found : { ...found, codec: 'h264' });
   }
   return entries;
 }
@@ -580,21 +583,33 @@ function deviceOf(target: TranscodeTarget, t: Transcoding, r: SelectionRequest, 
 /** What the device of an entry makes of this transcode. A string says why it can't. */
 function ableTo(rt: Omit<ResolvedTarget, 'codec'>, target: TranscodeTarget, r: SelectionRequest, deps: ChainDeps): ResolvedTarget | string {
   const codecFor = (wanted: TranscodeVideoCodec) => entryCodec(rt.hw, wanted, (c) => deps.codecWorks(rt, c), target.conditions?.codecs);
-  const wished = codecFor(r.codec);
-  if (!wished) return `${rt.label}: ${encoderFor(rt.hw, 'h264')} ${deps.codecWorks(rt, 'h264') ? 'is not allowed for this stream' : 'failed the hardware test or is not in this ffmpeg build'}`;
+  const codec = codecFor(r.codec);
+  if (!codec) return `${rt.label}: ${encoderFor(rt.hw, 'h264')} ${deps.codecWorks(rt, 'h264') ? 'is not allowed for this stream' : 'failed the hardware test or is not in this ffmpeg build'}`;
   const cpuDecode = decodeFails(rt.method, r);
   if (cpuDecode && !rt.softwareDecode) return `${rt.label}: can't decode this source`;
-  const noH264 = !codecFor('h264');
-  const codec = noH264 || movesOn(rt, wished, r, deps) ? wished : 'h264';
-  return { ...rt, codec, ...(noH264 ? { noH264 } : {}), ...(cpuDecode ? { cpuDecode } : {}) };
+  return { ...rt, codec, ...(codecFor('h264') ? {} : { noH264: true }), ...(cpuDecode ? { cpuDecode } : {}) };
 }
 
 /**
- * Whether a film that this device makes in this codec could go on elsewhere without a stop. A worker's can be gone at any time, so without that
- * it makes H.264. (Not for a film whose player already has a header of its own in that codec: H.264 would be the stop.)
+ * Whether a film that begins at this entry could go on elsewhere without a stop. A worker can be gone at any time, so without that it makes
+ * H.264. In HEVC and AV1 a film can when every part brings its own header, or while another computer that is there writes the same one: with the
+ * same encoder of the same FFmpeg, on a device that is for this film as well (`forIt`). Whether that one has room, takes films just now or is set
+ * aside isn't asked: it changes by the minute.
+ *
+ * Once a film's form is settled it keeps its codec: its player has been told that, and in H.264 with one header it would move no more freely.
  */
-function movesOn(rt: Omit<ResolvedTarget, 'codec'>, codec: TranscodeVideoCodec, r: SelectionRequest, { twin, wroteHeader }: ChainDeps): boolean {
-  return !rt.workerId || codec === 'h264' || takesHeaderPerPart({ codec, segmentType: 'fmp4' }, !!r.headerPerPart) || !!twin?.(rt, codec) || !!wroteHeader?.({ ...rt, codec });
+function movesOn({ workerId, hw, codec }: ResolvedTarget, forIt: TranscodeTarget[], t: Transcoding, r: SelectionRequest, deps: ChainDeps): boolean {
+  if (!workerId || codec === 'h264' || r.formSettled || takesHeaderPerPart({ codec, segmentType: 'fmp4' }, !!r.headerPerPart)) return true;
+  const { ffmpegVersion = () => null, neverHelps } = deps;
+  const version = ffmpegVersion(workerId);
+  // (Of two that don't say their version nobody knows whether it is the same.)
+  return !!version && forIt.some((target) => {
+    const id = target.workerId ?? null;
+    if (id === workerId || ffmpegVersion(id) !== version) return false;
+    const rt = deviceOf(target, t, r, deps);
+    const other = rt && typeof rt !== 'string' ? ableTo(rt, target, r, deps) : null;
+    return !!other && typeof other !== 'string' && other.codec === codec && encoderFor(other.hw, codec) === encoderFor(hw, codec) && !(id && neverHelps?.(id));
+  });
 }
 
 /**

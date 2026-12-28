@@ -200,9 +200,11 @@ const deps = (online: boolean) => ({
 const req = (o: any = {}) => ({ operation: 'playback' as const, codec: 'hevc' as const, hdr: false, sourceHeight: 2160, burnIn: false, remoteOk: true, ...o });
 
 test('worker entries: used when online and the job can run remotely, labelled with the worker', () => {
-  const { chain } = buildChain(t(true), req(), { ...deps(true), twin: () => true });
-  assert.deepEqual(chain.map((e) => [e.entryId, e.workerId, e.codec]), [['w', 'w1', 'hevc'], ['software', null, 'h264']]);
-  assert.equal(buildChain(t(true), req(), deps(true)).chain[0].codec, 'h264', 'no other computer could go on with HEVC');
+  const { chain } = buildChain(t(true), req(), deps(true));
+  assert.deepEqual(chain.map((e) => [e.entryId, e.workerId, e.codec]), [['w', 'w1', 'h264'], ['software', null, 'h264']], 'no other computer could go on with HEVC');
+  const twins = t(true);
+  twins.targets.push({ ...twins.targets[0], id: 'w too', workerId: 'w2' });
+  assert.deepEqual(buildChain(twins, req(), { ...deps(true), ffmpegVersion: () => '7.1' }).chain.map((e) => [e.entryId, e.workerId, e.codec]), [['w', 'w1', 'hevc'], ['w too', 'w2', 'hevc'], ['software', null, 'h264']]);
   assert.equal(chain[0].label, 'Office PC · RTX 4070', 'device name from the worker report');
   assert.equal(chain[0].physicalKey, 'worker:w1:pnp:PCI\\VEN_10DE&DEV_2786');
   const off = buildChain(t(false), req(), deps(false));

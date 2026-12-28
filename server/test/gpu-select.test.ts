@@ -7,7 +7,7 @@ import type { TranscodeOptions } from '../src/services/transcoder.ts';
 const sel = await import('../src/services/gpuSelect.ts');
 const { atWorkHere, configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain, devicesOf, mbpsOf, otherConversion, worksOn } = sel;
 const det = await import('../src/services/hwdetect.ts');
-const { chainFor, encoderWorks, ffmpegVersionString, firstTarget, hasEncoder, setDetectReport } = await import('../src/services/transcoder.ts');
+const { chainFor, encoderWorks, ffmpegVersionString, firstTarget, hasEncoder, setDetectReport, settleForm } = await import('../src/services/transcoder.ts');
 const { getSettings, normaliseTargets, updateSettings } = await import('../src/services/settings.ts');
 const { usesRule } = await import('../src/services/placing.ts');
 const { setUse } = await import('../src/services/workers/helpers.ts');
@@ -635,7 +635,14 @@ test('what no worker could convert goes by the list, and in Basic to this server
   const list = [{ id: 'cpu', enabled: true, hwAccel: 'none' as const }, { id: 'theirs', enabled: true, hwAccel: 'nvenc' as const, deviceKey: 'pci:1', workerId: a.id }, { id: 'card', enabled: true, hwAccel: 'nvenc' as const, deviceKey: 'pci:1' }];
   updateSettings({ transcoding: { ...transcoding(), mode: 'advanced', balancing: 'automatic', targets: list } });
   assert.deepEqual(only({}), ['A nvenc', 'server nvenc', 'server none', 'last resort']);
-  for (const [what, o] of kinds) assert.deepEqual(only(o).filter((e) => !e.startsWith('A')), ['server none', 'server nvenc', 'last resort'], what);
+  for (const [what, o] of kinds) assert.deepEqual(only(o), ['server none', 'server nvenc', 'last resort'], what);
+  updateSettings({ transcoding: { ...transcoding(), softwareFallback: false, targets: [list[1]] } });
+  for (const [what, o] of kinds) assert.deepEqual(only(o), ['last resort'], `${what}, and only the helper is in the list`);
+  // With the other ways of balancing the list is all that counts, and a film with no known end can be converted elsewhere.
+  for (const balancing of ['priority', 'least-busy', 'proportional'] as const) {
+    updateSettings({ transcoding: { ...transcoding(), softwareFallback: true, balancing, targets: list } });
+    for (const [what, o] of kinds) assert.deepEqual(only(o), ['server none', ...(what === 'with no known end' ? ['A nvenc'] : []), 'server nvenc', 'last resort'], `${what}, ${balancing}`);
+  }
 });
 
 test('Basic with a helper: a film with text subtitles drawn in stays on this server\'s card, however many it has', (t) => {
@@ -734,6 +741,25 @@ test('what a film avoids it gets all the same when nobody else takes it, but nev
   assert.deepEqual([byRule(both, { avoided: (key) => key === 'local:cpu' }), byRule(both, everywhere)], [[['one'], false], [['one', 'software'], false]]);
 });
 
+test('the rule is asked a second time only when the film avoids something that could do it', () => {
+  const t = listed([{ id: 'one' }, { id: 'theirs', workerId: 'w1' }]);
+  const asked = (o: Partial<Parameters<typeof buildChain>[2]> = {}) => {
+    const times: string[][] = [];
+    byRule(t, { ...o, byRule: (offered) => {
+      times.push(offered.map((e) => `${e.entryId} ${e.hw}`));
+      return [];
+    } });
+    return times;
+  };
+  const all = ['one nvenc', 'theirs nvenc', 'software none'];
+  assert.deepEqual(asked(), [all]);
+  // (The processor of its computer stands in for a card.)
+  assert.deepEqual(asked({ avoided: (key) => key === 'worker:w1:pci:1' }), [['one nvenc', 'theirs none', 'software none'], all]);
+  assert.deepEqual(asked({ aside: (key) => key === 'worker:w1:pci:1' }), [['one nvenc', 'theirs none', 'software none']], 'what is set aside doesn\'t come in');
+  assert.deepEqual(asked({ avoided: (key) => key === 'local:cpu' }), [all.slice(0, 2), all]);
+  assert.deepEqual(asked({ avoided: (key) => key === 'worker:w2:pci:1' }), [all], 'nor what isn\'t in the list');
+});
+
 test('conditions hold for the rule as well, and are left aside when no entry is for a film and this server\'s processor isn\'t to do it', () => {
   const targets = [{ id: 'hdr', conditions: { range: 'hdr' as const } }, { id: 'live', deviceKey: 'pci:2', conditions: { operations: ['live' as const] } }];
   assert.deepEqual(byRule(listed(targets, false), {}, undefined, { hdr: true }), [['hdr'], false]);
@@ -768,16 +794,19 @@ const HEVC = { ...FULL_HD, videoCodec: 'hevc' as const };
 /** What a computer would make of a film. */
 const madeAt = (id: string, o: Partial<TranscodeOptions> = {}) => chainFor({ ...HEVC, ...o }).chain.find((e) => e.workerId === id)?.codec;
 
-test('a worker makes HEVC only while another computer can go on with it: the same encoder of the same FFmpeg', (t) => {
+test('a worker makes HEVC only while another computer can go on with it: one that is to help, with the same encoder of the same FFmpeg', (t) => {
   thisServer(t, [processor()], { mode: 'basic', hwAccel: 'none' });
   const a = helper(t, 'A', GOOD, { use: 'auto' });
   assert.equal(madeAt(a.id), 'h264', 'nobody else has such a card');
   const others: [string, Parameters<typeof helper>[2], Parameters<typeof helper>[3], TranscodeVideoCodec][] = [
     ['a twin', GOOD, {}, 'hevc'], ['another version', GOOD, { ffmpeg: 'ffmpeg version 7.1' }, 'h264'], ['a version that nobody knows', GOOD, { ffmpeg: null }, 'h264'],
     ['a card of another kind', [card({ hw: 'qsv' })], {}, 'h264'], ['one that can\'t do that', [card({ makes: [] })], {}, 'h264'], ['no card', [processor()], {}, 'h264'],
+    ['a twin that nobody has chosen anything for', GOOD, { use: undefined }, 'h264'], ['one that is never to help', GOOD, { use: 'never' }, 'h264'], ['one that comes last', GOOD, { use: 'busy' }, 'hevc'],
+    // That changes by the minute.
+    ['one that is paused', GOOD, { guest: { paused: true } }, 'hevc'], ['one that is on battery', GOOD, { guest: { battery: true } }, 'hevc'], ['one with too little memory', GOOD, { guest: { freeMemory: 1e8 } }, 'hevc'],
   ];
   for (const [name, methods, o, codec] of others) {
-    const other = helper(t, name, methods, o);
+    const other = helper(t, name, methods, { use: 'auto', ...o });
     assert.equal(madeAt(a.id), codec, name);
     other.leaves();
     assert.equal(madeAt(a.id), 'h264', `${name}, away`);
@@ -789,22 +818,87 @@ test('a worker makes HEVC only while another computer can go on with it: the sam
   assert.equal(madeAt(one.id), 'h264');
 });
 
-test('this server can be the other one', { skip: !hasEncoder('hevc_nvenc') && 'no hevc_nvenc' }, (t) => {
-  thisServer(t, SMALL, BASIC);
+test('this server can be the other one, with a card that films go to', { skip: !hasEncoder('hevc_nvenc') && 'no hevc_nvenc' }, (t) => {
   const [same, other] = [helper(t, 'A', GOOD, { use: 'auto', ffmpeg: ffmpegVersionString() }), helper(t, 'B', GOOD, { use: 'auto', ffmpeg: 'ffmpeg version 7.1' })];
-  assert.deepEqual([madeAt(same.id), madeAt(other.id)], ['hevc', 'h264']);
+  const made = (settings: Partial<T>) => {
+    thisServer(t, SMALL, settings);
+    return [same, other].map(({ id }) => madeAt(id));
+  };
+  assert.deepEqual(made(BASIC), ['hevc', 'h264']);
   assert.equal(chainFor(HEVC).chain.find((e) => !e.workerId)!.codec, 'hevc', 'its own card makes what it always does');
+  assert.deepEqual(made({ mode: 'basic', hwAccel: 'none' }), ['h264', 'h264'], 'that isn\'t switched on');
+  const helpers = [same, other].map(({ id }) => ({ id, workerId: id }));
+  for (const balancing of ['automatic', 'priority'] as const) {
+    assert.deepEqual(made(automatic([...helpers, { id: 'own' }], { balancing })), ['hevc', 'h264'], balancing);
+    assert.deepEqual(made(automatic([...helpers, { id: 'own', enabled: false }], { balancing })), ['h264', 'h264'], `${balancing}, switched off in the list`);
+  }
 });
 
-test('the same in a list; an entry that is there for HEVC alone keeps it', (t) => {
-  const a = helper(t, 'A', GOOD);
-  const made = (conditions?: TranscodeTarget['conditions']) => {
-    thisServer(t, [processor()], automatic([{ id: 'a', workerId: a.id, conditions }], { balancing: 'priority' }));
-    return madeAt(a.id);
-  };
-  assert.deepEqual([made(), made({ codecs: ['hevc', 'h264'] }), made({ codecs: ['hevc'] })], ['h264', 'h264', 'hevc']);
-  helper(t, 'B', GOOD);
-  assert.equal(made(), 'hevc');
+test('the same in a list: the other computer has to be in it; an entry that is there for HEVC alone keeps it', (t) => {
+  const [a, b] = [helper(t, 'A', GOOD), helper(t, 'B', GOOD)];
+  for (const balancing of ['automatic', 'priority'] as const) {
+    const made = (conditions?: TranscodeTarget['conditions'], ...others: Partial<TranscodeTarget>[]) => {
+      thisServer(t, [processor()], automatic([{ id: 'a', workerId: a.id, conditions }, ...others], { balancing }));
+      return madeAt(a.id);
+    };
+    assert.deepEqual([made(), made({ codecs: ['hevc', 'h264'] }), made({ codecs: ['hevc'] })], ['h264', 'h264', 'hevc'], balancing);
+    const its = { id: 'b', workerId: b.id };
+    assert.equal(made(undefined, its), 'hevc', balancing);
+    setUse(b.id, 'never');
+    assert.equal(made(undefined, its), 'h264', `${balancing}, never`);
+    setUse(b.id, 'auto');
+  }
+});
+
+test('the other computer has to be there for this film and make it in that codec; whether it takes one just now doesn\'t matter', () => {
+  const its = madeReport([card(), card({ key: 'pci:2', gpuIndex: 1 }), processor()]);
+  type Deps = Parameters<typeof buildChain>[2];
+  const made = (other: Partial<TranscodeTarget>, o: Partial<Deps> = {}, r: Partial<ReturnType<typeof req>> & { tenBit?: boolean } = {}, conditions?: TranscodeTarget['conditions'], fallback = true) =>
+    buildChain(listed([{ id: 'a', workerId: 'w1', conditions }, { id: 'b', workerId: 'w2', ...other }], fallback), { ...req({ remoteOk: true, ...r }), codec: 'hevc' }, {
+      report: its, workerReport: () => its, workerOnline: () => true, codecWorks: (rt) => rt.hw !== 'none', ffmpegVersion: () => '8.1.3', load: load({}), platform: 'linux', ...o,
+    }).chain.find((e) => e.entryId === 'a')?.codec;
+  const theirs = (key: string) => key.startsWith('worker:w2:');
+  const none = { ...its, methods: its.methods.map((m) => ({ ...m, tenBit: { works: false, error: 'no', fps: null } })) } as HwDetectReport;
+  const cases: [string, TranscodeVideoCodec | undefined, ...Parameters<typeof made>][] = [
+    ['it is there', 'hevc', {}],
+    ['this server is', 'hevc', { workerId: undefined }],
+    ['full', 'hevc', { maxJobs: 1 }, { load: load({ b: 1 }, { 'worker:w2:nvenc': 12 }) }],
+    ['set aside', 'hevc', {}, { aside: theirs }],
+    ['the film has just failed there', 'hevc', {}, { avoided: theirs }],
+    ['paused', 'hevc', {}, { workerPaused: (id) => id === 'w2' }],
+    ['another card of the same computer', 'h264', { workerId: 'w1', deviceKey: 'pci:2' }],
+    ['its processor', 'h264', { hwAccel: 'none', deviceKey: 'cpu' }],
+    ['it is away', 'h264', {}, { workerOnline: (id) => id === 'w1' }],
+    ['with another FFmpeg', 'h264', {}, { ffmpegVersion: (id) => `8.1.${id}` }],
+    ['nobody knows with which', 'h264', {}, { ffmpegVersion: () => null }],
+    ['only for HDR', 'h264', { conditions: { range: 'hdr' } }],
+    ['and this film is', 'hevc', { conditions: { range: 'hdr' } }, {}, { hdr: true }],
+    ['only for H.264', 'h264', { conditions: { codecs: ['h264'] } }],
+    ['it can\'t decode it', 'h264', { softwareDecode: false }, { workerReport: () => none }, { tenBit: true }],
+    ['its processor decodes it', 'hevc', {}, { workerReport: () => none }, { tenBit: true }],
+    ['nobody is for this film, so all are', 'hevc', { conditions: { range: 'hdr' } }, {}, {}, { operations: ['live'] }, false],
+  ];
+  for (const [what, codec, ...how] of cases) {
+    for (const rule of [{}, { byRule: (offered: ResolvedTarget[]) => offered }]) {
+      const [other, o, ...more] = how;
+      assert.equal(made(other, { ...o, ...rule }, ...more), codec, `${what}${'byRule' in rule ? ', by the rule' : ''}`);
+    }
+  }
+});
+
+test('once its form is settled a film keeps its codec on every device that makes it, also when the other computer has gone', (t) => {
+  thisServer(t, [processor()], { mode: 'basic', hwAccel: 'none' });
+  const [a, b, other] = [helper(t, 'A', GOOD, { use: 'auto' }), helper(t, 'B', GOOD, { use: 'auto' }), helper(t, 'Other', [card({ hw: 'qsv' }), processor()], { use: 'auto' })];
+  const form = settleForm(HEVC);
+  assert.deepEqual(form, { codec: 'hevc', segmentType: 'fmp4' });
+  a.leaves();
+  assert.equal(madeAt(b.id, { form }), 'hevc');
+  assert.equal(madeAt(b.id, { form, bitrate: 3000, maxHeight: 720 }), 'hevc', 'a further quality');
+  assert.equal(madeAt(other.id, { form }), 'hevc', 'whether it can go on there is for the film to say');
+  // A film that begins now.
+  assert.deepEqual([madeAt(b.id), settleForm(HEVC).codec], ['h264', 'h264']);
+  a.comes();
+  assert.equal(madeAt(b.id, { form: { codec: 'h264', segmentType: 'mpegts' } }), 'h264', 'one in H.264 stays in that');
 });
 
 test('with a header for each part a film can go on anywhere: AV1 needs no other computer then, HEVC still does', (t) => {
@@ -813,13 +907,4 @@ test('with a header for each part a film can go on anywhere: AV1 needs no other 
   const film = (headerPerPart: boolean) => ({ film: { headerPerPart } as TranscodeOptions['film'] });
   assert.deepEqual([true, false].map((each) => madeAt(a.id, { videoCodec: 'av1', ...film(each) })), ['av1', 'h264']);
   assert.equal(madeAt(a.id, film(true)), 'h264');
-});
-
-test('a worker that wrote a film\'s header in HEVC goes on in that, also when nobody else could any more', () => {
-  const t = listed([{ id: 'theirs', workerId: 'w1' }]);
-  const its = madeReport([card()]);
-  const codec = (wroteHeader?: (e: ResolvedTarget) => boolean) => buildChain(t, req({ codec: 'hevc', remoteOk: true }), {
-    report: null, workerReport: () => its, workerOnline: () => true, codecWorks: () => true, load: load({}), platform: 'linux', wroteHeader,
-  }).chain[0].codec;
-  assert.deepEqual([codec(), codec((e) => e.codec === 'hevc'), codec((e) => e.codec === 'h264')], ['h264', 'hevc', 'h264']);
 });
