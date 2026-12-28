@@ -10,7 +10,7 @@ import { requireUser } from '../http.js';
 import { logger } from '../util/log.js';
 import { assertCanSee } from '../services/items.js';
 import { badRequest, HttpError, notFound } from '../util/errors.js';
-import { extractSubtitle, fontFile, listFonts, partialContent, rawMime, settle, subtitleNumber, type RawExt } from '../services/subtitles.js';
+import { extractSubtitle, fontFile, listFonts, partialContent, rawMime, readFrom, settle, subtitleNumber, type RawExt } from '../services/subtitles.js';
 import { streamingSettings } from '../services/abr.js';
 import { filterAss, filterCueDocument, textFilter } from '../services/profanity.js';
 
@@ -24,9 +24,10 @@ function assertMedia(req: FastifyRequest, mediaId: string) {
 }
 
 /**
- * GET /stream/subtitles/:mediaId/:index[.vtt|.srt|.ass|.ssa|.sup][?partial=1][&filter=1][&v=…]
+ * GET /stream/subtitles/:mediaId/:index[.vtt|.srt|.ass|.ssa|.sup][?partial=1][&at=…][&filter=1][&v=…]
  * Without `partial` the response waits for the whole track (the legacy WebVTT behaviour). With it, the response is
  * whatever has been extracted after ~1.5 s, flagged with X-Subtitle-Complete / X-Subtitle-Progress.
+ * `at` (with `partial`): where in the film the viewer is (ms), so the lines there don't wait for everything before them.
  * `filter=1`: the viewer's swear-word filter and word replacements applied to text tracks, for players that load the
  * file themselves (Cast, ExoPlayer/mpv in the phone app) instead of drawing cues the app has filtered.
  * `v`: which subtitle file the address was made for (services/subtitles.ts subtitleNumber).
@@ -39,7 +40,7 @@ function subtitleFailed(detail: string): HttpError {
   return new HttpError(500, 'Subtitle extraction failed', 'subtitle_failed');
 }
 
-export async function serveSubtitle(req: FastifyRequest<{ Params: { mediaId: string; index: string }; Querystring: { partial?: string; filter?: string; v?: string } }>, reply: FastifyReply) {
+export async function serveSubtitle(req: FastifyRequest<{ Params: { mediaId: string; index: string }; Querystring: { partial?: string; at?: string; filter?: string; v?: string } }>, reply: FastifyReply) {
   assertMedia(req, req.params.mediaId);
   const m = req.params.index.match(/^(\d+)(?:\.(vtt|srt|ass|ssa|sup))?$/i);
   if (!m) throw notFound();
@@ -47,8 +48,10 @@ export async function serveSubtitle(req: FastifyRequest<{ Params: { mediaId: str
   const ext = (m[2]?.toLowerCase() === 'ssa' ? 'ass' : m[2]?.toLowerCase() ?? 'vtt') as RawExt;
   const ex = extractSubtitle(req.params.mediaId, index, ext);
   const partial = req.query.partial === '1' || req.query.partial === 'true';
-  if (partial) await settle(ex, 1500);
-  else {
+  if (partial) {
+    readFrom(ex, Number(req.query.at));
+    await settle(ex, 1500);
+  } else {
     try {
       await ex.done;
     } catch (e) {

@@ -364,7 +364,7 @@ test('subtitle endpoints: original formats, legacy VTT, partial flag, auth, font
 test('partial subtitle content is cut at the last complete cue', () => {
   const p = path.join(tmp, 'partial.srt.part');
   fs.writeFileSync(p, '1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:03,000 --> 00:00:04,000\nTw');
-  const out = subs.partialContent({ file: p.replace('.part', ''), part: p, ext: 'srt', complete: false, failed: null, progress: 0.5, done: Promise.resolve('') }).toString();
+  const out = subs.partialContent({ file: p.replace('.part', ''), part: p, ext: 'srt', complete: false, failed: null, progress: 0.5, done: Promise.resolve(''), ahead: [] }).toString();
   assert.equal(out.trim(), '1\n00:00:01,000 --> 00:00:02,000\nOne');
 });
 

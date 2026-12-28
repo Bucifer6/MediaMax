@@ -9,7 +9,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import type { SubtitleFont, SubtitleFormat, SubtitleStream, SubtitleTrack } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
@@ -109,6 +109,10 @@ export interface Extraction {
   /** 0..1 (by media time read), null when unknown. */
   progress: number | null;
   done: Promise<string>;
+  /** Stretches of the film read from a later point (readFrom), until the read from the start has got there. */
+  ahead: { fromMs: number; file: string; proc: ChildProcess | null }[];
+  /** What readFrom needs. Not set where the film can't be read from a later point as well: subtitle files, IPTV films. */
+  source?: { input: string; stream: number; codec: string; durationMs: number };
 }
 
 const extractions = new Map<string, Extraction>();
@@ -242,12 +246,16 @@ function allowedExts(format: SubtitleFormat | null): RawExt[] {
   return [];
 }
 
-/** ffmpeg arguments that extract one subtitle stream (exported for tests). `inputArgs`: options for a remote input. */
-export function extractArgs(input: string, streamIndex: number | null, ext: RawExt, srcCodec: string, out: string, inputArgs: string[] = []): string[] {
+/**
+ * ffmpeg arguments that extract one subtitle stream (exported for tests). `inputArgs`: options for a remote input.
+ * `stretch`: only that part of the film, with the times the whole track has.
+ */
+export function extractArgs(input: string, streamIndex: number | null, ext: RawExt, srcCodec: string, out: string, inputArgs: string[] = [], stretch?: { fromMs: number; ms: number }): string[] {
   const args = ['-hide_banner', '-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', '-nostats'];
   if (!path.isAbsolute(input)) args.push(...REMOTE_PROTOCOLS);
   // Only the subtitle stream is wanted: let the demuxer drop audio/video packets early.
   if (streamIndex != null) args.push('-discard:v', 'all', '-discard:a', 'all');
+  if (stretch) args.push('-ss', (stretch.fromMs / 1000).toFixed(3), '-copyts', '-start_at_zero');
   if (srcCodec === 'dvb_teletext') args.push('-txt_format', 'text');
   if (streamIndex == null) args.push(...sidecarDemuxer(srcCodec));
   args.push(...inputArgs, '-i', input);
@@ -255,7 +263,12 @@ export function extractArgs(input: string, streamIndex: number | null, ext: RawE
   else args.push('-map', '0:s:0');
   // Each line is written as soon as it is read: players show the file while it grows (partialContent). FFmpeg collects
   // 256 KB before it writes to a file otherwise, more than most films have in text: nothing showed until the end.
-  args.push(...codecArgs(ext, formatForCodec(srcCodec), srcCodec.toLowerCase()), '-flush_packets', '1', out);
+  args.push(...codecArgs(ext, formatForCodec(srcCodec), srcCodec.toLowerCase()), '-flush_packets', '1');
+  // The ASS writer holds lines back until it has seen the script's first ones, which a stretch never has.
+  if (stretch && ext === 'ass') args.push('-ignore_readorder', '1');
+  // An end for the output: ffmpeg ignores `-t` before the input when it converts the text, and reads on to the end.
+  if (stretch) args.push('-to', ((stretch.fromMs + stretch.ms) / 1000).toFixed(3));
+  args.push(out);
   return args;
 }
 
@@ -281,10 +294,10 @@ export function extractSubtitle(mediaId: string, index: number, ext: RawExt): Ex
   // A sidecar already in the wanted format is served as is.
   if (s.external && s.path && path.extname(s.path).slice(1).toLowerCase() === (ext === 'sup' ? 'sup' : ext) && fs.existsSync(s.path)) {
     const served = utf8Sidecar(s.path, s.language ?? null);
-    return { file: served, part: served, ext, complete: true, failed: null, progress: 1, done: Promise.resolve(served) };
+    return { file: served, part: served, ext, complete: true, failed: null, progress: 1, done: Promise.resolve(served), ahead: [] };
   }
   if (fs.existsSync(file)) {
-    const ready: Extraction = { file, part: file, ext, complete: true, failed: null, progress: 1, done: Promise.resolve(file) };
+    const ready: Extraction = { file, part: file, ext, complete: true, failed: null, progress: 1, done: Promise.resolve(file), ahead: [] };
     return ready;
   }
   const input = s.external ? utf8Sidecar(s.path!, s.language ?? null) : ffmpegInput(m);
@@ -294,7 +307,8 @@ export function extractSubtitle(mediaId: string, index: number, ext: RawExt): Ex
   const inputArgs = s.external || path.isAbsolute(input) ? [] : [...remoteInputArgs(m), ...(/^https?:/i.test(input) ? ['-rw_timeout', '20000000'] : [])];
   const part = `${file}.part`;
   const durUs = (m.duration_ms ?? 0) * 1000;
-  const ex: Extraction = { file, part, ext, complete: false, failed: null, progress: s.external ? null : 0, done: null as unknown as Promise<string> };
+  const ex: Extraction = { file, part, ext, complete: false, failed: null, progress: s.external ? null : 0, done: null as unknown as Promise<string>, ahead: [] };
+  if (!s.external && path.isAbsolute(input)) ex.source = { input, stream: s.index, codec: s.codec, durationMs: m.duration_ms ?? 0 };
   ex.done = new Promise<string>((resolve, reject) => {
     const args = extractArgs(input, s.external ? null : s.index, ext, s.codec, part, inputArgs);
     const started = Date.now();
@@ -337,6 +351,10 @@ export function extractSubtitle(mediaId: string, index: number, ext: RawExt): Ex
       }
     });
   }).finally(() => {
+    for (const a of ex.ahead) {
+      if (a.proc) a.proc.kill('SIGKILL'); // its file goes once it has ended (readFrom)
+      else fs.rmSync(a.file, { force: true });
+    }
     // Keep finished entries out of the map (the cached file is found on disk); failed ones can be retried.
     setTimeout(() => extractions.get(file) === ex && extractions.delete(file), 1000).unref?.();
   });
@@ -345,38 +363,114 @@ export function extractSubtitle(mediaId: string, index: number, ext: RawExt): Ex
   return ex;
 }
 
+/** How much is read from a later point. The read from the start is usually there long before this has been watched. */
+const STRETCH_MS = 20 * 60_000;
+/** A line that began a little before the point can still be showing. */
+const BEFORE_MS = 30_000;
+/** The read from the start is waited for when it is this close; the next stretch begins this long before one ends. */
+const NEAR_MS = 60_000;
+/** Reads from a later point at once, for one track (several people watching the same film, or somebody skipping about). */
+const MAX_STRETCHES = 2;
+
 /**
- * Start extracting the subtitle track a player is about to show, as playback starts. Embedded tracks are read from the
- * start of the file, so the lines at the resume point used to appear only once the player asked and ffmpeg had read
- * that far; starting here saves the player's own start-up time. `app`: the phone/TV app (it loads the .vtt), else the
- * web player (it loads the track in its own format, rawUrl). Never throws.
+ * The viewer is at `atMs`: read the track from there too when the read from the start of the film is still far off.
+ * That read has to pass everything before it, which takes minutes for a big file on a slow disk, when somebody resumes a
+ * film, skips ahead or turns subtitles on in the middle. partialContent joins the two. Never throws.
  */
-export function prefetchSubtitle(mediaId: string, track: SubtitleTrack, app: boolean): void {
+export function readFrom(ex: Extraction, atMs: number): void {
+  const src = ex.source;
+  if (!src || ex.complete || ex.failed || !(atMs > 0 && atMs < src.durationMs)) return;
+  if ((ex.progress ?? 0) * src.durationMs + NEAR_MS >= atMs) return;
+  if (ex.ahead.some((a) => atMs >= a.fromMs && atMs + NEAR_MS < a.fromMs + STRETCH_MS)) return;
+  if (ex.ahead.filter((a) => a.proc).length >= MAX_STRETCHES) return;
+  const fromMs = Math.max(0, Math.floor(atMs) - BEFORE_MS);
+  const file = `${ex.file}.from${fromMs}.part`;
+  const proc = spawn(config.ffmpeg, extractArgs(src.input, src.stream, ex.ext, src.codec, file, [], { fromMs, ms: STRETCH_MS }), { stdio: 'ignore' });
+  // One that fails stays in the list: the player asks every few seconds, and the read from the start gets there anyway.
+  const a: Extraction['ahead'][number] = { fromMs, file, proc };
+  ex.ahead.push(a);
+  const ended = () => {
+    a.proc = null;
+    if (ex.complete || ex.failed) fs.rmSync(file, { force: true });
+  };
+  proc.on('error', ended);
+  proc.on('exit', ended);
+}
+
+/**
+ * Start extracting the subtitle track a player is about to show, as playback starts at `startMs`: this saves the
+ * player's own start-up time. `app`: the phone/TV app (it loads the .vtt), else the web player (it loads the track in
+ * its own format, rawUrl). Never throws.
+ */
+export function prefetchSubtitle(mediaId: string, track: SubtitleTrack, app: boolean, startMs = 0): void {
   try {
     if (track.isImage) return;
     const url = app ? track.url : track.rawUrl ?? track.url;
     const ext = url.match(/\/\d+\.(vtt|srt|ass|sup)(?:\?|$)/)?.[1] as RawExt | undefined;
-    if (ext) extractSubtitle(mediaId, track.index, ext);
+    if (ext) readFrom(extractSubtitle(mediaId, track.index, ext), startMs);
   } catch (e) {
     log.debug(`Subtitle prefetch skipped: ${(e as Error).message}`);
   }
 }
 
-/**
- * What can be served right now from a running extraction: text cut at the last complete cue (SRT/WebVTT blank
- * line, ASS line), or the raw .sup bytes (the client's PGS parser stops at the last complete segment).
- */
-export function partialContent(ex: Extraction): Buffer {
+/** Where each cue of a text track starts, and when (ms). ASCII only, so positions in a latin1 string are bytes. */
+const CUE_START: Record<Exclude<RawExt, 'sup'>, RegExp> = {
+  srt: /^\d+\r?\n(\d+:\d\d:\d\d,\d{3}) -->/gm,
+  vtt: /^((?:\d+:)?\d\d:\d\d\.\d{3}) -->/gm,
+  ass: /^Dialogue: [^,\n]*,(\d+:\d\d:\d\d\.\d\d),/gm,
+};
+
+function cueStarts(data: Buffer, ext: RawExt): { at: number; ms: number }[] {
+  if (ext !== 'sup') {
+    return [...data.toString('latin1').matchAll(CUE_START[ext])].map((m) => ({
+      at: m.index, ms: Math.round(m[1].replace(',', '.').split(':').reduce((sum, part) => sum * 60 + Number(part), 0) * 1000),
+    }));
+  }
+  // PGS: "PG", PTS and DTS (90 kHz), type, size, payload. A picture begins with a composition segment (0x16).
+  const out: { at: number; ms: number }[] = [];
+  for (let at = 0; at + 13 <= data.length && data.toString('latin1', at, at + 2) === 'PG'; at += 13 + data.readUInt16BE(at + 11)) {
+    if (data[at + 10] === 0x16) out.push({ at, ms: data.readUInt32BE(at + 2) / 90 });
+  }
+  return out;
+}
+
+/** What has been written so far of a file that is still growing: text up to the last complete cue (SRT/WebVTT blank line, ASS line), or all of a .sup. */
+function writtenSoFar(file: string, ext: RawExt): Buffer {
   let data: Buffer;
   try {
-    data = fs.readFileSync(ex.complete ? ex.file : ex.part);
+    data = fs.readFileSync(file);
   } catch {
-    return Buffer.alloc(0);
+    data = Buffer.alloc(0);
   }
-  if (ex.complete || ex.ext === 'sup') return data;
-  const text = data.toString('utf8');
-  const cut = ex.ext === 'ass' ? text.lastIndexOf('\n') : Math.max(text.lastIndexOf('\n\n'), text.lastIndexOf('\r\n\r\n'));
-  return Buffer.from(cut > 0 ? text.slice(0, cut + 1) : ex.ext === 'vtt' ? 'WEBVTT\n\n' : '', 'utf8');
+  if (ext === 'sup') return data;
+  const cut = ext === 'ass' ? data.lastIndexOf('\n') : Math.max(data.lastIndexOf('\n\n'), data.lastIndexOf('\r\n\r\n'));
+  return cut > 0 ? data.subarray(0, cut + 1) : Buffer.from(ext === 'vtt' ? 'WEBVTT\n\n' : '');
+}
+
+/**
+ * What can be served right now from a running extraction (the client's PGS parser stops at the last complete segment),
+ * with the stretches read from a later point: from each, what comes after the lines that are there already.
+ */
+export function partialContent(ex: Extraction): Buffer {
+  if (ex.complete) {
+    try {
+      return fs.readFileSync(ex.file);
+    } catch {
+      return Buffer.alloc(0);
+    }
+  }
+  let data = writtenSoFar(ex.part, ex.ext);
+  for (const a of [...ex.ahead].sort((x, y) => x.fromMs - y.fromMs)) {
+    const more = writtenSoFar(a.file, ex.ext);
+    const have = cueStarts(data, ex.ext);
+    const last = have.reduce((ms, c) => Math.max(ms, c.ms), -1);
+    const next = cueStarts(more, ex.ext).find((c) => c.ms > last);
+    if (!next) continue;
+    if (!have.length) data = more; // with its header
+    // The last picture of a .sup may be half written: it goes, the next request has it.
+    else data = Buffer.concat([ex.ext === 'sup' ? data.subarray(0, have[have.length - 1].at) : data, Buffer.from(ex.ext === 'srt' || ex.ext === 'vtt' ? '\n' : ''), more.subarray(next.at)]);
+  }
+  return data;
 }
 
 /** Wait up to `ms` for an extraction to finish (resolves either way). */
