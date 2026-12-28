@@ -58,7 +58,7 @@ test('it ends with `q` and gives its figure', async () => {
   timing({ film: 2 });
   const from = Date.now();
   const r = await speed(command());
-  assert.deepEqual([r.ended, started.at(-1)!.exitCode, cutShort(r)], ['ok', 0, false]);
+  assert.deepEqual([r.ended, started.at(-1)!.exitCode, cutShort(r), r.stillThere], ['ok', 0, false, undefined]);
   // More than those 2 s of film, in less time than all of it took.
   assert.ok(r.figure!.times > 2000 / r.ms, `${r.figure!.times} times in ${r.ms} ms`);
   assert.ok(Date.parse(r.figure!.at) >= from && Date.parse(r.figure!.at) <= Date.now(), r.figure!.at);
@@ -86,7 +86,7 @@ test('the figure is film by time up to the converter\'s last word before `q`, wi
 test('one that ignores `q` is ended hard, and still has its figure', async () => {
   timing({ film: 1, endMs: 500 });
   const r = await speed(command('-nostdin'));
-  assert.deepEqual([r.ended, started.at(-1)!.signalCode, r.figure!.others, r.maxMb], ['ok', 'SIGKILL', 0, null]);
+  assert.deepEqual([r.ended, started.at(-1)!.signalCode, r.figure!.others, r.maxMb, r.stillThere!()], ['ok', 'SIGKILL', 0, null, false]);
   assert.ok(r.figure!.times > 1000 / r.ms, `${r.figure!.times} times`);
   assert.ok(r.ms >= 500 && r.ms < LONG / 2, `${r.ms} ms`);
 });
@@ -234,26 +234,29 @@ test('a film that begins on this computer ends a test; one on a worker doesn\'t,
   assert.deepEqual([figure, ended, gone(converter)], [null, 'stopped', true]);
 });
 
-test('a program that can\'t be ended: `stillThere`', async (t) => {
+test('a program that can\'t be ended: `stillThere`, which goes on telling whether it is gone after all', async (t) => {
   timing({ film: 1, endMs: 100 });
   // (Here nothing can be ended, as when it is stuck in a driver.)
   const mocks = [t.mock.method(process, 'kill', () => true), t.mock.method(ChildProcess.prototype, 'kill', () => true)];
   const programs: ChildProcess[] = [];
+  const results: Awaited<ReturnType<typeof runSpeed>>[] = [];
+  const there = () => results.map((r) => r.stillThere!());
   try {
-    const late = await runSpeed(command('-nostdin'));
+    results.push(await runSpeed(command('-nostdin')));
     programs.push(started.at(-1)!);
-    assert.equal(late.ended, 'stillThere');
+    assert.equal(results[0].ended, 'stillThere');
     const running = runSpeed(command('-nostdin', '-re'));
     programs.push(started.at(-1)!);
     conversionBegins();
-    const { figure, ended } = await running;
-    assert.deepEqual([figure, ended], [null, 'stillThere']);
-    assert.deepEqual(programs.map(gone), [false, false]);
+    results.push(await running);
+    assert.deepEqual([results[1].figure, results[1].ended], [null, 'stillThere']);
+    assert.deepEqual([programs.map(gone), there()], [[false, false], [true, true]]);
   } finally {
     for (const m of mocks) m.mock.restore();
     for (const p of programs) p.kill('SIGKILL');
   }
   await until('them to be gone', () => programs.every(gone));
+  assert.deepEqual(there(), [false, false]);
 });
 
 /* ------------------------------ its pictures ----------------------------- */
@@ -305,6 +308,41 @@ test('the picture is made once, and again when half of it is there', async () =>
   assert.equal(started.length - before, 1);
   assert.deepEqual(inFolder(), ['speed-fullhd-1.mp4', 'speed-fullhd-1.txt']);
   assert.equal(Number(probe('speed-fullhd-1.mp4').nb_read_packets), 48);
+});
+
+test('a finished picture that something still holds gets its name a little later; when it can\'t have it, nothing of it is left and the error is handed on', async (t) => {
+  small('fullHd');
+  /** What the next tries to rename it end with. */
+  let refused: string[] = [];
+  const { rename } = fs.promises;
+  t.mock.method(fs.promises, 'rename', async (from: string, to: string) => {
+    const code = refused.shift();
+    if (code) throw Object.assign(new Error(code), { code });
+    return rename(from, to);
+  });
+  const [picture, list] = ['speed-fullhd-1.mp4', 'speed-fullhd-1.txt'];
+  refused = ['EIO'];
+  await assert.rejects(speedPicture('fullHd'), { code: 'EIO' });
+  assert.deepEqual(inFolder(), [list]);
+  // As an antivirus on Windows does with a file that has just been written.
+  refused = ['EPERM'];
+  assert.equal(await speedPicture('fullHd'), path.join(folder, list));
+  assert.deepEqual([refused, inFolder()], [[], [picture, list]]);
+  // A conversion that begins meanwhile: no test may follow now, but the picture is there for the next one.
+  fs.rmSync(path.join(folder, picture));
+  refused = ['EPERM'];
+  const ended = assert.rejects(speedPicture('fullHd'), { name: 'AbortError' });
+  await until('the first try', () => !refused.length);
+  conversionBegins();
+  await ended;
+  const before = started.length;
+  assert.deepEqual([await speedPicture('fullHd'), started.length - before, inFolder()], [path.join(folder, list), 0, [picture, list]]);
+});
+
+test('the check for the shipped converter on Windows makes the same pictures, by a copy of their recipes', () => {
+  const script = fs.readFileSync(new URL('../../scripts/windows-converter-check.mjs', import.meta.url), 'utf8');
+  const copy = /^const PICTURES = (\{.*?^\});/ms.exec(script)![1];
+  assert.deepEqual(new Function(`return ${copy}`)(), Object.fromEntries(Object.values(usual.pictures).map(({ name, make }) => [name, make])));
 });
 
 test('a conversion begins while the picture is made, or it is called off: nothing of it is left, that is no `null`, and it is made the next time', async () => {

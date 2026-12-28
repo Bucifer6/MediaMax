@@ -15,6 +15,7 @@ import type { SpeedFigure } from '@mediamax/shared';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
 import { belowNormal } from '../util/lowPriority.js';
+import { renameWithRetry } from '../util/renameRetry.js';
 import { askTool, type ToolResult } from '../util/tool.js';
 
 const log = logger('speed');
@@ -53,8 +54,8 @@ const GOING_MS = 2000;
 /** So much of the end of what a converter says is kept: its own times are the last of it. */
 const TAIL = 8000;
 
-/** Runs the converter until it is over or has to give way (`stopped`). `atWork`: as for askTool. `stuck`: it can't be ended. */
-async function convert(args: string[], limitMs: number, o: Options, atWork?: Parameters<typeof askTool>[4]): Promise<ToolResult & { stopped: boolean; stuck: boolean }> {
+/** Runs the converter until it is over or has to give way (`stopped`, which goes on telling). `atWork`: as for askTool. `stuck`: it can't be ended. */
+async function convert(args: string[], limitMs: number, o: Options, atWork?: Parameters<typeof askTool>[4]): Promise<ToolResult & { stopped: () => boolean; stuck: boolean }> {
   const stop = AbortSignal.any([untilConversion.signal, ...(o.stop ? [o.stop] : [])]);
   let end = () => {};
   const r = await askTool(config.ffmpeg, ['-hide_banner', ...args], limitMs, TAIL, (p, giveUp) => {
@@ -66,7 +67,7 @@ async function convert(args: string[], limitMs: number, o: Options, atWork?: Par
   });
   stop.removeEventListener('abort', end);
   for (const t = performance.now(); r.stillThere?.() && performance.now() - t < GOING_MS;) await sleep(20);
-  return { ...r, stopped: stop.aborted, stuck: !!r.stillThere?.() };
+  return { ...r, stopped: () => stop.aborted, stuck: !!r.stillThere?.() };
 }
 
 /* ------------------------------ its pictures ----------------------------- */
@@ -94,8 +95,12 @@ export const speedPictures = {
 };
 
 /**
- * The picture for a test, made once on this computer: a list for ffmpeg's `concat` reader. null: this ffmpeg can't make it. It rejects
- * when the making was broken off (`AbortError`): that says nothing about this ffmpeg.
+ * The picture for a test, made once on this computer: a list for ffmpeg's `concat` reader. null: ffmpeg couldn't make it. As a rule this
+ * one never can, but a full disk, too much time and a program that can't be ended give null as well; the log says which it was. It rejects
+ * when the making was broken off (`AbortError`), and with the system's error when its list can't be written or the finished picture not
+ * renamed: neither says anything about this ffmpeg.
+ *
+ * Only one may ask for a picture at a time: until it is there, a second one would write into the same half-made file.
  *
  * (A list, for with `-stream_loop` ffmpeg ends its decoder every two seconds and begins with a new one.)
  */
@@ -107,17 +112,19 @@ export async function speedPicture(kind: 'fullHd' | 'hdr4k', o: Options = {}): P
   // (A plain name beside the list: nothing to quote, and ffmpeg takes it without being told that it is safe.)
   fs.writeFileSync(list, `file '${name}.mp4'\n`.repeat(TIMES));
   if (fs.existsSync(picture)) return list;
-  const r = await convert(['-nostdin', '-loglevel', 'error', '-y', ...make, '-frames:v', String(FRAMES), half], MAKE_MS, o);
-  if (r.status === 0) {
-    fs.renameSync(half, picture);
-    return list;
+  try {
+    const r = await convert(['-nostdin', '-loglevel', 'error', '-y', ...make, '-frames:v', String(FRAMES), half], MAKE_MS, o);
+    if (r.status === 0) await renameWithRetry(half, picture);
+    // (Also when a conversion has begun while it waited for its name: the picture is there then, but no test may follow now.)
+    if (r.stopped()) throw new DOMException(`The making of the picture ${name} was broken off`, 'AbortError');
+    if (r.status === 0) return list;
+    const why = r.failed ?? (r.timedOut ? 'it took too long' : r.stderr.trim().split('\n').slice(-3).join(' | '));
+    log.info(`The picture ${name} for the speed test can't be made: ${why}`);
+    return null;
+  } finally {
+    // (There is none any more when it got its name. What can't be removed now is written over the next time.)
+    await fs.promises.rm(half, { force: true }).catch(() => {});
   }
-  // (What can't be removed now is written over the next time.)
-  await fs.promises.rm(half, { force: true }).catch(() => {});
-  if (r.stopped) throw new DOMException(`The picture ${name} was not finished`, 'AbortError');
-  const why = r.failed ?? (r.timedOut ? 'it took too long' : r.stderr.trim().split('\n').slice(-3).join(' | '));
-  log.info(`The picture ${name} for the speed test can't be made: ${why}`);
-  return null;
 }
 
 /* ------------------------------- the test ------------------------------- */
@@ -134,8 +141,9 @@ const fraction = (n: number) => Math.min(1, Math.max(0, n || 0));
  * end of its own. The figure goes by the converter's last word before it was asked to end, with its start, so one that then has to be ended
  * hard has it too (`others` is 0 then). `ended`: `ok` with a figure; `failed` without; `stopped` when it had to give way; `stillThere` when
  * its program can't be ended. `stderr`: the end of what it said, or why it couldn't be started. `maxMb`: the most memory it used, if it says so.
+ * `stillThere`: only when it was ended hard, and as askTool gives it: whether its program is there at the moment somebody asks.
  */
-export async function runSpeed(args: string[], o: Options = {}): Promise<{ figure: SpeedFigure | null; ended: 'ok' | 'failed' | 'stopped' | 'stillThere'; stderr: string; maxMb: number | null }> {
+export async function runSpeed(args: string[], o: Options = {}): Promise<{ figure: SpeedFigure | null; ended: 'ok' | 'failed' | 'stopped' | 'stillThere'; stderr: string; maxMb: number | null } & Pick<ToolResult, 'stillThere'>> {
   const begun = performance.now();
   const passed = () => performance.now() - begun;
   const before = { busy: cpuTimes.busy(), own: ownMs() };
@@ -171,7 +179,11 @@ export async function runSpeed(args: string[], o: Options = {}): Promise<{ figur
   const its = /bench: utime=([\d.]+)s stime=([\d.]+)s/.exec(r.stderr);
   const others = its ? fraction((cpuTimes.busy() - before.busy - (ownMs() - before.own) - (Number(its[1]) + Number(its[2])) * 1000) / (passed() * cpuTimes.threads())) : 0;
   const maxKb = /bench: maxrss=(\d+)/.exec(r.stderr)?.[1];
-  const figure = !r.stopped && made.film > 0 && (made.asked || r.status === 0)
+  const stopped = r.stopped();
+  const figure = !stopped && made.film > 0 && (made.asked || r.status === 0)
     ? { times: made.film / (made.ms / 1000), at: new Date().toISOString(), others, ...(made.asked === 'time' ? { cutShort: true as const } : {}) } : null;
-  return { figure, ended: r.stuck ? 'stillThere' : r.stopped ? 'stopped' : figure ? 'ok' : 'failed', stderr: r.failed ?? r.stderr, maxMb: maxKb === undefined ? null : Math.round(Number(maxKb) / 1024) };
+  return {
+    figure, ended: r.stuck ? 'stillThere' : stopped ? 'stopped' : figure ? 'ok' : 'failed', stderr: r.failed ?? r.stderr, maxMb: maxKb === undefined ? null : Math.round(Number(maxKb) / 1024),
+    ...(r.stillThere ? { stillThere: r.stillThere } : {}),
+  };
 }
