@@ -1,7 +1,15 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.64
+version: 1.0.65
 ---
+
+**Sottotitoli che compaiono subito · 1.0.65**
+
+- **I sottotitoli contenuti in un film non impiegano più minuti a comparire.** Spesso Vibe li tratteneva finché non aveva letto tutto il film, e con un file grande su un NAS ci vuole tempo. Ora ogni riga compare appena Vibe l'ha letta: sulle TV Samsung, LG e Hisense, nel browser e nelle app per telefono e TV.
+- **Anche quando riprendi un film.** Quando continui un film da metà, Vibe legge prima i 20 minuti successivi a quel punto, invece di tutto ciò che viene prima. Nella nostra prova, con un film che richiede 45 secondi per essere letto, il primo sottotitolo è comparso dopo 3 secondi invece di 47.
+- **Anche quando salti molto avanti o attivi i sottotitoli a metà film,** su quelle TV e nel browser. Nell'app per telefono e su Android TV, Fire TV e Apple TV può volerci ancora un po'.
+- **Che cosa resta come prima.** Chromecast, Roku, DLNA, le app Jellyfin e il player di Vibe su Android caricano il sottotitolo tutto in una volta, quindi lì compare ancora solo quando il film è stato letto. I film di un provider IPTV vengono letti solo dall'inizio.
+- **Che cosa non abbiamo potuto provare.** Abbiamo fatto le prove in Chrome, impostato come una TV Samsung, e non su una TV vera.
 
 **Film che superano una connessione interrotta · 1.0.64**
 
