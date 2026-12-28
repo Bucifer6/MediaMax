@@ -16,7 +16,7 @@ import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, lookAt } from '../util/onDisk.js';
 import { TranscodeJob, basicCardAside, dirsBeingRemoved, encoderWorks, encoderWorksOn, entriesLeft, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, settleForm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
-import { workerOnline, workerReport } from './workers/registry.js';
+import { workerGuest, workerOnline, workerReport } from './workers/registry.js';
 import { deviceAside, onCardChange } from './cardsAside.js';
 import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
@@ -651,9 +651,9 @@ export function transcodeCodecFor(profile: DeviceProfile | undefined, film?: Tra
   const base = { clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'], allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false };
   if (t.mode !== 'advanced') return basicCardAside(t) ? 'h264' : chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
   // Advanced: a codec is possible when any enabled entry allows it and can encode it (the job picks the entry).
-  // A worker's entry is judged by that worker's own report and ffmpeg (as selectChain does), and only while it is online.
+  // A worker's entry is judged by that worker's own report and ffmpeg (as selectChain does), and only while it is online and not paused.
   const report = getDetectReport();
-  const entries = configuredTargets(t).filter((x) => !x.workerId || workerOnline(x.workerId)).map((x) => {
+  const entries = configuredTargets(t).filter((x) => !x.workerId || (workerOnline(x.workerId) && !workerGuest(x.workerId)?.paused)).map((x) => {
     const wr = x.workerId ? workerReport(x.workerId) : null;
     const rt = resolveTarget(x, x.workerId ? wr : report, t, x.workerId ? wr?.platform ?? process.platform : process.platform);
     const works = (c: TranscodeVideoCodec) => (x.workerId ? workerEncoderWorks(rt.hw, c, rt.method, wr) : encoderWorksOn(rt.hw, c, rt.method));

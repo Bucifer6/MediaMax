@@ -50,7 +50,7 @@ interface Connection {
   send: (m: ServerToWorker) => void;
   /** Ask the worker to close it (it has been replaced), or cut it `now`, whatever the worker does. */
   close: (now?: boolean) => void;
-  /** Its `guest` is always what the worker has said last (hearsOfGuest). */
+  /** Its `guest` is what the worker has said last, or what an admin has set since (pauseWorker). */
   hello: Hello;
   detecting: boolean;
   /** Its hello says which runs it has: they go on there while the line is gone. */
@@ -193,8 +193,15 @@ export function onWorkerChange(fn: () => void): () => void {
   watchers.add(fn);
   return () => void watchers.delete(fn);
 }
+/** What goes wrong when one of them hears it is its own affair: the others hear it as well, and the worker comes and goes as ever. */
 const tellWatchers = () => {
-  for (const hear of watchers) hear();
+  for (const hear of watchers) {
+    try {
+      hear();
+    } catch (e) {
+      log.warn(`Something about a worker has changed, and what goes by that could not follow: ${(e as Error).message}`);
+    }
+  }
 };
 
 /** Why a run is over whose worker has gone. (Its film's reason, which people read: it is translated by these words.) */

@@ -512,7 +512,7 @@ test('a worker that reconnects before its old socket closes: the old connection\
   }
 });
 
-test('the playback codec choice judges a worker\'s entry by that worker\'s own encoders, and only while it is online', async () => {
+test('the playback codec choice judges a worker\'s entry by that worker\'s own encoders, and only while it is online and not paused', async () => {
   const { transcodeCodecFor } = await import('../src/services/playback.ts');
   const { worker } = reg.createWorker('Mac');
   const ok = { works: true, error: null, fps: 200 };
@@ -526,6 +526,11 @@ test('the playback codec choice judges a worker\'s entry by that worker\'s own e
     assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'h264', 'offline worker: not counted');
     reg.attach(worker.id, { type: 'hello', version: 't', host: 'mac', platform: 'darwin', arch: 'arm64', ffmpegVersion: 'x', serverUrl: BASE }, send, () => {});
     assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'hevc', "the Mac's VideoToolbox HEVC, though this server's ffmpeg has none");
+    const says = (paused: boolean) => reg.onWorkerMessage(worker.id, { type: 'guest', guest: { ...GUEST, paused } });
+    says(true);
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'h264', 'paused: it gets no new film');
+    says(false);
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'hevc', 'it goes on');
   } finally {
     reg.detach(worker.id, send);
     reg.deleteWorker(worker.id);

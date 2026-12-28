@@ -16,7 +16,7 @@ import type { HwDetectReport, HwDevice } from '@mediamax/shared';
 
 const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
-const { attach, createWorker, deleteWorker, startRemoteJob, workerOnline } = await import('../src/services/workers/registry.ts');
+const { attach, createWorker, deleteWorker, onWorkerChange, startRemoteJob, workerOnline } = await import('../src/services/workers/registry.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
 const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { FAKE, REMOVE, lacking, until } = await import('./film-fake.ts');
@@ -162,6 +162,23 @@ test('a worker that can keep its runs is asked more often and given up sooner', 
   assert.equal(await within(Promise.race([there.closed, older.closed]), 1000), null, 'one that answers, and an older one, stay');
   assert.ok(there.asked() >= 5, `asked ${there.asked()} times`);
   assert.equal(older.asked(), 0);
+});
+
+test('one that hears of a worker fails at it: the others hear all the same, and the worker is gone once its line has closed', async (t) => {
+  const { worker, key } = createWorker('Heard of');
+  const heard: boolean[] = [];
+  t.after(onWorkerChange(() => {
+    throw new Error('it can\'t deal with that');
+  }));
+  t.after(onWorkerChange(() => void heard.push(workerOnline(worker.id))));
+  const { ws, closed } = await welcomed({ key, answers: true });
+  assert.equal(heard.at(-1), true);
+  ws.close();
+  await closed;
+  await until('the word that it is gone', () => heard.at(-1) === false);
+  assert.equal(workerOnline(worker.id), false);
+  const lines = recentLogLines(5000).filter((l) => /\[WARN\] workers: .*: it can't deal with that$/.test(l));
+  assert.ok(lines.length >= 2, `${lines.length} lines in the log`);
 });
 
 test('a server that stood still doesn\'t give up a worker that is there', async (t) => {
