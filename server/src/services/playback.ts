@@ -18,8 +18,9 @@ import { diskSilent, lookAt } from '../util/onDisk.js';
 import { TranscodeJob, basicCardAside, dirsBeingRemoved, encoderWorks, encoderWorksOn, entriesLeft, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, settleForm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerGuest, workerOnline, workerReport } from './workers/registry.js';
 import { deviceAside, onCardChange } from './cardsAside.js';
-import { configuredTargets, conversionsOn, entryCodec, resolveTarget, type Leaving } from './gpuSelect.js';
+import { configuredTargets, conversionsOn, entryCodec, filmsHere, resolveTarget, type Leaving } from './gpuSelect.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
+import { conversionsHere, countEncoders } from './conversionLimit.js';
 import { conversionTest } from './pauseControl.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
@@ -190,18 +191,50 @@ export function transcodeDirInUse(): (name: string) => boolean {
   for (const e of warmSlots.entries()) add(e.job.spawned.job, e.job.spawned.abr);
   return (name) => ids.has(name) || prefixes.some((p) => name.startsWith(p));
 }
-/** Running transcodes, leaving out the given sessions (a device's own, about to be replaced by its next play). */
-export const transcodeCount = (except?: Set<string>) => [...sessions.values()].filter((s) => s.job && s.method === 'transcode' && !except?.has(s.id)).length;
+const converts = (s: PlaySession): s is PlaySession & { job: TranscodeJob } => !!s.job && s.method === 'transcode';
+/** Running transcodes, wherever they are made. */
+export const transcodeCount = () => [...sessions.values()].filter(converts).length;
+
+export { countEncoders };
 /**
- * Encoders that run outside play sessions say here how many run: converted downloads (routes/playback.ts), DLNA and
- * Play To conversions (renderers) and live re-encodes (livetv.ts). transcoding.maxConcurrent counts them all.
+ * What the sessions add to the films that have their place on this server. Sound and muted previews count as long as somebody has them. A
+ * film without a place counts when this server is the last machine that it had: it was given up, or is about to be, and its player will start
+ * it again. Nobody else is to get its place meanwhile. (Not when all of it is made. One of unknown length never has such a place, and
+ * counts while it is converted here.)
  */
-const otherEncoders = new Map<string, (except?: Set<string>) => number>();
-export function countEncoders(kind: string, count: (except?: Set<string>) => number) {
-  otherEncoders.set(kind, count);
+countEncoders('sessions', (except, without) => {
+  const placed = filmsHere();
+  return [...sessions.values()].filter(converts).filter(({ id, preview, job }) => {
+    const { film, hasVideo } = job.opts;
+    if (except?.has(id)) return false;
+    if (preview || !hasVideo) return true;
+    return !(film && (film === without || placed.has(film))) && !job.entry.workerId && (job.busy || !!job.failed);
+  }).length;
+});
+/** Encoders at work on this server now, leaving out what ends with the `except` sessions. */
+export const encoderLoad = (except?: Set<string>) => conversionsHere(except && { ending: endingWith(except), sessions: except });
+
+/** The last film that was converted for a device, and when that session ended (by filmTiming.now). */
+const lastFilms = new Map<string, { itemId: string; endedAt: number }>();
+/** How long it goes on counting as playing: many players end their session right before they start the film again. */
+const STILL_PLAYING_MS = 60_000;
+const MAX_LAST_FILMS = 1000;
+const convertsFilm = (s: PlaySession) => converts(s) && !s.preview && s.job.opts.hasVideo;
+
+/** Whether this title is being converted as a film for this device, wherever, or was until a moment ago. */
+export function wasPlaying(deviceRowId: string, itemId: string): boolean {
+  if ([...sessions.values()].some((s) => s.ctx.deviceRowId === deviceRowId && s.itemId === itemId && convertsFilm(s))) return true;
+  const last = lastFilms.get(deviceRowId);
+  return last?.itemId === itemId && filmTiming.now() - last.endedAt < STILL_PLAYING_MS;
 }
-/** Encoders running now: the sessions' transcodes and every other kind, leaving out what only `except` sessions use. */
-export const encoderLoad = (except?: Set<string>) => transcodeCount(except) + [...otherEncoders.values()].reduce((n, count) => n + count(except), 0);
+
+function rememberFilm({ ctx: { deviceRowId }, itemId }: PlaySession) {
+  if (!itemId) return;
+  // (The one that has been there the longest is the first to go.)
+  lastFilms.delete(deviceRowId);
+  lastFilms.set(deviceRowId, { itemId, endedAt: filmTiming.now() });
+  if (lastFilms.size > MAX_LAST_FILMS) lastFilms.delete(lastFilms.keys().next().value!);
+}
 
 let broadcastTimer: NodeJS.Timeout | null = null;
 function broadcastSessions() {
@@ -277,6 +310,7 @@ export function stopSession(id: string, reason = 'stopped', notify = true) {
   const s = sessions.get(id);
   if (!s) return;
   sessions.delete(id);
+  if (convertsFilm(s)) rememberFilm(s);
   forgetThroughput(id);
   // (With several qualities `job` is the one that is played, which has to be the last: RenditionManager.stop.)
   s.abr?.stop();
@@ -1300,6 +1334,7 @@ function warmHandle(sp: SpawnedJob): WarmHandle {
   timer.unref?.();
   return {
     spawned: sp,
+    elsewhere: () => !!job()?.entry.workerId,
     stop: () => {
       clearInterval(timer);
       if (sp.abr) sp.abr.stop();
@@ -1378,9 +1413,8 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   const device = ctx.deviceRowId;
   if (warmSlots.refresh(device, warmKey(plan))) return { method, warm: 'job', reason: null, expiresInMs: WARM_TTL_MS };
   const kind = method === 'transcode' ? 'transcode' : 'remux';
-  const own = warmSlots.entries().find((e) => e.device === device);
   const room = canWarm(kind, {
-    runningTranscodes: encoderLoad(), warmTranscodes: warmSlots.transcodeCount() - (own?.kind === 'transcode' ? 1 : 0),
+    runningTranscodes: encoderLoad(), warmTranscodes: warmSlots.transcodeCount(device),
     maxConcurrent: getSettings().transcoding.maxConcurrent, slotFree: warmSlots.hasRoom(device),
   });
   if (!room.ok) return decisionOnly(room.reason);
@@ -1497,10 +1531,11 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     }
   }
   if (decision.method === 'transcode') {
-    // This device's current transcode (previous episode, another title) is replaced by this one: it doesn't count.
+    // This device's current transcode (previous episode, another title) is replaced by this one: it doesn't count. And a film
+    // that is already playing is never refused: the server goes above its limit then.
     const own = replacedSessionIds(ctx.deviceRowId, { preview: !!preview });
     if (!warm) reclaimWarmTranscodes(encoderLoad(own) + 1, ctx.deviceRowId);
-    if (encoderLoad(own) >= getSettings().transcoding.maxConcurrent) {
+    if (encoderLoad(own) >= getSettings().transcoding.maxConcurrent && (preview || !wasPlaying(ctx.deviceRowId, itemId))) {
       warm?.job.stop();
       throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly or choose original quality.', 'transcoder_busy');
     }

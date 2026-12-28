@@ -20,6 +20,8 @@ export interface WarmJobHandle {
   stop(): void;
   /** The job died (ffmpeg failed / exited without output): not worth adopting. */
   dead?(): boolean;
+  /** Another computer makes it, so it takes no place on this server. */
+  elsewhere?(): boolean;
 }
 
 export interface WarmEntry<J extends WarmJobHandle = WarmJobHandle> {
@@ -30,7 +32,7 @@ export interface WarmEntry<J extends WarmJobHandle = WarmJobHandle> {
   /** Account the user belongs to (itself, or the owner of a profile). */
   ownerId?: string;
   itemId: string;
-  /** 'transcode' entries count against the transcoder budget. */
+  /** 'transcode' entries that this server makes count against the transcoder budget. */
   kind: 'remux' | 'transcode';
   job: J;
   createdAt: number;
@@ -71,8 +73,13 @@ export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
     return [...this.byDevice.values()].map((x) => x.entry);
   }
 
-  transcodeCount() {
-    return this.entries().filter((e) => e.kind === 'transcode').length;
+  /** The transcodes that this server makes itself, leaving out one device's. */
+  private madeHere(exceptDevice?: string): WarmEntry<J>[] {
+    return this.entries().filter((e) => e.kind === 'transcode' && e.device !== exceptDevice && !e.job.elsewhere?.());
+  }
+
+  transcodeCount(exceptDevice?: string) {
+    return this.madeHere(exceptDevice).length;
   }
 
   /** The device's warm entry, if it is for `key` and still usable. */
@@ -150,11 +157,12 @@ export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
 
   /**
    * Free transcoder capacity for real playback: stop warm transcodes (oldest first, never `exceptDevice`'s) until
-   * `busy` (encoders running once the new one has started) + warm transcodes is at most `max`. Returns how many were stopped.
+   * `busy` (encoders running on this server once the new one has started) + the warm transcodes that it makes is at most `max`. Returns how
+   * many were stopped.
    */
   reclaim(busy: number, max: number, exceptDevice?: string): number {
     let n = 0;
-    const victims = this.entries().filter((e) => e.kind === 'transcode' && e.device !== exceptDevice).sort((a, b) => a.createdAt - b.createdAt);
+    const victims = this.madeHere(exceptDevice).sort((a, b) => a.createdAt - b.createdAt);
     while (victims.length && busy + this.transcodeCount() > max) {
       this.drop(victims.shift()!.device, 'reclaimed');
       n++;
@@ -170,7 +178,8 @@ export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
 
 /**
  * May a warm job of `kind` start now? Remuxes only need a free warm slot; a transcode also needs the transcoder to be
- * idle enough that real playback (running transcodes) plus every warm transcode stays below the concurrency limit.
+ * idle enough that real playback (running transcodes) plus every warm transcode stays below the concurrency limit. Both are those that this
+ * server makes itself.
  */
 export function canWarm(kind: 'remux' | 'transcode', s: { runningTranscodes: number; warmTranscodes: number; maxConcurrent: number; slotFree: boolean }): { ok: boolean; reason?: 'busy' | 'capacity' } {
   if (!s.slotFree) return { ok: false, reason: 'capacity' };

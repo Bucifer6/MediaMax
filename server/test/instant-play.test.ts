@@ -162,6 +162,7 @@ const user = await createUser({ username: 'warmuser', password: 'pw-123456' });
 warmTuning.minIntervalMs = 0;
 const tokA = issueToken(user.id, { deviceId: 'warm-a', deviceName: 'A', platform: 'web' }).token;
 const tokB = issueToken(user.id, { deviceId: 'warm-b', deviceName: 'B', platform: 'web' }).token;
+const tokC = issueToken(user.id, { deviceId: 'warm-c', deviceName: 'C', platform: 'web' }).token;
 const app = await buildApp();
 after(async () => {
   stopAllSessions();
@@ -327,7 +328,8 @@ test('encoders running outside play sessions (downloads, TVs, live re-encodes) c
   try {
     assert.equal(encoderLoad(), 1);
     const t = idOf('Transcode One');
-    const busy = await start(tokB, t);
+    // (Not B: it has played this title a moment ago, and a film that is already playing is never refused.)
+    const busy = await start(tokC, t);
     assert.equal(busy.statusCode, 503, busy.body);
     assert.equal(busy.json().error, 'transcoder_busy');
     assert.equal((await prepare(tokA, t)).json().reason, 'busy', 'nor warmed');
