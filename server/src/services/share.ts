@@ -62,6 +62,8 @@ export interface Place {
    * high there: for a film that is playing the server goes above its limit.)
    */
   step: 3 | 4 | 5;
+  /** The server has no room below its limit, and goes above that with this film. */
+  aboveLimit?: true;
 }
 
 /** All in times what the film needs to play, but for those that say how many times as much one has as the other. */
@@ -162,7 +164,7 @@ export function whoConverts(q: Question): Place | null {
   const second = wellEnough(allowed, q);
   if (second) return place(second, 4);
   const last = asGoodAsItGets(devices, allowed, q);
-  return last && place(last, 5);
+  return last && { ...place(last, 5), ...(allowed.includes(last) ? {} : { aboveLimit: true }) };
 }
 
 /** Everybody who would take the film: the first is the answer, each of the others is it when those before it fail at once. */

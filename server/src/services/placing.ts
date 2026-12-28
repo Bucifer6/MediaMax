@@ -161,11 +161,15 @@ const choices: Choice[] = [];
 
 const ODD = { aboveLimit: 'above the limit', full: 'on a full entry', nobody: 'nobody else takes it', header: 'for the header that its player has' };
 /**
- * Why a conversion goes to the first of its list. `place`: what the rule says of that one; null: it wasn't the rule that chose. `odd`: what is out of
- * the ordinary about it (gpuSelect.ts Chain). `goesAhead`: why it isn't refused, where another one would be.
+ * Why a conversion goes to this machine. `place`: what the rule says of it; null: it wasn't the rule that chose. `odd`: what is out of the ordinary
+ * about the first of a list (gpuSelect.ts Chain). `goesAhead`: why it isn't refused, where another one would be.
  */
-export const whyThere = (place: Place | null, odd: Chain['odd'], goesAhead: string | null = null): string =>
-  [odd ? ODD[odd] : place ? { 3: 'comfortable', 4: 'well enough', 5: 'the best that is left' }[place.step] : 'by the settings', goesAhead].filter(Boolean).join(', ');
+export function whyThere(place: Place | null, odd: Chain['odd'], goesAhead: string | null = null): string {
+  // (The limit isn't asked for the first one alone: a film can have to pass over that, for the header that its player has.)
+  const special = odd ?? (place?.aboveLimit ? 'aboveLimit' : null);
+  const usual = place ? { 3: 'comfortable', 4: 'well enough', 5: 'the best that is left' }[place.step] : 'by the settings';
+  return [special ? ODD[special] : usual, goesAhead].filter(Boolean).join(', ');
+}
 
 /** Somebody has chosen who gets a conversion (by its job's id): one line in the log for each choice. */
 export function noteChoice(id: string, e: ResolvedTarget, why: string, place: Pick<Place, 'toSpare'> | null = null): void {

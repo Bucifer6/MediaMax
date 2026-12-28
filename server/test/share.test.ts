@@ -240,6 +240,17 @@ test('the whole order: the answer first, then who would take the film without th
   assert.deepEqual(inOrder(question([])), []);
 });
 
+test('a place says when the server goes above its limit with the film, wherever it stands in the order', () => {
+  const above = (o: Partial<Question>, ...devices: DeviceNow[]) => inOrder(question(devices, { ...playing, ...o })).map((p) => p.id + (p.aboveLimit ? ' above' : ''));
+  const all = [serverCard(5), server(2.5), helper(1.2), helper(0.9, { id: 'weak', workerId: 'B' })];
+  assert.deepEqual(above({ serverRoom: 'no' }, ...all), ['helper', 'server card above', 'server above', 'weak']);
+  assert.deepEqual(above({ serverRoom: 'yes' }, ...all), ['server card', 'server', 'helper', 'weak']);
+  // (Nobody does it well enough. With room that is all there is to say.)
+  assert.deepEqual(above({ serverRoom: 'yes' }, server(0.9)), ['server']);
+  // For a film that is too slow where it is the limit doesn't count.
+  assert.equal(fasterPlace('helper', 0.5, question([server(2.5)], { ...playing, serverRoom: 'no' }))?.aboveLimit, undefined);
+});
+
 /* ---------------------------------- a skip ---------------------------------- */
 
 const on = (d: DeviceNow, o: Partial<Here> = {}): Here => ({ id: d.id, takesNew: true, movedAway: false, movesFreely: true, ...o });

@@ -952,6 +952,59 @@ for (const [what, others, why] of [['also above the limit', 1, 'above the limit'
   });
 }
 
+/** The player asks for this part, and waits for it until `there`. */
+async function asksUntil(d: ReturnType<typeof device>, session: Playing, file: string, there: string): Promise<number> {
+  const answer = d.gets(session, file);
+  await until(`the film to be at ${there}`, () => {
+    pass(500);
+    return where(session) === there || !!session.job!.failed;
+  });
+  return answer;
+}
+/** The header that the first run at a computer sends (`sends`), so that the converter here writes the same. */
+const SAME_HEADER = Buffer.alloc(200, 'init.mp4 from run 1').toString();
+
+for (const way of BY_RULE) {
+  test(`${way}, one stream header, and this server is at its limit: the computer is lost, and the one with most to spare would write another header: the film goes on here, above the limit, and the log says so`, async (t) => {
+    fakeConverter(() => ({ FAKE_HEADER: SAME_HEADER }));
+    // (Nobody knows the version of its FFmpeg, so the header here can be the same.)
+    const a = helper(t, 'A', [processor({ fullHd: 5 })], { use: 'auto', ffmpeg: null });
+    const b = helper(t, 'B', [card({ fullHd: 20 })], { use: 'auto', guest: { paused: true } });
+    house(t, way, [processor({ fullHd: 9 })], [a, b], { maxConcurrent: 1 });
+    filmsHere(t, 1);
+    const d = device();
+    const session = await d.plays(title(), ONE_HEADER);
+    assert.equal(where(session), 'A none');
+    await sends(a, 'init.mp4', 0);
+    assert.deepEqual([await d.gets(session, 'init.mp4'), await d.gets(session, 'seg0.m4s')], [200, 200]);
+    b.is({ paused: false });
+    a.leaves();
+    assert.equal(await asksUntil(d, session, 'seg1.m4s', 'here none'), 200);
+    assert.deepEqual([encoderLoad(), b.runs.length], [2, 0]);
+    assert.match(choicesOf(session).at(-1)!, /CPU.*, 4\.50 to spare \(above the limit, in the place of A · /);
+  });
+
+  test(`${way}, one stream header, which this server wrote before its converter failed: the computer that went on is lost, and this server is at its limit by now: the film is back here, above the limit, and the log says so`, async (t) => {
+    const fake = fakeConverter((run) => ({ FAKE_HEADER: SAME_HEADER, ...(run === 1 ? { FAKE_FAIL_AT: 2, FAKE_MESSAGE: 'A hiccup' } : {}) }));
+    // (This server keeps the film at first, for it has more than twice as much to spare.)
+    const a = helper(t, 'A', [processor({ fullHd: 4 })], { use: 'auto', ffmpeg: null });
+    house(t, way, [processor({ fullHd: 9 })], [a], { maxConcurrent: 1 });
+    const d = device();
+    const session = await d.plays(title(), ONE_HEADER);
+    assert.deepEqual([where(session), await d.gets(session, 'init.mp4'), await d.gets(session, 'seg0.m4s'), await d.gets(session, 'seg1.m4s')], ['here none', 200, 200, 200]);
+    await until('the run here to end', () => fake.ends.length === 1 && session.job!.exited);
+    const next = asksUntil(d, session, 'seg2.m4s', 'A none');
+    await until('its run there', () => a.runs.length === 1);
+    await sends(a, 'init.mp4', 2);
+    assert.equal(await next, 200);
+    filmsHere(t, 1);
+    a.leaves();
+    assert.equal(await asksUntil(d, session, 'seg3.m4s', 'here none'), 200);
+    assert.equal(encoderLoad(), 2);
+    assert.match(choicesOf(session).at(-1)!, /CPU.*, 4\.50 to spare \(above the limit, in the place of A · /);
+  });
+}
+
 /* ---------------------------------- a skip ---------------------------------- */
 
 /** This server has a processor and does the film comfortably (2.5), and a computer with a fast card takes films again by now. */
@@ -1053,6 +1106,23 @@ for (const way of BY_RULE) {
     b.is({ paused: false });
     assert.deepEqual([skips(session), encoderLoad()], ['B none', 1]);
   });
+}
+
+for (const way of BY_RULE) {
+  for (const [what, adaptive, begins] of [['a skip', false, skips], ['another quality in Auto', true, changesQuality]] as const) {
+    test(`${way}: this server is at its limit, and a film is too much by now for the computer that has it: ${what} takes it here, above the limit, and the log says so`, async (t) => {
+      fakeConverter();
+      const [pc] = processors(t, { PC: 5 });
+      house(t, way, [processor({ fullHd: 9 })], [pc], { maxConcurrent: 1 });
+      filmsHere(t, 1);
+      const session = await device().plays(title(), { adaptive });
+      assert.equal(where(session), 'PC none');
+      othersAt(t, pc.entries()[0], 5);
+      begins(session);
+      assert.deepEqual([where(session), encoderLoad()], ['here none', 2]);
+      assert.match(choicesOf(session).at(-1)!, adaptive ? / to spare \(above the limit, for another quality\)$/ : / 4\.50 to spare \(above the limit, after a skip\)$/);
+    });
+  }
 }
 
 test('a skip has taken a film to another computer, and then somebody chooses another way of balancing: when that computer fails the film leaves it, and doesn\'t get it again further down the list', async (t) => {
