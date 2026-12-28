@@ -425,6 +425,21 @@ test('retry rule', () => {
   worked.failed('No such device', 4_000);
   assert.deepEqual([worked.state(4_999), worked.state(5_000)], ['wait', 'try'], 'starts over');
 });
+test('retry rule: whether one more failure like this would be the last', () => {
+  const r = new RetryRule();
+  const last = () => [r.isLast('No such device 7'), r.isLast('Out of memory')];
+  assert.deepEqual(last(), [false, false]);
+  r.failed('No such device 1', 0);
+  assert.deepEqual(last(), [false, false]);
+  r.failed('No such device 2', 1_000);
+  assert.deepEqual(last(), [true, false]);
+  assert.equal(r.state(4_000), 'try', 'to ask changes nothing');
+  r.ok();
+  assert.deepEqual(last(), [false, false]);
+  // (How long a source is waited for goes by the clock.)
+  for (const t of [0, 1_000, 2_000]) r.failed('No such device 3', t, true);
+  assert.deepEqual(last(), [false, false]);
+});
 test('retry rule, real messages', () => {
   const linux = ['0x56007e374600', '0x564e2125e600', '0x55959cd47600'];
   // The Windows builds write addresses without 0x.

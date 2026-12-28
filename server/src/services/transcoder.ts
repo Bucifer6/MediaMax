@@ -1234,6 +1234,8 @@ export class TranscodeJob {
   /** Transcoding entries to try, in order (gpuSelect.buildChain), and the one in use. */
   private chain: ResolvedTarget[];
   private chainPos = 0;
+  /** Those of the list that a film has passed over because they were full (moveToNext). */
+  private readonly passedOver = new Set<ResolvedTarget>();
   private toneMapOverride: ToneMapPath | null | 'auto' = 'auto';
   /** 'auto' after the chosen tone-mapping curve failed: the path's default curve. */
   private toneMapAlgorithmOverride: ToneMapAlgorithm | undefined;
@@ -1857,7 +1859,7 @@ export class TranscodeJob {
     const codecSwitchOk = this.headerPerPart || (f ? !this.headerMemory.sent : !produced && !this.initServed);
     const noPlace = noFreePlace(this.stderr);
     const cardFailed = this.canBeTheCard(proc, unread);
-    if (f && onCard && (noPlace || (this.hasOthers && (deviceAside(entry) || avoidedIn(this.opts.input, entry.physicalKey) !== null)))) {
+    if (f && onCard && (noPlace || (this.hasOthers(f) && (deviceAside(entry) || avoidedIn(this.opts.input, entry.physicalKey) !== null)))) {
       return this.moveOn(resumeAt, msg, codecSwitchOk, cardFailed);
     }
     // A curve the filter build doesn't accept (e.g. an older libplacebo without the ST 2094 curves).
@@ -1924,10 +1926,11 @@ export class TranscodeJob {
 
   /**
    * moveOn for a film. Where it can simply go on it does so at once. When there is another machine, but not such a one, what is in
-   * hand decides what becomes of it (lookAtMachine). false: there is none, so the same device is tried again.
+   * hand decides what becomes of it (lookAtMachine). false: there is none, so the same device is tried again. `lastTry`: not any more, it
+   * has had all its tries.
    */
-  private moveFilm(f: FilmState, resumeAt: number, msg: string, cardFailed: boolean): boolean {
-    if (!this.hasOthers) return false;
+  private moveFilm(f: FilmState, resumeAt: number, msg: string, cardFailed: boolean, lastTry = f.rule.isLast(msg)): boolean {
+    if (!this.hasOthers(f, lastTry)) return false;
     // (Before anything is moved: it is about the machine in use.)
     if (cardFailed) this.suspectCard(f, msg);
     this.listItsProcessor();
@@ -1988,9 +1991,11 @@ export class TranscodeJob {
 
   /**
    * moveTo for the machine that nextMachine has found. The search never goes back (furtherDown), so those that it passed over because they are
-   * full stand behind all others from now on: when the film has to go on once more they can have room.
+   * full stand behind all others from now on: when the film has to go on once more they can have room. (Whether one of them counts then:
+   * hasOthers.)
    */
   private moveToNext({ pos, passed }: NextMachine, msg: string): void {
+    for (const i of passed) this.passedOver.add(this.chain[i]);
     this.chain = [...this.chain.filter((_, i) => !passed.includes(i)), ...passed.map((i) => this.chain[i])];
     this.moveTo(pos - passed.length, msg);
   }
@@ -2063,9 +2068,20 @@ export class TranscodeJob {
     return this.oneHeader || this.canTakeOver(t);
   }
 
-  /** A film that has failed here can go on at another machine, if need be in a new session. */
-  private get hasOthers(): boolean {
-    return this.entry.onFailure !== 'stop' && [...this.furtherDown()].some((i) => this.couldTake(this.chain[i]));
+  /**
+   * A film that has failed here can go on at another machine, if need be in a new session. A worker's entry that it has passed over stands
+   * behind the machine that would have been the last one, which must not lose its tries by that. So such an entry counts only while the
+   * film could go on there just as well: the worker is there and has room, no other header is in the way, and its card isn't set aside.
+   * After the last try here (`lastTry`) it is enough that the worker is there: better a full machine than none.
+   */
+  private hasOthers(f: FilmState, lastTry = false): boolean {
+    if (this.entry.onFailure === 'stop') return false;
+    const others = [...this.furtherDown()].filter((i) => this.couldTake(this.chain[i]));
+    if (others.some((i) => !this.passedOver.has(this.chain[i]))) return true;
+    const there = others.filter((i) => this.workerThere(f, this.chain[i].workerId!));
+    if (lastTry) return there.length > 0;
+    const full = this.fullThere(there);
+    return there.some((i) => !full.includes(i) && this.goesOnAt(this.chain[i]) !== 'no' && !deviceAside(this.chain[i]));
   }
 
   /**
@@ -2858,7 +2874,9 @@ export class TranscodeJob {
     f.rule.failed(e.message, now);
     if (f.rule.state(now) !== 'given-up') return log.debug(`Conversion ${this.id}: the converter could not be started, to be tried again (${e.message})`);
     f.rule.ok();
-    if (!this.tryFallback(from, e.message)) this.giveUp(e.message);
+    if (this.tryFallback(from, e.message)) return;
+    // (Those were all its tries here, so one that was passed over will do now, full or not.)
+    if (!this.passedOver.size || !this.moveFilm(f, from, e.message, false, true)) this.giveUp(e.message);
   }
 
   /**
