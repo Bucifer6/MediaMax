@@ -588,7 +588,8 @@ const reportOf = (...methods: HwMethodResult[]): HwDetectReport => ({
 });
 
 type SpeedRun = Awaited<ReturnType<typeof hardwareTest.speed>>;
-const failedRun: Partial<SpeedRun> = { figure: null, ended: 'failed', stderr: 'Cannot open the encoder\n' };
+/** This computer's converter, with a command that it refuses: what it really says of that. */
+const refusedRun = () => usual.speed(['-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=24', '-pix_fmt', 'yuv444p', '-c:v', 'libx264', '-profile:v', 'baseline', '-f', 'null', '-']);
 const usualSpeeds = { ...speedWatch };
 /**
  * Until the end of the test the speed of this computer's devices is measured, and looked at every 10 ms. `run` stands for the
@@ -782,13 +783,13 @@ test('a speed test that fails says so once, and isn\'t tried again until its dev
   setDetectReport(reportOf(foundCard(0), foundProcessor({ speed: { fullHd: figure(2.4) } })));
   let fails = true;
   const lines = speedLines().length;
-  const { tried } = measuring(t, { run: (what) => (fails && what === '4K on 0' ? failedRun : undefined) });
+  const { tried } = measuring(t, { run: (what) => (fails && what === '4K on 0' ? refusedRun() : undefined) });
   await until('both tests', () => tried.length === 2);
   await sleep(LOOKS_MS);
   assert.deepEqual([tried, method('nvenc')!.speed, method('nvenc')!.works], [['on 0', '4K on 0'], { fullHd: figure(2), hdr4k: null }, true]);
   const said = speedLines().slice(lines);
   assert.equal(said.length, 1);
-  assert.match(said[0], /RTX 3060.*4K HDR.*Cannot open the encoder/);
+  assert.match(said[0], /RTX 3060.*4K HDR.* can't be measured: .*Error setting profile baseline/);
   fails = false;
   measureAgain(['cpu']);
   await until('the processor', () => tried.length === 3);
@@ -836,7 +837,22 @@ test('the picture for it can\'t be made, or can\'t be written: that is a failed 
   await until('its test', () => tried.length === 1);
 });
 
+test('one that has made nothing, and one that was given up, say that', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  const lines = speedLines().length;
+  const stillThere = () => false;
+  const runs: Partial<SpeedRun>[] = [{ stderr: '[info] bench: maxrss=32932KiB\n' }, { stillThere }, { stillThere, stderr: '[error] No answer from the driver\n[info] Press [q] to stop\n' }];
+  const { tried } = measuring(t, { run: () => (tried.length > runs.length ? undefined : { figure: null, ended: 'failed', ...runs[tried.length - 1] }) });
+  for (const i of runs.keys()) {
+    await until('its line', () => speedLines().length > lines + i);
+    measureAgain();
+  }
+  await until('its figure', () => !!method('none')!.speed!.fullHd);
+  assert.deepEqual(speedLines().slice(lines).map((l) => l.split('can\'t be measured: ')[1]), ['the test made nothing', 'Timed out after 18s', 'Timed out after 18s | [error] No answer from the driver']);
+});
+
 test('while a speed test\'s program is stuck on a card, no other test begins there; the others go on', async (t) => {
+  const lines = speedLines().length;
   let there = true;
   t.after(() => void (there = false));
   setDetectReport(reportOf(foundCard(5, { deviceName: 'RTX Stuck' }), foundCard(1), foundProcessor()));
@@ -845,6 +861,7 @@ test('while a speed test\'s program is stuck on a card, no other test begins the
   await until('the other card', () => method('nvenc', 1)?.speed?.hdr4k !== undefined);
   assert.deepEqual([tried, said().length], [['processor', 'on 5', 'on 1', '4K on 1'], 1]);
   assert.deepEqual(method('nvenc')!.speed, { fullHd: null });
+  assert.deepEqual(speedLines().slice(lines).map((l) => l.split('speed of ')[1]), ['RTX Stuck with a Full HD film can\'t be measured: Timed out after 18s']);
   // A test of that card for something else doesn't join it either.
   hardwareTest.run = async () => assert.fail('it has begun');
   assert.deepEqual(await testCard({ hwAccel: 'nvenc', deviceKey: 'pci:0000:05:00.0' }), { works: false, error: 'Timed out after 18s' });
@@ -857,7 +874,7 @@ test('NVIDIA has no free place: that is no fault of the card, and it is tried ag
   setDetectReport(reportOf(foundCard(0, { toneMapping: { path: null, tried: [] } })));
   const lines = speedLines().length;
   let taken = true;
-  const { tried } = measuring(t, { run: () => (taken ? { ...failedRun, stderr: '[h264_nvenc @ 0x5566] OpenEncodeSessionEx failed: out of memory (10): (no details)\nConversion failed!' } : undefined) });
+  const { tried } = measuring(t, { run: () => (taken ? { figure: null, ended: 'failed', stderr: '[h264_nvenc @ 0x5566] OpenEncodeSessionEx failed: out of memory (10): (no details)\nConversion failed!' } : undefined) });
   await until('some tests', () => tried.length > 2);
   assert.deepEqual([method('nvenc')!.speed, speedLines().length - lines], [undefined, 0]);
   taken = false;

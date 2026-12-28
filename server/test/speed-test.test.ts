@@ -22,7 +22,7 @@ syncBuiltinESMExports();
 
 const { config } = await import('../src/config.ts');
 const { pausing } = await import('../src/services/pauseControl.ts');
-const { conversionBegins, cpuTimes, runSpeed, speedPicture, speedPictures, speedTiming } = await import('../src/services/speedTest.ts');
+const { conversionBegins, cpuTimes, firstErrors, runSpeed, speedPicture, speedPictures, speedTiming } = await import('../src/services/speedTest.ts');
 const { REMOVE, fakeConverter, lacking, sleep, until } = await import('./film-fake.ts');
 const { filmJob, workerJob } = await import('./film-jobs.ts');
 type Kind = Parameters<typeof speedPicture>[0];
@@ -124,6 +124,52 @@ test('one that fails, makes nothing in its time or can\'t be started has no figu
   const missing = await runSpeed(command());
   assert.deepEqual([missing.figure, missing.ended], [null, 'failed']);
   assert.match(missing.stderr, /ENOENT/);
+});
+
+/** What FFmpeg 8.1.3 says on a computer without NVIDIA's driver. */
+const NO_DRIVER = `[info] Input #0, concat, from 'speed-fullhd-1.txt':
+[info]   Stream #0:0(und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 1920x1080 [SAR 1:1 DAR 16:9], 10330 kb/s, 24 fps, 24 tbr, 12288 tbn
+[info] Press [q] to stop, [?] for help
+[h264_nvenc @ 0x5613962d6880] [error] Cannot load libcuda.so.1
+[vost#0:0/h264_nvenc @ 0x56139629fac0] [enc:h264_nvenc @ 0x56139625dc80] [error] Error while opening encoder - maybe incorrect parameters such as bit_rate, rate, width or height.
+[vf#0:0 @ 0x561396299e00] [error] Error sending frames to consumers: Operation not permitted
+[vf#0:0 @ 0x561396299e00] [error] Task finished with error code: -1 (Operation not permitted)
+[vf#0:0 @ 0x561396299e00] [error] Terminating thread with return code -1 (Operation not permitted)
+[vost#0:0/h264_nvenc @ 0x56139629fac0] [enc:h264_nvenc @ 0x56139625dc80] [error] Could not open encoder before EOF
+[vost#0:0/h264_nvenc @ 0x56139629fac0] [error] Task finished with error code: -22 (Invalid argument)
+[vost#0:0/h264_nvenc @ 0x56139629fac0] [error] Terminating thread with return code -22 (Invalid argument)
+[out#0/null @ 0x56139625d980] [error] Nothing was written into output file, because at least one of its streams received no packets.
+[info] frame=    0 fps=0.0 q=0.0 Lsize=       0KiB time=N/A bitrate=N/A speed=N/A elapsed=0:00:00.03
+[info] bench: maxrss=25512KiB
+[info] Conversion failed!
+`;
+/** And one that was at work until it was asked to end, without a picture. */
+const NOTHING_MADE = `[mov,mp4,m4a,3gp,3g2,mj2 @ 0x55f3ab79bc00] [info] Auto-inserting h264_mp4toannexb bitstream filter
+    Last message repeated 94 times
+[info]
+
+[q] command received. Exiting.
+
+[vf#0:0 @ 0x55f3ab7e0980] [warning] No filtered frames for output stream, trying to initialize anyway.
+[out#0/null @ 0x55f3ab79da00] [warning] Output file is empty, nothing was encoded(check -ss / -t / -frames parameters if used)
+[info] frame=    0 fps=0.0 q=0.0 Lsize=N/A time=N/A bitrate=N/A speed=N/A elapsed=0:00:15.08
+[info] bench: utime=27.565s stime=0.589s rtime=15.084s
+[info] bench: maxrss=32932KiB
+`;
+
+test('of all that a converter says, what went wrong first is its reason: neither what came of that nor how it ended', async () => {
+  // This computer's own.
+  const r = await runSpeed(command().flatMap((a) => (a === 'libx264' ? [a, '-pix_fmt', 'yuv444p', '-profile:v', 'baseline'] : [a])));
+  assert.equal(r.ended, 'failed');
+  assert.match(r.stderr, /bench: .*\n[^]*Conversion failed!/);
+  assert.match(firstErrors(r.stderr), /Error setting profile baseline/);
+  assert.doesNotMatch(firstErrors(r.stderr), /\[info\]|bench:|Conversion failed/);
+
+  assert.match(firstErrors(NO_DRIVER), /^\[h264_nvenc @ 0x5613962d6880\] \[error\] Cannot load libcuda\.so\.1 \| /);
+  assert.equal(firstErrors(NOTHING_MADE), '');
+  // What isn't the converter's own word: the system's, when it can't be started, and a driver's that takes it along.
+  assert.equal(firstErrors('spawn ffmpeg ENOENT'), 'spawn ffmpeg ENOENT');
+  assert.equal(firstErrors(`${NOTHING_MADE}terminate called after throwing an instance of 'std::bad_alloc'\n`), 'terminate called after throwing an instance of \'std::bad_alloc\'');
 });
 
 test('`others` from made-up times: only FFmpeg and this process, one of four threads, never below 0 or above 1', async (t) => {

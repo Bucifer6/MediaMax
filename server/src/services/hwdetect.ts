@@ -33,7 +33,7 @@ import { cardTester, type CardRecord, type CardTest } from './cardsAside.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
 import { asPlacedNow, configuredTargets, methodDeviceKey, resolveTarget, untested, untilTested } from './gpuSelect.js';
 import { conversionTest } from './pauseControl.js';
-import { runSpeed, speedPicture, speedTiming, type speedPictures } from './speedTest.js';
+import { firstErrors, runSpeed, speedPicture, speedTiming, type speedPictures } from './speedTest.js';
 import { askFeatures, autoDetectEnabled, ffmpegCaps, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
 import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, keyframeArgs, noFreePlace, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
@@ -230,6 +230,8 @@ async function linuxDevices(): Promise<CardList> {
   return { devices: devs, unanswered, runsIn: null, ...(cores ? { cores } : {}) };
 }
 
+/** So many seconds may Windows take to say how many cores there are. */
+const CORES_S = 3;
 /**
  * What PowerShell is to run: it says in which session Vibe runs, and which graphics cards there are. With `Stop` a question that goes
  * wrong makes it fail; else the answer would be that of a computer without cards. Only the last one, how many cores the processor has,
@@ -238,10 +240,11 @@ async function linuxDevices(): Promise<CardList> {
  */
 export const windowsQuestion = (cards = 'Win32_VideoController', processors = 'Win32_Processor') => ['-NoProfile', '-Command',
   `$ErrorActionPreference='Stop'; "session|$([Diagnostics.Process]::GetCurrentProcess().SessionId)"; Get-CimInstance ${cards} | ForEach-Object { "$($_.Name)|$($_.PNPDeviceID)|$($_.DriverVersion)" }; `
-  + `try { "cores|$((Get-CimInstance ${processors} -Property NumberOfCores -OperationTimeoutSec 3 | Measure-Object NumberOfCores -Sum).Sum)" } catch { 'cores|' }`];
+  + `try { "cores|$((Get-CimInstance ${processors} -Property NumberOfCores -OperationTimeoutSec ${CORES_S} | Measure-Object NumberOfCores -Sum).Sum)" } catch { 'cores|' }`];
 
 async function windowsDevices(): Promise<CardList> {
-  const out = await cmd('powershell', windowsQuestion(), 10000);
+  // (The time for the cores comes on top: when it is up, what has been said of the cards would be lost as well.)
+  const out = await cmd('powershell', windowsQuestion(), 10_000 + CORES_S * 1000);
   // (The older program knows their names only.)
   const names = out ?? (await cmd('wmic', ['path', 'win32_VideoController', 'get', 'name'], 10000));
   if (!names?.trim()) return { devices: [], unanswered: ['windows-gpu'], runsIn: null };
@@ -1093,14 +1096,12 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
     if (onCard && ((await stuckOn(device)) || !goesOn())) return;
     if (onCard) givenUp.delete(device);
     const r = await hardwareTest.speed(speedArgs(t, picture, below ? 0 : getSettings().transcoding.threads), o);
-    if (onCard && r.stillThere) {
-      const error = `Timed out after ${Math.round((speedTiming.mostMs + speedTiming.endMs) / 1000)}s`;
-      givenUp.set(device, { result: { ok: false, error, fps: null, timedOut: true, stillThere: r.stillThere }, cand: m, at: performance.now() });
-    }
+    const timedOut = `Timed out after ${Math.round((speedTiming.mostMs + speedTiming.endMs) / 1000)}s`;
+    if (onCard && r.stillThere) givenUp.set(device, { result: { ok: false, error: timedOut, fps: null, timedOut: true, stillThere: r.stillThere }, cand: m, at: performance.now() });
     if (r.figure) log.debug(says(t, `is ${r.figure.times.toFixed(2)} times its playing speed (other programs used ${Math.round(r.figure.others * 100)} % of the processor)`));
     // It was broken off, or NVIDIA has no free place: that says nothing about the device. (One that can't be ended doesn't tell which it was.)
     else if (r.ended === 'stopped' || !goesOn() || noFreePlace(r.stderr)) return;
-    else log.warn(says(t, `can't be measured: ${errorSnippet(r.stderr) || 'the test made nothing'}`));
+    else log.warn(says(t, `can't be measured: ${[r.stillThere && timedOut, firstErrors(r.stderr)].filter(Boolean).join(' | ') || 'the test made nothing'}`));
     storeFigure(t, r.figure);
   };
 

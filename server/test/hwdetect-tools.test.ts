@@ -22,7 +22,8 @@ if (scripts) {
 if [ "$1" = -L ]; then echo 'GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-1)'; echo 'GPU 1: Tesla P4 (UUID: GPU-2)'
 else case "$1$DRIVER" in *driver_version*refused) echo 'Field "driver_version" is not a valid field to query.'; exit 2;; *driver_version*) more="\${DRIVER:+, $DRIVER}";; esac
   echo "0, 00000000:01:00.0$more"; echo "1, 00000000:02:00.0$more"; fi`);
-  tool('powershell', '[ -z "$NO_POWERSHELL" ] || exit 1\nprintf \'%s\\r\\n\' \'NVIDIA GeForce GTX 1050|PCI\\VEN_10DE&DEV_1C81&X\\4&1\' \'Intel(R) HD Graphics 630|PCI\\VEN_8086&DEV_5912&X\\3&2\'');
+  // (With CORES_TAKE it is asked for so long, after the cards, how many cores there are, and doesn't know.)
+  tool('powershell', '[ -z "$NO_POWERSHELL" ] || exit 1\nprintf \'%s\\r\\n\' \'NVIDIA GeForce GTX 1050|PCI\\VEN_10DE&DEV_1C81&X\\4&1\' \'Intel(R) HD Graphics 630|PCI\\VEN_8086&DEV_5912&X\\3&2\'\n[ -z "$CORES_TAKE" ] || { sleep "$CORES_TAKE"; echo "cores|"; }');
   tool('wmic', '[ -z "$NO_CARDS" ] || exit 1\nprintf \'Name  \\r\\nAMD Radeon RX 580  \\r\\n\'');
   // (No encoder for anything: detection has nothing to try out and is over as soon as it has asked.)
   // With FAILED (a file it writes) its first list of filters is LIST and fails; the next one takes a second and is whole.
@@ -267,6 +268,19 @@ if (scripts) {
       assert.deepEqual(windows, { devices: [], unanswered: ['windows-gpu'], runsIn: null });
     } finally {
       delete process.env.TOOL_TAKES;
+    }
+  });
+
+  test('a computer that is slow to say which cards it has, and then doesn\'t say how many cores: its cards still count', async () => {
+    const quick = await askCards('win32');
+    assert.equal(quick.devices.length, 2);
+    // (For its cards it has 10 s. The question about the cores ends by itself after 3 s.)
+    Object.assign(process.env, { TOOL_TAKES: '7.5', CORES_TAKE: '3' });
+    try {
+      assert.deepEqual(await askCards('win32'), quick);
+    } finally {
+      delete process.env.TOOL_TAKES;
+      delete process.env.CORES_TAKE;
     }
   });
 

@@ -49,6 +49,18 @@ export function conversionBegins(): void {
   untilConversion = new AbortController();
 }
 
+/**
+ * Why a test has failed, from what its converter has said (`stderr` of runSpeed): its first errors. Those after them only come of the
+ * first, and FFmpeg 8 has eight of these when an encoder can't be opened. Where it tells of none, what others have said: the system when
+ * it couldn't be started, a driver that took it along. Empty: nobody has said anything.
+ */
+export function firstErrors(stderr: string): string {
+  const lines = [...new Set(stderr.split('\n').map((l) => l.trim()).filter(Boolean))];
+  const errors = lines.filter((l) => /\[(error|fatal|panic)\]/.test(l));
+  const others = lines.filter((l) => !/\[(info|warning|q)\]|^Last message repeated/.test(l));
+  return (errors.length ? errors : others).slice(0, 4).join(' | ').slice(0, 500);
+}
+
 /** What a converter that has been ended gets to be gone. */
 const GOING_MS = 2000;
 /** So much of the end of what a converter says is kept: its own times are the last of it. */
@@ -151,8 +163,8 @@ export async function runSpeed(args: string[], o: Options = {}): Promise<{ figur
   const made = { film: 0, ms: 0, asked: null as 'enough' | 'time' | null };
   let most: ReturnType<typeof setTimeout> | undefined;
   let hard: ReturnType<typeof setTimeout> | undefined;
-  // (`info` and `-benchmark`: its own times are among the last things it says.)
-  const r = await convert(['-loglevel', 'info', '-benchmark', '-nostats', '-progress', 'pipe:1', ...args], speedTiming.mostMs + speedTiming.endMs, o, (p, giveUp) => {
+  // (`info` and `-benchmark`: its own times are among the last things it says. `+level`: each line says whether it is an error.)
+  const r = await convert(['-loglevel', '+level+info', '-benchmark', '-nostats', '-progress', 'pipe:1', ...args], speedTiming.mostMs + speedTiming.endMs, o, (p, giveUp) => {
     const quit = (why: 'enough' | 'time') => {
       made.asked = why;
       clearTimeout(most);
