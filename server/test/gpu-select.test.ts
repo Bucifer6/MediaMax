@@ -745,6 +745,25 @@ test('what a film avoids it gets all the same when nobody else takes it, but nev
   assert.deepEqual([byRule(both, { avoided: (key) => key === 'local:cpu' }), byRule(both, everywhere)], [[['one'], false], [['one', 'software'], false]]);
 });
 
+test('where a film was only too slow it goes again when nobody else does it well enough, before it goes where it has failed', () => {
+  const t = listed([{ id: 'slow' }, { id: 'failed', deviceKey: 'pci:2' }, { id: 'theirs', workerId: 'w1' }], false);
+  const avoids = { avoided: (key: string) => key.startsWith('local:'), tooSlow: (key: string) => key === 'local:pci:1' };
+  assert.deepEqual(byRule(t, { ...avoids, wellEnough: () => true }), [['theirs'], false]);
+  assert.deepEqual(byRule(t, { ...avoids, wellEnough: () => false }), [['slow', 'theirs'], false]);
+  assert.deepEqual(byRule(t, avoids, (e) => !e.workerId), [['slow'], false], 'nobody else takes it');
+  assert.deepEqual(byRule(t, avoids, (e) => e.entryId === 'failed'), [['failed'], false], 'nor does that one');
+});
+
+test('a device that a film can\'t go on at isn\'t offered to it, not even when nobody else takes the film; and the others don\'t become any more fit for it by that', () => {
+  const t = listed([{ id: 'one' }, { id: 'two', deviceKey: 'pci:2' }], false);
+  const without = (...keys: string[]) => ({ without: (key: string) => keys.includes(key), avoided: () => true });
+  assert.deepEqual(byRule(t, without('local:pci:1')), [['two'], false]);
+  assert.deepEqual(byRule(t, without('local:pci:1', 'local:pci:2')), [['software'], false], 'this server\'s processor is put in');
+  const forHdr = listed([{ id: 'hdr', conditions: { range: 'hdr' as const } }]);
+  assert.deepEqual(byRule(forHdr, without('local:cpu')), [['software'], false], 'that entry isn\'t for this film');
+  assert.deepEqual(byRule(forHdr, without('local:cpu'), undefined, { hdr: true }), [['hdr'], false]);
+});
+
 test('the rule is asked a second time only when the film avoids something that could do it', () => {
   const t = listed([{ id: 'one' }, { id: 'theirs', workerId: 'w1' }]);
   const asked = (o: Partial<Parameters<typeof buildChain>[2]> = {}) => {

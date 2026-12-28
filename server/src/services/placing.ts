@@ -4,7 +4,8 @@
  * computers are from workers/helpers.ts. All of that is known here: no computer is asked anything.
  *
  * Which devices can take a film at all is for gpuSelect.ts to say (buildChain). It gets from here what stands for choice (candidates), who takes
- * no film just now (notNow) and the order (inRuleOrder); and where the list decides, what a helper can carry (toSpareAt) and who comes last.
+ * no film just now (notNow) and the order (inRuleOrder), or whether a film that is playing goes elsewhere (inPlaceOf); and where the list decides, what a
+ * helper can carry (toSpareAt) and who comes last.
  *
  * This file, deviceSpeed.ts and transcoder.ts need each other, so nothing of theirs is called while the modules load.
  */
@@ -12,7 +13,7 @@ import type { HwDetectReport, ServerSettings, TranscodeTarget } from '@mediamax/
 import { logger } from '../util/log.js';
 import { filmSpeed, speedReport, type FilmWork } from './deviceSpeed.js';
 import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Chain, type Leaving, type ResolvedTarget } from './gpuSelect.js';
-import { inOrder, toSpare, type DeviceNow, type Line, type Place, type Question } from './share.js';
+import { atSkip, inOrder, toSpare, type DeviceNow, type Here, type Line, type Place, type Question } from './share.js';
 import { filmMbps, filmWork, workKind, type TranscodeOptions } from './transcoder.js';
 import { chosenToHelp, helperNow, helpers, useOf } from './workers/helpers.js';
 
@@ -23,6 +24,11 @@ type Transcoding = ServerSettings['transcoding'];
 
 /** Whether films go by the rule: in Advanced mode when that is chosen, in Basic mode while a computer is there that may help. */
 export const usesRule = (t: Transcoding): boolean => (t.mode === 'advanced' ? t.balancing === 'automatic' : helpers().length > 0);
+/**
+ * The same for a film that is playing. In Basic mode one that a helper has converted (`helped`) goes on by the rule also while no helper is there: the
+ * films of one that was lost aren't all to end on a small card of this server.
+ */
+export const filmUsesRule = (t: Transcoding, helped: boolean): boolean => usesRule(t) || (helped && t.mode !== 'advanced');
 
 /** Whether it matters how fast this server is: a film could go to another computer or not, by that. */
 export const figuresMatter = (t: Transcoding): boolean =>
@@ -43,8 +49,11 @@ export function candidates(t: Transcoding, reportOf: (workerId: string) => HwDet
   return [...configured, ...helpers().flatMap((id) => devicesOf(reportOf(id), id))];
 }
 
-/** What a film is asked for: `leaving` is what isn't there any more when it begins, `playing` and `room` are as in Question. */
-export interface FilmFacts { opts: TranscodeOptions; leaving?: Leaving; playing?: boolean; room: Question['serverRoom'] }
+/**
+ * What a film is asked for: `leaving` is what isn't there any more when it begins, `at` the computer that it is playing on already (null: this server),
+ * `playing` and `room` are as in Question.
+ */
+export interface FilmFacts { opts: TranscodeOptions; leaving?: Leaving; at?: string | null; playing?: boolean; room: Question['serverRoom'] }
 
 /**
  * How much memory a film needs, in bytes: `above1080` when its source is larger than 1080p, `large` when the picture made is. A film that came to
@@ -53,12 +62,15 @@ export interface FilmFacts { opts: TranscodeOptions; leaving?: Leaving; playing?
 export const memoryNeeds = { base: 0.5e9, above1080: 1.3e9, large: 2e9, justTakenMs: 60_000 };
 const memoryFor = ({ above1080, size }: FilmWork) => (size > 1080 ? memoryNeeds.large : above1080 ? memoryNeeds.above1080 : memoryNeeds.base);
 
-/** Why the computer of this device takes no such film just now, whatever it has to spare; null: it does. (This server is never asked that.) */
-export function notNow(e: ResolvedTarget, { opts, leaving }: Pick<FilmFacts, 'opts' | 'leaving'>): string | null {
+/**
+ * Why the computer of this device takes no such film just now, whatever it has to spare; null: it does. (This server is never asked that. And
+ * where the film is it has its memory already.)
+ */
+export function notNow(e: ResolvedTarget, { opts, leaving, at }: Pick<FilmFacts, 'opts' | 'leaving' | 'at'>): string | null {
   if (!e.workerId) return null;
   const { takesNew, freeMemory } = helperNow(e.workerId);
   if (!takesNew) return 'takes no films just now';
-  if (freeMemory === null) return null;
+  if (freeMemory === null || e.workerId === at) return null;
   const taken = newOn(e.workerId, memoryNeeds.justTakenMs, leaving).reduce((sum, work) => sum + memoryFor(work), 0);
   return freeMemory - taken < memoryFor(filmWork(opts, e)) ? 'has too little free memory' : null;
 }
@@ -106,6 +118,17 @@ export function toSpareAt(e: ResolvedTarget, film: FilmFacts): number {
 export function inRuleOrder(offered: ResolvedTarget[], film: FilmFacts): { entry: ResolvedTarget; place: Place }[] {
   const byId = new Map(offered.map((entry) => [entry.entryId, entry]));
   return inOrder(question(offered, film)).map((place) => ({ entry: byId.get(place.id)!, place }));
+}
+
+/**
+ * Where a film that is playing at `own` goes on when its converter begins anew there anyway (share.ts atSkip), and what it has to spare then. null: it
+ * stays. `others`: who else could take it now.
+ */
+export function inPlaceOf(own: ResolvedTarget, others: ResolvedTarget[], here: Omit<Here, 'id'>, film: FilmFacts): { entry: ResolvedTarget; place: Place } | null {
+  // (By a name of its own: the processor that stands in for a card has the id of that card's entry.)
+  const id = 'where it is';
+  const place = atSkip({ ...here, id }, question([{ ...own, entryId: id }, ...others], film));
+  return place && { entry: others.find((e) => e.entryId === place.id)!, place };
 }
 
 /* ------------------------------- what was chosen ------------------------------- */

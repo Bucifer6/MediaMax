@@ -295,7 +295,7 @@ export const suspectMs = 600_000;
 const recent = ({ at }: { at: number }) => Date.now() - at < suspectMs;
 
 /** The machines that films had to leave. A film is known by its input. In memory only, and never in the log: that may hold a password. */
-let avoided: { input: string; key: string; why: string; at: number }[] = [];
+let avoided: { input: string; key: string; why: string; slow: boolean; at: number }[] = [];
 /** The cards that failed in films, each with the place in the film (seconds) and the conversion: so far nobody has shown that it was the card. */
 let suspicions: { card: FailedCard; input: string; atSec: number; at: number; job?: string }[] = [];
 /** The computers ('local:' or 'worker:<id>:') whose processor has failed in a film. */
@@ -303,16 +303,21 @@ let failedProcessors: { input: string; computer: string; at: number }[] = [];
 
 /**
  * The film has left this machine, whoever is to blame: for `suspectMs` it isn't offered to this film while there is another. `key`: that of
- * a device, or what the keys of all devices of its computer begin with (cardsOf).
+ * a device, or what the keys of all devices of its computer begin with (cardsOf). `slow`: nothing has failed there, it was only too slow for the film.
  */
-export function avoid(input: string, key: string, why: string): void {
+export function avoid(input: string, key: string, why: string, o: { slow?: true } = {}): void {
   avoided = avoided.filter((a) => recent(a) && !(a.input === input && a.key === key));
-  avoided.push({ input, key, why, at: Date.now() });
+  avoided.push({ input, key, why, slow: !!o.slow, at: Date.now() });
 }
 
+const reasons = (input: string, key: string) => avoided.filter((a) => a.input === input && (a.key === key || a.key === cardsOf(workerOf(key))) && recent(a));
 /** Why this film avoids a machine; null: it may use it. */
-export const avoidedIn = (input: string, key: string): string | null =>
-  avoided.find((a) => a.input === input && (a.key === key || a.key === cardsOf(workerOf(key))) && recent(a))?.why ?? null;
+export const avoidedIn = (input: string, key: string): string | null => reasons(input, key)[0]?.why ?? null;
+/** Whether it does so only because it was too slow there. */
+export function onlyTooSlowIn(input: string, key: string): boolean {
+  const why = reasons(input, key);
+  return why.length > 0 && why.every(({ slow }) => slow);
+}
 
 /**
  * It failed in this film at this place: for `suspectMs` this film isn't offered to it, and whoever makes that place proves that it was the

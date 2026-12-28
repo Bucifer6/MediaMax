@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import type { ConverterWord, HlsRendition, StreamingSettings, TranscodeVideoCodec } from '@mediamax/shared';
 import { getSettings } from './settings.js';
 import { freesPlace, roomHere } from './conversionLimit.js';
-import { TranscodeJob, settleForm, targetHeight, type StuckMemory, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, settleForm, targetHeight, type MachineMemory, type StuckMemory, type TranscodeOptions } from './transcoder.js';
 import type { HeaderMemory } from './filmForm.js';
 import { hasRoom, jobLoad } from './gpuSelect.js';
 import { logger } from '../util/log.js';
@@ -454,8 +454,9 @@ export async function renditionRequest(m: RenditionManager, file: string, query:
 /* ------------------------- wiring for playback.ts ------------------------- */
 
 /**
- * `base.chain`: who was chosen for this start (transcoder.ts chooseMachine). It is for the first quality; each further one chooses when it begins. That
- * asks for the limit as well: by a list the film would come back here otherwise, from the computer that it went to since this server was full.
+ * `base.chain`: who was chosen for this start (transcoder.ts chooseMachine). It is for the first quality; each further one chooses when it begins: by
+ * what everybody has to spare it begins where the film is, unless a skip would take the film from there as well. By a list it asks for the limit
+ * (`roomHere`): the film would come back here otherwise, from the computer that it went to since this server was full.
  */
 export function createRenditionManager(sessionId: string, base: TranscodeOptions, ladder: HlsRendition[], startRendition: number, startSegment: number, hooks: { onActiveChange?: (job: RenditionJob) => void; masterAudio?: MasterAudio | null } = {}): RenditionManager {
   const s = getSettings().transcoding;
@@ -481,6 +482,9 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
   const headers = new Map<number, HeaderMemory>(ladder.map((r) => [r.id, { sent: null }]));
   /** Where the film has got stuck: one for all qualities, for the player changes them sooner than a single one could show that its device hangs. */
   const stuckMemory: StuckMemory = new Map();
+  /** The same for what it knows about its machines, and the job of the quality that plays: where that is the film is. */
+  const machineMemory: MachineMemory = { failedOn: new Set(), leftKind: null, helped: false };
+  let playing: TranscodeJob | null = null;
   return new RenditionManager({
     sessionId, ladder, startRendition, startSegment, durationSec, segmentSeconds: s.segmentSeconds,
     // The old quality and the new one, while the player changes over.
@@ -491,11 +495,12 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
     // The same settings for the playlists and for every rendition, also one that is started after they were changed.
     createJob: (id, r, room) => {
       const job = new TranscodeJob(id, {
-        ...base, chain, room: latest.size ? room : undefined, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264, headerMemory: headers.get(r.id), stuckMemory,
+        ...base, chain, room: latest.size ? room : undefined, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264, headerMemory: headers.get(r.id), stuckMemory, machineMemory, at: playing?.entry,
         bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
         smaller: base.smaller && { ...base.smaller, height: r.height! },
       });
       chain = undefined;
+      playing ??= job;
       latest.set(r.id, job);
       return job;
     },
@@ -503,7 +508,10 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
       const load = jobLoad.view();
       return [...latest.values()].filter((job) => job.busy).every((job) => hasRoom(job.entry, load));
     },
-    onActiveChange: hooks.onActiveChange,
+    onActiveChange: (job) => {
+      playing = job as TranscodeJob;
+      hooks.onActiveChange?.(job);
+    },
     masterAudio: hooks.masterAudio ?? null,
   });
 }

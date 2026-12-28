@@ -24,8 +24,8 @@
  * that rule's instead (chainByRule): then this server's processor is one device among others, and helpers' devices stand for choice in
  * Basic mode too.
  * The job (transcoder.ts) starts on the first entry and, when it fails to start, moves along the chain unless the
- * entry says onFailure: 'stop'. (A quality in Auto whose player already has a stream header for it starts on the entry that
- * wrote that: TranscodeJob.fittingFirst.)
+ * entry says onFailure: 'stop'. Where the rule decides the chain is made anew each time (TranscodeJob.askAnew). (A quality in Auto whose
+ * player already has a stream header for it starts on the entry that wrote that: TranscodeJob.fittingFirst.)
  *
  * Everything except the registry of running jobs (jobLoad, and what is counted in it) is pure and unit tested (test/gpu-select.test.ts).
  */
@@ -488,6 +488,10 @@ export interface ChainDeps {
   aside?: (physicalKey: string, t: Omit<ResolvedTarget, 'codec'>) => boolean;
   /** Whether the film avoids the device with this key, since it has just had to leave it: also a processor (cardsAside.ts avoidedIn). */
   avoided?: (physicalKey: string) => boolean;
+  /** Of a device that it avoids: whether nothing has failed there, and it was only too slow for the film (cardsAside.ts onlyTooSlowIn). */
+  tooSlow?: (physicalKey: string) => boolean;
+  /** The devices that a film which is playing can't go on at: they aren't offered to it, not even when nobody else takes it (TranscodeJob.askAnew). */
+  without?: (physicalKey: string) => boolean;
   /** The FFmpeg that a computer has (null: this server), as it says it itself; null: nobody knows. */
   ffmpegVersion?: (workerId: string | null) => string | null;
   /** Whether somebody has chosen that a computer is never to help: then it gets no film, and none counts on it (movesOn). */
@@ -497,6 +501,8 @@ export interface ChainDeps {
    * Handed over only for a film that a worker could convert. Missing: the order of the list and its balancing decide.
    */
   byRule?: (offered: ResolvedTarget[]) => ResolvedTarget[];
+  /** With `byRule`: whether this one, which it has just put first, does the film well enough (share.ts Place.step). */
+  wellEnough?: (t: ResolvedTarget) => boolean;
   /** With `byRule`: what stands for choice, besides this server's processor (placing.ts candidates). Missing: the entries of the settings. */
   candidates?: TranscodeTarget[];
   /** Why the computer of this device takes no such film just now; null: it does (placing.ts notNow). */
@@ -516,8 +522,9 @@ export interface ChainDeps {
 const noRoomHere = (e: ResolvedTarget, { room, wroteHeader }: Pick<ChainDeps, 'room' | 'wroteHeader'>): boolean => room === false && !e.workerId && !wroteHeader?.(e);
 
 /** Why a device isn't offered now, although it could do this one; null: it is. */
-function leftOut(rt: Omit<ResolvedTarget, 'codec'>, { aside, avoided }: ChainDeps): string | null {
+function leftOut(rt: Omit<ResolvedTarget, 'codec'>, { aside, avoided, without }: ChainDeps): string | null {
   if (aside?.(rt.physicalKey, rt)) return 'set aside until it passes its test again';
+  if (without?.(rt.physicalKey)) return 'this film can\'t go on there';
   return avoided?.(rt.physicalKey) ? 'this film has just failed there' : null;
 }
 
@@ -583,42 +590,62 @@ export interface Chain {
 /** This server's processor, where it may take what nobody else takes. */
 const lastResort = (t: Transcoding): ResolvedTarget | null => (t.mode !== 'advanced' || t.softwareFallback !== false ? softwareTarget() : null);
 
+/** Those of a list that have room and take films now. The one that wrote the header which the player has does so whatever speaks against it. */
+const takingNow = (among: ResolvedTarget[], deps: ChainDeps, whyNot: string[] = []): ResolvedTarget[] => among.filter((e) => {
+  if (deps.wroteHeader?.(e)) return true;
+  const why = deps.notNow?.(e);
+  if (why) whyNot.push(`${e.label}: ${why}`);
+  return !why && hasRoom(e, deps.load);
+});
+
 /**
- * The same where the rule decides (ChainDeps.byRule). It chooses among those that have room and take films now, without what the film avoids;
- * only when it finds nobody it is asked once more with that. Never among those that are set aside. The entry that wrote the header which
+ * Who could convert a film, where the rule decides: what stands for choice, and this server's processor where that is the last resort. `among`:
+ * without those that the film avoids for one reason or another (ChainDeps.avoided), or with all of them (undefined). Whether they take films just
+ * now is for takingNow to say.
+ */
+function ableByRule(t: Transcoding, r: SelectionRequest, deps: ChainDeps) {
+  const software = lastResort(t);
+  const able = (o: Pick<ChainDeps, 'avoided' | 'without'>, withConditions: boolean, why: string[] = []) => {
+    const d = { ...deps, workerPaused: undefined, notNow: undefined, ...o };
+    return [...matchingEntries(t, r, d, why, withConditions), ...(software && !leftOut(software, d) ? [software] : [])];
+  };
+  // Conditions are left aside when nobody is left with them, as in a list. (With CPU fallback on this server's processor always is.)
+  const withConditions = able({ avoided: undefined, without: undefined }, true).length > 0;
+  return { software, among: (avoided: ChainDeps['avoided'], why?: string[]) => able({ avoided, without: deps.without }, withConditions, why) };
+}
+
+/** Who could take a film now that is playing elsewhere, where the rule decides: without any that it avoids. */
+export const takersByRule = (t: Transcoding, r: SelectionRequest, deps: ChainDeps): ResolvedTarget[] => takingNow(ableByRule(t, r, deps).among(deps.avoided), deps);
+
+/**
+ * The same as buildChain where the rule decides (ChainDeps.byRule). It chooses among those that have room and take films now, without what the film
+ * avoids. When nobody of them does it well enough it is asked once more, with those that were only too slow for the film, and when it finds nobody
+ * at all, with those where the film has failed too. Never among those that are set aside. The entry that wrote the header which
  * the player has takes the film whatever speaks against it, and is in the chain also when the rule gives the film to others or to nobody.
  * (Not where the film has just failed: that one comes in with everything else that it avoids.) While this server is at its limit the rule gives a
  * new film to none of its devices. They are at the end of the chain all the same, for when the film has to go on elsewhere.
  */
 function chainByRule(t: Transcoding, r: SelectionRequest, deps: ChainDeps, byRule: NonNullable<ChainDeps['byRule']>): Chain {
   const skipped: string[] = [];
-  const software = lastResort(t);
-  // (One that takes no film just now could do it as well: that is asked below.)
-  const anyTime = { ...deps, workerPaused: undefined, notNow: undefined };
-  const evenAvoided = { ...anyTime, avoided: undefined };
-  const able = (d: ChainDeps, withConditions: boolean, why: string[] = []) =>
-    [...matchingEntries(t, r, d, why, withConditions), ...(software && !leftOut(software, d) ? [software] : [])];
-  // Conditions are left aside when nobody is left with them, as in a list. (With CPU fallback on this server's processor always is.)
-  const fitting = able(evenAvoided, true);
-  const all = fitting.length ? fitting : able(evenAvoided, false);
-  const unavoided = able(anyTime, fitting.length > 0, skipped);
+  const { avoided, tooSlow, wellEnough } = deps;
+  const { software, among } = ableByRule(t, r, deps);
   /** Who takes the film, best first; `behind`: this server's devices, when it is at its limit. */
-  const ask = (among: ResolvedTarget[], whyNot: string[] = []) => {
-    const wrote = among.filter((e) => deps.wroteHeader?.(e));
-    const offered = among.filter((e) => {
-      if (wrote.includes(e)) return true;
-      const why = deps.notNow?.(e);
-      if (why) whyNot.push(`${e.label}: ${why}`);
-      return !why && hasRoom(e, deps.load);
-    });
+  const ask = (devices: ResolvedTarget[], whyNot?: string[]) => {
+    const offered = takingNow(devices, deps, whyNot);
     const order = byRule(offered);
-    const takes = [...order, ...wrote.filter((e) => !order.includes(e))];
-    return { order, takes, behind: offered.filter((e) => noRoomHere(e, deps) && !takes.includes(e)) };
+    const takes = [...order, ...offered.filter((e) => deps.wroteHeader?.(e) && !order.includes(e))];
+    return { devices, order, takes, behind: offered.filter((e) => noRoomHere(e, deps) && !takes.includes(e)) };
   };
-  const first = ask(unavoided, skipped);
-  // (Asked again about the same devices the rule would say the same.)
-  const avoids = all.some((e) => !unavoided.some((x) => x.entryId === e.entryId && x.physicalKey === e.physicalKey));
-  const { order, takes, behind } = first.takes.length || !avoids ? first : ask(all);
+  const all = among(undefined);
+  const unavoided = among(avoided, skipped);
+  let answer = ask(unavoided, skipped);
+  const askAgain = (devices: ResolvedTarget[]) => {
+    // (About the same devices the rule would say the same.)
+    if (devices.some((e) => !answer.devices.some((x) => x.entryId === e.entryId && x.physicalKey === e.physicalKey))) answer = ask(devices);
+  };
+  if (tooSlow && !(answer.takes.length && wellEnough?.(answer.takes[0]))) askAgain(among((key) => !!avoided?.(key) && !tooSlow(key)));
+  if (!answer.takes.length) askAgain(all);
+  const { order, takes, behind } = answer;
   const chain = [...takes, ...behind];
   const above = takes.length ? noRoomHere(takes[0], deps) : deps.room === false;
   return {

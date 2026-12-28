@@ -260,6 +260,11 @@ test('a skip: a comfortable film stays, also beside an idle card, unless it had 
 test('a skip: a film that is not comfortable goes where it has more to spare, if it can go on there without a stop', () => {
   assert.equal(skip([server(1.25), helperCard(10)]), 'helper card');
   assert.equal(skip([server(1.25), helperCard(10)], { movesFreely: false }), 'stays');
+  // Comfortable is comfortable, for a film that is there as for a new one.
+  assert.equal(skip([server(1.5), helperCard(10)]), 'stays');
+  assert.equal(skip([server(1.49), helperCard(10)]), 'helper card');
+  // *Only when the server is busy*, and somebody else does it comfortably.
+  assert.equal(skip([server(1.25), helperCard(10, { onlyWhenBusy: true }), helper(4.8, { id: 'second', workerId: 'B' })]), 'second');
   // By the rule alone a new film would go to the other one.
   assert.equal(skip([helper(0.96), server(0.83)]), 'stays');
   assert.equal(who([helper(0.96), server(0.83)]), 'server');

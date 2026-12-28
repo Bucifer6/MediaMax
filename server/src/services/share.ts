@@ -93,8 +93,9 @@ const moreThan = (a: number, b: number) => a > b + HAIR;
 
 const ofHelper = (d: DeviceNow) => d.workerId !== null;
 const ofServer = (d: DeviceNow) => d.workerId === null;
-/** Cards come first, then helpers' processors, then the server's. */
-const kind = (d: DeviceNow) => (d.card ? 0 : ofHelper(d) ? 1 : 2);
+/** Cards come first (0), then helpers' processors (1), then the server's (2). */
+export type Kind = 0 | 1 | 2;
+export const kindOf = ({ card, workerId }: Pick<DeviceNow, 'card' | 'workerId'>): Kind => (card ? 0 : workerId !== null ? 1 : 2);
 
 const lineToSpare = (line: Line | undefined, mbps: number) => (line === undefined || line.mbps === null ? Infinity : line.mbps / (line.usedMbps + mbps));
 
@@ -112,7 +113,7 @@ type Weighed = DeviceNow & ReturnType<typeof toSpare>;
 
 /** Whoever has most to spare; with equal figures the better kind, the server's card before a helper's, then the order of the list. */
 function best(devices: Weighed[]): Weighed | null {
-  const before = (a: Weighed, b: Weighed) => kind(a) < kind(b) || (kind(a) === kind(b) && ofServer(a) && ofHelper(b));
+  const before = (a: Weighed, b: Weighed) => kindOf(a) < kindOf(b) || (kindOf(a) === kindOf(b) && ofServer(a) && ofHelper(b));
   return devices.reduce<Weighed | null>((a, b) => (!a || moreThan(b.all, a.all) || (atLeast(b.all, a.all) && before(b, a)) ? b : a), null);
 }
 
@@ -203,7 +204,7 @@ export function atSkip(here: Here, q: Question): Place | null {
   if (!next || next.id === here.id) return null;
   // It is only asked to leave, so it does that for a machine that does it well enough, not for just any.
   if (!here.takesNew) return next.step === 5 ? null : next;
-  if (isComfortable) return kind(q.devices.find((d) => d.id === next.id)!) < kind(own) ? next : null;
+  if (isComfortable) return kindOf(q.devices.find((d) => d.id === next.id)!) < kindOf(own) ? next : null;
   // The rule favours helpers in one place and the server in another. For a film that is there already that is no reason to go.
   return moreThan(next.toSpare, has) ? next : null;
 }

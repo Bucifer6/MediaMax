@@ -18,6 +18,7 @@ const { mbpsOf } = await import('../src/services/gpuSelect.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { getKv, setKv } = await import('../src/services/settings.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
+const { thisServer } = await import('./computers.ts');
 const { until } = await import('./film-fake.ts');
 const { ask, workerJob } = await import('./film-jobs.ts');
 
@@ -360,6 +361,8 @@ test('an admin chooses whether a computer is to help: its name and its pause sta
 
 test('a computer that is removed leaves nothing behind: its film goes on elsewhere, and paired again it is a new one', async (t) => {
   oneLossIsOften(t);
+  // (By a list the film goes on at the next one in it, whatever that has to spare.)
+  thisServer(t, [], { mode: 'advanced', balancing: 'priority' });
   const w = await workerJob('Sold');
   const next = await workerJob('Stays');
   const { id } = w.worker;
