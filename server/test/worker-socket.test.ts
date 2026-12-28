@@ -1,7 +1,7 @@
 // Remote worker sockets: a connection that never says hello with a valid key is dropped after the hello deadline,
 // whatever else it sends; a paired worker that answers pings stays. On the other side, the worker program gives up a
-// server that goes silent, pauses its converter when the server says so, stands between the two with its relay, and lets its
-// converters go on while the connection is gone.
+// server that goes silent, pauses its converter when the server says so, stands between the two with its relay, lets its
+// converters go on while the connection is gone, and has them give way to the other programs of its computer.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -24,6 +24,7 @@ type Line = import('./film-fake.ts').Line;
 const { ask, body, filmJob } = await import('./film-jobs.ts');
 const { WebSocket, WebSocketServer } = await import('ws');
 const { pauseBefore } = await import('../src/worker/main.ts');
+const { belowNormal } = await import('../src/util/lowPriority.ts');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 type RelayTiming = (typeof import('../src/worker/relay.ts'))['relayTiming'];
 
@@ -290,6 +291,11 @@ const WORKER = `
       return o.tries[args.find((a) => a in o.tries)];
     };
   }
+  if (o.priority) {
+    const { default: os } = await import('node:os');
+    os.setPriority(o.priority);
+    console.log('Starts with priority ' + os.getPriority());
+  }
   const { runWorker, workerTiming } = await import('./src/worker/main.ts');
   Object.assign(workerTiming, o.timing);
   await runWorker(o.platform);
@@ -318,9 +324,10 @@ function workerProgram(data: string, base: string, key: string, wants: object, e
  * that it has it; `report`: what its last hardware detection has found; `cards`: its graphics cards, if not
  * those of this computer (it says each time that it asks for them), and `cardsMs`: how long that takes a program; `reportTo`: where
  * the server sends such a report on to; `hangs`: the encoder at which they hang; `tries`: what comes out of a test on the card that this
- * argument names (it says each time what it tries, and there is no converter then).
+ * argument names (it says each time what it tries, and there is no converter then); `priority`: the one it is started with, if not the
+ * usual one (it says which it has got).
  */
-async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object> }) {
+async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object>; priority?: number }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -384,7 +391,7 @@ async function program(o: { handshake?: (n: number) => boolean | Promise<boolean
   const log = () => (fs.existsSync(fakeLog) ? fs.readFileSync(fakeLog, 'utf8') : '').split('\n').filter((l) => l.endsWith('}')).map((l) => JSON.parse(l) as Line);
   /** The keys that they have read. */
   const keys = () => log().flatMap((l) => l.key ?? []);
-  return { links, reports, uploads, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said, base,
+  return { pid: p.pid!, links, reports, uploads, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said, base,
     heldUp: (ms: number) => p.send({ heldUpMs: ms }), kill: () => p.kill('SIGKILL'),
     /** As the system does it. (Windows has no signals to send: there the program gets what Node makes of Ctrl+C and of a closed window.) */
     signal: (name: NodeJS.Signals) => (process.platform === 'win32' ? p.send({ signal: name }) : p.kill(name)),
@@ -1571,4 +1578,33 @@ test('the worker program is ended hard in mid-film: its converter is gone soon a
   w.kill();
   await w.ended;
   await w.until('the converter to be gone', () => !there(pid));
+});
+
+/* ------------------------ the person at that computer --------------------- */
+
+test('a worker\'s converter gives way to other programs, the worker itself doesn\'t', async () => {
+  const { w, link } = await converting({ fake: WORKS });
+  assert.deepEqual([os.getPriority(await converter(w)), os.getPriority(w.pid)], [10, 0]);
+  await endAll(w, link, 0);
+});
+
+test('a worker that was started with a low priority: its converter isn\'t raised, and on Windows the worker raises itself', async () => {
+  // (Windows has only one step between normal and the lowest.)
+  const windows = process.platform === 'win32';
+  const { w, link } = await converting({ fake: WORKS, priority: 15 });
+  const pid = await converter(w);
+  assert.match(w.said(), windows ? /^Starts with priority 10$/m : /^Starts with priority 15$/m);
+  assert.deepEqual([os.getPriority(pid), os.getPriority(w.pid)], windows ? [10, 0] : [15, 15]);
+  await endAll(w, link, 0);
+});
+
+test('a converter that is gone already or was never there: nothing happens, not to this program either', async () => {
+  const own = os.getPriority();
+  const gone = spawn(process.execPath, ['-e', '']);
+  await once(gone, 'exit');
+  const never = spawn(path.join(os.tmpdir(), 'no-such-program'));
+  await once(never, 'error');
+  assert.equal(never.pid, undefined);
+  for (const p of [gone, never]) assert.equal(belowNormal(p), p);
+  assert.equal(os.getPriority(), own);
 });

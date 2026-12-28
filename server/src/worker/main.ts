@@ -15,6 +15,7 @@ import { WebSocket } from 'ws';
 import { config } from '../config.js';
 import { newId } from '../util/ids.js';
 import { logger } from '../util/log.js';
+import { belowNormal } from '../util/lowPriority.js';
 import { keyedFetch } from '../util/net.js';
 import { workerOption } from './mode.js';
 import { Relay, type RelayRun } from './relay.js';
@@ -44,6 +45,17 @@ const LOOK_MS = 6 * 3_600_000;
 /** What a stopped worker leaves its connection to close in, and its last parts to arrive. */
 const STOP_MS = 2000;
 
+/**
+ * A scheduled task on Windows that names no priority starts its program below normal. On a busy PC the worker would then answer too late,
+ * and the server would take it for lost. Its converters stay below normal (belowNormal).
+ */
+function raiseToNormal(): void {
+  const { PRIORITY_NORMAL } = os.constants.priority;
+  try {
+    if (os.getPriority() > PRIORITY_NORMAL) os.setPriority(PRIORITY_NORMAL);
+  } catch { /* it works as it is, too */ }
+}
+
 /** How long after the start of a try the next one begins. `n`: tries since the loss, from 0; `lostMs`: how long ago that was. */
 export function pauseBefore(n: number, lostMs: number): number {
   if (lostMs < 120_000) return [1000, 2000, 4000][n] ?? 5000;
@@ -64,6 +76,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     process.exitCode = 2;
     return;
   }
+  if (process.platform === 'win32') raiseToNormal();
   const base = trimBase(server);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
   const { detectHardware, onHardwareTest, testCard, watchHardware } = await import('../services/hwdetect.js');
@@ -204,7 +217,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     try {
       // An empty working folder: a relative name in a command (should one ever pass the check) points nowhere useful.
       fs.mkdirSync(sandbox, { recursive: true });
-      p = converterSpawn.run(config.ffmpeg, withInputProtocols(command.args), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox, env: converterEnv });
+      p = belowNormal(converterSpawn.run(config.ffmpeg, withInputProtocols(command.args), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox, env: converterEnv }));
     } catch (e) {
       // (A file that isn't there says so with 'error', below. This is Windows with a file that something else holds, or no memory.)
       const { message } = e as Error;
