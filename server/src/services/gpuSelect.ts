@@ -14,8 +14,9 @@
  *      or runs a full-screen program. The entry that wrote the stream header which the player already has for this quality in Auto
  *      counts as having room;
  *   3. the CPU when software fallback is allowed (always in Basic mode); without it, full entries come last, a worker's behind
- *      this server's, and so do those left out by 1. when there is nothing else. When only full ones of workers are left a new film
- *      is refused; one that is playing goes there.
+ *      this server's, and so do those left out by 1. when there is nothing else. Not those on a computer that is never to help or takes
+ *      no such film just now: when only such are left, this server's processor has the film, as when that computer is away. When only
+ *      full ones of workers are left a new film is refused; one that is playing goes there.
  * Where films go to whoever has most to spare (placing.ts), and a film is one that another computer could convert, steps 2 and 3 are
  * that rule's instead (chainByRule): then this server's processor is one device among others, and helpers' devices stand for choice in
  * Basic mode too.
@@ -497,8 +498,11 @@ function leftOut(rt: Omit<ResolvedTarget, 'codec'>, { aside, avoided }: ChainDep
   return avoided?.(rt.physicalKey) ? 'this film has just failed there' : null;
 }
 
-/** Why a worker's entry gets nothing new just now; null: it does. The film whose header it wrote goes on there (ChainDeps.wroteHeader). */
-function whyNothingNew(t: ResolvedTarget, { neverHelps, workerPaused, notNow, wroteHeader }: ChainDeps): string | null {
+/**
+ * Why a worker's entry gets nothing new just now, neither at a start nor from another machine (TranscodeJob.offered); null: it does. The film whose
+ * header it wrote goes on there (ChainDeps.wroteHeader).
+ */
+export function whyNothingNew(t: ResolvedTarget, { neverHelps, workerPaused, notNow, wroteHeader }: ChainDeps): string | null {
   if (!t.workerId || wroteHeader?.(t)) return null;
   if (neverHelps?.(t.workerId)) return 'is never to help';
   return workerPaused?.(t.workerId) ? 'paused' : notNow?.(t) ?? null;
@@ -519,7 +523,8 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
   const entries = matchingEntries(t, r, deps, skipped, true);
   const left = [...entries];
   // CPU fallback off, and all matching entries are left out or no entry's conditions match: use them anyway (as when they are
-  // all full) rather than this server's CPU, which the admin asked to keep free.
+  // all full) rather than this server's CPU, which the admin asked to keep free. (Never those on a computer that is never to help or
+  // takes no such film just now: whyNothingNew. When only such are left, this server's CPU has it all the same.)
   const anyCard = { ...deps, aside: undefined, avoided: undefined };
   for (const [d, withConditions] of [[anyCard, true], [deps, false], [anyCard, false]] as const) {
     if (!entries.length && !software) entries.push(...matchingEntries(t, r, d, [], withConditions));

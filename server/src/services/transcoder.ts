@@ -20,7 +20,7 @@ import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, placeMade, reportArrived, suspect } from './cardsAside.js';
 import type { FilmWork } from './deviceSpeed.js';
-import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type Leaving, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
+import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, whyNothingNew, type ChainDeps, type Leaving, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
 import { candidates, comesLast, inRuleOrder, notNow, toSpareAt, usesRule, type FilmFacts } from './placing.js';
 import { LAST_WORDS } from './workers/protocol.js';
 import { useOf } from './workers/helpers.js';
@@ -856,9 +856,9 @@ function madeRate(o: WorkOptions, hw: HwAccel): number {
   return makesFieldRate(isInterlacedFieldOrder(fieldOrderOf(o)) ? 'interlaced' : null, hw, hw === 'none' ? 'software' : 'full') ? 2 * (rate || 25) : rate;
 }
 
-/** What a film is for the device of this entry, with the command that would be built for it there. `faster`: it goes on with the faster setting. */
-export function filmWork(o: WorkOptions, e: Pick<ResolvedTarget, 'hw' | 'codec' | 'workerId' | 'encoderProfile'>, faster = !!o.faster): FilmWork {
-  const own = faster ? FASTER_PRESET : o.preset ?? (o.settings ?? getSettings().transcoding).preset;
+/** What a film is for the device of this entry, with the command that would be built for it there. */
+export function filmWork(o: WorkOptions, e: Pick<ResolvedTarget, 'hw' | 'codec' | 'workerId' | 'encoderProfile'>): FilmWork {
+  const own = o.faster ? FASTER_PRESET : o.preset ?? (o.settings ?? getSettings().transcoding).preset;
   return {
     ...workKind(o, e.hw, e.codec),
     // (This server's own processor doesn't go by the entry's profile: see run.)
@@ -1011,7 +1011,7 @@ export const converterSpawn: { run(file: string, args: string[], o: SpawnOptions
 /** Polling interval while waiting for output: tight for the first seconds (playback start), relaxed after. */
 export const pollDelay = (waitedMs: number) => (waitedMs < 3000 ? 40 : waitedMs < 10000 ? 100 : 200);
 
-/** Where a film can go on (nextMachine): the place in its list, how, and the places before it that were passed over only because they are full. */
+/** Where a film can go on (nextMachine): the place in its list, how, and the places before it that were passed over only for now (moveToNext). */
 interface NextMachine { pos: number; how: 'yes' | 'compare'; passed: number[] }
 
 /** A film job (see step()): its fixed values, what the players ask of it, and the run at work or the last one. */
@@ -1234,7 +1234,7 @@ export class TranscodeJob {
   /** Transcoding entries to try, in order (gpuSelect.buildChain), and the one in use. */
   private chain: ResolvedTarget[];
   private chainPos = 0;
-  /** Those of the list that a film has passed over because they were full (moveToNext). */
+  /** Those of the list that a film has passed over because they were full, or took no new film (moveToNext). */
   private readonly passedOver = new Set<ResolvedTarget>();
   private toneMapOverride: ToneMapPath | null | 'auto' = 'auto';
   /** 'auto' after the chosen tone-mapping curve failed: the path's default curve. */
@@ -1556,15 +1556,25 @@ export class TranscodeJob {
    * and as soon as a film has moved. (`info` is still about the last machine then, so `device` and `onCpuHere` say nothing.)
    */
   private takePlace(at: ResolvedTarget) {
-    const { film: f, form, codec } = this;
-    const o: TranscodeOptions = {
-      ...this.opts, form: form && { ...form, codec },
-      ...(f ? { settings: f.settings, maxHeight: Math.min(this.opts.maxHeight ?? Infinity, f.heightLimit ?? Infinity) } : {}),
-    };
+    const { film: f, codec } = this;
+    const o = this.optionsNow();
     jobLoad.set(this.id, {
-      entryId: at.entryId, physicalKey: at.physicalKey, limitKey: at.limitKey, workerId: at.workerId, work: filmWork(o, { ...at, codec }, f?.faster), mbps: filmMbps(o),
+      entryId: at.entryId, physicalKey: at.physicalKey, limitKey: at.limitKey, workerId: at.workerId, work: filmWork(o, { ...at, codec }), mbps: filmMbps(o),
       film: this.opts.film, prepared: () => this.holdUntil !== null, wanted: () => f?.wanted ?? true, atWork: () => !this.exited && !this.pause?.paused,
     });
+  }
+
+  /**
+   * What the job is asked for, as it is now: in the codec in use, and a film with the settings that it began with, but no larger than it has
+   * become, and with the faster setting if it has got that. What its device has to do goes by this (takePlace), and whether the next one can
+   * take it (factsNow).
+   */
+  private optionsNow(): TranscodeOptions {
+    const { film: f, form, codec, opts } = this;
+    return {
+      ...opts, form: form && { ...form, codec },
+      ...(f ? { settings: f.settings, maxHeight: Math.min(opts.maxHeight ?? Infinity, f.heightLimit ?? Infinity), faster: f.faster } : {}),
+    };
   }
 
   /** An ffmpeg run ended (a film's: filmRunEnded): fall back to the next hardware path, reconnect a live channel, or end the job. */
@@ -1963,14 +1973,21 @@ export class TranscodeJob {
   }
 
   /**
-   * A worker's card has failed: its processor goes on before any other processor does, also when the list hasn't got that yet. Not one
-   * that the film has had to leave a moment ago.
+   * The processor that goes on when the worker's card in use has failed, and that the list hasn't got yet. null: there is none, or the film
+   * has had to leave it a moment ago.
    */
-  private listItsProcessor() {
+  private itsProcessor(): ResolvedTarget | null {
     const { entryId, workerId, hw } = this.entry;
-    if (!workerId || hw === 'none') return;
+    if (!workerId || hw === 'none') return null;
     const processor = processorInPlaceOf(getSettings().transcoding, entryId, ...chainFacts({ ...this.opts, form: this.form }));
-    if (!processor || this.chain.some((t) => t.physicalKey === processor.physicalKey) || avoidedIn(this.opts.input, processor.physicalKey) !== null) return;
+    if (!processor || this.chain.some((t) => t.physicalKey === processor.physicalKey) || avoidedIn(this.opts.input, processor.physicalKey) !== null) return null;
+    return processor;
+  }
+
+  /** A worker's card has failed: its processor goes on before any other processor does. */
+  private listItsProcessor() {
+    const processor = this.itsProcessor();
+    if (!processor) return;
     const before = this.chain.findIndex((t, i) => i > this.chainPos && t.hw === 'none');
     this.chain.splice(before < 0 ? this.chain.length : before, 0, processor);
   }
@@ -1991,8 +2008,8 @@ export class TranscodeJob {
 
   /**
    * moveTo for the machine that nextMachine has found. The search never goes back (furtherDown), so those that it passed over because they are
-   * full stand behind all others from now on: when the film has to go on once more they can have room. (Whether one of them counts then:
-   * hasOthers.)
+   * full, or on a computer that takes no new film just now, stand behind all others from now on: when the film has to go on once more that can
+   * be over. (Whether one of them counts then: hasOthers.)
    */
   private moveToNext({ pos, passed }: NextMachine, msg: string): void {
     for (const i of passed) this.passedOver.add(this.chain[i]);
@@ -2071,17 +2088,21 @@ export class TranscodeJob {
   /**
    * A film that has failed here can go on at another machine, if need be in a new session. A worker's entry that it has passed over stands
    * behind the machine that would have been the last one, which must not lose its tries by that. So such an entry counts only while the
-   * film could go on there just as well: the worker is there and has room, no other header is in the way, and its card isn't set aside.
-   * After the last try here (`lastTry`) it is enough that the worker is there: better a full machine than none.
+   * film could go on there just as well: the worker is there, takes it (offered) and has room, no other header is in the way, and its card
+   * isn't set aside. After the last try here (`lastTry`) it is enough that the worker is there and takes it: better a full machine than none.
+   * Any other entry counts also while its worker is away, but not while that is there and takes no new film. And a worker's card has its
+   * computer's processor behind it, whether the list has got that yet or not.
    */
   private hasOthers(f: FilmState, lastTry = false): boolean {
     if (this.entry.onFailure === 'stop') return false;
     const others = [...this.furtherDown()].filter((i) => this.couldTake(this.chain[i]));
-    if (others.some((i) => !this.passedOver.has(this.chain[i]))) return true;
-    const there = others.filter((i) => this.workerThere(f, this.chain[i].workerId!));
-    if (lastTry) return there.length > 0;
-    const full = this.fullThere(there);
-    return there.some((i) => !full.includes(i) && this.goesOnAt(this.chain[i]) !== 'no' && !deviceAside(this.chain[i]));
+    const there = others.filter((i) => this.isThere(f, this.chain[i]));
+    const offered = this.offered(there);
+    const count = others.filter((i) => offered.includes(i) || !there.includes(i));
+    if (count.some((i) => !this.passedOver.has(this.chain[i])) || this.itsProcessor()) return true;
+    if (lastTry) return offered.length > 0;
+    const full = this.fullThere(offered);
+    return offered.some((i) => !full.includes(i) && this.goesOnAt(this.chain[i]) !== 'no' && !deviceAside(this.chain[i]));
   }
 
   /**
@@ -2130,25 +2151,24 @@ export class TranscodeJob {
   }
 
   /**
-   * The one place that chooses where a film goes on: the first machine further down the list that is there and where it simply can,
-   * else the first that may write the same header. None after one that wrote another: a second try would only cost time. A card that
-   * was set aside since the film began counts only when there is no other machine, and a worker's entry that is full by now comes after
+   * The one place that chooses where a film goes on: the first machine further down the list that is there, takes it (offered) and where it
+   * simply can, else the first that may write the same header. None after one that wrote another: a second try would only cost time. A card
+   * that was set aside since the film began counts only when there is no other machine, and a worker's entry that is full by now comes after
    * all others (fullThere). (It changes nothing in the list: while a film waits for its worker it is asked every half second.)
    */
   private nextMachine(f: FilmState): NextMachine | null {
     if (f.gone?.why === 'header') return null;
     let maybe: NextMachine | null = null;
-    const there = [...this.furtherDown()].filter((pos) => {
-      const { workerId } = this.chain[pos];
-      return !workerId || this.workerThere(f, workerId);
-    });
-    const inUse = there.filter((pos) => !deviceAside(this.chain[pos]));
-    const among = inUse.some((i) => this.couldTake(this.chain[i])) ? inUse : there;
+    const there = [...this.furtherDown()].filter((i) => this.isThere(f, this.chain[i]));
+    const offered = this.offered(there);
+    const inUse = offered.filter((pos) => !deviceAside(this.chain[pos]));
+    const among = inUse.some((i) => this.couldTake(this.chain[i])) ? inUse : offered;
     const full = this.fullThere(among);
+    const later = there.filter((i) => full.includes(i) || !offered.includes(i));
     for (const pos of [...among.filter((i) => !full.includes(i)), ...full]) {
       const how = this.goesOnAt(this.chain[pos]);
       if (how === 'no') continue;
-      const next = { pos, how, passed: full.filter((i) => i < pos && this.goesOnAt(this.chain[i]) !== 'no') };
+      const next = { pos, how, passed: later.filter((i) => i < pos && this.goesOnAt(this.chain[i]) !== 'no') };
       if (how === 'yes') return next;
       maybe ??= next;
     }
@@ -2156,17 +2176,38 @@ export class TranscodeJob {
   }
 
   /**
-   * Which of these places in the list are a worker's that is full by now, without this film: its own place will be free. (The limit that it
-   * holds can be that of the next machine as well: a worker's processor in the place of its card, another NVIDIA card of the same computer.)
-   * None where films go to whoever has most to spare: that list is in the order of the rule.
+   * These places in the list without those on another computer that takes no new film by now: never to help, paused, on battery, short of memory
+   * (whyNothingNew, as at a start). The computer that the film is on isn't asked: it has the film already. Nor is any where films go to whoever
+   * has most to spare: that list is in the order of the rule.
+   */
+  private offered(places: number[]): number[] {
+    const theirs = places.filter((pos) => this.chain[pos].workerId && this.chain[pos].workerId !== this.entry.workerId);
+    if (!theirs.length || usesRule(getSettings().transcoding)) return places;
+    const facts = this.factsNow();
+    return places.filter((pos) => !theirs.includes(pos) || !whyNothingNew(this.chain[pos], facts));
+  }
+
+  /**
+   * Which of these places in the list are a worker's that is full by now, without this film. None where films go to whoever has most to spare
+   * (see offered).
    */
   private fullThere(places: number[]): number[] {
     const theirs = places.filter((pos) => this.chain[pos].workerId);
     if (!theirs.length || usesRule(getSettings().transcoding)) return [];
+    const facts = this.factsNow();
+    return theirs.filter((pos) => isFull(this.chain[pos], facts));
+  }
+
+  /**
+   * What is known of the devices when this film looks for its next machine: by what it is now, and without its own place, which will be free. (The
+   * limit that it holds can be that of the next machine as well: a worker's processor in the place of its card, another NVIDIA card of the same
+   * computer.)
+   */
+  private factsNow(): ChainDeps {
     // (By its id too: a film that nobody watches has no `film`.)
     const leaving: Leaving = { film: this.opts.film, ending: (id) => id === this.id };
-    const [, facts] = chainFacts({ ...this.opts, form: this.form }, undefined, leaving);
-    return theirs.filter((pos) => isFull(this.chain[pos], { ...facts, load: jobLoad.view(leaving) }));
+    const [, facts] = chainFacts(this.optionsNow(), (t) => this.wroteHeader(t), leaving);
+    return { ...facts, load: jobLoad.view(leaving) };
   }
 
   /** A paused one is ended by this too, on every system: it doesn't have to go on first. */
@@ -3014,6 +3055,11 @@ export class TranscodeJob {
    */
   private workerThere(f: FilmState, workerId: string): boolean {
     return workerOnline(workerId) && !(workerId === this.entry.workerId && f.lostThere >= goneLimits.runsLostThere);
+  }
+
+  /** The same for an entry of the list. This server is always there. */
+  private isThere(f: FilmState, { workerId }: ResolvedTarget): boolean {
+    return !workerId || this.workerThere(f, workerId);
   }
 
   /**
