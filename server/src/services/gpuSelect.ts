@@ -432,7 +432,7 @@ export function conversionsOn(physicalKey: string, film: object, ending: (jobId:
  * Whose work is left out when a machine is chosen for a film: all qualities of this film, the jobs (by id) that end with this start,
  * and the sessions that it replaces, for what is counted by session. Work and places aren't: worksOn, mbpsOf and jobLoad.view go by `film` and
  * `ending` alone, so `ending` has to know the jobs of those sessions as well (playback.ts endingWith). `kept`: one of the sessions has ended already,
- * and its device still has the place that it had on this server (playback.ts keptPlaces).
+ * or all of its film is made, and its device still has the place that it had on this server (playback.ts leftBehind).
  */
 export interface Leaving { film?: object; ending?: (jobId: string) => boolean; sessions?: Set<string>; kept?: boolean }
 

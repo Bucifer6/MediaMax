@@ -28,7 +28,7 @@ const { setUse } = await import('../src/services/workers/helpers.ts');
 const { workerName } = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { FULL_HD, card, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
-const { REMOVE, fakeConverter, lacking } = await import('./film-fake.ts');
+const { REMOVE, fakeConverter, lacking, until } = await import('./film-fake.ts');
 const { filmJob, hurry, player } = await import('./film-jobs.ts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-share-jobs-'));
@@ -333,13 +333,18 @@ for (const way of WAYS) {
     fakeConverter();
     const pc = twoComputers(t, way);
     const [another, same] = [title(), title()];
-    for (const [what, first, next, endsFirst] of [['the next episode', title(), another, false], ['the next episode, and the player has ended this one', title(), another, true], ['the same film again', same, same, false]] as const) {
+    const short = () => title('movie', { duration_ms: 8000 });
+    for (const [what, first, next, endsFirst, made] of [
+      ['the next episode', title(), another, false], ['the next episode, and the player has ended this one', title(), another, true], ['the same film again', same, same, false],
+      ['the next episode, and all of this one is made', short(), another, false, true], ['the next episode, all of this one is made and the player has ended it', short(), another, true, true],
+    ] as const) {
       pc.is({ paused: true });
       const d = device();
       const session = await d.plays(first);
       assert.equal(where(session), 'here none');
       const others = [1, 2].map(() => takesPlace(t, softwareTarget()));
       assert.equal(encoderLoad(), 3);
+      if (made) await until('its last part', () => !session.job!.busy);
       if (endsFirst) stopSession(session.id);
       const got = await d.asks(next);
       assert.equal(goesTo(got), 'here none', `${what}, while that takes no films`);

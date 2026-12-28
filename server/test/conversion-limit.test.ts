@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { LivePlayRequest, PlaybackInfo, PlaybackPrepareResult, PlaybackRequest } from '@mediamax/shared';
+import type { PlaySession } from '../src/services/playback.ts';
 
 const { db } = await import('../src/db.ts');
 const { buildApp } = await import('../src/app.ts');
@@ -20,9 +21,10 @@ const renderers = await import('../src/services/renderers/index.ts');
 const { xmlText } = await import('../src/services/renderers/xml.ts');
 const { setKv } = await import('../src/services/settings.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
+const { onWorkerMessage } = await import('../src/services/workers/registry.ts');
 const { entriesOf, helper, processor, report, takesPlace, thisServer } = await import('./computers.ts');
 const { REMOVE, fakeConverter, until } = await import('./film-fake.ts');
-const { CARD, filmJob, hurry, player, realFilm, workerJob } = await import('./film-jobs.ts');
+const { CARD, filmJob, hurry, listOf, player, realFilm, workerJob } = await import('./film-jobs.ts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-conversion-limit-'));
 const user = await createUser({ username: 'limit', password: 'pw-123456', isAdmin: true });
@@ -388,7 +390,7 @@ for (const { to, same = false, has, next } of goingOn) {
 /* ---------------------------------- above the limit, the player ends the old session first ---------------------------------- */
 
 /** As Vibe's own players do before they ask for the next title or channel. */
-const ends = (d: Player, { sessionId }: PlaybackInfo) => d.send('DELETE', `playback/sessions/${sessionId}`);
+const ends = (d: Player, { sessionId }: Pick<PlaybackInfo, 'sessionId'>) => d.send('DELETE', `playback/sessions/${sessionId}`);
 /** This server above its limit of one, with somebody's film; the player of this device has just ended its own. */
 async function endedAbove(t: TestContext) {
   server(t, 1);
@@ -478,7 +480,7 @@ test('the server was exactly at its limit when a session ended, so somebody else
 test('a device whose film was on another computer keeps no place here', async (t) => {
   const { d, session } = await fullServer(t);
   twoMore(t);
-  await ends(d, { sessionId: session.id } as PlaybackInfo);
+  await ends(d, { sessionId: session.id });
   // (Else the next one would go there.)
   takesPlace(t, session.job!.entry);
   assert.equal(await d.asks(title()), null);
@@ -508,6 +510,161 @@ test('a channel that is still starting has the place that the player leaves behi
   assert.equal(await d.watches(channel(), TILE), null);
   assert.ok(await starting);
   assert.equal(await d.watches(channel(), TILE), null);
+  assert.equal(encoderLoad(), 3);
+});
+
+/* ---------------------------------- above the limit, everything of the film is made ---------------------------------- */
+
+/** The player of a film in Auto goes on to another quality. Answers the conversion of the one before. */
+async function changesQuality(d: Player, session: PlaySession) {
+  const { job, abr } = session;
+  const next = abr!.ladder.find((r) => r.id !== abr!.activeId)!.id;
+  assert.equal((await d.gets(session, `r${next}_seg0.ts`)).statusCode, 200);
+  assert.notEqual(session.job, job);
+  return job!;
+}
+/** All of its film is made, minutes before its viewer has seen it. */
+const allMade = (session: PlaySession) => until('its last part', () => !session.job!.busy);
+/** This server above its limit of one, with films of others, and nothing is left to make of the one that this device plays. */
+async function madeAbove(t: TestContext, { seconds = 8 as number | null, ...o }: { seconds?: number | null } & Partial<PlaybackRequest> = {}) {
+  server(t, 1);
+  // (So slowly that the others are there before its last part is.)
+  fakeConverter((run) => ({ FAKE_PART_MS: 300, ...(run === 1 && !seconds ? { FAKE_SECONDS: 8 } : {}) }));
+  const d = device();
+  const session = await d.plays(title('movie', { seconds }), o);
+  twoMore(t);
+  assert.equal(encoderLoad(), 3);
+  if (o.adaptive) await changesQuality(d, session);
+  await allMade(session);
+  assert.equal(getSession(session.id), session, 'it is still being played');
+  assert.equal(encoderLoad(), 2);
+  return { d, session, old: { sessionId: session.id } };
+}
+/** Another computer makes the two parts of the film that it was given last. */
+async function makesAll({ id, runs }: NonNullable<ReturnType<typeof server>>) {
+  const { jobId, args } = runs.at(-1)!;
+  const [list, part] = [args.at(-1)!, args[args.indexOf('-hls_segment_filename') + 1]];
+  for (const [url, payload] of [[part.replace('%d', '0'), 'a part'], [part.replace('%d', '1'), 'a part'], [list, `${listOf({ 0: 4, 1: 4 })}#EXT-X-ENDLIST\n`]]) {
+    const r = await app.inject({ method: 'PUT', url: new URL(url).pathname, headers: { 'content-type': 'application/octet-stream' }, payload });
+    assert.equal(r.statusCode, 200, r.body);
+  }
+  onWorkerMessage(id, { type: 'job.exit', jobId, code: 0, signal: null });
+}
+const later = (seconds: number) => {
+  const { now: clock } = filmTiming;
+  filmTiming.now = () => clock() + seconds * 1000;
+};
+
+for (const [how, endsFirst] of [['the player has ended its session', true], ['the start takes the place of its session', false]] as const) {
+  for (const seconds of [0, 90]) {
+    test(`above the limit, ${seconds} s after the last part of a film was made, and ${how}: nobody else got its place, so what the device plays next goes ahead`, async (t) => {
+      const { d, old } = await madeAbove(t);
+      later(seconds);
+      if (endsFirst) await ends(d, old);
+      assert.equal(await device().asks(title()), null, 'another device gets nothing by that');
+      assert.ok(await d.asks(title()));
+      assert.equal(encoderLoad(), 3, 'no more than before');
+    });
+  }
+
+  for (const [what, o] of [['a film in Auto', { adaptive: true }], ['a film of unknown length', { seconds: null }]] as const) {
+    test(`above the limit, everything of ${what} is made, and ${how}: a channel gets its place`, async (t) => {
+      const { d, old } = await madeAbove(t, o);
+      if (endsFirst) await ends(d, old);
+      assert.equal(await device().watches(channel()), null);
+      assert.ok(await d.watches(channel()));
+      assert.equal(encoderLoad(), 3);
+    });
+  }
+
+  test(`above the limit, everything of a film is made, and ${how}: its place goes to one start`, async (t) => {
+    const { d, old } = await madeAbove(t);
+    if (endsFirst) await ends(d, old);
+    const got = await Promise.all([channel(), channel(), channel()].map((id) => d.watches(id, TILE)));
+    assert.deepEqual(got.map(Boolean), [true, false, false]);
+    assert.equal(await d.asks(title('trailer'), { preview: true }), null);
+    assert.equal(encoderLoad(), 3);
+  });
+
+  test(`there was room once everything of a film was made, and somebody else has it, and ${how}: the next one is refused`, async (t) => {
+    server(t, 2);
+    fakeConverter(() => ({ FAKE_PART_MS: 300 }));
+    const [d, somebodyElse] = [device(), device()];
+    await device().asks(title());
+    const session = await d.plays(title('movie', { seconds: 8 }));
+    assert.equal(await somebodyElse.asks(title()), null);
+    await allMade(session);
+    assert.ok(await somebodyElse.asks(title()));
+    if (endsFirst) await ends(d, { sessionId: session.id });
+    assert.equal(await d.asks(title()), null);
+    assert.equal(encoderLoad(), 2);
+  });
+
+  test(`above the limit, everything of a film was made on another computer, and ${how}: it had no place here`, async (t) => {
+    const pc = server(t, 1, { pc: true })!;
+    fakeConverter();
+    const d = device();
+    const session = await d.plays(title('movie', { seconds: 8 }));
+    twoMore(t);
+    await makesAll(pc);
+    await allMade(session);
+    assert.deepEqual([at(session), session.job!.failed, encoderLoad()], ['pc', null, 2]);
+    // (Else the next one would go there.)
+    takesPlace(t, session.job!.entry);
+    if (endsFirst) await ends(d, { sessionId: session.id });
+    assert.equal(await d.asks(title()), null);
+  });
+
+  test(`above the limit, a film is copied to its end, and ${how}: that needed no place, so there is none for the next one`, async (t) => {
+    server(t, 1);
+    fakeConverter(() => ({ FAKE_SECONDS: 8 }));
+    twoMore(t);
+    const d = device();
+    const session = await d.plays(title('movie', { seconds: 8 }), { deviceProfile: { videoCodecs: ['vc1'], containers: ['mp4'], audioCodecs: ['eac3'] } });
+    assert.equal(session.method, 'remux');
+    await until('its end', () => session.job!.exited);
+    if (endsFirst) await ends(d, { sessionId: session.id });
+    assert.equal(await d.asks(title()), null);
+  });
+}
+
+for (const [seconds, keeps] of [[59, true], [61, false]] as const) {
+  test(`above the limit, everything of a film is made: ${seconds} s after the end of its session the device ${keeps ? 'still has' : 'no longer has'} the place`, async (t) => {
+    const { d, old } = await madeAbove(t);
+    later(90);
+    await ends(d, old);
+    later(seconds);
+    assert.equal(!!(await d.asks(title())), keeps);
+  });
+}
+
+test('a film in Auto: its device keeps the place only when there was no room once its last quality was made, not when it left an earlier one', async (t) => {
+  server(t, 1);
+  fakeConverter(() => ({ FAKE_PART_MS: 300 }));
+  const d = device();
+  const session = await d.plays(title('movie', { seconds: 24 }), { adaptive: true });
+  const other = takesPlace(t, softwareTarget(), undefined, { film: {} });
+  const before = await changesQuality(d, session);
+  await until('the quality before has left its place', () => !before.busy);
+  assert.equal(encoderLoad(), 2);
+  jobLoad.delete(other);
+  await allMade(session);
+  assert.ok(await device().asks(title()));
+  assert.equal(await d.asks(title()), null);
+});
+
+test('above the limit, everything of a film is made, and it is still being played: a muted preview beside it doesn\'t get its place', async (t) => {
+  const { d } = await madeAbove(t);
+  assert.equal(await d.asks(title('trailer'), { preview: true }), null);
+  assert.ok(await d.asks(title()));
+});
+
+test('above the limit, everything was made to the end of a film, and its viewer goes back to where parts are missing: it counts again, and has one place', async (t) => {
+  const { d, session } = await madeAbove(t, { seconds: 80, startMs: 76_000 });
+  assert.equal((await d.gets(session, 'seg0.ts')).statusCode, 200);
+  assert.equal(encoderLoad(), 3);
+  const got = await Promise.all([channel(), channel(), channel()].map((id) => d.watches(id, TILE)));
+  assert.deepEqual(got.map(Boolean), [true, false, false]);
   assert.equal(encoderLoad(), 3);
 });
 

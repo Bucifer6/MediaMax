@@ -103,6 +103,11 @@ export interface PlaySession {
   hand?: FilmInHand;
   /** The same film: what the player has asked for (partAsked). */
   asked?: Asked;
+  /**
+   * When its conversion was last done, there was no room on this server even without it. So nobody else got any by that, and the place that it had here
+   * is still this session's (leavingWith).
+   */
+  keepsPlace?: boolean;
 }
 
 /** A part of a film's conversion, and in which of its qualities; null: it has only one. */
@@ -215,8 +220,24 @@ countEncoders('sessions', (except, without) => {
     return !(film && (film === without || placed.has(film))) && !job.entry.workerId && (job.busy || !!job.failed);
   }).length;
 });
-/** What a start leaves behind that ends these sessions. */
-const leavingWith = (ids: Set<string>) => ({ ending: endingWith(ids), sessions: ids });
+/**
+ * A session hears from its conversion: when the dashboard has something new to show, and each time that it is done (it can go on later), for it is only
+ * known then whether others get room by that.
+ */
+function follow(s: PlaySession, job: TranscodeJob) {
+  job.onInfoChange = broadcastSessions;
+  job.onDone = () => void (s.keepsPlace = !roomHere());
+}
+/**
+ * What a start leaves behind that ends these sessions. A film is made minutes before it has been watched, and doesn't count from then on: `kept` says that
+ * one of them still has the place that it had here. (Copied video needed none, nor did a film on another computer. And one that counts again has its
+ * place by that.)
+ */
+function leavingWith(ids: Set<string>): Leaving & { sessions: Set<string> } {
+  const leaving = { ending: endingWith(ids), sessions: ids };
+  const keeps = [...ids].map((id) => sessions.get(id)).some((s) => s?.keepsPlace && converts(s) && !s.job.entry.workerId);
+  return { ...leaving, kept: keeps && conversionsHere(leaving) === conversionsHere() };
+}
 /**
  * What a start on this device leaves behind: the sessions that it replaces (`opts`: replacedSessionIds). And one that has ended before, while the device
  * keeps its place.
@@ -1330,7 +1351,7 @@ function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, chosen: Cho
       onActiveChange: (j) => {
         if (!holder.s) return;
         holder.s.job = j as TranscodeJob;
-        holder.s.job.onInfoChange = broadcastSessions;
+        follow(holder.s, holder.s.job);
         broadcastSessions();
       },
     });
@@ -1668,7 +1689,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
       renditions = sp.ladder;
       startRendition = sp.startRendition;
     }
-    job.onInfoChange = broadcastSessions;
+    follow(session, job);
     if (decision.method === 'remux') {
       try {
         await job.waitForPlaylist();
