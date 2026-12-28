@@ -681,7 +681,12 @@ async function breakLine(base, one) {
     programs.unshift(worker);
     await until(async () => (await server.worker()).online, 60, 'the worker\'s connection');
     // The server's own processor comes after the list. With "Higher quality" the worker's encoder writes another header than that.
-    const target = { id: 'garage', enabled: true, hwAccel: 'none', workerId: (await server.worker()).id, encoderProfile: film?.endsWith('other') ? 'quality' : 'default' };
+    // Without a number of its own the entry would take only as many films as this computer seems to carry, and that is one with
+    // "Higher quality" and 4 threads. Here both have to come from the worker, whatever computer this runs on.
+    const target = {
+      id: 'garage', enabled: true, hwAccel: 'none', workerId: (await server.worker()).id, maxJobs: PLAYERS.length,
+      encoderProfile: film?.endsWith('other') ? 'quality' : 'default',
+    };
     await server.call('PUT', '/settings', { transcoding: { mode: 'advanced', hwAccel: 'none', maxConcurrent: 4, preset: 'ultrafast', softwareFallback: true, targets: [target] } });
 
     for (const player of PLAYERS) {
