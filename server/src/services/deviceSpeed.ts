@@ -15,7 +15,7 @@ import { workerReport } from './workers/registry.js';
 export interface FilmWork extends WorkKind {
   /** The encoder's setting on a processor. */
   preset: string;
-  /** It has more than 30 pictures a second. */
+  /** More than 30 pictures a second are made of it: of an interlaced source that can be one for each field, so twice as many as it has. */
   fast: boolean;
   /** Of the picture that is made (keepUp.ts pictureSize, cleanSize); 1080 when it isn't known. */
   size: number;

@@ -4,7 +4,7 @@ import { execFile, spawn, spawnSync, type ChildProcess, type SpawnOptions } from
 import type { Writable } from 'node:stream';
 import type { ConverterWord, EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
-  GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, noFreePlace, outputHeight, presetWith, profileSetsPreset, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
+  GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, makesFieldRate, needsFmp4, noFreePlace, outputHeight, presetWith, profileSetsPreset, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
   type DeinterlaceMode, type FfmpegFeatures, type VideoPipeline,
 } from './hwaccel.js';
 import { doviMuxArgs, type DoviRemux } from './dovi.js';
@@ -531,6 +531,9 @@ function leaveOutSound(args: string[], which: string) {
   else args.push('-bsf:a', drop);
 }
 
+/** The order of the source's fields; null: not known. */
+const fieldOrderOf = (o: Pick<TranscodeOptions, 'fieldOrder' | 'videoRange'>): string | null => o.fieldOrder ?? o.videoRange?.fieldOrder ?? null;
+
 export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: number, hwOrCtx: HwAccel | BuildContext): { args: string[]; info: TranscodeInfo; segmentType: SegmentType } {
   const ctx: BuildContext = typeof hwOrCtx === 'string' ? { hw: hwOrCtx } : hwOrCtx;
   const platform = ctx.platform ?? process.platform;
@@ -555,7 +558,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   const seekSec = o.startSec > 0 && o.mode !== 'live' ? o.startSec.toFixed(3) : null;
   if (subFilter) swFilters.push(...(seekSec ? [`setpts=PTS+${seekSec}/TB`, subFilter, `setpts=PTS-${seekSec}/TB`] : [subFilter]));
   let pipeline: VideoPipeline | null = null;
-  const fieldOrder = o.fieldOrder ?? o.videoRange?.fieldOrder ?? null;
+  const fieldOrder = fieldOrderOf(o);
   // Probed interlaced → deinterlace; live inputs with unknown field order → CPU bwdif that only touches interlaced frames.
   const deinterlace: DeinterlaceMode = isInterlacedFieldOrder(fieldOrder) ? 'interlaced' : o.mode === 'live' && !fieldOrder ? 'auto' : null;
   const srcFps = o.frameRate ?? o.videoRange?.frameRate ?? null;
@@ -802,13 +805,22 @@ export const workKind = (o: Pick<TranscodeOptions, 'sourceHeight' | 'sourceWidth
 
 /** What the work of a conversion depends on. Without `bitrate` its picture is as large as the source and the limits allow. */
 type WorkOptions = Pick<TranscodeOptions, 'sourceHeight' | 'hdr'>
-  & Partial<Pick<TranscodeOptions, 'bitrate' | 'maxHeight' | 'smaller' | 'sourceWidth' | 'sourceKbps' | 'burnSubtitle' | 'frameRate' | 'videoRange' | 'preset' | 'settings' | 'faster'>>;
+  & Partial<Pick<TranscodeOptions, 'bitrate' | 'maxHeight' | 'smaller' | 'sourceWidth' | 'sourceKbps' | 'burnSubtitle' | 'frameRate' | 'videoRange' | 'fieldOrder' | 'preset' | 'settings' | 'faster'>>;
 
 /** The size of the picture that is made (keepUp.ts pictureSize, cleanSize); 1080 when nobody knows. */
 function madeSize({ bitrate, sourceWidth: width, sourceHeight: height, maxHeight, smaller }: WorkOptions): number {
   const atMost = Math.min(maxHeight ?? Infinity, smaller?.height ?? Infinity);
   const made = bitrate ? targetHeight(bitrate, height, atMost) : Math.min(height || 1080, atMost);
   return cleanSize(pictureSize(made ?? 0, { width, height })) || 1080;
+}
+
+/**
+ * How many pictures a second are made of a film there; 0 when nobody knows. (An interlaced one has 25 or 30 as a rule, also when its file
+ * doesn't say. On Quick Sync it counts as if the card did everything: where the processor has to help, one is made of each field there too.)
+ */
+function madeRate(o: WorkOptions, hw: HwAccel): number {
+  const rate = (o.frameRate ?? o.videoRange?.frameRate) || 0;
+  return makesFieldRate(isInterlacedFieldOrder(fieldOrderOf(o)) ? 'interlaced' : null, hw, hw === 'none' ? 'software' : 'full') ? 2 * (rate || 25) : rate;
 }
 
 /** What a film is for the device of this entry, with the command that would be built for it there. `faster`: it goes on with the faster setting. */
@@ -818,7 +830,7 @@ export function filmWork(o: WorkOptions, e: Pick<ResolvedTarget, 'hw' | 'codec' 
     ...workKind(o, e.hw, e.codec),
     // (This server's own processor doesn't go by the entry's profile: see run.)
     preset: e.hw === 'none' && e.workerId ? presetWith(e.encoderProfile, own) : own,
-    fast: (o.frameRate ?? o.videoRange?.frameRate ?? 0) > 30, size: madeSize(o), sourceKbps: o.sourceKbps || null,
+    fast: madeRate(o, e.hw) > 30, size: madeSize(o), sourceKbps: o.sourceKbps || null,
   };
 }
 
@@ -3008,7 +3020,7 @@ export class TranscodeJob {
     log.debug(`Conversion ${this.id}: goes on at ${label}${next.how === 'compare' ? ', if that writes the same header' : ''} (${inHand})`);
     this.moveTo(next.pos, f.lastWords);
     // With enough in hand its next run can be a long time away. Its place is there already, so that whoever is looked at next sees it.
-    // (Not when it had none because all was made from its player's place to the end: giveUpPlace.)
+    // (Not when it had given its place up, for whatever reason of giveUpPlace: then it takes one with its next run.)
     if (!f.done) this.takePlace(this.entry);
     f.trying = next.how === 'compare' ? gone : null;
     f.gone = null;

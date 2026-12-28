@@ -225,6 +225,12 @@ export type DeinterlaceMode = 'interlaced' | 'auto' | null;
 
 export const isInterlacedFieldOrder = (fieldOrder: string | null | undefined) => !!fieldOrder && /^(tt|bb|tb|bt)$/.test(fieldOrder);
 
+/**
+ * Whether one picture is made of each field, so twice as many as the source has: of every source that is known to be interlaced, but not
+ * in Quick Sync's full pipeline (FFmpeg 5.1's vpp_qsv has no rate=field). VA-API's and CUDA's deinterlacers can do it, and so can bwdif.
+ */
+export const makesFieldRate = (mode: DeinterlaceMode, hw: HwAccel, pipeline: VideoPipeline['mode']): boolean => mode === 'interlaced' && !(hw === 'qsv' && pipeline === 'full');
+
 /** GPU deinterlacer filter per full-pipeline accelerator (none for RKMPP: interlaced sources use the hybrid path). */
 const HW_DEINTERLACE_FILTER: Partial<Record<HwAccel, string>> = { vaapi: 'deinterlace_vaapi', qsv: 'vpp_qsv', nvenc: 'yadif_cuda' };
 
@@ -444,7 +450,7 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
     const tm = p.toneMap === 'software' || p.toneMap === 'libplacebo' ? p.toneMap : p.toneMap ? 'software' : null;
     const filters = cpuChain(tm);
     if (filters.at(-1) !== 'format=yuv420p') filters.push('format=yuv420p');
-    return { mode: 'software', inputArgs: [], filters, encoder, toneMap: tm, toneMapAlgorithm: curve(tm), fieldRate: deint === 'interlaced' };
+    return { mode: 'software', inputArgs: [], filters, encoder, toneMap: tm, toneMapAlgorithm: curve(tm), fieldRate: makesFieldRate(deint, hw, 'software') };
   }
 
   // A probed-interlaced source needs the accelerator's GPU deinterlacer in the full pipeline (else: hybrid with bwdif).
@@ -474,9 +480,8 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
     if (gpuDeint && hw === 'qsv' && p.toneMap !== 'qsv') filters.push('vpp_qsv=deinterlace=2');
     if (p.toneMap && !(hw === 'qsv' && p.toneMap !== 'qsv')) filters.push(...hwToneMap(hw, p.toneMap, f, gpuDeint && hw === 'qsv', algo));
     filters.push(hwScale(hw, needScale ? h : null, ov ? 'yuv420p' : 'nv12'));
-    // vpp_qsv=deinterlace=2 keeps the frame rate (FFmpeg 5.1's vpp_qsv has no rate=field); VA-API and CUDA output field rate.
     return {
-      mode: 'full', inputArgs: hwInputArgs(t, 'full', true, qsvShared), filters, encoder, toneMap: p.toneMap, toneMapAlgorithm: curve(p.toneMap), fieldRate: gpuDeint && hw !== 'qsv',
+      mode: 'full', inputArgs: hwInputArgs(t, 'full', true, qsvShared), filters, encoder, toneMap: p.toneMap, toneMapAlgorithm: curve(p.toneMap), fieldRate: makesFieldRate(deint, hw, 'full'),
       ...(ov ? { overlay: { sub: ov, filter: gpuOverlayFilter(hw, p.gpuOverlay!.text) } } : {}),
     };
   }
@@ -489,7 +494,7 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
   else if (hw === 'qsv') filters.push('format=nv12', 'hwupload=extra_hw_frames=64');
   else if (hw === 'videotoolbox' || hw === 'v4l2m2m') { if (filters.at(-1) !== 'format=yuv420p') filters.push('format=yuv420p'); }
   else filters.push('format=nv12'); // amf, rkmpp
-  return { mode: 'hybrid', inputArgs: hwInputArgs(t, 'hybrid', p.decode), filters, encoder, toneMap: tm, toneMapAlgorithm: curve(tm), fieldRate: deint === 'interlaced' };
+  return { mode: 'hybrid', inputArgs: hwInputArgs(t, 'hybrid', p.decode), filters, encoder, toneMap: tm, toneMapAlgorithm: curve(tm), fieldRate: makesFieldRate(deint, hw, 'hybrid') };
 }
 
 /* ------------------------------ encoder ------------------------------ */

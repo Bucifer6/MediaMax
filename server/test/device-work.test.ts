@@ -19,7 +19,7 @@ const { conversionsOn, mbpsOf, softwareTarget, worksOn } = await import('../src/
 const { stopAllSessions } = await import('../src/services/playback.ts');
 const renderers = await import('../src/services/renderers/index.ts');
 const { setKv } = await import('../src/services/settings.ts');
-const { filmMbps, filmWork, hasFilter } = await import('../src/services/transcoder.ts');
+const { buildArgs, filmMbps, filmWork, hasFilter } = await import('../src/services/transcoder.ts');
 const { REMOVE, option, until } = await import('./film-fake.ts');
 const { CARD, FILM, FMP4, cleanup, filmJob, open, player, workerJob } = await import('./film-jobs.ts');
 const { playsOn, midFilm, sharedDisk, short, standIns } = await import('./film-stand-in.ts');
@@ -63,6 +63,31 @@ test('the work of a film, by its source and by the picture that is made', () => 
     ['59.94, as its file says', { frameRate: null, videoRange: { frameRate: 59.94 } }, { fast: true }],
   ] as [string, Partial<TranscodeOptions>, object][]) {
     assert.deepEqual(filmWork({ ...FULL_HD, ...o }, CPU), { ...WORK, ...expected }, what);
+  }
+});
+
+test('an interlaced film: the pictures that are made count, and that is one for each field everywhere but on Quick Sync', () => {
+  const interlaced = (frameRate: number | null, fieldOrder = 'tt') => ({ frameRate: null, videoRange: { frameRate, fieldOrder } as TranscodeOptions['videoRange'] });
+  // Every filter is there, so a card does all of it itself.
+  const device = { vaapiDevice: '/dev/dri/renderD128', gpuIndex: 0, caps: { hasFilter: () => true, features: { openclBt2390: true, subtitlesAlpha: true } } };
+  for (const [what, says, fields, fast, onQuickSync] of [
+    ['25 pictures a second', interlaced(25), true, true, false],
+    ['29.97', interlaced(29.97, 'bb'), true, true, false],
+    ['its first field is stored last', interlaced(25, 'bt'), true, true, false],
+    ['an unknown rate', interlaced(null), true, true, false],
+    ['0', interlaced(0), true, true, false],
+    ['12 pictures a second', interlaced(12), true, false, false],
+    ['50 pictures a second', interlaced(50), true, true, true],
+    ['25, not interlaced', interlaced(25, 'progressive'), false, false, false],
+    ['25, said to be not interlaced whatever its file says', { ...interlaced(25), fieldOrder: 'progressive' }, false, false, false],
+    ['25, said to be interlaced', { frameRate: 25, fieldOrder: 'tt' }, true, true, false],
+  ] as [string, Partial<TranscodeOptions>, boolean, boolean, boolean][]) {
+    const film = { ...FULL_HD, ...says };
+    for (const hw of ['none', 'nvenc', 'vaapi', 'qsv', 'amf'] as const) {
+      const { args } = buildArgs(film, os.tmpdir(), 0, { hw, platform: 'linux', ...(hw === 'none' ? {} : { device }) });
+      assert.equal(/=send_field|rate=field/.test(option({ args }, '-vf')!), fields && hw !== 'qsv', `${what}, ${hw}: its command`);
+      assert.equal(filmWork(film, { ...CPU, hw }).fast, hw === 'qsv' ? onQuickSync : fast, `${what}, ${hw}`);
+    }
   }
 });
 
@@ -198,34 +223,40 @@ function title(o: Record<string, unknown>): string {
   return id;
 }
 /** Its source never answers, so whoever converts it is at that until it is ended. */
-const silent = async () => title({ remote_url: `http://127.0.0.1:${await serves(() => {})}/film.mkv` });
+const silent = async (range: object) => title({ remote_url: `http://127.0.0.1:${await serves(() => {})}/film.mkv`, video_range: JSON.stringify(range) });
 /** What all of these make of that film, on this server's processor. */
 const LARGE = { ...WORK, above1080: true, fast: true, sourceKbps: 48_000 };
 const works = () => worksOn('local:cpu');
+/** What the file says of its pictures, and whether a conversion is fast work that makes one of each field, or leaves them as they are. */
+const RATES = [[{ frameRate: 50 }, true, true], [{ frameRate: 25, fieldOrder: 'tt' }, true, false], [{ frameRate: 25 }, false, false]] as const;
 
 test('a film that somebody plays: what its file says is in its work', async () => {
   standIns();
-  const file = path.join(tmp, 'film.mkv');
-  fs.writeFileSync(file, 'a film');
-  const played = await app.inject({
-    method: 'POST', url: `/api/v1/playback/${title({ path: file })}`, headers,
-    payload: { startMs: 0, adaptive: false, deviceProfile: { videoCodecs: ['h264'], containers: ['mp4'], audioCodecs: ['aac'] } },
-  });
-  assert.equal(played.statusCode, 200, played.body);
-  assert.deepEqual(works(), [{ ...LARGE, hdr: true }]);
-  stopAllSessions();
-  assert.deepEqual(works(), []);
+  for (const [n, [range, fast]] of RATES.entries()) {
+    const file = path.join(tmp, `film-${n}.mkv`);
+    fs.writeFileSync(file, 'a film');
+    const played = await app.inject({
+      method: 'POST', url: `/api/v1/playback/${title({ path: file, video_range: JSON.stringify(range) })}`, headers,
+      payload: { startMs: 0, adaptive: false, deviceProfile: { videoCodecs: ['h264'], containers: ['mp4'], audioCodecs: ['aac'] } },
+    });
+    assert.equal(played.statusCode, 200, played.body);
+    assert.deepEqual(works(), [{ ...LARGE, hdr: true, fast }], JSON.stringify(range));
+    stopAllSessions();
+    assert.deepEqual(works(), []);
+  }
 });
 
 test('a converted download: its work, for as long as it runs', async () => {
-  const id = await silent();
-  assert.deepEqual(works(), []);
-  const download = http.get(`${server}/api/v1/stream/download/${id}?quality=720p`, { headers });
-  download.on('error', () => {});
-  await until('the download to begin', () => works().length > 0);
-  assert.deepEqual(works(), [{ ...LARGE, size: 720 }]);
-  download.destroy();
-  await until('its end', () => works().length === 0);
+  for (const [range,, fast] of RATES) {
+    const id = await silent(range);
+    assert.deepEqual(works(), []);
+    const download = http.get(`${server}/api/v1/stream/download/${id}?quality=720p`, { headers });
+    download.on('error', () => {});
+    await until('the download to begin', () => works().length > 0);
+    assert.deepEqual(works(), [{ ...LARGE, size: 720, fast }], JSON.stringify(range));
+    download.destroy();
+    await until('its end', () => works().length === 0);
+  }
 });
 
 test('what a TV is sent with Play To: its work, for as long as it runs', async () => {
@@ -247,13 +278,15 @@ test('what a TV is sent with Play To: its work, for as long as it runs', async (
   }, false);
   renderers._test.upsert(it);
   cleanup.push(() => renderers._test.reset());
-  const r = await app.inject({ method: 'POST', url: `/api/v1/renderers/${it.id}/play`, headers, payload: { itemId: await silent() } });
-  assert.deepEqual([r.statusCode, r.json().method], [200, 'transcode'], r.body);
-  const plays = http.get(server + new URL(address.replaceAll('&amp;', '&')).pathname);
-  plays.on('error', () => {});
-  await until('the TV\'s conversion to begin', () => works().length > 0);
-  // (Without that filter HDR stays as it is.)
-  assert.deepEqual(works(), [{ ...LARGE, hdr: hasFilter('zscale') }]);
-  plays.destroy();
-  await until('its end', () => works().length === 0);
+  for (const [range,, fast] of RATES) {
+    const r = await app.inject({ method: 'POST', url: `/api/v1/renderers/${it.id}/play`, headers, payload: { itemId: await silent(range) } });
+    assert.deepEqual([r.statusCode, r.json().method], [200, 'transcode'], r.body);
+    const plays = http.get(server + new URL(address.replaceAll('&amp;', '&')).pathname);
+    plays.on('error', () => {});
+    await until('the TV\'s conversion to begin', () => works().length > 0);
+    // (Without that filter HDR stays as it is.)
+    assert.deepEqual(works(), [{ ...LARGE, hdr: hasFilter('zscale'), fast }], JSON.stringify(range));
+    plays.destroy();
+    await until('its end', () => works().length === 0);
+  }
 });

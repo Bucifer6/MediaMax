@@ -234,9 +234,9 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
   const out = new PassThrough();
   p.stdout.pipe(out, { end: false });
   if (!copyVideo) {
-    // (HDR isn't tone-mapped here, and that is what makes it more work.)
+    // (HDR isn't tone-mapped here, and that is what makes it more work. Nor is an interlaced film deinterlaced: it keeps as many pictures as it has.)
     const work = filmWork({
-      sourceWidth: m.width, sourceHeight: m.height, sourceKbps: m.bitrate, videoRange: parseJson(m.video_range, null), hdr: false, maxHeight: q.height, preset: 'veryfast',
+      sourceWidth: m.width, sourceHeight: m.height, sourceKbps: m.bitrate, videoRange: parseJson(m.video_range, null), fieldOrder: 'progressive', hdr: false, maxHeight: q.height, preset: 'veryfast',
     }, softwareTarget());
     // (It stands still while the app takes nothing.)
     const over = otherConversion('local:cpu', () => !out.writableNeedDrain, work);

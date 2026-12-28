@@ -164,9 +164,9 @@ async function deviceStream(req: FastifyRequest<{ Params: { key: string; file: s
   p.on('exit', release);
   p.on('error', release);
   if ((c.f === 'ts' || c.f === 'mp4') && !fmt.copyVideo) {
-    // (Without tone mapping HDR is hardly more work.)
+    // (Without tone mapping HDR is hardly more work. An interlaced film isn't deinterlaced here: it keeps as many pictures as it has.)
     const work = filmWork({
-      sourceWidth: m.width, sourceHeight: m.height, sourceKbps: m.bitrate, videoRange: parseJson(m.video_range, null), hdr: toneMap !== null, maxHeight: 1080, preset: 'veryfast',
+      sourceWidth: m.width, sourceHeight: m.height, sourceKbps: m.bitrate, videoRange: parseJson(m.video_range, null), fieldOrder: 'progressive', hdr: toneMap !== null, maxHeight: 1080, preset: 'veryfast',
     }, softwareTarget());
     // (It stands still while the device takes nothing.)
     const over = otherConversion('local:cpu', () => !reply.raw.writableNeedDrain, work);

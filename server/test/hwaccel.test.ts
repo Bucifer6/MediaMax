@@ -209,6 +209,7 @@ test('deinterlacing: GPU deinterlacers in full pipelines, bwdif on the CPU, auto
   assert.deepEqual(p('nvenc').filters, ['format=nv12|p010le|cuda', 'hwupload', 'yadif_cuda=mode=send_field:parity=auto:deint=interlaced', 'scale_cuda=w=-2:h=720:format=nv12']);
   assert.deepEqual(p('qsv').filters, ['format=nv12|p010le|vaapi', 'hwupload', 'hwmap=derive_device=qsv', 'format=qsv', 'vpp_qsv=deinterlace=2', 'scale_qsv=w=round(iw*720/ih/2)*2:h=720:format=nv12']);
   assert.equal(p('qsv').fieldRate, false);
+  assert.equal(p('qsv', { decode: false }).fieldRate, true);
   // Merged into the tone-mapping vpp_qsv.
   assert.deepEqual(p('qsv', { toneMap: 'qsv' }).filters.slice(4), ['vpp_qsv=deinterlace=2:tonemap=1:format=nv12', 'scale_qsv=w=round(iw*720/ih/2)*2:h=720:format=nv12']);
   assert.deepEqual(p('vaapi', { toneMap: 'vaapi' }).filters.slice(2, 4), ['deinterlace_vaapi=rate=field', 'tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709']);
