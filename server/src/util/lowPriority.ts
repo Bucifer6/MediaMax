@@ -16,7 +16,8 @@ export function lowPriority<T extends ChildProcess>(p: T): T {
 /**
  * Let a worker's converter run below normal priority (nice 10 on Linux/macOS, BELOW_NORMAL class on Windows): the programs of
  * whoever sits at that computer come first. Never raised: one that has a lower priority already, as its worker was started, keeps it.
- * Best effort, as above.
+ * On Windows the worker raises itself to normal before it starts any (worker/main.ts raiseToNormal), so there they get below normal,
+ * however low the worker was started. Best effort, as above.
  */
 export function belowNormal<T extends ChildProcess>(p: T): T {
   const { PRIORITY_BELOW_NORMAL } = os.constants.priority;

@@ -4,7 +4,7 @@
 // converters go on while the connection is gone, and has them give way to the other programs of its computer.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -23,7 +23,8 @@ const { FAKE, REMOVE, lacking, until } = await import('./film-fake.ts');
 type Line = import('./film-fake.ts').Line;
 const { ask, body, filmJob } = await import('./film-jobs.ts');
 const { WebSocket, WebSocketServer } = await import('ws');
-const { pauseBefore } = await import('../src/worker/main.ts');
+const { pauseBefore, raiseToNormal } = await import('../src/worker/main.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
 const { belowNormal } = await import('../src/util/lowPriority.ts');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 type RelayTiming = (typeof import('../src/worker/relay.ts'))['relayTiming'];
@@ -1596,6 +1597,38 @@ test('a worker that was started with a low priority: its converter isn\'t raised
   assert.match(w.said(), windows ? /^Starts with priority 10$/m : /^Starts with priority 15$/m);
   assert.deepEqual([os.getPriority(pid), os.getPriority(w.pid)], windows ? [10, 0] : [15, 15]);
   await endAll(w, link, 0);
+});
+
+// (The real programs above don't show this everywhere: without root Linux refuses such a raise by itself, and on Windows the worker's
+// converter begins at normal.)
+test('a converter is never raised: only one with a higher priority than below normal is changed', (t) => {
+  const set = t.mock.method(os, 'setPriority', () => {});
+  const get = t.mock.method(os, 'getPriority', () => 0);
+  const changed = (priority: number) => {
+    get.mock.mockImplementation(() => priority);
+    set.mock.resetCalls();
+    belowNormal({ pid: 4711 } as ChildProcess);
+    return set.mock.calls.map((c) => c.arguments);
+  };
+  assert.deepEqual([-10, 0, 10, 15, 19].map(changed), [[[4711, 10]], [[4711, 10]], [], [], []]);
+});
+
+test('a worker that can\'t raise itself to normal says so in its log, once, and goes on', (t) => {
+  const lines = () => recentLogLines(5000).filter((l) => l.includes(' worker: ') && l.includes('priority'));
+  const get = t.mock.method(os, 'getPriority', () => 10);
+  const set = t.mock.method(os, 'setPriority', () => {});
+  raiseToNormal();
+  assert.deepEqual([set.mock.calls.map((c) => c.arguments), lines()], [[[0]], []], 'raised');
+  get.mock.mockImplementation(() => 0);
+  raiseToNormal();
+  assert.deepEqual([set.mock.callCount(), lines()], [1, []], 'at normal already');
+  get.mock.mockImplementation(() => 10);
+  set.mock.mockImplementation(() => {
+    throw new Error('access is denied');
+  });
+  raiseToNormal();
+  assert.equal(lines().length, 1);
+  assert.match(lines()[0], /\[WARN\] worker: .*below normal priority.*: access is denied$/);
 });
 
 test('a converter that is gone already or was never there: nothing happens, not to this program either', async () => {

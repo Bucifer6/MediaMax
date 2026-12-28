@@ -47,13 +47,16 @@ const STOP_MS = 2000;
 
 /**
  * A scheduled task on Windows that names no priority starts its program below normal. On a busy PC the worker would then answer too late,
- * and the server would take it for lost. Its converters stay below normal (belowNormal).
+ * and the server would take it for lost. When it can't be raised it goes on as it is and says so: nothing else in its log would explain
+ * why it is lost now and then. Its converters stay below normal (belowNormal).
  */
-function raiseToNormal(): void {
+export function raiseToNormal(): void {
   const { PRIORITY_NORMAL } = os.constants.priority;
   try {
     if (os.getPriority() > PRIORITY_NORMAL) os.setPriority(PRIORITY_NORMAL);
-  } catch { /* it works as it is, too */ }
+  } catch (e) {
+    log.warn(`This program runs below normal priority and could not raise itself. On a busy computer the server may take it for lost: ${(e as Error).message}`);
+  }
 }
 
 /** How long after the start of a try the next one begins. `n`: tries since the loss, from 0; `lostMs`: how long ago that was. */
