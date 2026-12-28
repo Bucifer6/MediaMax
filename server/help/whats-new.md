@@ -1,7 +1,15 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.64
+version: 1.0.65
 ---
+
+**Subtitles that show right away · 1.0.65**
+
+- **Subtitles inside a film no longer take minutes to appear.** Vibe often held them back until it had read the whole film, and with a big file on a NAS that takes a while. Now each line shows as soon as Vibe has read it: on Samsung, LG and Hisense TVs, in a browser, and in the phone and TV apps.
+- **Also when you resume.** When you go on with a film in the middle, Vibe reads the next 20 minutes from there first, instead of everything before it. In our test, with a film that takes 45 seconds to read, the first subtitle came after 3 seconds instead of 47.
+- **Also when you skip far ahead or turn subtitles on in the middle,** on those TVs and in a browser. In the phone app, and on Android TV, Fire TV and Apple TV, that can still take a while.
+- **What stays as it was.** Chromecast, Roku, DLNA, Jellyfin apps and Vibe's own player on Android load a subtitle in one piece, so there it still shows only once the film has been read. Films from an IPTV provider are read from the start only.
+- **What we couldn't try.** We tested in Chrome, set up like a Samsung TV, and not on a TV itself.
 
 **Films that get over a dropped connection · 1.0.64**
 

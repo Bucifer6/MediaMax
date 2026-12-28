@@ -94,7 +94,8 @@ Subtitles follow the video every frame, including at 0.5×–2× speed and while
 **Sync & delay** in the subtitle menu, or press **G** (earlier) / **H** (later) in 0.1 s steps.
 
 Long files: the server extracts only the selected track. Subtitles appear as soon as the first part is read, and the rest
-fills in while you watch.
+fills in while you watch. Resume a film, skip far ahead or turn subtitles on in the middle, and the server reads the
+next 20 minutes from there first, instead of making you wait for everything before it.
 
 ## Automatic quality (Auto)
 

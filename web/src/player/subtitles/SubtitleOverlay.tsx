@@ -71,9 +71,10 @@ function wantLibass(style: SubtitleStyle, _tv: boolean): boolean {
   return libassSupported(mode === 'file');
 }
 
-async function fetchTrack(url: string, binary: boolean, signal: AbortSignal): Promise<{ data: string | Uint8Array; complete: boolean; progress: number | null }> {
+/** `atMs`: where the film is, so the server reads the lines there first when it is still reading a long file. */
+async function fetchTrack(url: string, binary: boolean, atMs: number, signal: AbortSignal): Promise<{ data: string | Uint8Array; complete: boolean; progress: number | null }> {
   const token = getToken();
-  const u = `${url}${url.includes('?') ? '&' : '?'}partial=1`;
+  const u = `${url}${url.includes('?') ? '&' : '?'}partial=1${atMs > 0 ? `&at=${Math.round(atMs)}` : ''}`;
   const res = await fetch(u, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal });
   if (!res.ok) {
     let msg = tr('web.subtitleOverlay.subtitleDownloadFailed', { status: res.status });
@@ -168,7 +169,8 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
     const binary = format === 'pgs';
     const round = async () => {
       try {
-        const r = await fetchTrack(url, binary, ctrl.signal);
+        const { streamStartMs, video, delayMs } = live.current;
+        const r = await fetchTrack(url, binary, subtitleClock(streamStartMs + (video?.currentTime ?? 0) * 1000, delayMs), ctrl.signal);
         if (ctrl.signal.aborted) return;
         if (binary) {
           rawPgs.current = parsePgs(r.data as Uint8Array).events;

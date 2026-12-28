@@ -319,7 +319,7 @@ test('subtitle track list: text tracks get rawUrl/format; PGS only for clients t
   assert.equal(modern.burnIn.length, 0);
   // Only the selected stream is extracted; audio/video packets are discarded by the demuxer.
   const ea = subs.extractArgs('/m.mkv', 4, 'sup', 'hdmv_pgs_subtitle', '/o.sup');
-  assert.deepEqual(ea.slice(ea.indexOf('-i')), ['-i', '/m.mkv', '-map', '0:4', '-c:s', 'copy', '-f', 'sup', '/o.sup']);
+  assert.deepEqual(ea.slice(ea.indexOf('-i')), ['-i', '/m.mkv', '-map', '0:4', '-c:s', 'copy', '-f', 'sup', '-flush_packets', '1', '/o.sup']);
   assert.ok(ea.includes('-discard:v') && ea.includes('-discard:a'));
 });
 
@@ -364,7 +364,7 @@ test('subtitle endpoints: original formats, legacy VTT, partial flag, auth, font
 test('partial subtitle content is cut at the last complete cue', () => {
   const p = path.join(tmp, 'partial.srt.part');
   fs.writeFileSync(p, '1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:03,000 --> 00:00:04,000\nTw');
-  const out = subs.partialContent({ file: p.replace('.part', ''), part: p, ext: 'srt', complete: false, failed: null, progress: 0.5, done: Promise.resolve('') }).toString();
+  const out = subs.partialContent({ file: p.replace('.part', ''), part: p, ext: 'srt', complete: false, failed: null, progress: 0.5, done: Promise.resolve(''), ahead: [] }).toString();
   assert.equal(out.trim(), '1\n00:00:01,000 --> 00:00:02,000\nOne');
 });
 
