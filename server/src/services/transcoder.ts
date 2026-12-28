@@ -32,6 +32,7 @@ import { conversionTest, converterStart, pauseWay, pausing, usableWay, type Hold
 import { readingOrGone, testFilmReading, type Reading } from './readTest.js';
 import { joinRoom, littleInHand, lookAtRoom, roomTried, runningShort, wakeRoom, type FilmFor, type Gives, type RoomView } from './room.js';
 import { convertedLabel } from './sessionDetails.js';
+import { conversionBegins } from './speedTest.js';
 
 const log = logger('transcoder');
 
@@ -1437,6 +1438,7 @@ export class TranscodeJob {
     const start = converterStart(args, way);
     // The input URL can carry provider credentials (user:pass@, Xtream paths, tokens): scheme and host only.
     log.debug(`ffmpeg ${redactUrl(start.args.join(' '))}`);
+    if (!remote) conversionBegins();
     // Run in the session folder: ffmpeg writes the fMP4 init segment (-hls_fmp4_init_filename) relative to its working
     // directory when the playlist path uses backslashes (Windows), so it landed in the program folder (Permission
     // denied, or a stream that never starts) instead of next to the segments.
@@ -1445,7 +1447,7 @@ export class TranscodeJob {
       : converterSpawn.run(config.ffmpeg, start.args, { stdio: [start.stdin, 'ignore', 'pipe'], cwd: this.dir });
     this.proc = p;
     const { pause, said } = pausing(p, way, config.ffmpeg, () => filmTiming.now(), {
-      name: `${film ? 'Conversion' : 'Transcode'} ${this.id}`, atWork: () => this.segmentExists(fromSegment),
+      name: `${film ? 'Conversion' : 'Transcode'} ${this.id}`, atWork: () => this.segmentExists(fromSegment), remote: !!remote,
     });
     this.pause = pause;
     p.stderr?.on('data', (d) => {

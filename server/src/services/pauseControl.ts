@@ -6,6 +6,7 @@
 import type { Writable } from 'node:stream';
 import { envVar } from '../env.js';
 import { logger } from '../util/log.js';
+import { conversionBegins } from './speedTest.js';
 
 const log = logger('transcoder');
 
@@ -19,15 +20,16 @@ export function pauseWay(o: { platform: string; remote: boolean; mode: 'transcod
   return o.platform === 'win32' && !o.remote ? 'keys' : 'signals';
 }
 
-export function readConversionTest(words: string | undefined): { pause: PauseWay | null; room: boolean; keepUp: boolean } {
+export function readConversionTest(words: string | undefined): { pause: PauseWay | null; room: boolean; keepUp: boolean; speeds: boolean } {
   const list = (words ?? '').split(',').map((w) => w.trim());
-  return { pause: list.includes('keys') ? 'keys' : list.includes('signals') ? 'signals' : null, room: !list.includes('no-room'), keepUp: !list.includes('no-keep-up') };
+  return { pause: list.includes('keys') ? 'keys' : list.includes('signals') ? 'signals' : null, room: !list.includes('no-room'), keepUp: !list.includes('no-keep-up'), speeds: !list.includes('no-speed') };
 }
 
 /**
- * For tests and measurements only, not a setting: VIBE_CONVERSION_TEST, a comma list of `keys`, `signals`, `no-room` and
- * `no-keep-up`, read once at the start. `pause` replaces pauseWay's answer for the films and remuxes that this server converts
- * itself. `room` and `keepUp` are false when nobody is held (room.ts), and when a slow conversion stays as it is (keepUp.ts).
+ * For tests and measurements only, not a setting: VIBE_CONVERSION_TEST, a comma list of `keys`, `signals`, `no-room`, `no-keep-up`
+ * and `no-speed`, read once at the start. `pause` replaces pauseWay's answer for the films and remuxes that this server converts
+ * itself. `room`, `keepUp` and `speeds` are false when nobody is held (room.ts), when a slow conversion stays as it is (keepUp.ts),
+ * and when no device's speed is measured (speedTest.ts).
  */
 export const conversionTest = readConversionTest(envVar('CONVERSION_TEST'));
 if (envVar('CONVERSION_TEST')) log.warn(`VIBE_CONVERSION_TEST=${envVar('CONVERSION_TEST')}: conversions don't work as they usually do. This is for tests only.`);
@@ -227,13 +229,18 @@ export class PauseControl {
 /**
  * The pausing of a converter that has just been started by this process, as it was started (converterStart), or by a worker.
  * `said`: what it says on its error output, without its answer to the pause key. `run`: its name in the log, and whether it has
- * made something, which shows that its source is open: before that no converter reads its keys, whether it knows them or not.
+ * made something, which shows that its source is open: before that no converter reads its keys, whether it knows them or not;
+ * `remote`: it runs on another computer, a worker's run on the server.
  */
-export function pausing(p: Pausable, way: PauseWay, converter: string, now: () => number, run: { name: string; atWork(): boolean }): { pause: PauseControl; said(chunk: string): string } {
+export function pausing(p: Pausable, way: PauseWay, converter: string, now: () => number, run: { name: string; atWork(): boolean; remote?: boolean }): { pause: PauseControl; said(chunk: string): string } {
   // It can be gone by the time a key gets there.
   p.stdin?.on('error', () => {});
   const pause = new PauseControl({
-    way, now, send: (on) => sendPause(p, way, on),
+    way, now,
+    send: (on) => {
+      if (!on && !run.remote) conversionBegins();
+      sendPause(p, way, on);
+    },
     ignored: () => {
       if (knowsKeys.has(converter) || !run.atWork()) return log.debug(`${run.name}: didn't answer the pause key, so it goes on`);
       knowsKeys.set(converter, false);

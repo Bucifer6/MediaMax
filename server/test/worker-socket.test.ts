@@ -263,16 +263,20 @@ interface Refusal { status: number; error: string; message: string }
 const WORKER = `
   const o = JSON.parse(process.env.WORKER_TEST);
   // It also takes a word from the test: its clock is put forward, as after a sleep, or back; it is held up; other programs leave
-  // more of the memory free, or less; a signal has come.
+  // more of the memory free, or less; a signal has come; a speed test with this command begins (it says so, and how that ended).
   const real = Date.now;
   let ahead = 0;
   Date.now = () => real() + ahead;
   let memory = o.freeMemory;
-  process.on('message', ({ sleptMs = 0, heldUpMs = 0, freeMemory = memory, signal }) => {
+  process.on('message', async ({ sleptMs = 0, heldUpMs = 0, freeMemory = memory, signal, speedTest }) => {
     ahead += sleptMs;
     memory = freeMemory;
     for (const till = performance.now() + heldUpMs; performance.now() < till; );
     if (signal) process.emit(signal);
+    if (!speedTest) return;
+    const test = (await import('./src/services/speedTest.ts')).runSpeed(speedTest);
+    console.log('Speed test begins');
+    console.log('Speed test: ' + (await test).ended);
   });
   // The test's own program is gone, and may not have got to its end: nobody else would stop this one.
   process.on('disconnect', () => process.emit('SIGTERM') || process.exit());
@@ -429,7 +433,7 @@ async function program(o: { handshake?: (n: number) => boolean | Promise<boolean
   /** The keys that they have read. */
   const keys = () => log().flatMap((l) => l.key ?? []);
   return { pid: p.pid!, links, reports, uploads, from, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said, base, data,
-    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), kill: () => p.kill('SIGKILL'),
+    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), speedTest: (args: string[]) => p.send({ speedTest: args }), kill: () => p.kill('SIGKILL'),
     /** As the system does it. (Windows has no signals to send: there the program gets what Node makes of Ctrl+C and of a closed window.) */
     signal: (name: NodeJS.Signals) => (process.platform === 'win32' ? p.send({ signal: name }) : p.kill(name)),
     /** How many connections it has to the server, of whatever kind. */
@@ -1749,6 +1753,30 @@ test('a worker\'s converter gives way to other programs, the worker itself doesn
   const { w, link } = await converting({ fake: WORKS });
   assert.deepEqual([os.getPriority(await converter(w)), os.getPriority(w.pid)], [10, 0]);
   await endAll(w, link, 0);
+});
+
+test('a run that begins on a worker, or goes on after a pause, ends a speed test there', { skip: noFfmpeg }, async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: WORKS });
+  const speedTests = () => w.said().match(/^Speed test.*$/gm) ?? [];
+  /** (As fast as it plays, so it would go on for 10 s. By itself it ends as well: nobody else would end it if this test fails.) */
+  const begins = async () => {
+    const n = speedTests().length;
+    w.speedTest(['-re', '-t', '30', '-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=24', '-c:v', 'libx264', '-preset', 'ultrafast', '-f', 'null', '-']);
+    await w.until('a speed test', () => speedTests().length === n + 1);
+  };
+  await converter(w);
+  signal(link, 0, 'SIGSTOP');
+  await begins();
+  await sleep(300);
+  assert.deepEqual(speedTests(), ['Speed test begins']);
+  signal(link, 0, 'SIGCONT');
+  await w.until('its end', () => speedTests().length === 2);
+  await begins();
+  convert(w, link, 1);
+  await w.until('the end of the next one', () => speedTests().length === 4);
+  assert.deepEqual(speedTests(), Array(2).fill(['Speed test begins', 'Speed test: stopped']).flat());
+  await converter(w, 1);
+  await endAll(w, link, 0, 1);
 });
 
 test('a worker that was started with a low priority: its converter isn\'t raised, and on Windows the worker raises itself', async () => {

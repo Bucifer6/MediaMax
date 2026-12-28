@@ -34,14 +34,17 @@ function end(p: ChildProcess) {
  *
  * `tail`: for a program that is at work rather than asked something. It may say any amount, and only that many characters from
  * the end of each output are kept.
+ *
+ * `atWork`: called with it as soon as it is started, for one that is watched or told something meanwhile. Its input is open then.
+ * `giveUp` ends it as the end of its time does, and is only for as long as there is no answer.
  */
-export function askTool(bin: string, args: string[], timeoutMs: number, tail?: number): Promise<ToolResult> {
+export function askTool(bin: string, args: string[], timeoutMs: number, tail?: number, atWork?: (p: ChildProcess, giveUp: () => void) => void): Promise<ToolResult> {
   return new Promise((resolve) => {
     const said = { stdout: '', stderr: '' };
     let p: ChildProcess;
     try {
       // (Nothing to read: PowerShell and wmic wait for the end of an input that stays open.)
-      p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+      p = spawn(bin, args, { stdio: [atWork ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     } catch (e) {
       resolve({ status: null, ...said, timedOut: false, failed: (e as Error).message });
       return;
@@ -66,6 +69,7 @@ export function askTool(bin: string, args: string[], timeoutMs: number, tail?: n
       stillThere = () => p.exitCode === null && p.signalCode === null;
       end(p);
       // Whatever still holds them open: nobody listens any more.
+      p.stdin?.destroy();
       p.stdout?.destroy();
       p.stderr?.destroy();
       // One that can't be ended doesn't keep this process going.
@@ -88,5 +92,8 @@ export function askTool(bin: string, args: string[], timeoutMs: number, tail?: n
     // (It also comes when a program couldn't be ended.)
     p.on('error', (e) => done(null, p.pid === undefined ? e.message : null));
     p.on('close', (code) => done(code));
+    // It can be gone by the time a word gets there.
+    p.stdin?.on('error', () => {});
+    atWork?.(p, giveUp);
   });
 }

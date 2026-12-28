@@ -20,6 +20,7 @@ import { keyedFetch } from '../util/net.js';
 import { workerOption } from './mode.js';
 import { Relay, type RelayRun } from './relay.js';
 import { converterStart, pauseWay, pausing, usableWay, type PauseControl } from '../services/pauseControl.js';
+import { conversionBegins } from '../services/speedTest.js';
 import { LAST_WORDS, WORKER_API, throughRelay, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type NamedCard, type RunAnswer, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 
 const log = logger('worker');
@@ -222,6 +223,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     try {
       // An empty working folder: a relative name in a command (should one ever pass the check) points nowhere useful.
       fs.mkdirSync(sandbox, { recursive: true });
+      conversionBegins();
       p = belowNormal(converterSpawn.run(config.ffmpeg, withInputProtocols(command.args), { stdio: [start.stdin, 'ignore', 'pipe'], cwd: sandbox, env: converterEnv }));
     } catch (e) {
       // (A file that isn't there says so with 'error', below. This is Windows with a file that something else holds, or no memory.)

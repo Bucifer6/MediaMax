@@ -1,0 +1,177 @@
+/**
+ * One speed test: how fast this computer makes a film with one command, in times its playing speed. The film is a noisy picture of two
+ * seconds that comes again and again, for a clean one reads far too fast. It is made on this computer, once.
+ *
+ * A conversion that begins here ends the test, and whatever makes its picture: beside a film it would read about half. What other
+ * programs have used of the processor meanwhile is told with the figure.
+ *
+ * It imports neither `transcoder.ts` nor `hwdetect.ts`, which both need it.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { SpeedFigure } from '@mediamax/shared';
+import { config } from '../config.js';
+import { logger } from '../util/log.js';
+import { belowNormal } from '../util/lowPriority.js';
+import { askTool, type ToolResult } from '../util/tool.js';
+
+const log = logger('speed');
+
+/**
+ * So many seconds of `film` are enough, but not before `leastMs`: on a fast card the start would weigh too much. At `mostMs` the test
+ * is over, whatever is there. `endMs`: how long the converter may take to end when it is asked to. (Tests shorten them.)
+ */
+export const speedTiming = { film: 10, leastMs: 5000, mostMs: 15_000, endMs: 3000 };
+
+/** The computer's processor time so far, all threads together, in ms; tests put their own in. */
+export const cpuTimes = {
+  // (Without `irq`: interrupts are no program's, and on Windows they are a part of `sys`.)
+  busy: (): number => os.cpus().reduce((sum, { times }) => sum + times.user + times.nice + times.sys, 0),
+  threads: (): number => os.cpus().length,
+};
+
+interface Options {
+  /** At the priority of a worker's films. */
+  below?: boolean;
+  /** Calls it off. */
+  stop?: AbortSignal;
+}
+
+/** Aborted by the next conversion that begins. */
+let untilConversion = new AbortController();
+
+/** A film's conversion begins on this computer, or one that stood still goes on: a test that is running, or the making of its picture, ends without a figure. */
+export function conversionBegins(): void {
+  untilConversion.abort();
+  untilConversion = new AbortController();
+}
+
+/** What a converter that has been ended gets to be gone. */
+const GOING_MS = 2000;
+/** So much of the end of what a converter says is kept: its own times are the last of it. */
+const TAIL = 8000;
+
+/** Runs the converter until it is over or has to give way (`stopped`). `atWork`: as for askTool. `stuck`: it can't be ended. */
+async function convert(args: string[], limitMs: number, o: Options, atWork?: Parameters<typeof askTool>[4]): Promise<ToolResult & { stopped: boolean; stuck: boolean }> {
+  const stop = AbortSignal.any([untilConversion.signal, ...(o.stop ? [o.stop] : [])]);
+  let end = () => {};
+  const r = await askTool(config.ffmpeg, ['-hide_banner', ...args], limitMs, TAIL, (p, giveUp) => {
+    end = giveUp;
+    if (o.below) belowNormal(p);
+    atWork?.(p, giveUp);
+    if (stop.aborted) giveUp();
+    else stop.addEventListener('abort', giveUp);
+  });
+  stop.removeEventListener('abort', end);
+  for (const t = performance.now(); r.stillThere?.() && performance.now() - t < GOING_MS;) await sleep(20);
+  return { ...r, stopped: stop.aborted, stuck: !!r.stillThere?.() };
+}
+
+/* ------------------------------ its pictures ----------------------------- */
+
+/** Both: two seconds, one key picture. */
+const FRAMES = 48;
+/** So often the list names its picture: that is more film than any test gets through. */
+const TIMES = 200;
+/** (With one thread the 4K picture took 28 s.) */
+const MAKE_MS = 600_000;
+
+/** How each picture is made. The number in its name goes up with every change here, or the old one stays in use. (Tests make smaller ones.) */
+export const speedPictures = {
+  fullHd: {
+    name: 'speed-fullhd-1',
+    make: ['-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=24,noise=alls=8:allf=t', '-pix_fmt', 'yuv420p',
+      '-c:v', 'libx264', '-preset', 'faster', '-b:v', '10M', '-maxrate', '20M', '-bufsize', '20M', '-g', String(FRAMES), '-sc_threshold', '0'],
+  },
+  hdr4k: {
+    name: 'speed-4khdr-1',
+    make: ['-f', 'lavfi', '-i', 'testsrc2=size=3840x2160:rate=24,noise=alls=16:allf=t,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc', '-pix_fmt', 'yuv420p10le',
+      '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', '40M', '-tag:v', 'hvc1',
+      '-x265-params', `log-level=error:keyint=${FRAMES}:vbv-maxrate=52000:vbv-bufsize=40000:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400`],
+  },
+};
+
+/**
+ * The picture for a test, made once on this computer: a list for ffmpeg's `concat` reader. null: this ffmpeg can't make it. It rejects
+ * when the making was broken off (`AbortError`): that says nothing about this ffmpeg.
+ *
+ * (A list, for with `-stream_loop` ffmpeg ends its decoder every two seconds and begins with a new one.)
+ */
+export async function speedPicture(kind: 'fullHd' | 'hdr4k', o: Options = {}): Promise<string | null> {
+  const { name, make } = speedPictures[kind];
+  const dir = path.join(config.cacheDir, 'hwdetect');
+  const [picture, half, list] = [`${name}.mp4`, `${name}.tmp.mp4`, `${name}.txt`].map((file) => path.join(dir, file));
+  fs.mkdirSync(dir, { recursive: true });
+  // (A plain name beside the list: nothing to quote, and ffmpeg takes it without being told that it is safe.)
+  fs.writeFileSync(list, `file '${name}.mp4'\n`.repeat(TIMES));
+  if (fs.existsSync(picture)) return list;
+  const r = await convert(['-nostdin', '-loglevel', 'error', '-y', ...make, '-frames:v', String(FRAMES), half], MAKE_MS, o);
+  if (r.status === 0) {
+    fs.renameSync(half, picture);
+    return list;
+  }
+  // (What can't be removed now is written over the next time.)
+  await fs.promises.rm(half, { force: true }).catch(() => {});
+  if (r.stopped) throw new DOMException(`The picture ${name} was not finished`, 'AbortError');
+  const why = r.failed ?? (r.timedOut ? 'it took too long' : r.stderr.trim().split('\n').slice(-3).join(' | '));
+  log.info(`The picture ${name} for the speed test can't be made: ${why}`);
+  return null;
+}
+
+/* ------------------------------- the test ------------------------------- */
+
+const ownMs = () => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+/** (Also where the system tells no times: then it is 0.) */
+const fraction = (n: number) => Math.min(1, Math.max(0, n || 0));
+
+/**
+ * One test. `args`: the whole command, from what it reads (a list of speedPicture) to where it writes (nowhere: `-f null -`), without an
+ * end of its own. The figure goes by the converter's last word before it was asked to end, with its start, so one that then has to be ended
+ * hard has it too (`others` is 0 then). `ended`: `ok` with a figure; `failed` without; `stopped` when it had to give way; `stillThere` when
+ * its program can't be ended. `stderr`: the end of what it said, or why it couldn't be started. `maxMb`: the most memory it used, if it says so.
+ */
+export async function runSpeed(args: string[], o: Options = {}): Promise<{ figure: SpeedFigure | null; ended: 'ok' | 'failed' | 'stopped' | 'stillThere'; stderr: string; maxMb: number | null }> {
+  const begun = performance.now();
+  const passed = () => performance.now() - begun;
+  const before = { busy: cpuTimes.busy(), own: ownMs() };
+  /** At its last word before it was asked to end: seconds of film, and the time since the start. `asked`: why it was. */
+  const made = { film: 0, ms: 0, asked: null as 'enough' | 'time' | null };
+  let most: ReturnType<typeof setTimeout> | undefined;
+  let hard: ReturnType<typeof setTimeout> | undefined;
+  // (`info` and `-benchmark`: its own times are among the last things it says.)
+  const r = await convert(['-loglevel', 'info', '-benchmark', '-nostats', '-progress', 'pipe:1', ...args], speedTiming.mostMs + speedTiming.endMs, o, (p, giveUp) => {
+    const quit = (why: 'enough' | 'time') => {
+      made.asked = why;
+      clearTimeout(most);
+      // (Its input stays open.)
+      p.stdin?.write('q');
+      hard = setTimeout(giveUp, speedTiming.endMs);
+    };
+    most = setTimeout(() => quit('time'), speedTiming.mostMs);
+    let rest = '';
+    p.stdout?.on('data', (d: string) => {
+      const lines = (rest + d).split('\n');
+      rest = lines.pop()!;
+      for (const line of lines) {
+        const us = /^out_time_us=(\d+)/.exec(line)?.[1];
+        if (us === undefined || made.asked) continue;
+        made.film = Number(us) / 1e6;
+        made.ms = passed();
+        if (made.film >= speedTiming.film && made.ms >= speedTiming.leastMs) quit('enough');
+      }
+    });
+  });
+  clearTimeout(most);
+  clearTimeout(hard);
+  const its = /bench: utime=([\d.]+)s stime=([\d.]+)s/.exec(r.stderr);
+  const others = its ? fraction((cpuTimes.busy() - before.busy - (ownMs() - before.own) - (Number(its[1]) + Number(its[2])) * 1000) / (passed() * cpuTimes.threads())) : 0;
+  const maxKb = /bench: maxrss=(\d+)/.exec(r.stderr)?.[1];
+  const figure = !r.stopped && made.film > 0 && (made.asked || r.status === 0)
+    ? { times: made.film / (made.ms / 1000), at: new Date().toISOString(), others, ...(made.asked === 'time' ? { cutShort: true as const } : {}) } : null;
+  return { figure, ended: r.stuck ? 'stillThere' : r.stopped ? 'stopped' : figure ? 'ok' : 'failed', stderr: r.failed ?? r.stderr, maxMb: maxKb === undefined ? null : Math.round(Number(maxKb) / 1024) };
+}
