@@ -4876,6 +4876,7 @@ export interface SubtitleTrack {
    * The track in its original format, with token: `.srt`, `.vtt`, `.ass` (SSA is served as ASS) or `.sup` (PGS).
    * Add `&partial=1` to get what has been extracted so far while a long file is still being read; the response then
    * carries `X-Subtitle-Complete: 0|1` and `X-Subtitle-Progress` (0..1). Poll until complete.
+   * `&at=<ms>`: where in the film the viewer is, so the lines there don't wait for everything before them.
    */
   rawUrl?: string;
   /** ASS only: GET returns `SubtitleFont[]` — fonts attached to the media file (MKV attachments) for libass. */

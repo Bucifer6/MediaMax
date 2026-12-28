@@ -505,6 +505,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Owns data: OCR results are saved like downloads (`subtitle_downloads`, provider `ocr`, file id `s<stream index>`, title in
   `release`); `downloadedSubs` turns them into tracks with `ocrOf`. `subtitleTrackList(…, { preferOcr })` leaves a bitmap
   track with a text copy out of `burnIn` (setting `subtitles.ocr.preferOverBurnIn`, default on).
+- How soon they show: a track inside a film is read from the start of the file, which takes minutes for a big one. Players show
+  the growing file (`?partial=1`, `partialContent`), so `extractArgs` needs `-flush_packets 1`: without it FFmpeg keeps 256 KB back,
+  a whole film's text. `readFrom` also reads 20 minutes from where the viewer is (`prefetchSubtitle` as playback starts, `&at=` from
+  the web player), local files only; `partialContent` joins the two. Test: `server/test/subtitle-start.test.ts`.
 - Watch out: DLNA / Play To WebVTT (`playback.ts subtitleVtt`) is `extractSubtitle(…, 'vtt')`: one cache, one run per
   track. An IPTV film's tracks are read with `remoteInputArgs` and a 20 s read timeout.
 - Watch out: AutoSync runs on the request thread (~0.3–0.6 s for a film); see docs/backlog.md. Tesseract is optional and

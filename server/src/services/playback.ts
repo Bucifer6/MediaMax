@@ -1720,7 +1720,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     // The track this player will show (the one asked for, else the viewer's preferences): start extracting it now.
     const index = plan.mainFile ? plan.subtitleIndex : req.subtitleStreamIndex;
     const want = plan.mainFile || index != null ? subs.tracks.find((t) => t.index === index) : pickSubtitle(subs.tracks, ctx.user.preferences, audio?.language);
-    if (want) prefetchSubtitle(media.id, want, APP_PLATFORMS.has(ctx.device.platform));
+    if (want) prefetchSubtitle(media.id, want, APP_PLATFORMS.has(ctx.device.platform), startMs);
   }
   const markers = await markersP;
   return {
