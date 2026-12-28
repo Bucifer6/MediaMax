@@ -509,7 +509,9 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
       return [...latest.values()].filter((job) => job.busy).every((job) => hasRoom(job.entry, load));
     },
     onActiveChange: (job) => {
+      const before = playing;
       playing = job as TranscodeJob;
+      if (before) playing.tookOver(before.entry);
       hooks.onActiveChange?.(job);
     },
     masterAudio: hooks.masterAudio ?? null,

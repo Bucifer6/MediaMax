@@ -62,9 +62,12 @@ const WELL: GuestState = { paused: false, battery: false, inUse: false, onlyWhen
 
 /**
  * A computer whose worker is there. `use`: what somebody has chosen for it, if anybody has. `guest`: what it says about itself; null: nothing, as
- * an older worker. `ffmpeg`: its version, as `ffmpeg -version` says it.
+ * an older worker. `ffmpeg`: its version, as `ffmpeg -version` says it. `keepsRuns`: they go on there while its line is gone, and it names them when
+ * it is back; else they end with the line, as an older worker's do.
  */
-export function helper(t: TestContext, name: string, methods: HwMethodResult[], { use, guest = {}, ffmpeg = 'ffmpeg version 8.1.3' }: { use?: UseIt; guest?: Partial<GuestState> | null; ffmpeg?: string | null } = {}) {
+export function helper(t: TestContext, name: string, methods: HwMethodResult[], { use, guest = {}, ffmpeg = 'ffmpeg version 8.1.3', keepsRuns = false }: {
+  use?: UseIt; guest?: Partial<GuestState> | null; ffmpeg?: string | null; keepsRuns?: boolean;
+} = {}) {
   const { worker: { id } } = reg.createWorker(name);
   t.after(() => void reg.deleteWorker(id));
   reg.saveReport(id, reg.normaliseReport(report(methods))!);
@@ -74,6 +77,7 @@ export function helper(t: TestContext, name: string, methods: HwMethodResult[], 
     line = (m) => void (m.type === 'job.start' && runs.push(m));
     reg.attach(id, {
       type: 'hello', version: 't', host: 'pc', platform: 'linux', arch: 'x64', ffmpegVersion: ffmpeg, serverUrl: 'http://127.0.0.1:1', ...(guest ? { guest: { ...WELL, ...guest } } : {}),
+      ...(keepsRuns ? { runs: runs.map(({ jobId }) => jobId) } : {}),
     }, line, () => {});
   };
   comes();

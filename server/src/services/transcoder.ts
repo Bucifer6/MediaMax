@@ -2188,6 +2188,14 @@ export class TranscodeJob {
     if (this.film) this.film.machines.leftKind = Math.min(this.film.machines.leftKind ?? 2, kindAt(from)) as Kind;
   }
 
+  /**
+   * The player goes on in this quality, and until now the film was at `from`, in another one. If it can't go on there it has had to leave that
+   * machine, and nobody else says so: the job of the quality before only waited for it, and moves no more once its player has left it (lookAtMachine).
+   */
+  tookOver(from: ResolvedTarget) {
+    if (this.film && !this.worksAt(from) && kindAt(from) < kindAt(this.entry)) this.hadToLeave(from);
+  }
+
   /** Go on with this entry of the list: device and codec, and nothing left of the ways tried on the last one. Starts nothing. */
   private switchTo(pos: number): void {
     const { hw, cpuDecode } = this.chain[pos];

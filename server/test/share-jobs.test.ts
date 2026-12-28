@@ -113,6 +113,8 @@ function device() {
     watches: (id: string) => playChannel(ctx, id, { reencode: 'always' }, '127.0.0.1'),
     /** One file of what it plays: how the server answers. */
     gets: async (session: { id: string }, file: string) => (await send('GET', `stream/hls/${session.id}/${file}`)).statusCode,
+    /** It reports that it plays there: how the server answers. */
+    isAt: async (session: { id: string }, positionMs: number) => (await send('POST', `playback/sessions/${session.id}/progress`, { positionMs, state: 'playing' })).statusCode,
     asksAsJellyfin: async (id: string) => (await app.inject({
       method: 'POST', url: `/jellyfin/Items/${toGuid('item', id)}/PlaybackInfo`, headers: { 'x-emby-token': token },
       payload: { DeviceProfile: { DirectPlayProfiles: [], TranscodingProfiles: [{ Container: 'ts', Type: 'Video', Protocol: 'hls', VideoCodec: 'h264', AudioCodec: 'aac' }] } },
@@ -1082,6 +1084,17 @@ test('somebody changes the settings while films play: nothing ends or moves by t
 
 /* ---------------------------------- another quality in Auto ---------------------------------- */
 
+/** The line of the computer that converts the quality that plays is gone for 2 s, and its player has 32 s of film in hand: the film waits there. */
+async function waitsFor(pc: Helper, d: ReturnType<typeof device>, session: Playing) {
+  const parts = [0, 1, 2, 3, 4, 5, 6, 7];
+  await sends(pc, ...parts);
+  for (const n of parts) assert.equal(await d.gets(session, `r${session.abr!.activeId}_seg${n}.ts`), 200);
+  assert.equal(await d.isAt(session, 0), 200);
+  pc.leaves();
+  pass(2000);
+  assert.equal(where(session), 'PC nvenc', 'with so much in hand it waits');
+}
+
 for (const way of BY_RULE) {
   test(`${way}: another quality in Auto begins where the film is, and elsewhere only when it isn't done comfortably there any more`, async (t) => {
     const { pc, session } = await hereWhileACardIsIdle(t, way, { adaptive: true });
@@ -1106,6 +1119,62 @@ for (const way of BY_RULE) {
     pc.comes();
     changesQuality(session);
     assert.equal(where(session), 'PC nvenc');
+  });
+
+  for (const [what, goesOn] of [['skip', skips], ['next quality', (session: Playing) => {
+    changesQuality(session);
+    return where(session);
+  }]] as const) {
+    test(`${way}: a film in Auto still waits for the computer whose card has it, for its line is gone, when its player goes on in another quality: that begins here, and the ${what} goes to the card again once that is back`, async (t) => {
+      fakeConverter();
+      const pc = helper(t, 'PC', [card({ fullHd: 20 })], { use: 'auto', keepsRuns: true });
+      house(t, way, [processor({ fullHd: 2.5 })], [pc]);
+      const d = device();
+      const session = await d.plays(title(), { adaptive: true });
+      await waitsFor(pc, d, session);
+      changesQuality(session);
+      assert.equal(where(session), 'here none');
+      pc.comes();
+      pass(1000);
+      assert.equal(where(session), 'here none', 'it moves by a skip or another quality alone');
+      assert.equal(goesOn(session), 'PC nvenc');
+      assert.equal(skips(session), 'PC nvenc');
+    });
+  }
+
+  test(`${way}: a film in Auto waits for the computer whose card has it, and its player goes back to a quality that is still held here: a skip takes it to the card again all the same`, async (t) => {
+    fakeConverter();
+    const pc = helper(t, 'PC', [card({ fullHd: 20 })], { use: 'auto', keepsRuns: true });
+    house(t, way, [processor({ fullHd: 2.5 })], [pc]);
+    const d = device();
+    const session = await d.plays(title(), { adaptive: true });
+    const first = session.abr!.activeId;
+    pc.leaves();
+    assert.equal(where(session), 'here none');
+    pc.comes();
+    changesQuality(session);
+    await waitsFor(pc, d, session);
+    assert.ok(session.abr!.heldRenditions().includes(first));
+    void session.abr!.segment(first, 8).catch(() => {});
+    assert.equal(where(session), 'here none');
+    pc.comes();
+    assert.equal(skips(session), 'PC nvenc');
+  });
+
+  test(`${way}: a film in Auto waits for a computer, and its next quality begins at another one's card: it is at such a machine again, so where a later skip has put it, there it stays`, async (t) => {
+    fakeConverter();
+    const pc = helper(t, 'PC', [card({ fullHd: 20 })], { use: 'auto', keepsRuns: true });
+    const other = helper(t, 'Other', [card({ fullHd: 8 })], { use: 'auto' });
+    house(t, way, [processor({ fullHd: 2.5 })], [pc, other]);
+    const d = device();
+    const session = await d.plays(title(), { adaptive: true });
+    await waitsFor(pc, d, session);
+    changesQuality(session);
+    assert.equal(where(session), 'Other nvenc');
+    const end = othersAt(t, other.entries()[0], 8);
+    assert.equal(skips(session), 'here none');
+    end();
+    assert.equal(skips(session), 'here none');
   });
 
   test(`${way}: this server is at its limit, so a film in Auto went to another computer, and that is paused: its next quality begins there all the same, and here once there is room`, async (t) => {
