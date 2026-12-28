@@ -1984,6 +1984,26 @@ export interface HwTestResult {
   skipped?: boolean;
 }
 
+/** How fast a device converted a test film that is about as hard as a real one. */
+export interface SpeedFigure {
+  /** In times the film's playing speed. */
+  times: number;
+  /** When it was measured. */
+  at: string;
+  /** Other programs' share of the processor meanwhile, 0..1. */
+  others: number;
+  /** The film wasn't through when the test's time was over. */
+  cutShort?: true;
+}
+
+/** A device's speed with one kind of film each; null: it couldn't be measured. */
+export interface HwSpeed {
+  /** 1080p to 1080p. */
+  fullHd: SpeedFigure | null;
+  /** 4K HDR to 4K, tone mapping included. For cards only. */
+  hdr4k?: SpeedFigure | null;
+}
+
 export interface HwMethodResult {
   /** Stable key for the UI, e.g. "vaapi:/dev/dri/renderD128". */
   id: string;
@@ -2023,6 +2043,10 @@ export interface HwMethodResult {
   overlay?: HwTestResult | null;
   /** H.264 encode speed (fps) — same as encode.h264.fps. */
   fps: number | null;
+  /** How fast it converts films; absent: not measured yet. (`fps` is that of a clean picture, which is far easier.) */
+  speed?: HwSpeed;
+  /** The processor's cores: real ones, not threads (those are in `deviceName`). Absent: not known. */
+  cores?: number;
   recommended: boolean;
   notes: string[];
   /** Its test took too long, hasn't run yet, or its card had no free place for it. This computer tests it again by itself. */

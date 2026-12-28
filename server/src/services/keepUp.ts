@@ -377,7 +377,7 @@ export const PLENTY_FOR_SIZE = 2.5;
  * And so fast with FASTER_PRESET for them to go without it: what each setting costs compared with that, and 15 % more.
  * (Measured with FFmpeg 8.1.3 at 1080p on one core and on four; the larger of the two.)
  */
-const SETTING_COSTS: Partial<Record<string, number>> = { veryfast: 1.6, faster: 2.4, fast: 3, medium: 3.8, slow: 6.5, slower: 7.8, veryslow: 11.8 };
+export const SETTING_COSTS: Partial<Record<string, number>> = { veryfast: 1.6, faster: 2.4, fast: 3, medium: 3.8, slow: 6.5, slower: 7.8, veryslow: 11.8 };
 /** null: nothing to go back to. */
 export const plentyForSetting = (preset: string): number | null => SETTING_COSTS[preset] ?? null;
 
