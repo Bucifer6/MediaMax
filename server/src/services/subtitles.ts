@@ -253,7 +253,9 @@ export function extractArgs(input: string, streamIndex: number | null, ext: RawE
   args.push(...inputArgs, '-i', input);
   if (streamIndex != null) args.push('-map', `0:${streamIndex}`);
   else args.push('-map', '0:s:0');
-  args.push(...codecArgs(ext, formatForCodec(srcCodec), srcCodec.toLowerCase()), out);
+  // Each line is written as soon as it is read: players show the file while it grows (partialContent). FFmpeg collects
+  // 256 KB before it writes to a file otherwise, more than most films have in text: nothing showed until the end.
+  args.push(...codecArgs(ext, formatForCodec(srcCodec), srcCodec.toLowerCase()), '-flush_packets', '1', out);
   return args;
 }
 

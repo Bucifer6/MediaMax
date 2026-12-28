@@ -319,7 +319,7 @@ test('subtitle track list: text tracks get rawUrl/format; PGS only for clients t
   assert.equal(modern.burnIn.length, 0);
   // Only the selected stream is extracted; audio/video packets are discarded by the demuxer.
   const ea = subs.extractArgs('/m.mkv', 4, 'sup', 'hdmv_pgs_subtitle', '/o.sup');
-  assert.deepEqual(ea.slice(ea.indexOf('-i')), ['-i', '/m.mkv', '-map', '0:4', '-c:s', 'copy', '-f', 'sup', '/o.sup']);
+  assert.deepEqual(ea.slice(ea.indexOf('-i')), ['-i', '/m.mkv', '-map', '0:4', '-c:s', 'copy', '-f', 'sup', '-flush_packets', '1', '/o.sup']);
   assert.ok(ea.includes('-discard:v') && ea.includes('-discard:a'));
 });
 
