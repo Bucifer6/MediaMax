@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ServerSettings } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { invalidate, useQuery } from '@/api/useQuery';
-import { isDirty, topLevelPatch } from './form';
+import { isDirty, settingsToSave } from './settingsPatch';
 import { notify, showError } from './ui';
 import { t as tr } from '@/i18n';
 
 /**
- * Load the server settings into an editable draft and save only the top-level keys that changed
- * (PUT /settings merges top-level keys). Shared by every settings screen of the phone admin.
+ * Load the server settings into an editable draft and save only what was changed (PUT /settings lays it over what is
+ * stored). Shared by every settings screen of the phone admin.
  */
 export function useSettingsForm() {
   const admin = useAdminApi();
@@ -28,7 +28,7 @@ export function useSettingsForm() {
     if (!orig || !draft) return false;
     setSaving(true);
     try {
-      const s = await admin.saveSettings(topLevelPatch(orig, draft));
+      const s = await admin.saveSettings(settingsToSave(orig, draft));
       q.setData(() => s);
       setOrig(s);
       setDraft(s);

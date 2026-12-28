@@ -312,8 +312,8 @@ export function onTranscodingChange(fn: () => void): void {
 
 export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   const cur = getSettings();
-  // The settings pages send every field on each save: only new or changed values are checked, so one saved before a
-  // check existed doesn't block saving the rest.
+  // A settings page sends a changed part whole, and an older one every field on each save: only new or changed values are
+  // checked, so one saved before a check existed doesn't block saving the rest.
   // The public URL is shown before sign-in (/system/info) and starts invite and app links.
   if (patch.publicUrl != null) {
     const u = String(patch.publicUrl).trim();
@@ -416,7 +416,7 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   normaliseNumbers(next);
   setKv('server', next);
   cache = next;
-  // (The settings pages send every field on each save.)
+  // (Older settings pages send every field on each save.)
   if (!transcodingUnchanged(cur.transcoding)) for (const changed of transcodingListeners) changed();
   return next;
 }

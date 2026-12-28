@@ -4,6 +4,7 @@ import { BeatModelSettingsPanel } from './BeatModelSettings';
 import { HardwareDetect } from './HardwareDetect';
 import { ToneMapSettings } from './ToneMapSettings';
 import { TranscodeTargets } from './TranscodeTargets';
+import { settingsToSave } from './settingsPatch';
 import { MetadataSettingsPanel } from './MetadataSettings';
 import { SubtitleSettingsPanel } from './SubtitleSettings';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -77,6 +78,8 @@ const SETTINGS_HELP: Partial<Record<string, string>> = {
 export function ServerSettingsAdmin() {
   const toast = useToast();
   const { refreshSystem } = useApp();
+  // What the server answered last, and what is made of it on this page: only the difference is saved.
+  const [loaded, setLoaded] = useState<ServerSettings | null>(null);
   const [s, setS] = useState<ServerSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The tab lives in the URL (?tab=), so the admin list and search can link straight to Transcoding and friends.
@@ -93,14 +96,15 @@ export function ServerSettingsAdmin() {
   const users = useAsync(async () => (needUsers ? api.users.list() : ([] as User[])), [needUsers]);
   const libs = useAsync(async () => (tab === 'cinema' ? api.libraries.list() : []), [tab]);
 
+  const show = (answer: ServerSettings) => { setLoaded(answer); setS(answer); setDirty(false); };
   const load = () => {
     setError(null);
-    api.admin.settings().then((x) => { setS(x); setDirty(false); }).catch((e) => setError((e as Error).message));
+    api.admin.settings().then(show).catch((e) => setError((e as Error).message));
   };
   useEffect(load, []);
 
   if (error) return <div><AdminHeader title={tr('admin.serverSettings.serverSettings')} /><ErrorState message={error} onRetry={load} /></div>;
-  if (!s) return <div><AdminHeader title={tr('admin.serverSettings.serverSettings')} /><Skeleton h={400} /></div>;
+  if (!s || !loaded) return <div><AdminHeader title={tr('admin.serverSettings.serverSettings')} /><Skeleton h={400} /></div>;
 
   const set = (p: Partial<ServerSettings>) => { setS({ ...s, ...p }); setDirty(true); };
   const setT = (p: Partial<ServerSettings['transcoding']>) => set({ transcoding: { ...s.transcoding, ...p } });
@@ -135,8 +139,8 @@ export function ServerSettingsAdmin() {
   const save = async (quiet = false): Promise<boolean> => {
     setSaving(true);
     try {
-      setS(await api.admin.saveSettings(s));
-      setDirty(false);
+      const changed = settingsToSave(loaded, s);
+      show(Object.keys(changed).length ? await api.admin.saveSettingsPatch(changed) : loaded);
       if (!quiet) toast.success(tr('admin.serverSettings.settingsSaved'));
       void refreshSystem();
       return true;

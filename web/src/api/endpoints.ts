@@ -417,7 +417,6 @@ export const api = {
 
   admin: {
     settings: () => http.get<ServerSettings>('/settings'),
-    saveSettings: (s: ServerSettings) => http.put<ServerSettings>('/settings', s),
     testWebhook: (url: string) => http.post<{ ok: boolean; status?: number | null; error?: string; message?: string }>('/settings/webhooks/test', { url }),
     tasks: () => http.get<ScheduledTask[]>('/tasks'),
     runTask: (id: string) => http.post<Ok>(`/tasks/${enc(id)}/run`),

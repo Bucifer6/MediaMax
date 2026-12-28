@@ -40,10 +40,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `radioQueue.ts` (`newForQueue`: which songs of a radio's top-up go into the queue; `shuffledQueue`, `apart`: Shuffle when a song is in it twice; `startCounter`: which of several starts is the newest),
   `fileFollow.ts` (which file of a title a player is on, and which file its track numbers belong to), `filmStart.ts` (the answer to a film's start, and what it shows),
   `skipReports.ts` (when a skip is told to the server), `castPause.ts` (a paused Chromecast and a skip),
-  `askAgain.ts` (an admin page asks again and again for what changes by itself; a late answer replaces nothing newer, and one without a report leaves the last report on the page).
+  `askAgain.ts` (an admin page asks again and again for what changes by itself; a late answer replaces nothing newer, and one without a report leaves the last report on the page),
+  `settingsPatch.ts` (what a settings page sends when it is saved: the parts changed on it, of `transcoding` only the changed settings).
 - Watch out: edit only the `shared/src` copy; `scripts/sync-types.mjs` writes `server/src/services/playerPrefs.ts`,
   `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` (same three folders for `profanity.ts`; web and app
-  only for `musicResume.ts`, `radioQueue.ts`, `fileFollow.ts`, `filmStart.ts`, `skipReports.ts` and `castPause.ts`, in the app `src/cast/pause.ts`; `askAgain.ts` in both under `src/admin`) and `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
+  only for `musicResume.ts`, `radioQueue.ts`, `fileFollow.ts`, `filmStart.ts`, `skipReports.ts` and `castPause.ts`, in the app `src/cast/pause.ts`; `askAgain.ts` and `settingsPatch.ts` in both under `src/admin`) and `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
   mobile tests don't resolve them), so each player imports `profanity.ts` itself.
 
 ### Interface translations (`shared/src/i18n.ts`, `shared/src/locales/`)
@@ -1193,6 +1194,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 |---|---|---|
 | `cardsAsideInfo`, `anotherCardFor`, `cardAsideText`, `asideSince`, `hwAside`, `hwRecommended`, `hwReason`, `web/src/admin/CardsAside.tsx`, `CardsAside` in the app's `TranscodeParts.tsx` | Server settings → Transcoding with a card aside, on the web and in the app: under *Detect hardware*, also after pressing it, and at a worker, also one that is offline; a card that comes back or fails while the page is open; the line is quoted in `hwaccel-problems.md` (five languages) | `cards-aside.test.ts`, `remote-workers.test.ts`, `help.test.ts`; `web/test/hwText.test.ts`, `web/test/serverText.test.ts`, `apps/mobile/tests/admin-playback.test.mjs` |
 | `shared/src/askAgain.ts` | run sync-types; Server settings → Transcoding, web and app | `web/test/askAgain.test.ts`; `apps/mobile/tests/ask-again.test.mjs` |
+| `shared/src/settingsPatch.ts`, `save` in `web/src/admin/ServerSettings.tsx` or in the app's `useSettingsForm.ts` | run sync-types; Server settings open in two windows: what each saves stays when the other saves something else | `web/test/settingsDraft.test.ts`; `apps/mobile/tests/admin-form.test.mjs` |
 | `cardsAside.ts`, `testCard` in `hwdetect.ts`, `requestCardTest` and `cardAnswer` in `workers/registry.ts`, `tryCard` in `worker/main.ts`, `basicCardAside` in `transcoder.ts`, `transcodeCodecFor` in `playback.ts` | the list of entries with a card aside, with *CPU fallback* on and off, and Basic mode; a worker and a server of different versions, both ways | `cards-aside.test.ts`, `film-start-again.test.ts`, `film-job-failures.test.ts`, `worker-socket.test.ts`, `gpu-select.test.ts`, `hwaccel.test.ts`, `hardware-test.test.ts`, `remote-workers.test.ts`, `keep-up-memory.test.ts`, `room-jobs.test.ts`, CI's Windows job |
 | `gpuSelect.ts`, `createRenditionManager` in `abr.ts` | Auto quality on an entry with *Max transcodes* 1: the picture goes on at a change of quality; a PC with an Intel and an NVIDIA card | `gpu-select.test.ts`, `cards-aside.test.ts`, `film-form.test.ts`, `film-start-again.test.ts`, `film-job.test.ts`, `streaming.test.ts`, `remote-workers.test.ts`, `keep-up-memory.test.ts`, `live-hls-abr-switch.test.ts`, `room-jobs.test.ts`, CI's Windows job |
 | `maxEncoderSessions` in `hwaccel.ts` | its number also stands in `admin-transcoding.md` and `admin.targets.maxJobsHint` (five languages each) and in `docs/INSTALL.md` | `hwaccel.test.ts`, `gpu-select.test.ts`, `help.test.ts` |
@@ -1330,7 +1332,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   https of the same host name) and refuses others (`RedirectedElsewhereError`); `'dropKey'` follows them without the key (files
   kept on another host). `safeFetch` always drops the keys. Used by arr, Gotify, Anthropic, Gemini, ElevenLabs, IntroDB,
   OpenSubtitles, Subs.ro, Schedules Direct, home-network sources and the remote worker's report.
-- Watch out: the settings pages send every field on each save. `updateSettings` checks only new or changed values (public URL,
+- Watch out: a settings page sends a changed part whole (of `transcoding` only the changed settings: `settingsPatch.ts`), and older
+  ones every field on each save. `updateSettings` lays that over what is stored and checks only new or changed values (public URL,
   webhooks, plugin repositories), so a value saved before a check existed doesn't block the rest. Plugin repositories:
   `settings.ts isPluginRepository` (https, or http on this computer), the same rule `plugins.ts catalog()` uses.
 - Watch out (Movie Match deck, `decide/match.ts`): deck positions never move during a session. A card nobody may be sent
