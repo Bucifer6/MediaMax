@@ -56,12 +56,16 @@ test('server text (notifications, Wrapped, tasks…) is in every catalogue', () 
 
 /**
  * Texts of the pages that have to be in every catalogue. A gap is shown in English, and for most texts nothing else notices it, so a new
- * text is listed here, and its key itself is looked up. (The notes and reasons of a film's conversion have tests of their own below.)
+ * text is listed here, and its key itself is looked up. The reasons for a conversion are all listed: their own test below only sees that
+ * a line reads differently from the server's words, and some still do when a language lacks the text. (The notes about a film's conversion
+ * have a test of their own below that notices a gap.)
  */
 const IN_EVERY_CATALOGUE = [
   'admin.sessionText.convertedBy',
+  ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
 ];
 test('texts that must be in every catalogue', () => {
+  assert.ok(IN_EVERY_CATALOGUE.includes('player.reason.bitrate'), 'found the reasons');
   for (const [code, cat] of Object.entries({ en, ...CATALOGS })) {
     const missing = IN_EVERY_CATALOGUE.filter((k) => !(k in cat));
     assert.deepEqual(missing, [], `${code}: texts missing`);
